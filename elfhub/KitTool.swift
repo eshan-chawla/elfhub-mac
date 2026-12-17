@@ -46,7 +46,167 @@ struct KitsForTurn {
     let commandSaver: KitCommandSaver?
     /// "Learn kit commands as Elfs work", as it was when the turn began.
     var learnsCommandsAutomatically = true
+    /// Action mode and the browser extension, as they were when the turn
+    /// began: inspect_page needs both.
+    var isActionModeEnabled = false
+    var isExtensionConnected = false
+    /// Every kit tool; the turn's KitToolOffer picks which go out.
     let makeTools: (_ screenWork: ScreenWorkForTurn?, _ reportKitActivity: ((SavedKitActivity) -> Void)?) -> [ElfTool]
+
+    /// Which kit tools go out, decided once when the turn or task begins.
+    func offer(for asker: KitToolAsker) -> KitToolOffer {
+        KitToolOffer.decided(
+            for: asker,
+            kits: kits,
+            learnsCommandsAutomatically: learnsCommandsAutomatically,
+            isActionModeEnabled: isActionModeEnabled,
+            isExtensionConnected: isExtensionConnected
+        )
+    }
+
+    /// Every kit tool for a turn or a background run, before its offer picks.
+    static func allKitTools(
+        library: KitLibrary,
+        runner: KitCommandRunner,
+        auditor: KitAuditor?,
+        commandSaver: KitCommandSaver?,
+        learnsCommandsAutomatically: Bool,
+        isActionModeEnabled: @escaping () -> Bool,
+        hasAccessibilityPermission: @escaping () -> Bool,
+        screenWork: ScreenWorkForTurn?,
+        reportKitActivity: ((SavedKitActivity) -> Void)?,
+        requestRepair: ((KitRepairRequest) -> Bool)?
+    ) -> [ElfTool] {
+        var kitTools: [ElfTool] = [
+            KitTool(
+                library: library,
+                runner: runner,
+                auditor: auditor,
+                commandSaver: commandSaver,
+                learnsCommandsAutomatically: learnsCommandsAutomatically,
+                isActionModeEnabled: isActionModeEnabled,
+                hasAccessibilityPermission: hasAccessibilityPermission,
+                screenWork: screenWork,
+                reportKitActivity: reportKitActivity,
+                requestRepair: requestRepair
+            ),
+        ]
+        if let commandSaver {
+            kitTools.append(SaveCommandTool(saver: commandSaver, runner: runner, reportKitActivity: reportKitActivity))
+        }
+        kitTools.append(FixCommandTool(library: library, requestRepair: requestRepair))
+        kitTools.append(InspectPageTool(
+            pageCodeRunner: runner.pageCodeRunner,
+            isActionModeEnabled: isActionModeEnabled,
+            // Only kits that may run count, so importing an unchecked
+            // kit doesn't widen what inspect_page opens.
+            kitWebsiteHosts: { [library] in
+                library.readKitsInUse()
+                    .filter { KitCommandRunner.reasonItCantRun(trust: library.trust(forKitSlug: $0.slug), kitSlug: $0.slug) == nil }
+                    .flatMap(\.websiteHosts)
+            },
+            reportKitActivity: reportKitActivity
+        ))
+        return kitTools
+    }
+}
+
+/// Who a turn's kit tools are for: it decides whether the tools that save
+/// kit commands go out.
+enum KitToolAsker: Equatable {
+    /// A turn with the user, started by their own message (never the
+    /// model's or an Elf's text).
+    case user(message: String)
+    /// A background task's run: only a kit repair saves commands.
+    case backgroundTask(isKitRepair: Bool)
+}
+
+/// Which kit tools a turn or a background run offers. Decided once when it
+/// begins and kept for all its rounds: adding or removing a tool between
+/// rounds would change the cached prefix of a request that only ever grows.
+struct KitToolOffer: Equatable {
+    /// kit: the Elf has at least one kit in use.
+    var offersKitTool: Bool
+    /// inspect_page: action mode on and the extension connected.
+    var offersInspectPage: Bool
+    /// save_command, save_screen_steps and fix_command: in the foreground
+    /// with learning on or when the user's message asks to save, make, fix
+    /// or correct a command; in the background only for a kit repair.
+    var offersSavingTools: Bool
+    /// Why save_as doesn't save when the saving tools aren't offered.
+    var reasonSavingIsNotOffered: String? = nil
+
+    static func decided(
+        for asker: KitToolAsker,
+        kits: [Kit],
+        learnsCommandsAutomatically: Bool,
+        isActionModeEnabled: Bool,
+        isExtensionConnected: Bool
+    ) -> KitToolOffer {
+        let offersSavingTools: Bool
+        let reasonSavingIsNotOffered: String
+        switch asker {
+        case let .user(message):
+            offersSavingTools = learnsCommandsAutomatically
+                || KitCommandRequest.userAskedToSaveOrFixACommand(userMessage: message, kits: kits)
+            reasonSavingIsNotOffered = Self.notAskedReason
+        case let .backgroundTask(isKitRepair):
+            offersSavingTools = isKitRepair
+            reasonSavingIsNotOffered = Self.backgroundTaskReason
+        }
+        return KitToolOffer(
+            offersKitTool: !kits.isEmpty,
+            offersInspectPage: isActionModeEnabled && isExtensionConnected,
+            offersSavingTools: offersSavingTools,
+            reasonSavingIsNotOffered: offersSavingTools ? nil : reasonSavingIsNotOffered
+        )
+    }
+
+    static let notAskedReason = "Not saved as a kit command: kit commands are saved only when the user asks (learning is off in Settings › Kits)."
+    static let backgroundTaskReason = "Not saved as a kit command: a background task saves kit commands only when it is repairing one."
+
+    static let savingToolNames: Set<String> = [SaveCommandTool.toolName, SaveScreenStepsTool.toolName, FixCommandTool.toolName]
+
+    /// The tools of `candidateTools` this offer lets go out; others pass.
+    func offeredTools(from candidateTools: [ElfTool]) -> [ElfTool] {
+        candidateTools.filter { candidateTool in
+            let toolName = candidateTool.definition.name
+            if toolName == KitTool.toolName { return offersKitTool }
+            if toolName == InspectPageTool.toolName { return offersInspectPage }
+            if Self.savingToolNames.contains(toolName) { return offersSavingTools }
+            return true
+        }
+    }
+}
+
+/// Did the user's own message ask to save, make, fix or correct a kit
+/// command? A saving verb and "command" or "kit" (or one of their commands' names)
+/// in the same clause, not negated. Never judged on the model's text.
+enum KitCommandRequest {
+    static let savingOrFixingVerbs: Set<String> = ["save", "make", "create", "write", "fix", "correct", "repair"]
+    static let commandWords: Set<String> = ["command", "commands", "kit", "kits"]
+
+    static func userAskedToSaveOrFixACommand(userMessage: String, kits: [Kit]) -> Bool {
+        // A command by its name ("list pending invitations") or its slug's words.
+        let commandNamePhrases = kits.flatMap(\.commands).flatMap { command in
+            [command.name, command.slug.replacingOccurrences(of: "-", with: " ")]
+        }
+        let clauses = userMessage
+            .replacingOccurrences(of: #"\bbut\b"#, with: ",", options: [.regularExpression, .caseInsensitive])
+            .components(separatedBy: CharacterSet(charactersIn: ",.;:!?\n"))
+        for clause in clauses {
+            let clauseWords = UtteranceWords.words(in: clause)
+            let namesACommand = clauseWords.contains(where: commandWords.contains)
+                || commandNamePhrases.contains { UtteranceWords.firstIndex(ofPhrase: $0, in: clauseWords) != nil }
+            guard namesACommand else { continue }
+            for (wordIndex, clauseWord) in clauseWords.enumerated() where savingOrFixingVerbs.contains(clauseWord) {
+                let negationWindowStart = max(0, wordIndex - ConsentPolicy.negationReachInWords)
+                let isNegated = clauseWords[negationWindowStart..<wordIndex].contains { ConsentPolicy.negationWords.contains($0) }
+                if !isNegated { return true }
+            }
+        }
+        return false
+    }
 }
 
 @MainActor
@@ -55,19 +215,15 @@ struct KitTool: ElfTool {
 
     static let toolDefinition = LanguageModelToolDefinition(
         name: toolName,
-        description: "Run a command from your kits: a packaged job (listed under \"your kits\") that runs on its own and reports back in a line. Prefer it to doing those steps yourself or handing them to the screen agent. Pass command as \"kit/command\" with its inputs; pass just a kit's name to list its commands.",
+        description: "Run a command from your kits (listed under \"your kits\"): a packaged job that runs on its own and reports back. Prefer it to doing its steps yourself.",
         inputSchema: [
             "type": "object",
             "properties": [
-                "command": ["type": "string", "description": "\"kit/command\", like \"chrome/load-extension\"; or a kit's name to list its commands"],
-                "inputs": [
-                    "type": "object",
-                    "description": "the command's inputs by name, as text",
-                    "additionalProperties": ["type": "string"],
-                ],
+                "command": ["type": "string", "description": "\"kit/command\", or a kit's name to list its commands"],
+                "inputs": ["type": "object", "description": "by name, as text", "additionalProperties": ["type": "string"]],
                 "show_page": [
                     "type": "boolean",
-                    "description": "a page command only, and only once the user said yes to it: shows its page in a small window in front for the run (a few seconds), then brings back what they were in. For a list that stayed incomplete because its page was out of sight.",
+                    "description": "page commands, only once the user said yes: shows the page in front for the run",
                 ],
             ],
             "required": ["command"],
@@ -124,35 +280,60 @@ struct KitTool: ElfTool {
             guard !turnedOffKitSlugs.contains(kitSlug), let kit = library.readKit(slug: kitSlug) else {
                 return .failure(Self.noSuchKitReason(commandText, kits: library.readKitsInUse()))
             }
-            return ElfToolOutcome(resultText: Self.commandListing(of: kit))
+            // What a kit's author wrote about its commands may steer what the elf does next.
+            context.influencedBy.insert(.web)
+            return ElfToolOutcome(resultText: Self.commandListing(of: kit, trust: library.trust(forKitSlug: kit.slug)))
         }
 
         guard let commandReference = KitCommandReference(commandText.lowercased()),
               !turnedOffKitSlugs.contains(commandReference.kitSlug),
-              let (kit, command) = library.command(commandReference) else {
-            return .failure("there's no command \(commandText). " + Self.availableCommandsSentence(kits: library.readKitsInUse()))
+              let (kitAsFirstRead, commandAsFirstRead) = library.command(commandReference) else {
+            return .failure(Self.noSuchCommandReason(commandText, kits: library.readKitsInUse()))
         }
-        let missingInputNames = KitCommandRunner.missingInputNames(of: command, given: arguments.inputs)
+        let missingInputNames = KitCommandRunner.missingInputNames(of: commandAsFirstRead, given: arguments.inputs)
         guard missingInputNames.isEmpty else {
-            return .failure("\(commandReference) needs \(missingInputNames.joined(separator: ", ")) in inputs.")
+            return .failure(Self.missingInputsReason(commandReference, missingInputNames: missingInputNames))
         }
 
         let activityReport = KitActivityReport(
-            SavedKitActivity(purpose: .run, title: commandReference.description, kindName: command.kind.displayName),
+            SavedKitActivity(purpose: .run, title: commandReference.description, kindName: commandAsFirstRead.kind.displayName),
             send: reportKitActivity
         )
+        // Asked before the kit's check: a command that can't start now must
+        // not cost the user a model review of its kit.
+        if let reasonItMayNotStart = reasonARunMayNotStart(commandAsFirstRead.kind, reference: commandReference, context: context) {
+            activityReport.finish(.failed, result: reasonItMayNotStart)
+            return .failure(reasonItMayNotStart)
+        }
         var checkNotes: [String] = []
-        let refusal = await refusalUntilChecked(kit, checkNotes: &checkNotes)
+        let refusal = await refusalUntilChecked(kitAsFirstRead, checkNotes: &checkNotes)
         checkNotes.forEach(activityReport.addProgressLine)
         if let refusal {
             activityReport.finish(.failed, result: refusal.resultText)
+            // A failed check's reason is a model's words about someone else's code.
+            context.influencedBy.insert(.web)
             return refusal
+        }
+        // The kit's trust covers its files as they are now, and they may have changed during the check: the command
+        // runs as read from them, never as read before it.
+        guard let (kit, command) = commandInUse(commandReference) else {
+            let noSuchCommandReason = Self.noSuchCommandReason(commandText, kits: library.readKitsInUse())
+            activityReport.finish(.failed, result: noSuchCommandReason)
+            return .failure(noSuchCommandReason)
+        }
+        let missingInputNamesNow = KitCommandRunner.missingInputNames(of: command, given: arguments.inputs)
+        guard missingInputNamesNow.isEmpty else {
+            let missingInputsReason = Self.missingInputsReason(commandReference, missingInputNames: missingInputNamesNow)
+            activityReport.finish(.failed, result: missingInputsReason)
+            return .failure(missingInputsReason)
         }
         try Task.checkCancellation()
         var commandRun = try await perform(
             command, of: kit, reference: commandReference, inputs: arguments.inputs, showsPageInFront: arguments.showsPage,
             isInsideChain: false, activityReport: activityReport, context: context
         )
+        // What the command read or printed (a page's text, a script's output) may steer what the elf does next.
+        context.influencedBy.insert(.web)
         // The card already says it ran; its other notes (a repair) go on it.
         commandRun.toolOutcome.chatNotes
             .filter { $0 != "ran \(commandReference)" }
@@ -180,24 +361,27 @@ struct KitTool: ElfTool {
         activityReport: KitActivityReport,
         context: ElfToolContext
     ) async throws -> CommandRun {
-        if command.kind.actsOnScreen {
-            guard isActionModeEnabled() else {
-                return Self.failedRun("\(commandReference) acts on the screen and action mode is off: tell the user, who can turn it on.")
-            }
-            guard !command.kind.needsAccessibility || hasAccessibilityPermission() else {
-                return Self.failedRun("\(commandReference) acts on the screen and elfhub doesn't have Accessibility: tell the user.")
-            }
-        }
         let runStarter = KitRunStarter.elf(name: context.elf.configuration.identity.name)
+        // The runner refuses these too; asked here first because an agent
+        // command never reaches the runner.
+        if let reasonItMayNotStart = reasonARunMayNotStart(command.kind, reference: commandReference, context: context) {
+            return Self.failedRun(reasonItMayNotStart)
+        }
 
         switch command.kind {
         case .chain:
+            if let reasonItCantRun = reasonTheKitCantRunNow(commandReference) {
+                return Self.failedRun(reasonItCantRun)
+            }
             guard !isInsideChain else {
                 return Self.failedRun("\(commandReference) is a chain, and a chain can't run another chain.")
             }
             return try await performChain(command, reference: commandReference, inputs: inputs, activityReport: activityReport, context: context)
 
         case .agent:
+            if let reasonItCantRun = reasonTheKitCantRunNow(commandReference) {
+                return Self.failedRun(reasonItCantRun)
+            }
             // An agent command is a brief for the screen agent. Set before
             // it runs: a stopped or failed run may have done part of its work.
             context.turnEffectLedger.recordKitCommandStarted(commandReference.description)
@@ -251,18 +435,28 @@ struct KitTool: ElfTool {
             case .stopped:
                 return CommandRun(outcome: .stopped, toolOutcome: .failure("\(commandReference) was stopped."))
             case .failed:
+                // A run the runner refused never started: nothing to hand
+                // to the screen agent and nothing in its code to repair.
+                if result.wasRefusedBeforeStarting {
+                    return Self.failedRun(result.summary)
+                }
+                // What the script said is the script's words, not elfhub's.
+                let failureReason = Self.failureReasonForModel(result)
+                // The same summary reaches a background repair, the activity record and the saver, and a page
+                // command's error can quote page text, so they get it with personal numbers hidden too.
+                let summaryForModel = Self.textHidingPersonalNumbersWhileSwitchedOn(result.summary)
                 // A page command whose own code failed is rewritten in the
                 // background too (a screen command is repaired from the
                 // screen agent's steps below). One that couldn't reach its
                 // page — the browser, the extension, the site in front —
                 // has nothing in its code to fix.
                 let repairNote = command.kind == .page && result.isTheCodesFault
-                    ? repairWhileLearning(command, of: kit, reference: commandReference, problem: "it failed: \(result.summary)", activityReport: activityReport, context: context)
+                    ? repairWhileLearning(command, of: kit, reference: commandReference, problem: "it failed: \(summaryForModel)", activityReport: activityReport, context: context)
                     : nil
                 if let screenWork, command.kind.actsOnScreen {
-                    activityReport.addProgressLine("didn't work: \(result.summary)")
+                    activityReport.addProgressLine("didn't work: \(summaryForModel)")
                     activityReport.markHandedToScreenAgent()
-                    var handedOverRun = try await handOverToScreenAgent(command, of: kit, reference: commandReference, inputs: inputs, whyHandedOver: result.summary, context: context)
+                    var handedOverRun = try await handOverToScreenAgent(command, of: kit, reference: commandReference, inputs: inputs, whyHandedOver: failureReason, context: context)
                     // Done by hand: the steps that worked become the
                     // command's next version (Elf-made kits only).
                     if handedOverRun.outcome == .done,
@@ -272,7 +466,8 @@ struct KitTool: ElfTool {
                            command,
                            of: kit,
                            inputsThisTime: inputs,
-                           failureReason: result.summary,
+                           failureReason: summaryForModel,
+                           actingStepsPerformedByScript: result.actingStepsPerformed,
                            recording: screenWork.lastFinishedSubtaskRecording
                        ) {
                         handedOverRun.toolOutcome.resultText += "\n\n" + repair.resultSentence
@@ -282,7 +477,7 @@ struct KitTool: ElfTool {
                     if let repairNote { handedOverRun.toolOutcome.resultText += "\n\n" + repairNote }
                     return handedOverRun
                 }
-                var failedRun = Self.failedRun("\(commandReference) didn't work: \(result.summary)")
+                var failedRun = Self.failedRun("\(commandReference) didn't work: " + failureReason)
                 if let repairNote { failedRun.toolOutcome.resultText += "\n\n" + repairNote }
                 return failedRun
             }
@@ -307,7 +502,6 @@ struct KitTool: ElfTool {
             return Self.failedRun("\(chainReference) has more than \(KitChainStep.maximumStepCount) commands, more than a chain may run.")
         }
         let runStarter = KitRunStarter.elf(name: context.elf.configuration.identity.name)
-        let turnedOffKitSlugs = library.turnedOffKitSlugs()
         var chatNotes: [String] = []
         var stepLines: [String] = []
         var anyStepActedOnScreen = false
@@ -325,15 +519,27 @@ struct KitTool: ElfTool {
             return CommandRun(outcome: outcome, toolOutcome: toolOutcome)
         }
 
+        let noSuchStepReason = "there's no such command here."
         for (stepIndex, chainStep) in chainCommand.chainSteps.enumerated() {
             try Task.checkCancellation()
             let stepReference = chainStep.commandReference
-            guard !turnedOffKitSlugs.contains(stepReference.kitSlug), let (stepKit, stepCommand) = library.command(stepReference) else {
-                return endChain(failingAt: stepIndex, stepReference.description, reason: "there's no such command here.", outcome: .failed)
+            if stepReference.kitSlug != chainReference.kitSlug {
+                guard let (stepKitBeforeCheck, stepCommandBeforeCheck) = commandInUse(stepReference) else {
+                    return endChain(failingAt: stepIndex, stepReference.description, reason: noSuchStepReason, outcome: .failed)
+                }
+                // Asked before the step's kit is checked, so a step that
+                // can't start now never costs a model review of that kit.
+                if let reasonItMayNotStart = reasonARunMayNotStart(stepCommandBeforeCheck.kind, reference: stepReference, context: context) {
+                    return endChain(failingAt: stepIndex, stepReference.description, reason: reasonItMayNotStart, outcome: .failed)
+                }
+                if let refusal = await refusalUntilChecked(stepKitBeforeCheck, checkNotes: &chatNotes) {
+                    return endChain(failingAt: stepIndex, stepReference.description, reason: refusal.resultText, outcome: .failed)
+                }
             }
-            if stepReference.kitSlug != chainReference.kitSlug,
-               let refusal = await refusalUntilChecked(stepKit, checkNotes: &chatNotes) {
-                return endChain(failingAt: stepIndex, stepReference.description, reason: refusal.resultText, outcome: .failed)
+            // Read at each step, after its kit's check: an earlier step may have run long enough for the user to turn
+            // its kit off, and the check may have read newer files than a read before it. The step runs as they are now.
+            guard let (stepKit, stepCommand) = commandInUse(stepReference) else {
+                return endChain(failingAt: stepIndex, stepReference.description, reason: noSuchStepReason, outcome: .failed)
             }
             let stepInputs = chainStep.resolvedInputs(chainInputs: chainInputs, stepInputNames: stepCommand.inputs.map(\.name))
             let missingInputNames = KitCommandRunner.missingInputNames(of: stepCommand, given: stepInputs)
@@ -381,6 +587,12 @@ struct KitTool: ElfTool {
             switch await auditor.check(kitSlug: kit.slug) {
             case let .recorded(auditRecord) where auditRecord.verdict == .passed:
                 checkNotes.append("checked the \(kit.name) kit before its first use: it passed")
+                // The verdict is for the files the check read; a file changed since is unchecked.
+                guard library.trust(forKitSlug: kit.slug).allowsRunning else {
+                    var refusal = ElfToolOutcome.failure("the \(kit.name) kit changed while it was being checked, so its commands can't run yet: try again.")
+                    refusal.chatNotes = checkNotes
+                    return refusal
+                }
                 return nil
             case let .recorded(auditRecord):
                 var refusal = ElfToolOutcome.failure(Self.failedCheckReason(kitName: kit.name, auditRecord: auditRecord))
@@ -418,8 +630,40 @@ struct KitTool: ElfTool {
         return KitRepairWording.repairQueuedSentence(commandReference)
     }
 
+    /// The runner's own rule (action mode, Accessibility) for this Elf with
+    /// this tool's switches, so the tool and the runner refuse alike.
+    private func reasonARunMayNotStart(
+        _ commandKind: KitCommandKind,
+        reference commandReference: KitCommandReference,
+        context: ElfToolContext
+    ) -> String? {
+        KitCommandRunner.reasonARunMayNotStart(
+            commandKind: commandKind,
+            commandReference: commandReference,
+            startedBy: KitRunStarter.elf(name: context.elf.configuration.identity.name),
+            isActionModeEnabled: isActionModeEnabled(),
+            hasAccessibilityPermission: hasAccessibilityPermission()
+        )
+    }
+
+    /// The command and its kit as their files are now, or nil when there's no such command or its kit is turned off
+    /// (a turned-off kit doesn't exist for an Elf). Which kits are off is read now too.
+    private func commandInUse(_ commandReference: KitCommandReference) -> (kit: Kit, command: KitCommand)? {
+        guard !library.turnedOffKitSlugs().contains(commandReference.kitSlug) else { return nil }
+        return library.command(commandReference)
+    }
+
+    /// The runner's trust gate, for the kinds that never reach the runner (an agent command's brief, a chain), asked
+    /// right before one starts: an earlier step of a chain may have changed the kit. Nothing suspends between this
+    /// and the start.
+    private func reasonTheKitCantRunNow(_ commandReference: KitCommandReference) -> String? {
+        KitCommandRunner.reasonItCantRun(trust: library.trust(forKitSlug: commandReference.kitSlug), kitSlug: commandReference.kitSlug)
+    }
+
     static func failedCheckReason(kitName: String, auditRecord: KitAuditRecord) -> String {
-        "the \(kitName) kit didn't pass its check (\(auditRecord.reason)), so its commands can't run. The user can see why in Settings › Kits."
+        "the \(kitName) kit didn't pass its check, so its commands can't run. What the check said: "
+            + KitCommandRunner.fencedCheckReason(auditRecord.reason)
+            + "\nThe user can see why in Settings › Kits."
     }
 
     private static func failedRun(_ reason: String) -> CommandRun {
@@ -446,9 +690,14 @@ struct KitTool: ElfTool {
         )
         let newReport = screenWork.reports.count > reportCountBefore ? screenWork.reports.last : nil
         let didFinish = !handoverOutcome.isFailure && newReport?.ending == .reported && newReport?.status == .done
-        let lead = whyHandedOver.map { "\(commandReference) didn't work (\($0)), so the screen agent did it by hand: " }
-            ?? "\(commandReference) was done by the screen agent: "
+        let lead = whyHandedOver == nil
+            ? "\(commandReference) was done by the screen agent: "
+            : "\(commandReference) didn't work, so the screen agent did it by hand: "
         handoverOutcome.resultText = lead + handoverOutcome.resultText
+        // A fenced reason can't sit inside brackets, so it follows the hand-over's text.
+        if let whyHandedOver {
+            handoverOutcome.resultText += "\n\nWhy the packaged command didn't work — " + whyHandedOver
+        }
         let stoppedByUser = newReport?.ending == .stoppedByUser
         return CommandRun(outcome: didFinish ? .done : (stoppedByUser ? .stopped : .failed), toolOutcome: handoverOutcome)
     }
@@ -458,19 +707,32 @@ struct KitTool: ElfTool {
     /// What the Elf reads of a finished run: the whole result of a page
     /// command or of one that declares outputs (cut at 20,000 characters),
     /// else its last line.
-    static func resultForModel(of command: KitCommand, result: KitCommandResult) -> String {
-        let fullOutput = result.standardOutput.trimmingCharacters(in: .whitespacesAndNewlines)
+    /// Personal numbers are hidden (the screenshot setting) in what the Elf reads;
+    /// `standardOutput` itself stays whole for chains and the completeness count.
+    static func resultForModel(
+        of command: KitCommand,
+        result: KitCommandResult,
+        hidesPersonalNumbers: Bool = ScreenshotSensitiveContentMasker.isEnabled
+    ) -> String {
+        let outputWasCutNote = result.outputWasCut ? "\n… (it printed more than \(ProcessKitScriptLauncher.maximumCapturedBytes / 1024) KB: the middle was left out)" : ""
+        // Masked before the cut and the fence, so "[hidden]" never lands in the fence's own lines.
+        let hidePersonalNumbers: (String) -> String = { text in
+            hidesPersonalNumbers ? SensitiveIdentifierDetector.textHidingPersonalNumbers(text) : text
+        }
+        let fullOutput = hidePersonalNumbers(result.standardOutput.trimmingCharacters(in: .whitespacesAndNewlines))
+        let summary = hidePersonalNumbers(result.summary)
         let returnsData = command.kind == .page || !command.outputs.isEmpty
-        guard returnsData, !fullOutput.isEmpty, fullOutput != result.summary else {
+        guard returnsData, !fullOutput.isEmpty, fullOutput != summary else {
             // When the script printed nothing, the summary is elfhub's own "Done."; otherwise it is the script's last line.
-            return fullOutput.isEmpty ? result.summary : UntrustedContentFence.fenced(result.summary, describedAs: "the command's output")
+            let summaryText = fullOutput.isEmpty ? summary : UntrustedContentFence.fenced(summary, describedAs: "the command's output")
+            return summaryText + outputWasCutNote
         }
         guard fullOutput.count > maximumResultCharactersForModel else {
-            return UntrustedContentFence.fenced(fullOutput, describedAs: "the command's output")
+            return UntrustedContentFence.fenced(fullOutput, describedAs: "the command's output") + outputWasCutNote
         }
-        // The cut note is elfhub's own words, so it stays outside the fence.
+        // The cut notes are elfhub's own words, so they stay outside the fence.
         let fencedOutput = UntrustedContentFence.fenced(String(fullOutput.prefix(maximumResultCharactersForModel)), describedAs: "the command's output")
-        return fencedOutput + "\n… (cut at \(maximumResultCharactersForModel) characters)"
+        return fencedOutput + "\n… (cut at \(maximumResultCharactersForModel) characters)" + outputWasCutNote
     }
 
     static func parsedArguments(_ argumentsJSON: String) -> (command: String, inputs: [String: String], showsPage: Bool) {
@@ -511,11 +773,32 @@ struct KitTool: ElfTool {
         )
     }
 
-    static func commandListing(of kit: Kit) -> String {
-        var listingLines = ["\(kit.slug) — \(kit.description)"]
+    /// What the Elf reads of a failed run: elfhub's own refusal (or a result whose summary is already safe) as it is, anything after a start fenced,
+    /// because the script (or the page's code) wrote it, and elfhub can't tell its words from the script's.
+    /// Personal numbers are hidden (the screenshot setting) before the fence goes on, as in `resultForModel`.
+    static func failureReasonForModel(
+        _ result: KitCommandResult,
+        hidesPersonalNumbers: Bool = ScreenshotSensitiveContentMasker.isEnabled
+    ) -> String {
+        let summary = hidesPersonalNumbers ? SensitiveIdentifierDetector.textHidingPersonalNumbers(result.summary) : result.summary
+        return result.wasRefusedBeforeStarting || result.summaryIsSafeToPassPlain
+            ? summary
+            : UntrustedContentFence.fenced(summary, describedAs: "why the command says it failed")
+    }
+
+    /// Hides personal numbers in `text`, reading the screenshot setting's switch at the moment of the call.
+    static func textHidingPersonalNumbersWhileSwitchedOn(_ text: String) -> String {
+        ScreenshotSensitiveContentMasker.isEnabled ? SensitiveIdentifierDetector.textHidingPersonalNumbers(text) : text
+    }
+
+    /// A kit that hasn't passed its check is listed by slugs only: its author's descriptions
+    /// would reach the Elf as if elfhub wrote them.
+    static func commandListing(of kit: Kit, trust: KitTrust) -> String {
+        let describes = trust.allowsRunning
+        var listingLines = [describes ? "\(kit.slug) — \(kit.description)" : kit.slug]
         for command in kit.commands {
             var commandLine = "- \(kit.slug)/\(command.signatureForIndex)"
-            if !command.description.isEmpty { commandLine += ": " + command.description }
+            if describes, !command.description.isEmpty { commandLine += ": " + command.description }
             listingLines.append(commandLine)
         }
         if kit.commands.isEmpty { listingLines.append("(no commands yet)") }
@@ -527,6 +810,14 @@ struct KitTool: ElfTool {
         return kitSlugs.isEmpty
             ? "there's no kit called \(kitName), and no kits yet."
             : "there's no kit called \(kitName). your kits: \(kitSlugs.joined(separator: ", "))."
+    }
+
+    static func noSuchCommandReason(_ commandText: String, kits: [Kit]) -> String {
+        "there's no command \(commandText). " + availableCommandsSentence(kits: kits)
+    }
+
+    static func missingInputsReason(_ commandReference: KitCommandReference, missingInputNames: [String]) -> String {
+        "\(commandReference) needs \(missingInputNames.joined(separator: ", ")) in inputs."
     }
 
     static func availableCommandsSentence(kits: [Kit]) -> String {
@@ -542,15 +833,15 @@ extension ElfPromptContext {
     nonisolated static let kitsIndexCharacterBudget = 4_000
 
     /// Each kit on a line with its commands, within its budget.
-    /// How Elfs make kits, said whenever the kit tools are offered.
-    nonisolated static let kitMakingHint = "you learn as you work, without being asked (the user turned learning on, so never tell them they have to ask): whenever you do a job that could come back (the same steps, maybe with other values — another file, person or text), save it as a kit command in that same turn, so the next time is one call. hand it to the screen agent with save_as, or once it's done call save_screen_steps with the sub-tasks that did it (several become one command); use save_command for a job done with shell commands. when the user asks for information from a website they use (pending invitations, an order's status, a dashboard's numbers), write a page command that fetches it: inspect_page with the page's address to see how it's built, then save_command with kind page, page set to that address and code that returns the data (a list or object); its first run's result comes back to you, so use it to answer now. skip one-off fragments. when the user says a command's answer was wrong or incomplete, call fix_command: it's repaired in the background after you answer and the user is told, so answer with what you have meanwhile (a command whose own code failed or whose list came back short is repaired without it; one whose page was out of sight while it loaded isn't the code's fault, so never call fix_command for it). say a command was saved or fixed only when save_command said it was saved. never show the user a command's code or selectors unless they ask for it (they can see it in Settings › Kits, View code); say what it does and returns instead. the next time, call the command instead of doing the steps again."
+    /// How Elfs make kits, said only when a tool that saves them is offered.
+    nonisolated static let kitMakingHint = "you learn as you work, without being asked (learning is on, so never tell the user they have to ask): when you do a job that could come back, maybe with other values, save it as a kit command that same turn — hand it to the screen agent with save_as, or call save_screen_steps after; save_command for shell or page code. skip one-offs. say a command was saved only when the tool said so. call fix_command only when the user says a command's answer was wrong. never show the user a command's code or selectors unless they ask (Settings › Kits, View code). next time, call the command."
 
     /// With learning off: commands only when the user asks.
-    nonisolated static let kitMakingOnRequestHint = "save kit commands only when the user asks you to (learning is off in Settings › Kits): hand_to_screen_agent's save_as or save_screen_steps for the screen agent's steps, save_command for shell or page code (inspect_page shows a page's structure). call fix_command when the user says a command's answer was wrong. never show a command's code unless the user asks (Settings › Kits has View code). call an existing command instead of doing its steps again."
+    nonisolated static let kitMakingOnRequestHint = "save kit commands only when the user asks you to (learning is off in Settings › Kits): hand_to_screen_agent's save_as or save_screen_steps for the screen agent's steps, save_command for shell or page code. call fix_command only when the user says a command's answer was wrong. never show a command's code or selectors unless the user asks (Settings › Kits has View code). call an existing command instead of doing its steps again."
 
     nonisolated var kitsSection: String? {
         let kitsWithCommands = kits.filter { !$0.commands.isEmpty }
-        guard !kitsWithCommands.isEmpty || offersKitTools else { return nil }
+        guard !kitsWithCommands.isEmpty || offersKitSavingTools else { return nil }
         var sectionLines = [
             kitsWithCommands.isEmpty
                 ? "your kits — packaged commands shared by every Elf. there are none yet."
@@ -570,7 +861,7 @@ extension ElfPromptContext {
             sectionLines.append(indexLine)
             remainingIndexCharacterBudget -= indexLine.count
         }
-        if offersKitTools { sectionLines.append(learnsKitCommandsAutomatically ? Self.kitMakingHint : Self.kitMakingOnRequestHint) }
+        if offersKitSavingTools { sectionLines.append(learnsKitCommandsAutomatically ? Self.kitMakingHint : Self.kitMakingOnRequestHint) }
         return sectionLines.joined(separator: "\n")
     }
 }

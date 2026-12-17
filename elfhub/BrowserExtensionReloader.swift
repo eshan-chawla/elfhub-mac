@@ -2,14 +2,15 @@
 //  BrowserExtensionReloader.swift
 //  elfhub
 //
-//  The Reload button in Settings › Browser extension: elfhub writes the
-//  extension's files again, then reloads the extension in each browser it's
-//  connected from, so a new version takes effect without a trip to the
-//  browser's extensions page. An extension from 1.6.0 on is asked to reload
-//  itself ("reload" over the bridge); an older one is reloaded with the
-//  Chrome kit's reload-extension command (Chrome's own Reload button on its
-//  extensions page), in browsers that use Chrome's page. Either way it
-//  waits until the extension connects again with the version elfhub ships.
+//  The Reload button in Settings › Tools & capabilities › Browser
+//  extension: elfhub writes the extension's files again, then reloads the
+//  extension in each browser it's connected from, so a new version takes
+//  effect without a trip to the browser's extensions page. An extension
+//  from 1.6.0 on is asked to reload itself ("reload" over the bridge); an
+//  older one is reloaded with the Chrome kit's reload-extension command
+//  (Chrome's own Reload button on its extensions page), in browsers that
+//  use Chrome's page. Either way it waits until the extension connects
+//  again with the version elfhub ships.
 //
 
 import Foundation
@@ -21,12 +22,19 @@ struct BrowserExtensionReloader {
     static let reconnectWaitInSeconds = 15.0
 
     let bridge: BrowserExtensionBridge
+    /// Writes the extension's files to disk again, so a reload loads the version this app embeds.
+    let writeExtensionFiles: () throws -> Void
     /// Runs a built-in kit command for the user's press.
     let runKitCommand: (KitCommandReference, [String: String]) async -> KitCommandResult
     let embeddedExtensionVersion: String
 
     /// How it went, in a sentence for Settings.
     func reloadEverywhere() async -> String {
+        do {
+            try writeExtensionFiles()
+        } catch {
+            return "Couldn't update the extension's files, so it wasn't reloaded: \(error.localizedDescription)"
+        }
         let connectionsByBrowser = Dictionary(grouping: bridge.connections, by: \.browserBundleIdentifier)
         guard !connectionsByBrowser.isEmpty else {
             return "elfhub's extension isn't connected in any browser, so there's nothing to reload. Use Set up for me or Install by hand."

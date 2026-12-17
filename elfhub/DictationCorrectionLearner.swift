@@ -12,7 +12,9 @@
 //
 //  Never watched: elfhub's own window, password fields, privacy-blocked
 //  apps, private websites, a field over 10,240 characters, or anything
-//  while the screen is locked. A new take ends the watch.
+//  while the screen is locked. Only the field the words went into is read,
+//  never whatever is focused later. A new take, a push-to-talk press or a
+//  screen run ends the watch.
 //
 //  Which words count is ported from OpenWhispr's correctionLearner.js
 //  (MIT; see NOTICE): find the part of the field that holds the take,
@@ -247,6 +249,38 @@ nonisolated struct DictationCorrectionWatch: Equatable {
     }
 }
 
+/// The reads the correction watch makes, on the one field it was given:
+/// Accessibility in the app (`live`), a fake in tests, so tests never call
+/// live Accessibility or wait out real polls. Nothing here looks up the
+/// focused field: the watch never reads a field it wasn't handed.
+struct DictationCorrectionFieldAccess {
+    var frontmostProcessIdentifier: () -> pid_t?
+    /// What is known of the field, judged again before it is read.
+    var readElementFacts: (_ elementReference: AccessibilityElementReference) async -> AccessibilityElementFacts?
+    /// The field's text; nil when it can't be read (gone, a password field, too long).
+    var readFieldText: (_ elementReference: AccessibilityElementReference, _ maximumCharacterCount: Int) async -> String?
+    var isScreenUnavailable: () -> Bool
+    /// Returns after one poll interval; returns at once when the watch is cancelled.
+    var waitForNextPoll: () async -> Void
+
+    @MainActor
+    static var live: DictationCorrectionFieldAccess {
+        DictationCorrectionFieldAccess(
+            frontmostProcessIdentifier: { NSWorkspace.shared.frontmostApplication?.processIdentifier },
+            readElementFacts: { elementReference in
+                await AccessibilityElementLocator.elementFacts(of: elementReference)
+            },
+            readFieldText: { elementReference, maximumCharacterCount in
+                await AccessibilityElementLocator.fieldText(of: elementReference, maximumCharacterCount: maximumCharacterCount)
+            },
+            isScreenUnavailable: { ComputerUseWakeGuards.forThisProcess().currentSessionUnavailability() != nil },
+            waitForNextPoll: {
+                try? await Task.sleep(nanoseconds: UInt64(DictationCorrectionWatch.pollSeconds * 1_000_000_000))
+            }
+        )
+    }
+}
+
 /// Reads the field a take went into, for 30 seconds, and learns the words
 /// the user fixed there.
 @MainActor
@@ -254,18 +288,36 @@ final class DictationCorrectionWatcher {
     /// Told the words just added to Words to recognize.
     var onWordsLearned: ([String]) -> Void = { _ in }
 
+    private let fieldAccess: DictationCorrectionFieldAccess
     private var watchTask: Task<Void, Never>?
 
-    func startWatching(insertedText: String, target: DictationTarget) {
+    /// Nil: the live field access (tests pass a fake's).
+    init(fieldAccess: DictationCorrectionFieldAccess? = nil) {
+        self.fieldAccess = fieldAccess ?? .live
+    }
+
+    /// A watch was started and hasn't been stopped.
+    var isWatching: Bool { watchTask != nil }
+
+    /// Watches `typedElementReference`: the element the words went into,
+    /// kept at insert time. With none there is no watch, and never one of
+    /// whatever field is focused later (the user may have tabbed on).
+    func startWatching(
+        insertedText: String,
+        target: DictationTarget,
+        typedElementReference: AccessibilityElementReference?
+    ) {
         stopWatching()
         let originalText = insertedText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !originalText.isEmpty, !target.isElfhubItself else { return }
-        if let bundleIdentifier = target.bundleIdentifier,
-           ScreenCapturePrivacyBlocklist.shared.isBlocked(bundleIdentifier: bundleIdentifier) {
-            return
-        }
+        guard let typedElementReference, !originalText.isEmpty, !target.isElfhubItself else { return }
+        // Never a privacy-blocked app (owning the field or in front) or a
+        // private website.
+        guard DictationPrivacyGate.mayReadField(
+            focusedElementFacts: target.focusedTextFieldContext?.elementFacts,
+            frontmostBundleIdentifier: target.bundleIdentifier
+        ) else { return }
         watchTask = Task { @MainActor [weak self] in
-            await self?.watch(originalText: originalText, target: target)
+            await self?.watch(originalText: originalText, target: target, typedElementReference: typedElementReference)
         }
     }
 
@@ -274,25 +326,32 @@ final class DictationCorrectionWatcher {
         watchTask = nil
     }
 
-    private func watch(originalText: String, target: DictationTarget) async {
-        try? await Task.sleep(nanoseconds: UInt64(DictationCorrectionWatch.pollSeconds * 1_000_000_000))
+    /// Returns when the running watch has ended. Tests await it.
+    func waitUntilWatchEnds() async {
+        await watchTask?.value
+    }
+
+    private func watch(
+        originalText: String,
+        target: DictationTarget,
+        typedElementReference: AccessibilityElementReference
+    ) async {
+        await fieldAccess.waitForNextPoll()
         guard !Task.isCancelled,
-              NSWorkspace.shared.frontmostApplication?.processIdentifier == target.processIdentifier,
-              let reading = await AccessibilityElementLocator.liveTypingFieldReading(
-                  comparedWith: nil,
-                  maximumCharactersBeforeCaret: 0
-              ),
-              !reading.elementFacts.isSecureTextField,
-              await !Self.isOnAPrivateWebsite(reading.elementFacts) else { return }
+              fieldAccess.frontmostProcessIdentifier() == target.processIdentifier,
+              let typedElementFacts = await fieldAccess.readElementFacts(typedElementReference),
+              !typedElementFacts.isSecureTextField,
+              // The typed field, judged again (the target app is in front).
+              DictationPrivacyGate.mayReadField(
+                  focusedElementFacts: typedElementFacts,
+                  frontmostBundleIdentifier: target.bundleIdentifier
+              ) else { return }
 
         var correctionWatch = DictationCorrectionWatch(startDate: Date())
         while !Task.isCancelled {
-            let fieldText = ComputerUseWakeGuards.forThisProcess().currentSessionUnavailability() == nil
-                ? await AccessibilityElementLocator.fieldText(
-                    of: reading.elementReference,
-                    maximumCharacterCount: DictationCorrectionWatch.maximumFieldCharacterCount
-                )
-                : nil
+            let fieldText = fieldAccess.isScreenUnavailable()
+                ? nil
+                : await fieldAccess.readFieldText(typedElementReference, DictationCorrectionWatch.maximumFieldCharacterCount)
             guard !Task.isCancelled else { return }
             switch correctionWatch.step(fieldText: fieldText, at: Date()) {
             case .keepWatching:
@@ -305,7 +364,7 @@ final class DictationCorrectionWatcher {
             case .stop:
                 return
             }
-            try? await Task.sleep(nanoseconds: UInt64(DictationCorrectionWatch.pollSeconds * 1_000_000_000))
+            await fieldAccess.waitForNextPoll()
         }
     }
 
@@ -321,11 +380,5 @@ final class DictationCorrectionWatcher {
         guard !addedWords.isEmpty else { return }
         print("🎙️ Learn from my corrections: added \(addedWords.count) word(s) to Words to recognize")
         onWordsLearned(addedWords)
-    }
-
-    private static func isOnAPrivateWebsite(_ elementFacts: AccessibilityElementFacts) async -> Bool {
-        if PrivateWebsiteList.shared.isPrivate(host: elementFacts.webPageHost) { return true }
-        guard elementFacts.isInsideWebContent, elementFacts.webPageHost == nil else { return false }
-        return await PrivateWebsiteList.isFrontmostBrowserShowingPrivateWebsite()
     }
 }

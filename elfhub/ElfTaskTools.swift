@@ -147,6 +147,8 @@ private struct ListTasksTool: MainElfOnlyTool {
     func run(argumentsJSON: String, context: ElfToolContext) async throws -> ElfToolOutcome {
         let listedTasks = scheduler.tasks.filter { !$0.status.isFinished } + scheduler.tasks.filter(\.status.isFinished).suffix(10)
         guard !listedTasks.isEmpty else { return ElfToolOutcome(resultText: "no tasks.") }
+        // A task's summary, question and failure are an elf's words, which may carry what it read.
+        context.influencedBy.insert(.file)
         return ElfToolOutcome(resultText: listedTasks.map { ElfTaskTools.summaryLine(for: $0, elfManager: elfManager) }.joined(separator: "\n"))
     }
 }
@@ -174,6 +176,8 @@ private struct CheckTaskTool: MainElfOnlyTool {
         if let filePaths = checkedTask.result?.filePaths, !filePaths.isEmpty {
             detailLines.append("files: " + filePaths.joined(separator: ", "))
         }
+        // A task's notes, question, summary and failure are an elf's words, which may carry what it read.
+        context.influencedBy.insert(.file)
         return ElfToolOutcome(resultText: detailLines.joined(separator: "\n"))
     }
 }

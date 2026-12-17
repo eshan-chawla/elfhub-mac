@@ -12,6 +12,7 @@
 //
 
 import Foundation
+import Network
 
 nonisolated struct ElfScheduleWatch: Codable, Equatable, Sendable {
     enum Target: Codable, Equatable, Sendable {
@@ -35,6 +36,11 @@ nonisolated struct ElfScheduleWatchState: Codable, Equatable, Sendable {
     var pendingToken: String?
     var pendingText: String?
     var pendingTaskIdentifier: UUID?
+    var consecutiveOfflineReadCount: Int?
+    var offlineRetryNotBefore: Date?
+    /// Checks in a row that failed (an offline read being retried doesn't count). The first one of a streak
+    /// notifies; a good check clears the streak.
+    var consecutiveFailedCheckCount: Int?
 }
 
 nonisolated enum ElfScheduleWatchProblem: Error, Equatable, Sendable {
@@ -44,6 +50,8 @@ nonisolated enum ElfScheduleWatchProblem: Error, Equatable, Sendable {
     case privateAddress
     case webIsOff
     case fetchFailed(String)
+    /// The Mac was offline (or lost its connection) while the page was read.
+    case offline(String)
 
     var modelText: String {
         switch self {
@@ -52,7 +60,7 @@ nonisolated enum ElfScheduleWatchProblem: Error, Equatable, Sendable {
         case .notGivenByTheUser: "you can only watch a page whose address the user gave you in this message."
         case .privateAddress: "that address is on the user's own Mac or network, which Elfs never open."
         case .webIsOff: "the web is switched off for you, so you can't watch a page."
-        case .fetchFailed(let reason): reason
+        case .fetchFailed(let reason), .offline(let reason): reason
         }
     }
 }
@@ -116,6 +124,35 @@ nonisolated struct ElfScheduleWatchReading: Equatable, Sendable {
     let text: String
 }
 
+/// The Mac's current network path, watched for as long as the app runs, so a
+/// failed read can ask whether it failed offline. Used only by the app; tests
+/// give the reader a fake check.
+nonisolated final class ElfNetworkPathStatus: @unchecked Sendable {
+    private let pathMonitor: NWPathMonitor?
+    private let lock = NSLock()
+    /// Satisfied until the monitor says otherwise, so a read is never called offline before the first update.
+    private var pathIsSatisfied = true
+
+    /// The unit-test host passes false: no real monitor starts there, and the path always answers "satisfied".
+    init(startsMonitoring: Bool = true) {
+        guard startsMonitoring else {
+            pathMonitor = nil
+            return
+        }
+        let pathMonitor = NWPathMonitor()
+        self.pathMonitor = pathMonitor
+        pathMonitor.pathUpdateHandler = { [weak self] networkPath in
+            guard let self else { return }
+            self.lock.withLock { self.pathIsSatisfied = networkPath.status == .satisfied }
+        }
+        pathMonitor.start(queue: DispatchQueue(label: "elfhub.schedule-network-path"))
+    }
+
+    deinit { pathMonitor?.cancel() }
+
+    var isSatisfied: Bool { lock.withLock { pathIsSatisfied } }
+}
+
 @MainActor
 struct ElfScheduleWatchReader {
     /// Kept text is cut here, after redaction.
@@ -124,6 +161,7 @@ struct ElfScheduleWatchReader {
     nonisolated static let redactedTextCharacterCount = 40_000
 
     let pageFetcher: ElfWebPageFetcher
+    var isNetworkPathSatisfied: () -> Bool = { true }
 
     nonisolated static func isReadableRegularFile(at fileURL: URL) -> Bool {
         guard let fileAttributes = try? FileManager.default.attributesOfItem(atPath: fileURL.path),
@@ -185,9 +223,19 @@ struct ElfScheduleWatchReader {
         } catch let readError as ElfWebPageReadError {
             return .failure(.fetchFailed(readError.message))
         } catch {
-            return .failure(.fetchFailed("couldn't open \(pageURL.absoluteString): \(error.localizedDescription)"))
+            let failureText = "couldn't open \(pageURL.absoluteString): \(error.localizedDescription)"
+            // The live fetcher's host lookup fails with a code that also means "refused", so the path decides first.
+            if !isNetworkPathSatisfied() || (error as? URLError).map({ Self.offlineURLErrorCodes.contains($0.code) }) == true {
+                return .failure(.offline(failureText))
+            }
+            return .failure(.fetchFailed(failureText))
         }
     }
+
+    /// The errors a page read gives when the Mac has no network, as opposed to a page that is gone or refuses.
+    nonisolated private static let offlineURLErrorCodes: Set<URLError.Code> = [
+        .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed, .internationalRoamingOff, .dnsLookupFailed,
+    ]
 
     /// Redacted first, so a key never reaches disk, then cut. Only the start
     /// is redacted (twice what is kept): redaction slows down with the square

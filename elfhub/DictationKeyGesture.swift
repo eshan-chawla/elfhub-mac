@@ -11,7 +11,8 @@
 //     the next press finishes; a longer hold works like hold to talk.
 //   - Another key pressed while the Dictate key is held (fn + arrow, fn + E)
 //     means the user wanted a shortcut, not dictation: the take is thrown
-//     away. Esc throws a take away too.
+//     away, as does a mouse press or scroll (Option-drag). Esc throws a take
+//     away too.
 //   - A take is finished after 10 minutes at most.
 //
 
@@ -23,6 +24,9 @@ struct DictationKeyGesture: Equatable {
         case released
         /// Another key went down while the Dictate key was held.
         case otherKeyPressedWhileHeld
+        /// A mouse button went down or the wheel scrolled while the Dictate
+        /// key was held (Option-drag in Finder): the key was part of that.
+        case mouseOrScrollWhileHeld
         case escapePressed
     }
 
@@ -47,7 +51,9 @@ struct DictationKeyGesture: Equatable {
 
     /// Shorter presses are a slip (hold to talk) or a tap (tap mode).
     static let shortestHoldSeconds: TimeInterval = 0.3
-    static let longestTakeSeconds: TimeInterval = 600
+    /// Under the 600 s recording cap (`TakeRecording`), so the take's own
+    /// end comes before its recording is let go.
+    static let longestTakeSeconds: TimeInterval = 595
 
     private(set) var phase: Phase = .idle
 
@@ -88,7 +94,7 @@ struct DictationKeyGesture: Equatable {
                 return .none
             }
 
-        case (.keyHeld, .otherKeyPressedWhileHeld), (.keyHeld, .escapePressed), (.handsFree, .escapePressed):
+        case (.keyHeld, .otherKeyPressedWhileHeld), (.keyHeld, .mouseOrScrollWhileHeld), (.keyHeld, .escapePressed), (.handsFree, .escapePressed):
             phase = .idle
             return .discardTake
 

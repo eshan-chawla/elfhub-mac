@@ -339,6 +339,22 @@ nonisolated enum BrowserExtensionSetupStatus: Equatable {
     }
 }
 
+/// The words the Settings row and onboarding's Browser step use to say what
+/// the extension does, kept in one place so the two can't drift apart.
+nonisolated enum BrowserExtensionDescriptions {
+    static let settingsRow = "Lets your Elf read the page in your browser straight from the page itself — faster and more complete than reading the screen. Clicks still ask as usual. Kits you add can also run their page commands on their own sites, in tabs the extension opens and closes."
+
+    static let onboardingStep = "Add elfhub's extension to your browsers so your Elf reads web pages straight from the page — faster and more complete than reading the screen. Clicks still ask you first. Kits you add can also run their page commands on their own sites."
+
+    static let automaticSetupNote = "Set up for me lets elfhub load it for you in a few seconds (Chrome, Brave, Vivaldi): it turns on Developer mode and the extension's “Allow User Scripts” switch, which kits' page commands need. Or install it by hand: elfhub opens the browser on its extensions page and copies the folder's path for you to paste. You can do this later in Settings › Tools & capabilities."
+
+    static let noBrowserFound = "elfhub didn't find a browser it can add the extension to on this Mac. Open your browser once, then press Show folder again."
+
+    static func automaticSetupHelp(browserName: String) -> String {
+        "elfhub opens \(browserName), turns on Developer mode, loads the extension and turns on its “Allow User Scripts” switch. Takes a few seconds; don't type meanwhile."
+    }
+}
+
 /// The Install list's state (onboarding's Browser step and the Settings
 /// row) and what its buttons do, apart from the views so it can be tested
 /// with a throwaway home folder.
@@ -350,12 +366,16 @@ struct BrowserExtensionSettingsRowState {
     /// The browser Install was last pressed for: its loading steps show
     /// until it connects.
     var browserWaitingToLoad: ChromiumBrowserList.KnownBrowser?
+    /// Set by Remove: elfhub can delete its own files and close the
+    /// connections, but only the user can remove the extension from the browser.
+    var removedNote: String?
 
     /// Install (with the browser) or Show folder (without): writes
     /// everything; returns whether it worked, so the view opens the browser
     /// and shows the folder only then.
     mutating func setUp(using browserExtensionSetup: BrowserExtensionSetup, chosenBrowser: ChromiumBrowserList.KnownBrowser? = nil) -> Bool {
         var didSetUp = false
+        removedNote = nil
         do {
             let browsersSetUp = try browserExtensionSetup.setUp(chosenBrowser: chosenBrowser)
             foundNoBrowserToSetUp = browsersSetUp.isEmpty
@@ -371,10 +391,14 @@ struct BrowserExtensionSettingsRowState {
         return didSetUp
     }
 
-    mutating func remove(using browserExtensionSetup: BrowserExtensionSetup) {
+    mutating func remove(using browserExtensionSetup: BrowserExtensionSetup, closingConnections closeConnections: () -> Void) {
         do {
             try browserExtensionSetup.remove()
             setupFailureText = nil
+            // The browser still has the extension loaded, so "Connected" would stay until it is closed here.
+            // Only after every file is gone: a partial removal leaves manifests, and the extension would reconnect.
+            closeConnections()
+            removedNote = "Removed from elfhub. Also remove elfhub on your browser's extensions page: only you can do that."
         } catch {
             setupFailureText = "Couldn't remove the extension's files: \(error.localizedDescription)"
         }

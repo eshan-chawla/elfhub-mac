@@ -28,7 +28,7 @@ import Foundation
 @MainActor
 final class KitRunStopSignal {
     private(set) var isStopRequested = false
-    private var stopHandlers: [() -> Void] = []
+    private var stopHandlers: [(registrationIdentifier: UUID, stopHandler: () -> Void)] = []
 
     /// Nonisolated so it can be a default argument.
     nonisolated init() {}
@@ -38,16 +38,25 @@ final class KitRunStopSignal {
         isStopRequested = true
         let handlersToRun = stopHandlers
         stopHandlers.removeAll()
-        handlersToRun.forEach { $0() }
+        handlersToRun.forEach { $0.stopHandler() }
     }
 
-    /// Runs `stopHandler` on Stop (at once when already stopped).
-    func onStop(_ stopHandler: @escaping () -> Void) {
+    /// Runs `stopHandler` on Stop (at once when already stopped). A wait
+    /// that can end before Stop takes it back with the returned id
+    /// (`removeStopHandler`), so it doesn't outlive that wait.
+    @discardableResult
+    func onStop(_ stopHandler: @escaping () -> Void) -> UUID {
+        let registrationIdentifier = UUID()
         if isStopRequested {
             stopHandler()
         } else {
-            stopHandlers.append(stopHandler)
+            stopHandlers.append((registrationIdentifier: registrationIdentifier, stopHandler: stopHandler))
         }
+        return registrationIdentifier
+    }
+
+    func removeStopHandler(_ registrationIdentifier: UUID) {
+        stopHandlers.removeAll { $0.registrationIdentifier == registrationIdentifier }
     }
 }
 
@@ -62,6 +71,9 @@ final class KitActSession {
     private let currentDate: () -> Date
 
     var performedStepCount = 0
+    /// Steps of this run that worked and act: open-url, click, hover, drag, keys, type. Not open-app, which the writer
+    /// puts back for the apps the hand steps act in.
+    var performedActingStepCount = 0
     /// Why the latest step that failed wasn't done: the run's reason when
     /// the script then gives up.
     var lastStepFailure: String?
@@ -70,6 +82,9 @@ final class KitActSession {
     /// goes back there at the end (unless the user moved it since).
     private(set) var pointerLocationBeforeFirstClick: CGPoint?
     private var hasRememberedPointer = false
+    /// Set when the run is over (its script ended, or elfhub stopped
+    /// listening), so a step still in flight doesn't act after it.
+    private(set) var hasEnded = false
 
     init(
         token: String,
@@ -87,11 +102,16 @@ final class KitActSession {
         self.currentDate = currentDate
     }
 
-    /// Why no further step may run, or nil.
+    /// Why no further step (or typed character) may run, or nil.
     func reasonItCantGoOn() -> String? {
+        if hasEnded { return "that kit command isn't running any more." }
         if stopSignal.isStopRequested { return "stopped." }
         if currentDate() >= deadline { return "the command ran out of time." }
         return nil
+    }
+
+    func markEnded() {
+        hasEnded = true
     }
 
     func secondsLeft() -> Double {
@@ -248,6 +268,7 @@ final class KitActServer: KitActSessionRegistering {
         socketServerGeneration += 1
         isListening = false
         for session in sessionsByToken.values {
+            session.markEnded()
             session.stopSignal.stop()
         }
         sessionsByToken.removeAll()
@@ -285,6 +306,10 @@ final class KitActServer: KitActSessionRegistering {
 
     func endSession(token: String) -> KitActSession? {
         guard let endedSession = sessionsByToken.removeValue(forKey: token) else { return nil }
+        // Before the pointer goes back: a step still running (typing, or
+        // waiting for a page to settle) is refused at its next check, so it
+        // can't act, or move the pointer, after the run is reported over.
+        endedSession.markEnded()
         if let pointerLocationBeforeFirstClick = endedSession.pointerLocationBeforeFirstClick {
             ScreenActionSynthesizer.restorePointerIfUntouched(to: pointerLocationBeforeFirstClick)
         }

@@ -376,8 +376,28 @@ final class KeychainServiceAccountSecretStorage: ServiceAccountSecretStorage {
     }
 }
 
+/// Why the Keychain refused a key: it is locked, or elfhub is denied access.
+/// The messages name no key, and no part of one.
+enum ServiceAccountStoreError: Error, Equatable, LocalizedError {
+    case keychainWriteFailed
+    case keychainDeleteFailed
+
+    var errorDescription: String? {
+        switch self {
+        case .keychainWriteFailed:
+            return "Couldn't save the key to your Keychain. Unlock it or check Keychain Access, then try again."
+        case .keychainDeleteFailed:
+            return "Couldn't remove the key from your Keychain, so the account is still here. Try again."
+        }
+    }
+}
+
 final class InMemoryServiceAccountSecretStorage: ServiceAccountSecretStorage {
     private(set) var secretsByKeychainAccountName: [String: String] = [:]
+    /// Tests set these to act as a locked Keychain: a refused write or
+    /// delete returns false and changes nothing, as the real one does.
+    var refusesAllWrites = false
+    var refusedKeychainAccountNames: Set<String> = []
 
     init(secretsByKeychainAccountName: [String: String] = [:]) {
         self.secretsByKeychainAccountName = secretsByKeychainAccountName
@@ -389,6 +409,9 @@ final class InMemoryServiceAccountSecretStorage: ServiceAccountSecretStorage {
 
     @discardableResult
     func setSecret(_ secret: String?, forKeychainAccount keychainAccountName: String) -> Bool {
+        if refusesAllWrites || refusedKeychainAccountNames.contains(keychainAccountName) {
+            return false
+        }
         if let secret, !secret.isEmpty {
             secretsByKeychainAccountName[keychainAccountName] = secret
         } else {
@@ -456,9 +479,10 @@ final class ServiceAccountStore: ObservableObject {
     }
 
     /// Saves a key as an account. The same key already saved for that
-    /// service is reused rather than saved twice.
+    /// service is reused rather than saved twice. Throws, leaving the
+    /// accounts as they were, when the Keychain refuses the key.
     @discardableResult
-    func addAccount(kind: ServiceAccountKind, key: String, name: String? = nil) -> ServiceAccount {
+    func addAccount(kind: ServiceAccountKind, key: String, name: String? = nil) throws -> ServiceAccount {
         let trimmedKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
         if let existingAccount = accounts(of: kind).first(where: { self.key(for: $0) == trimmedKey }) {
             return existingAccount
@@ -468,7 +492,11 @@ final class ServiceAccountStore: ObservableObject {
             kind: kind,
             name: trimmedName.isEmpty ? ServiceAccountResolver.newAccountName(for: kind, existingAccounts: accounts) : trimmedName
         )
-        secretStorage.setSecret(trimmedKey, forKeychainAccount: newAccount.keychainAccountName)
+        // The account is recorded only once its key is in the Keychain, so a
+        // refused write never leaves an account with no key.
+        guard secretStorage.setSecret(trimmedKey, forKeychainAccount: newAccount.keychainAccountName) else {
+            throw ServiceAccountStoreError.keychainWriteFailed
+        }
         accounts.append(newAccount)
         persistAccounts()
         return newAccount
@@ -482,13 +510,27 @@ final class ServiceAccountStore: ObservableObject {
     }
 
     /// A new key for an account: everything using it switches at once, and
-    /// the older builds' copies are updated too.
-    func replaceKey(ofAccountWithIdentifier accountIdentifier: UUID, with newKey: String) {
+    /// the older builds' copies are updated too. If the Keychain refuses any
+    /// copy, the copies already written get their old key back and this
+    /// throws, so one key is in use everywhere or nowhere changed. If the
+    /// Keychain also refuses to put a copy's old key back, that copy keeps the
+    /// new key (the account then uses the new key, which the user still has in
+    /// the field), and the views read the stored key again either way.
+    func replaceKey(ofAccountWithIdentifier accountIdentifier: UUID, with newKey: String) throws {
         let trimmedKey = newKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedKey.isEmpty, let account = account(withIdentifier: accountIdentifier) else { return }
-        secretStorage.setSecret(trimmedKey, forKeychainAccount: account.keychainAccountName)
-        for legacyKeychainAccountName in account.legacyKeychainAccountNames {
-            secretStorage.setSecret(trimmedKey, forKeychainAccount: legacyKeychainAccountName)
+        let keychainAccountNames = [account.keychainAccountName] + account.legacyKeychainAccountNames
+        var oldKeyByWrittenKeychainAccountName: [String: String?] = [:]
+        for keychainAccountName in keychainAccountNames {
+            let oldKey = secretStorage.secret(forKeychainAccount: keychainAccountName)
+            guard secretStorage.setSecret(trimmedKey, forKeychainAccount: keychainAccountName) else {
+                for (writtenKeychainAccountName, oldKeyToRestore) in oldKeyByWrittenKeychainAccountName {
+                    secretStorage.setSecret(oldKeyToRestore, forKeychainAccount: writtenKeychainAccountName)
+                }
+                objectWillChange.send()
+                throw ServiceAccountStoreError.keychainWriteFailed
+            }
+            oldKeyByWrittenKeychainAccountName[keychainAccountName] = oldKey
         }
         objectWillChange.send()
     }
@@ -496,11 +538,15 @@ final class ServiceAccountStore: ObservableObject {
     /// Deletes the account and its key (with the older builds' copies).
     /// Uses that picked it fall to another account of the service, or show
     /// that they need a key.
-    func removeAccount(withIdentifier accountIdentifier: UUID) {
+    /// Throws, keeping the account, when the Keychain refuses a delete. The
+    /// older builds' copies go first and the account's own key last, so a
+    /// refusal part-way leaves the account with the key it still uses.
+    func removeAccount(withIdentifier accountIdentifier: UUID) throws {
         guard let account = account(withIdentifier: accountIdentifier) else { return }
-        secretStorage.setSecret(nil, forKeychainAccount: account.keychainAccountName)
-        for legacyKeychainAccountName in account.legacyKeychainAccountNames {
-            secretStorage.setSecret(nil, forKeychainAccount: legacyKeychainAccountName)
+        for keychainAccountName in account.legacyKeychainAccountNames + [account.keychainAccountName] {
+            guard secretStorage.setSecret(nil, forKeychainAccount: keychainAccountName) else {
+                throw ServiceAccountStoreError.keychainDeleteFailed
+            }
         }
         accounts.removeAll { $0.id == accountIdentifier }
         persistAccounts()
@@ -556,7 +602,24 @@ final class ServiceAccountStore: ObservableObject {
 
     func account(forLanguageModel configuration: ProviderConfiguration) -> ServiceAccount? {
         guard let kind = ServiceAccountKind.forLanguageModel(configuration) else { return nil }
+        // A model migrated from 0.1.0 has no saved account until its mapping is stored (a launch where one stored model did not
+        // decode, or a quit before the save, leaves it unset). Its own old key's account is then the one made from that key, so a
+        // second model on the same service does not take the first model's key. Only an account of the same service counts.
+        if configuration.accountIdentifier == nil {
+            let legacyKeychainAccountName = KeychainSecretStore.account(forProviderID: configuration.id)
+            let accountMadeFromOwnOldKey = accounts(of: kind).first {
+                $0.legacyKeychainAccountNames.contains(legacyKeychainAccountName)
+            }
+            if let accountMadeFromOwnOldKey {
+                return accountMadeFromOwnOldKey
+            }
+        }
         return resolvedAccount(for: kind, chosenAccountIdentifier: configuration.accountIdentifier)
+    }
+
+    /// The account the model editor's key picker shows: the one requests use, so an unmapped migrated model shows its own key.
+    func accountIdentifierShown(forLanguageModel configuration: ProviderConfiguration) -> UUID? {
+        account(forLanguageModel: configuration)?.id ?? configuration.accountIdentifier
     }
 
     func key(forLanguageModel configuration: ProviderConfiguration) -> String? {
@@ -571,10 +634,19 @@ final class ServiceAccountStore: ObservableObject {
         for configuration in languageModelConfigurations where self.account(forLanguageModel: configuration)?.id == account.id {
             usageNames.append(configuration.model.isEmpty ? configuration.displayName : configuration.model)
         }
-        for slot in ServiceAccountSlot.allCases where isSetUp(slot) && self.account(for: slot)?.id == account.id {
+        for slot in ServiceAccountSlot.allCases where isInUse(slot) && self.account(for: slot)?.id == account.id {
             if !usageNames.contains(slot.usageName) { usageNames.append(slot.usageName) }
         }
         return usageNames
+    }
+
+    /// A web-search key is never "set up" by a row (the key resolves without one), so it is in use exactly when its search is the
+    /// selected one; every other use is in use once it was set up.
+    private func isInUse(_ slot: ServiceAccountSlot) -> Bool {
+        if case let .webSearch(preset) = slot {
+            return WebSearchSettings.selectedPreset(in: userDefaults) == preset
+        }
+        return isSetUp(slot)
     }
 
     // MARK: Importing keys saved before accounts
@@ -602,7 +674,9 @@ final class ServiceAccountStore: ObservableObject {
                     kind: legacyKeyItem.kind,
                     name: ServiceAccountResolver.newAccountName(for: legacyKeyItem.kind, existingAccounts: accounts)
                 )
-                secretStorage.setSecret(trimmedKey, forKeychainAccount: newAccount.keychainAccountName)
+                // A refused write skips this item without recording its old
+                // name, so the next launch tries it again.
+                guard secretStorage.setSecret(trimmedKey, forKeychainAccount: newAccount.keychainAccountName) else { continue }
                 accounts.append(newAccount)
                 accountIndex = accounts.count - 1
             }
@@ -709,44 +783,128 @@ enum ServiceAccountKeyCheck {
             || kind.provider == .assemblyAI
     }
 
-    /// Asks the service something small with the key; the answer in words.
-    static func check(kind: ServiceAccountKind, key: String) async -> String {
-        guard !CompanionManager.isRunningUnitTests else { return "Not checked in tests." }
-        if let presetIdentifier = kind.provider.languageModelPresetIdentifier,
-           let preset = LanguageModelProviderCatalog.preset(withIdentifier: presetIdentifier) {
-            do {
-                let modelIdentifiers = try await LocalModelServerDiscovery.listModelIdentifiers(for: preset.makeConfiguration(), apiKey: key)
-                return modelIdentifiers.isEmpty ? "The key works." : "The key works · \(modelIdentifiers.count) models."
-            } catch let LanguageModelProviderError.httpError(statusCode, _) where statusCode == 401 || statusCode == 403 {
-                return "\(kind.displayName) didn't accept the key."
-            } catch {
-                return "Couldn't check: \(error.localizedDescription.prefix(100))"
-            }
-        }
-        let checkRequest: URLRequest
+    /// What "Check key" sends to services that are checked by a request of their own
+    /// rather than by listing models; nil for the rest. The key goes only in the
+    /// header the service expects, never in the address.
+    ///
+    /// OpenRouter lists its models to anyone, so a model list says nothing about
+    /// the key; its key request (`GET /api/v1/key`, the one the balance check
+    /// uses) is answered 401 for a key it doesn't know.
+    static func checkRequest(kind: ServiceAccountKind, key: String) -> URLRequest? {
         switch kind.provider {
+        case .openRouter:
+            return ProviderAccountBalanceService.openRouter.balanceRequest(apiKey: key)
         case .elevenLabs:
-            checkRequest = ProviderAccountBalanceService.elevenLabs.balanceRequest(apiKey: key)
+            return ProviderAccountBalanceService.elevenLabs.balanceRequest(apiKey: key)
         case .assemblyAI:
             var transcriptListRequest = URLRequest(url: URL(string: "https://api.assemblyai.com/v2/transcript?limit=1")!)
             transcriptListRequest.setValue(key, forHTTPHeaderField: "Authorization")
             transcriptListRequest.timeoutInterval = 15
-            checkRequest = transcriptListRequest
+            return transcriptListRequest
         default:
+            return nil
+        }
+    }
+
+    /// The words for a service's answer to its check request. A success whose
+    /// body isn't what that service sends is never called working.
+    static func message(forKind kind: ServiceAccountKind, statusCode: Int, responseData: Data) -> String {
+        let permissionMessage = "This key works for speech but can't read your account (it lacks the user_read permission)."
+        switch statusCode {
+        case 200..<300:
+            guard let answer = (try? JSONSerialization.jsonObject(with: responseData)) as? [String: Any] else {
+                return "Couldn't check (\(kind.displayName)'s answer couldn't be read)."
+            }
+            // OpenRouter's key request answers {"data": {...}}.
+            if kind.provider == .openRouter, !(answer["data"] is [String: Any]) {
+                return "Couldn't check (\(kind.displayName)'s answer couldn't be read)."
+            }
+            return "The key works."
+        case 401:
+            if kind.provider == .elevenLabs,
+               ProviderAccountBalanceParsing.elevenLabsAnswerSaysPermissionIsMissing(responseData) {
+                return permissionMessage
+            }
+            return "\(kind.displayName) didn't accept the key."
+        case 403 where kind.provider == .elevenLabs:
+            // The key is real, and limited to what it was given.
+            return permissionMessage
+        default:
+            return "Couldn't check (\(kind.displayName) answered \(statusCode))."
+        }
+    }
+
+    /// The words for a model list that failed. Gemini answers a key it doesn't
+    /// know with 400 and a body naming `API_KEY_INVALID`, not with 401.
+    static func message(forModelListFailure failure: Error, kind: ServiceAccountKind) -> String {
+        if case let LanguageModelProviderError.httpError(statusCode, body) = failure {
+            if statusCode == 401 || statusCode == 403 {
+                return "\(kind.displayName) didn't accept the key."
+            }
+            if kind.provider == .gemini, isGeminiInvalidKeyAnswer(statusCode: statusCode, responseData: Data(body.utf8)) {
+                return "\(kind.displayName) didn't accept the key."
+            }
+        }
+        return "Couldn't check: \(failure.localizedDescription.prefix(100))"
+    }
+
+    /// Gemini's answer for an unknown key: 400, with `API_KEY_INVALID` as the
+    /// `reason` of an entry in `error.details`.
+    static func isGeminiInvalidKeyAnswer(statusCode: Int, responseData: Data) -> Bool {
+        guard statusCode == 400,
+              let answer = (try? JSONSerialization.jsonObject(with: responseData)) as? [String: Any],
+              let errorObject = answer["error"] as? [String: Any],
+              let detailEntries = errorObject["details"] as? [[String: Any]] else { return false }
+        return detailEntries.contains { ($0["reason"] as? String) == "API_KEY_INVALID" }
+    }
+
+    /// Asks the service something small with the key; the answer in words.
+    /// `send` is how a request goes out (the tests give a stubbed answer).
+    static func check(
+        kind: ServiceAccountKind,
+        key: String,
+        send: ((URLRequest) async throws -> (Data, URLResponse))? = nil
+    ) async -> String {
+        guard send != nil || !CompanionManager.isRunningUnitTests else { return "Not checked in tests." }
+        if let checkRequest = checkRequest(kind: kind, key: key) {
+            do {
+                let (responseData, response) = try await (send ?? { try await URLSession.shared.data(for: $0) })(checkRequest)
+                let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
+                return message(forKind: kind, statusCode: statusCode, responseData: responseData)
+            } catch {
+                return "Couldn't check: \(error.localizedDescription.prefix(100))"
+            }
+        }
+        guard let presetIdentifier = kind.provider.languageModelPresetIdentifier,
+              let preset = LanguageModelProviderCatalog.preset(withIdentifier: presetIdentifier) else {
+            return "This key is checked when it's used."
+        }
+        let configuration = preset.makeConfiguration()
+        guard let modelListRequest = LocalModelServerDiscovery.modelListRequest(for: configuration, apiKey: key) else {
             return "This key is checked when it's used."
         }
         do {
-            let (_, response) = try await URLSession.shared.data(for: checkRequest)
+            let (responseData, response) = try await (send ?? { try await URLSession.shared.data(for: $0) })(modelListRequest)
             let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
-            switch statusCode {
-            case 200..<300: return "The key works."
-            case 401: return "\(kind.displayName) didn't accept the key."
-            // ElevenLabs keys can be limited; a 403 still means the key is real.
-            case 403 where kind.provider == .elevenLabs: return "The key works (it can't read your plan)."
-            default: return "Couldn't check (\(kind.displayName) answered \(statusCode))."
+            guard (200..<300).contains(statusCode) else {
+                return message(
+                    forModelListFailure: LanguageModelProviderError.httpError(statusCode: statusCode, body: String(decoding: responseData, as: UTF8.self)),
+                    kind: kind
+                )
             }
+            // "Works" only for an answer that carries the list: a captive
+            // portal's page or an unrelated JSON object proves nothing.
+            let listFieldName = configuration.kind == .gemini ? "models" : "data"
+            guard let answer = (try? JSONSerialization.jsonObject(with: responseData)) as? [String: Any],
+                  answer[listFieldName] is [Any] else {
+                return "Couldn't check (\(kind.displayName)'s answer couldn't be read)."
+            }
+            let modelIdentifiers = configuration.kind == .gemini
+                ? LocalModelServerDiscovery.parseGeminiModelIdentifiers(fromModelsResponse: responseData)
+                : LocalModelServerDiscovery.parseModelIdentifiers(fromModelsResponse: responseData)
+            return modelIdentifiers.isEmpty ? "The key works." : "The key works · \(modelIdentifiers.count) models."
         } catch {
-            return "Couldn't check: \(error.localizedDescription.prefix(100))"
+            return message(forModelListFailure: error, kind: kind)
         }
     }
 }

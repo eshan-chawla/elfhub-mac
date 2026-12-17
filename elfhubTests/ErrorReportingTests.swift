@@ -140,11 +140,11 @@ struct ErrorReportingTests {
 
     @Test func peopleAndPlacesAreTakenOut() {
         let redactedText = ErrorReportRedactor.redacted(
-            "Eshan Chawla (eshan.chawla@example.com) at /Users/eshanchawla/Library/elfhub on Eshans-MacBook-Pro from 192.168.1.20, call +1 416-555-0199",
-            personalStrings: ["eshanchawla", "Eshan Chawla", "Eshan", "Chawla", "Eshans-MacBook-Pro"]
+            "Robin Example (robin.example@example.com) at /Users/robinexample/Library/elfhub on Robins-MacBook-Pro from 192.168.1.20, call +1 416-555-0199",
+            personalStrings: ["robinexample", "Robin Example", "Robin", "Example", "Robins-MacBook-Pro"]
         )
-        #expect(!redactedText.localizedCaseInsensitiveContains("eshan"))
-        #expect(!redactedText.localizedCaseInsensitiveContains("chawla"))
+        #expect(!redactedText.localizedCaseInsensitiveContains("robin"))
+        #expect(!redactedText.localizedCaseInsensitiveContains("Robin Example"))
         #expect(!redactedText.contains("@example.com"))
         #expect(redactedText.contains("/Users/[user]/Library/elfhub"))
         #expect(!redactedText.contains("192.168.1.20"))

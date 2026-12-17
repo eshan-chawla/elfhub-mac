@@ -30,6 +30,8 @@ struct ProviderSettingsView: View {
     @State private var editingDraft: ProviderConfiguration?
     /// A key typed in the editor but not saved as an account yet.
     @State private var editingKeyInput: String = ""
+    /// Set when the Keychain refused the key typed in the editor; the editor stays open.
+    @State private var keychainErrorMessage: String?
     @State private var isEditingExisting = false
     @State private var isShowingPresetPicker = false
     @State private var isShowingAdvancedOptions = false
@@ -252,7 +254,7 @@ struct ProviderSettingsView: View {
             if let accountKind = ServiceAccountKind.forLanguageModel(draft) {
                 AccountKeyPicker(
                     kind: accountKind,
-                    chosenAccountIdentifier: draft.accountIdentifier,
+                    chosenAccountIdentifier: ServiceAccountStore.shared.accountIdentifierShown(forLanguageModel: draft),
                     unsavedKeyInput: $editingKeyInput,
                     onChooseAccount: { chosenAccountIdentifier in editingDraft?.accountIdentifier = chosenAccountIdentifier }
                 )
@@ -315,6 +317,13 @@ struct ProviderSettingsView: View {
                         .foregroundColor(DS.Colors.textTertiary)
                         .lineLimit(2)
                 }
+            }
+
+            if let keychainErrorMessage {
+                Text(keychainErrorMessage)
+                    .font(DS.Typography.interface(size: 11))
+                    .foregroundColor(DS.Colors.destructiveText)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             HStack(spacing: 10) {
@@ -445,6 +454,7 @@ struct ProviderSettingsView: View {
     private func resetConnectionState() {
         detectedModelIdentifiers = []
         connectionStatusMessage = nil
+        keychainErrorMessage = nil
         isCheckingConnection = false
     }
 
@@ -471,7 +481,8 @@ struct ProviderSettingsView: View {
                 connectionStatusMessage = modelIdentifiers.isEmpty
                     ? "Connected, but no models were listed."
                     : (modelIdentifiers.count == 1 ? "Found 1 model." : "Found \(modelIdentifiers.count) models.")
-            } catch let LanguageModelProviderError.httpError(statusCode, _) where statusCode == 401 || statusCode == 403 {
+            } catch let LanguageModelProviderError.httpError(statusCode, body) where statusCode == 401 || statusCode == 403
+                        || (draft.kind == .gemini && ServiceAccountKeyCheck.isGeminiInvalidKeyAnswer(statusCode: statusCode, responseData: Data(body.utf8))) {
                 connectionStatusMessage = "The key was rejected. Check it and try again."
             } catch {
                 connectionStatusMessage = draft.runsLocally
@@ -503,7 +514,13 @@ struct ProviderSettingsView: View {
     private func saveDraft() {
         guard let editingDraft else { return }
         // A key typed but not saved yet becomes the service's account now.
-        store.upsert(editingDraft, apiKey: editingKeyInput)
+        do {
+            try store.upsert(editingDraft, apiKey: editingKeyInput)
+        } catch {
+            keychainErrorMessage = error.localizedDescription
+            return
+        }
+        keychainErrorMessage = nil
         // Newly added providers become active for convenience.
         if !isEditingExisting {
             store.setActiveConfiguration(id: editingDraft.id)

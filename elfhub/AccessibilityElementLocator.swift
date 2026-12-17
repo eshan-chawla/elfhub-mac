@@ -60,6 +60,11 @@ struct AccessibilityElementFacts: Equatable, Sendable {
 
 // MARK: - Locator
 
+nonisolated enum BrowserPageHostsScan: Equatable, Sendable {
+    case hosts([String])
+    case couldNotTell
+}
+
 enum AccessibilityElementLocator {
 
     /// Per-call messaging timeout. Keeps a frozen app from blocking elfhub.
@@ -180,7 +185,9 @@ enum AccessibilityElementLocator {
     nonisolated static let browserBundleIdentifierPrefixes = [
         "com.apple.safari", "com.google.chrome", "org.chromium", "org.mozilla.firefox",
         "com.microsoft.edgemac", "com.brave.browser", "company.thebrowser", "com.operasoftware",
-        "com.vivaldi", "app.zen-browser", "com.kagi.kagimacos"
+        "com.vivaldi", "app.zen-browser", "com.kagi.kagimacos", "com.duckduckgo.macos.browser", "org.mozilla.nightly",
+        "org.torproject.torbrowser", "io.gitlab.librewolf-community", "net.librewolf", "net.waterfox", "org.waterfoxproject",
+        "ai.perplexity.comet", "com.openai.atlas"
     ]
 
     nonisolated static func isBrowser(bundleIdentifier: String?) -> Bool {
@@ -188,52 +195,104 @@ enum AccessibilityElementLocator {
         return browserBundleIdentifierPrefixes.contains { loweredBundleIdentifier.hasPrefix($0) }
     }
 
-    /// The hosts of the pages an app shows in its windows (every web area
-    /// found in each, side panels included). Bounded: at most 8 windows,
-    /// about 0.1 s each, 0.3 s in all.
-    static func pageHostsInWindows(processIdentifier: pid_t) async -> [String] {
+    static func pageHostsScanInWindows(
+        processIdentifier: pid_t,
+        hasOnScreenWindow: Bool = false
+    ) async -> BrowserPageHostsScan {
+        await readPageHostsInWindows(processIdentifier: processIdentifier, hasOnScreenWindow: hasOnScreenWindow).scan
+    }
+
+    /// The page-reading guard can still act on hosts found in a partial scan.
+    /// The extension verifies its own tab if Accessibility is unavailable.
+    static func knownPageHostsInWindows(processIdentifier: pid_t) async -> [String] {
+        await readPageHostsInWindows(processIdentifier: processIdentifier, hasOnScreenWindow: false).knownHosts
+    }
+
+    private static func readPageHostsInWindows(
+        processIdentifier: pid_t,
+        hasOnScreenWindow: Bool
+    ) async -> (scan: BrowserPageHostsScan, knownHosts: [String]) {
         await Task.detached(priority: .userInitiated) {
-            pageHostsInWindowsSynchronously(processIdentifier: processIdentifier)
+            pageHostsScanInWindowsSynchronously(processIdentifier: processIdentifier, hasOnScreenWindow: hasOnScreenWindow)
         }.value
     }
 
-    nonisolated private static func pageHostsInWindowsSynchronously(processIdentifier: pid_t) -> [String] {
-        guard AXIsProcessTrusted() else { return [] }
+    nonisolated static func pageHostsScan(
+        windowScans: [(pageHosts: [String], stoppedBeforeItsEnd: Bool)],
+        allWindowsWereScanned: Bool,
+        allVisitedBrowserMetadataWasReadable: Bool = true
+    ) -> BrowserPageHostsScan {
+        guard allWindowsWereScanned, allVisitedBrowserMetadataWasReadable,
+              !windowScans.contains(where: \.stoppedBeforeItsEnd) else { return .couldNotTell }
+        return .hosts(windowScans.flatMap(\.pageHosts))
+    }
+
+    /// Walks at most eight windows, about 0.1 s each and 0.3 s in all.
+    nonisolated private static func pageHostsScanInWindowsSynchronously(
+        processIdentifier: pid_t,
+        hasOnScreenWindow: Bool
+    ) -> (scan: BrowserPageHostsScan, knownHosts: [String]) {
+        guard AXIsProcessTrusted() else { return (.couldNotTell, []) }
         let applicationElement = AXUIElementCreateApplication(processIdentifier)
         AXUIElementSetMessagingTimeout(applicationElement, messagingTimeoutInSeconds)
         // Chromium browsers only show their pages to Accessibility once asked.
         AccessibilitySnapshotter.enableManualAccessibilityOnce(applicationElement: applicationElement, processIdentifier: processIdentifier)
         var windowsValue: CFTypeRef?
         guard AXUIElementCopyAttributeValue(applicationElement, kAXWindowsAttribute as CFString, &windowsValue) == .success,
-              let windowElements = windowsValue as? [AXUIElement] else { return [] }
+              let windowElements = windowsValue as? [AXUIElement],
+              !hasOnScreenWindow || !windowElements.isEmpty else { return (.couldNotTell, []) }
 
         let overallDeadline = Date().addingTimeInterval(0.3)
-        var pageHosts: [String] = []
+        var windowScans: [(pageHosts: [String], stoppedBeforeItsEnd: Bool)] = []
+        var allVisitedBrowserMetadataWasReadable = true
         for windowElement in windowElements.prefix(8) {
+            guard Date() < overallDeadline else { break }
             let windowDeadline = min(overallDeadline, Date().addingTimeInterval(0.1))
             var elementsToVisit: [(element: AXUIElement, depth: Int)] = [(windowElement, 0)]
             var visitedElementCount = 0
+            var pageHosts: [String] = []
+            var foundChildrenAtDepthLimit = false
             while !elementsToVisit.isEmpty, visitedElementCount < 400, Date() < windowDeadline {
                 let (element, depth) = elementsToVisit.removeFirst()
                 visitedElementCount += 1
                 AXUIElementSetMessagingTimeout(element, messagingTimeoutInSeconds)
-                if stringAttribute(kAXRoleAttribute, of: element) == "AXWebArea" {
-                    if let pageHost = webPageHost(ofWebArea: element) {
-                        pageHosts.append(pageHost)
+                let role = stringAttribute(kAXRoleAttribute, of: element)
+                if role == nil { allVisitedBrowserMetadataWasReadable = false }
+                if role == "AXWebArea" {
+                    if let pageURL = webPageURL(ofWebArea: element), let scheme = pageURL.scheme?.lowercased() {
+                        if let pageHost = pageHost(of: pageURL) {
+                            pageHosts.append(pageHost)
+                        } else if scheme == "http" || scheme == "https" {
+                            allVisitedBrowserMetadataWasReadable = false
+                        }
+                    } else {
+                        // A browser can expose a sidebar URL even while the
+                        // address of its main web area is unavailable.
+                        allVisitedBrowserMetadataWasReadable = false
                     }
-                    // A page's own frames are inside it; no need to go deeper.
+                    // A page's own frames are inside it.
                     continue
                 }
-                guard depth < 14 else { continue }
                 var childrenValue: CFTypeRef?
-                if AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &childrenValue) == .success,
-                   let children = childrenValue as? [AXUIElement] {
-                    elementsToVisit += children.map { ($0, depth + 1) }
+                let childrenResult = AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &childrenValue)
+                if childrenResult == .success, let children = childrenValue as? [AXUIElement] {
+                    if depth < 14 {
+                        elementsToVisit += children.map { ($0, depth + 1) }
+                    } else if !children.isEmpty {
+                        foundChildrenAtDepthLimit = true
+                    }
+                } else if childrenResult != .noValue && childrenResult != .attributeUnsupported {
+                    allVisitedBrowserMetadataWasReadable = false
                 }
             }
-            if Date() >= overallDeadline { break }
+            windowScans.append((pageHosts, foundChildrenAtDepthLimit || !elementsToVisit.isEmpty))
         }
-        return pageHosts
+        let scan = pageHostsScan(
+            windowScans: windowScans,
+            allWindowsWereScanned: windowScans.count == windowElements.count,
+            allVisitedBrowserMetadataWasReadable: allVisitedBrowserMetadataWasReadable
+        )
+        return (scan, windowScans.flatMap(\.pageHosts))
     }
 
     /// The AXWebArea the element is inside (itself included), if any.
@@ -256,15 +315,21 @@ enum AccessibilityElementLocator {
     }
 
     nonisolated private static func webPageHost(ofWebArea webArea: AXUIElement) -> String? {
+        pageHost(of: webPageURL(ofWebArea: webArea))
+    }
+
+    nonisolated static func pageHost(of pageURL: URL?) -> String? {
+        guard let pageURL, let scheme = pageURL.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else { return nil }
+        return pageURL.host
+    }
+
+    nonisolated private static func webPageURL(ofWebArea webArea: AXUIElement) -> URL? {
         var urlValue: CFTypeRef?
         guard AXUIElementCopyAttributeValue(webArea, kAXURLAttribute as CFString, &urlValue) == .success,
               let urlValue else { return nil }
-        if let pageURL = urlValue as? URL {
-            return pageURL.host
-        }
-        if let pageURLString = urlValue as? String {
-            return URL(string: pageURLString)?.host
-        }
+        if let pageURL = urlValue as? URL { return pageURL }
+        if let pageURLString = urlValue as? String { return URL(string: pageURLString) }
         return nil
     }
 
@@ -419,6 +484,9 @@ struct FocusedTextFieldContext: Equatable, Sendable {
     /// Up to the requested number of characters before the caret; nil for a
     /// password field, or when the app doesn't say.
     let textBeforeCaret: String?
+    /// The focused element itself, so a later step (the correction watch) can
+    /// come back to this very field instead of whatever is focused then.
+    let elementReference: AccessibilityElementReference?
 }
 
 extension AccessibilityElementLocator {
@@ -464,7 +532,8 @@ extension AccessibilityElementLocator {
         return FocusedTextFieldContext(
             elementFacts: elementFacts,
             isSelectedTextRangeSettable: settableCheckResult == .success && isSelectedTextRangeSettable.boolValue,
-            textBeforeCaret: textBeforeCaret
+            textBeforeCaret: textBeforeCaret,
+            elementReference: AccessibilityElementReference(element: focusedElement)
         )
     }
 
@@ -508,11 +577,15 @@ extension AccessibilityElementLocator {
 /// A focused element kept between reads, so the next read can tell whether
 /// focus is still on the same one. Accessibility elements are thread-safe
 /// handles; this only carries one across tasks.
-final class AccessibilityElementReference: @unchecked Sendable {
+final class AccessibilityElementReference: @unchecked Sendable, Equatable {
     let element: AXUIElement
 
     init(element: AXUIElement) {
         self.element = element
+    }
+
+    static func == (first: AccessibilityElementReference, second: AccessibilityElementReference) -> Bool {
+        CFEqual(first.element, second.element)
     }
 }
 
@@ -528,6 +601,20 @@ struct LiveTypingFieldReading: Sendable {
     /// Up to the requested characters before the caret; nil for a
     /// password field, or when the app doesn't say.
     let textBeforeCaret: String?
+}
+
+/// How a one-step swap of a take's typed words ended.
+nonisolated enum TextSpanReplacementResult: Equatable, Sendable {
+    /// The new text is in the field: it was read back.
+    case replaced
+    /// It didn't go in, or went in unseen. The selection after it was read,
+    /// and words left selected were collapsed to their end: reading the
+    /// field again tells what may go in next.
+    case notReplaced
+    /// It failed and the selection after it couldn't be read, so the caret
+    /// was put at the span's end blind — inside the new text, if that went
+    /// in unseen. Nothing more may go in.
+    case unknown
 }
 
 extension AccessibilityElementLocator {
@@ -592,6 +679,14 @@ extension AccessibilityElementLocator {
         return selectedRange
     }
 
+    /// What is known of one element (not the focused one), for judging it
+    /// again before it is read. Nil when it can't be read.
+    static func elementFacts(of elementReference: AccessibilityElementReference) async -> AccessibilityElementFacts? {
+        await Task.detached(priority: .utility) {
+            AXIsProcessTrusted() ? makeElementFacts(for: elementReference.element) : nil
+        }.value
+    }
+
     /// The element's text in `range` (UTF-16), for checking that typed words
     /// are still exactly as typed. Nil for a password field.
     static func text(inRange range: NSRange, of elementReference: AccessibilityElementReference) async -> String? {
@@ -622,32 +717,81 @@ extension AccessibilityElementLocator {
     }
 
     /// Selects `range` in the element and puts `text` in its place in one
-    /// step (no keys pressed), then checks the field now holds `text` there.
-    /// False — having changed nothing it could detect — otherwise. Only for
-    /// native text fields: web content can accept this without its page
-    /// noticing.
+    /// step (no keys pressed), then checks the field now holds `text` there
+    /// (`TextSpanReplacementResult`). When it can't tell, `text` may have
+    /// gone in unseen, so the caller reads the field again before adding
+    /// anything. Only for native text fields: web content can accept this
+    /// without its page noticing.
     static func replaceText(
         inRange range: NSRange,
         of elementReference: AccessibilityElementReference,
         with text: String
-    ) async -> Bool {
+    ) async -> TextSpanReplacementResult {
         await Task.detached(priority: .userInitiated) {
             replaceTextSynchronously(inRange: range, of: elementReference.element, with: text)
         }.value
     }
 
-    nonisolated private static func replaceTextSynchronously(inRange range: NSRange, of element: AXUIElement, with text: String) -> Bool {
+    nonisolated private static func replaceTextSynchronously(
+        inRange range: NSRange, of element: AXUIElement, with text: String
+    ) -> TextSpanReplacementResult {
         guard AXIsProcessTrusted(),
-              copyStringAttributeValue(kAXSubroleAttribute, of: element) != (kAXSecureTextFieldSubrole as String) else { return false }
-        AXUIElementSetMessagingTimeout(element, focusedTextFieldMessagingTimeoutInSeconds)
-        var requestedRange = CFRange(location: range.location, length: range.length)
-        guard let requestedRangeValue = AXValueCreate(.cfRange, &requestedRange),
-              AXUIElementSetAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, requestedRangeValue) == .success,
-              AXUIElementSetAttributeValue(element, kAXSelectedTextAttribute as CFString, text as CFString) == .success else {
-            return false
+              copyStringAttributeValue(kAXSubroleAttribute, of: element) != (kAXSecureTextFieldSubrole as String) else {
+            return .notReplaced
         }
+        AXUIElementSetMessagingTimeout(element, focusedTextFieldMessagingTimeoutInSeconds)
+        return replaceText(
+            inRange: range,
+            with: text,
+            selectRange: { rangeToSelect in setSelectedTextRange(rangeToSelect, of: element) },
+            replaceSelection: { replacementText in
+                AXUIElementSetAttributeValue(element, kAXSelectedTextAttribute as CFString, replacementText as CFString) == .success
+            },
+            readSelectedRange: {
+                selectedTextRange(of: element).map { selectedRange in
+                    NSRange(location: selectedRange.location, length: selectedRange.length)
+                }
+            },
+            readText: { rangeToRead in readTextSynchronously(inRange: rangeToRead, of: element) }
+        )
+    }
+
+    /// The replacement's steps, made through the calls given: the live
+    /// Accessibility ones, or a fake field's in tests.
+    nonisolated static func replaceText(
+        inRange range: NSRange,
+        with text: String,
+        selectRange: (NSRange) -> Bool,
+        replaceSelection: (String) -> Bool,
+        readSelectedRange: () -> NSRange?,
+        readText: (NSRange) -> String?
+    ) -> TextSpanReplacementResult {
         let replacedRange = NSRange(location: range.location, length: (text as NSString).length)
-        return readTextSynchronously(inRange: replacedRange, of: element) == text
+        if selectRange(range), replaceSelection(text), readText(replacedRange) == text {
+            return .replaced
+        }
+        // Words left selected would be replaced by whatever goes in next
+        // (the rest of the take, or the user's next key), so a selection
+        // collapses to its own end: the span's end while the typed words are
+        // still selected, after the new text when the app left that
+        // selected. A caret alone stays where it is.
+        guard let selectionAfterFailure = readSelectedRange() else {
+            // Collapsed blind, the caret may land inside new text that went
+            // in unseen, right where the typed words used to end: the field
+            // would look untouched, so nothing more may go in.
+            _ = selectRange(NSRange(location: NSMaxRange(range), length: 0))
+            return .unknown
+        }
+        if selectionAfterFailure.length > 0 {
+            _ = selectRange(NSRange(location: NSMaxRange(selectionAfterFailure), length: 0))
+        }
+        return .notReplaced
+    }
+
+    nonisolated private static func setSelectedTextRange(_ range: NSRange, of element: AXUIElement) -> Bool {
+        var requestedRange = CFRange(location: range.location, length: range.length)
+        guard let requestedRangeValue = AXValueCreate(.cfRange, &requestedRange) else { return false }
+        return AXUIElementSetAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, requestedRangeValue) == .success
     }
 
     /// The element's whole text, for Learn from my corrections; nil for a
@@ -745,9 +889,9 @@ enum AccessibilityElementActions {
     /// and checks that the value actually changed. Returns false when the
     /// element refused or ignored it — nothing was changed then, so the
     /// caller can safely type the text instead.
-    static func insertTextIntoFocusedElement(_ text: String) async -> Bool {
+    static func insertTextIntoFocusedElement(_ text: String, excludingProcessIdentifier: pid_t? = nil) async -> Bool {
         await Task.detached(priority: .userInitiated) {
-            insertTextIntoFocusedElementSynchronously(text)
+            insertTextIntoFocusedElementSynchronously(text, excludingProcessIdentifier: excludingProcessIdentifier)
         }.value
     }
 
@@ -792,7 +936,9 @@ enum AccessibilityElementActions {
         return AXUIElementPerformAction(hitElement, kAXPressAction as CFString) == .success
     }
 
-    nonisolated private static func insertTextIntoFocusedElementSynchronously(_ text: String) -> Bool {
+    nonisolated private static func insertTextIntoFocusedElementSynchronously(
+        _ text: String, excludingProcessIdentifier: pid_t?
+    ) -> Bool {
         guard AXIsProcessTrusted() else { return false }
         let systemWideElement = AXUIElementCreateSystemWide()
         AXUIElementSetMessagingTimeout(systemWideElement, AccessibilityElementLocator.messagingTimeoutInSeconds)
@@ -803,6 +949,13 @@ enum AccessibilityElementActions {
               CFGetTypeID(focusedElementValue) == AXUIElementGetTypeID() else { return false }
         let focusedElement = focusedElementValue as! AXUIElement
         AXUIElementSetMessagingTimeout(focusedElement, AccessibilityElementLocator.messagingTimeoutInSeconds)
+
+        // Focus can change between the coordinator's check and this AX call.
+        if let excludingProcessIdentifier {
+            var owningProcessIdentifier: pid_t = 0
+            guard AXUIElementGetPid(focusedElement, &owningProcessIdentifier) == .success,
+                  owningProcessIdentifier != excludingProcessIdentifier else { return false }
+        }
 
         guard let role = copyStringAttribute(kAXRoleAttribute, of: focusedElement), textInsertionRoles.contains(role),
               copyStringAttribute(kAXSubroleAttribute, of: focusedElement) != (kAXSecureTextFieldSubrole as String) else {

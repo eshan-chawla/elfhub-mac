@@ -1,0 +1,57 @@
+name: Unit tests
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - "release/**"
+
+# Read-only: the tests need no secrets and never touch the network or real data.
+permissions:
+  contents: read
+
+# A newer push to the same ref makes the older run pointless.
+concurrency:
+  group: unit-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit-tests:
+    # Source: README of github.com/actions/runner-images (read 2026-12-16).
+    # `macos-26` is the macOS 26 arm64 (Apple silicon) image; its readme
+    # (images/macos/macos-26-arm64-Readme.md) lists Xcode 26.6 as the default,
+    # so no xcode-select step is needed. The `xcode-27` image is not used: the
+    # app is built with Xcode 26.
+    # Config/Shared.xcconfig includes Local.xcconfig with `#include?`, so no
+    # local config file has to be created here.
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - name: Cache Swift packages
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: build/test-derived-data/SourcePackages
+          key: swift-packages-${{ hashFiles('**/Package.resolved') }}
+
+      # The MLX speech packages compile Metal shaders.
+      - name: Download Metal Toolchain
+        run: xcodebuild -downloadComponent MetalToolchain
+
+      - name: Run unit tests
+        run: |
+          set -o pipefail
+          mkdir -p build
+          xcodebuild test -project elfhub.xcodeproj -scheme elfhub-OnlyUnitTest -destination 'platform=macOS' \
+            -derivedDataPath build/test-derived-data ELFHUB_BUNDLE_IDENTIFIER=com.elfhub.os.tests \
+            CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO DEVELOPMENT_TEAM="" | tee build/unit-tests.log
+
+      - name: Upload test log
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: unit-tests-log
+          path: build/unit-tests.log

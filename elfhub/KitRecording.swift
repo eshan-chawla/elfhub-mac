@@ -79,12 +79,22 @@ nonisolated struct KitRecordedTarget: Equatable, Sendable {
             return KitElementLocator(domIdentifier: domIdentifier)
         }
         if let role, !role.isEmpty, let name, !name.isEmpty {
-            return KitElementLocator(role: role, title: name)
+            // Where the control was, so of several with this name the same one is found again.
+            return KitElementLocator(role: role, title: name, nearWindowPoint: pointInWindow)
         }
         if let pointInWindow {
             return KitElementLocator(role: role.flatMap { $0.isEmpty ? nil : $0 }, windowPoint: pointInWindow)
         }
         return nil
+    }
+
+    /// The locator as it finds the control, without where it was: two
+    /// same-named controls at different spots are found "the same way".
+    var locatorIgnoringNearPoint: KitElementLocator? {
+        guard var locatorWithoutNearPoint = locator else { return nil }
+        locatorWithoutNearPoint.nearWindowPointX = nil
+        locatorWithoutNearPoint.nearWindowPointY = nil
+        return locatorWithoutNearPoint
     }
 }
 
@@ -153,7 +163,7 @@ nonisolated enum KitRecordedStep: Equatable, Sendable {
             // Onto an element it can find again, unless that's what it
             // started on (a slider's thumb): then by how far it moved.
             let dropTarget = receipt.kitDropTarget.flatMap { dropTarget in
-                dropTarget.locator != nil && dropTarget.locator != target.locator
+                dropTarget.locator != nil && dropTarget.locatorIgnoringNearPoint != target.locatorIgnoringNearPoint
                     && dropTarget.applicationBundleIdentifier == applicationBundleIdentifier ? dropTarget : nil
             }
             return [.drag(from: target, onto: dropTarget, offset: dragOffset)]
@@ -294,22 +304,22 @@ nonisolated enum KitCommandWriterProblem: Error, Equatable, Sendable {
 
 nonisolated enum KitCommandWriter {
     static let elementWaitSeconds = 15
-    /// In every script elfhub writes from a recording: only such a script
-    /// is rewritten by a repair (a hand-written one's logic would be lost).
+    /// In every script elfhub writes from a recording, for people reading
+    /// it. It decides nothing (a user's edit keeps it): whether a repair may
+    /// rewrite a command is `KitCommandAuthorship`'s call, by the code's hash.
     static let recordedScriptMarker = "written by elfhub from the screen agent's steps"
     static let handRunNotesHeading = "## Done by hand"
     static let handRunNoteStart = "When the script stopped"
     static let maximumHandRunNotes = 3
     static let maximumAddressCharacters = 500
 
-    /// The screen command for these steps. `stepRecordLines` (the run's
-    /// steps as the action log words them, typed text only as its length)
-    /// become its hints, for the screen agent if it ever fails.
+    /// The screen command for these steps. Its hints, for the screen agent
+    /// if it ever fails, are built from the steps themselves (`hintLines`),
+    /// never from this run's address or typed text.
     static func screenCommand(
         from recordedSteps: [KitRecordedStep],
         saveRequest: KitSaveRequest,
         doneWhen: String,
-        stepRecordLines: [String],
         recordedOn recordingDate: Date
     ) -> Result<KitCommandDraft, KitCommandWriterProblem> {
         guard !recordedSteps.isEmpty else { return .failure(.nothingToSave) }
@@ -321,6 +331,7 @@ nonisolated enum KitCommandWriter {
 
         var commandInputs = saveRequest.inputs.map { KitCommandInput(name: $0.name, description: $0.description) }
         var typedTextInputCount = 0
+        var typedTextInputNames: [String] = []
         var applicationBundleIdentifiers: [String] = []
         var websiteHosts: [String] = []
         func note(application applicationBundleIdentifier: String, host: String?) {
@@ -336,7 +347,7 @@ nonisolated enum KitCommandWriter {
         var scriptLines = [
             "#!/bin/sh",
             "# \(oneLine(saveRequest.commandName)): \(recordedScriptMarker)",
-            "# (\(recordingDate.formatted(.iso8601.year().month().day()))). Every step goes through \"$ELFHUB_ACT\", which checks it first.",
+            "# (\(recordingDate.formatted(.iso8601.year().month().day()))). Every step goes through elfhub's act wrapper, which checks it first.",
             "set -e",
             "\"$ELFHUB_ACT\" progress \(KitShell.doubleQuoted(oneLine(saveRequest.commandName)) + "…")",
         ]
@@ -421,6 +432,7 @@ nonisolated enum KitCommandWriter {
                     let fieldDescription = fieldName.map { "“\(oneLine($0))”" } ?? "the field in front"
                     commandInputs.append(KitCommandInput(name: inputName, description: "what to type into \(fieldDescription)"))
                 }
+                typedTextInputNames.append(inputName)
                 let inputVariable = KitCommandInput(name: inputName, description: "").environmentVariableName
                 scriptLines.append("\"$ELFHUB_ACT\" type --app \(KitShell.singleQuoted(applicationBundleIdentifier)) \"$\(inputVariable)\"")
                 note(application: applicationBundleIdentifier, host: currentWebsiteHost)
@@ -432,7 +444,7 @@ nonisolated enum KitCommandWriter {
         scriptLines.append("echo \(KitShell.doubleQuoted("Done: " + oneLine(saveRequest.commandName) + "."))")
 
         let hintLines = ["Recorded from the screen agent's steps on \(recordingDate.formatted(date: .abbreviated, time: .omitted)):"]
-            + stepRecordLines.map { "- " + oneLine($0) }
+            + Self.hintLines(for: recordedSteps, inputs: saveRequest.inputs, typedTextInputNames: typedTextInputNames)
         let command = KitCommand(
             slug: commandSlug,
             name: oneLine(saveRequest.commandName),
@@ -452,33 +464,78 @@ nonisolated enum KitCommandWriter {
         ))
     }
 
-    /// The address as a shell word: an input's value in it becomes the
-    /// input; without one, its query and fragment are left out (they can
-    /// carry searches, tokens or someone's data).
-    static func addressExpression(for url: URL, inputs: [KitSaveInput]) -> String {
-        let fullAddress = String(url.absoluteString.prefix(maximumAddressCharacters))
-        let inputsInAddress = inputs.filter { !$0.valueThisTime.isEmpty && fullAddress.contains($0.valueThisTime) }
-        var addressText = fullAddress
-        if inputsInAddress.isEmpty, var addressComponents = URLComponents(url: url, resolvingAgainstBaseURL: false) {
-            addressComponents.query = nil
-            addressComponents.fragment = nil
-            addressText = addressComponents.string ?? fullAddress
+    /// The address with this run's values taken out: scheme, host, port and path, a path segment that is an input's
+    /// value as {input-name}, and only the query items whose whole value is an input's value (as name={input-name}).
+    /// Every other query item and the fragment are left out: they can carry searches, tokens or someone's data.
+    static func addressTemplate(for url: URL, inputs: [KitSaveInput]) -> String {
+        guard let addressComponents = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let scheme = addressComponents.scheme,
+              let host = addressComponents.host, !host.isEmpty,
+              // The host is percent-decoded: one holding a character that would change the address or pose as a
+              // {placeholder} is refused. Internationalised hosts (münchen.de) are ordinary and stay.
+              !Self.hostHasUnsafeCharacter(host) else {
+            return ""
         }
-        var quotedAddress = KitShell.escapedForDoubleQuotes(addressText)
-        // Longest values first, so one value inside another isn't split.
-        for addressInput in inputsInAddress.sorted(by: { $0.valueThisTime.count > $1.valueThisTime.count }) {
+        let inputsWithValues = inputs.filter { !$0.valueThisTime.isEmpty }
+        func inputNameMatching(wholeValue: String) -> String? {
+            inputsWithValues.first { $0.valueThisTime == wholeValue }?.name
+        }
+
+        // Some systems return an IPv6 host with its brackets already, some without.
+        let hostText = host.contains(":") && !host.hasPrefix("[") ? "[\(host)]" : host
+        var addressText = scheme + "://" + hostText
+        if let port = addressComponents.port {
+            addressText += ":\(port)"
+        }
+        let pathSegments = addressComponents.percentEncodedPath
+            .components(separatedBy: "/")
+            .map { encodedSegment -> String in
+                guard let decodedSegment = encodedSegment.removingPercentEncoding else { return encodedSegment }
+                if let inputName = inputNameMatching(wholeValue: decodedSegment) {
+                    return "{\(inputName)}"
+                }
+                return encodedSegment
+            }
+        addressText += pathSegments.joined(separator: "/")
+
+        // A query item is kept only when its whole value is an input's value; one that can't be decided is dropped.
+        let queryItemsThatAreInputs = (addressComponents.percentEncodedQueryItems ?? []).compactMap { queryItem -> String? in
+            guard let encodedValue = queryItem.value,
+                  let decodedValue = encodedValue.removingPercentEncoding,
+                  let inputName = inputNameMatching(wholeValue: decodedValue) else { return nil }
+            return "\(queryItem.name)={\(inputName)}"
+        }
+        if !queryItemsThatAreInputs.isEmpty {
+            addressText += "?" + queryItemsThatAreInputs.joined(separator: "&")
+        }
+        return String(addressText.prefix(maximumAddressCharacters))
+    }
+
+    private static func hostHasUnsafeCharacter(_ host: String) -> Bool {
+        let unsafeCharacters = CharacterSet(charactersIn: "{}/?#@\\%").union(.whitespacesAndNewlines).union(.controlCharacters)
+        return host.unicodeScalars.contains { unsafeCharacters.contains($0) }
+    }
+
+    /// The address as a shell word: each {input-name} of its template becomes that input's variable.
+    static func addressExpression(for url: URL, inputs: [KitSaveInput]) -> String {
+        var quotedAddress = KitShell.escapedForDoubleQuotes(addressTemplate(for: url, inputs: inputs))
+        // The path and query are percent-encoded, so a literal { can only be a placeholder.
+        for addressInput in inputs {
             let inputVariable = KitCommandInput(name: addressInput.name, description: "").environmentVariableName
-            quotedAddress = quotedAddress.replacingOccurrences(
-                of: KitShell.escapedForDoubleQuotes(addressInput.valueThisTime),
-                with: "${\(inputVariable)}"
-            )
+            quotedAddress = quotedAddress.replacingOccurrences(of: "{\(addressInput.name)}", with: "${\(inputVariable)}")
         }
         return "\"" + quotedAddress + "\""
     }
 
     /// The command's hints with a note of what worked by hand added under
     /// "## Done by hand", keeping the latest few notes.
-    static func bodyWithHandRunNote(_ body: String, failureReason: String, stepRecordLines: [String], date: Date) -> String {
+    static func bodyWithHandRunNote(
+        _ body: String,
+        failureReason: String,
+        recordedSteps: [KitRecordedStep],
+        inputs: [KitSaveInput],
+        date: Date
+    ) -> String {
         let bodyParts = body.components(separatedBy: "\n" + handRunNotesHeading + "\n")
         let bodyWithoutNotes = (body.hasPrefix(handRunNotesHeading + "\n") ? "" : bodyParts[0]).trimmingCharacters(in: .whitespacesAndNewlines)
         let notesText = body.hasPrefix(handRunNotesHeading + "\n")
@@ -489,10 +546,149 @@ nonisolated enum KitCommandWriter {
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
             .map { handRunNoteStart + " " + $0 }
-        let newNote = "\(handRunNoteStart) (\(oneLine(failureReason))) on \(date.formatted(date: .abbreviated, time: .omitted)), the screen agent did it with:\n"
-            + stepRecordLines.map { "- " + oneLine($0) }.joined(separator: "\n")
+        // The reason is the failed run's own words: it can carry an input's value, typed text or an address's query.
+        let reasonInputs = inputs + typedTextValues(of: recordedSteps, namedFor: [])
+        let newNote = "\(handRunNoteStart) (\(withoutThisRunsValues(failureReason, inputs: reasonInputs))) on \(date.formatted(date: .abbreviated, time: .omitted)), the screen agent did it with:\n"
+            + hintLines(for: recordedSteps, inputs: inputs, typedTextInputNames: []).joined(separator: "\n")
         let keptNotes = Array((earlierNotes + [newNote]).suffix(maximumHandRunNotes))
         return (bodyWithoutNotes.isEmpty ? "" : bodyWithoutNotes + "\n\n") + handRunNotesHeading + "\n" + keptNotes.joined(separator: "\n\n")
+    }
+
+    /// One line per step a script repeats, built from the recorded steps so it never carries this run's values:
+    /// addresses as their template, an input's value as {input-name}, typed text never written (only the input
+    /// that takes its place, or in a note the field's name).
+    /// `typedTextInputNames` is, per typing step in order, the input the script uses for it (empty for a note).
+    static func hintLines(for recordedSteps: [KitRecordedStep], inputs: [KitSaveInput], typedTextInputNames: [String]) -> [String] {
+        // Anything a step's own words could hold of this run: the inputs' values and every typed text.
+        let valuesToHide = inputs + typedTextValues(of: recordedSteps, namedFor: typedTextInputNames)
+
+        func targetText(_ target: KitRecordedTarget) -> String {
+            if let domIdentifier = target.domIdentifier, !domIdentifier.isEmpty {
+                return "the element with id “\(replacingValues(in: oneLine(domIdentifier), with: valuesToHide))”"
+            }
+            if let role = target.role, !role.isEmpty, let name = target.name, !name.isEmpty {
+                return "“\(replacingValues(in: oneLine(name), with: valuesToHide))” (\(oneLine(role)))"
+            }
+            let roleText = target.role.flatMap { $0.isEmpty ? nil : oneLine($0) } ?? "control"
+            let pointText = target.pointInWindow.map { " at \(Int($0.x)),\(Int($0.y))" } ?? ""
+            return "the \(roleText)\(pointText) in its window"
+        }
+        func placeText(application applicationBundleIdentifier: String, host: String?) -> String {
+            let hostText = host.flatMap { $0.isEmpty ? nil : " (\(oneLine($0)))" } ?? ""
+            return "in \(applicationBundleIdentifier)\(hostText)"
+        }
+
+        var hintLines: [String] = []
+        var typingStepIndex = 0
+        for recordedStep in recordedSteps {
+            switch recordedStep {
+            case let .openWebsite(url, browserBundleIdentifier):
+                // An address that can't be made safe is left out, never shown raw.
+                let template = addressTemplate(for: url, inputs: inputs)
+                hintLines.append("- open \(template.isEmpty ? "a web page " : template + " ")in \(browserBundleIdentifier)")
+            case let .openApplication(bundleIdentifier):
+                hintLines.append("- open \(bundleIdentifier)")
+            case let .click(target, clickStyle):
+                guard let applicationBundleIdentifier = target.applicationBundleIdentifier, target.locator != nil else { continue }
+                var line = "- click \(targetText(target)) \(placeText(application: applicationBundleIdentifier, host: target.webPageHost))"
+                if clickStyle.clickCount > 1 { line += ", \(clickStyle.clickCount) clicks" }
+                if clickStyle.usesRightButton { line += ", right button" }
+                if !clickStyle.heldModifierKeys.isEmpty { line += ", holding " + clickStyle.heldModifierKeys.joined(separator: "+") }
+                hintLines.append(line)
+            case let .hover(target):
+                guard let applicationBundleIdentifier = target.applicationBundleIdentifier, target.locator != nil else { continue }
+                hintLines.append("- move the pointer onto \(targetText(target)) \(placeText(application: applicationBundleIdentifier, host: target.webPageHost))")
+            case let .drag(startTarget, dropTarget, dragOffset):
+                guard let applicationBundleIdentifier = startTarget.applicationBundleIdentifier, startTarget.locator != nil else { continue }
+                let letGoText = dropTarget.flatMap { $0.locator == nil ? nil : "onto " + targetText($0) }
+                    ?? "by \(Int(dragOffset.width.rounded())),\(Int(dragOffset.height.rounded()))"
+                hintLines.append("- drag \(targetText(startTarget)) \(letGoText) \(placeText(application: applicationBundleIdentifier, host: startTarget.webPageHost))")
+            case let .keys(combo, applicationBundleIdentifier):
+                hintLines.append("- press \(oneLine(combo)) in \(applicationBundleIdentifier)")
+            case let .type(text, applicationBundleIdentifier, fieldName):
+                let inputName: String?
+                if typingStepIndex < typedTextInputNames.count {
+                    inputName = typedTextInputNames[typingStepIndex]
+                } else {
+                    inputName = inputs.first(where: { !$0.valueThisTime.isEmpty && $0.valueThisTime == text })?.name
+                }
+                typingStepIndex += 1
+                if let inputName {
+                    hintLines.append("- type {\(inputName)} in \(applicationBundleIdentifier)")
+                } else {
+                    let fieldText = fieldName.flatMap { oneLine($0).isEmpty ? nil : "“\(replacingValues(in: oneLine($0), with: valuesToHide))”" } ?? "the field in front"
+                    hintLines.append("- type text into \(fieldText) in \(applicationBundleIdentifier)")
+                }
+            case .unrepeatable:
+                continue
+            }
+        }
+        return hintLines
+    }
+
+    /// Text from a failed run with each input's value as {input-name} and every address cut back to its host and
+    /// path (its query and fragment can carry tokens and searches), on one line of at most 200 characters.
+    static func withoutThisRunsValues(_ text: String, inputs: [KitSaveInput]) -> String {
+        let withoutValues = replacingValues(in: text, with: inputs)
+        let withoutQueries = withoutValues.replacingOccurrences(
+            of: #"(https?://[^\s?#"”)]+)[?#][^\s"”)]*"#,
+            with: "$1",
+            options: .regularExpression
+        )
+        return String(oneLine(withoutQueries).prefix(200))
+    }
+
+    /// Every non-empty value as {its name}, in one pass over the text so a placeholder already written is never
+    /// searched again (a one-character value is hidden too: it could be a PIN digit). The longest value is tried
+    /// first at each spot, and runs of spaces, tabs, non-breaking spaces and line breaks count as one space.
+    private static func replacingValues(in text: String, with valuesToHide: [KitSaveInput]) -> String {
+        let valuesLongestFirst = valuesToHide
+            .map { (name: $0.name, value: withSingleSpaces($0.valueThisTime)) }
+            .filter { !$0.value.isEmpty }
+            .sorted { $0.value.count > $1.value.count }
+        let spacedText = withSingleSpaces(text)
+        guard !valuesLongestFirst.isEmpty else { return spacedText }
+        var nameForLowercasedValue: [String: String] = [:]
+        for valueToHide in valuesLongestFirst where nameForLowercasedValue[valueToHide.value.lowercased()] == nil {
+            nameForLowercasedValue[valueToHide.value.lowercased()] = valueToHide.name
+        }
+        let alternation = valuesLongestFirst.map { NSRegularExpression.escapedPattern(for: $0.value) }.joined(separator: "|")
+        guard let valuesExpression = try? NSRegularExpression(pattern: alternation, options: .caseInsensitive) else {
+            // Fail closed: text that can't be searched is left out.
+            return ""
+        }
+        var replacedText = ""
+        var copiedUpToIndex = spacedText.startIndex
+        let wholeRange = NSRange(spacedText.startIndex..., in: spacedText)
+        for match in valuesExpression.matches(in: spacedText, range: wholeRange) {
+            guard let matchRange = Range(match.range, in: spacedText) else { continue }
+            replacedText += spacedText[copiedUpToIndex..<matchRange.lowerBound]
+            let matchedValue = String(spacedText[matchRange])
+            replacedText += "{\(nameForLowercasedValue[matchedValue.lowercased()] ?? "typed text")}"
+            copiedUpToIndex = matchRange.upperBound
+        }
+        replacedText += spacedText[copiedUpToIndex...]
+        return replacedText
+    }
+
+    private static func withSingleSpaces(_ text: String) -> String {
+        text.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    /// The text of each typing step as a value to hide, named by the input its script uses (else "typed text").
+    private static func typedTextValues(
+        of recordedSteps: [KitRecordedStep],
+        namedFor typedTextInputNames: [String]
+    ) -> [KitSaveInput] {
+        var typedValues: [KitSaveInput] = []
+        var typingStepIndex = 0
+        for recordedStep in recordedSteps {
+            guard case let .type(text, _, _) = recordedStep else { continue }
+            let name = typingStepIndex < typedTextInputNames.count ? typedTextInputNames[typingStepIndex] : "typed text"
+            typingStepIndex += 1
+            typedValues.append(KitSaveInput(name: name, description: "", valueThisTime: text))
+        }
+        return typedValues
     }
 
     static func oneLine(_ text: String) -> String {
@@ -548,6 +744,10 @@ nonisolated enum KitShell {
                 locatorParts.append(optionPrefix + "title " + singleQuoted(KitCommandWriter.oneLine(title)))
             }
         }
+        // Only the control's own spot, never a drop target's (`elfhub act` has no `--to-near`).
+        if optionPrefix == "--", locator.role != nil, locator.title != nil, let nearWindowPoint = locator.nearWindowPoint {
+            locatorParts.append("--near \(Int(nearWindowPoint.x)),\(Int(nearWindowPoint.y))")
+        }
         return locatorParts.joined(separator: " ")
     }
 }
@@ -578,6 +778,13 @@ nonisolated struct KitCommandPlacement: Equatable, Sendable {
             let requestedSlug = ElfSkill.slug(forName: requestedKitName, fallback: "kit")
             if improvableKits.contains(where: { $0.slug == requestedSlug }) {
                 return KitCommandPlacement(kitSlug: requestedSlug)
+            }
+            // A kit's slug can differ from its name's slug (the name was taken when it was made), so a request
+            // by the name still finds it rather than making a second kit.
+            if let kitNamedLikeTheRequest = improvableKits
+                .filter({ ElfSkill.slug(forName: $0.name, fallback: "kit") == requestedSlug })
+                .min(by: { $0.slug < $1.slug }) {
+                return KitCommandPlacement(kitSlug: kitNamedLikeTheRequest.slug)
             }
             return KitCommandPlacement(kitSlug: library.uniqueSlug(startingFrom: requestedSlug), newKitName: requestedKitName)
         }

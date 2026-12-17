@@ -8,6 +8,7 @@
 //  Accessibility is touched.
 //
 
+import CoreGraphics
 import Foundation
 import Testing
 @testable import elfhub
@@ -80,6 +81,58 @@ struct KitActArgumentTests {
     @Test func withoutARunsTokenNothingIsSent() {
         #expect(KitActCommandLine.run(arguments: ["progress", "hi"], environment: [:]) == KitActCommandLine.exitCodeUnreachable)
     }
+
+    @Test func theClientWaitsLongerForLongTextButNeverPastTheLongestRun() throws {
+        func answerTimeout(_ arguments: [String]) throws -> Double {
+            KitActCommandLine.answerTimeoutInSeconds(for: try KitActArguments.request(from: arguments, token: "t"))
+        }
+        #expect(try answerTimeout(["type", "--app", "a", "hello"]) == 40)
+        #expect(try answerTimeout(["type", "--app", "a", String(repeating: "x", count: 5_000)]) == 110)
+        #expect(try answerTimeout(["type", "--app", "a", String(repeating: "x", count: 100_000)]) == 310)
+        #expect(try answerTimeout(["wait", "--app", "a", "--dom-id", "x", "--timeout", "5"]) == 15)
+        #expect(try answerTimeout(["click", "--app", "a", "--dom-id", "x"]) == 40)
+    }
+
+    @Test func nearSaysWhichOfSeveralControlsWithOneNameIsMeant() throws {
+        let request = try KitActArguments.request(
+            from: ["click", "--app", "a", "--role", "AXButton", "--title", "Delete", "--near", "330,150"], token: "t"
+        )
+        #expect(request.locator == KitElementLocator(role: "AXButton", title: "Delete", nearWindowPoint: CGPoint(x: 330, y: 150)))
+        #expect(throws: KitActArguments.UsageError(message: "--near goes with --role or --title")) {
+            try KitActArguments.request(from: ["click", "--app", "a", "--dom-id", "x", "--near", "1,2"], token: "t")
+        }
+    }
+
+    @Test func nearIsRefusedWithAWindowPointAFolderPickerPartOrNoRoleOrTitle() {
+        let nearUsageError = KitActArguments.UsageError(message: "--near goes with --role or --title")
+        let refusedArguments: [[String]] = [
+            ["click", "--app", "a", "--role", "AXButton", "--window-point", "5,5", "--near", "1,2"],
+            ["wait", "--app", "a", "--open-panel", "--near", "1,2"],
+            ["wait", "--app", "a", "--go-to-folder-field", "--near", "1,2"],
+            ["click", "--app", "a", "--near", "1,2"],
+        ]
+        for arguments in refusedArguments {
+            #expect(throws: nearUsageError) { try KitActArguments.request(from: arguments, token: "t") }
+        }
+    }
+
+    @Test func aMalformedNearValueSaysWhatItTakes() {
+        #expect(throws: KitActArguments.UsageError(message: "--near takes two numbers, like 120,48")) {
+            try KitActArguments.request(from: ["click", "--app", "a", "--title", "Delete", "--near", "1,"], token: "t")
+        }
+    }
+
+    @Test func aLocatorWithoutNearKeysStillDecodesWithNoNearPoint() throws {
+        let locatorJSON = Data(#"{"role":"AXButton","title":"Delete"}"#.utf8)
+        let decodedLocator = try JSONDecoder().decode(KitElementLocator.self, from: locatorJSON)
+        #expect(decodedLocator == KitElementLocator(role: "AXButton", title: "Delete"))
+        #expect(decodedLocator.nearWindowPoint == nil)
+    }
+
+    @Test func aNearPointAloneDoesNotMakeALocatorNonEmpty() {
+        #expect(KitElementLocator(nearWindowPoint: CGPoint(x: 1, y: 2)).isEmpty)
+        #expect(!KitElementLocator(title: "Delete", nearWindowPoint: CGPoint(x: 1, y: 2)).isEmpty)
+    }
 }
 
 struct KitActPeerRuleTests {
@@ -148,6 +201,38 @@ struct AccessibilityElementMatchingTests {
         #expect(Self.find(KitElementLocator(role: "AXCheckBox", title: "Select"), under: tree) == nil)
         // A locator with nothing in it matches nothing.
         #expect(Self.find(KitElementLocator(), under: tree) == nil)
+    }
+
+    @Test func ofSeveralIdenticalControlsTheOneNearestTheRecordedSpotIsChosenOrNone() {
+        let rowFrames = [CGRect(x: 300, y: 100, width: 60, height: 20), CGRect(x: 300, y: 140, width: 60, height: 20),
+                         CGRect(x: 300, y: 180, width: 60, height: 20)]
+        #expect(AccessibilityElementMatching.indexOfFrame(nearest: CGPoint(x: 330, y: 150), among: rowFrames) == 1)
+        #expect(AccessibilityElementMatching.indexOfFrame(nearest: CGPoint(x: 330, y: 205), among: rowFrames) == 2)
+        // 60 points below the last row: the list is not where it was recorded.
+        #expect(AccessibilityElementMatching.indexOfFrame(nearest: CGPoint(x: 330, y: 260), among: rowFrames) == nil)
+        #expect(AccessibilityElementMatching.indexOfFrame(nearest: CGPoint(x: 330, y: 150), among: []) == nil)
+        let tree = TreeNode("root", children: [
+            TreeNode("delete-1", role: "AXButton", title: "Delete"), TreeNode("keep", role: "AXButton", title: "Keep"),
+            TreeNode("row", children: [TreeNode("delete-2", role: "AXButton", title: "Delete")]),
+        ])
+        let deleteLocator = KitElementLocator(role: "AXButton", title: "Delete")
+        let allMatches = AccessibilityElementMatching.allNodes(under: tree, children: \.children) {
+            AccessibilityElementMatching.matchesRoleAndTitle($0.facts, locator: deleteLocator)
+        }
+        #expect(allMatches.map(\.name) == ["delete-1", "delete-2"])
+    }
+
+    @Test func theNearestFrameIsZeroAwayInsideTheFirstOnATieAndIncludedAtExactlyTheTolerance() {
+        let frame = CGRect(x: 100, y: 100, width: 40, height: 20)
+        #expect(AccessibilityElementMatching.indexOfFrame(nearest: CGPoint(x: 110, y: 110), among: [frame, frame]) == 0)
+        // Inside the second frame (distance 0) beats the first one 10 points away.
+        let neighbour = CGRect(x: 100, y: 130, width: 40, height: 20)
+        #expect(AccessibilityElementMatching.indexOfFrame(nearest: CGPoint(x: 110, y: 140), among: [frame, neighbour]) == 1)
+        // Equal distance from both: the first wins.
+        #expect(AccessibilityElementMatching.indexOfFrame(nearest: CGPoint(x: 110, y: 125), among: [frame, neighbour]) == 0)
+        // Exactly 24 points below the frame is still near; 25 is not.
+        #expect(AccessibilityElementMatching.indexOfFrame(nearest: CGPoint(x: 110, y: 144), among: [frame]) == 0)
+        #expect(AccessibilityElementMatching.indexOfFrame(nearest: CGPoint(x: 110, y: 145), among: [frame]) == nil)
     }
 
     @Test func aToggleValueIsReadAsANumberABooleanOrText() {

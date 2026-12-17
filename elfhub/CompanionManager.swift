@@ -135,7 +135,10 @@ final class CompanionManager: ObservableObject {
     lazy var kitCommandRunner = KitCommandRunner(
         library: kitLibrary,
         sessionRegistry: CompanionManager.isRunningUnitTests ? nil : KitActServer.shared,
-        pageCodeRunner: CompanionManager.isRunningUnitTests ? nil : KitPageCodeRunner(channel: LiveKitPageCodeChannel(bridge: .shared))
+        isActionModeEnabled: { [weak self] in self?.screenActionCoordinator.isActionModeEnabled ?? false },
+        hasAccessibilityPermission: { [weak self] in self?.hasAccessibilityPermission ?? false },
+        pageCodeRunner: CompanionManager.isRunningUnitTests ? nil : KitPageCodeRunner(channel: LiveKitPageCodeChannel(bridge: .shared)),
+        onScreenOrPageCommandStarting: { [weak self] in self?.focusedFieldDictationController.stopWatchingCorrections() }
     )
 
     /// Checks kits that aren't elfhub's own with the user's own language
@@ -163,6 +166,7 @@ final class CompanionManager: ObservableObject {
     /// Kit commands to repair in the background once the request that
     /// found them wanting is answered (KitRepair).
     lazy var kitRepairQueue = KitRepairQueue(
+        library: kitLibrary,
         startRepair: { [weak self] repairRequest in self?.startKitRepair(repairRequest) },
         isRepairUnderway: { [weak self] commandReference in self?.elfTaskScheduler.isKitRepairUnderway(commandReference) ?? false }
     )
@@ -190,41 +194,32 @@ final class CompanionManager: ObservableObject {
     }
 
     /// The kits and the `kit` tool for a turn or a background run: every
-    /// kit the user hasn't turned off.
+    /// kit the user hasn't turned off. Read once when the turn begins.
     func kitsForTurn() -> KitsForTurn {
         let commandSaver = kitCommandSaver
         let learnsCommandsAutomatically = KitLearningSettings.learnsCommandsAutomatically()
         return KitsForTurn(
-            kits: kitLibrary.readKitsInUse(),
+            kits: kitLibrary.readKitsForPromptIndex(),
             commandSaver: commandSaver,
             learnsCommandsAutomatically: learnsCommandsAutomatically,
+            isActionModeEnabled: screenActionCoordinator.isActionModeEnabled,
+            isExtensionConnected: kitCommandRunner.pageCodeRunner?.isExtensionConnected ?? false,
             makeTools: { [weak self, kitLibrary] screenWork, reportKitActivity in
-                let runner = self?.kitCommandRunner ?? KitCommandRunner(library: kitLibrary, sessionRegistry: nil)
-                let isActionModeEnabled: () -> Bool = { [weak self] in self?.screenActionCoordinator.isActionModeEnabled ?? false }
-                let requestRepair: (KitRepairRequest) -> Bool = { [weak self] repairRequest in
-                    self?.kitRepairQueue.request(repairRequest) ?? false
-                }
-                return [
-                    KitTool(
-                        library: kitLibrary,
-                        runner: runner,
-                        auditor: self?.kitAuditor,
-                        commandSaver: commandSaver,
-                        learnsCommandsAutomatically: learnsCommandsAutomatically,
-                        isActionModeEnabled: isActionModeEnabled,
-                        hasAccessibilityPermission: { [weak self] in self?.hasAccessibilityPermission ?? false },
-                        screenWork: screenWork,
-                        reportKitActivity: reportKitActivity,
-                        requestRepair: requestRepair
-                    ),
-                    SaveCommandTool(saver: commandSaver, runner: runner, reportKitActivity: reportKitActivity),
-                    FixCommandTool(library: kitLibrary, requestRepair: requestRepair),
-                    InspectPageTool(
-                        pageCodeRunner: runner.pageCodeRunner,
-                        isActionModeEnabled: isActionModeEnabled,
-                        reportKitActivity: reportKitActivity
-                    ),
-                ]
+                let runner = self?.kitCommandRunner ?? KitCommandRunner(
+                    library: kitLibrary, sessionRegistry: nil, isActionModeEnabled: { false }, hasAccessibilityPermission: { false }
+                )
+                return KitsForTurn.allKitTools(
+                    library: kitLibrary,
+                    runner: runner,
+                    auditor: self?.kitAuditor,
+                    commandSaver: commandSaver,
+                    learnsCommandsAutomatically: learnsCommandsAutomatically,
+                    isActionModeEnabled: { [weak self] in self?.screenActionCoordinator.isActionModeEnabled ?? false },
+                    hasAccessibilityPermission: { [weak self] in self?.hasAccessibilityPermission ?? false },
+                    screenWork: screenWork,
+                    reportKitActivity: reportKitActivity,
+                    requestRepair: { [weak self] repairRequest in self?.kitRepairQueue.request(repairRequest) ?? false }
+                )
             }
         )
     }
@@ -270,7 +265,10 @@ final class CompanionManager: ObservableObject {
             library: kitLibrary,
             stagingDirectory: CompanionManager.isRunningUnitTests
                 ? kitLibrary.directory.deletingLastPathComponent().appendingPathComponent("Imports", isDirectory: true)
-                : ElfImporter.defaultImportsDirectory
+                : ElfImporter.defaultImportsDirectory,
+            trashItem: CompanionManager.isRunningUnitTests
+                ? { itemURL in try FileManager.default.removeItem(at: itemURL) }
+                : { itemURL in try FileManager.default.trashItem(at: itemURL, resultingItemURL: nil) }
         )
         noteKitLibraryChanged()
         return installResult
@@ -424,10 +422,16 @@ final class CompanionManager: ObservableObject {
                 self?.chatConversationStore.conversation(withIdentifier: conversationIdentifier) != nil
             },
             // The same fetcher as fetch_page, so a watch gets its redirect and private-address checks.
-            watchReader: ElfScheduleWatchReader(pageFetcher: webPageFetcher)
+            watchReader: ElfScheduleWatchReader(
+                pageFetcher: webPageFetcher, isNetworkPathSatisfied: { [networkPathStatus] in networkPathStatus.isSatisfied }
+            )
         ),
-        notificationPoster: notificationPoster
+        notificationPoster: notificationPoster,
+        waitForNetwork: { await ElfScheduleRunner.waitForSatisfiedNetworkPath() }
     )
+
+    /// Whether the Mac has a network path now, for a watch read that failed.
+    private let networkPathStatus = ElfNetworkPathStatus(startsMonitoring: !CompanionManager.isRunningUnitTests)
 
     /// Fetches web pages for elfs (one shared ephemeral session).
     private let webPageFetcher = URLSessionWebPageFetcher()
@@ -501,7 +505,12 @@ final class CompanionManager: ObservableObject {
         outsideToolsProvider: { [weak self] elf in self?.outsideTools(for: elf) ?? [] },
         foregroundOnlyToolsProvider: { [weak self] elf in
             guard let self else { return [] }
-            return [ScheduleTool(scheduleRunner: self.elfScheduleRunner, elfManager: self.elfManager, isForMainElf: elf.isMainElf)]
+            return [ScheduleTool(
+                scheduleRunner: self.elfScheduleRunner,
+                elfManager: self.elfManager,
+                isForMainElf: elf.isMainElf,
+                companionEventBus: self.companionEventBus
+            )]
         },
         sideElfThreadHistoryProvider: { [weak self] sideElf in
             // Its replies are named as its own, so none is marked as another elf's.
@@ -517,7 +526,13 @@ final class CompanionManager: ObservableObject {
             self?.elfTaskScheduler.markReported(taskIdentifiers: reportedTaskIdentifiers)
         },
         kitsForTurnProvider: { [weak self] in self?.kitsForTurn() },
-        onTurnEnded: { [weak self] in self?.kitRepairQueue.startWaitingRepairs() }
+        onTurnEnded: { [weak self] in self?.kitRepairQueue.startWaitingRepairs() },
+        conversationHasReadOutsideContent: { [weak self] conversationIdentifier in
+            self?.chatConversationStore.conversation(withIdentifier: conversationIdentifier)?.hasReadOutsideContent ?? false
+        },
+        onConversationReadOutsideContent: { [weak self] conversationIdentifier in
+            self?.chatConversationStore.markReadOutsideContent(conversationIdentifier: conversationIdentifier)
+        }
     )
 
     // MARK: Importing .elf files
@@ -626,7 +641,7 @@ final class CompanionManager: ObservableObject {
         default: CompanionEarcon.needsConfirmation.play()
         }
         if let notification = ElfNotificationPolicy.notification(forTaskReport: reportedTask, elfName: elfName, isAppActive: NSApp.isActive) {
-            notificationPoster.post(notification)
+            Task { _ = await notificationPoster.post(notification) }
         }
         textChatViewModel.appendTaskReport(
             reportText,
@@ -1206,7 +1221,10 @@ final class CompanionManager: ObservableObject {
         // prompts and action lines), which is main's unless a side elf acts.
         let screenHoldingElf = elfManager.elf(withIdentifier: elfScreenHolder.elfIdentifier)
         guard let speechProvider = speechProviderForTurn(answeredBy: screenHoldingElf) else {
-            companionEventBus.emit(.unspokenCaptionAvailable(trimmedText))
+            let captionText = SpeakableMarkdownFilter.captionText(fromMarkdown: trimmedText)
+            if !captionText.isEmpty {
+                companionEventBus.emit(.unspokenCaptionAvailable(captionText))
+            }
             return
         }
         streamingSpeechPlayer.speakAfterCurrentUtterance(trimmedText, using: speechProvider, isStillWanted: isStillWanted)
@@ -1546,6 +1564,16 @@ final class CompanionManager: ObservableObject {
             } catch {
                 print("⚠️ elfhub: the browser extension bridge couldn't start: \(error)")
             }
+            // A newer elfhub brings a newer extension: its files replace the ones on disk now, so that
+            // "reload the extension" (the user's button, or an Elf's chrome/reload-extension) loads the
+            // version this app expects. Nothing is written when it was never set up. Off the main thread.
+            Task.detached(priority: .utility) {
+                do {
+                    try BrowserExtensionSetup().refreshIfAlreadySetUp()
+                } catch {
+                    print("⚠️ elfhub: the browser extension's files couldn't be refreshed: \(error)")
+                }
+            }
             // The built-in kits, written (or refreshed) into the Kits folder,
             // and the socket their screen steps reach elfhub through.
             do {
@@ -1596,8 +1624,12 @@ final class CompanionManager: ObservableObject {
             WhisperTranscriptionSettings.migrateRetiredOpenAIModelIfNeeded()
         }
         applyTranscriptionProviderChoice()
-        Task {
-            await onDeviceModelAssistant.refresh()
+        // Asks the local Ollama server for its version and models, so the test
+        // host (which never touches network services) skips it.
+        if !Self.isRunningUnitTests {
+            Task {
+                await onDeviceModelAssistant.refresh()
+            }
         }
 
         // If permissions were revoked (e.g. signing change), the overlay stays
@@ -2047,6 +2079,9 @@ final class CompanionManager: ObservableObject {
                 self.focusedFieldDictationController.handle(dictationKeyEvent)
             }
         wireFocusedFieldDictationController()
+        focusedFieldDictationController.endCorrectionWatchWhenAComputerUseRunStarts(
+            isRunActive: screenActionCoordinator.$isComputerUseRunActive.eraseToAnyPublisher()
+        )
     }
 
     /// What a Dictate take needs from the rest of elfhub: when it may start,
@@ -2097,8 +2132,12 @@ final class CompanionManager: ObservableObject {
             let runsOnThisMac = self.focusedFieldDictationController.cleanupModelChoice == .modelOnThisMac
             let cleanupConfiguration: ProviderConfiguration?
             if runsOnThisMac {
-                cleanupConfiguration = self.focusedFieldDictationController.cleanupOllamaModelName
-                    .map { DictationCleanupOnThisMac.providerConfiguration(ollamaModelName: $0) }
+                cleanupConfiguration = self.focusedFieldDictationController.cleanupOllamaModelName.flatMap {
+                    DictationCleanupOnThisMac.providerConfigurationForSavedPick(
+                        ollamaModelName: $0,
+                        localModelNamesReadThisSession: self.onDeviceModelAssistant.localModelNamesReadThisSession
+                    )
+                }
             } else {
                 cleanupConfiguration = self.providerConfigurationStore.configurationForNextTurn()
             }
@@ -2125,7 +2164,19 @@ final class CompanionManager: ObservableObject {
             guard let self, !Self.isRunningUnitTests,
                   self.focusedFieldDictationController.cleanupModelChoice == .modelOnThisMac,
                   let ollamaModelName = self.focusedFieldDictationController.cleanupOllamaModelName else { return }
-            DictationCleanupOnThisMac.warmUp(ollamaModelName: ollamaModelName)
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                // The pick is cleared only by this session's list from Ollama on
+                // this Mac, so read it now if it hasn't been (or the read failed).
+                if self.onDeviceModelAssistant.localModelNamesReadThisSession == nil {
+                    await self.onDeviceModelAssistant.refreshInstalledLanguageModels()
+                }
+                guard DictationCleanupOnThisMac.providerConfigurationForSavedPick(
+                    ollamaModelName: ollamaModelName,
+                    localModelNamesReadThisSession: self.onDeviceModelAssistant.localModelNamesReadThisSession
+                ) != nil else { return }
+                DictationCleanupOnThisMac.warmUp(ollamaModelName: ollamaModelName)
+            }
         }
     }
 
@@ -2227,6 +2278,9 @@ final class CompanionManager: ObservableObject {
             // an afterlife dictation session.
             guard interactionInputMode.isVoiceInputEnabled else { return }
             guard !buddyDictationManager.isDictationInProgress else { return }
+
+            // The last Dictate take's field is no longer watched for corrections.
+            focusedFieldDictationController.stopWatchingCorrections()
 
             // Dismiss the menu bar panel so it doesn't cover the screen
             NotificationCenter.default.post(name: .dismissCompanionPanel, object: nil)

@@ -1,10 +1,12 @@
 # elfhub unit tests (`elfhubTests/`)
 
-<!-- Moved verbatim out of AGENTS.md (which CLAUDE.md links to) to keep the always-loaded instructions small. Long lines are only re-wrapped. Keep this file current: see "Self-Update Instructions" in AGENTS.md. -->
+<!-- Moved verbatim out of AGENTS.md (which CLAUDE.md links to) to keep the always-loaded instructions small. Long lines are only
+     re-wrapped. Keep this file current: see "Self-Update Instructions" in AGENTS.md. -->
 
 One entry per test file, with what it covers.
 
-- `LanguageModelProviderTests`
+- `LanguageModelProviderTests` (also: Claude's body drops an empty or blank text block beside a tool use, the same bytes every
+  time, and leaves out a message with nothing but empty text; Gemini drops an empty text part and a turn left with no parts)
 - `ProviderConfigurationTests`
 - `ScreenActionParsingTests`
 - `ScreenshotGeometryTests` (also a Core Graphics point to a screenshot pixel and back on a Retina display with a non-zero origin, nil
@@ -15,21 +17,53 @@ One entry per test file, with what it covers.
 - `DictationShortcutTests` (right Option by default and matched only by the right-hand key, the fn preset, matching an explicit shortcut,
   which keys conflict (right Option not with ctrl + option), the Dictate key moving off push-to-talk's, held keys only with right Option
   then fn first, whichever shortcut is pressed first winning, the fn-key warning)
-- `DictationKeyGestureTests` (hold to talk, slips, tap to start and stop, a long hold in tap mode, another key while held, Esc, the
-  10-minute cap, a take ended elsewhere)
+- `DictationKeyGestureTests` (hold to talk, slips, tap to start and stop, a long hold in tap mode, another key, a mouse press or a
+  scroll while held, Esc, the 10-minute cap, a take ended elsewhere)
+- `DiscardedDictateTakeActionLogTests` (a Dictate take discarded after "As you speak" typed words logs one length-only entry, once; one that
+  typed nothing logs nothing)
+- `DictateKeyStartsOnlyWhenHeldAloneTests` (a Dictate key pressed with another key starts nothing and leaves the Elf's speech alone, a key
+  held alone begins the take after the delay, a quick tap in tap mode, Esc during the wait, a press or tap while the previous take is
+  finishing shows no pill and leaves no hands-free gesture, a tap held past the delay stays its own hands-free take; the delay is
+  released by hand and the gesture's clock is fixed)
 - `FocusedFieldTextInserterTests` (the hard lines — password fields, secure input, private apps, a locked screen, another app in front —
-  elfhub's own window, the insert → paste → type order, web areas, non-text targets only pasted into, private websites allowed, no Return
-  or Tab typed, spacing, the paste fallback's restore timing and change count, heard text split, the pill's dictation states, a take
-  typed as it was said still one action-log entry)
+  elfhub's own window, the insert → paste → type order, web areas, non-text targets only pasted into, private websites typed into but
+  never read, `DictationPrivacyGate`'s table (the field's owner or the app in front blocked, a private or unreadable page, and with
+  "Keep private websites private" off only the blocked app still counting), no text
+  before the caret sent from a blocked app or a private website, a panel over another app judged by the field's owner (no read, no
+  typing, no corrections watch), no Return or Tab typed, spacing, the paste fallback's deadline, 3 s and change count, heard text
+  split, the pill's dictation states, a take typed as it was said still one action-log entry)
+- `DictationPasteFallbackTests` (Paste never pastes the old clipboard: nothing typed after an unread ⌘V, its own pill text and
+  length-only log entry, a clipboard that can't be borrowed presses no ⌘V and still falls back to typing, an early read (a clipboard
+  manager) and a later one both get the words and the clipboard comes back only after the 3 s, an unread paste's promise answers for
+  3 s, something copied meanwhile stays while the 3 s step still runs, a paste inside an earlier paste's 3 s makes no clipboard write
+  and lets typing follow, the earlier paste's late read still gets its own words, an earlier paste's late deadline never ends a later
+  paste's wait; a stand-in clipboard, a ⌘V counter and hand-released waits)
 - `DictationTypingLedgerTests` (Type as I speak: only newly committed words typed, spacing around commits, a revised earlier commit stops
   it, a moved caret or field and the hard lines stop it, keys wait while a modifier is held, line breaks as spaces, the rest at key-up,
-  the swap to the cleaned text only while untouched, when you let go by default)
+  the swap to the cleaned text only while untouched, after a failed swap the rest only while the words are exactly as typed, when you
+  let go by default)
+- `HardLinesHoldWhileTypingTests` (Secure Event Input turning on mid-typing stops the controller's `shouldContinue` closures; the
+  hard lines re-checked right before the typing method refuse with nothing typed, in the inserter's ladder and at the live typer's
+  key-up; the modifier wait covers typing and ⌘V, and a modifier still held after it sends no keys (a paste lets the ladder go on);
+  Secure Event Input partway through typing says typing stopped; a discarded take's refusal shows no pill and logs as stopped by the
+  user; the no-text-field pill leaves out "turn on Paste" when Paste is on, and the live typer's never does; Secure Event Input,
+  modifiers, their wait and the field are injected; a fake typist and field stand in for typed keys and reads (while speaking too), so a
+  stop tap during the first or a later addition types the take once, and another stop keeps its prefix and reason; a modifier going
+  down mid-typing stops both the finished take's and the live typer's typing at that character)
+- `LiveTypingKeyUpReplacementTests` (a failed key-up swap on a fake field: refused or ignored, the selection collapses to the words'
+  end with nothing deleted; a swap that went in unseen keeps its caret and the rest isn't added again; new text the app left selected
+  collapses to its end and gets nothing added after it; a selection that can't be read is reported unknown, so an unseen swap that
+  starts with the typed words is never doubled; words left selected get nothing put in their place; the rest goes in once, even when
+  its insert says it failed)
 - `CommittedTranscriptTests` (Scribe commits at each pause after speech when typing as you speak, never on silence alone or after a short
   word, not early otherwise; AssemblyAI's formatted turns once and in order)
+- `DictationCorrectionWatchTargetTests` (the watch reads only the element it was given, a finished take hands its typed element over, no
+  element means no watch, push-to-talk, an Elf turn and a computer-use run end it, none starts while an Elf uses the pill)
 - `DictationCorrectionLearnerTests` (a fixed name learned, punctuation left off, known words, rewrites, short, unrelated and everyday
   words left out, the same fix learned once, the edit found in a long field; the watch: settle, 30 s, unreadable or too-long fields;
   learned words saved in a throwaway folder; off by default)
-- `DictationCleanupOnThisMacTests` (the user's language model by default, Ollama on localhost without vision or tools, the warm-up
+- `DictationCleanupOnThisMacTests` (the picker's detail text says words are typed as heard until the list shows the pick;
+  the user's language model by default, Ollama on localhost without vision or tools, the warm-up
   request with `keep_alive`, at most once every 30 s per model, longer to answer on this Mac)
 - `DictationSnippetTests` (a phrase typed as its text in any case, punctuation between its words, whole words only, the longer phrase
   first, the text typed literally, after cleanup or the words as heard when cleanup lost a phrase, saving in a throwaway folder)
@@ -41,36 +75,58 @@ One entry per test file, with what it covers.
 - `OpenAITranscriptionRequestTests` (the `gpt-transcribe` preset, both request bodies, no language or keyterms, moving retired OpenAI
   models, the wait for long takes; `stream=true` only for OpenAI's own transcribe models, and reading the streamed events)
 - `OpenAILiveTranscriptionTests` (the transcription socket and its `session.update`, no words or language sent when there are none,
-  keywords cut to what OpenAI takes, audio as base64 in 24 kHz chunks, server messages, items in the order said, a failed item skipped,
-  commits at a pause after speech or a long stretch, never on silence alone, the choice with the OpenAI key)
+  keywords cut to what OpenAI takes, audio as base64 in 24 kHz chunks, server messages, items in the order said,
+  a failed item skipped and remembered, commits at a pause after speech or a long stretch, never on silence alone,
+  the choice with the OpenAI key)
 - `RecordingFallbackTranscriptionTests` (audible seconds counted, a take over the limit not kept; a failed, unstarted or empty stream
-  transcribed from the recording, a stream's answer used as it is, a recording-only take; Scribe's batch request, answers and refused
-  keyterms, and which takes use it)
+  transcribed from the recording, a stream's answer used as it is, a recording-only take; OpenAI live and Scribe sessions over a fake
+  socket: an answer cut off by the grace deadline or by a socket that breaks after key-up, or with a failed OpenAI live stretch,
+  transcribed from the recording once (a clean take sends none), the
+  stream's words kept when the recording can't be; a stream that never opens, or falls more than 30 s of audio behind, leaves the
+  take to the recording, which records before the stream opens; a take over the cap says it was too long, also after an empty answer,
+  while an incomplete answer to it keeps its words; each live session (also AssemblyAI) closes its socket when refused and gives up
+  on a service not ready in 8 s, failing once; a take cancelled before its stream opens never makes a socket, and freeing an upload
+  session doesn't crash; Scribe's batch request, answers and refused keyterms, and which takes use it)
 - `OnDeviceTranscriptionGuardTests` (`[BLANK_AUDIO]` is no words, a short take whole, long takes cut inside their pauses or at the limit,
   a silent take never decoded, an empty answer tried once more and a second believed)
 - `AppUpdateTests` (which builds update, feed override, shipped Sparkle settings)
 - `AppBrandingTests` (igloo menu bar template icon)
 - `OnboardingV2Tests` (suggested names pass the rules and route without a pause, Suggest another, the natural voice offer and switch rules)
-- `UserInterruptionMonitorTapDrainTests` (a stopped acting tap stays until events stop passing through, the next step reuses it, a
-  draining tap passes everything and reports nothing, switching modes replaces the tap)
+- `UserInterruptionMonitorTapDrainTests` (two consecutive quiet polls with an injected clock, events reset the quiet count, capped
+  draining, tap reuse, pass-through without callbacks, and mode switches)
 - `VisualSnapshotTests` (renders screens offscreen to PNGs — the Elf's pen on white, dark and orange backgrounds, every onboarding step, the
   main Elf's page, a side Elf's Work view, the Elf settings sheet, the main window's pages (`MainAppView(…,
   showsPagesBeforeSetupForSnapshots:)`), the menu bar panel, the notepad and the status pill, the "Screen agent" card folded and open
   (with Replay), a run trace's replay on a click step and a drag step and Settings' list of replays (`computerUseRunReplay`, from a
   throwaway store with drawn screens), in light and dark — only when `TEST_RUNNER_ELFHUB_SNAPSHOT_DIR` is set)
-- `MainElfMemoryTests` (only quiet, unfolded main chats, oldest first; transcript keeps text and notepads, drops errors; a quoted
+- `MainElfMemoryTests` (only quiet, unfolded main chats, oldest first; an imported Elf's chat never
+  folded, even after the Elf is deleted; transcript keeps text and notepads, drops errors; a quoted
   addition folded once through the change log with its source comment and undoable; a fact quoted only from the Elf never written; user.md
   changed while the model answered left alone; an unreadable reply changes nothing; an older state file keeps its folded chats; nothing
-  while off, busy, not taking notes or too soon; on by default; Update now)
+  while off, busy, not taking notes or too soon; on by default; Update now;
+  a full memory makes no model call and leaves the chat unfolded; a batch stops once memory fills; one Undo of a rotation write;
+  a service failure waits and doesn't count against the chat; a chat given up after five failures, Update now still tries it;
+  failures sorted into service and chat; a signed-out plan is the service, not the chat; a cancelled fold is not counted; a failing chat
+  skipped for its wait, back with a new exchange; a deleted chat's failure
+  dropped; lines that can't fit leave the chat unfolded and memory full until user.md changes; older state files load)
 - `MainElfMemoryEditorTests` (an addition with its source comment and recorded hash; a title can't break out of the comment; the keeper
   removes only a line it wrote and nobody edited; 40 keeper lines kept in talked about with legacy lines untouched; the character limit;
-  missing headings added back)
+  the keeper's oldest talked-about line makes room at the limit;
+  a rotation not enough for the addition writes nothing; several additions rotate only what the kept ones need; when memory is full;
+  no room told apart from nothing to note; missing headings added back)
 - `MainElfMemoryToolTests` (remember writes a quoted, sourced line through the change log and ledger; the same fact twice writes once; quote
-  not in this message, no remember word, notes off and a card number refused; forget removes matching lines, including the user's, says
-  which and undoes; words the user didn't say, no match and more than 5 matches; tools only for the main Elf answering the user, never a
-  task; whole-word matching)
+  not in this message, no remember word, notes off, a card number and a phone number ending in a full stop refused; a line that can't
+  fit says user.md is full, nothing to write says so; forget removes
+  matching lines, including the user's, says which and undoes; words the user didn't say, no match and more than 5 matches; tools only
+  for the main Elf answering the user, never a
+  task; whole-word matching; fact sharing no word refused; only the user's words after a turn or an earlier turn read outside
+  content; a message over 2,000 characters refused)
 - `MainElfMemoryChangeValidatorTests` (a quote only in the Elf's reply refused; matching ignores case, spacing and curly apostrophes; card,
-  email, phone and keys refused while web addresses and "basic stretching" pass; fact under 300 characters and one line; short quote;
+  email, phone and keys refused, and the never-keeps tables (phone formats, long numbers, tokens, passwords, PINs refused; dates, years,
+  short numbers, "password manager" and "pin the tab" kept; secrets beside dates still refused) while web addresses and "basic
+  stretching" pass; fact under 300 characters and one line; quote of whole
+  words, three words or twelve characters (punctuation padding doesn't count), in one message of at most 2,000 characters; fact shares
+  a word with that message, everyday words tie nothing (removals exempt); after outside content every word of the fact must be the user's;
   duplicate of user.md; removals need a user quote; JSON read in a code fence or with text around; transcript marks the Elf's lines)
 - `UserNotesRenameTests` (profile.md becomes user.md once; empty sections count as no notes; old files import)
 - `ElfPagesTests` (the files list skips the app's data and links out, folders grouped with the Elf's own files first, user.md split into
@@ -84,7 +140,8 @@ One entry per test file, with what it covers.
 - `LiveCaptionTests` (off by default, word-aligned timing for both progress kinds, the transcript grows and keeps the newest text, the pill
   never carries text, captions clear on a new turn, Esc or acting, reading time)
 - `ElfsFolderMigrationTests` (Elves/ moved to Elfs/ with everything inside, both folders kept apart, the roster moves before it reads, test
-  rosters never move siblings)
+  rosters never move siblings; a side Elf's own user.md moved into its files once through the change log, an Undo staying undone, a
+  starter-only one removed, an existing notes-about-you.md never overwritten, the main Elf's never moved)
 - `BrandDesignSystemTests` (palette roles in light and dark, the interface in the system font and Inter no longer bundled, bundled fonts
   load, Fraunces axes, avatar initials and fills, older elf.json without an avatar color)
 - `ElfAvatarPictureTests` (the main Elf always on Igloo Blue even with a saved color, side Elfs keep theirs, any picture becomes a small
@@ -92,7 +149,7 @@ One entry per test file, with what it covers.
   can have one, a deleted Elf's folder never comes back)
 - `SystemVoiceCatalogTests` (voice chooser sections, dedupe, search, the most natural installed voice when none is picked)
 - `OnDeviceVoiceModelLayerTests` (both layers list it, what's missing until chosen, an elf's on-device voice, push-to-talk audio handed to
-  the model)
+  the model, a late on-device piece reporting nothing after cancel)
 - `OnDeviceVoiceModelTests` (compute tiers, best picks, catalog integrity, pasted repos, voices, store choices, audio conversion)
 - `ElfFolderGrantTests` (only granted folders, no `..` or links out, writes need the switch, undoable writes, folders-or-web, grants never
   exported)
@@ -102,18 +159,27 @@ One entry per test file, with what it covers.
   images after tool messages for other providers, Gemini's function responses before a result's screenshot, no fallback during a run)
 - `ComputerUseToolCallTranslatorTests` (toolset members and perform_screen_action to steps, in each coordinate convention, refusals, zoom
   size, read_page as its own command, click_element with its number and refused without a whole number ≥ 1)
-- `ServiceAccountTests` (one key used in several places becomes one account, numbered names for different keys, imports skip what's done and
-  don't bring back a removed row, legacy items collected per service and custom host, replacing updates and removing deletes the old copies,
-  the same key reused, which account a use picks, a model using its service's key, usages, kinds, what each service powers, fallbacks to
-  Apple's, older saved models, saving a model saves the account and removing it keeps the key)
-- `SharedUserNotesTests` (only the main Elf has user.md, side Elfs read it in their prompt and with read_file but can't write it, tag models
-  told the same, only the main Elf's export carries it, imports leave it out)
+- `ServiceAccountTests` (one key used in several places becomes one account, numbered names for different keys, imports skip what's done
+  and don't bring back a removed row, legacy items collected per service and custom host, replacing updates and removing deletes the old
+  copies, the same key reused, which account a use picks, a model using its service's key, usages (a web-search key only while its search
+  is selected), kinds, what each service powers, fallbacks to Apple's, older saved models, saving a model saves the account and removing
+  it keeps the key)
+- `ServiceAccountKeychainFailureTests` (in `ServiceAccountTests.swift`; a Keychain that refuses a key: adding, replacing and removing
+  throw and change nothing, a refused replacement still tells the views, a removal refused part-way keeps the account and its key, a
+  refused import is retried next launch, a refused model save saves no model, the messages name no key)
+- `ServiceAccountKeyCheckTests` (Check key: OpenRouter checked with its key request, the key only in a header, ElevenLabs 401
+  `missing_permissions` named as speech-only, Gemini 400 `API_KEY_INVALID` as refused, an unreadable success never "works"; stubbed answers;
+  `ServiceAccountModelListKeyCheckTests`, same file: model-list services through the one stubbed request, HTML or `{}` never "works")
+- `SharedUserNotesTests` (only the main Elf has user.md, side Elfs read it in their prompt and with read_file (any case), no Elf's file tools
+  or tag write it in any spelling or role (refusal text, rename onto it), tag models told the same per role, only the main Elf's export
+  carries it, imports leave it out)
 - `ElevenLabsScribeTests` (the realtime address and keyterms within the budget, the chosen language sent or left to detection, the
   language setting and Apple's locale for it, audio in chunks of at least 100 ms, the committing chunk ending in silence, advisory
   warnings, reading answers, the missing-key message; v3 Live by default and v2 as a choice, a long take committed at a pause after 20 s
   or at 30 s, `previous_text` cut to the end of what came before and sent only when given)
-- `SpeechCaptureTests` (audio heard while connecting goes in first, in order, as copies, at most 30 s; sessions that ignore the text
-  before speech; the resampler's tail at the end of a take; a silent take never uploaded; M4A for OpenAI and WAV for other servers)
+- `SpeechCaptureTests` (audio heard while connecting goes in first, in order, as copies, at most 30 s, a buffer that can't wait
+  reported; sessions that ignore the text before speech; the resampler's tail at the end of a take; a silent take never uploaded; M4A
+  for OpenAI and WAV for other servers, both built without a file; the WAV header)
 - `ProviderAccountBalanceTests` (which models have a balance to read, one account per key, each service's request, reading OpenRouter /
   DeepSeek / ElevenLabs answers, errors, never from the test host)
 - `LanguageModelUsageTests` (each provider's counts with cached input apart, OpenRouter's cost, only known servers asked, the bundled price
@@ -122,6 +188,14 @@ One entry per test file, with what it covers.
   host's own folder, every response recorded with its kind, an Elf turn that can hand over screen work still counts as chat, formatting)
 - `ConversationHistoryBudgetTests` (short chats unchanged, long messages keep start and end, oldest dropped first within the total, the
   newest always kept, the pipeline's history within the budget)
+- `StableRequestBytesTests` (the same request is the same bytes with sorted keys on Claude, OpenAI-compatible, Gemini and the
+  Responses API; Claude drops every blank text block, its own too, even before thinking, and sends a kept [thinking, empty text]
+  round as its thinking; each direct Claude request, cache breakpoints aside, starts with the bytes of the one before; a
+  reasoning-only Responses turn isn't replayed; Gemini leaves out whitespace-only text; OpenAI-compatible puts a "…" reply between
+  two user messages in a row (text or images, not after a tool message) and each request starts with the bytes of the one before)
+- `EmptyReplyHistoryTests` (a turn that only pointed or annotated is remembered as "(pointed at the screen without speaking)", words
+  spoken with pointing are kept as they are, a turn with no words, notepad, note or pointing is left out question and all, a
+  note or notepad without words is kept, and the Claude request after a point-only turn has no empty text block and valid roles)
 - `ComputerUseLoopGuardTests` (the step setting and its choices, time and rounds scaling with it, read-only rounds using no step and
   running out per request, a longer limit past 15, waits using no
   steps or active time, polling with tiny waits still running out, waits refused past 5 minutes or the request's half hour, waits and
@@ -131,12 +205,15 @@ One entry per test file, with what it covers.
   window left out, screen grants only from the user's words and running out, unnamed websites ask)
 - `OpenAppOrWebsiteTests` (open steps from the tool, http(s) only, one at a time, apps found by name, a website opens in the browser in
   front, plain descriptions)
-- `ScreenRecipeTests` (only runs that worked, one note per app, newest first without repeats, eight at most)
 - `SpokenStopCommandTests` (stop words heard, negations and nouns not, only the newest words)
-- `SensitiveIdentifierTests` (cards with checksum, SSN/SIN/health card, labelled values, everyday numbers left alone, box conversion, a card
-  number blacked out through real text recognition)
-- `PrivateWebsiteTests` (sites and subdomains, look-alikes, patient portals by name, acting there is the user's step)
-- `UntrustedContentFenceTests` (matching markers, an 8-hex random marker, text that can't close the fence)
+- `SensitiveIdentifierTests` (every pattern compiles (`patternsThatDidNotCompile`),
+  personal numbers hidden through a long text, cards with checksum, SSN/SIN/health card, labelled values, everyday numbers left alone,
+  box conversion, a card number blacked out through real text recognition)
+- `PrivateWebsiteTests` (sites and subdomains, look-alikes, patient portals by name, acting there is the user's step, HTTP(S) page hosts,
+  incomplete browser scans, the screenshot label only where an unchecked browser has a window, and each browser's id added for
+  DuckDuckGo, Firefox Nightly, Tor Browser, LibreWolf, Waterfox, Comet and Atlas)
+- `UntrustedContentFenceTests` (matching markers, an 8-hex random marker, text that can't close the fence, `textForPeople` showing each
+  fenced text once and keeping a look-alike closing tag as content, staying quick on a 40,000-character line with no fence)
 - `AccessibilitySnapshotTests` (rows in the model's coordinates, fenced screen text, no password values, only this screen and useful roles,
   row cap, a megabyte-long label or value cut before it's cleaned and formatted in well under a second)
 - `AccessibilitySnapshotWalkTests` (browser page walked first and deeper, once, largest web area is the page, non-browsers keep the window
@@ -160,31 +237,37 @@ One entry per test file, with what it covers.
   default button double-click)
 - `ComputerUseWakeGuardTests` (the keep-awake assertion held for the whole run and released, a second begin releasing the first, none in
   the test host, the session state's reasons, no step firing on a locked screen or in another user's session — logged as the user's step —,
-  sleep ending a wait at once while Esc still does, a lock mid-run ending the sub-task as the user's step, the pointer never put back on
-  a sleeping or locked screen; `FakeComputerUseWakeGuard`)
+  sleep ending a wait at once while Esc still does, a wait never starting on a screen the session check finds locked and one that ends on
+  another user's session throwing, a lock mid-run ending the sub-task as the user's step, the pointer never put back on a sleeping or
+  locked screen; the live screen never capturing a locked screen (screenshot, settled look, zoom, comparison frame) and dropping a
+  screenshot or comparison frame taken as it locked, through a counting `ComputerUseScreenCapturer`; the window's controls never read
+  from a locked screen and never returned when read as it locked; `FakeComputerUseWakeGuard`)
 - `ComputerUseFeedbackSettingsTests` (both quiet-screen-work switches on by default; each reads its own key, from an in-memory
-  `UserDefaults`
-  subclass, so no preferences file is written)
+  `UserDefaults` subclass, so no preferences file is written)
 - `QuietScreenWorkMarksTests` (marks off: no pointer preview or 350 ms pause before a step, the approval card still shows its target,
   nothing placed after a hand-over, point_at / annotate answered "not shown: on-screen marks are off…", the prompt's no-pointing line;
   marks on: today's preview and prompt)
+- `SpeakableMarkdownFilterTests` (each markdown mark spoken as its text, links as labels, a fence spanning sentences said once and
+  skipped, a fresh filter per reply, table rows and separators, snake_case and a mid-sentence hyphen untouched,
+  a one-line fence, a year not a list mark)
+- `SpeakableMarkdownSpeechPathTests` (a task report as complete text, a streamed fence across sentences, an emptied sentence still runs
+  its notepad reveal)
 - `QuietScreenWorkSpeechTests` (updates off: approval prompts unsaid, one chime per card, also at turn end; a bare "yes" to a send
-  chiming again each time; the takeover unsaid during a run but a timeout said, lines outside screen work said; the presenter leaving the
-  line before each hand-over
-  unsaid, keeping its notepad line, and saying only the closing summary, also when that round points or saves a file (presenter
-  and through `ElfAgentLoop`); a turn without a hand-over said at round end; Esc dropping held
-  sentences; the prompt's announcement line swapped and nothing else; the same chat text either way. Updates on: sentence by sentence)
-- `ComputerUseRunTraceTests` (nothing recorded or captured with recording off; a before and after per action, a shared frame stored once,
-  the marker where the click landed; a round's later actions getting their own after while `latestCapture` stays the model's; the report
-  round's plain capture; no trace frame of a locked screen; typed text only as a length, also in a failed step's reason and the round's
-  words, in another round's words and the sub-task (personal numbers hidden too), a short typed text never overwriting the sleep reason;
-  a refused call's words cut; only masked frames stored; declined and user's-step steps with their reason; waits,
-  refused waits and a sleep mid-wait; the run's words, ending and identity through `runSubtask`; a hand-over setting `hasTrace`; the 1 GB
-  cap deleting the oldest; leftover frames removed but not the trace being recorded; delete all; decoding with defaults; the test host's
-  throwaway folder; a read_page step kept as its kind and element count, never the page's text; a scrolled click_element kept as a
-  click at its pixel, with the fresh capture as its before and the earlier step's after taken before the scroll; one whose fresh
-  capture failed kept as a refused click;
-  `TraceRecordingFakeScreen`)
+  chiming again each time; the takeover unsaid during a run but a timeout said, lines outside screen work said; the presenter leaving
+  the line before each hand-over unsaid, keeping its notepad line, and saying only the closing summary, also when that round points or
+  saves a file (presenter and through `ElfAgentLoop`); a turn without a hand-over said at round end; Esc dropping held sentences; the
+  prompt's announcement line swapped and nothing else; the same chat text either way. Updates on: sentence by sentence)
+- `ComputerUseRunTraceTests` (nothing recorded or captured with recording off, a before and after per action, a shared frame stored
+  once, typed text and personal number redaction in step lines and reasons, including overlapping redactions, the marker where the
+  click landed; a round's later actions getting their own after while `latestCapture` stays the model's; the report round's plain
+  capture; no trace frame of a locked screen, nor its settled look (the run ends as the user's step); typed text only as a length, also
+  in a failed step's reason and the round's words, in another round's words and the sub-task (personal numbers hidden too), a short
+  typed text never overwriting the sleep reason; a refused call's words cut; only masked frames stored; declined and user's-step steps
+  with their reason; waits, refused waits and a sleep mid-wait; the run's words, ending and identity through `runSubtask`; a hand-over
+  setting `hasTrace`; the 1 GB cap deleting the oldest; leftover frames removed but not the trace being recorded; delete all; decoding
+  with defaults; the test host's throwaway folder; a read_page step kept as its kind and element count, never the page's text; a
+  scrolled click_element kept as a click at its pixel, with the fresh capture as its before and the earlier step's after taken before
+  the scroll; one whose fresh capture failed kept as a refused click; `TraceRecordingFakeScreen`)
 - `ComputerUseRunReplayTests` (playback shows each step's before then after, skipping a missing side, stops on the last frame and starts
   over; stepping pauses and opens a step on its first frame; the marker on the resolved point, placed into a scaled view, a drag's line
   and a scroll's direction, none for steps without a point; "typed N characters"; a lock or sleep shown as the run's end; Replay hidden
@@ -195,31 +278,35 @@ One entry per test file, with what it covers.
   check's), read again after that capture (moved → captured once more and clicked where it settled; still moving or changed → refused)
   — and refused with no map, after a failed read, an unknown number, a changed page, one it couldn't scroll to or another display
   without acting, a locked screen ending the run before anything scrolls; long waits refused with the reason, a run's half hour of
-  waiting, a 50-step
-  limit going past 15, the waiting pill, the prompt's step limit and waiting advice, rounds in order with one fresh screenshot, stop at the
-  first failure, looking steps, the user stopping ends at once, the guard's summing-up round, in the agent loop, step receipts in the
-  results with typed text never in them, titles cleaned, cut and numbers hidden, approval waits reported for every outcome and summed over
-  repeats, the model's thinking and approval cards not counted as active time, a second sub-task sharing a used-up budget starting out of
-  time, hand-over offered only with a model that can act, a wait-only round using no active time, the screen agent's prompt and its first
-  message with the request's time left, never "0 minutes")
+  waiting, a 50-step limit going past 15, the waiting pill, the prompt's step limit and waiting advice, rounds in order with one fresh
+  screenshot, stop at the first failure, looking steps, a screenshot, zoom or read_page on a locked screen ending the run as the user's
+  step with nothing captured or read, a lock during the settled look sending no screenshot and ending the run, the user stopping ends
+  at once, the guard's summing-up round, in the agent loop, step receipts in the results with typed text never in them, titles cleaned,
+  cut and numbers hidden, approval waits reported for every outcome and summed over repeats, the model's thinking and approval cards
+  not counted as active time, a second sub-task sharing a used-up budget starting out of time, hand-over offered only with a model that
+  can act, a wait-only round using no active time, the screen agent's prompt and its first message with the request's time left, never
+  "0 minutes")
 - `ScreenAgentSettingsTests` (nothing chosen means the Elf's model, a ready chosen model wins, a not-ready or tool-less one is ignored, no
   model that can act means no screen agent, the settings line says when acting is unavailable, the choice is remembered)
 - `ProviderWebSearchTests` (Claude's web search tool in the body, stream blocks and citations kept for replay, when the model's own search
   is offered, a search counts as web use, paused turns continued)
 - `ElfChatThreadTests` (old chats are main's, one chat per side elf kept out of main's list, where an exchange goes, each elf's history,
-  deleted Elfs' chats, imported chats merged)
+  deleted Elfs' chats, imported chats merged and marked as having read outside content)
 - `ElfWebToolTests` (fetch policy, private addresses, page text, fetch_page only where led, non-text and redirects refused, web defaults per
-  elf, web-or-folders)
+  elf, web-or-folders; `pageOutlineIsFencedWithItsTitleAndAddressAndItsNotesStayOutside`: the page's title and address inside the fence,
+  elfhub's header and cut note outside)
 - `ElfTaskJournalTests` (events read back in order, a damaged line skipped, summaries redacted and cut to 200, journal deleted with its
   task, a partial line kept apart from the next entry, a cut-off run's last effect, relaunch
   marking open runs interrupted)
 - `ElfTaskResumeBriefTests` (no earlier run gives nil, lines listed by run, the cut-off sentence, older lines counted past 60)
 - `ElfTaskToolTests` (assign by name, alias or yourself, unknown elf, no double assignment on restart, check/answer/cancel by short id,
-  search chats, only main has them, task tags, roster)
+  search chats, only main has them, task tags, roster; `inAChatThatReadOutsideContentEarlierTheUsersYesStillAssigns`: the chat's mark
+  leaves the turn's own reading empty, so "yes, send it to Juniper" assigns)
 - `ElfTaskReportingTests` (when to report, budget line, run lines, status block, chat search, classifier shortcuts (including schedule
   requests staying in the foreground) and lenient reading)
-- `ElfImporterTests` (export then import, unique names, switches reset, model matching, chats under new ids, preview writes nothing)
-- `ElfPackageTests` (manifest, every refusal)
+- `ElfImporterTests` (export then import, unique names, switches reset, model matching, chats under new ids and marked as imported,
+  preview writes nothing)
+- `ElfPackageTests` (manifest, every refusal, notes about this Mac's apps left out of exports)
 - `ElfArchiveTests` (CRC, listing, round trips with macOS's ditto, damaged data)
 - `ElfTaskScreenTests` (request_screen parks the task, a granted run hands over to the screen agent instead of acting — no image, no screen
   tools — and reads its report, screen work ending before the run so a report that ran out of time is still read and the task finishes, no
@@ -236,61 +323,80 @@ One entry per test file, with what it covers.
   budgets, cancel, no screen/task tools for workers, non-tool elf on main's model)
 - `ElfScheduleTests` (daily time kept across spring forward and fall back, skipped and repeated times, weekdays, once, weekly on a leap day,
   store round trip beside a run log and a stray file, run log kept to 100 with a damaged line skipped, delete, never exported, older files
-  load)
-- `ElfScheduleWatchTests` (file and page targets accepted only inside a grant or from the user's words, own folder and private addresses
-  refused,
-  file token and redaction and 20,000 cut, removed grant fails the check, page read through fetch_page's path, watch state and schedule
-  round trip)
-- `ElfScheduleWatchRunTests` (the same token makes no model call, no task and no post; the first run, a change and an unfinished previous
-  run
-  call the model; both texts fenced in `scheduledRunNote` while `instruction` stays the schedule's; links in watched text open nothing; the
-  baseline moves only when the run ends done; an unreadable file is `.checkFailed`; a deleted schedule leaves no state file; a no-change
-  check posts "Checked: no change." only with notify "After every check")
-- `ElfNotificationTests` (a route round trip through `userInfo`; a scheduled result posted, an ordinary or cancelled one not; a question
-  only
-  while elfhub isn't in front; the test host gets the silent poster)
-- `RecordingNotificationPoster` (test double, not a suite: keeps `postedNotifications` and `permissionRequestCount`)
-- `ElfScheduleRunnerTests` (what `plan` does after downtime, within 90 s, while a run goes, paused and future; the next look within a
-  minute; a
-  once schedule forgotten after a week; a look fires once late and logs the missed ones with the next time saved first; two looks at once
-  fire
-  once; Run now leaves the next time alone and does nothing while active; edits, pausing and deleting; a copied Elf folder's schedules; the
-  loop
-  and a look on wake, on throwaway folders with a fake clock and double)
-- `ElfScheduleViewTextTests` (the Scheduled card's timing, next, last-run and lateness lines in en_GB with the Toronto zone, and the edit
-  draft
-  keeping a schedule's identity, replanning, and refusing a once in the past; a watch's timing line, "Checked … no change" lines and
-  the notify choice keeping the watch)
+  load; `aScheduleSavedBeforeThisChangeStillDecodes`: a file with the old `createdFromUserWords` loads with no allowed hosts and that
+  sentence is gone once saved again)
+- `ElfScheduleWatchTests` (file and page targets accepted only inside a grant or from the user's words, own folder and private
+  addresses refused, file token and redaction and 20,000 cut, removed grant fails the check, page read through fetch_page's path, watch
+  state and schedule round trip)
+- `ElfScheduleWatchRunTests` (the same token makes no model call, no task and no post; the first run, a change and an unfinished
+  previous run call the model; both texts fenced in `scheduledRunNote` while `instruction` stays the schedule's; links in watched text
+  open nothing; the baseline moves only when the run ends done; an unreadable file is `.checkFailed`; a deleted schedule leaves no
+  state file; a no-change check posts "Checked: no change." only with notify "After every check"; a file watch's run can't use the web
+  even for a host the user gave; a failed page read is offline when the fake network path is unsatisfied, else an ordinary failure)
+- `ElfNotificationTests` (a route round trip through `userInfo`; a scheduled result posted, an ordinary or cancelled one not; a
+  question only while elfhub isn't in front; the test host gets the silent poster)
+- `RecordingNotificationPoster` (test double, not a suite: keeps `postedNotifications` (what went through), `attemptedNotifications`,
+  `permissionRequestCount` and `permissionReadCount`; `permissionToReport` and `postResultToReturn` make a denied or failed post)
+- `ElfScheduleMissedTests` (the notifications-off notice for a denied permission and its clearing, no notice while not decided; a
+  failed post keeps a reminder as missed, still spoken, until dismissed, across a relaunch, never for a delivered one, not forgotten
+  after a week; a watch's first failed check posts once, a good check resets the streak, an offline retry doesn't count, a failed post
+  is kept as missed; an edit or pause clears the offline retry and the failed-check streak; a reminder is spoken before its post
+  starts; an unsaved notice survives reloads until dismissed; a one-time watch's failure body; Run now's missed reminder; a delete
+  mid-post leaves no file; the edit sheet's optional watch words; throwaway folders, fake clock)
+- `ElfScheduleRunnerTests` (a wake look waits for a fake network up to the 60 s bound, then runs or goes anyway; a reminder and a look
+  not after a wake never wait; an offline watch read keeps the watch due for tries 1-2 and advances on 3 and tries are 5 minutes apart,
+  an online read resets the count; reminders act before a wake wait; what `plan` does after downtime, within 90 s, while a run goes,
+  paused and future; the next look within a minute; a once schedule forgotten after a week; a look fires once late and logs the missed
+  ones with the next time saved first; two looks at once fire once; Run now leaves the next time alone and does nothing while active;
+  edits, pausing and deleting; a copied Elf folder's schedules; the loop and a look on wake, on throwaway folders with a fake clock and
+  double)
+- `ElfScheduleDraftTests` (the Add form's `validated()`: empty name or words, a once in the past, a watched page with no host or on a
+  private address, a watched file by the file rules, hosts normalised, the 50 cap,
+  each When option's recurrence, the kind switch (only the shown kind's words are saved), the secret check, wording for people,
+  other address schemes, the next-hour default and a time-only edit; the edit draft adding newly typed hosts;
+  a valid draft saved through the runner with no model call and one permission request, on throwaway folders)
+- `ElfScheduleViewTextTests` (the Scheduled card's timing, next, last-run and lateness lines in en_GB with the Toronto zone, and the
+  edit draft keeping a schedule's identity and allowed hosts, replanning, and refusing a once in the past; a watch's timing line,
+  "Checked … no change" lines and the notify choice keeping the watch)
 - `ElfScheduleToolTests` (a reminder made from the user's words, none from other words or outside a turn, never a worker's tool, times
-  resolved
-  across the clock change, past times refused, weekly and weekday handling, the main Elf scheduling for another Elf and side Elfs only for
-  themselves, pause/resume/delete/run now and their verbs, a fallback restart making it once, keys and card numbers refused, phone numbers
-  and
-  emails allowed)
-- `ElfScheduleFiringTests` (a reminder spoken and notified with no model call, late suffix, a task queued as its Elf's background task, a
-  run
-  whose schedule changed or was paused is cancelled and logged, no screen without request_screen, permission asked on the first save only, a
-  run requeued at launch counts as active)
-- `ElfTaskTests` (status moves, store round trip, requeue at launch, never exported, older files load, new budget fields default, a task
-  without
-  an origin is from a chat)
+  resolved across the clock change, past times refused, weekly and weekday handling, the main Elf scheduling for another Elf and side
+  Elfs only for themselves, pause/resume/delete/run now and their verbs, a fallback restart making it once, keys and card numbers
+  refused, phone numbers and emails allowed; after outside content: `pageTextCannotCreateASchedule` (a page's "I need it for Monday"
+  makes nothing, "every day at 3" does), `onAndBackNoLongerResumeAfterOutsideContent` (with the code-written pill notices), the
+  verb-and-name rows in `eachActionHasItsOwnVerbs`; `aCleanTurnInGermanCanCreateAReminder` (any words in a clean turn, its "Scheduled:"
+  notice and row mark); `anAddressTheUserDidNotGiveIsRefused` (host rows: www., a final dot, case and http/https allowed; docs.,
+  example.com.evil.net, notexample.com, ftp, a host the user didn't write, a name or password before the host, a backslash, an address
+  the finder can't read whole ("https://example.com@evil.net") and %40 refused, for an instruction and a watch's url);
+  `theFiftyFirstScheduleIsRefused` (the 50th made, the 51st refused); `aTaskReportReadInTheTurnCountsAsOutsideContent` (check_task or
+  list_tasks, then plain words neither create nor delete); `aSideElfsCleanTurnStillNeedsOutrightWords`;
+  `aPageReadEarlierInTheChatStillCounts` (a page read in one turn, the chat's mark kept across a save of an older copy and a relaunch,
+  the next turn's own reading empty but its "ok" makes nothing); `theNoticeShowsTheTitleOnOneShortLine` (one line, cut with "…" to 80);
+  the day-word rows (afternoon, everyday, nightly, "mondays"))
+- `ElfScheduleFiringTests` (a reminder spoken and notified with no model call, late suffix, a task queued as its Elf's background task,
+  a run whose schedule changed or was paused is cancelled and logged, no screen without request_screen, permission asked on the first
+  save only, a run requeued at launch counts as active; `aScheduledRunReachesOnlyTheAddressesTheUserGave`: a run's fetch_page opens its
+  instruction's address on a host the user gave, never another, and an older schedule's none, with a recording page fetcher)
+- `ElfTaskTests` (status moves, store round trip, requeue at launch, never exported, older files load, new budget fields default, a
+  task without an origin is from a chat)
 - `ScreenAgentHandoverTests` (a hand-over returns the report and marks the turn screen-influenced, steps shared across sub-tasks, a
   hand-over refused once the request's time is used up or past its deadline, a sub-task past the deadline ending out of steps, hand-overs
-  counted with the cap's own refusal and hand-overs left in each report, a hand-over stopped by Esc still cleans up the run, nothing more
-  after the user stops it, the user's step lets the Elf speak but not act, consent from the user's words never the sub-task (and the
-  screen agent's first message never holds them), the screen agent's own screenshot, an unavailable screen model said plainly, a
+  counted with the cap's own refusal and hand-overs left in each report, Esc cleanup and the steps preserved when Esc lands between
+  rounds or while a step is firing, nothing more after the user stops it, the user's step lets the Elf speak but not act,
+  consent from the user's words never the sub-task (and the screen agent's first message never holds them), the screen agent's own
+  screenshot, an unavailable screen model said plainly, a
   hand-over without a task refused, a fresh screenshot after a sub-task that only waited, the no-screenshot note when none came (an Elf
   that can look told to look first), no capture once Esc lands, a locked screen refusing the hand-over before any capture (and working
   once unlocked), no screenshot for the Elf after a sub-task a lock ended, the Mac going to sleep ending the Elf's run with no further
   request and the fixed reply, only the display sleeping keeping its round, the history note naming why the screen work stopped, the
   Elf's own pointer kept up after acting — and set again by the guidance rules when its hide came due while acting — while an action
-  preview's goes, with hides fired by hand)
+  preview's goes, with hides fired by hand; a ChatGPT-plan limit before any step moving the sub-task to the fallback under a new record
+  and a fresh conversation, but not after a step (the pause still asked for), without a fallback, a second time, or once the screen locked)
 - `ScreenAgentTests` (a sub-task needs a task and long fields are cut, the report is short and quoted so it can't break out, step names and
   reasons cut and stripped of quote marks, hand-overs left when known, which endings close screen work for the turn; the runner starts a
   fresh conversation without the Elf's name, counts as screen work, reports its steps and steps left, still reports when out of steps,
-  reminds a silent model twice, the user stopping or a step that's theirs ends it, a failing model becomes a report, cancelling throws,
-  its safety rule speaking of its sub-task, being told not to wait or screenshot after every step, to read_page in a browser and then
-  click_element by number, with the tool's description and schema)
+  reminds a silent model twice, the user stopping or a step that's theirs ends it, a failing model reports a step that might have
+  happened, cancelling throws, its safety rule speaking of its sub-task, being told not to wait or screenshot after every step,
+  to read_page in a browser and then click_element by number, with the tool's description and schema)
 - `ElfScreenHolderTests` (screen follows who answers, guidance tools only for the holder, Esc back to main, pill names the elf)
 - `SideElfTurnTests` (history per speaker, side elf's folder, role and rounds)
 - `ElevenLabsVoiceTests` (the presets file ships and hangs together, retiring voices point to their replacements and keep their names,
@@ -303,7 +409,13 @@ One entry per test file, with what it covers.
 - `ElfAgentLoopTests` (stop rules, results fed back, round cap, guidance merged, cancellation, restart without repeated writes, round flush,
   history footnote, a run's conversation only ever grows (also after a sub-task runs out of steps and is reminded), a hand-over in the last
   round doesn't start the screen agent, pointing before looking is answered "not shown: look first" and never drawn, a look in the last
-  round isn't taken — with `ScriptedLanguageModelProvider`)
+  round isn't taken, a foreground turn whose tool failed three rounds in a row answers in one more round told the note (the run's
+  history unchanged, its file change kept, that round its last, also when it is the round cap; one that says nothing says
+  `repeatedToolFailureFallbackReply`, after any earlier words, which a cap reached in silence doesn't) while the default still
+  throws `sameToolKeptFailing`, and only `CompanionTurnPipeline`'s one call passes `endsRunOnRepeatedToolFailure: false` (read from
+  the source: the pipeline has no test seam); a worker's round that said nothing isn't sent back before its reminder but one with
+  only its own search is, a paused turn that came back empty isn't sent as an empty message, and with an empty text block beside a
+  call each Claude body's messages are a byte prefix of the next — with `ScriptedLanguageModelProvider`)
 - `ScreenLookToolTests` (the screen on request: no image with the message without ink, the inked screenshot always attached and counted
   as shown, models without tool calling still get it and their prompt is unchanged, the Elf's prompt says how to look (and to look before
   answering when the question needs the screen), background workers never look, the first look returns the held capture and later ones
@@ -312,8 +424,8 @@ One entry per test file, with what it covers.
   turn, the first look awaiting a key-up capture still being taken (a fresh one when it failed or doesn't fit), a turn whose Elf may
   never look not waiting for it, no look while the screen is locked, the voice screenshot taken at key-up and dropped when no turn
   takes it)
-- `ElfToolTests` (writes through the change log, read-only soul, reserved paths, skills only via save_skill when asked, profile needs notes,
-  paging, influence, size caps, same-content no-op)
+- `ElfToolTests` (writes through the change log, read-only soul, reserved paths, skills only via save_skill when asked, user.md read-only to the
+  file tools (`userNotesAreReadOnlyForTheFileTools`), paging, influence, size caps, same-content no-op)
 - `ElfChangeLogTests` (undo of create / modify / delete / rename, refused when changed, force, undo of undo, pruning, backups once per
   content)
 - `ElfPromptAssemblerTests` (prompt order and content per role, notes index, roster only for main)
@@ -326,7 +438,10 @@ One entry per test file, with what it covers.
 - `ChatHistoryTests` (a typed question after a quiet half hour starts a new chat unless reopened on purpose, the notice and the way back,
   who answered, composer elf picker, a task reported by its title never its code, file changes under replies, kit activities under replies
   (updated in place, closed when the reply
-  ends, older and damaged lists), voice turns, quiet-period split, screenshot storage, saved marks, exchange lookup)
+  ends, older and damaged lists), voice turns, quiet-period split, screenshot storage, saved marks, exchange lookup and screen steps
+  in a reopened chat, including a stopped reply without text and keeping a stopped turn out of a newly loaded chat;
+  `aChatThatReadOutsideContentKeepsSayingSoAcrossSavesAndRelaunches`: `hasReadOutsideContent` false for older files, kept when an
+  older copy is saved again and across a relaunch, only on the chat marked)
 - `UserScreenInkTests` (stroke recording, ink into screenshot pixels and image, mark description, modifier safety net)
 - `MainAppNavigationTests` (Settings and Back, the Back row naming where it returns, elf pages and falling back to main when an elf is gone)
 - `ChatTitleTests` (when a chat gets a generated title, never over a renamed one, old chats load, the small request, cleaning answers,
@@ -335,11 +450,13 @@ One entry per test file, with what it covers.
 - `SpokenConfirmationParserTests` (any no wins, verb restatement, a bare okay or continue is a yes)
 - `ScreenActionApprovalTests` (when a step asks in each mode, allow-everything asks only a background task's first step and is never saved,
   a minute to answer, where the popup sits)
-- `ScreenActionExecutionTests` (strict/layout-aware key combos, approved-target matching, confirmation verbs, AX channel choice)
+- `ScreenActionExecutionTests` (strict/layout-aware key combos, approved-target matching, confirmation verbs, AX channel choice, a step
+  landing on elfhub's own window or keys while elfhub has the keyboard handed back before ConsentPolicy; a fresh check before firing,
+  hit testing below the click-through overlay, and the brief focus settle after a click)
 - `ComputerUseAuditLogTests` (round trip, no typed text, off/delete, latency timeline, a Dictate take's own milestones)
 - `ChatGPTPlanSignInTests` (PKCE, authorize URL, callback checks, token bodies, credentials, ID-token validation)
 - `ChatGPTPlanAccountTests` (full sign-in through a simulated browser, consent re-prompt, renewal once for two callers, terminal vs
-  temporary refresh errors, sign-out, loopback listener)
+  temporary refresh errors, sign-out, loopback listener; the shared account is in memory under tests)
 - `ChatGPTPlanResponsesTests` (plan body rules, namespace tools, raw-item replay, stream events, plan errors, no retry on the limit, model
   list)
 - `LanguageModelFallbackTests` (next-turn routing, the hour rule, switch decision, notices, screenshot fit)
@@ -349,9 +466,51 @@ One entry per test file, with what it covers.
   permissions, kit tabs opened in the background in a collapsed group or shown apart in a popup window focused only when elfhub asks
   (`takesFocus`), never made active, and only tabs it opened ever closed (a window of its own kept only once the user went into it,
   unless it was put in front on elfhub's asking), a list out of sight ended once it stops growing for 5 s, no click, event or network
-  calls in the JS but the list's own "Show more" press and the out-of-sight scroll events; page code only through one `userScripts.execute`
-  in its own world, while the window is focused, and
-  a result holding a password field's text dropped)
+  calls in the JS but the list's own "Show more" press and the out-of-sight scroll events; page code only through one
+  `userScripts.execute` in its own world, while the window is focused, and `theExtensionsOwnWordsMatchWhatItsCodeDoes`: no "never
+  clicks" claim left in the extension's text, README names `ping` and the host permission; a result holding a password field's text
+  dropped, and runPageCode answering through `pageCodeAnswer` with the whole-page load's answer kept; the expected host passed to the
+  wrapper and to the whole-page load, whose guard in page_map.js answers `wrongHost`; password fields read in every frame after
+  page_map.js (its `elfhubIsPasswordLike`) goes into the main frame alone first (waiting for its document), then into each frame, both
+  with `injectImmediately`, over `input, textarea, [contenteditable]`, the page code still in the main frame only, and a read that
+  failed before the run running nothing and after it dropping the answer; the openTab request's timeout pinned to its two constants;
+  `aPageCommandWhoseRequestTimedOutIsNeverRun`: the timeout's mark and its check after the whole-page load, after the password read,
+  right before `userScripts.execute`, in `runInTab` between page_map.js and the function, and after an outline's tab, which passes it
+  to `runInTab`)
+- `BrowserExtensionJavaScriptTests` (the extension's own JavaScript run in JavaScriptCore against a fake page by
+  `ExtensionJavaScriptHarness`: `wrappedPageCode` runs page code with its inputs and returns its result as JSON, a page code error
+  comes back as its message; a page on another host, one whose host can't be read, or no site named answers `wrongHost` before any of
+  the code runs; every answer carries the page's `url`; `pageCodeAnswer` drops an error or a result holding a password field's text,
+  plain or JSON-escaped and past the 300 characters reported, and keeps a list's reason only when it is one of `LIST_LOAD_REASONS`;
+  `passwordValuesFromInjectionResults` answers null, never an empty list, when the main frame gave no list (no answer, no frame, its
+  error, a subframe's list only) and joins every frame's lists of text only, a blocked subframe adding nothing;
+  `readPasswordFieldValuesInPage` over page_map.js keeps password, one-time-code and CSS-masked fields (a masked contenteditable by
+  its `textContent` though its `innerText` is the mask's bullets, and its `innerText` too only when that differs; a field in a shadow
+  root), never a plain one, and all 60 of a frame with 60 filled fields; a masked box's bullets alone aren't a password value, so a
+  result showing a saved card as "•••• 1234" is kept, while bullets with other text count; the page outline lists a text area and
+  an editor (contenteditable) but never their text or an editor's children, and its facts never quote a link, heading or list label
+  typed into an editor (each guard pinned on its own: a page list under an editor's heading unlabelled, the editor's list never
+  listed) nor a heading that holds an editor (`<h1><div contenteditable>`), as a count or a label;
+  loadAll doesn't repeat its selector when nothing matched; `loadWholePage` on a fake page with a fake clock: a list loading in
+  8 slow batches (a second after its end is reached) loaded to its end, complete after 8 counted screens, the waiting rounds not
+  counted; one still loading when the 15 s run out neither complete nor endless, stopped by its time without running past it
+  (`aListStillLoadingWhenTheTimeRunsOutIsNeitherCompleteNorEndless`); `twelveScreensOfALongPageThatDidntGrowAreNeitherCompleteNorEndless`;
+  `aPageThatSnapsBackAfterEveryScrollStopsAtTwelveCountedScreens` (12 scroll calls);
+  `aPageThatGoesQuietAtItsEndInTheLastRoundIsStillComplete` (complete at 14.85 s, when no round fits); an endless feed stopped at
+  12 screens and said endless; `anOutlineWhoseLoadStoppedWhileThePageWasStillGrowingSaysSo` (a "still loading" fact, none for a
+  long page that didn't grow); `pageCodeAnswer` carrying the load's `wholePageLoad` as two booleans, and none without a load;
+  `aPageCommandWhosePasswordReadAnsweredAfterItsRequestTimedOutNeverRuns`,
+  `aPageCommandWhoseTabAnsweredAfterItsRequestTimedOutNeverLoadsThePage`,
+  `aPageCommandWhosePageMapAnsweredAfterItsRequestTimedOutNeverLoadsThePage` and
+  `anOutlineWithLoadAllWhoseRequestTimedOutNeverLoadsThePage` (its tab or page_map.js held) (`handleRequest` over a fake `chrome`
+  and a held `setTimeout`: "timed out" posted, then the late step answers and nothing more runs, "the request timed out"); the
+  harness also loads multi-line list constants and the top-level functions a loaded function calls, and runs async ones to their
+  resolved promise over a fake `chrome` with session storage;
+  `closeOpenedTab` closes a popup made for a tab unless the user went into it in front and not minimized, closes a tab they never
+  went to, and keeps a record when `tabs.remove` fails or its window can't be read so the alarm sweep retries; a restored normal window
+  made for a tab is the user's while the tab is its active one and closed when another tab is in front, a still-minimized one is
+  closed, a dragged-out tab is judged like any user-window tab; `closeTabOnceOpened` closes the tab of a late answer and ignores a
+  failed open)
 - `BrowserExtensionBridgeTests` (suites `NativeMessageFramingTests`: round trip, split chunks, two in one chunk, over 8 MB refused;
   `BrowserExtensionBridgePeerRulesTests`: nc + Chromium parent + same uid accepted, another executable, a non-browser or Safari parent,
   another uid refused; `ChromiumBrowserListTests`; `BrowserExtensionBridgeSocketTests` over a real socket in a short /tmp path with a fake
@@ -359,22 +518,28 @@ One entry per test file, with what it covers.
   socket replaced, a failing accept pausing instead of spinning, hello kept, response matched by id, the extension's error,
   timeout, a closed connection failing its request at once, an 8 MB+ header dropping the connection, a refused peer, stop, the
   published listening state and last start error, a quitting browser's connection dropped and its request failed (a notification
-  posted on an injected center) while another app quitting changes nothing; the exact Chromium prefix set, Edge's channels)
+  posted on an injected center) while another app quitting changes nothing, `closingAllConnectionsForgetsThemAndFailsWhatWasWaiting`
+  (Remove: connections forgotten, the pending request fails, still listening); the exact Chromium prefix set, Edge's channels)
 - `BrowserExtensionSetupTests` (suites `BrowserExtensionSetupTests` in a temp home: the folders, each browser's NativeMessagingHosts
-  folder, the extension files equal the embedded ones and replace older ones, version 1.2.0, the script text with the quoted socket
+  folder, the extension files equal the embedded ones and replace older ones, the embedded version, the script text with the quoted socket
   path and 0755, escaping, manifests only for installed browsers (Chrome + Brave, not Edge) with the exact fields, isSetUp through
   set up and remove, a manifest pointing elsewhere or not JSON, remove leaving siblings, files with the same bytes left alone (same
   file number) with the script's mode fixed, remove going on past a failure (a read-only folder) and throwing, refresh only when
   set up; `BrowserExtensionInstallTests`: Install for a browser that never ran still writes its manifest (and no other's), Install
   remembers the browser through Show folder until Remove; `BrowserExtensionSettingsRowStateTests`: a failed refresh says so and a
-  working one clears it, set up and remove; `BrowserExtensionSetupStatusTests`: the three statuses' words, when a connected
+  working one clears it, set up and remove (closing the connections, the "also remove it in
+  your browser" note, cleared by set up), `aFailedRemoveSaysSoAndLeavesTheConnectionsOpenWithNoRemovedNote`;
+  `BrowserExtensionSetupStatusTests`: the three statuses' words,
+  `theDescriptionsSayThatKitsRunPageCommandsAndWhatSetUpTurnsOn` (row and onboarding words), when a connected
   extension needs reloading, the two steps' words naming the browser and its page, every browser's extensions page, only installed
   browsers listed in order, connected by bundle identifier, onboarding's Browser step between permissions and your data, and the
   bridge problem line for another elfhub, another start error, listening and not started)
 - `KitTests` (KIT.md and COMMAND.md read and written back, unknown kinds never read, optional inputs, the 300 s timeout cap, an unsaid
   source is third-party, references are slugs and never paths; the library in a temp folder: kits with commands, what's skipped, paths
   never leaving it through "..", "/", "~" or a symlink, built-in kits written and put back but never over a kit that isn't built-in,
-  run counts and proven after 3; the Chrome kit's command by DOM ids and Return; the kits' index right after the skills, empty kits
+  run counts and proven after 3; one command backed up and restored without touching the rest of its kit, a failed restore
+  rolled back and re-runnable, a new kit with the user's own file kept;
+  the Chrome kit's command by DOM ids and Return; the kits' index right after the skills, empty kits
   left out, its budget)
 - `KitActTests` (suites `KitActArgumentTests`: every step's arguments, the 30 s wait cap, wrong arguments refused, JSON round trip, no
   token → nothing sent; `KitActPeerRuleTests`: only elfhub's own binary as this user, the wrapper's quoting;
@@ -383,67 +548,174 @@ One entry per test file, with what it covers.
 - `KitScreenActionExecutorTests` (a fake screen: page elements clicked with the real pointer at their centre, never AXPress; covered
   ones scrolled and checked again; native controls pressed; every hard line — another app in front, locked screen, no Accessibility,
   private app, private website — stops a click before anything; never typing into a password field or under Secure Input; a private
-  website never opened; Stop and the run's time; unknown keys; waits ending on appearing, being gone or the limit, and cut short by
-  Stop; toggles read; the extension's connection waited for, and whether it may run page code; progress lines; open-app bringing an app
-  forward unless it's private;
-  double, right and held-key clicks always the pointer, even on native controls; hover and drag; a window spot for an unnamed control)
-- `KitCommandRunnerTests` (real `/bin/sh` scripts in a temp Kits folder: inputs in the environment and the last line as the result,
-  a plain environment with the run's token and only the command's inputs, a failure's reason from the failing step first, the timeout,
+  website never opened, nor an address on this Mac or its network, file: or any other scheme but the built-in kit's two pages; Stop and
+  the run's time; unknown keys; waits ending on appearing, being gone or the limit, and cut short by Stop; toggles read; the extension's
+  connection waited for, and whether it may run page code; progress lines; open-app bringing an app forward unless it's private; acting
+  steps counted for a repair (a click or open-url that worked; not a failed click, a check or open-app); double, right and held-key
+  clicks always the pointer, even on native controls; hover and drag; a window spot for an unnamed control; in a browser nothing acts
+  when the page can't be told; an element on a private page never clicked, hovered or dragged to or from whatever the window's first
+  page is, nor once read again after scrolling; a frame that isn't private inside a private page refused for keys, text and clicks, and
+  by the element's own pages alone; an element the page search found whose walk reads no page never pressed and refused in a browser;
+  keys refused with the focus in a side panel while the tab is private, and going on with the folder picker open; a page that can't be
+  told around an element or the focus refused in a browser only; a drag by an offset judged by its drop point; `check page-address`
+  reading the tab's own page; on a made-up tree, every web area among a node's parents up to the application and the 256-node cap; which
+  AXURL values tell a page)
+- `KitCommandRunnerTests` (`aPageCommandsPersonalNumbersAreHiddenInWhatTheElfReadsButNotInTheResultItself`: output and summary hidden, the
+  fence and `standardOutput` intact; `aFailedPageCommandsPersonalNumbersAreHiddenWhileTheSettingIsOn`: the failure reason, fenced;
+  `aScreenOrPageCommandStartingIsToldButATerminalCommandIsNot`: the start hook (06.B8) fires for screen and page commands only;
+  `aKitsListingAndACommandsOutputCountAsWebContent`: a run and a kit's listing mark the turn `.web`, the
+  tool's own refusal doesn't, a failed check's reason does;
+  real `/bin/sh` scripts in a temp Kits folder: inputs in the environment and the last line as the result,
+  a plain environment with the run's token and only the command's inputs, a failure's reason from the failing step first, the
+  session's count of acting steps in a done, stopped or failed result, the timeout,
   Stop (nothing it started left running; every process a script started found), missing inputs / unrun kinds / unknown commands start
   nothing, screen commands need the step service, the action-log entry
-  and run counts; the `kit` tool: a run reported in a line, listing a kit, missing inputs, unknown kits and commands, action mode for
-  screen commands, a failure without the screen agent, a command's job as a screen-agent hand-over; an unchecked kit checked before
-  its first use with one chat note — and refused without an auditor, by the runner too —, a changed file needing a new check, a
-  failed check never run or re-reviewed, chains in order with `{input}` values and stopping at the first failure, never a chain in a
-  chain, an unreadable `runs:` line refusing the chain, turned-off kits hidden; a run reported for the reply's card while running and
-  when done; a page command's or declared output's whole result for the Elf, cut at 20,000 characters)
-- `KitPageCodeRunnerTests` (a fake channel: kit sites with subdomains but not lookalikes, `page:` inputs URL-encoded and only web
-  addresses, which browser, the result's text; code sent with its inputs, host and time to the tab in front on a kit site; nothing
-  sent for another site, a private site or app, no sites, no browser, a window the extension can't see, or user scripts off (naming
+  and run counts; the runner's own gate (screen and page commands refused with action mode off unless the user's button started them,
+  a screen command without Accessibility for anyone, a refused run neither counted nor logged); the `kit` tool: a run reported in a
+  line, listing a kit, missing inputs, unknown kits and commands, action mode for screen, agent and chained commands, a failure
+  without the screen agent, a command's job as a screen-agent hand-over; an unchecked kit checked before its first use with one
+  chat note — and refused without an auditor, by the runner too —, but never reviewed for a command (or another kit's chain step)
+  that action mode keeps from starting, a changed file needing a new check, a failed check never run or re-reviewed, chains in order
+  with `{input}` values and stopping at the first failure, never a chain in a chain, an unreadable `runs:` line refusing the chain,
+  turned-off kits hidden; a run reported for the reply's card while running and when done; a page command's or declared output's
+  whole result for the Elf, cut at 20,000 characters; `aFailedChecksReasonIsFencedWhereverItReachesTheElf`,
+  `aLongCheckReasonKeepsItsFenceClosed`, `theActivityCardShowsAFailedRunWithoutTheFence`, `aFailedChecksCardShowsTheReasonWithoutTheFence`,
+  `aFailedChainStepsCardShowsItsWordsWithoutTheFence`, `aScreenCommandHandedOverPassesItsFailureFenced`: the check's reason and a failed
+  run's words fenced for the Elf (once, closed), plain on the card, and fenced in a hand-over's context)
+- `KitCommandSaverTests` (`aSavedCommandsFailedTrialReachesTheElfFenced`, `aFailedSavesCardShowsTheReasonWithoutTheFence`,
+  `aSaveScreenStepsCardShowsItsReasonWithoutTheFence`, `elfhubsOwnCompletenessAdviceReachesTheElfPlain`: a failed trial and a refused
+  save's words fenced for the Elf and plain on the card; elfhub's own completeness advice not fenced, a second run's words fenced;
+  `aSecondSaveIntoTheSameKitWaitsForTheFirst`, `savesWaitingForAKitGoInTheOrderTheyCameAndAStoppedOneWritesNothing`: one save into
+  a kit at a time, the second writing nothing until the first is put back, waiting saves going in the order they came, a stopped
+  waiting save writing nothing and the next ones still saved, the kit free after and no backup left;
+  `puttingASaveBackTouchesOnlyItsCommandTheKitFileAndTheCheck`: a refused save puts back only its command, KIT.md and the check's
+  record (the record from before the save, which doesn't vouch for the user's edit), keeping the user's edit to another command,
+  and its backup is removed; `aRefusedSaveThatCouldntBePutBackTellsTheElfSo`: a put-back that fails ends the usual reason with
+  elfhub's own sentence, never the error's words (no path); `aSaveThatCantBeWrittenTellsTheElfInElfhubsOwnWords`: a save whose
+  backup can't be made says elfhub's fixed sentence and writes nothing;
+  `aSaveThatWaitedForANewKitThatWasPutBackMakesItUnderItsName`: a kit made again after the one it waited for was put back keeps
+  the Elf's name for it; `aSaveThatJoinsARunningCheckIsNeverReportedSavedForFilesThatWerentChecked`,
+  `aSaveWhoseKitChangedWhileItWasCheckedIsNotReportedSaved`, `aTrialRunThatChangesTheKitsFilesIsNotKept`: a save is kept only when
+  the kit's trust allows running with the files on disk after the check and after the trial run;
+  `aCommandBackupHoldsOnlyTheCommandTheKitFileAndTheCheck`: a command's backup holds KIT.md, .audit.json and that command's files,
+  not .versions/; `aRecordedScriptTheUserEditedIsHandWrittenAndOnlyGetsANote`: a recorded script the user edited (its marker
+  comment still there) is no longer the Elf's, and a repair only notes what worked by hand, keeping the edit, and the code still
+  isn't the Elf's; `saveCommandInABackgroundTaskNeverReplacesHandWrittenCode`: save_command in a background task is refused over an
+  imported kit's hand-written code, replaces it in the user's turn, and from then on the code is the Elf's and a task may replace
+  it; `saveScreenStepsInABackgroundTaskNeverReplacesHandWrittenCode`: saveScreenSteps with a task's origin is refused over a
+  hand-written screen command of the same name and allowed with a turn's;
+  `aNoteWaitingBehindAnElfsSaveNeverWritesTheOldCodeBackOrMarksIt`: a note that read hand-written code while save_command waited
+  to replace it with the Elf's (behind a gated check) is refused, the Elf's code staying as written and marked;
+  `aBackgroundSaveNeverDeletesCodeBesideACommandFileThatDoesntParse`: a folder with run.js beside a COMMAND.md that doesn't parse
+  counts as a command, so a task's save_command is refused and run.js kept; `aMarkThatCantBeReadCountsAsHandWritten`: a mark of
+  the wrong type (run counts kept) or a .stats.json that isn't JSON reads as hand-written; `aSaveThatIsPutBackLeavesTheMarkAsItWas`:
+  a refused save leaves the code and its mark as they were; `aCommandThatFailedPartWayIsNotedNotReplacedByItsTail`: an Elf's
+  recorded command whose script acted before failing, done by hand from where it stopped — even after opening the app first —,
+  gets a note and keeps its script; hand steps are the whole job when the script acted on nothing or they start by opening an
+  address; a failure of the Mac's state — an app not in front, a locked screen, a hard line — is neither rewritten nor noted;
+  `aCommandDoneByHandFromItsAddressIsRewrittenEvenAfterItsScriptActed`: a hand run that starts by opening the address rewrites
+  the Elf's command though its script had acted; `aFailureOfTheMacsStateLeavesAHandWrittenCommandAsItWas`: a locked screen leaves
+  a hand-written command's script and COMMAND.md untouched, no note)
+- `KitRepairTests` (`aRepairsInstructionFencesWhatWasWrong`: a repair's problem reaches the Elf only inside a fence;
+  `aRepairsInstructionNamesTheKitAndCommandBySlug`: save_command is told the kit and command slugs, the user still reads names;
+  `aHandWrittenCommandIsNeverQueuedForABackgroundRepair`: the queue and fix_command refuse a hand-written page command until its
+  code carries the Elf's mark; `aHandWrittenCommandTheUserSaidWasWrongStillCountsAsAFailedRun`: fix_command on a hand-written page
+  command is refused but counts a failed run, and a hand-written screen command still gets the kind's answer)
+- `KitPageCodeRunnerTests` (`anOutlinesPersonalNumbersAreHiddenWhileTheSettingIsOn`: the outline and title, only while the switch is on;
+  `theFirstOutlineOfATurnSaysHowToWriteAPageCommandAndSaveCommandNoLongerDoes`;
+  `theExtensionCountsAsConnectedOnlyWhileABrowserIsConnected`;
+  `aCutOutlineLosesItsPartialLastLineSoASplitNumberCantShowThrough`: a cut outline's partial last line is dropped;
+  `aPageOutlineCountsAsWebContent`: an inspect_page outline marks the turn `.web`, a refused address doesn't;
+  a fake channel: kit sites with subdomains but not lookalikes, `page:` inputs URL-encoded and only web addresses, which browser,
+  the result's text; code sent with its inputs, host and time to the tab in front on a kit site; nothing sent for another site,
+  a private site or app, no sites, no browser, a window the extension can't see, or user scripts off (naming
   chrome/allow-user-scripts); a browser behind brought forward and the page opened first; a page off the kit's sites never opened; a
-  redirect off the site timing out; the extension's reasons passed on; Stop; through `KitCommandRunner` with the kit's check (an
-  unchecked kit's code never sent) and run counts; run.js on disk; page rules of the check; `save_command`'s page or site; the chrome
+  redirect off the site timing out; the extension's reasons passed on; Stop; cancelling the task stops a run waiting for its page
+  (after one pause), a run whose code is running and an inspection waiting for its page, each as stopped, not failed;
+  a stopped or cancelled run's late tab closed only when it had an id; stop handlers taken back; a result dropped when the page it
+  reports moved off the kit's sites, onto a private one, or isn't said (never the code's fault); no code for an extension older than
+  1.11.0 (the fake's default is that version), and no outline for 1.10.0
+  (`anExtensionWhoseOutlineMayHoldAFieldsTextIsToldToReloadForInspectPage`); through `KitCommandRunner` with the kit's check
+  (an unchecked kit's code never sent) and run counts; run.js on disk; page rules of the check; `save_command`'s page or site; the chrome
   kit's allow-user-scripts by DOM id; inspecting: the page opened and its outline returned without running code, never a private
-  website before or after, the extension's reason passed on; whole lists: item counts, the incomplete warning, the whole-page run's
-  field and time, an older extension told to reload, a save refused when the whole page returns more; repairs: held until the request
-  is answered and never twice, the instruction with the code, fix_command queuing and counting the wrong answer, an incomplete list
-  repaired only while learning is on; only the code's own failures repaired; an unfinished list load making the run incomplete and
-  the save refused; loaders needing 1.6.0; the chrome kit's reload-extension; background tabs: a command's page opened in the
-  background and closed after, in front with the reason on the card without a page / with an older extension (1.6.0, 1.7.0) / with
-  several profiles, a connection given a moment to say its version, a tab that lands elsewhere closed with nothing run, a stopped
-  run's tab still closed, a list loaded out of sight checked once shown apart and the lesson kept (shown apart from then on, never
-  with the browser brought forward, or background confirmed; a re-save forgets it), a shown run out of sight too teaching nothing, a
-  failed shown run or one that got fewer leaving the background's result, a list unfinished out of sight not repaired and the Elf told
-  why, `show_page` (one run in the small window in front with the browser, the user's app brought back after, nothing learnt; only a
-  real true; an extension older than 1.9.0 told to reload with nothing opened), a save checked
-  out of sight refused as unknowable, an earlier "needsFront" read as nothing with the run counts kept, the completeness check and
+  website before or after, the extension's reason passed on, inspect_page opening only a page the Elf was led to or on a kit's site;
+  this Mac and its network: never opened by inspect_page (even when the user or a kit names it), a page command or `inspectPage`, nor
+  an opened page that moved there outlined, while the user's own tab there is; every form of such a host refused (IP literals in any
+  base or shortened, percent-escaped or full-width, IPv6, public raw addresses, one-word and local names) while public names run;
+  whole lists: item counts, the incomplete warning, the whole-page run's field and time, how its load ended (`wholePageLoad`:
+  complete, endless, cut short; nil for a run that didn't ask and from an older extension), an older extension told to reload, a
+  save refused when the whole page returns more, and one whose counts agree recording `completeListCodeSHA256` only when the load
+  was complete or not reported (cut short or endless: kept with `wholePageNotLoadedNote`, nothing recorded), while one cut short
+  that returned more is still refused (`aSecondRunWhoseLoadWasCutShortButReturnedMoreStillRefusesTheSave`); repairs: held until the
+  request is answered and never twice, the instruction with the code, fix_command queuing and counting the wrong answer, an
+  incomplete list repaired only while learning is on; only the code's own failures repaired (never a page whose password fields
+  couldn't be read); an unfinished list load making the run incomplete and the save refused; loaders needing 1.6.0; the chrome kit's
+  reload-extension; background tabs: a command's page opened in the background and closed after, in front with the reason on the
+  card without a page / with an older extension (1.6.0, 1.7.0) / with several profiles, a connection given a moment to say its
+  version, a tab that lands elsewhere closed with nothing run, a stopped run's tab still closed (also one stopped or cancelled while
+  its tab was opening, once the tab comes), a list loaded out of sight checked once shown apart and the lesson kept (shown apart
+  from then on, never with the browser brought forward, or background confirmed; a re-save forgets it), a shown run out of sight too
+  teaching nothing, a failed shown run or one that got fewer leaving the background's result, a list unfinished out of sight not
+  repaired and the Elf told why, `show_page` (one run in the small window in front with the browser, the user's app brought back
+  after, nothing learnt; only a real true; an extension older than 1.9.0 told to reload with nothing opened), a save checked out of
+  sight refused as unknowable, an earlier "needsFront" read as nothing with the run counts kept, the completeness check and
   inspect_page's load_all shown apart, an inspected address in a background tab)
-- `KitRecordingTests` (learning on by default and the switch read; the save reminder only while learning is on and for 2 steps or
-  more; save_screen_steps' sub-tasks by number, in order, joined, refused when unfinished; the prompt's wording per setting; a
-  clicked name that is an input's value found by that input; screen steps as kit steps — double, right and held-key clicks, hovers, drags
-  onto an element or by an offset,
-  a window spot for an unnamed control —, scrolls dropped; each pointer step written as an `elfhub act` line that parses; an imported
-  kit improved with its KIT.md untouched and the change noted; a hand-written command keeping its script and its latest three
-  runs by hand as notes the screen agent reads; a recording written as a screen
-  command — typed values as inputs and never in the script, an input in an address, open-app and page checks between apps; nothing or
-  an unrepeatable step not written; addresses lose queries; save_as read; which kit — the Elf's for its site or app, never a built-in,
-  a new one by site or app; saving into a new Elf-made kit, a failed check restoring the kit exactly or removing a new one, earlier
+- `KitToolOfferTests` (`aPlainTurnOffersOnlyTheseTools`: learning on, action mode off, no extension → kit, save_command, fix_command,
+  schedule, remember, forget, look_at_screen; `toolDefinitionsForAPlainTurnFitTheirBudget`: half the 83d3d6c sizes; one test per
+  gate row: kit with a kit in use, inspect_page with action mode and the extension, saving tools with learning on or the user's own
+  ask (negation and clauses), only a kit repair in the background, schedule in the foreground, remember and forget with notes on,
+  look_at_screen as before; the kit hint only with a saving tool and ≤ 600 characters; the same tools in every round of a turn;
+  `saveAsGetsTheSaverOnlyWhenTheSavingToolsAreOffered`: hand_to_screen_agent's save_as saves only with the saving tools (learning off
+  and no ask, or a background task that isn't a repair, get the reason instead); `aSaveAsWithLearningOffAndNoAskIsNotSavedAndSaysWhy`;
+  `askingToSaveSomethingAsAKitCountsAsAsking`)
+- `KitRecordingTests` (learning on by default and the switch read; the save reminder only while learning is on and for 2 steps or more;
+  save_screen_steps' sub-tasks by number, in order, joined, refused when unfinished; the prompt's wording per setting; a clicked name
+  that is an input's value found by that input; screen steps as kit steps — double, right and held-key clicks, hovers, drags onto an
+  element or by an offset, a role-and-name control recorded with `--near X,Y` (start only, never a drop; a slider still by `--by`), a
+  window spot for an unnamed control —, scrolls dropped; each pointer step written as an `elfhub act` line that parses; an imported kit
+  improved with its KIT.md untouched and the change noted; a hand-written command keeping its script and its latest three runs by hand
+  as notes the screen agent reads; a recording written as a screen command — typed values as inputs and never in the script, an input
+  in an address, open-app and page checks between apps; nothing or an unrepeatable step not written; addresses lose queries; save_as
+  read; which kit — the Elf's for its site or app, never a built-in, a new one by site or app, a named kit found by its slug or its
+  name's slug before a new one; saving into a new Elf-made kit, a failed check restoring the kit exactly or removing a new one, earlier
   versions kept out of the check, built-in kits never changed; a finished hand-over's steps saved, an unfinished one's not; a repair
   rewriting a recorded command and never a built-in; save_command kept only when its first run works; the kits section's how-to)
 - `KitRegistryTests` (the index keeping only kits elfhub could add; an entry pointing only at its own .kit; a registry kit added as
   official, trusted without a check, only its two files asked for; changed bytes, a wrong size, another version or a non-.kit refused
-  with nothing written; a changed file ending the trust; an update replacing files, keeping run counts and staying official; never
-  taking the user's own kit's name; a .kit file never official; the daily update adding new kits and updating added ones, leaving a
-  deleted kit and one named like the user's own alone, Add taking a kit off the deleted list, a command the user changed kept through
-  two updates while the rest and a new command go in (and the kit then checked like any other); the merge's rules part by part
+  with nothing written; a changed file ending the trust; an update replacing files, keeping run counts and staying official; an
+  update keeping hidden files, links, Elf-change notes and a file too large to read (a .DS_Store not making a command the user's),
+  its earlier folder trashed once; the record written with the files, a failed update changing nothing; a failed one-step swap
+  falling back to two moves and never losing the kit, and one that stops part way putting the earlier folder back in the kit's
+  empty place or beside the kit, never in staging; never taking the user's own kit's name; a .kit file never official; the daily
+  update adding new kits and updating added ones, leaving a deleted kit and one named like the user's own alone, Add taking a kit
+  off the deleted list, a command the user changed kept through two updates while the rest and a new command go in (and the kit
+  then checked like any other); the merge's rules part by part
   (changed, added, deleted, dropped, new, like the user's own by slug or name, caught up with the new version, a first add); at
   most once a day, only with the switch on, a failed check still counted, a clock set back; versions by number; Elfs leaving built-in
   and official kits; the section's labels and report sentences)
-- `KitAuditAndPackageTests` (suites `KitAuditTests`: what blocks a kit and what only goes to the review, comments and Markdown not
-  scanned, the verdict read from the review's JSON and never from an unclear answer, the review's file boundaries, a blocking finding
-  failing without the model, nothing saved without a verdict, links and non-text files failing, a built-in kit trusted only as shipped,
-  built-ins turned off but never deleted; `KitPackageTests`: a .kit without run counts or check, an import renamed, marked third-party
-  and needing a check, built-in names never taken, a forged check / files outside kit/ / climbing paths refused, a .elf isn't a .kit)
+- `KitAuditAndPackageTests` (suites `KitAuditTests`: what blocks a kit and what only goes to the review, a script naming elfhub's own
+  data (its data folder, also in Python or AppleScript, a `com.elfhub.` id, a kit's records) or climbing three `/..` out of its kit
+  (from `$ELFHUB_COMMAND_FOLDER` or the script's folder by any common `dirname`) blocked (once a line, beside "writes outside the kit")
+  while its own kit's files, a file named like `npm.audit.json` and a description naming the folder aren't, a screen command using the
+  act wrapper's paths blocked while running `"$ELFHUB_ACT"` where a command starts isn't, elfhub's built-in kits passing the automatic
+  checks, a 4,000-character line of near misses of each checked in under a second, comment-looking lines scanned, descriptions left to
+  the review, Markdown a script could run scanned, split commands joined, `sh -c` / `source` / screen steps outside a screen command
+  blocked, a `source`, `sh -c`, eval or run of a downloaded file in backticks blocked as in `$( )` (also in a note or a string; a
+  harmless command or a note's word in backticks not), a downloaded file run by a later line or another command blocked (data run
+  through the kit's own script only worth a look), the verdict read from the review's JSON and never from an unclear answer, the
+  review's file boundaries, a blocking finding failing without the model, nothing saved without a verdict (a caller that joins gets
+  "could not check" too, without a review of its own), links and non-text files failing, a line too long to check blocking without
+  being matched, a kit too large to check failing before its files are scanned, a check joined while it runs passed on only for
+  unchanged files (one review; files changed once or twice since are checked again, with `GatedReviewAnswers`), a command the shell
+  starts after a `\` that doesn't run on read from its start (also after a here-document of any delimiter), a split command or extra
+  readings (after `#|` or `\`) past the kit's allowance too long to check, elfhub's own files (a `.versions` that's a file too) never
+  hiding a folder's files from the check, a built-in kit trusted only as shipped, built-ins turned off but never deleted;
+  `KitPackageTests`: a .kit without run counts or check, an import renamed, marked third-party and needing a check, built-in names
+  never taken, a forged check / files outside kit/ / climbing paths refused, a .elf isn't a .kit)
+- `GatedReviewAnswers` (test doubles, not a suite: a kit check's model whose first review waits for `release()` or
+  `release(answeringFirstWith:)`, counting reviews and saying while it waits; `GatedKitReview`, a `KitModelReviewer` whose first
+  review waits for `answer(verdict:)` and later ones answer `laterVerdict` at once, every one with the reason `GatedKitReview.reason`;
+  `yieldUntil`, at most 10,000 `Task.yield()` calls until a condition holds, no clock)
 - `ExtensionBrowserPageSourceTests` (suites `ExtensionPageGeometryTests`: 100 % and 150 % zoom, non-zero origin;
   `ExtensionPageAddressMatchingTests`: fragment and host case ignored, another path / query / scheme or none differs, a long
   address compared as far as the extension sends it;
@@ -454,3 +726,20 @@ One entry per test file, with what it covers.
   several; click lookup: frame, not scrolled, not on top, not found, role/name changed, stale map / closed connection / other app /
   other host or address, another or missing document token; `CompositeBrowserPageSourceTests`: extension when connected,
   Accessibility otherwise or on unavailable, never after a privacy refusal, clicks to the map's source)
+- `BacklogFixesTests` (and `BacklogFixesSecondBatchTests`: small fixes from earlier reviews: renaming an Elf to one of its aliases drops
+  that alias, only a real emoji counts as an Elf's emoji, a worker's task isn't repeated, old finished tasks are forgotten, option-click
+  and option-drag ask first, more personal-number formats are hidden, a task stopped on a private site asks how to go on)
+- `ChatGPTPlanTestSigningKey` (a helper, not a test: a throwaway RSA key that signs ID tokens and publishes them as a JWKS, shared by the
+  sign-in and account tests)
+- `ComputerUseHeldKeysReviewTests` (a click near something that keeps moving goes through when the model repeats it after a fresh
+  screenshot, a small pop-up over the target counts as a change, the user's own keys aren't given elfhub's held keys, keys held around
+  typing never slip past the password rules, the card names the real element, history keeps typed text only as a length)
+- `ConsentPromptTimingTests` (a consent prompt asked during a step-by-step run is said while the run waits, right after what the reply
+  has said so far; one whose card was already answered isn't said)
+- `FullScreenOverlayTests` (the overlay is a non-activating panel that joins every Space as a full-screen auxiliary and never takes focus
+  or clicks)
+- `ModelProviderListTests` (Settings › Models in every layer: what's set up and in use, the "Add" grid grouped by where providers run, the
+  ChatGPT plan as an option in the language model grid, Ollama's downloads from its tile, rows built from what's saved)
+- `ScriptedLanguageModelProvider` (a helper, not a test: a language model that answers each request with the next scripted response and
+  keeps every request it was sent)
+- `elfhubTests` (the Xcode template's placeholder test)

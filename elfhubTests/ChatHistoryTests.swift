@@ -54,6 +54,33 @@ struct ChatHistoryTests {
         #expect(decodedMessage.screenshotFileName == nil)
     }
 
+    @Test func aChatThatReadOutsideContentKeepsSayingSoAcrossSavesAndRelaunches() throws {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        // Chats saved before the mark existed read as clean.
+        let savedChatJSON = #"{"id":"6B1C5A3E-0000-4000-8000-000000000002","title":"Hi","createdAt":0,"updatedAt":0,"messages":[]}"#
+        #expect(!(try JSONDecoder().decode(ChatConversation.self, from: Data(savedChatJSON.utf8))).hasReadOutsideContent)
+
+        let chatStore = isolatedChatStorage.makeStore()
+        var (conversationThatReadAPage, _) = makeConversationWithOneExchange()
+        let (otherConversation, _) = makeConversationWithOneExchange()
+        chatStore.save(conversationThatReadAPage)
+        chatStore.save(otherConversation)
+        chatStore.markReadOutsideContent(conversationIdentifier: conversationThatReadAPage.id)
+        chatStore.markReadOutsideContent(conversationIdentifier: UUID())
+        #expect(chatStore.conversation(withIdentifier: conversationThatReadAPage.id)?.hasReadOutsideContent == true)
+
+        // The chat window's copy from before the mark, saved again, keeps it.
+        conversationThatReadAPage.appendExchange(userText: "and this?", inputSource: .typed)
+        chatStore.save(conversationThatReadAPage)
+        #expect(chatStore.conversation(withIdentifier: conversationThatReadAPage.id)?.hasReadOutsideContent == true)
+
+        let reloadedChatStore = isolatedChatStorage.makeStore()
+        #expect(reloadedChatStore.conversation(withIdentifier: conversationThatReadAPage.id)?.hasReadOutsideContent == true)
+        #expect(reloadedChatStore.conversation(withIdentifier: conversationThatReadAPage.id)?.messages.count == 4)
+        #expect(reloadedChatStore.conversation(withIdentifier: otherConversation.id)?.hasReadOutsideContent == false)
+    }
+
     @Test func oldChatsDecodeWithoutFileChanges() throws {
         let savedMessageJSON = #"{"id":"6B1C5A3E-0000-4000-8000-000000000001","role":"assistant","text":"hi","createdAt":0}"#
         let decodedMessage = try JSONDecoder().decode(StoredChatMessage.self, from: Data(savedMessageJSON.utf8))
@@ -157,6 +184,55 @@ struct ChatHistoryTests {
         #expect(decodedConversation.messages.last?.speakingElfIdentifier == "juniper")
         let historyTurns = decodedConversation.historyTurns(maximumTurnCount: 10, elfNameForIdentifier: { $0 == "juniper" ? "Juniper" : nil })
         #expect(historyTurns.first?.speakingElfName == "Juniper")
+    }
+
+    @Test func switchingChatsKeepsAStoppedTurnOutOfTheNewChatsHistory() {
+        let firstConversationExchange = LanguageModelHistoryTurn(userText: "open Notes", assistantText: "open")
+        let secondConversationExchange = LanguageModelHistoryTurn(userText: "open Mail", assistantText: "open")
+        let stoppedScreenExchange = LanguageModelHistoryTurn(
+            userText: "save the note", assistantText: "(on the screen you did: click Save)"
+        )
+        var mainHistory = CompanionTurnPipeline.MainConversationHistory()
+        mainHistory.replace(with: [firstConversationExchange])
+        let historyAtTurnStart = mainHistory
+
+        mainHistory.replace(with: [secondConversationExchange])
+        mainHistory.append(stoppedScreenExchange, matching: historyAtTurnStart.identifier)
+
+        #expect(historyAtTurnStart.turns.map(\.userText) == ["open Notes"])
+        #expect(mainHistory.turns.map(\.userText) == ["open Mail"])
+        let activeHistoryIdentifier = mainHistory.identifier
+        mainHistory.append(stoppedScreenExchange, matching: activeHistoryIdentifier)
+        #expect(mainHistory.turns.map(\.userText) == ["open Mail", "save the note"])
+
+        mainHistory.replace(with: [])
+        mainHistory.append(stoppedScreenExchange, matching: activeHistoryIdentifier)
+        #expect(mainHistory.turns.isEmpty)
+    }
+
+    @Test func aReopenedChatsHistoryKeepsWhatWasDoneOnTheScreen() throws {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        var conversation = ChatConversation()
+
+        let completedExchangeIdentifiers = conversation.appendExchange(userText: "save the page", inputSource: .typed)
+        conversation.setText("done.", ofMessageWithIdentifier: completedExchangeIdentifiers.assistantMessageIdentifier)
+        conversation.recordScreenStep("click “Save”", assistantMessageIdentifier: completedExchangeIdentifiers.assistantMessageIdentifier)
+
+        let stoppedExchangeIdentifiers = conversation.appendExchange(userText: "delete the old page", inputSource: .typed)
+        conversation.recordScreenStep("click “Delete”", assistantMessageIdentifier: stoppedExchangeIdentifiers.assistantMessageIdentifier)
+        conversation.markStoppedByUser(assistantMessageIdentifier: stoppedExchangeIdentifiers.assistantMessageIdentifier)
+
+        let unactedExchangeIdentifiers = conversation.appendExchange(userText: "find another page", inputSource: .typed)
+        conversation.markStoppedByUser(assistantMessageIdentifier: unactedExchangeIdentifiers.assistantMessageIdentifier)
+        isolatedChatStorage.makeStore().save(conversation)
+
+        let reopened = try #require(isolatedChatStorage.makeStore().conversation(withIdentifier: conversation.id))
+        let historyTurns = reopened.historyTurns(maximumTurnCount: 10)
+        #expect(historyTurns.map(\.assistantText) == [
+            "done.\n\n(on the screen you did: click “Save”)",
+            "(the user stopped this before you answered.)\n\n(on the screen you did: click “Delete”)",
+        ])
     }
 
     @Test func thePickerOverridesTheRouterAndResetsAfterSending() {

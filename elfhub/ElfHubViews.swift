@@ -467,6 +467,7 @@ struct ElfHubPage: View {
                     ElfSchedulesSection(
                         elfIdentifier: elfEditor.elf.id,
                         elfName: elfEditor.elf.configuration.identity.name,
+                        elfHome: elfEditor.elf.home,
                         elfScheduleRunner: companionManager.elfScheduleRunner,
                         elfTaskScheduler: companionManager.elfTaskScheduler,
                         onOpenGeneralSettings: { companionManager.showMainWindow(section: .settings(.general)) }
@@ -553,7 +554,10 @@ struct ElfSettingsContent: View {
             )
             .mainAppCard()
         } else {
-            SharedUserNotesNotice(mainElfName: companionManager.elfManager.mainElf.configuration.identity.name)
+            SharedUserNotesNotice(
+                mainElfName: companionManager.elfManager.mainElf.configuration.identity.name,
+                movedOwnNotesPath: elfEditor.home.pathOfMovedSideElfUserNotes()
+            )
                 .mainAppCard()
         }
         ElfSkillsSection(elfEditor: elfEditor)
@@ -1762,6 +1766,8 @@ private struct ElfSkillEditorSheet: View {
 /// main Elf's notes about the user and never keep their own.
 private struct SharedUserNotesNotice: View {
     let mainElfName: String
+    /// Set when this Elf's own notes from an earlier version were moved into its files.
+    let movedOwnNotesPath: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -1776,6 +1782,12 @@ private struct SharedUserNotesNotice: View {
                 .font(DS.Typography.interface(size: 11))
                 .foregroundColor(DS.Colors.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
+            if let movedOwnNotesPath {
+                Text("The notes this Elf kept itself in an earlier version are now in its files, as \(movedOwnNotesPath).")
+                    .font(DS.Typography.interface(size: 11))
+                    .foregroundColor(DS.Colors.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 }

@@ -79,7 +79,6 @@ struct OpenAITranscriptionRequestTests {
         #expect(WhisperTranscriptionSettings.replacementForRetiredOpenAIModel(baseURL: openAIAddress, modelName: "gpt-4o-transcribe") == "gpt-transcribe")
         #expect(WhisperTranscriptionSettings.replacementForRetiredOpenAIModel(baseURL: openAIAddress, modelName: "whisper-1") == "gpt-transcribe")
         #expect(WhisperTranscriptionSettings.replacementForRetiredOpenAIModel(baseURL: openAIAddress, modelName: "gpt-4o-mini-transcribe-2025-12-15") == "gpt-transcribe")
-        #expect(WhisperTranscriptionSettings.replacementForRetiredOpenAIModel(baseURL: openAIAddress, modelName: "gpt-4o-transcribe-diarize") == "gpt-transcribe")
         #expect(WhisperTranscriptionSettings.replacementForRetiredOpenAIModel(baseURL: openAIAddress, modelName: "gpt-transcribe") == nil,
                 "already the replacement")
         #expect(WhisperTranscriptionSettings.replacementForRetiredOpenAIModel(baseURL: openAIAddress, modelName: "whisper-10") == nil,
@@ -87,6 +86,16 @@ struct OpenAITranscriptionRequestTests {
         #expect(WhisperTranscriptionSettings.replacementForRetiredOpenAIModel(baseURL: "http://localhost:8000/v1", modelName: "whisper-1") == nil,
                 "a local server keeps whatever name it uses")
         #expect(WhisperTranscriptionSettings.replacementForRetiredOpenAIModel(baseURL: "https://api.groq.com/openai/v1", modelName: "gpt-4o-transcribe") == nil)
+    }
+
+    @Test func theDiarizeModelIsNotMigrated() {
+        let openAIAddress = "https://api.openai.com/v1"
+        #expect(WhisperTranscriptionSettings.replacementForRetiredOpenAIModel(baseURL: openAIAddress, modelName: "gpt-4o-transcribe-diarize") == nil,
+                "a different model that only shares the retired name's prefix")
+        #expect(WhisperTranscriptionSettings.replacementForRetiredOpenAIModel(baseURL: openAIAddress, modelName: "GPT-4o-Transcribe-Diarize-2025-12-15") == nil,
+                "dated snapshots and other casing are still the diarize model")
+        #expect(WhisperTranscriptionSettings.replacementForRetiredOpenAIModel(baseURL: openAIAddress, modelName: "gpt-4o-transcribe") == "gpt-transcribe")
+        #expect(WhisperTranscriptionSettings.replacementForRetiredOpenAIModel(baseURL: openAIAddress, modelName: "gpt-4o-transcribe-2025-03-20") == "gpt-transcribe")
     }
 
     @Test func theWaitForAnUploadedRecordingGrowsWithItsLength() {

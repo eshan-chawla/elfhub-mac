@@ -26,10 +26,10 @@ export PATH="/opt/homebrew/bin:$PATH"
 # no installed app can accept.
 #
 # Usage:
-#   ./scripts/release.sh              Auto-bumps: 1.5 → 1.6, build 6 → 7
-#   ./scripts/release.sh 2.0          Sets marketing version to 2.0, auto-bumps build
-#   ./scripts/release.sh 2.0 10       Sets both marketing version and build number
-#   ./scripts/release.sh --local 1.0  Builds, signs, notarizes and staples the DMG
+#   ./scripts/release.sh                Auto-bumps: 0.2.0 → 0.3.0, build 6 → 7
+#   ./scripts/release.sh 1.0.0          Sets marketing version to 1.0.0, auto-bumps build
+#   ./scripts/release.sh 1.0.0 10       Sets both marketing version and build number
+#   ./scripts/release.sh --local 0.2.0  Builds, signs, notarizes and staples the DMG
 #                                     but publishes nothing — for testing it first
 #
 # Prerequisites (one-time setup):
@@ -52,7 +52,8 @@ export PATH="/opt/homebrew/bin:$PATH"
 #                                  in your keychain when you have just one)
 #   ELFHUB_RELEASE_NOTES_FILE       markdown release notes, shown on the GitHub
 #                                  Release and in the app's update window;
-#                                  defaults to a one-line note
+#                                  defaults to release-notes/v<version>.md, and
+#                                  the script stops when that is missing or empty
 # =============================================================================
 
 # ── Configuration ────────────────────────────────────────────────────────────
@@ -107,22 +108,45 @@ if [ "${1:-}" = "--local" ]; then
 fi
 
 # ── Auto-detect version from latest GitHub Release ──────────────────────────
-# Fetches the latest release tag (e.g. "v1.5") and build number from GitHub.
-# If no arguments are provided, bumps the minor version by 0.1 and build by 1.
+# Fetches the latest release tag (e.g. "v0.2.0") and build number from GitHub.
+# If no arguments are provided, bumps the minor version by one (patch back to 0)
+# and the build by 1. Versions always have three numbers: major.minor.patch.
 # You can override either or both by passing arguments.
+
+# The app reads its updates from the repository named in SUFeedURL. Releasing to
+# any other repository would publish updates no installed app ever looks at.
+APP_FEED_URL=$(/usr/libexec/PlistBuddy -c "Print :SUFeedURL" "${APP_INFO_PLIST}" 2>/dev/null || true)
+if ! [[ "${APP_FEED_URL}" =~ ^https://github\.com/([^/]+/[^/]+)/releases/ ]]; then
+    echo "❌ SUFeedURL in ${APP_INFO_PLIST} isn't a github.com/<owner>/<repo>/releases/… address, so the script can't tell which repository the app checks."
+    exit 1
+fi
+APP_FEED_REPO="${BASH_REMATCH[1]}"
+if [ "${GITHUB_REPO}" != "${APP_FEED_REPO}" ]; then
+    echo "❌ ELFHUB_RELEASE_GITHUB_REPO is ${GITHUB_REPO}, but the app checks ${APP_FEED_REPO} for updates (SUFeedURL)."
+    exit 1
+fi
 
 echo "🔍 Checking latest release on GitHub..."
 
-LATEST_TAG=$(gh release view --repo "${GITHUB_REPO}" --json tagName --jq '.tagName' 2>/dev/null || echo "")
+# A failed lookup must stop the script: treating it as "no releases" would
+# restart the build numbers at 1, and installed apps would never take the update.
+if ! RELEASE_COUNT=$(gh api "repos/${GITHUB_REPO}/releases" --jq 'length'); then
+    echo "❌ Couldn't ask GitHub for the releases of ${GITHUB_REPO}. Check 'gh auth status' and your connection."
+    exit 1
+fi
 
-if [ -n "$LATEST_TAG" ]; then
-    # Strip the "v" prefix to get the version number (e.g. "v1.5" → "1.5")
+if [ "${RELEASE_COUNT}" != "0" ]; then
+    if ! LATEST_TAG=$(gh release view --repo "${GITHUB_REPO}" --json tagName --jq '.tagName'); then
+        echo "❌ Couldn't ask GitHub for the releases of ${GITHUB_REPO}. Check 'gh auth status' and your connection."
+        exit 1
+    fi
+    # Strip the "v" prefix to get the version number (e.g. "v0.2.0" → "0.2.0")
     LATEST_VERSION="${LATEST_TAG#v}"
 
     # The build number is the latest release's sparkle:version, read from its
     # appcast.xml. Sparkle compares build numbers, so they must only ever go
-    # up — counting releases could go backwards after one is deleted. A
-    # release without an appcast falls back to that count.
+    # up — counting releases could go backwards after one is deleted, so a
+    # release without an appcast stops the script unless a build number was passed.
     PREVIOUS_APPCAST_DIR="$(mktemp -d)"
     LATEST_BUILD=""
     if gh release download "${LATEST_TAG}" --repo "${GITHUB_REPO}" --pattern "${APPCAST_FILENAME}" --dir "${PREVIOUS_APPCAST_DIR}" &>/dev/null; then
@@ -130,29 +154,41 @@ if [ -n "$LATEST_TAG" ]; then
     fi
     rm -rf "${PREVIOUS_APPCAST_DIR}"
     if [ -z "${LATEST_BUILD}" ]; then
-        LATEST_BUILD=$(gh release list --repo "${GITHUB_REPO}" --json tagName --jq 'length' 2>/dev/null || echo "0")
+        if [ $# -ge 2 ]; then
+            # The caller named the build number, so the previous one isn't needed.
+            LATEST_BUILD=0
+        else
+            echo "❌ The latest release has no ${APPCAST_FILENAME}, so its build number is unknown. Pass the build number: ./scripts/release.sh <version> <build>"
+            exit 1
+        fi
     fi
 
     echo "   Latest release: ${LATEST_TAG} (build ${LATEST_BUILD})"
 else
-    LATEST_VERSION="0.0"
+    LATEST_TAG=""
+    LATEST_VERSION="0.0.0"
     LATEST_BUILD=0
     echo "   No previous releases found — starting from scratch"
 fi
 
-# Determine the next marketing version: bump minor by 0.1
-# e.g. "1.5" → "1.6", "2.9" → "3.0" (carries over)
+# Determine the next marketing version: minor plus one, patch 0, no carry into
+# the major number. e.g. "0.1.0" → "0.2.0", "0.9.0" → "0.10.0"
 if [ $# -ge 1 ]; then
     MARKETING_VERSION="$1"
 else
-    MAJOR=$(echo "$LATEST_VERSION" | cut -d. -f1)
-    MINOR=$(echo "$LATEST_VERSION" | cut -d. -f2)
-    NEXT_MINOR=$((MINOR + 1))
-    if [ "$NEXT_MINOR" -ge 10 ]; then
-        MAJOR=$((MAJOR + 1))
-        NEXT_MINOR=0
+    if ! [[ "${LATEST_VERSION}" =~ ^([0-9]+)\.([0-9]+)\.[0-9]+$ ]]; then
+        echo "❌ The latest release tag \"${LATEST_TAG}\" isn't a three-part version; pass the version yourself."
+        exit 1
     fi
-    MARKETING_VERSION="${MAJOR}.${NEXT_MINOR}"
+    MAJOR="${BASH_REMATCH[1]}"
+    MINOR="${BASH_REMATCH[2]}"
+    MARKETING_VERSION="${MAJOR}.$((10#${MINOR} + 1)).0"
+fi
+
+# Sparkle and the tag both rely on a plain three-number version.
+if ! [[ "${MARKETING_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "❌ Version \"${MARKETING_VERSION}\" must look like 0.2.0 (three numbers)."
+    exit 1
 fi
 
 # Determine the next build number: always increment by 1
@@ -165,6 +201,36 @@ fi
 DMG_FILENAME="${APP_NAME}.dmg"
 TAG="v${MARKETING_VERSION}"
 
+# ── Source checks ────────────────────────────────────────────────────────────
+# The DMG must be built from a commit that is on GitHub, and the release tag must
+# point at that same commit, so the published source is the source of the DMG.
+# These run before any xcodebuild so a refusal costs nothing.
+
+RELEASE_COMMIT="$(git -C "${PROJECT_DIR}" rev-parse HEAD)"
+RELEASE_COMMIT_SHORT="$(git -C "${PROJECT_DIR}" rev-parse --short "${RELEASE_COMMIT}")"
+
+# Untracked files count too: a stray file can be compiled into the app.
+if [ -n "$(git -C "${PROJECT_DIR}" status --porcelain)" ]; then
+    echo "❌ The working tree has changes. Commit or stash them: a release is built from a commit."
+    exit 1
+fi
+
+if ! git -C "${PROJECT_DIR}" fetch origin --quiet; then
+    echo "❌ Could not fetch origin, so the script cannot tell whether HEAD (${RELEASE_COMMIT_SHORT}) is published."
+    exit 1
+fi
+if [ -z "$(git -C "${PROJECT_DIR}" branch -r --contains "${RELEASE_COMMIT}")" ]; then
+    echo "❌ HEAD (${RELEASE_COMMIT_SHORT}) is not on origin. Push it first, so the tag points at published source."
+    exit 1
+fi
+
+EXISTING_TAG_COMMIT="$(git -C "${PROJECT_DIR}" rev-parse -q --verify "refs/tags/${TAG}^{commit}" || true)"
+if [ -n "${EXISTING_TAG_COMMIT}" ] && [ "${EXISTING_TAG_COMMIT}" != "${RELEASE_COMMIT}" ]; then
+    EXISTING_TAG_COMMIT_SHORT="$(git -C "${PROJECT_DIR}" rev-parse --short "${EXISTING_TAG_COMMIT}")"
+    echo "❌ Tag ${TAG} already exists at ${EXISTING_TAG_COMMIT_SHORT}, not at HEAD."
+    exit 1
+fi
+
 # ── Safety checks ────────────────────────────────────────────────────────────
 
 # Installed apps only take an update whose build number is higher than theirs.
@@ -173,17 +239,19 @@ if ! [[ "${BUILD_NUMBER}" =~ ^[0-9]+$ ]] || [ "${BUILD_NUMBER}" -le "${LATEST_BU
     exit 1
 fi
 
-# Release notes go on the GitHub Release and into the app's update window.
-if [ -n "${ELFHUB_RELEASE_NOTES_FILE:-}" ]; then
-    if [ ! -s "${ELFHUB_RELEASE_NOTES_FILE}" ]; then
-        echo "❌ ELFHUB_RELEASE_NOTES_FILE=${ELFHUB_RELEASE_NOTES_FILE} is missing or empty."
-        exit 1
-    fi
-    RELEASE_NOTES_SOURCE="${ELFHUB_RELEASE_NOTES_FILE}"
-else
-    RELEASE_NOTES_SOURCE=""
-    echo "   ⚠️  No ELFHUB_RELEASE_NOTES_FILE — the release notes will be one line."
+# Release notes go on the GitHub Release and into the app's update window, so
+# every run needs them — a --local build's appcast is what gets published too.
+# A file of only spaces and blank lines counts as missing.
+RELEASE_NOTES_SOURCE="${ELFHUB_RELEASE_NOTES_FILE:-${PROJECT_DIR}/release-notes/v${MARKETING_VERSION}.md}"
+if [ ! -s "${RELEASE_NOTES_SOURCE}" ] || ! grep -q '[^[:space:]]' "${RELEASE_NOTES_SOURCE}"; then
+    echo "❌ No release notes at ${RELEASE_NOTES_SOURCE}. They become the GitHub Release text and the app's update window."
+    exit 1
 fi
+# The notes are copied now, so moving or deleting the source during the long
+# build and notarization can't fail the run after the DMG is made.
+RELEASE_NOTES_SNAPSHOT="$(mktemp -t elfhub-release-notes)"
+trap 'rm -f "${RELEASE_NOTES_SNAPSHOT}"' EXIT
+cp "${RELEASE_NOTES_SOURCE}" "${RELEASE_NOTES_SNAPSHOT}"
 
 # Sparkle's tools come from the Sparkle package, checked out into
 # ${SOURCE_PACKAGES_DIR}; resolving is quick once it's there.
@@ -246,7 +314,7 @@ if gh release view "${TAG}" --repo "${GITHUB_REPO}" &>/dev/null; then
     echo ""
     echo "   To release a new version, either:"
     echo "     • Run without arguments to auto-bump: ./scripts/release.sh"
-    echo "     • Specify a higher version: ./scripts/release.sh $(echo "${MARKETING_VERSION} + 0.1" | bc)"
+    echo "     • Specify a higher version: ./scripts/release.sh $(echo "${MARKETING_VERSION}" | awk -F. '{ printf "%d.%d.0", $1, $2 + 1 }')"
     echo "     • Delete the existing release first: gh release delete ${TAG} --repo ${GITHUB_REPO} --yes"
     exit 1
 fi
@@ -404,11 +472,7 @@ while [ "$(echo "${APP_MINIMUM_SYSTEM_VERSION}" | tr -cd '.' | wc -c | tr -d ' '
 done
 
 RELEASE_NOTES_PATH="${RELEASES_DIR}/release-notes.md"
-if [ -n "${RELEASE_NOTES_SOURCE}" ]; then
-    cp "${RELEASE_NOTES_SOURCE}" "${RELEASE_NOTES_PATH}"
-else
-    echo "${APP_NAME} v${MARKETING_VERSION}" > "${RELEASE_NOTES_PATH}"
-fi
+cp "${RELEASE_NOTES_SNAPSHOT}" "${RELEASE_NOTES_PATH}"
 
 APPCAST_PATH="${RELEASES_DIR}/${APPCAST_FILENAME}"
 swift "${MAKE_APPCAST_SCRIPT}" \
@@ -438,15 +502,24 @@ if [ "${IS_LOCAL_ONLY_BUILD}" = true ]; then
     echo "   Appcast:  ${APPCAST_PATH}"
     echo "   Notes:    ${RELEASE_NOTES_PATH}"
     echo ""
-    echo "   Test it, then publish these exact files with:"
-    echo "   gh release create ${TAG} \"${DMG_PATH}\" \"${APPCAST_PATH}\" --repo ${GITHUB_REPO} --title v${MARKETING_VERSION} --notes-file \"${RELEASE_NOTES_PATH}\" --latest"
+    echo "   Test it, then tag the commit it was built from and publish these exact files with:"
+    echo "   git -C \"${PROJECT_DIR}\" tag ${TAG} ${RELEASE_COMMIT} && git -C \"${PROJECT_DIR}\" push origin refs/tags/${TAG}"
+    echo "   gh release create ${TAG} \"${DMG_PATH}\" \"${APPCAST_PATH}\" --repo ${GITHUB_REPO} --verify-tag --title v${MARKETING_VERSION} --notes-file \"${RELEASE_NOTES_PATH}\" --latest"
     echo "═══════════════════════════════════════════════════════════════"
     exit 0
 fi
 
+# Tag the exact commit the DMG was built from (never `git push --tags`), so gh
+# doesn't tag whatever the remote branch happens to point at.
+if [ -z "${EXISTING_TAG_COMMIT}" ]; then
+    git -C "${PROJECT_DIR}" tag "${TAG}" "${RELEASE_COMMIT}"
+fi
+git -C "${PROJECT_DIR}" push origin "refs/tags/${TAG}"
+
 echo "🏷️  Creating GitHub Release ${TAG}..."
 gh release create "${TAG}" "${DMG_PATH}" "${APPCAST_PATH}" \
     --repo "${GITHUB_REPO}" \
+    --verify-tag \
     --title "v${MARKETING_VERSION}" \
     --notes-file "${RELEASE_NOTES_PATH}" \
     --latest

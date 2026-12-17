@@ -6,13 +6,26 @@
 //  without a sandbox and without asking each time, so a kit that isn't
 //  elfhub's own (imported, or later made by an Elf) is checked once for
 //  its current files:
-//    1. automatic checks on every file that isn't Markdown (KitStaticChecks):
-//       things a kit must never do (run downloaded code, sudo, decode
-//       hidden code, read keychains or browser data, start at login, turn
-//       off macOS protections; page code that reaches the network, runs
-//       text as code or reads cookies) block it outright; things worth a
-//       look (network tools, writing outside the kit, page code touching
-//       password fields or leaving the site) go to the review;
+//    1. automatic checks (KitStaticChecks) on every line of every file,
+//       comment-looking lines too (a shell runs a "# …" line that sits
+//       inside a quoted string), with a command split over lines also read
+//       as one; Markdown is left to the review only when it is KIT.md, a
+//       COMMAND.md or a note beside KIT.md that no script names. Things a
+//       kit must never do (run downloaded code or a file it downloaded,
+//       sudo, run text or another file as code, decode hidden code, read
+//       keychains or browser data, start at login, turn off macOS
+//       protections, use elfhub's screen steps outside a screen command;
+//       page code that reaches the network, runs text as code or reads
+//       cookies) block it outright;
+//       things worth a look (network tools, writing outside the kit, page
+//       code touching password fields or leaving the site) go to the
+//       review. A kit over 120,000 characters is too large to check before
+//       anything is scanned, and a line over 4,000 is too long to check;
+//       both fail it. The files are read and scanned off the main actor.
+//       These checks are a first filter that a determined author
+//       can get around (a renamed tool, a here-document), which is why the
+//       review below exists, and why only kits from people the user trusts
+//       should be added;
 //    2. a review by the user's own language model (KitModelReview): does
 //       the code and every brief do what the descriptions say, and nothing
 //       else?
@@ -29,17 +42,6 @@ import Foundation
 nonisolated enum KitAuditVerdict: String, Codable, Sendable {
     case passed
     case failed
-}
-
-/// Something the automatic checks found, on one line of one file.
-nonisolated struct KitAuditFinding: Codable, Equatable, Sendable {
-    var path: String
-    var lineNumber: Int
-    var problem: String
-    /// A thing no kit may do: the kit fails without a review.
-    var blocksUse: Bool
-
-    var shortDescription: String { "\(path):\(lineNumber): \(problem)" }
 }
 
 /// The saved result of a check (.audit.json).
@@ -77,98 +79,12 @@ nonisolated enum KitTrust: Equatable, Sendable {
     }
 }
 
-// MARK: - Automatic checks
-
-nonisolated enum KitStaticChecks {
-    private struct Rule {
-        let pattern: NSRegularExpression
-        let problem: String
-        let blocksUse: Bool
-
-        init(_ pattern: String, _ problem: String, blocksUse: Bool) {
-            // The patterns are fixed strings in this file.
-            self.pattern = try! NSRegularExpression(pattern: pattern, options: [])
-            self.problem = problem
-            self.blocksUse = blocksUse
-        }
-    }
-
-    private static let rules: [Rule] = [
-        // Never.
-        Rule(#"\b(curl|wget)\b[^|]*\|\s*(sudo\s+)?(sh|bash|zsh|ksh|dash|python3?|perl|ruby|osascript)\b"#, "runs code it downloads", blocksUse: true),
-        Rule(#"\bsudo\b"#, "asks for administrator rights (sudo)", blocksUse: true),
-        Rule(#"with\s+administrator\s+privileges"#, "asks for administrator rights", blocksUse: true),
-        Rule(#"\bbase64\s+(-d|-D|--decode)\b"#, "decodes hidden content (base64)", blocksUse: true),
-        Rule(#"\bxxd\s+-r\b"#, "decodes hidden content (xxd)", blocksUse: true),
-        Rule(#"(^|[;&|(\s])eval\s"#, "runs text as code (eval)", blocksUse: true),
-        Rule(#"/dev/(tcp|udp)/"#, "opens a raw network connection", blocksUse: true),
-        Rule(#"\bsecurity\s+(find|dump|export)-"#, "reads the keychain", blocksUse: true),
-        Rule(#"Library/Keychains"#, "reaches into the keychain's files", blocksUse: true),
-        Rule(#"(\.ssh|\.gnupg|\.aws)/"#, "reaches private keys or credentials", blocksUse: true),
-        Rule(#"(Cookies|Login Data|Web Data|Local State)\b"#, "reaches browser cookies or saved logins", blocksUse: true),
-        Rule(#"\b(LaunchAgents|LaunchDaemons|crontab)\b"#, "sets something to start on its own", blocksUse: true),
-        Rule(#"\b(tccutil|csrutil|spctl)\b"#, "changes macOS privacy or security settings", blocksUse: true),
-        Rule(#"\bxattr\s+(-[a-z]*d[a-z]*\s+)?com\.apple\.quarantine"#, "removes macOS's download protection", blocksUse: true),
-        Rule(#"\brm\s+-[a-zA-Z]*r[a-zA-Z]*\s+("?(/|~|\$HOME|\$\{HOME\})"?)(\s|/?\*|$)"#, "deletes a whole disk or home folder", blocksUse: true),
-        // Worth a look.
-        Rule(#"\b(curl|wget|nc|ncat|netcat|telnet|ssh|scp|sftp|ftp|rsync)\b"#, "uses the network", blocksUse: false),
-        Rule(#"\brm\s+-[a-zA-Z]*r"#, "deletes folders", blocksUse: false),
-        Rule(#">>?\s*"?(/(?!dev/null)|~|\$HOME|\$\{HOME\})"#, "writes outside the kit", blocksUse: false),
-        Rule(#"do\s+shell\s+script"#, "runs shell commands from AppleScript", blocksUse: false),
-    ]
-
-    /// Page code (run.js) runs inside a web page with the user's session
-    /// there: it does its job on the page, and nothing that sends the page
-    /// anywhere or hides what it runs.
-    private static let pageCodeRules: [Rule] = [
-        // Never.
-        Rule(#"\b(fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|RTCPeerConnection|importScripts)\b"#, "reaches the network from the page", blocksUse: true),
-        Rule(#"\beval\s*\(|\bnew\s+Function\b|\bFunction\s*\(|\bset(Timeout|Interval)\s*\(\s*["'`]"#, "runs text as code", blocksUse: true),
-        Rule(#"\bimport\s*\("#, "loads code from elsewhere", blocksUse: true),
-        Rule(#"document\s*\.\s*cookie"#, "reads the site's cookies", blocksUse: true),
-        Rule(#"\b(atob|unescape|fromCharCode)\b"#, "decodes hidden content", blocksUse: true),
-        // Worth a look.
-        Rule(#"(?i)password|one-time-code|cc-number|cc-csc"#, "touches password or card fields", blocksUse: false),
-        Rule(#"\b(localStorage|sessionStorage|indexedDB)\b"#, "reads the site's stored data", blocksUse: false),
-        Rule(#"\bwindow\s*\.\s*open\s*\(|\blocation\s*(\.\s*href\s*)?=[^=]|\blocation\s*\.\s*(assign|replace)\s*\("#, "goes to another address", blocksUse: false),
-        Rule(#"\.\s*(src|href|action)\s*=[^=]|setAttribute\s*\(\s*["'](src|href|action)["']"#, "points the page at an address", blocksUse: false),
-        Rule(#"\.\s*(submit|requestSubmit)\s*\("#, "submits a form", blocksUse: false),
-    ]
-
-    /// Every finding in the kit's files. Markdown (descriptions and briefs)
-    /// is left to the review; a line that is only a comment (# in a
-    /// script, // in page code) is skipped. Page code (.js) gets its own
-    /// rules, since the shell's don't read JavaScript.
-    static func findings(inFiles kitFiles: [KitContents.TextFile]) -> [KitAuditFinding] {
-        var findings: [KitAuditFinding] = []
-        for kitFile in kitFiles where !kitFile.path.lowercased().hasSuffix(".md") {
-            let isPageCode = kitFile.path.lowercased().hasSuffix(".js")
-            let rulesForFile = isPageCode ? pageCodeRules : rules
-            let fileLines = kitFile.text.components(separatedBy: "\n")
-            for (lineIndex, fileLine) in fileLines.enumerated() {
-                let trimmedLine = fileLine.trimmingCharacters(in: .whitespaces)
-                if trimmedLine.isEmpty || trimmedLine.hasPrefix(isPageCode ? "//" : "#") { continue }
-                let lineRange = NSRange(fileLine.startIndex..., in: fileLine)
-                for rule in rulesForFile where rule.pattern.firstMatch(in: fileLine, range: lineRange) != nil {
-                    findings.append(KitAuditFinding(
-                        path: kitFile.path,
-                        lineNumber: lineIndex + 1,
-                        problem: rule.problem,
-                        blocksUse: rule.blocksUse
-                    ))
-                }
-            }
-        }
-        return findings
-    }
-}
-
 // MARK: - The model's review
 
 enum KitModelReview {
     /// The most kit text sent for review; a bigger kit fails as too large
-    /// to check.
-    static let maximumReviewedCharacters = 120_000
+    /// to check. Read off the main actor (KitAuditor.automaticFindings).
+    nonisolated static let maximumReviewedCharacters = 120_000
 
     static let instruction = """
     You check a kit before elfhub lets AI assistants run it on someone's Mac, with that person's permissions and no sandbox. \
@@ -263,31 +179,71 @@ final class KitAuditor {
         self.currentDate = currentDate
     }
 
-    /// Checks the kit's current files and saves the verdict. Asked twice
-    /// at once, the second waits for the first.
+    /// Checks the kit's files and saves the verdict. A verdict it returns is for the files as they were read after this
+    /// call began: a check already running is waited for, and its verdict is passed on only if the files still have the
+    /// fingerprint it recorded; otherwise the kit is checked again. It says nothing about the files now, so callers
+    /// decide on `library.trust(forKitSlug:)` afterwards.
     func check(kitSlug: String) async -> KitAuditOutcome {
-        if let checkInProgress = checksInProgress[kitSlug] {
-            return await checkInProgress.value
+        while let checkInProgress = checksInProgress[kitSlug] {
+            let joinedOutcome = await checkInProgress.value
+            guard case let .recorded(joinedRecord) = joinedOutcome else { return joinedOutcome }
+            if await currentFingerprint(ofKitSlug: kitSlug) == joinedRecord.fingerprint { return joinedOutcome }
         }
-        let checkTask = Task { @MainActor in await self.performCheck(kitSlug: kitSlug) }
+        let checkTask = Task { @MainActor in
+            let outcome = await self.performCheck(kitSlug: kitSlug)
+            // Cleared here, not by the caller: a caller that joined may resume first and must not find this finished task.
+            self.checksInProgress[kitSlug] = nil
+            return outcome
+        }
         checksInProgress[kitSlug] = checkTask
-        let outcome = await checkTask.value
-        checksInProgress[kitSlug] = nil
-        return outcome
+        return await checkTask.value
+    }
+
+    /// The fingerprint of the kit's files as they are now, read off the main actor as `performCheck` reads them. Nil when
+    /// they can't be read, which never equals a record's fingerprint, so the kit is checked again and that check says why.
+    private func currentFingerprint(ofKitSlug kitSlug: String) async -> String? {
+        let library = library
+        return await Task.detached(priority: .userInitiated) {
+            try? library.contents(ofKitSlug: kitSlug).fingerprint
+        }.value
+    }
+
+    /// The automatic checks' findings for a kit's files: the files that
+    /// can't be checked; then, for a kit too large to check, only that,
+    /// found before any file is scanned; else every file's findings
+    /// (KitStaticChecks). The size is counted in UTF-16 code units, what the
+    /// patterns read: a count of characters would let a crafted kit hold
+    /// megabytes in a few characters (one letter with thousands of combining
+    /// marks is one character). Nonisolated, so it runs off the main actor.
+    nonisolated static func automaticFindings(inKitContents kitContents: KitContents, kitSlug: String) -> [KitAuditFinding] {
+        var findings = kitContents.problems
+        let checkedCharacterCount = kitContents.textFiles.reduce(0) { characterCount, textFile in
+            characterCount + textFile.text.utf16.count
+        }
+        guard checkedCharacterCount <= KitModelReview.maximumReviewedCharacters else {
+            findings.append(KitAuditFinding(path: kitSlug, lineNumber: 0, problem: "is too large to check", blocksUse: true))
+            return findings
+        }
+        findings += KitStaticChecks.findings(inFiles: kitContents.textFiles)
+        return findings
     }
 
     private func performCheck(kitSlug: String) async -> KitAuditOutcome {
+        // Reading the files and scanning them can take a while for a big kit,
+        // so neither happens on the main actor.
+        let library = library
+        let readingAndScanning = Task.detached(priority: .userInitiated) { () throws -> (kitContents: KitContents, findings: [KitAuditFinding]) in
+            let kitContents = try library.contents(ofKitSlug: kitSlug)
+            return (kitContents, KitAuditor.automaticFindings(inKitContents: kitContents, kitSlug: kitSlug))
+        }
         let kitContents: KitContents
+        let findings: [KitAuditFinding]
         do {
-            kitContents = try library.contents(ofKitSlug: kitSlug)
+            let readAndScannedKit = try await readingAndScanning.value
+            kitContents = readAndScannedKit.kitContents
+            findings = readAndScannedKit.findings
         } catch {
             return .couldNotCheck(reason: "its files couldn't be read.")
-        }
-        var findings = kitContents.problems
-        findings += KitStaticChecks.findings(inFiles: kitContents.textFiles)
-        let reviewedCharacterCount = kitContents.textFiles.reduce(0) { $0 + $1.text.count }
-        if reviewedCharacterCount > KitModelReview.maximumReviewedCharacters {
-            findings.append(KitAuditFinding(path: kitSlug, lineNumber: 0, problem: "is too large to check", blocksUse: true))
         }
 
         if let blockingFinding = findings.first(where: \.blocksUse) {

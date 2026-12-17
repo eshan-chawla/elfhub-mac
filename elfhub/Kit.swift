@@ -257,8 +257,11 @@ nonisolated struct KitCommand: Equatable, Sendable {
         inputsValue.components(separatedBy: "\n").compactMap { inputLine in
             let trimmedLine = inputLine.trimmingCharacters(in: .whitespaces)
             guard !trimmedLine.isEmpty else { return nil }
-            let lineParts = trimmedLine.split(separator: ":", maxSplits: 1)
-            let inputName = String(lineParts[0]).trimmingCharacters(in: .whitespaces)
+            // Keep empty parts: a line like ": text" then has an empty name (refused below) instead of
+            // its description being promoted to the name, and ":" can't leave no parts to index.
+            let lineParts = trimmedLine.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
+            guard let namePart = lineParts.first else { return nil }
+            let inputName = String(namePart).trimmingCharacters(in: .whitespaces)
             guard KitCommandReference.isSlug(inputName) else { return nil }
             let inputDescription = lineParts.count > 1 ? String(lineParts[1]).trimmingCharacters(in: .whitespaces) : ""
             return KitCommandInput(name: inputName, description: inputDescription)
@@ -398,6 +401,12 @@ nonisolated struct KitCommandRunStats: Codable, Equatable, Sendable {
     /// apart after one in the background showed (nil: not found out yet).
     /// Cleared when the command is saved again.
     var pagePlacementLesson: KitPagePlacementLesson?
+    /// The SHA-256 of the command's code as an Elf's kept save wrote it (nil: no Elf wrote it).
+    var elfWrittenCodeSHA256: String?
+    /// The code that passed save_command's two-run completeness check: its runs aren't warned by the page's length.
+    var completeListCodeSHA256: String?
+    /// The code an automatic repair was already started for: one per version of the code.
+    var automaticRepairStartedForCodeSHA256: String?
 
     /// A command is new until it has worked this many times.
     static let successfulRunsToBeProven = 3
@@ -412,16 +421,22 @@ nonisolated struct KitCommandRunStats: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case successfulRuns, failedRuns, lastRunDate, pagePlacementLesson
+        case successfulRuns, failedRuns, lastRunDate, pagePlacementLesson, elfWrittenCodeSHA256
+        case completeListCodeSHA256, automaticRepairStartedForCodeSHA256
     }
 
     /// A lesson this version doesn't know (an earlier "needsFront") reads
     /// as none, so it's found out again — and never costs the run counts.
+    /// A mark of the Elf's code that can't be read reads as none: the
+    /// command then counts as written by hand.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         successfulRuns = try container.decodeIfPresent(Int.self, forKey: .successfulRuns) ?? 0
         failedRuns = try container.decodeIfPresent(Int.self, forKey: .failedRuns) ?? 0
         lastRunDate = try container.decodeIfPresent(Date.self, forKey: .lastRunDate)
         pagePlacementLesson = (try? container.decodeIfPresent(String.self, forKey: .pagePlacementLesson)).flatMap { $0.flatMap(KitPagePlacementLesson.init(rawValue:)) }
+        elfWrittenCodeSHA256 = (try? container.decodeIfPresent(String.self, forKey: .elfWrittenCodeSHA256)) ?? nil
+        completeListCodeSHA256 = (try? container.decodeIfPresent(String.self, forKey: .completeListCodeSHA256)) ?? nil
+        automaticRepairStartedForCodeSHA256 = (try? container.decodeIfPresent(String.self, forKey: .automaticRepairStartedForCodeSHA256)) ?? nil
     }
 }

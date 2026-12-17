@@ -1,6 +1,7 @@
 # elfhub key architecture decisions
 
-<!-- Moved verbatim out of AGENTS.md (which CLAUDE.md links to) to keep the always-loaded instructions small. Long lines are only re-wrapped. Keep this file current: see "Self-Update Instructions" in AGENTS.md. -->
+<!-- Moved verbatim out of AGENTS.md (which CLAUDE.md links to) to keep the always-loaded instructions small. Long lines are only
+     re-wrapped. Keep this file current: see "Self-Update Instructions" in AGENTS.md. -->
 
 **Desktop-first, no server**: Every request goes from the app straight to the user's chosen API (with their key from the Keychain, or their
 ChatGPT sign-in: `auth.openai.com` for sign-in, renewal, signing keys and sign-out, `api.openai.com` for models and replies) or to a server
@@ -16,12 +17,12 @@ the balance check the user presses in Settings › Accounts (OpenRouter, DeepSee
 Hugging Face when the user presses Download on an on-device speech or voice model (anonymously: `OnDeviceVoiceModelStore` never sends a
 Hugging Face token), and the official kit registry on GitHub (once a day while "Keep official kits up to date" is on, the default, and when
 the user presses Browse, Add or Update in Settings › Kits). "Get a key" / "Get Ollama" links open in the user's browser; the app never
-fetches them. Scheduled tasks the user made send their work to that same model in the background; reminders never call a model.
+fetches them. Scheduled tasks the user made send their work to that same model in the background; reminders never call a language model
+(a reminder's text goes only to the voice the user chose, which may be a cloud voice).
 
-**Schedules run inside the app, not in launchd**: they run only while elfhub is open and the Mac awake (the Scheduled card says so and links
-to Open at login). A launch agent would mean a second process holding keys and Elf data. After downtime there is one late run, not a
-catch-up
-of every missed time.
+**Schedules run inside the app, not in launchd**: they run only while elfhub is open and the Mac awake (the Scheduled card says so and
+links to Open at login). A launch agent would mean a second process holding keys and Elf data. After downtime there is one late run,
+not a catch-up of every missed time.
 
 **Updates (Sparkle)**: only the published app (`com.elfhub.os`, `AppUpdatePolicy.isSelfUpdatingBuild`) runs the updater; Xcode and
 contributor builds never update (a release would replace them with a different app). `Info.plist` sets `SUFeedURL`
@@ -31,13 +32,13 @@ Install / Remind me later / Skip) and `SUVerifyUpdateBeforeExtraction`. Every up
 `AppUpdateController` (owned by `CompanionManager`) wraps `SPUStandardUpdaterController` for the app menu's "Check for Updates…" and the
 Updates card in Settings › General; the defaults key `ElfhubUpdateFeedURL` points it at a local test feed. `scripts/release.sh` signs the
 stapled DMG with `sign_update` (private key in the maintainer's login Keychain; it stops if that key doesn't match `SUPublicEDKey`), writes
-`appcast.xml` with `scripts/sparkle/make-appcast.swift` (one item, markdown notes from `ELFHUB_RELEASE_NOTES_FILE`) and uploads both; build
-numbers come from the previous appcast so they only go up. The DMG window (app, arrow, Applications) is built with dmgbuild
-(`scripts/dmg/dmg-settings.py`, pinned in `scripts/dmg/requirements.txt`), which writes Finder's window settings itself; create-dmg relied
-on Finder through AppleScript, and Finder on macOS 26+ silently dropped the background. `scripts/dmg/check-dmg-layout.py` stops a release
-whose DMG wouldn't open to that window. The app is Apple-silicon only, so each appcast item carries
-`sparkle:hardwareRequirements arm64` and an Intel Mac is never offered it. "Get a key" / "Get Ollama" links open in the user's browser; the
-app never fetches them.
+`appcast.xml` with `scripts/sparkle/make-appcast.swift` (one item, markdown notes from `release-notes/v<version>.md` or
+`ELFHUB_RELEASE_NOTES_FILE`; it stops without them) and uploads both; build numbers come from the previous appcast so they only go up. The
+DMG window (app, arrow, Applications) is built with dmgbuild (`scripts/dmg/dmg-settings.py`, pinned in `scripts/dmg/requirements.txt`),
+which writes Finder's window settings itself; create-dmg relied on Finder through AppleScript, and Finder on macOS 26+ silently dropped the
+background. `scripts/dmg/check-dmg-layout.py` stops a release whose DMG wouldn't open to that window. The app is Apple-silicon only, so
+each appcast item carries `sparkle:hardwareRequirements arm64` and an Intel Mac is never offered it. "Get a key" / "Get Ollama" links open
+in the user's browser; the app never fetches them.
 
 **Menu Bar Panel Pattern**: The companion panel uses `NSStatusItem` for the menu bar icon (the igloo glyph, `MenuBarIcon` in the asset
 catalog — a vector SVG template image built by `scripts/icon/make-menu-bar-icon.swift`, matching the app icon) and a custom borderless
@@ -82,8 +83,9 @@ negated ("don't send it") and noun ("draft a reply") uses don't authorize; a typ
 caution; secrets, Secure Event Input and privacy-blocked apps are always the user's step), previewed with the pointer for ~350 ms, and
 stoppable instantly: while acting, `UserInterruptionMonitor` runs an active tap that consumes Esc and treats any untagged physical input as
 the user taking over. That tap holds each event until its callback runs, so it is never removed the instant a step returns: it passes
-everything through until events stop arriving (removing it at once dropped the click's mouse-up and left apps like Chrome thinking the
-button was held). Approval is bound to what was shown: every action is re-resolved right before it fires; if the first target is no
+everything through until two polls in a row see no new event, with a 400-poll limit for a continuously busy tap (30 seconds at the
+default interval). Removing it at once dropped the click's mouse-up and left apps like Chrome thinking the button was held.
+Approval is bound to what was shown: every action is re-resolved right before it fires; if the first target is no
 longer the approved element nothing fires, and if a later action became riskier (`ConsentPolicy.requiresFreshApproval`) the chain pauses and
 re-arms the card. Only the newest turn may act (`ScreenActionCoordinator.beginTurn` token, called by `CompanionTurnPipeline.runTurn`; a new
 chain waits for a stopped one to unwind). A spoken answer to a card goes through `SpokenConfirmationParser` (any "no" wins; a consequential
@@ -92,6 +94,12 @@ is inserted with Accessibility (`AccessibilityElementActions`, never in web cont
 (unknown keys refused), follow the current keyboard layout (`UCKeyTranslate`) and press real modifier keys; the pointer returns where the
 user left it if they didn't move it. Every decision and outcome goes to the local action log (`ComputerUseAuditLog`, `ActionLog.jsonl`,
 never typed text; Settings › Privacy & permissions). Typing clears modifier flags and yields between characters.
+Accessibility omits elfhub's own windows, so a pointer step that would land on one is the user's step.
+Typing and key presses are also the user's step while elfhub has the keyboard.
+The overlay passes clicks through and cannot become the key window. Hit testing skips a click-through window if AppKit returns it.
+The coordinator checks again after the pointer preview, before a synthetic click following an unsuccessful AX press, and before each typed
+character. The Accessibility insertion checks the process that owns the selected field. If a keyboard step follows a click or app open
+within one round and elfhub still has focus, it waits out the first 250 ms after that step before resolving the keyboard target again.
 
 **Dual-Hosted UI, Shared Components**: The main window hosts `MainAppView` (chat first: the sidebar is the chat list, with a Tutorial row
 while it runs, and the detail pane the active chat; a banner in the chat links to Settings › Models while no model is ready; Support and
@@ -121,12 +129,18 @@ two ways elfhub types into another app outside the consent gate, and it can be, 
 already is, on the user's own key: no Elf chooses what or where. So the gate's question ("did the user ask elfhub to do this?") is
 answered by the key press itself. What stays: only the app in front when the take began (a different app in front at the end means nothing
 is typed and the words wait in the menu bar panel for Copy); never a password field, Secure Event Input, a privacy-blocked app (password
-managers are where secrets are typed) or a locked screen; never Return or Tab, so a dictated line break can never send a chat message (the
+managers are where secrets are typed; judged by the app that owns the focused field as well as the app in front, since a non-activating
+panel such as 1Password's Quick Access has the focus while another app stays in front) or a locked screen; never Return or Tab, so a
+dictated line break can never send a chat message (the
 Accessibility insert and paste keep line breaks as text; the typing path turns them into spaces); the only other key is ⌘V when the user
 turned on Paste, with the clipboard written as a current-host, transient, concealed promise and put back afterwards unless something else
 was copied meanwhile; something that isn't a text field is only ever pasted into, never typed into, since typed letters can be an app's
-single-key shortcuts. Private websites are allowed: no screenshot is taken and nothing on the screen is read but the field's role and at
-most 50 characters before the caret (for spacing; never from a secure field). Each take is one action-log entry (`actionKind` "dictate")
+single-key shortcuts. No screenshot is taken, and nothing on the screen is read but the field's role, its owner, its page's host and at
+most 50 characters before the caret, which set the spacing and go only with the take's audio to the speech service as context; those
+characters are never read from a secure field, a privacy-blocked app or a private website, nor from a browser in front whose page host
+can't be read, which may be a private one (`DictationPrivacyGate`; with "Keep private websites private" off no website is private, so
+such a page is read like any other field). Private websites are still typed into: the words are the user's own,
+typed where the user is. Each take is one action-log entry (`actionKind` "dictate")
 with the length and how it went in, never the words; the words are kept only in memory (the last take, for Copy). An Elf's turn and a
 Dictate take never run together (`BuddyDictationManager.isDictationInProgress` covers both), and a take never touches the Elf's voice
 state, held screenshot or chat (`currentTakePurpose`). The pure `DictationInsertionPlanner` holds every one of these decisions so they're
@@ -170,13 +184,13 @@ change it and it can't see page_map.js; the world's policy forbids eval (and ask
 on). What keeps it in bounds is elfhub's, as for screen commands: the kit's check (page rules block fetch / XMLHttpRequest / WebSocket /
 sendBeacon, eval and `new Function`, dynamic import, `document.cookie` and decoding; password fields, stored data, navigation, `src` /
 `action` writes and form submits are worth a look; the review fails page code that takes the page's data anywhere but its result or
-does what its description doesn't say), the site rule (only the kit's `sites`, never a private website; the extension re-checks that
-the tab is still on the host elfhub chose), and action mode. The extension
-compares the result with what password and one-time-code fields hold (before and after, from its own isolated world) and drops a
-result that contains one. Chrome 138 and later need the extension's "Allow User Scripts" switch (before 138, Developer mode, which
-loading unpacked turns on); the chrome kit's `allow-user-scripts` command turns it on, and `load-extension` tries it at the end. A page
-command is never rewritten from the screen agent's steps (those are screen steps, not page code); when it fails, the screen agent does
-the job and what worked is noted with it.
+does what its description doesn't say), the site rule (only the kit's `sites`, never a private website; the page still on the host
+elfhub chose, checked inside the injected code, and its address checked again by elfhub before the result is used), and action mode.
+The extension compares the result with what password and one-time-code fields hold (before and after, from its own isolated world)
+and drops a result that contains one. Chrome 138 and later need the extension's "Allow User Scripts" switch (before 138, Developer
+mode, which loading unpacked turns on); the chrome kit's `allow-user-scripts` command turns it on, and `load-extension` tries it at the
+end. A page command is never rewritten from the screen agent's steps (those are screen steps, not page code); when it fails, the
+screen agent does the job and what worked is noted with it.
 
 **Page commands in background tabs, not headless Chrome**: a command with a `page:` used to open it through macOS, which brought the
 browser forward (or opened a new window) and left the tab behind. It now asks the extension (1.7.0) to open the page in a tab of its
@@ -220,22 +234,23 @@ is public, with no server of elfhub's own. Being on the repo's main branch is wh
 sign kits (2026-12-11), trading a second lock for a simpler publishing step. The first build signed each kit with an Ed25519 key kept in
 the maintainer's keychain so that someone with write access to the repo (a stolen token, a pull request merged by mistake) couldn't get
 a kit onto users' Macs; without it, the security of that GitHub account and the maintainer's review are the whole trust chain, and the
-registry template's README says so. elfhub still checks each downloaded .kit against the size and SHA-256 its entry lists (a file cut
-short or changed after the index was written) and like any .kit before anything is written. Official kits are kept current without
-the user pressing anything: once a day, while "Keep official kits up to date" is on (on by default, so everyone gets the standard
-kits; a switch in Settings › Kits), elfhub reads the index, adds the kits the user doesn't have and updates the ones whose version went
-up ("Update now" does the same at once). It doesn't add back a kit the user deleted (remembered in the Kits folder) or add one beside a
-kit of the user's own with the same name (two kits for one site would leave Elfs guessing; Add still adds it as "linkedin-2"). An update
-never undoes what the user did, which the user asked for (2026-12-11): it goes command by command, so a command or file the user changed,
-added or deleted stays as they have it, every part they left alone takes the new version, and a new command is added only when it isn't
-like one of theirs (same slug or name), so a kit never ends up with two commands for one job. A kit holding the user's changes is no
-longer exactly what the maintainer reviewed, so it gets the usual check before it runs. A check counts whether or not GitHub answered, so
-the registry is asked at most once a day, like
-Sparkle's check. An official kit skips the review other kits get because a person already reviewed it, and it keeps that trust only
-while its files are exactly as added (`.official.json` holds their fingerprint, like `.audit.json`). Elfs don't change official kits,
-like built-in ones: an Elf's repair would end that trust, and the next update would replace it anyway. Updates go by version (the
-maintainer's tool refuses a changed .kit with an unchanged version). Requests use an ephemeral session (no cookies, no cache).
-Publishing opens GitHub's upload page in the user's browser after saving the .kit; elfhub sends nothing itself.
+registry template's README says so. The registry tool refuses a kit that trips the app's blocking rules (`KitStaticChecks`, compiled
+into it); signing stays undone (design in 03.C7). elfhub still checks each downloaded .kit against the size and SHA-256 its entry lists
+(a file cut short or changed after the index was written) and like any .kit before anything is written. Official kits are kept current
+without the user pressing anything: once a day, while "Keep official kits up to date" is on (on by default, so everyone gets the
+standard kits; a switch in Settings › Kits), elfhub reads the index, adds the kits the user doesn't have and updates the ones whose
+version went up ("Update now" does the same at once). It doesn't add back a kit the user deleted (remembered in the Kits folder) or add
+one beside a kit of the user's own with the same name (two kits for one site would leave Elfs guessing; Add still adds it as
+"linkedin-2"). An update never undoes what the user did, which the user asked for (2026-12-11): it goes command by command, so a command
+or file the user changed, added or deleted stays as they have it, every part they left alone takes the new version, and a new command is
+added only when it isn't like one of theirs (same slug or name), so a kit never ends up with two commands for one job. A kit holding the
+user's changes is no longer exactly what the maintainer reviewed, so it gets the usual check before it runs. A check counts whether or
+not GitHub answered, so the registry is asked at most once a day, like Sparkle's check. An official kit skips the review other kits get
+because a person already reviewed it, and it keeps that trust only while its files are exactly as added (`.official.json` holds their
+fingerprint, like `.audit.json`). Elfs don't change official kits, like built-in ones: an Elf's repair would end that trust, and the
+next update would replace it anyway. Updates go by version (the maintainer's tool refuses a changed .kit with an unchanged version).
+Requests use an ephemeral session (no cookies, no cache). Publishing opens GitHub's upload page in the user's browser after saving the
+.kit; elfhub sends nothing itself.
 
 **Kits (packaged commands, outside the consent gate)**: a kit is a folder of commands for one domain (`Kit.swift`), shared by every
 Elf; an Elf finds them in its prompt and calls one with the `kit` tool, and the command runs outside the conversation and reports in a
@@ -251,23 +266,28 @@ decided before a kit's first run instead of per step. A built-in kit is trusted 
 (imported, or later written by an Elf) runs only after a check of its current files passes — automatic checks for what no kit may do,
 then a review by the user's own model asking whether the code and briefs do what the descriptions say — saved with a fingerprint of
 every file, so editing any file means a new check. The check is enforced where scripts start (`KitCommandRunner`), not only in the
-tool. A .kit never carries its check or run counts, and an import is always marked third-party whatever its KIT.md claims; the
-official registry is the one source that skips the review (below). Elfs improve their kits as they work: the screen
-agent's steps are recorded as a kit would find them (DOM id, else role and name) and turned into a command's script by a fixed
-conversion, not a model, so what gets saved is exactly what was done; typed values become inputs and are never written. Every
-pointer action the screen agent uses has an `elfhub act` step, and a control with no id or name is found by its spot in its window
-(checked against its role), so nearly any run can become a command. Elfs improve imported kits as well as their own — the point is
-better runs whatever a kit's origin — but never elfhub's built-in ones, which elfhub keeps as shipped and refreshes at launch, or official
-ones, which stay as published. A command
-is kept only if the whole kit then passes its check — otherwise the kit is restored from a backup — so no unchecked code slips in, and
-an imported kit's own description stays as written. A recorded command that later fails is handed to the screen agent, and when that
-works its steps become the next version (the old one kept); a command someone wrote by hand isn't rewritten from one run's steps,
-which would flatten its logic into one path, but learns what worked by hand as a note the screen agent reads next time. Nothing in the main
-conversation is
-rewritten: the hand-over's result simply says it was saved. Clicks on web content are real pointer clicks at the
-element's centre after checking nothing covers it: `AXPress` on Chromium web content can report success without running the page's
-handlers, which is why the first "Set up for me" (an AXPress script) turned nothing on. Chrome lets no app add an extension silently
-(off-store installs are blocked on macOS without device management; `--load-extension` is gone from branded Chrome), so the built-in
-Chrome kit's `load-extension` does the user's own clicks: the page's controls by DOM id (`devMode`, `loadUnpacked`), which no language
-changes; the open panel by role (a sheet, dialog or modal window of the browser's other than the page's own — macOS draws the panel in
-its own service process, so its window may show neither buttons nor a nesting); Go to Folder (⌘⇧G), the path, Return, Return.
+tool. A .kit never carries its check or run counts, and an import is always marked third-party whatever its KIT.md claims; the official
+registry is the one source that skips the review (below). Elfs improve their kits as they work: the screen agent's steps are recorded
+as a kit would find them (DOM id, else role and name) and turned into a command's script by a fixed conversion, not a model, so what
+gets saved is exactly what was done; typed values become inputs and are never written. Every pointer action the screen agent uses has
+an `elfhub act` step, and a control with no id or name is found by its spot in its window (checked against its role), so nearly any run
+can become a command. Elfs improve imported kits as well as their own — the point is better runs whatever a kit's origin — but never
+elfhub's built-in ones, which elfhub keeps as shipped and refreshes at launch, or official ones, which stay as published. A command is
+kept only if the whole kit then passes its check — otherwise the kit is restored from a backup — so no unchecked code slips in, and an
+imported kit's own description stays as written. A recorded command that later fails is handed to the screen agent, and when that works
+its steps become the next version (the old one kept) when they are the whole job: steps that took over where its script stopped are
+only the job's end, and a script of them would drop its start, so they are noted instead (opening the app first doesn't make a fresh
+start: it comes forward as it was), and a failure of the Mac's state (an app not in front, a locked screen, a hard line) changes
+nothing. A command someone wrote by hand isn't rewritten from one run's steps, which would flatten its logic into one path, but learns
+what worked by hand as a note the screen agent reads next time. Whose code it is is told by the code itself: an Elf's only while its
+SHA-256 equals the one kept when an Elf's save of it was kept (`KitCommandAuthorship`). A comment in recorded scripts survives the
+user's edit, and a kit's source says nothing about one command, so neither can decide; with the hash an edited, imported or
+hand-written command is never rewritten, nor repaired in the background, without any rule about each case, and a mark that can't be
+read fails towards "hand-written". Nothing in the main conversation is rewritten: the hand-over's result simply says it was saved.
+Clicks on web content are real pointer clicks at the element's centre after checking nothing covers it: `AXPress` on Chromium web
+content can report success without running the page's handlers, which is why the first "Set up for me" (an AXPress script) turned
+nothing on. Chrome lets no app add an extension silently (off-store installs are blocked on macOS without device management;
+`--load-extension` is gone from branded Chrome), so the built-in Chrome kit's `load-extension` does the user's own clicks: the page's
+controls by DOM id (`devMode`, `loadUnpacked`), which no language changes; the open panel by role (a sheet, dialog or modal window of
+the browser's other than the page's own — macOS draws the panel in its own service process, so its window may show neither buttons nor
+a nesting); Go to Folder (⌘⇧G), the path, Return, Return.

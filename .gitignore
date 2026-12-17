@@ -20,6 +20,7 @@ private-notes/
 # Agent and tool working files. docs/superpowers/ is where planning tools
 # write new plans by default; move anything worth keeping into private-notes/.
 .claude/
+.opencode/
 .superpowers/
 docs/superpowers/
 coding-plans/

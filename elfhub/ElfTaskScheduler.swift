@@ -117,9 +117,15 @@ final class ElfTaskScheduler: ObservableObject {
     func loadTasksAndResumeInterruptedOnes() {
         var loadedTasks: [ElfTask] = []
         var loadedTaskIdentifiers: Set<UUID> = []
+        var tasksParkedAtLaunch: [ElfTask] = []
         for elf in elfManager.elfs {
             let elfTaskStore = ElfTaskStore(home: elf.home)
+            let identifiersOfTasksRunningAtQuit = Set(elfTaskStore.tasks().filter { $0.status == .running }.map(\.id))
             _ = try? elfTaskStore.requeueInterruptedTasks()
+            // A task interrupted twice in a row is parked with a question instead of queued.
+            tasksParkedAtLaunch += elfTaskStore.tasks().filter {
+                identifiersOfTasksRunningAtQuit.contains($0.id) && $0.status == .needsInput
+            }
             // Only the elf's own tasks, each once — a folder duplicated in
             // Finder carries copies of the original's task files.
             for storedTask in elfTaskStore.tasks()
@@ -138,6 +144,9 @@ final class ElfTaskScheduler: ObservableObject {
         }
         tasks = loadedTasks.filter { !forgottenTaskIdentifiers.contains($0.id) }.sorted { $0.createdAt < $1.createdAt }
         startTasksThatHaveRoom()
+        for parkedTask in tasksParkedAtLaunch where tasks.contains(where: { $0.id == parkedTask.id }) {
+            onTaskNeedsInput?(parkedTask)
+        }
     }
 
     // MARK: Assigning, answering, cancelling
@@ -500,8 +509,10 @@ final class ElfTaskScheduler: ObservableObject {
         // the user let use it — or one repairing a kit command, which
         // reaches pages through the extension, never the screen agent.
         let kitsForTurn = screenAccess == nil && runningTask.kitRepairCommand == nil ? nil : kitsForTurnProvider()
+        // Decided once for the whole run: only a kit repair saves commands.
+        let kitToolOffer = kitsForTurn?.offer(for: .backgroundTask(isKitRepair: runningTask.kitRepairCommand != nil))
         elfPromptContext.kits = kitsForTurn?.kits ?? []
-        elfPromptContext.offersKitTools = kitsForTurn != nil
+        elfPromptContext.offersKitSavingTools = kitToolOffer?.offersSavingTools ?? false
         elfPromptContext.learnsKitCommandsAutomatically = kitsForTurn?.learnsCommandsAutomatically ?? true
 
         let systemPrompt = (elfPromptContext.promptSections + [Self.workerInstructions]).joined(separator: "\n\n")
@@ -510,14 +521,11 @@ final class ElfTaskScheduler: ObservableObject {
         let workerToolRegistry = Self.workerToolRegistry(
             session: workerSession,
             outsideTools: outsideToolsForElf(workingElf)
-                + (screenAccess.map { [HandToScreenAgentTool(
-                    screenWork: $0.screenWork,
-                    commandSaver: kitsForTurn?.commandSaver,
-                    learnsCommandsAutomatically: kitsForTurn?.learnsCommandsAutomatically ?? false
-                )] } ?? [])
-                + CompanionTurnPipeline.saveScreenStepsTools(screenWork: screenAccess?.screenWork, commandSaver: kitsForTurn?.commandSaver, reportKitActivity: nil)
+                + CompanionTurnPipeline.handToScreenAgentTools(
+                    screenWork: screenAccess?.screenWork, kitsForTurn: kitsForTurn, offer: kitToolOffer, reportKitActivity: nil
+                )
                 // A background task keeps no reply to show kit runs under.
-                + (kitsForTurn.map { $0.makeTools(screenAccess?.screenWork, nil) } ?? []),
+                + CompanionTurnPipeline.kitTools(kitsForTurn: kitsForTurn, offer: kitToolOffer, screenWork: screenAccess?.screenWork, reportKitActivity: nil),
             // A repair reaches pages through its kit tools, which bring the
             // browser forward themselves: it never asks for the screen.
             mayRequestScreen: screenAccess == nil && runningTask.kitRepairCommand == nil
@@ -533,6 +541,11 @@ final class ElfTaskScheduler: ObservableObject {
             changeLog: ElfChangeLog(home: workingElf.home),
             origin: .task(taskIdentifier: taskIdentifier),
             userUtterance: runningTask.instruction,
+            // A schedule's instruction was written by the model: its run opens
+            // only addresses on the hosts the user gave when it was made.
+            addressHostsTheUserGave: runningTask.scheduleIdentifier.map {
+                ElfScheduleStore(home: workingElf.home).allowedAddressHosts(ofScheduleIdentifier: $0)
+            },
             // What earlier runs of this task read and used still counts.
             influencedBy: runningTask.influencedBy,
             turnEffectLedger: turnEffectLedger

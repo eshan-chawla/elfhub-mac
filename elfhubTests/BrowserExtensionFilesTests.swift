@@ -15,6 +15,19 @@ import Testing
 
 struct BrowserExtensionFilesTests {
 
+    @Test func theExtensionsOwnWordsMatchWhatItsCodeDoes() throws {
+        let pageMap = try #require(BrowserExtensionFiles.files["page_map.js"])
+        let serviceWorker = try #require(BrowserExtensionFiles.files["service_worker.js"])
+        let readme = try String(contentsOf: Self.extensionFolderURL.appendingPathComponent("README.md"), encoding: .utf8)
+        for text in [pageMap, serviceWorker, readme] {
+            #expect(!text.contains("never clicks, types, submits"))
+            #expect(!text.contains("It never clicks"))
+        }
+        #expect(serviceWorker.contains("never taking focus") == false)
+        #expect(readme.contains("host permission"))
+        #expect(readme.contains("`ping`"))
+    }
+
     /// The repo's browser-extension/ folder, found from this file's own location.
     private static var extensionFolderURL: URL {
         URL(fileURLWithPath: #filePath)
@@ -115,10 +128,26 @@ struct BrowserExtensionFilesTests {
         // front on elfhub's asking, for the run).
         #expect(serviceWorker.components(separatedBy: "chrome.tabs.remove(").count == 2)
         #expect(serviceWorker.contains("async function closeOpenedTab(tabIdentifier) {\n  const openedTabsByIdentifier = await openedTabs();\n  if (!Object.prototype.hasOwnProperty.call(openedTabsByIdentifier, String(tabIdentifier))) return { closed: false };"))
-        #expect(serviceWorker.contains("const userWentToIt = !tookFocus && openedTab.active && (!isInWindowOfItsOwn || tabWindow.focused === true);"))
-        #expect(serviceWorker.contains("openedTabsByIdentifier[String(openedTab.id)] = { openedAt: Date.now(), tookFocus: takesFocus };"))
+        #expect(serviceWorker.contains("const userWentIntoItsWindow = windowIsNotMinimized && (tabWindow.type === \"normal\" ? openedTab.active === true : tabWindow.focused === true);"))
+        #expect(serviceWorker.contains("const userWentToIt = isInWindowOfItsOwn ? !tookFocus && userWentIntoItsWindow : openedTab.active === true;"))
+        #expect(serviceWorker.contains("openedTabsByIdentifier[String(openedTab.id)] = { openedAt: Date.now(), tookFocus: takesFocus, ownWindowId };"))
+        #expect(serviceWorker.contains("if (alarm.name === RECONNECT_ALARM_NAME) {\n    connectToElfhub();\n    closeStaleOpenedTabs();"))
+        #expect(serviceWorker.contains("if (request.type === \"openTab\") closeTabOnceOpened(answerPromise);"))
         // A list loaded out of sight is reported, so elfhub can check it shown.
         #expect(serviceWorker.contains("if (document.visibilityState === \"hidden\") loadedWhileHidden = true;"))
+    }
+
+    @Test func theExtensionsOwnOpenTabTimeoutEndsBeforeElfhubsSoTheLateTabIsClosedByTheExtension() throws {
+        let serviceWorker = try #require(BrowserExtensionFiles.files["service_worker.js"])
+        func millisecondsConstant(_ name: String) throws -> Double {
+            let line = try #require(serviceWorker.components(separatedBy: "\n").first { $0.hasPrefix("const \(name) = ") })
+            return try #require(Double(line.dropFirst("const \(name) = ".count).dropLast()))
+        }
+        let extensionOpenTabTimeoutSeconds = try millisecondsConstant("REQUEST_TIMEOUT_MILLISECONDS")
+            / 1000 + millisecondsConstant("BACKGROUND_TAB_LOAD_MILLISECONDS") / 1000
+        #expect(extensionOpenTabTimeoutSeconds < KitPageCodeRunner.kitTabOpeningTimeoutInSeconds)
+        // Those two constants are what an openTab request is given.
+        #expect(serviceWorker.contains("requestTimeoutMilliseconds = REQUEST_TIMEOUT_MILLISECONDS + BACKGROUND_TAB_LOAD_MILLISECONDS;"))
     }
 
     @Test func outOfSightAListThatStoppedGrowingEndsInsteadOfWaitingOutTheTime() throws {
@@ -151,5 +180,51 @@ struct BrowserExtensionFilesTests {
         #expect(BrowserExtensionFiles.files["page_map.js"]?.contains("globalThis.elfhubReadPageOutline = readPageOutline;") == true)
         // A result holding a password field's text never leaves the page.
         #expect(serviceWorker.contains("its result held what's in a password field"))
+        #expect(serviceWorker.contains("return pageCodeAnswer(injectionResult.result, passwordValuesBefore.concat(passwordValuesAfter), wholePageLoad);"))
+        // The page's host is checked inside the page, by the code that runs there and before loading the whole page,
+        // whose answer is kept so the code's answer says how the load ended.
+        #expect(serviceWorker.contains("js: [{ code: wrappedPageCode(request.code, inputs, pageCodeMilliseconds(request), request.expectedHost) }]"))
+        #expect(serviceWorker.contains("wholePageLoad = await runInTab(chosenTab, loadWholePageInPage, [WHOLE_PAGE_LOAD_MILLISECONDS, request.expectedHost], requestExpiry);"))
+        #expect(BrowserExtensionFiles.files["page_map.js"]?.contains("if (expectedHost && location.hostname.toLowerCase() !== String(expectedHost).toLowerCase()) return { wrongHost: true };") == true)
+    }
+
+    @Test func aPageCommandWhoseRequestTimedOutIsNeverRun() throws {
+        let serviceWorker = try #require(BrowserExtensionFiles.files["service_worker.js"])
+        // The timeout marks the request, and runPageCode checks the mark after each wait before it acts on the page: the
+        // whole-page load, setting up the code's world and, last, running the code.
+        #expect(serviceWorker.contains("requestExpiry.expired = true;"))
+        #expect(serviceWorker.contains("const passwordValuesBefore = await passwordFieldValues(target);\n  throwIfTheRequestExpired(requestExpiry);"))
+        #expect(serviceWorker.contains("throwIfTheRequestExpired(requestExpiry);\n  const injectionResults = await chrome.userScripts.execute({"))
+        #expect(serviceWorker.contains("[WHOLE_PAGE_LOAD_MILLISECONDS, request.expectedHost], requestExpiry);\n    throwIfTheRequestExpired(requestExpiry);"))
+        // runInTab checks it once page_map.js is in, before the function that loads or reads the page runs; an outline
+        // checks it after finding its tab too.
+        #expect(serviceWorker.contains("await chrome.scripting.executeScript({ target, files: [\"page_map.js\"] });\n  if (requestExpiry !== undefined) throwIfTheRequestExpired(requestExpiry);\n  const injectionResults = await chrome.scripting.executeScript({"))
+        #expect(serviceWorker.contains("if (request.type === \"pageOutline\") {\n    const chosenTab = await requestedTab(request);\n    throwIfTheRequestExpired(requestExpiry);"))
+        #expect(serviceWorker.contains("await runInTab(chosenTab, readPageOutlineInPage, [withinSelector, request.loadAll === true], requestExpiry);"))
+    }
+
+    @Test func passwordFieldsAreReadInEveryFrameByThePageMapsRuleAndAPageWhoseFieldsCantBeReadAnswersNothing() throws {
+        let serviceWorker = try #require(BrowserExtensionFiles.files["service_worker.js"])
+        // page_map.js, whose isPasswordLike is the one rule for a password field, goes into every frame before the read.
+        #expect(serviceWorker.contains("target: { tabId: target.tabId, allFrames: true }"))
+        // The main frame alone goes first, waiting for its document, so a half-parsed page isn't what is read.
+        #expect(serviceWorker.contains("await chrome.scripting.executeScript({ target: { tabId: target.tabId }, files: [\"page_map.js\"] });"))
+        let mainFrameInjectionPosition = try #require(serviceWorker.range(of: "await chrome.scripting.executeScript({ target: { tabId: target.tabId }, files: [\"page_map.js\"] });"))
+        let everyFrameInjectionPosition = try #require(serviceWorker.range(of: "target: { tabId: target.tabId, allFrames: true }"))
+        #expect(mainFrameInjectionPosition.lowerBound < everyFrameInjectionPosition.lowerBound)
+        // Both go in at once, without waiting for every frame to finish loading (a slow subframe would hold the read
+        // after the run past its margin).
+        #expect(serviceWorker.contains("await chrome.scripting.executeScript({\n      target: { tabId: target.tabId, allFrames: true },\n      files: [\"page_map.js\"],\n      injectImmediately: true,\n    });"))
+        #expect(serviceWorker.contains("const injectionResults = await chrome.scripting.executeScript({\n      target: { tabId: target.tabId, allFrames: true },\n      func: readPasswordFieldValuesInPage,\n      args: [PASSWORD_VALUE_MINIMUM_LENGTH],\n      injectImmediately: true,\n    });"))
+        #expect(BrowserExtensionFiles.files["page_map.js"]?.contains("globalThis.elfhubIsPasswordLike = isPasswordLike;") == true)
+        // The fields it looks at (the JavaScript tests' fake page answers every selector alike).
+        #expect(serviceWorker.contains("rootNode.querySelectorAll(\"input, textarea, [contenteditable]\")"))
+        // The page code itself, and every other read, still runs in the main frame only.
+        #expect(serviceWorker.components(separatedBy: "allFrames: false").count == 3)
+        // Fails closed: unread before the run, nothing is run; unread after it, nothing it answered leaves.
+        #expect(serviceWorker.contains("couldn't read the page's password fields, so the code wasn't run"))
+        #expect(serviceWorker.contains("couldn't check its result against the page's password fields, so it was dropped"))
+        #expect(serviceWorker.contains("if (passwordValuesBefore === null) {\n    throw new Error(\"couldn't read the page's password fields, so the code wasn't run\");\n  }\n  await chrome.userScripts.configureWorld({"))
+        #expect(serviceWorker.contains("const passwordValuesAfter = await passwordFieldValues(target);\n  if (passwordValuesAfter === null) {\n    throw new Error(\"couldn't check its result against the page's password fields, so it was dropped\");\n  }"))
     }
 }

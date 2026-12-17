@@ -23,9 +23,8 @@ nonisolated enum ElfTaskKind: String, Equatable, Sendable {
 }
 
 enum ElfTaskClassifier {
-    /// How long the model gets to answer. A setting only so tests can be
-    /// sure an instant answer wins on a busy machine.
-    nonisolated(unsafe) static var modelAnswerTimeoutInSeconds: Double = 1.2
+    /// How long the model gets to answer before the request counts as quick.
+    static let defaultModelAnswerTimeoutInSeconds: Double = 1.2
 
     /// Long work, when the request starts with it ("research …", "can you
     /// draft …") — not when it's a word in a question ("explain this draft").
@@ -98,13 +97,17 @@ enum ElfTaskClassifier {
 
     /// Finishes (with no answer) when the classifier's time is up.
     @concurrent
-    nonisolated private static func classifierTimeLimitPassed() async -> ElfTaskKind? {
-        try? await Task.sleep(nanoseconds: UInt64(modelAnswerTimeoutInSeconds * 1_000_000_000))
+    nonisolated private static func classifierTimeLimitPassed(timeoutInSeconds: Double) async -> ElfTaskKind? {
+        try? await Task.sleep(nanoseconds: UInt64(timeoutInSeconds * 1_000_000_000))
         return nil
     }
 
     /// Shortcuts first, else one small model call with a short time limit.
-    static func classify(requestText: String, languageModelProvider: LanguageModelProvider) async -> ElfTaskKind {
+    static func classify(
+        requestText: String,
+        languageModelProvider: LanguageModelProvider,
+        modelAnswerTimeoutInSeconds: Double = defaultModelAnswerTimeoutInSeconds
+    ) async -> ElfTaskKind {
         if let shortcutKind = shortcutKind(for: requestText) { return shortcutKind }
         var classificationRequestBeingBuilt = LanguageModelRequest(
             systemPrompt: classificationInstruction,
@@ -124,7 +127,7 @@ enum ElfTaskClassifier {
             }
             // The time limit runs off the main thread, so a busy main thread
             // can't let a slow answer win the race.
-            taskGroup.addTask(operation: classifierTimeLimitPassed)
+            taskGroup.addTask { await classifierTimeLimitPassed(timeoutInSeconds: modelAnswerTimeoutInSeconds) }
             let firstResult = await taskGroup.next() ?? nil
             taskGroup.cancelAll()
             return firstResult ?? .quick

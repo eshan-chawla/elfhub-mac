@@ -719,13 +719,13 @@ struct OnboardingPane: View {
         VStack(alignment: .leading, spacing: 20) {
             OnboardingStepHeading(
                 title: "Work in your browser",
-                explanation: "Add elfhub's extension to your browsers so your Elf reads web pages straight from the page — faster and more complete than reading the screen. It only reads; every click still asks you first."
+                explanation: BrowserExtensionDescriptions.onboardingStep
             )
 
             VStack(alignment: .leading, spacing: 10) {
                 LayerFieldLabel(text: "Browsers on this Mac")
                 BrowserExtensionBrowserList(rowState: $browserExtensionRowState, browserExtensionSetup: browserExtensionSetup)
-                Text("Set up for me lets elfhub load it for you in a few seconds (Chrome, Brave, Vivaldi). Or install it by hand: elfhub opens the browser on its extensions page and copies the folder's path for you to paste. You can do this later in Settings › Tools & capabilities.")
+                Text(BrowserExtensionDescriptions.automaticSetupNote)
                     .font(DS.Typography.small)
                     .foregroundColor(DS.Colors.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -747,7 +747,7 @@ struct OnboardingPane: View {
         VStack(alignment: .leading, spacing: 20) {
             OnboardingStepHeading(
                 title: "Your data stays on this Mac",
-                explanation: "elfhub keeps what you choose here, in your Library folder. Only your questions go to the model you picked."
+                explanation: "elfhub keeps what you choose here, in your Library folder. Your words go only to the models and services you picked."
             )
 
             NaturalVoiceDownloadStatusRow(

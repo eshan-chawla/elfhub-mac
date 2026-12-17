@@ -22,6 +22,11 @@ nonisolated enum ElfScheduleKind: Codable, Equatable, Sendable {
     case reminder(text: String)
     case task
     case watch(ElfScheduleWatch)
+
+    var isReminder: Bool {
+        if case .reminder = self { return true }
+        return false
+    }
 }
 
 nonisolated struct ElfSchedule: Codable, Equatable, Identifiable, Sendable {
@@ -36,7 +41,12 @@ nonisolated struct ElfSchedule: Codable, Equatable, Identifiable, Sendable {
     /// Bumped whenever the schedule is edited, so a run queued under an older
     /// version can be told apart from one that matches what the user last set.
     var revision: Int
-    let createdFromUserWords: String
+    /// The hosts of the web addresses the schedule names, each one the user
+    /// wrote when it was made (as `FetchPageURLPolicy.comparableHost` gives
+    /// them). Its runs open addresses from the instruction only on these.
+    /// Empty for a schedule saved before they were kept, so it opens none.
+    /// An edit adds the hosts of the addresses the user typed in the edit sheet.
+    var allowedAddressHosts: [String]
     let createdAt: Date
     var nextDueAt: Date?
     var originConversationIdentifier: UUID?
@@ -53,7 +63,7 @@ nonisolated struct ElfSchedule: Codable, Equatable, Identifiable, Sendable {
         timeZoneIdentifier: String,
         isPaused: Bool = false,
         revision: Int = 1,
-        createdFromUserWords: String,
+        allowedAddressHosts: [String] = [],
         createdAt: Date = Date(),
         nextDueAt: Date? = nil,
         originConversationIdentifier: UUID? = nil
@@ -67,13 +77,15 @@ nonisolated struct ElfSchedule: Codable, Equatable, Identifiable, Sendable {
         self.timeZoneIdentifier = timeZoneIdentifier
         self.isPaused = isPaused
         self.revision = revision
-        self.createdFromUserWords = createdFromUserWords
+        self.allowedAddressHosts = allowedAddressHosts
         self.createdAt = createdAt
         self.nextDueAt = nextDueAt
         self.originConversationIdentifier = originConversationIdentifier
     }
 
     // Files from older builds lack the newer fields; they get their defaults.
+    // Their `createdFromUserWords` (the user's whole sentence) is no longer
+    // read, and is gone from the file the next time it is saved.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(UUID.self, forKey: .id)
@@ -85,7 +97,7 @@ nonisolated struct ElfSchedule: Codable, Equatable, Identifiable, Sendable {
         timeZoneIdentifier = try container.decode(String.self, forKey: .timeZoneIdentifier)
         isPaused = try container.decodeIfPresent(Bool.self, forKey: .isPaused) ?? false
         revision = try container.decodeIfPresent(Int.self, forKey: .revision) ?? 1
-        createdFromUserWords = try container.decode(String.self, forKey: .createdFromUserWords)
+        allowedAddressHosts = try container.decodeIfPresent([String].self, forKey: .allowedAddressHosts) ?? []
         createdAt = try container.decode(Date.self, forKey: .createdAt)
         nextDueAt = try container.decodeIfPresent(Date.self, forKey: .nextDueAt)
         originConversationIdentifier = try container.decodeIfPresent(UUID.self, forKey: .originConversationIdentifier)
@@ -181,9 +193,24 @@ nonisolated struct ElfScheduleRunRecord: Codable, Equatable, Identifiable, Senda
     var taskIdentifier: UUID?
 }
 
+/// Something the user was meant to be told that never reached them: a reminder's notification, or the
+/// notification of a watch's first failed check, couldn't be posted. It stays on the Scheduled card until dismissed.
+nonisolated struct ElfScheduleUndeliveredNotice: Codable, Equatable, Sendable {
+    enum Kind: String, Codable, Sendable {
+        case reminder
+        case watchCheckFailed
+    }
+
+    let kind: Kind
+    /// When the reminder was due or the check was made; the newest one if several went undelivered.
+    let dueAt: Date?
+    let recordedAt: Date
+}
+
 /// An elf's schedules on disk, in .elfhub/schedules/ — which elf tools can't
 /// reach and exports never include. Each schedule is `<id>.json`; its run log
-/// is `<id>.runs.jsonl` beside it and a watch's baseline `<id>.watch.json`;
+/// is `<id>.runs.jsonl` beside it, a watch's baseline `<id>.watch.json` and a notice
+/// that never reached the user `<id>.missed.json`;
 /// neither matches the exact `<uuid>.json` name check.
 nonisolated struct ElfScheduleStore {
     let home: ElfHome
@@ -252,15 +279,42 @@ nonisolated struct ElfScheduleStore {
         return watchState
     }
 
+    private func undeliveredNoticeURL(scheduleIdentifier: UUID) -> URL {
+        schedulesDirectory.appendingPathComponent("\(scheduleIdentifier.uuidString).missed.json")
+    }
+
+    /// Nil when nothing is waiting to be dismissed, which is also how a file from an older build reads.
+    func undeliveredNotice(scheduleIdentifier: UUID) -> ElfScheduleUndeliveredNotice? {
+        guard let noticeData = try? Data(contentsOf: undeliveredNoticeURL(scheduleIdentifier: scheduleIdentifier)) else { return nil }
+        return try? Self.jsonDecoder.decode(ElfScheduleUndeliveredNotice.self, from: noticeData)
+    }
+
+    func saveUndeliveredNotice(_ undeliveredNotice: ElfScheduleUndeliveredNotice, scheduleIdentifier: UUID) throws {
+        try FileManager.default.createDirectory(at: schedulesDirectory, withIntermediateDirectories: true)
+        try Self.jsonEncoder.encode(undeliveredNotice).write(to: undeliveredNoticeURL(scheduleIdentifier: scheduleIdentifier), options: .atomic)
+    }
+
+    func clearUndeliveredNotice(scheduleIdentifier: UUID) {
+        try? FileManager.default.removeItem(at: undeliveredNoticeURL(scheduleIdentifier: scheduleIdentifier))
+    }
+
     func saveWatchState(_ watchState: ElfScheduleWatchState, scheduleIdentifier: UUID) throws {
         try FileManager.default.createDirectory(at: schedulesDirectory, withIntermediateDirectories: true)
         try Self.jsonEncoder.encode(watchState).write(to: watchStateURL(scheduleIdentifier: scheduleIdentifier), options: .atomic)
+    }
+
+    /// The hosts a run of the schedule may open addresses on from its
+    /// instruction. Read from disk when a run starts: none once the schedule
+    /// is gone.
+    func allowedAddressHosts(ofScheduleIdentifier scheduleIdentifier: UUID) -> Set<String> {
+        Set(schedules().first { $0.id == scheduleIdentifier }?.allowedAddressHosts ?? [])
     }
 
     func delete(scheduleIdentifier: UUID) {
         try? FileManager.default.removeItem(at: scheduleFileURL(scheduleIdentifier: scheduleIdentifier))
         try? FileManager.default.removeItem(at: runLogURL(scheduleIdentifier: scheduleIdentifier))
         try? FileManager.default.removeItem(at: watchStateURL(scheduleIdentifier: scheduleIdentifier))
+        clearUndeliveredNotice(scheduleIdentifier: scheduleIdentifier)
     }
 
     func appendRunRecord(_ runRecord: ElfScheduleRunRecord, scheduleIdentifier: UUID) throws {

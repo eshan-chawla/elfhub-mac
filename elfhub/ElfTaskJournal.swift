@@ -44,6 +44,8 @@ nonisolated struct ElfTaskJournalEntry: Codable, Equatable, Sendable {
 // One writer per task is assumed: the scheduler runs one run per task at a time.
 nonisolated struct ElfTaskJournal {
     static let maximumSummaryLength = 200
+    /// File paths and command names are text elfhub composed, so they get a longer cut than model or page text.
+    static let maximumFileOrCommandSummaryLength = 1_024
 
     let store: ElfTaskStore
     let taskIdentifier: UUID
@@ -137,6 +139,20 @@ nonisolated struct ElfTaskJournal {
         return false
     }
 
+    /// How many runs at the end of the journal were cut off by a quit or crash, with no other kind of
+    /// run end or answer from the user between them.
+    static func interruptedRunsInARow(entries: [ElfTaskJournalEntry]) -> Int {
+        var interruptedRunCount = 0
+        for journalEntry in entries.reversed() {
+            switch journalEntry.event {
+            case .runEnded(reason: .interrupted): interruptedRunCount += 1
+            case .runEnded, .answerReceived: return interruptedRunCount
+            default: continue
+            }
+        }
+        return interruptedRunCount
+    }
+
     private static let maximumSummaryCharactersRedacted = 2_000
 
     /// Redacts first, then cuts, so a cut can't leave half a key behind.
@@ -149,12 +165,31 @@ nonisolated struct ElfTaskJournal {
         )
     }
 
+    /// A changed file's path or a kit command's name is composed by elfhub, not read from a page, so only
+    /// provider-key shapes are replaced: the general "long opaque string" rule would turn a dated file name
+    /// into [REDACTED TOKEN] and a resumed run could not tell which file it already wrote.
+    private static func cleanedFileOrCommandSummary(_ summary: String) -> String {
+        let summaryStart = String(summary.prefix(maximumSummaryCharactersRedacted))
+        let keyPatternExpression = try? NSRegularExpression(pattern: ErrorReportRedactor.providerKeyPattern)
+        let withoutKeys = keyPatternExpression?.stringByReplacingMatches(
+            in: summaryStart,
+            range: NSRange(summaryStart.startIndex..., in: summaryStart),
+            withTemplate: NSRegularExpression.escapedTemplate(for: ErrorReportRedactor.Replacement.key)
+        ) ?? ErrorReportRedactor.redacted(summaryStart)
+        return String(withoutKeys.prefix(maximumFileOrCommandSummaryLength))
+    }
+
     private static func sanitized(_ event: ElfTaskJournalEvent) -> ElfTaskJournalEvent {
         switch event {
         case .toolFinished(let toolName, let succeeded, let summary):
             return .toolFinished(toolName: toolName, succeeded: succeeded, summary: cleanedSummary(summary))
         case .outsideEffect(let kind, let summary):
-            return .outsideEffect(kind: kind, summary: cleanedSummary(summary))
+            switch kind {
+            case .fileChange, .kitCommand:
+                return .outsideEffect(kind: kind, summary: cleanedFileOrCommandSummary(summary))
+            case .screenWork:
+                return .outsideEffect(kind: kind, summary: cleanedSummary(summary))
+            }
         case .questionAsked(let question):
             return .questionAsked(question: cleanedSummary(question))
         case .runEnded(.failed(let failureMessage)):

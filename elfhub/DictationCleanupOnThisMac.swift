@@ -43,6 +43,23 @@ enum DictationCleanupOnThisMac {
         )
     }
 
+    /// The configuration for a model the user picked earlier, only when this
+    /// session read Ollama's list successfully and the pick is in it. The list
+    /// leaves cloud entries out, so a cloud pick, an unlisted pick, an unread
+    /// list (nil) and a failed read all give nil: cleanup then behaves as if no
+    /// model on this Mac was picked, and nothing is sent to it.
+    static func providerConfigurationForSavedPick(
+        ollamaModelName: String,
+        localModelNamesReadThisSession: [String]?
+    ) -> ProviderConfiguration? {
+        guard let localModelNamesReadThisSession,
+              !OllamaWireFormat.isCloudModelName(ollamaModelName),
+              localModelNamesReadThisSession.contains(where: { OllamaWireFormat.modelNamesMatch($0, ollamaModelName) }) else {
+            return nil
+        }
+        return providerConfiguration(ollamaModelName: ollamaModelName)
+    }
+
     /// Ollama loads a model when asked to generate from an empty prompt.
     static func warmUpRequest(ollamaModelName: String) -> URLRequest {
         var request = URLRequest(url: URL(string: ollamaBaseURLString + "/api/generate")!)

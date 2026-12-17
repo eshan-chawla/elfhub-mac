@@ -41,11 +41,16 @@ struct MainElfMemoryEditorTests {
             keeperWrittenLines: records,
             characterLimit: characterLimit,
             timeZone: Self.timeZone
-        )
+        ).changedNotes
     }
 
     private func record(_ quote: String = "q") -> MainElfMemoryLineRecord {
         MainElfMemoryLineRecord(conversationTitle: nil, date: Self.chatDate, quote: quote)
+    }
+
+    @Test func sourceCommentsAreLeftOutButTheUsersOwnCommentsStay() {
+        let notes = "## About you\n- likes trains <!-- from \u{201C}Trip plans\u{201D}, 2026-12-11 -->\n- tea <!-- from a chat, 2026-12-12 -->\n- mine <!-- my own remark -->\n"
+        #expect(MainElfMemoryEditor.textWithoutSourceComments(notes) == "## About you\n- likes trains\n- tea\n- mine <!-- my own remark -->\n")
     }
 
     @Test func anAdditionIsWrittenWithItsSourceComment() throws {
@@ -71,6 +76,62 @@ struct MainElfMemoryEditorTests {
         #expect(!inner.contains("<") && !inner.contains(">"))
         let result = try #require(apply(addition(.aboutYou, "likes trains"), to: ElfHome.starterUserNotes, title: "Trip --> <b>x</b>"))
         #expect(!result.userNotes.contains("<b>"))
+    }
+
+    @Test func atTheLimitTheKeepersOldestTalkedAboutLineMakesRoom() throws {
+        let oldestKeeperLine = "- chat one, about the trip to Lisbon in the spring <!-- from a chat, 2026-11-01 -->"
+        let newerKeeperLine = "- chat two <!-- from a chat, 2026-11-02 -->"
+        let aboutYouKeeperLine = "- likes trains <!-- from a chat, 2026-11-01 -->"
+        let notes = "# user\n\n\(Self.aboutYouHeading)\n\(aboutYouKeeperLine)\n\n\(Self.talkedAboutHeading)\n\(newerKeeperLine)\n- the user's own line\n\(oldestKeeperLine)\n"
+        let records = [hash(of: oldestKeeperLine): record(), hash(of: newerKeeperLine): record(), hash(of: aboutYouKeeperLine): record()]
+        let result = try #require(apply(addition(.talkedAbout, "newest chat"), to: notes, records: records, characterLimit: notes.count + 10))
+        #expect(result.userNotes.contains("newest chat"))
+        #expect(!result.userNotes.contains(oldestKeeperLine))
+        #expect(result.userNotes.contains(newerKeeperLine))
+        #expect(result.userNotes.contains("- the user's own line"))
+        #expect(result.userNotes.contains(aboutYouKeeperLine))
+        #expect(result.keeperWrittenLines[hash(of: oldestKeeperLine)] == nil)
+        #expect(result.userNotes.count <= notes.count + 10)
+    }
+
+    @Test func aLineIsNotRotatedOutWhenTheAdditionItMadeRoomForStillWouldNotFit() {
+        let onlyKeeperLine = "- chat two <!-- from a chat, 2026-11-02 -->"
+        let notes = "# user\n\n\(Self.aboutYouHeading)\n\n\(Self.talkedAboutHeading)\n\(onlyKeeperLine)\n"
+        let longFact = String(repeating: "word ", count: 20)
+        let result = apply(addition(.talkedAbout, longFact), to: notes, records: [hash(of: onlyKeeperLine): record()], characterLimit: notes.count + 20)
+        #expect(result == nil)
+    }
+
+    @Test func severalAdditionsRotateOnlyWhatTheKeptOnesNeed() throws {
+        let oldestKeeperLine = "- chat one, about the trip to Lisbon in the spring <!-- from a chat, 2026-11-01 -->"
+        let newerKeeperLine = "- chat two, about the trip to Porto in the summer <!-- from a chat, 2026-11-02 -->"
+        let notes = "# user\n\n\(Self.aboutYouHeading)\n\n\(Self.talkedAboutHeading)\n\(newerKeeperLine)\n\(oldestKeeperLine)\n"
+        let records = [hash(of: oldestKeeperLine): record(), hash(of: newerKeeperLine): record()]
+        let proposal = MainElfMemoryProposal(
+            additions: [
+                .init(section: .talkedAbout, fact: "short one", quote: "q1"),
+                .init(section: .talkedAbout, fact: String(repeating: "word ", count: 60), quote: "q2"),
+            ],
+            removals: []
+        )
+        let result = try #require(apply(proposal, to: notes, records: records, characterLimit: notes.count + 20))
+        #expect(result.userNotes.contains("short one"))
+        #expect(!result.userNotes.contains("word word"))
+        #expect(!result.userNotes.contains(oldestKeeperLine))
+        #expect(result.userNotes.contains(newerKeeperLine))
+        #expect(result.keeperWrittenLines.count == 2)
+        #expect(result.userNotes.count <= notes.count + 20)
+    }
+
+    @Test func memoryIsFullOnlyWhenThereIsNoRoomAndNothingOfTheKeepersToRotate() {
+        let keeperLine = "- chat one <!-- from a chat, 2026-11-01 -->"
+        let notesWithoutKeeperLines = "# user\n\n\(Self.aboutYouHeading)\n- \(String(repeating: "x", count: 300))\n\n\(Self.talkedAboutHeading)\n- 2026-11-01: a line from an older version\n"
+        let tightLimit = notesWithoutKeeperLines.count + 10
+        #expect(apply(addition(.talkedAbout, "newest chat"), to: notesWithoutKeeperLines, characterLimit: tightLimit) == nil)
+        #expect(MainElfMemoryEditor.isFull(userNotes: notesWithoutKeeperLines, keeperWrittenLines: [:], characterLimit: tightLimit))
+        #expect(!MainElfMemoryEditor.isFull(userNotes: notesWithoutKeeperLines, keeperWrittenLines: [:], characterLimit: notesWithoutKeeperLines.count + 160))
+        let notesWithAKeeperLine = notesWithoutKeeperLines + keeperLine + "\n"
+        #expect(!MainElfMemoryEditor.isFull(userNotes: notesWithAKeeperLine, keeperWrittenLines: [hash(of: keeperLine): record()], characterLimit: notesWithAKeeperLine.count))
     }
 
     @Test func aFileAlreadyOverTheLimitStillLetsARemovalThroughButNotAnAddition() throws {
@@ -164,6 +225,20 @@ struct MainElfMemoryEditorTests {
         #expect(talkedAboutPart.contains("newest chat"))
         #expect(!talkedAboutPart.contains("- chat 41 "), "the bottom-most (oldest) keeper lines go")
         #expect(result.keeperWrittenLines.count == 40)
+    }
+
+    @Test func noRoomIsToldApartFromNothingToNote() {
+        let limit = ElfHome.starterUserNotes.count + 10
+        let outcomeWithoutRoom = MainElfMemoryEditor.applying(
+            addition(.aboutYou, "prefers aisle seats"), to: ElfHome.starterUserNotes, conversationTitle: nil, date: Self.chatDate,
+            keeperWrittenLines: [:], characterLimit: limit, timeZone: Self.timeZone
+        )
+        #expect(outcomeWithoutRoom == .noRoom)
+        let outcomeWithNothingToNote = MainElfMemoryEditor.applying(
+            MainElfMemoryProposal(additions: [], removals: []), to: ElfHome.starterUserNotes, conversationTitle: nil, date: Self.chatDate,
+            keeperWrittenLines: [:], characterLimit: limit, timeZone: Self.timeZone
+        )
+        #expect(outcomeWithNothingToNote == .nothingToChange)
     }
 
     @Test func anAdditionThatWouldPassTheLimitIsLeftOut() {

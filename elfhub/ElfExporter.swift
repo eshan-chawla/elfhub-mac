@@ -72,10 +72,15 @@ enum ElfExporter {
         return packageFiles
     }
 
-    /// Screen recipes (ScreenRecipeNotes) describe this Mac's apps and what
-    /// the user did there, so they stay on this Mac.
+    /// Folders inside the Elf's home that never go into an export. This one
+    /// holds notes earlier versions wrote about this Mac's apps and what the
+    /// user did there, so they stay on this Mac.
+    static let leftOutFolderPaths: [String] = ["files/screen-recipes"]
+
     static func isLeftOutOfExports(packagePath: String) -> Bool {
-        packagePath.hasPrefix("elf/" + ScreenRecipeNotes.notesFolder + "/")
+        leftOutFolderPaths.contains { leftOutFolderPath in
+            packagePath.hasPrefix("elf/" + leftOutFolderPath + "/")
+        }
     }
 
     /// Writes the `.elf` file to `destinationURL`, replacing an existing file.

@@ -23,7 +23,12 @@ private final class FakeKitScreen: KitScreenControlling {
     var focusedFieldIsSecure = false
     var blockedBundleIdentifiers: Set<String> = []
     var privateHosts: Set<String> = []
+    var browserBundleIdentifiers: Set<String> = ["com.google.Chrome"]
+    /// The tab's own page: the main window's first web area.
     var currentPageAddress: String? = "chrome://extensions/"
+    /// The pages the keyboard focus is in; none when it's in no page (the address bar, the folder picker's sheet).
+    var focusedPages = KitPageChain.none
+    var pagesByScreenPoint: [String: KitPageChain] = [:]
     var elementsByDomIdentifier: [String: KitFoundElement] = [:]
     var shownNamedElements: Set<KitNamedElement> = []
     var connectedBundleIdentifiers: Set<String> = []
@@ -32,6 +37,12 @@ private final class FakeKitScreen: KitScreenControlling {
     var elementsByWindowPoint: [String: KitFoundElement] = [:]
     /// Runs before each lookup, to change the screen while a step waits.
     var beforeEachLookup: (() -> Void)?
+    /// Runs inside each pause, to change things while the page settles.
+    var duringPause: (() -> Void)?
+    /// Runs after each typed character, with how many were typed so far.
+    var afterEachTypedCharacter: ((Int) -> Void)?
+    /// Runs while the focused field is looked up (Accessibility, off the main actor in the app).
+    var duringFocusedFieldLookup: (() -> Void)?
 
     private(set) var actions: [String] = []
     private(set) var secondsPaused = 0.0
@@ -40,9 +51,13 @@ private final class FakeKitScreen: KitScreenControlling {
     func frontmostApplicationBundleIdentifier() -> String? { frontmostBundleIdentifier }
     func isScreenUnavailable() -> Bool { screenUnavailable }
     func isSecureEventInputActive() -> Bool { secureEventInputActive }
-    func isFocusedElementSecureTextField() async -> Bool { focusedFieldIsSecure }
+    func isFocusedElementSecureTextField() async -> Bool {
+        duringFocusedFieldLookup?()
+        return focusedFieldIsSecure
+    }
     func isApplicationPrivacyBlocked(_ bundleIdentifier: String) -> Bool { blockedBundleIdentifiers.contains(bundleIdentifier) }
     func isPrivateWebsite(host: String) -> Bool { privateHosts.contains(host) }
+    func isWebBrowser(_ bundleIdentifier: String) -> Bool { browserBundleIdentifiers.contains(bundleIdentifier) }
 
     func openAddress(_ address: String, inApplication bundleIdentifier: String) async -> Bool {
         actions.append("open \(address)")
@@ -56,6 +71,10 @@ private final class FakeKitScreen: KitScreenControlling {
     }
 
     func pageAddress(inApplication bundleIdentifier: String) -> String? { currentPageAddress }
+    func pagesOfTheKeyboardFocus(inApplication bundleIdentifier: String) -> KitPageChain { focusedPages }
+    func pagesAtScreenPoint(_ screenPoint: CGPoint, inApplication bundleIdentifier: String) -> KitPageChain {
+        pagesByScreenPoint["\(Int(screenPoint.x)),\(Int(screenPoint.y))"] ?? .none
+    }
 
     func findElement(_ locator: KitElementLocator, inApplication bundleIdentifier: String) -> KitFoundElement? {
         beforeEachLookup?()
@@ -100,8 +119,18 @@ private final class FakeKitScreen: KitScreenControlling {
         return comboString != "hyper+z"
     }
 
-    func typeText(_ text: String) async -> Bool {
-        actions.append("type \(text)")
+    /// Asks before each character, as the synthesizer does, and records what was typed when it ends or is told to stop.
+    func typeText(_ text: String, shouldContinue: () -> Bool) async -> Bool {
+        var typedSoFar = ""
+        for character in text {
+            guard shouldContinue() else {
+                actions.append("type \(typedSoFar)")
+                return false
+            }
+            typedSoFar.append(character)
+            afterEachTypedCharacter?(typedSoFar.count)
+        }
+        actions.append("type \(typedSoFar)")
         return true
     }
 
@@ -113,12 +142,44 @@ private final class FakeKitScreen: KitScreenControlling {
         userScriptsAllowedBundleIdentifiers.contains(bundleIdentifier)
     }
 
-    func pause(seconds: Double) async { secondsPaused += seconds }
+    func pause(seconds: Double) async {
+        secondsPaused += seconds
+        duringPause?()
+    }
 
-    static func webElement(x: CGFloat = 100, onTop: Bool = true, toggleState: KitToggleState? = nil) -> KitFoundElement {
+    /// An element on a page: `pageAddress` is its own page's (nil: one that can't be told), `pagesAround` the pages
+    /// around that one, nearest first (a frame's page, then the page it's in).
+    static func webElement(
+        x: CGFloat = 100, onTop: Bool = true, toggleState: KitToggleState? = nil,
+        pageAddress: String? = "chrome://extensions/", pagesAround: [String] = []
+    ) -> KitFoundElement {
         KitFoundElement(
             frame: CGRect(x: x, y: 200, width: 40, height: 20), role: "AXCheckBox",
-            isInsideWebContent: true, isOnTopAtItsCentre: onTop, toggleState: toggleState, handle: nil
+            isInsideWebContent: true,
+            pages: KitPageChain(readableAddresses: (pageAddress.map { [$0] } ?? []) + pagesAround,
+                                includesAPageThatCantBeTold: pageAddress == nil),
+            isOnTopAtItsCentre: onTop, toggleState: toggleState, handle: nil
+        )
+    }
+}
+
+/// A node of a made-up Accessibility tree, for the real controller's walk
+/// up to the pages an element or the keyboard focus is in.
+private final class FakeAccessibilityNode {
+    let role: String
+    /// What its AXURL reads: a URL, text or nothing.
+    let addressValue: Any?
+    let parent: FakeAccessibilityNode?
+
+    init(_ role: String, addressValue: Any? = nil, in parent: FakeAccessibilityNode? = nil) {
+        self.role = role
+        self.addressValue = addressValue
+        self.parent = parent
+    }
+
+    static func pages(of node: FakeAccessibilityNode) -> KitPageChain {
+        AccessibilityElementMatching.pageChain(
+            of: node, parent: { $0.parent }, isWebArea: { $0.role == "AXWebArea" }, addressValue: { $0.addressValue }
         )
     }
 }
@@ -152,11 +213,16 @@ struct KitScreenActionExecutorTests {
     @Test func aPageElementIsClickedWithTheRealPointerAtItsCentre() async throws {
         let fakeScreen = FakeKitScreen()
         fakeScreen.elementsByDomIdentifier["devMode"] = FakeKitScreen.webElement()
-        let response = try await Self.perform(["click", "--app", Self.chrome, "--dom-id", "devMode"], on: fakeScreen)
+        let session = Self.session()
+        let response = try await Self.perform(["click", "--app", Self.chrome, "--dom-id", "devMode"], on: fakeScreen, in: session)
         #expect(response.ok)
         // Never AXPress on web content: it can report success without
         // running the page's handlers.
         #expect(fakeScreen.actions == ["pointer click at 120,210"])
+        #expect(session.performedActingStepCount == 1)
+        // A click that didn't happen isn't counted.
+        #expect(!(try await Self.perform(["click", "--app", Self.chrome, "--dom-id", "missing"], on: fakeScreen, in: session)).ok)
+        #expect(session.performedActingStepCount == 1)
     }
 
     @Test func aCoveredPageElementIsScrolledIntoViewAndCheckedAgain() async throws {
@@ -231,12 +297,252 @@ struct KitScreenActionExecutorTests {
         #expect(plainField.actions == ["type /tmp/x"])
     }
 
+    @Test func keysAreNeverPressedInAPasswordField() async throws {
+        let passwordField = FakeKitScreen()
+        passwordField.focusedFieldIsSecure = true
+        for combo in ["a", "shift+a", "1", "return", "cmd+v"] {
+            #expect(try await Self.perform(["keys", "--app", Self.chrome, combo], on: passwordField)
+                == .failure("that's a password field: pressing keys there is the user's step."), "\(combo)")
+        }
+        #expect(passwordField.actions.isEmpty)
+
+        let secureInput = FakeKitScreen()
+        secureInput.secureEventInputActive = true
+        for combo in ["a", "shift+a", "1", "return"] {
+            #expect(try await !Self.perform(["keys", "--app", Self.chrome, combo], on: secureInput).ok, "\(combo)")
+        }
+        #expect(try await Self.perform(["keys", "--app", Self.chrome, "cmd+shift+g"], on: secureInput).ok)
+        #expect(try await Self.perform(["keys", "--app", Self.chrome, "ctrl+a"], on: secureInput).ok)
+        #expect(secureInput.actions == ["keys cmd+shift+g", "keys ctrl+a"])
+        #expect(!KitScreenActionExecutor.keyComboHoldsCommandOrControl("shift+a"))
+        #expect(!KitScreenActionExecutor.keyComboHoldsCommandOrControl("hyper+z"))
+    }
+
+    @Test func pasteIsRefusedUnderSecureEventInput() async throws {
+        let secureInput = FakeKitScreen()
+        secureInput.secureEventInputActive = true
+        for combo in ["cmd+v", "shift+cmd+v", "opt+shift+cmd+v", "command+v"] {
+            #expect(try await !Self.perform(["keys", "--app", Self.chrome, combo], on: secureInput).ok, "\(combo)")
+        }
+        #expect(secureInput.actions.isEmpty)
+        #expect(try await Self.perform(["keys", "--app", Self.chrome, "cmd+a"], on: secureInput).ok)
+        #expect(try await Self.perform(["keys", "--app", Self.chrome, "ctrl+v"], on: secureInput).ok)
+        #expect(secureInput.actions == ["keys cmd+a", "keys ctrl+v"])
+        #expect(KitScreenActionExecutor.keyComboPastes("cmd+v"))
+        #expect(!KitScreenActionExecutor.keyComboPastes("cmd+a"))
+        #expect(!KitScreenActionExecutor.keyComboPastes("v"))
+    }
+
     @Test func aPrivateWebsiteIsNeverOpened() async throws {
         let fakeScreen = FakeKitScreen()
         fakeScreen.privateHosts = ["bank.example.com"]
         let response = try await Self.perform(["open-url", "--app", Self.chrome, "https://bank.example.com/"], on: fakeScreen)
         #expect(!response.ok)
         #expect(fakeScreen.actions.isEmpty)
+    }
+
+    @Test func anAddressOnThisMacOrItsNetworkIsNeverOpened() async throws {
+        let fakeScreen = FakeKitScreen()
+        let localhostResponse = try await Self.perform(["open-url", "--app", Self.chrome, "http://localhost:8080/admin"], on: fakeScreen)
+        #expect(localhostResponse == .failure(KitPageCodeRules.privateNetworkRefusal(host: "localhost")))
+        let routerResponse = try await Self.perform(["open-url", "--app", Self.chrome, "http://192.168.1.1/"], on: fakeScreen)
+        #expect(routerResponse == .failure(KitPageCodeRules.privateNetworkRefusal(host: "192.168.1.1")))
+        #expect(fakeScreen.actions.isEmpty)
+    }
+
+    @Test func aFileAddressOrAnyOtherSchemeIsNeverOpened() async throws {
+        let fakeScreen = FakeKitScreen()
+        for address in ["file:///etc/passwd", "chrome://settings/passwords", "chrome://extensions/../settings",
+                        "javascript:alert(1)", "ftp://example.com/", "not an address"] {
+            #expect(try await !Self.perform(["open-url", "--app", Self.chrome, address], on: fakeScreen).ok, "\(address)")
+        }
+        #expect(fakeScreen.actions.isEmpty)
+    }
+
+    @Test func aPublicWebAddressAndTheBuiltInKitsPagesAreOpened() async throws {
+        let fakeScreen = FakeKitScreen()
+        for address in ["https://www.example.com/news", "chrome://extensions", KitPageCodeRules.extensionDetailsAddress] {
+            #expect(try await Self.perform(["open-url", "--app", Self.chrome, address], on: fakeScreen).ok, "\(address)")
+        }
+        #expect(fakeScreen.actions == ["open https://www.example.com/news", "open chrome://extensions",
+                                       "open \(KitPageCodeRules.extensionDetailsAddress)"])
+    }
+
+    @Test func inABrowserNothingActsWhenThePageCantBeTold() async throws {
+        let fakeScreen = FakeKitScreen()
+        fakeScreen.currentPageAddress = nil
+        fakeScreen.elementsByDomIdentifier["devMode"] = FakeKitScreen.webElement()
+        for arguments in [["keys", "--app", Self.chrome, "return"], ["type", "--app", Self.chrome, "hello"],
+                          ["click", "--app", Self.chrome, "--dom-id", "devMode"]] {
+            #expect(try await Self.perform(arguments, on: fakeScreen)
+                == .failure("couldn't tell which page is showing in com.google.Chrome: that's the user's step."))
+        }
+        #expect(fakeScreen.actions.isEmpty)
+        fakeScreen.browserBundleIdentifiers = []          // an app that isn't a browser has no page to tell
+        #expect(try await Self.perform(["keys", "--app", Self.chrome, "return"], on: fakeScreen).ok)
+    }
+
+    @Test func anElementOnAPrivatePageIsNeverClickedWhateverTheWindowsFirstPageIs() async throws {
+        let fakeScreen = FakeKitScreen()
+        fakeScreen.currentPageAddress = "https://news.example.com/"
+        fakeScreen.privateHosts = ["bank.example.com"]
+        fakeScreen.elementsByDomIdentifier["pay"] = FakeKitScreen.webElement(pageAddress: "https://bank.example.com/accounts")
+        for step in ["click", "hover"] {
+            #expect(try await Self.perform([step, "--app", Self.chrome, "--dom-id", "pay"], on: fakeScreen)
+                == .failure(KitScreenActionExecutor.privateWebsiteRefusal))
+        }
+        #expect(fakeScreen.actions.isEmpty)
+    }
+
+    @Test func aDragNeitherStartsNorEndsOnAnElementOfAPrivatePage() async throws {
+        let fakeScreen = FakeKitScreen()
+        fakeScreen.privateHosts = ["bank.example.com"]
+        fakeScreen.elementsByDomIdentifier["card"] = FakeKitScreen.webElement()
+        fakeScreen.elementsByDomIdentifier["account"] = FakeKitScreen.webElement(x: 300, pageAddress: "https://bank.example.com/accounts")
+        #expect(try await Self.perform(["drag", "--app", Self.chrome, "--dom-id", "account", "--by", "40,0"], on: fakeScreen)
+            == .failure(KitScreenActionExecutor.privateWebsiteRefusal))
+        #expect(try await Self.perform(["drag", "--app", Self.chrome, "--dom-id", "card", "--to-dom-id", "account"], on: fakeScreen)
+            == .failure(KitScreenActionExecutor.privateWebsiteRefusal))
+        #expect(fakeScreen.actions.isEmpty)
+    }
+
+    @Test func anElementReadAgainAfterScrollingIsCheckedAgainstItsOwnPage() async throws {
+        let fakeScreen = FakeKitScreen()
+        fakeScreen.privateHosts = ["bank.example.com"]
+        fakeScreen.elementsByDomIdentifier["pay"] = FakeKitScreen.webElement(onTop: false, pageAddress: "https://shop.example.com/cart")
+        // While the page settles, the element read again is a private page's (the tab went on to the bank).
+        fakeScreen.duringPause = {
+            fakeScreen.elementsByDomIdentifier["pay"] = FakeKitScreen.webElement(pageAddress: "https://bank.example.com/pay")
+        }
+        #expect(try await Self.perform(["click", "--app", Self.chrome, "--dom-id", "pay"], on: fakeScreen)
+            == .failure(KitScreenActionExecutor.privateWebsiteRefusal))
+        #expect(fakeScreen.actions == ["scroll"])
+    }
+
+    @Test func aFrameThatIsntPrivateInsideAPrivatePageIsRefusedForKeysTextAndClicks() async throws {
+        let framePages = KitPageChain(readableAddresses: ["about:blank", "https://bank.example.com/accounts"])
+        // The tab's own page is private and the focus is in a frame of it (about:blank, a widget, the PDF viewer);
+        // then the same frame in a private side panel's page, with the tab on another site.
+        for tabPageAddress in ["https://bank.example.com/accounts", "https://news.example.com/"] {
+            let fakeScreen = FakeKitScreen()
+            fakeScreen.privateHosts = ["bank.example.com"]
+            fakeScreen.currentPageAddress = tabPageAddress
+            fakeScreen.focusedPages = framePages
+            fakeScreen.elementsByDomIdentifier["pay"] = FakeKitScreen.webElement(
+                pageAddress: "about:blank", pagesAround: ["https://bank.example.com/accounts"]
+            )
+            for arguments in [["keys", "--app", Self.chrome, "return"], ["type", "--app", Self.chrome, "hello"],
+                              ["click", "--app", Self.chrome, "--dom-id", "pay"]] {
+                #expect(try await Self.perform(arguments, on: fakeScreen) == .failure(KitScreenActionExecutor.privateWebsiteRefusal),
+                        "\(arguments[0]) with the tab on \(tabPageAddress)")
+            }
+            #expect(fakeScreen.actions.isEmpty, "\(tabPageAddress)")
+        }
+    }
+
+    @Test func anElementInAFrameOfAPrivatePageIsRefusedByItsOwnPagesAlone() async throws {
+        let fakeScreen = FakeKitScreen()
+        fakeScreen.privateHosts = ["bank.example.com"]
+        // The tab's own page isn't private and the focus is in no page: only the element's own pages can refuse it.
+        fakeScreen.currentPageAddress = "https://news.example.com/"
+        fakeScreen.elementsByDomIdentifier["pay"] = FakeKitScreen.webElement(
+            pageAddress: "about:blank", pagesAround: ["https://bank.example.com/accounts"]
+        )
+        for step in ["click", "hover"] {
+            #expect(try await Self.perform([step, "--app", Self.chrome, "--dom-id", "pay"], on: fakeScreen)
+                == .failure(KitScreenActionExecutor.privateWebsiteRefusal), "\(step)")
+        }
+        #expect(fakeScreen.actions.isEmpty)
+    }
+
+    @Test func anElementThePageSearchFoundIsNeverPressedWhenItsWalkReadsNoPage() async throws {
+        // A parent that couldn't be read (an ancestor re-rendering, a read timing out) ends the walk below the page.
+        let cutOffButton = FakeAccessibilityNode("AXButton", in: FakeAccessibilityNode("AXGroup"))
+        #expect(FakeAccessibilityNode.pages(of: cutOffButton) == .none)
+        let elementPages = FakeAccessibilityNode.pages(of: cutOffButton).forAnElementFoundUnderAWebArea()
+        #expect(elementPages == KitPageChain(includesAPageThatCantBeTold: true))
+        // A walk that read the page keeps what it read.
+        let pageButton = FakeAccessibilityNode("AXButton", in: FakeAccessibilityNode("AXWebArea", addressValue: "https://news.example.com/"))
+        #expect(FakeAccessibilityNode.pages(of: pageButton).forAnElementFoundUnderAWebArea()
+            == KitPageChain(readableAddresses: ["https://news.example.com/"]))
+        // Made as the real controller makes a found element: web content, so the pointer and never AXPress; in a
+        // browser, a page that can't be told.
+        let fakeScreen = FakeKitScreen()
+        fakeScreen.elementsByDomIdentifier["save"] = KitFoundElement(
+            frame: CGRect(x: 0, y: 0, width: 60, height: 20), role: "AXButton",
+            isInsideWebContent: elementPages.isInsideWebContent, pages: elementPages,
+            isOnTopAtItsCentre: true, toggleState: nil, handle: nil
+        )
+        #expect(try await Self.perform(["click", "--app", Self.chrome, "--dom-id", "save"], on: fakeScreen)
+            == .failure(KitScreenActionExecutor.unknownPageRefusal(in: Self.chrome)))
+        #expect(fakeScreen.actions.isEmpty)
+        fakeScreen.browserBundleIdentifiers = []
+        #expect(try await Self.perform(["click", "--app", Self.chrome, "--dom-id", "save"], on: fakeScreen).ok)
+        #expect(fakeScreen.actions == ["pointer click at 30,10"])
+    }
+
+    @Test func keysAreRefusedWhenTheFocusIsInAnotherPageWhileTheTabsOwnPageIsPrivate() async throws {
+        let fakeScreen = FakeKitScreen()
+        fakeScreen.privateHosts = ["bank.example.com"]
+        fakeScreen.currentPageAddress = "https://bank.example.com/accounts"
+        fakeScreen.focusedPages = KitPageChain(readableAddresses: ["https://news.example.com/"])   // a side panel
+        for arguments in [["keys", "--app", Self.chrome, "return"], ["type", "--app", Self.chrome, "hello"]] {
+            #expect(try await Self.perform(arguments, on: fakeScreen) == .failure(KitScreenActionExecutor.privateWebsiteRefusal))
+        }
+        #expect(fakeScreen.actions.isEmpty)
+        // The focus in no page (the Chrome kit's folder picker open on chrome://extensions/): its keys and text go on.
+        let pickerOpen = FakeKitScreen()
+        pickerOpen.shownNamedElements = [.openPanel]
+        #expect(try await Self.perform(["keys", "--app", Self.chrome, "cmd+shift+g"], on: pickerOpen).ok)
+        #expect(try await Self.perform(["type", "--app", Self.chrome, "/tmp/x"], on: pickerOpen).ok)
+        #expect(pickerOpen.actions == ["keys cmd+shift+g", "type /tmp/x"])
+    }
+
+    @Test func aPageThatCantBeToldAroundAnElementOrTheFocusIsRefusedInABrowserOnly() async throws {
+        let fakeScreen = FakeKitScreen()
+        fakeScreen.currentPageAddress = "https://news.example.com/"
+        // The element's own page (a frame) has no address, inside a page that has one and isn't private.
+        fakeScreen.elementsByDomIdentifier["play"] = FakeKitScreen.webElement(pageAddress: nil, pagesAround: ["https://news.example.com/"])
+        let unknownPage = KitActResponse.failure(KitScreenActionExecutor.unknownPageRefusal(in: Self.chrome))
+        for arguments in [["click", "--app", Self.chrome, "--dom-id", "play"], ["hover", "--app", Self.chrome, "--dom-id", "play"],
+                          ["drag", "--app", Self.chrome, "--dom-id", "play", "--by", "40,0"]] {
+            #expect(try await Self.perform(arguments, on: fakeScreen) == unknownPage, "\(arguments[0])")
+        }
+        // The focus in a page that can't be told.
+        fakeScreen.focusedPages = KitPageChain(includesAPageThatCantBeTold: true)
+        #expect(try await Self.perform(["keys", "--app", Self.chrome, "return"], on: fakeScreen) == unknownPage)
+        #expect(fakeScreen.actions.isEmpty)
+        // An app that isn't a browser has no page to tell.
+        fakeScreen.browserBundleIdentifiers = []
+        #expect(try await Self.perform(["click", "--app", Self.chrome, "--dom-id", "play"], on: fakeScreen).ok)
+        #expect(try await Self.perform(["keys", "--app", Self.chrome, "return"], on: fakeScreen).ok)
+        #expect(fakeScreen.actions == ["pointer click at 120,210", "keys return"])
+    }
+
+    @Test func aDragByAnOffsetIsJudgedByWhatsAtItsDropPoint() async throws {
+        let fakeScreen = FakeKitScreen()
+        fakeScreen.privateHosts = ["bank.example.com"]
+        fakeScreen.elementsByDomIdentifier["slider"] = FakeKitScreen.webElement()
+        let dragBy40 = ["drag", "--app", Self.chrome, "--dom-id", "slider", "--by", "40,0"]
+        fakeScreen.pagesByScreenPoint["160,210"] = KitPageChain(readableAddresses: ["about:blank", "https://bank.example.com/accounts"])
+        #expect(try await Self.perform(dragBy40, on: fakeScreen) == .failure(KitScreenActionExecutor.privateWebsiteRefusal))
+        fakeScreen.pagesByScreenPoint["160,210"] = KitPageChain(includesAPageThatCantBeTold: true)
+        #expect(try await Self.perform(dragBy40, on: fakeScreen)
+            == .failure(KitScreenActionExecutor.unknownPageRefusal(in: Self.chrome)))
+        #expect(fakeScreen.actions.isEmpty)
+        // No page there (the window's edge, the browser's own controls): the drag goes on.
+        fakeScreen.pagesByScreenPoint = [:]
+        #expect(try await Self.perform(dragBy40, on: fakeScreen).ok)
+        #expect(fakeScreen.actions == ["drag 120,210 to 160,210"])
+    }
+
+    @Test func checkPageAddressReadsTheTabsOwnPageWhereverTheFocusIs() async throws {
+        let fakeScreen = FakeKitScreen()
+        fakeScreen.focusedPages = KitPageChain(readableAddresses: ["chrome-extension://sidepanel/panel.html"])
+        let response = try await Self.perform(
+            ["check", "page-address", "--app", Self.chrome, "--prefix", "chrome://extensions", "--timeout", "1"], on: fakeScreen
+        )
+        #expect(response.ok)
     }
 
     @Test func aStoppedOrTimedOutRunTakesNoFurtherStep() async throws {
@@ -253,6 +559,76 @@ struct KitScreenActionExecutorTests {
         )
         #expect(timedOutResponse == .failure("the command ran out of time."))
         #expect(fakeScreen.actions.isEmpty)
+    }
+
+    @Test func typingEndsAtTheNextCharacterWhenAHardLineStopsHolding() async throws {
+        let stopSignal = KitRunStopSignal()
+        var clockDate = Date(timeIntervalSince1970: 0)
+        let endedSession = Self.session()
+        let timedSession = KitActSession(
+            token: "token", commandReference: BuiltInKits.chromeLoadExtensionReference, deadline: Date(timeIntervalSince1970: 60),
+            stopSignal: KitRunStopSignal(), onProgress: { _ in }, currentDate: { clockDate }
+        )
+        let cases: [(reason: String, session: KitActSession, change: (FakeKitScreen) -> Void)] = [
+            ("stopped.", Self.session(stopSignal: stopSignal), { _ in stopSignal.stop() }),
+            ("the command ran out of time.", timedSession, { _ in clockDate = Date(timeIntervalSince1970: 61) }),
+            ("that kit command isn't running any more.", endedSession, { _ in endedSession.markEnded() }),
+            ("com.google.Chrome isn't in front any more.", Self.session(), { $0.frontmostBundleIdentifier = "com.apple.finder" }),
+            ("that's a password field: typing there is the user's step.", Self.session(), { $0.secureEventInputActive = true }),
+            ("the screen is locked or asleep.", Self.session(), { $0.screenUnavailable = true }),
+        ]
+        for (reason, session, change) in cases {
+            let fakeScreen = FakeKitScreen()
+            fakeScreen.afterEachTypedCharacter = { typedCount in if typedCount == 3 { change(fakeScreen) } }
+            #expect(try await Self.perform(["type", "--app", Self.chrome, "abcdefgh"], on: fakeScreen, in: session) == .failure(reason))
+            #expect(fakeScreen.actions == ["type abc"], "\(reason)")
+        }
+    }
+
+    @Test func aClickWaitingForThePageToSettleIsNotMadeOnceTheRunIsStoppedOrOver() async throws {
+        let waysTheRunEnds: [(KitActSession) -> Void] = [{ $0.stopSignal.stop() }, { $0.markEnded() }]
+        for endTheRun in waysTheRunEnds {
+            let fakeScreen = FakeKitScreen()
+            let session = Self.session()
+            fakeScreen.elementsByDomIdentifier["loadUnpacked"] = FakeKitScreen.webElement(onTop: false)
+            fakeScreen.duringPause = {
+                fakeScreen.elementsByDomIdentifier["loadUnpacked"] = FakeKitScreen.webElement(x: 300)
+                endTheRun(session)
+            }
+            #expect(try await !Self.perform(["click", "--app", Self.chrome, "--dom-id", "loadUnpacked"], on: fakeScreen, in: session).ok)
+            #expect(fakeScreen.actions == ["scroll"])
+        }
+    }
+
+    @Test func keysAreNotPressedOnceTheRunIsStoppedOrOverWhileTheFocusedFieldIsLookedUp() async throws {
+        let waysTheRunEnds: [(reason: String, endTheRun: (KitActSession) -> Void)] = [
+            ("stopped.", { $0.stopSignal.stop() }),
+            ("that kit command isn't running any more.", { $0.markEnded() }),
+        ]
+        for (reason, endTheRun) in waysTheRunEnds {
+            let fakeScreen = FakeKitScreen()
+            let session = Self.session()
+            fakeScreen.duringFocusedFieldLookup = { endTheRun(session) }
+            #expect(try await Self.perform(["keys", "--app", Self.chrome, "return"], on: fakeScreen, in: session) == .failure(reason))
+            #expect(fakeScreen.actions.isEmpty, "\(reason)")
+        }
+    }
+
+    @Test func keysAreNotPressedWhenAHardLineStopsHoldingWhileTheFocusedFieldIsLookedUp() async throws {
+        let changes: [(reason: String, change: (FakeKitScreen) -> Void)] = [
+            ("the screen is locked or asleep.", { $0.screenUnavailable = true }),
+            ("com.google.Chrome isn't in front any more.", { $0.frontmostBundleIdentifier = "com.apple.finder" }),
+            (KitScreenActionExecutor.privateWebsiteRefusal, { fakeScreen in
+                fakeScreen.currentPageAddress = "https://bank.example.com/accounts"
+                fakeScreen.privateHosts = ["bank.example.com"]
+            }),
+        ]
+        for (reason, change) in changes {
+            let fakeScreen = FakeKitScreen()
+            fakeScreen.duringFocusedFieldLookup = { change(fakeScreen) }
+            #expect(try await Self.perform(["keys", "--app", Self.chrome, "return"], on: fakeScreen) == .failure(reason))
+            #expect(fakeScreen.actions.isEmpty, "\(reason)")
+        }
     }
 
     @Test func anUnknownKeyComboIsReportedAsNotDone() async throws {
@@ -315,6 +691,7 @@ struct KitScreenActionExecutorTests {
         fakeScreen.connectedBundleIdentifiers = [Self.chrome]
         #expect(await executor.perform(request, in: session).ok)
         #expect(session.performedStepCount == 2)
+        #expect(session.performedActingStepCount == 0)
     }
 
     @Test func whetherTheExtensionMayRunPageCodeIsWaitedFor() async throws {
@@ -343,10 +720,16 @@ struct KitScreenActionExecutorTests {
 
     @Test func openAppBringsTheAppToTheFrontUnlessItsPrivate() async throws {
         let fakeScreen = FakeKitScreen()
-        let response = try await Self.perform(["open-app", "--app", "com.apple.iWork.Numbers"], on: fakeScreen)
+        let session = Self.session()
+        let response = try await Self.perform(["open-app", "--app", "com.apple.iWork.Numbers"], on: fakeScreen, in: session)
         #expect(response.ok)
         #expect(fakeScreen.actions == ["open app com.apple.iWork.Numbers"])
         #expect(fakeScreen.frontmostBundleIdentifier == "com.apple.iWork.Numbers")
+        // Not an acting step for a repair: it brings the app forward as it was, and a rewritten script gets it back anyway.
+        #expect(session.performedActingStepCount == 0)
+        // An address opened is one: a script rewritten from the steps after it would lose the address.
+        #expect(try await Self.perform(["open-url", "--app", Self.chrome, "https://mail.example.com/"], on: fakeScreen, in: session).ok)
+        #expect(session.performedActingStepCount == 1)
 
         let privateScreen = FakeKitScreen()
         privateScreen.blockedBundleIdentifiers = ["com.apple.MobileSMS"]
@@ -399,5 +782,51 @@ struct KitScreenActionExecutorTests {
         #expect(response.ok)
         #expect(fakeScreen.actions == ["pointer click at 420,148"])
         #expect(KitScreenActionExecutor.description(of: KitElementLocator(role: "AXButton", windowPoint: CGPoint(x: 120, y: 48))) == "the button at 120,48 in its window")
+    }
+
+    // MARK: The pages a step is on (the real controller's walk, on a made-up tree)
+
+    @Test func aNodesPagesAreEveryWebAreaAmongItsOwnParentsUpToTheWindow() throws {
+        let window = FakeAccessibilityNode("AXWindow", in: FakeAccessibilityNode("AXApplication"))
+        let bankAddress = try #require(URL(string: "https://bank.example.com/accounts"))
+        let bankPage = FakeAccessibilityNode("AXWebArea", addressValue: bankAddress, in: FakeAccessibilityNode("AXGroup", in: window))
+        let blankFrame = FakeAccessibilityNode("AXWebArea", addressValue: "about:blank", in: FakeAccessibilityNode("AXGroup", in: bankPage))
+        let framedButton = FakeAccessibilityNode("AXButton", in: FakeAccessibilityNode("AXGroup", in: blankFrame))
+        // A frame that isn't private is judged with the private page around it, never instead of it.
+        #expect(FakeAccessibilityNode.pages(of: framedButton)
+            == KitPageChain(readableAddresses: ["about:blank", "https://bank.example.com/accounts"]))
+        #expect(FakeAccessibilityNode.pages(of: bankPage) == KitPageChain(readableAddresses: ["https://bank.example.com/accounts"]))
+        // The browser's own controls and the Chrome kit's folder picker (a sheet on the window) are in no page.
+        let toolbarButton = FakeAccessibilityNode("AXButton", in: FakeAccessibilityNode("AXToolbar", in: window))
+        let goToFolderField = FakeAccessibilityNode("AXTextField", in: FakeAccessibilityNode("AXSheet", in: window))
+        #expect(FakeAccessibilityNode.pages(of: toolbarButton) == .none)
+        #expect(FakeAccessibilityNode.pages(of: goToFolderField) == .none)
+        #expect(!FakeAccessibilityNode.pages(of: goToFolderField).isInsideWebContent)
+        // A frame whose address can't be read is a page that can't be told, whatever the page around it reads.
+        let unreadableFrame = FakeAccessibilityNode("AXWebArea", addressValue: "", in: FakeAccessibilityNode("AXGroup", in: bankPage))
+        let unreadableFramesButton = FakeAccessibilityNode("AXButton", in: unreadableFrame)
+        #expect(FakeAccessibilityNode.pages(of: unreadableFramesButton)
+            == KitPageChain(readableAddresses: ["https://bank.example.com/accounts"], includesAPageThatCantBeTold: true))
+        // Up to the cap the walk reaches the top; past it, what's further up is web content whose page can't be told.
+        var deepNode = FakeAccessibilityNode("AXWebArea", addressValue: "https://news.example.com/")
+        for _ in 1..<AccessibilityElementMatching.maximumAncestorDepthForPages {
+            deepNode = FakeAccessibilityNode("AXGroup", in: deepNode)
+        }
+        #expect(FakeAccessibilityNode.pages(of: deepNode) == KitPageChain(readableAddresses: ["https://news.example.com/"]))
+        let tooDeepNode = FakeAccessibilityNode("AXGroup", in: deepNode)
+        #expect(FakeAccessibilityNode.pages(of: tooDeepNode) == KitPageChain(includesAPageThatCantBeTold: true))
+        #expect(FakeAccessibilityNode.pages(of: tooDeepNode).isInsideWebContent)
+    }
+
+    @Test func aPagesAddressIsToldOnlyWhenItReadsAsAnAddress() throws {
+        let pageURL = try #require(URL(string: "https://bank.example.com/accounts"))
+        #expect(AccessibilityElementMatching.readablePageAddress(fromAccessibilityValue: pageURL) == "https://bank.example.com/accounts")
+        #expect(AccessibilityElementMatching.readablePageAddress(fromAccessibilityValue: "chrome://extensions/") == "chrome://extensions/")
+        #expect(AccessibilityElementMatching.readablePageAddress(fromAccessibilityValue: "about:blank") == "about:blank")
+        let unreadableValues: [Any?] = [nil, "", "   ", "not an address", NSNumber(value: 1)]
+        for unreadableValue in unreadableValues {
+            #expect(AccessibilityElementMatching.readablePageAddress(fromAccessibilityValue: unreadableValue) == nil,
+                    "\(String(describing: unreadableValue))")
+        }
     }
 }

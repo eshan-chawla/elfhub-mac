@@ -140,9 +140,10 @@ nonisolated struct ElfPromptContext: Equatable, Sendable {
     /// The kits shared by every Elf, listed when the turn offers the `kit`
     /// tool (KitTool.swift's kitsSection).
     var kits: [Kit] = []
-    /// Whether the turn offers the kit tools (kit, save_command, save_as):
-    /// the section then says how kits are made, even before there are any.
-    var offersKitTools = false
+    /// Whether the turn offers a tool that saves kit commands (save_command,
+    /// save_screen_steps, fix_command): the section then says how kits are
+    /// made, even before there are any.
+    var offersKitSavingTools = false
     /// "Learn kit commands as Elfs work" (on by default): which way the
     /// kits section tells the Elf to save commands.
     var learnsKitCommandsAutomatically = true
@@ -200,7 +201,10 @@ nonisolated struct ElfPromptContext: Equatable, Sendable {
     }
 
     var profileSection: String? {
-        let trimmedProfile = Self.textWithoutTitle(Self.textWithoutTitle(profileText, title: "# user"), title: "# profile")
+        // The keeper's source comments only matter to the memory card, so every turn stops paying for them.
+        let trimmedProfile = MainElfMemoryEditor.textWithoutSourceComments(
+            Self.textWithoutTitle(Self.textWithoutTitle(profileText, title: "# user"), title: "# profile")
+        )
         // Only headings (a fresh user.md) means nothing is known yet.
         let hasNotes = trimmedProfile.split(separator: "\n").contains { line in
             let trimmedLine = line.trimmingCharacters(in: .whitespaces)

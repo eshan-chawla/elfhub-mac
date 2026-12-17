@@ -222,7 +222,6 @@ struct ScreenAgentTests {
         #expect(requestBudget.stepsUsed == 2)
         #expect(runResult.report.stepsLeftForRequest == 13)
         #expect(runResult.didTryToAct)
-        #expect(runResult.performedStepApplicationBundleIdentifiers.count == 2)
     }
 
     @Test func pageReadsAndWaitsFitInTheSubtasksModelRounds() async throws {
@@ -529,6 +528,35 @@ struct ScreenAgentTests {
         #expect(runResult.report.status == .partlyDone)
         #expect(runResult.report.update == "clicked it " + ScreenAgentRunner.stepSentWithTheReportFailedNote)
         #expect(provider.receivedRequests.count == 1)
+    }
+
+    @Test func aModelFailureAfterAStepCutShortStillNamesThatStep() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([clickCall("click", x: 100)]),
+        ])
+        let modelError = URLError(.networkConnectionLost)
+        let (performedSteps, performedStepContinuation) = AsyncStream<Void>.makeStream()
+        provider.announcesComputerCallsWhileStreaming = true
+        provider.afterAnnouncingCalls = { _ in
+            for await _ in performedSteps { break }
+            throw modelError
+        }
+        let screen = FakeComputerUseScreen()
+        screen.performThrough = { _, _, _ in
+            performedStepContinuation.yield()
+            performedStepContinuation.finish()
+            return ComputerUseStepPerformance(
+                outcome: .stoppedWhileFiring, receipt: nil, approvalWaitSeconds: 0, askedForApproval: false
+            )
+        }
+
+        let runResult = try await runSubtask(provider: provider, screen: screen, toolContext: toolContext)
+
+        #expect(runResult.report.ending == .modelFailed(reason: modelError.localizedDescription))
+        #expect(runResult.report.stepStoppedWhileFiring == "click here")
+        #expect(runResult.report.textForElf.contains("may have happened"))
     }
 
     @Test func aFailureTheAgentSawBeforeReportingDoesNotCountAgainstIt() async throws {

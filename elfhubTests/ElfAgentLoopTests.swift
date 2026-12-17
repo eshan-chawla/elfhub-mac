@@ -196,6 +196,9 @@ struct ElfAgentLoopTests {
         provider: ScriptedLanguageModelProvider,
         toolContext: ElfToolContext,
         maximumRounds: Int = 3,
+        endsRunOnRepeatedToolFailure: Bool = true,
+        textOnlyRoundNudge: String? = nil,
+        onReplyTextDelta: @escaping @MainActor @Sendable (String) -> Void = { _ in },
         onModelRoundEnded: @escaping @MainActor (_ calledToolNames: [String]) -> Void = { _ in }
     ) async throws -> ElfAgentLoopResult {
         let initialRequest = LanguageModelRequest(
@@ -211,7 +214,9 @@ struct ElfAgentLoopTests {
             toolContext: toolContext,
             guidanceToolNames: GuidanceToolDefinitions.toolNames,
             maximumRounds: maximumRounds,
-            onReplyTextDelta: { _ in },
+            textOnlyRoundNudge: textOnlyRoundNudge,
+            endsRunOnRepeatedToolFailure: endsRunOnRepeatedToolFailure,
+            onReplyTextDelta: onReplyTextDelta,
             onModelRoundEnded: onModelRoundEnded
         )
     }
@@ -252,13 +257,13 @@ struct ElfAgentLoopTests {
         defer { try? FileManager.default.removeItem(at: home.directory) }
         let provider = ScriptedLanguageModelProvider(scriptedResponses: [
             ScriptedLanguageModelProvider.toolCalls(
-                [ScriptedLanguageModelProvider.toolCall("write_file", ["path": "user.md", "content": "# user\n\n- metric"])],
+                [ScriptedLanguageModelProvider.toolCall("write_file", ["path": "files/units.md", "content": "# units\n\n- metric"])],
                 text: "noted, metric from now on."
             ),
         ])
         let loopResult = try await runLoop(provider: provider, toolContext: toolContext)
         #expect(loopResult.roundsUsed == 1)
-        #expect(loopResult.toolOutcomes.flatMap(\.fileChanges).map(\.path) == ["user.md"])
+        #expect(loopResult.toolOutcomes.flatMap(\.fileChanges).map(\.path) == ["files/units.md"])
     }
 
     @Test func roundCapForcesAnAnswer() async throws {
@@ -560,6 +565,335 @@ struct ElfAgentLoopTests {
         #expect(reason.hasPrefix("read_file failed \(ElfToolFailureStreak.maximumConsecutiveFailures) times in a row: "))
         #expect(thrownError?.errorDescription == reason)
         #expect(provider.receivedRequests.count == ElfToolFailureStreak.maximumConsecutiveFailures)
+    }
+
+    private func missingFileRead() -> LanguageModelToolCall {
+        ScriptedLanguageModelProvider.toolCall("read_file", ["path": "files/no-such-file.md"])
+    }
+
+    private func textBlocks(of message: LanguageModelMessage) -> [String] {
+        message.content.compactMap { block -> String? in
+            if case let .text(text) = block { return text }
+            return nil
+        }
+    }
+
+    @Test func aForegroundTurnWhoseToolFailedThreeRoundsInARowAnswersInsteadOfFailing() async throws {
+        let turnEffectLedger = ElfTurnEffectLedger()
+        let (toolContext, home) = try makeToolContext(turnEffectLedger: turnEffectLedger)
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let thirdRoundRead = missingFileRead()
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            // The first round also saves a file, which the turn keeps.
+            ScriptedLanguageModelProvider.toolCalls([
+                ScriptedLanguageModelProvider.toolCall("write_file", ["path": "files/units.md", "content": "# units\n\n- metric"]),
+                missingFileRead(),
+            ]),
+            ScriptedLanguageModelProvider.toolCalls([missingFileRead()]),
+            ScriptedLanguageModelProvider.toolCalls([thirdRoundRead]),
+            ScriptedLanguageModelProvider.reply("i couldn't find that file, but metric is saved."),
+            ScriptedLanguageModelProvider.reply("never asked"),
+        ])
+
+        let loopResult = try await runLoop(provider: provider, toolContext: toolContext, maximumRounds: 25, endsRunOnRepeatedToolFailure: false)
+
+        #expect(loopResult.replyText == "i couldn't find that file, but metric is saved.")
+        let requests = provider.receivedRequests
+        #expect(requests.count == ElfToolFailureStreak.maximumConsecutiveFailures + 1)
+        // The fourth request answers the third round's failed read as usual,
+        // and its last instruction is the note.
+        let fourthRequestLastMessage = try #require(requests.last?.messages.last)
+        #expect(fourthRequestLastMessage.role == .user)
+        let thirdRoundReadWasAnswered = fourthRequestLastMessage.content.contains { block in
+            if case let .toolResult(toolCallIdentifier, toolName, _) = block {
+                return toolCallIdentifier == thirdRoundRead.toolCallIdentifier && toolName == "read_file"
+            }
+            return false
+        }
+        #expect(thirdRoundReadWasAnswered)
+        guard case let .text(lastInstruction)? = fourthRequestLastMessage.content.last else {
+            Issue.record("expected the note as the fourth request's last block, got \(describe(fourthRequestLastMessage))")
+            return
+        }
+        #expect(lastInstruction == "this tool failed three times; answer the user now with what you have")
+        #expect(lastInstruction == ElfAgentLoop.repeatedToolFailureInstruction)
+        #expect(!textBlocks(of: fourthRequestLastMessage).contains(ElfAgentLoop.answerNowInstruction))
+        // Nothing sent before is changed: every message of each request is
+        // still there, as it was, in the next one (Claude 5 models reject
+        // edited history), and only the fourth request carries the note.
+        for (earlierRequest, laterRequest) in zip(requests, requests.dropFirst()) {
+            #expect(laterRequest.messages.count > earlierRequest.messages.count)
+            for (messageIndex, earlierMessage) in earlierRequest.messages.enumerated() {
+                #expect(describe(laterRequest.messages[messageIndex]) == describe(earlierMessage))
+            }
+        }
+        let anEarlierRequestCarriedTheNote = requests.dropLast().contains { request in
+            request.messages.contains { message in textBlocks(of: message).contains(ElfAgentLoop.repeatedToolFailureInstruction) }
+        }
+        #expect(!anEarlierRequestCarriedTheNote)
+        #expect(Set(requests.map(\.systemPrompt)).count == 1)
+        // The turn's file change stands, for its history footnote and Undo.
+        #expect(loopResult.toolOutcomes.flatMap(\.fileChanges).map(\.path) == ["files/units.md"])
+        #expect(turnEffectLedger.recordedFileChanges.map(\.path) == ["files/units.md"])
+        #expect(ElfChangeLog(home: home).entries().count == 1)
+    }
+
+    @Test func theAnswerRoundAfterAToolFailedThreeRoundsInARowIsTheRunsLast() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([missingFileRead()]),
+            ScriptedLanguageModelProvider.toolCalls([missingFileRead()]),
+            ScriptedLanguageModelProvider.toolCalls([missingFileRead()]),
+            // Told to answer, it tries once more anyway: the run still ends here.
+            ScriptedLanguageModelProvider.toolCalls([missingFileRead()], text: "i couldn't find it."),
+            ScriptedLanguageModelProvider.reply("never asked"),
+        ])
+
+        let loopResult = try await runLoop(provider: provider, toolContext: toolContext, maximumRounds: 25, endsRunOnRepeatedToolFailure: false)
+
+        #expect(loopResult.replyText == "i couldn't find it.")
+        #expect(loopResult.roundsUsed == ElfToolFailureStreak.maximumConsecutiveFailures + 1)
+        #expect(provider.receivedRequests.count == ElfToolFailureStreak.maximumConsecutiveFailures + 1)
+    }
+
+    @Test func theAnswerRoundAfterAToolKeptFailingCanBeTheRoundCap() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([missingFileRead()]),
+            ScriptedLanguageModelProvider.toolCalls([missingFileRead()]),
+            ScriptedLanguageModelProvider.toolCalls([missingFileRead()]),
+            ScriptedLanguageModelProvider.reply("i couldn't find it."),
+            ScriptedLanguageModelProvider.reply("never asked"),
+        ])
+
+        // The streak trips on round 3; round 4, the answer round, is also the cap.
+        let loopResult = try await runLoop(provider: provider, toolContext: toolContext, maximumRounds: 4, endsRunOnRepeatedToolFailure: false)
+
+        #expect(loopResult.replyText == "i couldn't find it.")
+        #expect(loopResult.roundsUsed == 4)
+        #expect(provider.receivedRequests.count == 4)
+        let lastRequestLastMessage = try #require(provider.receivedRequests.last?.messages.last)
+        guard case let .text(lastInstruction)? = lastRequestLastMessage.content.last else {
+            Issue.record("expected the note as the last request's last block, got \(describe(lastRequestLastMessage))")
+            return
+        }
+        #expect(lastInstruction == ElfAgentLoop.repeatedToolFailureInstruction)
+        #expect(!textBlocks(of: lastRequestLastMessage).contains(ElfAgentLoop.answerNowInstruction))
+    }
+
+    @Test func anAnswerRoundAfterAToolKeptFailingThatSaysNothingSaysTheToolKeptFailing() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([missingFileRead()]),
+            ScriptedLanguageModelProvider.toolCalls([missingFileRead()]),
+            ScriptedLanguageModelProvider.toolCalls([missingFileRead()]),
+            // Told to answer, it only tries the tool again, without a word.
+            ScriptedLanguageModelProvider.toolCalls([missingFileRead()]),
+            ScriptedLanguageModelProvider.reply("never asked"),
+        ])
+        var streamedReplyText = ""
+
+        let loopResult = try await runLoop(
+            provider: provider,
+            toolContext: toolContext,
+            maximumRounds: 25,
+            endsRunOnRepeatedToolFailure: false,
+            onReplyTextDelta: { replyTextDelta in streamedReplyText += replyTextDelta }
+        )
+
+        // What the user sees and hears, and what the history keeps.
+        #expect(loopResult.replyText == "A tool kept failing, so I couldn't finish that.")
+        #expect(loopResult.replyText == ElfAgentLoop.repeatedToolFailureFallbackReply)
+        #expect(streamedReplyText == ElfAgentLoop.repeatedToolFailureFallbackReply)
+        #expect(loopResult.roundsUsed == ElfToolFailureStreak.maximumConsecutiveFailures + 1)
+    }
+
+    @Test func aSilentAnswerRoundAfterEarlierWordsAddsTheToolFailureSentenceAfterThem() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([missingFileRead()], text: "let me look."),
+            ScriptedLanguageModelProvider.toolCalls([missingFileRead()]),
+            ScriptedLanguageModelProvider.toolCalls([missingFileRead()]),
+            ScriptedLanguageModelProvider.toolCalls([missingFileRead()]),
+            ScriptedLanguageModelProvider.reply("never asked"),
+        ])
+        var streamedReplyText = ""
+
+        let loopResult = try await runLoop(
+            provider: provider,
+            toolContext: toolContext,
+            maximumRounds: 25,
+            endsRunOnRepeatedToolFailure: false,
+            onReplyTextDelta: { replyTextDelta in streamedReplyText += replyTextDelta }
+        )
+
+        #expect(loopResult.replyText == "let me look. A tool kept failing, so I couldn't finish that.")
+        #expect(streamedReplyText == loopResult.replyText)
+    }
+
+    @Test func aRunThatReachesItsRoundCapWithoutAWordGetsNoToolFailureSentence() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let listCall = { ScriptedLanguageModelProvider.toolCall("list_files", [:]) }
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([listCall()]),
+            ScriptedLanguageModelProvider.toolCalls([listCall()]),
+        ])
+
+        let loopResult = try await runLoop(provider: provider, toolContext: toolContext, maximumRounds: 2, endsRunOnRepeatedToolFailure: false)
+
+        #expect(loopResult.replyText.isEmpty)
+    }
+
+    @Test func aWorkerRoundThatSaidNothingIsNotSentBackBeforeItsReminder() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let keepWorkingReminder = "finish the task, ask the user, or keep working."
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.reply(""),
+            ScriptedLanguageModelProvider.reply("still working on it."),
+            ScriptedLanguageModelProvider.reply("never asked"),
+        ])
+
+        let loopResult = try await runLoop(provider: provider, toolContext: toolContext, maximumRounds: 2, textOnlyRoundNudge: keepWorkingReminder)
+
+        #expect(loopResult.replyText == "still working on it.")
+        let requests = provider.receivedRequests
+        #expect(requests.count == 2)
+        // The empty round left no assistant message: the reminder follows
+        // the question (Claude reads two user messages in a row as one turn).
+        let secondRequestMessages = try #require(requests.last?.messages)
+        #expect(secondRequestMessages.map(\.role) == [.user, .user])
+        #expect(secondRequestMessages.last.map(textBlocks(of:))?.first == keepWorkingReminder)
+        let anyRequestHasAnEmptyAssistantMessage = requests.contains { request in
+            request.messages.contains { message in
+                message.role == .assistant && message.content.allSatisfy { block in
+                    if case let .text(text) = block { return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+                    return false
+                }
+            }
+        }
+        #expect(!anyRequestHasAnEmptyAssistantMessage)
+        assertEachRequestOnlyGrows(requests)
+    }
+
+    @Test func aWorkerRoundWithOnlyItsOwnSearchIsSentBackBeforeItsReminder() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let keepWorkingReminder = "finish the task, ask the user, or keep working."
+        // Claude searched on its own servers and ended without a word.
+        let searchBlocks: [LanguageModelContentBlock] = [
+            .anthropicRawBlock(#"{"type":"server_tool_use","id":"srvtoolu_1","name":"web_search","input":{"query":"metric units"}}"#),
+            .anthropicRawBlock(#"{"type":"web_search_tool_result","tool_use_id":"srvtoolu_1","content":[]}"#),
+            .anthropicRawBlock(#"{"type":"text","text":""}"#),
+        ]
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            LanguageModelResponse(text: "", toolCalls: [], assistantContent: searchBlocks, duration: 0, stopReason: .endOfTurn),
+            ScriptedLanguageModelProvider.reply("still working on it."),
+        ])
+
+        _ = try await runLoop(provider: provider, toolContext: toolContext, maximumRounds: 2, textOnlyRoundNudge: keepWorkingReminder)
+
+        let secondRequestMessages = try #require(provider.receivedRequests.last?.messages)
+        try #require(secondRequestMessages.map(\.role) == [.user, .assistant, .user])
+        #expect(describe(secondRequestMessages[1]) == describe(LanguageModelMessage(role: .assistant, content: searchBlocks)))
+        #expect(textBlocks(of: secondRequestMessages[2]).first == keepWorkingReminder)
+    }
+
+    @Test func anEmptyTextBlockBesideAToolCallLeavesEachClaudeRequestAPrefixOfTheNext() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let firstListCall = ScriptedLanguageModelProvider.toolCall("list_files", [:])
+        let secondListCall = ScriptedLanguageModelProvider.toolCall("list_files", [:])
+        func claudeRoundCallingTool(_ toolCall: LanguageModelToolCall) -> LanguageModelResponse {
+            // As Claude streams it: an empty text block, then the call.
+            LanguageModelResponse(
+                text: "",
+                toolCalls: [toolCall],
+                assistantContent: [
+                    .anthropicRawBlock(#"{"type":"text","text":""}"#),
+                    .anthropicRawBlock(#"{"type":"tool_use","id":"\#(toolCall.toolCallIdentifier)","name":"list_files","input":{}}"#),
+                ],
+                duration: 0,
+                stopReason: .toolUse
+            )
+        }
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            claudeRoundCallingTool(firstListCall),
+            claudeRoundCallingTool(secondListCall),
+            ScriptedLanguageModelProvider.reply("you have no files yet."),
+        ])
+
+        _ = try await runLoop(provider: provider, toolContext: toolContext, maximumRounds: 4)
+
+        let requests = provider.receivedRequests
+        #expect(requests.count == 3)
+        func claudeMessagesJSONData(_ request: LanguageModelRequest) throws -> [Data] {
+            let messagesJSON = try #require(ClaudeAPI.buildRequestBody(model: "claude-opus-5-5", request: request)["messages"] as? [[String: Any]])
+            return try messagesJSON.map { messageJSON in try JSONSerialization.data(withJSONObject: messageJSON, options: [.sortedKeys]) }
+        }
+        let secondRequestMessages = try claudeMessagesJSONData(requests[1])
+        let thirdRequestMessages = try claudeMessagesJSONData(requests[2])
+        // Every message the second request sent is sent again, byte for
+        // byte, at the same place (Claude 5 models reject changed history).
+        #expect(thirdRequestMessages.count > secondRequestMessages.count)
+        #expect(Array(thirdRequestMessages.prefix(secondRequestMessages.count)) == secondRequestMessages)
+        // The empty text block never reaches Claude.
+        let firstAssistantMessage = try #require(ClaudeAPI.buildRequestBody(model: "claude-opus-5-5", request: requests[1])["messages"] as? [[String: Any]])[1]
+        let firstAssistantContent = try #require(firstAssistantMessage["content"] as? [[String: Any]])
+        #expect(firstAssistantContent.map { $0["type"] as? String } == ["tool_use"])
+    }
+
+    @Test func aServerPausedTurnThatCameBackEmptyIsNotSentBackAsAnEmptyMessage() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            LanguageModelResponse(text: "", toolCalls: [], assistantContent: [], duration: 0, stopReason: .pausedByServer),
+            ScriptedLanguageModelProvider.reply("found it."),
+        ])
+
+        let loopResult = try await runLoop(provider: provider, toolContext: toolContext)
+
+        #expect(loopResult.replyText == "found it.")
+        let requests = provider.receivedRequests
+        #expect(requests.count == 2)
+        let anyRequestHasAMessageWithoutContent = requests.contains { request in
+            request.messages.contains { message in message.content.isEmpty }
+        }
+        #expect(!anyRequestHasAMessageWithoutContent)
+    }
+
+    /// There's no seam to run a whole turn through the pipeline with a
+    /// scripted model (it builds its provider from the Keychain's key), so
+    /// its call is pinned here: only the foreground turn answers after a
+    /// tool kept failing; tasks, schedules and the screen agent still stop.
+    @Test func onlyTheForegroundTurnAsksTheLoopToAnswerAfterAToolKeptFailing() throws {
+        let sourceFolderURL = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("elfhub", isDirectory: true)
+        let sourceFileNames = try FileManager.default.contentsOfDirectory(atPath: sourceFolderURL.path)
+            .filter { $0.hasSuffix(".swift") }
+        #expect(sourceFileNames.contains("CompanionTurnPipeline.swift"))
+        var sourceFileNamesThatAnswerAfterRepeatedToolFailure: [String] = []
+        for sourceFileName in sourceFileNames {
+            let sourceText = try String(contentsOf: sourceFolderURL.appendingPathComponent(sourceFileName), encoding: .utf8)
+            if sourceText.contains("endsRunOnRepeatedToolFailure: false") {
+                sourceFileNamesThatAnswerAfterRepeatedToolFailure.append(sourceFileName)
+            }
+        }
+        #expect(sourceFileNamesThatAnswerAfterRepeatedToolFailure == ["CompanionTurnPipeline.swift"])
+
+        let pipelineSourceText = try String(contentsOf: sourceFolderURL.appendingPathComponent("CompanionTurnPipeline.swift"), encoding: .utf8)
+        let agentLoopCallParts = pipelineSourceText.components(separatedBy: "ElfAgentLoop.run(")
+        // One call, for the main Elf and a side Elf called by name alike.
+        #expect(agentLoopCallParts.count == 2)
+        let agentLoopCallArguments = try #require(agentLoopCallParts.last?.components(separatedBy: "onModelRoundEnded:").first)
+        #expect(agentLoopCallArguments.contains("endsRunOnRepeatedToolFailure: false"))
     }
 
     @Test func aToolThatEndsTheRunStopsTheLoop() async throws {

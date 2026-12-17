@@ -572,4 +572,26 @@ struct ElfTaskSchedulerTests {
         await scheduler.waitUntilIdle()
         #expect(lastRequestUserText(provider).contains("Your last run stopped unexpectedly after: ran linkedin/send. Check whether that happened before doing it again."))
     }
+
+    @Test func aTaskParkedAtLaunchTellsTheUser() async throws {
+        let (scheduler, provider, elfManager, cleanUp) = try makeScheduler(scriptedResponses: [])
+        defer { cleanUp() }
+        let juniperHome = try #require(elfManager.elf(withIdentifier: "juniper")).home
+        let juniperStore = ElfTaskStore(home: juniperHome)
+        var interruptedTwiceTask = ElfTask(elfIdentifier: "juniper", instruction: "crash the app")
+        try interruptedTwiceTask.move(to: .running)
+        try juniperStore.save(interruptedTwiceTask)
+        let taskJournal = ElfTaskJournal(store: juniperStore, taskIdentifier: interruptedTwiceTask.id)
+        try taskJournal.append(.runStarted(runNumber: 1))
+        try taskJournal.append(.runEnded(reason: .interrupted))
+        try taskJournal.append(.runStarted(runNumber: 2))
+
+        var tasksThatNeedInput: [ElfTask] = []
+        scheduler.onTaskNeedsInput = { tasksThatNeedInput.append($0) }
+        scheduler.loadTasksAndResumeInterruptedOnes()
+        await scheduler.waitUntilIdle()
+
+        #expect(tasksThatNeedInput.map(\.id) == [interruptedTwiceTask.id])
+        #expect(provider.receivedRequests.isEmpty)
+    }
 }

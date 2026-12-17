@@ -122,4 +122,47 @@ struct DictationTranscriptCleanerTests {
         )
         #expect(checkedResult == .failure(.answeredInsteadOfCleaning))
     }
+
+    @Test func aQuestionAnsweredInsteadOfCleanedIsRefused() {
+        // Six words: under the length rule's limits, so only the question-word rule catches it.
+        #expect(DictationTranscriptCleaner.checkedCleanText(
+            modelAnswer: "The capital of France is Paris.", stopReason: .endOfTurn, rawTranscript: "what's the capital of france"
+        ) == .failure(.answeredInsteadOfCleaning))
+    }
+
+    @Test func aLongAnswerThatTheLengthRuleLetsThroughIsRefusedForItsNewWords() {
+        // 13 words but under 1.5 times the transcript's length, and the transcript is not a question.
+        #expect(DictationTranscriptCleaner.checkedCleanText(
+            modelAnswer: "Yesterday's meeting covered budget planning, hiring targets, product launches and quarterly revenue goals.",
+            stopReason: .endOfTurn,
+            rawTranscript: "please summarize the meeting notes from yesterday afternoon for the whole team"
+        ) == .failure(.answeredInsteadOfCleaning))
+    }
+
+    @Test func aQuestionRewrittenToStartWithAnotherWordIsRefusedEvenWhenEveryWordWasSaid() {
+        // Every word was said, so only the question-word rule catches it.
+        #expect(DictationTranscriptCleaner.checkedCleanText(
+            modelAnswer: "The report is ready to send today.", stopReason: .endOfTurn, rawTranscript: "is the report ready to send today"
+        ) == .failure(.answeredInsteadOfCleaning))
+    }
+
+    @Test func aCleanupWithManyWordsThatWereNotSaidIsRefusedOnlyFromFourWords() {
+        // Three words of three letters or more, two of them new: too few to judge.
+        #expect(DictationTranscriptCleaner.checkedCleanText(
+            modelAnswer: "Send that file.", stopReason: .endOfTurn, rawTranscript: "send the report"
+        ) == .success("Send that file."))
+        // Four such words, two of them new (50%): refused.
+        #expect(DictationTranscriptCleaner.checkedCleanText(
+            modelAnswer: "Send that file now.", stopReason: .endOfTurn, rawTranscript: "send the report now"
+        ) == .failure(.answeredInsteadOfCleaning))
+    }
+
+    @Test func aCleanupOfFillerAndContractionsIsStillUsed() {
+        #expect(DictationTranscriptCleaner.checkedCleanText(
+            modelAnswer: "So I was going to go tomorrow.", stopReason: .endOfTurn, rawTranscript: "um so i was gonna go tomorrow"
+        ) == .success("So I was going to go tomorrow."))
+        #expect(DictationTranscriptCleaner.checkedCleanText(
+            modelAnswer: "What's the capital?", stopReason: .endOfTurn, rawTranscript: "what's the capital"
+        ) == .success("What's the capital?"))
+    }
 }

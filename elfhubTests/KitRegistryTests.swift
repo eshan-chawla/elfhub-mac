@@ -47,6 +47,8 @@ private final class FakeRegistryDownloader: KitRegistryDownloading, @unchecked S
 @MainActor
 struct KitRegistryTests {
     private static let registryLocation = KitRegistryLocation(baseURL: URL(string: "https://registry.example/elfhub-kits/main/")!)
+    /// An update's earlier folder is removed, never put in the user's Trash.
+    private static let removeInsteadOfTrashing: (URL) throws -> Void = { itemURL in try FileManager.default.removeItem(at: itemURL) }
 
     private struct Workspace {
         let library: KitLibrary
@@ -232,7 +234,8 @@ struct KitRegistryTests {
 
         let verifiedPackage = try await registryClient.downloadVerifiedPackage(for: registryEntry)
         let installResult = try KitOfficialInstaller.install(
-            verifiedPackage, library: workspace.library, stagingDirectory: workspace.stagingDirectory, currentDate: Date(timeIntervalSince1970: 1_000.6)
+            verifiedPackage, library: workspace.library, stagingDirectory: workspace.stagingDirectory, currentDate: Date(timeIntervalSince1970: 1_000.6),
+            trashItem: Self.removeInsteadOfTrashing
         )
         #expect(installResult == KitOfficialInstallResult(installedSlug: "linkedin", keptUserChanges: [], leftOutAsSimilar: []))
         let installedKit = try #require(workspace.library.readKit(slug: "linkedin"))
@@ -311,7 +314,8 @@ struct KitRegistryTests {
                     validatedPackage: verifiedPackage.validatedPackage
                 ),
                 library: workspace.library,
-                stagingDirectory: workspace.stagingDirectory
+                stagingDirectory: workspace.stagingDirectory,
+                trashItem: Self.removeInsteadOfTrashing
             )
         }
 
@@ -324,7 +328,9 @@ struct KitRegistryTests {
         let downloader = FakeRegistryDownloader()
         let registryEntry = try Self.publishLinkedIn(version: "1.2", workspace: workspace, downloader: downloader)
         let verifiedPackage = try await Self.client(downloader: downloader).downloadVerifiedPackage(for: registryEntry)
-        try KitOfficialInstaller.install(verifiedPackage, library: workspace.library, stagingDirectory: workspace.stagingDirectory)
+        try KitOfficialInstaller.install(
+            verifiedPackage, library: workspace.library, stagingDirectory: workspace.stagingDirectory, trashItem: Self.removeInsteadOfTrashing
+        )
 
         // Run counts and checks don't count as changes.
         workspace.library.recordRun(of: try #require(KitCommandReference("linkedin/count-invitations")), succeeded: true)
@@ -347,7 +353,8 @@ struct KitRegistryTests {
         let registryClient = Self.client(downloader: downloader)
         let firstEntry = try Self.publishLinkedIn(version: "1.9", workspace: workspace, downloader: downloader)
         try KitOfficialInstaller.install(
-            try await registryClient.downloadVerifiedPackage(for: firstEntry), library: workspace.library, stagingDirectory: workspace.stagingDirectory
+            try await registryClient.downloadVerifiedPackage(for: firstEntry), library: workspace.library, stagingDirectory: workspace.stagingDirectory,
+            trashItem: Self.removeInsteadOfTrashing
         )
         let commandReference = try #require(KitCommandReference("linkedin/count-invitations"))
         workspace.library.recordRun(of: commandReference, succeeded: true)
@@ -359,7 +366,8 @@ struct KitRegistryTests {
         #expect(KitOfficialInstaller.status(of: refreshedEntry, library: workspace.library) == .updateAvailable(localSlug: "linkedin", addedVersion: "1.9"))
 
         let updatedSlug = try KitOfficialInstaller.install(
-            try await registryClient.downloadVerifiedPackage(for: refreshedEntry), library: workspace.library, stagingDirectory: workspace.stagingDirectory
+            try await registryClient.downloadVerifiedPackage(for: refreshedEntry), library: workspace.library, stagingDirectory: workspace.stagingDirectory,
+            trashItem: Self.removeInsteadOfTrashing
         ).installedSlug
         #expect(updatedSlug == "linkedin")
         #expect(workspace.library.readKits().map(\.slug) == ["linkedin"])
@@ -377,6 +385,195 @@ struct KitRegistryTests {
         #expect(((try? FileManager.default.contentsOfDirectory(atPath: workspace.stagingDirectory.path)) ?? []).isEmpty)
     }
 
+    @Test func anUpdateKeepsTheUsersHiddenFilesAndWhatItCantRead() async throws {
+        let workspace = Self.makeWorkspace()
+        defer { try? FileManager.default.removeItem(at: workspace.rootURL) }
+        let downloader = FakeRegistryDownloader()
+        let registryClient = Self.client(downloader: downloader)
+        let firstEntry = try Self.publishLinkedIn(version: "1.9", workspace: workspace, downloader: downloader)
+        try KitOfficialInstaller.install(
+            try await registryClient.downloadVerifiedPackage(for: firstEntry), library: workspace.library, stagingDirectory: workspace.stagingDirectory,
+            trashItem: Self.removeInsteadOfTrashing
+        )
+        let kitFolderURL = workspace.library.directory.appendingPathComponent("linkedin", isDirectory: true)
+        try "TOKEN=1\n".write(to: kitFolderURL.appendingPathComponent(".env"), atomically: true, encoding: .utf8)
+        try FileManager.default.createDirectory(at: kitFolderURL.appendingPathComponent(".git"), withIntermediateDirectories: true)
+        try "[core]\n".write(to: kitFolderURL.appendingPathComponent(".git/config"), atomically: true, encoding: .utf8)
+        try FileManager.default.createSymbolicLink(atPath: kitFolderURL.appendingPathComponent("shortcut").path, withDestinationPath: "README.md")
+        workspace.library.recordElfChange("a note", forKitSlug: "linkedin")
+        // Finder's file in a command's folder is elfhub's own: it doesn't make the command the user's.
+        try Data("finder".utf8).write(to: kitFolderURL.appendingPathComponent("commands/count-invitations/.DS_Store"))
+        // A file too large to read (sparse: its size is set, no bytes are written).
+        let largeFileURL = kitFolderURL.appendingPathComponent("recording.mov")
+        #expect(FileManager.default.createFile(atPath: largeFileURL.path, contents: nil))
+        let largeFileHandle = try FileHandle(forWritingTo: largeFileURL)
+        try largeFileHandle.truncate(atOffset: UInt64(KitLibrary.maximumCheckedFileBytes) + 1)
+        try largeFileHandle.close()
+
+        var trashedFolderNames: [String] = []
+        let secondEntry = try Self.publishLinkedIn(version: "1.10", readmeText: "newer notes\n", workspace: workspace, downloader: downloader)
+        let installResult = try KitOfficialInstaller.install(
+            try await registryClient.downloadVerifiedPackage(for: secondEntry), library: workspace.library,
+            stagingDirectory: workspace.stagingDirectory,
+            trashItem: { itemURL in
+                trashedFolderNames.append(itemURL.lastPathComponent)
+                try FileManager.default.removeItem(at: itemURL)
+            }
+        )
+        #expect(try String(contentsOf: kitFolderURL.appendingPathComponent(".env"), encoding: .utf8) == "TOKEN=1\n")
+        #expect(try String(contentsOf: kitFolderURL.appendingPathComponent(".git/config"), encoding: .utf8) == "[core]\n")
+        #expect(try FileManager.default.destinationOfSymbolicLink(atPath: kitFolderURL.appendingPathComponent("shortcut").path) == "README.md")
+        #expect(workspace.library.elfChanges(forKitSlug: "linkedin").map(\.summary) == ["a note"])
+        #expect(try String(contentsOf: kitFolderURL.appendingPathComponent("README.md"), encoding: .utf8) == "newer notes\n")
+        #expect(workspace.library.readOfficialRecord(forKitSlug: "linkedin")?.version == "1.10")
+        #expect(installResult.keptUserChanges.isEmpty)
+        #expect(FileManager.default.fileExists(atPath: kitFolderURL.appendingPathComponent("commands/count-invitations/.DS_Store").path))
+        let largeFileSize = (try FileManager.default.attributesOfItem(atPath: largeFileURL.path)[.size] as? NSNumber)?.intValue
+        #expect(largeFileSize == KitLibrary.maximumCheckedFileBytes + 1)
+        // The earlier folder went to the Trash, once, and nothing is left beside the kit or in staging.
+        #expect(trashedFolderNames.count == 1)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: workspace.library.directory.path).sorted() == ["linkedin"])
+        #expect(((try? FileManager.default.contentsOfDirectory(atPath: workspace.stagingDirectory.path)) ?? []).isEmpty)
+    }
+
+    @Test func anOfficialKitsRecordGoesInWithItsFilesAndAFailedUpdateChangesNothing() throws {
+        let workspace = Self.makeWorkspace()
+        defer { try? FileManager.default.removeItem(at: workspace.rootURL) }
+        func officialRecord(version: String) -> KitOfficialRecord {
+            KitOfficialRecord(registrySlug: "linkedin", version: version, packageSHA256: "p", fingerprint: "f", addedFileSHA256s: [:], addedDate: Date(timeIntervalSince1970: 0))
+        }
+        let kitMarkdown = "---\nname: LinkedIn\nsource: official\n---\n"
+        try workspace.library.installOfficialKit(
+            files: [(path: "README.md", data: Data("notes\n".utf8))], kitMarkdown: kitMarkdown, officialRecord: officialRecord(version: "1.0"),
+            asSlug: "linkedin", replacingExistingKit: false, stagingDirectory: workspace.stagingDirectory, trashItem: Self.removeInsteadOfTrashing
+        )
+        #expect(workspace.library.readOfficialRecord(forKitSlug: "linkedin")?.version == "1.0")
+
+        // A file that can't be staged stops the update before anything moves.
+        #expect(throws: KitLibraryError.self) {
+            try workspace.library.installOfficialKit(
+                files: [(path: "../escape.sh", data: Data("echo".utf8))], kitMarkdown: kitMarkdown, officialRecord: officialRecord(version: "2.0"),
+                asSlug: "linkedin", replacingExistingKit: true, stagingDirectory: workspace.stagingDirectory, trashItem: Self.removeInsteadOfTrashing
+            )
+        }
+        #expect(workspace.library.readOfficialRecord(forKitSlug: "linkedin")?.version == "1.0")
+        #expect(try String(contentsOf: workspace.library.directory.appendingPathComponent("linkedin/README.md"), encoding: .utf8) == "notes\n")
+    }
+
+    @Test func anUpdateStillGoesInWhenTheOneStepSwapFailsAndNeverLosesTheKit() throws {
+        let workspace = Self.makeWorkspace()
+        defer { try? FileManager.default.removeItem(at: workspace.rootURL) }
+        struct OneStepSwapFailed: Error {}
+        let kitFolderURL = workspace.library.directory.appendingPathComponent("linkedin", isDirectory: true)
+        let stagedKitURL = workspace.stagingDirectory.appendingPathComponent("staged", isDirectory: true)
+        for (folderURL, readmeText) in [(kitFolderURL, "earlier\n"), (stagedKitURL, "new\n")] {
+            try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
+            try readmeText.write(to: folderURL.appendingPathComponent("README.md"), atomically: true, encoding: .utf8)
+        }
+
+        // The swap in one step fails with both folders where they were: the two moves it stands for.
+        let earlierKitURL = try KitLibrary.swapInStagedKitFolder(
+            stagedKitURL, forKitFolder: kitFolderURL, earlierFolderName: ".linkedin-earlier",
+            replaceItem: { _, _, _ in throw OneStepSwapFailed() }
+        )
+        #expect(earlierKitURL == workspace.library.directory.appendingPathComponent(".linkedin-earlier", isDirectory: true))
+        #expect(try String(contentsOf: kitFolderURL.appendingPathComponent("README.md"), encoding: .utf8) == "new\n")
+        #expect(try String(contentsOf: earlierKitURL.appendingPathComponent("README.md"), encoding: .utf8) == "earlier\n")
+        #expect(!FileManager.default.fileExists(atPath: stagedKitURL.path))
+
+        // With no staged folder to put in, neither way moves the kit.
+        #expect(throws: (any Error).self) {
+            try KitLibrary.swapInStagedKitFolder(stagedKitURL, forKitFolder: kitFolderURL, earlierFolderName: ".linkedin-unused")
+        }
+        #expect(throws: (any Error).self) {
+            try KitLibrary.swapInStagedKitFolder(
+                stagedKitURL, forKitFolder: kitFolderURL, earlierFolderName: ".linkedin-unused",
+                replaceItem: { _, _, _ in throw OneStepSwapFailed() }
+            )
+        }
+        #expect(try String(contentsOf: kitFolderURL.appendingPathComponent("README.md"), encoding: .utf8) == "new\n")
+        #expect(!FileManager.default.fileExists(atPath: workspace.library.directory.appendingPathComponent(".linkedin-unused").path))
+    }
+
+    @Test func aOneStepSwapThatStopsPartWayNeverLeavesTheEarlierFolderInStaging() throws {
+        let workspace = Self.makeWorkspace()
+        defer { try? FileManager.default.removeItem(at: workspace.rootURL) }
+        struct OneStepSwapStoppedPartWay: Error {}
+        let kitFolderURL = workspace.library.directory.appendingPathComponent("linkedin", isDirectory: true)
+        let stagedKitURL = workspace.stagingDirectory.appendingPathComponent("staged", isDirectory: true)
+        func makeBothFolders() throws {
+            for (folderURL, readmeText) in [(kitFolderURL, "earlier\n"), (stagedKitURL, "new\n")] {
+                try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
+                try readmeText.write(to: folderURL.appendingPathComponent("README.md"), atomically: true, encoding: .utf8)
+            }
+        }
+        func readmeText(inFolder folderURL: URL) throws -> String {
+            try String(contentsOf: folderURL.appendingPathComponent("README.md"), encoding: .utf8)
+        }
+        // Leftovers here are deleted at the next launch (ElfImporter.removeLeftoverStagingFolders).
+        func stagingFolderNames() -> [String] {
+            (try? FileManager.default.contentsOfDirectory(atPath: workspace.stagingDirectory.path)) ?? []
+        }
+
+        // The folders exchanged, then a throw: the earlier folder was left where the staged one was.
+        try makeBothFolders()
+        #expect(throws: OneStepSwapStoppedPartWay.self) {
+            try KitLibrary.swapInStagedKitFolder(
+                stagedKitURL, forKitFolder: kitFolderURL, earlierFolderName: ".linkedin-earlier-exchanged",
+                replaceItem: { kitFolderURL, stagedKitURL, _ in
+                    let exchangeURL = stagedKitURL.deletingLastPathComponent().appendingPathComponent("exchange", isDirectory: true)
+                    try FileManager.default.moveItem(at: kitFolderURL, to: exchangeURL)
+                    try FileManager.default.moveItem(at: stagedKitURL, to: kitFolderURL)
+                    try FileManager.default.moveItem(at: exchangeURL, to: stagedKitURL)
+                    throw OneStepSwapStoppedPartWay()
+                }
+            )
+        }
+        #expect(try readmeText(inFolder: workspace.library.directory.appendingPathComponent(".linkedin-earlier-exchanged")) == "earlier\n")
+        #expect(try readmeText(inFolder: kitFolderURL) == "new\n")
+        #expect(stagingFolderNames().isEmpty)
+
+        // The earlier folder left somewhere else, and the error says where.
+        try FileManager.default.removeItem(at: workspace.rootURL)
+        try makeBothFolders()
+        let elsewhereURL = workspace.stagingDirectory.appendingPathComponent("elsewhere", isDirectory: true)
+        #expect(throws: (any Error).self) {
+            try KitLibrary.swapInStagedKitFolder(
+                stagedKitURL, forKitFolder: kitFolderURL, earlierFolderName: ".linkedin-earlier-reported",
+                replaceItem: { kitFolderURL, stagedKitURL, _ in
+                    try FileManager.default.moveItem(at: kitFolderURL, to: elsewhereURL)
+                    try FileManager.default.moveItem(at: stagedKitURL, to: kitFolderURL)
+                    throw NSError(
+                        domain: NSCocoaErrorDomain, code: CocoaError.Code.fileWriteUnknown.rawValue,
+                        userInfo: ["NSFileOriginalItemLocationKey": elsewhereURL]
+                    )
+                }
+            )
+        }
+        #expect(try readmeText(inFolder: workspace.library.directory.appendingPathComponent(".linkedin-earlier-reported")) == "earlier\n")
+        #expect(stagingFolderNames().isEmpty)
+
+        // The earlier folder taken out and nothing put in its place: it goes back where the user sees it.
+        try FileManager.default.removeItem(at: workspace.rootURL)
+        try makeBothFolders()
+        #expect(throws: (any Error).self) {
+            try KitLibrary.swapInStagedKitFolder(
+                stagedKitURL, forKitFolder: kitFolderURL, earlierFolderName: ".linkedin-earlier-emptied",
+                replaceItem: { kitFolderURL, _, _ in
+                    try FileManager.default.moveItem(at: kitFolderURL, to: elsewhereURL)
+                    throw NSError(
+                        domain: NSCocoaErrorDomain, code: CocoaError.Code.fileWriteUnknown.rawValue,
+                        userInfo: ["NSFileOriginalItemLocationKey": elsewhereURL]
+                    )
+                }
+            )
+        }
+        #expect(try readmeText(inFolder: kitFolderURL) == "earlier\n")
+        #expect(!FileManager.default.fileExists(atPath: workspace.library.directory.appendingPathComponent(".linkedin-earlier-emptied").path))
+        // Only the staged folder is left, for the caller to remove.
+        #expect(stagingFolderNames() == ["staged"])
+    }
+
     @Test func anOfficialKitNeverTakesTheNameOfTheUsersOwnKit() async throws {
         let workspace = Self.makeWorkspace()
         defer { try? FileManager.default.removeItem(at: workspace.rootURL) }
@@ -387,7 +584,8 @@ struct KitRegistryTests {
         #expect(KitOfficialInstaller.status(of: registryEntry, library: workspace.library) == .notAdded)
 
         let installedSlug = try KitOfficialInstaller.install(
-            try await registryClient.downloadVerifiedPackage(for: registryEntry), library: workspace.library, stagingDirectory: workspace.stagingDirectory
+            try await registryClient.downloadVerifiedPackage(for: registryEntry), library: workspace.library, stagingDirectory: workspace.stagingDirectory,
+            trashItem: Self.removeInsteadOfTrashing
         ).installedSlug
         #expect(installedSlug == "linkedin-2")
         #expect(workspace.library.readKit(slug: "linkedin")?.source == .madeByElf)
@@ -398,7 +596,8 @@ struct KitRegistryTests {
         // Its update goes to the same place.
         let newerEntry = try Self.publishLinkedIn(version: "1.3", workspace: workspace, downloader: downloader)
         let updatedSlug = try KitOfficialInstaller.install(
-            try await registryClient.downloadVerifiedPackage(for: newerEntry), library: workspace.library, stagingDirectory: workspace.stagingDirectory
+            try await registryClient.downloadVerifiedPackage(for: newerEntry), library: workspace.library, stagingDirectory: workspace.stagingDirectory,
+            trashItem: Self.removeInsteadOfTrashing
         ).installedSlug
         #expect(updatedSlug == "linkedin-2")
         #expect(workspace.library.readKit(slug: "linkedin-2")?.version == "1.3")
@@ -438,7 +637,9 @@ struct KitRegistryTests {
             userDefaults: userDefaults,
             currentDate: currentDate,
             installVerifiedPackage: { verifiedPackage in
-                try KitOfficialInstaller.install(verifiedPackage, library: workspace.library, stagingDirectory: workspace.stagingDirectory)
+                try KitOfficialInstaller.install(
+                    verifiedPackage, library: workspace.library, stagingDirectory: workspace.stagingDirectory, trashItem: Self.removeInsteadOfTrashing
+                )
             }
         )
     }
@@ -500,7 +701,7 @@ struct KitRegistryTests {
         // Added again by hand: it's kept up to date again.
         try KitOfficialInstaller.install(
             try await Self.client(downloader: downloader).downloadVerifiedPackage(for: registryEntry),
-            library: workspace.library, stagingDirectory: workspace.stagingDirectory
+            library: workspace.library, stagingDirectory: workspace.stagingDirectory, trashItem: Self.removeInsteadOfTrashing
         )
         #expect(workspace.library.officialKitsRemovedByUser().isEmpty)
 

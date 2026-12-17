@@ -38,14 +38,14 @@ enum SensitiveIdentifierDetector {
     /// The parts of `text` to black out, in order, never overlapping.
     nonisolated static func sensitiveRanges(in text: String) -> [Range<String.Index>] {
         var foundRanges: [Range<String.Index>] = []
-        foundRanges += matches(of: cardNumberPattern, in: text).filter { passesLuhnCheck(String(text[$0])) }
-        foundRanges += matches(of: socialSecurityNumberPattern, in: text)
-        foundRanges += matches(of: socialInsuranceNumberPattern, in: text).filter { passesLuhnCheck(String(text[$0])) }
-        foundRanges += matches(of: ontarioHealthCardPattern, in: text)
+        foundRanges += matches(of: compiledPatterns.cardNumberExpression, in: text).filter { passesLuhnCheck(String(text[$0])) }
+        foundRanges += matches(of: compiledPatterns.socialSecurityNumberExpression, in: text)
+        foundRanges += matches(of: compiledPatterns.socialInsuranceNumberExpression, in: text).filter { passesLuhnCheck(String(text[$0])) }
+        foundRanges += matches(of: compiledPatterns.ontarioHealthCardExpression, in: text)
         // Ontario health numbers carry the same checksum as cards, which
         // phone numbers grouped the same way (Australia's 04xx xxx xxx) fail.
-        foundRanges += matches(of: ontarioHealthNumberWithoutVersionPattern, in: text).filter { passesLuhnCheck(String(text[$0])) }
-        foundRanges += matches(of: labeledIdentifierPattern, in: text, captureGroup: 1)
+        foundRanges += matches(of: compiledPatterns.ontarioHealthNumberWithoutVersionExpression, in: text).filter { passesLuhnCheck(String(text[$0])) }
+        foundRanges += matches(of: compiledPatterns.labeledIdentifierExpression, in: text, captureGroup: 1)
         return mergedRanges(foundRanges)
     }
 
@@ -65,8 +65,52 @@ enum SensitiveIdentifierDetector {
         return checksum % 10 == 0
     }
 
-    nonisolated private static func matches(of pattern: String, in text: String, captureGroup: Int = 0) -> [Range<String.Index>] {
-        guard let regularExpression = try? NSRegularExpression(pattern: pattern) else { return [] }
+    /// The text with each personal number replaced by "[hidden]" (the same
+    /// word the accessibility snapshot uses), last range first so the earlier
+    /// ranges stay valid while it is edited.
+    nonisolated static func textHidingPersonalNumbers(_ text: String) -> String {
+        var hiddenText = text
+        for sensitiveRange in sensitiveRanges(in: text).reversed() {
+            hiddenText.replaceSubrange(sensitiveRange, with: AccessibilitySnapshotFormatter.hiddenText)
+        }
+        return hiddenText
+    }
+
+    /// The patterns that failed to compile (none, as a test checks), so a
+    /// broken pattern is seen instead of silently matching nothing.
+    nonisolated static let patternsThatDidNotCompile: [String] = compiledPatterns.patternsThatDidNotCompile
+
+    /// The six expressions, compiled once on first use rather than on every call.
+    nonisolated private static let compiledPatterns = CompiledPatterns()
+
+    nonisolated private struct CompiledPatterns {
+        let cardNumberExpression: NSRegularExpression?
+        let socialSecurityNumberExpression: NSRegularExpression?
+        let ontarioHealthNumberWithoutVersionExpression: NSRegularExpression?
+        let socialInsuranceNumberExpression: NSRegularExpression?
+        let ontarioHealthCardExpression: NSRegularExpression?
+        let labeledIdentifierExpression: NSRegularExpression?
+        private(set) var patternsThatDidNotCompile: [String] = []
+
+        init() {
+            var failedPatterns: [String] = []
+            func compiled(_ pattern: String) -> NSRegularExpression? {
+                let expression = try? NSRegularExpression(pattern: pattern)
+                if expression == nil { failedPatterns.append(pattern) }
+                return expression
+            }
+            cardNumberExpression = compiled(SensitiveIdentifierDetector.cardNumberPattern)
+            socialSecurityNumberExpression = compiled(SensitiveIdentifierDetector.socialSecurityNumberPattern)
+            ontarioHealthNumberWithoutVersionExpression = compiled(SensitiveIdentifierDetector.ontarioHealthNumberWithoutVersionPattern)
+            socialInsuranceNumberExpression = compiled(SensitiveIdentifierDetector.socialInsuranceNumberPattern)
+            ontarioHealthCardExpression = compiled(SensitiveIdentifierDetector.ontarioHealthCardPattern)
+            labeledIdentifierExpression = compiled(SensitiveIdentifierDetector.labeledIdentifierPattern)
+            patternsThatDidNotCompile = failedPatterns
+        }
+    }
+
+    nonisolated private static func matches(of regularExpression: NSRegularExpression?, in text: String, captureGroup: Int = 0) -> [Range<String.Index>] {
+        guard let regularExpression else { return [] }
         let fullRange = NSRange(text.startIndex..., in: text)
         return regularExpression.matches(in: text, range: fullRange).compactMap { match in
             Range(match.range(at: captureGroup), in: text)

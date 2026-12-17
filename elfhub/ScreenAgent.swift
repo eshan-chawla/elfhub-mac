@@ -270,7 +270,6 @@ struct ScreenAgentRunResult {
     var report: ScreenAgentReport
     /// The report's steps with the role, app and site each hit, for the audit record.
     var performedStepRecordLines: [String]
-    var performedStepApplicationBundleIdentifiers: [String?]
     /// The steps as a kit command could repeat them (typed text included,
     /// in memory only), for hand_to_screen_agent's save_as and repairs.
     var recordedKitSteps: [KitRecordedStep] = []
@@ -280,6 +279,10 @@ struct ScreenAgentRunResult {
     /// Why the sub-task ended as the user's step when the Mac slept, the
     /// screen locked or the user switched away; nil otherwise.
     var screenUnavailabilityThatEndedTheRun: ComputerUseScreenUnavailability?
+    /// The ChatGPT plan's own failure (its usage limit, sign-in, …) that
+    /// ended the run, so the hand-over can pause the plan and move the
+    /// sub-task to the fallback model, as a turn does; nil otherwise.
+    var chatGPTPlanFailure: ChatGPTPlanUsageError? = nil
 }
 
 @MainActor
@@ -313,7 +316,8 @@ enum ScreenAgentRunner {
         traceIdentity: ComputerUseRunTraceIdentity? = nil,
         runTraceStore: ComputerUseRunTraceStore = .shared,
         recordsRunTraces: Bool = ComputerUseRunTraceSettings.recordsRunTraces(),
-        onStepPerformed: @escaping (PerformedComputerUseStep) -> Void
+        onStepPerformed: @escaping (PerformedComputerUseStep) -> Void,
+        onStoppedBeforeReporting: @escaping @MainActor (ScreenAgentRunResult) -> Void = { _ in }
     ) async throws -> ScreenAgentRunResult {
         let coordinateConvention = languageModelProvider.capabilities.visionProfile.coordinateConvention
         // With recording off there's no recorder at all: nothing extra is
@@ -375,7 +379,6 @@ enum ScreenAgentRunner {
             ScreenAgentRunResult(
                 report: report,
                 performedStepRecordLines: computerUseSession.performedStepRecordLines,
-                performedStepApplicationBundleIdentifiers: computerUseSession.performedStepApplicationBundleIdentifiers,
                 recordedKitSteps: computerUseSession.recordedKitSteps,
                 stepLeftWaitingForApproval: computerUseSession.stepLeftWaitingForApproval,
                 stepStoppedWhileFiring: computerUseSession.stepStoppedWhileFiring,
@@ -415,19 +418,19 @@ enum ScreenAgentRunner {
             // A stopped turn (Esc, a newer turn) isn't the model failing: a
             // request cut off mid-stream throws its own error, so a cancelled
             // task counts as stopped whatever it threw.
-            if error is CancellationError || Task.isCancelled {
-                // A run stopped with Esc still keeps its trace so far.
-                await runTraceRecorder?.finish(ending: .stoppedByUser, endingReason: nil)
-                throw error
-            }
+            let wasStoppedByUser = error is CancellationError || Task.isCancelled
             let ending: ScreenAgentReport.Ending
-            if let loopError = error as? ElfAgentLoopError, loopError == .budgetExceeded {
+            var chatGPTPlanFailure: ChatGPTPlanUsageError?
+            if wasStoppedByUser {
+                ending = .stoppedByUser
+            } else if let loopError = error as? ElfAgentLoopError, loopError == .budgetExceeded {
                 // The request's time is up: out of steps, not a failure.
                 ending = .outOfSteps(reason: Self.requestTimeRanOutReason)
             } else {
                 ending = .modelFailed(reason: error.localizedDescription)
+                chatGPTPlanFailure = error as? ChatGPTPlanUsageError
             }
-            let failedReport = ScreenAgentReport(
+            var interruptedReport = ScreenAgentReport(
                 status: computerUseSession.performedStepDescriptions.isEmpty ? .couldNot : .partlyDone,
                 update: "",
                 findings: "",
@@ -435,8 +438,15 @@ enum ScreenAgentRunner {
                 ending: ending,
                 stepsLeftForRequest: stepsLeftForRequest()
             )
-            await finishRunTrace(with: failedReport)
-            return runResult(with: failedReport)
+            interruptedReport.stepStoppedWhileFiring = computerUseSession.stepStoppedWhileFiring
+            await finishRunTrace(with: interruptedReport)
+            var interruptedResult = runResult(with: interruptedReport)
+            interruptedResult.chatGPTPlanFailure = chatGPTPlanFailure
+            if wasStoppedByUser {
+                onStoppedBeforeReporting(interruptedResult)
+                throw error
+            }
+            return interruptedResult
         }
 
         // How the run ended on the screen decides first: the user stopping

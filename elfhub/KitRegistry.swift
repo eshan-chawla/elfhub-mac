@@ -10,7 +10,7 @@
 //    kits/<slug>.kit    one .kit per kit (KitPackage), as elfhub exports it
 //
 //  elfhub's maintainer reviews every kit before it goes in the repo and
-//  writes the index with scripts/kits/kit-registry.swift. Being in that
+//  writes the index with scripts/kits/kit-registry.sh. Being in that
 //  repo, read over HTTPS from GitHub, is what makes a kit official: there's
 //  no signature, so whoever can change the repo decides what every elfhub
 //  adds (the maintainer chose this; architecture-decisions.md). A .kit is
@@ -351,13 +351,15 @@ nonisolated enum KitOfficialInstaller {
     /// removed, so the daily update keeps it current again. It goes in under
     /// its registry name unless a kit that isn't this one already has it
     /// ("linkedin-2"). Its KIT.md says official, and its record keeps the
-    /// registry's files as added.
+    /// registry's files as added. An update's earlier folder goes to
+    /// `trashItem` (tests pass one that removes it, never the Trash).
     @discardableResult
     static func install(
         _ verifiedPackage: KitVerifiedRegistryPackage,
         library: KitLibrary,
         stagingDirectory: URL = ElfImporter.defaultImportsDirectory,
-        currentDate: Date = Date()
+        currentDate: Date = Date(),
+        trashItem: (URL) throws -> Void
     ) throws -> KitOfficialInstallResult {
         let registryEntry = verifiedPackage.registryEntry
         // A kit that comes with elfhub changes only with elfhub's own
@@ -382,7 +384,7 @@ nonisolated enum KitOfficialInstaller {
         let earlierRecord = existingSlug.flatMap { library.readOfficialRecord(forKitSlug: $0) }
         let mergePlan = KitOfficialMerge.plan(
             registryFiles: registryFiles,
-            localFiles: try existingSlug.map { try library.visibleFiles(ofKitSlug: $0) } ?? [:],
+            localFiles: try existingSlug.map { try library.filesForOfficialMerge(ofKitSlug: $0) } ?? [:],
             addedFileSHA256s: earlierRecord?.addedFileSHA256s ?? [:]
         )
         guard let mergedKitMarkdownData = mergePlan.files[Kit.fileName],
@@ -392,19 +394,20 @@ nonisolated enum KitOfficialInstaller {
         try library.installOfficialKit(
             files: mergePlan.files.map { (path: $0.key, data: $0.value) },
             kitMarkdown: mergedKitMarkdown,
+            officialRecord: KitOfficialRecord(
+                registrySlug: registryEntry.slug,
+                version: registryEntry.version,
+                packageSHA256: verifiedPackage.packageSHA256,
+                fingerprint: KitLibrary.fingerprint(ofFileSHA256s: mergePlan.addedFileSHA256s),
+                addedFileSHA256s: mergePlan.addedFileSHA256s,
+                // Saved to the second, like .audit.json's dates.
+                addedDate: Date(timeIntervalSince1970: currentDate.timeIntervalSince1970.rounded(.down))
+            ),
             asSlug: installSlug,
             replacingExistingKit: existingSlug != nil,
-            stagingDirectory: stagingDirectory
+            stagingDirectory: stagingDirectory,
+            trashItem: trashItem
         )
-        try library.writeOfficialRecord(KitOfficialRecord(
-            registrySlug: registryEntry.slug,
-            version: registryEntry.version,
-            packageSHA256: verifiedPackage.packageSHA256,
-            fingerprint: KitLibrary.fingerprint(ofFileSHA256s: mergePlan.addedFileSHA256s),
-            addedFileSHA256s: mergePlan.addedFileSHA256s,
-            // Saved to the second, like .audit.json's dates.
-            addedDate: Date(timeIntervalSince1970: currentDate.timeIntervalSince1970.rounded(.down))
-        ), forKitSlug: installSlug)
         try? library.setOfficialKit(registryEntry.slug, removedByUser: false)
         return KitOfficialInstallResult(
             installedSlug: installSlug,

@@ -539,3 +539,10 @@ struct ChatGPTPlanAccountTests {
         }
     }
 }
+
+@MainActor
+struct ChatGPTPlanAccountSharedStorageTests {
+    @Test func theSharedAccountKeepsItsSignInInMemoryUnderTests() {
+        #expect(ChatGPTPlanAccount.shared.keepsSignInInMemory)
+    }
+}

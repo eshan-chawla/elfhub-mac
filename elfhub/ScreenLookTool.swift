@@ -138,6 +138,10 @@ final class ScreenLookForTurn {
             whatTheImageIs = "here's the user's screen as it is now"
         }
         try Task.checkCancellation()
+        // Locked while the picture was taken: it may show the lock screen.
+        if let screenUnavailability = currentScreenUnavailability() {
+            return .failure(LookAtScreenTool.screenUnavailableReason(screenUnavailability))
+        }
         recordShown(capture, showsTheScreenAsTheUserAsked: showsTheHeldCapture)
         // What's on the screen can steer what the Elf writes next.
         toolContext.influencedBy.insert(.screen)
@@ -222,7 +226,7 @@ struct LookAtScreenTool: ElfTool {
 
     static let toolDefinition = LanguageModelToolDefinition(
         name: toolName,
-        description: "See the user's screen. The first call shows it as it was when they finished asking; later calls show it as it is now. Call it when the question is about what's on screen or where something is, and before pointing or annotating. Not needed for general questions.",
+        description: "See the user's screen: the first call shows it as it was when they finished asking, later calls as it is now. Call it for what's on screen or where something is, and before pointing or annotating; not for general questions.",
         inputSchema: ["type": "object", "properties": [:]]
     )
 

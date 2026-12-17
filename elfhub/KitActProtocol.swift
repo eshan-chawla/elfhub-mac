@@ -24,7 +24,9 @@
 //                                                 the extension may run page commands
 //    progress  <text>                               shown while the command runs
 //
-//  <element> is --dom-id <id>, or --role <AXRole> and/or --title <name>,
+//  <element> is --dom-id <id>, or --role <AXRole> and/or --title <name>
+//  (with --near <x,y>, in the same points, to pick the one nearest that
+//  spot of several controls with that role and name),
 //  or --window-point <x,y> (points from the top-left of the app's window,
 //  for a control with no id or name; with --role, only when that's what's
 //  there), or one of the folder picker's parts: --open-panel,
@@ -73,13 +75,20 @@ nonisolated struct KitElementLocator: Codable, Equatable, Sendable {
     /// the last resort for a control with no id or name.
     var windowPointX: Double?
     var windowPointY: Double?
+    /// Where the control was when the step was recorded (same coordinates),
+    /// for a role-and-title locator: of several matching controls, the one
+    /// nearest this spot is meant. Optional, so a locator written without
+    /// it still decodes.
+    var nearWindowPointX: Double?
+    var nearWindowPointY: Double?
 
     init(
         domIdentifier: String? = nil,
         role: String? = nil,
         title: String? = nil,
         namedElement: KitNamedElement? = nil,
-        windowPoint: CGPoint? = nil
+        windowPoint: CGPoint? = nil,
+        nearWindowPoint: CGPoint? = nil
     ) {
         self.domIdentifier = domIdentifier
         self.role = role
@@ -87,6 +96,8 @@ nonisolated struct KitElementLocator: Codable, Equatable, Sendable {
         self.namedElement = namedElement
         self.windowPointX = windowPoint.map { Double($0.x) }
         self.windowPointY = windowPoint.map { Double($0.y) }
+        self.nearWindowPointX = nearWindowPoint.map { Double($0.x) }
+        self.nearWindowPointY = nearWindowPoint.map { Double($0.y) }
     }
 
     var windowPoint: CGPoint? {
@@ -94,6 +105,12 @@ nonisolated struct KitElementLocator: Codable, Equatable, Sendable {
         return CGPoint(x: windowPointX, y: windowPointY)
     }
 
+    var nearWindowPoint: CGPoint? {
+        guard let nearWindowPointX, let nearWindowPointY else { return nil }
+        return CGPoint(x: nearWindowPointX, y: nearWindowPointY)
+    }
+
+    /// `nearWindowPoint` is not counted: it only narrows a role or title.
     var isEmpty: Bool {
         domIdentifier == nil && role == nil && title == nil && namedElement == nil && windowPoint == nil
     }
@@ -178,7 +195,7 @@ nonisolated enum KitActArguments {
       type     --app <bundle id> <text>
       check    frontmost | page-address --prefix <address> | browser-extension-connected | browser-extension-user-scripts  --app <bundle id> [--timeout <seconds>]
       progress <text>
-    <element>: --dom-id <id> | --role <AXRole> --title <name> | --window-point <x,y> [--role <AXRole>] | --open-panel | --go-to-folder-field
+    <element>: --dom-id <id> | --role <AXRole> --title <name> [--near <x,y>] | --window-point <x,y> [--role <AXRole>] | --open-panel | --go-to-folder-field
     """
 
     /// "12,-40" as a point.
@@ -219,6 +236,10 @@ nonisolated enum KitActArguments {
                 let windowPoint = try pointValue(try nextValue(for: argument), optionName: argument)
                 locator.windowPointX = Double(windowPoint.x)
                 locator.windowPointY = Double(windowPoint.y)
+            case "--near":
+                let nearWindowPoint = try pointValue(try nextValue(for: argument), optionName: argument)
+                locator.nearWindowPointX = Double(nearWindowPoint.x)
+                locator.nearWindowPointY = Double(nearWindowPoint.y)
             case "--to-dom-id": dropLocator.domIdentifier = try nextValue(for: argument)
             case "--to-role": dropLocator.role = try nextValue(for: argument)
             case "--to-title": dropLocator.title = try nextValue(for: argument)
@@ -261,6 +282,13 @@ nonisolated enum KitActArguments {
                 positionalArguments.append(argument)
             }
             argumentIndex += 1
+        }
+        if locator.nearWindowPoint != nil {
+            let namesControlByRoleOrTitle = locator.role != nil || locator.title != nil
+            guard namesControlByRoleOrTitle, locator.domIdentifier == nil, locator.windowPoint == nil,
+                  locator.namedElement == nil else {
+                throw UsageError(message: "--near goes with --role or --title")
+            }
         }
         if !locator.isEmpty { request.locator = locator }
         if !dropLocator.isEmpty { request.dropLocator = dropLocator }

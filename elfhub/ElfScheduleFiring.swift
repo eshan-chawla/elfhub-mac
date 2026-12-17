@@ -117,9 +117,10 @@ final class LiveElfScheduleFiring: ElfScheduleFiring {
                     conversationStillExists: originConversationStillExists, locale: locale
                 )
             )
-            notificationPoster.post(announcement.notification)
+            // Spoken first: the spoken line and pill never wait on the notification daemon.
             presentReminder(announcement)
-            return .reminderDelivered
+            let postResult = await notificationPoster.post(announcement.notification)
+            return postResult == .posted ? .reminderDelivered : .reminderShownWithoutNotification
         case .watch(let watch):
             return await fireWatch(schedule, watch: watch)
         case .task:
@@ -149,6 +150,7 @@ final class LiveElfScheduleFiring: ElfScheduleFiring {
         let reading: ElfScheduleWatchReading
         switch await watchReader.read(watch.target, elf: watchElf) {
         case .success(let readReading): reading = readReading
+        case .failure(.offline(let reason)): return .checkFailedOffline(reason: reason)
         case .failure(let problem): return .checkFailed(reason: problem.modelText)
         }
 
@@ -168,7 +170,7 @@ final class LiveElfScheduleFiring: ElfScheduleFiring {
         guard case .callModel(let reason) = decision else {
             if !watch.notifiesOnlyWhenChanged {
                 // One per check: a repeated identifier would replace the earlier notice instead of adding one.
-                notificationPoster.post(ElfNotification(
+                _ = await notificationPoster.post(ElfNotification(
                     identifier: "watch-\(schedule.id.uuidString)-\(Int(now().timeIntervalSince1970))",
                     title: schedule.title,
                     body: "Checked: no change.",

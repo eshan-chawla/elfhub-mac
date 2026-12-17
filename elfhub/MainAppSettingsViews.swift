@@ -327,7 +327,10 @@ private struct PrivacySettingsContent: View {
         SettingsSection(title: "Screenshots") {
             PersonalNumberMaskingSettingsSection()
             SettingsRowDivider()
-            PrivateWebsiteListEditor(privateWebsiteList: PrivateWebsiteList.shared)
+            PrivateWebsiteListEditor(
+                privateWebsiteList: PrivateWebsiteList.shared,
+                hasAccessibilityPermission: companionManager.hasAccessibilityPermission
+            )
             SettingsRowDivider()
             ScreenCaptureBlocklistEditor(screenCapturePrivacyBlocklist: ScreenCapturePrivacyBlocklist.shared)
         }

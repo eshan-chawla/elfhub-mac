@@ -49,7 +49,7 @@ final class GeminiLanguageModelProvider: LanguageModelProvider {
         urlRequest.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
 
         let body = Self.buildRequestBody(request: request, includeImages: capabilities.supportsVision)
-        urlRequest.httpBody = try JSONSerialization.data(withJSONObject: body)
+        urlRequest.httpBody = try LanguageModelWireFormatSupport.requestBodyData(for: body)
 
         let byteStream = try await LanguageModelHTTPStreaming.openStream(urlRequest, using: session, providerName: displayName)
 
@@ -185,6 +185,9 @@ final class GeminiLanguageModelProvider: LanguageModelProvider {
         for contentBlock in message.content {
             switch contentBlock {
             case let .text(text):
+                // Gemini refuses a part with empty text; a turn left with no
+                // parts isn't sent (buildRequestBody).
+                guard !contentBlock.isBlankText else { continue }
                 otherParts.append(["text": text])
             case let .image(image):
                 guard includeImages else { continue }
@@ -259,7 +262,7 @@ final class GeminiLanguageModelProvider: LanguageModelProvider {
             guard let functionCall = part["functionCall"] as? [String: Any],
                   let functionName = functionCall["name"] as? String else { return nil }
             let functionArguments = functionCall["args"] as? [String: Any] ?? [:]
-            let argumentsData = (try? JSONSerialization.data(withJSONObject: functionArguments)) ?? Data("{}".utf8)
+            let argumentsData = (try? JSONSerialization.data(withJSONObject: functionArguments, options: [.sortedKeys])) ?? Data("{}".utf8)
             return ParsedStreamChunk.FunctionCall(
                 name: functionName,
                 argumentsJSON: String(decoding: argumentsData, as: UTF8.self),

@@ -120,12 +120,38 @@ final class ElfManager: ObservableObject {
             guard fileManager.fileExists(atPath: elfDirectory.path, isDirectory: &isDirectory), isDirectory.boolValue else { continue }
             let elfHome = ElfHome(directory: elfDirectory)
             elfHome.moveLegacyUserNotesIfNeeded()
+            if elfIdentifier != Self.mainElfIdentifier {
+                moveSideElfUserNotesIntoFilesOnce(in: elfHome)
+            }
             rosterElfs.append(Elf(id: elfIdentifier, home: elfHome, configuration: elfHome.readConfiguration()))
         }
         elfs = rosterElfs.sorted { firstElf, secondElf in
             if firstElf.id == Self.mainElfIdentifier { return secondElf.id != Self.mainElfIdentifier }
             if secondElf.id == Self.mainElfIdentifier { return false }
             return firstElf.configuration.identity.name.localizedCaseInsensitiveCompare(secondElf.configuration.identity.name) == .orderedAscending
+        }
+    }
+
+    /// 0.1.0 gave every side Elf its own user.md; side Elfs now read the main
+    /// Elf's, so nothing reads or shows that file any more. Once per Elf, the
+    /// notes it holds move into its files through the change log (Undo puts
+    /// them back, and the marker keeps them there); a starter-only file held
+    /// nothing and is just removed. A failure leaves everything as it was and
+    /// is tried again at the next roster load.
+    private func moveSideElfUserNotesIntoFilesOnce(in elfHome: ElfHome) {
+        guard !FileManager.default.fileExists(atPath: elfHome.sideElfUserNotesMovedMarkerURL.path) else { return }
+        switch elfHome.ownUserNotesFileState() {
+        case .missing:
+            try? elfHome.writeSideElfUserNotesMovedMarker(movedToPath: nil)
+        case .holdsNoNotes:
+            guard (try? elfHome.removeOwnUserNotesFile()) != nil else { return }
+            try? elfHome.writeSideElfUserNotesMovedMarker(movedToPath: nil)
+        case .holdsNotes:
+            guard let freePath = elfHome.firstFreePathForSideElfNotes(),
+                  // `.hub`: a new Origin case could not be read by 0.1.0 or earlier builds.
+                  (try? ElfChangeLog(home: elfHome).recordRename(from: ElfHome.userNotesFileName, to: freePath, origin: .hub, influencedBy: [])) != nil
+            else { return }
+            try? elfHome.writeSideElfUserNotesMovedMarker(movedToPath: freePath)
         }
     }
 

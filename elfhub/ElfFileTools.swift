@@ -4,10 +4,11 @@
 //
 //  The tools an elf uses on its own folder. It may read anything there
 //  except the app's own files (.elfhub/, elf.json, access.json), and write
-//  only its notes about the user (user.md: the main Elf only, when it takes
-//  notes — side Elfs read the main Elf's) and its own files (files/…). Skills are written only through save_skill, and
-//  only when the user asked; soul.md only ever by the user. Every write
-//  goes through the change log, so the user sees it and can undo it.
+//  only its own files (files/…). Skills are written only through save_skill,
+//  and only when the user asked; soul.md only ever by the user; user.md (the
+//  notes about the user) only by remember, forget and the memory keeper, so
+//  these tools read it and never write it. Every write goes through the
+//  change log, so the user sees it and can undo it.
 //
 
 import Foundation
@@ -20,30 +21,34 @@ enum ElfFileTools {
         [ListFilesTool(), ReadFileTool(), WriteFileTool(), DeleteFileTool(), RenameFileTool(), LoadSkillTool(), SaveSkillTool()]
     }
 
-    /// The path from the home an elf may write to, or why not: only
-    /// user.md (when it takes notes) and files under files/.
+    /// What the file tools answer when a path lands on user.md.
+    static func userNotesWriteRefusal(isMainElf: Bool) -> String {
+        isMainElf
+            ? "user.md can't be changed with this tool. it changes only when the user asks you to remember or forget something (the remember and forget tools, while they're talking to you). keep your own notes under files/."
+            : "user.md is the main Elf's notes about the user, shared with every Elf: you can read them but not change them. keep your own notes under files/."
+    }
+
+    /// The path from the home an elf may write to, or why not: only files
+    /// under files/.
     static func writablePath(_ proposedPath: String, context: ElfToolContext) -> Result<String, ElfToolPathRefusal> {
+        // Judged by where the path really lands (a link under files/ or
+        // "./USER.md" included), so every spelling gets the user.md answer.
+        if let landedPath = try? context.elf.home.homeRelativePathForElfTool(proposedPath, access: .read),
+           ElfHome.foldedAsTheDiskCompares(landedPath) == ElfHome.userNotesFileName {
+            return .failure(ElfToolPathRefusal(reason: userNotesWriteRefusal(isMainElf: context.elf.isMainElf)))
+        }
         let homeRelativePath: String
         do {
             homeRelativePath = try context.elf.home.homeRelativePathForElfTool(proposedPath, access: .write)
         } catch {
             return .failure(ElfToolPathRefusal(reason: "you can't change \(proposedPath): it's outside your notes and files, or it belongs to the app or the user."))
         }
-        if homeRelativePath == "user.md" {
-            guard context.elf.isMainElf else {
-                return .failure(ElfToolPathRefusal(reason: "user.md is the main Elf's notes about the user, shared with every Elf: you can read them but not change them. keep your own notes under files/."))
-            }
-            guard context.elf.configuration.behaviour.takesNotes else {
-                return .failure(ElfToolPathRefusal(reason: "taking notes about the user is switched off in your settings, so user.md can't be changed."))
-            }
-            return .success(homeRelativePath)
-        }
         let pathComponents = homeRelativePath.split(separator: "/")
         guard pathComponents.count >= 2, pathComponents.first == "files" else {
             if pathComponents.first == "skills" {
                 return .failure(ElfToolPathRefusal(reason: "skills are saved with save_skill, and only when the user asks for one."))
             }
-            return .failure(ElfToolPathRefusal(reason: "you can only write user.md and files inside files/ (for example files/notes.md)."))
+            return .failure(ElfToolPathRefusal(reason: "you can only write files inside files/ (for example files/notes.md)."))
         }
         return .success(homeRelativePath)
     }
@@ -86,7 +91,7 @@ private struct ListFilesTool: OwnFolderTool {
     let resultFeedsBackToModel = true
     let definition = LanguageModelToolDefinition(
         name: "list_files",
-        description: "List the files in your own folder: your notes and files (files/), user.md, soul.md and your skills. Give a folder like \"files/trips\" to list just that, or \".\" for everything.",
+        description: "List the files in your own folder: your notes and files (files/), soul.md and your skills. Give a folder like \"files/trips\" to list just that, or \".\" for everything.",
         inputSchema: [
             "type": "object",
             "properties": [
@@ -151,7 +156,7 @@ private struct ReadFileTool: OwnFolderTool {
     let resultFeedsBackToModel = true
     let definition = LanguageModelToolDefinition(
         name: "read_file",
-        description: "Read a text file in your own folder, such as files/trip.md, user.md or soul.md. Long files come in pages of 20,000 characters.",
+        description: "Read a text file in your own folder, such as files/trip.md or soul.md, or user.md (the notes about the user that every Elf shares; read only). Long files come in pages of 20,000 characters.",
         inputSchema: [
             "type": "object",
             "properties": [
@@ -173,7 +178,8 @@ private struct ReadFileTool: OwnFolderTool {
         }
         // A side Elf's user.md is the main Elf's, shared with every Elf.
         if !context.elf.isMainElf,
-           (try? context.elf.home.homeRelativePathForElfTool(requestedPath, access: .read)) == ElfHome.userNotesFileName {
+           let landedPath = try? context.elf.home.homeRelativePathForElfTool(requestedPath, access: .read),
+           ElfHome.foldedAsTheDiskCompares(landedPath) == ElfHome.userNotesFileName {
             fileURL = context.elf.home.mainElfHomeBesideThis.userNotesURL
         }
         guard let fileText = try? String(contentsOf: fileURL, encoding: .utf8) else {
@@ -200,11 +206,11 @@ private struct WriteFileTool: OwnFolderTool {
     let resultFeedsBackToModel = false
     let definition = LanguageModelToolDefinition(
         name: "write_file",
-        description: "Create or replace a text file: your notes about the user in user.md, or your own notes and files under files/ (e.g. files/trips/lisbon.md). The user sees every change and can undo it. Never store passwords, keys, health or financial details.",
+        description: "Create or replace a text file of your own under files/ (e.g. files/trips/lisbon.md). The user sees every change and can undo it. Never store passwords, keys, health or financial details.",
         inputSchema: [
             "type": "object",
             "properties": [
-                "path": ["type": "string", "description": "user.md, or a path under files/"],
+                "path": ["type": "string", "description": "a path under files/"],
                 "content": ["type": "string", "description": "the whole new text of the file (markdown)"],
             ],
             "required": ["path", "content"],
@@ -221,10 +227,8 @@ private struct WriteFileTool: OwnFolderTool {
         case let .success(writablePath): homeRelativePath = writablePath
         case let .failure(refusal): return .failure(refusal.reason)
         }
-        let characterLimit = homeRelativePath == "user.md" ? ElfHome.userNotesCharacterLimit : ElfHome.fileByteLimit
-        guard newText.utf8.count <= characterLimit else {
-            let limitDescription = homeRelativePath == "user.md" ? "\(characterLimit) bytes" : "\(characterLimit / 1_000) KB"
-            return .failure("that's too long for \(homeRelativePath) (the limit is \(limitDescription); accented letters and emoji take more than one byte). shorten it or split it into several files.")
+        guard newText.utf8.count <= ElfHome.fileByteLimit else {
+            return .failure("that's too long for \(homeRelativePath) (the limit is \(ElfHome.fileByteLimit / 1_000) KB; accented letters and emoji take more than one byte). shorten it or split it into several files.")
         }
         let newContentSHA256 = ElfChangeLog.sha256(of: Data(newText.utf8))
         if ElfFileTools.alreadyWroteThisTurn(path: homeRelativePath, contentSHA256: newContentSHA256, context: context) {
@@ -272,9 +276,6 @@ private struct DeleteFileTool: OwnFolderTool {
         case let .success(writablePath): homeRelativePath = writablePath
         case let .failure(refusal): return .failure(refusal.reason)
         }
-        guard homeRelativePath != "user.md" else {
-            return .failure("user.md can't be deleted. write it again without the notes you want gone.")
-        }
         try Task.checkCancellation()
         do {
             let fileChange = try context.changeLog.recordDelete(path: homeRelativePath, origin: context.origin, influencedBy: context.influencedBy)
@@ -315,9 +316,6 @@ private struct RenameFileTool: OwnFolderTool {
             writableNewPath = newWritablePath
         case let (.failure(refusal), _), let (_, .failure(refusal)):
             return .failure(refusal.reason)
-        }
-        guard writableOriginalPath != "user.md", writableNewPath != "user.md" else {
-            return .failure("user.md stays where it is.")
         }
         guard !FileManager.default.fileExists(atPath: try context.elf.home.resolvedURLInsideHome(writableNewPath).path) else {
             return .failure("there's already a file at \(writableNewPath).")

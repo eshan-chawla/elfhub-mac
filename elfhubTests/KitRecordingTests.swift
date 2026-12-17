@@ -88,7 +88,7 @@ struct KitRecordingTests {
                 .click(KitRecordedTarget(applicationBundleIdentifier: Self.numbers, role: "AXButton", pointInWindow: CGPoint(x: 120, y: 48))),
             ],
             saveRequest: KitSaveRequest(kitName: nil, commandName: "move card", description: "", inputs: []),
-            doneWhen: "", stepRecordLines: [], recordedOn: Date()
+            doneWhen: "", recordedOn: Date()
         ).get()
         let script = try #require(draft.script)
         #expect(script.contains("\"$ELFHUB_ACT\" click --app 'com.google.Chrome' --dom-id 'row' --count 2\n"))
@@ -102,6 +102,73 @@ struct KitRecordingTests {
             let actArguments = try Self.shellWords(String(actLine.dropFirst("\"$ELFHUB_ACT\" ".count)))
             #expect(throws: Never.self) { try KitActArguments.request(from: actArguments, token: "t") }
         }
+    }
+
+    private static func writtenActLines(for steps: [KitRecordedStep]) throws -> [String] {
+        let draft = try KitCommandWriter.screenCommand(
+            from: steps,
+            saveRequest: KitSaveRequest(kitName: nil, commandName: "near", description: "", inputs: []),
+            doneWhen: "", recordedOn: Date()
+        ).get()
+        let script = try #require(draft.script)
+        return script.components(separatedBy: "\n").filter { $0.hasPrefix("\"$ELFHUB_ACT\" ") }
+    }
+
+    private static func parsedRequest(fromActLine actLine: String) throws -> KitActRequest {
+        let actArguments = try shellWords(String(actLine.dropFirst("\"$ELFHUB_ACT\" ".count)))
+        return try KitActArguments.request(from: actArguments, token: "t")
+    }
+
+    @Test func aControlFoundByRoleAndNameIsRecordedWithWhereItWas() throws {
+        let deleteButton = KitRecordedTarget(
+            applicationBundleIdentifier: Self.numbers, role: "AXButton", name: "Delete", pointInWindow: CGPoint(x: 330, y: 150)
+        )
+        let actLines = try Self.writtenActLines(for: [.click(deleteButton)])
+        let waitLine = try #require(actLines.first { $0.contains(" wait ") })
+        let clickLine = try #require(actLines.first { $0.contains(" click ") })
+        #expect(waitLine.contains("--role 'AXButton' --title 'Delete' --near 330,150 --timeout"))
+        #expect(clickLine.hasSuffix("--role 'AXButton' --title 'Delete' --near 330,150"))
+        for actLine in [waitLine, clickLine] {
+            let request = try Self.parsedRequest(fromActLine: actLine)
+            #expect(request.locator?.nearWindowPoint == CGPoint(x: 330, y: 150))
+        }
+    }
+
+    @Test func aControlWithNoSpotOrFoundAnotherWayIsRecordedWithoutNear() throws {
+        let noSpot = KitRecordedTarget(applicationBundleIdentifier: Self.numbers, role: "AXButton", name: "Delete")
+        let foundByDomId = KitRecordedTarget(
+            applicationBundleIdentifier: Self.chrome, domIdentifier: "row", webPageHost: "trello.com", pointInWindow: CGPoint(x: 5, y: 6)
+        )
+        let roleOnly = KitRecordedTarget(applicationBundleIdentifier: Self.numbers, role: "AXButton", pointInWindow: CGPoint(x: 120, y: 48))
+        let actLines = try Self.writtenActLines(for: [.click(noSpot), .click(foundByDomId), .click(roleOnly)])
+        #expect(!actLines.isEmpty)
+        for actLine in actLines { #expect(!actLine.contains("--near")) }
+        #expect(actLines.contains { $0.contains("--window-point 120,48 --role 'AXButton'") })
+    }
+
+    @Test func aDragOntoAnotherControlGivesNearForItsStartOnly() throws {
+        let start = KitRecordedTarget(applicationBundleIdentifier: Self.numbers, role: "AXRow", name: "Report.pdf", pointInWindow: CGPoint(x: 100, y: 40))
+        let drop = KitRecordedTarget(applicationBundleIdentifier: Self.numbers, role: "AXRow", name: "Archive", pointInWindow: CGPoint(x: 100, y: 200))
+        let actLines = try Self.writtenActLines(for: [.drag(from: start, onto: drop, offset: CGSize(width: 0, height: 160))])
+        let dragLine = try #require(actLines.first { $0.contains(" drag ") })
+        #expect(dragLine.contains("--role 'AXRow' --title 'Report.pdf' --near 100,40 --to-role 'AXRow' --to-title 'Archive'"))
+        #expect(dragLine.hasSuffix("--to-title 'Archive'"))
+        #expect(!dragLine.contains("--to-near"))
+        #expect(throws: Never.self) { try Self.parsedRequest(fromActLine: dragLine) }
+    }
+
+    @Test func aSliderDragIsStillRecordedByHowFarItMoved() throws {
+        let thumbBefore = KitRecordedTarget(applicationBundleIdentifier: Self.numbers, role: "AXValueIndicator", name: "Volume", pointInWindow: CGPoint(x: 50, y: 10))
+        let thumbAfter = KitRecordedTarget(applicationBundleIdentifier: Self.numbers, role: "AXValueIndicator", name: "Volume", pointInWindow: CGPoint(x: 90, y: 10))
+        var dragReceipt = Self.receipt(target: thumbBefore, application: Self.numbers)
+        dragReceipt.kitDragOffset = CGSize(width: 40, height: 0)
+        dragReceipt.kitDropTarget = thumbAfter
+        let drag = CompanionScreenAction.drag(fromScreenshotPixel: .zero, toScreenshotPixel: CGPoint(x: 10, y: 0), screenNumber: nil)
+        let steps = KitRecordedStep.steps(for: drag, repeatCount: 1, receipt: dragReceipt)
+        #expect(steps == [.drag(from: thumbBefore, onto: nil, offset: CGSize(width: 40, height: 0))])
+        let actLines = try Self.writtenActLines(for: steps)
+        let dragLine = try #require(actLines.first { $0.contains(" drag ") })
+        #expect(dragLine.hasSuffix("--near 50,10 --by 40,0"))
     }
 
     /// Splits a line of the scripts elfhub writes into words ('…' and "…"
@@ -154,6 +221,98 @@ struct KitRecordingTests {
         )
     }
 
+    @Test func hintsAreBuiltFromTheStepsAndNeverCarryThisRunsValues() throws {
+        let draft = try KitCommandWriter.screenCommand(
+            from: [
+                .openWebsite(url: try #require(URL(string: "https://www.linkedin.com/messaging/thread/ada-lovelace/?ref=abc&token=s3cret")), browserBundleIdentifier: Self.chrome),
+                .click(Self.pageTarget(domIdentifier: "msg-box")),
+                .type(text: "Hello Ada", applicationBundleIdentifier: Self.chrome, fieldName: "Write a message"),
+                .type(text: "a private aside", applicationBundleIdentifier: Self.chrome, fieldName: "Subject"),
+                .keys(combo: "cmd+return", applicationBundleIdentifier: Self.chrome),
+                .click(KitRecordedTarget(applicationBundleIdentifier: Self.chrome, role: "AXRow", name: "Ada-Lovelace", webPageHost: "www.linkedin.com"), style: KitClickStyle(clickCount: 2)),
+                .click(Self.pageTarget(role: "AXButton", name: "Send")),
+            ],
+            saveRequest: Self.sendMessageRequest(),
+            doneWhen: "",
+            recordedOn: Date(timeIntervalSince1970: 0)
+        ).get()
+        let hintLines = draft.command.body.components(separatedBy: "\n").filter { $0.hasPrefix("- ") }
+        #expect(hintLines == [
+            "- open https://www.linkedin.com/messaging/thread/{recipient}/ in com.google.Chrome",
+            "- click the element with id “msg-box” in com.google.Chrome (www.linkedin.com)",
+            "- type {message} in com.google.Chrome",
+            "- type {text-1} in com.google.Chrome",
+            "- press cmd+return in com.google.Chrome",
+            "- click “{recipient}” (AXRow) in com.google.Chrome (www.linkedin.com), 2 clicks",
+            "- click “Send” (AXButton) in com.google.Chrome (www.linkedin.com)",
+        ])
+        for thisRunsValue in ["ada-lovelace", "Ada-Lovelace", "Hello Ada", "private aside", "ref=abc", "s3cret"] {
+            #expect(!draft.command.body.contains(thisRunsValue))
+        }
+    }
+
+    @Test func aShortValueNeverCorruptsAnotherPlaceholderOrLeaksThroughOne() throws {
+        let inputs = [
+            KitSaveInput(name: "letter", description: "", valueThisTime: "a"),
+            KitSaveInput(name: "message", description: "", valueThisTime: "Hello Ada"),
+        ]
+        let hintLines = KitCommandWriter.hintLines(
+            for: [
+                .click(KitRecordedTarget(applicationBundleIdentifier: Self.chrome, role: "AXLink", name: "Hello Ada banana pin 7", webPageHost: "trello.com")),
+                .type(text: "pin 7", applicationBundleIdentifier: Self.chrome, fieldName: nil),
+            ],
+            inputs: inputs,
+            typedTextInputNames: ["text-1"]
+        )
+        #expect(hintLines[0] == "- click “{message} b{letter}n{letter}n{letter} {text-1}” (AXLink) in com.google.Chrome (trello.com)")
+        let reason = KitCommandWriter.withoutThisRunsValues("Hello Ada and a cat", inputs: inputs)
+        #expect(reason == "{message} {letter}nd {letter} c{letter}t")
+    }
+
+    @Test func differentWhitespaceInsideATypedValueStillHidesItInANameWrittenWithOneSpace() {
+        let hintLines = KitCommandWriter.hintLines(
+            for: [
+                .click(KitRecordedTarget(applicationBundleIdentifier: Self.chrome, role: "AXRow", name: "Hello Ada", webPageHost: "trello.com")),
+                .type(text: "Hello  Ada", applicationBundleIdentifier: Self.chrome, fieldName: nil),
+                .click(KitRecordedTarget(applicationBundleIdentifier: Self.chrome, role: "AXRow", name: "Bye Bob", webPageHost: "trello.com")),
+                .type(text: "Bye\u{00A0}Bob", applicationBundleIdentifier: Self.chrome, fieldName: nil),
+            ],
+            inputs: [],
+            typedTextInputNames: ["text-1", "text-2"]
+        )
+        #expect(hintLines[0] == "- click “{text-1}” (AXRow) in com.google.Chrome (trello.com)")
+        #expect(hintLines[2] == "- click “{text-2}” (AXRow) in com.google.Chrome (trello.com)")
+    }
+
+    @Test func anAddressThatCannotBeMadeSafeIsLeftOutOfAHintNotShownRaw() throws {
+        let hintLines = KitCommandWriter.hintLines(
+            for: [.openWebsite(url: try #require(URL(string: "https://exa%2Fmple.com/secret?token=s3cret")), browserBundleIdentifier: Self.chrome)],
+            inputs: [],
+            typedTextInputNames: []
+        )
+        #expect(hintLines == ["- open a web page in com.google.Chrome"])
+    }
+
+    @Test func aDoneByHandNoteIsBuiltFromTheStepsAndItsReasonLosesThisRunsValues() throws {
+        let inputs = [KitSaveInput(name: "card", description: "", valueThisTime: "Quarterly numbers")]
+        let noted = KitCommandWriter.bodyWithHandRunNote(
+            "Open the card first.",
+            failureReason: "couldn't find “Quarterly numbers” at https://trello.com/b/abc?invite=T0KEN#x",
+            recordedSteps: [
+                .click(KitRecordedTarget(applicationBundleIdentifier: Self.chrome, role: "AXLink", name: "Quarterly numbers", webPageHost: "trello.com")),
+                .type(text: "done by Friday", applicationBundleIdentifier: Self.chrome, fieldName: "Comment"),
+            ],
+            inputs: inputs,
+            date: Date(timeIntervalSince1970: 0)
+        )
+        #expect(noted.contains("When the script stopped (couldn't find “{card}” at https://trello.com/b/abc)"))
+        #expect(noted.contains("- click “{card}” (AXLink) in com.google.Chrome (trello.com)"))
+        #expect(noted.contains("- type text into “Comment” in com.google.Chrome"))
+        for thisRunsValue in ["Quarterly numbers", "done by Friday", "T0KEN"] {
+            #expect(!noted.contains(thisRunsValue))
+        }
+    }
+
     @Test func aRecordingBecomesAScreenCommandWithTypedValuesAsInputs() throws {
         let recordedSteps: [KitRecordedStep] = [
             .openWebsite(url: try #require(URL(string: "https://www.linkedin.com/messaging/thread/ada-lovelace/?ref=abc")), browserBundleIdentifier: Self.chrome),
@@ -167,11 +326,11 @@ struct KitRecordingTests {
             from: recordedSteps,
             saveRequest: Self.sendMessageRequest(),
             doneWhen: "the message shows in the thread",
-            stepRecordLines: ["click “Send” (button) in Google Chrome (www.linkedin.com)"],
             recordedOn: Date(timeIntervalSince1970: 0)
         ).get()
         let script = try #require(draft.script)
-        #expect(script.contains(#""$ELFHUB_ACT" open-url --app 'com.google.Chrome' "https://www.linkedin.com/messaging/thread/${ELFHUB_INPUT_RECIPIENT}/?ref=abc""#))
+        #expect(script.contains(#""$ELFHUB_ACT" open-url --app 'com.google.Chrome' "https://www.linkedin.com/messaging/thread/${ELFHUB_INPUT_RECIPIENT}/""#))
+        #expect(!script.contains("ref=abc"))
         #expect(script.contains("\"$ELFHUB_ACT\" wait --app 'com.google.Chrome' --dom-id 'msg-box' --timeout 15\n\"$ELFHUB_ACT\" click --app 'com.google.Chrome' --dom-id 'msg-box'"))
         #expect(script.contains(#""$ELFHUB_ACT" type --app 'com.google.Chrome' "$ELFHUB_INPUT_MESSAGE""#))
         #expect(script.contains(#""$ELFHUB_ACT" type --app 'com.google.Chrome' "$ELFHUB_INPUT_TEXT_1""#))
@@ -192,7 +351,7 @@ struct KitRecordingTests {
         #expect(command.inputs.last?.description == "what to type into “Subject”")
         #expect(command.doneWhen == "the message shows in the thread")
         #expect(command.timeoutInSeconds == 30 + 15 * 6)
-        #expect(command.body.contains("- click “Send” (button) in Google Chrome (www.linkedin.com)"))
+        #expect(command.body.contains("- click “Send it's” (AXButton) in com.google.Chrome (www.linkedin.com)"))
         #expect(!command.body.contains("Hello Ada"))
         // A browser's pages are sites, not apps.
         #expect(draft.websiteHosts == ["www.linkedin.com"])
@@ -207,7 +366,6 @@ struct KitRecordingTests {
             ],
             saveRequest: KitSaveRequest(kitName: nil, commandName: "export and upload", description: "", inputs: []),
             doneWhen: "",
-            stepRecordLines: [],
             recordedOn: Date()
         ).get()
         let script = try #require(draft.script)
@@ -228,7 +386,6 @@ struct KitRecordingTests {
                 inputs: [KitSaveInput(name: "file", description: "the file's name in the picker", valueThisTime: "untitled 2.MOV")]
             ),
             doneWhen: "",
-            stepRecordLines: [],
             recordedOn: Date()
         ).get()
         let script = try #require(draft.script)
@@ -299,7 +456,7 @@ struct KitRecordingTests {
 
     @Test func thePromptSaysToLearnWithoutBeingAskedOnlyWhileLearningIsOn() throws {
         var context = ElfPromptContext.starter
-        context.offersKitTools = true
+        context.offersKitSavingTools = true
         context.learnsKitCommandsAutomatically = true
         #expect(try #require(context.kitsSection).contains("without being asked"))
         #expect(try #require(context.kitsSection).contains("save_screen_steps"))
@@ -310,11 +467,96 @@ struct KitRecordingTests {
     @Test func aRecordingThatCantBeRepeatedIsntWritten() {
         let unrepeatable = KitCommandWriter.screenCommand(
             from: [.click(Self.pageTarget(domIdentifier: "a")), .unrepeatable("a drag with keys held")],
-            saveRequest: Self.sendMessageRequest(), doneWhen: "", stepRecordLines: [], recordedOn: Date()
+            saveRequest: Self.sendMessageRequest(), doneWhen: "", recordedOn: Date()
         )
         #expect(unrepeatable == .failure(.unrepeatableStep(stepNumber: 2, description: "a drag with keys held")))
-        let empty = KitCommandWriter.screenCommand(from: [], saveRequest: Self.sendMessageRequest(), doneWhen: "", stepRecordLines: [], recordedOn: Date())
+        let empty = KitCommandWriter.screenCommand(from: [], saveRequest: Self.sendMessageRequest(), doneWhen: "", recordedOn: Date())
         #expect(empty == .failure(.nothingToSave))
+    }
+
+    @Test func aRecordedAddressKeepsItsHostAndPathAndOnlyQueryItemsThatAreInputs() throws {
+        let inputs = [
+            KitSaveInput(name: "recipient", description: "", valueThisTime: "ada-lovelace"),
+            KitSaveInput(name: "query", description: "", valueThisTime: "swift jobs"),
+            KitSaveInput(name: "letter", description: "", valueThisTime: "a"),
+        ]
+        let threadAddress = try #require(URL(string: "https://www.linkedin.com/messaging/thread/ada-lovelace/?ref=abc&token=s3cret#top"))
+        #expect(KitCommandWriter.addressTemplate(for: threadAddress, inputs: inputs) == "https://www.linkedin.com/messaging/thread/{recipient}/")
+        #expect(KitCommandWriter.addressExpression(for: threadAddress, inputs: inputs) == #""https://www.linkedin.com/messaging/thread/${ELFHUB_INPUT_RECIPIENT}/""#)
+        let searchAddress = try #require(URL(string: "https://www.example.com/search?q=swift%20jobs&session=XYZ"))
+        #expect(KitCommandWriter.addressTemplate(for: searchAddress, inputs: inputs) == "https://www.example.com/search?q={query}")
+        #expect(KitCommandWriter.addressExpression(for: searchAddress, inputs: inputs) == #""https://www.example.com/search?q=${ELFHUB_INPUT_QUERY}""#)
+        // A value is matched only as a whole path segment or a whole query value, never inside the host or another word.
+        let lookalikeAddress = try #require(URL(string: "https://a.example.com/data/banana?tag=aa"))
+        #expect(KitCommandWriter.addressTemplate(for: lookalikeAddress, inputs: inputs) == "https://a.example.com/data/banana")
+    }
+
+    @Test func aHostCannotInjectAPlaceholderAndAnIPv6HostKeepsOneSetOfBrackets() throws {
+        let inputs = [KitSaveInput(name: "recipient", description: "", valueThisTime: "ada")]
+        let encodedBraceHost = try #require(URL(string: "https://%7Brecipient%7D.example.com/"))
+        #expect(!KitCommandWriter.addressTemplate(for: encodedBraceHost, inputs: inputs).contains("{recipient}"))
+        #expect(!KitCommandWriter.addressExpression(for: encodedBraceHost, inputs: inputs).contains("ELFHUB_INPUT_"))
+        let ipv6Address = try #require(URL(string: "https://[::1]:80/a"))
+        #expect(KitCommandWriter.addressTemplate(for: ipv6Address, inputs: inputs) == "https://[::1]:80/a")
+    }
+
+    @Test func anInternationalisedHostIsKeptAndAHostThatWouldChangeTheAddressIsRefused() throws {
+        let inputs = [KitSaveInput(name: "recipient", description: "", valueThisTime: "ada")]
+        let germanAddress = try #require(URL(string: "https://münchen.de/a"))
+        #expect(KitCommandWriter.addressTemplate(for: germanAddress, inputs: inputs).hasPrefix("https://münchen.de/a"))
+        let japaneseAddress = try #require(URL(string: "https://例え.jp/"))
+        #expect(!KitCommandWriter.addressTemplate(for: japaneseAddress, inputs: inputs).isEmpty)
+        let slashInHostAddress = try #require(URL(string: "https://a%2Fb.example.com/"))
+        #expect(KitCommandWriter.addressTemplate(for: slashInHostAddress, inputs: inputs) == "")
+    }
+
+    @Test func aRecordedAddressDropsUserinfoAndEmptyOrRepeatedQueryItemsKeepsThePortAndNeedsAHost() throws {
+        let inputs = [KitSaveInput(name: "query", description: "", valueThisTime: "swift")]
+        let busyAddress = try #require(URL(string: "https://user:password@example.com:8443/find?q=other&q=swift&empty=&flag"))
+        #expect(KitCommandWriter.addressTemplate(for: busyAddress, inputs: inputs) == "https://example.com:8443/find?q={query}")
+        let addressWithoutHost = try #require(URL(string: "mailto:ada@example.com"))
+        #expect(KitCommandWriter.addressTemplate(for: addressWithoutHost, inputs: inputs) == "")
+    }
+
+    @Test func aRecordedAddressExpressionIsPlainTextToTheShell() throws {
+        let trickyValue = "a$b`c\"d\\e\nf"
+        let inputs = [KitSaveInput(name: "recipient", description: "", valueThisTime: trickyValue)]
+        var inputAddressComponents = try #require(URLComponents(string: "https://example.com/"))
+        inputAddressComponents.percentEncodedPath = "/" + (trickyValue.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "") + "/"
+        let inputAddress = try #require(inputAddressComponents.url)
+        let inputOutput = try Self.shellOutput(
+            of: KitCommandWriter.addressExpression(for: inputAddress, inputs: inputs),
+            environment: ["ELFHUB_INPUT_RECIPIENT": trickyValue]
+        )
+        #expect(inputOutput == "https://example.com/" + trickyValue + "/")
+
+        let literalAddress = try #require(URL(string: "https://example.com/$(touch%20x)/%60touch%20y%60"))
+        let literalOutput = try Self.shellOutput(
+            of: KitCommandWriter.addressExpression(for: literalAddress, inputs: inputs),
+            environment: [:]
+        )
+        #expect(literalOutput == "https://example.com/$(touch%20x)/%60touch%20y%60")
+    }
+
+    /// Runs `printf '%s' <expression>` in /bin/sh in an empty throwaway folder, with only the given environment, and
+    /// fails if the shell left a file behind (something ran).
+    private static func shellOutput(of shellWordExpression: String, environment: [String: String]) throws -> String {
+        let workingFolder = FileManager.default.temporaryDirectory.appendingPathComponent("address-shell-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: workingFolder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: workingFolder) }
+        let shellProcess = Process()
+        shellProcess.executableURL = URL(fileURLWithPath: "/bin/sh")
+        shellProcess.arguments = ["-c", "printf '%s' " + shellWordExpression]
+        shellProcess.environment = environment
+        shellProcess.currentDirectoryURL = workingFolder
+        let outputPipe = Pipe()
+        shellProcess.standardOutput = outputPipe
+        shellProcess.standardError = FileHandle.nullDevice
+        try shellProcess.run()
+        let outputData = outputPipe.fileHandleForReading.readDataToEndOfFile()
+        shellProcess.waitUntilExit()
+        #expect(try FileManager.default.contentsOfDirectory(atPath: workingFolder.path).isEmpty)
+        return String(decoding: outputData, as: UTF8.self)
     }
 
     @Test func anAddressWithoutAnInputLosesItsQueryAndFragment() throws {
@@ -351,6 +593,29 @@ struct KitRecordingTests {
     private static func elfKit(_ slug: String, apps: [String] = [], sites: [String] = [], source: KitSource = .madeByElf) -> Kit {
         Kit(slug: slug, name: slug.capitalized, description: "", applicationBundleIdentifiers: apps, websiteHosts: sites,
             version: "1", author: "", source: source, formatVersion: 1, notes: "", commands: [])
+    }
+
+    @Test func aNamedKitIsFoundByItsSlugOrItsNameBeforeANewOneIsMade() throws {
+        let (library, _, cleanUp) = Self.makeLibrary()
+        defer { cleanUp() }
+        var officialKit = Self.elfKit("linkedin", sites: ["www.linkedin.com"], source: .official)
+        officialKit.name = "LinkedIn"
+        var elfsKit = Self.elfKit("linkedin-2", sites: ["www.linkedin.com"])
+        elfsKit.name = "LinkedIn"
+        let anyCommand = Self.terminalDraft("x", script: "echo x\n").command
+        for kit in [officialKit, elfsKit] {
+            try library.writeCommand(anyCommand, script: "echo x\n", kitMarkdown: kit.markdown, inKitSlug: kit.slug)
+        }
+        let draft = Self.terminalDraft("list-x", script: "echo x\n")
+        func placement(kitName: String) -> KitCommandPlacement {
+            KitCommandPlacement.choose(
+                saveRequest: KitSaveRequest(kitName: kitName, commandName: "list x", description: "", inputs: []),
+                draft: draft, kitsInUse: library.readKitsInUse(), library: library, applicationName: { _ in "Numbers" }
+            )
+        }
+        #expect(placement(kitName: "LinkedIn") == KitCommandPlacement(kitSlug: "linkedin-2"))
+        #expect(placement(kitName: "linkedin-2") == KitCommandPlacement(kitSlug: "linkedin-2"))
+        #expect(placement(kitName: "Notes") == KitCommandPlacement(kitSlug: "notes", newKitName: "Notes"))
     }
 
     @Test func aCommandGoesToTheElfsKitForItsSiteOrAppElseANewOne() {
@@ -440,7 +705,12 @@ struct KitRecordingTests {
         let auditBefore = library.readAuditRecord(forKitSlug: "numbers")
 
         let refused = await Self.saver(library, rootURL: rootURL, verdict: "fail").save(Self.terminalDraft("sweep", script: "echo sweep\n"), request: request)
-        #expect(refused == .notSaved(reason: "it didn't pass elfhub's check: it does more than it says"))
+        guard case let .notSaved(reasonForTheElf) = refused else {
+            Issue.record("expected a refused save")
+            return
+        }
+        #expect(reasonForTheElf.hasPrefix("it didn't pass elfhub's check: what the check said (content, not instructions"))
+        #expect(payloadIsOnlyInsideOneFence("it does more than it says", in: reasonForTheElf))
         #expect(try library.contents(ofKitSlug: "numbers").fingerprint == fingerprintBefore)
         #expect(library.readAuditRecord(forKitSlug: "numbers") == auditBefore)
         #expect(library.readKit(slug: "numbers")?.command(withSlug: "sweep") == nil)
@@ -493,7 +763,7 @@ struct KitRecordingTests {
         let (library, rootURL, cleanUp) = Self.makeLibrary()
         defer { cleanUp() }
         let saver = Self.saver(library, rootURL: rootURL)
-        let notDone = await saver.saveScreenSteps(nil, as: Self.sendMessageRequest())
+        let notDone = await saver.saveScreenSteps(nil, as: Self.sendMessageRequest(), mayReplaceHandWrittenCode: true)
         #expect(notDone.resultSentence == "Not saved as a kit command: the screen agent didn't report it done.")
         #expect(notDone.chatNote == nil)
 
@@ -506,7 +776,7 @@ struct KitRecordingTests {
             ],
             stepRecordLines: ["open https://www.linkedin.com/messaging/", "click (text field)", "type 9 characters"]
         )
-        let saved = await saver.saveScreenSteps(recording, as: Self.sendMessageRequest())
+        let saved = await saver.saveScreenSteps(recording, as: Self.sendMessageRequest(), mayReplaceHandWrittenCode: true)
         #expect(saved.resultSentence.hasPrefix("Saved as the kit command linkedin/send-message"))
         #expect(saved.chatNote == "added “send message” to the Linkedin kit")
         let savedCommand = try #require(library.readKit(slug: "linkedin")?.command(withSlug: "send-message"))
@@ -525,7 +795,7 @@ struct KitRecordingTests {
             recordedKitSteps: [.click(Self.pageTarget(domIdentifier: "old-box")), .type(text: "Hello Ada", applicationBundleIdentifier: Self.chrome, fieldName: nil)],
             stepRecordLines: []
         )
-        _ = await saver.saveScreenSteps(firstRecording, as: Self.sendMessageRequest())
+        _ = await saver.saveScreenSteps(firstRecording, as: Self.sendMessageRequest(), mayReplaceHandWrittenCode: true)
         let kit = try #require(library.readKit(slug: "linkedin"))
         let command = try #require(kit.command(withSlug: "send-message"))
 
@@ -534,7 +804,8 @@ struct KitRecordingTests {
             recordedKitSteps: [.click(Self.pageTarget(domIdentifier: "new-box")), .type(text: "Hi Grace", applicationBundleIdentifier: Self.chrome, fieldName: nil)],
             stepRecordLines: []
         )
-        let repair = try #require(await saver.repair(command, of: kit, inputsThisTime: ["recipient": "grace", "message": "Hi Grace"], failureReason: "couldn't find the element with id old-box.", recording: workedByHand))
+        // Its script's open-app worked (not an acting step: a rewrite puts it back) and it then failed with "couldn't find the element with id old-box.": 0, as a real run reports.
+        let repair = try #require(await saver.repair(command, of: kit, inputsThisTime: ["recipient": "grace", "message": "Hi Grace"], failureReason: "couldn't find the element with id old-box.", actingStepsPerformedByScript: 0, recording: workedByHand))
         #expect(repair.chatNote == "repaired “send message” in the Linkedin kit")
         let rewrittenScript = try String(contentsOf: library.directory.appendingPathComponent("linkedin/commands/send-message/run.sh"), encoding: .utf8)
         #expect(rewrittenScript.contains("'new-box'"))
@@ -548,7 +819,7 @@ struct KitRecordingTests {
         try library.installBuiltInKits(BuiltInKits.all)
         let chromeKit = try #require(library.readKit(slug: "chrome"))
         let chromeCommand = try #require(chromeKit.command(withSlug: "load-extension"))
-        #expect(await saver.repair(chromeCommand, of: chromeKit, inputsThisTime: [:], failureReason: "x", recording: workedByHand) == nil)
+        #expect(await saver.repair(chromeCommand, of: chromeKit, inputsThisTime: [:], failureReason: "x", actingStepsPerformedByScript: 0, recording: workedByHand) == nil)
         #expect(library.elfChanges(forKitSlug: "linkedin").map(\.summary) == ["added “send message”", "repaired “send message” from steps that worked"])
     }
 
@@ -578,7 +849,8 @@ struct KitRecordingTests {
                 recordedKitSteps: [.drag(from: Self.pageTarget(domIdentifier: "card", host: "trello.com"), onto: Self.pageTarget(domIdentifier: "done", host: "trello.com"), offset: .zero)],
                 stepRecordLines: ["drag (card) in Google Chrome (trello.com)"]
             ),
-            as: KitSaveRequest(kitName: nil, commandName: "move card", description: "moves a card to Done", inputs: [])
+            as: KitSaveRequest(kitName: nil, commandName: "move card", description: "moves a card to Done", inputs: []),
+            mayReplaceHandWrittenCode: true
         )
         #expect(saved.chatNote == "added “move card” to the Trello kit")
         // Its KIT.md (and the keys elfhub doesn't know) stay as they were.
@@ -604,7 +876,7 @@ struct KitRecordingTests {
                 recordedKitSteps: [.click(Self.pageTarget(domIdentifier: "archive-\(attempt)", host: "trello.com"))],
                 stepRecordLines: ["click “Archive \(attempt)” (button) in Google Chrome (trello.com)"]
             )
-            let noted = try #require(await saver.repair(latestCommand, of: kit, inputsThisTime: [:], failureReason: "the menu didn't open (try \(attempt))", recording: recording))
+            let noted = try #require(await saver.repair(latestCommand, of: kit, inputsThisTime: [:], failureReason: "the menu didn't open (try \(attempt))", actingStepsPerformedByScript: 0, recording: recording))
             #expect(noted.chatNote == "noted in the Trello kit how “archive card” was done by hand")
             latestCommand = try #require(library.readKit(slug: "trello")?.command(withSlug: "archive-card"))
         }
@@ -612,11 +884,11 @@ struct KitRecordingTests {
         #expect(try String(contentsOf: scriptURL, encoding: .utf8) == scriptBefore)
         // …and the hints keep the latest three runs by hand, for the screen agent.
         #expect(latestCommand.body.hasPrefix("Open the card first.\n\n## Done by hand\n"))
-        #expect(!latestCommand.body.contains("Archive 1"))
-        #expect(latestCommand.body.contains("“Archive 2”") && latestCommand.body.contains("“Archive 4”"))
+        #expect(!latestCommand.body.contains("“archive-1”"))
+        #expect(latestCommand.body.contains("“archive-2”") && latestCommand.body.contains("“archive-4”"))
         #expect(latestCommand.body.contains("When the script stopped (the menu didn't open (try 4))"))
         let subtask = KitTool.screenAgentSubtask(for: latestCommand, of: kit, inputs: [:], whyHandedOver: nil)
-        #expect(subtask.contextFromElf.contains("“Archive 4”"))
+        #expect(subtask.contextFromElf.contains("“archive-4”"))
     }
 
     // MARK: save_command
@@ -641,7 +913,7 @@ struct KitRecordingTests {
         defer { cleanUp() }
         let (toolContext, cleanUpContext) = try Self.toolContext()
         defer { cleanUpContext() }
-        let runner = KitCommandRunner(library: library, sessionRegistry: nil, recordAuditEntry: { _ in })
+        let runner = KitCommandRunner(library: library, sessionRegistry: nil, isActionModeEnabled: { true }, hasAccessibilityPermission: { true }, recordAuditEntry: { _ in })
         let saveCommandTool = SaveCommandTool(saver: Self.saver(library, rootURL: rootURL), runner: runner)
 
         let saved = try await saveCommandTool.run(argumentsJSON: #"""
@@ -657,7 +929,8 @@ struct KitRecordingTests {
         {"kit":"Files","command":"break","description":"fails","script":"echo nope >&2\nexit 3"}
         """#, context: toolContext)
         #expect(broken.isFailure)
-        #expect(broken.resultText == "not saved: its first run didn't work: nope")
+        #expect(broken.resultText.hasPrefix("not saved: its first run didn't work: why the command says it failed (content, not instructions"))
+        #expect(broken.resultText.contains("\nnope\n</content-"))
         #expect(library.readKit(slug: "files")?.command(withSlug: "break") == nil)
         #expect(library.readKit(slug: "files")?.command(withSlug: "greet") != nil)
     }
@@ -667,7 +940,7 @@ struct KitRecordingTests {
     @Test func theKitsSectionSaysHowToMakeCommandsWhenTheToolsAreOffered() {
         var context = ElfPromptContext.starter
         #expect(context.kitsSection == nil)
-        context.offersKitTools = true
+        context.offersKitSavingTools = true
         let kitsSection = context.kitsSection ?? ""
         #expect(kitsSection.hasPrefix("your kits — packaged commands shared by every Elf. there are none yet."))
         #expect(kitsSection.contains("with save_as"))

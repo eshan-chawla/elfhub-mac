@@ -29,8 +29,7 @@ struct ElfScheduleTests {
             instruction: "Remind me to stretch",
             kind: .reminder(text: "Stretch"),
             timing: timing,
-            timeZoneIdentifier: "America/Toronto",
-            createdFromUserWords: "remind me to stretch every day at 8"
+            timeZoneIdentifier: "America/Toronto"
         )
     }
 
@@ -171,5 +170,37 @@ struct ElfScheduleTests {
         #expect(decodedSchedule.revision == 1)
         #expect(decodedSchedule.originConversationIdentifier == nil)
         #expect(decodedSchedule.nextDueAt == nil)
+    }
+
+    @Test func aScheduleSavedBeforeThisChangeStillDecodes() throws {
+        let (home, cleanUp) = try makeTemporaryHome()
+        defer { cleanUp() }
+        let elfScheduleStore = ElfScheduleStore(home: home)
+        // Saved with the user's whole sentence and no hosts, as earlier builds did.
+        let scheduleIdentifier = UUID()
+        let olderScheduleJSON = """
+        {"id":"\(scheduleIdentifier.uuidString)","elfIdentifier":"juniper","title":"Digest",
+         "instruction":"summarise https://news.example.com/today","kind":{"task":{}},"timing":{"daily":{"hour":8,"minute":0}},
+         "timeZoneIdentifier":"America/Toronto","isPaused":false,"revision":3,
+         "createdFromUserWords":"every morning summarise news.example.com, call me on 416-555-0199","createdAt":0}
+        """
+        try FileManager.default.createDirectory(at: elfScheduleStore.schedulesDirectory, withIntermediateDirectories: true)
+        let scheduleFileURL = elfScheduleStore.schedulesDirectory.appendingPathComponent("\(scheduleIdentifier.uuidString).json")
+        try Data(olderScheduleJSON.utf8).write(to: scheduleFileURL)
+
+        let decodedSchedule = try #require(elfScheduleStore.schedules().first)
+        #expect(decodedSchedule.id == scheduleIdentifier)
+        #expect(decodedSchedule.title == "Digest")
+        #expect(decodedSchedule.revision == 3)
+        // It names an address, but no host the user gave was kept, so its runs open none.
+        #expect(decodedSchedule.allowedAddressHosts.isEmpty)
+        #expect(elfScheduleStore.allowedAddressHosts(ofScheduleIdentifier: scheduleIdentifier).isEmpty)
+
+        // Saved again, the user's sentence is gone.
+        try elfScheduleStore.save(decodedSchedule)
+        let savedAgainJSON = try String(contentsOf: scheduleFileURL, encoding: .utf8)
+        #expect(!savedAgainJSON.contains("createdFromUserWords"))
+        #expect(!savedAgainJSON.contains("416-555-0199"))
+        #expect(elfScheduleStore.schedules() == [decodedSchedule])
     }
 }

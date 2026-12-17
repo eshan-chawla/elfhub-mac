@@ -171,7 +171,7 @@ struct BrowserExtensionBrowserList: View {
                 Button("Set up for me") { startAutomaticSetup(in: browserStatus.knownBrowser) }
                     .dsSecondaryButtonStyle(size: .small)
                     .disabled(automaticSetupStopSignal != nil || !hasAccessibilityPermission)
-                    .help("elfhub opens \(browserStatus.knownBrowser.applicationName), turns on Developer mode and loads the extension for you. Takes a few seconds; don't type meanwhile.")
+                    .help(BrowserExtensionDescriptions.automaticSetupHelp(browserName: browserStatus.knownBrowser.applicationName))
             } else {
                 Button("Install") { install(in: browserStatus.knownBrowser) }
                     .dsSecondaryButtonStyle(size: .small)
@@ -335,10 +335,10 @@ struct BrowserExtensionBrowserList: View {
         isReloadingExtension = true
         reloadStatusText = nil
         let companionManager = CompanionManager.shared
-        try? browserExtensionSetup.writeExtensionFiles()
         try? companionManager.kitLibrary.installBuiltInKits(BuiltInKits.all)
         let reloader = BrowserExtensionReloader(
             bridge: browserExtensionBridge,
+            writeExtensionFiles: { [browserExtensionSetup] in try browserExtensionSetup.writeExtensionFiles() },
             runKitCommand: { commandReference, commandInputs in
                 await companionManager.kitCommandRunner.run(
                     commandReference,

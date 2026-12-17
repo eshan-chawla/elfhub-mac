@@ -25,6 +25,8 @@ final class CaptureFirstAudioBuffer {
     private var waitingAudioBuffers: [AVAudioPCMBuffer] = []
     private var waitingSeconds: Double = 0
     private var attachedSession: (any BuddyStreamingTranscriptionSession)?
+    /// Audio had to be dropped: logged once.
+    private var hasDroppedAudio = false
 
     /// Seconds of audio waiting for a session (for tests and logs).
     var bufferedSeconds: Double {
@@ -34,19 +36,29 @@ final class CaptureFirstAudioBuffer {
     }
 
     /// From the audio tap: straight to the session once there is one, else
-    /// a copy waits (the engine reuses its buffers).
-    func append(_ audioBuffer: AVAudioPCMBuffer) {
+    /// a copy waits (the engine reuses its buffers). False when it couldn't
+    /// wait: the session will miss it, so whoever feeds a stream through
+    /// this gives up on that stream.
+    @discardableResult
+    func append(_ audioBuffer: AVAudioPCMBuffer) -> Bool {
         lock.lock()
         defer { lock.unlock() }
         if let attachedSession {
             attachedSession.appendAudioBuffer(audioBuffer)
-            return
+            return true
         }
         let bufferSeconds = Double(audioBuffer.frameLength) / max(audioBuffer.format.sampleRate, 1)
         guard waitingSeconds + bufferSeconds <= Self.maximumBufferedSeconds,
-              let copiedAudioBuffer = Self.copy(audioBuffer) else { return }
+              let copiedAudioBuffer = Self.copy(audioBuffer) else {
+            if !hasDroppedAudio {
+                hasDroppedAudio = true
+                print("🎙️ ⚠️ More than \(Int(Self.maximumBufferedSeconds)) s of audio waited for speech recognition to connect; the rest is dropped")
+            }
+            return false
+        }
         waitingAudioBuffers.append(copiedAudioBuffer)
         waitingSeconds += bufferSeconds
+        return true
     }
 
     /// The session is ready: everything waiting goes to it in order, then
@@ -69,6 +81,7 @@ final class CaptureFirstAudioBuffer {
         waitingAudioBuffers.removeAll()
         waitingSeconds = 0
         attachedSession = nil
+        hasDroppedAudio = false
     }
 
     static func copy(_ audioBuffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {

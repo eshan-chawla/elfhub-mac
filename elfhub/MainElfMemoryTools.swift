@@ -56,6 +56,16 @@ nonisolated enum MainElfMemoryForgetting {
 }
 
 enum MainElfMemoryTools {
+    /// What `remember` answers when the editor wrote nothing; nil when it has a change to write.
+    static func rememberFailureText(for editOutcome: MainElfMemoryEditOutcome) -> String? {
+        switch editOutcome {
+        case .changed: return nil
+        // Nothing the editor could write (a fact with no text left once made line-safe).
+        case .nothingToChange: return "there was nothing to save, so nothing was added."
+        case .noRoom: return "user.md is full, so nothing was added. ask the user what to forget first."
+        }
+    }
+
     static func tools(
         conversationTitleProvider: @escaping (UUID) -> String?,
         now: @escaping () -> Date = Date.init
@@ -83,8 +93,10 @@ enum MainElfMemoryTools {
 }
 
 private extension ElfTool {
-    func isAvailableToTheMainElfAnsweringTheUser(for role: ElfPromptRole) -> Bool {
-        role == .mainForeground
+    /// The main Elf answering the user, with notes switched on (with them
+    /// off, both tools would only refuse).
+    func isAvailableToTheMainElfAnsweringTheUser(for role: ElfPromptRole, configuration: ElfConfiguration) -> Bool {
+        role == .mainForeground && configuration.behaviour.takesNotes
     }
 }
 
@@ -98,13 +110,13 @@ private struct RememberTool: ElfTool {
     var definition: LanguageModelToolDefinition {
         LanguageModelToolDefinition(
             name: "remember",
-            description: "Remember something about the user in user.md, only when they ask you to in this message (\"remember that…\"). fact: one short line. quote: their words from this message that say it, copied exactly. Never keys, passwords, card or health numbers, emails or phone numbers.",
+            description: "Remember something about the user in user.md, only when they ask in this message (\"remember that…\"). Never keys, passwords, card or health numbers, emails or phone numbers.",
             inputSchema: [
                 "type": "object",
                 "properties": [
                     "fact": ["type": "string", "description": "one short line"],
-                    "quote": ["type": "string", "description": "their words from this message, copied exactly"],
-                    "section": ["type": "string", "enum": ["about_you", "talked_about"], "description": "default about_you"],
+                    "quote": ["type": "string", "description": "their words from this message saying it, copied exactly"],
+                    "section": ["type": "string", "enum": ["about_you", "talked_about"]],
                 ],
                 "required": ["fact", "quote"],
             ]
@@ -112,7 +124,7 @@ private struct RememberTool: ElfTool {
     }
 
     func isAvailable(for role: ElfPromptRole, configuration: ElfConfiguration) -> Bool {
-        isAvailableToTheMainElfAnsweringTheUser(for: role)
+        isAvailableToTheMainElfAnsweringTheUser(for: role, configuration: configuration)
     }
 
     func run(argumentsJSON: String, context: ElfToolContext) async throws -> ElfToolOutcome {
@@ -126,16 +138,27 @@ private struct RememberTool: ElfTool {
         let quote = arguments.string("quote") ?? ""
         let section = arguments.string("section").flatMap { MainElfMemorySection(rawValue: $0.lowercased()) } ?? .aboutYou
 
+        guard context.userUtterance.count <= MainElfMemoryChangeValidator.maximumQuotableMessageCharacters else {
+            return .failure("that message is too long to remember from (it looks like pasted text). ask the user to say what to remember in a short message of its own.")
+        }
         guard MainElfMemoryChangeValidator.quoteIsInUsersOwnWords(quote, usersOwnMessages: [context.userUtterance]) else {
-            return .failure("that quote isn't in the user's message. only remember what they said, in their words.")
+            return .failure("that quote isn't in the user's message as whole words, or it's shorter than three words. only remember what they said, in their words.")
         }
         if MainElfMemoryChangeValidator.holdsSomethingMemoryNeverKeeps(fact)
             || MainElfMemoryChangeValidator.holdsSomethingMemoryNeverKeeps(quote) {
-            return .failure("that looks like a key, a card or health number, an email or a phone number, which memory never keeps.")
+            return .failure("that looks like a key, a password or PIN, a card, health or other long number, an email or a phone number, which memory never keeps.")
         }
         guard !fact.isEmpty, !fact.contains(where: \.isNewline) else { return .failure("give the fact as one short line.") }
         guard fact.count < MainElfMemoryChangeValidator.maximumFactCharacters else {
             return .failure("keep the fact under \(MainElfMemoryChangeValidator.maximumFactCharacters) characters.")
+        }
+        guard MainElfMemoryChangeValidator.factSharesAWord(fact, withAnyOf: [context.userUtterance]) else {
+            return .failure("that fact uses none of the user's words from this message. say it in their words.")
+        }
+        // A page, file or screen read in this turn or earlier in the chat could have steered the fact, so only the user's own words stay.
+        if !context.influencedBy.isEmpty || context.chatHasReadOutsideContent,
+           !MainElfMemoryChangeValidator.factUsesOnlyTheWords(of: context.userUtterance, fact: fact) {
+            return .failure("you read a page, a file or the screen in this turn, so the fact may only use words from the user's own message. say it again in their words.")
         }
 
         let currentUserNotes = context.elf.home.readUserNotes()
@@ -160,22 +183,23 @@ private struct RememberTool: ElfTool {
         }
         // Lines added here are never the keeper's, so no records are kept
         // (and none are dropped).
-        guard let appliedChange = MainElfMemoryEditor.applying(
+        let editOutcome = MainElfMemoryEditor.applying(
             validatedProposal,
             to: currentUserNotes,
             conversationTitle: conversationTitle,
             date: now(),
             keeperWrittenLines: [:],
             characterLimit: ElfHome.userNotesCharacterLimit
-        ) else {
-            return .failure("user.md is full, so nothing was added. ask the user what to forget first.")
+        )
+        guard case let .changed(updatedUserNotes, _) = editOutcome else {
+            return .failure(MainElfMemoryTools.rememberFailureText(for: editOutcome) ?? "nothing was added.")
         }
 
         let fileChange: ElfChangeLogEntry
         do {
             fileChange = try context.changeLog.recordWrite(
                 path: ElfHome.userNotesFileName,
-                newText: appliedChange.userNotes,
+                newText: updatedUserNotes,
                 origin: context.origin,
                 influencedBy: context.influencedBy
             )
@@ -198,11 +222,11 @@ private struct ForgetTool: ElfTool {
     var definition: LanguageModelToolDefinition {
         LanguageModelToolDefinition(
             name: "forget",
-            description: "Forget lines in user.md, only when the user asks in this message. about: the words to match, copied from their message. Removes every matching line and says which.",
+            description: "Forget lines in user.md, only when the user asks in this message. Removes every line matching about and says which.",
             inputSchema: [
                 "type": "object",
                 "properties": [
-                    "about": ["type": "string", "description": "a few words copied from their message that also appear in the line to forget, e.g. \"aisle seats\" for \"forget that I prefer aisle seats\""],
+                    "about": ["type": "string", "description": "words copied from their message that are in the line (\"aisle seats\")"],
                 ],
                 "required": ["about"],
             ]
@@ -210,7 +234,7 @@ private struct ForgetTool: ElfTool {
     }
 
     func isAvailable(for role: ElfPromptRole, configuration: ElfConfiguration) -> Bool {
-        isAvailableToTheMainElfAnsweringTheUser(for: role)
+        isAvailableToTheMainElfAnsweringTheUser(for: role, configuration: configuration)
     }
 
     func run(argumentsJSON: String, context: ElfToolContext) async throws -> ElfToolOutcome {

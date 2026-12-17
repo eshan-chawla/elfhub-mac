@@ -12,11 +12,14 @@
 //  without asking for the screen — they reach pages through the extension,
 //  not the screen agent — and an instruction with the command's current
 //  code (KitRepairInstruction). It inspects the page, rewrites the code and
-//  saves it with save_command, which checks it (twice, for a page command:
-//  as the page loads and with the whole page loaded) and keeps the earlier
-//  version. Its report lands in the chat the request came from, so the user
+//  saves it with save_command, which checks it (for a page command, as the
+//  page loads and, for code that only reads, once more with the whole page
+//  loaded) and keeps the
+//  earlier version. Its report lands in the chat the request came from, so the user
 //  hears the kit was updated. One repair per command at a time; never a
-//  built-in kit's.
+//  built-in kit's, and only a command whose code is exactly what an Elf's
+//  save wrote (KitCommandAuthorship): a hand-written, imported or edited
+//  one is never queued, and its save_command in the task would be refused.
 //
 
 import Foundation
@@ -30,27 +33,45 @@ nonisolated struct KitRepairRequest: Equatable, Sendable {
     var elfIdentifier: String
     /// Where the user hears it was repaired.
     var conversationIdentifier: UUID?
+    /// The user said the answer was wrong (fix_command), as against a run that looked incomplete or failed.
+    var wasAskedByUser = false
 }
 
 @MainActor
 final class KitRepairQueue {
     private(set) var waitingRepairs: [KitRepairRequest] = []
+    private let library: KitLibrary
     private let startRepair: (KitRepairRequest) -> Void
     private let isRepairUnderway: (KitCommandReference) -> Bool
 
-    init(startRepair: @escaping (KitRepairRequest) -> Void, isRepairUnderway: @escaping (KitCommandReference) -> Bool) {
+    init(library: KitLibrary, startRepair: @escaping (KitRepairRequest) -> Void, isRepairUnderway: @escaping (KitCommandReference) -> Bool) {
+        self.library = library
         self.startRepair = startRepair
         self.isRepairUnderway = isRepairUnderway
     }
 
     /// Holds a repair until the request is answered; false when that
-    /// command is already waiting or being repaired.
+    /// command is already waiting or being repaired, or its code isn't
+    /// what an Elf's save wrote (a repair never rewrites someone's own),
+    /// or an automatic repair was already started for this very code (the
+    /// user saying an answer was wrong always counts).
     @discardableResult
     func request(_ repairRequest: KitRepairRequest) -> Bool {
         guard !waitingRepairs.contains(where: { $0.commandReference == repairRequest.commandReference }),
-              !isRepairUnderway(repairRequest.commandReference) else { return false }
+              !isRepairUnderway(repairRequest.commandReference),
+              KitCommandAuthorship.isElfWritten(repairRequest.commandReference, library: library) else { return false }
+        if !repairRequest.wasAskedByUser {
+            let automaticRepairAlreadyStartedForThisCode = currentCodeSHA256(of: repairRequest.commandReference).map {
+                $0 == library.runStats(forKitSlug: repairRequest.commandReference.kitSlug)[repairRequest.commandReference.commandSlug]?.automaticRepairStartedForCodeSHA256
+            } ?? false
+            guard !automaticRepairAlreadyStartedForThisCode else { return false }
+        }
         waitingRepairs.append(repairRequest)
         return true
+    }
+
+    private func currentCodeSHA256(of commandReference: KitCommandReference) -> String? {
+        library.readScript(of: commandReference).map(KitCommandAuthorship.codeSHA256)
     }
 
     /// The request was answered (a turn or a background task ended): the
@@ -58,7 +79,12 @@ final class KitRepairQueue {
     func startWaitingRepairs() {
         let repairsToStart = waitingRepairs
         waitingRepairs = []
-        repairsToStart.forEach(startRepair)
+        for repairRequest in repairsToStart {
+            if !repairRequest.wasAskedByUser, let codeSHA256 = currentCodeSHA256(of: repairRequest.commandReference) {
+                library.updateRunStats(of: repairRequest.commandReference) { $0.automaticRepairStartedForCodeSHA256 = codeSHA256 }
+            }
+            startRepair(repairRequest)
+        }
     }
 }
 
@@ -77,7 +103,7 @@ nonisolated enum KitRepairInstruction {
     static func text(for repairRequest: KitRepairRequest, command: KitCommand, kit: Kit, currentCode: String?) -> String {
         let codeFileName = command.kind.codeFileName ?? KitCommand.scriptFileName
         var instructionLines = [
-            "Repair the kit command \(repairRequest.commandReference) (“\(command.name)”, a \(command.kind.displayName.lowercased()) command in the \(kit.name) kit). What was wrong: \(repairRequest.problem)",
+            "Repair the kit command \(repairRequest.commandReference) (“\(command.name)”, a \(command.kind.displayName.lowercased()) command in the \(kit.name) kit). What was wrong: \(UntrustedContentFence.fenced(repairRequest.problem, describedAs: "what was wrong"))",
         ]
         if let currentCode, !currentCode.isEmpty {
             let shownCode = currentCode.count > maximumCodeCharacters
@@ -96,13 +122,13 @@ nonisolated enum KitRepairInstruction {
                 "Do this:",
                 "1. inspect_page with address \(inspectTarget) (no load_all at first) to find the element that holds what the command reads: its lists (with the label and count the page shows above each), what scrolls, what loads more. Use within with that element's selector to see one item whole.",
                 "2. Rewrite the code to read only that element, and to load it only as far as it goes: await elfhub.waitFor(\"<one item's selector>\"), then const { items, complete, shownCount } = await elfhub.loadAll(\"<one item's selector>\", { total }) — it brings the list's last item into view and presses the list's own Show more until nothing more comes; pass total when the page shows the list's count. Never scroll the page to its end or loop scrolling yourself: pages like this keep loading other things below the list for ever. Pick an item selector that matches that list's items and nothing else. Return the data (with the count) and say when it isn't complete.",
-                "3. Save it with save_command: kit \"\(kit.name)\", command \"\(command.name)\", kind page, \(whereItRuns), \(inputsText), the same description, and outputs. elfhub keeps it only if it passes the check and its two runs (as the page loads, and with the page loaded first) work, agree and finish their lists; if not, fix what the result says and save again.",
+                "3. Save it with save_command: kit \"\(kit.slug)\", command \"\(command.slug)\", kind page, \(whereItRuns), \(inputsText), the same description, and outputs. elfhub keeps it only if it passes the check and its runs (as the page loads and, for code that only reads, once more with the page loaded first) work, agree and finish their lists; if not, fix what the result says and save again.",
             ]
         } else {
             instructionLines += [
                 "Do this:",
                 "1. Work out from the code and the problem what goes wrong (run it with kit if that helps).",
-                "2. Save the fixed script with save_command: kit \"\(kit.name)\", command \"\(command.name)\", kind terminal, \(inputsText), the same description, and outputs. elfhub keeps it only if it passes the check and its first run works.",
+                "2. Save the fixed script with save_command: kit \"\(kit.slug)\", command \"\(command.slug)\", kind terminal, \(inputsText), the same description, and outputs. elfhub keeps it only if it passes the check and its first run works.",
             ]
         }
         instructionLines.append("4. Finish with one or two plain sentences for the user: that the \(kit.name) kit's “\(command.name)” was updated, what was wrong, and what it returns now (with the count, for a list). Never include the code or selectors: the user can see the code in Settings › Kits. If you couldn't fix it, say why. Only say it was updated if save_command said it was saved.")
@@ -120,12 +146,12 @@ struct FixCommandTool: ElfTool {
 
     static let toolDefinition = LanguageModelToolDefinition(
         name: toolName,
-        description: "Have a kit command fixed when the user said its answer was wrong or incomplete. elfhub repairs it in the background once you've answered: it reads the command's code, looks at the page, rewrites it, checks it and keeps it only if it then works, and tells the user when the kit is updated. Say what was wrong in problem. For page and terminal commands of any kit but elfhub's built-in and official ones. Never for a list that came back short because its page was out of sight while it loaded (the kit tool says so): that isn't the code's fault. Then answer the user's request with what you have.",
+        description: "Have a kit command fixed, only when the user said its answer was wrong or incomplete: elfhub repairs it in the background once you've answered, and tells the user. Page and terminal commands, not in elfhub's built-in or official kits. Never for a list cut short because its page was out of sight (the kit tool says so). Then answer with what you have.",
         inputSchema: [
             "type": "object",
             "properties": [
-                "command": ["type": "string", "description": "\"kit/command\", like \"linkedin/list-pending-invitations\""],
-                "problem": ["type": "string", "description": "what was wrong (\"it lists 9 invitations, the page has 32\")"],
+                "command": ["type": "string", "description": "\"kit/command\""],
+                "problem": ["type": "string", "description": "what was wrong (\"lists 9, the page has 32\")"],
             ],
             "required": ["command", "problem"],
         ]
@@ -168,6 +194,11 @@ struct FixCommandTool: ElfTool {
         }
         // A wrong answer doesn't count as a run that worked.
         library.recordRun(of: commandReference, succeeded: false)
+        // A repair would rewrite its code: only code an Elf's save wrote is rewritten in the background. Asked after
+        // the run is counted, so a hand-written command the user said was wrong still counts the wrong answer.
+        guard KitCommandAuthorship.isElfWritten(commandReference, library: library) else {
+            return .failure(KitCommandAuthorship.handWrittenRefusal(commandReference))
+        }
         var conversationIdentifier: UUID?
         if case let .turn(turnConversationIdentifier) = context.origin {
             conversationIdentifier = turnConversationIdentifier
@@ -176,7 +207,8 @@ struct FixCommandTool: ElfTool {
             commandReference: commandReference,
             problem: problem,
             elfIdentifier: context.elf.id,
-            conversationIdentifier: conversationIdentifier
+            conversationIdentifier: conversationIdentifier,
+            wasAskedByUser: true
         ))
         guard isNewRepair else {
             return ElfToolOutcome(resultText: "\(commandReference) is already being repaired; the user will hear when it's done.")

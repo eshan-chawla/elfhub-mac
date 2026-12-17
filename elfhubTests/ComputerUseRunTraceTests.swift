@@ -53,6 +53,10 @@ final class TraceRecordingFakeScreen: ComputerUseScreen {
     var failingCaptureCount = 0
 
     func captureScreen() async throws -> CompanionScreenCapture {
+        // As the live screen does: a locked screen is never captured.
+        if let screenUnavailability = currentScreenUnavailability() {
+            throw ComputerUseScreenUnavailableError(unavailability: screenUnavailability)
+        }
         if failingCaptureCount > 0 {
             failingCaptureCount -= 1
             throw CocoaError(.featureUnsupported)
@@ -329,17 +333,18 @@ struct ComputerUseRunTraceTests {
         let screen = TraceRecordingFakeScreen()
         screen.locksAfterPerformCount = 1
         let (session, recorder) = makeRecordedSession(screen: screen, store: store)
-        _ = await session.runStep([
+        let stepResult = await session.runStep([
             toolsetCall("a", "left_click", #"{"coordinate":[100,200]}"#),
             toolsetCall("b", "key", #"{"text":"return"}"#),
         ])
         await recorder.finish(ending: .usersStep, endingReason: ComputerUseScreenUnavailability.screenLocked.reason)
         let trace = try #require(store.loadTrace(withIdentifier: recorder.trace.id))
         #expect(trace.steps.count == 2)
-        // The first step goes without its after rather than keep the lock screen.
-        #expect(trace.steps[0].afterImageFileName == nil)
-        // Only the round's own settled look was taken.
-        #expect(screen.captureCount == 1)
+        // The steps go without their afters rather than keep the lock screen.
+        #expect(trace.steps.allSatisfy { $0.afterImageFileName == nil })
+        // Not even the round's settled look: nothing is captured once the screen is locked.
+        #expect(screen.captureCount == 0)
+        #expect(stepResult.ending == .stopNow(spokenReason: "the screen locked."))
     }
 
     @Test func theRoundsWordsNeverKeepWhatItTyped() async throws {
@@ -449,6 +454,69 @@ struct ComputerUseRunTraceTests {
         #expect(!failedTraceFileText.contains("hunter2"))
         let traceFileText = try String(contentsOf: store.folderURL(forTraceWithIdentifier: trace.id).appendingPathComponent(ComputerUseRunTraceStore.traceFileName), encoding: .utf8)
         #expect(!traceFileText.contains("hunter2"))
+    }
+
+    @Test func typedTextInsideALongerQuotedNameIsReplaced() {
+        #expect(ComputerUseRunTraceRecorder.storedStepWords(
+            "click “John Smith Toronto – Search” (AXButton, Safari)", typedTexts: ["john smith toronto"]
+        ) == "click “[typed text] – Search” (AXButton, Safari)")
+        #expect(ComputerUseRunTraceRecorder.storedStepWords(
+            "click “Book” then “ok”", typedTexts: ["ok"]
+        ) == "click “Book” then “[typed text]”")
+    }
+
+    @Test func aShortTypedNumberIsReplacedAsAWholeToken() {
+        #expect(ComputerUseRunTraceRecorder.storedStepWords(
+            "the field shows 123, not 1234 or 5123.", typedTexts: ["123"]
+        ) == "the field shows [typed text], not 1234 or 5123.")
+        #expect(ComputerUseRunTraceRecorder.storedStepWords(
+            "wait 3 seconds", typedTexts: ["3"]
+        ) == "wait 3 seconds")
+        #expect(ComputerUseRunTraceRecorder.storedStepWords(
+            "type 16 characters", typedTexts: []
+        ) == "type 16 characters")
+    }
+
+    @Test func aCardNumberInAStepsReasonIsMasked() async throws {
+        let store = makeThrowawayStore()
+        defer { store.deleteAllTraces() }
+        let screen = TraceRecordingFakeScreen()
+        let (session, recorder) = makeRecordedSession(screen: screen, store: store)
+        let reasonWithCard = "the field “Card number” shows 4242 4242 4242 4242."
+        screen.scriptedOutcomes = [.notPerformed(reason: reasonWithCard)]
+        _ = await session.runStep([toolsetCall("click", "left_click", #"{"coordinate":[100,200]}"#)])
+        await recorder.finish(ending: .modelFailed, endingReason: reasonWithCard)
+
+        let trace = try #require(store.loadTrace(withIdentifier: recorder.trace.id))
+        #expect(trace.steps.first?.outcomeReason?.contains("4242") == false)
+        #expect(trace.steps.first?.outcomeReason?.contains("[hidden number]") == true)
+        #expect(trace.endingReason?.contains("4242") == false)
+        let traceFileURL = store.folderURL(forTraceWithIdentifier: trace.id)
+            .appendingPathComponent(ComputerUseRunTraceStore.traceFileName)
+        #expect(!(try String(contentsOf: traceFileURL, encoding: .utf8)).contains("4242 4242"))
+    }
+
+    @Test func aTypedFragmentDoesNotKeepTheRestOfAPersonalNumber() {
+        #expect(ComputerUseRunTraceRecorder.storedStepWords(
+            "SIN 046 454 286", typedTexts: ["046"]
+        ) == "SIN [hidden number]")
+    }
+
+    @Test func roundAndSubtaskTextMaskPersonalNumbersThatOverlapTypedText() async throws {
+        let store = makeThrowawayStore()
+        defer { store.deleteAllTraces() }
+        let screen = TraceRecordingFakeScreen()
+        let (session, recorder) = makeRecordedSession(
+            screen: screen, store: store, subtaskTask: "the screen shows SIN 046454286"
+        )
+        recorder.modelReplyTextArrived("the screen shows SIN 046454286")
+        recorder.modelRoundEnded()
+        _ = await session.runStep([toolsetCall("type", "type", #"{"text":"0464"}"#)])
+        await recorder.finish(ending: .reported, endingReason: nil)
+
+        let trace = try #require(store.loadTrace(withIdentifier: recorder.trace.id))
+        #expect(trace.subtaskTask == "the screen shows SIN [hidden number]")
+        #expect(trace.steps.first?.modelText == "the screen shows SIN [hidden number]")
     }
 
     @Test func aShortTypedTextNeverOverwritesTheReasonTheRunEnded() async throws {

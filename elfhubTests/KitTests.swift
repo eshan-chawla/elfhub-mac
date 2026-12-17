@@ -164,13 +164,148 @@ struct KitTests {
         #expect(stats.isProven)
     }
 
+    @Test func restoringOneCommandLeavesTheRestOfTheKitAsItIs() throws {
+        let (library, cleanUp) = Self.makeTemporaryLibrary()
+        defer { cleanUp() }
+        let stagingDirectory = library.directory.deletingLastPathComponent().appendingPathComponent("Imports", isDirectory: true)
+        func text(_ relativePath: String) -> String? { try? String(contentsOf: library.directory.appendingPathComponent(relativePath), encoding: .utf8) }
+        try Self.write("---\nname: Notes\n---\n", to: "notes/KIT.md", in: library)
+        try Self.write("echo one\n", to: "notes/commands/save/run.sh", in: library)
+        try Self.write("echo other\n", to: "notes/commands/other/run.sh", in: library)
+        try Self.write("{\"before\": true}\n", to: "notes/.audit.json", in: library)
+        let backupURL = try #require(try library.backUpCommand(slug: "save", inKitSlug: "notes", into: stagingDirectory))
+        #expect(!FileManager.default.fileExists(atPath: backupURL.appendingPathComponent("commands/other").path))
+
+        // This save's changes, and another save's in the meantime.
+        try Self.write("echo two\n", to: "notes/commands/save/run.sh", in: library)
+        try Self.write("left behind\n", to: "notes/commands/save/extra.txt", in: library)
+        try Self.write("---\nname: Notes\nsites: example.com\n---\n", to: "notes/KIT.md", in: library)
+        try Self.write("echo other two\n", to: "notes/commands/other/run.sh", in: library)
+        try Self.write("echo third\n", to: "notes/commands/third/run.sh", in: library)
+        try Self.write("{\"before\": false}\n", to: "notes/.audit.json", in: library)
+
+        try library.restoreCommand(slug: "save", inKitSlug: "notes", fromBackup: backupURL, restoringKitMarkdown: true)
+        #expect(text("notes/commands/save/run.sh") == "echo one\n")
+        #expect(text("notes/commands/save/extra.txt") == nil)
+        #expect(text("notes/KIT.md") == "---\nname: Notes\n---\n")
+        #expect(text("notes/.audit.json") == "{\"before\": true}\n")
+        #expect(text("notes/commands/other/run.sh") == "echo other two\n")
+        #expect(text("notes/commands/third/run.sh") == "echo third\n")
+        #expect(!FileManager.default.fileExists(atPath: backupURL.path))
+    }
+
+    @Test func restoringACommandThatWasNewRemovesOnlyIt() throws {
+        let (library, cleanUp) = Self.makeTemporaryLibrary()
+        defer { cleanUp() }
+        let stagingDirectory = library.directory.deletingLastPathComponent().appendingPathComponent("Imports", isDirectory: true)
+        try Self.write("---\nname: Notes\n---\n", to: "notes/KIT.md", in: library)
+        try Self.write("echo other\n", to: "notes/commands/other/run.sh", in: library)
+        func exists(_ relativePath: String) -> Bool { FileManager.default.fileExists(atPath: library.directory.appendingPathComponent(relativePath).path) }
+        let backupURL = try library.backUpCommand(slug: "fresh", inKitSlug: "notes", into: stagingDirectory)
+        try Self.write("echo fresh\n", to: "notes/commands/fresh/run.sh", in: library)
+        try Self.write("---\nname: Edited by the user meanwhile\n---\n", to: "notes/KIT.md", in: library)
+        try library.restoreCommand(slug: "fresh", inKitSlug: "notes", fromBackup: backupURL, restoringKitMarkdown: false)
+        #expect(!exists("notes/commands/fresh") && exists("notes/commands/other/run.sh"))
+        #expect(try String(contentsOf: library.directory.appendingPathComponent("notes/KIT.md"), encoding: .utf8).contains("Edited by the user"))
+
+        // A kit that was new has no backup: it goes when its last command does, and stays while another is there.
+        #expect(try library.backUpCommand(slug: "first", inKitSlug: "brand-new", into: stagingDirectory) == nil)
+        try Self.write("---\nname: Brand new\n---\n", to: "brand-new/KIT.md", in: library)
+        try Self.write("echo first\n", to: "brand-new/commands/first/run.sh", in: library)
+        try Self.write("echo second\n", to: "brand-new/commands/second/run.sh", in: library)
+        try library.restoreCommand(slug: "first", inKitSlug: "brand-new", fromBackup: nil, restoringKitMarkdown: true)
+        #expect(exists("brand-new/commands/second/run.sh") && exists("brand-new/KIT.md"))
+        try library.restoreCommand(slug: "second", inKitSlug: "brand-new", fromBackup: nil, restoringKitMarkdown: true)
+        #expect(!exists("brand-new"))
+    }
+
+    @Test func aRestoreThatFailsPutsTheCurrentCommandBackAndLeavesNothingBehind() throws {
+        let (library, cleanUp) = Self.makeTemporaryLibrary()
+        defer { cleanUp() }
+        let stagingDirectory = library.directory.deletingLastPathComponent().appendingPathComponent("Imports", isDirectory: true)
+        try Self.write("---\nname: Notes\n---\n", to: "notes/KIT.md", in: library)
+        try Self.write("echo one\n", to: "notes/commands/save/run.sh", in: library)
+        let backupURL = try #require(try library.backUpCommand(slug: "save", inKitSlug: "notes", into: stagingDirectory))
+        try Self.write("echo two\n", to: "notes/commands/save/run.sh", in: library)
+
+        // A file the copy can't read makes the copy into place fail.
+        let unreadableURL = backupURL.appendingPathComponent("commands/save/run.sh")
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: unreadableURL.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: unreadableURL.path) }
+        #expect(throws: (any Error).self) {
+            try library.restoreCommand(slug: "save", inKitSlug: "notes", fromBackup: backupURL, restoringKitMarkdown: false)
+        }
+        #expect(try String(contentsOf: library.directory.appendingPathComponent("notes/commands/save/run.sh"), encoding: .utf8) == "echo two\n")
+        let libraryEntryNames = try FileManager.default.contentsOfDirectory(atPath: library.directory.path)
+        #expect(libraryEntryNames == ["notes"])
+        #expect(FileManager.default.fileExists(atPath: backupURL.path))
+    }
+
+    @Test func aRestoreThatStoppedPartWayCanBeRunAgainWithTheSameBackup() throws {
+        let (library, cleanUp) = Self.makeTemporaryLibrary()
+        defer { cleanUp() }
+        let stagingDirectory = library.directory.deletingLastPathComponent().appendingPathComponent("Imports", isDirectory: true)
+        func text(_ relativePath: String) -> String? { try? String(contentsOf: library.directory.appendingPathComponent(relativePath), encoding: .utf8) }
+        try Self.write("---\nname: Notes\n---\n", to: "notes/KIT.md", in: library)
+        try Self.write("echo one\n", to: "notes/commands/save/run.sh", in: library)
+        try Self.write("audit one\n", to: "notes/.audit.json", in: library)
+        let backupURL = try #require(try library.backUpCommand(slug: "save", inKitSlug: "notes", into: stagingDirectory))
+        try Self.write("echo two\n", to: "notes/commands/save/run.sh", in: library)
+        try Self.write("audit two\n", to: "notes/.audit.json", in: library)
+
+        // The command's folder is put back, then the .audit.json step fails.
+        let unreadableURL = backupURL.appendingPathComponent(".audit.json")
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: unreadableURL.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: unreadableURL.path) }
+        #expect(throws: (any Error).self) {
+            try library.restoreCommand(slug: "save", inKitSlug: "notes", fromBackup: backupURL, restoringKitMarkdown: true)
+        }
+        #expect(text("notes/commands/save/run.sh") == "echo one\n")
+        #expect(text("notes/.audit.json") == "audit two\n")
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: unreadableURL.path)
+        try library.restoreCommand(slug: "save", inKitSlug: "notes", fromBackup: backupURL, restoringKitMarkdown: true)
+        #expect(text("notes/commands/save/run.sh") == "echo one\n")
+        #expect(text("notes/.audit.json") == "audit one\n")
+        #expect(!FileManager.default.fileExists(atPath: backupURL.path))
+    }
+
+    @Test func aKitThatWasNewStaysWhenItHoldsAFileOfTheUsers() throws {
+        let (library, cleanUp) = Self.makeTemporaryLibrary()
+        defer { cleanUp() }
+        func exists(_ relativePath: String) -> Bool { FileManager.default.fileExists(atPath: library.directory.appendingPathComponent(relativePath).path) }
+        try Self.write("---\nname: Brand new\n---\n", to: "brand-new/KIT.md", in: library)
+        try Self.write("echo first\n", to: "brand-new/commands/first/run.sh", in: library)
+        try Self.write("my notes\n", to: "brand-new/README.md", in: library)
+        try Self.write("{}\n", to: "brand-new/.stats.json", in: library)
+        try library.restoreCommand(slug: "first", inKitSlug: "brand-new", fromBackup: nil, restoringKitMarkdown: true)
+        #expect(!exists("brand-new/commands/first"))
+        #expect(exists("brand-new/README.md") && exists("brand-new/KIT.md"))
+    }
+
+    @Test func restoringOneCommandFromAWholeKitBackupLeavesTheRestOfTheKitAsItIs() throws {
+        let (library, cleanUp) = Self.makeTemporaryLibrary()
+        defer { cleanUp() }
+        let stagingDirectory = library.directory.deletingLastPathComponent().appendingPathComponent("Imports", isDirectory: true)
+        func text(_ relativePath: String) -> String? { try? String(contentsOf: library.directory.appendingPathComponent(relativePath), encoding: .utf8) }
+        try Self.write("---\nname: Notes\n---\n", to: "notes/KIT.md", in: library)
+        try Self.write("echo one\n", to: "notes/commands/save/run.sh", in: library)
+        try Self.write("echo other\n", to: "notes/commands/other/run.sh", in: library)
+        let wholeKitBackupURL = try #require(try library.backUpKit(slug: "notes", into: stagingDirectory))
+        try Self.write("echo two\n", to: "notes/commands/save/run.sh", in: library)
+        try Self.write("echo other two\n", to: "notes/commands/other/run.sh", in: library)
+        try library.restoreCommand(slug: "save", inKitSlug: "notes", fromBackup: wholeKitBackupURL, restoringKitMarkdown: false)
+        #expect(text("notes/commands/save/run.sh") == "echo one\n")
+        #expect(text("notes/commands/other/run.sh") == "echo other two\n")
+    }
+
     // MARK: The built-in Chrome kit
 
     @Test func theChromeKitsLoadExtensionCommandIsAScreenCommandByDomIds() throws {
         let command = try #require(KitCommand.parse(slug: "load-extension", commandMarkdown: BuiltInKits.chromeLoadExtensionCommandMarkdown))
         #expect(command.kind == .screen)
-        #expect(command.inputs.map(\.name) == ["folder", "browser"])
-        #expect(command.inputs.map(\.isOptional) == [false, true])
+        #expect(command.inputs.map(\.name) == ["browser"])
+        #expect(command.inputs.map(\.isOptional) == [true])
         let kit = Kit.parse(slug: "chrome", kitMarkdown: BuiltInKits.chromeKitMarkdown, commands: [command])
         #expect(kit.applicationBundleIdentifiers.contains("com.brave.Browser"))
         #expect(kit.source == .builtIn)
@@ -181,6 +316,7 @@ struct KitTests {
         #expect(script.contains("--dom-id loadUnpacked"))
         #expect(!script.contains("--title"))
         #expect(script.contains("check browser-extension-connected"))
+        #expect(script.contains("ELFHUB_EXTENSION_FOLDER") && !script.contains("ELFHUB_INPUT_FOLDER"))
     }
 
     // MARK: The prompt
@@ -192,7 +328,7 @@ struct KitTests {
         context.kits = [Kit.parse(slug: "chrome", kitMarkdown: BuiltInKits.chromeKitMarkdown, commands: [command])]
         let kitsSection = try #require(context.kitsSection)
         #expect(kitsSection.contains("- chrome (Set up Chromium browsers"))
-        #expect(kitsSection.contains("load-extension(folder, browser?)"))
+        #expect(kitsSection.contains("load-extension(browser?)"))
 
         let sections = context.promptSections
         let skillsIndex = try #require(sections.firstIndex { $0.hasPrefix("skills you've learned") })
@@ -221,5 +357,16 @@ struct KitTests {
         let kitsSection = context.kitsSection ?? ""
         #expect(kitsSection.contains("more kits — call kit with a kit's name"))
         #expect(kitsSection.count < ElfPromptContext.kitsIndexCharacterBudget + 600)
+    }
+
+    @Test func anInputLineWithoutANameIsSkippedAndNeverCrashes() {
+        #expect(KitCommand.inputs(fromFrontmatterValue: ":").isEmpty)
+        #expect(KitCommand.inputs(fromFrontmatterValue: "::").isEmpty)
+        #expect(KitCommand.inputs(fromFrontmatterValue: ": text").isEmpty)
+        #expect(KitCommand.inputs(fromFrontmatterValue: "folder: where\n:\nbrowser").map(\.name) == ["folder", "browser"])
+        #expect(KitCommand.inputs(fromFrontmatterValue: "url: https://example.com/a:b")
+            == [KitCommandInput(name: "url", description: "https://example.com/a:b")])
+        let command = KitCommand.parse(slug: "x", commandMarkdown: "---\nkind: terminal\ninputs: |\n  :\n  name: who\n---\n")
+        #expect(command?.inputs.map(\.name) == ["name"])
     }
 }

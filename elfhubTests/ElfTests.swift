@@ -627,6 +627,13 @@ struct ElfTests {
         #expect(!systemPrompt.contains("the user's settings for you"))
     }
 
+    @Test func theProfileSectionLeavesOutTheMemorySourceComments() {
+        var elfPromptContext = ElfPromptContext.starter
+        elfPromptContext.profileText = "# user\n\n- prefers metric units <!-- from a chat, 2026-12-12 -->"
+        #expect(elfPromptContext.profileSection?.contains("- prefers metric units") == true)
+        #expect(elfPromptContext.profileSection?.contains("<!--") == false)
+    }
+
     @Test func soulProfileSettingsAndSkillsShapeThePrompt() {
         var elfPromptContext = ElfPromptContext.starter
         elfPromptContext.elfName = "Pip"

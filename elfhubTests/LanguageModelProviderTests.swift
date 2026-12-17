@@ -69,6 +69,54 @@ struct LanguageModelProviderTests {
         #expect(toolResult["tool_use_id"] as? String == "call_1")
     }
 
+    @Test func anthropicBodyDropsAnEmptyTextBlockBesideAToolUse() throws {
+        let request = LanguageModelRequest(
+            systemPrompt: "s",
+            messages: [
+                LanguageModelMessage(role: .user, content: [.text("point at save")]),
+                // Claude's own empty text block, kept verbatim, and a blank one.
+                LanguageModelMessage(role: .assistant, content: [
+                    .anthropicRawBlock(#"{"type":"text","text":""}"#),
+                    .text(" \n"),
+                    .toolCall(sampleToolCall),
+                ]),
+                LanguageModelMessage(role: .user, content: [.toolResult(toolCallIdentifier: "call_1", toolName: "point_at", resultText: "shown")]),
+            ]
+        )
+        let body = ClaudeAPI.buildRequestBody(model: "m", request: request)
+        let messages = body["messages"] as! [[String: Any]]
+        #expect(messages.count == 3)
+        let assistantContent = messages[1]["content"] as! [[String: Any]]
+        #expect(assistantContent.map { $0["type"] as? String } == ["tool_use"])
+        // Dropped the same way every time the message is sent, so what was
+        // sent before never changes.
+        let bodyAgain = ClaudeAPI.buildRequestBody(model: "m", request: request)
+        let bodyData = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
+        let bodyAgainData = try JSONSerialization.data(withJSONObject: bodyAgain, options: [.sortedKeys])
+        #expect(bodyData == bodyAgainData)
+    }
+
+    @Test func anthropicBodyLeavesOutAMessageWithNothingButEmptyText() {
+        let request = LanguageModelRequest(
+            systemPrompt: "s",
+            messages: [
+                LanguageModelMessage(role: .user, content: [.text("where's save?")]),
+                LanguageModelMessage(role: .assistant, content: [.text("")]),
+                LanguageModelMessage(role: .user, content: [.text("and export?")]),
+            ]
+        )
+        for isDirectToAnthropic in [false, true] {
+            let messages = ClaudeAPI.buildRequestBody(model: "m", request: request, isDirectToAnthropic: isDirectToAnthropic)["messages"] as! [[String: Any]]
+            // Two user messages in a row, which Claude reads as one turn;
+            // never an empty content array, which it refuses.
+            #expect(messages.map { $0["role"] as? String } == ["user", "user"])
+            let everyMessageHasContent = messages.allSatisfy { message in
+                (message["content"] as? [[String: Any]])?.isEmpty == false
+            }
+            #expect(everyMessageHasContent)
+        }
+    }
+
     @Test func directAnthropicEndpointAppendsMessagesPath() {
         #expect(ClaudeAPI.directMessagesEndpointURL(forBaseURL: "https://api.anthropic.com")?.absoluteString
                 == "https://api.anthropic.com/v1/messages")
@@ -265,6 +313,29 @@ struct LanguageModelProviderTests {
         let contents = body["contents"] as! [[String: Any]]
         let finalParts = contents.last?["parts"] as! [[String: Any]]
         #expect(finalParts.contains { $0["inline_data"] != nil } == false)
+    }
+
+    @Test func geminiBodyDropsAnEmptyTextPart() {
+        let request = LanguageModelRequest(
+            systemPrompt: "s",
+            messages: [
+                LanguageModelMessage(role: .user, content: [.text("point at save")]),
+                LanguageModelMessage(role: .assistant, content: [.text(""), .toolCall(sampleToolCall)]),
+                LanguageModelMessage(role: .user, content: [.toolResult(toolCallIdentifier: "call_1", toolName: "point_at", resultText: "shown")]),
+                LanguageModelMessage(role: .assistant, content: [.text("")]),
+                LanguageModelMessage(role: .user, content: [.text("and export?")]),
+            ]
+        )
+        let contents = GeminiLanguageModelProvider.buildRequestBody(request: request, includeImages: false)["contents"] as! [[String: Any]]
+        // Gemini refuses a part with empty text; a turn left with no parts isn't sent.
+        #expect(contents.count == 4)
+        let modelParts = contents[1]["parts"] as! [[String: Any]]
+        #expect(modelParts.count == 1)
+        #expect(modelParts.first?["functionCall"] != nil)
+        let everyPartHasData = contents.allSatisfy { content in
+            (content["parts"] as? [[String: Any]])?.allSatisfy { part in (part["text"] as? String)?.isEmpty != true } == true
+        }
+        #expect(everyPartHasData)
     }
 
     @Test func geminiParsesTextAndFunctionCalls() {

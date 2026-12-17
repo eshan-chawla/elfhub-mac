@@ -94,8 +94,9 @@ nonisolated struct ElfHome: Equatable, Sendable {
     static let pathsReservedForTheApp: Set<String> = [appDataFolderName, "elf.json", "access.json"]
     /// Top-level items elf tools may read but never write: the soul is the
     /// user's, so text the elf read somewhere can't rewrite its standing
-    /// instructions.
-    static let pathsElfToolsMayOnlyRead: Set<String> = ["soul.md"]
+    /// instructions; the notes about the user change only through remember,
+    /// forget and the memory keeper, which check every line.
+    static let pathsElfToolsMayOnlyRead: Set<String> = ["soul.md", userNotesFileName]
 
     /// ~/Library/Application Support/elfhub
     static var defaultElfhubDataDirectory: URL {
@@ -134,7 +135,8 @@ nonisolated struct ElfHome: Equatable, Sendable {
     /// 0.0.1 called the user notes profile.md: rename it once, keeping what
     /// the Elf noted. If both exist, user.md wins and profile.md is left.
     /// Also run for every Elf when the roster is read, so side Elfs from
-    /// 0.0.1 (never passed through `createIfNeeded`) keep their notes.
+    /// 0.0.1 (never passed through `createIfNeeded`) keep their notes (the
+    /// roster then moves a side Elf's user.md into its files).
     func moveLegacyUserNotesIfNeeded() {
         let fileManager = FileManager.default
         let legacyUserNotesURL = directory.appendingPathComponent(Self.legacyUserNotesFileName)
@@ -146,6 +148,64 @@ nonisolated struct ElfHome: Equatable, Sendable {
     /// Marks that phase-1 skill files were moved once, so a markdown file
     /// dropped into skills/ later (a README, say) isn't turned into a skill.
     var legacySkillsMigratedMarkerURL: URL { appDataDirectory.appendingPathComponent("legacy-skills-migrated") }
+
+    // MARK: A side Elf's own user.md from 0.1.0
+
+    /// Where a side Elf's own user.md goes, so the notes it took in 0.1.0
+    /// (before side Elfs shared the main Elf's) can be seen and used again.
+    static let sideElfOwnNotesPath = "files/notes-about-you.md"
+
+    /// Ends the move of a side Elf's own user.md, so it is done once and an
+    /// Undo of it stays undone. Its text is the path moved to, empty when
+    /// nothing was moved. Under `.elfhub/`, so it is never exported.
+    var sideElfUserNotesMovedMarkerURL: URL { appDataDirectory.appendingPathComponent("side-elf-user-notes-moved") }
+
+    enum OwnUserNotesFileState {
+        case missing
+        /// Every line blank or a heading: the starter text every 0.1.0 Elf got.
+        case holdsNoNotes
+        /// Anything else, including a file that can't be read as text.
+        case holdsNotes
+    }
+
+    func ownUserNotesFileState() -> OwnUserNotesFileState {
+        guard FileManager.default.fileExists(atPath: userNotesURL.path) else { return .missing }
+        guard let userNotesText = try? String(contentsOf: userNotesURL, encoding: .utf8) else { return .holdsNotes }
+        let everyLineIsBlankOrAHeading = userNotesText.split(separator: "\n", omittingEmptySubsequences: false).allSatisfy { line in
+            let trimmedLine = line.trimmingCharacters(in: .whitespaces)
+            return trimmedLine.isEmpty || trimmedLine.hasPrefix("#")
+        }
+        return everyLineIsBlankOrAHeading ? .holdsNoNotes : .holdsNotes
+    }
+
+    /// `files/notes-about-you.md`, else the first free of `-2` … `-99`. An
+    /// existing file (even a dangling link) is never overwritten or merged.
+    func firstFreePathForSideElfNotes() -> String? {
+        let baseName = (Self.sideElfOwnNotesPath as NSString).deletingPathExtension
+        let candidatePaths = [Self.sideElfOwnNotesPath] + (2...99).map { "\(baseName)-\($0).md" }
+        return candidatePaths.first { candidatePath in
+            (try? FileManager.default.attributesOfItem(atPath: directory.appendingPathComponent(candidatePath).path)) == nil
+        }
+    }
+
+    func removeOwnUserNotesFile() throws {
+        try FileManager.default.removeItem(at: userNotesURL)
+    }
+
+    func writeSideElfUserNotesMovedMarker(movedToPath: String?) throws {
+        try FileManager.default.createDirectory(at: appDataDirectory, withIntermediateDirectories: true)
+        try Data((movedToPath ?? "").utf8).write(to: sideElfUserNotesMovedMarkerURL, options: .atomic)
+    }
+
+    /// The path the notes were moved to, only while a file is still there
+    /// (an Undo of the move puts it back to user.md).
+    func pathOfMovedSideElfUserNotes() -> String? {
+        guard let markerText = try? String(contentsOf: sideElfUserNotesMovedMarkerURL, encoding: .utf8) else { return nil }
+        let movedToPath = markerText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !movedToPath.isEmpty,
+              FileManager.default.fileExists(atPath: directory.appendingPathComponent(movedToPath).path) else { return nil }
+        return movedToPath
+    }
 
     private func migrateLegacySkillFilesOnce() {
         guard !FileManager.default.fileExists(atPath: legacySkillsMigratedMarkerURL.path) else { return }
@@ -422,7 +482,7 @@ nonisolated struct ElfHome: Equatable, Sendable {
     /// A path an elf's own tools name (reading or writing its notes, for
     /// example). Same checks as `resolvedURLInsideHome`, and the app's own
     /// files are off limits: .elfhub/, elf.json and access.json can't be
-    /// read or written, and soul.md can only be read. Compared ignoring
+    /// read or written, and soul.md and user.md can only be read. Compared ignoring
     /// case, as the Mac's disk does.
     func resolvedURLForElfTool(_ relativePath: String, access: ElfToolPathAccess) throws -> URL {
         let resolvedURL = try resolvedURLInsideHome(relativePath)
@@ -437,13 +497,19 @@ nonisolated struct ElfHome: Equatable, Sendable {
         let firstPathComponent = pathRelativeToHome
             .split(separator: "/")
             .first
-            .map { String($0).precomposedStringWithCanonicalMapping.folding(options: [.caseInsensitive], locale: nil) } ?? ""
+            .map { Self.foldedAsTheDiskCompares(String($0)) } ?? ""
         let isReservedForTheApp = Self.pathsReservedForTheApp.contains(firstPathComponent)
         let isReadOnlyForElfTools = access == .write && Self.pathsElfToolsMayOnlyRead.contains(firstPathComponent)
         guard !isReservedForTheApp, !isReadOnlyForElfTools else {
             throw ElfHomeError.reservedPath(relativePath)
         }
         return resolvedURL
+    }
+
+    /// A file name folded the way the Mac's disk compares names, so look-alikes
+    /// ("ACCESS.json", "acceſs.json") count as the same name.
+    static func foldedAsTheDiskCompares(_ name: String) -> String {
+        name.precomposedStringWithCanonicalMapping.folding(options: [.caseInsensitive], locale: nil)
     }
 
     /// The path from the home an elf tool's path really lands on ("./files/a.md"

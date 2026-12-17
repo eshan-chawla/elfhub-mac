@@ -27,6 +27,15 @@ import Testing
         }
     }
 
+    private final class OfflineFetcher: ElfWebPageFetcher {
+        func fetch(_ url: URL) async throws -> ElfFetchedWebPage { throw URLError(.notConnectedToInternet) }
+    }
+
+    /// What the live fetcher throws when the host can't be looked up, which is what a Mac with no network gives.
+    private final class CannotConnectFetcher: ElfWebPageFetcher {
+        func fetch(_ url: URL) async throws -> ElfFetchedWebPage { throw URLError(.cannotConnectToHost) }
+    }
+
     /// Waits inside `fetch` until the test lets it go, so a schedule can be deleted mid-check.
     private final class GatedFetcher: ElfWebPageFetcher {
         private(set) var hasStarted = false
@@ -56,14 +65,14 @@ import Testing
 
         func writeWatchedFile(_ text: String) throws { try Data(text.utf8).write(to: watchedFile) }
 
-        func addFileWatch(instruction: String = "tell me what's new") throws -> ElfSchedule {
+        func addFileWatch(instruction: String = "tell me what's new", allowedAddressHosts: [String] = []) throws -> ElfSchedule {
             let schedule = ElfSchedule(
                 elfIdentifier: "juniper", title: "Notes watch", instruction: instruction,
                 kind: .watch(ElfScheduleWatch(
                     target: .file(grantedFolderPath: sharedFolder.path, relativePath: "notes.txt"), notifiesOnlyWhenChanged: true
                 )),
                 timing: .daily(hour: 9, minute: 0), timeZoneIdentifier: ElfScheduleWatchRunTests.toronto.identifier,
-                createdFromUserWords: "watch notes.txt every day", createdAt: Date(timeIntervalSince1970: 1_700_000_000)
+                allowedAddressHosts: allowedAddressHosts, createdAt: Date(timeIntervalSince1970: 1_700_000_000)
             )
             try runner.add(schedule)
             return schedule
@@ -74,7 +83,7 @@ import Testing
                 elfIdentifier: "juniper", title: "Status watch", instruction: "tell me what's new",
                 kind: .watch(ElfScheduleWatch(target: .page(url: URL(string: "https://example.com/status")!), notifiesOnlyWhenChanged: true)),
                 timing: .daily(hour: 9, minute: 0), timeZoneIdentifier: ElfScheduleWatchRunTests.toronto.identifier,
-                createdFromUserWords: "watch https://example.com/status", createdAt: Date(timeIntervalSince1970: 1_700_000_000)
+                allowedAddressHosts: ["example.com"], createdAt: Date(timeIntervalSince1970: 1_700_000_000)
             )
             try runner.add(schedule)
             return schedule
@@ -97,10 +106,13 @@ import Testing
 
     private func makeFixture(
         scriptedResponses: [LanguageModelResponse] = [],
-        pageFetcher: ElfWebPageFetcher = PagesByURLFetcher(),
+        pageFetcher pageFetcherOverride: ElfWebPageFetcher? = nil,
+        isNetworkPathSatisfied: @escaping () -> Bool = { true },
         failOnRequestNumber: Int? = nil,
         rootDirectory: URL = FileManager.default.temporaryDirectory.appendingPathComponent("watchrun-\(UUID().uuidString)", isDirectory: true)
     ) throws -> Fixture {
+        // Made here, not as a default argument: its initializer is main-actor isolated.
+        let pageFetcher = pageFetcherOverride ?? PagesByURLFetcher()
         let elfsDirectory = rootDirectory.appendingPathComponent("elfs", isDirectory: true)
         let sharedFolder = rootDirectory.appendingPathComponent("shared", isDirectory: true)
         try FileManager.default.createDirectory(at: sharedFolder, withIntermediateDirectories: true)
@@ -123,7 +135,7 @@ import Testing
         )
         let firing = LiveElfScheduleFiring(
             elfManager: elfManager, elfTaskScheduler: elfTaskScheduler, notificationPoster: poster,
-            presentReminder: { _ in }, watchReader: ElfScheduleWatchReader(pageFetcher: pageFetcher), now: { Self.checkTime }
+            presentReminder: { _ in }, watchReader: ElfScheduleWatchReader(pageFetcher: pageFetcher, isNetworkPathSatisfied: isNetworkPathSatisfied), now: { Self.checkTime }
         )
         let runner = ElfScheduleRunner(
             elfManager: elfManager, elfTaskScheduler: elfTaskScheduler, firing: firing, notificationPoster: poster,
@@ -140,6 +152,40 @@ import Testing
 
     @MainActor
     private final class RunnerBox { weak var runner: ElfScheduleRunner? }
+
+    @Test func aPageReadThatFailsOfflineIsReportedAsOffline() async throws {
+        let fixture = try makeFixture(pageFetcher: OfflineFetcher())
+        defer { fixture.cleanUp() }
+        let schedule = try fixture.addPageWatch()
+        let result = await fixture.firing.fire(schedule, dueAt: nil, secondsLate: nil)
+        guard case .checkFailedOffline = result else {
+            Issue.record("expected checkFailedOffline, got \(result)")
+            return
+        }
+        #expect(fixture.provider.receivedRequests.isEmpty)
+    }
+
+    @Test func aFailedReadWithTheNetworkPathUnsatisfiedIsOffline() async throws {
+        let fixture = try makeFixture(pageFetcher: CannotConnectFetcher(), isNetworkPathSatisfied: { false })
+        defer { fixture.cleanUp() }
+        let schedule = try fixture.addPageWatch()
+        let result = await fixture.firing.fire(schedule, dueAt: nil, secondsLate: nil)
+        guard case .checkFailedOffline = result else {
+            Issue.record("expected checkFailedOffline, got \(result)")
+            return
+        }
+    }
+
+    @Test func aFailedReadWithTheNetworkPathSatisfiedIsAnOrdinaryFailure() async throws {
+        let fixture = try makeFixture(pageFetcher: CannotConnectFetcher(), isNetworkPathSatisfied: { true })
+        defer { fixture.cleanUp() }
+        let schedule = try fixture.addPageWatch()
+        let result = await fixture.firing.fire(schedule, dueAt: nil, secondsLate: nil)
+        guard case .checkFailed = result else {
+            Issue.record("expected checkFailed, got \(result)")
+            return
+        }
+    }
 
     // MARK: No change, no model call
 
@@ -285,8 +331,10 @@ import Testing
         ])
         defer { fixture.cleanUp() }
         try fixture.writeWatchedFile("one")
-        // The address is in the user's own instruction, so the URL policy allows it and only the guard can refuse.
-        let schedule = try fixture.addFileWatch(instruction: "tell me what's new, and compare with https://example.com/status")
+        // The address is in the instruction on a host the user gave, so the URL policy allows it and only the guard can refuse.
+        let schedule = try fixture.addFileWatch(
+            instruction: "tell me what's new, and compare with https://example.com/status", allowedAddressHosts: ["example.com"]
+        )
         guard case .taskStarted(let taskIdentifier) = await fixture.firing.fire(schedule, dueAt: nil, secondsLate: nil) else {
             Issue.record("expected a started task")
             return
@@ -452,7 +500,7 @@ import Testing
             elfIdentifier: "juniper", title: "Price watch", instruction: "tell me the price",
             kind: .watch(ElfScheduleWatch(target: .page(url: URL(string: "https://example.com/price")!), notifiesOnlyWhenChanged: true)),
             timing: .daily(hour: 9, minute: 0), timeZoneIdentifier: Self.toronto.identifier,
-            createdFromUserWords: "watch https://example.com/price", createdAt: Date(timeIntervalSince1970: 1_700_000_000)
+            allowedAddressHosts: ["example.com"], createdAt: Date(timeIntervalSince1970: 1_700_000_000)
         )
         try fixture.runner.add(schedule)
         let firingTask = Task { await fixture.firing.fire(schedule, dueAt: nil, secondsLate: nil) }

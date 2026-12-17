@@ -75,4 +75,14 @@ struct SensitiveIdentifierTests {
         #expect(maskingResult.maskedItemCount == 1)
         #expect(maskingResult.jpegData != screenshotJPEGData)
     }
+
+    @Test func everyPatternCompilesSoNoneIsSilentlySkipped() {
+        #expect(SensitiveIdentifierDetector.patternsThatDidNotCompile.isEmpty)
+    }
+
+    @Test func personalNumbersAreHiddenThroughoutALongTextAndNothingElseChanges() {
+        let outline = "  td \"MRN: 00123456\"\n  span \"MRN\"\n  span \"00123456\"\n  li \"Visa 4111 1111 1111 1111\"\n  li \"order 4111 1111 1111 1112\""
+        #expect(SensitiveIdentifierDetector.textHidingPersonalNumbers(outline)
+            == "  td \"MRN: [hidden]\"\n  span \"MRN\"\n  span \"00123456\"\n  li \"Visa [hidden]\"\n  li \"order 4111 1111 1111 1112\"")
+    }
 }
