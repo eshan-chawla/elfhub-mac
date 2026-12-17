@@ -118,7 +118,7 @@ struct KitRepairTests {
         defer { cleanUpContext() }
 
         var startedRepairs: [KitRepairRequest] = []
-        let repairQueue = KitRepairQueue(library: library, startRepair: { startedRepairs.append($0) }, isRepairUnderway: { _ in false })
+        let repairQueue = KitRepairQueue(library: library, startRepair: { startedRepairs.append($0); return true }, isRepairUnderway: { _ in false })
         #expect(!repairQueue.request(KitRepairRequest(commandReference: reference, problem: "it failed", elfIdentifier: "main", conversationIdentifier: nil)))
         let fixTool = FixCommandTool(library: library, requestRepair: { repairQueue.request($0) })
         let refused = try await fixTool.run(argumentsJSON: #"{"command":"trello/list-cards","problem":"it lists 2 of 9"}"#, context: toolContext)
@@ -158,7 +158,7 @@ struct KitRepairTests {
         let reference = try #require(KitCommandReference("trello/list-cards"))
         library.updateRunStats(of: reference) { $0.elfWrittenCodeSHA256 = KitCommandAuthorship.codeSHA256(Self.listCardsCode) }
         var startedRepairs: [KitRepairRequest] = []
-        let repairQueue = KitRepairQueue(library: library, startRepair: { startedRepairs.append($0) }, isRepairUnderway: { _ in false })
+        let repairQueue = KitRepairQueue(library: library, startRepair: { startedRepairs.append($0); return true }, isRepairUnderway: { _ in false })
         let automaticRequest = KitRepairRequest(commandReference: reference, problem: "its list may be incomplete", elfIdentifier: "main", conversationIdentifier: nil)
         #expect(repairQueue.request(automaticRequest))
         repairQueue.startWaitingRepairs()
@@ -177,5 +177,47 @@ struct KitRepairTests {
         try library.writeCommand(listCards, script: "return [];\n", kitMarkdown: nil, inKitSlug: reference.kitSlug)
         library.updateRunStats(of: reference) { $0.elfWrittenCodeSHA256 = KitCommandAuthorship.codeSHA256("return [];\n") }
         #expect(repairQueue.request(automaticRequest))
+    }
+
+    // MARK: Spend limits
+
+    @Test func aRepairThatWasNotQueuedIsAskedForAgainLater() throws {
+        let (library, cleanUpLibrary) = try Self.makeLibraryWithHandWrittenTrelloKit()
+        defer { cleanUpLibrary() }
+        let reference = try #require(KitCommandReference("trello/list-cards"))
+        library.updateRunStats(of: reference) { $0.elfWrittenCodeSHA256 = KitCommandAuthorship.codeSHA256(Self.listCardsCode) }
+        var repairsQueueNow = false
+        var startedRepairs: [KitRepairRequest] = []
+        let repairQueue = KitRepairQueue(library: library, startRepair: { repairRequest in
+            guard repairsQueueNow else { return false }
+            startedRepairs.append(repairRequest)
+            return true
+        }, isRepairUnderway: { _ in false })
+        let automaticRequest = KitRepairRequest(commandReference: reference, problem: "its list may be incomplete", elfIdentifier: "main", conversationIdentifier: nil)
+        #expect(repairQueue.request(automaticRequest))
+        // Held back (a spend limit): not this code's one automatic repair.
+        repairQueue.startWaitingRepairs()
+        #expect(library.runStats(forKitSlug: "trello")["list-cards"]?.automaticRepairStartedForCodeSHA256 == nil)
+        #expect(repairQueue.request(automaticRequest))
+        repairsQueueNow = true
+        repairQueue.startWaitingRepairs()
+        #expect(startedRepairs.map(\.commandReference) == [reference])
+        #expect(library.runStats(forKitSlug: "trello")["list-cards"]?.automaticRepairStartedForCodeSHA256
+            == KitCommandAuthorship.codeSHA256(Self.listCardsCode))
+        #expect(!repairQueue.request(automaticRequest))
+    }
+
+    @Test func onlyAnAutomaticRepairIsHeldBackAtASpendLimit() {
+        var checksMade = 0
+        let stoppedCheck: () -> SpendLimitCheck = {
+            checksMade += 1
+            return .stopped(sampleSpendLimitReachedError())
+        }
+        // fix_command: the user asked, so it's queued and the task pauses with the spend-limit question.
+        #expect(!KitRepairQueue.isHeldBackAtSpendLimit(wasAskedByUser: true, backgroundWorkSpendLimitCheck: stoppedCheck))
+        #expect(checksMade == 0)
+        // Learning on: automatic work waits quietly, and nothing promises it.
+        #expect(KitRepairQueue.isHeldBackAtSpendLimit(wasAskedByUser: false, backgroundWorkSpendLimitCheck: stoppedCheck))
+        #expect(!KitRepairQueue.isHeldBackAtSpendLimit(wasAskedByUser: false, backgroundWorkSpendLimitCheck: { .allowed }))
     }
 }

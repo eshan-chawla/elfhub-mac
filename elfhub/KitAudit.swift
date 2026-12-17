@@ -266,7 +266,7 @@ final class KitAuditor {
             modelAnswer = try await modelReviewer.ask(reviewRequest)
         } catch let spendLimitReachedError as SpendLimitReachedError {
             // Nothing was sent: the check didn't fail to reach the model, a limit held it back.
-            return .couldNotCheck(reason: spendLimitReachedError.shortReason)
+            return .couldNotCheck(reason: ScreenAgentReport.reasonAsSentence(spendLimitReachedError.shortReason))
         } catch {
             return .couldNotCheck(reason: "the check couldn't reach \(modelReviewer.modelName): \(error.localizedDescription)")
         }

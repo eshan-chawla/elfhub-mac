@@ -233,6 +233,30 @@ struct ElfTaskSchedulerTests {
         #expect(provider.receivedRequests.count == 2)
     }
 
+    @Test func anUnreadableMonthAsksTheUserToChooseInUsageAndLimits() {
+        let unknownMonthError = SpendLimitReachedError(stopReason: .monthSpendUnknown(scope: .provider(.service(.openAI))))
+        #expect(ElfTaskScheduler.questionAtSpendLimit(unknownMonthError)
+            == "this month's usage couldn't all be read, so i've paused. open Usage & limits in Settings to choose, then tell me to go on.")
+    }
+
+    @Test func aKitRepairTheUserAskedForPausesAtASpendLimit() async throws {
+        let (scheduler, provider, _, cleanUp) = try makeScheduler(scriptedResponses: [ScriptedLanguageModelProvider.reply("unused")])
+        defer { cleanUp() }
+        provider.errorToThrowOnRequestNumber = (requestNumber: 1, error: sampleSpendLimitReachedError())
+        // As CompanionManager.startKitRepair queues a fix_command repair, whatever the limit.
+        let repairTask = try scheduler.enqueue(
+            elfIdentifier: "juniper",
+            instruction: "Repair the kit command trello/list-cards.",
+            kitRepairCommand: "trello/list-cards",
+            title: "fix the Trello kit's “list cards”"
+        )
+        await scheduler.waitUntilIdle()
+        let pausedRepair = try #require(scheduler.task(withIdentifier: repairTask.id))
+        #expect(pausedRepair.status == .needsInput)
+        #expect(pausedRepair.pendingQuestion == ElfTaskScheduler.questionAtSpendLimit(sampleSpendLimitReachedError()))
+        #expect(scheduler.isKitRepairUnderway(try #require(KitCommandReference("trello/list-cards"))))
+    }
+
     @Test func aScreenAgentStoppedAtASpendLimitAsksInWholeSentences() {
         // The screen agent's spend-limit ending carries the short reason, which has no full stop of its own.
         #expect(ElfTaskScheduler.questionAfterScreenWorkStopped(screenAgentEnding: .usersStep(reason: "OpenAI's monthly spend limit is reached"))

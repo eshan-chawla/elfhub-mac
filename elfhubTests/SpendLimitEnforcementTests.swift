@@ -294,6 +294,35 @@ struct SpendLimitEnforcementTests {
         ) == nil)
     }
 
+    // MARK: - A long request to a side Elf at a limit
+
+    @Test func aLongRequestIsRefusedPlainlyOnlyWhenTheTurnsOwnModelCouldAnswer() {
+        let stoppedCheck = SpendLimitCheck.stopped(sampleSpendLimitReachedError())
+        var turnChecksMade = 0
+        // Its background model may be used: the request becomes a background task, and the turn's model isn't asked about.
+        #expect(CompanionManager.longRequestHandOffAtSpendLimit(
+            backgroundWorkSpendLimitCheck: .allowed,
+            turnSpendLimitCheck: { turnChecksMade += 1; return .allowed }
+        ) == .handOver)
+        #expect(turnChecksMade == 0)
+        // Stopped, and the turn answers on the same model or another one at a limit: the turn's own check tells the user.
+        #expect(CompanionManager.longRequestHandOffAtSpendLimit(
+            backgroundWorkSpendLimitCheck: stoppedCheck,
+            turnSpendLimitCheck: { stoppedCheck }
+        ) == .leaveToTheTurn)
+        // No model for the turn: the turn says so itself.
+        #expect(CompanionManager.longRequestHandOffAtSpendLimit(
+            backgroundWorkSpendLimitCheck: stoppedCheck,
+            turnSpendLimitCheck: { nil }
+        ) == .leaveToTheTurn)
+        // Its own model can't use tools, so background work would run on the main model, which is at its limit, while the
+        // turn could answer on its own model: a long request is refused with the limit that held it back, never answered as if taken on.
+        #expect(CompanionManager.longRequestHandOffAtSpendLimit(
+            backgroundWorkSpendLimitCheck: stoppedCheck,
+            turnSpendLimitCheck: { .allowed }
+        ) == .refuseALongRequest(sampleSpendLimitReachedError()))
+    }
+
     // MARK: - No screenshot for a turn that will stop
 
     @Test func theKeyUpScreenshotIsSkippedWhenTheMainModelIsAtItsLimit() {

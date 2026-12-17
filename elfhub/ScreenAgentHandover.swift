@@ -47,10 +47,18 @@ final class ScreenWorkForTurn {
 
     /// A hand-over refused before its first screenshot because the screen
     /// agent's model is at a spend limit, so nothing is captured and no run
-    /// on the screen begins; nil when the check let it through.
-    static func unavailableAtSpendLimit(_ screenAgentSpendLimitCheck: SpendLimitCheck) -> ScreenWorkUnavailable? {
-        guard case .stopped(let spendLimitReachedError) = screenAgentSpendLimitCheck else { return nil }
-        return ScreenWorkUnavailable(reasonForElf: spendLimitReachedError.shortReason)
+    /// on the screen begins; nil when the check let it through. Both prepare
+    /// closures (the turn's and a background task's) ask this first. The
+    /// reason tells the Elf not to try again this turn and to tell the user,
+    /// since every hand-over would meet the same limit.
+    static func unavailableAtSpendLimit(
+        screenAgentConfiguration: ProviderConfiguration,
+        spendLimitCheck: (ProviderConfiguration) -> SpendLimitCheck
+    ) -> ScreenWorkUnavailable? {
+        guard case .stopped(let spendLimitReachedError) = spendLimitCheck(screenAgentConfiguration) else { return nil }
+        return ScreenWorkUnavailable(
+            reasonForElf: ScreenAgentReport.reasonAsSentence(spendLimitReachedError.shortReason) + " don't hand over again this turn; tell the user."
+        )
     }
 
     /// A hand-over refused because the screen can't be worked on right now.

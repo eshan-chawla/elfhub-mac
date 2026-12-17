@@ -111,7 +111,8 @@ One entry per test file, with what it covers.
   a full memory makes no model call and leaves the chat unfolded; a batch stops once memory fills; one Undo of a rotation write;
   a service failure waits and doesn't count against the chat; a chat given up after five failures, Update now still tries it;
   failures sorted into service and chat; a signed-out plan is the service, not the chat; a cancelled fold is not counted, nor one a
-  spend limit held back (no failure, no backoff, the batch ends); a failing chat
+  spend limit held back (no failure, no backoff, the batch ends), and only the user's own Update now says why (`updateNowStopReason`,
+  cleared by the next press) while an automatic fold stays silent; a failing chat
   skipped for its wait, back with a new exchange; a deleted chat's failure
   dropped; lines that can't fit leave the chat unfolded and memory full until user.md changes; older state files load)
 - `MainElfMemoryEditorTests` (an addition with its source comment and recorded hash; a title can't break out of the comment; the keeper
@@ -218,7 +219,8 @@ One entry per test file, with what it covers.
   until closed or a button is pressed, Switch model leading to a side Elf's own model only when that model answered, no key-up
   screenshot when the main model is at a limit, a heads-up never hiding a stop, a stop taken down by a turn let through on its provider or
   a paid one for the total, a notice taken down when its limit's value changes, the store's wrapping on the shared gate before every
-  request)
+  request, a side Elf's long request refused with the limit only when its background model is stopped and its turn's model isn't,
+  `CompanionManager.longRequestHandOffAtSpendLimit`)
 - `SpeechServiceUsageTests` (the bundled speech prices and only known services, Groq's 10-second minimum, speech priced per hour and voice
   per million characters, this Mac free and unlisted models unpriced, speech addresses grouped by host, sends added up per day and model, a
   price the user set for an unpriced service, speech prices kept apart from model prices, saving, reading back and reset, the test host's
@@ -374,7 +376,7 @@ One entry per test file, with what it covers.
   tools — and reads its report, screen work ending before the run so a report that ran out of time is still read and the task finishes, no
   hand-over without a grant, a no carries on without, stopped on screen, at the user's step or after the Mac slept asks how to go on,
   unavailable screen explained, a locked screen refusing the task's hand-over before any capture, the task keeping its screen work
-  record as it runs)
+  record as it runs, a yes the run never used kept, with its date, when a spend limit pauses it, so "go on" has the screen)
 - `ScreenAgentRunRecordTests` (a record decodes with defaults and a damaged one never breaks the chat or task, totals and closing open
   sub-tasks, the card's words, sub-task records sent live — open, after each step, finished with the report and their own share of the
   budget — and closed as stopped on Esc before the error goes on, nothing recorded when the screen agent can't start, the reply's record
@@ -383,8 +385,9 @@ One entry per test file, with what it covers.
   a task's runs upserted by id and closed as interrupted when requeued)
 - `ElfTaskSchedulerTests` (one per elf and three overall, a full run with summary and files, a long summary kept whole, ask and answer,
   budgets, cancel, no screen/task tools for workers, non-tool elf on main's model; a run at a spend limit paused as needs-input with
-  `questionAtSpendLimit`, never failed or reported as an error, journalled as asking, and done once answered; a screen agent's
-  spend-limit reason asked about in whole sentences)
+  `questionAtSpendLimit`, never failed or reported as an error, journalled as asking, and done once answered; an unreadable month's
+  question naming Usage & limits; a repair the user asked for pausing at a limit like any task; a screen agent's spend-limit reason
+  asked about in whole sentences)
 - `ElfScheduleTests` (daily time kept across spring forward and fall back, skipped and repeated times, weekdays, once, weekly on a leap day,
   store round trip beside a run log and a stray file, run log kept to 100 with a damaged line skipped, delete, never exported, older files
   load; `aScheduleSavedBeforeThisChangeStillDecodes`: a file with the old `createdFromUserWords` loads with no allowed hosts and that
@@ -460,7 +463,8 @@ One entry per test file, with what it covers.
   preview's goes, with hides fired by hand; a ChatGPT-plan limit before any step moving the sub-task to the fallback under a new record
   and a fresh conversation, but not after a step (the pause still asked for), without a fallback, a second time, or once the screen locked;
   a spend limit mid-run ending at the user's step with the short reason, closing screen work, never asking for the fallback; a screen
-  agent at a spend limit refused before any capture with the short reason, `ScreenWorkForTurn.unavailableAtSpendLimit`)
+  agent at a spend limit refused before any capture with the reason as a sentence and not to hand over again,
+  `ScreenWorkForTurn.unavailableAtSpendLimit(screenAgentConfiguration:spendLimitCheck:)` on the setup's own configuration)
 - `ScreenAgentTests` (a sub-task needs a task and long fields are cut, the report is short and quoted so it can't break out, step names and
   reasons cut and stripped of quote marks, hand-overs left when known, which endings close screen work for the turn; the runner starts a
   fresh conversation without the Elf's name, counts as screen work, reports its steps and steps left, still reports when out of steps,
@@ -692,7 +696,9 @@ One entry per test file, with what it covers.
   `aRepairsInstructionNamesTheKitAndCommandBySlug`: save_command is told the kit and command slugs, the user still reads names;
   `aHandWrittenCommandIsNeverQueuedForABackgroundRepair`: the queue and fix_command refuse a hand-written page command until its
   code carries the Elf's mark; `aHandWrittenCommandTheUserSaidWasWrongStillCountsAsAFailedRun`: fix_command on a hand-written page
-  command is refused but counts a failed run, and a hand-written screen command still gets the kind's answer)
+  command is refused but counts a failed run, and a hand-written screen command still gets the kind's answer;
+  `aRepairThatWasNotQueuedIsAskedForAgainLater`: an automatic repair the start closure didn't queue isn't marked, so it's asked for
+  again; `onlyAnAutomaticRepairIsHeldBackAtASpendLimit`: `KitRepairQueue.isHeldBackAtSpendLimit`, never one the user asked for)
 - `KitPageCodeRunnerTests` (`anOutlinesPersonalNumbersAreHiddenWhileTheSettingIsOn`: the outline and title, only while the switch is on;
   `theFirstOutlineOfATurnSaysHowToWriteAPageCommandAndSaveCommandNoLongerDoes`;
   `theExtensionCountsAsConnectedOnlyWhileABrowserIsConnected`;
@@ -776,7 +782,8 @@ One entry per test file, with what it covers.
   harmless command or a note's word in backticks not), a downloaded file run by a later line or another command blocked (data run
   through the kit's own script only worth a look), the verdict read from the review's JSON and never from an unclear answer, the
   review's file boundaries, a blocking finding failing without the model, nothing saved without a verdict (a caller that joins gets
-  "could not check" too, without a review of its own; a review at a spend limit could not check, with the short reason), links and
+  "could not check" too, without a review of its own; a review at a spend limit could not check, with the short reason as a sentence),
+  links and
   non-text files failing, a line too long to check blocking without
   being matched, a kit too large to check failing before its files are scanned, a check joined while it runs passed on only for
   unchanged files (one review; files changed once or twice since are checked again, with `GatedReviewAnswers`), a command the shell

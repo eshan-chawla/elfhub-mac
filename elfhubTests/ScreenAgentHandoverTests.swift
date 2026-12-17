@@ -607,29 +607,46 @@ struct ScreenAgentHandoverTests {
     }
 
     @Test func aScreenAgentAtASpendLimitIsRefusedBeforeAnyScreenshot() async throws {
-        #expect(ScreenWorkForTurn.unavailableAtSpendLimit(.allowed) == nil)
-        #expect(ScreenWorkForTurn.unavailableAtSpendLimit(.stopped(sampleSpendLimitReachedError()))
-            == ScreenWorkUnavailable(reasonForElf: "OpenAI's monthly spend limit is reached"))
+        // The refusal both prepare closures make first, from the screen agent's setup and the gate's check.
+        let today = Date()
+        let spendLimitFixture = makeSpendLimitTestGate(today: today)
+        defer { spendLimitFixture.cleanUp() }
+        #expect(ScreenWorkForTurn.unavailableAtSpendLimit(
+            screenAgentConfiguration: gpt54Configuration,
+            spendLimitCheck: spendLimitFixture.gate.check(languageModel:)
+        ) == nil)
+        spendLimitFixture.store.setLimit(5, for: .provider(.service(.openAI)))
+        spendLimitFixture.languageModelLedger.record(
+            usage: LanguageModelUsage(inputTokens: 2_000_000),
+            webSearchCount: 0,
+            configuration: gpt54Configuration,
+            category: .screenWork,
+            date: today
+        )
+        let expectedReason = "OpenAI's monthly spend limit is reached. don't hand over again this turn; tell the user."
+        var configurationsChecked: [ProviderConfiguration] = []
+        let spendLimitRefusal = ScreenWorkForTurn.unavailableAtSpendLimit(
+            screenAgentConfiguration: gpt54Configuration,
+            spendLimitCheck: { checkedConfiguration in
+                configurationsChecked.append(checkedConfiguration)
+                return spendLimitFixture.gate.check(languageModel: checkedConfiguration)
+            }
+        )
+        #expect(spendLimitRefusal == ScreenWorkUnavailable(reasonForElf: expectedReason))
+        #expect(configurationsChecked == [gpt54Configuration])
+        let refusalBeforeCapture = try #require(spendLimitRefusal)
 
-        // As the turn's and a background task's setup use it: checked before the first capture.
+        // A hand-over refused that way captures nothing and starts no run.
         let (toolContext, home) = try makeToolContext()
         defer { try? FileManager.default.removeItem(at: home.directory) }
-        var captureCount = 0
         let screenWork = ScreenWorkForTurn(
             totalStepsForRequest: 15,
             userWords: "turn on dark mode",
-            prepareScreenAgent: { _ in
-                if let spendLimitRefusal = ScreenWorkForTurn.unavailableAtSpendLimit(.stopped(sampleSpendLimitReachedError())) {
-                    return .failure(spendLimitRefusal)
-                }
-                captureCount += 1
-                return .failure(ScreenWorkUnavailable(reasonForElf: "unexpected"))
-            }
+            prepareScreenAgent: { _ in .failure(refusalBeforeCapture) }
         )
         let outcome = try await handOver(#"{"task":"turn on dark mode in Settings"}"#, screenWork: screenWork, toolContext: toolContext)
         #expect(outcome.isFailure)
-        #expect(outcome.resultText == "OpenAI's monthly spend limit is reached")
-        #expect(captureCount == 0)
+        #expect(outcome.resultText == expectedReason)
         #expect(screenWork.handoverCount == 0)
         #expect(screenWork.savedRun == nil)
         #expect(!toolContext.influencedBy.contains(.screen))

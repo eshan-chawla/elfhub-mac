@@ -167,30 +167,37 @@ final class CompanionManager: ObservableObject {
     /// found them wanting is answered (KitRepair).
     lazy var kitRepairQueue = KitRepairQueue(
         library: kitLibrary,
-        startRepair: { [weak self] repairRequest in self?.startKitRepair(repairRequest) },
+        startRepair: { [weak self] repairRequest in self?.startKitRepair(repairRequest) ?? false },
         isRepairUnderway: { [weak self] commandReference in self?.elfTaskScheduler.isKitRepairUnderway(commandReference) ?? false }
     )
 
+    /// The Elf a repair runs as: the one that ran the command, or the main Elf when it's gone.
+    private func repairingElfIdentifier(for repairRequest: KitRepairRequest) -> String {
+        elfManager.elf(withIdentifier: repairRequest.elfIdentifier) != nil ? repairRequest.elfIdentifier : ElfManager.mainElfIdentifier
+    }
+
+    /// An automatic repair whose background model is at a spend limit isn't asked for, so nothing promises it and
+    /// the gate's reached notice is the only word; one the user asked for always goes ahead (it pauses at the limit).
+    private func isKitRepairHeldBackAtSpendLimit(_ repairRequest: KitRepairRequest) -> Bool {
+        KitRepairQueue.isHeldBackAtSpendLimit(wasAskedByUser: repairRequest.wasAskedByUser) {
+            guard let repairingElf = elfManager.elf(withIdentifier: repairingElfIdentifier(for: repairRequest)) else { return nil }
+            return spendLimitCheckForBackgroundWork(of: repairingElf)
+        }
+    }
+
     /// A repair as a background task for the Elf that ran the command,
     /// reporting into the chat it came from. Never in the unit-test host.
-    private func startKitRepair(_ repairRequest: KitRepairRequest) {
+    /// Returns whether it was queued: an automatic repair held back at a
+    /// spend limit isn't, so it isn't this code's one automatic repair and a
+    /// later failure asks again. One the user asked for (fix_command) is
+    /// queued whatever the limit: its task pauses with the spend-limit
+    /// question, so the repair the Elf promised is never dropped.
+    private func startKitRepair(_ repairRequest: KitRepairRequest) -> Bool {
         guard !CompanionManager.isRunningUnitTests,
-              let (kit, command) = kitLibrary.command(repairRequest.commandReference) else { return }
-        let repairingElfIdentifier = elfManager.elf(withIdentifier: repairRequest.elfIdentifier) != nil
-            ? repairRequest.elfIdentifier
-            : ElfManager.mainElfIdentifier
-        // A repair is automatic: at a spend limit it isn't queued, and the
-        // gate's reached notice is the only word. It never ran, so it isn't
-        // this code's one automatic repair, and a later failure asks again.
-        if let repairingElf = elfManager.elf(withIdentifier: repairingElfIdentifier),
-           spendLimitStopForBackgroundWork(of: repairingElf) != nil {
-            if !repairRequest.wasAskedByUser {
-                kitLibrary.updateRunStats(of: repairRequest.commandReference) { $0.automaticRepairStartedForCodeSHA256 = nil }
-            }
-            return
-        }
-        _ = try? elfTaskScheduler.enqueue(
-            elfIdentifier: repairingElfIdentifier,
+              let (kit, command) = kitLibrary.command(repairRequest.commandReference),
+              !isKitRepairHeldBackAtSpendLimit(repairRequest) else { return false }
+        let repairTask = try? elfTaskScheduler.enqueue(
+            elfIdentifier: repairingElfIdentifier(for: repairRequest),
             instruction: KitRepairInstruction.text(
                 for: repairRequest,
                 command: command,
@@ -201,6 +208,7 @@ final class CompanionManager: ObservableObject {
             kitRepairCommand: repairRequest.commandReference.description,
             title: KitRepairInstruction.title(command: command, kit: kit)
         )
+        return repairTask != nil
     }
 
     /// The kits and the `kit` tool for a turn or a background run: every
@@ -228,7 +236,11 @@ final class CompanionManager: ObservableObject {
                     hasAccessibilityPermission: { [weak self] in self?.hasAccessibilityPermission ?? false },
                     screenWork: screenWork,
                     reportKitActivity: reportKitActivity,
-                    requestRepair: { [weak self] repairRequest in self?.kitRepairQueue.request(repairRequest) ?? false }
+                    requestRepair: { [weak self] repairRequest in
+                        // Held back at a spend limit (automatic only): false, so no activity line or sentence promises it.
+                        guard let self, !self.isKitRepairHeldBackAtSpendLimit(repairRequest) else { return false }
+                        return self.kitRepairQueue.request(repairRequest)
+                    }
                 )
             }
         )
@@ -495,11 +507,16 @@ final class CompanionManager: ObservableObject {
         )
     }
 
+    /// The spend-limit check of this elf's background work now (its worker
+    /// setup's), or nil when it has no model.
+    private func spendLimitCheckForBackgroundWork(of workingElf: Elf) -> SpendLimitCheck? {
+        workerConfigurationForBackgroundWork(of: workingElf).map { SpendLimitGate.shared.check(languageModel: $0) }
+    }
+
     /// The spend limit that would stop this elf's background work now (its
     /// worker setup's check), or nil when it may run or has no model.
     private func spendLimitStopForBackgroundWork(of workingElf: Elf) -> SpendLimitReachedError? {
-        guard let workerConfiguration = workerConfigurationForBackgroundWork(of: workingElf),
-              case .stopped(let spendLimitReachedError) = SpendLimitGate.shared.check(languageModel: workerConfiguration) else { return nil }
+        guard case .stopped(let spendLimitReachedError) = spendLimitCheckForBackgroundWork(of: workingElf) else { return nil }
         return spendLimitReachedError
     }
 
@@ -735,36 +752,82 @@ final class CompanionManager: ObservableObject {
         }
     }
 
+    /// What a side Elf does with a request at a spend limit, decided before
+    /// the request is classified. `turnSpendLimitCheck` is the check of the
+    /// model its turn would answer on (nil: no model), asked only when the
+    /// background model is stopped.
+    enum LongRequestHandOffAtSpendLimit: Equatable {
+        /// Its background model may be used: a long request becomes a background task.
+        case handOver
+        /// The turn's own check says why (the same model, another one at a limit too, or none): answer as usual.
+        case leaveToTheTurn
+        /// The background model is at a limit while the turn's own model isn't: a long request ends the turn with
+        /// this error, so the user reads and hears which limit held it back; a quick one is answered as usual.
+        case refuseALongRequest(SpendLimitReachedError)
+    }
+
+    /// A side Elf whose own model can't use tools works in the background on
+    /// the main model, while its turn answers on its own: when only the main
+    /// model is at a limit, a long request would otherwise be answered in the
+    /// foreground with no word about the limit.
+    static func longRequestHandOffAtSpendLimit(
+        backgroundWorkSpendLimitCheck: SpendLimitCheck,
+        turnSpendLimitCheck: () -> SpendLimitCheck?
+    ) -> LongRequestHandOffAtSpendLimit {
+        guard case .stopped(let backgroundWorkSpendLimitReachedError) = backgroundWorkSpendLimitCheck else { return .handOver }
+        guard case .allowed = turnSpendLimitCheck() else { return .leaveToTheTurn }
+        return .refuseALongRequest(backgroundWorkSpendLimitReachedError)
+    }
+
     /// When the user calls a side elf by name with something long ("Juniper,
     /// research flights to Lisbon"), the elf takes it on as a background
     /// task and says so; returns that short reply, or nil to answer the turn
     /// as usual (quick questions, and screen work — done in the foreground,
-    /// step by step when action mode is on).
+    /// step by step when action mode is on). Throws the spend limit that
+    /// holds back a long request's background work when the turn's own model
+    /// could still answer, so the turn ends with the foreground stop (its
+    /// reply text, voice, banner and pill).
     private func turnResultIfHandedToBackgroundTask(
         speakingElf: Elf?,
         userText: String,
         originConversationIdentifier: UUID?
-    ) async -> CompanionTurnPipeline.TurnResult? {
+    ) async throws -> CompanionTurnPipeline.TurnResult? {
         guard let speakingElf, speakingElf.id != ElfManager.mainElfIdentifier else { return nil }
         // Without a model that can use tools, the elf answers now instead
         // of promising work it can't do.
-        guard canWorkInBackground(speakingElf) else { return nil }
-        // Nor at a spend limit, where the task would only pause at once: the
-        // turn answers instead, and its own check tells the user plainly.
-        guard spendLimitStopForBackgroundWork(of: speakingElf) == nil else { return nil }
+        guard let workerConfiguration = workerConfigurationForBackgroundWork(of: speakingElf) else { return nil }
+        // The model the turn answers on, as the pipeline picks it.
+        let turnConfiguration = providerConfigurationStore.configurationForNextTurn(
+            preferredConfigurationIdentifier: speakingElf.home.readLocalSettings().languageModelConfigurationIdentifier
+        )
+        // Not at a spend limit, where the task would only pause at once.
+        let workerSpendLimitCheck = SpendLimitGate.shared.check(languageModel: workerConfiguration)
+        let handOffAtSpendLimit = Self.longRequestHandOffAtSpendLimit(
+            backgroundWorkSpendLimitCheck: workerSpendLimitCheck,
+            turnSpendLimitCheck: {
+                guard let turnConfiguration else { return nil }
+                // The same model: the same check, asked once.
+                if turnConfiguration.id == workerConfiguration.id { return workerSpendLimitCheck }
+                return SpendLimitGate.shared.check(languageModel: turnConfiguration)
+            }
+        )
+        guard handOffAtSpendLimit != .leaveToTheTurn else { return nil }
         // What was said to the elf, without its name ("Juniper, research…").
         let requestText = ElfAddressRouter.route(transcript: userText, elfs: elfManager.elfs)?.textForElf ?? userText
         let requestKind: ElfTaskKind
         if let shortcutKind = ElfTaskClassifier.shortcutKind(for: requestText) {
             requestKind = shortcutKind
-        } else if let classifierConfiguration = providerConfigurationStore.configurationForNextTurn(
-            preferredConfigurationIdentifier: speakingElf.home.readLocalSettings().languageModelConfigurationIdentifier
-        ), let classifierProvider = try? providerConfigurationStore.makeProvider(for: classifierConfiguration) {
+        } else if let classifierConfiguration = turnConfiguration,
+                  let classifierProvider = try? providerConfigurationStore.makeProvider(for: classifierConfiguration) {
             requestKind = await ElfTaskClassifier.classify(requestText: requestText, languageModelProvider: classifierProvider)
         } else {
             requestKind = .quick
         }
         guard requestKind == .long else { return nil }
+        // Long, and only the background model is at its limit: say so plainly rather than answer as if taken on.
+        if case .refuseALongRequest(let spendLimitReachedError) = handOffAtSpendLimit {
+            throw spendLimitReachedError
+        }
         // What was said just before, in the chat the request came from (the
         // elf's own chat when the user talked to it).
         let originConversation = originConversationIdentifier.flatMap { chatConversationStore.conversation(withIdentifier: $0) }
@@ -1554,7 +1617,8 @@ final class CompanionManager: ObservableObject {
                 // Before the first screenshot: at a limit nothing is captured
                 // and no run on the screen begins.
                 if let spendLimitRefusal = ScreenWorkForTurn.unavailableAtSpendLimit(
-                    SpendLimitGate.shared.check(languageModel: screenAgentConfiguration)
+                    screenAgentConfiguration: screenAgentConfiguration,
+                    spendLimitCheck: SpendLimitGate.shared.check(languageModel:)
                 ) {
                     return .failure(spendLimitRefusal)
                 }
@@ -2599,7 +2663,7 @@ final class CompanionManager: ObservableObject {
                 // A long request to a side elf becomes a background task:
                 // the elf says it's on it, and the turn ends there.
                 let turnResult: CompanionTurnPipeline.TurnResult
-                if let backgroundTaskTurnResult = await turnResultIfHandedToBackgroundTask(
+                if let backgroundTaskTurnResult = try await turnResultIfHandedToBackgroundTask(
                     speakingElf: speakingElf,
                     userText: transcript,
                     originConversationIdentifier: recordedVoiceExchange.conversationIdentifier
@@ -2761,7 +2825,7 @@ final class CompanionManager: ObservableObject {
         var holdsSpeechForScreenWork = false
         do {
             let turnResult: CompanionTurnPipeline.TurnResult
-            if let backgroundTaskTurnResult = await turnResultIfHandedToBackgroundTask(
+            if let backgroundTaskTurnResult = try await turnResultIfHandedToBackgroundTask(
                 speakingElf: speakingElf,
                 userText: userText,
                 originConversationIdentifier: conversationIdentifier ?? textChatViewModel.activeConversation.id

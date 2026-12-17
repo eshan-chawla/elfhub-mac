@@ -510,6 +510,14 @@ struct MainElfCaptainPage: View {
                 .foregroundColor(DS.Colors.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
 
+            // The user pressed Update memory now and a spend limit held it back: say why nothing changed.
+            if buildsMemoryFromChats, let updateNowStopReason = mainElfMemoryKeeper.updateNowStopReason {
+                Text("Not updated: \(ScreenAgentReport.reasonAsSentence(updateNowStopReason))")
+                    .font(DS.Typography.small)
+                    .foregroundColor(DS.Colors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             if !buildsMemoryFromChats {
                 HStack(spacing: 8) {
                     DSStatusBadge(text: "Off", tone: .neutral)

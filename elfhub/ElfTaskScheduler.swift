@@ -474,6 +474,9 @@ final class ElfTaskScheduler: ObservableObject {
         var subtasksWithJournalledScreenWork: Set<UUID> = []
         var screenAccess: ElfWorkerScreenAccess?
         var screenUnavailableReason: String?
+        // Kept for a run a spend limit stops before it hands anything over: the user's yes then still counts for the next
+        // run, which needs it within the same few minutes.
+        let screenGrantedAtWhenThisRunStarted = runningTask.screenGrantedAt
         if let screenGrantedAt = runningTask.screenGrantedAt {
             runningTask.screenGrantedAt = nil
             store(runningTask)
@@ -697,13 +700,18 @@ final class ElfTaskScheduler: ObservableObject {
             if taskIdentifiersBeingCancelled.remove(taskIdentifier) != nil {
                 runEndReason = .stopped
                 finish(&runningTask, as: .cancelled, failureReason: nil)
-            } else if let spendLimitError = error as? SpendLimitReachedError {
+            } else if let spendLimitReachedError = error as? SpendLimitReachedError {
                 // Work the user asked for waits for them at a limit: its notes
                 // are kept, it asks, and the user's answer once they've raised
                 // the limit runs it again. Nothing was sent, so it isn't a
                 // failure and no error report is offered.
                 runEndReason = .askedAQuestion
-                parkForAnswer(&runningTask, question: Self.questionAtSpendLimit(spendLimitError), isAskingForTheScreen: false)
+                // A yes to the screen this run never used (no hand-over) is kept for the run after the answer, with
+                // its own date, so it still runs out as before.
+                if let screenAccess, screenAccess.screenWork.handoverCount == 0 {
+                    runningTask.screenGrantedAt = screenGrantedAtWhenThisRunStarted
+                }
+                parkForAnswer(&runningTask, question: Self.questionAtSpendLimit(spendLimitReachedError), isAskingForTheScreen: false)
             } else {
                 if let agentLoopError = error as? ElfAgentLoopError, agentLoopError == .budgetExceeded {
                     runEndReason = .outOfBudget
@@ -721,9 +729,15 @@ final class ElfTaskScheduler: ObservableObject {
     /// What a worker is told when the user let it use the screen.
     static let screenGrantedNote = "the user said yes: you may use their screen now, through hand_to_screen_agent. hand over the part that needs the screen, read the report, then carry on or call finish_task. you only have it for this run."
 
-    /// What a task asks when its model is at a spend limit.
+    /// What a task asks when its model is at a spend limit: why, and what the user can do there.
     static func questionAtSpendLimit(_ spendLimitReachedError: SpendLimitReachedError) -> String {
-        spendLimitReachedError.shortReason + ", so i've paused. raise it in Settings › Usage & limits, then tell me to go on."
+        switch spendLimitReachedError.stopReason {
+        case .limitReached:
+            return spendLimitReachedError.shortReason + ", so i've paused. raise it in Settings › Usage & limits, then tell me to go on."
+        case .monthSpendUnknown:
+            // The short reason already says "so spend limits can't be checked": the question names its own remedy.
+            return "this month's usage couldn't all be read, so i've paused. open Usage & limits in Settings to choose, then tell me to go on."
+        }
     }
 
     /// What a task asks when its last hand-over ended with the user

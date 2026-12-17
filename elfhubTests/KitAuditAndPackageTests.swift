@@ -641,7 +641,7 @@ struct KitAuditTests {
             KitModelReviewer(modelName: "gpt-5.4") { _ in throw sampleSpendLimitReachedError() }
         })
         let outcome = await auditor.check(kitSlug: "notes")
-        #expect(outcome == .couldNotCheck(reason: "OpenAI's monthly spend limit is reached"))
+        #expect(outcome == .couldNotCheck(reason: "OpenAI's monthly spend limit is reached."))
         #expect(library.readAuditRecord(forKitSlug: "notes") == nil)
     }
 

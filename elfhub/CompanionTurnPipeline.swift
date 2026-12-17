@@ -1037,7 +1037,8 @@ final class CompanionTurnPipeline {
                 // nothing is captured and no run on the screen begins (each
                 // step's request is checked again as it's sent).
                 if let spendLimitRefusal = ScreenWorkForTurn.unavailableAtSpendLimit(
-                    spendLimitGate.check(languageModel: screenAgentConfiguration)
+                    screenAgentConfiguration: screenAgentConfiguration,
+                    spendLimitCheck: spendLimitGate.check(languageModel:)
                 ) {
                     return .failure(spendLimitRefusal)
                 }

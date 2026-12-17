@@ -206,27 +206,38 @@
   its provider, or on any paid provider for the total (the pipeline's `onTurnAdmittedUnderSpendLimits`,
   `SpendLimitNotice.isOutdated(byTurnAdmittedOn:countsTowardTotal:)`), and any notice about a limit whose value changed comes down when
   `SpendLimitStore.limits` changes (`stillHolds(underLimits:)`).
-  **Background work at a limit** (work the user asked for asks; automatic work waits quietly; none of it is a failure, a backoff, an
-  error report or a move to the ChatGPT plan's fallback): a background task's run (`ElfTaskScheduler.run`, a scheduled task once queued
-  too) that gets a `SpendLimitReachedError` pauses as needs-input with `questionAtSpendLimit` ("OpenAI's monthly spend limit is reached,
-  so i've paused. raise it in Settings › Usage & limits, then tell me to go on."), its notes kept and the run journalled as asking; the
-  user's answer runs it again. A due scheduled task, and a watch at the point it would call the model, is skipped with the reason
+  **Background work at a limit** (work the user asked for asks; automatic work waits quietly; none of it is a failure, a backoff, an error
+  report or a move to the ChatGPT plan's fallback): a background task's run (`ElfTaskScheduler.run`, a scheduled task once queued too, and
+  a repair the user asked for) that gets a `SpendLimitReachedError` pauses as needs-input with `questionAtSpendLimit` ("OpenAI's monthly
+  spend limit is reached, so i've paused. raise it in Settings › Usage & limits, then tell me to go on."; for a month that couldn't all be
+  read: "…so i've paused. open Usage & limits in Settings to choose, then tell me to go on."), its notes kept and the run journalled as
+  asking; the user's answer runs it again. A yes to the screen that run never used (no hand-over) is kept with its own date for the next
+  run, so it still runs out as before. A due scheduled task, and a watch at the point it would call the model, is skipped with the reason
   (`LiveElfScheduleFiring`'s `spendLimitStopReason`: CompanionManager checks the Elf's worker setup,
   `workerConfigurationForBackgroundWork`; `.couldNotStart(reason:)`, "couldn't start: …" on the Scheduled card) and queues nothing; the
-  watch keeps no state, so the next check after the limit is raised still runs on the change, and a watch whose file or page didn't
-  change isn't held back; reminders never call a model and always fire. Memory (`MainElfMemoryKeeper.fold`) ends the batch as for a
-  cancel. Chat titles and the task classifier use `try?` and skip. A kit check returns `.couldNotCheck` with the error's `shortReason`
-  (`KitAuditor`). Kit repairs aren't queued: `CompanionManager.startKitRepair` checks the repairing Elf's worker setup first, the gate's
-  reached notice is the only word, and an automatic repair's mark for this code (`automaticRepairStartedForCodeSHA256`) is cleared, so
-  a later failure asks again. A side Elf called by name with something long isn't handed to a background task when its worker setup is
-  stopped (`turnResultIfHandedToBackgroundTask`, checked before the classifier): the turn answers, and its own check says why. Dictate
-  cleanup checks its setup before the provider is made and types the words as heard with the limit in the pill
-  (`DictationTranscriptCleaner.resultAtSpendLimit`, `dictationCleanupNote`); cleanup on this Mac is free. The screen agent is checked
-  before each sub-task's first screenshot, in a turn (`makeScreenWorkForTurn`) and a background task
-  (`screenAccessForBackgroundTask`), through `ScreenWorkForTurn.unavailableAtSpendLimit`: stopped, the hand-over fails with the short
-  reason, nothing is captured and no run begins. A step stopped mid-run ends the sub-task at the user's step (`ScreenAgentRunner`,
-  `.usersStep(reason: shortReason)`), closing screen work for the turn; the Elf's next round tells the user (a turn's later rounds
-  aren't checked), and a background task's next request pauses it, or it asks as after any user's step.
+  watch keeps no state, so the next check after the limit is raised still runs on the change, and a watch whose file or page didn't change
+  isn't held back; reminders never call a model and always fire. Memory (`MainElfMemoryKeeper.fold`) ends the batch as for a cancel,
+  silently, except that "Update memory now" pressed at a limit shows "Not updated: …" with the reason on the memory card
+  (`updateNowStopReason`, cleared by the next press). Chat titles and the task classifier use `try?` and skip. A kit check returns
+  `.couldNotCheck` with the error's `shortReason` as a sentence (`KitAuditor`). An automatic kit repair (learning on) isn't asked for when
+  the repairing Elf's worker setup is stopped (`KitRepairQueue.isHeldBackAtSpendLimit`, asked by the kit tools' `requestRepair` closure
+  and again by `CompanionManager.startKitRepair`): no activity line or sentence promises it, the gate's reached notice is the only word,
+  and `startKitRepair` returns false, so `KitRepairQueue.startWaitingRepairs` doesn't mark it as this code's one automatic repair
+  (`automaticRepairStartedForCodeSHA256` is set only for one really queued) and a later failure asks again. A repair the user asked for
+  (`fix_command`) is always queued and pauses with the question above, so the repair the Elf promised is never dropped. A side Elf called
+  by name: when its worker setup is stopped, `turnResultIfHandedToBackgroundTask` compares it with the model its turn answers on
+  (`CompanionManager.longRequestHandOffAtSpendLimit`, before the classifier). The same model, another one at a limit too, or none: the
+  turn answers and its own check says why. Its turn's model allowed (its own model can't use tools, so its background work would run on
+  the main model): a long request throws the worker's `SpendLimitReachedError`, so the turn ends with the foreground stop (reply text,
+  voice, banner and pill, "Switch model" leading to the Elf's page, where a model that can use tools moves its background work off the
+  main model), and a quick one is answered as usual. Dictate cleanup checks its setup before the provider is made and types the words as
+  heard with the limit in the pill (`DictationTranscriptCleaner.resultAtSpendLimit`, `dictationCleanupNote`); cleanup on this Mac is free.
+  The screen agent is checked before each sub-task's first screenshot, in a turn (`makeScreenWorkForTurn`) and a background task
+  (`screenAccessForBackgroundTask`), through `ScreenWorkForTurn.unavailableAtSpendLimit(screenAgentConfiguration:spendLimitCheck:)`:
+  stopped, the hand-over fails with the short reason as a sentence and "don't hand over again this turn; tell the user.", nothing is
+  captured and no run begins. A step stopped mid-run ends the sub-task at the user's step (`ScreenAgentRunner`, `.usersStep(reason:
+  shortReason)`), closing screen work for the turn; the Elf's next round tells the user (a turn's later rounds aren't checked), and a
+  background task's next request pauses it, or it asks as after any user's step.
 - **Adding a language model** (`AddLanguageModelSheet` over the pure `AddLanguageModelDraft`, from "Add a model" and "Custom URL…" on the
   language model layer, in Settings and onboarding): Choose → Connect → Pick a model. Choose is one search box ("Search, or paste a URL or
   key", `LanguageModelAddSearch`): Custom URL pinned first, then Your ChatGPT plan / Cloud (your key) / On this Mac, with one-line summaries

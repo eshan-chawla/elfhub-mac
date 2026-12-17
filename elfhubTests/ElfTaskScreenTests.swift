@@ -175,6 +175,38 @@ struct ElfTaskScreenTests {
         #expect(screenRunText.contains(ElfTaskScheduler.screenGrantedNote))
     }
 
+    @Test func aScreenYesARunNeverUsedIsKeptWhenItPausesAtASpendLimit() async throws {
+        let recorder = ScreenAccessRecorder()
+        let (scheduler, provider, cleanUp) = try makeScheduler(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([requestScreenCall()]),
+            ScriptedLanguageModelProvider.toolCalls([finishCall("Exported it to your Desktop.")]),
+        ], recorder: recorder)
+        defer { cleanUp() }
+        // The run the user said yes to stops at its first request, before any hand-over.
+        provider.errorToThrowOnRequestNumber = (requestNumber: 2, error: sampleSpendLimitReachedError())
+        let elfTask = try scheduler.enqueue(elfIdentifier: "juniper", instruction: "export my budget")
+        await scheduler.waitUntilIdle()
+        try scheduler.answer(taskIdentifier: elfTask.id, answer: "yes go ahead")
+        await scheduler.waitUntilIdle()
+        let pausedTask = try #require(scheduler.task(withIdentifier: elfTask.id))
+        #expect(pausedTask.status == .needsInput)
+        #expect(pausedTask.pendingQuestion == ElfTaskScheduler.questionAtSpendLimit(sampleSpendLimitReachedError()))
+        #expect(pausedTask.screenGrantedForNextRun)
+        #expect(recorder.requestCount == 1)
+        #expect(recorder.preparedCount == 0)
+
+        // "go on" once the limit is raised: the next run has the screen without asking again.
+        try scheduler.answer(taskIdentifier: elfTask.id, answer: "go on")
+        await scheduler.waitUntilIdle()
+        #expect(scheduler.task(withIdentifier: elfTask.id)?.status == .done)
+        #expect(recorder.requestCount == 2)
+        let resumedRunText = provider.receivedRequests.last?.messages.last?.content.compactMap {
+            if case let .text(text) = $0 { return text }
+            return nil
+        }.joined() ?? ""
+        #expect(resumedRunText.contains(ElfTaskScheduler.screenGrantedNote))
+    }
+
     /// Its screen work is saved with the task as it goes — open while the
     /// sub-task runs, then with its report — so the hub can show it.
     @Test func aBackgroundTaskKeepsItsScreenWorkRecord() async throws {
