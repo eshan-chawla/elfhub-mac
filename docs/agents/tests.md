@@ -458,7 +458,7 @@ One entry per test file, with what it covers.
 - `ComputerUseAuditLogTests` (round trip, no typed text, off/delete, latency timeline, a Dictate take's own milestones)
 - `ChatGPTPlanSignInTests` (PKCE, authorize URL, callback checks, token bodies, credentials, ID-token validation)
 - `ChatGPTPlanAccountTests` (full sign-in through a simulated browser, consent re-prompt, renewal once for two callers, terminal vs
-  temporary refresh errors, sign-out, loopback listener)
+  temporary refresh errors, sign-out, loopback listener; the shared account is in memory under tests)
 - `ChatGPTPlanResponsesTests` (plan body rules, namespace tools, raw-item replay, stream events, plan errors, no retry on the limit, model
   list)
 - `LanguageModelFallbackTests` (next-turn routing, the hour rule, switch decision, notices, screenshot fit)

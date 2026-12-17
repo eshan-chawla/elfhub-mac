@@ -31,6 +31,10 @@ struct ChatGPTPlanAccountStorage {
     var loadHasShownPlanWelcome: @MainActor () -> Bool
     var saveHasShownPlanWelcome: @MainActor (Bool) -> Void
 
+    /// True for the storage the unit-test host gets, which never reaches the
+    /// Keychain or UserDefaults; the guard test reads it.
+    var keepsEverythingInMemory = false
+
     static let credentialsKeychainAccount = "chatgpt-plan-credentials"
     static let registrationKeychainAccount = "chatgpt-plan-registration"
     static let hostIdentifierDefaultsKey = "chatGPTPlanHostIdentifier"
@@ -64,6 +68,23 @@ struct ChatGPTPlanAccountStorage {
             UserDefaults.standard.set(hasShownPlanWelcome, forKey: hasShownPlanWelcomeDefaultsKey)
         }
     )
+
+    /// A fresh, empty storage that keeps everything in memory, so the unit-test
+    /// host never reads or writes the real ChatGPT sign-in.
+    static func makeInMemory() -> ChatGPTPlanAccountStorage {
+        let memory = InMemoryChatGPTPlanAccountValues()
+        var storage = ChatGPTPlanAccountStorage(
+            loadCredentials: { memory.credentials },
+            saveCredentials: { memory.credentials = $0 },
+            loadRegistration: { memory.registration },
+            saveRegistration: { memory.registration = $0 },
+            loadOrCreateHostIdentifier: { memory.hostIdentifier },
+            loadHasShownPlanWelcome: { memory.hasShownPlanWelcome },
+            saveHasShownPlanWelcome: { memory.hasShownPlanWelcome = $0 }
+        )
+        storage.keepsEverythingInMemory = true
+        return storage
+    }
 
     private static func decodedValue<Value: Decodable>(_ valueType: Value.Type, fromKeychainAccount keychainAccount: String) -> Value? {
         guard let storedJSON = KeychainSecretStore.secret(forAccount: keychainAccount) else { return nil }
@@ -107,11 +128,29 @@ struct ChatGPTPlanModel: Equatable, Identifiable {
 }
 
 @MainActor
+private final class InMemoryChatGPTPlanAccountValues {
+    var credentials: ChatGPTPlanCredentials?
+    var registration: ChatGPTPlanRegistration?
+    let hostIdentifier = ChatGPTPlanHostIdentifier.makeNew()
+    var hasShownPlanWelcome = false
+}
+
+@MainActor
 final class ChatGPTPlanAccount: ObservableObject {
 
     /// The app's one account object; providers built for a turn ask it for
     /// a fresh access token.
-    static let shared = ChatGPTPlanAccount()
+    /// The unit-test host gets its own empty account with everything kept in
+    /// memory, so tests never read the user's real ChatGPT sign-in.
+    static let shared: ChatGPTPlanAccount = {
+        if CompanionManager.isRunningUnitTests {
+            return ChatGPTPlanAccount(storage: .makeInMemory())
+        }
+        return ChatGPTPlanAccount()
+    }()
+
+    /// Whether this account keeps its sign-in in memory only (unit tests).
+    var keepsSignInInMemory: Bool { storage.keepsEverythingInMemory }
 
     enum SignInStatus: Equatable {
         case signedOut
