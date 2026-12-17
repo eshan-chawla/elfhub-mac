@@ -88,6 +88,18 @@ struct UsageProviderIdentity: Hashable, Codable, Sendable {
         return .unidentifiedCustomEndpoint
     }
 
+    /// Which provider serves a speech-to-text or voice address: this Mac for a local server, else the
+    /// named service or the address's host (so "HTTPS://API.OpenAI.com/v1/" and a path both group by host).
+    /// Nil for text that isn't an address.
+    static func forSpeechEndpoint(baseURL: String) -> UsageProviderIdentity? {
+        let trimmedBaseURL = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        if LocalModelServerPreset.isLocalBaseURL(trimmedBaseURL) {
+            return .onThisMac
+        }
+        guard let serviceAccountKind = ServiceAccountKind.forBaseURL(trimmedBaseURL) else { return nil }
+        return UsageProviderIdentity(serviceAccountKind: serviceAccountKind)
+    }
+
     // MARK: Codable (one JSON string)
 
     init(from decoder: Decoder) throws {
@@ -111,6 +123,39 @@ extension ServiceAccountProvider {
 enum UsageModelKey {
     static func languageModel(providerIdentity: UsageProviderIdentity, modelIdentifier: String) -> String {
         providerIdentity.storageKey + "|" + PriceListModelMatching.normalizedModelIdentifier(modelIdentifier)
+    }
+
+    /// "speechToText|openAI|gpt-transcribe": the layer is part of the key because one provider's
+    /// speech-to-text and voice are priced in different units.
+    static func speech(layer: SpeechUsageLayer, providerIdentity: UsageProviderIdentity, modelIdentifier: String) -> String {
+        layer.rawValue + "|" + providerIdentity.storageKey + "|" + PriceListModelMatching.normalizedModelIdentifier(modelIdentifier)
+    }
+}
+
+/// One day's spend on one model of one provider, from either ledger, in the shape spend limits add up.
+struct UsageSpendItem: Equatable {
+    /// The local day, "yyyy-MM-dd".
+    var day: String
+    var providerIdentity: UsageProviderIdentity
+    var modelKey: String
+    /// Nil when no price is known (and the user set none), so it can't be added.
+    var costInDollars: Double?
+}
+
+enum UsageSpendTotals {
+    /// Each provider's dollars over the days asked (inclusive; day strings compare in date order).
+    /// An unpriced item adds nothing, and a provider with only unpriced items is left out.
+    static func dollarsByProvider(
+        _ items: [UsageSpendItem],
+        fromDay firstDay: String,
+        throughDay lastDay: String
+    ) -> [UsageProviderIdentity: Double] {
+        var dollarsByProvider: [UsageProviderIdentity: Double] = [:]
+        for item in items where item.day >= firstDay && item.day <= lastDay {
+            guard let costInDollars = item.costInDollars else { continue }
+            dollarsByProvider[item.providerIdentity, default: 0] += costInDollars
+        }
+        return dollarsByProvider
     }
 }
 

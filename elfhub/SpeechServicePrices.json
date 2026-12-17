@@ -1,0 +1,28 @@
+{
+  "_about": "Prices elfhub uses to estimate what speech-to-text and voices cost (Settings › Usage & limits), in US dollars, from each service's published pricing (sources says where and when). speechToText: dollars per hour of audio (OpenAI lists per minute: times 60); minimumBilledSecondsPerSend bills a shorter send as that long. AssemblyAI bills a live session for the time its connection is open, so elfhub counts that time. voice: dollars per million characters. A model id matches its entry exactly, or as a dated or suffixed version of it; the longest match wins. Services on this Mac are free. OpenAI's gpt-4o-mini-tts is priced per token, not per character, so it isn't listed. Services and models not listed show their seconds or characters and can be given a price in Settings. Edit this file to correct or add prices.",
+  "pricesAsOf": "2026-12-17",
+  "sources": [
+    { "provider": "openai", "url": "https://developers.openai.com/api/docs/pricing", "readOn": "2026-12-17" },
+    { "provider": "elevenlabs", "url": "https://elevenlabs.io/pricing/api", "readOn": "2026-12-17" },
+    { "provider": "assemblyai", "url": "https://www.assemblyai.com/pricing", "readOn": "2026-12-17",
+      "note": "u3-rt-pro is retired and routed to universal-3-6-pro ($0.45/hr base); live sessions are billed for the time the connection is open" },
+    { "provider": "groq", "url": "https://console.groq.com/docs/speech-to-text", "readOn": "2026-12-17",
+      "note": "a request shorter than 10 seconds is billed as 10 seconds" }
+  ],
+  "speechToText": [
+    { "provider": "openai", "model": "gpt-live-transcribe", "dollarsPerHour": 1.02 },
+    { "provider": "openai", "model": "gpt-transcribe", "dollarsPerHour": 0.27 },
+    { "provider": "elevenlabs", "model": "scribe_v3_live", "dollarsPerHour": 0.22 },
+    { "provider": "elevenlabs", "model": "scribe_v2_realtime", "dollarsPerHour": 0.22 },
+    { "provider": "elevenlabs", "model": "scribe_v3", "dollarsPerHour": 0.2 },
+    { "provider": "assemblyai", "model": "u3-rt-pro", "dollarsPerHour": 0.45 },
+    { "provider": "assemblyai", "model": "universal-3-6-pro", "dollarsPerHour": 0.45 },
+    { "provider": "groq", "model": "whisper-large-v3-turbo", "dollarsPerHour": 0.04, "minimumBilledSecondsPerSend": 10 },
+    { "provider": "groq", "model": "whisper-large-v3", "dollarsPerHour": 0.111, "minimumBilledSecondsPerSend": 10 }
+  ],
+  "voice": [
+    { "provider": "elevenlabs", "model": "eleven_flash_v2_5", "dollarsPerMillionCharacters": 40 },
+    { "provider": "openai", "model": "tts-1", "dollarsPerMillionCharacters": 15 },
+    { "provider": "openai", "model": "tts-1-hd", "dollarsPerMillionCharacters": 30 }
+  ]
+}

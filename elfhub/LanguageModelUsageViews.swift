@@ -42,6 +42,8 @@ enum LanguageModelUsageFormatting {
 
 struct LanguageModelUsageSettingsSection: View {
     @ObservedObject var usageLedger: LanguageModelUsageLedger
+    /// Reset clears this one too; its numbers are shown by phase 4's provider cards.
+    @ObservedObject var speechLedger: SpeechServiceUsageLedger = .shared
     @AppStorage("languageModelUsageSelectedPeriod") private var selectedPeriodRawValue = LanguageModelUsagePeriod.lastThirtyDays.rawValue
     @State private var userPricesByModelKey = LanguageModelUserPrices.all()
     @State private var modelBeingPriced: LanguageModelUsageSummary.ModelRow?
@@ -52,6 +54,10 @@ struct LanguageModelUsageSettingsSection: View {
 
     private var selectedPeriod: LanguageModelUsagePeriod {
         LanguageModelUsagePeriod(rawValue: selectedPeriodRawValue) ?? .lastThirtyDays
+    }
+
+    private var hasNoUsageToReset: Bool {
+        usageLedger.entries.isEmpty && speechLedger.entries.isEmpty
     }
 
     var body: some View {
@@ -109,8 +115,8 @@ struct LanguageModelUsageSettingsSection: View {
 
             HStack {
                 Button("Reset usage…") { isConfirmingReset = true }
-                    .disabled(usageLedger.entries.isEmpty)
-                    .pointerCursor(isEnabled: !usageLedger.entries.isEmpty)
+                    .disabled(hasNoUsageToReset)
+                    .pointerCursor(isEnabled: !hasNoUsageToReset)
                 Spacer()
             }
         }
@@ -127,9 +133,12 @@ struct LanguageModelUsageSettingsSection: View {
             )
         }
         .confirmationDialog("Reset usage?", isPresented: $isConfirmingReset, titleVisibility: .visible) {
-            Button("Reset usage", role: .destructive) { usageLedger.resetUsage() }
+            Button("Reset usage", role: .destructive) {
+                usageLedger.resetUsage()
+                speechLedger.resetUsage()
+            }
         } message: {
-            Text("This clears every token count and cost elfhub has recorded on this Mac. Prices you set for models stay.")
+            Text("This clears every token count, speech-to-text second, voice character and cost elfhub has recorded on this Mac. Prices you set stay.")
         }
     }
 

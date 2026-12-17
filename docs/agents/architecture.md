@@ -112,34 +112,43 @@
   Every request body (and every raw block, item or tool input kept for replay) is serialized with sorted keys
   (`LanguageModelWireFormatSupport.requestBodyData(for:)`), so the same request is always the same bytes and the prompt cache reads it.
   **Usage & limits** (the page's own name; the section is still "Usage and cost"): every provider reports `LanguageModelUsage` the same way
-  (`inputTokens` = input neither read from nor written to the
-  cache; Claude as reported, OpenAI-compatible — `stream_options.include_usage` asked only of
-  `ProviderConfigurationStore.presetIdentifiersThatReportUsageWhenAsked`, usage read from any chunk that carries it,
+  (`inputTokens` = input neither read from nor written to the cache; Claude as reported, OpenAI-compatible — `stream_options.include_usage`
+  asked only of `ProviderConfigurationStore.presetIdentifiersThatReportUsageWhenAsked`, usage read from any chunk that carries it,
   `prompt_tokens_details.cached_tokens` / DeepSeek's `prompt_cache_hit_tokens` and OpenRouter's `cost` —, the Responses API and Gemini's
   `usageMetadata` subtract their cached part); `ProviderConfigurationStore.makeProvider(for:)` wraps every provider it builds in
-  `UsageRecordingLanguageModelProvider`, which adds each response to `LanguageModelUsageLedger` (a request that ends without an answer —
-  stopped, refused, failed mid-stream — is counted with the usage its provider had reported, `.usageReported`, which every provider's stream
-  loop sends through `LanguageModelUsageReportTracker` whenever the counts change and no consumer treats as output; none reported, nothing
-  counted) (daily totals per model and
+  `UsageRecordingLanguageModelProvider`, which adds each response to `LanguageModelUsageLedger`: daily totals per model and
   `LanguageModelUsageCategory` — chats, screen work (the screen agent's requests), background tasks, memory, dictation, other — from
-  `LanguageModelRequest.usageCategory`; `~/Library/Application Support/elfhub/Usage/language-model-usage-v2.json`, counts only, saved 2 s after
-  a burst, a throwaway folder in the test host), priced when recorded by `LanguageModelPricing`: the bundled, dated
-  `LanguageModelPrices.json` (Anthropic direct, OpenAI, Gemini, xAI, Groq, Mistral, DeepSeek (peak-hour prices, so up to twice the bill) and Together,
-  with a `sources` list of where and when the newer prices were read; cache-write and cache-read rates, long-prompt rate cards, Claude's web
-  search per thousand; exact or dated/suffixed model ids, longest match, `PriceListModelMatching`), OpenRouter's reported cost, free on this
-  Mac, nothing extra on the ChatGPT plan, else unknown. Pricing goes by `UsageProviderIdentity` (the Providers & keys kind — a service or a
-  custom host — plus ChatGPT plan, on this Mac and other custom endpoints; `UsageProviderIdentity.forLanguageModel`), and a price list is
-  found by the identity's `priceListName`, so a Gemini-format model behind a proxy (a custom host) has no list price, like Claude behind
-  one — a price the user sets for such a model (`LanguageModelUserPrices`) applies when shown. Usage entries and user prices are keyed by
-  provider and model (`UsageModelKey`, "openAI|gpt-5.4"). Usage saved by earlier builds (`language-model-usage.json`, keyed
-  "kind|preset|model") is moved once, on first load, into the v2 file by `LanguageModelUsageMigration`: ChatGPT plan, on this Mac and
-  preset services keep their identity; a custom key goes to its host only when exactly one saved setup (no preset, same kind and model)
-  names it, else to "Other custom endpoints"; entries that meet under one provider are added together. User prices are rewritten at
-  launch to the same keys (`migrateVersion1KeysIfNeeded`, never in the test host); the old file is never rewritten, so an older build
-  keeps working, and Reset usage removes both files. The Usage & limits
-  page shows it (`LanguageModelUsageSettingsSection`: Today / 7 days / 30 days / All time, estimated cost, tokens, requests, new / cached /
-  cache-write / output tokens and the cached share, by model with Set price…, by kind of work, the price list's date, Reset usage…). The
-  add sheet's model lists and capability check aren't counted.
+  `LanguageModelRequest.usageCategory`, in `~/Library/Application Support/elfhub/Usage/language-model-usage-v2.json` (counts only, saved
+  2 s after a burst, a throwaway folder in the test host). A request that ends without an answer — stopped, refused, failed mid-stream — is
+  counted with the usage its provider had reported (`.usageReported`, which every provider's stream loop sends through
+  `LanguageModelUsageReportTracker` whenever the counts change and no consumer treats as output); none reported, nothing counted. Each
+  request is priced when recorded by `LanguageModelPricing`: the bundled, dated `LanguageModelPrices.json` (Anthropic direct, OpenAI,
+  Gemini, xAI, Groq, Mistral, DeepSeek (peak-hour prices, so up to twice the bill) and Together, with a `sources` list of where and when
+  the newer prices were read; cache-write and cache-read rates, long-prompt rate cards, Claude's web search per thousand; exact or
+  dated/suffixed model ids, longest match, `PriceListModelMatching`), OpenRouter's reported cost, free on this Mac, nothing extra on the
+  ChatGPT plan, else unknown. Pricing goes by `UsageProviderIdentity` (the Providers & keys kind — a service or a custom host — plus
+  ChatGPT plan, on this Mac and other custom endpoints; `UsageProviderIdentity.forLanguageModel`), and a price list is found by the
+  identity's `priceListName`, so a Gemini-format model behind a proxy (a custom host) has no list price, like Claude behind one — a price
+  the user sets for such a model (`LanguageModelUserPrices`) applies when shown. Usage entries and user prices are keyed by provider and
+  model (`UsageModelKey`, "openAI|gpt-5.4"). Usage saved by earlier builds (`language-model-usage.json`, keyed "kind|preset|model") is
+  moved once, on first load, into the v2 file by `LanguageModelUsageMigration`: ChatGPT plan, on this Mac and preset services keep their
+  identity; a custom key goes to its host only when exactly one saved setup (no preset, same kind and model) names it, else to "Other
+  custom endpoints"; entries that meet under one provider are added together. User prices are rewritten at launch to the same keys
+  (`migrateVersion1KeysIfNeeded`, never in the test host); the old file is never rewritten, so an older build keeps working, and Reset
+  usage removes both files. **Speech and voice usage** (`SpeechServiceUsage.swift`): the speech-to-text and voice clients report each
+  send the service accepted as a `SpeechServiceUsageReport` (audio seconds or characters, never audio or words) to a
+  `SpeechServiceUsageReporter`, by default `SpeechServiceUsageLedger.reportToSharedLedger`. The ledger adds them up per day, layer,
+  provider and model in `Usage/speech-usage.json` (same folder, same 2 s save, saved at quit, a throwaway folder in the test host),
+  priced when recorded from the bundled, dated `SpeechServicePrices.json` (speech-to-text per hour with an optional minimum billed per
+  send — Groq bills at least 10 s, so a 2 s send stores 10 billed seconds —, voice per million characters; same model matching), free
+  on this Mac, else unknown. A speech address groups by host (`UsageProviderIdentity.forSpeechEndpoint`: localhost is "On this Mac", a
+  named service its provider, any other address its own host), and a price the user sets for an unpriced model
+  (`SpeechServiceUserPrices`, keyed `UsageModelKey.speech`, per hour or per million characters) applies when shown. Both ledgers give
+  `[UsageSpendItem]` (day, provider, model key, cost or nil when unpriced; `spendItems`), which `UsageSpendTotals.dollarsByProvider`
+  adds up for the days asked — what phase 4's spend limits sum. The Usage & limits
+  page shows the model ledger (`LanguageModelUsageSettingsSection`: Today / 7 days / 30 days / All time, estimated cost, tokens,
+  requests, new / cached / cache-write / output tokens and the cached share, by model with Set price…, by kind of work, the price list's
+  date, Reset usage…, which clears both ledgers). The add sheet's model lists and capability check aren't counted.
 - **Adding a language model** (`AddLanguageModelSheet` over the pure `AddLanguageModelDraft`, from "Add a model" and "Custom URL…" on the
   language model layer, in Settings and onboarding): Choose → Connect → Pick a model. Choose is one search box ("Search, or paste a URL or
   key", `LanguageModelAddSearch`): Custom URL pinned first, then Your ChatGPT plan / Cloud (your key) / On this Mac, with one-line summaries

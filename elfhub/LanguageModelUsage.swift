@@ -238,6 +238,22 @@ struct LanguageModelUsageEntry: Codable, Equatable {
     var modelKey: String {
         UsageModelKey.languageModel(providerIdentity: providerIdentity, modelIdentifier: modelIdentifier)
     }
+
+    /// The totals with the price the user set filled in when the list had none. `isUnpriced` is true when
+    /// there is still no price. The one place a model entry's cost is decided, shared by the usage summary
+    /// and by the spend items spend limits add up.
+    func totalsApplyingUserPrices(_ userPricesByModelKey: [String: LanguageModelTokenPrices]) -> (totals: LanguageModelUsageTotals, isUnpriced: Bool) {
+        guard pricingSource == .unknown else { return (totals, false) }
+        guard let userPrices = userPricesByModelKey[modelKey] else { return (totals, true) }
+        var pricedTotals = totals
+        pricedTotals.costInDollars = userPrices.cost(of: LanguageModelUsage(
+            inputTokens: totals.inputTokens,
+            outputTokens: totals.outputTokens,
+            cacheReadInputTokens: totals.cacheReadTokens,
+            cacheCreationInputTokens: totals.cacheWriteTokens
+        ))
+        return (pricedTotals, false)
+    }
 }
 
 /// The periods the card can show.
@@ -310,20 +326,9 @@ struct LanguageModelUsageSummary: Equatable {
         var totalsByCategory: [LanguageModelUsageCategory: LanguageModelUsageTotals] = [:]
 
         for entry in entries {
-            var entryTotals = entry.totals
-            var entryIsUnpriced = false
-            if entry.pricingSource == .unknown {
-                if let userPrices = userPricesByModelKey[entry.modelKey] {
-                    entryTotals.costInDollars = userPrices.cost(of: LanguageModelUsage(
-                        inputTokens: entryTotals.inputTokens,
-                        outputTokens: entryTotals.outputTokens,
-                        cacheReadInputTokens: entryTotals.cacheReadTokens,
-                        cacheCreationInputTokens: entryTotals.cacheWriteTokens
-                    ))
-                } else {
-                    entryIsUnpriced = true
-                    summary.unpricedTokens += entryTotals.totalTokens
-                }
+            let (entryTotals, entryIsUnpriced) = entry.totalsApplyingUserPrices(userPricesByModelKey)
+            if entryIsUnpriced {
+                summary.unpricedTokens += entryTotals.totalTokens
             }
 
             summary.totals.add(entryTotals)
@@ -522,6 +527,19 @@ final class LanguageModelUsageLedger: ObservableObject {
             return entry.day >= firstDay
         }
         return LanguageModelUsageSummary.summarizing(entriesInPeriod, userPricesByModelKey: userPricesByModelKey)
+    }
+
+    /// Each entry's day, provider, model and cost (nil when unpriced), for spend limits.
+    func spendItems(userPricesByModelKey: [String: LanguageModelTokenPrices]) -> [UsageSpendItem] {
+        entries.map { entry in
+            let (pricedTotals, isUnpriced) = entry.totalsApplyingUserPrices(userPricesByModelKey)
+            return UsageSpendItem(
+                day: entry.day,
+                providerIdentity: entry.providerIdentity,
+                modelKey: entry.modelKey,
+                costInDollars: isUnpriced ? nil : pricedTotals.costInDollars
+            )
+        }
     }
 
     func resetUsage() {

@@ -189,12 +189,17 @@ One entry per test file, with what it covers.
   list and model matching, Claude's cache rates, long prompts, web searches, OpenAI's cached input, free and plan models, unknown models and
   Claude behind a proxy, daily totals per model and kind, requests without counts, periods, a price the user set, saving, reset, the test
   host's own folder, every response recorded with its kind, an Elf turn that can hand over screen work still counts as chat, formatting,
-  the price list covering xAI, Groq, Mistral, DeepSeek and Together and only known services, Grok's long-prompt card, DeepSeek's cache hits,
-  an OpenAI preset at a proxy unpriced, an OpenAI-compatible setup at Google's address priced from Gemini's list, a stopped or refused request counted with the usage already
-  reported, a stop before any usage recording nothing, a finished request counted once)
+  the price list covering xAI, Groq, Mistral, DeepSeek and Together and only known services, Grok's long-prompt card, DeepSeek's cache
+  hits, an OpenAI preset at a proxy unpriced, an OpenAI-compatible setup at Google's address priced from Gemini's list, a stopped or
+  refused request counted with the usage already reported, a stop before any usage recording nothing, a finished request counted once)
 - `LanguageModelUsageMigrationTests` (each earlier usage entry goes to its provider, entries that meet are added together, user prices follow
   their model and migrate once, the old usage file is left untouched and Reset removes both, a deleted custom endpoint's usage and price
   stay together)
+- `SpeechServiceUsageTests` (the bundled speech prices and only known services, Groq's 10-second minimum, speech priced per hour and voice
+  per million characters, this Mac free and unlisted models unpriced, speech addresses grouped by host, sends added up per day and model, a
+  price the user set for an unpriced service, speech prices kept apart from model prices, saving, reading back and reset, the test host's
+  own folder, a provider's spend over the days asked across models, speech and voice, unpriced items adding nothing)
+  — also holds `CapturedSpeechUsageReports` and `temporarySpeechLedger()` for the speech and voice client tests
 - `UsageProviderIdentityTests` (each model setup's provider — services, custom hosts, on this Mac, ChatGPT plan —, saved as one string
   with unknown ones kept, lining up with Providers & keys rows, price list names and always-free providers, provider-scoped model keys,
   Gemini behind a proxy has no list price)

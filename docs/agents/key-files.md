@@ -1056,17 +1056,23 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `read_page`, `click_element` (a whole number ≥ 1, else refused) and `open_app_or_website` count as screen calls (`isComputerUseCall`).
 - **`ConversationHistoryBudget.swift`** (~60 lines) — The history sent with each turn within a size budget: messages shortened (start and
   end kept), the total capped oldest first, the newest exchange always kept.
-- **`LanguageModelUsage.swift`** (~580 lines) — Usage and cost: `LanguageModelTokenPrices`, `LanguageModelPriceList` (the bundled
+- **`LanguageModelUsage.swift`** (~660 lines) — Usage and cost: `LanguageModelTokenPrices`, `LanguageModelPriceList` (the bundled
   `LanguageModelPrices.json`, model matching), `LanguageModelPricing` (price list, reported cost, on this Mac, ChatGPT plan, unknown),
   `LanguageModelUserPrices`, `LanguageModelUsageTotals` / `Entry` (provider-keyed) / `Period` / `Summary`, `LanguageModelUsageLedger` (daily
   totals saved on this Mac in `language-model-usage-v2.json`, migrating the old file once) and `UsageRecordingLanguageModelProvider`.
 - **`LanguageModelUsageMigration.swift`** (~150 lines) — `LanguageModelUsageEntryVersion1` (what builds before phase 3 wrote),
   `LanguageModelUsageMigration` (version 1 model keys → provider identity, entries and user prices moved to their providers) and
   `LanguageModelUserPrices.migrateVersion1KeysIfNeeded`.
-- **`UsageProviderIdentity.swift`** (~140 lines) — `UsageProviderIdentity` (which provider served a request: a service, a custom host, ChatGPT
-  plan, on this Mac or other custom endpoints; one JSON string; `forLanguageModel`), `ServiceAccountProvider.priceListName`,
-  `UsageModelKey` (provider-scoped model keys) and `PriceListModelMatching` (exact or dated/suffixed model ids, longest wins).
-- **`LanguageModelUsageViews.swift`** (~390 lines) — the Usage & limits page (`LanguageModelUsageSettingsSection`), the price
+- **`UsageProviderIdentity.swift`** (~190 lines) — `UsageProviderIdentity` (which provider served a request: a service, a custom host,
+  ChatGPT plan, on this Mac or other custom endpoints; one JSON string; `forLanguageModel`, `forSpeechEndpoint`),
+  `ServiceAccountProvider.priceListName`, `UsageModelKey` (provider-scoped model keys), `UsageSpendItem` / `UsageSpendTotals` (what spend
+  limits add up) and `PriceListModelMatching` (exact or dated/suffixed model ids, longest wins).
+- **`SpeechServiceUsage.swift`** (~360 lines) — Speech and voice usage: `SpeechUsageLayer`, `SpeechServiceUsageTarget` / `Report` /
+  `Reporter`, `SpeechServicePriceList` (the bundled `SpeechServicePrices.json`), `SpeechServicePricing` (billed seconds, minimum per send),
+  `SpeechServiceUserPrices`, `SpeechServiceUsageTotals` / `Entry` and `SpeechServiceUsageLedger` (`speech-usage.json`, `spendItems`).
+- **`SpeechServicePrices.json`** — dated speech-to-text (per hour) and voice (per million characters) prices with their sources; edit it
+  to correct a price, not the code.
+- **`LanguageModelUsageViews.swift`** (~400 lines) — the Usage & limits page (`LanguageModelUsageSettingsSection`), the price
   editor for a model without a price, number formatting.
 - **`ServiceAccounts.swift`** (~910 lines) — Keys saved once: `ServiceAccountProvider` (what each service's key powers, key pages, hosts and
   presets), `ServiceAccountKind` (`forLanguageModel`: nil only when the model takes no key), `ServiceAccount`, `ServiceAccountSlot`,
