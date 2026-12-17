@@ -33,9 +33,15 @@ enum ModelEndpointAddress {
         if let queryOrFragmentStart = address.firstIndex(where: { $0 == "?" || $0 == "#" }) {
             address = String(address[..<queryOrFragmentStart])
         }
+        // Text that was only a query or fragment ("#", "?x") has nothing left;
+        // it must not become "https://".
+        address = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        if address.isEmpty { return "" }
 
         if !address.contains("://") {
-            address = (isLocalHost(hostPart(ofAddressWithoutScheme: address)) ? "http://" : "https://") + address
+            let hostName = hostPart(ofAddressWithoutScheme: address)
+            // Servers on this Mac or its network (LM Studio, Ollama) serve plain http.
+            address = (isLocalHost(hostName) || isPrivateNetworkIPv4Address(hostName) ? "http://" : "https://") + address
         }
         address = removingTrailingSlashes(from: address)
 
@@ -61,7 +67,10 @@ enum ModelEndpointAddress {
             return removingTrailingSlashes(from: address)
         case .gemini:
             // Gemini's base ends at its version; everything from /models on is ours.
-            if let modelsRange = address.range(of: "/models", options: .caseInsensitive) {
+            // Only the path is searched: "https://models.example.com" has "/models" inside "://".
+            if let schemeRange = address.range(of: "://"),
+               let pathStart = address[schemeRange.upperBound...].firstIndex(of: "/"),
+               let modelsRange = address.range(of: "/models", options: .caseInsensitive, range: pathStart..<address.endIndex) {
                 address = String(address[..<modelsRange.lowerBound])
             }
             return removingTrailingSlashes(from: address)
@@ -137,6 +146,17 @@ enum ModelEndpointAddress {
     private static func isLocalHost(_ hostName: String) -> Bool {
         let lowercasedHostName = hostName.lowercased()
         return localHostNames.contains(lowercasedHostName) || lowercasedHostName.hasSuffix(".local")
+    }
+
+    /// 10.0.0.0/8, 172.16.0.0/12 and 192.168.0.0/16 — addresses on the user's own network.
+    private static func isPrivateNetworkIPv4Address(_ hostName: String) -> Bool {
+        let octets = hostName.split(separator: ".", omittingEmptySubsequences: false).map { Int($0) }
+        guard octets.count == 4, octets.allSatisfy({ $0 != nil && (0...255).contains($0!) }) else { return false }
+        let firstOctet = octets[0]!
+        let secondOctet = octets[1]!
+        return firstOctet == 10
+            || (firstOctet == 172 && (16...31).contains(secondOctet))
+            || (firstOctet == 192 && secondOctet == 168)
     }
 
     private static func removingTrailingSlashes(from address: String) -> String {

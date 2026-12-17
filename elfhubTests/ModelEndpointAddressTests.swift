@@ -32,6 +32,23 @@ struct ModelEndpointAddressTests {
             == "https://generativelanguage.googleapis.com/v1beta")
     }
 
+    @Test func privateNetworkAddressesWithoutASchemeGetHttp() {
+        #expect(ModelEndpointAddress.normalized("192.168.1.20:1234/v1", kind: .openAICompatible) == "http://192.168.1.20:1234/v1")
+        #expect(ModelEndpointAddress.normalized("10.0.0.5:11434", kind: .openAICompatible) == "http://10.0.0.5:11434")
+        #expect(ModelEndpointAddress.normalized("172.16.4.2", kind: .openAICompatible) == "http://172.16.4.2")
+        #expect(ModelEndpointAddress.normalized("172.32.0.1", kind: .openAICompatible) == "https://172.32.0.1")
+        #expect(ModelEndpointAddress.normalized("8.8.8.8", kind: .openAICompatible) == "https://8.8.8.8")
+    }
+
+    @Test func geminiOnlyCutsAtModelsInThePath() {
+        #expect(ModelEndpointAddress.normalized("https://models.example.com/v1beta", kind: .gemini) == "https://models.example.com/v1beta")
+    }
+
+    @Test func textThatIsOnlyAQueryOrFragmentIsEmpty() {
+        #expect(ModelEndpointAddress.normalized("#", kind: .openAICompatible) == "")
+        #expect(ModelEndpointAddress.normalized("?x", kind: .openAICompatible) == "")
+    }
+
     @Test func aBareHostAlsoTriesV1() {
         #expect(ModelEndpointAddress.candidateBaseURLs(forNormalizedAddress: "https://api.x.ai", kind: .openAICompatible)
                 == ["https://api.x.ai", "https://api.x.ai/v1"])
