@@ -357,6 +357,18 @@ nonisolated enum MainElfMemoryEditor {
         return "<!-- from a chat, \(dateText) -->"
     }
 
+    /// Room the keeper wants free for one more line (a fact and its source comment).
+    static let roomNeededForOneLine = 160
+
+    /// True when one more line wouldn't fit and none of the keeper's own talked-about lines is left to make room
+    /// (lines from before records existed are never the keeper's to remove), so folding a chat could add nothing.
+    static func isFull(userNotes: String, keeperWrittenLines: [String: MainElfMemoryLineRecord], characterLimit: Int) -> Bool {
+        guard userNotes.count + roomNeededForOneLine > characterLimit else { return false }
+        let noteLines = userNotes.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+            .components(separatedBy: "\n")
+        return talkedAboutKeeperLineIndices(in: noteLines, records: keeperWrittenLines).isEmpty
+    }
+
     /// The notes with the changes applied, and the keeper's records to save;
     /// nil when nothing would change or the additions can't fit.
     static func applying(
@@ -418,7 +430,8 @@ nonisolated enum MainElfMemoryEditor {
             noteLines.remove(at: bottomLineIndex)
         }
 
-        // 5. Over the limit: take back the newest additions, talked-about first. A file that was already
+        // 5. Over the limit: first the keeper's oldest talked-about lines (not ones added just now) make room,
+        // then the newest additions are taken back, talked-about first. A file that was already
         // longer than the limit (edited outside the app) may stay as long as it is, so removals still go
         // through; only a write that makes it longer is refused.
         let allowedCharacterCount = max(characterLimit, userNotes.count)
@@ -430,7 +443,16 @@ nonisolated enum MainElfMemoryEditor {
         let removalOrder = addedLines.filter { $0.section == .talkedAbout }.reversed()
             + addedLines.filter { $0.section == .aboutYou }.reversed()
         var remainingRemovalOrder = Array(removalOrder).makeIterator()
+        let hashesOfLinesAddedByThisCall = Set(addedLines.map { lineHash($0.line) })
         while joinedNotes().count > allowedCharacterCount {
+            let oldestRotatableLineIndex = talkedAboutKeeperLineIndices(in: noteLines, records: records).last { lineIndex in
+                !hashesOfLinesAddedByThisCall.contains(lineHash(noteLines[lineIndex].trimmingCharacters(in: .whitespaces)))
+            }
+            if let oldestRotatableLineIndex {
+                records[lineHash(noteLines[oldestRotatableLineIndex].trimmingCharacters(in: .whitespaces))] = nil
+                noteLines.remove(at: oldestRotatableLineIndex)
+                continue
+            }
             guard let lineToTakeBack = remainingRemovalOrder.next() else { return nil }
             if let lineIndex = noteLines.firstIndex(of: lineToTakeBack.line) {
                 noteLines.remove(at: lineIndex)

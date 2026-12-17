@@ -344,4 +344,19 @@ struct MainElfMemoryTests {
         #expect(await keeper.updateNow())
         #expect(provider.receivedRequests.count == 1)
     }
+
+    @Test func aFullMemoryMakesNoModelCallAndLeavesTheChatUnfolded() async throws {
+        let fixture = try makeFixture()
+        defer { fixture.cleanUp() }
+        let home = fixture.elfManager.mainElf.home
+        try home.writeUserNotes("# user\n\n## About you\n- " + String(repeating: "x", count: ElfHome.userNotesCharacterLimit - 100) + "\n\n## What we've talked about\n")
+        let chat = savedChat("I work on a Mac app called elfhub", "nice.", in: fixture.chatConversationStore)
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [ScriptedLanguageModelProvider.reply(Self.proposalReply)], supportsToolCalling: false)
+        let keeper = makeKeeper(fixture, provider: provider)
+        #expect(keeper.isMemoryFull)
+        #expect(await keeper.foldNextQuietChatIfDue() == false)
+        #expect(await keeper.updateNow() == false)
+        #expect(provider.receivedRequests.isEmpty)
+        #expect(keeper.memoryState.foldedDateByConversationIdentifier[chat.id] == nil)
+    }
 }

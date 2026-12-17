@@ -263,6 +263,15 @@ final class MainElfMemoryKeeper: ObservableObject {
         memoryState.consecutiveFailureCount >= MainElfMemoryPlanner.failureCountWorthMentioning
     }
 
+    /// True when the main Elf's user.md has no room for one more line and nothing of the keeper's to rotate out.
+    var isMemoryFull: Bool {
+        MainElfMemoryEditor.isFull(
+            userNotes: elfManager.mainElf.home.readUserNotes(),
+            keeperWrittenLines: memoryState.keeperWrittenLines,
+            characterLimit: ElfHome.userNotesCharacterLimit
+        )
+    }
+
     /// Starts looking every few minutes for a quiet chat to fold in.
     func start() {
         checkTimer?.invalidate()
@@ -281,6 +290,8 @@ final class MainElfMemoryKeeper: ObservableObject {
         if !isEnabled { return "switched off" }
         if !elfManager.mainElf.configuration.behaviour.takesNotes { return "the main Elf doesn't take notes" }
         if isUpdating { return "already updating" }
+        // No model call while nothing could be added, and the chat stays unfolded until the user makes room.
+        if isMemoryFull { return "memory is full" }
         return nil
     }
 

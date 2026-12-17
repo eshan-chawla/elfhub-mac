@@ -499,7 +499,7 @@ struct MainElfCaptainPage: View {
                         }
                     }
                     .dsSecondaryButtonStyle(size: .small)
-                    .disabled(mainElfMemoryKeeper.isUpdating)
+                    .disabled(mainElfMemoryKeeper.isUpdating || mainElfMemoryKeeper.isMemoryFull)
                 }
                 Button("Edit") { onOpenSettings() }
                     .dsGhostButtonStyle(size: .small)
@@ -516,6 +516,8 @@ struct MainElfCaptainPage: View {
                     Button("Turn on") { buildsMemoryFromChats = true }
                         .dsGhostButtonStyle(size: .small)
                 }
+            } else if mainElfMemoryKeeper.isMemoryFull {
+                DSStatusBadge(text: "Memory is full, so new chats aren't added. Press Edit and remove notes you no longer need.", tone: .warning)
             } else if mainElfMemoryKeeper.hasRepeatedFailures {
                 DSStatusBadge(text: "Couldn't update. Check your model in Settings › Models.", tone: .warning)
             }

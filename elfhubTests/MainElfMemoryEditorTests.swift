@@ -73,6 +73,33 @@ struct MainElfMemoryEditorTests {
         #expect(!result.userNotes.contains("<b>"))
     }
 
+    @Test func atTheLimitTheKeepersOldestTalkedAboutLineMakesRoom() throws {
+        let oldestKeeperLine = "- chat one, about the trip to Lisbon in the spring <!-- from a chat, 2026-11-01 -->"
+        let newerKeeperLine = "- chat two <!-- from a chat, 2026-11-02 -->"
+        let aboutYouKeeperLine = "- likes trains <!-- from a chat, 2026-11-01 -->"
+        let notes = "# user\n\n\(Self.aboutYouHeading)\n\(aboutYouKeeperLine)\n\n\(Self.talkedAboutHeading)\n\(newerKeeperLine)\n- the user's own line\n\(oldestKeeperLine)\n"
+        let records = [hash(of: oldestKeeperLine): record(), hash(of: newerKeeperLine): record(), hash(of: aboutYouKeeperLine): record()]
+        let result = try #require(apply(addition(.talkedAbout, "newest chat"), to: notes, records: records, characterLimit: notes.count + 10))
+        #expect(result.userNotes.contains("newest chat"))
+        #expect(!result.userNotes.contains(oldestKeeperLine))
+        #expect(result.userNotes.contains(newerKeeperLine))
+        #expect(result.userNotes.contains("- the user's own line"))
+        #expect(result.userNotes.contains(aboutYouKeeperLine))
+        #expect(result.keeperWrittenLines[hash(of: oldestKeeperLine)] == nil)
+        #expect(result.userNotes.count <= notes.count + 10)
+    }
+
+    @Test func memoryIsFullOnlyWhenThereIsNoRoomAndNothingOfTheKeepersToRotate() {
+        let keeperLine = "- chat one <!-- from a chat, 2026-11-01 -->"
+        let notesWithoutKeeperLines = "# user\n\n\(Self.aboutYouHeading)\n- \(String(repeating: "x", count: 300))\n\n\(Self.talkedAboutHeading)\n- 2026-11-01: a line from an older version\n"
+        let tightLimit = notesWithoutKeeperLines.count + 10
+        #expect(apply(addition(.talkedAbout, "newest chat"), to: notesWithoutKeeperLines, characterLimit: tightLimit) == nil)
+        #expect(MainElfMemoryEditor.isFull(userNotes: notesWithoutKeeperLines, keeperWrittenLines: [:], characterLimit: tightLimit))
+        #expect(!MainElfMemoryEditor.isFull(userNotes: notesWithoutKeeperLines, keeperWrittenLines: [:], characterLimit: notesWithoutKeeperLines.count + 160))
+        let notesWithAKeeperLine = notesWithoutKeeperLines + keeperLine + "\n"
+        #expect(!MainElfMemoryEditor.isFull(userNotes: notesWithAKeeperLine, keeperWrittenLines: [hash(of: keeperLine): record()], characterLimit: notesWithAKeeperLine.count))
+    }
+
     @Test func aFileAlreadyOverTheLimitStillLetsARemovalThroughButNotAnAddition() throws {
         let writtenLine = "- likes trains <!-- from \u{201C}Trip plans\u{201D}, 2026-12-11 -->"
         let filler = String(repeating: "x", count: 300)

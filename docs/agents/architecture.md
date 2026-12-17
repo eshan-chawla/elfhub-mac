@@ -396,7 +396,10 @@
   changed since: it records each line it writes by SHA-256 in `MainElfMemoryState.keeperWrittenLines` (title, date, quote), and lines
   the user or the Elf wrote are never its to remove. It keeps at most 40 of its own lines under `## What we've talked about` (the
   bottom-most
-  go), puts both headings back if missing, leaves out additions that would pass the 12,000-character cap, and skips the write when
+  go), puts both headings back if missing, and at the 12,000-character cap first removes its own oldest talked-about lines (never About
+  you, never a line without a record) and only then leaves out the new additions. With none of its lines left to remove the memory is
+  full (`MainElfMemoryEditor.isFull`, `MainElfMemoryKeeper.isMemoryFull`): no model call, the chat stays unfolded, and the memory card
+  says so. It skips the write when
   `user.md` changed while the model answered. The memory card (`UserNotesSections` → `UserNotesLine`) hides a trailing source comment and
   shows
   it as a tooltip on the line (`MainElfCaptainPage.hoverText`): with the keeper's record (found by `MainElfMemoryEditor.lineHash` of the

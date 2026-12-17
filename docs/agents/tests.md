@@ -100,10 +100,10 @@ One entry per test file, with what it covers.
   folded, even after the Elf is deleted; transcript keeps text and notepads, drops errors; a quoted
   addition folded once through the change log with its source comment and undoable; a fact quoted only from the Elf never written; user.md
   changed while the model answered left alone; an unreadable reply changes nothing; an older state file keeps its folded chats; nothing
-  while off, busy, not taking notes or too soon; on by default; Update now)
+  while off, busy, not taking notes or too soon; on by default; Update now; a full memory makes no model call and leaves the chat unfolded)
 - `MainElfMemoryEditorTests` (an addition with its source comment and recorded hash; a title can't break out of the comment; the keeper
   removes only a line it wrote and nobody edited; 40 keeper lines kept in talked about with legacy lines untouched; the character limit;
-  missing headings added back)
+  the keeper's oldest talked-about line makes room at the limit; when memory is full; missing headings added back)
 - `MainElfMemoryToolTests` (remember writes a quoted, sourced line through the change log and ledger; the same fact twice writes once; quote
   not in this message, no remember word, notes off, a card number and a phone number ending in a full stop refused; forget removes
   matching lines, including the user's, says which and undoes; words the user didn't say, no match and more than 5 matches; tools only
