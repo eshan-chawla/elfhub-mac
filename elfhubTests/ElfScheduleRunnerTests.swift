@@ -603,10 +603,10 @@ private final class FakeClock {
         let wakeLook = Task { await fixture.runner.lookNow(afterWake: true) }
         for await _ in fakeNetwork.waitStartedSignal { break }
         #expect(fixture.firing.firedCalls.isEmpty)
-        #expect(fakeNetwork.requestedBound.seconds == 60)
 
         fakeNetwork.networkBack.yield()
         await wakeLook.value
+        #expect(fakeNetwork.requestedBound.seconds == 60)
         #expect(fixture.firing.firedCalls.count == 1)
         #expect(fixture.firing.firedCalls.first?.secondsLate == 1_200)
     }
@@ -675,12 +675,15 @@ private final class FakeClock {
         #expect(fixture.runner.schedule(withIdentifier: schedule.id)?.nextDueAt == originalDueAt)
         #expect(fixture.store().watchState(scheduleIdentifier: schedule.id).consecutiveOfflineReadCount == 1)
 
+        fixture.clock.currentDate = fixture.clock.currentDate.addingTimeInterval(ElfScheduleRunner.offlineWatchRetryDelayInSeconds + 1)
         await fixture.runner.lookNow()
         #expect(fixture.runner.schedule(withIdentifier: schedule.id)?.nextDueAt == originalDueAt)
         #expect(fixture.store().watchState(scheduleIdentifier: schedule.id).consecutiveOfflineReadCount == 2)
 
+        fixture.clock.currentDate = fixture.clock.currentDate.addingTimeInterval(ElfScheduleRunner.offlineWatchRetryDelayInSeconds + 1)
         await fixture.runner.lookNow()
         #expect(fixture.firing.firedCalls.count == 3)
+        #expect(fixture.store().watchState(scheduleIdentifier: schedule.id).offlineRetryNotBefore == nil)
         #expect(fixture.runner.schedule(withIdentifier: schedule.id)?.nextDueAt == Self.newYorkDate(2027, 3, 16, 8, 0))
         #expect(fixture.store().watchState(scheduleIdentifier: schedule.id).consecutiveOfflineReadCount == nil)
     }
@@ -696,8 +699,62 @@ private final class FakeClock {
         #expect(fixture.store().watchState(scheduleIdentifier: schedule.id).consecutiveOfflineReadCount == 1)
 
         fixture.firing.result = .checkedNoChange
+        fixture.clock.currentDate = fixture.clock.currentDate.addingTimeInterval(ElfScheduleRunner.offlineWatchRetryDelayInSeconds + 1)
         await fixture.runner.lookNow()
         #expect(fixture.store().watchState(scheduleIdentifier: schedule.id).consecutiveOfflineReadCount == nil)
+        #expect(fixture.store().watchState(scheduleIdentifier: schedule.id).offlineRetryNotBefore == nil)
         #expect(fixture.runner.schedule(withIdentifier: schedule.id)?.nextDueAt == Self.newYorkDate(2027, 3, 16, 8, 0))
+    }
+
+    @Test func anOfflineWatchIsNotRetriedBeforeFiveMinutesHavePassed() async throws {
+        let fixture = try makeFixture(now: Self.networkWakeNow)
+        defer { fixture.cleanUp() }
+        let originalDueAt = Self.newYorkDate(2027, 3, 15, 9, 0)
+        let schedule = Self.makePageWatchSchedule(nextDueAt: originalDueAt)
+        try fixture.runner.add(schedule)
+        fixture.firing.result = .checkFailedOffline(reason: "offline")
+        let failureTime = fixture.clock.currentDate
+
+        await fixture.runner.lookNow()
+        #expect(fixture.firing.firedCalls.count == 1)
+        #expect(fixture.store().watchState(scheduleIdentifier: schedule.id).offlineRetryNotBefore == failureTime.addingTimeInterval(300))
+        #expect(fixture.runner.schedule(withIdentifier: schedule.id)?.nextDueAt == originalDueAt)
+
+        fixture.clock.currentDate = failureTime.addingTimeInterval(1)
+        await fixture.runner.lookNow()
+        #expect(fixture.firing.firedCalls.count == 1)
+
+        fixture.clock.currentDate = failureTime.addingTimeInterval(301)
+        await fixture.runner.lookNow()
+        #expect(fixture.firing.firedCalls.count == 2)
+    }
+
+    @Test func theNextLookWaitsForTheOfflineRetryTime() {
+        let now = Self.newYorkDate(2027, 3, 15, 9, 20)
+        let schedule = Self.makePageWatchSchedule(nextDueAt: Self.newYorkDate(2027, 3, 15, 9, 0))
+        #expect(ElfScheduleRunner.secondsUntilNextLook(
+            now: now, schedules: [schedule], offlineRetryNotBeforeByScheduleIdentifier: [schedule.id: now.addingTimeInterval(20)]
+        ) == 20)
+        #expect(ElfScheduleRunner.secondsUntilNextLook(
+            now: now, schedules: [schedule], offlineRetryNotBeforeByScheduleIdentifier: [schedule.id: now.addingTimeInterval(300)]
+        ) == 60)
+    }
+
+    @Test func aWakeLookFiresAReminderBeforeWaitingForTheNetworkForAnEarlierTask() async throws {
+        let fakeNetwork = FakeNetworkWait()
+        let fixture = try makeFixture(now: Self.networkWakeNow, networkWait: fakeNetwork)
+        defer { fixture.cleanUp() }
+        let task = Self.makeSchedule(nextDueAt: Self.newYorkDate(2027, 3, 15, 9, 0))
+        let reminder = Self.makeSchedule(nextDueAt: Self.newYorkDate(2027, 3, 15, 9, 10), kind: .reminder(text: "stand up"))
+        try fixture.runner.add(task)
+        try fixture.runner.add(reminder)
+
+        let wakeLook = Task { await fixture.runner.lookNow(afterWake: true) }
+        for await _ in fakeNetwork.waitStartedSignal { break }
+        #expect(fixture.firing.firedCalls.map(\.scheduleIdentifier) == [reminder.id])
+
+        fakeNetwork.boundReached.yield()
+        await wakeLook.value
+        #expect(fixture.firing.firedCalls.map(\.scheduleIdentifier) == [reminder.id, task.id])
     }
 }

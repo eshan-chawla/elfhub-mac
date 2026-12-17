@@ -309,13 +309,14 @@ One entry per test file, with what it covers.
   call the model; both texts fenced in `scheduledRunNote` while `instruction` stays the schedule's; links in watched text open nothing; the
   baseline moves only when the run ends done; an unreadable file is `.checkFailed`; a deleted schedule leaves no state file; a no-change
   check posts "Checked: no change." only with notify "After every check"; a file watch's run can't use the web even for a host the user
-  gave)
+  gave; a failed page read is offline when the fake network path is unsatisfied, else an ordinary failure)
 - `ElfNotificationTests` (a route round trip through `userInfo`; a scheduled result posted, an ordinary or cancelled one not; a question
   only
   while elfhub isn't in front; the test host gets the silent poster)
 - `RecordingNotificationPoster` (test double, not a suite: keeps `postedNotifications` and `permissionRequestCount`)
 - `ElfScheduleRunnerTests` (a wake look waits for a fake network up to the 60 s bound, then runs or goes anyway; a reminder and a look
-  not after a wake never wait; an offline watch read keeps the watch due for tries 1-2 and advances on 3, an online read resets the count;
+  not after a wake never wait; an offline watch read keeps the watch due for tries 1-2 and advances on 3 and tries are 5 minutes apart,
+  an online read resets the count; reminders act before a wake wait;
   what `plan` does after downtime, within 90 s, while a run goes, paused and future; the next look within a
   minute; a
   once schedule forgotten after a week; a look fires once late and logs the missed ones with the next time saved first; two looks at once

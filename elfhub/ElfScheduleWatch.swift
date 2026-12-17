@@ -12,6 +12,7 @@
 //
 
 import Foundation
+import Network
 
 nonisolated struct ElfScheduleWatch: Codable, Equatable, Sendable {
     enum Target: Codable, Equatable, Sendable {
@@ -36,6 +37,7 @@ nonisolated struct ElfScheduleWatchState: Codable, Equatable, Sendable {
     var pendingText: String?
     var pendingTaskIdentifier: UUID?
     var consecutiveOfflineReadCount: Int?
+    var offlineRetryNotBefore: Date?
 }
 
 nonisolated enum ElfScheduleWatchProblem: Error, Equatable, Sendable {
@@ -119,6 +121,28 @@ nonisolated struct ElfScheduleWatchReading: Equatable, Sendable {
     let text: String
 }
 
+/// The Mac's current network path, watched for as long as the app runs, so a
+/// failed read can ask whether it failed offline. Used only by the app; tests
+/// give the reader a fake check.
+nonisolated final class ElfNetworkPathStatus: @unchecked Sendable {
+    private let pathMonitor = NWPathMonitor()
+    private let lock = NSLock()
+    /// Satisfied until the monitor says otherwise, so a read is never called offline before the first update.
+    private var pathIsSatisfied = true
+
+    init() {
+        pathMonitor.pathUpdateHandler = { [weak self] networkPath in
+            guard let self else { return }
+            self.lock.withLock { self.pathIsSatisfied = networkPath.status == .satisfied }
+        }
+        pathMonitor.start(queue: DispatchQueue(label: "elfhub.schedule-network-path"))
+    }
+
+    deinit { pathMonitor.cancel() }
+
+    var isSatisfied: Bool { lock.withLock { pathIsSatisfied } }
+}
+
 @MainActor
 struct ElfScheduleWatchReader {
     /// Kept text is cut here, after redaction.
@@ -127,6 +151,7 @@ struct ElfScheduleWatchReader {
     nonisolated static let redactedTextCharacterCount = 40_000
 
     let pageFetcher: ElfWebPageFetcher
+    var isNetworkPathSatisfied: () -> Bool = { true }
 
     nonisolated static func isReadableRegularFile(at fileURL: URL) -> Bool {
         guard let fileAttributes = try? FileManager.default.attributesOfItem(atPath: fileURL.path),
@@ -189,7 +214,8 @@ struct ElfScheduleWatchReader {
             return .failure(.fetchFailed(readError.message))
         } catch {
             let failureText = "couldn't open \(pageURL.absoluteString): \(error.localizedDescription)"
-            if let urlError = error as? URLError, Self.offlineURLErrorCodes.contains(urlError.code) {
+            // The live fetcher's host lookup fails with a code that also means "refused", so the path decides first.
+            if !isNetworkPathSatisfied() || (error as? URLError).map({ Self.offlineURLErrorCodes.contains($0.code) }) == true {
                 return .failure(.offline(failureText))
             }
             return .failure(.fetchFailed(failureText))

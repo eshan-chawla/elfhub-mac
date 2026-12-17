@@ -55,16 +55,18 @@ private nonisolated final class NetworkWaitResult: @unchecked Sendable {
     private var finishedResult: Bool?
     private var hasResumed = false
 
-    func install(_ continuationToResume: CheckedContinuation<Bool, Never>) {
+    /// True if the wait had already finished (cancelled before it began), which resumed it at once.
+    func install(_ continuationToResume: CheckedContinuation<Bool, Never>) -> Bool {
         lock.lock()
         if let finishedResult, !hasResumed {
             hasResumed = true
             lock.unlock()
             continuationToResume.resume(returning: finishedResult)
-        } else {
-            continuation = continuationToResume
-            lock.unlock()
+            return true
         }
+        continuation = continuationToResume
+        lock.unlock()
+        return false
     }
 
     func finish(with result: Bool) {
@@ -99,6 +101,7 @@ final class ElfScheduleRunner: ObservableObject {
     /// A watch that reads offline this many times in a row moves on to its next
     /// time as it always did, so it is never stuck.
     nonisolated static let mostOfflineWatchReadsInARow = 3
+    nonisolated static let offlineWatchRetryDelayInSeconds: TimeInterval = 300
 
     @Published private(set) var schedules: [ElfSchedule] = []
     @Published private(set) var lastRunRecordByScheduleIdentifier: [UUID: ElfScheduleRunRecord] = [:]
@@ -120,6 +123,8 @@ final class ElfScheduleRunner: ObservableObject {
     private var loopTask: Task<Void, Never>?
     private var wakeObserver: NSObjectProtocol?
     private var isLooking = false
+    /// Read with the schedules: when a watch that read offline may be tried again.
+    private var offlineRetryNotBeforeByScheduleIdentifier: [UUID: Date] = [:]
     /// Schedules being fired right now: the task isn't queued until `fire`
     /// returns, so they count as active, which keeps Run now and a look from
     /// firing the same schedule twice.
@@ -141,7 +146,8 @@ final class ElfScheduleRunner: ObservableObject {
         let waitResult = NetworkWaitResult()
         return await withTaskCancellationHandler {
             await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
-                waitResult.install(continuation)
+                // Cancelled before it began: the monitor is never started.
+                guard !waitResult.install(continuation) else { return }
                 pathMonitor.pathUpdateHandler = { networkPath in
                     guard networkPath.status == .satisfied else { return }
                     pathMonitor.cancel()
@@ -184,11 +190,14 @@ final class ElfScheduleRunner: ObservableObject {
     nonisolated static func plan(
         now: Date,
         schedules: [ElfSchedule],
-        activeScheduleIdentifiers: Set<UUID>
+        activeScheduleIdentifiers: Set<UUID>,
+        offlineRetryNotBeforeByScheduleIdentifier: [UUID: Date] = [:]
     ) -> [UUID: ElfScheduleDecision] {
         var decisionByScheduleIdentifier: [UUID: ElfScheduleDecision] = [:]
         for schedule in schedules {
-            guard !schedule.isPaused, let firstDueAt = schedule.nextDueAt, firstDueAt <= now else {
+            // A watch that read offline waits for its retry time even though its due time has come.
+            let retryNotBefore = offlineRetryNotBeforeByScheduleIdentifier[schedule.id] ?? .distantPast
+            guard !schedule.isPaused, let firstDueAt = schedule.nextDueAt, firstDueAt <= now, retryNotBefore <= now else {
                 decisionByScheduleIdentifier[schedule.id] = .wait
                 continue
             }
@@ -217,8 +226,12 @@ final class ElfScheduleRunner: ObservableObject {
     }
 
     /// Until the soonest due time, within 1…60 seconds; 60 when nothing is due.
-    nonisolated static func secondsUntilNextLook(now: Date, schedules: [ElfSchedule]) -> TimeInterval {
-        let soonestDueAt = schedules.filter { !$0.isPaused }.compactMap(\.nextDueAt).min()
+    nonisolated static func secondsUntilNextLook(
+        now: Date, schedules: [ElfSchedule], offlineRetryNotBeforeByScheduleIdentifier: [UUID: Date] = [:]
+    ) -> TimeInterval {
+        let soonestDueAt = schedules.filter { !$0.isPaused }.compactMap { schedule in
+            schedule.nextDueAt.map { max($0, offlineRetryNotBeforeByScheduleIdentifier[schedule.id] ?? $0) }
+        }.min()
         guard let soonestDueAt else { return longestSleepInSeconds }
         return min(max(soonestDueAt.timeIntervalSince(now), 1), longestSleepInSeconds)
     }
@@ -244,12 +257,17 @@ final class ElfScheduleRunner: ObservableObject {
         var loadedSchedules: [ElfSchedule] = []
         var loadedScheduleIdentifiers: Set<UUID> = []
         var lastRunRecords: [UUID: ElfScheduleRunRecord] = [:]
+        var offlineRetryDates: [UUID: Date] = [:]
         for elf in elfManager.elfs {
             let elfScheduleStore = ElfScheduleStore(home: elf.home)
             for storedSchedule in elfScheduleStore.schedules()
             where storedSchedule.elfIdentifier == elf.id && !loadedScheduleIdentifiers.contains(storedSchedule.id) {
                 loadedSchedules.append(storedSchedule)
                 loadedScheduleIdentifiers.insert(storedSchedule.id)
+                if case .watch = storedSchedule.kind,
+                   let offlineRetryNotBefore = elfScheduleStore.watchState(scheduleIdentifier: storedSchedule.id).offlineRetryNotBefore {
+                    offlineRetryDates[storedSchedule.id] = offlineRetryNotBefore
+                }
                 if let lastRunRecord = elfScheduleStore.runRecords(scheduleIdentifier: storedSchedule.id).last {
                     lastRunRecords[storedSchedule.id] = lastRunRecord
                 }
@@ -257,6 +275,7 @@ final class ElfScheduleRunner: ObservableObject {
         }
         schedules = loadedSchedules.sorted { $0.createdAt < $1.createdAt }
         lastRunRecordByScheduleIdentifier = lastRunRecords
+        offlineRetryNotBeforeByScheduleIdentifier = offlineRetryDates
     }
 
     func schedule(withIdentifier scheduleIdentifier: UUID) -> ElfSchedule? {
@@ -440,36 +459,48 @@ final class ElfScheduleRunner: ObservableObject {
         let firstDecisionByScheduleIdentifier = Self.plan(
             now: lookDate,
             schedules: schedules,
-            activeScheduleIdentifiers: activeScheduleIdentifiers().union(scheduleIdentifiersBeingFired)
+            activeScheduleIdentifiers: activeScheduleIdentifiers().union(scheduleIdentifiersBeingFired),
+            offlineRetryNotBeforeByScheduleIdentifier: offlineRetryNotBeforeByScheduleIdentifier
         )
+        // Reminders first, so one never waits behind an earlier task or watch run's wait for the network.
         let scheduleIdentifiersToAct = schedules
             .filter { firstDecisionByScheduleIdentifier[$0.id] != .wait }
             .sorted { firstSchedule, secondSchedule in
-                (firstSchedule.nextDueAt ?? .distantPast) < (secondSchedule.nextDueAt ?? .distantPast)
+                if firstSchedule.kind.isReminder != secondSchedule.kind.isReminder { return firstSchedule.kind.isReminder }
+                return (firstSchedule.nextDueAt ?? .distantPast) < (secondSchedule.nextDueAt ?? .distantPast)
             }
             .map(\.id)
         var hasWaitedForNetwork = false
         for scheduleIdentifier in scheduleIdentifiersToAct {
-            if afterWake, !hasWaitedForNetwork, let scheduleBeforeWait = schedule(withIdentifier: scheduleIdentifier),
-               !scheduleBeforeWait.kind.isReminder {
-                hasWaitedForNetwork = true
-                // Whether or not it came back: past the limit the run goes as it always did.
-                _ = await waitForNetworkWithinLimit()
-            }
             // An earlier schedule's firing suspended this look, and the user may
             // have deleted, paused or edited this one, or pressed Run now on it,
             // meanwhile. So it is read and planned again just before it acts,
             // never saved from the copy taken before the wait.
-            reload()
-            guard let freshSchedule = schedule(withIdentifier: scheduleIdentifier),
-                  let freshDecision = Self.plan(
-                    now: lookDate,
-                    schedules: [freshSchedule],
-                    activeScheduleIdentifiers: activeScheduleIdentifiers().union(scheduleIdentifiersBeingFired)
-                  )[scheduleIdentifier]
-            else { continue }
+            guard var (freshSchedule, freshDecision) = freshScheduleAndDecision(scheduleIdentifier, lookDate: lookDate) else { continue }
+            // Only a run that is about to fire waits: a skip never does.
+            if afterWake, !hasWaitedForNetwork, !freshSchedule.kind.isReminder, case .fire = freshDecision {
+                hasWaitedForNetwork = true
+                // Whether or not it came back: past the limit the run goes as it always did.
+                _ = await waitForNetworkWithinLimit()
+                // The wait suspended the look, so the schedule is read and planned once more.
+                guard let scheduleAfterWait = freshScheduleAndDecision(scheduleIdentifier, lookDate: lookDate) else { continue }
+                (freshSchedule, freshDecision) = scheduleAfterWait
+            }
             await apply(freshDecision, to: freshSchedule, lookDate: lookDate)
         }
+    }
+
+    private func freshScheduleAndDecision(_ scheduleIdentifier: UUID, lookDate: Date) -> (ElfSchedule, ElfScheduleDecision)? {
+        reload()
+        guard let freshSchedule = schedule(withIdentifier: scheduleIdentifier),
+              let freshDecision = Self.plan(
+                now: lookDate,
+                schedules: [freshSchedule],
+                activeScheduleIdentifiers: activeScheduleIdentifiers().union(scheduleIdentifiersBeingFired),
+                offlineRetryNotBeforeByScheduleIdentifier: offlineRetryNotBeforeByScheduleIdentifier
+              )[scheduleIdentifier]
+        else { return nil }
+        return (freshSchedule, freshDecision)
     }
 
     /// True if the network came back before the limit ran out. The two waits
@@ -533,7 +564,8 @@ final class ElfScheduleRunner: ObservableObject {
     /// spent: it goes back to the time it fired for and the next look tries again,
     /// up to `mostOfflineWatchReadsInARow` in a row, then it moves on as usual. The
     /// count lives in the watch's state file. Any other result resets it. Nothing is
-    /// written for a schedule that was deleted, paused or edited meanwhile.
+    /// written for a schedule that was deleted, paused or edited meanwhile. The
+    /// tries are `offlineWatchRetryDelayInSeconds` apart (`offlineRetryNotBefore`).
     private func keepWatchDueOrAdvance(
         _ firedSchedule: ElfSchedule,
         firingResult: ElfScheduleFiringResult,
@@ -546,19 +578,25 @@ final class ElfScheduleRunner: ObservableObject {
         var watchState = elfScheduleStore.watchState(scheduleIdentifier: firedSchedule.id)
         let previousOfflineReadCount = watchState.consecutiveOfflineReadCount
 
+        let previousRetryNotBefore = watchState.offlineRetryNotBefore
+
         var newOfflineReadCount: Int?
+        var newRetryNotBefore: Date?
         if case .checkFailedOffline = firingResult,
            storedSchedule.revision == firedSchedule.revision, !storedSchedule.isPaused, storedSchedule.nextDueAt == plannedNextDueAt {
             let offlineReadCount = (previousOfflineReadCount ?? 0) + 1
             if offlineReadCount < Self.mostOfflineWatchReadsInARow {
                 newOfflineReadCount = offlineReadCount
+                // Due stays at the fired time, so lateness stays true; the look waits for the retry time instead.
+                newRetryNotBefore = now().addingTimeInterval(Self.offlineWatchRetryDelayInSeconds)
                 var dueAgainSchedule = storedSchedule
                 dueAgainSchedule.nextDueAt = retryDueAt
                 guard (try? elfScheduleStore.save(dueAgainSchedule)) != nil else { return }
             }
         }
-        guard newOfflineReadCount != previousOfflineReadCount else { return }
+        guard newOfflineReadCount != previousOfflineReadCount || newRetryNotBefore != previousRetryNotBefore else { return }
         watchState.consecutiveOfflineReadCount = newOfflineReadCount
+        watchState.offlineRetryNotBefore = newRetryNotBefore
         try? elfScheduleStore.saveWatchState(watchState, scheduleIdentifier: firedSchedule.id)
     }
 
@@ -650,6 +688,8 @@ final class ElfScheduleRunner: ObservableObject {
 
     private func lookAndComputeSecondsToSleep() async -> TimeInterval {
         await lookNow()
-        return Self.secondsUntilNextLook(now: now(), schedules: schedules)
+        return Self.secondsUntilNextLook(
+            now: now(), schedules: schedules, offlineRetryNotBeforeByScheduleIdentifier: offlineRetryNotBeforeByScheduleIdentifier
+        )
     }
 }

@@ -435,8 +435,10 @@
   pending reading becomes the baseline only when that task ends `.done` (`ElfScheduleRunner.noteTaskFinished`, called from
   `onTaskFinished`);
   nothing is saved for a schedule that was deleted, even mid-check.
-  A page read that fails because the Mac is offline (`ElfScheduleWatchProblem.offline`, `.checkFailedOffline`) doesn't spend the due time:
-  the runner puts `nextDueAt` back and the next look tries again, up to `ElfScheduleRunner.mostOfflineWatchReadsInARow` (3) reads in a
+  A page read that fails because the Mac is offline (`ElfScheduleWatchProblem.offline`, `.checkFailedOffline`: the network path is
+  unsatisfied when it fails, `ElfNetworkPathStatus`, or the error is a known offline URLError) doesn't spend the due time: the runner
+  puts `nextDueAt` back, and the next look, at least 5 minutes later (`offlineRetryNotBefore` in the state file), tries again, up to
+  `ElfScheduleRunner.mostOfflineWatchReadsInARow` (3) reads in a
   row, then the watch moves on as always. The count is `consecutiveOfflineReadCount` in the watch's state file (an optional field, so a
   0.1.x file loads); any other result resets it.
   On the Scheduled card a watch has a "Watch" badge and a timing line that starts "Checks <file name or host> · "; its last run reads
@@ -449,13 +451,13 @@
   (`ElfScheduleStore`,
   never exported) and are run by `ElfScheduleRunner`, which looks at launch (after `secondsAfterLaunch`), whenever the Mac wakes
   (`NSWorkspace.didWakeNotification`) and each time the soonest one is due, never sleeping more than 60 s. A look reloads every Elf's
-  schedules
-  (a look the wake started, `lookNow(afterWake:)`, first waits once for the network before the first task or watch run: up to 60 s,
-  `waitForNetwork` racing `networkWaitTimeout`, live `NWPathMonitor` via `waitForSatisfiedNetworkPath`; after the limit the run goes
-  anyway as before, a reminder never waits)
-  (only the Elf's own, each once), then for each due one saves the next due time before firing (`ElfScheduleFiring`), so a crash never fires
+  schedules (only the Elf's own, each once), acts on reminders before the rest, then for each due one saves the next due time before firing
+  (`ElfScheduleFiring`), so a crash never fires
   a
-  time twice. After downtime one late run fires for the first missed time and the later ones are logged `.skipped(.missed)`; within 90 s of
+  time twice. A look the wake started (`lookNow(afterWake:)`) waits once for the network just before the first task or watch run that
+  is about to fire (never for a reminder, never for a skip): up to 60 s, `waitForNetwork` racing `networkWaitTimeout`, live
+  `NWPathMonitor` via `waitForSatisfiedNetworkPath`; after the limit the run goes anyway as before.
+  After downtime one late run fires for the first missed time and the later ones are logged `.skipped(.missed)`; within 90 s of
   its
   time a run is on time. A schedule has one run at a time (a queued, running or waiting `ElfTask` with `ElfTaskOrigin.schedule`, or one
   being

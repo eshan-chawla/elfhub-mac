@@ -31,6 +31,11 @@ import Testing
         func fetch(_ url: URL) async throws -> ElfFetchedWebPage { throw URLError(.notConnectedToInternet) }
     }
 
+    /// What the live fetcher throws when the host can't be looked up, which is what a Mac with no network gives.
+    private final class CannotConnectFetcher: ElfWebPageFetcher {
+        func fetch(_ url: URL) async throws -> ElfFetchedWebPage { throw URLError(.cannotConnectToHost) }
+    }
+
     /// Waits inside `fetch` until the test lets it go, so a schedule can be deleted mid-check.
     private final class GatedFetcher: ElfWebPageFetcher {
         private(set) var hasStarted = false
@@ -102,6 +107,7 @@ import Testing
     private func makeFixture(
         scriptedResponses: [LanguageModelResponse] = [],
         pageFetcher: ElfWebPageFetcher = PagesByURLFetcher(),
+        isNetworkPathSatisfied: @escaping () -> Bool = { true },
         failOnRequestNumber: Int? = nil,
         rootDirectory: URL = FileManager.default.temporaryDirectory.appendingPathComponent("watchrun-\(UUID().uuidString)", isDirectory: true)
     ) throws -> Fixture {
@@ -127,7 +133,7 @@ import Testing
         )
         let firing = LiveElfScheduleFiring(
             elfManager: elfManager, elfTaskScheduler: elfTaskScheduler, notificationPoster: poster,
-            presentReminder: { _ in }, watchReader: ElfScheduleWatchReader(pageFetcher: pageFetcher), now: { Self.checkTime }
+            presentReminder: { _ in }, watchReader: ElfScheduleWatchReader(pageFetcher: pageFetcher, isNetworkPathSatisfied: isNetworkPathSatisfied), now: { Self.checkTime }
         )
         let runner = ElfScheduleRunner(
             elfManager: elfManager, elfTaskScheduler: elfTaskScheduler, firing: firing, notificationPoster: poster,
@@ -155,6 +161,28 @@ import Testing
             return
         }
         #expect(fixture.provider.receivedRequests.isEmpty)
+    }
+
+    @Test func aFailedReadWithTheNetworkPathUnsatisfiedIsOffline() async throws {
+        let fixture = try makeFixture(pageFetcher: CannotConnectFetcher(), isNetworkPathSatisfied: { false })
+        defer { fixture.cleanUp() }
+        let schedule = try fixture.addPageWatch()
+        let result = await fixture.firing.fire(schedule, dueAt: nil, secondsLate: nil)
+        guard case .checkFailedOffline = result else {
+            Issue.record("expected checkFailedOffline, got \(result)")
+            return
+        }
+    }
+
+    @Test func aFailedReadWithTheNetworkPathSatisfiedIsAnOrdinaryFailure() async throws {
+        let fixture = try makeFixture(pageFetcher: CannotConnectFetcher(), isNetworkPathSatisfied: { true })
+        defer { fixture.cleanUp() }
+        let schedule = try fixture.addPageWatch()
+        let result = await fixture.firing.fire(schedule, dueAt: nil, secondsLate: nil)
+        guard case .checkFailed = result else {
+            Issue.record("expected checkFailed, got \(result)")
+            return
+        }
     }
 
     // MARK: No change, no model call
