@@ -36,12 +36,27 @@ struct ModelProviderListTests {
         #expect(LanguageModelAddChoice.chatGPTPlan.summary.contains("no API key"))
     }
 
-    @Test func theChatGPTPlanRowWarnsOnlyWhileItsUsageLimitPauseLasts() {
-        let now = Date()
-        #expect(!LanguageModelAddChoices.isChatGPTPlanPaused(unavailableSince: nil, now: now))
-        #expect(LanguageModelAddChoices.isChatGPTPlanPaused(unavailableSince: now.addingTimeInterval(-60), now: now))
-        let afterTheRetryHour = now.addingTimeInterval(-(LanguageModelTurnRouting.chatGPTPlanRetryIntervalInSeconds + 1))
-        #expect(!LanguageModelAddChoices.isChatGPTPlanPaused(unavailableSince: afterTheRetryHour, now: now))
+    @Test func aCoolingModelsRowSaysWhyAndWhatAnswersInstead() {
+        func badgeText(_ reason: LanguageModelFallbackReason, answeringInsteadName: String? = nil) -> String {
+            LanguageModelAddChoices.cooldownBadgeText(
+                for: LanguageModelCooldown(reason: reason, ends: .at(.distantFuture)),
+                answeringInsteadName: answeringInsteadName
+            )
+        }
+        #expect(badgeText(.chatGPTPlanUnavailable(.usageLimitReached), answeringInsteadName: "Claude") == "usage limit · using Claude")
+        #expect(LanguageModelAddChoices.cooldownBadgeText(
+            for: LanguageModelCooldown(reason: .keyRejected, ends: .whenSetupChanges),
+            answeringInsteadName: nil
+        ) == "key refused")
+        #expect(badgeText(.outage(.timedOut), answeringInsteadName: "Llama") == "not answering · using Llama")
+
+        #expect(badgeText(.chatGPTPlanUnavailable(.notEligible)) == "can't be used here")
+        #expect(badgeText(.chatGPTPlanUnavailable(.usageTemporarilyUnavailable)) == "not answering")
+        #expect(badgeText(.chatGPTPlanUnavailable(.credentialRejected)) == "sign-in needs attention")
+        #expect(badgeText(.chatGPTPlanUnavailable(.planUsageNotEnabled)) == "sign-in needs attention")
+        #expect(badgeText(.rateLimited, answeringInsteadName: "Gemini") == "too many requests · using Gemini")
+        #expect(badgeText(.outage(.serverError)) == "not answering")
+        #expect(badgeText(.outage(.unreachable)) == "not answering")
     }
 
     // MARK: - Text-to-speech

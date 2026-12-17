@@ -2,11 +2,11 @@
 //  LanguageModelFallbackTests.swift
 //  elfhubTests
 //
-//  Which model answers the next turn when the ChatGPT plan is the active
-//  model: the plan while it works, the user's fallback for an hour after
-//  the plan hit its limit (then the plan is tried again), the fallback while
-//  the plan can't be used at all, and never a fallback that isn't ready.
-//  Also the ChatGPT plan configuration itself.
+//  Which model an Elf's turn starts from (a side Elf's own, or the main
+//  model), how the model store keeps failing models cooling down in memory
+//  and what ends each cooldown, that choosing a model is quiet about spend
+//  limits, and that each switch is told once. The chain's own picks are in
+//  LanguageModelFallbackChainTests. Also the ChatGPT plan configuration.
 //
 
 import Combine
@@ -16,27 +16,8 @@ import Testing
 
 struct LanguageModelFallbackTests {
 
-    private let referenceDate = Date(timeIntervalSince1970: 1_790_000_000)
     private let chatGPTPlanConfiguration = ProviderConfiguration.chatGPTPlan(model: "gpt-test")
     private let claudeConfiguration = ProviderConfiguration.directAnthropic()
-
-    private func route(
-        active: ProviderConfiguration?,
-        fallback: ProviderConfiguration?,
-        isFallbackReady: Bool = true,
-        canUseChatGPTPlan: Bool = true,
-        unavailableSince: Date? = nil,
-        now: Date? = nil
-    ) -> ProviderConfiguration? {
-        LanguageModelTurnRouting.configurationForNextTurn(
-            activeConfiguration: active,
-            fallbackConfiguration: fallback,
-            isFallbackReady: isFallbackReady,
-            canUseChatGPTPlan: canUseChatGPTPlan,
-            chatGPTPlanUnavailableSince: unavailableSince,
-            now: now ?? referenceDate
-        )
-    }
 
     // MARK: - An elf's own model
 
@@ -63,44 +44,262 @@ struct LanguageModelFallbackTests {
         ) == claudeConfiguration)
     }
 
-    @Test func thePlanFallbackStillAppliesToASideElfOnThePlan() {
+    @Test @MainActor func thePlanFallbackStillAppliesToASideElfOnThePlan() {
+        // A side Elf on the plan stays on it while the list has a ready entry, signed in or not…
         let elfActiveConfiguration = LanguageModelTurnRouting.activeConfiguration(
-            mainActiveConfiguration: claudeConfiguration,
-            elfPreferredConfiguration: chatGPTPlanConfiguration,
-            isElfPreferredConfigurationReady: true
+            mainActiveConfiguration: fallbackTestClaude,
+            elfPreferredConfiguration: fallbackTestPlan,
+            isElfPreferredConfigurationReady: false,
+            hasReadyFallbackEntry: true
         )
-        #expect(route(active: elfActiveConfiguration, fallback: claudeConfiguration, unavailableSince: referenceDate) == claudeConfiguration)
+        #expect(elfActiveConfiguration == fallbackTestPlan)
+        // …so the list answers for it, not the main Elf's model.
+        let selection = selectForTest(
+            primary: fallbackTestPlan, entries: [fallbackEntry(fallbackTestGemini)], notReady: [fallbackTestPlan.id]
+        )
+        #expect(selection.answering == fallbackTestGemini)
+        // With no ready entry, the main model answers instead of a plan that can't.
+        #expect(LanguageModelTurnRouting.activeConfiguration(
+            mainActiveConfiguration: fallbackTestClaude,
+            elfPreferredConfiguration: fallbackTestPlan,
+            isElfPreferredConfigurationReady: false,
+            hasReadyFallbackEntry: false
+        ) == fallbackTestClaude)
     }
 
-    @Test func nonPlanModelsAlwaysAnswerThemselves() {
-        #expect(route(active: claudeConfiguration, fallback: chatGPTPlanConfiguration, unavailableSince: referenceDate) == claudeConfiguration)
-        #expect(route(active: nil, fallback: claudeConfiguration) == nil)
+    // MARK: - Cooldowns in the model store
+
+    /// A model store over a throwaway fallback list and spend-limit gate, on the clock `now`.
+    @MainActor
+    private func makeIsolatedModelStore(now: @escaping () -> Date = Date.init) -> (
+        modelStore: ProviderConfigurationStore,
+        spendLimitFixture: (gate: SpendLimitGate, store: SpendLimitStore, languageModelLedger: LanguageModelUsageLedger,
+                            speechLedger: SpeechServiceUsageLedger, cleanUp: () -> Void),
+        cleanUp: () -> Void
+    ) {
+        let fallbackListSuiteName = "elfhub-tests-\(UUID().uuidString)"
+        let fallbackListStore = LanguageModelFallbackListStore(userDefaults: UserDefaults(suiteName: fallbackListSuiteName)!)
+        let spendLimitFixture = makeSpendLimitTestGate(today: now())
+        let modelStore = ProviderConfigurationStore(
+            fallbackListStore: fallbackListStore,
+            spendLimitGate: spendLimitFixture.gate,
+            now: now
+        )
+        return (modelStore, spendLimitFixture, {
+            spendLimitFixture.cleanUp()
+            UserDefaults().removePersistentDomain(forName: fallbackListSuiteName)
+        })
     }
 
-    @Test func workingPlanAnswers() {
-        #expect(route(active: chatGPTPlanConfiguration, fallback: claudeConfiguration) == chatGPTPlanConfiguration)
+    @Test @MainActor func aNewSignInEndsTheChatGPTPlanCooldown() {
+        let isolated = makeIsolatedModelStore()
+        defer { isolated.cleanUp() }
+        let store = isolated.modelStore
+        store.recordModelFailure(ChatGPTPlanUsageError.notEligible, of: fallbackTestPlan)
+        store.recordModelFailure(httpError(401), of: fallbackTestClaude)
+        #expect(store.activeCooldown(for: fallbackTestPlan)?.reason == .chatGPTPlanUnavailable(.notEligible))
+
+        ChatGPTPlanAccount.shared.signInCompletedPublisher.send()
+        #expect(store.activeCooldown(for: fallbackTestPlan) == nil)
+        // Signing in to ChatGPT fixes nothing about Claude's key.
+        #expect(store.activeCooldown(for: fallbackTestClaude)?.reason == .keyRejected)
     }
 
-    @Test func fallbackAnswersForAnHourAfterTheLimitThenThePlanIsTriedAgain() {
-        let limitHitDate = referenceDate
-        #expect(route(active: chatGPTPlanConfiguration, fallback: claudeConfiguration, unavailableSince: limitHitDate,
-                      now: limitHitDate.addingTimeInterval(60)) == claudeConfiguration)
-        #expect(route(active: chatGPTPlanConfiguration, fallback: claudeConfiguration, unavailableSince: limitHitDate,
-                      now: limitHitDate.addingTimeInterval(3599)) == claudeConfiguration)
-        #expect(route(active: chatGPTPlanConfiguration, fallback: claudeConfiguration, unavailableSince: limitHitDate,
-                      now: limitHitDate.addingTimeInterval(3600)) == chatGPTPlanConfiguration)
+    @Test @MainActor func aChangedKeyEndsAKeyRejectedCooldown() {
+        let isolated = makeIsolatedModelStore()
+        defer { isolated.cleanUp() }
+        let store = isolated.modelStore
+        store.recordModelFailure(httpError(401), of: fallbackTestClaude)
+        store.recordModelFailure(httpError(429), of: fallbackTestGemini)
+        #expect(store.activeCooldown(for: fallbackTestClaude)?.reason == .keyRejected)
+
+        ServiceAccountStore.shared.objectWillChange.send()
+        #expect(store.activeCooldown(for: fallbackTestClaude) == nil)
+        // A rate limit isn't the key's doing: it waits out its minutes.
+        #expect(store.activeCooldown(for: fallbackTestGemini)?.reason == .rateLimited)
     }
 
-    @Test func fallbackAnswersWhileThePlanCannotBeUsed() {
-        #expect(route(active: chatGPTPlanConfiguration, fallback: claudeConfiguration, canUseChatGPTPlan: false) == claudeConfiguration)
+    @Test @MainActor func aStopByTheUserOrARefusalLeavesNoCooldown() {
+        let isolated = makeIsolatedModelStore()
+        defer { isolated.cleanUp() }
+        let store = isolated.modelStore
+        let failuresThatNeverMoveATurn: [Error] = [
+            CancellationError(), URLError(.cancelled), LanguageModelProviderError.declined(providerName: "Anthropic"),
+            ClaudeAPIError.refused, httpError(400), httpError(404), LanguageModelProviderError.invalidResponse,
+        ]
+        for failure in failuresThatNeverMoveATurn {
+            store.recordModelFailure(failure, of: fallbackTestClaude)
+            #expect(store.activeCooldown(for: fallbackTestClaude) == nil)
+        }
     }
 
-    @Test func aFallbackThatIsNotReadyOrMissingIsNeverUsed() {
-        #expect(route(active: chatGPTPlanConfiguration, fallback: claudeConfiguration, isFallbackReady: false,
-                      unavailableSince: referenceDate) == chatGPTPlanConfiguration)
-        #expect(route(active: chatGPTPlanConfiguration, fallback: nil, unavailableSince: referenceDate) == chatGPTPlanConfiguration)
-        #expect(route(active: chatGPTPlanConfiguration, fallback: ProviderConfiguration.chatGPTPlan(model: "other"),
-                      unavailableSince: referenceDate)?.model == "gpt-test")
+    @MainActor final class StoreNoticeCollector {
+        var notices: [SpendLimitNotice] = []
+    }
+
+    @Test @MainActor func choosingAModelIsQuietAndOnlyAStopTellsTheUser() {
+        let today = localNoon(year: 2026, month: 12, day: 17)
+        let isolated = makeIsolatedModelStore(now: { today })
+        defer { isolated.cleanUp() }
+        let store = isolated.modelStore
+        let fixture = isolated.spendLimitFixture
+        let noticeCollector = StoreNoticeCollector()
+        fixture.gate.onNotice = { noticeCollector.notices.append($0) }
+        let openAIScope = SpendLimitScope.provider(.service(.openAI))
+        fixture.languageModelLedger.record(
+            usage: LanguageModelUsage(inputTokens: 1_000_000), webSearchCount: 0, configuration: gpt54Configuration,
+            category: .chat, date: today
+        )
+
+        // Near the limit: chosen, and nothing said (the turn's own check gives the heads-up).
+        fixture.store.setLimit(3, for: openAIScope)
+        let nearTheLimitSelection = store.selection(primary: gpt54Configuration, requirement: .answersTurn)
+        #expect(nearTheLimitSelection.answering == gpt54Configuration)
+        #expect(nearTheLimitSelection.answeringSpendLimitCheck == .allowed)
+        #expect(store.spendLimitCheckTellingTheUserAtAStop(for: nearTheLimitSelection) == .allowed)
+        #expect(noticeCollector.notices.isEmpty)
+
+        // At the limit: still quiet to choose; telling the user is the stop's job, once.
+        fixture.store.setLimit(2.5, for: openAIScope)
+        let reachedStop = SpendLimitCheck.stopped(SpendLimitReachedError(stopReason: .limitReached(
+            SpendLimitStanding(scope: openAIScope, spentDollars: 2.5, limitDollars: 2.5)
+        )))
+        let atTheLimitSelection = store.selection(primary: gpt54Configuration, requirement: .answersTurn)
+        #expect(atTheLimitSelection.answeringSpendLimitCheck == reachedStop)
+        #expect(noticeCollector.notices.isEmpty)
+        #expect(store.spendLimitCheckTellingTheUserAtAStop(for: atTheLimitSelection) == reachedStop)
+        #expect(noticeCollector.notices.count == 1)
+    }
+
+    @Test @MainActor func theOriginalAnsweringAgainIsToldOnce() {
+        let isolated = makeIsolatedModelStore()
+        defer { isolated.cleanUp() }
+        let store = isolated.modelStore
+        let startOfTurnSwitch = LanguageModelFallbackSwitch(
+            original: fallbackTestGemini, fallback: fallbackTestClaude, reason: .rateLimited, happenedMidTurn: false
+        )
+        #expect(store.noticeForSwitch(startOfTurnSwitch) == .switchedToFallback(startOfTurnSwitch))
+        #expect(store.noticeForSwitch(startOfTurnSwitch) == nil)
+
+        store.recordModelFailure(httpError(429), of: fallbackTestGemini)
+        #expect(store.recordModelAnswered(fallbackTestGemini) == .returnedToOriginal(modelName: "Gemini", isChatGPTPlan: false))
+        // Its answer ends its cooldown too, and there's nothing more to say.
+        #expect(store.activeCooldown(for: fallbackTestGemini) == nil)
+        #expect(store.recordModelAnswered(fallbackTestGemini) == nil)
+
+        #expect(store.noticeWhenOnlyCloudFallbacksWereLeft(original: fallbackTestLlamaOnThisMac)
+            == .cloudFallbacksNotAllowed(originalModelName: "Ollama"))
+        #expect(store.noticeWhenOnlyCloudFallbacksWereLeft(original: fallbackTestLlamaOnThisMac) == nil)
+    }
+
+    @Test @MainActor func aCauseToldMidTurnIsNotToldAgainWhenTheNextTurnStartsOnTheFallback() {
+        let isolated = makeIsolatedModelStore()
+        defer { isolated.cleanUp() }
+        let store = isolated.modelStore
+        // The plan hits its limit partway through a turn: the wrapper records it, and the turn moves to Claude.
+        let planLimitFailure = ChatGPTPlanUsageError.usageLimitReached
+        store.recordModelFailure(planLimitFailure, of: fallbackTestPlan)
+        let midTurnSwitch = LanguageModelFallbackSwitch(
+            original: fallbackTestPlan,
+            fallback: fallbackTestClaude,
+            reason: .chatGPTPlanUnavailable(planLimitFailure),
+            happenedMidTurn: true
+        )
+        #expect(store.noticeForSwitch(midTurnSwitch) == .switchedToFallback(midTurnSwitch))
+
+        // The next turn starts on Claude because the plan is cooling: the same cause, so the same kind, so not told twice.
+        let nextTurnSelection = selectForTest(
+            primary: fallbackTestPlan,
+            entries: [fallbackEntry(fallbackTestClaude)],
+            cooling: [fallbackTestPlan.id: store.activeCooldown(for: fallbackTestPlan)!]
+        )
+        #expect(nextTurnSelection.answering == fallbackTestClaude)
+        let startOfTurnReason = nextTurnSelection.reasonPrimaryWasPassedOver
+        #expect(startOfTurnReason?.kind == midTurnSwitch.reason.kind)
+        #expect(store.noticeForSwitch(LanguageModelFallbackSwitch(
+            original: fallbackTestPlan, fallback: fallbackTestClaude, reason: startOfTurnReason!, happenedMidTurn: false
+        )) == nil)
+    }
+
+    @MainActor final class TestClock {
+        var currentDate: Date
+        init(currentDate: Date) { self.currentDate = currentDate }
+    }
+
+    /// Each switch notice says when the original is tried again, and its cooldown is what makes that true.
+    @Test @MainActor func eachSwitchNoticesPromiseIsKeptByItsCooldown() {
+        let failedAt = localNoon(year: 2026, month: 12, day: 17)
+        let clock = TestClock(currentDate: failedAt)
+        let isolated = makeIsolatedModelStore(now: { clock.currentDate })
+        defer { isolated.cleanUp() }
+        let store = isolated.modelStore
+        func failedModel(for failure: Error) -> ProviderConfiguration {
+            failure is ChatGPTPlanUsageError ? fallbackTestPlan : fallbackTestGemini
+        }
+        func noticeMessage(after failure: Error) -> String {
+            LanguageModelSwitchNotice.switchedToFallback(LanguageModelFallbackSwitch(
+                original: failedModel(for: failure),
+                fallback: fallbackTestClaude,
+                reason: LanguageModelFallbackReason.forFailure(failure)!,
+                happenedMidTurn: false
+            )).message
+        }
+        func recordAtTheMomentOfFailure(_ failure: Error) {
+            clock.currentDate = failedAt
+            store.recordModelFailure(failure, of: failedModel(for: failure))
+        }
+
+        // "in a few minutes": five of them.
+        let briefFailures: [Error] = [
+            httpError(429), httpError(503), httpError(529), URLError(.timedOut), URLError(.cannotFindHost),
+            ChatGPTPlanUsageError.usageTemporarilyUnavailable,
+        ]
+        for briefFailure in briefFailures {
+            recordAtTheMomentOfFailure(briefFailure)
+            #expect(noticeMessage(after: briefFailure).hasSuffix(" again in a few minutes."))
+            clock.currentDate = failedAt.addingTimeInterval(299)
+            #expect(store.activeCooldown(for: failedModel(for: briefFailure)) != nil)
+            clock.currentDate = failedAt.addingTimeInterval(300)
+            #expect(store.activeCooldown(for: failedModel(for: briefFailure)) == nil)
+        }
+
+        // "in about an hour": the plan's limit or eligibility.
+        for planLimitFailure in [ChatGPTPlanUsageError.usageLimitReached, .notEligible] {
+            recordAtTheMomentOfFailure(planLimitFailure)
+            #expect(noticeMessage(after: planLimitFailure).hasSuffix(" again in about an hour."))
+            clock.currentDate = failedAt.addingTimeInterval(3_599)
+            #expect(store.activeCooldown(for: fallbackTestPlan) != nil)
+            clock.currentDate = failedAt.addingTimeInterval(3_600)
+            #expect(store.activeCooldown(for: fallbackTestPlan) == nil)
+        }
+
+        // "after you sign in": however long that takes.
+        for planSignInFailure in [ChatGPTPlanUsageError.credentialRejected, .planUsageNotEnabled] {
+            recordAtTheMomentOfFailure(planSignInFailure)
+            #expect(noticeMessage(after: planSignInFailure).hasSuffix(" again after you sign in."))
+            clock.currentDate = failedAt.addingTimeInterval(86_400)
+            #expect(store.activeCooldown(for: fallbackTestPlan) != nil)
+            ChatGPTPlanAccount.shared.signInCompletedPublisher.send()
+            #expect(store.activeCooldown(for: fallbackTestPlan) == nil)
+        }
+
+        // "Fix the key": until the keys change.
+        recordAtTheMomentOfFailure(httpError(401))
+        #expect(noticeMessage(after: httpError(401)).hasSuffix(" Fix the key in Settings › Providers & keys."))
+        clock.currentDate = failedAt.addingTimeInterval(86_400)
+        #expect(store.activeCooldown(for: fallbackTestGemini) != nil)
+        ServiceAccountStore.shared.objectWillChange.send()
+        #expect(store.activeCooldown(for: fallbackTestGemini) == nil)
+
+        // "on your next message": this Mac was offline, so nothing is held against the model.
+        recordAtTheMomentOfFailure(URLError(.notConnectedToInternet))
+        #expect(noticeMessage(after: URLError(.notConnectedToInternet)).hasSuffix(" again on your next message."))
+        #expect(store.activeCooldown(for: fallbackTestGemini) == nil)
+
+        // "when you raise the limit or the month ends": nothing stored; the live spend-limit check decides.
+        recordAtTheMomentOfFailure(sampleSpendLimitReachedError())
+        #expect(noticeMessage(after: sampleSpendLimitReachedError()).hasSuffix(" when you raise the limit or the month ends."))
+        #expect(store.activeCooldown(for: fallbackTestGemini) == nil)
     }
 
     // MARK: - The ChatGPT plan configuration
@@ -170,30 +369,11 @@ struct LanguageModelFallbackSwitchTests {
         ) == nil)
     }
 
-    @Test func onlyTheLimitAndEligibilityPauseThePlanForAnHour() {
-        #expect(CompanionTurnPipeline.chatGPTPlanPauseReason(afterFailure: ChatGPTPlanUsageError.usageLimitReached) == .usageLimitReached)
-        #expect(CompanionTurnPipeline.chatGPTPlanPauseReason(afterFailure: ChatGPTPlanUsageError.notEligible) == .notEligible)
-        for passingFailure in [ChatGPTPlanUsageError.usageTemporarilyUnavailable, .credentialRejected, .planUsageNotEnabled] {
-            #expect(CompanionTurnPipeline.chatGPTPlanPauseReason(afterFailure: passingFailure) == nil)
-        }
-        #expect(CompanionTurnPipeline.chatGPTPlanPauseReason(afterFailure: CancellationError()) == nil)
-    }
-
     @Test func spokenErrorForTheUsageLimitPointsToChatGPTSettings() {
         let utterance = CompanionManager.spokenErrorUtterance(for: ChatGPTPlanUsageError.usageLimitReached)
         #expect(utterance.localizedCaseInsensitiveContains("usage limit"))
         #expect(utterance.localizedCaseInsensitiveContains("ChatGPT"))
         #expect(CompanionManager.spokenErrorUtterance(for: LanguageModelProviderError.streamFailed("x")).contains("Check your connection"))
-    }
-
-    @Test @MainActor func aNewSignInEndsThePauseAndKeepsTheReasonUntilThen() {
-        let providerConfigurationStore = ProviderConfigurationStore()
-        providerConfigurationStore.recordChatGPTPlanUnavailable(reason: .notEligible)
-        #expect(providerConfigurationStore.chatGPTPlanUnavailableReason == .notEligible)
-        #expect(providerConfigurationStore.chatGPTPlanUnavailableSince != nil)
-        ChatGPTPlanAccount.shared.signInCompletedPublisher.send()
-        #expect(providerConfigurationStore.chatGPTPlanUnavailableSince == nil)
-        #expect(providerConfigurationStore.chatGPTPlanUnavailableReason == nil)
     }
 
     // MARK: - Switch notices

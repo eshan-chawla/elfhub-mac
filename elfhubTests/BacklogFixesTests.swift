@@ -132,16 +132,16 @@ struct BacklogFixesSecondBatchTests {
             mainActiveConfiguration: mainConfiguration,
             elfPreferredConfiguration: chatGPTPlanConfiguration,
             isElfPreferredConfigurationReady: false,
-            hasReadyFallbackForChatGPTPlan: true
+            hasReadyFallbackEntry: true
         )
-        // The plan stays the elf's model, so the plan's fallback rules apply.
+        // The plan stays the elf's model, so the fallback list answers for it.
         #expect(elfActiveConfiguration?.id == chatGPTPlanConfiguration.id)
         // With no fallback to go to, the main elf's model answers instead of failing.
         let withoutFallback = LanguageModelTurnRouting.activeConfiguration(
             mainActiveConfiguration: mainConfiguration,
             elfPreferredConfiguration: chatGPTPlanConfiguration,
             isElfPreferredConfigurationReady: false,
-            hasReadyFallbackForChatGPTPlan: false
+            hasReadyFallbackEntry: false
         )
         #expect(withoutFallback?.id == mainConfiguration.id)
     }

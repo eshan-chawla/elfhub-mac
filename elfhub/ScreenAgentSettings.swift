@@ -5,8 +5,9 @@
 //  Which model the screen agent (the sub-agent that does the clicking and
 //  typing) uses. The user may pick a faster, cheaper model for it in
 //  Settings › Tools & capabilities; with no pick it uses the Elf's own model.
-//  All decisions are in the pure `configuration(...)`; the store extension
-//  only looks things up.
+//  Which of those is first is the pure `configuration(...)`; the store
+//  extension looks things up and goes on through the fallback list, keeping
+//  only models that can act on the screen.
 //
 
 import Foundation
@@ -75,28 +76,34 @@ nonisolated enum ScreenAgentSettings {
 
 extension ProviderConfigurationStore {
 
-    /// The screen agent's model for a turn answered by `elfTurnConfiguration`.
-    func screenAgentConfiguration(elfTurnConfiguration: ProviderConfiguration) -> ProviderConfiguration? {
+    /// The screen agent's model for work whose Elf answers with `elfTurnConfiguration`: the model chosen for screen
+    /// work when it's ready and can act, else the Elf's own when that can act (`ScreenAgentSettings.configuration`),
+    /// then the fallback list, taking only models that can act on the screen. Nil when no model can act, or with no
+    /// Elf model at all.
+    func screenAgentSelection(
+        elfTurnConfiguration: ProviderConfiguration?,
+        excludingConfigurationIdentifiers: Set<UUID> = []
+    ) -> LanguageModelSelection? {
+        guard let elfTurnConfiguration else { return nil }
         let chosenConfiguration = ScreenAgentSettings.chosenConfigurationIdentifier().flatMap { chosenIdentifier in
             configurations.first { $0.id == chosenIdentifier }
         }
-        // Resolve the chosen model the way a turn would (a paused ChatGPT plan
-        // gives its fallback), without `configurationForNextTurn(preferred…)`,
-        // which answers with the main model when the preferred one isn't ready.
-        let resolvedChosenConfiguration = chosenConfiguration.flatMap { chosen in
-            LanguageModelTurnRouting.configurationForNextTurn(
-                activeConfiguration: chosen,
-                fallbackConfiguration: fallbackConfiguration,
-                isFallbackReady: fallbackConfiguration.map(isReady) ?? false,
-                canUseChatGPTPlan: ChatGPTPlanAccount.shared.canUsePlan,
-                chatGPTPlanUnavailableSince: chatGPTPlanUnavailableSince,
-                now: Date()
-            )
-        }
-        return ScreenAgentSettings.configuration(
-            chosenConfiguration: resolvedChosenConfiguration,
-            isChosenConfigurationReady: resolvedChosenConfiguration.map(isReady) ?? false,
+        guard let screenAgentPrimaryConfiguration = ScreenAgentSettings.configuration(
+            chosenConfiguration: chosenConfiguration,
+            isChosenConfigurationReady: chosenConfiguration.map(isReady) ?? false,
             elfTurnConfiguration: elfTurnConfiguration
+        ) else {
+            return nil
+        }
+        return selection(
+            primary: screenAgentPrimaryConfiguration,
+            requirement: .actsOnScreen,
+            excludingConfigurationIdentifiers: excludingConfigurationIdentifiers
         )
+    }
+
+    /// The screen agent's model for a turn answered by `elfTurnConfiguration`.
+    func screenAgentConfiguration(elfTurnConfiguration: ProviderConfiguration) -> ProviderConfiguration? {
+        screenAgentSelection(elfTurnConfiguration: elfTurnConfiguration)?.answering
     }
 }

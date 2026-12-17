@@ -231,22 +231,22 @@
   fallback chain's choice instead (see Fallback models). **Where model requests are checked**:
   `UsageRecordingLanguageModelProvider` is the backstop —
   `ProviderConfigurationStore.makeProvider(for:spendLimitEnforcement:)` wraps through the static
-  `usageRecordingProvider(wrapping:configuration:spendLimitEnforcement:)`, which passes the shared ledger and
+  `usageRecordingProvider(wrapping:configuration:spendLimitEnforcement:onModelFailure:)`, which passes the shared ledger and
   `SpendLimitGate.shared`, and with the default `.beforeEveryRequest` a stopped check throws its `SpendLimitReachedError` before the
   wrapped provider is called (nothing sent, nothing counted): the screen agent (stops at its next step), background tasks, memory, chat
   titles, the task classifier, kit checks and Dictate cleanup. A foreground turn — typed chat, push-to-talk, a side Elf answering by
   name (same `runTurn`, role `.sideElfForeground`, its own model) — is checked once in `CompanionTurnPipeline.runTurn`, right after
-  `configurationForNextTurn` picks the model and before the turn takes or sends a screenshot, through `SpendLimitRouting`; its provider
-  is made with `.checkedOnceByCaller`, so an admitted turn finishes every round (never stopped mid-reply) and the limit stops the next
-  one. Push-to-talk's key-up capture (`captureCursorScreenForActiveModel`) is skipped when the main model is at a limit, as for a
-  text-only model (`takesKeyUpScreenCapture`); the transcript hasn't named the Elf yet, so a side Elf on its own model takes its
-  screenshot in the turn when it needs one (`pendingHeldCaptureUse` captures again; its first look takes a fresh one). Before the
-  ChatGPT plan's fallback restart the fallback goes through the same call (its pause is still recorded; a stop ends the turn before the
-  switch is announced). The static `makeProvider(for:apiKey:)` (the add sheet's capability check) is never wrapped. A spend-limit error
-  is never a stop by the user (`ReplyStopDetection`), never moves a turn to the fallback (only `ChatGPTPlanUsageError` does) and is
-  never offered as an error report (`ErrorReportEligibility`). **What a stopped foreground turn shows**: the reply says which limit
-  (`failExchange`, the error's `errorDescription`); a voice turn says it in the system voice (`spokenErrorUtterance` → `spokenText`); on
-  every stopped turn (`CompanionManager.showSpendLimitStopIfALimitStoppedTheTurn`) the chat banner shows `SpendLimitNotice(stoppedBy:)`
+  `configurationForNextTurn` picks the model (through the fallback list, quietly) and before the turn takes or sends a screenshot,
+  through `SpendLimitRouting`; its provider is made with `.checkedOnceByCaller`, so an admitted turn finishes every round (never stopped
+  mid-reply) and the limit stops the next one. Push-to-talk's key-up capture (`captureCursorScreenForActiveModel`) is skipped when the main
+  model is at a limit, as for a text-only model (`takesKeyUpScreenCapture`); the transcript hasn't named the Elf yet, so a side Elf on its
+  own model takes its screenshot in the turn when it needs one (`pendingHeldCaptureUse` captures again; its first look takes a fresh one).
+  Before the ChatGPT plan's fallback restart the fallback goes through the same call (a stop ends the turn before the switch is announced).
+  The static `makeProvider(for:apiKey:)` (the add sheet's capability check) is never wrapped. A spend-limit error is never a stop by the
+  user (`ReplyStopDetection`), never restarts a turn mid-reply (a model at its limit gives way only when a model is chosen, see Fallback
+  models) and is never offered as an error report (`ErrorReportEligibility`). **What a stopped foreground turn shows**: the reply says which
+  limit (`failExchange`, the error's `errorDescription`); a voice turn says it in the system voice (`spokenErrorUtterance` → `spokenText`);
+  on every stopped turn (`CompanionManager.showSpendLimitStopIfALimitStoppedTheTurn`) the chat banner shows `SpendLimitNotice(stoppedBy:)`
   — `SpendLimitNoticeBanner` above whichever chat is open (`TextChatViewModel.spendLimitNotice`, shared by the main window, an Elf's
   page and the compact chat), gauge in the warning colour, Raise limit (or Open Usage & limits for an unreadable month) and Switch
   model, closed by its xmark or by pressing a button — and its `pillText` shows at the next quiet moment. The gate's own notices
@@ -258,15 +258,18 @@
   its provider, or on any paid provider for the total (the pipeline's `onTurnAdmittedUnderSpendLimits`,
   `SpendLimitNotice.isOutdated(byTurnAdmittedOn:countsTowardTotal:)`), and any notice about a limit whose value changed comes down when
   `SpendLimitStore.limits` changes (`stillHolds(underLimits:)`).
-  **Background work at a limit** (work the user asked for asks; automatic work waits quietly; none of it is a failure, a backoff, an error
-  report or a move to the ChatGPT plan's fallback): a background task's run (`ElfTaskScheduler.run`, a scheduled task once queued too, and
+  **Background work at a limit** (work the user asked for asks; automatic work waits quietly; none of it is a failure, a backoff or an
+  error report). Each piece of background work picks its model through the fallback list when it starts, with quiet checks, so a model at
+  its limit gives way to a fallback that can do the work; only when every model left is at a limit does it stop, and only that stop tells
+  the user (`ProviderConfigurationStore.spendLimitCheckTellingTheUserAtAStop(for:)`, or the wrapper's own check): a background task's
+  run (`ElfTaskScheduler.run`, a scheduled task once queued too, and
   a repair the user asked for) that gets a `SpendLimitReachedError` pauses as needs-input with `questionAtSpendLimit` ("OpenAI's monthly
   spend limit is reached, so i've paused. raise it in Settings › Usage & limits, then tell me to go on."; for a month that couldn't all be
   read: "…so i've paused. open Usage & limits in Settings to choose, then tell me to go on."), its notes kept and the run journalled as
   asking; the user's answer runs it again. A yes to the screen that run never used (no hand-over) is kept with its own date for the next
   run, so it still runs out as before. A due scheduled task, and a watch at the point it would call the model, is skipped with the reason
-  (`LiveElfScheduleFiring`'s `spendLimitStopReason`: CompanionManager checks the Elf's worker setup,
-  `workerConfigurationForBackgroundWork`; `.couldNotStart(reason:)`, "couldn't start: …" on the Scheduled card) and queues nothing; the
+  (`LiveElfScheduleFiring`'s `spendLimitStopReason`: CompanionManager checks the Elf's worker pick,
+  `workerSelectionForBackgroundWork`; `.couldNotStart(reason:)`, "couldn't start: …" on the Scheduled card) and queues nothing; the
   watch keeps no state, so the next check after the limit is raised still runs on the change, and a watch whose file or page didn't change
   isn't held back; reminders never call a model and always fire. Memory (`MainElfMemoryKeeper.fold`) ends the batch as for a cancel,
   silently, except that "Update memory now" pressed at a limit shows "Not updated: …" with the reason on the memory card
@@ -277,18 +280,22 @@
   and `startKitRepair` returns false, so `KitRepairQueue.startWaitingRepairs` doesn't mark it as this code's one automatic repair
   (`automaticRepairStartedForCodeSHA256` is set only for one really queued) and a later failure asks again. A repair the user asked for
   (`fix_command`) is always queued and pauses with the question above, so the repair the Elf promised is never dropped. A side Elf called
-  by name: when its worker setup is stopped, `turnResultIfHandedToBackgroundTask` compares it with the model its turn answers on
-  (`CompanionManager.longRequestHandOffAtSpendLimit`, before the classifier). The same model, another one at a limit too, or none: the
-  turn answers and its own check says why. Its turn's model allowed (its own model can't use tools, so its background work would run on
-  the main model): a long request throws the worker's `SpendLimitReachedError`, so the turn ends with the foreground stop (reply text,
-  voice, banner and pill, "Switch model" leading to the Elf's page, where a model that can use tools moves its background work off the
-  main model), and a quick one is answered as usual. Dictate cleanup checks its setup before the provider is made and types the words as
+  by name: `turnResultIfHandedToBackgroundTask` takes the worker's pick (`.callsTools`) and the turn's (`.answersTurn`), both quiet, and
+  when the worker's is stopped (every model it could use at a limit) compares it with the turn's
+  (`CompanionManager.longRequestHandOffAtSpendLimit`, before the classifier, which runs on the turn's model). The same model, another one at
+  a limit too, or none: the turn answers and its own check says why. Its turn's model allowed (its own model can't use tools, so its
+  background work would run on the main model): a long request throws the worker's stop from the check that tells the user
+  (`spendLimitCheckTellingTheUserAtAStop`), so the turn ends with the foreground stop (reply text, voice, banner and pill, "Switch model"
+  leading to the Elf's page, where a model that can use tools moves its background work off the main model), and a quick one is answered as
+  usual. Dictate cleanup checks its setup before the provider is made and types the words as
   heard with the limit in the pill (`DictationTranscriptCleaner.resultAtSpendLimit`, `dictationCleanupNote`); cleanup on this Mac is free.
   The screen agent is checked before each sub-task's first screenshot, in a turn (`makeScreenWorkForTurn`) and a background task
-  (`screenAccessForBackgroundTask`), through `ScreenWorkForTurn.unavailableAtSpendLimit(screenAgentConfiguration:spendLimitCheck:)`:
-  stopped, the hand-over fails with the short reason as a sentence and "don't hand over again this turn; tell the user.", nothing is
-  captured and no run begins. In a background task the refusal also ends the worker's run (`endsTheElfsRunAtSpendLimit`, set by
-  `ElfTaskScheduler`), and the task pauses with `questionAtSpendLimit` (`spendLimitThatRefusedAHandover`), keeping a yes to the screen
+  (`screenAccessForBackgroundTask`, whose model is picked through the list afresh for each sub-task, `screenAgentSelection`, and refused
+  with `spendLimitCheckTellingTheUserAtAStop`), through
+  `ScreenWorkForTurn.unavailableAtSpendLimit(screenAgentConfiguration:spendLimitCheck:)`: stopped, the hand-over fails with the short reason
+  as a sentence and "don't hand over again this turn; tell the user.", nothing is captured and no run begins. In a background task the
+  refusal also ends the worker's run (`endsTheElfsRunAtSpendLimit`, set by `ElfTaskScheduler`), and the task pauses with
+  `questionAtSpendLimit` (`spendLimitThatRefusedAHandover`), keeping a yes to the screen
   no hand-over used, so a worker that tries again can never fail it as `sameToolKeptFailing`. A step stopped mid-run ends the sub-task
   at the user's step (`ScreenAgentRunner`, `.usersStep(reason: shortReason)`), closing screen work for the turn; the Elf's next round
   tells the user (a turn's later rounds aren't checked), and a background task's next request pauses it, or it asks as after any user's
@@ -385,30 +392,29 @@
   system prompt as `instructions`, no `max_output_tokens`/`temperature`, tools in one `elfhub_screen` namespace, `include:
   reasoning.encrypted_content`; output items are kept verbatim (`.openAIResponsesRawItem`, ids stripped except reasoning) for the tool
   follow-up; a reply counts only on `response.completed`; plan errors (`ChatGPTPlanUsageError`: usage limit, unavailable, not eligible,
-  unsupported capability, …) come from HTTP bodies or `response.failed`, and the usage limit is never retried. Fallback: the first model
-  in the fallback list (see Fallback models) that isn't the plan (`ProviderConfigurationStore.fallbackConfiguration`, until every model
-  pick goes through the list); `ProviderConfigurationStore.configurationForNextTurn()` (`LanguageModelTurnRouting`) answers with it
-  while the plan can't be used and for an hour after the plan hit its usage limit or proved ineligible (`ChatGPTPlanUnavailableReason`,
-  recorded only when a switch happens; other plan errors move just that turn), then tries the plan again; a new sign-in ends the pause;
-  the active model never changes. When the plan fails mid-turn, `CompanionTurnPipeline.runTurn` reruns the model part on the fallback
-  (same screenshot if it fits the fallback's `ModelVisionProfile`, else a new one), `CompanionManager` stops the spoken reply,
+  unsupported capability, …) come from HTTP bodies or `response.failed`, and the usage limit is never retried. Fallback: the user's fallback
+  list, like any model's (see Fallback models): a signed-out plan is tried after the list's ready models, and a plan failure cools the plan
+  down (an hour for its usage limit or ineligibility, a few minutes when it's briefly unavailable, until a new sign-in for a sign-in
+  problem); the active model never changes. When the plan fails mid-turn, `CompanionTurnPipeline.runTurn` reruns the model part on the
+  fallback (same screenshot if it fits the fallback's `ModelVisionProfile`, else a new one), `CompanionManager` stops the spoken reply,
   `TextChatViewModel.restartExchangeAfterLanguageModelSwitch` keeps any partial reply as interrupted, and a `LanguageModelSwitchNotice`
   shows as a pill hint (not repeated over running actions) and a dismissible notice in the chat whose turn switched
   (`LanguageModelSwitchChatNotice`; its button offers the fix, see Fallback models); the fallback's answer goes into that same chat.
   When the plan fails inside a hand-over (`ScreenAgentRunResult.chatGPTPlanFailure`), the turn's `switchToFallbackAfterChatGPTPlanFailure`
-  (`makeScreenWorkForTurn`) pauses it the same way and moves the request's screen agent to the fallback when that can act on the screen;
+  (`makeScreenWorkForTurn`) moves the request's screen agent to the next model on the list that can act on the screen
+  (`screenAgentSelection`, the failed model left out; its provider recorded the failure, so later hand-overs skip it while it cools);
   a sub-task that had done nothing yet runs once more there (`ScreenWorkForTurn.handOver`: a new record, a fresh conversation from a fresh
   first capture, one hand-over counted; the failed run is left as it was, and a second failure is reported, never run again). UI:
   no card — the plan is the row under "Your ChatGPT plan" in the Add a model sheet ("ChatGPT plan · Sign in · no API key"), a row in the
-  model list once set up (model and account; "needs sign-in", and a "usage limit · using <fallback>" badge during the hour's pause), and its
-  editor `ChatGPTPlanEditor` (Continue with ChatGPT, model picker from `/v1/models`, "Using ChatGPT plan" + Manage usage, sees-screen
-  toggle, a line pointing to the fallback list under Language model) opened from the sheet or the row's pencil;
+  model list once set up (model and account; "needs sign-in", and while it cools down a badge such as "usage limit · using <fallback>",
+  see Fallback models), and its editor `ChatGPTPlanEditor` (Continue with ChatGPT, model picker from `/v1/models`, "Using ChatGPT plan" +
+  Manage usage, sees-screen toggle, a line pointing to the fallback list under Language model; while the plan's usage limit or
+  ineligibility cools it down, a warning naming the model answering instead) opened from the sheet or the row's pencil;
   `finishesChatGPTPlanSignIn` (on `LanguageModelLayerSection`, so onboarding and Settings) creates the ChatGPT model and makes it active
   only right after a sign-in, via `consumeNewlyCompletedSignIn()`, even if the editor was closed meanwhile and the one-time
   `ChatGPTPlanWelcomeSheet`. Speech-to-text and voice are not covered by the plan.
   The button shows the ChatGPT logo when an approved `ChatGPTLogo` asset is added to `Assets.xcassets`.
-- **Fallback models** (phase 5, in progress; the ChatGPT-plan fallback above is replaced as tasks land):
-  **The list** lives in `LanguageModelFallbackListStore` (`.shared`; a throwaway suite in the test host) as JSON under
+- **Fallback models**: **The list** lives in `LanguageModelFallbackListStore` (`.shared`; a throwaway suite in the test host) as JSON under
   `languageModelFallbackList`: up to 3 `LanguageModelFallbackEntry`s, each model once, in the order they're tried. The first launch with
   no list moves the old ChatGPT-plan fallback (`languageModelFallbackProviderID`) into entry 1, tick off; it never runs again once a list
   is saved, so a list the user emptied stays empty. Entry 1 is mirrored back into `languageModelFallbackProviderID` (removed when the list
@@ -416,6 +422,23 @@
   isn't a JSON array is never written over until the user adds a model. `ProviderConfigurationStore(fallbackListStore:)` re-publishes the
   list, drops entries whose model is gone at load (only when every saved model was read) and on `delete(id:)`, and offers
   `fallbackEntries` and `fallbackEntryChoices`. The old plan pause keys (`chatGPTPlanUnavailableSince`, `…Reason`) are removed at launch.
+  **Every pick goes through the list** (`ProviderConfigurationStore`): `primaryConfiguration(preferredConfigurationIdentifier:)` is where
+  the list starts (a side Elf's own model when ready, else the main one; a side Elf on the plan keeps it while the list has a ready model
+  for it, `LanguageModelTurnRouting.activeConfiguration`), and `selection(primary:requirement:excludingConfigurationIdentifiers:)` runs
+  `LanguageModelFallbackChain.select` with the store's readiness, cooldowns and quiet spend-limit checks.
+  `configurationForNextTurn(preferredConfigurationIdentifier:requirement:)` is its answering model, used by turns, memory, chat titles, kit
+  checks and Dictate cleanup. Background work picks once, when it starts (`CompanionManager.workerSelectionForBackgroundWork`: the Elf's own
+  `.callsTools` pick when it answers with tools, else the main one's), and never moves mid-run; its screen agent is picked afresh for each
+  sub-task (`screenAgentSelection`, `.actsOnScreen`, from the chosen screen model or the Elf's own, `ScreenAgentSettings.configuration`). A
+  pick is quiet; work about to start tells the user only at a stop (`spendLimitCheckTellingTheUserAtAStop(for:)`, the notifying check on the
+  stopped model). **Cooldowns**: every provider `makeProvider(for:)` builds reports a failed request
+  (`UsageRecordingLanguageModelProvider`'s `onModelFailure`, after counting its usage and before rethrowing) to `recordModelFailure(_:of:)`,
+  which keeps the `LanguageModelCooldownBook` (`cooldownBook`, published, memory only: a relaunch tries every model again). A model's
+  cooldown ends when it answers (`recordModelAnswered`), when it is saved again or deleted (`upsert`, `delete`), for a refused key when any
+  service account changes, and for the plan's sign-in problems when a sign-in completes; each switch notice's "tried again" promise matches
+  its cooldown (a few minutes, about an hour, after a sign-in or a key fix; nothing kept for offline or a spend limit). The language model
+  rows show a warning badge while a model cools down (`LanguageModelAddChoices.cooldownBadgeText`: "usage limit", "can't be used here", "not
+  answering", "sign-in needs attention", "too many requests" or "key refused", then " · using <model>" when the list answers in its place).
   **Settings › Models › Language model** ends with "If it can't answer, use…" (`LanguageModelFallbackListSection`; not in onboarding):
   numbered rows ("1. Claude", detail "model · sees screen" or "· text only", plus what it still needs) with Try earlier / Try later /
   Remove; under a cloud entry, when some model keeps its requests off the internet, the tick "Also for models on this Mac or your
@@ -457,8 +480,10 @@
   the original answers again, then "Back on X." once, only if a switch away from it was told; a mid-turn switch is always told, and
   recorded; passing over a model that isn't set up (`notReady`) is quiet; the cloud notice is told once per model until it answers. A switch
   away from a model at a spend limit takes down that limit's banner (`showLanguageModelSwitchNotice`, matched by
-  `SpendLimitNotice(stoppedBy:).scope`, never the whole error), since it says the same and offers Raise limit. So far only the ChatGPT
-  plan's mid-turn switch and its return are emitted (`CompanionTurnPipeline.runTurn`).
+  `SpendLimitNotice(stoppedBy:).scope`, never the whole error), since it says the same and offers Raise limit. The store keeps the
+  announcements (`noticeForSwitch`, `recordModelAnswered`, `noticeWhenOnlyCloudFallbacksWereLeft`); so far only the ChatGPT plan's
+  mid-turn switch (restarted on `selection(…excluding: [failed])`'s answering model) and the return to a model that answers again are
+  emitted (`CompanionTurnPipeline.runTurn`).
 - **On-device models**: `OnDeviceModelAssistant` talks only to Ollama on localhost (`/api/version`, `/api/tags`, `/api/pull` NDJSON progress
   via `OllamaPullProgressAccumulator`, `/api/show` capabilities, `/api/delete`) to download recommended models (`OnDeviceModelCatalog`) and
   make one active; also pre-downloads Apple's SpeechTranscriber model (`AppleOnDeviceSpeechModelInstaller`, macOS 26+).
@@ -1155,7 +1180,8 @@
   tags (`[CLICK|…]`) an Elf writes anyway are dropped. With action mode on, an Elf whose model calls tools gets `hand_to_screen_agent`
   (`HandToScreenAgentTool`, offered when `CompanionTurnPipeline.handsScreenWorkToScreenAgent`: action mode on, the Elf's model calls
   tools, and there's a screen agent model that sees images and calls tools — the user's pick or the Elf's own, `ScreenAgentSettings`,
-  resolved once per turn and moved to the ChatGPT plan's fallback when the plan fails in a hand-over) and
+  then the fallback list's models that can act, `screenAgentSelection`; resolved once per turn and moved to the next of them when the
+  ChatGPT plan fails in a hand-over) and
   `screenAgentHandoverInstructions` in its prompt: it hands one sub-task at a time to the **screen agent** (`ScreenAgentRunner`: a
   fresh conversation per sub-task with its own app-owned prompt and model — its screen-text safety rule speaks of its sub-task, not the
   user (`ScreenAgentPrompt.screenContentSafetyRule`) —, a fresh screenshot at that model's size, of the held capture's display or else

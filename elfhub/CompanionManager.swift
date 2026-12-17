@@ -479,15 +479,9 @@ final class CompanionManager: ObservableObject {
     }
 
     /// Whether an elf can work in the background: it (or the main elf) has
-    /// a model that can use tools.
+    /// a model that can use tools, on its own or through the fallback list.
     func canWorkInBackground(_ workingElf: Elf) -> Bool {
-        let elfPreferredConfigurationIdentifier = workingElf.id == ElfManager.mainElfIdentifier
-            ? nil
-            : workingElf.home.readLocalSettings().languageModelConfigurationIdentifier
-        return ElfTaskScheduler.workerConfiguration(
-            elfPreferredConfiguration: providerConfigurationStore.configurationForNextTurn(preferredConfigurationIdentifier: elfPreferredConfigurationIdentifier),
-            mainConfiguration: providerConfigurationStore.configurationForNextTurn()
-        ) != nil
+        workerConfigurationForBackgroundWork(of: workingElf) != nil
     }
 
     /// The model an elf works with in the background: its own (when it has
@@ -497,20 +491,36 @@ final class CompanionManager: ObservableObject {
         return try? providerConfigurationStore.makeProvider(for: workerConfiguration)
     }
 
-    private func workerConfigurationForBackgroundWork(of workingElf: Elf) -> ProviderConfiguration? {
+    /// How an elf's background work picks its model when it starts: through the fallback list from the elf's own
+    /// model (the main one's for the main elf), taking only fallbacks that use tools, when the model that answers
+    /// uses tools; else the same from the main model; else none (`ElfTaskScheduler.workerConfiguration`'s rule).
+    /// Background work never moves to another model mid-run: the next run picks again.
+    private func workerSelectionForBackgroundWork(of workingElf: Elf) -> LanguageModelSelection? {
         let elfPreferredConfigurationIdentifier = workingElf.id == ElfManager.mainElfIdentifier
             ? nil
             : workingElf.home.readLocalSettings().languageModelConfigurationIdentifier
-        return ElfTaskScheduler.workerConfiguration(
-            elfPreferredConfiguration: providerConfigurationStore.configurationForNextTurn(preferredConfigurationIdentifier: elfPreferredConfigurationIdentifier),
-            mainConfiguration: providerConfigurationStore.configurationForNextTurn()
-        )
+        if let elfSelection = providerConfigurationStore.selection(
+            preferredConfigurationIdentifier: elfPreferredConfigurationIdentifier,
+            requirement: .callsTools
+        ), elfSelection.answering?.supportsToolCalling == true {
+            return elfSelection
+        }
+        if let mainSelection = providerConfigurationStore.selection(preferredConfigurationIdentifier: nil, requirement: .callsTools),
+           mainSelection.answering?.supportsToolCalling == true {
+            return mainSelection
+        }
+        return nil
+    }
+
+    private func workerConfigurationForBackgroundWork(of workingElf: Elf) -> ProviderConfiguration? {
+        workerSelectionForBackgroundWork(of: workingElf)?.answering
     }
 
     /// The spend-limit check of this elf's background work now (its worker
-    /// setup's), or nil when it has no model.
+    /// setup's), or nil when it has no model. Choosing is quiet; only a stop
+    /// tells the user.
     private func spendLimitCheckForBackgroundWork(of workingElf: Elf) -> SpendLimitCheck? {
-        workerConfigurationForBackgroundWork(of: workingElf).map { SpendLimitGate.shared.check(languageModel: $0) }
+        workerSelectionForBackgroundWork(of: workingElf).map(providerConfigurationStore.spendLimitCheckTellingTheUserAtAStop(for:))
     }
 
     /// The spend limit that would stop this elf's background work now (its
@@ -801,21 +811,17 @@ final class CompanionManager: ObservableObject {
         guard let speakingElf, speakingElf.id != ElfManager.mainElfIdentifier else { return nil }
         // Without a model that can use tools, the elf answers now instead
         // of promising work it can't do.
-        guard let workerConfiguration = workerConfigurationForBackgroundWork(of: speakingElf) else { return nil }
+        guard let workerSelection = workerSelectionForBackgroundWork(of: speakingElf) else { return nil }
         // The model the turn answers on, as the pipeline picks it.
-        let turnConfiguration = providerConfigurationStore.configurationForNextTurn(
-            preferredConfigurationIdentifier: speakingElf.home.readLocalSettings().languageModelConfigurationIdentifier
+        let turnSelection = providerConfigurationStore.selection(
+            preferredConfigurationIdentifier: speakingElf.home.readLocalSettings().languageModelConfigurationIdentifier,
+            requirement: .answersTurn
         )
-        // Not at a spend limit, where the task would only pause at once.
-        let workerSpendLimitCheck = SpendLimitGate.shared.check(languageModel: workerConfiguration)
+        // Not at a spend limit, where the task would only pause at once. Both picks checked quietly, past any model at
+        // its limit to a fallback that isn't: only a stop the user then meets tells them.
         let handOffAtSpendLimit = Self.longRequestHandOffAtSpendLimit(
-            backgroundWorkSpendLimitCheck: workerSpendLimitCheck,
-            turnSpendLimitCheck: {
-                guard let turnConfiguration else { return nil }
-                // The same model: the same check, asked once.
-                if turnConfiguration.id == workerConfiguration.id { return workerSpendLimitCheck }
-                return SpendLimitGate.shared.check(languageModel: turnConfiguration)
-            }
+            backgroundWorkSpendLimitCheck: workerSelection.answeringSpendLimitCheck,
+            turnSpendLimitCheck: { turnSelection?.answeringSpendLimitCheck }
         )
         guard handOffAtSpendLimit != .leaveToTheTurn else { return nil }
         // What was said to the elf, without its name ("Juniper, research…").
@@ -823,7 +829,7 @@ final class CompanionManager: ObservableObject {
         let requestKind: ElfTaskKind
         if let shortcutKind = ElfTaskClassifier.shortcutKind(for: requestText) {
             requestKind = shortcutKind
-        } else if let classifierConfiguration = turnConfiguration,
+        } else if let classifierConfiguration = turnSelection?.answering,
                   let classifierProvider = try? providerConfigurationStore.makeProvider(for: classifierConfiguration) {
             requestKind = await ElfTaskClassifier.classify(requestText: requestText, languageModelProvider: classifierProvider)
         } else {
@@ -831,7 +837,8 @@ final class CompanionManager: ObservableObject {
         }
         guard requestKind == .long else { return nil }
         // Long, and only the background model is at its limit: say so plainly rather than answer as if taken on.
-        if case .refuseALongRequest(let spendLimitReachedError) = handOffAtSpendLimit {
+        if case .refuseALongRequest = handOffAtSpendLimit,
+           case .stopped(let spendLimitReachedError) = providerConfigurationStore.spendLimitCheckTellingTheUserAtAStop(for: workerSelection) {
             throw spendLimitReachedError
         }
         // What was said just before, in the chat the request came from (the
@@ -1740,9 +1747,10 @@ final class CompanionManager: ObservableObject {
         guard hasAccessibilityPermission else {
             return .unavailable(reason: "elfhub doesn't have Accessibility permission, which acting on the screen needs.")
         }
+        let noScreenAgentModelReason = "no model that can act on the screen is set up."
         guard let workerConfiguration = workerConfigurationForBackgroundWork(of: workingElf),
-              let screenAgentConfiguration = providerConfigurationStore.screenAgentConfiguration(elfTurnConfiguration: workerConfiguration) else {
-            return .unavailable(reason: "no model that can act on the screen is set up.")
+              providerConfigurationStore.screenAgentConfiguration(elfTurnConfiguration: workerConfiguration) != nil else {
+            return .unavailable(reason: noScreenAgentModelReason)
         }
         guard isScreenFreeForBackgroundWork else {
             return .unavailable(reason: Self.userIsBusyForBackgroundScreenWorkReason)
@@ -1764,11 +1772,18 @@ final class CompanionManager: ObservableObject {
             deadline: screenWorkDeadline,
             prepareScreenAgent: { [weak self] userWordsForConsent in
                 guard let self else { return .failure(ScreenWorkUnavailable(reasonForElf: "elfhub is closing.")) }
+                // Picked through the fallback list as each sub-task starts, so a
+                // screen agent model that failed or is at its limit gives way.
+                guard let screenAgentSelection = providerConfigurationStore.screenAgentSelection(
+                    elfTurnConfiguration: workerConfiguration
+                ), let screenAgentConfiguration = screenAgentSelection.answering else {
+                    return .failure(ScreenWorkUnavailable(reasonForElf: noScreenAgentModelReason))
+                }
                 // Before the first screenshot: at a limit nothing is captured
                 // and no run on the screen begins.
                 if let spendLimitRefusal = ScreenWorkForTurn.unavailableAtSpendLimit(
                     screenAgentConfiguration: screenAgentConfiguration,
-                    spendLimitCheck: SpendLimitGate.shared.check(languageModel:)
+                    spendLimitCheck: { _ in providerConfigurationStore.spendLimitCheckTellingTheUserAtAStop(for: screenAgentSelection) }
                 ) {
                     return .failure(spendLimitRefusal)
                 }

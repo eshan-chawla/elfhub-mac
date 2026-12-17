@@ -201,7 +201,8 @@ One entry per test file, with what it covers.
   host's own folder, every response recorded with its kind, an Elf turn that can hand over screen work still counts as chat, formatting,
   the price list covering xAI, Groq, Mistral, DeepSeek and Together and only known services, Grok's long-prompt card, DeepSeek's cache
   hits, an OpenAI preset at a proxy unpriced, an OpenAI-compatible setup at Google's address priced from Gemini's list, a stopped or
-  refused request counted with the usage already reported, a stop before any usage recording nothing, a finished request counted once)
+  refused request counted with the usage already reported, a stop before any usage recording nothing, a finished request counted once,
+  every failed request reported to `onModelFailure` after its usage is counted and before it's rethrown)
 - `LanguageModelUsageMigrationTests` (each earlier usage entry goes to its provider, entries that meet are added together, user prices follow
   their model and migrate once, the old usage file is left untouched and Reset removes both, a deleted custom endpoint's usage and price
   stay together)
@@ -242,13 +243,14 @@ One entry per test file, with what it covers.
 - `SpendLimitEnforcementTests` (a request checked before sending never reaching its provider, a turn admitted under the limit finishing
   every round, a burst crossing the limit only by what was already admitted and the next turn and background request stopping, a wrapper
   without a gate checking nothing, no error report for a spend limit, the spoken line naming the limit, a stop never taken for the
-  user's own stop or a move to the ChatGPT plan's fallback, a stopped turn's banner text and buttons, the chat's notice shown in any chat
+  user's own stop or a move to the fallback list, a stopped turn's banner text and buttons, the chat's notice shown in any chat
   until closed or a button is pressed, Switch model leading to a side Elf's own model only when that model answered, no key-up
   screenshot when the main model is at a limit, a heads-up never hiding a stop, a stop taken down by a turn let through on its provider or
   a paid one for the total, a notice taken down when its limit's value changes, the store's wrapping on the shared gate before every
   request, a side Elf's long request refused with the limit only when its background model is stopped and its turn's model isn't,
-  `CompanionManager.longRequestHandOffAtSpendLimit`, a switch away from a model at its limit taking down that limit's banner (matched by
-  the limit, not the whole error) and no other, the switch banner's button passing its action and closing it)
+  `CompanionManager.longRequestHandOffAtSpendLimit`, a long request handed to the background on a fallback that uses tools when the Elf's
+  model is at its limit, a switch away from a model at its limit taking down that limit's banner (matched by the limit, not the whole
+  error) and no other, the switch banner's button passing its action and closing it)
 - `SpeechServiceUsageTests` (the bundled speech prices and only known services, Groq's 10-second minimum, speech priced per hour and voice
   per million characters, this Mac free and unlisted models unpriced, speech addresses grouped by host, sends added up per day and model, a
   price the user set for an unpriced service, speech prices kept apart from model prices, saving, reading back and reset, the test host's
@@ -565,7 +567,11 @@ One entry per test file, with what it covers.
   temporary refresh errors, sign-out, loopback listener; the shared account is in memory under tests)
 - `ChatGPTPlanResponsesTests` (plan body rules, namespace tools, raw-item replay, stream events, plan errors, no retry on the limit, model
   list)
-- `LanguageModelFallbackTests` (next-turn routing, the hour rule, switch decision, screenshot fit); also
+- `LanguageModelFallbackTests` (a side Elf on the plan keeping it while the list has a ready model, the mid-turn switch decision,
+  screenshot fit; on a model store with its own throwaway list and spend gate: a new sign-in ending the plan's cooldowns, a changed key
+  ending a refused key's, no cooldown for a stop or a refusal, choosing a model quiet and only a stop telling the user, the return told
+  once, a cause told mid-turn not told again at the next start, and each switch notice's "tried again" promise kept by its cooldown);
+  also
   `LanguageModelFallbackSwitchTests`: the plan's notices in today's words, each reason's sentence and when the original is tried again,
   "It can't see your screen" only when the original could, the pill lines, each cause's fix button, only a mid-turn switch restarting
   the reply, a switch's names and screen from its models, `LanguageModelSwitchAnnouncements` (told once per model, fallback and kind of
@@ -585,7 +591,8 @@ One entry per test file, with what it covers.
   emptied list staying empty, entry 1 mirrored to the older build's key, at most three and each model once, moving within the list, the
   cloud tick kept per entry, a deleted model's entry dropped, the old plan pause keys removed at launch, an entry without the tick read
   as off and an unreadable element skipped, a list value that isn't an array never written over, the model store offering only unlisted
-  models, re-publishing the list and forgetting a deleted model, the interim plan fallback; `LanguageModelFallbackListRows`' row details,
+  models, re-publishing the list and forgetting a deleted model, the chain considering a listed model and a saved or deleted model's
+  cooldown cleared; `LanguageModelFallbackListRows`' row details,
   when the cloud tick shows, and the Add menu's help when it can add, when full and when nothing is left)
 - `LanguageModelReliabilityTests` (retry policy, cache breakpoints, effort gating, image labels, stop reasons, stream errors)
 - `BrowserExtensionFilesTests` (browser-extension/ files equal their embedded copies with none missing or extra, the extension ID is
@@ -870,8 +877,8 @@ One entry per test file, with what it covers.
 - `FullScreenOverlayTests` (the overlay is a non-activating panel that joins every Space as a full-screen auxiliary and never takes focus
   or clicks)
 - `ModelProviderListTests` (Settings › Models in every layer: what's set up and in use, the "Add" grid grouped by where providers run, the
-  ChatGPT plan as an option among the language model's Add a model choices, Ollama's downloads from its row,
-  rows built from what's saved; a saved speech or voice endpoint
+  ChatGPT plan as an option among the language model's Add a model choices, Ollama's downloads from its row, a cooling model's badge
+  saying why and which model answers instead, rows built from what's saved; a saved speech or voice endpoint
   needs no key on this Mac or the user's network but does on the internet)
 - `ModelEndpointAddressTests` (a pasted address is cleaned — quotes, spaces, no scheme, `/chat/completions` —; Anthropic and Gemini
   addresses keep their own shape and Gemini is cut only at `/models` in the path; private-network addresses get http; text that's only a

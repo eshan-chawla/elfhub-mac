@@ -149,12 +149,17 @@ struct ProviderSettingsView: View {
         if !store.isReady(configuration) {
             badges.append(ModelProviderRowBadge(text: Self.notReadyBadgeText(for: configuration), tone: .warning))
         }
-        // While the plan's limit is reached, turns go to the fallback: said
-        // on the row, not only inside the plan's editor.
-        if configuration.kind == .chatGPTPlan,
-           LanguageModelAddChoices.isChatGPTPlanPaused(unavailableSince: store.chatGPTPlanUnavailableSince) {
-            let fallbackText = store.fallbackConfiguration.map { " · using \($0.displayName)" } ?? ""
-            badges.append(ModelProviderRowBadge(text: "usage limit\(fallbackText)", tone: .warning))
+        // While a model cools down after failing, turns go to the fallback
+        // list: said on its row, with the model answering in its place.
+        if let cooldown = store.activeCooldown(for: configuration) {
+            let selection = store.selection(primary: configuration, requirement: .answersTurn)
+            badges.append(ModelProviderRowBadge(
+                text: LanguageModelAddChoices.cooldownBadgeText(
+                    for: cooldown,
+                    answeringInsteadName: selection.isOnFallback ? selection.answering?.displayName : nil
+                ),
+                tone: .warning
+            ))
         }
         return badges
     }

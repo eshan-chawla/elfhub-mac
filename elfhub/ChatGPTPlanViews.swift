@@ -143,9 +143,10 @@ struct ChatGPTPlanEditor: View {
                 }
             }
 
-            if let unavailableSince = providerConfigurationStore.chatGPTPlanUnavailableSince,
-               Date().timeIntervalSince(unavailableSince) < LanguageModelTurnRouting.chatGPTPlanRetryIntervalInSeconds {
-                usageLimitNotice
+            if let chatGPTPlanConfiguration,
+               let planCooldown = providerConfigurationStore.activeCooldown(for: chatGPTPlanConfiguration),
+               planCooldown.reason.kind == .chatGPTPlanLimit {
+                usageLimitNotice(planCooldown: planCooldown, chatGPTPlanConfiguration: chatGPTPlanConfiguration)
             }
 
             modelPicker
@@ -183,17 +184,20 @@ struct ChatGPTPlanEditor: View {
 
     // MARK: - Pieces
 
-    private var usageLimitNotice: some View {
-        VStack(alignment: .leading, spacing: 6) {
+    /// While the plan's usage limit or ineligibility cools it down for the hour, and which model answers meanwhile.
+    private func usageLimitNotice(planCooldown: LanguageModelCooldown, chatGPTPlanConfiguration: ProviderConfiguration) -> some View {
+        let planSelection = providerConfigurationStore.selection(primary: chatGPTPlanConfiguration, requirement: .answersTurn)
+        let answeringInsteadConfiguration = planSelection.isOnFallback ? planSelection.answering : nil
+        return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Image(systemName: "exclamationmark.triangle.fill")
-                Text(providerConfigurationStore.chatGPTPlanUnavailableReason == .notEligible
+                Text(planCooldown.reason == .chatGPTPlanUnavailable(.notEligible)
                      ? "Your ChatGPT plan can't be used here"
                      : "Usage limit reached")
                     .font(DS.Typography.interface(size: 12, weight: .semibold))
             }
             .foregroundColor(DS.Colors.warning)
-            Text(providerConfigurationStore.fallbackConfiguration.map {
+            Text(answeringInsteadConfiguration.map {
                 "elfhub is answering with \($0.displayName) for now and will try your ChatGPT plan again in about an hour."
             } ?? "Add a fallback under Language model to keep answering meanwhile.")
                 .font(DS.Typography.interface(size: 11))

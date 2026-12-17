@@ -391,6 +391,41 @@ struct SpendLimitEnforcementTests {
         ) == .refuseALongRequest(sampleSpendLimitReachedError()))
     }
 
+    @Test func aLongRequestGoesToTheBackgroundOnAFallbackWhenTheElfsModelIsAtItsLimit() {
+        // Both the background work and the turn pick through the list, quietly: the Elf's model is at its limit, so
+        // Claude takes the background work, and the request is handed over rather than refused.
+        let workerSelection = selectForTest(
+            primary: fallbackTestGemini,
+            entries: [fallbackEntry(fallbackTestClaude)],
+            requirement: .callsTools,
+            stopped: [fallbackTestGemini.id: sampleSpendLimitReachedError()]
+        )
+        let turnSelection = selectForTest(
+            primary: fallbackTestGemini,
+            entries: [fallbackEntry(fallbackTestClaude)],
+            stopped: [fallbackTestGemini.id: sampleSpendLimitReachedError()]
+        )
+        #expect(workerSelection.answering == fallbackTestClaude)
+        #expect(CompanionManager.longRequestHandOffAtSpendLimit(
+            backgroundWorkSpendLimitCheck: workerSelection.answeringSpendLimitCheck,
+            turnSpendLimitCheck: { turnSelection.answeringSpendLimitCheck }
+        ) == .handOver)
+
+        // Nothing left that could take it: the stop on the Elf's model is the background work's, and the turn's own
+        // stop says why.
+        let stoppedWorkerSelection = selectForTest(
+            primary: fallbackTestGemini,
+            entries: [fallbackEntry(fallbackTestLlamaOnThisMac)],
+            requirement: .callsTools,
+            stopped: [fallbackTestGemini.id: sampleSpendLimitReachedError()]
+        )
+        #expect(stoppedWorkerSelection.answeringSpendLimitCheck == .stopped(sampleSpendLimitReachedError()))
+        #expect(CompanionManager.longRequestHandOffAtSpendLimit(
+            backgroundWorkSpendLimitCheck: stoppedWorkerSelection.answeringSpendLimitCheck,
+            turnSpendLimitCheck: { stoppedWorkerSelection.answeringSpendLimitCheck }
+        ) == .leaveToTheTurn)
+    }
+
     // MARK: - No screenshot for a turn that will stop
 
     @Test func theKeyUpScreenshotIsSkippedWhenTheMainModelIsAtItsLimit() {

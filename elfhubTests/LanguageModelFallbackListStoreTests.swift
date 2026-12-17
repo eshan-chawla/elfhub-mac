@@ -199,7 +199,12 @@ struct LanguageModelFallbackListStoreTests {
         let fallbackListStore = LanguageModelFallbackListStore(userDefaults: userDefaults)
         // A model that no longer exists is dropped when the model store loads.
         fallbackListStore.add(configurationIdentifier: UUID())
-        let providerConfigurationStore = ProviderConfigurationStore(fallbackListStore: fallbackListStore)
+        let spendLimitFixture = makeSpendLimitTestGate(today: Date())
+        defer { spendLimitFixture.cleanUp() }
+        let providerConfigurationStore = ProviderConfigurationStore(
+            fallbackListStore: fallbackListStore,
+            spendLimitGate: spendLimitFixture.gate
+        )
         #expect(providerConfigurationStore.fallbackEntries == [])
 
         let planModel = ProviderConfiguration.chatGPTPlan(model: "gpt-list-test-\(UUID().uuidString.prefix(6))")
@@ -226,12 +231,24 @@ struct LanguageModelFallbackListStoreTests {
 
         #expect(providerConfigurationStore.fallbackEntries.map(\.configurationIdentifier) == [planModel.id, geminiModel.id])
         #expect(!providerConfigurationStore.fallbackEntryChoices.contains { $0.id == planModel.id || $0.id == geminiModel.id })
-        // Until the chain takes over, the plan's fallback is the first listed model that isn't the plan.
-        #expect(providerConfigurationStore.fallbackConfiguration?.id == geminiModel.id)
+        // Every pick goes through the list: Gemini answers for the plan, or is passed over when it has no key.
+        func chainConsidersGemini() -> Bool {
+            let selection = providerConfigurationStore.selection(primary: planModel, requirement: .answersTurn)
+            return selection.answering?.id == geminiModel.id || selection.passedOver.contains { $0.configuration.id == geminiModel.id }
+        }
+        #expect(chainConsidersGemini())
+
+        // A model saved again, or removed, is tried afresh: its cooldown ends.
+        providerConfigurationStore.recordModelFailure(LanguageModelProviderError.httpError(statusCode: 401, body: ""), of: geminiModel)
+        #expect(providerConfigurationStore.activeCooldown(for: geminiModel)?.reason == .keyRejected)
+        providerConfigurationStore.upsert(geminiModel)
+        #expect(providerConfigurationStore.activeCooldown(for: geminiModel) == nil)
+        providerConfigurationStore.recordModelFailure(LanguageModelProviderError.httpError(statusCode: 401, body: ""), of: geminiModel)
 
         providerConfigurationStore.delete(id: geminiModel.id)
+        #expect(providerConfigurationStore.activeCooldown(for: geminiModel) == nil)
         #expect(providerConfigurationStore.fallbackEntries.map(\.configurationIdentifier) == [planModel.id])
-        #expect(providerConfigurationStore.fallbackConfiguration == nil)
+        #expect(!chainConsidersGemini())
         #expect(!providerConfigurationStore.fallbackEntryChoices.contains { $0.id == geminiModel.id })
     }
 

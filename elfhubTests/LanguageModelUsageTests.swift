@@ -397,6 +397,39 @@ struct LanguageModelUsageTests {
         #expect(summary.totals.inputTokens == 0)
     }
 
+    @MainActor final class ModelFailureCollector {
+        var failures: [Error] = []
+        var ledgerEntryCountWhenReported: [Int] = []
+    }
+
+    @Test func everyModelRequestReportsItsFailureBeforeRethrowing() async throws {
+        let (usageLedger, _) = temporaryLedger()
+        let scriptedProvider = ScriptedLanguageModelProvider(scriptedResponses: [ScriptedLanguageModelProvider.reply("later")])
+        scriptedProvider.streamEventsBeforeError = [.usageReported(LanguageModelUsage(inputTokens: 900), providerWebSearchCount: 0)]
+        scriptedProvider.errorToThrowOnRequestNumber = (requestNumber: 1, error: LanguageModelProviderError.httpError(statusCode: 429, body: ""))
+        let failureCollector = ModelFailureCollector()
+        let recordingProvider = UsageRecordingLanguageModelProvider(
+            wrapping: scriptedProvider,
+            configuration: claudeOpus,
+            usageLedger: usageLedger,
+            onModelFailure: { failure in
+                failureCollector.failures.append(failure)
+                failureCollector.ledgerEntryCountWhenReported.append(usageLedger.entries.count)
+            }
+        )
+        await #expect(throws: LanguageModelProviderError.self) {
+            _ = try await recordingProvider.streamResponse(LanguageModelRequest(systemPrompt: "s", userText: "hi")) { _ in }
+        }
+        #expect(failureCollector.failures.count == 1)
+        #expect(LanguageModelFallbackReason.forFailure(try #require(failureCollector.failures.first)) == .rateLimited)
+        // Reported after what the request used was counted.
+        #expect(failureCollector.ledgerEntryCountWhenReported == [1])
+
+        // A request that answers reports nothing.
+        _ = try await recordingProvider.streamResponse(LanguageModelRequest(systemPrompt: "s", userText: "again")) { _ in }
+        #expect(failureCollector.failures.count == 1)
+    }
+
     @Test func aFinishedRequestIsCountedOnceAfterReportingUsageOnTheWay() async throws {
         let (usageLedger, _) = temporaryLedger()
         var finishedResponse = ScriptedLanguageModelProvider.reply("done")

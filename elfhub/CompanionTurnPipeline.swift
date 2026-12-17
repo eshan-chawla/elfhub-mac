@@ -371,6 +371,11 @@ final class CompanionTurnPipeline {
         ) else {
             throw LanguageModelProviderError.missingConfiguration("add a model in Settings, under Models")
         }
+        // The model the turn's fallback list starts from (a side Elf's own, or
+        // the main model), even when it's cooling and a fallback answers.
+        let turnPrimaryConfiguration = providerConfigurationStore.primaryConfiguration(
+            preferredConfigurationIdentifier: sideElfPreferredConfigurationIdentifier
+        ) ?? chosenTurnConfiguration
         // Checked once, here, before any screenshot: a turn at a spend limit
         // ends with the error that names the limit. An admitted turn is never
         // stopped mid-reply, so its provider doesn't check again.
@@ -430,13 +435,21 @@ final class CompanionTurnPipeline {
                 onSpeechHeldForScreenWorkDecided: onSpeechHeldForScreenWorkDecided,
                 onScreenAgentProgress: onScreenAgentProgress
             )
-            if turnConfiguration.kind == .chatGPTPlan, providerConfigurationStore.chatGPTPlanUnavailableSince != nil {
-                providerConfigurationStore.clearChatGPTPlanUnavailable()
-                onLanguageModelSwitched(.returnedToOriginal(modelName: turnConfiguration.displayName, isChatGPTPlan: true))
+            // It answered: it's no longer skipped, and the user hears they're
+            // back on it when a turn had moved off it.
+            if let returnedNotice = providerConfigurationStore.recordModelAnswered(turnConfiguration) {
+                onLanguageModelSwitched(returnedNotice)
             }
             return turnResult
         } catch {
-            let fallbackConfiguration = providerConfigurationStore.fallbackConfiguration
+            // The next model the list offers besides the one that failed. The
+            // failure itself was recorded by its provider, so later turns and
+            // hand-overs skip the plan while it cools down.
+            let nextFallbackConfiguration = providerConfigurationStore.selection(
+                primary: turnPrimaryConfiguration,
+                requirement: .answersTurn,
+                excludingConfigurationIdentifiers: [turnConfiguration.id]
+            ).answering
             // Steps already taken on the screen aren't taken again by
             // another model from the first screenshot.
             guard Self.mayRestartTurnOnFallbackModel(
@@ -446,17 +459,12 @@ final class CompanionTurnPipeline {
                   let chosenFallbackConfigurationForThisTurn = Self.fallbackConfiguration(
                 afterFailure: error,
                 of: turnConfiguration,
-                fallbackConfiguration: fallbackConfiguration,
-                isFallbackReady: fallbackConfiguration.map(providerConfigurationStore.isReady) ?? false
+                fallbackConfiguration: nextFallbackConfiguration,
+                isFallbackReady: true
             ), let planUsageError = error as? ChatGPTPlanUsageError else {
                 throw error
             }
             try Task.checkCancellation()
-            if let pauseReason = Self.chatGPTPlanPauseReason(afterFailure: planUsageError) {
-                // Later turns go to the fallback too; the plan is tried
-                // again on a new turn an hour from now.
-                providerConfigurationStore.recordChatGPTPlanUnavailable(reason: pauseReason)
-            }
             // The fallback may be paid where the plan isn't, so it's checked
             // like a turn's start, before the switch is announced or a
             // screenshot retaken. At a limit, that error ends the turn.
@@ -465,12 +473,16 @@ final class CompanionTurnPipeline {
                 check: spendLimitGate.check(languageModel:)
             )
             onTurnAdmittedUnderSpendLimits(fallbackConfigurationForThisTurn)
-            onLanguageModelSwitched(.switchedToFallback(LanguageModelFallbackSwitch(
+            // Always told (the reply starts again), under the same kind of cause
+            // the plan's cooldown gives later turns, so those don't tell it twice.
+            if let switchNotice = providerConfigurationStore.noticeForSwitch(LanguageModelFallbackSwitch(
                 original: turnConfiguration,
                 fallback: fallbackConfigurationForThisTurn,
                 reason: .chatGPTPlanUnavailable(planUsageError),
                 happenedMidTurn: true
-            )))
+            )) {
+                onLanguageModelSwitched(switchNotice)
+            }
 
             // Same screenshot when it's within the fallback's image limits;
             // otherwise a new one sized for it (an oversized image would be
@@ -541,17 +553,6 @@ final class CompanionTurnPipeline {
             return nil
         }
         return fallbackConfiguration
-    }
-
-    /// Whether a ChatGPT-plan failure pauses the plan for an hour. Only the
-    /// usage limit and an ineligible plan do: they won't clear in a moment.
-    /// A brief outage or a sign-in problem moves just this turn.
-    nonisolated static func chatGPTPlanPauseReason(afterFailure failure: Error) -> ChatGPTPlanUnavailableReason? {
-        switch failure as? ChatGPTPlanUsageError {
-        case .usageLimitReached: return .usageLimitReached
-        case .notEligible: return .notEligible
-        default: return nil
-        }
     }
 
     /// Everything after the screenshot: ink, prompt, model, guidance,
@@ -629,6 +630,7 @@ final class CompanionTurnPipeline {
            ) {
             screenWork = makeScreenWorkForTurn(
                 screenAgentConfiguration: screenAgentConfiguration,
+                elfTurnConfiguration: turnConfiguration,
                 userText: userText,
                 requestedDisplayID: heldCaptureDisplayID,
                 // This call's model, so a ChatGPT-plan fallback gets
@@ -1008,6 +1010,9 @@ final class CompanionTurnPipeline {
     /// gets its model, screenshot and screen.
     private func makeScreenWorkForTurn(
         screenAgentConfiguration: ProviderConfiguration,
+        /// The model the Elf answers this turn with, which the screen agent's
+        /// model is picked for.
+        elfTurnConfiguration: ProviderConfiguration,
         userText: String,
         requestedDisplayID: CGDirectDisplayID?,
         /// The Elf's own image limits, for the screenshot it gets after a
@@ -1102,22 +1107,22 @@ final class CompanionTurnPipeline {
             // a hand-over after the user unlocked works.
             currentScreenUnavailability: { screenActionCoordinator.wakeGuard.currentSessionUnavailability() },
             endsTheElfsRunWhenTheMacSleeps: true,
-            // As `runTurn` does when the plan fails in the Elf's own reply:
-            // the plan is paused (later turns and hand-overs go to the
-            // fallback) and the screen agent moves to the fallback, when it
-            // can act on the screen.
+            // As `runTurn` does when the plan fails in the Elf's own reply: the
+            // failure was recorded by its provider (later turns and hand-overs
+            // skip the plan while it cools down), and the screen agent moves to
+            // the next model on the list that can act on the screen.
             switchToFallbackAfterChatGPTPlanFailure: { planUsageError in
-                let fallbackConfiguration = providerConfigurationStore.fallbackConfiguration
+                let nextScreenAgentConfiguration = providerConfigurationStore.screenAgentSelection(
+                    elfTurnConfiguration: elfTurnConfiguration,
+                    excludingConfigurationIdentifiers: [screenAgentConfigurationInUse.id]
+                )?.answering
                 guard let fallbackConfigurationForScreenAgent = Self.fallbackConfiguration(
                     afterFailure: planUsageError,
                     of: screenAgentConfigurationInUse,
-                    fallbackConfiguration: fallbackConfiguration,
-                    isFallbackReady: fallbackConfiguration.map(providerConfigurationStore.isReady) ?? false
+                    fallbackConfiguration: nextScreenAgentConfiguration,
+                    isFallbackReady: true
                 ) else {
                     return false
-                }
-                if let pauseReason = Self.chatGPTPlanPauseReason(afterFailure: planUsageError) {
-                    providerConfigurationStore.recordChatGPTPlanUnavailable(reason: pauseReason)
                 }
                 guard ScreenAgentSettings.canActOnScreen(fallbackConfigurationForScreenAgent) else {
                     return false

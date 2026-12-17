@@ -661,7 +661,10 @@ enum SpendLimitEnforcement {
 /// but some output already forwarded, a request without token counts; neither,
 /// nothing recorded. With a spend-limit gate and `.beforeEveryRequest`, a
 /// request a limit stops throws its `SpendLimitReachedError` before the
-/// wrapped provider is called, so nothing is sent or counted.
+/// wrapped provider is called, so nothing is sent or counted. Every error the
+/// wrapped provider throws is reported to `onModelFailure` after its usage is
+/// recorded and before it's rethrown, so a failing model cools down in one
+/// place whichever work used it (a turn, a background task, the screen agent).
 final class UsageRecordingLanguageModelProvider: LanguageModelProvider {
     let wrappedProvider: LanguageModelProvider
     private let configuration: ProviderConfiguration
@@ -670,6 +673,8 @@ final class UsageRecordingLanguageModelProvider: LanguageModelProvider {
     /// Nil checks nothing: only tests that don't ask for limits build a wrapper without the gate.
     let spendLimitGate: SpendLimitGate?
     let spendLimitEnforcement: SpendLimitEnforcement
+    /// Told about each failure of the wrapped provider (`ProviderConfigurationStore.recordModelFailure`).
+    private let onModelFailure: ((Error) -> Void)?
 
     init(
         wrapping wrappedProvider: LanguageModelProvider,
@@ -677,7 +682,8 @@ final class UsageRecordingLanguageModelProvider: LanguageModelProvider {
         usageLedger: LanguageModelUsageLedger,
         userPricesByModelKey: @escaping () -> [String: LanguageModelTokenPrices] = { LanguageModelUserPrices.all() },
         spendLimitGate: SpendLimitGate? = nil,
-        spendLimitEnforcement: SpendLimitEnforcement = .beforeEveryRequest
+        spendLimitEnforcement: SpendLimitEnforcement = .beforeEveryRequest,
+        onModelFailure: ((Error) -> Void)? = nil
     ) {
         self.wrappedProvider = wrappedProvider
         self.configuration = configuration
@@ -685,6 +691,7 @@ final class UsageRecordingLanguageModelProvider: LanguageModelProvider {
         self.userPricesByModelKey = userPricesByModelKey
         self.spendLimitGate = spendLimitGate
         self.spendLimitEnforcement = spendLimitEnforcement
+        self.onModelFailure = onModelFailure
     }
 
     var displayName: String { wrappedProvider.displayName }
@@ -734,6 +741,7 @@ final class UsageRecordingLanguageModelProvider: LanguageModelProvider {
                     category: request.usageCategory
                 )
             }
+            onModelFailure?(error)
             throw error
         }
         usageLedger.record(

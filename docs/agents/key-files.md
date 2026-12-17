@@ -324,13 +324,15 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   preset id → `visionProfile` / capabilities); the key rules: `acceptsAPIKey` (a key saved for it is sent; false only for the ChatGPT
   plan and an OpenAI-compatible server on this Mac) and `requiresAPIKey` (readiness; also false on the user's own network,
   `isOnPrivateNetwork`); `LocalModelServerPreset`.
-- **`ProviderConfigurationStore.swift`** (~550 lines) — The user's persisted model configs and the active one (read one entry at a time: an
+- **`ProviderConfigurationStore.swift`** (~625 lines) — The user's persisted model configs and the active one (read one entry at a time: an
   entry a newer build wrote is kept exactly as stored and nothing is written back until the user changes a model, so a downgrade never
-  erases setups); the fallback list through its `LanguageModelFallbackListStore` (`fallbackEntries`, `fallbackEntryChoices`; re-published;
-  a removed model leaves the list; `fallbackConfiguration` is the plan's fallback for now: the first listed model that isn't the plan);
-  builds providers (OpenAI's own API gets `max_completion_tokens`, `usesMaxCompletionTokens`; `makeProvider(for:
-  spendLimitEnforcement:)` counts usage and checks spend limits through the static `usageRecordingProvider`); `LocalModelServerDiscovery`
-  (per-kind model detection incl. Anthropic and Gemini).
+  erases setups); the fallback list through its `LanguageModelFallbackListStore` (`fallbackEntries`, `fallbackEntryChoices`; re-published; a
+  removed model leaves the list); every model pick (`primaryConfiguration`, `selection(primary:requirement:…)`, `configurationForNextTurn`,
+  quiet spend-limit checks; `spendLimitCheckTellingTheUserAtAStop`); the in-memory `cooldownBook` (`recordModelFailure` from each provider
+  it builds, `recordModelAnswered`, cleared by a changed setup, key or sign-in) and the switch announcements (`noticeForSwitch`,
+  `noticeWhenOnlyCloudFallbacksWereLeft`); builds providers (OpenAI's own API gets `max_completion_tokens`, `usesMaxCompletionTokens`;
+  `makeProvider(for:spendLimitEnforcement:)` counts usage, checks spend limits and records failures through the static
+  `usageRecordingProvider`); `LocalModelServerDiscovery` (per-kind model detection incl. Anthropic and Gemini).
 - **`KeychainSecretStore.swift`** (~195 lines) — Keychain wrapper for account keys (`account(forServiceAccountIdentifier:)`), the ChatGPT
   sign-in and the items older builds kept keys in (`account(forProviderID:)`, `ServiceSecretAccount`), with a lock-protected in-memory cache
   (only elfhub writes these items; a failed read is never cached).
@@ -344,8 +346,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   sign-in callback; callbacks on the main queue.
 - **`OpenAIResponsesLanguageModelProvider.swift`** (~450 lines) — Responses API provider for the ChatGPT plan (body rules, namespace tools,
   raw-item replay, 401 → renew once), `ChatGPTPlanUsageError`, `OpenAIResponsesStreamAccumulator`.
-- **`LanguageModelFallbackPolicy.swift`** (~365 lines) — `LanguageModelTurnRouting` (an elf's own model when it has a ready one, else the
-  active model; then which model answers the next turn when the ChatGPT plan is active) and the switch notices:
+- **`LanguageModelFallbackPolicy.swift`** (~330 lines) — `LanguageModelTurnRouting` (an elf's own model when it has a ready one, else the
+  active model; a side Elf on the ChatGPT plan keeps it while the fallback list has a ready model for it) and the switch notices:
   `LanguageModelFallbackSwitch`, `LanguageModelSwitchNotice` (banner sentence, pill line, fix button, `restartsTheReply`),
   `LanguageModelSwitchNoticeAction`, `LanguageModelSwitchAnnouncements` (each switch told once until the original answers) and
   `LanguageModelSwitchChatNotice`.
@@ -369,14 +371,14 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   the language model layer is), `ContinueWithChatGPTButton`, `ChatGPTPlanWelcomeSheet`.
 - **`ModelProviderLists.swift`** (~420 lines) — Pure: what each Models layer lists and offers to add — `ModelProviderAddGroup` (ChatGPT plan
   / cloud / this Mac), `LanguageModelAddChoice` (title, one-line summary and search aliases for the Add a model search; Ollama opens
-  downloads) and `LanguageModelAddChoices` (the groups, with Custom URL kept apart so the sheet pins it first; the plan's usage-limit pause),
+  downloads) and `LanguageModelAddChoices` (the groups, with Custom URL kept apart so the sheet pins it first; `cooldownBadgeText`),
   `TextToSpeechProviderList` / `SpeechToTextProviderList` (rows built from saved keys, endpoints and downloads — no new storage; names from
   the endpoint; removing the one in use falls back to Apple; which endpoint an Add replaces) and their `…AddChoice` tiles.
 - **`ModelProviderListComponents.swift`** (~300 lines) — The shared look of every Models layer: `ModelProviderRow` (radio, In use with a
   blue edge, badges, edit, remove), `ModelProviderAddButton`, `ModelProviderPresetTile` / `ModelProviderPresetGroup` /
   `ModelProviderAddPicker` (the Add grid), `ModelProviderEditorPanel` (inline editor with header, Done / Cancel).
-- **`ProviderSettingsView.swift`** (~210 lines) — Language-model layer UI: configured models as `ModelProviderRow`s (in use / sees screen /
-  needs key or sign-in / the ChatGPT plan's usage limit; "on this Mac", "on your network" or "cloud") and their removal, "Add a model"
+- **`ProviderSettingsView.swift`** (~225 lines) — Language-model layer UI: configured models as `ModelProviderRow`s (in use / sees screen /
+  needs key or sign-in / cooling down after a failure; "on this Mac", "on your network" or "cloud") and their removal, "Add a model"
   and "Custom URL…" (both open `AddLanguageModelSheet`, the second at Connect), the pencil opening the sheet on the model step (the
   ChatGPT plan's opens its panel), and the inline ChatGPT plan (`ChatGPTPlanEditor`) and Ollama download panels the sheet's rows open
   (Ollama's "add a model you already have manually" opens the sheet for Ollama).
@@ -1231,13 +1233,14 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   pixel events in ≤40-point steps aimed at the target, so every app moves the same amount, async flag-safe typing, shortcuts with real
   modifier presses, scroll) with Accessibility permission; strict, layout-aware key-combo parsing (`resolveKeyCombo`, `UCKeyTranslate`);
   pointer restore. Pauses are async, never blocking.
-- **`ScreenAgentSettings.swift`** (~75 lines) — Which model the screen agent uses: `ScreenAgentSettings` (pure: the remembered choice,
+- **`ScreenAgentSettings.swift`** (~110 lines) — Which model the screen agent uses: `ScreenAgentSettings` (pure: the remembered choice,
   `canActOnScreen` = sees images and calls tools, `configuration(...)` = the chosen model when ready and able, else the Elf's own when able,
   else none; `settingsDetail(...)` = the settings row's line, saying when acting is unavailable: a main model without tool calling can't
   hand over at all, and with nothing chosen a main model that can't act needs a pick here) and
-  `ProviderConfigurationStore.screenAgentConfiguration(elfTurnConfiguration:)` (looks the choice up, applying the ChatGPT plan's fallback
-  routing). Chosen in Settings › Tools & capabilities, "Model for screen work" (a remembered model that was removed or can no longer act
-  shows as the default).
+  `ProviderConfigurationStore.screenAgentSelection(elfTurnConfiguration:excludingConfigurationIdentifiers:)` /
+  `screenAgentConfiguration(elfTurnConfiguration:)` (looks the choice up, then the fallback list's models that can act on the screen).
+  Chosen in Settings › Tools & capabilities, "Model for screen work" (a remembered model that was removed or can no longer act shows as the
+  default).
 - **`ScreenActionPanelControls.swift`** (~290 lines) — Small SwiftUI controls (action mode toggle, the Ask first / Auto / Allow all picker —
   "Allow all" only after a warning — with a line on what each does, and the consent card) embedded in `CompanionPanelView` and Settings ›
   Tools & capabilities.

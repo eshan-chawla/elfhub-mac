@@ -97,11 +97,33 @@ enum LanguageModelAddChoices {
         ]
     }
 
-    /// How long a ChatGPT-plan row shows its usage-limit warning: while turns
-    /// go to the fallback model, before the plan is tried again.
-    static func isChatGPTPlanPaused(unavailableSince: Date?, now: Date = Date()) -> Bool {
-        guard let unavailableSince else { return false }
-        return now.timeIntervalSince(unavailableSince) < LanguageModelTurnRouting.chatGPTPlanRetryIntervalInSeconds
+    /// The badge on the row of a model that is cooling down after failing: why, in a few words, then the model
+    /// answering in its place when there is one ("usage limit · using Claude").
+    static func cooldownBadgeText(for cooldown: LanguageModelCooldown, answeringInsteadName: String?) -> String {
+        let reasonText: String
+        switch cooldown.reason {
+        case .chatGPTPlanUnavailable(.usageLimitReached):
+            reasonText = "usage limit"
+        case .chatGPTPlanUnavailable(.notEligible):
+            reasonText = "can't be used here"
+        case .chatGPTPlanUnavailable(.usageTemporarilyUnavailable):
+            reasonText = "not answering"
+        case .chatGPTPlanUnavailable:
+            reasonText = "sign-in needs attention"
+        case .rateLimited:
+            reasonText = "too many requests"
+        case .outage:
+            reasonText = "not answering"
+        case .keyRejected:
+            reasonText = "key refused"
+        case .spendLimitReached:
+            // Never a cooldown (the live spend-limit check decides); worded so every reason has words.
+            reasonText = "spend limit reached"
+        case .notReady:
+            reasonText = "not set up"
+        }
+        guard let answeringInsteadName else { return reasonText }
+        return reasonText + " · using \(answeringInsteadName)"
     }
 }
 
