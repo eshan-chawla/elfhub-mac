@@ -85,7 +85,7 @@ final class OnDeviceVoiceModelLayers {
         return NetworkAudioSpeechSynthesisProvider(synthesizeSpeechAudio: { sentence in
             let synthesizedWAVData = try await runtime.synthesizeWAVData(sentence: sentence, repositoryIdentifier: activeModelIdentifier, voiceIdentifier: voiceIdentifier)
             // Free, but counted so the Usage view shows how much was spoken on this Mac.
-            usageReporter(SpeechServiceUsageTarget.onThisMac(.voice, modelIdentifier: activeModelIdentifier).report(characters: sentence.count))
+            usageReporter(SpeechServiceUsageTarget.onThisMac(.voice, modelIdentifier: activeModelIdentifier).report(characters: sentence.unicodeScalars.count))
             return synthesizedWAVData
         })
     }

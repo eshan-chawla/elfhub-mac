@@ -257,6 +257,18 @@ struct VoiceUsageCountingTests {
         #expect(reports.all == [SpeechServiceUsageTarget.elevenLabsVoice.report(characters: 12)])
     }
 
+    @Test func voiceCharactersAreCountedAsCodePointsSoNonLatinTextIsNotUndercounted() async throws {
+        let devanagariSentence = "नमस्ते दुनिया।"
+        // 8 grapheme clusters, but 14 code points: the larger count is what a per-character bill can't be under.
+        #expect(devanagariSentence.count == 8)
+        #expect(devanagariSentence.unicodeScalars.count == 14)
+        let reports = CapturedSpeechUsageReports()
+        let acceptedAnswers = CannedVoiceAnswers(statusCode: 200)
+        let client = ElevenLabsTTSClient(apiKey: "test-key", voiceIdentifier: "voice", usageReporter: reports.reporter, replacementRequestSender: acceptedAnswers.send)
+        _ = try await client.synthesizeSpeechAudio(for: devanagariSentence)
+        #expect(reports.all == [SpeechServiceUsageTarget.elevenLabsVoice.report(characters: 14)])
+    }
+
     @Test func aSentenceStoppedAfterTheServiceAnsweredIsStillCounted() async {
         let reports = CapturedSpeechUsageReports()
         let acceptedAnswers = CannedVoiceAnswers(statusCode: 200)

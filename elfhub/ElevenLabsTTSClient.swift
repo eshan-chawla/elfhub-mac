@@ -60,7 +60,7 @@ final class ElevenLabsTTSClient {
             using: session,
             serviceName: "ElevenLabs",
             replacementRequestSender: replacementRequestSender,
-            onAccepted: { usageReporter(SpeechServiceUsageTarget.elevenLabsVoice.report(characters: text.count)) }
+            onAccepted: { usageReporter(SpeechServiceUsageTarget.elevenLabsVoice.report(characters: text.unicodeScalars.count)) }
         )
     }
 
@@ -130,7 +130,7 @@ final class OpenAICompatibleSpeechClient {
             serviceName: "Speech server",
             replacementRequestSender: replacementRequestSender,
             onAccepted: {
-                if let usageTarget { usageReporter(usageTarget.report(characters: text.count)) }
+                if let usageTarget { usageReporter(usageTarget.report(characters: text.unicodeScalars.count)) }
             }
         )
     }

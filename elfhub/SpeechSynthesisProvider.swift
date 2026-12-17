@@ -305,7 +305,7 @@ final class SystemSpeechSynthesisProvider: NSObject, SpeechSynthesisProvider, AV
         usageReporter(
             SpeechServiceUsageTarget
                 .onThisMac(.voice, modelIdentifier: SpeechServiceUsageTarget.appleOnDeviceModelIdentifier)
-                .report(characters: sentence.count)
+                .report(characters: sentence.unicodeScalars.count)
         )
         return .onDeviceVoiceText(sentence)
     }
