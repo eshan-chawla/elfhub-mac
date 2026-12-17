@@ -8,15 +8,15 @@
 // scripts/release.sh runs it; to run it by hand (for example to point a test
 // feed at a DMG served from this Mac):
 //   swift scripts/sparkle/make-appcast.swift \
-//     --version 1.0 --build 1 \
-//     --download-url https://github.com/eshan-chawla/elfhub-mac/releases/download/v1.0/elfhub.dmg \
+//     --version 0.2.0 --build 3 \
+//     --download-url https://github.com/eshan-chawla/elfhub-mac/releases/download/v0.2.0/elfhub.dmg \
 //     --ed-signature <from sign_update -p> --length <DMG size in bytes> \
 //     --minimum-system-version 14.2.0 --notes-file notes.md --output appcast.xml
 
 import Foundation
 
 let usage = """
-usage: make-appcast.swift --version <1.0> --build <1> --download-url <url> \
+usage: make-appcast.swift --version <0.2.0> --build <3> --download-url <url> \
 --ed-signature <base64> --length <bytes> --minimum-system-version <14.2.0> \
 --notes-file <notes.md> --output <appcast.xml>
 """
