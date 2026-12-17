@@ -244,8 +244,7 @@ struct AddLanguageModelSheet: View {
         runningNetworkTask?.cancel()
         progressText = "Looking for models…"
         runningNetworkTask = Task { @MainActor in
-            var firstBaseURLThatListedNoModels: String?
-            var failedAttempts: [(baseURL: String, error: Error)] = []
+            var listingAttempts: [AddLanguageModelListingAttempt] = []
             for candidateBaseURL in candidateBaseURLs {
                 var candidateConfiguration = configurationToList
                 candidateConfiguration.baseURL = candidateBaseURL
@@ -255,61 +254,28 @@ struct AddLanguageModelSheet: View {
                         apiKey: apiKeyForRequests
                     )
                     if Task.isCancelled { return }
-                    if !modelIdentifiers.isEmpty {
-                        showListedModels(modelIdentifiers, workingBaseURL: candidateBaseURL)
-                        return
-                    }
-                    // A web page at the bare host can answer with nothing; the
-                    // next address (".../v1") may be the real API.
-                    if firstBaseURLThatListedNoModels == nil {
-                        firstBaseURLThatListedNoModels = candidateBaseURL
-                    }
+                    listingAttempts.append(.listed(baseURL: candidateBaseURL, modelIdentifiers: modelIdentifiers))
+                    // A list with models is the answer; an empty one (a web
+                    // page at the bare host) leaves ".../v1" worth asking.
+                    if !modelIdentifiers.isEmpty { break }
                 } catch {
                     if Task.isCancelled { return }
-                    failedAttempts.append((baseURL: candidateBaseURL, error: error))
+                    listingAttempts.append(.failed(baseURL: candidateBaseURL, error: error))
                 }
             }
 
-            if let firstBaseURLThatListedNoModels {
-                showListedModels([], workingBaseURL: firstBaseURLThatListedNoModels)
-                return
-            }
-            progressText = nil
-            connectionProblemMessage = Self.mostUsefulConnectionProblemMessage(
-                for: failedAttempts,
+            switch AddLanguageModelListing.decision(
+                for: listingAttempts,
                 fallbackBaseURL: configurationToList.baseURL,
                 runsLocally: configurationToList.runsLocally
-            )
-        }
-    }
-
-    /// When "address" and "address/v1" both fail, a 404 only says that guess
-    /// was wrong; the other answer (a rejected key, no connection) says what to fix.
-    private static func mostUsefulConnectionProblemMessage(
-        for failedAttempts: [(baseURL: String, error: Error)],
-        fallbackBaseURL: String,
-        runsLocally: Bool
-    ) -> String {
-        let mostUsefulFailedAttempt = failedAttempts.first { failedAttempt in
-            if let providerError = failedAttempt.error as? LanguageModelProviderError,
-               case let .httpError(statusCode, _) = providerError,
-               statusCode == 404 {
-                return false
+            ) {
+            case let .showModels(modelIdentifiers, workingBaseURL):
+                showListedModels(modelIdentifiers, workingBaseURL: workingBaseURL)
+            case let .showProblem(message):
+                progressText = nil
+                connectionProblemMessage = message
             }
-            return true
-        } ?? failedAttempts.first
-        guard let mostUsefulFailedAttempt else {
-            return ModelConnectionProblem.message(
-                for: LanguageModelProviderError.missingConfiguration("invalid base URL"),
-                baseURL: fallbackBaseURL,
-                runsLocally: runsLocally
-            )
         }
-        return ModelConnectionProblem.message(
-            for: mostUsefulFailedAttempt.error,
-            baseURL: mostUsefulFailedAttempt.baseURL,
-            runsLocally: runsLocally
-        )
     }
 
     private func showListedModels(_ modelIdentifiers: [String], workingBaseURL: String) {
@@ -472,7 +438,7 @@ struct AddLanguageModelSheet: View {
     private func saveDraft() -> Bool {
         guard !userCancellation.hasUserCancelled else { return false }
         do {
-            try store.upsert(draft.configuration, apiKey: draft.modelNeedsNoKey ? "" : draft.keyInput)
+            try store.upsert(draft.configuration, apiKey: draft.keyToSave)
         } catch {
             keychainErrorMessage = error.localizedDescription
             return false
@@ -550,39 +516,9 @@ struct AddLanguageModelSheet: View {
         progressText != nil || capabilityCheckResultLine != nil
     }
 
-    /// What the sheet's own requests send: the key typed here, else the saved
-    /// one this model would use; none for a model that takes no key, as in
-    /// chats. Never logged or shown beyond its ending.
+    /// What the sheet's own requests send (`AddLanguageModelDraft.keyForRequests`).
     private var keyForRequests: String? {
-        guard !draft.modelNeedsNoKey else { return nil }
-        let trimmedKeyInput = draft.keyInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmedKeyInput.isEmpty {
-            return trimmedKeyInput
-        }
-        return serviceAccountStore.key(forLanguageModel: draft.configuration)
-    }
-}
-
-// MARK: - What the steps read from the draft
-
-fileprivate extension AddLanguageModelDraft {
-    /// The catalog provider being connected, or nil for a custom address.
-    var connectedCatalogPreset: LanguageModelProviderPreset? {
-        isCustomAddress ? nil : LanguageModelProviderCatalog.preset(withIdentifier: configuration.presetIdentifier)
-    }
-
-    /// A cloud provider's address is fixed; custom addresses and servers on
-    /// this Mac (which may run on another port) can be typed.
-    var showsAddressField: Bool {
-        connectedCatalogPreset?.category != .cloudAPI
-    }
-
-    /// Chats send no key when `requiresAPIKey` is false — an OpenAI-compatible
-    /// server on this Mac (Claude and Gemini formats always take one, even
-    /// there) — so the sheet then neither asks for one nor sends or saves one.
-    /// The same condition as `ServiceAccountKind.forLanguageModel` being nil.
-    var modelNeedsNoKey: Bool {
-        !configuration.requiresAPIKey
+        draft.keyForRequests(savedKey: serviceAccountStore.key(forLanguageModel: draft.configuration))
     }
 }
 
@@ -667,7 +603,7 @@ private struct AddLanguageModelChooseStep: View {
                 onChoose(searchResult)
             }
         case let .keyNotForLanguageModels(recognizedKey):
-            AddLanguageModelKeyNotice(text: Self.noticeText(forKeyNotForLanguageModels: recognizedKey))
+            AddLanguageModelKeyNotice(text: ServiceKeyNotice.text(forKeyNotForLanguageModels: recognizedKey))
         case let .choice(choice):
             choiceRow(choice)
         }
@@ -687,17 +623,6 @@ private struct AddLanguageModelChooseStep: View {
         guard case let .preset(preset) = choice,
               let accountProvider = ServiceAccountProvider.provider(forLanguageModelPresetIdentifier: preset.id) else { return false }
         return !serviceAccountStore.accounts(of: ServiceAccountKind(provider: accountProvider)).isEmpty
-    }
-
-    private static func noticeText(forKeyNotForLanguageModels recognizedKey: RecognizedServiceKey) -> String {
-        switch recognizedKey {
-        case .grokBuildAgentKey:
-            return "This is a Cursor / Grok Build key. It runs Grok Build's agents, not models — use an xAI API key for Grok."
-        case .service(.elevenLabs):
-            return "This is an ElevenLabs key — it's for speech and voices (Settings › Models › Speech-to-text or Voice)."
-        case let .service(provider):
-            return "This is a \(provider.displayName) key — it isn't for language models."
-        }
     }
 
     /// Return in the search field takes the first row that leads somewhere,
@@ -721,9 +646,6 @@ private struct AddLanguageModelConnectStepFields: View {
     @Binding var draft: AddLanguageModelDraft
     let onFieldEdited: () -> Void
 
-    /// Observed so the note about a typed key follows keys saved meanwhile.
-    @ObservedObject private var serviceAccountStore: ServiceAccountStore = .shared
-
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let setupHint = draft.connectedCatalogPreset?.setupHint {
@@ -737,71 +659,17 @@ private struct AddLanguageModelConnectStepFields: View {
                 AddLanguageModelLabeledField(label: "Address") {
                     AddLanguageModelAddressField(draft: $draft, onFieldEdited: onFieldEdited)
                 }
-                // The key sits right under the address, never behind another
-                // step; a model that takes no key isn't asked for one.
-                if !draft.modelNeedsNoKey {
-                    keyFieldForTypedAddress
-                    if draft.isCustomAddress {
-                        Text("Leave empty if the server needs none.")
-                            .font(DS.Typography.interface(size: 11))
-                            .foregroundColor(DS.Colors.textTertiary)
-                    }
+            }
+            // The key sits right under the address, never behind another step;
+            // a model that takes no key (a server on this Mac) isn't asked for one.
+            if draft.showsKeyField {
+                AddLanguageModelKeyField(draft: $draft, keyInput: $draft.keyInput)
+                if draft.showsOptionalKeyCaption {
+                    Text("Leave empty if the server needs none.")
+                        .font(DS.Typography.interface(size: 11))
+                        .foregroundColor(DS.Colors.textTertiary)
                 }
-            } else if let accountKind = keyPickerAccountKind {
-                accountKeyPicker(for: accountKind)
             }
-
-            typedKeyBehindSavedKeyNote
-        }
-    }
-
-    @ViewBuilder
-    private var keyFieldForTypedAddress: some View {
-        if let accountKind = keyPickerAccountKind {
-            accountKeyPicker(for: accountKind)
-        } else {
-            // Before the address has a host there's no service to file a key
-            // under; what's typed here moves into the key picker once it does.
-            AddLanguageModelLabeledField(label: "API key") {
-                SecureField("API key", text: $draft.keyInput)
-                    .textFieldStyle(.roundedBorder)
-            }
-        }
-    }
-
-    /// The accounts the key picker offers: the provider's, or the typed
-    /// address's service or host; none for a model that takes no key.
-    private var keyPickerAccountKind: ServiceAccountKind? {
-        if !draft.showsAddressField {
-            return ServiceAccountKind.forLanguageModel(draft.configuration)
-        }
-        if draft.modelNeedsNoKey {
-            return nil
-        }
-        return ServiceAccountKind.forBaseURL(draft.configuration.baseURL)
-    }
-
-    private func accountKeyPicker(for accountKind: ServiceAccountKind) -> some View {
-        AccountKeyPicker(
-            kind: accountKind,
-            // The account requests would use, so a model saved before accounts shows its own key.
-            chosenAccountIdentifier: serviceAccountStore.accountIdentifierShown(forLanguageModel: draft.configuration),
-            unsavedKeyInput: $draft.keyInput,
-            onChooseAccount: { chosenAccountIdentifier in draft.configuration.accountIdentifier = chosenAccountIdentifier }
-        )
-    }
-
-    /// When the service already has a saved key, the picker shows that one
-    /// and hides the typed or pasted key — which is the one that gets used.
-    @ViewBuilder
-    private var typedKeyBehindSavedKeyNote: some View {
-        let trimmedKeyInput = draft.keyInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmedKeyInput.isEmpty,
-           let accountKind = keyPickerAccountKind,
-           !serviceAccountStore.accounts(of: accountKind).isEmpty {
-            Text("Uses the key you entered (\(ServiceAccountResolver.keyEnding(trimmedKeyInput))).")
-                .font(DS.Typography.interface(size: 11))
-                .foregroundColor(DS.Colors.textTertiary)
         }
     }
 }
@@ -818,12 +686,21 @@ private struct AddLanguageModelPickModelStepFields: View {
     let onChangeConnection: () -> Void
     let onFieldEdited: () -> Void
 
+    /// Observed so the key field leaves once a key is saved for this model.
+    @ObservedObject private var serviceAccountStore: ServiceAccountStore = .shared
+
     private static let maximumModelListHeight: CGFloat = 260
     private static let modelCountThatShowsFilter = 8
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             connectionSummaryRow
+
+            // A format picked in Advanced may need a key Connect never asked
+            // for (a Claude-format proxy on this Mac); it can be given here.
+            if draft.showsKeyFieldOnPickModelStep(hasSavedKey: serviceAccountStore.key(forLanguageModel: draft.configuration) != nil) {
+                AddLanguageModelKeyField(draft: $draft, keyInput: keyEnteredOnThisStepBinding)
+            }
 
             if draft.detectedModelIdentifiers.count > Self.modelCountThatShowsFilter {
                 TextField("Filter models", text: $modelFilterText)
@@ -851,6 +728,17 @@ private struct AddLanguageModelPickModelStepFields: View {
             Button("Change", action: onChangeConnection)
                 .dsGhostButtonStyle(size: .small)
         }
+    }
+
+    /// Typing here keeps the field in view while the key resolves.
+    private var keyEnteredOnThisStepBinding: Binding<String> {
+        Binding(
+            get: { draft.keyInput },
+            set: { typedKey in
+                draft.enterKeyOnPickModelStep(typedKey)
+                onFieldEdited()
+            }
+        )
     }
 
     private var trimmedModelFilterText: String {
@@ -1040,19 +928,12 @@ private struct AddLanguageModelPickModelStepFields: View {
         )
     }
 
+    /// A picked format sticks: the address no longer re-guesses it.
     private var apiFormatBinding: Binding<LanguageModelProviderKind> {
         Binding(
             get: { draft.configuration.kind },
             set: { chosenKind in
-                guard chosenKind != draft.configuration.kind else { return }
-                draft.configuration.kind = chosenKind
-                draft.configuration.coordinateConvention = chosenKind.defaultCoordinateConvention
-                // Claude and Gemini call tools and see images, and the check
-                // never runs for them, so a text-only guess would stick.
-                if !draft.hasUserSetCapabilities && chosenKind != .openAICompatible {
-                    draft.configuration.supportsToolCalling = chosenKind.defaultSupportsToolCalling
-                    draft.configuration.supportsVision = true
-                }
+                draft.chooseAPIFormat(chosenKind)
                 onFieldEdited()
             }
         )
@@ -1083,6 +964,62 @@ private struct AddLanguageModelAddressField: View {
                 onFieldEdited()
             }
         )
+    }
+}
+
+/// The key for the model's service or host, on Connect and (when a picked
+/// format needs one) on Pick a model: a plain field until the address has a
+/// host, then the account picker. A line under it says what a typed key is.
+private struct AddLanguageModelKeyField: View {
+    @Binding var draft: AddLanguageModelDraft
+    /// Where the typed key goes; the model step's also keeps the field in view.
+    let keyInput: Binding<String>
+
+    /// Observed so the note about a typed key follows keys saved meanwhile.
+    @ObservedObject private var serviceAccountStore: ServiceAccountStore = .shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let accountKind = draft.keyAccountKind {
+                AccountKeyPicker(
+                    kind: accountKind,
+                    // The account requests would use, so a model saved before accounts shows its own key.
+                    chosenAccountIdentifier: serviceAccountStore.accountIdentifierShown(forLanguageModel: draft.configuration),
+                    isKeyOptional: draft.isKeyOptional,
+                    unsavedKeyInput: keyInput,
+                    onChooseAccount: { chosenAccountIdentifier in draft.configuration.accountIdentifier = chosenAccountIdentifier }
+                )
+            } else {
+                // Before the address has a host there's no service to file a key
+                // under; what's typed here moves into the key picker once it does.
+                AddLanguageModelLabeledField(label: "API key") {
+                    SecureField("API key", text: keyInput)
+                        .textFieldStyle(.roundedBorder)
+                }
+            }
+
+            if let typedKeyNotice = draft.typedKeyNotice {
+                Text(typedKeyNotice)
+                    .font(DS.Typography.interface(size: 11))
+                    .foregroundColor(DS.Colors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            typedKeyBehindSavedKeyNote
+        }
+    }
+
+    /// When the service already has a saved key, the picker shows that one
+    /// and hides the typed or pasted key — which is the one that gets used.
+    @ViewBuilder
+    private var typedKeyBehindSavedKeyNote: some View {
+        let trimmedKeyInput = draft.keyInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedKeyInput.isEmpty,
+           let accountKind = draft.keyAccountKind,
+           !serviceAccountStore.accounts(of: accountKind).isEmpty {
+            Text("Uses the key you entered (\(ServiceAccountResolver.keyEnding(trimmedKeyInput))).")
+                .font(DS.Typography.interface(size: 11))
+                .foregroundColor(DS.Colors.textTertiary)
+        }
     }
 }
 

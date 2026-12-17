@@ -3,7 +3,9 @@
 //  elfhubTests
 //
 //  The "Add a model" sheet's state: what each step starts with, how a typed
-//  address becomes a configuration, and when the user may continue or save.
+//  address becomes a configuration, when the user may continue or save,
+//  which key field shows and which key is sent, and what Continue's model
+//  lists add up to.
 //
 
 import Foundation
@@ -199,5 +201,201 @@ struct AddLanguageModelDraftTests {
         draft.addressInput = "https://b.example.com/v1"
         draft.applyAddressInput()
         #expect(draft.configuration.displayName == "b.example.com")
+    }
+
+    // MARK: - A chosen API format sticks
+
+    private func savedClaudeFormatProxy() -> ProviderConfiguration {
+        ProviderConfiguration(
+            kind: .anthropic, displayName: "Work proxy", baseURL: "https://claude-proxy.corp.com",
+            model: "claude-opus-5-5", supportsVision: true, coordinateConvention: .imagePixels, supportsToolCalling: true)
+    }
+
+    @Test func aSavedClaudeFormatProxyKeepsItsFormatWhenItsAddressIsReadAgain() {
+        var draft = AddLanguageModelDraft.editing(savedClaudeFormatProxy())
+        #expect(draft.hasUserChosenAPIFormat)
+        // Pencil → Change → Continue, to rotate the key.
+        draft.step = .connect
+        draft.applyAddressInput()
+        #expect(draft.configuration.kind == .anthropic)
+        #expect(draft.configuration.supportsVision && draft.configuration.supportsToolCalling)
+        #expect(draft.configuration.baseURL == "https://claude-proxy.corp.com")
+
+        draft.addressInput = "https://claude-proxy.corp.com/v1/messages"
+        draft.applyAddressInput()
+        #expect(draft.configuration.kind == .anthropic)
+        #expect(draft.configuration.baseURL == "https://claude-proxy.corp.com", "read in the chosen format: no /v1/messages")
+    }
+
+    @Test func aHandPickedFormatSurvivesAnAddressEdit() {
+        var draft = AddLanguageModelDraft.addingCustomAddress(typedAddress: "http://localhost:4000")
+        #expect(draft.configuration.kind == .openAICompatible && !draft.hasUserChosenAPIFormat)
+        draft.applyDetectedModels([], workingBaseURL: "http://localhost:4000/v1")
+        draft.chooseAPIFormat(.anthropic)
+        #expect(draft.hasUserChosenAPIFormat)
+        #expect(draft.configuration.kind == .anthropic)
+        #expect(draft.configuration.baseURL == "http://localhost:4000", "Claude's base has no /v1")
+        #expect(draft.configuration.supportsVision && draft.configuration.supportsToolCalling)
+
+        draft.addressInput = "http://localhost:4001"
+        draft.applyAddressInput()
+        #expect(draft.configuration.kind == .anthropic)
+        #expect(draft.configuration.baseURL == "http://localhost:4001")
+        #expect(draft.configuration.supportsVision, "a chosen format's capabilities aren't reset by the address")
+    }
+
+    @Test func aGuessedFormatStillFollowsTheAddressUntilOneIsPicked() {
+        var draft = AddLanguageModelDraft.addingCustomAddress(typedAddress: "https://gw.example.com/v1")
+        draft.addressInput = "https://api.anthropic.com"
+        draft.applyAddressInput()
+        #expect(draft.configuration.kind == .anthropic)
+        draft.chooseAPIFormat(.openAICompatible)
+        draft.addressInput = "https://api.anthropic.com/v1"
+        draft.applyAddressInput()
+        #expect(draft.configuration.kind == .openAICompatible, "picked, so no longer guessed from the host")
+    }
+
+    // MARK: - Which key field shows, and which key is sent
+
+    @Test func aClaudeFormatProxyOnThisMacCanBeGivenItsKeyOnTheModelStep() {
+        var draft = AddLanguageModelDraft.addingCustomAddress(typedAddress: "http://localhost:4000")
+        #expect(!draft.showsKeyField, "an OpenAI-compatible server on this Mac takes no key")
+        #expect(!draft.showsKeyFieldOnPickModelStep(hasSavedKey: false))
+        draft.skipToTypingModelIdentifier()
+        draft.chooseAPIFormat(.anthropic)
+
+        #expect(draft.showsKeyField)
+        #expect(draft.showsKeyFieldOnPickModelStep(hasSavedKey: false))
+        #expect(!draft.showsKeyFieldOnPickModelStep(hasSavedKey: true), "a saved key resolves, so no field")
+        draft.enterKeyOnPickModelStep("sk-ant-proxy-key-0123456789")
+        #expect(draft.showsKeyFieldOnPickModelStep(hasSavedKey: false), "the field stays while the user types")
+        #expect(draft.keyToSave == "sk-ant-proxy-key-0123456789")
+        #expect(draft.keyForRequests(savedKey: nil) == "sk-ant-proxy-key-0123456789")
+        #expect(draft.keyAccountKind == ServiceAccountKind(provider: .customEndpoint, customHost: "localhost"))
+
+        // Back on Connect and Continue again: the format and the key field stay.
+        draft.step = .connect
+        draft.applyAddressInput()
+        #expect(draft.configuration.kind == .anthropic && draft.showsKeyField)
+    }
+
+    @Test func aKeyTypedOnConnectDoesNotRepeatOnTheModelStep() {
+        var draft = AddLanguageModelDraft.adding(preset("openrouter"), prefilledKey: "sk-or-v1-abcdefghijklmnopqrstuvwx")
+        draft.applyDetectedModels(["x-ai/grok-4.7"], workingBaseURL: draft.configuration.baseURL)
+        #expect(!draft.showsKeyFieldOnPickModelStep(hasSavedKey: false))
+
+        var keylessDraft = AddLanguageModelDraft.adding(preset("openrouter"))
+        keylessDraft.skipToTypingModelIdentifier()
+        #expect(keylessDraft.showsKeyFieldOnPickModelStep(hasSavedKey: false), "a model that needs a key can get one")
+    }
+
+    @Test func aServerOnThisMacIsSentNoKeyAndOneOnTheNetworkMayTakeOne() {
+        let onThisMac = AddLanguageModelDraft.addingCustomAddress(typedAddress: "localhost:1234/v1", prefilledKey: "typed")
+        #expect(!onThisMac.showsKeyField)
+        #expect(onThisMac.keyForRequests(savedKey: "saved") == nil)
+        #expect(onThisMac.keyToSave == "")
+
+        var onTheNetwork = AddLanguageModelDraft.addingCustomAddress(typedAddress: "192.168.1.20:1234/v1")
+        #expect(onTheNetwork.showsKeyField && onTheNetwork.isKeyOptional && onTheNetwork.showsOptionalKeyCaption)
+        #expect(onTheNetwork.keyForRequests(savedKey: "saved-lan-key") == "saved-lan-key")
+        onTheNetwork.keyInput = " typed-lan-key "
+        #expect(onTheNetwork.keyForRequests(savedKey: "saved-lan-key") == "typed-lan-key")
+        #expect(!onTheNetwork.showsKeyFieldOnPickModelStep(hasSavedKey: false), "optional, so never needed there")
+
+        let inTheCloud = AddLanguageModelDraft.addingCustomAddress(typedAddress: "https://gw.example.com/v1")
+        #expect(inTheCloud.showsKeyField && !inTheCloud.isKeyOptional)
+        #expect(!inTheCloud.showsOptionalKeyCaption, "a key it needs is never called optional")
+    }
+
+    @Test func theKeyFieldSaysWhatATypedKeyIs() {
+        var draft = AddLanguageModelDraft.addingCustomAddress(typedAddress: "https://api.x.ai/v1")
+        draft.keyInput = "crsr_abcdefghijklmnopqrstuvwxyz0123"
+        #expect(draft.typedKeyNotice?.contains("Grok Build") == true)
+        #expect(draft.typedKeyNotice?.contains("crsr_") == false, "the key is never shown")
+        draft.keyInput = "sk-or-v1-abcdefghijklmnopqrstuvwx"
+        #expect(draft.typedKeyNotice == "This looks like an OpenRouter key.")
+        draft.keyInput = "xai-abcdefghijklmnopqrstuvwxyz0123"
+        #expect(draft.typedKeyNotice == nil)
+    }
+
+    // MARK: - A cloud provider moved to another address
+
+    @Test func aCloudProviderThroughAProxyShowsAndEditsItsAddress() {
+        var proxiedOpenRouter = preset("openrouter").makeConfiguration()
+        proxiedOpenRouter.baseURL = "https://llm-proxy.corp.com/openrouter/v1"
+        proxiedOpenRouter.model = "x-ai/grok-4.7"
+        var draft = AddLanguageModelDraft.editing(proxiedOpenRouter)
+        #expect(draft.showsAddressField)
+        draft.addressInput = "https://llm-proxy2.corp.com/openrouter/v1"
+        draft.applyAddressInput()
+        #expect(draft.configuration.baseURL == "https://llm-proxy2.corp.com/openrouter/v1")
+        #expect(draft.configuration.presetIdentifier == "openrouter")
+        #expect(draft.listingBaseURLCandidates == ["https://llm-proxy2.corp.com/openrouter/v1"])
+
+        #expect(!AddLanguageModelDraft.editing(preset("openrouter").makeConfiguration()).showsAddressField)
+        #expect(!AddLanguageModelDraft.adding(preset("openrouter")).showsAddressField)
+        #expect(AddLanguageModelDraft.adding(preset("ollama")).showsAddressField)
+    }
+
+    // MARK: - An inconclusive check
+
+    @Test func anInconclusiveCapabilityKeepsItsValue() {
+        var draft = AddLanguageModelDraft.editing(existingGatewayConfiguration())
+        draft.configuration.model = "grok-4.7"
+        draft.applyCapabilityCheckResult(ModelCapabilityCheckResult(usesTools: nil, seesImages: false))
+        #expect(draft.configuration.supportsToolCalling, "cut off before it answered: kept")
+        #expect(!draft.configuration.supportsVision)
+    }
+
+    // MARK: - What Continue's model lists add up to
+
+    private func httpFailure(_ statusCode: Int, body: String = "") -> Error {
+        LanguageModelProviderError.httpError(statusCode: statusCode, body: body)
+    }
+
+    @Test func theFirstListWithModelsWins() {
+        let decision = AddLanguageModelListing.decision(
+            for: [.failed(baseURL: "https://api.x.ai", error: httpFailure(404)),
+                  .listed(baseURL: "https://api.x.ai/v1", modelIdentifiers: ["grok-4.7"])],
+            fallbackBaseURL: "https://api.x.ai", runsLocally: false)
+        #expect(decision == .showModels(modelIdentifiers: ["grok-4.7"], workingBaseURL: "https://api.x.ai/v1"))
+    }
+
+    @Test func aRejectedKeyBeatsAPageThatListedNothing() {
+        let decision = AddLanguageModelListing.decision(
+            for: [.listed(baseURL: "https://gw.example.com", modelIdentifiers: []),
+                  .failed(baseURL: "https://gw.example.com/v1", error: httpFailure(401, body: "{\"error\":{\"message\":\"Invalid key\"}}"))],
+            fallbackBaseURL: "https://gw.example.com", runsLocally: false)
+        #expect(decision == .showProblem(message: "The key was rejected (HTTP 401): Invalid key"))
+    }
+
+    @Test func amongEmptyAnswersV1IsPreferred() {
+        let decision = AddLanguageModelListing.decision(
+            for: [.listed(baseURL: "https://gw.example.com", modelIdentifiers: []),
+                  .listed(baseURL: "https://gw.example.com/v1", modelIdentifiers: [])],
+            fallbackBaseURL: "https://gw.example.com", runsLocally: false)
+        #expect(decision == .showModels(modelIdentifiers: [], workingBaseURL: "https://gw.example.com/v1"))
+
+        let onlyBareHostAnswered = AddLanguageModelListing.decision(
+            for: [.listed(baseURL: "https://gw.example.com", modelIdentifiers: []),
+                  .failed(baseURL: "https://gw.example.com/v1", error: URLError(.timedOut))],
+            fallbackBaseURL: "https://gw.example.com", runsLocally: false)
+        #expect(onlyBareHostAnswered == .showModels(modelIdentifiers: [], workingBaseURL: "https://gw.example.com"))
+    }
+
+    @Test func withOnlyFailuresA404IsToldLast() {
+        let decision = AddLanguageModelListing.decision(
+            for: [.failed(baseURL: "http://localhost:1234", error: httpFailure(404)),
+                  .failed(baseURL: "http://localhost:1234/v1", error: URLError(.cannotConnectToHost))],
+            fallbackBaseURL: "http://localhost:1234", runsLocally: true)
+        #expect(decision == .showProblem(message: "Couldn't reach the server at localhost:1234. Is it running?"))
+
+        let onlyNotFound = AddLanguageModelListing.decision(
+            for: [.failed(baseURL: "https://gw.example.com", error: httpFailure(404, body: "<html></html>"))],
+            fallbackBaseURL: "https://gw.example.com", runsLocally: false)
+        #expect(onlyNotFound == .showProblem(message: "Nothing answered at this address (HTTP 404). Check it — most end in /v1."))
+
+        let nothingTried = AddLanguageModelListing.decision(for: [], fallbackBaseURL: "", runsLocally: false)
+        #expect(nothingTried == .showProblem(message: "That address isn't valid. It should look like https://api.example.com/v1."))
     }
 }

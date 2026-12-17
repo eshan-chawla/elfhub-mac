@@ -6,15 +6,73 @@
 //  requests to the service they chose find out what the model really does:
 //  answer, call a tool, and see an image. "Uses tools" and "sees your
 //  screen" are then set from the result instead of guessed — a text-only
-//  model that is sent a screenshot with every message rejects it.
+//  model that is sent a screenshot with every message rejects it. A probe
+//  cut off at its token budget (a reasoning model that thought too long)
+//  proves nothing either way, so it leaves that capability as it was.
 //
 
 import AppKit
 import Foundation
 
+/// What the check found; nil for a capability whose probe was cut off at its
+/// token budget before it answered (inconclusive: the draft keeps its value).
 struct ModelCapabilityCheckResult: Equatable {
-    var usesTools: Bool
-    var seesImages: Bool
+    var usesTools: Bool?
+    var seesImages: Bool?
+}
+
+/// The colour of the image probe's square, picked anew for each check so a
+/// model that can't see can't pass by guessing the usual answer.
+enum ModelCapabilityProbeColour: String, CaseIterable {
+    case red
+    case green
+    case blue
+    case yellow
+    case orange
+    case purple
+
+    /// The word the model must answer with.
+    var name: String { rawValue }
+
+    static func random() -> ModelCapabilityProbeColour {
+        allCases.randomElement() ?? .red
+    }
+
+    private var deviceRGBComponents: (red: CGFloat, green: CGFloat, blue: CGFloat) {
+        switch self {
+        case .red: return (1, 0, 0)
+        case .green: return (0, 0.8, 0)
+        case .blue: return (0, 0, 1)
+        case .yellow: return (1, 1, 0)
+        case .orange: return (1, 0.55, 0)
+        case .purple: return (0.5, 0, 0.5)
+        }
+    }
+
+    /// A 64×64 square of this colour.
+    var squarePNGData: Data {
+        let sideInPixels = 64
+        guard let bitmap = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: sideInPixels,
+            pixelsHigh: sideInPixels,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        ) else { return Data() }
+        let components = deviceRGBComponents
+        let squareColour = NSColor(deviceRed: components.red, green: components.green, blue: components.blue, alpha: 1)
+        for pixelRow in 0..<sideInPixels {
+            for pixelColumn in 0..<sideInPixels {
+                bitmap.setColor(squareColour, atX: pixelColumn, y: pixelRow)
+            }
+        }
+        return bitmap.representation(using: .png, properties: [:]) ?? Data()
+    }
 }
 
 enum ModelCapabilityCheckStage: Equatable {
@@ -26,10 +84,14 @@ enum ModelCapabilityCheckStage: Equatable {
 struct ModelCapabilityChecker {
     static let probeToolName = "report_ready"
 
-    /// Small on purpose: the probes ask for one word or one tool call.
-    private static let probeMaxOutputTokens = 512
+    /// The probes ask for one word or one tool call, but reasoning models
+    /// (Grok 4, gpt-oss, Qwen3, R1) count their thinking toward this budget,
+    /// so it leaves room for that.
+    static let probeMaxOutputTokens = 4096
 
     let makeProvider: (ProviderConfiguration) throws -> LanguageModelProvider
+    /// Picks the image probe's colour; tests pass a fixed one.
+    var chooseProbeColour: () -> ModelCapabilityProbeColour = { ModelCapabilityProbeColour.random() }
 
     static func live(apiKey: String?) -> ModelCapabilityChecker {
         ModelCapabilityChecker(makeProvider: { configuration in
@@ -72,10 +134,18 @@ struct ModelCapabilityChecker {
         return ModelCapabilityCheckResult(usesTools: usesTools, seesImages: seesImages)
     }
 
-    /// Whole word "red", so "bored" doesn't count.
-    static func seesImage(inReply reply: String) -> Bool {
+    /// The square's colour as a whole word ("red", not "bored"); any other
+    /// colour's name doesn't count.
+    static func seesImage(inReply reply: String, probeColour: ModelCapabilityProbeColour) -> Bool {
         let words = reply.lowercased().components(separatedBy: CharacterSet.letters.inverted)
-        return words.contains("red")
+        return words.contains(probeColour.name)
+    }
+
+    /// A probe that didn't pass proves "no" only when the model finished; one
+    /// cut off at the token limit may not have reached its answer yet.
+    private static func probeOutcome(passed: Bool, response: LanguageModelResponse) -> Bool? {
+        if passed { return true }
+        return response.stopReason == .outputTokenLimit ? nil : false
     }
 
     // MARK: - Probes
@@ -89,7 +159,7 @@ struct ModelCapabilityChecker {
         try Task.checkCancellation()
     }
 
-    private func probeToolCalling(_ configuration: ProviderConfiguration) async throws -> Bool {
+    private func probeToolCalling(_ configuration: ProviderConfiguration) async throws -> Bool? {
         // Providers that read the flag need it set to offer tools, and it
         // matches what will be saved; the OpenAI-compatible provider sends
         // tools whenever the request has them.
@@ -115,56 +185,36 @@ struct ModelCapabilityChecker {
                 ),
                 onStreamEvent: { _ in }
             )
-            return response.toolCalls.contains { $0.toolName == Self.probeToolName }
+            let calledTheTool = response.toolCalls.contains { $0.toolName == Self.probeToolName }
+            return Self.probeOutcome(passed: calledTheTool, response: response)
         } catch {
             try Self.rethrowIfCancelled(error)
             return false
         }
     }
 
-    private func probeImageSight(_ configuration: ProviderConfiguration) async throws -> Bool {
+    private func probeImageSight(_ configuration: ProviderConfiguration) async throws -> Bool? {
         // The provider attaches images only when the configuration says it
         // sees them.
         var imageConfiguration = configuration
         imageConfiguration.supportsVision = true
+        let probeColour = chooseProbeColour()
         do {
             let provider = try makeProvider(imageConfiguration)
             let response = try await provider.streamResponse(
                 LanguageModelRequest(
                     systemPrompt: "Answer in one word.",
                     userText: "What colour is this square? Answer with one word.",
-                    images: [LanguageModelImage(data: Self.redSquarePNGData, label: "test image")],
+                    images: [LanguageModelImage(data: probeColour.squarePNGData, label: "test image")],
                     maxOutputTokens: Self.probeMaxOutputTokens
                 ),
                 onStreamEvent: { _ in }
             )
-            return Self.seesImage(inReply: response.text)
+            let namedTheColour = Self.seesImage(inReply: response.text, probeColour: probeColour)
+            return Self.probeOutcome(passed: namedTheColour, response: response)
         } catch {
             try Self.rethrowIfCancelled(error)
             return false
         }
     }
-
-    /// A 64×64 solid red square, built once.
-    private static let redSquarePNGData: Data = {
-        let sideInPixels = 64
-        guard let bitmap = NSBitmapImageRep(
-            bitmapDataPlanes: nil,
-            pixelsWide: sideInPixels,
-            pixelsHigh: sideInPixels,
-            bitsPerSample: 8,
-            samplesPerPixel: 4,
-            hasAlpha: true,
-            isPlanar: false,
-            colorSpaceName: .deviceRGB,
-            bytesPerRow: 0,
-            bitsPerPixel: 0
-        ) else { return Data() }
-        for pixelRow in 0..<sideInPixels {
-            for pixelColumn in 0..<sideInPixels {
-                bitmap.setColor(NSColor(deviceRed: 1, green: 0, blue: 0, alpha: 1), atX: pixelColumn, y: pixelRow)
-            }
-        }
-        return bitmap.representation(using: .png, properties: [:]) ?? Data()
-    }()
 }

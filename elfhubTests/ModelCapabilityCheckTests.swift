@@ -18,14 +18,29 @@ struct ModelCapabilityCheckTests {
         var receivedConfigurations: [ProviderConfiguration] = []
     }
 
+    /// The square is red unless a test asks for another colour, so the
+    /// scripted "Red." answers are right.
     private func makeChecker(
         provider: ScriptedLanguageModelProvider,
-        recorder: ConfigurationRecorder = ConfigurationRecorder()
+        recorder: ConfigurationRecorder = ConfigurationRecorder(),
+        probeColour: ModelCapabilityProbeColour = .red
     ) -> ModelCapabilityChecker {
-        ModelCapabilityChecker(makeProvider: { configuration in
-            recorder.receivedConfigurations.append(configuration)
-            return provider
-        })
+        ModelCapabilityChecker(
+            makeProvider: { configuration in
+                recorder.receivedConfigurations.append(configuration)
+                return provider
+            },
+            chooseProbeColour: { probeColour }
+        )
+    }
+
+    /// A reply cut off at the output-token limit, as a reasoning model's is
+    /// when its thinking used the whole budget.
+    private func cutOffReply(_ replyText: String = "") -> LanguageModelResponse {
+        LanguageModelResponse(
+            text: replyText, toolCalls: [], assistantContent: replyText.isEmpty ? [] : [.text(replyText)],
+            duration: 0, stopReason: .outputTokenLimit
+        )
     }
 
     private var readyToolCall: LanguageModelToolCall {
@@ -89,11 +104,59 @@ struct ModelCapabilityCheckTests {
     }
 
     @Test func readsTheImageAnswer() {
-        #expect(ModelCapabilityChecker.seesImage(inReply: "Red"))
-        #expect(ModelCapabilityChecker.seesImage(inReply: "It is red."))
-        #expect(!ModelCapabilityChecker.seesImage(inReply: "I cannot view images"))
-        #expect(!ModelCapabilityChecker.seesImage(inReply: "blue"))
-        #expect(!ModelCapabilityChecker.seesImage(inReply: "bored"))
+        #expect(ModelCapabilityChecker.seesImage(inReply: "Red", probeColour: .red))
+        #expect(ModelCapabilityChecker.seesImage(inReply: "It is red.", probeColour: .red))
+        #expect(!ModelCapabilityChecker.seesImage(inReply: "I cannot view images", probeColour: .red))
+        #expect(!ModelCapabilityChecker.seesImage(inReply: "blue", probeColour: .red))
+        #expect(!ModelCapabilityChecker.seesImage(inReply: "bored", probeColour: .red))
+    }
+
+    @Test func theSquaresColourIsPickedPerCheckAndOnlyItsNameCounts() async throws {
+        #expect(Set(ModelCapabilityProbeColour.allCases.map(\.name)).count >= 6, "hard to guess")
+        #expect(ModelCapabilityChecker.seesImage(inReply: "Purple.", probeColour: .purple))
+        #expect(!ModelCapabilityChecker.seesImage(inReply: "Red.", probeColour: .purple), "the usual guess isn't enough")
+
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.reply("ok"),
+            ScriptedLanguageModelProvider.toolCalls([readyToolCall]),
+            ScriptedLanguageModelProvider.reply("Red."),
+        ])
+        let result = try await makeChecker(provider: provider, probeColour: .green)
+            .check(LanguageModelProviderCatalog.customOpenAICompatibleConfiguration(), onStage: { _ in })
+        #expect(result.seesImages == false, "a guessed red isn't seeing a green square")
+        #expect(ModelCapabilityProbeColour.green.squarePNGData != ModelCapabilityProbeColour.red.squarePNGData)
+    }
+
+    @Test func probesHaveRoomForAReasoningModelsThinking() async throws {
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.reply("ok"),
+            ScriptedLanguageModelProvider.toolCalls([readyToolCall]),
+            ScriptedLanguageModelProvider.reply("red"),
+        ])
+        _ = try await makeChecker(provider: provider).check(
+            LanguageModelProviderCatalog.customOpenAICompatibleConfiguration(), onStage: { _ in })
+        #expect(provider.receivedRequests.allSatisfy { $0.maxOutputTokens == 4096 })
+    }
+
+    @Test func aProbeCutOffAtTheTokenLimitIsInconclusive() async throws {
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.reply("ok"),
+            cutOffReply(),
+            cutOffReply("Let me think about the colour of"),
+        ])
+        let result = try await makeChecker(provider: provider)
+            .check(LanguageModelProviderCatalog.customOpenAICompatibleConfiguration(), onStage: { _ in })
+        #expect(result == ModelCapabilityCheckResult(usesTools: nil, seesImages: nil))
+
+        let answeredProvider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.reply("ok"),
+            ScriptedLanguageModelProvider.toolCalls([readyToolCall]),
+            cutOffReply("Red"),
+        ])
+        let answeredResult = try await makeChecker(provider: answeredProvider)
+            .check(LanguageModelProviderCatalog.customOpenAICompatibleConfiguration(), onStage: { _ in })
+        #expect(answeredResult == ModelCapabilityCheckResult(usesTools: true, seesImages: true),
+                "an answer that arrived before the limit still counts")
     }
 
     @Test func stagesAreReportedInOrder() async throws {
