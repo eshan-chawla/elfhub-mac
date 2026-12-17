@@ -37,9 +37,10 @@ that holds what a password, one-time-code or card field holds (or a field the pa
 every such field is read, however many, and a masked box the page edits as text by the text it holds, not the bullets it shows
 (bullets alone aren't kept as a value).
 When those fields can't be read, the code isn't run, or what it answered is dropped. A list's reason is only ever one of the
-extension's own sentences. Once a request's time runs out, elfhub is told it failed and nothing more happens for it: a tab, the
-page_map.js injection or a password read that answers late neither loads the whole page (for a page command or an outline)
-nor runs the code ("the request timed out"). This needs the `userScripts` permission and, from Chrome 138, the extension's
+extension's own sentences. Once a request's time runs out, elfhub is told it failed, and a tab, the page_map.js injection or a
+password read that answers late neither loads the whole page (for a page command or an outline) nor runs the code ("the request
+timed out"). A `scrollIntoView` isn't checked against its time, so one that answers late can still scroll the element into view
+in the front tab. This needs the `userScripts` permission and, from Chrome 138, the extension's
 "Allow User Scripts" switch on its details page (before 138, Developer mode); the chrome kit's `allow-user-scripts` command
 turns it on.
 
