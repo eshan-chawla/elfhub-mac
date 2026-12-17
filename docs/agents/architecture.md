@@ -483,8 +483,11 @@
   `ElfScheduleDraft.validated()` refuses an empty name or words, a once in the past, a watched page with no http(s) site name (or a
   private address, or the web off) and a file outside a shared folder (`ElfScheduleWatchTargets.fileTarget`), and an Elf already at 50
   schedules; the schedule belongs to the Elf whose card it is and is saved with `ElfScheduleRunner.add` (so the first one asks for
-  notifications, as before). Its `allowedAddressHosts` are the hosts of the http(s) addresses typed in the form
-  (`ElfScheduleTypedAddresses`, normalised as `comparableHost` does), and a watch starts with no offline-retry state.
+  notifications, as before). Each kind saves only the fields it shows (a watch has its own optional "What to do when it changes"), a
+  key, password or card, health or insurance number in the name or words is refused (the edit sheet too), a once starts at the next
+  whole hour, and the web switch is read from the Elf when Add is pressed. Its `allowedAddressHosts` are the hosts of the http(s)
+  addresses typed in the fields shown (`ElfScheduleTypedAddresses`, normalised as `comparableHost` does), and a watch starts with no
+  offline-retry state. The form words each watch problem for the person, not as the model's text.
   The `schedule` tool (`ScheduleTool`, `ElfScheduleTool.swift`; group `.schedules`) is for the Elf the user is talking to only: it reaches
   foreground turns (main and side) through `CompanionTurnPipeline`'s `foregroundOnlyToolsProvider`, never `outsideTools(for:)`, which
   workers
@@ -517,8 +520,9 @@
   an older file's `createdFromUserWords` is ignored and dropped at its next save, and its schedule unlocks nothing), and a scheduled run's
   `ElfToolContext` (`ElfTaskScheduler`, `addressHostsTheUserGave`, read from the schedule's file when the run starts) lets `fetch_page`
   open addresses from the instruction only on them; search results and links on pages it opened work as for any task, and no other run
-  changes. The edit sheet keeps the hosts and adds those of http(s) addresses typed there, so a typed address opens
-  its site. An Elf has at most 50 schedules
+  changes. The edit sheet keeps the hosts and adds those of http(s) addresses the user newly typed there (hosts in the text
+  it opened with are not counted, so editing only the time unlocks nothing), so a typed address opens its site.
+  An Elf has at most 50 schedules
   (`ElfScheduleRunner.maximumSchedulesPerElf`; "this Elf already has 50 schedules. …"). Each create, pause, resume and delete sends a
   code-written notice to the status pill (`CompanionEventBus` `.hintRequested`, `ElfScheduleChangeNotice`: "Scheduled: <title>, <timing>"
   (a one-time one's day and time; resume says "Scheduled:" too), "Paused: <title>", "Deleted: <title>", the title on one line, cut with

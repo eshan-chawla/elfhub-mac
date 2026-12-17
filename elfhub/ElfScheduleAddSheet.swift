@@ -20,7 +20,7 @@ struct ElfScheduleAddSheet: View {
     @State private var draft: ElfScheduleDraft
     @State private var errorMessage: String?
 
-    init(elfIdentifier: String, elfName: String, elfHome: ElfHome, isWebOn: Bool, elfScheduleRunner: ElfScheduleRunner) {
+    init(elfIdentifier: String, elfName: String, elfHome: ElfHome, elfScheduleRunner: ElfScheduleRunner) {
         self.elfIdentifier = elfIdentifier
         self.elfName = elfName
         self.elfHome = elfHome
@@ -29,11 +29,16 @@ struct ElfScheduleAddSheet: View {
         _draft = State(initialValue: ElfScheduleDraft(
             elfIdentifier: elfIdentifier,
             existingScheduleCount: ownScheduleCount,
-            isWebOn: isWebOn,
+            isWebOn: Self.isWebOn(of: elfHome, elfIdentifier: elfIdentifier),
             fileTargetResolver: { typedPath in
                 ElfScheduleWatchTargets.fileTarget(forPath: typedPath, grants: elfHome.readFolderGrants(), elfHome: elfHome)
             }
         ))
+    }
+
+    /// Read from the Elf's own settings each time, as the schedule tool does, so a change made since the sheet opened counts.
+    private static func isWebOn(of elfHome: ElfHome, elfIdentifier: String) -> Bool {
+        elfHome.readConfiguration().capabilities.isWebEnabled(isMainElf: elfIdentifier == ElfManager.mainElfIdentifier)
     }
 
     private var weekdayNames: [String] {
@@ -78,6 +83,12 @@ struct ElfScheduleAddSheet: View {
             }
             if draft.kind == .watch {
                 watchFields
+                VStack(alignment: .leading, spacing: 6) {
+                    LayerFieldLabel(text: "What to do when it changes (optional)")
+                    TextField("What to do when it changes", text: $draft.watchInstruction, axis: .vertical)
+                        .lineLimit(2...5)
+                        .textFieldStyle(.roundedBorder)
+                }
             } else {
                 VStack(alignment: .leading, spacing: 6) {
                     LayerFieldLabel(text: draft.kind == .reminder ? "Reminder" : "What to do")
@@ -185,6 +196,7 @@ struct ElfScheduleAddSheet: View {
         // The moment and the Elf's schedule count are read when Add is pressed, not when the sheet opened.
         var draftToValidate = draft
         draftToValidate.now = Date()
+        draftToValidate.isWebOn = Self.isWebOn(of: elfHome, elfIdentifier: elfIdentifier)
         draftToValidate.existingScheduleCount = elfScheduleRunner.schedules.filter { $0.elfIdentifier == elfIdentifier }.count
         switch draftToValidate.validated() {
         case .failure(let problem):

@@ -163,6 +163,8 @@ nonisolated struct ElfScheduleEditDraft: Equatable {
     /// Only a watch has this; editing it never changes what is watched.
     let isWatch: Bool
     var notifiesOnlyWhenChanged: Bool
+    /// The words the sheet opened with. Addresses already in them are not the user's typing, so they unlock nothing.
+    private let textTheSheetOpenedWith: String
 
     init(schedule: ElfSchedule) {
         title = schedule.title
@@ -179,6 +181,7 @@ nonisolated struct ElfScheduleEditDraft: Equatable {
         } else {
             text = schedule.instruction
         }
+        textTheSheetOpenedWith = text
 
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = schedule.timeZone
@@ -210,6 +213,11 @@ nonisolated struct ElfScheduleEditDraft: Equatable {
         }
     }
 
+    /// The same refusal the Elf path has for keys, passwords and card, health or insurance numbers.
+    var holdsASecretOrPersonalNumber: Bool {
+        [title, text].contains(where: ElfScheduleTextCheck.holdsASecretOrPersonalNumber)
+    }
+
     var isComplete: Bool {
         !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -239,8 +247,10 @@ nonisolated struct ElfScheduleEditDraft: Equatable {
         editedSchedule.title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedText = text.trimmingCharacters(in: .whitespacesAndNewlines)
         editedSchedule.instruction = trimmedText
-        // Addresses typed here are the user's own words, so their hosts are allowed too.
-        let hostsTypedInTheEdit = ElfScheduleTypedAddresses.hosts(in: [trimmedText])
+        // Only addresses the user added in this edit are their own words; those already in the stored
+        // instruction (an Elf wrote it, maybe after reading a page) stay as locked as before.
+        let hostsInTheOpeningText = Set(ElfScheduleTypedAddresses.hosts(in: [textTheSheetOpenedWith]))
+        let hostsTypedInTheEdit = ElfScheduleTypedAddresses.hosts(in: [trimmedText]).filter { !hostsInTheOpeningText.contains($0) }
         editedSchedule.allowedAddressHosts = Set(schedule.allowedAddressHosts + hostsTypedInTheEdit).sorted()
         if isReminder {
             editedSchedule.kind = .reminder(text: trimmedText)
@@ -260,7 +270,6 @@ struct ElfSchedulesSection: View {
     let elfIdentifier: String
     let elfName: String
     let elfHome: ElfHome
-    let isWebOn: Bool
     @ObservedObject var elfScheduleRunner: ElfScheduleRunner
     @ObservedObject var elfTaskScheduler: ElfTaskScheduler
     let onOpenGeneralSettings: () -> Void
@@ -271,7 +280,6 @@ struct ElfSchedulesSection: View {
         elfIdentifier: String,
         elfName: String,
         elfHome: ElfHome,
-        isWebOn: Bool,
         elfScheduleRunner: ElfScheduleRunner,
         elfTaskScheduler: ElfTaskScheduler,
         onOpenGeneralSettings: @escaping () -> Void
@@ -279,7 +287,6 @@ struct ElfSchedulesSection: View {
         self.elfIdentifier = elfIdentifier
         self.elfName = elfName
         self.elfHome = elfHome
-        self.isWebOn = isWebOn
         self.elfScheduleRunner = elfScheduleRunner
         self.elfTaskScheduler = elfTaskScheduler
         self.onOpenGeneralSettings = onOpenGeneralSettings
@@ -331,7 +338,6 @@ struct ElfSchedulesSection: View {
                 elfIdentifier: elfIdentifier,
                 elfName: elfName,
                 elfHome: elfHome,
-                isWebOn: isWebOn,
                 elfScheduleRunner: elfScheduleRunner
             )
         }
@@ -604,6 +610,10 @@ struct ElfScheduleEditSheet: View {
     }
 
     private func save() {
+        if draft.holdsASecretOrPersonalNumber {
+            errorMessage = ElfScheduleDraftError.holdsASecret.message
+            return
+        }
         switch draft.applied(to: schedule, now: Date()) {
         case .failure:
             errorMessage = "That time has passed. Pick a later one."

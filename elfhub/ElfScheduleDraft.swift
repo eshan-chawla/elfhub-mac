@@ -37,6 +37,7 @@ nonisolated enum ElfScheduleDraftError: Error, Equatable {
     case watchFileNeeded
     case watchTargetRefused(ElfScheduleWatchProblem)
     case tooManySchedules
+    case holdsASecret
 
     var message: String {
         switch self {
@@ -45,8 +46,21 @@ nonisolated enum ElfScheduleDraftError: Error, Equatable {
         case .onceIsInThePast: "That time has passed. Pick a later one."
         case .watchPageNeedsAHost: "Type a web address with a site name, like example.com/news."
         case .watchFileNeeded: "Type the path of the file to watch."
-        case .watchTargetRefused(let problem): problem.modelText
+        case .watchTargetRefused(let problem): Self.wording(for: problem)
+        case .holdsASecret: "That has a key, password, or a card, health or insurance number in it. Leave it out."
         case .tooManySchedules: "This Elf already has \(ElfScheduleRunner.maximumSchedulesPerElf) schedules. Delete some first."
+        }
+    }
+
+    /// The watch problems are worded for the model elsewhere; the form speaks to the person.
+    private static func wording(for problem: ElfScheduleWatchProblem) -> String {
+        switch problem {
+        case .notInAGrantedFolder: "That file isn't in a folder you've shared with this Elf."
+        case .notAReadableFile: "elfhub can't read that as a text file."
+        case .notGivenByTheUser: "Type a web address that starts with http or https."
+        case .privateAddress: "That address is on your own Mac or network. An Elf can only watch pages on the internet."
+        case .webIsOff: "The web is switched off for this Elf, so it can't watch a page."
+        case .fetchFailed, .offline: "elfhub couldn't reach that target. Check it and try again."
         }
     }
 }
@@ -74,16 +88,18 @@ nonisolated struct ElfScheduleDraft {
     /// How many schedules this Elf already has, for the per-Elf cap.
     var existingScheduleCount: Int
     /// Whether this Elf may use the web; a watched page needs it.
-    let isWebOn: Bool
+    var isWebOn: Bool
     /// Accepts a typed file path by the rules every watch follows (inside a
     /// folder shared with the Elf, a readable text file). Nil: no folder is shared.
     let fileTargetResolver: ((String) -> Result<ElfScheduleWatch.Target, ElfScheduleWatchProblem>)?
 
     var kind: ElfScheduleDraftKind = .reminder
     var title = ""
-    /// The reminder's words or the task's instruction.
+    /// The reminder's words or the task's instruction. A watch never saves it (see `watchInstruction`).
     var text = ""
     var watchTargetChoice: ElfScheduleDraftWatchTargetChoice = .page
+    /// Only a watch's own optional words, shown as "What to do when it changes".
+    var watchInstruction = ""
     var watchPageAddress = ""
     var watchFilePath = ""
     var notifiesOnlyWhenChanged = true
@@ -92,8 +108,8 @@ nonisolated struct ElfScheduleDraft {
     var weekday = 2
     /// Any moment on the day a one-time schedule is due; the time comes from `hour` and `minute`.
     var onceDay: Date
-    var hour = 9
-    var minute = 0
+    var hour: Int
+    var minute: Int
 
     /// Used when a watch is made by hand: the watch's own words carry no task.
     static let defaultWatchInstruction = "Tell the user what changed since the last check."
@@ -112,7 +128,15 @@ nonisolated struct ElfScheduleDraft {
         self.existingScheduleCount = existingScheduleCount
         self.isWebOn = isWebOn
         self.fileTargetResolver = fileTargetResolver
-        onceDay = now
+        // A one-time schedule starts at the next whole hour, in the form's zone (never a time already gone).
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let nextWholeHour = calendar.nextDate(
+            after: now, matching: DateComponents(minute: 0, second: 0), matchingPolicy: .nextTime
+        ) ?? now.addingTimeInterval(3600)
+        onceDay = nextWholeHour
+        hour = calendar.component(.hour, from: nextWholeHour)
+        minute = 0
     }
 
     /// The Add button is enabled once the words a person must type are there.
@@ -136,10 +160,16 @@ nonisolated struct ElfScheduleDraft {
         case .failure(let problem): return .failure(problem)
         }
 
+        // Each kind uses only the fields its form shows; text typed under another kind is never saved.
         let trimmedText = text.trimmed
+        let trimmedWatchInstruction = watchInstruction.trimmed
+        let wordsThisKindSaves = kind == .watch ? trimmedWatchInstruction : trimmedText
+        if [trimmedTitle, wordsThisKindSaves].contains(where: ElfScheduleTextCheck.holdsASecretOrPersonalNumber) {
+            return .failure(.holdsASecret)
+        }
         let scheduleKind: ElfScheduleKind
         let instruction: String
-        var typedTexts = [trimmedText]
+        var typedTexts = [wordsThisKindSaves]
         switch kind {
         case .reminder:
             guard !trimmedText.isEmpty else { return .failure(.emptyText) }
@@ -157,7 +187,7 @@ nonisolated struct ElfScheduleDraft {
             }
             if watchTargetChoice == .page { typedTexts.append(watchPageAddress.trimmed) }
             scheduleKind = .watch(ElfScheduleWatch(target: watchTarget, notifiesOnlyWhenChanged: notifiesOnlyWhenChanged))
-            instruction = trimmedText.isEmpty ? Self.defaultWatchInstruction : trimmedText
+            instruction = trimmedWatchInstruction.isEmpty ? Self.defaultWatchInstruction : trimmedWatchInstruction
         }
 
         return .success(ElfSchedule(
@@ -210,5 +240,5 @@ nonisolated struct ElfScheduleDraft {
 }
 
 private extension String {
-    var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
+    nonisolated var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
 }
