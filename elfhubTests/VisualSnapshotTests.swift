@@ -378,13 +378,15 @@ struct VisualSnapshotTests {
         guard let snapshotDirectory = Self.snapshotDirectory else { return }
         try FileManager.default.createDirectory(at: snapshotDirectory, withIntermediateDirectories: true)
         for appearanceName in [NSAppearance.Name.aqua, .darkAqua] {
-            let windowSize = NSSize(width: 1100, height: 420)
-            let titledWindow = NSWindow(
+            // MainAppView's own minimum height is 600, so a shorter window would cut its content off.
+            let windowSize = NSSize(width: 1100, height: 600)
+            let titledWindow = SnapshotWindowKeepingItsSize(
                 contentRect: NSRect(origin: NSPoint(x: -10_000, y: -10_000), size: windowSize),
                 styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                 backing: .buffered,
                 defer: false
             )
+            titledWindow.keptFrameSize = titledWindow.frame.size
             MainWindowPresenter.applyContentTitleBar(to: titledWindow)
             titledWindow.appearance = NSAppearance(named: appearanceName)
             let hostingView = NSHostingView(rootView: MainAppView(
@@ -879,5 +881,22 @@ struct VisualSnapshotTests {
         spendLimitStore.setLimit(totalLimitDollars, for: .total)
         spendLimitStore.userDefaults.set(selectedPeriod.rawValue, forKey: UsageAndLimitsPage.selectedPeriodStorageKey)
         return spendLimitStore
+    }
+}
+
+/// A window that keeps the size it was given, so the title bar snapshot is the same on every screen. In the test host the
+/// hosting view resizes its window after each layout pass (`NSHostingView.windowDidLayout`), adding the toolbar's 66
+/// points each time, and neither `sizingOptions` nor the window's content min and max sizes stop it: a plain window grew
+/// until the screen's edge, about 1,025 points.
+private final class SnapshotWindowKeepingItsSize: NSWindow {
+    /// Nil while AppKit sets the window up; from then on every frame change keeps this size and moves only the origin.
+    var keptFrameSize: NSSize?
+
+    override func setFrame(_ frameRect: NSRect, display flag: Bool) {
+        guard let keptFrameSize else {
+            super.setFrame(frameRect, display: flag)
+            return
+        }
+        super.setFrame(NSRect(origin: frameRect.origin, size: keptFrameSize), display: flag)
     }
 }
