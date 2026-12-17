@@ -532,6 +532,9 @@ final class CompanionManager: ObservableObject {
         },
         onConversationReadOutsideContent: { [weak self] conversationIdentifier in
             self?.chatConversationStore.markReadOutsideContent(conversationIdentifier: conversationIdentifier)
+        },
+        onTurnAdmittedUnderSpendLimits: { [weak self] admittedConfiguration in
+            self?.takeDownSpendLimitStopOutdatedByTurn(admittedOn: admittedConfiguration)
         }
     )
 
@@ -789,6 +792,11 @@ final class CompanionManager: ObservableObject {
     /// limits page opens that limit's editor and clears the request.
     @Published var requestedSpendLimitScopeToEdit: SpendLimitScope?
 
+    /// A side Elf whose settings (where its own model is chosen) a "Switch
+    /// model" button asked for; MainAppView opens its page and settings and
+    /// clears the request.
+    @Published var requestedElfSettings: String?
+
     /// A language-model panel (ChatGPT plan, Ollama downloads) another page asked the Models page
     /// to open; ProviderSettingsView opens it once and clears the request.
     @Published var requestedLanguageModelPanel: LanguageModelPanelRequest?
@@ -863,6 +871,10 @@ final class CompanionManager: ObservableObject {
 
     // MARK: - Spend Limits
 
+    /// Takes down a notice about a limit whose value changed (raised,
+    /// lowered or removed in Settings › Usage & limits).
+    private var spendLimitsChangeSubscription: AnyCancellable?
+
     /// Spend-limit notices (close to a limit, at it, or a month that couldn't
     /// be read) show above the open chat and as a pill line at a quiet
     /// moment; the banner's buttons open the page that fixes it.
@@ -878,6 +890,22 @@ final class CompanionManager: ObservableObject {
             self.textChatViewModel.showSpendLimitNotice(spendLimitNotice)
             self.showTaskReportHintWhenIdle(spendLimitNotice.pillText)
         }
+        spendLimitsChangeSubscription = SpendLimitStore.shared.$limits
+            .dropFirst()
+            .removeDuplicates()
+            .sink { [weak self] changedLimits in
+                self?.textChatViewModel.takeDownSpendLimitNotice(outdatedByLimits: changedLimits)
+            }
+    }
+
+    /// A turn was let through on this model: a stop the chat still shows for
+    /// its provider (or the total, when it counts toward it) no longer holds.
+    private func takeDownSpendLimitStopOutdatedByTurn(admittedOn admittedConfiguration: ProviderConfiguration) {
+        let admittedProviderIdentity = UsageProviderIdentity.forLanguageModel(admittedConfiguration)
+        textChatViewModel.takeDownSpendLimitNotice(
+            outdatedByTurnAdmittedOn: admittedProviderIdentity,
+            countsTowardTotal: SpendLimitGate.shared.countsTowardSpendLimits(admittedProviderIdentity)
+        )
     }
 
     /// Where a spend-limit banner button leads, in the main window.
@@ -889,6 +917,9 @@ final class CompanionManager: ObservableObject {
             showMainWindow(section: .settings(.usageAndLimits))
         case .switchModel:
             showMainWindow(section: .settings(.models))
+        case .switchElfModel(let elfIdentifier):
+            requestedElfSettings = elfIdentifier
+            showMainWindow()
         case .openUsageAndLimits:
             showMainWindow(section: .settings(.usageAndLimits))
         }
@@ -899,11 +930,45 @@ final class CompanionManager: ObservableObject {
     /// limit and Switch model, and the pill says it once the turn is quiet —
     /// on every stopped turn, not only the first of the month that the
     /// gate's own notice covers.
-    private func showSpendLimitStopIfALimitStoppedTheTurn(_ turnError: Error) {
+    private func showSpendLimitStopIfALimitStoppedTheTurn(_ turnError: Error, speakingElf: Elf?) {
         guard let spendLimitReachedError = turnError as? SpendLimitReachedError else { return }
-        let stoppedTurnNotice = SpendLimitNotice(stoppedBy: spendLimitReachedError)
+        let stoppedTurnNotice = SpendLimitNotice(
+            stoppedBy: spendLimitReachedError,
+            elfIdentifierAnsweringOnItsOwnModel: elfIdentifierAnsweringOnItsOwnModel(speakingElf)
+        )
         textChatViewModel.showSpendLimitNotice(stoppedTurnNotice)
         showTaskReportHintWhenIdle(stoppedTurnNotice.pillText)
+    }
+
+    /// The side Elf whose own model answers its turns now, read the way the
+    /// turn chose it (`configurationForNextTurn(preferredConfigurationIdentifier:)`).
+    private func elfIdentifierAnsweringOnItsOwnModel(_ speakingElf: Elf?) -> String? {
+        guard let speakingElf, speakingElf.id != ElfManager.mainElfIdentifier else { return nil }
+        let elfOwnModelConfigurationIdentifier = speakingElf.home.readLocalSettings().languageModelConfigurationIdentifier
+        return Self.elfIdentifierAnsweringOnItsOwnModel(
+            speakingElfIdentifier: speakingElf.id,
+            elfOwnModelConfigurationIdentifier: elfOwnModelConfigurationIdentifier,
+            turnConfigurationIdentifier: providerConfigurationStore.configurationForNextTurn(
+                preferredConfigurationIdentifier: elfOwnModelConfigurationIdentifier
+            )?.id
+        )
+    }
+
+    /// The side Elf whose own model answered (and so stopped) its turn, so
+    /// "Switch model" leads to its settings, the only place that model is
+    /// chosen. Nil leads to Settings › Models: the main Elf, a side Elf with
+    /// no model of its own, or one whose own model wasn't ready, so the main
+    /// model answered.
+    static func elfIdentifierAnsweringOnItsOwnModel(
+        speakingElfIdentifier: String?,
+        elfOwnModelConfigurationIdentifier: UUID?,
+        turnConfigurationIdentifier: UUID?
+    ) -> String? {
+        guard let speakingElfIdentifier,
+              speakingElfIdentifier != ElfManager.mainElfIdentifier,
+              let elfOwnModelConfigurationIdentifier,
+              turnConfigurationIdentifier == elfOwnModelConfigurationIdentifier else { return nil }
+        return speakingElfIdentifier
     }
 
     /// One chat for the whole app (main window and the standalone chat
@@ -2588,7 +2653,7 @@ final class CompanionManager: ObservableObject {
                 print("⚠️ Companion response error: \(error)")
                 textChatViewModel.failExchange(recordedVoiceExchange, with: error)
                 speakResponseErrorFallback(for: error)
-                showSpendLimitStopIfALimitStoppedTheTurn(error)
+                showSpendLimitStopIfALimitStoppedTheTurn(error, speakingElf: speakingElf)
                 errorReportPresenter.offerReport(for: error, origin: .voiceTurn)
             }
 
@@ -2710,7 +2775,7 @@ final class CompanionManager: ObservableObject {
         } catch {
             streamingReplyPresenter.abandon()
             // The chat shows the reply's error; the banner and pill come from here.
-            showSpendLimitStopIfALimitStoppedTheTurn(error)
+            showSpendLimitStopIfALimitStoppedTheTurn(error, speakingElf: speakingElf)
             throw error
         }
     }

@@ -213,7 +213,10 @@ One entry per test file, with what it covers.
   every round, a burst crossing the limit only by what was already admitted and the next turn and background request stopping, a wrapper
   without a gate checking nothing, no error report for a spend limit, the spoken line naming the limit, a stop never taken for the
   user's own stop or a move to the ChatGPT plan's fallback, a stopped turn's banner text and buttons, the chat's notice shown in any chat
-  until closed or a button is pressed)
+  until closed or a button is pressed, Switch model leading to a side Elf's own model only when that model answered, no key-up
+  screenshot when the main model is at a limit, a heads-up never hiding a stop, a stop taken down by a turn let through on its provider or
+  a paid one for the total, a notice taken down when its limit's value changes, the store's wrapping on the shared gate before every
+  request)
 - `SpeechServiceUsageTests` (the bundled speech prices and only known services, Groq's 10-second minimum, speech priced per hour and voice
   per million characters, this Mac free and unlisted models unpriced, speech addresses grouped by host, sends added up per day and model, a
   price the user set for an unpriced service, speech prices kept apart from model prices, saving, reading back and reset, the test host's

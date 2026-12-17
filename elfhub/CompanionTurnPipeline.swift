@@ -193,6 +193,10 @@ final class CompanionTurnPipeline {
     private let onConversationReadOutsideContent: (UUID) -> Void
     /// Checks the turn's model against the spend limits once, at the turn's start.
     private let spendLimitGate: SpendLimitGate
+    /// A turn's model passed its spend-limit check (at the start, or the
+    /// ChatGPT plan's fallback before the restart), so a stop the chat still
+    /// shows for it can be taken down.
+    private let onTurnAdmittedUnderSpendLimits: (ProviderConfiguration) -> Void
 
     init(
         providerConfigurationStore: ProviderConfigurationStore,
@@ -212,9 +216,11 @@ final class CompanionTurnPipeline {
         onTurnEnded: @escaping () -> Void = {},
         conversationHasReadOutsideContent: @escaping (UUID) -> Bool = { _ in false },
         onConversationReadOutsideContent: @escaping (UUID) -> Void = { _ in },
-        spendLimitGate: SpendLimitGate = .shared
+        spendLimitGate: SpendLimitGate = .shared,
+        onTurnAdmittedUnderSpendLimits: @escaping (ProviderConfiguration) -> Void = { _ in }
     ) {
         self.spendLimitGate = spendLimitGate
+        self.onTurnAdmittedUnderSpendLimits = onTurnAdmittedUnderSpendLimits
         self.kitsForTurnProvider = kitsForTurnProvider
         self.onTurnEnded = onTurnEnded
         self.conversationHasReadOutsideContent = conversationHasReadOutsideContent
@@ -280,15 +286,34 @@ final class CompanionTurnPipeline {
     /// Called when push-to-talk is released — the end of the request — so
     /// the screenshot is ready while the speech is still being transcribed.
     /// It's held for the turn and sent only if the Elf looks, the user drew,
-    /// or the model can't ask for it.
+    /// or the model can't ask for it. Nothing is taken when the main model
+    /// can't take one or is at a spend limit (`takesKeyUpScreenCapture`).
     func captureCursorScreenForActiveModel() async throws -> [CompanionScreenCapture] {
-        // A text-only model never gets a screenshot, so none is taken.
-        if let nextTurnConfiguration = providerConfigurationStore.configurationForNextTurn(), !nextTurnConfiguration.supportsVision {
+        let nextTurnConfiguration = providerConfigurationStore.configurationForNextTurn()
+        guard Self.takesKeyUpScreenCapture(
+            nextTurnConfiguration: nextTurnConfiguration,
+            spendLimitCheck: spendLimitGate.check(languageModel:)
+        ) else {
             return []
         }
-        let visionProfile = providerConfigurationStore.configurationForNextTurn()?.visionProfile
-            ?? .genericVisionModel(coordinateConvention: .imagePixels)
+        let visionProfile = nextTurnConfiguration?.visionProfile ?? .genericVisionModel(coordinateConvention: .imagePixels)
         return try await CompanionScreenCaptureUtility.captureCursorScreenAsJPEG(visionProfile: visionProfile)
+    }
+
+    /// Whether push-to-talk's key-up takes the turn's screenshot. Not for a
+    /// text-only model, which never gets one, nor for a model at a spend
+    /// limit, whose turn stops before it takes or sends a screenshot. At
+    /// key-up the transcript hasn't said which Elf answers yet: a side Elf on
+    /// its own model gets nothing held, and its turn takes a screenshot when
+    /// it needs one (`pendingHeldCaptureUse` captures again, and its first
+    /// look takes a fresh one).
+    static func takesKeyUpScreenCapture(
+        nextTurnConfiguration: ProviderConfiguration?,
+        spendLimitCheck: (ProviderConfiguration) -> SpendLimitCheck
+    ) -> Bool {
+        guard let nextTurnConfiguration else { return true }
+        guard nextTurnConfiguration.supportsVision else { return false }
+        return spendLimitCheck(nextTurnConfiguration) == .allowed
     }
 
     // MARK: - Turn
@@ -352,6 +377,7 @@ final class CompanionTurnPipeline {
             chosen: chosenTurnConfiguration,
             check: spendLimitGate.check(languageModel:)
         )
+        onTurnAdmittedUnderSpendLimits(turnConfiguration)
 
         var screenCaptures: [CompanionScreenCapture]
         // A voice turn's key-up screenshot is held, not sent: the Elf gets it
@@ -437,6 +463,7 @@ final class CompanionTurnPipeline {
                 chosen: chosenFallbackConfigurationForThisTurn,
                 check: spendLimitGate.check(languageModel:)
             )
+            onTurnAdmittedUnderSpendLimits(fallbackConfigurationForThisTurn)
             onLanguageModelSwitched(.switchedToFallback(
                 fallbackModelName: fallbackConfigurationForThisTurn.displayName,
                 reason: planUsageError

@@ -216,6 +216,14 @@ struct MainAppView: View {
             openElfPage(requestedElfWorkPage, on: .work)
             companionManager.requestedElfWorkPage = nil
         }
+        // "Switch model" after a side Elf's own model hit a spend limit: its
+        // chat, with its settings open, where that model is chosen.
+        .onReceive(companionManager.$requestedElfSettings) { requestedElfSettings in
+            guard let requestedElfSettings else { return }
+            openElfPage(requestedElfSettings, on: .chat)
+            elfSettingsRequest = ElfSettingsRequest(elfIdentifier: requestedElfSettings)
+            companionManager.requestedElfSettings = nil
+        }
         // A message typed in the main elf's chat to a side elf: its page
         // (on its chat) is where the question and the reply are.
         .onReceive(chatViewModel.$elfThreadToShowForTypedMessage) { elfThreadToShow in

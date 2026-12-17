@@ -205,19 +205,25 @@ struct SpendLimitEnforcementTests {
         var takenActions: [SpendLimitNotice.Action] = []
     }
 
-    @Test func theChatShowsTheSpendLimitNoticeUntilDismissed() {
+    /// A chat view model on a throwaway chat folder and defaults suite, as ChatHistoryTests builds one.
+    private func makeIsolatedTextChatViewModel() -> (textChatViewModel: TextChatViewModel, cleanUp: () -> Void) {
         let storageDirectoryURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("elfhub-tests-spend-limit-chat-\(UUID().uuidString)", isDirectory: true)
         let userDefaultsSuiteName = "elfhub-tests-\(UUID().uuidString)"
-        defer {
-            try? FileManager.default.removeItem(at: storageDirectoryURL)
-            UserDefaults().removePersistentDomain(forName: userDefaultsSuiteName)
-        }
         let chatConversationStore = ChatConversationStore(
             storageDirectoryURL: storageDirectoryURL,
             userDefaults: UserDefaults(suiteName: userDefaultsSuiteName)!
         )
         let textChatViewModel = TextChatViewModel(companionManager: CompanionManager.shared, chatConversationStore: chatConversationStore)
+        return (textChatViewModel, {
+            try? FileManager.default.removeItem(at: storageDirectoryURL)
+            UserDefaults().removePersistentDomain(forName: userDefaultsSuiteName)
+        })
+    }
+
+    @Test func theChatShowsTheSpendLimitNoticeUntilDismissed() {
+        let (textChatViewModel, cleanUp) = makeIsolatedTextChatViewModel()
+        defer { cleanUp() }
         let stoppedTurnNotice = SpendLimitNotice(stoppedBy: sampleSpendLimitReachedError())
 
         textChatViewModel.showSpendLimitNotice(stoppedTurnNotice)
@@ -236,5 +242,198 @@ struct SpendLimitEnforcementTests {
         textChatViewModel.takeSpendLimitNoticeAction(.raiseLimit(openAIScope))
         #expect(actionCollector.takenActions == [.raiseLimit(openAIScope)])
         #expect(textChatViewModel.spendLimitNotice == nil)
+    }
+
+    // MARK: - Switch model leads to where the stopped model is chosen
+
+    @Test func aStoppedSideElfsSwitchModelLeadsToItsOwnModelAndMainsToModels() {
+        let mainTurnNotice = SpendLimitNotice(stoppedBy: sampleSpendLimitReachedError())
+        #expect(mainTurnNotice.actions == [.raiseLimit(openAIScope), .switchModel])
+
+        let sideElfTurnNotice = SpendLimitNotice(stoppedBy: sampleSpendLimitReachedError(), elfIdentifierAnsweringOnItsOwnModel: "juniper")
+        #expect(sideElfTurnNotice.actions == [.raiseLimit(openAIScope), .switchElfModel(elfIdentifier: "juniper")])
+        #expect(sideElfTurnNotice.chatMessage == mainTurnNotice.chatMessage)
+
+        // An unreadable month has no model to switch, whoever answered.
+        let unknownMonthNotice = SpendLimitNotice(
+            stoppedBy: SpendLimitReachedError(stopReason: .monthSpendUnknown(scope: openAIScope)),
+            elfIdentifierAnsweringOnItsOwnModel: "juniper"
+        )
+        #expect(unknownMonthNotice.actions == [.openUsageAndLimits])
+    }
+
+    @Test func onlyASideElfAnsweringOnItsOwnModelLeadsToItsPage() {
+        let juniperModelIdentifier = UUID()
+        #expect(CompanionManager.elfIdentifierAnsweringOnItsOwnModel(
+            speakingElfIdentifier: "juniper",
+            elfOwnModelConfigurationIdentifier: juniperModelIdentifier,
+            turnConfigurationIdentifier: juniperModelIdentifier
+        ) == "juniper")
+        // Its own model isn't ready, so the main model answers: Settings › Models changes that.
+        #expect(CompanionManager.elfIdentifierAnsweringOnItsOwnModel(
+            speakingElfIdentifier: "juniper",
+            elfOwnModelConfigurationIdentifier: juniperModelIdentifier,
+            turnConfigurationIdentifier: UUID()
+        ) == nil)
+        // No model of its own.
+        #expect(CompanionManager.elfIdentifierAnsweringOnItsOwnModel(
+            speakingElfIdentifier: "juniper",
+            elfOwnModelConfigurationIdentifier: nil,
+            turnConfigurationIdentifier: UUID()
+        ) == nil)
+        // The main Elf always answers on the main model.
+        #expect(CompanionManager.elfIdentifierAnsweringOnItsOwnModel(
+            speakingElfIdentifier: ElfManager.mainElfIdentifier,
+            elfOwnModelConfigurationIdentifier: juniperModelIdentifier,
+            turnConfigurationIdentifier: juniperModelIdentifier
+        ) == nil)
+        #expect(CompanionManager.elfIdentifierAnsweringOnItsOwnModel(
+            speakingElfIdentifier: nil,
+            elfOwnModelConfigurationIdentifier: nil,
+            turnConfigurationIdentifier: juniperModelIdentifier
+        ) == nil)
+    }
+
+    // MARK: - No screenshot for a turn that will stop
+
+    @Test func theKeyUpScreenshotIsSkippedWhenTheMainModelIsAtItsLimit() {
+        let visionConfiguration = ProviderConfiguration(
+            kind: .openAICompatible,
+            displayName: "OpenAI",
+            baseURL: "https://api.openai.com/v1",
+            model: "gpt-5.4",
+            supportsVision: true,
+            presetIdentifier: "openai"
+        )
+        #expect(CompanionTurnPipeline.takesKeyUpScreenCapture(
+            nextTurnConfiguration: visionConfiguration,
+            spendLimitCheck: { _ in .allowed }
+        ))
+        #expect(!CompanionTurnPipeline.takesKeyUpScreenCapture(
+            nextTurnConfiguration: visionConfiguration,
+            spendLimitCheck: { _ in .stopped(sampleSpendLimitReachedError()) }
+        ))
+        // A text-only model never gets one.
+        #expect(!CompanionTurnPipeline.takesKeyUpScreenCapture(
+            nextTurnConfiguration: gpt54Configuration,
+            spendLimitCheck: { _ in .allowed }
+        ))
+        // No model chosen yet: taken at the generic size, as before.
+        #expect(CompanionTurnPipeline.takesKeyUpScreenCapture(
+            nextTurnConfiguration: nil,
+            spendLimitCheck: { _ in .stopped(sampleSpendLimitReachedError()) }
+        ))
+    }
+
+    // MARK: - The banner says where spend stands now
+
+    private func approachingNotice(scope: SpendLimitScope, limitDollars: Double) -> SpendLimitNotice {
+        SpendLimitNotice(
+            kind: .approaching(SpendLimitStanding(scope: scope, spentDollars: limitDollars * 0.85, limitDollars: limitDollars)),
+            id: "2026-12|approaching|\(scope.storageKey)|\(String(format: "%.2f", limitDollars))"
+        )
+    }
+
+    @Test func anApproachingNoticeNeverHidesAStop() {
+        let (textChatViewModel, cleanUp) = makeIsolatedTextChatViewModel()
+        defer { cleanUp() }
+        let stoppedTurnNotice = SpendLimitNotice(stoppedBy: sampleSpendLimitReachedError())
+        textChatViewModel.showSpendLimitNotice(stoppedTurnNotice)
+
+        textChatViewModel.showSpendLimitNotice(approachingNotice(scope: .total, limitDollars: 10))
+        #expect(textChatViewModel.spendLimitNotice == stoppedTurnNotice)
+
+        // A newer stop does replace it.
+        let totalStoppedNotice = SpendLimitNotice(stoppedBy: SpendLimitReachedError(stopReason: .limitReached(
+            SpendLimitStanding(scope: .total, spentDollars: 10, limitDollars: 10)
+        )))
+        textChatViewModel.showSpendLimitNotice(totalStoppedNotice)
+        #expect(textChatViewModel.spendLimitNotice == totalStoppedNotice)
+        let unknownMonthNotice = SpendLimitNotice(stoppedBy: SpendLimitReachedError(stopReason: .monthSpendUnknown(scope: openAIScope)))
+        textChatViewModel.showSpendLimitNotice(unknownMonthNotice)
+        #expect(textChatViewModel.spendLimitNotice == unknownMonthNotice)
+        textChatViewModel.showSpendLimitNotice(approachingNotice(scope: openAIScope, limitDollars: 5))
+        #expect(textChatViewModel.spendLimitNotice == unknownMonthNotice)
+
+        // With no stop showing, the newest heads-up shows.
+        textChatViewModel.dismissSpendLimitNotice()
+        textChatViewModel.showSpendLimitNotice(approachingNotice(scope: openAIScope, limitDollars: 5))
+        textChatViewModel.showSpendLimitNotice(approachingNotice(scope: .total, limitDollars: 10))
+        #expect(textChatViewModel.spendLimitNotice == approachingNotice(scope: .total, limitDollars: 10))
+    }
+
+    @Test func aTurnLetThroughTakesDownTheStopItAnswers() {
+        let (textChatViewModel, cleanUp) = makeIsolatedTextChatViewModel()
+        defer { cleanUp() }
+        let openAIStoppedNotice = SpendLimitNotice(stoppedBy: sampleSpendLimitReachedError())
+        textChatViewModel.showSpendLimitNotice(openAIStoppedNotice)
+
+        // Another provider let through says nothing about OpenAI's limit.
+        textChatViewModel.takeDownSpendLimitNotice(outdatedByTurnAdmittedOn: .service(.anthropic), countsTowardTotal: true)
+        #expect(textChatViewModel.spendLimitNotice == openAIStoppedNotice)
+        textChatViewModel.takeDownSpendLimitNotice(outdatedByTurnAdmittedOn: .service(.openAI), countsTowardTotal: true)
+        #expect(textChatViewModel.spendLimitNotice == nil)
+
+        // The total: only a provider counted toward it shows it's no longer reached.
+        let totalStoppedNotice = SpendLimitNotice(stoppedBy: SpendLimitReachedError(stopReason: .limitReached(
+            SpendLimitStanding(scope: .total, spentDollars: 10, limitDollars: 10)
+        )))
+        textChatViewModel.showSpendLimitNotice(totalStoppedNotice)
+        textChatViewModel.takeDownSpendLimitNotice(outdatedByTurnAdmittedOn: .chatGPTPlan, countsTowardTotal: false)
+        #expect(textChatViewModel.spendLimitNotice == totalStoppedNotice)
+        textChatViewModel.takeDownSpendLimitNotice(outdatedByTurnAdmittedOn: .service(.anthropic), countsTowardTotal: true)
+        #expect(textChatViewModel.spendLimitNotice == nil)
+
+        // A heads-up stays: the turn's own check may just have raised it.
+        textChatViewModel.showSpendLimitNotice(approachingNotice(scope: openAIScope, limitDollars: 5))
+        textChatViewModel.takeDownSpendLimitNotice(outdatedByTurnAdmittedOn: .service(.openAI), countsTowardTotal: true)
+        #expect(textChatViewModel.spendLimitNotice == approachingNotice(scope: openAIScope, limitDollars: 5))
+    }
+
+    @Test func changedLimitsTakeDownANoticeAboutTheOldValue() {
+        let (textChatViewModel, cleanUp) = makeIsolatedTextChatViewModel()
+        defer { cleanUp() }
+        let openAIStorageKey = UsageProviderIdentity.service(.openAI).storageKey
+        let openAIStoppedNotice = SpendLimitNotice(stoppedBy: sampleSpendLimitReachedError())
+        textChatViewModel.showSpendLimitNotice(openAIStoppedNotice)
+
+        textChatViewModel.takeDownSpendLimitNotice(outdatedByLimits: SpendLimits(
+            dollarsByProviderStorageKey: [openAIStorageKey: 5], totalDollars: 20
+        ))
+        #expect(textChatViewModel.spendLimitNotice == openAIStoppedNotice)
+        textChatViewModel.takeDownSpendLimitNotice(outdatedByLimits: SpendLimits(
+            dollarsByProviderStorageKey: [openAIStorageKey: 6], totalDollars: 20
+        ))
+        #expect(textChatViewModel.spendLimitNotice == nil)
+
+        // A heads-up about a limit that's gone goes too.
+        textChatViewModel.showSpendLimitNotice(approachingNotice(scope: .total, limitDollars: 10))
+        textChatViewModel.takeDownSpendLimitNotice(outdatedByLimits: SpendLimits(dollarsByProviderStorageKey: [:], totalDollars: nil))
+        #expect(textChatViewModel.spendLimitNotice == nil)
+
+        // An unreadable month isn't about a limit's value.
+        let unknownMonthNotice = SpendLimitNotice(stoppedBy: SpendLimitReachedError(stopReason: .monthSpendUnknown(scope: openAIScope)))
+        textChatViewModel.showSpendLimitNotice(unknownMonthNotice)
+        textChatViewModel.takeDownSpendLimitNotice(outdatedByLimits: SpendLimits(dollarsByProviderStorageKey: [:], totalDollars: nil))
+        #expect(textChatViewModel.spendLimitNotice == unknownMonthNotice)
+    }
+
+    // MARK: - How the store wraps every provider it builds
+
+    @Test func providersTheStoreBuildsCheckBeforeEveryRequestOnTheSharedGate() {
+        let backgroundWrapper = ProviderConfigurationStore.usageRecordingProvider(
+            wrapping: ScriptedLanguageModelProvider(scriptedResponses: []),
+            configuration: gpt54Configuration
+        )
+        #expect(backgroundWrapper.spendLimitGate === SpendLimitGate.shared)
+        #expect(backgroundWrapper.spendLimitEnforcement == .beforeEveryRequest)
+
+        let turnWrapper = ProviderConfigurationStore.usageRecordingProvider(
+            wrapping: ScriptedLanguageModelProvider(scriptedResponses: []),
+            configuration: gpt54Configuration,
+            spendLimitEnforcement: .checkedOnceByCaller
+        )
+        #expect(turnWrapper.spendLimitGate === SpendLimitGate.shared)
+        #expect(turnWrapper.spendLimitEnforcement == .checkedOnceByCaller)
     }
 }

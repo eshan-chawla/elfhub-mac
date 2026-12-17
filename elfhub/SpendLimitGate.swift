@@ -111,7 +111,10 @@ struct SpendLimitNotice: Equatable, Identifiable {
 
     enum Action: Equatable {
         case raiseLimit(SpendLimitScope)
+        /// The main model, chosen in Settings › Models.
         case switchModel
+        /// A side Elf's own model, chosen in its settings on its page: Settings › Models can't change it.
+        case switchElfModel(elfIdentifier: String)
         case openUsageAndLimits
     }
 
@@ -119,6 +122,8 @@ struct SpendLimitNotice: Equatable, Identifiable {
     /// "<yyyy-MM>|approaching|<scope key>|<limit, 2 decimals>", `…|reached|…`, or `<yyyy-MM>|unknown`: raising a limit
     /// changes the key, so the notice can come again at the new value.
     let id: String
+    /// The side Elf whose own model a stopped turn ran on, so "Switch model" leads to that Elf; nil for the main model.
+    var elfIdentifierAnsweringOnItsOwnModel: String? = nil
 
     /// Whole percent, nearest: $2.50 of $3 reads 83 and $2.50 of $3.10 reads 81. Never 100 before the limit is reached.
     static func percentUsed(of standing: SpendLimitStanding) -> Int {
@@ -165,25 +170,73 @@ struct SpendLimitNotice: Equatable, Identifiable {
 
     var actions: [Action] {
         switch kind {
-        case .approaching(let standing): return [.raiseLimit(standing.scope)]
-        case .reached(let standing): return [.raiseLimit(standing.scope), .switchModel]
-        case .monthSpendUnknown: return [.openUsageAndLimits]
+        case .approaching(let standing):
+            return [.raiseLimit(standing.scope)]
+        case .reached(let standing):
+            let switchModelAction = elfIdentifierAnsweringOnItsOwnModel.map { Action.switchElfModel(elfIdentifier: $0) } ?? .switchModel
+            return [.raiseLimit(standing.scope), switchModelAction]
+        case .monthSpendUnknown:
+            return [.openUsageAndLimits]
         }
     }
 }
 
 extension SpendLimitNotice {
     /// The banner for a foreground turn a limit stopped. Unlike the gate's notices it shows on every stopped turn, not
-    /// once a month, so the way to raise the limit is always beside the reply that says nothing was sent.
-    init(stoppedBy spendLimitReachedError: SpendLimitReachedError) {
+    /// once a month, so the way to raise the limit is always beside the reply that says nothing was sent. A side Elf
+    /// that answered on its own model gets its own "Switch model".
+    init(stoppedBy spendLimitReachedError: SpendLimitReachedError, elfIdentifierAnsweringOnItsOwnModel: String? = nil) {
         switch spendLimitReachedError.stopReason {
         case .limitReached(let standing):
             self.init(
                 kind: .reached(standing),
-                id: "stopped|" + standing.scope.storageKey + "|" + String(format: "%.2f", standing.limitDollars)
+                id: "stopped|" + standing.scope.storageKey + "|" + String(format: "%.2f", standing.limitDollars),
+                elfIdentifierAnsweringOnItsOwnModel: elfIdentifierAnsweringOnItsOwnModel
             )
         case .monthSpendUnknown(let scope):
-            self.init(kind: .monthSpendUnknown(scope: scope), id: "stopped|unknown|" + scope.storageKey)
+            self.init(
+                kind: .monthSpendUnknown(scope: scope),
+                id: "stopped|unknown|" + scope.storageKey,
+                elfIdentifierAnsweringOnItsOwnModel: elfIdentifierAnsweringOnItsOwnModel
+            )
+        }
+    }
+
+    /// The limit the notice is about.
+    var scope: SpendLimitScope {
+        switch kind {
+        case .approaching(let standing), .reached(let standing): return standing.scope
+        case .monthSpendUnknown(let scope): return scope
+        }
+    }
+
+    /// A limit reached, a stopped turn or a month that couldn't be read: requests are being stopped. Anything else is a
+    /// heads-up, which never takes the place of one of these in the chat.
+    var saysRequestsAreStopped: Bool {
+        if case .approaching = kind { return false }
+        return true
+    }
+
+    /// Whether a foreground turn let through on this provider shows the stop no longer holds: a check that let it
+    /// through found its own limit, and the total when it counts toward the total, neither reached nor unreadable. A
+    /// heads-up isn't outdated by it (the turn's own check may just have raised it).
+    func isOutdated(byTurnAdmittedOn admittedProviderIdentity: UsageProviderIdentity, countsTowardTotal: Bool) -> Bool {
+        guard saysRequestsAreStopped else { return false }
+        switch scope {
+        case .provider(let noticeProviderIdentity): return noticeProviderIdentity == admittedProviderIdentity
+        case .total: return countsTowardTotal
+        }
+    }
+
+    /// Whether the notice still describes the limits as they are: the limit it was raised for is still set, at the same
+    /// value. An unreadable month isn't about a limit's value, so it holds.
+    func stillHolds(underLimits limits: SpendLimits) -> Bool {
+        switch kind {
+        case .approaching(let standing), .reached(let standing):
+            guard let currentLimitDollars = limits.limitDollars(for: standing.scope) else { return false }
+            return abs(currentLimitDollars - standing.limitDollars) <= 1e-9
+        case .monthSpendUnknown:
+            return true
         }
     }
 }
@@ -247,7 +300,7 @@ final class SpendLimitGate {
             throughDay: monthDayRange.lastDay
         )
         let paidDollarsByProvider = allDollarsByProvider.filter { providerIdentity, _ in
-            !providerIdentity.isAlwaysFree && !spendLimitStore.providerStorageKeysMarkedFree.contains(providerIdentity.storageKey)
+            countsTowardSpendLimits(providerIdentity)
         }
 
         let hasUnreadableUsage = languageModelUsageLedger.hasUnreadableUsage(inMonthKey: monthKey)
@@ -258,6 +311,12 @@ final class SpendLimitGate {
             totalDollars: paidDollarsByProvider.values.reduce(0, +),
             isUnknown: hasUnreadableUsage && !userAcceptedThisMonth
         )
+    }
+
+    /// Paid spend: not always free (the ChatGPT plan, On this Mac) and not a host the user marked free. Only this counts
+    /// toward a limit or the total.
+    func countsTowardSpendLimits(_ providerIdentity: UsageProviderIdentity) -> Bool {
+        !providerIdentity.isAlwaysFree && !spendLimitStore.providerStorageKeysMarkedFree.contains(providerIdentity.storageKey)
     }
 
     func check(languageModel configuration: ProviderConfiguration) -> SpendLimitCheck {

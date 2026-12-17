@@ -13,21 +13,22 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   Updates… (`CheckForUpdatesMenuItem`, published app only); `@NSApplicationDelegateAdaptor` with `CompanionAppDelegate` creates
   `MenuBarPanelManager` and starts `CompanionManager`. `MainWindowPresenter` brings the main window forward from AppKit.
   `LaunchAtLoginSetting` handles opt-in launch at login (`SMAppService`).
-- **`CompanionManager.swift`** (~2750 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
+- **`CompanionManager.swift`** (~2815 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
   mounting, the event bus, the model store, chat store + shared `TextChatViewModel`, `OnDeviceModelAssistant`, `GuidedTutorialController`,
   speech output (`StreamingSpeechPlayer`), the speech-recognition choice, and onboarding completion; delegates each turn to
   `CompanionTurnPipeline`; sets up a background task's screen work (`screenAccessForBackgroundTask`: the worker hands it to the screen
-  agent, the run begins on its first hand-over). Spend limits: the gate's notices (`bindSpendLimitNotices`), a stopped turn's banner and
-  pill line, the banner's buttons (`openSettingsPage(for:)`, `requestedSpendLimitScopeToEdit`).
+  agent, the run begins on its first hand-over). Spend limits: the gate's notices and limit changes (`bindSpendLimitNotices`), a stopped
+  turn's banner and pill line (`elfIdentifierAnsweringOnItsOwnModel` for a side Elf's own model), taking a stop down when a turn is let
+  through, the banner's buttons (`openSettingsPage(for:)`, `requestedSpendLimitScopeToEdit`, `requestedElfSettings`).
 - **`MenuBarPanelManager.swift`** (~233 lines) — NSStatusItem + custom NSPanel lifecycle. Creates the menu bar icon (igloo template image
   from the `MenuBarIcon` asset), hosts `CompanionPanelView` via `NSHostingView`, manages the floating panel (show/hide/position), installs
   click-outside-to-dismiss monitor.
 - **`MainWindowChrome.swift`** (~60 lines) — The main window's title bar as content: `MainWindowChrome` (band height, room for the window
   buttons) and `WindowDragArea` (drag to move, double-click per System Settings).
-- **`MainAppView.swift`** (~780 lines) — Chat-first main-window shell: `MainAppSection` (chat, tutorial, elf(id), settings(category)) and
+- **`MainAppView.swift`** (~835 lines) — Chat-first main-window shell: `MainAppSection` (chat, tutorial, elf(id), settings(category)) and
   `MainAppNavigation` (Back from Settings returns to the chat, tutorial or elf page; `showMainElfIfElfIsGone`), the sidebar (Elfs section +
   chat list + Tutorial row, or Settings categories) with `SidebarFooterButtons` (Support → `SupportSheet`, then Settings), `MainAppPage`
-  (the shared fixed reading column) and the card modifier.
+  (the shared fixed reading column) and the card modifier; opens an Elf's page and settings on `requestedElfSettings`.
 - **`MainAppOnboardingViews.swift`** (~950 lines) — Eight-step onboarding (welcome → your Elf → model → voice → shortcut and permissions →
   dictate (the Dictate key and a box to try it in) → browser (the extension's Install list) → your data with the "Start the tutorial"
   checkbox), `NameYourElfCard`, the revoked-permissions checklist.
@@ -128,14 +129,14 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`OverlayWindow.swift`** (~410 lines) — `OverlayWindow` (click-through, per screen), `OverlayWindowManager` (mount/unmount, rebuild on
   display changes), `ScreenGuidanceOverlayView`, and `PointerAtTargetView` (pointer appears at its target with a pulse, element ring and
   label).
-- **`CompanionTurnPipeline.swift`** (~1770 lines) — One turn shared by voice and chat (capture → model w/ tools or tags → decode → normalize
-  → placement → history) + `CompanionPromptBuilder`; the spend-limit check once at a turn's start (and before the ChatGPT plan's fallback
-  restart), before any screenshot; the Elf only points and annotates — with action mode on it hands screen work to the
-  screen agent (`handsScreenWorkToScreenAgent`; the screen agent's model resolved once per turn with
-  `screenAgentConfiguration(elfTurnConfiguration:)`; one `ScreenWorkForTurn` and one `ComputerUseRunApproval` per turn,
-  `HandToScreenAgentTool` in the Elf's registry, `screenAgentHandoverInstructions`; each sub-task's `prepareScreenAgent` makes that model's
-  provider, captures the turn's display at its size and builds a `ComputerUseLiveScreen` given only the user's words); the Elf's request has
-  no computer toolset, controls list or executor. The screen on request: one
+- **`CompanionTurnPipeline.swift`** (~1795 lines) — One turn shared by voice and chat (capture → model w/ tools or tags → decode →
+  normalize → placement → history) + `CompanionPromptBuilder`; the spend-limit check once at a turn's start (and before the ChatGPT plan's
+  fallback restart), before the turn takes or sends a screenshot, and `takesKeyUpScreenCapture` (no key-up capture at a limit); the Elf
+  only points and annotates — with action mode on it hands screen work to the screen agent (`handsScreenWorkToScreenAgent`; the screen
+  agent's model resolved once per turn with `screenAgentConfiguration(elfTurnConfiguration:)`; one `ScreenWorkForTurn` and one
+  `ComputerUseRunApproval` per turn, `HandToScreenAgentTool` in the Elf's registry, `screenAgentHandoverInstructions`; each sub-task's
+  `prepareScreenAgent` makes that model's provider, captures the turn's display at its size and builds a `ComputerUseLiveScreen` given
+  only the user's words); the Elf's request has no computer toolset, controls list or executor. The screen on request: one
   `ScreenLookForTurn` per turn whose model sees images; `LookAtScreenTool` in the registry when `offersLookAtScreen` (plus one model
   round); `screenCapturesAttachedToFirstMessage` (the inked screenshot, or every message for a model without tool calling);
   `guidanceCaptures(latestCaptureShownToElf:)`; `savedTurnScreenshots` (the question's and the reply's own screenshot for chat);
@@ -321,10 +322,10 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   preset id → `visionProfile` / capabilities); the key rules: `acceptsAPIKey` (a key saved for it is sent; false only for the ChatGPT
   plan and an OpenAI-compatible server on this Mac) and `requiresAPIKey` (readiness; also false on the user's own network,
   `isOnPrivateNetwork`); `LocalModelServerPreset`.
-- **`ProviderConfigurationStore.swift`** (~530 lines) — The user's persisted model configs and the active one (read one entry at a time: an
+- **`ProviderConfigurationStore.swift`** (~550 lines) — The user's persisted model configs and the active one (read one entry at a time: an
   entry a newer build wrote is kept exactly as stored and nothing is written back until the user changes a model, so a downgrade never
   erases setups); builds providers (OpenAI's own API gets `max_completion_tokens`, `usesMaxCompletionTokens`; `makeProvider(for:
-  spendLimitEnforcement:)` counts usage and checks spend limits); `LocalModelServerDiscovery`
+  spendLimitEnforcement:)` counts usage and checks spend limits through the static `usageRecordingProvider`); `LocalModelServerDiscovery`
   (per-kind model detection incl. Anthropic and Gemini).
 - **`KeychainSecretStore.swift`** (~195 lines) — Keychain wrapper for account keys (`account(forServiceAccountIdentifier:)`), the ChatGPT
   sign-in and the items older builds kept keys in (`account(forProviderID:)`, `ServiceSecretAccount`), with a lock-protected in-memory cache
@@ -437,10 +438,11 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   spot note in model coordinates).
 - **`SavedScreenGuidance.swift`** (~160 lines) — A reply's pointer and marks (`SavedScreenGuidance`) and the user's own drawing
   (`SavedUserInk`) saved as display-local vector data — never a second image — and rebuilt for the overlay's views.
-- **`TextChatView.swift`** (~2150 lines) — `TextChatViewModel` (active conversation, exchange recording for typed and voice turns,
-  open/new/delete via `ChatConversationStore`, the spend-limit notice), the chat UI (recent-chats menu in the compact window, model-setup
-  banner in the main window, `SpendLimitNoticeBanner` above any open chat), `ChatConversationSidebarList` (the main window's sidebar),
-  spoken-question markers and collapsible saved-screenshot rows with the in-app viewer sheet.
+- **`TextChatView.swift`** (~2175 lines) — `TextChatViewModel` (active conversation, exchange recording for typed and voice turns,
+  open/new/delete via `ChatConversationStore`, the spend-limit notice and when it's replaced or taken down), the chat UI (recent-chats
+  menu in the compact window, model-setup banner in the main window, `SpendLimitNoticeBanner` above any open chat),
+  `ChatConversationSidebarList` (the main window's sidebar), spoken-question markers and collapsible saved-screenshot rows with the in-app
+  viewer sheet.
 - **`TextChatWindowManager.swift`** (~53 lines) — Owns the compact chat `NSWindow`, sharing the app's single `TextChatViewModel`.
 - **`SpeechSynthesisProvider.swift`** (~450 lines) — `SpeechOutputMode`, `ElfSpeechChoice` (an elf's own voice or main's),
   `SpeechSynthesisEndpointPreset`, `OpenAICompatibleSpeechSettings`, `SystemVoiceSettings`, prepare/play speech providers
@@ -1091,11 +1093,12 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`SpendLimitStore.swift`** (~120 lines) — `SpendLimitStore` (`@MainActor`, UserDefaults on this Mac): the monthly limits (per provider
   and total), private-network hosts marked free, limit notices already shown (this month's only) and the month whose unreadable usage the
   user accepted; `shared` uses a throwaway suite in the test host.
-- **`SpendLimitGate.swift`** (~335 lines) — `SpendLimitGate` (`@MainActor`; `shared` on the shared store and ledgers): `monthSpend()` adds this
+- **`SpendLimitGate.swift`** (~395 lines) — `SpendLimitGate` (`@MainActor`; `shared` on the shared store and ledgers): `monthSpend()` adds this
   month's spend from both ledgers (always-free and marked-free providers left out, unpriced items adding nothing, unknown while a ledger holds
   unreadable usage the user hasn't accepted) and `check(_:)` / `check(languageModel:)` decide with `SpendLimitPolicy` (nothing added up
   without a limit), raising each `SpendLimitNotice` once per month and limit value through `onNotice`; `SpendLimitReachedError` (every
-  chat, pill, spoken, speech-to-text, Dictate and voice line for a stop), `SpendLimitNotice(stoppedBy:)` (a stopped turn's banner),
+  chat, pill, spoken, speech-to-text, Dictate and voice line for a stop), `SpendLimitNotice(stoppedBy:elfIdentifierAnsweringOnItsOwnModel:)`
+  (a stopped turn's banner) and when a notice no longer holds, `countsTowardSpendLimits`,
   `SpendLimitCheck` and `SpendLimitRouting` (the turn's seam where phase 5 tries the fallback list).
 - **`SpeechServiceUsage.swift`** (~435 lines) — Speech and voice usage: `SpeechUsageLayer`, `SpeechServiceUsageTarget` / `Report` /
   `Reporter`, `SpeechServicePriceList` (the bundled `SpeechServicePrices.json`), `SpeechServicePricing` (billed seconds, minimum per send),

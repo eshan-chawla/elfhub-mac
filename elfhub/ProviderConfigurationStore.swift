@@ -257,8 +257,24 @@ final class ProviderConfigurationStore: ObservableObject {
         for configuration: ProviderConfiguration,
         spendLimitEnforcement: SpendLimitEnforcement = .beforeEveryRequest
     ) throws -> LanguageModelProvider {
-        UsageRecordingLanguageModelProvider(
+        Self.usageRecordingProvider(
             wrapping: try Self.makeProvider(for: configuration, apiKey: ServiceAccountStore.shared.key(forLanguageModel: configuration)),
+            configuration: configuration,
+            spendLimitEnforcement: spendLimitEnforcement
+        )
+    }
+
+    /// How `makeProvider(for:)` wraps every provider it builds: counted in
+    /// the shared usage ledger and checked on the shared spend-limit gate,
+    /// before every request unless the caller checks. Static, so a test can
+    /// check the wrapping without this store (which reads the user's setups).
+    static func usageRecordingProvider(
+        wrapping languageModelProvider: LanguageModelProvider,
+        configuration: ProviderConfiguration,
+        spendLimitEnforcement: SpendLimitEnforcement = .beforeEveryRequest
+    ) -> UsageRecordingLanguageModelProvider {
+        UsageRecordingLanguageModelProvider(
+            wrapping: languageModelProvider,
             configuration: configuration,
             usageLedger: LanguageModelUsageLedger.shared,
             spendLimitGate: SpendLimitGate.shared,

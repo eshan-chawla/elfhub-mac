@@ -702,8 +702,8 @@ final class UsageRecordingLanguageModelProvider: LanguageModelProvider {
     private let usageLedger: LanguageModelUsageLedger
     private let userPricesByModelKey: () -> [String: LanguageModelTokenPrices]
     /// Nil checks nothing: only tests that don't ask for limits build a wrapper without the gate.
-    private let spendLimitGate: SpendLimitGate?
-    private let spendLimitEnforcement: SpendLimitEnforcement
+    let spendLimitGate: SpendLimitGate?
+    let spendLimitEnforcement: SpendLimitEnforcement
 
     init(
         wrapping wrappedProvider: LanguageModelProvider,

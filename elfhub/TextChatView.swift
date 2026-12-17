@@ -41,7 +41,7 @@ final class TextChatViewModel: ObservableObject {
     /// fallback model (or took over again), until the user dismisses it.
     @Published private(set) var languageModelSwitchChatNotice: LanguageModelSwitchChatNotice?
     /// A spend limit's notice (close to it, at it, or this month unreadable) or the limit that stopped a turn, shown
-    /// above whichever chat is open until the user closes it or presses one of its buttons.
+    /// above whichever chat is open until the user closes it or presses one of its buttons, or it no longer holds.
     @Published private(set) var spendLimitNotice: SpendLimitNotice?
     /// Where the spend-limit banner's buttons lead (CompanionManager opens the Settings page).
     var onSpendLimitNoticeAction: ((SpendLimitNotice.Action) -> Void)?
@@ -738,9 +738,27 @@ final class TextChatViewModel: ObservableObject {
         languageModelSwitchChatNotice = nil
     }
 
-    /// Replaces any spend-limit notice already shown: the newest says where spend stands now.
+    /// The newest notice says where spend stands now, so it replaces the one shown — except that a heads-up never
+    /// hides a stop, whose Raise limit the user needs first.
     func showSpendLimitNotice(_ notice: SpendLimitNotice) {
+        if !notice.saysRequestsAreStopped, let spendLimitNotice, spendLimitNotice.saysRequestsAreStopped {
+            return
+        }
         spendLimitNotice = notice
+    }
+
+    /// A foreground turn on this provider was let through: a stop it shows no longer holds (the limit was raised
+    /// elsewhere, the month turned, or the user switched model) is taken down.
+    func takeDownSpendLimitNotice(outdatedByTurnAdmittedOn admittedProviderIdentity: UsageProviderIdentity, countsTowardTotal: Bool) {
+        guard let spendLimitNotice,
+              spendLimitNotice.isOutdated(byTurnAdmittedOn: admittedProviderIdentity, countsTowardTotal: countsTowardTotal) else { return }
+        self.spendLimitNotice = nil
+    }
+
+    /// The limits changed: a notice about a limit that's no longer set at that value is taken down.
+    func takeDownSpendLimitNotice(outdatedByLimits limits: SpendLimits) {
+        guard let spendLimitNotice, !spendLimitNotice.stillHolds(underLimits: limits) else { return }
+        self.spendLimitNotice = nil
     }
 
     func dismissSpendLimitNotice() {
@@ -1702,8 +1720,9 @@ private struct LanguageModelSwitchNoticeBanner: View {
 
 /// A spend limit's notice, or the limit that stopped a turn: which limit, where spend stands, and the way out. The
 /// first action ("Raise limit", or "Open Usage & limits" when this month couldn't be read) is the banner's one
-/// emphasized button; at a limit a plain "Switch model" follows. The gauge is in the warning colour, and the words
-/// carry the meaning. Stays until closed or a button is pressed.
+/// emphasized button; at a limit a plain "Switch model" follows (a side Elf's own model when it answered on one). The
+/// gauge is in the warning colour, and the words carry the meaning. Stays until closed, a button is pressed, or it no
+/// longer holds.
 private struct SpendLimitNoticeBanner: View {
     let notice: SpendLimitNotice
     let onAction: (SpendLimitNotice.Action) -> Void
@@ -1717,14 +1736,15 @@ private struct SpendLimitNoticeBanner: View {
         notice.actions.first
     }
 
-    private var offersSwitchModelAfterThePrimaryAction: Bool {
-        notice.actions.dropFirst().contains(.switchModel)
+    /// "Switch model" at a limit: the main model's, or a side Elf's own.
+    private var secondaryAction: SpendLimitNotice.Action? {
+        notice.actions.dropFirst().first
     }
 
     private static func buttonTitle(for action: SpendLimitNotice.Action) -> String {
         switch action {
         case .raiseLimit: return "Raise limit"
-        case .switchModel: return "Switch model"
+        case .switchModel, .switchElfModel: return "Switch model"
         case .openUsageAndLimits: return "Open Usage & limits"
         }
     }
@@ -1733,6 +1753,7 @@ private struct SpendLimitNoticeBanner: View {
         switch action {
         case .raiseLimit: return "Change this limit in Settings › Usage & limits"
         case .switchModel: return "Choose another model in Settings › Models"
+        case .switchElfModel: return "Choose another model in this Elf's settings"
         case .openUsageAndLimits: return "Open Settings › Usage & limits"
         }
     }
@@ -1768,11 +1789,11 @@ private struct SpendLimitNoticeBanner: View {
                 .onHover { isPrimaryActionButtonHovered = $0 }
                 .pointerCursor()
             }
-            if offersSwitchModelAfterThePrimaryAction {
+            if let secondaryAction {
                 Button {
-                    onAction(.switchModel)
+                    onAction(secondaryAction)
                 } label: {
-                    Text(Self.buttonTitle(for: .switchModel))
+                    Text(Self.buttonTitle(for: secondaryAction))
                         .font(DS.Typography.interface(size: 11, weight: .medium))
                         .foregroundColor(isSwitchModelButtonHovered ? DS.Colors.textPrimary : DS.Colors.textSecondary)
                         .padding(.horizontal, 6)
@@ -1784,7 +1805,7 @@ private struct SpendLimitNoticeBanner: View {
                         .contentShape(Capsule(style: .continuous))
                 }
                 .buttonStyle(.plain)
-                .help(Self.buttonHelpText(for: .switchModel))
+                .help(Self.buttonHelpText(for: secondaryAction))
                 .onHover { isSwitchModelButtonHovered = $0 }
                 .pointerCursor()
             }
