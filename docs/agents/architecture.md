@@ -469,7 +469,8 @@
   of the schedule (a working one goes on); resuming re-plans from now, so what came due while paused is neither run nor logged. A one-time
   schedule that ran is forgotten 7 days after its time. Firing (`LiveElfScheduleFiring`, `ElfScheduleFiring.swift`): a reminder posts its
   notification and calls `CompanionManager.presentReminder` (earcon, pill line, spoken when idle even with spoken task reports off; no chat
-  bubble, no model call); a task is queued with `ElfTaskScheduler.enqueue(origin: .schedule)`. The task scheduler asks the runner's start
+  bubble, no language model call; the voice is the user's chosen speech output, so a cloud voice receives
+  the reminder's text); a task is queued with `ElfTaskScheduler.enqueue(origin: .schedule)`. The task scheduler asks the runner's start
   gate
   (`scheduledTaskMayStart`) for each queued scheduled task before starting any: a schedule that is gone, edited (other `revision`) or paused
   cancels the run (never reported) and logs `.scheduleChangedBeforeStart` (only while the schedule file still exists; a deleted schedule logs nothing) or `.pausedBeforeStart`; pausing or editing also logs that when it
