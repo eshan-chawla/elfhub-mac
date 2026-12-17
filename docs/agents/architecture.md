@@ -403,16 +403,16 @@
   even if the editor was closed meanwhile and the one-time `ChatGPTPlanWelcomeSheet`. Speech-to-text and voice are not covered by the plan.
   The button shows the ChatGPT logo when an approved `ChatGPTLogo` asset is added to `Assets.xcassets`.
 - **Fallback models** (phase 5, in progress; the ChatGPT-plan fallback above is replaced as tasks land):
-  `LanguageModelFallbackReason.forFailure`
-  decides which failure lets any model give way, never looking at which model failed (a Claude 401 is `keyRejected`, never a plan error):
-  a typed `ChatGPTPlanUsageError` that `switchesToFallbackModel`, `SpendLimitReachedError`, HTTP 429 (`rateLimited`), 500/502/503/504/529
-  and a stream error (`outage(.serverError)`), 408 and `URLError.timedOut` (`.timedOut`), cannot-connect/find-host, DNS and TLS
-  failures (`.unreachable`), no-network codes (`.offline`), 401/403 or a 400 naming `API_KEY_INVALID` (`keyRejected`). Refusals, other
-  4xx, cancellations, an invalid response and a model with no key never fall back. `allowsRestart(afterSomethingStreamed:)`: a spend limit
-  and `notReady` never restart; an outage restarts only before anything streamed; the rest always. `LanguageModelCooldownBook` (memory
-  only) skips a failed model: 5 minutes for a rate limit, an outage (not offline) or the plan briefly unavailable; an hour for the plan's
-  usage limit or ineligibility; until the setup changes (`clearKeyRejectedCooldowns`, `clearChatGPTPlanCooldowns`, `clear`) for a
-  rejected key or sign-in; nothing for offline, a spend limit or `notReady`.
+  `LanguageModelFallbackReason.forFailure` decides which failure lets any model give way, never looking at which model failed (a Claude
+  401 is `keyRejected`, never a plan error): a typed `ChatGPTPlanUsageError` that `switchesToFallbackModel`, `SpendLimitReachedError`,
+  HTTP 429 (`rateLimited`), every 5xx (500–599: proxies answer outages with 520–524) and a stream error (`outage(.serverError)`), 408 and
+  `URLError.timedOut` (`.timedOut`), cannot-connect/find-host, DNS and TLS failures (`.unreachable`), no-network codes (`.offline`),
+  401/403 or a 400 naming `API_KEY_INVALID` (`keyRejected`). Refusals, other 4xx, cancellations, an invalid response and a model with no
+  key never fall back. `allowsRestart(afterSomethingStreamed:)`: a spend limit and `notReady` never restart; an outage restarts only
+  before anything streamed; the rest always. `LanguageModelCooldownBook` (memory only) skips a failed model: 5 minutes for a rate limit,
+  an outage (not offline) or the plan briefly unavailable; an hour for the plan's usage limit or ineligibility; until the setup changes
+  (`clearKeyRejectedCooldowns`, `clearChatGPTPlanCooldowns`, `clear`) for a rejected key or sign-in; nothing for offline, a spend limit or
+  `notReady`.
 - **On-device models**: `OnDeviceModelAssistant` talks only to Ollama on localhost (`/api/version`, `/api/tags`, `/api/pull` NDJSON progress
   via `OllamaPullProgressAccumulator`, `/api/show` capabilities, `/api/delete`) to download recommended models (`OnDeviceModelCatalog`) and
   make one active; also pre-downloads Apple's SpeechTranscriber model (`AppleOnDeviceSpeechModelInstaller`, macOS 26+).

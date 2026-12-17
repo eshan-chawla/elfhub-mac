@@ -9,7 +9,7 @@ struct LanguageModelFallbackTriggerTests {
         #expect(LanguageModelFallbackReason.forFailure(sampleSpendLimitReachedError())
             == .spendLimitReached(sampleSpendLimitReachedError()))
         #expect(LanguageModelFallbackReason.forFailure(httpError(429)) == .rateLimited)
-        for statusCode in [500, 502, 503, 504, 529] {
+        for statusCode in [500, 502, 503, 504, 520, 529, 599] {
             #expect(LanguageModelFallbackReason.forFailure(httpError(statusCode)) == .outage(.serverError))
         }
         #expect(LanguageModelFallbackReason.forFailure(LanguageModelProviderError.streamFailed("overloaded"))

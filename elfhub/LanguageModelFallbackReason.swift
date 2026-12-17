@@ -30,7 +30,9 @@ enum LanguageModelFallbackReason: Equatable {
     case keyRejected
     case notReady
 
-    private static let serverErrorStatusCodes: Set<Int> = [500, 502, 503, 504, 529]
+    /// Every 5xx, not only the common ones: proxies such as OpenRouter and Cloudflare answer outages with 520–524, and
+    /// Anthropic's "overloaded" is 529.
+    private static let serverErrorStatusCodes: ClosedRange<Int> = 500...599
     private static let unreachableURLErrorCodes: Set<URLError.Code> = [
         .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed, .secureConnectionFailed
     ]
