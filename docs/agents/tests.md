@@ -75,11 +75,13 @@ One entry per test file, with what it covers.
 - `OpenAITranscriptionRequestTests` (the `gpt-transcribe` preset, both request bodies, no language or keyterms, moving retired OpenAI
   models, the wait for long takes; `stream=true` only for OpenAI's own transcribe models, and reading the streamed events)
 - `OpenAILiveTranscriptionTests` (the transcription socket and its `session.update`, no words or language sent when there are none,
-  keywords cut to what OpenAI takes, audio as base64 in 24 kHz chunks, server messages, items in the order said, a failed item skipped,
-  commits at a pause after speech or a long stretch, never on silence alone, the choice with the OpenAI key)
+  keywords cut to what OpenAI takes, audio as base64 in 24 kHz chunks, server messages, items in the order said,
+  a failed item skipped and remembered, commits at a pause after speech or a long stretch, never on silence alone,
+  the choice with the OpenAI key)
 - `RecordingFallbackTranscriptionTests` (audible seconds counted, a take over the limit not kept; a failed, unstarted or empty stream
   transcribed from the recording, a stream's answer used as it is, a recording-only take; OpenAI live and Scribe sessions over a fake
-  socket: an answer cut off by the grace deadline or by a socket that breaks after key-up transcribed from the recording once, the
+  socket: an answer cut off by the grace deadline or by a socket that breaks after key-up, or with a failed OpenAI live stretch,
+  transcribed from the recording once (a clean take sends none), the
   stream's words kept when the recording can't be; a stream that never opens, or falls more than 30 s of audio behind, leaves the
   take to the recording, which records before the stream opens; a take over the cap says it was too long, also after an empty answer,
   while an incomplete answer to it keeps its words; each live session (also AssemblyAI) closes its socket when refused and gives up
@@ -208,7 +210,8 @@ One entry per test file, with what it covers.
   personal numbers hidden through a long text, cards with checksum, SSN/SIN/health card, labelled values, everyday numbers left alone,
   box conversion, a card number blacked out through real text recognition)
 - `PrivateWebsiteTests` (sites and subdomains, look-alikes, patient portals by name, acting there is the user's step, HTTP(S) page hosts,
-  incomplete browser scans, and the screenshot label only where an unchecked browser has a window)
+  incomplete browser scans, the screenshot label only where an unchecked browser has a window, and each browser's id added for
+  DuckDuckGo, Firefox Nightly, Tor Browser, LibreWolf, Waterfox, Comet and Atlas)
 - `UntrustedContentFenceTests` (matching markers, an 8-hex random marker, text that can't close the fence, `textForPeople` showing each
   fenced text once and keeping a look-alike closing tag as content, staying quick on a 40,000-character line with no fence)
 - `AccessibilitySnapshotTests` (rows in the model's coordinates, fenced screen text, no password values, only this screen and useful roles,
@@ -545,17 +548,18 @@ One entry per test file, with what it covers.
 - `KitScreenActionExecutorTests` (a fake screen: page elements clicked with the real pointer at their centre, never AXPress; covered
   ones scrolled and checked again; native controls pressed; every hard line — another app in front, locked screen, no Accessibility,
   private app, private website — stops a click before anything; never typing into a password field or under Secure Input; a private
-  website never opened; Stop and the run's time; unknown keys; waits ending on appearing, being gone or the limit, and cut short by
-  Stop; toggles read; the extension's connection waited for, and whether it may run page code; progress lines; open-app bringing an app
-  forward unless it's private; acting steps counted for a repair (a click or open-url that worked; not a failed click, a check or
-  open-app); double, right and held-key clicks always the pointer, even on native controls; hover and drag; a window spot for an
-  unnamed control; in a browser nothing acts when the page can't be told; an element on a private page never clicked, hovered or
-  dragged to or from whatever the window's first page is, nor once read again after scrolling; a frame that isn't private inside a
-  private page refused for keys, text and clicks, and by the element's own pages alone; an element the page search found whose walk
-  reads no page never pressed and refused in a browser; keys refused with the focus in a side panel while the tab is private, and going
-  on with the folder picker open; a page that can't be told around an element or the focus refused in a browser only; a drag by an
-  offset judged by its drop point; `check page-address` reading the tab's own page; on a made-up tree, every web area among a node's
-  parents up to the application and the 256-node cap; which AXURL values tell a page)
+  website never opened, nor an address on this Mac or its network, file: or any other scheme but the built-in kit's two pages; Stop and
+  the run's time; unknown keys; waits ending on appearing, being gone or the limit, and cut short by Stop; toggles read; the extension's
+  connection waited for, and whether it may run page code; progress lines; open-app bringing an app forward unless it's private; acting
+  steps counted for a repair (a click or open-url that worked; not a failed click, a check or open-app); double, right and held-key
+  clicks always the pointer, even on native controls; hover and drag; a window spot for an unnamed control; in a browser nothing acts
+  when the page can't be told; an element on a private page never clicked, hovered or dragged to or from whatever the window's first
+  page is, nor once read again after scrolling; a frame that isn't private inside a private page refused for keys, text and clicks, and
+  by the element's own pages alone; an element the page search found whose walk reads no page never pressed and refused in a browser;
+  keys refused with the focus in a side panel while the tab is private, and going on with the folder picker open; a page that can't be
+  told around an element or the focus refused in a browser only; a drag by an offset judged by its drop point; `check page-address`
+  reading the tab's own page; on a made-up tree, every web area among a node's parents up to the application and the 256-node cap; which
+  AXURL values tell a page)
 - `KitCommandRunnerTests` (`aPageCommandsPersonalNumbersAreHiddenInWhatTheElfReadsButNotInTheResultItself`: output and summary hidden, the
   fence and `standardOutput` intact; `aFailedPageCommandsPersonalNumbersAreHiddenWhileTheSettingIsOn`: the failure reason, fenced;
   `aScreenOrPageCommandStartingIsToldButATerminalCommandIsNot`: the start hook (06.B8) fires for screen and page commands only;

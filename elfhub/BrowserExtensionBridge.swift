@@ -185,13 +185,24 @@ nonisolated enum ChromiumBrowserList {
 
     /// The browsers elfhub knows that aren't Chromium (no Chrome extensions).
     static let nonChromiumBundleIdentifierPrefixes: Set<String> = [
-        "com.apple.safari", "org.mozilla.firefox", "app.zen-browser", "com.kagi.kagimacos",
+        "com.apple.safari", "org.mozilla.firefox", "app.zen-browser", "com.kagi.kagimacos", "com.duckduckgo.macos.browser",
+        "org.mozilla.nightly", "org.torproject.torbrowser", "io.gitlab.librewolf-community", "net.librewolf", "net.waterfox",
+        "org.waterfoxproject",
+    ]
+
+    /// Chromium browsers listed only so private websites stay private in
+    /// them: elfhub's extension hasn't been tried there, so the bridge
+    /// doesn't accept them.
+    static let chromiumBundleIdentifierPrefixesTheBridgeDoesNotAccept: Set<String> = [
+        "ai.perplexity.comet", "com.openai.atlas",
     ]
 
     /// AccessibilityElementLocator's browsers without the non-Chromium ones
-    /// (lowercased prefixes: betas, canaries and other channels included).
+    /// and those the bridge doesn't accept (lowercased prefixes: betas,
+    /// canaries and other channels included).
     static let bundleIdentifierPrefixes: [String] = AccessibilityElementLocator.browserBundleIdentifierPrefixes
         .filter { !nonChromiumBundleIdentifierPrefixes.contains($0) }
+        .filter { !chromiumBundleIdentifierPrefixesTheBridgeDoesNotAccept.contains($0) }
 
     static func isChromiumBrowser(bundleIdentifier: String?) -> Bool {
         guard let loweredBundleIdentifier = bundleIdentifier?.lowercased() else { return false }

@@ -180,6 +180,7 @@ final class KitScreenActionExecutor {
             return .failure("open-url needs --app and an address.")
         }
         if let refusal = refusalBeforeReading(in: applicationBundleIdentifier) { return .failure(refusal) }
+        if let refusal = Self.openAddressRefusal(address) { return .failure(refusal) }
         if let addressHost = URL(string: address)?.host, controller.isPrivateWebsite(host: addressHost) {
             return .failure(Self.privateWebsiteRefusal)
         }
@@ -188,6 +189,31 @@ final class KitScreenActionExecutor {
         }
         session.recordActed(inApplication: applicationBundleIdentifier)
         return .success
+    }
+
+    /// The browser's own pages the built-in Chrome kit opens (its extensions
+    /// page and elfhub's extension's details), matched whole: no other
+    /// browser-internal page is ever opened by a kit.
+    static let builtInKitBrowserPageAddresses: Set<String> = ["chrome://extensions", KitPageCodeRules.extensionDetailsAddress]
+
+    /// Why open-url won't open `address`, or nil when it may: only a web
+    /// address (http or https) that isn't on this Mac or its network, the
+    /// same line page commands keep, or one of the built-in kit's pages.
+    /// file: and every other scheme are refused, so no kit or input the
+    /// model chose can open the user's files or router.
+    static func openAddressRefusal(_ address: String) -> String? {
+        if builtInKitBrowserPageAddresses.contains(address) { return nil }
+        guard let addressURL = URL(string: address),
+              let addressScheme = addressURL.scheme?.lowercased(), addressScheme == "http" || addressScheme == "https" else {
+            return "open-url opens only web addresses (http or https), not \(address)."
+        }
+        guard let addressHost = addressURL.host, !addressHost.isEmpty else {
+            return "open-url needs a web address with a site in it, not \(address)."
+        }
+        if KitPageCodeRules.isOnThisMacOrItsNetwork(host: addressHost) {
+            return KitPageCodeRules.privateNetworkRefusal(host: addressHost)
+        }
+        return nil
     }
 
     /// Opens the app and waits (up to the step's timeout) until it's in

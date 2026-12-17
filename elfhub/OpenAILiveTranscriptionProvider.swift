@@ -153,6 +153,9 @@ struct OpenAILiveTranscriptItems: Equatable {
     private var itemIdentifiersInCommitOrder: [String] = []
     private var deltaTextByItemIdentifier: [String: String] = [:]
     private var completedTextByItemIdentifier: [String: String] = [:]
+    /// Stretches OpenAI couldn't transcribe: their words are missing, so the
+    /// take's answer is incomplete and its recording is transcribed instead.
+    private var failedItemIdentifiers: Set<String> = []
 
     mutating func recordCommitted(itemIdentifier: String) {
         guard !itemIdentifiersInCommitOrder.contains(itemIdentifier) else { return }
@@ -169,9 +172,16 @@ struct OpenAILiveTranscriptItems: Equatable {
         completedTextByItemIdentifier[itemIdentifier] = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// Nothing will come for it: it counts as completed, with no words.
+    /// Nothing will come for it: it counts as completed, with no words, and
+    /// is remembered as failed.
     mutating func recordFailed(itemIdentifier: String) {
         recordCompleted(itemIdentifier: itemIdentifier, transcript: "")
+        failedItemIdentifiers.insert(itemIdentifier)
+    }
+
+    /// Whether any stretch of the take couldn't be transcribed.
+    var hasFailedItems: Bool {
+        !failedItemIdentifiers.isEmpty
     }
 
     var areAllCommittedItemsCompleted: Bool {
@@ -645,8 +655,10 @@ final class OpenAILiveTranscriptionSession: NSObject, LiveTranscriptionStream {
         explicitFinalTranscriptDeadlineWorkItem?.cancel()
         explicitFinalTranscriptDeadlineWorkItem = nil
         // At the grace deadline or after the socket broke, a stretch is
-        // still out: the answer says it's incomplete.
-        onFinalTranscriptReady(transcriptText, hasEveryStretchBeenTranscribed)
+        // still out, or a stretch failed and its words are missing: the
+        // answer says it's incomplete, so the recording is transcribed once.
+        let isComplete = hasEveryStretchBeenTranscribed && !transcriptItems.hasFailedItems
+        onFinalTranscriptReady(transcriptText, isComplete)
         webSocketTask?.cancel(with: .normalClosure, reason: nil)
     }
 

@@ -194,20 +194,19 @@
   buffer; the stream (`LiveTranscriptionStream`) opens beside it in a task of its own, and the audio heard meanwhile waits for it
   (`CaptureFirstAudioBuffer`, ≤ 30 s; more gives the stream up) and goes to it in order once it's open; a key-up meanwhile waits for it.
   Every live session (OpenAI live, Scribe, AssemblyAI) gives up on a service that isn't ready in 8 s
-  (`TranscriptionDeadline.streamOpenTimeoutSeconds`), a session that fails closes its socket, and a take cancelled before its
-  stream opens never opens one. When the stream fails, never opens,
-  answers nothing to at least 2 s of audible speech, or answers incompletely (the inner session's `onFinalTranscriptReady(_:isComplete:)`:
-  its grace deadline passed with a stretch still pending, or its socket broke after key-up), the wrapper sends the recording once at
-  key-up to the same service's file endpoint with the same key (Scribe's batch `scribe_v3`, `ElevenLabsScribeBatchTranscriber`; OpenAI's
-  gpt-transcribe; the one time it is sent twice is when ElevenLabs refuses the keyterms, and it goes again without them); if that
-  gives no words or the upload fails, an incomplete answer's own words are kept. Whenever the recording is
-  needed but the take ran past the cap, it says "That take was too long to keep (over 10 minutes)." instead, unless the stream's answer
-  has words (complete or not), which are used. "Dictate with Scribe v3" in the Scribe row's editor (off by default) sends Dictate takes
-  typed when let go only that way: one upload, no live words, billed once. "Language you speak" under the layer's list
-  (`SpeechRecognitionLanguagePicker`, `SpeechRecognitionLanguageSettings`: Automatic by default, or one ISO 639-1 language, read at each
-  recording's start) fixes the language for Scribe (`language_code`), Whisper endpoints (`language`; Automatic sends none, so they detect
-  it) and Apple's recognition (the chosen language's locale in the user's region, else its main region, else the Mac's language); AssemblyAI
-  and downloaded speech models pick their own.
+  (`TranscriptionDeadline.streamOpenTimeoutSeconds`), a session that fails closes its socket, and a take cancelled before its stream opens
+  never opens one. When the stream fails, never opens, answers nothing to at least 2 s of audible speech, or answers incompletely (the
+  inner session's `onFinalTranscriptReady(_:isComplete:)`: its grace deadline passed with a stretch still pending, its socket broke after
+  key-up, or OpenAI live failed a stretch), the wrapper sends the recording once at key-up to the same service's file endpoint with the
+  same key (Scribe's batch `scribe_v3`, `ElevenLabsScribeBatchTranscriber`; OpenAI's gpt-transcribe; the one time it is sent twice is when
+  ElevenLabs refuses the keyterms, and it goes again without them); if that gives no words or the upload fails, an incomplete answer's own
+  words are kept. Whenever the recording is needed but the take ran past the cap, it says "That take was too long to keep (over 10
+  minutes)." instead, unless the stream's answer has words (complete or not), which are used. "Dictate with Scribe v3" in the Scribe row's
+  editor (off by default) sends Dictate takes typed when let go only that way: one upload, no live words, billed once. "Language you
+  speak" under the layer's list (`SpeechRecognitionLanguagePicker`, `SpeechRecognitionLanguageSettings`: Automatic by default, or one ISO
+  639-1 language, read at each recording's start) fixes the language for Scribe (`language_code`), Whisper endpoints (`language`;
+  Automatic sends none, so they detect it) and Apple's recognition (the chosen language's locale in the user's region, else its main
+  region, else the Mac's language); AssemblyAI and downloaded speech models pick their own.
 - **Accounts (keys saved once)**: every API key is a `ServiceAccount` of its service (`ServiceAccountProvider`: Anthropic, OpenAI,
   Gemini, OpenRouter, Mistral, xAI, Groq, DeepSeek, Together, ElevenLabs, AssemblyAI, Firecrawl, Brave, Tavily, Exa, or a custom
   endpoint by host), with a name ("OpenRouter · Work"); the key is only in the Keychain (`service-account-<uuid>`), the rest in
@@ -458,29 +457,28 @@
   chat titles (`ChatTitleGenerator`, below), the user's own schedules and kit repairs while "Learn kit commands as Elfs work" is on
   are the only background requests elfhub makes without being asked in the moment, and they only go to the model the user chose.
 - **Watches** (`ElfScheduleWatch.swift`, run by `LiveElfScheduleFiring`): a schedule of kind `.watch` checks a text file in a granted
-  folder (stored as the grant's folder and the path inside it, re-resolved against the current grants at every check, so removing a
-  grant stops it) or a page whose address the user wrote, on a host they wrote (checked once when made; each check re-checks the host
-  and reads through `ElfWebPageReader`, shared with `fetch_page`). The change token is the SHA-256 of the file's bytes or the page's
-  text; the kept text is redacted, then cut to 20,000 characters. Baseline and pending state live in
-  `.elfhub/schedules/<id>.watch.json`, deleted with the schedule. At each check the firing reads the target first; if the token equals
-  the baseline and the last run that queued a task didn't end `.failed` or `.cancelled`, nothing is queued, posted or sent to a model
-  (the run log says "checked, nothing changed"; a target that can't be read is `.checkFailed`, also with no model call). Otherwise a
+  folder (stored as the grant's folder and the path inside it, re-resolved against the current grants at every check, so removing a grant
+  stops it) or a page whose address the user wrote, on a host they wrote (checked once when made; each check re-checks the host and reads
+  through `ElfWebPageReader`, shared with `fetch_page`). The change token is the SHA-256 of the file's bytes or the page's text; the kept
+  text is redacted, then cut to 20,000 characters. Baseline and pending state live in `.elfhub/schedules/<id>.watch.json`, deleted with
+  the schedule. At each check the firing reads the target first; if there is a baseline (the first check, with none yet, always goes on),
+  the token equals it and the last run that queued a task didn't end `.failed` or `.cancelled`, nothing is queued, posted or sent to a
+  model (the run log says "checked, nothing changed"; a target that can't be read is `.checkFailed`, also with no model call). Otherwise a
   background task starts whose `scheduledRunNote` holds the old and new text, each fenced as content; the watched text never goes into
   `instruction`, which would unlock its links for fetch_page. The pending reading becomes the baseline only when that task ends `.done`
-  (`ElfScheduleRunner.noteTaskFinished`, called from `onTaskFinished`); nothing is saved for a schedule that was deleted, even
-  mid-check. A page read that fails because the Mac is offline (`ElfScheduleWatchProblem.offline`, `.checkFailedOffline`: the network
-  path is unsatisfied when it fails, `ElfNetworkPathStatus`, or the error is a known offline URLError) doesn't spend the due time: the
-  runner puts `nextDueAt` back, and the next look, at least 5 minutes later (`offlineRetryNotBefore` in the state file), tries again,
-  up to `ElfScheduleRunner.mostOfflineWatchReadsInARow` (3) reads in a row, then the watch moves on as always. The count is
-  `consecutiveOfflineReadCount` in the watch's state file (an optional field, so a 0.1.x file loads); any other result resets it. On
-  the Scheduled card a watch has a "Watch" badge and a timing line that starts "Checks <file name or host> · "; its last run reads
-  "Checked <time>, no change" (with the date when not today in the schedule's zone) or "Couldn't check <date>, <time>: <reason>". The
-  edit sheet's "Notify me" (only for watches: "Only when it changes" / "After every check") sets `notifiesOnlyWhenChanged`, never the
-  target; with "After every check" a no-change check posts one notification (title: the schedule's, body "Checked: no change.", route
-  `.elfWork`, an identifier unique per check). A watch's first failed check in a row posts one notification (title "Couldn't check
-  <watch>", no page words; `consecutiveFailedCheckCount` in the state file; later failures of the streak stay quiet, a good check
-  resets it; an offline read being retried doesn't count until its retries are spent). Editing or pausing a watch clears its offline
-  retry and failure streak.
+  (`ElfScheduleRunner.noteTaskFinished`, called from `onTaskFinished`); nothing is saved for a schedule that was deleted, even mid-check.
+  A page read that fails because the Mac is offline (`ElfScheduleWatchProblem.offline`, `.checkFailedOffline`: the network path is
+  unsatisfied when it fails, `ElfNetworkPathStatus`, or the error is a known offline URLError) doesn't spend the due time: the runner puts
+  `nextDueAt` back, and the next look, at least 5 minutes later (`offlineRetryNotBefore` in the state file), tries again, up to
+  `ElfScheduleRunner.mostOfflineWatchReadsInARow` (3) reads in a row, then the watch moves on as always. The count is
+  `consecutiveOfflineReadCount` in the watch's state file (an optional field, so a 0.1.x file loads); any other result resets it. On the
+  Scheduled card a watch has a "Watch" badge and a timing line that starts "Checks <file name or host> · "; its last run reads "Checked
+  <time>, no change" (with the date when not today in the schedule's zone) or "Couldn't check <date>, <time>: <reason>". The edit sheet's
+  "Notify me" (only for watches: "Only when it changes" / "After every check") sets `notifiesOnlyWhenChanged`, never the target; with
+  "After every check" a no-change check posts one notification (title: the schedule's, body "Checked: no change.", route `.elfWork`, an
+  identifier unique per check). A watch's first failed check in a row posts one notification (title "Couldn't check <watch>", no page
+  words; `consecutiveFailedCheckCount` in the state file; later failures of the streak stay quiet, a good check resets it; an offline read
+  being retried doesn't count until its retries are spent). Editing or pausing a watch clears its offline retry and failure streak.
 - **Schedules and reminders** (`ElfSchedule.swift`, `ElfScheduleRunner.swift`): an Elf's schedules live in `.elfhub/schedules/`
   (`ElfScheduleStore`, never exported) and are run by `ElfScheduleRunner`, which looks at launch (after `secondsAfterLaunch`), whenever
   the Mac wakes (`NSWorkspace.didWakeNotification`) and each time the soonest one is due, never sleeping more than 60 s. A look reloads
@@ -1389,11 +1387,11 @@
     in front). Never in the unit-test host.
   - **Code stays out of the chat**: Elfs say what a command does and returns, never its code, unless the user asks; Settings › Kits
     shows each command's code read only ("View code", `KitCommandCodeSheet`; COMMAND.md for kinds without code).
-  - **Reloading the extension** (`BrowserExtensionReloader`, a Reload button on each connected browser and beside the "reload"
-    notice in Settings › Browser extension): writes the files again, asks each connected extension of 1.6.0 or later to reload itself
-    ("reload" → `chrome.runtime.reload()`), else runs the Chrome kit's `reload-extension` (Chrome's Reload button, DOM id
-    `dev-reload-button`, only on unpacked extensions; the first one found when there are several), else says to reload it by hand,
-    and waits up to 15 s for it to connect again with the shipped version.
+  - **Reloading the extension** (`BrowserExtensionReloader`, a Reload button on each connected browser and beside the "reload" notice in
+    Settings › Tools & capabilities › Browser extension): writes the files again, asks each connected extension of 1.6.0 or later to
+    reload itself ("reload" → `chrome.runtime.reload()`), else runs the Chrome kit's `reload-extension` (Chrome's Reload button, DOM id
+    `dev-reload-button`, only on unpacked extensions; the first one found when there are several), else says to reload it by hand, and
+    waits up to 15 s for it to connect again with the shipped version.
   - **Running** (`KitCommandRunner`): `/bin/sh run.sh` in a scratch folder made for the run and removed after it (`ELFHUB_COMMAND_FOLDER` is the
     command's own folder) with a plain PATH, `ELFHUB_INPUT_<NAME>` per input, and
     for screen steps `ELFHUB_ACT` (the wrapper), `ELFHUB_RUN_TOKEN` and `ELFHUB_ACT_SOCKET`; `ELFHUB_EXTENSION_FOLDER` (elfhub's
@@ -1480,6 +1478,9 @@
     24 points of `--near`, else none; without it the first), `--open-panel`, `--go-to-folder-field`) to `KitActServer`
     (~/Library/Application Support/elfhub/kit-act.sock; the wrapper is KitRuntime/elfhub-act). It accepts only this user's process
     running elfhub's own binary (`KitActPeerRules`) with a live run's token; started at launch, never in the unit-test host.
+    open-url opens only an http or https address not on this Mac or its network (`KitPageCodeRules.isOnThisMacOrItsNetwork`) or the
+    built-in Chrome kit's own two pages (chrome://extensions and elfhub's extension's details), matched whole; file: and every other
+    scheme are refused.
     `KitScreenActionExecutor` performs each step behind `KitScreenControlling` (real one: `AccessibilityKitScreenController`; elements
     found by DOM id, else role and title, page first then window — `AccessibilityElementMatching`): before each, the run hasn't been
     stopped, hasn't ended and is within its time — asked again right before the action and before every typed character —,

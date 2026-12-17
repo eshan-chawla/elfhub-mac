@@ -185,7 +185,9 @@ enum AccessibilityElementLocator {
     nonisolated static let browserBundleIdentifierPrefixes = [
         "com.apple.safari", "com.google.chrome", "org.chromium", "org.mozilla.firefox",
         "com.microsoft.edgemac", "com.brave.browser", "company.thebrowser", "com.operasoftware",
-        "com.vivaldi", "app.zen-browser", "com.kagi.kagimacos"
+        "com.vivaldi", "app.zen-browser", "com.kagi.kagimacos", "com.duckduckgo.macos.browser", "org.mozilla.nightly",
+        "org.torproject.torbrowser", "io.gitlab.librewolf-community", "net.librewolf", "net.waterfox", "org.waterfoxproject",
+        "ai.perplexity.comet", "com.openai.atlas"
     ]
 
     nonisolated static func isBrowser(bundleIdentifier: String?) -> Bool {

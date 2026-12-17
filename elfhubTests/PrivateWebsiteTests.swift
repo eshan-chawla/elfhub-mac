@@ -129,4 +129,21 @@ struct PrivateWebsiteTests {
         }
     }
 
+    /// Each id as the browser's Homebrew cask names it (its preferences, saved state or quit id), so a private
+    /// website open in one of them is checked too.
+    @Test(arguments: [
+        "com.duckduckgo.macos.browser",               // DuckDuckGo
+        "org.mozilla.nightly",                        // Firefox Nightly
+        "org.torproject.torbrowser",                  // Tor Browser
+        "io.gitlab.librewolf-community.librewolf",    // LibreWolf
+        "net.librewolf.librewolf",                    // LibreWolf
+        "net.waterfox.waterfox",                      // Waterfox
+        "org.waterfoxproject.waterfox",               // Waterfox, earlier builds
+        "ai.perplexity.comet",                        // Perplexity Comet
+        "com.openai.atlas",                           // ChatGPT Atlas
+    ])
+    func moreBrowsersAreTreatedAsBrowsers(bundleIdentifier: String) {
+        #expect(AccessibilityElementLocator.isBrowser(bundleIdentifier: bundleIdentifier))
+    }
+
 }
