@@ -30,6 +30,7 @@ struct LanguageModelFallbackTriggerTests {
             #expect(LanguageModelFallbackReason.forFailure(planError) == .chatGPTPlanUnavailable(planError))
         }
         #expect(LanguageModelFallbackReason.forFailure(httpError(401)) == .keyRejected)
+        // Any other model's 403 is its key; the ChatGPT plan's provider turns its own 403 into a plan error first.
         #expect(LanguageModelFallbackReason.forFailure(httpError(403)) == .keyRejected)
         #expect(LanguageModelFallbackReason.forFailure(
             httpError(400, body: #"{"error":{"details":[{"reason":"API_KEY_INVALID"}]}}"#)) == .keyRejected)

@@ -239,6 +239,30 @@ struct ChatGPTPlanResponsesTests {
         #expect(error(500, "oops") == nil)
     }
 
+    /// A 403 that names no plan error comes from something in front of the plan (a proxy, a firewall, Cloudflare's
+    /// check), not the sign-in, which is a 401, and never a key, which the plan doesn't have.
+    @Test func aPlan403ThatNamesNoPlanErrorIsThePlanBrieflyUnavailableNeverARefusedKey() {
+        func error(_ body: String) -> ChatGPTPlanUsageError? {
+            ChatGPTPlanUsageError.from(LanguageModelProviderError.httpError(statusCode: 403, body: body))
+        }
+        let unstructuredBodies = [
+            "<!DOCTYPE html><html><head><title>Just a moment...</title></head><body>cf-chl</body></html>",
+            #"{"detail":"Forbidden"}"#,
+            "",
+        ]
+        for body in unstructuredBodies {
+            let planError = error(body)
+            #expect(planError == .usageTemporarilyUnavailable, "\(body)")
+            // So the plan's own words, its few-minute cooldown and its sign-in clearing apply, and no "Fix key".
+            #expect(planError.flatMap { LanguageModelFallbackReason.forFailure($0) }
+                == .chatGPTPlanUnavailable(.usageTemporarilyUnavailable))
+            // Still never retried at once, as before.
+            #expect(!OpenAIResponsesLanguageModelProvider.shouldRetry(statusCode: 403, responseBody: body))
+        }
+        // A 403 that names a plan error keeps it.
+        #expect(error(#"{"error":{"code":"subscription_sharing_user_not_eligible"}}"#) == .notEligible)
+    }
+
     @Test func signInProblemsDuringATurnCountAsPlanErrors() {
         // A revoked or expired session must reach the fallback, not fail the turn.
         #expect(ChatGPTPlanUsageError.from(ChatGPTPlanSignInError.signInRequired) == .credentialRejected)
