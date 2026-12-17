@@ -736,7 +736,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`OnDeviceVoiceModelStore.swift`** (~445 lines) — Downloads (anonymous, with progress, cancellable), installed list, delete, active model
   and voice per layer, repo check before downloading.
 - **`OnDeviceVoiceModelLayers.swift`** (~265 lines) — The downloaded models as layer choices: `OnDeviceVoiceModelLayers.shared` (store +
-  engine, readiness and what's missing, preloading, the voice provider, which counts its sentences as free usage), `OnDeviceModelTranscriptionProvider` and
+  engine, readiness and what's missing, preloading, the voice provider, which counts its sentences as free usage),
+  `OnDeviceModelTranscriptionProvider` and
   `OnDeviceModelTranscriptionSession` (push-to-talk audio collected as 16 kHz 16-bit mono, transcribed when the user lets go: silent
   takes skipped, long ones in pieces cut at pauses, an empty answer tried once more).
 - **`OnDeviceTranscriptionGuards.swift`** (~115 lines) — Pure: `OnDeviceTranscriptGuards` (`[BLANK_AUDIO]` is no words) and

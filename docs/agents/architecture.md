@@ -121,7 +121,8 @@
   `LanguageModelRequest.usageCategory`, in `~/Library/Application Support/elfhub/Usage/language-model-usage-v2.json` (counts only, saved
   2 s after a burst, a throwaway folder in the test host). A request that ends without an answer — stopped, refused, failed mid-stream — is
   counted with the usage its provider had reported (`.usageReported`, which every provider's stream loop sends through
-  `LanguageModelUsageReportTracker` whenever the counts change and no consumer treats as output); none reported, nothing counted. Each
+  `LanguageModelUsageReportTracker` whenever the counts change and no consumer treats as output); none reported but some output
+  already shown (OpenAI-style streams send usage only in their last chunk), a request without token counts; neither, nothing counted. Each
   request is priced when recorded by `LanguageModelPricing`: the bundled, dated `LanguageModelPrices.json` (Anthropic direct, OpenAI,
   Gemini, xAI, Groq, Mistral, DeepSeek (peak-hour prices, so up to twice the bill) and Together, with a `sources` list of where and when
   the newer prices were read; cache-write and cache-read rates, long-prompt rate cards, Claude's web search per thousand; exact or
@@ -147,7 +148,8 @@
   `[UsageSpendItem]` (day, provider, model key, cost or nil when unpriced; `spendItems`), which `UsageSpendTotals.dollarsByProvider`
   adds up for the days asked — what phase 4's spend limits sum. **Voice characters** are counted where speech is made, so replies, side
   Elfs' own voices, reminders and voice previews all count: `ElevenLabsTTSClient` and `OpenAICompatibleSpeechClient` report the
-  sentence's characters through `NetworkSpeechAudioRequest.perform`'s `onAccepted`, which runs after the 2xx check and before the
+  sentence's characters (code points, so non-Latin text and emoji aren't undercounted) through
+  `NetworkSpeechAudioRequest.perform`'s `onAccepted`, which runs after the 2xx check and before the
   cancellation check (a sentence the service made is billed even if playback was stopped; a refused one is not); Apple's voice
   (`SystemSpeechSynthesisProvider.prepareSpeech`, "apple-on-device") and a downloaded voice model
   (`OnDeviceVoiceModelLayers.makeSpeechProvider`, after each sentence is synthesized) report under "On this Mac", free. The Usage & limits

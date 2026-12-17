@@ -6,8 +6,8 @@
 One entry per test file, with what it covers.
 
 - `LanguageModelProviderTests` (also: Claude's body drops an empty or blank text block beside a tool use, the same bytes every
-  time, and leaves out a message with nothing but empty text; Gemini drops an empty text part and a turn left with no parts; usage is passed on only when it changes, Claude says its input at
-  message_start)
+  time, and leaves out a message with nothing but empty text; Gemini drops an empty text part and a turn left with no parts; usage
+  is passed on only when it changes, Claude says its input at message_start)
 - `ProviderConfigurationTests`
 - `ScreenActionParsingTests`
 - `ScreenshotGeometryTests` (also a Core Graphics point to a screenshot pixel and back on a Retina display with a non-zero origin, nil
@@ -204,14 +204,16 @@ One entry per test file, with what it covers.
   — also holds `CapturedSpeechUsageReports` and `temporarySpeechLedger()` for the speech and voice client tests, and
   `VoiceUsageCountingTests` (voice services under their provider and priced per character, Apple's voice counted free, an ElevenLabs or
   OpenAI-compatible sentence counted only when the service answers 2xx, one stopped after the answer still counted, a local server
-  "On this Mac"; every send through a canned sender, none to the network)
+  "On this Mac", characters counted as code points so non-Latin text isn't undercounted; every send through a canned sender,
+  none to the network)
 - `SpeechToTextUsageCountingTests` (a stream's audio reported once it opened, once however its end races, from any thread, never for
   a connection that never opened or ended first; a connection billed for the time it stayed open; a buffer counted by its frames and
   rate; a failed Scribe stream's seconds counted beside its upload and only what reached the stream; a stream that never opened counting
   nothing; an answered stream counting what it was sent; Scribe's 0.35 s commit silence counted at key-up and at a commit along the
   way, over the fake socket; AssemblyAI billed from "Begin" to cancel, and not at all when refused; a Scribe batch send counted only
   when accepted (its refused-keyterms send not); a silent take neither uploaded nor counted (OpenAI-compatible, and Scribe batch
-  through a request stand-in that can't send); each service's provider and model, all on the price
+  through a request stand-in that can't send); an OpenAI-compatible upload counted at 2xx only, plain or streamed, once, through
+  the session's test-only request sender; each service's provider and model, all on the price
   list; Apple's recognition and downloaded models counted as free on this Mac, ending at the answer, an error or the cancel, and the
   wrapper passing the provider's properties through) — also holds `SettableClock`
 - `UsageProviderIdentityTests` (each model setup's provider — services, custom hosts, on this Mac, ChatGPT plan —, saved as one string
