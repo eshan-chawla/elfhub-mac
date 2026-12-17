@@ -197,11 +197,15 @@ One entry per test file, with what it covers.
 - `LanguageModelUsageMigrationTests` (each earlier usage entry goes to its provider, entries that meet are added together, user prices follow
   their model and migrate once, the old usage file is left untouched and Reset removes both, a deleted custom endpoint's usage and price
   stay together)
+- `SpendLimitPolicyTests` (a provider or the total at its limit stops, 80% is the first approaching amount and 4.99 of 5 still allowed,
+  the provider's limit reported before the total and a tie going to the provider, free and marked-free providers never limited, an
+  unreadable month stopping only where a limit applies, other custom endpoints limited like any paid provider, months following the
+  local calendar, February's last day, January's last month being December, day ranges and month names)
 - `SpeechServiceUsageTests` (the bundled speech prices and only known services, Groq's 10-second minimum, speech priced per hour and voice
   per million characters, this Mac free and unlisted models unpriced, speech addresses grouped by host, sends added up per day and model, a
   price the user set for an unpriced service, speech prices kept apart from model prices, saving, reading back and reset, the test host's
   own folder, a provider's spend over the days asked across models, speech and voice, unpriced items adding nothing)
-  — also holds `CapturedSpeechUsageReports` and `temporarySpeechLedger()` for the speech and voice client tests, and
+  — also holds `CapturedSpeechUsageReports`, `temporarySpeechLedger()` and `localNoon(year:month:day:)` for the speech and voice client tests, and
   `VoiceUsageCountingTests` (voice services under their provider and priced per character, Apple's voice counted free, an ElevenLabs or
   OpenAI-compatible sentence counted only when the service answers 2xx, one stopped after the answer still counted, a local server
   "On this Mac", characters counted as code points so non-Latin text isn't undercounted; every send through a canned sender,

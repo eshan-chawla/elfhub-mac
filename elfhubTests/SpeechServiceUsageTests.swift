@@ -30,13 +30,13 @@ func temporarySpeechLedger(priceList: SpeechServicePriceList = .bundled) -> (Spe
     return (SpeechServiceUsageLedger(storageDirectoryURL: storageDirectoryURL, priceList: priceList), storageDirectoryURL)
 }
 
+/// Local noon of a day, so a local day string is that day whatever the time zone. Shared by the usage and spend limit tests.
+func localNoon(year: Int, month: Int, day: Int) -> Date {
+    Calendar.current.date(from: DateComponents(year: year, month: month, day: day, hour: 12))!
+}
+
 @MainActor
 struct SpeechServiceUsageTests {
-
-    /// Local noon of a day, so the ledger's local day string is that day whatever the time zone.
-    private func localNoon(year: Int, month: Int, day: Int) -> Date {
-        Calendar.current.date(from: DateComponents(year: year, month: month, day: day, hour: 12))!
-    }
 
     @Test func theBundledSpeechPricesShipWithADateAndElfhubsServices() {
         let priceList = SpeechServicePriceList.bundled
