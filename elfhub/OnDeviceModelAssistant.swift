@@ -439,7 +439,7 @@ final class OnDeviceModelAssistant: ObservableObject {
         ollamaConfiguration.supportsVision = seesScreen
         ollamaConfiguration.coordinateConvention = recommendedModel?.coordinateConvention ?? .imagePixels
         ollamaConfiguration.supportsToolCalling = modelCapabilities.contains("tools")
-        providerConfigurationStore.upsert(ollamaConfiguration, apiKey: "")
+        providerConfigurationStore.upsert(ollamaConfiguration)
         providerConfigurationStore.setActiveConfiguration(id: ollamaConfiguration.id)
     }
 

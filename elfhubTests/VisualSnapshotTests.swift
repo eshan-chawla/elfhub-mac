@@ -98,15 +98,15 @@ struct VisualSnapshotTests {
         // The test host's accounts are kept in memory; these are removed after.
         let serviceAccountStore = ServiceAccountStore.shared
         let sampleAccounts = [
-            serviceAccountStore.addAccount(kind: ServiceAccountKind(provider: .openAI), key: "sk-snapshot-openai-a1b2"),
-            serviceAccountStore.addAccount(kind: ServiceAccountKind(provider: .openRouter), key: "sk-or-snapshot-work-9f3c", name: "Work"),
-            serviceAccountStore.addAccount(kind: ServiceAccountKind(provider: .openRouter), key: "sk-or-snapshot-home-77d0", name: "Personal"),
-            serviceAccountStore.addAccount(kind: ServiceAccountKind(provider: .elevenLabs), key: "xi-snapshot-elevenlabs-5e21"),
-            serviceAccountStore.addAccount(kind: ServiceAccountKind(provider: .brave), key: "brave-snapshot-key-0c4d"),
+            try serviceAccountStore.addAccount(kind: ServiceAccountKind(provider: .openAI), key: "sk-snapshot-openai-a1b2"),
+            try serviceAccountStore.addAccount(kind: ServiceAccountKind(provider: .openRouter), key: "sk-or-snapshot-work-9f3c", name: "Work"),
+            try serviceAccountStore.addAccount(kind: ServiceAccountKind(provider: .openRouter), key: "sk-or-snapshot-home-77d0", name: "Personal"),
+            try serviceAccountStore.addAccount(kind: ServiceAccountKind(provider: .elevenLabs), key: "xi-snapshot-elevenlabs-5e21"),
+            try serviceAccountStore.addAccount(kind: ServiceAccountKind(provider: .brave), key: "brave-snapshot-key-0c4d"),
         ]
         serviceAccountStore.markSetUp(.elevenLabsVoice, accountIdentifier: nil)
         defer {
-            for sampleAccount in sampleAccounts { serviceAccountStore.removeAccount(withIdentifier: sampleAccount.id) }
+            for sampleAccount in sampleAccounts { try? serviceAccountStore.removeAccount(withIdentifier: sampleAccount.id) }
             serviceAccountStore.clearSetUp(.elevenLabsVoice)
         }
         for appearanceName in [NSAppearance.Name.aqua, .darkAqua] {

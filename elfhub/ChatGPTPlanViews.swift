@@ -156,7 +156,7 @@ struct ChatGPTPlanEditor: View {
                     set: { supportsVision in
                         var updatedConfiguration = chatGPTPlanConfiguration
                         updatedConfiguration.supportsVision = supportsVision
-                        providerConfigurationStore.upsert(updatedConfiguration, apiKey: nil)
+                        providerConfigurationStore.upsert(updatedConfiguration)
                     }
                 )) {
                     Text("Sees your screen")
@@ -327,10 +327,10 @@ struct ChatGPTPlanEditor: View {
         guard !selectedModelSlug.isEmpty else { return }
         if var existingConfiguration = chatGPTPlanConfiguration {
             existingConfiguration.model = selectedModelSlug
-            providerConfigurationStore.upsert(existingConfiguration, apiKey: nil)
+            providerConfigurationStore.upsert(existingConfiguration)
         } else {
             let newConfiguration = ProviderConfiguration.chatGPTPlan(model: selectedModelSlug)
-            providerConfigurationStore.upsert(newConfiguration, apiKey: nil)
+            providerConfigurationStore.upsert(newConfiguration)
             providerConfigurationStore.setActiveConfiguration(id: newConfiguration.id)
         }
     }
@@ -356,7 +356,7 @@ private struct ChatGPTPlanSignInFinisher: ViewModifier {
                       !providerConfigurationStore.configurations.contains(where: { $0.kind == .chatGPTPlan }),
                       let firstModel = try? await chatGPTPlanAccount.listModels().first else { return }
                 let newConfiguration = ProviderConfiguration.chatGPTPlan(model: firstModel.slug)
-                providerConfigurationStore.upsert(newConfiguration, apiKey: nil)
+                providerConfigurationStore.upsert(newConfiguration)
                 providerConfigurationStore.setActiveConfiguration(id: newConfiguration.id)
             }
             .sheet(isPresented: Binding(

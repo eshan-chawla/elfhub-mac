@@ -128,20 +128,25 @@ final class ProviderConfigurationStore: ObservableObject {
     /// Adds or updates a configuration. A key passed in is saved as an
     /// account of the model's service (or reused, when that key is already
     /// saved) and the model picks it; nil or "" leaves the model's account
-    /// as it is.
-    func upsert(_ configuration: ProviderConfiguration, apiKey: String?) {
+    /// as it is. Throws, saving nothing, when the Keychain refuses the key.
+    func upsert(_ configuration: ProviderConfiguration, apiKey: String?, serviceAccountStore: ServiceAccountStore? = nil) throws {
         var configurationToSave = configuration
         if let apiKey, !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
            let kind = ServiceAccountKind.forLanguageModel(configuration) ?? ServiceAccountKind.forBaseURL(configuration.baseURL) {
-            configurationToSave.accountIdentifier = ServiceAccountStore.shared.addAccount(kind: kind, key: apiKey).id
+            configurationToSave.accountIdentifier = try (serviceAccountStore ?? .shared).addAccount(kind: kind, key: apiKey).id
         }
+        upsert(configurationToSave)
+    }
+
+    /// Adds or updates a configuration as it is, with no key to save.
+    func upsert(_ configurationToSave: ProviderConfiguration) {
         if let existingIndex = configurations.firstIndex(where: { $0.id == configurationToSave.id }) {
             configurations[existingIndex] = configurationToSave
         } else {
             configurations.append(configurationToSave)
         }
         if activeConfigurationID == nil {
-            setActiveConfiguration(id: configuration.id)
+            setActiveConfiguration(id: configurationToSave.id)
         }
         persist()
     }

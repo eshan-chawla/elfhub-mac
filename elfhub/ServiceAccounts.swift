@@ -376,8 +376,28 @@ final class KeychainServiceAccountSecretStorage: ServiceAccountSecretStorage {
     }
 }
 
+/// Why the Keychain refused a key: it is locked, or elfhub is denied access.
+/// The messages name no key, and no part of one.
+enum ServiceAccountStoreError: Error, Equatable, LocalizedError {
+    case keychainWriteFailed
+    case keychainDeleteFailed
+
+    var errorDescription: String? {
+        switch self {
+        case .keychainWriteFailed:
+            return "Couldn't save the key to your Keychain. Unlock it or check Keychain Access, then try again."
+        case .keychainDeleteFailed:
+            return "Couldn't remove the key from your Keychain, so the account is still here. Try again."
+        }
+    }
+}
+
 final class InMemoryServiceAccountSecretStorage: ServiceAccountSecretStorage {
     private(set) var secretsByKeychainAccountName: [String: String] = [:]
+    /// Tests set these to act as a locked Keychain: a refused write or
+    /// delete returns false and changes nothing, as the real one does.
+    var refusesAllWrites = false
+    var refusedKeychainAccountNames: Set<String> = []
 
     init(secretsByKeychainAccountName: [String: String] = [:]) {
         self.secretsByKeychainAccountName = secretsByKeychainAccountName
@@ -389,6 +409,9 @@ final class InMemoryServiceAccountSecretStorage: ServiceAccountSecretStorage {
 
     @discardableResult
     func setSecret(_ secret: String?, forKeychainAccount keychainAccountName: String) -> Bool {
+        if refusesAllWrites || refusedKeychainAccountNames.contains(keychainAccountName) {
+            return false
+        }
         if let secret, !secret.isEmpty {
             secretsByKeychainAccountName[keychainAccountName] = secret
         } else {
@@ -456,9 +479,10 @@ final class ServiceAccountStore: ObservableObject {
     }
 
     /// Saves a key as an account. The same key already saved for that
-    /// service is reused rather than saved twice.
+    /// service is reused rather than saved twice. Throws, leaving the
+    /// accounts as they were, when the Keychain refuses the key.
     @discardableResult
-    func addAccount(kind: ServiceAccountKind, key: String, name: String? = nil) -> ServiceAccount {
+    func addAccount(kind: ServiceAccountKind, key: String, name: String? = nil) throws -> ServiceAccount {
         let trimmedKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
         if let existingAccount = accounts(of: kind).first(where: { self.key(for: $0) == trimmedKey }) {
             return existingAccount
@@ -468,7 +492,11 @@ final class ServiceAccountStore: ObservableObject {
             kind: kind,
             name: trimmedName.isEmpty ? ServiceAccountResolver.newAccountName(for: kind, existingAccounts: accounts) : trimmedName
         )
-        secretStorage.setSecret(trimmedKey, forKeychainAccount: newAccount.keychainAccountName)
+        // The account is recorded only once its key is in the Keychain, so a
+        // refused write never leaves an account with no key.
+        guard secretStorage.setSecret(trimmedKey, forKeychainAccount: newAccount.keychainAccountName) else {
+            throw ServiceAccountStoreError.keychainWriteFailed
+        }
         accounts.append(newAccount)
         persistAccounts()
         return newAccount
@@ -482,13 +510,23 @@ final class ServiceAccountStore: ObservableObject {
     }
 
     /// A new key for an account: everything using it switches at once, and
-    /// the older builds' copies are updated too.
-    func replaceKey(ofAccountWithIdentifier accountIdentifier: UUID, with newKey: String) {
+    /// the older builds' copies are updated too. If the Keychain refuses any
+    /// copy, the copies already written get their old key back and this
+    /// throws, so one key is in use everywhere or nowhere changed.
+    func replaceKey(ofAccountWithIdentifier accountIdentifier: UUID, with newKey: String) throws {
         let trimmedKey = newKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedKey.isEmpty, let account = account(withIdentifier: accountIdentifier) else { return }
-        secretStorage.setSecret(trimmedKey, forKeychainAccount: account.keychainAccountName)
-        for legacyKeychainAccountName in account.legacyKeychainAccountNames {
-            secretStorage.setSecret(trimmedKey, forKeychainAccount: legacyKeychainAccountName)
+        let keychainAccountNames = [account.keychainAccountName] + account.legacyKeychainAccountNames
+        var oldKeyByWrittenKeychainAccountName: [String: String?] = [:]
+        for keychainAccountName in keychainAccountNames {
+            let oldKey = secretStorage.secret(forKeychainAccount: keychainAccountName)
+            guard secretStorage.setSecret(trimmedKey, forKeychainAccount: keychainAccountName) else {
+                for (writtenKeychainAccountName, oldKeyToRestore) in oldKeyByWrittenKeychainAccountName {
+                    secretStorage.setSecret(oldKeyToRestore, forKeychainAccount: writtenKeychainAccountName)
+                }
+                throw ServiceAccountStoreError.keychainWriteFailed
+            }
+            oldKeyByWrittenKeychainAccountName[keychainAccountName] = oldKey
         }
         objectWillChange.send()
     }
@@ -496,11 +534,15 @@ final class ServiceAccountStore: ObservableObject {
     /// Deletes the account and its key (with the older builds' copies).
     /// Uses that picked it fall to another account of the service, or show
     /// that they need a key.
-    func removeAccount(withIdentifier accountIdentifier: UUID) {
+    /// Throws, keeping the account, when the Keychain refuses a delete. The
+    /// older builds' copies go first and the account's own key last, so a
+    /// refusal part-way leaves the account with the key it still uses.
+    func removeAccount(withIdentifier accountIdentifier: UUID) throws {
         guard let account = account(withIdentifier: accountIdentifier) else { return }
-        secretStorage.setSecret(nil, forKeychainAccount: account.keychainAccountName)
-        for legacyKeychainAccountName in account.legacyKeychainAccountNames {
-            secretStorage.setSecret(nil, forKeychainAccount: legacyKeychainAccountName)
+        for keychainAccountName in account.legacyKeychainAccountNames + [account.keychainAccountName] {
+            guard secretStorage.setSecret(nil, forKeychainAccount: keychainAccountName) else {
+                throw ServiceAccountStoreError.keychainDeleteFailed
+            }
         }
         accounts.removeAll { $0.id == accountIdentifier }
         persistAccounts()
@@ -602,7 +644,9 @@ final class ServiceAccountStore: ObservableObject {
                     kind: legacyKeyItem.kind,
                     name: ServiceAccountResolver.newAccountName(for: legacyKeyItem.kind, existingAccounts: accounts)
                 )
-                secretStorage.setSecret(trimmedKey, forKeychainAccount: newAccount.keychainAccountName)
+                // A refused write skips this item without recording its old
+                // name, so the next launch tries it again.
+                guard secretStorage.setSecret(trimmedKey, forKeychainAccount: newAccount.keychainAccountName) else { continue }
                 accounts.append(newAccount)
                 accountIndex = accounts.count - 1
             }

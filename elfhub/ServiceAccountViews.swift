@@ -29,6 +29,8 @@ struct AccountKeyPicker: View {
     @State private var internalKeyInput = ""
     @State private var isAddingAnotherKey = false
     @State private var newAccountNameInput = ""
+    /// Set when the Keychain refused the key just typed; the key stays in the field.
+    @State private var keychainErrorMessage: String?
 
     private var keyInputBinding: Binding<String> {
         unsavedKeyInput ?? $internalKeyInput
@@ -82,9 +84,16 @@ struct AccountKeyPicker: View {
                         isAddingAnotherKey = false
                         keyInputBinding.wrappedValue = ""
                         newAccountNameInput = ""
+                        keychainErrorMessage = nil
                     }
                     .pointerCursor()
                 }
+            }
+            if let keychainErrorMessage {
+                Text(keychainErrorMessage)
+                    .font(DS.Typography.interface(size: 11))
+                    .foregroundColor(DS.Colors.destructiveText)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Text(kind.provider.capabilities.count > 1
                  ? "Saved once in your Keychain (Settings › Accounts) and used for \(kind.provider.capabilitiesSummary)."
@@ -136,7 +145,14 @@ struct AccountKeyPicker: View {
     private func saveNewKey() {
         let trimmedKeyInput = keyInputBinding.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedKeyInput.isEmpty else { return }
-        let savedAccount = serviceAccountStore.addAccount(kind: kind, key: trimmedKeyInput, name: newAccountNameInput)
+        let savedAccount: ServiceAccount
+        do {
+            savedAccount = try serviceAccountStore.addAccount(kind: kind, key: trimmedKeyInput, name: newAccountNameInput)
+        } catch {
+            keychainErrorMessage = error.localizedDescription
+            return
+        }
+        keychainErrorMessage = nil
         keyInputBinding.wrappedValue = ""
         newAccountNameInput = ""
         isAddingAnotherKey = false
@@ -167,6 +183,9 @@ struct AccountsSettingsContent: View {
     @State private var keyInput = ""
     @State private var keyCheckMessage: String?
     @State private var isCheckingKey = false
+    /// Why the Keychain refused the last save or removal; the editor stays
+    /// open and the account stays as it was.
+    @State private var keychainErrorMessage: String?
 
     init(companionManager: CompanionManager) {
         self.companionManager = companionManager
@@ -192,6 +211,12 @@ struct AccountsSettingsContent: View {
             caption: "Kept in your Keychain. Requests go from this Mac straight to each service."
         ) {
             VStack(alignment: .leading, spacing: 10) {
+                if let keychainErrorMessage {
+                    Text(keychainErrorMessage)
+                        .font(DS.Typography.interface(size: 11))
+                        .foregroundColor(DS.Colors.destructiveText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if let kindBeingAdded {
                     accountEditor(account: nil, kind: kindBeingAdded)
                 } else if isShowingAddPicker {
@@ -468,6 +493,7 @@ struct AccountsSettingsContent: View {
         nameInput = ServiceAccountResolver.newAccountName(for: kind, existingAccounts: serviceAccountStore.accounts)
         keyInput = ""
         keyCheckMessage = nil
+        keychainErrorMessage = nil
     }
 
     private func startEditing(_ account: ServiceAccount) {
@@ -476,6 +502,7 @@ struct AccountsSettingsContent: View {
         nameInput = account.name
         keyInput = ""
         keyCheckMessage = nil
+        keychainErrorMessage = nil
     }
 
     private func cancelEditing() {
@@ -483,18 +510,32 @@ struct AccountsSettingsContent: View {
         editingAccountIdentifier = nil
         keyInput = ""
         keyCheckMessage = nil
+        keychainErrorMessage = nil
     }
 
     private func finishEditing(account: ServiceAccount?, kind: ServiceAccountKind) {
         let trimmedKeyInput = keyInput.trimmingCharacters(in: .whitespacesAndNewlines)
         if let account {
-            serviceAccountStore.rename(accountWithIdentifier: account.id, to: nameInput)
+            // The key goes first: if the Keychain refuses it, nothing changes
+            // and the editor stays open with what the user typed.
             if !trimmedKeyInput.isEmpty {
-                serviceAccountStore.replaceKey(ofAccountWithIdentifier: account.id, with: trimmedKeyInput)
+                do {
+                    try serviceAccountStore.replaceKey(ofAccountWithIdentifier: account.id, with: trimmedKeyInput)
+                } catch {
+                    keychainErrorMessage = error.localizedDescription
+                    return
+                }
             }
+            serviceAccountStore.rename(accountWithIdentifier: account.id, to: nameInput)
         } else {
             guard !trimmedKeyInput.isEmpty else { return }
-            let savedAccount = serviceAccountStore.addAccount(kind: kind, key: trimmedKeyInput, name: nameInput)
+            let savedAccount: ServiceAccount
+            do {
+                savedAccount = try serviceAccountStore.addAccount(kind: kind, key: trimmedKeyInput, name: nameInput)
+            } catch {
+                keychainErrorMessage = error.localizedDescription
+                return
+            }
             justAddedAccountIdentifier = savedAccount.provider.capabilities.count > 1 ? savedAccount.id : nil
         }
         if kind.provider == .elevenLabs {
@@ -519,7 +560,13 @@ struct AccountsSettingsContent: View {
     }
 
     private func remove(_ account: ServiceAccount) {
-        serviceAccountStore.removeAccount(withIdentifier: account.id)
+        do {
+            try serviceAccountStore.removeAccount(withIdentifier: account.id)
+        } catch {
+            keychainErrorMessage = error.localizedDescription
+            return
+        }
+        keychainErrorMessage = nil
         if editingAccountIdentifier == account.id { cancelEditing() }
         if account.provider == .elevenLabs {
             ElevenLabsVoiceDirectory.shared.forgetAccountVoices()

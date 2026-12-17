@@ -30,6 +30,8 @@ struct ProviderSettingsView: View {
     @State private var editingDraft: ProviderConfiguration?
     /// A key typed in the editor but not saved as an account yet.
     @State private var editingKeyInput: String = ""
+    /// Set when the Keychain refused the key typed in the editor; the editor stays open.
+    @State private var keychainErrorMessage: String?
     @State private var isEditingExisting = false
     @State private var isShowingPresetPicker = false
     @State private var isShowingAdvancedOptions = false
@@ -317,6 +319,13 @@ struct ProviderSettingsView: View {
                 }
             }
 
+            if let keychainErrorMessage {
+                Text(keychainErrorMessage)
+                    .font(DS.Typography.interface(size: 11))
+                    .foregroundColor(DS.Colors.destructiveText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             HStack(spacing: 10) {
                 Button(action: saveDraft) {
                     Text("Save")
@@ -445,6 +454,7 @@ struct ProviderSettingsView: View {
     private func resetConnectionState() {
         detectedModelIdentifiers = []
         connectionStatusMessage = nil
+        keychainErrorMessage = nil
         isCheckingConnection = false
     }
 
@@ -503,7 +513,13 @@ struct ProviderSettingsView: View {
     private func saveDraft() {
         guard let editingDraft else { return }
         // A key typed but not saved yet becomes the service's account now.
-        store.upsert(editingDraft, apiKey: editingKeyInput)
+        do {
+            try store.upsert(editingDraft, apiKey: editingKeyInput)
+        } catch {
+            keychainErrorMessage = error.localizedDescription
+            return
+        }
+        keychainErrorMessage = nil
         // Newly added providers become active for convenience.
         if !isEditingExisting {
             store.setActiveConfiguration(id: editingDraft.id)

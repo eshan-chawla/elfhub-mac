@@ -218,6 +218,9 @@
   speech slot and per web search service are imported at every launch (`ServiceAccountMigration`, from `ProviderConfigurationStore.init`,
   never in the unit-test host): the same key for the same service becomes one account, the old items are kept for a downgrade
   (`legacyKeychainAccountNames`: replacing the key updates them, removing the account deletes them) and items already imported are skipped.
+  A Keychain that refuses a key (locked, access denied) is told and changes nothing: adding, replacing and removing throw
+  `ServiceAccountStoreError` (the editor, `AccountKeyPicker` and the model editor show it and stay open), a refused import is
+  skipped and retried next launch.
   `AccountKeyPicker` is the one key control (model, speech, voice and web search editors): a key field when the service has none, "Uses your
   OpenAI key (…a1b2)" with Change ▾ when it has one, a picker when it has several; Add grids say "key saved" on those services' tiles. The
   unit-test host's `ServiceAccountStore.shared` keeps keys in memory.
