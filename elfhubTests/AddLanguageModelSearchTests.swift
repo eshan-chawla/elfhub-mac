@@ -3,8 +3,8 @@
 //  elfhubTests
 //
 //  The "Add a model" search: pasted keys and addresses are recognised, Grok
-//  and Groq are told apart, subscriptions get a one-line note, and a model
-//  list is narrowed to chat models.
+//  and Groq are told apart, subscriptions get a one-line note with the
+//  providers that work here, and a model list is narrowed to chat models.
 //
 
 import Foundation
@@ -78,5 +78,63 @@ struct AddLanguageModelSearchTests {
         let custom = LanguageModelProviderCatalog.customOpenAICompatibleConfiguration()
         #expect(!custom.supportsVision, "a screenshot with every message breaks text-only models")
         #expect(custom.supportsToolCalling)
+    }
+
+    private func choiceResult(_ presetIdentifier: String) -> LanguageModelAddSearchResult {
+        .choice(.preset(LanguageModelProviderCatalog.preset(withIdentifier: presetIdentifier)!))
+    }
+
+    @Test func aSubscriptionsNoteListsTheProvidersThatWorkHereBeforeCustomURL() {
+        let grokBuildOutcome = LanguageModelAddSearch.outcome(forSearchText: "grok build credits")
+        #expect(grokBuildOutcome.note?.contains("only inside Grok Build") == true)
+        #expect(grokBuildOutcome.results == [choiceResult("xai"), choiceResult("openrouter"), .choice(.customEndpoint)])
+        #expect(LanguageModelAddSearch.outcome(forSearchText: "cursor").results.first == choiceResult("xai"))
+        #expect(LanguageModelAddSearch.outcome(forSearchText: "claude pro").results == [choiceResult("anthropic"), .choice(.customEndpoint)])
+        #expect(LanguageModelAddSearch.outcome(forSearchText: "gemini advanced").results.first == choiceResult("gemini"))
+        #expect(LanguageModelAddSearch.outcome(forSearchText: "chatgpt plus").results == [.choice(.chatGPTPlan), .choice(.customEndpoint)])
+        #expect(LanguageModelAddSearch.outcome(forSearchText: "copilot").results.last == .choice(.customEndpoint))
+        #expect(LanguageModelAddSearch.outcome(forSearchText: "copilot").results.count > 1, "a provider below, as the note says")
+    }
+
+    @Test func aNoteMatchesWholeWordsOnly() {
+        #expect(ModelSubscriptionNote.note(forSearchText: "claude max subscription")?.contains("Anthropic API key") == true)
+        #expect(ModelSubscriptionNote.note(forSearchText: "codex subscription") == nil)
+        #expect(ModelSubscriptionNote.note(forSearchText: "x subscription")?.contains("Grok Build") == true)
+        #expect(ModelSubscriptionNote.note(forSearchText: "Cursor,")?.contains("Grok Build") == true)
+    }
+
+    @Test func anAddressThatNamesAProviderAlsoListsIt() {
+        let xAIResults = LanguageModelAddSearch.outcome(forSearchText: "x.ai").results
+        #expect(xAIResults.first == .pastedAddress("https://x.ai"))
+        #expect(xAIResults.contains(choiceResult("xai")))
+        #expect(xAIResults.last == .choice(.customEndpoint))
+
+        let claudeOutcome = LanguageModelAddSearch.outcome(forSearchText: "claude.ai")
+        #expect(claudeOutcome.note?.contains("Claude Pro or Max") == true)
+        #expect(claudeOutcome.results.contains(choiceResult("anthropic")))
+    }
+
+    @Test func aKeyOfNoServiceInParticularAsksForItsProvider() {
+        let pastedKey = "sk-abcdefghijklmnopqrstuvwxyz012345"
+        let outcome = LanguageModelAddSearch.outcome(forSearchText: pastedKey)
+        #expect(outcome.note == "This looks like an API key — choose its provider.")
+        #expect(outcome.results == LanguageModelAddSearch.outcome(forSearchText: "").results, "every provider to choose from")
+        #expect(outcome.results.allSatisfy { !$0.id.contains(pastedKey) })
+        #expect(LanguageModelAddSearch.outcome(forSearchText: "sk-short").note == nil)
+    }
+
+    @Test func aTypedKeysNoteNamesItsServiceWhenItIsntTheAddresss() {
+        #expect(ServiceKeyNotice.text(forTypedKey: "crsr_abcdefghijklmnopqrstuvwxyz0123", addressService: .xAI)?
+            .contains("Cursor / Grok Build key") == true)
+        #expect(ServiceKeyNotice.text(forTypedKey: "sk_abcdefghijklmnopqrstuvwxyz012345", addressService: .openAI)?
+            .contains("ElevenLabs") == true)
+        #expect(ServiceKeyNotice.text(forTypedKey: "gsk_abcdefghijklmnopqrstuvwxyz0123", addressService: .xAI)
+                == "This looks like a Groq key.")
+        #expect(ServiceKeyNotice.text(forTypedKey: "sk-ant-api03-abcdefghijklmnopqrstu", addressService: .openRouter)
+                == "This looks like an Anthropic key.")
+        #expect(ServiceKeyNotice.text(forTypedKey: "xai-abcdefghijklmnopqrstuvwxyz0123", addressService: .xAI) == nil)
+        #expect(ServiceKeyNotice.text(forTypedKey: "xai-abcdefghijklmnopqrstuvwxyz0123", addressService: .customEndpoint) == nil,
+                "a custom host's service can't be told")
+        #expect(ServiceKeyNotice.text(forTypedKey: "sk-abcdefghijklmnopqrstuvwxyz012345", addressService: .xAI) == nil)
     }
 }
