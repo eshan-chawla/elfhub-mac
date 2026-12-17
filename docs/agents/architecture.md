@@ -320,7 +320,9 @@
   (`ElfAddressRouter.dictationKeyterms`). A side elf called by name with something long (`ElfTaskClassifier`: quick / long / screen) takes
   it on as a background task (`CompanionManager.turnResultIfHandedToBackgroundTask`, "on it…"); quick questions and screen work are answered
   in the foreground (step by step when action mode is on). Each task keeps a journal of its runs beside it (`ElfTaskJournal`,
-  `.elfhub/tasks/<id>.events.jsonl`, append-only, summaries redacted and cut to 200 characters, removed with the task, never exported).
+  `.elfhub/tasks/<id>.events.jsonl`, append-only, summaries redacted and cut to 200 characters,
+  except a changed file's path or a kit command's name, which only lose provider-key shapes and are cut to 1,024 so a resumed run
+  still sees the whole path; removed with the task, never exported).
   The scheduler journals each run: `runStarted` (numbered by the earlier starts), one `toolFinished` per tool result (`ElfAgentLoop`'s
   `onToolFinished`), one `usage` per model round, even one that ran over the budget (`onModelRoundUsage`, with the round's estimated cost
   when its price is known), `outsideEffect` for each kit command
