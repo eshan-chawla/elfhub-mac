@@ -179,20 +179,121 @@ struct LanguageModelFallbackTests {
         defer { isolated.cleanUp() }
         let store = isolated.modelStore
         let startOfTurnSwitch = LanguageModelFallbackSwitch(
-            original: fallbackTestGemini, fallback: fallbackTestClaude, reason: .rateLimited, happenedMidTurn: false
+            turnPrimary: fallbackTestGemini, original: fallbackTestGemini, fallback: fallbackTestClaude, reason: .rateLimited,
+            happenedMidTurn: false
         )
         #expect(store.noticeForSwitch(startOfTurnSwitch) == .switchedToFallback(startOfTurnSwitch))
         #expect(store.noticeForSwitch(startOfTurnSwitch) == nil)
 
         store.recordModelFailure(httpError(429), of: fallbackTestGemini)
-        #expect(store.recordModelAnswered(fallbackTestGemini) == .returnedToOriginal(modelName: "Gemini", isChatGPTPlan: false))
+        #expect(store.recordModelAnswered(fallbackTestGemini, turnPrimary: fallbackTestGemini, turnRestartedAfterAFailure: false)
+            == .returnedToOriginal(modelName: "Gemini", isChatGPTPlan: false))
         // Its answer ends its cooldown too, and there's nothing more to say.
         #expect(store.activeCooldown(for: fallbackTestGemini) == nil)
-        #expect(store.recordModelAnswered(fallbackTestGemini) == nil)
+        #expect(store.recordModelAnswered(fallbackTestGemini, turnPrimary: fallbackTestGemini, turnRestartedAfterAFailure: false) == nil)
 
-        #expect(store.noticeWhenOnlyCloudFallbacksWereLeft(original: fallbackTestLlamaOnThisMac)
+        #expect(store.noticeWhenOnlyCloudFallbacksWereLeft(turnPrimary: fallbackTestLlamaOnThisMac)
             == .cloudFallbacksNotAllowed(originalModelName: "Ollama"))
-        #expect(store.noticeWhenOnlyCloudFallbacksWereLeft(original: fallbackTestLlamaOnThisMac) == nil)
+        #expect(store.noticeWhenOnlyCloudFallbacksWereLeft(turnPrimary: fallbackTestLlamaOnThisMac) == nil)
+    }
+
+    /// The final review's I1: a mid-turn hop from a fallback that failed in turn is told under the turn's own model, so
+    /// a later turn that fallback answers for that model never says "Back on" it, which would replace the live notice.
+    @Test @MainActor func backOnNamesOnlyTheModelTheTurnStartedFromNeverOneThatWasOnlyAFallback() {
+        let isolated = makeIsolatedModelStore()
+        defer { isolated.cleanUp() }
+        let store = isolated.modelStore
+        // This Mac drops offline partway through a turn: Gemini fails, then the home server, and the model on this Mac
+        // answers. Both hops are told.
+        let geminiToHomeServer = LanguageModelFallbackSwitch(
+            turnPrimary: fallbackTestGemini, original: fallbackTestGemini, fallback: fallbackTestModelOnTheNetwork,
+            reason: .outage(.offline), happenedMidTurn: true
+        )
+        let homeServerToLlama = LanguageModelFallbackSwitch(
+            turnPrimary: fallbackTestGemini, original: fallbackTestModelOnTheNetwork, fallback: fallbackTestLlamaOnThisMac,
+            reason: .outage(.offline), happenedMidTurn: true
+        )
+        #expect(store.noticeForSwitch(geminiToHomeServer) == .switchedToFallback(geminiToHomeServer))
+        #expect(store.noticeForSwitch(homeServerToLlama) == .switchedToFallback(homeServerToLlama))
+        // The second hop still names the model that failed in its words.
+        #expect(LanguageModelSwitchNotice.switchedToFallback(homeServerToLlama).message.hasSuffix(
+            " elfhub will try Home server again on your next message."
+        ))
+        // The model on this Mac answered in Gemini's place: no "Back on" for it.
+        #expect(store.recordModelAnswered(
+            fallbackTestLlamaOnThisMac, turnPrimary: fallbackTestGemini, turnRestartedAfterAFailure: true
+        ) == nil)
+
+        // Back online, Gemini answers the next turn: back on it, once.
+        #expect(store.recordModelAnswered(fallbackTestGemini, turnPrimary: fallbackTestGemini, turnRestartedAfterAFailure: false)
+            == .returnedToOriginal(modelName: "Gemini", isChatGPTPlan: false))
+
+        // Later Gemini has had too many requests, and the home server answers from the start of a turn: that's told…
+        store.recordModelFailure(httpError(429), of: fallbackTestGemini)
+        store.recordModelFailure(httpError(503), of: fallbackTestModelOnTheNetwork)
+        let rateLimitedSwitch = LanguageModelFallbackSwitch(
+            turnPrimary: fallbackTestGemini, original: fallbackTestGemini, fallback: fallbackTestModelOnTheNetwork,
+            reason: .rateLimited, happenedMidTurn: false
+        )
+        #expect(store.noticeForSwitch(rateLimitedSwitch) == .switchedToFallback(rateLimitedSwitch))
+        // …and the home server answering for Gemini never says "Back on Home server", though a turn once moved off it.
+        #expect(store.recordModelAnswered(
+            fallbackTestModelOnTheNetwork, turnPrimary: fallbackTestGemini, turnRestartedAfterAFailure: false
+        ) == nil)
+        // Its own cooldown still ends, and the switch it answers for is still told, so the next start says nothing.
+        #expect(store.activeCooldown(for: fallbackTestModelOnTheNetwork) == nil)
+        #expect(store.noticeForSwitch(rateLimitedSwitch) == nil)
+
+        // The negative case: Gemini answering again is the return the user hears about.
+        #expect(store.recordModelAnswered(fallbackTestGemini, turnPrimary: fallbackTestGemini, turnRestartedAfterAFailure: false)
+            == .returnedToOriginal(modelName: "Gemini", isChatGPTPlan: false))
+        #expect(store.activeCooldown(for: fallbackTestGemini) == nil)
+    }
+
+    /// The review's side-Elf variant: a model that is one Elf's own and another turn's fallback.
+    @Test @MainActor func aSideElfsSwitchIsLeftForItsOwnChatWhenItsModelAnswersForTheMainModel() {
+        let isolated = makeIsolatedModelStore()
+        defer { isolated.cleanUp() }
+        let store = isolated.modelStore
+        // A side Elf's own model is Claude, which is also on the list. Its chat moves to Gemini partway through a turn.
+        let sideElfSwitch = LanguageModelFallbackSwitch(
+            turnPrimary: fallbackTestClaude, original: fallbackTestClaude, fallback: fallbackTestGemini, reason: .rateLimited,
+            happenedMidTurn: true
+        )
+        #expect(store.noticeForSwitch(sideElfSwitch) == .switchedToFallback(sideElfSwitch))
+        // The main chat's model is the ChatGPT plan, at its limit, and Claude answers in its place: nothing said there…
+        let mainChatSwitch = LanguageModelFallbackSwitch(
+            turnPrimary: fallbackTestPlan, original: fallbackTestPlan, fallback: fallbackTestClaude,
+            reason: .chatGPTPlanUnavailable(.usageLimitReached), happenedMidTurn: false
+        )
+        #expect(store.noticeForSwitch(mainChatSwitch) == .switchedToFallback(mainChatSwitch))
+        #expect(store.recordModelAnswered(fallbackTestClaude, turnPrimary: fallbackTestPlan, turnRestartedAfterAFailure: false) == nil)
+        // …so the side Elf's chat still hears it when Claude answers the side Elf's own turn again.
+        #expect(store.recordModelAnswered(fallbackTestClaude, turnPrimary: fallbackTestClaude, turnRestartedAfterAFailure: false)
+            == .returnedToOriginal(modelName: fallbackTestClaude.displayName, isChatGPTPlan: false))
+    }
+
+    @Test @MainActor func theTurnsOwnModelAnsweringAfterARestartKeepsThatTurnsSwitchNoticeAndItsButton() {
+        let isolated = makeIsolatedModelStore()
+        defer { isolated.cleanUp() }
+        let store = isolated.modelStore
+        // Gemini is cooling, so Claude starts the turn; Claude's key is refused partway, and the turn restarts on Gemini,
+        // the last model left.
+        let startOfTurnSwitch = LanguageModelFallbackSwitch(
+            turnPrimary: fallbackTestGemini, original: fallbackTestGemini, fallback: fallbackTestClaude, reason: .rateLimited,
+            happenedMidTurn: false
+        )
+        #expect(store.noticeForSwitch(startOfTurnSwitch) != nil)
+        let midTurnSwitch = LanguageModelFallbackSwitch(
+            turnPrimary: fallbackTestGemini, original: fallbackTestClaude, fallback: fallbackTestGemini, reason: .keyRejected,
+            happenedMidTurn: true
+        )
+        #expect(store.noticeForSwitch(midTurnSwitch)?.actionTitle == "Fix key")
+        // Gemini answers. "Back on Gemini." would replace that notice and its Fix key button, so nothing is said…
+        #expect(store.recordModelAnswered(fallbackTestGemini, turnPrimary: fallbackTestGemini, turnRestartedAfterAFailure: true) == nil)
+        // …but what was told about Gemini is forgotten: nothing is left to be back on, and its next failure is told again.
+        #expect(store.recordModelAnswered(fallbackTestGemini, turnPrimary: fallbackTestGemini, turnRestartedAfterAFailure: false) == nil)
+        #expect(store.noticeForSwitch(startOfTurnSwitch) == .switchedToFallback(startOfTurnSwitch))
     }
 
     @Test @MainActor func aCauseToldMidTurnIsNotToldAgainWhenTheNextTurnStartsOnTheFallback() {
@@ -203,6 +304,7 @@ struct LanguageModelFallbackTests {
         let planLimitFailure = ChatGPTPlanUsageError.usageLimitReached
         store.recordModelFailure(planLimitFailure, of: fallbackTestPlan)
         let midTurnSwitch = LanguageModelFallbackSwitch(
+            turnPrimary: fallbackTestPlan,
             original: fallbackTestPlan,
             fallback: fallbackTestClaude,
             reason: .chatGPTPlanUnavailable(planLimitFailure),
@@ -220,7 +322,8 @@ struct LanguageModelFallbackTests {
         let startOfTurnReason = nextTurnSelection.reasonPrimaryWasPassedOver
         #expect(startOfTurnReason?.kind == midTurnSwitch.reason.kind)
         #expect(store.noticeForSwitch(LanguageModelFallbackSwitch(
-            original: fallbackTestPlan, fallback: fallbackTestClaude, reason: startOfTurnReason!, happenedMidTurn: false
+            turnPrimary: fallbackTestPlan, original: fallbackTestPlan, fallback: fallbackTestClaude, reason: startOfTurnReason!,
+            happenedMidTurn: false
         )) == nil)
     }
 
@@ -237,6 +340,7 @@ struct LanguageModelFallbackTests {
             )
             #expect(turnSelection.isOnFallback)
             return LanguageModelFallbackSwitch(
+                turnPrimary: fallbackTestGemini,
                 original: fallbackTestGemini,
                 fallback: try #require(turnSelection.answering),
                 reason: try #require(turnSelection.reasonPrimaryWasPassedOver),
@@ -260,7 +364,8 @@ struct LanguageModelFallbackTests {
         ))
         #expect(midTurnRestart.reason.kind == firstTurnSwitch.reason.kind)
         let midTurnSwitch = LanguageModelFallbackSwitch(
-            original: fallbackTestGemini, fallback: midTurnRestart.configuration, reason: midTurnRestart.reason, happenedMidTurn: true
+            turnPrimary: fallbackTestGemini, original: fallbackTestGemini, fallback: midTurnRestart.configuration,
+            reason: midTurnRestart.reason, happenedMidTurn: true
         )
         #expect(store.noticeForSwitch(midTurnSwitch) == .switchedToFallback(midTurnSwitch))
     }
@@ -282,6 +387,7 @@ struct LanguageModelFallbackTests {
         }
         func noticeMessage(after failure: Error) -> String {
             LanguageModelSwitchNotice.switchedToFallback(LanguageModelFallbackSwitch(
+                turnPrimary: failedModel(for: failure),
                 original: failedModel(for: failure),
                 fallback: fallbackTestClaude,
                 reason: LanguageModelFallbackReason.forFailure(failure)!,
@@ -776,13 +882,14 @@ struct LanguageModelFallbackSwitchTests {
 
     @Test @MainActor func aSwitchTakesItsNamesIdentifiersAndScreenFromTheModels() {
         let planToLlamaSwitch = LanguageModelFallbackSwitch(
+            turnPrimary: fallbackTestPlan,
             original: fallbackTestPlan,
             fallback: fallbackTestLlamaOnThisMac,
             reason: .chatGPTPlanUnavailable(.usageLimitReached),
             happenedMidTurn: true
         )
         #expect(planToLlamaSwitch == LanguageModelFallbackSwitch(
-            originalConfigurationIdentifier: fallbackTestPlan.id,
+            turnPrimaryConfigurationIdentifier: fallbackTestPlan.id,
             fallbackConfigurationIdentifier: fallbackTestLlamaOnThisMac.id,
             originalModelName: fallbackTestPlan.displayName,
             originalIsChatGPTPlan: true,
@@ -793,11 +900,19 @@ struct LanguageModelFallbackSwitchTests {
             happenedMidTurn: true
         ))
         let geminiToClaudeSwitch = LanguageModelFallbackSwitch(
-            original: fallbackTestGemini, fallback: fallbackTestClaude, reason: .rateLimited, happenedMidTurn: false
+            turnPrimary: fallbackTestGemini, original: fallbackTestGemini, fallback: fallbackTestClaude, reason: .rateLimited,
+            happenedMidTurn: false
         )
         #expect(!geminiToClaudeSwitch.originalIsChatGPTPlan)
         #expect(geminiToClaudeSwitch.originalModelName == "Gemini")
         #expect(geminiToClaudeSwitch.fallbackSeesScreen)
+        // A fallback that failed in turn: worded with its own name, told under the model the turn started from.
+        let claudeToLlamaSwitch = LanguageModelFallbackSwitch(
+            turnPrimary: fallbackTestGemini, original: fallbackTestClaude, fallback: fallbackTestLlamaOnThisMac,
+            reason: .outage(.serverError), happenedMidTurn: true
+        )
+        #expect(claudeToLlamaSwitch.originalModelName == fallbackTestClaude.displayName)
+        #expect(claudeToLlamaSwitch.turnPrimaryConfigurationIdentifier == fallbackTestGemini.id)
     }
 
     @Test @MainActor func aSwitchIsToldOnceUntilTheOriginalAnswersAgain() {
@@ -818,10 +933,45 @@ struct LanguageModelFallbackSwitchTests {
         #expect(announcements.notice(for: midTurnSwitch) == .switchedToFallback(midTurnSwitch))
         #expect(announcements.notice(for: midTurnSwitch) == .switchedToFallback(midTurnSwitch))
 
-        #expect(announcements.noticeWhenOriginalAnswered(geminiConfiguration)
-            == .returnedToOriginal(modelName: "Gemini", isChatGPTPlan: false))
-        #expect(announcements.noticeWhenOriginalAnswered(geminiConfiguration) == nil)
+        // A fallback answering in its place says nothing and forgets nothing.
+        var claudeConfiguration = fallbackTestClaude
+        claudeConfiguration.id = fallbackSwitchTestIdentifier(forModelName: "Claude")
+        #expect(announcements.noticeWhenTurnAnswered(
+            by: claudeConfiguration, turnPrimary: geminiConfiguration, turnRestartedAfterAFailure: false
+        ) == nil)
+        #expect(announcements.notice(for: rateLimitedSwitch) == nil)
+
+        #expect(announcements.noticeWhenTurnAnswered(
+            by: geminiConfiguration, turnPrimary: geminiConfiguration, turnRestartedAfterAFailure: false
+        ) == .returnedToOriginal(modelName: "Gemini", isChatGPTPlan: false))
+        #expect(announcements.noticeWhenTurnAnswered(
+            by: geminiConfiguration, turnPrimary: geminiConfiguration, turnRestartedAfterAFailure: false
+        ) == nil)
         #expect(announcements.notice(for: rateLimitedSwitch) == .switchedToFallback(rateLimitedSwitch))
+    }
+
+    @Test @MainActor func aHopFromAFailedFallbackIsToldUnderTheTurnsOwnModel() {
+        var announcements = LanguageModelSwitchAnnouncements()
+        var geminiConfiguration = fallbackTestGemini
+        geminiConfiguration.id = fallbackSwitchTestIdentifier(forModelName: "Gemini")
+        var claudeConfiguration = fallbackTestClaude
+        claudeConfiguration.id = fallbackSwitchTestIdentifier(forModelName: "Claude")
+        // Gemini → Claude → Llama in one turn: the second hop is Claude's failure, told under Gemini.
+        let secondHop = makeSwitch(
+            original: "Claude", fallback: "Llama", reason: .outage(.serverError), turnPrimary: "Gemini", happenedMidTurn: true
+        )
+        #expect(announcements.notice(for: secondHop) == .switchedToFallback(secondHop))
+        // Claude answering, even as its own turn's model, isn't a return from that hop…
+        #expect(announcements.noticeWhenTurnAnswered(
+            by: claudeConfiguration, turnPrimary: claudeConfiguration, turnRestartedAfterAFailure: false
+        ) == nil)
+        // …and the next turn of Gemini's starting on Llama for the same kind of cause isn't told twice.
+        #expect(announcements.notice(for: makeSwitch(
+            original: "Gemini", fallback: "Llama", reason: .outage(.timedOut)
+        )) == nil)
+        #expect(announcements.noticeWhenTurnAnswered(
+            by: geminiConfiguration, turnPrimary: geminiConfiguration, turnRestartedAfterAFailure: false
+        ) == .returnedToOriginal(modelName: "Gemini", isChatGPTPlan: false))
     }
 
     @Test @MainActor func aMidTurnSwitchIsNotToldAgainAtTheNextTurnsStart() {
@@ -834,10 +984,12 @@ struct LanguageModelFallbackSwitchTests {
     @Test @MainActor func backOnThePlanSaysTheWordsOfThePlan() {
         var announcements = LanguageModelSwitchAnnouncements()
         _ = announcements.notice(for: LanguageModelFallbackSwitch(
-            original: fallbackTestPlan, fallback: fallbackTestClaude, reason: .chatGPTPlanUnavailable(.usageLimitReached),
-            happenedMidTurn: false
+            turnPrimary: fallbackTestPlan, original: fallbackTestPlan, fallback: fallbackTestClaude,
+            reason: .chatGPTPlanUnavailable(.usageLimitReached), happenedMidTurn: false
         ))
-        let returnedNotice = announcements.noticeWhenOriginalAnswered(fallbackTestPlan)
+        let returnedNotice = announcements.noticeWhenTurnAnswered(
+            by: fallbackTestPlan, turnPrimary: fallbackTestPlan, turnRestartedAfterAFailure: false
+        )
         #expect(returnedNotice == .returnedToOriginal(modelName: fallbackTestPlan.displayName, isChatGPTPlan: true))
         #expect(returnedNotice?.message == "Back on your ChatGPT plan.")
     }
@@ -849,19 +1001,28 @@ struct LanguageModelFallbackSwitchTests {
         #expect(announcements.notice(for: makeSwitch(original: "Gemini", fallback: "Claude", reason: .notReady)) == nil)
         #expect(announcements.notice(for: makeSwitch(original: "Gemini", fallback: "Claude", reason: .notReady)) == nil)
         // Nothing was said, so nothing is said when it answers again.
-        #expect(announcements.noticeWhenOriginalAnswered(geminiConfiguration) == nil)
+        #expect(announcements.noticeWhenTurnAnswered(
+            by: geminiConfiguration, turnPrimary: geminiConfiguration, turnRestartedAfterAFailure: false
+        ) == nil)
     }
 
     @Test @MainActor func cloudFallbacksHeldBackAreToldOncePerModel() {
         var announcements = LanguageModelSwitchAnnouncements()
-        #expect(announcements.noticeWhenOnlyCloudFallbacksWereLeft(original: fallbackTestLlamaOnThisMac)
+        #expect(announcements.noticeWhenOnlyCloudFallbacksWereLeft(turnPrimary: fallbackTestLlamaOnThisMac)
             == .cloudFallbacksNotAllowed(originalModelName: "Ollama"))
-        #expect(announcements.noticeWhenOnlyCloudFallbacksWereLeft(original: fallbackTestLlamaOnThisMac) == nil)
-        #expect(announcements.noticeWhenOnlyCloudFallbacksWereLeft(original: fallbackTestModelOnTheNetwork)
+        #expect(announcements.noticeWhenOnlyCloudFallbacksWereLeft(turnPrimary: fallbackTestLlamaOnThisMac) == nil)
+        #expect(announcements.noticeWhenOnlyCloudFallbacksWereLeft(turnPrimary: fallbackTestModelOnTheNetwork)
             == .cloudFallbacksNotAllowed(originalModelName: "Home server"))
+        // A fallback answering for it isn't it answering: the notice isn't owed again yet.
+        #expect(announcements.noticeWhenTurnAnswered(
+            by: fallbackTestModelOnTheNetwork, turnPrimary: fallbackTestLlamaOnThisMac, turnRestartedAfterAFailure: false
+        ) == nil)
+        #expect(announcements.noticeWhenOnlyCloudFallbacksWereLeft(turnPrimary: fallbackTestLlamaOnThisMac) == nil)
         // It never moved off its model, so there is nothing to be back on.
-        #expect(announcements.noticeWhenOriginalAnswered(fallbackTestLlamaOnThisMac) == nil)
-        #expect(announcements.noticeWhenOnlyCloudFallbacksWereLeft(original: fallbackTestLlamaOnThisMac)
+        #expect(announcements.noticeWhenTurnAnswered(
+            by: fallbackTestLlamaOnThisMac, turnPrimary: fallbackTestLlamaOnThisMac, turnRestartedAfterAFailure: false
+        ) == nil)
+        #expect(announcements.noticeWhenOnlyCloudFallbacksWereLeft(turnPrimary: fallbackTestLlamaOnThisMac)
             == .cloudFallbacksNotAllowed(originalModelName: "Ollama"))
     }
 

@@ -118,19 +118,21 @@ func fallbackSwitchTestIdentifier(forModelName modelName: String) -> UUID {
     return NSUUID(uuidBytes: identifierBytes) as UUID
 }
 
-/// A switch between two models named in the notice, each with its fixed identifier.
+/// A switch between two models named in the notice, each with its fixed identifier, told under the model the turn
+/// started from: `turnPrimary` when a fallback failed in turn, else the original.
 @MainActor
 func makeSwitch(
     original originalModelName: String,
     fallback fallbackModelName: String,
     reason: LanguageModelFallbackReason,
+    turnPrimary turnPrimaryModelName: String? = nil,
     originalSeesScreen: Bool = true,
     fallbackSeesScreen: Bool = true,
     happenedMidTurn: Bool = false,
     originalIsChatGPTPlan: Bool = false
 ) -> LanguageModelFallbackSwitch {
     LanguageModelFallbackSwitch(
-        originalConfigurationIdentifier: fallbackSwitchTestIdentifier(forModelName: originalModelName),
+        turnPrimaryConfigurationIdentifier: fallbackSwitchTestIdentifier(forModelName: turnPrimaryModelName ?? originalModelName),
         fallbackConfigurationIdentifier: fallbackSwitchTestIdentifier(forModelName: fallbackModelName),
         originalModelName: originalModelName,
         originalIsChatGPTPlan: originalIsChatGPTPlan,

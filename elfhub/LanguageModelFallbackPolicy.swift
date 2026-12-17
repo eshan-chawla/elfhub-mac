@@ -33,10 +33,13 @@ enum LanguageModelTurnRouting {
     }
 }
 
-/// A turn that moved from the model the user chose to one of their fallbacks: which models, why, and whether the
-/// fallback can still see the screen. The names are the models' display names, as the user sees them in Settings.
+/// A turn that moved from a model that couldn't answer to one of the user's fallbacks: which models, why, and whether
+/// the fallback can still see the screen. The original is the model the turn started from, or, partway through a turn,
+/// a fallback that failed in turn. The names are the models' display names, as the user sees them in Settings.
 struct LanguageModelFallbackSwitch: Equatable {
-    let originalConfigurationIdentifier: UUID
+    /// The model the turn started from (a side Elf's own, or the main model), which the switch is told under: only it
+    /// is ever "back", so a model that was only ever a fallback is never announced as one the user returned to.
+    let turnPrimaryConfigurationIdentifier: UUID
     let fallbackConfigurationIdentifier: UUID
     let originalModelName: String
     let originalIsChatGPTPlan: Bool
@@ -51,13 +54,14 @@ struct LanguageModelFallbackSwitch: Equatable {
 // In an extension, so the memberwise initializer stays for tests.
 extension LanguageModelFallbackSwitch {
     init(
+        turnPrimary: ProviderConfiguration,
         original: ProviderConfiguration,
         fallback: ProviderConfiguration,
         reason: LanguageModelFallbackReason,
         happenedMidTurn: Bool
     ) {
         self.init(
-            originalConfigurationIdentifier: original.id,
+            turnPrimaryConfigurationIdentifier: turnPrimary.id,
             fallbackConfigurationIdentifier: fallback.id,
             originalModelName: original.displayName,
             originalIsChatGPTPlan: original.kind == .chatGPTPlan,
@@ -263,23 +267,24 @@ enum LanguageModelSwitchNotice: Equatable {
     }
 }
 
-/// Which switches the user has been told about, so each is told once per (model they chose, fallback, kind of cause)
-/// until the model they chose answers again, and then "Back on …" is said once. Passing over a model that isn't set
-/// up is quiet. Kept in memory only: a relaunch tells again.
+/// Which switches the user has been told about, so each is told once per (model the turn started from, fallback, kind
+/// of cause) until that model answers a turn of its own again, and then "Back on …" is said once. A fallback answering,
+/// even one a turn once moved off, is never "back". Passing over a model that isn't set up is quiet. Kept in memory
+/// only: a relaunch tells again.
 struct LanguageModelSwitchAnnouncements: Equatable {
     private struct ToldSwitch: Hashable {
-        let originalConfigurationIdentifier: UUID
+        let turnPrimaryConfigurationIdentifier: UUID
         let fallbackConfigurationIdentifier: UUID
         let reasonKind: LanguageModelFallbackReasonKind
     }
 
     private var toldSwitches: Set<ToldSwitch> = []
-    private var originalConfigurationIdentifiersToldCloudFallbacksAreNotAllowed: Set<UUID> = []
+    private var turnPrimaryConfigurationIdentifiersToldCloudFallbacksAreNotAllowed: Set<UUID> = []
 
     /// The notice for a switch, or nil when the user has already been told this one or the original isn't set up.
     mutating func notice(for fallbackSwitch: LanguageModelFallbackSwitch) -> LanguageModelSwitchNotice? {
         let toldSwitch = ToldSwitch(
-            originalConfigurationIdentifier: fallbackSwitch.originalConfigurationIdentifier,
+            turnPrimaryConfigurationIdentifier: fallbackSwitch.turnPrimaryConfigurationIdentifier,
             fallbackConfigurationIdentifier: fallbackSwitch.fallbackConfigurationIdentifier,
             reasonKind: fallbackSwitch.reason.kind
         )
@@ -296,23 +301,40 @@ struct LanguageModelSwitchAnnouncements: Equatable {
         return .switchedToFallback(fallbackSwitch)
     }
 
-    /// The original answered a turn: what was told about it is forgotten, so a new failure is told again. "Back on …"
-    /// only when the user was told a turn moved off it; a cloud notice moved nothing, so it has nothing to be back on.
-    mutating func noticeWhenOriginalAnswered(_ original: ProviderConfiguration) -> LanguageModelSwitchNotice? {
-        originalConfigurationIdentifiersToldCloudFallbacksAreNotAllowed.remove(original.id)
-        let switchesAwayFromOriginal = toldSwitches.filter { toldSwitch in
-            toldSwitch.originalConfigurationIdentifier == original.id
+    /// A turn was answered. Only the model the turn started from is ever "back": a fallback answering in its place says
+    /// nothing and forgets nothing, since the switch it answers for is still true (and its notice may carry the fix).
+    /// When the turn's own model answers, what was told about it is forgotten, so a new failure is told again, and
+    /// "Back on …" is returned when the user was told a turn moved off it — but not when this same turn restarted onto
+    /// it: the notice that restart showed already says it's answering, and keeps its button. A cloud notice moved
+    /// nothing, so it has nothing to be back on.
+    mutating func noticeWhenTurnAnswered(
+        by answeringConfiguration: ProviderConfiguration,
+        turnPrimary turnPrimaryConfiguration: ProviderConfiguration,
+        turnRestartedAfterAFailure: Bool
+    ) -> LanguageModelSwitchNotice? {
+        guard answeringConfiguration.id == turnPrimaryConfiguration.id else { return nil }
+        turnPrimaryConfigurationIdentifiersToldCloudFallbacksAreNotAllowed.remove(turnPrimaryConfiguration.id)
+        let switchesAwayFromTurnPrimary = toldSwitches.filter { toldSwitch in
+            toldSwitch.turnPrimaryConfigurationIdentifier == turnPrimaryConfiguration.id
         }
-        guard !switchesAwayFromOriginal.isEmpty else { return nil }
-        toldSwitches.subtract(switchesAwayFromOriginal)
-        return .returnedToOriginal(modelName: original.displayName, isChatGPTPlan: original.kind == .chatGPTPlan)
+        guard !switchesAwayFromTurnPrimary.isEmpty else { return nil }
+        toldSwitches.subtract(switchesAwayFromTurnPrimary)
+        guard !turnRestartedAfterAFailure else { return nil }
+        return .returnedToOriginal(
+            modelName: turnPrimaryConfiguration.displayName,
+            isChatGPTPlan: turnPrimaryConfiguration.kind == .chatGPTPlan
+        )
     }
 
-    /// Nothing could answer for a private model but cloud fallbacks without the tick: told once per model until it
-    /// answers again.
-    mutating func noticeWhenOnlyCloudFallbacksWereLeft(original: ProviderConfiguration) -> LanguageModelSwitchNotice? {
-        guard originalConfigurationIdentifiersToldCloudFallbacksAreNotAllowed.insert(original.id).inserted else { return nil }
-        return .cloudFallbacksNotAllowed(originalModelName: original.displayName)
+    /// Nothing could answer for a private model but cloud fallbacks without the tick: told once per model the turn
+    /// started from (the one the tick is judged against) until it answers a turn again.
+    mutating func noticeWhenOnlyCloudFallbacksWereLeft(
+        turnPrimary turnPrimaryConfiguration: ProviderConfiguration
+    ) -> LanguageModelSwitchNotice? {
+        guard turnPrimaryConfigurationIdentifiersToldCloudFallbacksAreNotAllowed.insert(turnPrimaryConfiguration.id).inserted else {
+            return nil
+        }
+        return .cloudFallbacksNotAllowed(originalModelName: turnPrimaryConfiguration.displayName)
     }
 }
 

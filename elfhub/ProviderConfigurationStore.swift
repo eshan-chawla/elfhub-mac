@@ -307,11 +307,20 @@ final class ProviderConfigurationStore: ObservableObject {
         }
     }
 
-    /// The model answered a turn: it's no longer skipped, and "Back on …" is returned once when the user was told a
-    /// turn had moved off it.
-    func recordModelAnswered(_ configuration: ProviderConfiguration) -> LanguageModelSwitchNotice? {
-        updateCooldownBook { cooldownBook in cooldownBook.clear(forConfigurationIdentifier: configuration.id) }
-        return switchAnnouncements.noticeWhenOriginalAnswered(configuration)
+    /// A model answered a turn that started from `turnPrimary`: it's no longer skipped, and "Back on …" is returned
+    /// once when it is the turn's own model and the user was told a turn had moved off it
+    /// (`LanguageModelSwitchAnnouncements.noticeWhenTurnAnswered`); never for a fallback answering in its place.
+    func recordModelAnswered(
+        _ answeringConfiguration: ProviderConfiguration,
+        turnPrimary turnPrimaryConfiguration: ProviderConfiguration,
+        turnRestartedAfterAFailure: Bool
+    ) -> LanguageModelSwitchNotice? {
+        updateCooldownBook { cooldownBook in cooldownBook.clear(forConfigurationIdentifier: answeringConfiguration.id) }
+        return switchAnnouncements.noticeWhenTurnAnswered(
+            by: answeringConfiguration,
+            turnPrimary: turnPrimaryConfiguration,
+            turnRestartedAfterAFailure: turnRestartedAfterAFailure
+        )
     }
 
     /// The notice for a switch to a fallback, or nil when the user was already told this one.
@@ -319,8 +328,8 @@ final class ProviderConfigurationStore: ObservableObject {
         switchAnnouncements.notice(for: fallbackSwitch)
     }
 
-    func noticeWhenOnlyCloudFallbacksWereLeft(original: ProviderConfiguration) -> LanguageModelSwitchNotice? {
-        switchAnnouncements.noticeWhenOnlyCloudFallbacksWereLeft(original: original)
+    func noticeWhenOnlyCloudFallbacksWereLeft(turnPrimary turnPrimaryConfiguration: ProviderConfiguration) -> LanguageModelSwitchNotice? {
+        switchAnnouncements.noticeWhenOnlyCloudFallbacksWereLeft(turnPrimary: turnPrimaryConfiguration)
     }
 
     /// Publishes only a real change, so views watching this store don't redraw for a clear that found nothing.

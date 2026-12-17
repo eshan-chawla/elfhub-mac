@@ -340,9 +340,9 @@ final class CompanionTurnPipeline {
     /// - Parameter onLanguageModelSwitched: called when a fallback answers
     ///   from the start (once per cause), when a failed attempt starts over
     ///   on the next model (always: the caller drops what streamed so far),
-    ///   when the model that answered had been switched away from ("Back
-    ///   on …"), and when only cloud fallbacks a private model may not use
-    ///   were left.
+    ///   when the turn's own model answered after a turn had been switched
+    ///   away from it ("Back on …"), and when only cloud fallbacks a private
+    ///   model may not use were left.
     /// - Parameter onSpeechHeldForScreenWorkDecided: called before the
     ///   model's first round (again for each restart's) with whether the
     ///   reply's speech is held for screen work this turn — spoken updates
@@ -413,6 +413,7 @@ final class CompanionTurnPipeline {
         if turnSelection.isOnFallback,
            let reasonPrimaryWasPassedOver = turnSelection.reasonPrimaryWasPassedOver,
            let switchNotice = providerConfigurationStore.noticeForSwitch(LanguageModelFallbackSwitch(
+               turnPrimary: turnPrimaryConfiguration,
                original: turnPrimaryConfiguration,
                fallback: turnConfiguration,
                reason: reasonPrimaryWasPassedOver,
@@ -501,9 +502,14 @@ final class CompanionTurnPipeline {
                     onScreenAgentProgress: onScreenAgentProgress
                 )
                 // It answered (the turn's own model, or a fallback after any
-                // restart): it's no longer skipped, and the user hears they're
-                // back on it when a turn had moved off it.
-                if let returnedNotice = providerConfigurationStore.recordModelAnswered(turnConfiguration) {
+                // restart): it's no longer skipped. Only the turn's own model
+                // is ever "back on", so a fallback's answer never replaces the
+                // switch notice it answers for, nor its fix button.
+                if let returnedNotice = providerConfigurationStore.recordModelAnswered(
+                    turnConfiguration,
+                    turnPrimary: turnPrimaryConfiguration,
+                    turnRestartedAfterAFailure: turnAttempts.hasRestartedOnAnotherModel
+                ) {
                     onLanguageModelSwitched(returnedNotice)
                 }
                 return turnResult
@@ -527,12 +533,14 @@ final class CompanionTurnPipeline {
                     // The failure's own message stands. When another model
                     // could have taken the turn but only cloud fallbacks the
                     // private model may not use were left, the user hears
-                    // where to allow them — not for a turn they stopped.
+                    // where to allow them — not for a turn they stopped. The
+                    // notice names the turn's own model, which the tick is
+                    // judged against.
                     if !Task.isCancelled,
                        LanguageModelFallbackReason.forFailure(error) != nil,
                        nextSelection.cloudFallbacksWereHeldBack,
                        let cloudFallbacksNotice = providerConfigurationStore.noticeWhenOnlyCloudFallbacksWereLeft(
-                           original: turnConfiguration
+                           turnPrimary: turnPrimaryConfiguration
                        ) {
                         onLanguageModelSwitched(cloudFallbacksNotice)
                     }
@@ -551,8 +559,10 @@ final class CompanionTurnPipeline {
                 onTurnAdmittedUnderSpendLimits(turnConfiguration)
                 // Always told (the reply starts again), under the same kind of
                 // cause the failed model's cooldown gives later turns, so those
-                // don't tell it twice.
+                // don't tell it twice. Told under the turn's own model, worded
+                // with the one that failed (perhaps a fallback itself).
                 if let switchNotice = providerConfigurationStore.noticeForSwitch(LanguageModelFallbackSwitch(
+                    turnPrimary: turnPrimaryConfiguration,
                     original: failedConfiguration,
                     fallback: turnConfiguration,
                     reason: turnRestart.reason,
@@ -580,6 +590,11 @@ final class CompanionTurnPipeline {
 
         func noteOutput() {
             somethingStreamedInCurrentAttempt = true
+        }
+
+        /// The turn started over on another model at least once.
+        var hasRestartedOnAnotherModel: Bool {
+            triedConfigurationIdentifiers.count > 1
         }
     }
 
