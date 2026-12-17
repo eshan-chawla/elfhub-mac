@@ -1008,7 +1008,7 @@ struct MainElfMemorySettingsRow: View {
         SettingsToggleRow(
             iconName: "book.closed",
             title: "Build a memory from your chats",
-            detail: "Quiet chats go to your model once, to update your Elf's notes on you.",
+            detail: "Quiet chats go to your model once, to update your main Elf's notes.",
             info: "Half an hour after a chat goes quiet, your main Elf sends it to your model once to update its notes about you (user.md), so later chats know what you've talked about. With a model on this Mac, it never leaves it. Every change is listed on your main Elf's page, with Undo.",
             isOn: $buildsMemoryFromChats
         )
