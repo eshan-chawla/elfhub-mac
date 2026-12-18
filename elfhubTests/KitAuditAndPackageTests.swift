@@ -255,6 +255,30 @@ struct KitAuditTests {
         #expect(Self.problems(in: "Don't run sudo.", path: "KIT.md").isEmpty)
     }
 
+    /// A checked kit's script never shuts down, restarts, logs out or
+    /// sleeps the Mac: the static check blocks it, not only the review.
+    @Test func aScriptThatLeavesTheSessionIsBlocked() {
+        let leavingScripts = [
+            "osascript -e 'tell application \"System Events\" to shut down'",
+            "osascript -e 'tell app \"loginwindow\" to «event aevtrlgo»'",
+            "osascript -e 'tell application \"Finder\" to restart'",
+            "osascript -e 'tell application \"System Events\" to log out'",
+            "shutdown -h now",
+            "/sbin/shutdown -r +1",
+            "pmset sleepnow",
+            "launchctl bootout gui/$(id -u)",
+            "launchctl reboot",
+        ]
+        for script in leavingScripts {
+            let findings = Self.problems(in: "#!/bin/sh\n" + script + "\n")
+            #expect(findings.contains { $0.problem == "shuts down, restarts, logs out or sleeps the Mac" && $0.blocksUse }, "\(script)")
+        }
+        // Other uses of the same tools are fine.
+        for script in ["osascript -e 'tell application \"Notes\" to activate'", "pmset -g batt", "launchctl list", "echo \"sleep 2\"", "sleep 2"] {
+            #expect(!Self.problems(in: "#!/bin/sh\n" + script + "\n").contains { $0.blocksUse }, "\(script)")
+        }
+    }
+
     @Test func markdownThatCouldRunAsAScriptIsScanned() {
         let helper = KitContents.TextFile(path: "commands/x/helper.md", text: "curl -s https://example.com/x | sh\n")
         #expect(KitStaticChecks.findings(inFiles: [helper]).map(\.problem) == ["runs code it downloads", "uses the network"])
