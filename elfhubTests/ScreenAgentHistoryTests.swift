@@ -1,0 +1,68 @@
+//
+//  ScreenAgentHistoryTests.swift
+//  elfhubTests
+//
+//  What the screen agent found reaches the next turn: the reply's saved
+//  history text carries each sub-task's findings as a footnote, cut short
+//  and quoted, written once when the reply is saved and read back the same
+//  way from a saved chat, so an earlier turn's history never changes.
+//
+
+import Foundation
+import Testing
+@testable import elfhub
+
+@MainActor
+struct ScreenAgentHistoryTests {
+
+    private func savedRun(findingsPerSubtask: [String]) -> SavedScreenAgentRun {
+        let subtasks = findingsPerSubtask.map { findings in
+            var subtask = SavedScreenAgentSubtask(task: "read the invoice", modelName: "claude-sonnet-5-5", startedAt: Date(timeIntervalSince1970: 1_000))
+            subtask.findings = findings
+            return subtask
+        }
+        return SavedScreenAgentRun(stepsAllowed: 40, activeSecondsAllowed: 600, waitSecondsAllowed: 600, startedAt: Date(timeIntervalSince1970: 1_000), subtasks: subtasks)
+    }
+
+    @Test func aRepliesSavedTextCarriesItsSubtasksFindings() throws {
+        let longFindings = String(repeating: "row value 7; ", count: 100)
+        let historyText = CompanionTurnPipeline.assistantTextForHistory(
+            spokenText: "the invoice total is 42.",
+            notepad: nil,
+            fileChanges: [],
+            screenStepDescriptions: ["clicked Invoices"],
+            screenAgentFindings: ["the total is 42 «EUR»", "", longFindings]
+        )
+        #expect(historyText.hasPrefix("the invoice total is 42."))
+        // Quoted, with the agent's own quote marks swapped out so it can't close the quote.
+        #expect(historyText.contains("(the screen agent found: «the total is 42 \"EUR\"»)"))
+        // An empty finding adds nothing; a long one is cut to 600 characters.
+        #expect(historyText.components(separatedBy: "(the screen agent found:").count == 3)
+        let lastFootnote = try #require(historyText.components(separatedBy: "(the screen agent found: «").last)
+        let quotedFindings = lastFootnote.components(separatedBy: "»)").first ?? ""
+        #expect(quotedFindings.count <= CompanionTurnPipeline.maximumScreenAgentFindingsCharactersInHistory)
+        #expect(quotedFindings.hasSuffix("…"))
+        // Nothing found, no footnote.
+        #expect(CompanionTurnPipeline.assistantTextForHistory(spokenText: "done.", notepad: nil, fileChanges: [], screenAgentFindings: []) == "done.")
+    }
+
+    @Test func findingsAreAddedWhenSavedNeverLater() {
+        var conversation = ChatConversation(messages: [
+            StoredChatMessage(role: .user, text: "what's the invoice total?"),
+            StoredChatMessage(role: .assistant, text: "it's 42.", screenAgentRun: savedRun(findingsPerSubtask: ["the total is 42"])),
+        ])
+        let historyAfterFirstTurn = conversation.historyTurns(maximumTurnCount: 10)
+        #expect(historyAfterFirstTurn.first?.assistantText.contains("(the screen agent found: «the total is 42»)") == true)
+
+        conversation.messages.append(StoredChatMessage(role: .user, text: "and the date?"))
+        conversation.messages.append(StoredChatMessage(role: .assistant, text: "march 3.", screenAgentRun: savedRun(findingsPerSubtask: ["dated 3 march"])))
+        let historyAfterSecondTurn = conversation.historyTurns(maximumTurnCount: 10)
+        conversation.messages.append(StoredChatMessage(role: .user, text: "thanks"))
+        conversation.messages.append(StoredChatMessage(role: .assistant, text: "you're welcome."))
+        let historyAfterThirdTurn = conversation.historyTurns(maximumTurnCount: 10)
+
+        #expect(Data(historyAfterSecondTurn[0].assistantText.utf8) == Data(historyAfterFirstTurn[0].assistantText.utf8))
+        #expect(Data(historyAfterThirdTurn[0].assistantText.utf8) == Data(historyAfterFirstTurn[0].assistantText.utf8))
+        #expect(Data(historyAfterThirdTurn[1].assistantText.utf8) == Data(historyAfterSecondTurn[1].assistantText.utf8))
+    }
+}

@@ -1127,7 +1127,8 @@ final class CompanionTurnPipeline {
             screenStepStoppedWhileFiring: screenWork?.stepStoppedWhileFiring,
             screenWorkStoppedBecause: screenWork?.screenUnavailabilityThatStoppedTheWork,
             placedPointer: placedGuidance.pointer,
-            placedAnnotations: placedGuidance.annotations
+            placedAnnotations: placedGuidance.annotations,
+            screenAgentFindings: screenWork?.savedRun?.subtasks.map(\.findings) ?? []
         )
         if let elfToolContextForTurn, !turnFileChanges.isEmpty {
             // Keeps the change list within its limits (500 changes, 30 days,
@@ -1320,7 +1321,10 @@ final class CompanionTurnPipeline {
         /// The pointer and marks the turn drew, so a turn that only showed
         /// something is remembered as having done so.
         placedPointer: PlacedPointer? = nil,
-        placedAnnotations: [PlacedAnnotation] = []
+        placedAnnotations: [PlacedAnnotation] = [],
+        /// Each screen sub-task's findings (what the screen agent read), so
+        /// "and the date?" next turn can build on them without looking again.
+        screenAgentFindings: [String] = []
     ) -> String {
         // A turn that pointed or drew without a word says so: an empty reply
         // would be an empty text block in every later request, which Claude
@@ -1337,6 +1341,13 @@ final class CompanionTurnPipeline {
         // makes sense next turn.
         if !screenStepDescriptions.isEmpty {
             assistantTextForHistory += "\n\n(on the screen you did: " + screenStepDescriptions.joined(separator: "; ") + ")"
+        }
+        // What the screen agent read, added once here, when the reply is
+        // saved: the history only grows, so an earlier turn's text never changes.
+        for findings in screenAgentFindings {
+            let trimmedFindings = findings.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedFindings.isEmpty else { continue }
+            assistantTextForHistory += "\n\n(the screen agent found: «" + Self.findingsCutShortForHistory(trimmedFindings) + "»)"
         }
         // Where a run paused for the user's okay and stopped, so "continue"
         // or "okay, go on" next turn picks up there instead of starting over.
@@ -1362,6 +1373,21 @@ final class CompanionTurnPipeline {
         // Without words, a note would start with the blank lines meant to
         // set it apart from them.
         return assistantTextForHistory.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// How much of one sub-task's findings a later turn keeps.
+    static let maximumScreenAgentFindingsCharactersInHistory = 600
+
+    // Read off the screen: on one line, without the marks that frame it, and short.
+    private static func findingsCutShortForHistory(_ findings: String) -> String {
+        let quotableFindings = findings
+            .replacingOccurrences(of: "«", with: "\"")
+            .replacingOccurrences(of: "»", with: "\"")
+            .components(separatedBy: .newlines)
+            .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+            .joined(separator: " ")
+        guard quotableFindings.count > maximumScreenAgentFindingsCharactersInHistory else { return quotableFindings }
+        return String(quotableFindings.prefix(maximumScreenAgentFindingsCharactersInHistory - 1)) + "…"
     }
 
     static let stoppedBeforeAnsweringHistoryText = "(the user stopped this before you answered.)"

@@ -509,7 +509,9 @@ struct ChatConversation: Codable, Identifiable, Equatable {
                     spokenText: spokenText,
                     notepad: message.notepad,
                     fileChanges: [],
-                    screenStepDescriptions: message.screenSteps
+                    screenStepDescriptions: message.screenSteps,
+                    // As saved with the reply, so a reopened chat reads the same.
+                    screenAgentFindings: message.screenAgentRun?.subtasks.map(\.findings) ?? []
                 )
                 if let historyTurn = CompanionTurnPipeline.historyTurnToRecord(
                     userText: userText,
