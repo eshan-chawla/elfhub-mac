@@ -154,6 +154,8 @@ nonisolated struct ComputerUseRunTraceStep: Codable, Equatable, Sendable {
         case wait
         case screenshot
         case openAppOrWebsite
+        /// write_clipboard: kept only as how many characters it put there.
+        case clipboard
         /// read_page: the page read, kept only as how many controls it had.
         case readPage
         /// A kind a newer build wrote.
@@ -281,6 +283,7 @@ nonisolated struct ComputerUseRunTraceStep: Codable, Equatable, Sendable {
         case .key: return .key
         case .moveMouse: return .move
         case .openApplication, .openWebsite: return .openAppOrWebsite
+        case .writeClipboard: return .clipboard
         case let .withModifierKeys(_, innerAction): return kind(of: innerAction)
         }
     }
@@ -302,6 +305,7 @@ nonisolated struct ComputerUseRunTraceStep: Codable, Equatable, Sendable {
         case "screenshot", "take_screenshot": return .screenshot
         case "open_app_or_website": return .openAppOrWebsite
         case "read_page": return .readPage
+        case "write_clipboard": return .clipboard
         // A page element is clicked like any click.
         case "click_element": return .click
         default: return .other
@@ -327,7 +331,7 @@ nonisolated struct ComputerUseRunTraceStep: Codable, Equatable, Sendable {
             return startPixel
         case let .withModifierKeys(_, innerAction):
             return targetScreenshotPixel(of: innerAction)
-        case .type, .key, .openApplication, .openWebsite:
+        case .type, .key, .openApplication, .openWebsite, .writeClipboard:
             return nil
         }
     }
@@ -344,6 +348,7 @@ nonisolated struct ComputerUseRunTraceStep: Codable, Equatable, Sendable {
     @MainActor
     static func typedText(of action: CompanionScreenAction) -> String? {
         if case let .type(typedText) = action.withoutModifierKeys { return typedText }
+        if case let .writeClipboard(clipboardText) = action.withoutModifierKeys { return clipboardText }
         return nil
     }
 
@@ -351,6 +356,7 @@ nonisolated struct ComputerUseRunTraceStep: Codable, Equatable, Sendable {
     @MainActor
     static func typedCharacterCount(of action: CompanionScreenAction) -> Int? {
         if case let .type(typedText) = action.withoutModifierKeys { return typedText.count }
+        if case let .writeClipboard(clipboardText) = action.withoutModifierKeys { return clipboardText.count }
         return nil
     }
 
@@ -360,7 +366,15 @@ nonisolated struct ComputerUseRunTraceStep: Codable, Equatable, Sendable {
         if case let .type(typedText) = action.withoutModifierKeys {
             return "type \(typedText.count) characters"
         }
+        if case let .writeClipboard(clipboardText) = action.withoutModifierKeys {
+            return clipboardRecordLine(characterCount: clipboardText.count)
+        }
         return action.humanReadableDescription
+    }
+
+    /// write_clipboard as the trace and the action log keep it: its length.
+    nonisolated static func clipboardRecordLine(characterCount: Int) -> String {
+        "put \(characterCount) characters on the clipboard"
     }
 }
 

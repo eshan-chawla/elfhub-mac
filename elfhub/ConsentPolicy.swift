@@ -152,6 +152,14 @@ enum ConsentPolicy {
     /// "escape" → esc, "enter" and the keypad's enter → return). Unknown parts are kept as written,
     /// so an unrecognized combo simply matches nothing (and the synthesizer
     /// refuses to press it anyway).
+    /// Typing and putting text on the clipboard are judged alike.
+    static func isTypingLike(_ action: CompanionScreenAction) -> Bool {
+        switch action {
+        case .type, .writeClipboard: return true
+        default: return false
+        }
+    }
+
     static func canonicalKeyCombo(_ comboString: String) -> String {
         let tokens = comboString.lowercased()
             .split(separator: "+")
@@ -217,7 +225,7 @@ enum ConsentPolicy {
         if context.targetElementFacts?.isSecureTextField == true {
             return .usersStep(reason: "that's a password field, so please fill it in yourself.")
         }
-        if case .type = context.action.withoutModifierKeys, context.isSecureEventInputActive {
+        if Self.isTypingLike(context.action.withoutModifierKeys), context.isSecureEventInputActive {
             return .usersStep(reason: "secure keyboard entry is on right now, usually because a password field is active, so please type that part yourself.")
         }
 
@@ -289,7 +297,9 @@ enum ConsentPolicy {
         case .drag:
             return sensitiveEffect(forTargetText: context.dragDropTargetElementFacts?.title)
                 ?? sensitiveEffect(forTargetText: context.targetElementFacts?.title)
-        case .scroll, .moveMouse, .openApplication, .openWebsite:
+        // Putting text on the clipboard presses nothing: judged by where
+        // it is (a sensitive app or page asks first), as typing is.
+        case .scroll, .moveMouse, .openApplication, .openWebsite, .writeClipboard:
             return nil
         // Keys held don't change what's clicked: judged like the click.
         case let .withModifierKeys(_, innerAction):

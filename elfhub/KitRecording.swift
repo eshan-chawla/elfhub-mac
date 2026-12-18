@@ -179,6 +179,9 @@ nonisolated enum KitRecordedStep: Equatable, Sendable {
         case .openApplication:
             guard let applicationBundleIdentifier else { return [.unrepeatable("opening an app elfhub couldn't tell")] }
             return [.openApplication(bundleIdentifier: applicationBundleIdentifier)]
+        // What a run put on the clipboard is that run's; a kit doesn't replay it.
+        case .writeClipboard:
+            return [.unrepeatable("putting text on the clipboard")]
         }
     }
 }

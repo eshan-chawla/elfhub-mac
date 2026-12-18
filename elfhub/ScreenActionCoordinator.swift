@@ -818,6 +818,14 @@ final class ScreenActionCoordinator: ObservableObject {
             return await ApplicationLocator.openApplication(named: name)
         case let .openWebsite(url):
             return await ApplicationLocator.openWebsite(url, inBrowserWithBundleIdentifier: resolvedAction.openedApplicationBundleIdentifier)
+        case let .writeClipboard(text):
+            // Judged like typing, and re-checked at the moment of writing.
+            if IsSecureEventInputEnabled() {
+                speak?("secure keyboard entry is on right now, usually because a password field is active, so please do that part yourself.")
+                return false
+            }
+            guard canDeliver() else { return false }
+            ComputerUsePasteboards.forThisProcess().setString(text)
         }
         return true
     }
@@ -1186,6 +1194,8 @@ final class ScreenActionCoordinator: ObservableObject {
         let actionDescription: String
         if case let .type(typedText) = firedAction.action.withoutModifierKeys {
             actionDescription = "type \(typedText.count) characters"
+        } else if case let .writeClipboard(clipboardText) = firedAction.action.withoutModifierKeys {
+            actionDescription = ComputerUseRunTraceStep.clipboardRecordLine(characterCount: clipboardText.count)
         } else {
             let cleanedTitle = targetElementFacts?.title
                 .map { AccessibilitySnapshotFormatter.cleanedScreenText($0, hidesPersonalNumbers: hidesPersonalNumbers) }
@@ -1534,7 +1544,7 @@ final class ScreenActionCoordinator: ObservableObject {
         // A drag picks up where it starts and drops where it lets go.
         case .drag:
             return ownWindowIsAtTargetPoint || ownWindowIsAtDragEndPoint ? ownWindowCoversTargetReason : nil
-        case .type, .key:
+        case .type, .key, .writeClipboard:
             return ownWindowHasKeyboardFocus ? ownWindowHasKeyboardReason : nil
         // Opening an app or a website has no point to land on.
         case .moveMouse, .openApplication, .openWebsite:
@@ -1599,7 +1609,9 @@ final class ScreenActionCoordinator: ObservableObject {
 
     private static func isKeystrokeAction(_ action: CompanionScreenAction) -> Bool {
         switch action {
-        case .type, .key: return true
+        // Putting text on the clipboard is judged like typing: by the
+        // focused element (a password field), the app and the page.
+        case .type, .key, .writeClipboard: return true
         case .click, .doubleClick, .scroll, .rightClick, .tripleClick, .drag, .moveMouse, .openApplication, .openWebsite: return false
         case let .withModifierKeys(_, innerAction): return isKeystrokeAction(innerAction)
         }
@@ -1617,7 +1629,7 @@ final class ScreenActionCoordinator: ObservableObject {
         // A drag is judged by where it starts: that's what it picks up.
         case let .drag(fromScreenshotPixel, _, screenNumber):
             return (fromScreenshotPixel, screenNumber)
-        case .type, .key, .openApplication, .openWebsite:
+        case .type, .key, .openApplication, .openWebsite, .writeClipboard:
             return nil
         case let .withModifierKeys(_, innerAction):
             return targetScreenshotPixel(of: innerAction)
@@ -1695,7 +1707,7 @@ final class ScreenActionCoordinator: ObservableObject {
             return "drag from here"
         case .moveMouse:
             return "pointer"
-        case .type, .key, .openApplication, .openWebsite:
+        case .type, .key, .openApplication, .openWebsite, .writeClipboard:
             return nil
         case let .withModifierKeys(_, innerAction):
             return modelLabel(of: innerAction)

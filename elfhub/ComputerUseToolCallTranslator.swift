@@ -39,6 +39,8 @@ enum ComputerUseStepCommand: Equatable {
     case findControl(text: String)
     /// Read the text of the window in front (read_window_text); reads only.
     case readWindowText
+    /// Read the clipboard (read_clipboard), only what the run put there.
+    case readClipboard
     /// Click element `number` of the latest read_page list (click_element):
     /// found again on the page, then an ordinary click.
     case clickElement(number: Int)
@@ -68,6 +70,8 @@ enum ComputerUseToolCallTranslator {
             || toolCall.toolName == GuidanceToolDefinitions.waitUntilToolName
             || toolCall.toolName == GuidanceToolDefinitions.findControlToolName
             || toolCall.toolName == GuidanceToolDefinitions.readWindowTextToolName
+            || toolCall.toolName == GuidanceToolDefinitions.readClipboardToolName
+            || toolCall.toolName == GuidanceToolDefinitions.writeClipboardToolName
     }
 
     static func command(
@@ -102,6 +106,17 @@ enum ComputerUseToolCallTranslator {
         }
         if toolCall.toolName == GuidanceToolDefinitions.readWindowTextToolName {
             return .readWindowText
+        }
+        if toolCall.toolName == GuidanceToolDefinitions.readClipboardToolName {
+            return .readClipboard
+        }
+        if toolCall.toolName == GuidanceToolDefinitions.writeClipboardToolName {
+            // Not trimmed: the text goes on the clipboard exactly as given.
+            let clipboardText = stepReader.rawString(named: "text") ?? ""
+            guard !clipboardText.isEmpty, clipboardText.count <= ComputerUseClipboardRules.maximumWrittenCharacters else {
+                return .refuse(reason: "write_clipboard needs text, up to \(ComputerUseClipboardRules.maximumWrittenCharacters) characters.")
+            }
+            return .act(.writeClipboard(text: clipboardText), repeatCount: 1)
         }
         if toolCall.toolName == GuidanceToolDefinitions.clickElementToolName {
             guard let elementNumber = stepReader.wholeNumber(named: "number"), elementNumber >= 1 else {
@@ -473,6 +488,27 @@ extension GuidanceToolDefinitions {
             "type": "object",
             "properties": [
                 "text": ["type": "string", "description": "a word or two from the control's name or text, like \"Export\" or \"Font size\" (case doesn't matter)"],
+            ],
+            "required": ["text"],
+        ]
+    )
+
+    static let readClipboardToolName = "read_clipboard"
+    static let writeClipboardToolName = "write_clipboard"
+
+    static let readClipboardToolDefinition = LanguageModelToolDefinition(
+        name: readClipboardToolName,
+        description: "Read the text on the clipboard — only what you copied in this task (cmd+c, cmd+x) or put there with write_clipboard, never what the user copied. It reads only: no step.",
+        inputSchema: ["type": "object", "properties": [:]]
+    )
+
+    static let writeClipboardToolDefinition = LanguageModelToolDefinition(
+        name: writeClipboardToolName,
+        description: "Put text on the clipboard, to paste it with cmd+v (a long text, or one with characters that are hard to type). It's a step, checked like typing; the user's own clipboard is put back when the task ends.",
+        inputSchema: [
+            "type": "object",
+            "properties": [
+                "text": ["type": "string", "description": "the text to put on the clipboard"],
             ],
             "required": ["text"],
         ]

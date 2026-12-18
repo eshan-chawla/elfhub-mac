@@ -45,6 +45,9 @@ enum CompanionScreenAction: Equatable {
     /// Open an app by name, or a web address in the user's browser.
     case openApplication(name: String)
     case openWebsite(url: URL)
+    /// Put text on the clipboard (the screen agent's write_clipboard), for
+    /// a paste. Judged like typing; never produced by tags.
+    case writeClipboard(text: String)
     /// A click, drag or scroll with keys held (cmd-click opens a link in a
     /// new tab, shift-click selects a range). Names are canonical: cmd,
     /// shift, opt, ctrl, fn.
@@ -110,6 +113,8 @@ enum CompanionScreenAction: Equatable {
         case let .openWebsite(url):
             // The whole address: a query can carry data out.
             return "open \(url.absoluteString)"
+        case let .writeClipboard(text):
+            return "put \"\(text)\" on the clipboard"
         case let .withModifierKeys(modifierNames, innerAction):
             return modifierNames.joined(separator: "+") + "+" + innerAction.humanReadableDescription
         }

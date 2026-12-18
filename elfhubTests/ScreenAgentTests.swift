@@ -179,7 +179,7 @@ struct ScreenAgentTests {
         })
         #expect(firstRequest.systemPrompt.contains("report_back"))
         #expect(!firstRequest.systemPrompt.contains(Self.elfNameThatMustNotLeak))
-        #expect(firstRequest.tools.map(\.name) == ["perform_screen_action", "open_app_or_website", "read_page", "click_element", "wait_until", "find_control", "read_window_text", "report_back", "remember", "update_plan"])
+        #expect(firstRequest.tools.map(\.name) == ["perform_screen_action", "open_app_or_website", "read_page", "click_element", "wait_until", "find_control", "read_window_text", "read_clipboard", "write_clipboard", "report_back", "remember", "update_plan"])
         #expect(firstRequest.reasoningEffort == .medium)
     }
 

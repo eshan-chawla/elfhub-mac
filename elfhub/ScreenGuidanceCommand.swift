@@ -138,7 +138,7 @@ enum ScreenGuidanceCoordinateNormalizer {
                 ))
             case let .moveMouse(modelPoint, screenNumber):
                 return .act(.moveMouse(screenshotPixel: convertPoint(modelPoint, screenNumber: screenNumber), screenNumber: screenNumber))
-            case .type, .key, .openApplication, .openWebsite:
+            case .type, .key, .openApplication, .openWebsite, .writeClipboard:
                 return command
             case let .withModifierKeys(modifierNames, innerAction):
                 guard case let .act(convertedInnerAction) = convertToScreenshotPixels(

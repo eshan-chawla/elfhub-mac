@@ -167,7 +167,9 @@ enum AccessibilityControlSearch {
         windowTitle: String?,
         characterLimit: Int = windowTextCharacterLimit,
         fenceMarker: String = UntrustedContentFence.makeMarker(),
-        hidesPersonalNumbers: Bool
+        hidesPersonalNumbers: Bool,
+        /// Where the text came from, said before the fence; nil: the window.
+        sourceDescription givenSourceDescription: String? = nil
     ) -> String {
         // Bounded before masking (masking a huge text costs time), cut after
         // it, so a number at the cut is hidden whole.
@@ -184,6 +186,9 @@ enum AccessibilityControlSearch {
         let wasCut = visibleText.count > characterLimit
         if wasCut {
             visibleText = String(visibleText.prefix(characterLimit)) + "\n(… cut here; scroll and read again for the rest)"
+        }
+        if let givenSourceDescription {
+            return UntrustedContentFence.fenced(visibleText, describedAs: givenSourceDescription, marker: fenceMarker)
         }
         var sourceDescription = "the text of " + AccessibilitySnapshotFormatter.cleanedScreenText(applicationName ?? "the window in front", hidesPersonalNumbers: hidesPersonalNumbers)
         if let windowTitle {

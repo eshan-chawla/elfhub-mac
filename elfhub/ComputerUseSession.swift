@@ -202,6 +202,10 @@ final class ComputerUseSession: ComputerUseStepExecutor {
     /// read_window_text, read_clipboard), so the turn counts as having read
     /// outside content.
     var onReadScreenText: () -> Void = {}
+    /// The sub-task's clipboard: what the run put there (the only thing
+    /// read_clipboard reads) and the user's, put back when it ends. Nil:
+    /// read_clipboard is refused and nothing is saved.
+    var clipboardKeeper: ComputerUseClipboardKeeper?
     /// Keeps the run's trace (Settings › "Record screen agent runs"); nil
     /// when recording is off, and then nothing extra is captured.
     private let traceRecorder: ComputerUseRunTraceRecorder?
@@ -366,7 +370,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             sentImageSize: latestCapture.sentImageSize
         )
         switch stepCommand {
-        case .wait, .waitUntil, .readPage, .findControl, .readWindowText:
+        case .wait, .waitUntil, .readPage, .findControl, .readWindowText, .readClipboard:
             break
         default:
             round.didSomethingOtherThanWait = true
@@ -567,10 +571,15 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             round.readThePage = true
             await readBrowserPage(for: toolCall, round: &round)
 
-        case .findControl, .readWindowText:
+        case .findControl, .readWindowText, .readClipboard:
             // Asleep, locked or another user's: nothing is read (it's on the
             // screen too); the user's step, as for read_page.
-            let traceRecordLine = stepCommand == .readWindowText ? "read the window's text" : "search the window"
+            let traceRecordLine: String
+            switch stepCommand {
+            case .readWindowText: traceRecordLine = "read the window's text"
+            case .readClipboard: traceRecordLine = "read the clipboard"
+            default: traceRecordLine = "search the window"
+            }
             if let screenUnavailability = screen.currentScreenUnavailability() {
                 endRoundBecauseScreenIsUnavailable(screenUnavailability, for: toolCall, traceKind: .readPage, traceRecordLine: traceRecordLine, round: &round)
                 break
@@ -594,6 +603,9 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             let reading: ComputerUseScreenTextReading
             if case let .findControl(searchedText) = stepCommand {
                 reading = await screen.findControls(matching: searchedText, on: latestCapture)
+            } else if stepCommand == .readClipboard {
+                reading = clipboardKeeper?.read(hidesPersonalNumbers: ScreenshotSensitiveContentMasker.isEnabled)
+                    ?? .notRead(reason: ComputerUseClipboardRules.notTheRunsReason)
             } else {
                 reading = await screen.readWindowText()
             }
@@ -756,6 +768,8 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         var lastResolvedTargetScreenshotPixel: CGPoint?
         didTryToAct = true
         let actingStartedAt = Date()
+        // A step that may change the clipboard saves the user's first.
+        let clipboardChangeCountBeforeStep = clipboardKeeper?.prepareForStep(action)
         for _ in 0..<repeatCount {
             let stepPerformance = await screen.perform(action, on: capture, stepDescription: stepDescription)
             requestBudget.recordApprovalWait(seconds: stepPerformance.approvalWaitSeconds, askedForApproval: stepPerformance.askedForApproval)
@@ -768,6 +782,9 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             guard lastOutcome == .performed else { break }
             lastPerformedReceipt = stepPerformance.receipt
             performedRepetitionCount += 1
+        }
+        if performedRepetitionCount > 0, let clipboardChangeCountBeforeStep {
+            await clipboardKeeper?.recordChange(after: action, changeCountBeforeStep: clipboardChangeCountBeforeStep)
         }
         round.timeSpentActing += Date().timeIntervalSince(actingStartedAt)
         // The step as the trace keeps it: where the click really
@@ -1257,7 +1274,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             return startPixel
         case let .withModifierKeys(_, innerAction):
             return clickTargetPixel(of: innerAction)
-        case .scroll, .moveMouse, .type, .key, .openApplication, .openWebsite:
+        case .scroll, .moveMouse, .type, .key, .openApplication, .openWebsite, .writeClipboard:
             return nil
         }
     }

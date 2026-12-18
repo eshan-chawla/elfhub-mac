@@ -91,6 +91,7 @@ extension ComputerUseAuditEntry {
         case .moveMouse: return "move_mouse"
         case .openApplication: return "open_app"
         case .openWebsite: return "open_website"
+        case .writeClipboard: return "write_clipboard"
         case let .withModifierKeys(_, innerAction): return actionKindName(of: innerAction) + "_with_keys"
         }
     }
@@ -100,6 +101,9 @@ extension ComputerUseAuditEntry {
     static func summaryWithoutTypedText(of resolvedAction: ResolvedScreenAction) -> String {
         if case let .type(text) = resolvedAction.action.withoutModifierKeys {
             return "type \(text.count) characters"
+        }
+        if case let .writeClipboard(text) = resolvedAction.action.withoutModifierKeys {
+            return ComputerUseRunTraceStep.clipboardRecordLine(characterCount: text.count)
         }
         return resolvedAction.humanReadableDescription
     }
