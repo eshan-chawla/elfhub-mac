@@ -820,6 +820,51 @@ struct ScreenAgentBrowserStepTests {
             == "fill element 2 with \(secretText.count) characters")
     }
 
+    /// A fill that never ran — refused, handed to the user or stopped —
+    /// still keeps its text out of the trace's words (the round's words and
+    /// the sub-task's wording quote it).
+    @Test func aFillThatNeverRanStillKeepsItsTextOutOfTheTrace() async {
+        let secretText = "hunter2"
+        func traceAfterOneFill(prepare: (FakeBrowserStepLane) -> Void, elementNumber: Int) async -> ComputerUseRunTrace {
+            let store = ComputerUseRunTraceStore(
+                rootFolderURL: FileManager.default.temporaryDirectory.appendingPathComponent("run-traces-\(UUID().uuidString)", isDirectory: true),
+                maximumTotalSizeInBytes: ComputerUseRunTraceStore.defaultMaximumTotalSizeInBytes
+            )
+            defer { store.deleteAllTraces() }
+            let recorder = ComputerUseRunTraceRecorder(
+                identity: ComputerUseRunTraceIdentity(traceIdentifier: UUID(), runIdentifier: UUID(), modelName: "Claude"),
+                elfName: "Juniper",
+                subtaskTask: "sign in with \(secretText)",
+                firstCapture: FakeComputerUseScreen.capture(imageData: FakeComputerUseScreen.jpegData(withBoxAt: nil)),
+                store: store
+            )
+            let screen = FakeComputerUseScreen()
+            let lane = Self.makeLane()
+            let session = await sessionThatReadTheOutline(screen: screen, lane: lane, traceRecorder: recorder)
+            prepare(lane)
+            recorder.modelReplyTextArrived("i'll put \(secretText) in the field")
+            recorder.modelRoundEnded()
+            _ = await session.runStep([fillCall(number: elementNumber, text: secretText)])
+            await recorder.finish(ending: .reported, endingReason: nil)
+            return recorder.trace
+        }
+        func everythingStored(in trace: ComputerUseRunTrace) -> String {
+            ([trace.subtaskTask] + trace.steps.flatMap { [$0.recordLine, $0.outcomeReason ?? "", $0.modelText ?? ""] }).joined(separator: " ")
+        }
+        // Refused: element 1 is a button, not a text field.
+        let refusedTrace = await traceAfterOneFill(prepare: { _ in }, elementNumber: 1)
+        #expect(refusedTrace.steps.contains { $0.kind == .type && $0.outcome == .refused })
+        #expect(!everythingStored(in: refusedTrace).contains(secretText))
+        // Handed to the user: the page went to a private website.
+        let handedTrace = await traceAfterOneFill(prepare: { $0.activeTabHostsToReturn = [.failure(BrowserLaneError.privateWebsite)] }, elementNumber: 2)
+        #expect(handedTrace.steps.contains { $0.kind == .type && $0.outcome == .usersStep })
+        #expect(!everythingStored(in: handedTrace).contains(secretText))
+        // Stopped: the tab moved to another site before the step.
+        let stoppedTrace = await traceAfterOneFill(prepare: { $0.activeTabHostsToReturn = [.success("elsewhere.example")] }, elementNumber: 2)
+        #expect(stoppedTrace.steps.contains { $0.kind == .type && $0.outcome == .refused })
+        #expect(!everythingStored(in: stoppedTrace).contains(secretText))
+    }
+
     // MARK: - Offered or not
 
     @Test func browserStepsNotOfferedAreRefusedWithoutAStep() async {

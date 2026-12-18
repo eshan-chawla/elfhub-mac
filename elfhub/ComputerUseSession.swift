@@ -1366,11 +1366,13 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         actionKind: String,
         recordLine: String,
         traceKind: ComputerUseRunTraceStep.Kind,
+        typedText: String? = nil,
         for toolCall: LanguageModelToolCall,
         round: inout RoundInProgress
     ) -> BrowserStepLane? {
         guard offersBrowserSteps else {
-            refuseBrowserStep(reason: BrowserStepRules.notOfferedReason, actionKind: actionKind, recordLine: recordLine, traceKind: traceKind, logsTheStep: false, for: toolCall, round: &round)
+            refuseBrowserStep(reason: BrowserStepRules.notOfferedReason, actionKind: actionKind, recordLine: recordLine, traceKind: traceKind, logsTheStep: false,
+                              typedText: typedText, for: toolCall, round: &round)
             return nil
         }
         guard let lane = screen.browserStepLane else {
@@ -1379,6 +1381,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
                 actionKind: actionKind,
                 recordLine: recordLine,
                 traceKind: traceKind,
+                typedText: typedText,
                 for: toolCall,
                 round: &round
             )
@@ -1398,6 +1401,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         element: BrowserLaneNumberedElement? = nil,
         outline: BrowserLaneNumberedOutline? = nil,
         logsTheStep: Bool = true,
+        typedText: String? = nil,
         for toolCall: LanguageModelToolCall,
         round: inout RoundInProgress
     ) {
@@ -1413,7 +1417,8 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             outcomeReason: reason,
             screenshotTheModelSaw: latestCapture,
             hasBeforeFrame: false,
-            awaitsAfterFrame: false
+            awaitsAfterFrame: false,
+            typedText: typedText
         )
     }
 
@@ -1426,6 +1431,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         traceKind: ComputerUseRunTraceStep.Kind,
         element: BrowserLaneNumberedElement?,
         outline: BrowserLaneNumberedOutline?,
+        typedText: String? = nil,
         for toolCall: LanguageModelToolCall,
         round: inout RoundInProgress
     ) {
@@ -1439,7 +1445,8 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             outcomeReason: reason,
             screenshotTheModelSaw: latestCapture,
             hasBeforeFrame: false,
-            awaitsAfterFrame: false
+            awaitsAfterFrame: false,
+            typedText: typedText
         )
     }
 
@@ -1452,6 +1459,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         traceKind: ComputerUseRunTraceStep.Kind,
         element: BrowserLaneNumberedElement?,
         outline: BrowserLaneNumberedOutline?,
+        typedText: String? = nil,
         for toolCall: LanguageModelToolCall,
         round: inout RoundInProgress
     ) {
@@ -1466,7 +1474,8 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             outcomeReason: reason,
             screenshotTheModelSaw: latestCapture,
             hasBeforeFrame: false,
-            awaitsAfterFrame: false
+            awaitsAfterFrame: false,
+            typedText: typedText
         )
     }
 
@@ -1499,19 +1508,24 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         traceKind: ComputerUseRunTraceStep.Kind,
         element: BrowserLaneNumberedElement?,
         outline: BrowserLaneNumberedOutline?,
+        typedText: String? = nil,
         for toolCall: LanguageModelToolCall,
         round: inout RoundInProgress
     ) {
         switch BrowserStepRules.verdict(for: error) {
         case let .usersStep(reason):
-            handBrowserStepToUser(reason: reason, actionKind: actionKind, recordLine: recordLine, traceKind: traceKind, element: element, outline: outline, for: toolCall, round: &round)
+            handBrowserStepToUser(reason: reason, actionKind: actionKind, recordLine: recordLine, traceKind: traceKind, element: element, outline: outline,
+                                  typedText: typedText, for: toolCall, round: &round)
         case let .stopAndReport(reason):
-            stopBrowserStepAndReport(reason: reason, actionKind: actionKind, recordLine: recordLine, traceKind: traceKind, element: element, outline: outline, for: toolCall, round: &round)
+            stopBrowserStepAndReport(reason: reason, actionKind: actionKind, recordLine: recordLine, traceKind: traceKind, element: element, outline: outline,
+                                     typedText: typedText, for: toolCall, round: &round)
         case let .readTheOutlineAgain(reason):
             latestBrowserOutline = nil
-            refuseBrowserStep(reason: reason, actionKind: actionKind, recordLine: recordLine, traceKind: traceKind, element: element, outline: outline, for: toolCall, round: &round)
+            refuseBrowserStep(reason: reason, actionKind: actionKind, recordLine: recordLine, traceKind: traceKind, element: element, outline: outline,
+                              typedText: typedText, for: toolCall, round: &round)
         case let .failedStep(reason), let .unavailableNow(reason):
-            refuseBrowserStep(reason: reason, actionKind: actionKind, recordLine: recordLine, traceKind: traceKind, element: element, outline: outline, for: toolCall, round: &round)
+            refuseBrowserStep(reason: reason, actionKind: actionKind, recordLine: recordLine, traceKind: traceKind, element: element, outline: outline,
+                              typedText: typedText, for: toolCall, round: &round)
         }
     }
 
@@ -1525,6 +1539,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         recordLine: String,
         traceKind: ComputerUseRunTraceStep.Kind,
         element: BrowserLaneNumberedElement,
+        typedText: String? = nil,
         for toolCall: LanguageModelToolCall,
         round: inout RoundInProgress
     ) async -> Bool {
@@ -1538,6 +1553,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
                     traceKind: traceKind,
                     element: element,
                     outline: outline,
+                    typedText: typedText,
                     for: toolCall,
                     round: &round
                 )
@@ -1545,7 +1561,8 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             }
             return true
         } catch {
-            answerBrowserStepError(error, actionKind: actionKind, recordLine: recordLine, traceKind: traceKind, element: element, outline: outline, for: toolCall, round: &round)
+            answerBrowserStepError(error, actionKind: actionKind, recordLine: recordLine, traceKind: traceKind, element: element, outline: outline,
+                                   typedText: typedText, for: toolCall, round: &round)
             return false
         }
     }
@@ -1792,14 +1809,15 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         let traceKind: ComputerUseRunTraceStep.Kind = isFill ? .type : .scroll
         // Typed text only as its length.
         let recordLine = fillText.map { "fill element \(elementNumber) with \($0.count) characters" } ?? "scroll to element \(elementNumber)"
-        guard let lane = browserStepLaneForCall(actionKind: actionKind, recordLine: recordLine, traceKind: traceKind, for: toolCall, round: &round) else { return }
+        guard let lane = browserStepLaneForCall(actionKind: actionKind, recordLine: recordLine, traceKind: traceKind, typedText: fillText, for: toolCall, round: &round) else { return }
         guard let outline = latestBrowserOutline else {
-            refuseBrowserStep(reason: BrowserStepRules.noOutlineYetReason, actionKind: actionKind, recordLine: recordLine, traceKind: traceKind, for: toolCall, round: &round)
+            refuseBrowserStep(reason: BrowserStepRules.noOutlineYetReason, actionKind: actionKind, recordLine: recordLine, traceKind: traceKind, typedText: fillText,
+                              for: toolCall, round: &round)
             return
         }
         guard let element = outline.elements.first(where: { $0.number == elementNumber }) else {
             refuseBrowserStep(reason: BrowserStepRules.noSuchElementReason(elementNumber: elementNumber), actionKind: actionKind, recordLine: recordLine,
-                              traceKind: traceKind, outline: outline, for: toolCall, round: &round)
+                              traceKind: traceKind, outline: outline, typedText: fillText, for: toolCall, round: &round)
             return
         }
         if isFill {
@@ -1807,22 +1825,22 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             // a payment processor's frame: the user's, and never typed instead.
             if let sensitiveField = BrowserStepRules.sensitiveField(of: element) {
                 handBrowserStepToUser(reason: BrowserStepRules.sensitiveFieldUsersStepReason(sensitiveField), actionKind: actionKind, recordLine: recordLine,
-                                      traceKind: traceKind, element: element, outline: outline, for: toolCall, round: &round)
+                                      traceKind: traceKind, element: element, outline: outline, typedText: fillText, for: toolCall, round: &round)
                 return
             }
             guard element.isFillable else {
                 refuseBrowserStep(reason: "element \(elementNumber) isn't a text field browser_fill can set. use browser_click for it.", actionKind: actionKind,
-                                  recordLine: recordLine, traceKind: traceKind, element: element, outline: outline, for: toolCall, round: &round)
+                                  recordLine: recordLine, traceKind: traceKind, element: element, outline: outline, typedText: fillText, for: toolCall, round: &round)
                 return
             }
         }
         if let screenUnavailability = screen.currentScreenUnavailability() {
             stepLeftWaitingForApproval = recordLine
-            endRoundBecauseScreenIsUnavailable(screenUnavailability, for: toolCall, traceKind: traceKind, traceRecordLine: recordLine, round: &round)
+            endRoundBecauseScreenIsUnavailable(screenUnavailability, for: toolCall, traceKind: traceKind, traceRecordLine: recordLine, typedText: fillText, round: &round)
             return
         }
         guard await browserPageIsStillTheOutlines(lane: lane, outline: outline, actionKind: actionKind, recordLine: recordLine,
-                                                  traceKind: traceKind, element: element, for: toolCall, round: &round) else { return }
+                                                  traceKind: traceKind, element: element, typedText: fillText, for: toolCall, round: &round) else { return }
 
         let action: CompanionScreenAction = fillText.map {
             .fillBrowserField(elementNumber: elementNumber, fieldName: element.name, text: $0)
@@ -1906,6 +1924,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         for toolCall: LanguageModelToolCall,
         traceKind: ComputerUseRunTraceStep.Kind,
         traceRecordLine: String,
+        typedText: String? = nil,
         round: inout RoundInProgress
     ) {
         screenUnavailabilityThatEndedTheRun = unavailability
@@ -1918,7 +1937,8 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             outcomeReason: unavailability.reason,
             screenshotTheModelSaw: latestCapture,
             hasBeforeFrame: false,
-            awaitsAfterFrame: false
+            awaitsAfterFrame: false,
+            typedText: typedText
         )
     }
 
