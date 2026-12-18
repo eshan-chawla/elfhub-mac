@@ -1210,6 +1210,35 @@ struct ScreenAgentBrowserStepTests {
         #expect(unreadableResult.ending == .summarize(reason: BrowserStepRules.unsettledAfterStepReason))
     }
 
+    /// After a card, a link's address is read again: a page that pointed it somewhere else while the user decided
+    /// gets nothing clicked; the same address is clicked.
+    @Test func aLinksAddressIsReadAgainAfterTheCard() async {
+        for (freshAddress, isClicked) in [("https://shop.example/pay", true), ("https://elsewhere.example/pay", false), (nil, false)] as [(String?, Bool)] {
+            let screen = FakeComputerUseScreen()
+            screen.browserClickAsksFirst = true
+            let lane = FakeBrowserStepLane(
+                outline: Self.outline(placeOrderLinkAddress: "https://shop.example/pay"),
+                location: Self.buttonLocation(),
+                webArea: ExtensionPageWebArea(pageAddress: "https://shop.example/checkout", frameInCoreGraphicsGlobalCoordinates: Self.webAreaFrame),
+                hitElements: [Self.hitFacts()]
+            )
+            var linkLocation = Self.buttonLocation()
+            linkLocation.linkAddress = "https://shop.example/pay"
+            lane.locationToReturn = .success(linkLocation)
+            screen.whileTheCardIsUp = {
+                var freshLocation = Self.buttonLocation()
+                freshLocation.linkAddress = freshAddress
+                lane.locationToReturn = .success(freshLocation)
+            }
+            let session = await sessionThatReadTheOutline(screen: screen, lane: lane)
+            let stepResult = await session.runStep([clickCall()])
+            #expect(screen.performedActions.isEmpty == !isClicked, "\(String(describing: freshAddress))")
+            if !isClicked {
+                #expect(results(stepResult).first?.resultText.hasPrefix("Error: " + BrowserStepRules.pageChangedWhileTheUserDecidedReason) == true)
+            }
+        }
+    }
+
     /// A link's own address is checked before the click: a private website
     /// is the user's step and nothing is clicked (nor scrolled).
     @Test func aLinkToAPrivateWebsiteIsTheUsersStepBeforeAnythingHappens() async {

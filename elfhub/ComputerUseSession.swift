@@ -2214,6 +2214,14 @@ final class ComputerUseSession: ComputerUseStepExecutor {
                     browserBundleIdentifier: browserBundleIdentifier,
                     outlineElement: element
                 ) == .matches else { return BrowserStepRules.pageChangedWhileTheUserDecidedReason }
+                // A link goes where it went when the user decided: the page
+                // may have pointed it elsewhere meanwhile.
+                if let approvedLinkHost = BrowserStepRules.linkHost(of: element) {
+                    guard let freshLinkHost = BrowserPageMapBuilder.pageHost(fromWebAreaAddress: freshLocation.linkAddress),
+                          BrowserLaneHosts.areTheSame(freshLinkHost, approvedLinkHost) else {
+                        return BrowserStepRules.pageChangedWhileTheUserDecidedReason
+                    }
+                }
                 return nil
             } catch {
                 return BrowserStepRules.pageChangedWhileTheUserDecidedReason

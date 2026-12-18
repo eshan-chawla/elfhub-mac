@@ -508,6 +508,22 @@ struct BrowserLaneJavaScriptTests {
         #expect(names.contains("Search") && names.contains("Quantity"))
     }
 
+    /// A link's locate answer carries its address as it is now, so elfhub can see a page that changed where the
+    /// link goes while the user decided on a card.
+    @Test func aLinksLocateCarriesItsAddressAsItIsNow() throws {
+        let harness = try harness(fieldsJavaScript: """
+            [makeField("a", { href: "/terms" }, { textContent: "Terms" })]
+            """)
+        try harness.runScript("""
+            globalThis.outline = elfhubReadNumberedOutline('shop.example.com');
+            globalThis.firstLocation = elfhubLocateNumberedElement(1, outline.outlineToken, 'shop.example.com');
+            fakeFields[0].fakeAttributes.href = "https://elsewhere.example/pay";
+            globalThis.secondLocation = elfhubLocateNumberedElement(1, outline.outlineToken, 'shop.example.com');
+            """)
+        #expect((try json(harness, "firstLocation") as? [String: Any])?["href"] as? String == "https://shop.example.com/terms")
+        #expect((try json(harness, "secondLocation") as? [String: Any])?["href"] as? String == "https://elsewhere.example/pay")
+    }
+
     @Test func aNumberStaysWithItsElementUntilTheOutlineIsReadAgainOrItLeavesThePage() throws {
         let harness = try harness(fieldsJavaScript: Self.threeFieldPage)
         try harness.runScript("""
@@ -535,6 +551,8 @@ struct BrowserLaneJavaScriptTests {
             globalThis.freshLocation = elfhubLocateNumberedElement(3, secondOutline.outlineToken, 'shop.example.com');
             """)
         #expect(try json(harness, "staleLocation") as? [String: Bool] == ["gone": true])
+        // Not a link: no address.
+        #expect((try json(harness, "freshLocation") as? [String: Any])?["href"] == nil)
         #expect((try json(harness, "freshLocation") as? [String: Any])?["name"] as? String == "Pay now")
 
         // The element left the page, or was let go of: gone.

@@ -559,6 +559,13 @@ struct BrowserExtensionBrowserLaneTests {
         #expect(location.centrePointInCoreGraphicsGlobalCoordinates == CGPoint(x: 170, y: 327))
         #expect(location.isHorizontalPlacementCertain)
         #expect(!location.isCovered)
+        #expect(location.linkAddress == nil)
+
+        // A link's address as it is now, read again with every locate.
+        var linkAnswer = try #require(try channel.answersByType["locate"]?.get())
+        linkAnswer["href"] = "https://shop.example.com/terms"
+        channel.answersByType["locate"] = .success(linkAnswer)
+        #expect(try await Self.client(channel).locate(elementNumber: 1, in: outline).linkAddress == "https://shop.example.com/terms")
 
         // Another document since the outline: the number means nothing there.
         var otherDocument = try #require(try channel.answersByType["locate"]?.get())

@@ -134,6 +134,9 @@ nonisolated struct BrowserLaneLocation: Equatable, Sendable {
     /// edge is then certain. When false, a click should be placed with the
     /// page's web area from Accessibility instead.
     let isHorizontalPlacementCertain: Bool
+    /// A link's http(s) address as it is now (read again after a card, so
+    /// a link the page pointed elsewhere meanwhile isn't clicked).
+    var linkAddress: String? = nil
 }
 
 /// What a fill did. Never the field's text.
@@ -597,7 +600,7 @@ final class BrowserLaneClient {
             pointsPerCSSPixel: placement.pointsPerCSSPixel
         )
         let hidesNumbers = hidesPersonalNumbers()
-        return BrowserLaneLocation(
+        var location = BrowserLaneLocation(
             elementNumber: elementNumber,
             role: (payload["role"] as? String ?? "").lowercased(),
             name: BrowserLaneRules.shownText(ExtensionPageMapBuilder.shortText(payload["name"] as? String), hidesPersonalNumbers: hidesNumbers),
@@ -612,6 +615,11 @@ final class BrowserLaneClient {
             centrePointInCoreGraphicsGlobalCoordinates: CGPoint(x: screenFrame.midX, y: screenFrame.midY),
             isHorizontalPlacementCertain: placement.isHorizontalPlacementCertain
         )
+        location.linkAddress = BrowserLaneRules.shownText(
+            AccessibilitySnapshotter.webAddressText(from: payload["href"] as? String),
+            hidesPersonalNumbers: hidesNumbers
+        )
+        return location
     }
 
     /// Sets text field N's whole text. Only for a browser step the gate

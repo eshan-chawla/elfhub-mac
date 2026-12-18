@@ -1449,6 +1449,9 @@ enum BrowserExtensionFiles {
       url: location.href.slice(0, MAXIMUM_ADDRESS_LENGTH),
       documentToken: documentToken(),
     };
+    // A link's address as it is now: elfhub checks it again after the user decided on a card.
+    const linkAddress = element.tagName.toLowerCase() === "a" ? absoluteWebAddress(element) : undefined;
+    if (linkAddress) answer.href = linkAddress;
     // Pinch zoom shows part of the layout viewport, offset and scaled: elfhub places the point where the element shows.
     const visualViewport = window.visualViewport;
     if (visualViewport && visualViewport.scale > 0) {
