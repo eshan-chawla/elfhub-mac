@@ -1361,6 +1361,33 @@
   or a kit command of kind screen or page starting (`KitCommandRunner`) ends the watch, and none starts while an Elf is using the pill
   or a run is active; `DictationCorrectionLearner` (ported from OpenWhispr's correctionLearner.js) finds the words the user fixed and
   adds them to Words to recognize, with a note in the pill when no Elf is using it.
+- **Approval card (effects that aren't screen steps)** (`ElfEffectApproval.swift`, `ElfEffectApprovalGate.swift`,
+  `ElfEffectAlwaysAllowStore.swift`, `ElfEffectApprovalCardView.swift`): a feature whose tool changes something outside elfhub (a
+  calendar event, a connector call, a command, a protected save) builds an `ElfEffectApprovalRequest` — its `ElfEffectKind`, plain words
+  of what will happen, the exact payload, an optional `ElfEffectAlwaysAllowOffer` (feature key and label), the user's own words for the
+  turn and what outside content the turn (`ElfToolContext.influencedBy`) or chat (`chatHasReadOutsideContent`) read — registers an
+  `ElfEffectPerforming` for its kind with `CompanionManager.effectApprovalGate`, and calls `gate.carryOut(_:in:)` from its tool.
+  `ElfEffectApprovalPolicy.decide` answers allow without asking (Always allow on, nothing outside read), ask on the card (a foreground
+  turn) or park on the card (a background run); the user's words are not an input, so no sentence skips the card. Always allow is
+  offered and applied only while nothing outside was read; a card shown after outside content offers it not and says why
+  (`withheldAlwaysAllowNote`). **Foreground**: the turn waits on the card (`waitingCards`, a continuation; Stop or Esc drops it as
+  CancellationError); the card shows in the chat above the composer (`TextChatViewModel.visibleEffectApprovalCards`: the turn's
+  conversation, or a parked task's origin chat or its Elf's chat) and the pill says "<Elf> needs your OK: … Answer in elfhub."
+  (`.effectApprovalWaiting` → `CompanionStatusPillPhase.waitingForApproval`, kept up until `.effectApprovalAnswered`, then "thinking").
+  It is answered by a click (Allow, the one primary button; Always allow where offered; Don't allow) or by typing "allow", "no" or
+  "always allow" into the chat (`ElfEffectApprovalTypedAnswer`, six words at most; anything else is a new message). A push-to-talk
+  sentence while a card waits doesn't answer it or start a turn: the pill says to answer the card (`spokenWordsAnswerNoCard`, the hook a
+  hands-free mode must keep). **Background**: the tool sets `ElfToolContext.parkedEffectApproval` and ends the run; the scheduler parks the
+  task (`pendingEffectApproval`, the existing needs-input path, before any `finish_task` of the same round) and posts "<Elf> needs your
+  OK" with plain words only (`ElfNotificationPolicy.notification(forApprovalCardOf:)`); it waits with no time limit, across relaunches.
+  `ElfTaskScheduler.answerEffectApproval` (the card on the task's row in the Work tab or in its chat) carries out exactly the parked
+  request, then queues the task with the result as its answer; Don't allow runs nothing and the task's report gets "Not done, as you
+  chose: …" whatever the Elf writes. `answer_task` and the Work tab's answer field never answer a card
+  (`ElfTaskError.waitsForAnApprovalOnItsCard`); Cancel drops the effect. The gate performs every approved effect itself through the
+  registered performer, and writes one action-log entry (`actionKind` "effect", kind, Elf and payload length, provenance
+  `userClickedConfirm` / `userPressedKey` / `userTypedYes` / `alwaysAllowedByUser`, never the payload). Always allow lives in
+  `.elfhub/always-allow.json` (`ElfEffectAlwaysAllowStore`, per Elf, per feature key, never exported); the Elf page's "Always allowed"
+  list (`ElfAlwaysAllowedSection`, shown only when there is one) takes one back.
 - **Point · Annotate · Act**: An Elf embeds `[POINT:...]` and annotation (`[HIGHLIGHT|CIRCLE|ARROW|UNDERLINE|NOTE:...]`) tags, or calls
   `point_at` / `annotate`. `TagGuidanceDecoder` turns them into `ScreenGuidanceCommand`s; `ScreenGuidanceCoordinateNormalizer` converts
   the model's coordinate convention (pixels / 0–999 / 0–1000) to screenshot pixels; `ScreenGuidancePlacement` maps them to screen

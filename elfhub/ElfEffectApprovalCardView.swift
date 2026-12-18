@@ -94,7 +94,7 @@ struct ElfAlwaysAllowedSection: View {
             if !alwaysAllowedEntries.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     LayerFieldLabel(text: "Always allowed")
-                    Text("Done without asking unless it read a page, a file or your screen. Kept on this Mac, never exported.")
+                    Text("Done without asking unless it read a page, a file or your screen.")
                         .font(DS.Typography.interface(size: 11))
                         .foregroundColor(DS.Colors.textTertiary)
                         .fixedSize(horizontal: false, vertical: true)

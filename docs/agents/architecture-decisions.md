@@ -240,6 +240,19 @@ unit-testable `ScreenActionParsing`; how much consent each action needs is decid
 `click_element` (click element N of the latest read_page list) resolves to an ordinary click at the element's centre, performed through
 the same step path as the model's own clicks, so consent, snapping, the audit record and the trace are unchanged — it adds no way to act.
 
+**Effect approval is its own policy, beside ConsentPolicy**: effects that aren't screen steps (calendar, connectors, commands, protected
+saves) ask on one approval card judged by `ElfEffectApprovalPolicy`, not by `ConsentPolicy`. ConsentPolicy decides from a real on-screen
+target (role, app, website, password field) and from the user's words authorizing a verb; these effects have no screen target, and their
+risk is in the payload, which the user must see verbatim. So the user's words never skip the card (only Always allow does, and only while
+nothing outside was read — a page, file, connector result or screenshot could have steered the payload), and ConsentPolicy's screen
+behaviour is untouched. The gate carries out the approved request itself, through a performer each feature registers for its kind, so
+what runs is exactly what the card showed in a foreground turn and in a parked background task alike, and a parked task's effect runs when
+the user answers, before the task is queued again — it can't be dropped while the task reports done, and a task never times out into
+running it. Conservative calls: no keyboard shortcut on the card (an accidental Return must not approve), a spoken sentence never answers
+it (a hands-free mode must keep the `spokenWordsAnswerNoCard` check), no time limit (Esc or Stop drops a foreground card), Always allow
+hidden rather than greyed after outside content, "always allow" typed where it isn't offered counts as Allow once, only approved effects
+are logged, and payloads never go in the action log or a notification.
+
 **Dictation**: the Dictate key (`FocusedFieldDictationController`, `FocusedFieldTextInserter`) is, with kit commands (below), one of the
 two ways elfhub types into another app outside the consent gate, and it can be, because the words are the user's own, typed where the user
 already is, on the user's own key: no Elf chooses what or where. So the gate's question ("did the user ask elfhub to do this?") is

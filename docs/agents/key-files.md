@@ -485,7 +485,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   spot note in model coordinates).
 - **`SavedScreenGuidance.swift`** (~160 lines) — A reply's pointer and marks (`SavedScreenGuidance`) and the user's own drawing
   (`SavedUserInk`) saved as display-local vector data — never a second image — and rebuilt for the overlay's views.
-- **`TextChatView.swift`** (~2265 lines) — `TextChatViewModel` (active conversation, exchange recording for typed and voice turns,
+- **`TextChatView.swift`** (~2315 lines) — `TextChatViewModel` (active conversation, exchange recording for typed and voice turns,
   open/new/delete via `ChatConversationStore`, the spend-limit notice and when it's replaced or taken down, the model switch notice and
   its button), the chat UI (recent-chats menu in the compact window, model-setup banner in the main window,
   `LanguageModelSwitchNoticeBanner` above the chat whose turn switched, `SpendLimitNoticeBanner` above any open chat),
@@ -718,7 +718,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ElfTaskResumeBrief.swift`** (~60 lines) — `ElfTaskResumeBrief.make(from:)`: the fenced "Earlier runs:" block (one line per tool or
   outside effect, newest 60, older counted) a resumed task is given from its journal, plus the check-first sentence after a run cut off
   by an effect; nil with no earlier run.
-- **`ElfTaskScheduler.swift`** (~1,120 lines) — Runs background tasks (`ElfTaskScheduler`, owned by `CompanionManager`): three in all, in
+- **`ElfTaskScheduler.swift`** (~1,250 lines) — Runs background tasks (`ElfTaskScheduler`, owned by `CompanionManager`): three in all, in
   the order they joined the queue, several of them the same elf's (`tasksToStart`; the roster row shows one, a task waiting on the user first,
   `taskToShowOnTheRoster`); each run is `ElfAgentLoop` as `.backgroundWorker` with the elf's file/skill tools plus `ElfWorkerTools` (`report_progress`,
   `ask_user`, `request_screen`, `finish_task`; no pointing or task tools; a run the user said yes to the screen for gets
@@ -730,7 +730,20 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   — the screen agent's tokens aren't counted and the deadline is checked between the worker's rounds, so the screen agent's work is bounded
   by its steps and hand-overs); a model that can't use tools falls back to main's (`workerConfiguration`); only `finish_task` finishes a
   task (a worker that only talks is nudged twice, then stops as failed); listed files are checked; deleting an elf stops and forgets its
-  tasks first (`cancelAndForgetTasks`); App Nap held off but the Mac may sleep; Esc never cancels tasks.
+  tasks first (`cancelAndForgetTasks`); App Nap held off but the Mac may sleep; Esc never cancels tasks. A run whose tool parked an
+  effect on its approval card parks the task (`parkOnApprovalCard`, with a notification) and `answerEffectApproval` carries out exactly
+  the parked request when the user answers on the card.
+- **`ElfEffectApproval.swift`** (~295 lines) — The approval card's pure parts: `ElfEffectKind`, `ElfEffectAlwaysAllowOffer`,
+  `ElfEffectApprovalRequest` (plain words, exact payload, the turn's words and outside content), answers and their sources,
+  `ElfEffectApprovalPolicy` (allow without asking / ask / park; when Always allow may apply or be remembered),
+  `ElfEffectApprovalTypedAnswer` (a typed "allow", "no" or "always allow"), `ElfEffectPerforming`, and `ElfEffectApprovalCard`.
+- **`ElfEffectApprovalGate.swift`** (~230 lines) — `ElfEffectApprovalGate` (owned by `CompanionManager`, passed to the scheduler): the
+  waiting cards, `carryOut(_:in:)` for tools (asks and waits in a foreground turn, parks a background run), answers from the card only,
+  carries out the approved request through the registered performer, one action-log entry each without the payload, the pill events.
+- **`ElfEffectAlwaysAllowStore.swift`** (~70 lines) — Always allow per Mac, per Elf, per feature key, in `.elfhub/always-allow.json`
+  (never exported): list, check, allow, revoke.
+- **`ElfEffectApprovalCardView.swift`** (~140 lines) — `ElfEffectApprovalCardView` (the card in the chat and on a parked task's row: plain
+  words, the payload verbatim in mono, Allow / Always allow / Don't allow) and the Elf page's `ElfAlwaysAllowedSection` ("Stop allowing").
 - **`ElfTaskTools.swift`** (~740 lines) — The main elf's manager tools (main foreground only): `continue_task` (a finished session by
   its id, with a follow-up: the same admission as assign_task, `admitHandOff`; unknown id → list_tasks; repairs and unfinished tasks
   refused with the scheduler's words), `assign_task` (by name or alias, or
@@ -817,7 +830,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   elf's own parts — `ElfImportValidator.elfFolderTopLevelNames`, judged where they really land — removes any access.json or `.elfhub/` as a
   backstop, keeps soul, notes, tone, language, description and aliases within the editor's limits, switches the web and folders off, binds
   the matching model, moves into `Elfs/`, chats as ordinary exchanges with new ids).
-- **`ElfHubViews.swift`** (~2023 lines) — The Elfs hub (a side elf's page has Chat / Work / Settings tabs, `ElfPageTab`; the Work tab
+- **`ElfHubViews.swift`** (~2205 lines) — The Elfs hub (a side elf's page has Chat / Work / Settings tabs, `ElfPageTab`; the Work tab
   has a Scheduled card, `ElfSchedulesSection`): `ElfsSidebarSection` (collapsible list of Elfs, main first, a badge with each elf's
   active tasks, "+" → `NewElfSheet`, a starter elf, or "Import .elf…" via `ElfImportPicker` → `ElfImportPreviewSheet`), `ElfHubPage`
   (one elf's page: identity incl. other names, how it answers, model and voice (main: Settings › Models; side Elfs: pickers for this
