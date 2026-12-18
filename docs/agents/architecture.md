@@ -1178,6 +1178,19 @@
   (`ElfScheduleTextCheck`, via `ErrorReportRedactor`); emails, phone numbers and web addresses pass, and Bearer/Basic counts only for a
   token-like word. `ElfTurnEffectLedger` keeps a fallback restart from making it twice. A request to a side Elf that asks outright for
   a reminder or a repeat is `.quick` in `ElfTaskClassifier.shortcutKind`, so it reaches the foreground turn.
+  **A schedule's page**: a task or watch schedule's runs share one result page (`ElfHome.schedulePagePath`,
+  `.elfhub/schedules/<id>.page.md`, its history `<id>.page-history/` beside it; `ElfHome.resultPagePath(for:)` gives a scheduled
+  run's page as its schedule's). The scheduler sets `ElfToolContext.resultPagePath` for each run, so `update_result_page` edits that
+  page in place; the run's first message says it is the schedule's page kept from earlier runs
+  (`ElfTaskScheduler.resultPageNote(for:belongsToSchedule:)`). As a scheduled run starts the scheduler keeps the page's section
+  fingerprints (`ElfTask.resultPageAtRunStart`, `ElfResultPageSectionFingerprint`: id and SHA-256 of the words, read marks aside),
+  again after a continuation; when it finishes done, `ElfResultPageChanges.between` works out the sections added, changed and removed
+  (`ElfTask.resultPageChanges`, code only, never the model), and `ElfTaskReportText.report` says only that ("Juniper finished “Morning
+  prices”. On its page: added news; changed hotel prices; removed plan."; "…: nothing on its page changed."). A run that began with an
+  empty page reports its summary as before. The page shows on the Scheduled card ("Page", `ElfScheduleRow`, once it has run), under
+  each scheduled run's chat report (`ChatTaskResultPageCard`) and in the run's Work tab row. `ElfScheduleStore.delete` removes the
+  page and its whole history; a write or Undo needs the schedule's record (`ElfHome.resultPageOwnerExists`), so a run still working
+  after a delete can't write it back. A run's own task page is never made, and deleting a run leaves its schedule's page.
 - **Error reports** (`ErrorReporting.swift`, `ErrorReportPanel.swift`): when a voice turn, a typed chat or a background task run fails
   (`CompanionManager`'s voice catch, `TextChatViewModel`'s typed catch, `ElfTaskScheduler.onTaskRunFailedWithError`),
   `ErrorReportPresenter.offerReport` offers to file it — only errors that look like elfhub's bug (`ErrorReportEligibility`: a request the

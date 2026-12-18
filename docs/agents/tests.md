@@ -463,6 +463,10 @@ One entry per test file, with what it covers.
   answer still to act on listed, fenced when it was passed on after outside content; where things stand the newest note when the last run didn't finish; the order of the first message with the
   brief last and whole; the Elf's own words fenced; outside-content marks fenced on both sides; an old file rebuilt from instruction,
   answers and result, each with the task's mark; files from the journal without deleted ones; every bound, no fence cut in half)
+- `ElfSchedulePageTests` (a schedule's runs share one page edited in place, the second run's report lists only what changed and the
+  third says nothing changed; the difference section by section, a mark-only change not news; a continued run reports against the page
+  as continued; deleting a schedule deletes its page and history; a run of a deleted schedule can't write it back; never exported; a
+  scheduled run's page path; the run's note names the schedule's page)
 - `ElfResultPageTests` (sections and their read marks round-trip through the file; add, replace and remove leave other sections
   as they were; a tick rewrites only its card through `ReplyCardWriter`, plan and checklist, refused for an unknown id, an id in
   two cards or a card in ordinary code; refusals for a bad id, empty Markdown, a section marker or a question card; the limits;

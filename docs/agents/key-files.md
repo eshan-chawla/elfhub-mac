@@ -502,7 +502,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   spot note in model coordinates).
 - **`SavedScreenGuidance.swift`** (~160 lines) — A reply's pointer and marks (`SavedScreenGuidance`) and the user's own drawing
   (`SavedUserInk`) saved as display-local vector data — never a second image — and rebuilt for the overlay's views.
-- **`TextChatView.swift`** (~2265 lines) — `TextChatViewModel` (active conversation, exchange recording for typed and voice turns,
+- **`TextChatView.swift`** (~2315 lines) — `TextChatViewModel` (active conversation, exchange recording for typed and voice turns,
   open/new/delete via `ChatConversationStore`, the spend-limit notice and when it's replaced or taken down, the model switch notice and
   its button), the chat UI (recent-chats menu in the compact window, model-setup banner in the main window,
   `LanguageModelSwitchNoticeBanner` above the chat whose turn switched, `SpendLimitNoticeBanner` above any open chat),
@@ -755,10 +755,11 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   finished one back in the queue with a follow-up and a fresh allowance), `continueTaskFromTheWorkTab` (the Work tab's typed words, the
   user's own, unmarked), `addFollowUpToQueuedTask` (keeps its queue place), `deleteFinishedTask` (not while its run is still closing),
   `workerTaskInstruction` (the instruction plus the newest follow-up) and `wordsThatCountAsTheUsersOwn`.
-- **`ElfResultPage.swift`** (~780 lines) — A task session's result page, no UI: `ElfResultPage` / `ElfResultPageSection` (the
+- **`ElfResultPage.swift`** (~850 lines) — A task session's result page, no UI: `ElfResultPage` / `ElfResultPageSection` (the
   file's section markers with their read marks, parsed and written), `ElfResultPageLimits` (30 sections, 40,000 characters a
   section, 256 KB a page), `ElfResultPageEdit` and `ElfResultPageEditor` (add, replace, remove, tick one item by id through
-  `ReplyCardWriter`; refusals as `ElfResultPageEditError`; `itemIdentifiers(inSectionMarkdown:)`), `ElfResultPageHistory`
+  `ReplyCardWriter`; refusals as `ElfResultPageEditError`; `itemIdentifiers(inSectionMarkdown:)`), `ElfResultPageSectionFingerprint`
+  and `ElfResultPageChanges` (what a scheduled run changed on its schedule's page, by code), `ElfResultPageHistory`
   (a page's own earlier versions beside it: the last 20, at most 2 MB), `ElfResultPageWriter` (read, edit, keep the
   version before, save; `undoLastChange`; refused once the page's owner is gone; posts `didChangePageNotification`),
   `UpdateResultPageTool` (`update_result_page`, background workers only, always the session's own page),
