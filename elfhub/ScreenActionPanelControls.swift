@@ -20,11 +20,6 @@ import SwiftUI
 struct ScreenActionModeControls: View {
     @ObservedObject var coordinator: ScreenActionCoordinator
     let isAccessibilityGranted: Bool
-    /// Settings has room to explain all three modes at once, so the choice is
-    /// clear before picking; the compact menu bar panel explains only the
-    /// chosen one.
-    var explainsEveryMode: Bool = false
-
     /// "Allow all" is only switched on after this warning is accepted.
     @State private var isConfirmingAllowEverything = false
 
@@ -39,9 +34,9 @@ struct ScreenActionModeControls: View {
                     SettingsRowDivider()
                 }
                 safetyModePicker
-                if explainsEveryMode {
-                    everySafetyModeExplanation
-                        .padding(.bottom, usesSettingsListStyle ? 10 : 0)
+                if usesSettingsListStyle {
+                    settingsSafetyModeExplanation
+                        .padding(.bottom, 10)
                 } else {
                     safetyModeExplanation
                 }
@@ -73,25 +68,29 @@ struct ScreenActionModeControls: View {
         }
     }
 
-    /// Every mode with what it does; the chosen one stands out.
-    private var everySafetyModeExplanation: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            ForEach(Self.safetyModeChoices, id: \.label) { safetyModeChoice in
-                let isSelected = coordinator.executionMode == safetyModeChoice.mode
-                let isDangerous = safetyModeChoice.mode == .allowEverythingWithoutAsking
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(safetyModeChoice.label)
-                        .font(DS.Typography.interface(size: usesSettingsListStyle ? 12 : 11, weight: .semibold))
-                        .foregroundColor(isSelected ? (isDangerous ? DS.Colors.destructiveText : DS.Colors.textPrimary) : DS.Colors.textTertiary)
-                        .frame(width: usesSettingsListStyle ? 64 : 58, alignment: .leading)
-                    Text(Self.explanation(for: safetyModeChoice.mode))
-                        .font(DS.Typography.interface(size: usesSettingsListStyle ? 12 : 11, weight: .regular))
-                        .foregroundColor(isSelected ? (isDangerous ? DS.Colors.destructiveText : DS.Colors.textSecondary) : DS.Colors.textTertiary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 0)
+    /// Settings: a short line for the chosen mode only, with the full sentence
+    /// of every mode (each after its name) behind the ⓘ.
+    private var settingsSafetyModeExplanation: some View {
+        let isDangerous = coordinator.executionMode == .allowEverythingWithoutAsking
+        return SettingsInfoLine(info: Self.everyModeExplanation) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                if isDangerous {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(DS.Typography.interface(size: 10, weight: .semibold))
+                        .foregroundColor(DS.Colors.destructiveText)
                 }
+                Text(Self.shortExplanation(for: coordinator.executionMode))
+                    .font(DS.Typography.interface(size: 12, weight: .regular))
+                    .foregroundColor(isDangerous ? DS.Colors.destructiveText : DS.Colors.textSecondary)
             }
         }
+    }
+
+    /// Every mode's full sentence, each after its name (the ⓘ in Settings).
+    static var everyModeExplanation: String {
+        safetyModeChoices
+            .map { safetyModeChoice in "\(safetyModeChoice.label): \(explanation(for: safetyModeChoice.mode))" }
+            .joined(separator: "\n\n")
     }
 
     /// The picker's segments, in order, with their short labels.
@@ -109,6 +108,19 @@ struct ScreenActionModeControls: View {
             return "Acts without asking, except before sending, deleting or anything else that can't be taken back."
         case .allowEverythingWithoutAsking:
             return "Nothing asks first. Watch the screen and press Esc to stop. Goes back to asking when elfhub quits."
+        }
+    }
+
+    /// The one-line version of `explanation(for:)` for Settings, which shows
+    /// only the chosen mode; the menu bar panel keeps the full sentence.
+    static func shortExplanation(for executionMode: ScreenActionExecutionMode) -> String {
+        switch executionMode {
+        case .confirmEachAction:
+            return "A popup asks before each new task and each new app."
+        case .autoFire:
+            return "Acts without asking, except before sending, deleting or anything permanent."
+        case .allowEverythingWithoutAsking:
+            return "Nothing asks first. Press Esc to stop. Resets when elfhub quits."
         }
     }
 

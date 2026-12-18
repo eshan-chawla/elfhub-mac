@@ -528,6 +528,45 @@ struct MainElfMemoryTests {
         #expect(keeper.memoryState.foldedDateByConversationIdentifier[firstChat.id] == nil)
     }
 
+    @Test func aFoldStoppedAtASpendLimitIsNotCountedAndEndsTheBatch() async throws {
+        let fixture = try makeFixture()
+        defer { fixture.cleanUp() }
+        let firstChat = savedChat("I work on a Mac app called elfhub", "nice.", in: fixture.chatConversationStore)
+        _ = savedChat("I like trains a lot", "nice.", in: fixture.chatConversationStore)
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [ScriptedLanguageModelProvider.reply(Self.proposalReply)], supportsToolCalling: false)
+        provider.errorToThrowOnRequestNumber = (requestNumber: 1, error: sampleSpendLimitReachedError())
+        let keeper = makeKeeper(fixture, provider: provider)
+        #expect(await keeper.updateNow() == false)
+        #expect(provider.receivedRequests.count == 1, "the batch ends")
+        #expect(keeper.memoryState.failuresByConversationIdentifier.isEmpty)
+        #expect(keeper.memoryState.consecutiveFailureCount == 0)
+        #expect(keeper.memoryState.serviceRetryDate == nil)
+        #expect(keeper.memoryState.foldedDateByConversationIdentifier[firstChat.id] == nil)
+        // The user pressed Update memory now, so the card says why nothing changed.
+        #expect(keeper.updateNowStopReason == "OpenAI's monthly spend limit is reached")
+    }
+
+    @Test func onlyTheUsersOwnPressSaysWhyMemoryStoppedAtASpendLimit() async throws {
+        let fixture = try makeFixture()
+        defer { fixture.cleanUp() }
+        let quietChat = savedChat("I work on a Mac app called elfhub", "nice.", in: fixture.chatConversationStore)
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [ScriptedLanguageModelProvider.reply(Self.proposalReply)], supportsToolCalling: false)
+        provider.errorToThrowOnRequestNumber = (requestNumber: 1, error: sampleSpendLimitReachedError())
+        let keeper = makeKeeper(fixture, provider: provider)
+        // The automatic fold, half an hour after the chat went quiet, stays silent.
+        #expect(await keeper.foldNextQuietChatIfDue() == false)
+        #expect(keeper.updateNowStopReason == nil)
+        // The user's press at the limit says why.
+        provider.errorToThrowOnRequestNumber = (requestNumber: 2, error: sampleSpendLimitReachedError())
+        #expect(await keeper.updateNow() == false)
+        #expect(keeper.updateNowStopReason == "OpenAI's monthly spend limit is reached")
+        // Once the limit allows, the next press clears the line and folds the chat.
+        #expect(await keeper.updateNow())
+        #expect(keeper.updateNowStopReason == nil)
+        #expect(keeper.memoryState.foldedDateByConversationIdentifier[quietChat.id] != nil)
+        #expect(provider.receivedRequests.count == 3)
+    }
+
     @Test func aFailingChatIsSkippedForItsWaitButComesBackWithANewExchange() {
         let now = Date()
         var failingChat = chat(titled: "failing", lastMessageDate: now.addingTimeInterval(-3 * 3600))

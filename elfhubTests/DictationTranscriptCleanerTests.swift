@@ -157,6 +157,11 @@ struct DictationTranscriptCleanerTests {
         ) == .failure(.answeredInsteadOfCleaning))
     }
 
+    @Test func cleanupAtASpendLimitTypesTheWordsAsHeard() {
+        #expect(DictationTranscriptCleaner.resultAtSpendLimit(rawTranscript: "send it friday", error: sampleSpendLimitReachedError())
+            == DictationCleanupResult(textToInsert: "send it friday", noteForThePill: "OpenAI's spend limit is reached. typed as heard"))
+    }
+
     @Test func aCleanupOfFillerAndContractionsIsStillUsed() {
         #expect(DictationTranscriptCleaner.checkedCleanText(
             modelAnswer: "So I was going to go tomorrow.", stopReason: .endOfTurn, rawTranscript: "um so i was gonna go tomorrow"

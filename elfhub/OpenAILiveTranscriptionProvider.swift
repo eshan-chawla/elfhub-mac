@@ -3,7 +3,7 @@
 //  elfhub
 //
 //  Live speech recognition with OpenAI's gpt-live-transcribe, using the
-//  user's OpenAI key (Settings › Accounts). The socket is OpenAI's Realtime
+//  user's OpenAI key (Settings › Providers & keys). The socket is OpenAI's Realtime
 //  API in transcription mode (`wss://api.openai.com/v1/realtime?intent=
 //  transcription`, the key as a Bearer header). The first message asks for
 //  a transcription session: 24 kHz 16-bit PCM, the Elfs' names and the
@@ -22,6 +22,9 @@
 //  empty commit (`input_audio_buffer_commit_empty`) counts as answered. An
 //  answer given before that (the grace deadline passed, or the socket
 //  broke) says it isn't complete, and the take's recording is transcribed.
+//
+//  The audio the socket is sent is counted (`.openAILiveStream`), and the
+//  recording's upload, if it comes to that, under gpt-transcribe.
 //
 
 import AVFoundation
@@ -257,9 +260,11 @@ struct OpenAILiveCommitScheduler: Equatable {
 final class OpenAILiveTranscriptionProvider: BuddyTranscriptionProvider {
     /// The OpenAI key (nil when no OpenAI account is saved).
     private let apiKey: String?
+    private let usageReporter: SpeechServiceUsageReporter
 
-    init(apiKey: String?) {
+    init(apiKey: String?, usageReporter: @escaping SpeechServiceUsageReporter = SpeechServiceUsageLedger.reportToSharedLedger) {
         self.apiKey = apiKey
+        self.usageReporter = usageReporter
     }
 
     let displayName = "OpenAI live"
@@ -272,7 +277,7 @@ final class OpenAILiveTranscriptionProvider: BuddyTranscriptionProvider {
     }
 
     var unavailableExplanation: String? {
-        isConfigured ? nil : "Add your OpenAI key in Settings › Accounts to use OpenAI live speech recognition."
+        isConfigured ? nil : "Add your OpenAI key in Settings › Providers & keys to use OpenAI live speech recognition."
     }
 
     /// One long-lived URLSession shared by every session (a session per
@@ -315,7 +320,8 @@ final class OpenAILiveTranscriptionProvider: BuddyTranscriptionProvider {
         let fileTranscriptionProvider = OpenAIAudioTranscriptionProvider(
             baseURL: WhisperTranscriptionEndpointPreset.openAI.baseURL,
             apiKey: apiKey,
-            modelName: WhisperTranscriptionEndpointPreset.openAI.modelName
+            modelName: WhisperTranscriptionEndpointPreset.openAI.modelName,
+            usageReporter: usageReporter
         )
         return RecordingFallbackTranscriptionSession.start(
             serviceName: "OpenAI live",
@@ -336,6 +342,7 @@ final class OpenAILiveTranscriptionProvider: BuddyTranscriptionProvider {
                 try await fileTranscriptionProvider.transcribeRecording(pcm16AudioData: pcm16AudioData, keyterms: keyterms)
             },
             recordingWaitSeconds: OpenAITranscriptionTiming.finalTranscriptWaitSeconds(forAudioDurationSeconds:),
+            streamUsageTally: SpeechToTextSessionTally(target: .openAILiveStream, billing: .audioSent, reporter: usageReporter),
             callbacks: TranscriptionStreamCallbacks(
                 onTranscriptUpdate: onTranscriptUpdate,
                 onCommittedTextUpdate: onCommittedTextUpdate,

@@ -5,7 +5,10 @@
 //  Source of truth for which model elfhub talks to: the user's own configured
 //  providers (any catalog preset — Claude, OpenAI, Gemini, OpenRouter… with
 //  their key — or a model server on this Mac such as Ollama). Configs persist
-//  as JSON in UserDefaults; keys live in the Keychain.
+//  as JSON in UserDefaults; keys live in the Keychain. Every pick of a model,
+//  for a turn or for background work, goes through the user's fallback list
+//  (`LanguageModelFallbackChain`), and a model that just failed cools down here,
+//  in memory only.
 //
 
 import Combine
@@ -17,26 +20,29 @@ final class ProviderConfigurationStore: ObservableObject {
     /// The user's provider configurations.
     @Published private(set) var configurations: [ProviderConfiguration]
     @Published private(set) var activeConfigurationID: UUID?
-    /// The model that answers when the ChatGPT plan can't (its usage limit,
-    /// or signed out). Nil means elfhub only tells the user.
-    @Published private(set) var fallbackConfigurationID: UUID?
-    /// When the ChatGPT plan last couldn't answer; the fallback answers for
-    /// an hour after this, then the plan is tried again.
-    @Published private(set) var chatGPTPlanUnavailableSince: Date?
-    @Published private(set) var chatGPTPlanUnavailableReason: ChatGPTPlanUnavailableReason?
+    /// The user's fallback models, in the order they're tried (Settings › Models).
+    let fallbackListStore: LanguageModelFallbackListStore
+    /// Models that failed a moment ago and give way to the fallback list for a while (`recordModelFailure`). Kept in
+    /// memory only: a relaunch tries every model again, which costs at most one quick failure, where a saved cooldown
+    /// with a wrong end could strand the user on a fallback.
+    @Published private(set) var cooldownBook = LanguageModelCooldownBook()
+    /// Which switches the user was told about, so each is told once (in memory only, like the cooldowns).
+    private var switchAnnouncements = LanguageModelSwitchAnnouncements()
+    /// Checked quietly while a model is chosen; it tells the user only at a stop.
+    private let spendLimitGate: SpendLimitGate
+    private let now: () -> Date
 
     private static let configurationsKey = "llmProviderConfigurations"
     private static let activeIDKey = "activeLLMProviderID"
-    private static let fallbackIDKey = "languageModelFallbackProviderID"
-    private static let chatGPTPlanUnavailableSinceKey = "chatGPTPlanUnavailableSince"
-    private static let chatGPTPlanUnavailableReasonKey = "chatGPTPlanUnavailableReason"
 
     /// Readiness of the ChatGPT plan depends on its sign-in, so views that
     /// watch this store also refresh when the sign-in changes.
     private var chatGPTPlanAccountChangeSubscription: AnyCancellable?
     private var chatGPTPlanSignInCompletedSubscription: AnyCancellable?
-    /// Readiness depends on the saved keys too (Settings › Accounts).
+    /// Readiness depends on the saved keys too (Settings › Providers & keys).
     private var serviceAccountChangeSubscription: AnyCancellable?
+    /// Views that watch this store show the fallback list too.
+    private var fallbackListChangeSubscription: AnyCancellable?
 
     /// Saved entries this build couldn't read (say, a kind added by a newer
     /// version the user downgraded from). They're kept exactly as stored and
@@ -44,7 +50,15 @@ final class ProviderConfigurationStore: ObservableObject {
     /// orphans its Keychain key.
     private var unreadableStoredConfigurationEntries: [Data] = []
 
-    init() {
+    init(
+        fallbackListStore: LanguageModelFallbackListStore = .shared,
+        /// Nil for the shared gate, looked up here in the initializer's own isolation (a test passes its own).
+        spendLimitGate: SpendLimitGate? = nil,
+        now: @escaping () -> Date = Date.init
+    ) {
+        self.fallbackListStore = fallbackListStore
+        self.spendLimitGate = spendLimitGate ?? .shared
+        self.now = now
         let storedConfigurations = Self.loadConfigurations()
         var loadedConfigurations = storedConfigurations.readableConfigurations
         // Keys older builds saved per model become accounts (once each;
@@ -59,6 +73,8 @@ final class ProviderConfigurationStore: ObservableObject {
                     loadedConfigurations[configurationIndex].accountIdentifier = importedAccountIdentifier
                 }
             }
+            // Prices the user set per model move to provider keys (only when an old key is found).
+            LanguageModelUserPrices.migrateVersion1KeysIfNeeded(savedConfigurations: loadedConfigurations)
         }
         self.configurations = loadedConfigurations
         self.unreadableStoredConfigurationEntries = storedConfigurations.unreadableEntries
@@ -68,28 +84,27 @@ final class ProviderConfigurationStore: ObservableObject {
                 loadedConfigurations.contains(where: { $0.id == storedActiveID }) ? storedActiveID : nil
             }
             ?? loadedConfigurations.first?.id
-        self.fallbackConfigurationID = UserDefaults.standard.string(forKey: Self.fallbackIDKey)
-            .flatMap(UUID.init(uuidString:))
-            .flatMap { storedFallbackID in
-                loadedConfigurations.contains(where: { $0.id == storedFallbackID }) ? storedFallbackID : nil
-            }
-        self.chatGPTPlanUnavailableSince = UserDefaults.standard.object(forKey: Self.chatGPTPlanUnavailableSinceKey) as? Date
-        self.chatGPTPlanUnavailableReason = UserDefaults.standard.string(forKey: Self.chatGPTPlanUnavailableReasonKey)
-            .flatMap(ChatGPTPlanUnavailableReason.init(rawValue:))
         // Re-save so older formats are rewritten in the current one — but
         // only when everything was read: otherwise the stored data stays
         // exactly as it is until the user changes a model themselves.
         if storedConfigurations.wasReadCompletely {
             Self.saveConfigurations(loadedConfigurations, keepingUnreadableEntries: [])
+            // Only then, too: a fallback may be one of the setups this build couldn't read.
+            fallbackListStore.dropEntries(notIn: Set(loadedConfigurations.map(\.id)))
         }
         chatGPTPlanAccountChangeSubscription = ChatGPTPlanAccount.shared.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()
         }
-        // A fresh sign-in can answer right away, so it ends any pause.
+        // A fresh sign-in can answer right away, so it ends the plan's cooldowns.
         chatGPTPlanSignInCompletedSubscription = ChatGPTPlanAccount.shared.signInCompletedPublisher.sink { [weak self] _ in
-            self?.clearChatGPTPlanUnavailable()
+            self?.updateCooldownBook { cooldownBook in cooldownBook.clearChatGPTPlanCooldowns() }
         }
         serviceAccountChangeSubscription = ServiceAccountStore.shared.objectWillChange.sink { [weak self] _ in
+            self?.objectWillChange.send()
+            // A key added, changed or picked may be the fix for one that was refused.
+            self?.updateCooldownBook { cooldownBook in cooldownBook.clearKeyRejectedCooldowns() }
+        }
+        fallbackListChangeSubscription = fallbackListStore.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()
         }
     }
@@ -148,16 +163,17 @@ final class ProviderConfigurationStore: ObservableObject {
         if activeConfigurationID == nil {
             setActiveConfiguration(id: configurationToSave.id)
         }
+        // A changed setup (its model, its key, its address) may answer, so it's tried again at once.
+        updateCooldownBook { cooldownBook in cooldownBook.clear(forConfigurationIdentifier: configurationToSave.id) }
         persist()
     }
 
-    /// Removes a model. Its key stays in Settings › Accounts for other
+    /// Removes a model. Its key stays in Settings › Providers & keys for other
     /// models and layers; only removing the account deletes it.
     func delete(id: UUID) {
         configurations.removeAll { $0.id == id }
-        if fallbackConfigurationID == id {
-            setFallbackConfiguration(id: nil)
-        }
+        fallbackListStore.remove(configurationIdentifier: id)
+        updateCooldownBook { cooldownBook in cooldownBook.clear(forConfigurationIdentifier: id) }
         if activeConfigurationID == id {
             activeConfigurationID = configurations.first?.id
             if let newActiveID = activeConfigurationID {
@@ -175,84 +191,193 @@ final class ProviderConfigurationStore: ObservableObject {
         return ServiceAccountStore.shared.key(forLanguageModel: configuration)
     }
 
-    // MARK: - Fallback for the ChatGPT plan
+    // MARK: - Fallback models
 
-    /// The fallback model, when one is chosen and still exists.
-    var fallbackConfiguration: ProviderConfiguration? {
-        configurations.first(where: { $0.id == fallbackConfigurationID })
+    /// The user's fallback list, in the order it's tried.
+    var fallbackEntries: [LanguageModelFallbackEntry] {
+        fallbackListStore.entries
     }
 
-    /// Models that can stand in for the ChatGPT plan: every other ready model.
-    var fallbackCandidates: [ProviderConfiguration] {
-        configurations.filter { $0.kind != .chatGPTPlan && isReady($0) }
+    /// Models the user set up that aren't in the fallback list yet (Settings › Models' "Add a fallback").
+    var fallbackEntryChoices: [ProviderConfiguration] {
+        let listedConfigurationIdentifiers = Set(fallbackEntries.map(\.configurationIdentifier))
+        return configurations.filter { !listedConfigurationIdentifiers.contains($0.id) }
     }
 
-    func setFallbackConfiguration(id: UUID?) {
-        fallbackConfigurationID = id
-        if let id {
-            UserDefaults.standard.set(id.uuidString, forKey: Self.fallbackIDKey)
-        } else {
-            UserDefaults.standard.removeObject(forKey: Self.fallbackIDKey)
-        }
-    }
+    // MARK: - Choosing the model that answers
 
-    /// The configuration the next turn should use: the active one, or the
-    /// fallback while the ChatGPT plan can't answer.
-    func configurationForNextTurn(now: Date = Date()) -> ProviderConfiguration? {
-        configurationForNextTurn(preferredConfigurationIdentifier: nil, now: now)
-    }
-
-    /// The configuration an elf's next turn should use: the model the elf
-    /// was given on this Mac when it's set up and ready, otherwise the
-    /// active one — then the ChatGPT-plan fallback as usual.
-    func configurationForNextTurn(preferredConfigurationIdentifier: UUID?, now: Date = Date()) -> ProviderConfiguration? {
+    /// The model a turn starts from, before the fallback list: a side Elf's own model when it's ready, else the main
+    /// model. A side Elf on the ChatGPT plan stays on it while the list has a ready model for it, so the list answers
+    /// for it rather than the main model.
+    func primaryConfiguration(preferredConfigurationIdentifier: UUID?) -> ProviderConfiguration? {
         let elfPreferredConfiguration = preferredConfigurationIdentifier.flatMap { preferredIdentifier in
             configurations.first { $0.id == preferredIdentifier }
         }
-        let fallbackConfiguration = fallbackConfiguration
-        let elfActiveConfiguration = LanguageModelTurnRouting.activeConfiguration(
+        return LanguageModelTurnRouting.activeConfiguration(
             mainActiveConfiguration: activeConfiguration,
             elfPreferredConfiguration: elfPreferredConfiguration,
             isElfPreferredConfigurationReady: elfPreferredConfiguration.map(isReady) ?? false,
-            hasReadyFallbackForChatGPTPlan: fallbackConfiguration.map { $0.kind != .chatGPTPlan && isReady($0) } ?? false
-        )
-        return LanguageModelTurnRouting.configurationForNextTurn(
-            activeConfiguration: elfActiveConfiguration,
-            fallbackConfiguration: fallbackConfiguration,
-            isFallbackReady: fallbackConfiguration.map(isReady) ?? false,
-            canUseChatGPTPlan: ChatGPTPlanAccount.shared.canUsePlan,
-            chatGPTPlanUnavailableSince: chatGPTPlanUnavailableSince,
-            now: now
+            hasReadyFallbackEntry: elfPreferredConfiguration.map(hasReadyFallbackEntry(for:)) ?? false
         )
     }
 
-    /// Pauses the ChatGPT plan for an hour (the fallback answers meanwhile).
-    func recordChatGPTPlanUnavailable(reason: ChatGPTPlanUnavailableReason, now: Date = Date()) {
-        chatGPTPlanUnavailableSince = now
-        chatGPTPlanUnavailableReason = reason
-        UserDefaults.standard.set(now, forKey: Self.chatGPTPlanUnavailableSinceKey)
-        UserDefaults.standard.set(reason.rawValue, forKey: Self.chatGPTPlanUnavailableReasonKey)
+    /// A listed model, other than `primary` itself, that is set up and could answer for it.
+    private func hasReadyFallbackEntry(for primary: ProviderConfiguration) -> Bool {
+        fallbackEntries.contains { fallbackEntry in
+            guard fallbackEntry.configurationIdentifier != primary.id,
+                  let listedConfiguration = configurations.first(where: { $0.id == fallbackEntry.configurationIdentifier }) else {
+                return false
+            }
+            return isReady(listedConfiguration)
+        }
     }
 
-    /// Ends the pause: the plan answered again, or the user signed in again.
-    func clearChatGPTPlanUnavailable() {
-        guard chatGPTPlanUnavailableSince != nil || chatGPTPlanUnavailableReason != nil else { return }
-        chatGPTPlanUnavailableSince = nil
-        chatGPTPlanUnavailableReason = nil
-        UserDefaults.standard.removeObject(forKey: Self.chatGPTPlanUnavailableSinceKey)
-        UserDefaults.standard.removeObject(forKey: Self.chatGPTPlanUnavailableReasonKey)
+    /// The model that answers for `primary`: it, or the first model of the fallback list that can, given what's set
+    /// up, what is cooling down and the spend limits. The limits are checked quietly, so choosing never raises a
+    /// notice (`spendLimitCheckTellingTheUserAtAStop` and `SpendLimitRouting.admitTurn` tell the user). The cloud tick
+    /// is judged against `privacyOriginConfiguration` when `primary` may be a fallback answering for the user's own model.
+    func selection(
+        primary: ProviderConfiguration,
+        requirement: LanguageModelWorkRequirement,
+        excludingConfigurationIdentifiers: Set<UUID> = [],
+        privacyOriginConfiguration: ProviderConfiguration? = nil
+    ) -> LanguageModelSelection {
+        LanguageModelFallbackChain.select(
+            primary: primary,
+            fallbackEntries: fallbackEntries,
+            configurations: configurations,
+            requirement: requirement,
+            excludingConfigurationIdentifiers: excludingConfigurationIdentifiers,
+            privacyOriginConfiguration: privacyOriginConfiguration,
+            isReady: isReady,
+            activeCooldown: activeCooldown(for:),
+            quietSpendLimitCheck: { [spendLimitGate] configuration in
+                spendLimitGate.check(languageModel: configuration, raisingNotices: false)
+            }
+        )
+    }
+
+    /// The selection for an Elf's work (nil for the main model's), or nil when no model is set up.
+    func selection(preferredConfigurationIdentifier: UUID?, requirement: LanguageModelWorkRequirement) -> LanguageModelSelection? {
+        guard let primary = primaryConfiguration(preferredConfigurationIdentifier: preferredConfigurationIdentifier) else {
+            return nil
+        }
+        return selection(primary: primary, requirement: requirement)
+    }
+
+    /// The model the next turn, or a piece of background work, answers with, through the fallback list. Nil only when
+    /// nothing is set up.
+    func configurationForNextTurn(
+        preferredConfigurationIdentifier: UUID? = nil,
+        requirement: LanguageModelWorkRequirement = .answersTurn
+    ) -> ProviderConfiguration? {
+        selection(preferredConfigurationIdentifier: preferredConfigurationIdentifier, requirement: requirement)?.answering
+    }
+
+    /// The spend-limit check for work about to start on `selection.answering`: `.allowed` when the quiet check allowed
+    /// it; when every model left was at a limit, the check that tells the user (its notice is raised once a month),
+    /// whose stop names the model it stopped, so Switch model leads to where that model is chosen.
+    func spendLimitCheckTellingTheUserAtAStop(for selection: LanguageModelSelection) -> SpendLimitCheck {
+        guard let answeringConfiguration = selection.answering, selection.answeringSpendLimitCheck != .allowed else {
+            return .allowed
+        }
+        switch spendLimitGate.check(languageModel: answeringConfiguration) {
+        case .allowed:
+            return .allowed
+        case .stopped(var spendLimitReachedError):
+            spendLimitReachedError.stoppedConfigurationIdentifier = answeringConfiguration.id
+            return .stopped(spendLimitReachedError)
+        }
+    }
+
+    // MARK: - Cooldowns and what the user is told
+
+    func activeCooldown(for configuration: ProviderConfiguration) -> LanguageModelCooldown? {
+        cooldownBook.activeCooldown(forConfigurationIdentifier: configuration.id, now: now())
+    }
+
+    /// Called by every provider this store builds when its model fails (`UsageRecordingLanguageModelProvider`), so a
+    /// failure anywhere skips the model for as long as its cause lasts. A stop, a refusal or a bad request is no
+    /// reason to skip it, and leaves nothing. A problem with the ChatGPT plan itself skips every ChatGPT plan model,
+    /// since they share one sign-in.
+    func recordModelFailure(_ failure: Error, of configuration: ProviderConfiguration) {
+        guard let reason = LanguageModelFallbackReason.forFailure(failure) else { return }
+        updateCooldownBook { cooldownBook in
+            cooldownBook.record(reason, forFailedConfiguration: configuration, amongConfigurations: configurations, now: now())
+        }
+    }
+
+    /// A model answered a turn that started from `turnPrimary`: it's no longer skipped, and "Back on …" is returned
+    /// once when it is the turn's own model and the user was told a turn had moved off it
+    /// (`LanguageModelSwitchAnnouncements.noticeWhenTurnAnswered`); never for a fallback answering in its place.
+    func recordModelAnswered(
+        _ answeringConfiguration: ProviderConfiguration,
+        turnPrimary turnPrimaryConfiguration: ProviderConfiguration,
+        turnRestartedAfterAFailure: Bool
+    ) -> LanguageModelSwitchNotice? {
+        updateCooldownBook { cooldownBook in cooldownBook.clear(forConfigurationIdentifier: answeringConfiguration.id) }
+        return switchAnnouncements.noticeWhenTurnAnswered(
+            by: answeringConfiguration,
+            turnPrimary: turnPrimaryConfiguration,
+            turnRestartedAfterAFailure: turnRestartedAfterAFailure
+        )
+    }
+
+    /// The notice for a switch to a fallback, or nil when the user was already told this one.
+    func noticeForSwitch(_ fallbackSwitch: LanguageModelFallbackSwitch) -> LanguageModelSwitchNotice? {
+        switchAnnouncements.notice(for: fallbackSwitch)
+    }
+
+    func noticeWhenOnlyCloudFallbacksWereLeft(turnPrimary turnPrimaryConfiguration: ProviderConfiguration) -> LanguageModelSwitchNotice? {
+        switchAnnouncements.noticeWhenOnlyCloudFallbacksWereLeft(turnPrimary: turnPrimaryConfiguration)
+    }
+
+    /// Publishes only a real change, so views watching this store don't redraw for a clear that found nothing.
+    private func updateCooldownBook(_ change: (inout LanguageModelCooldownBook) -> Void) {
+        var changedCooldownBook = cooldownBook
+        change(&changedCooldownBook)
+        guard changedCooldownBook != cooldownBook else { return }
+        cooldownBook = changedCooldownBook
     }
 
     // MARK: - Building the live provider
 
     /// Builds a provider for one of the stored configurations, with its key.
-    /// Every request it makes is counted in Settings › General › Usage and
-    /// cost (`UsageRecordingLanguageModelProvider`).
-    func makeProvider(for configuration: ProviderConfiguration) throws -> LanguageModelProvider {
-        UsageRecordingLanguageModelProvider(
+    /// Every request it makes is counted in Settings › Usage & limits
+    /// (`UsageRecordingLanguageModelProvider`) and, by default, checked
+    /// against the spend limits before it is sent. A foreground turn passes
+    /// `.checkedOnceByCaller`: it checked at its start, and is never stopped
+    /// mid-reply. Each failure is recorded here, so the model cools down.
+    func makeProvider(
+        for configuration: ProviderConfiguration,
+        spendLimitEnforcement: SpendLimitEnforcement = .beforeEveryRequest
+    ) throws -> LanguageModelProvider {
+        Self.usageRecordingProvider(
             wrapping: try Self.makeProvider(for: configuration, apiKey: ServiceAccountStore.shared.key(forLanguageModel: configuration)),
             configuration: configuration,
-            usageLedger: LanguageModelUsageLedger.shared
+            spendLimitEnforcement: spendLimitEnforcement,
+            onModelFailure: { [weak self] failure in self?.recordModelFailure(failure, of: configuration) }
+        )
+    }
+
+    /// How `makeProvider(for:)` wraps every provider it builds: counted in
+    /// the shared usage ledger and checked on the shared spend-limit gate,
+    /// before every request unless the caller checks, with its failures
+    /// reported to `onModelFailure`. Static, so a test can check the
+    /// wrapping without this store (which reads the user's setups).
+    static func usageRecordingProvider(
+        wrapping languageModelProvider: LanguageModelProvider,
+        configuration: ProviderConfiguration,
+        spendLimitEnforcement: SpendLimitEnforcement = .beforeEveryRequest,
+        onModelFailure: ((Error) -> Void)? = nil
+    ) -> UsageRecordingLanguageModelProvider {
+        UsageRecordingLanguageModelProvider(
+            wrapping: languageModelProvider,
+            configuration: configuration,
+            usageLedger: LanguageModelUsageLedger.shared,
+            spendLimitGate: SpendLimitGate.shared,
+            spendLimitEnforcement: spendLimitEnforcement,
+            onModelFailure: onModelFailure
         )
     }
 
@@ -270,14 +395,14 @@ final class ProviderConfigurationStore: ObservableObject {
         LocalModelServerPreset.ollama.rawValue, LocalModelServerPreset.lmStudio.rawValue,
     ]
 
-    /// Builds a provider for any configuration (also used by "Test connection").
+    /// Builds a provider for any configuration (also used by the add sheet's capability check).
     static func makeProvider(for configuration: ProviderConfiguration, apiKey: String?) throws -> LanguageModelProvider {
         let capabilities = configuration.languageModelCapabilities
 
         switch configuration.kind {
         case .anthropic:
             guard let apiKey, !apiKey.isEmpty else {
-                throw LanguageModelProviderError.missingConfiguration("add your Anthropic API key in Settings, under Models")
+                throw LanguageModelProviderError.missingConfiguration(LanguageModelProviderError.missingAPIKeyDetail(serviceName: "Anthropic"))
             }
             guard let messagesEndpointURL = ClaudeAPI.directMessagesEndpointURL(forBaseURL: configuration.baseURL) else {
                 throw LanguageModelProviderError.missingConfiguration("invalid Anthropic base URL")
@@ -301,7 +426,7 @@ final class ProviderConfigurationStore: ObservableObject {
 
         case .gemini:
             guard let apiKey, !apiKey.isEmpty else {
-                throw LanguageModelProviderError.missingConfiguration("add your Gemini API key in Settings, under Models")
+                throw LanguageModelProviderError.missingConfiguration(LanguageModelProviderError.missingAPIKeyDetail(serviceName: "Gemini"))
             }
             return GeminiLanguageModelProvider(
                 displayName: configuration.displayName,
@@ -356,6 +481,16 @@ final class ProviderConfigurationStore: ObservableObject {
         return storedConfigurations
     }
 
+    /// The readable saved setups, for carrying earlier usage to the provider it came from. Nothing in the
+    /// unit-test host, which never reads the real settings.
+    nonisolated static func savedConfigurationsForUsageMigration() -> [ProviderConfiguration] {
+        guard !CompanionManager.isRunningUnitTests,
+              let storedData = UserDefaults.standard.data(forKey: configurationsKey) else {
+            return []
+        }
+        return decodeStoredConfigurations(from: storedData).readableConfigurations
+    }
+
     private static let unreadableConfigurationsBackupKey = "llmProviderConfigurationsUnreadableBackup"
 
     nonisolated static func decodeStoredConfigurations(from data: Data) -> StoredConfigurations {
@@ -403,8 +538,8 @@ final class ProviderConfigurationStore: ObservableObject {
 
 // MARK: - Local server discovery
 
-/// Talks to providers outside a chat turn: listing models (for the "Detect
-/// models" button) and a minimal test request.
+/// Talks to providers outside a chat turn: listing models (Add a model's
+/// Continue, and "Check key" in Settings › Providers & keys).
 enum LocalModelServerDiscovery {
 
     /// The model-list request for a kind (its own route and auth header); nil
@@ -508,18 +643,5 @@ enum LocalModelServerDiscovery {
             return []
         }
         return modelEntries.compactMap { $0["id"] as? String }.sorted()
-    }
-
-    /// Sends a tiny text-only request through the real provider to confirm the
-    /// endpoint, key and model all work. Returns the model's reply.
-    static func testConnection(configuration: ProviderConfiguration, apiKey: String?) async throws -> String {
-        let provider = try ProviderConfigurationStore.makeProvider(for: configuration, apiKey: apiKey)
-        let testRequest = LanguageModelRequest(
-            systemPrompt: "Reply with exactly: ok",
-            userText: "connection test",
-            maxOutputTokens: 512
-        )
-        let testResponse = try await provider.streamResponse(testRequest, onStreamEvent: { _ in })
-        return testResponse.text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

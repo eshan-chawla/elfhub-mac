@@ -75,7 +75,8 @@ struct VisualSnapshotTests {
             ("chat", .chat),
             ("elf-main", .elf(ElfManager.mainElfIdentifier)),
             ("settings-general", .settings(.general)),
-            ("settings-accounts", .settings(.accounts)),
+            ("settings-providers-and-keys", .settings(.providersAndKeys)),
+            ("settings-usage-and-limits", .settings(.usageAndLimits)),
             ("settings-models", .settings(.models)),
             ("settings-tools", .settings(.tools)),
             ("settings-controls", .settings(.controls)),
@@ -111,8 +112,8 @@ struct VisualSnapshotTests {
         }
         for appearanceName in [NSAppearance.Name.aqua, .darkAqua] {
             try await writeSnapshot(
-                of: MainAppView(companionManager: CompanionManager.shared, initialSection: .settings(.accounts), showsPagesBeforeSetupForSnapshots: true),
-                named: "main-settings-accounts-with-keys",
+                of: MainAppView(companionManager: CompanionManager.shared, initialSection: .settings(.providersAndKeys), showsPagesBeforeSetupForSnapshots: true),
+                named: "main-settings-providers-and-keys-with-keys",
                 size: NSSize(width: 1100, height: 760),
                 appearanceName: appearanceName
             )
@@ -213,14 +214,14 @@ struct VisualSnapshotTests {
                 size: NSSize(width: 360, height: 470),
                 appearanceName: appearanceName
             )
-            // Settings › Tools & capabilities explains every "Before acting" mode at once.
+            // Settings › Tools & capabilities shows the chosen "Before acting" mode's short line.
             try await writeSnapshot(
                 of: VStack(alignment: .leading, spacing: 16) {
                     ScreenActionModeControls(
                         coordinator: screenActionCoordinatorForSnapshots,
-                        isAccessibilityGranted: true,
-                        explainsEveryMode: true
+                        isAccessibilityGranted: true
                     )
+                    .environment(\.usesSettingsListStyle, true)
                 }
                 .frame(width: 560)
                 .padding(20)
@@ -377,13 +378,15 @@ struct VisualSnapshotTests {
         guard let snapshotDirectory = Self.snapshotDirectory else { return }
         try FileManager.default.createDirectory(at: snapshotDirectory, withIntermediateDirectories: true)
         for appearanceName in [NSAppearance.Name.aqua, .darkAqua] {
-            let windowSize = NSSize(width: 1100, height: 420)
-            let titledWindow = NSWindow(
+            // MainAppView's own minimum height is 600, so a shorter window would cut its content off.
+            let windowSize = NSSize(width: 1100, height: 600)
+            let titledWindow = SnapshotWindowKeepingItsSize(
                 contentRect: NSRect(origin: NSPoint(x: -10_000, y: -10_000), size: windowSize),
                 styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                 backing: .buffered,
                 defer: false
             )
+            titledWindow.keptFrameSize = titledWindow.frame.size
             MainWindowPresenter.applyContentTitleBar(to: titledWindow)
             titledWindow.appearance = NSAppearance(named: appearanceName)
             let hostingView = NSHostingView(rootView: MainAppView(
@@ -456,13 +459,71 @@ struct VisualSnapshotTests {
                 size: NSSize(width: 760, height: 680),
                 appearanceName: appearanceName
             )
+            // Settings › Usage & limits on made-up usage, in the Settings column's width and button style.
             try await writeSnapshot(
-                of: LanguageModelUsageSettingsSection(usageLedger: Self.sampleUsageLedger())
-                    .padding(20)
-                    .frame(width: 640, alignment: .topLeading)
-                    .background(DS.Colors.surface1),
+                of: Self.usagePageForSnapshot(
+                    usageLedger: Self.sampleUsageLedger(),
+                    speechUsageLedger: Self.sampleSpeechUsageLedger(),
+                    spendLimitStore: Self.sampleSpendLimitStore(),
+                    height: 1900
+                ),
                 named: "usage-and-cost",
-                size: NSSize(width: 640, height: 560),
+                size: NSSize(width: 720, height: 1900),
+                appearanceName: appearanceName
+            )
+            // Another period: its total beside the picker, and the limited card says which figure is which.
+            try await writeSnapshot(
+                of: Self.usagePageForSnapshot(
+                    usageLedger: Self.sampleUsageLedger(),
+                    speechUsageLedger: Self.sampleSpeechUsageLedger(),
+                    spendLimitStore: Self.sampleSpendLimitStore(selectedPeriod: .lastSevenDays),
+                    height: 1900
+                ),
+                named: "usage-and-cost-last-7-days",
+                size: NSSize(width: 720, height: 1900),
+                appearanceName: appearanceName
+            )
+            // Some of this month unreadable while a usage file couldn't be copied aside: "at least", no meter, the
+            // banner (a total limit is set, so requests are stopped) and the note that nothing is being saved.
+            try await writeSnapshot(
+                of: Self.usagePageForSnapshot(
+                    usageLedger: Self.sampleUsageLedger(isSavingSuspended: true),
+                    speechUsageLedger: Self.sampleSpeechUsageLedger(),
+                    spendLimitStore: Self.sampleSpendLimitStore(totalLimitDollars: 50),
+                    height: 900
+                ),
+                named: "usage-and-cost-unreadable",
+                size: NSSize(width: 720, height: 900),
+                appearanceName: appearanceName
+            )
+            // The chart's hover readout on yesterday's bar, which hover alone would show.
+            let sampleChartModel = try #require(UsagePageModel.build(
+                languageModelEntries: Self.sampleUsageLedger().entries,
+                speechEntries: Self.sampleSpeechUsageLedger().entries,
+                period: .thisMonth,
+                today: Date(),
+                calendar: .current,
+                limits: SpendLimits(dollarsByProviderStorageKey: [:], totalDollars: nil),
+                providerStorageKeysMarkedFree: [],
+                languageModelUserPrices: [:],
+                speechServiceUserPrices: [:],
+                isMonthSpendUnknown: false,
+                locale: .current
+            ).chart)
+            try await writeSnapshot(
+                of: UsageSpendChart(
+                    chartModel: sampleChartModel,
+                    periodDayRange: UsagePeriod.thisMonth.dayRange(today: Date(), calendar: .current),
+                    today: Date(),
+                    calendar: .current,
+                    initiallySelectedDate: Self.sampleDate(daysAgo: 1)
+                )
+                .dsCard()
+                .padding(28)
+                .frame(width: 720, alignment: .topLeading)
+                .background(DS.Colors.background),
+                named: "usage-chart-readout",
+                size: NSSize(width: 720, height: 340),
                 appearanceName: appearanceName
             )
             try await writeSnapshot(
@@ -702,10 +763,44 @@ struct VisualSnapshotTests {
         return try #require(bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.85]))
     }
 
-    /// A ledger with a month of made-up usage, for the Usage and cost card.
-    private static func sampleUsageLedger() -> LanguageModelUsageLedger {
+    /// A day this many days before now, so the sample usage spreads over the chart's days.
+    private static func sampleDate(daysAgo: Int) -> Date {
+        Calendar.current.date(byAdding: .day, value: -daysAgo, to: Date()) ?? Date()
+    }
+
+    /// A ledger with a few weeks of made-up usage, for the Usage & limits page.
+    /// Settings › Usage & limits in the Settings column's width and button style.
+    private static func usagePageForSnapshot(
+        usageLedger: LanguageModelUsageLedger,
+        speechUsageLedger: SpeechServiceUsageLedger,
+        spendLimitStore: SpendLimitStore,
+        height: CGFloat
+    ) -> some View {
+        UsageAndLimitsPage(usageLedger: usageLedger, speechUsageLedger: speechUsageLedger, spendLimitStore: spendLimitStore)
+            .environment(\.usesSettingsListStyle, true)
+            .buttonStyle(DSButtonStyle(kind: .secondary, size: .small))
+            .tint(DS.Colors.controlTint)
+            .padding(28)
+            // Its top in view, however tall the page is: a taller page runs on past the snapshot's bottom.
+            .frame(width: 720, height: height, alignment: .top)
+            .clipped()
+            .background(DS.Colors.background)
+    }
+
+    /// `isSavingSuspended`: the folder holds a usage file that isn't usage and can't be copied aside, so the ledger
+    /// keeps what's used in memory only and this month's spend is unknown.
+    private static func sampleUsageLedger(isSavingSuspended: Bool = false) -> LanguageModelUsageLedger {
+        let storageDirectoryURL = FileManager.default.temporaryDirectory.appendingPathComponent("elfhub-snapshot-usage-\(UUID().uuidString)")
+        if isSavingSuspended {
+            try? FileManager.default.createDirectory(at: storageDirectoryURL, withIntermediateDirectories: true)
+            try? Data("not json".utf8).write(to: storageDirectoryURL.appendingPathComponent(LanguageModelUsageLedger.storageFileName))
+        }
         let usageLedger = LanguageModelUsageLedger(
-            storageDirectoryURL: FileManager.default.temporaryDirectory.appendingPathComponent("elfhub-snapshot-usage-\(UUID().uuidString)")
+            storageDirectoryURL: storageDirectoryURL,
+            setAsideCopier: { sourceURL, destinationURL in
+                if isSavingSuspended { throw CocoaError(.fileWriteNoPermission) }
+                try FileManager.default.copyItem(at: sourceURL, to: destinationURL)
+            }
         )
         let claudeConfiguration = ProviderConfiguration(
             kind: .anthropic, displayName: "Claude", baseURL: "https://api.anthropic.com", model: "claude-opus-5-5",
@@ -719,18 +814,89 @@ struct VisualSnapshotTests {
             kind: .openAICompatible, displayName: "Ollama", baseURL: "http://localhost:11434/v1", model: "qwen3-vl:8b",
             supportsVision: true, presetIdentifier: LocalModelServerPreset.ollama.rawValue
         )
-        for requestNumber in 0..<40 {
+        let openAIConfiguration = ProviderConfiguration(
+            kind: .openAICompatible, displayName: "OpenAI", baseURL: "https://api.openai.com/v1", model: "gpt-5.4",
+            supportsVision: true, presetIdentifier: "openai"
+        )
+        // A model behind a proxy on the user's network: no list price, so it can be given one or marked free.
+        let homeServerConfiguration = ProviderConfiguration(
+            kind: .openAICompatible, displayName: "Home server", baseURL: "http://192.168.1.20:8080/v1", model: "qwen3-32b",
+            supportsVision: false, presetIdentifier: nil
+        )
+        for requestNumber in 0..<120 {
             usageLedger.record(
                 usage: LanguageModelUsage(inputTokens: 1_800, outputTokens: 420, cacheReadInputTokens: 14_000, cacheCreationInputTokens: requestNumber % 5 == 0 ? 6_000 : 0),
                 webSearchCount: 0,
                 configuration: claudeConfiguration,
-                category: requestNumber % 4 == 0 ? .screenWork : .chat
+                category: requestNumber % 4 == 0 ? .screenWork : .chat,
+                date: sampleDate(daysAgo: requestNumber % 12)
+            )
+        }
+        for requestNumber in 0..<30 {
+            usageLedger.record(
+                usage: LanguageModelUsage(inputTokens: 12_000, outputTokens: 1_500),
+                webSearchCount: 0,
+                configuration: openAIConfiguration,
+                category: requestNumber % 3 == 0 ? .backgroundTask : .chat,
+                date: sampleDate(daysAgo: (requestNumber * 3) % 10)
             )
         }
         usageLedger.record(usage: LanguageModelUsage(inputTokens: 9_000, outputTokens: 2_200), webSearchCount: 2, configuration: claudeConfiguration, category: .backgroundTask)
         usageLedger.record(usage: LanguageModelUsage(inputTokens: 5_000, outputTokens: 900), webSearchCount: 0, configuration: claudeConfiguration, category: .memory)
-        usageLedger.record(usage: LanguageModelUsage(inputTokens: 3_200, outputTokens: 600), webSearchCount: 0, configuration: groqConfiguration, category: .chat)
+        usageLedger.record(usage: LanguageModelUsage(inputTokens: 3_200, outputTokens: 600), webSearchCount: 0, configuration: groqConfiguration, category: .chat, date: sampleDate(daysAgo: 4))
         usageLedger.record(usage: LanguageModelUsage(inputTokens: 2_400, outputTokens: 500), webSearchCount: 0, configuration: ollamaConfiguration, category: .chat)
+        // A stopped reply that sent no token counts, and a model with no price.
+        usageLedger.record(usage: nil, webSearchCount: 0, configuration: openAIConfiguration, category: .chat, date: sampleDate(daysAgo: 1))
+        usageLedger.record(usage: LanguageModelUsage(inputTokens: 40_000, outputTokens: 6_000), webSearchCount: 0, configuration: homeServerConfiguration, category: .chat, date: sampleDate(daysAgo: 2))
         return usageLedger
+    }
+
+    /// Speech-to-text and voice beside the models: OpenAI transcription and ElevenLabs' voice.
+    private static func sampleSpeechUsageLedger() -> SpeechServiceUsageLedger {
+        let speechUsageLedger = SpeechServiceUsageLedger(
+            storageDirectoryURL: FileManager.default.temporaryDirectory.appendingPathComponent("elfhub-snapshot-speech-usage-\(UUID().uuidString)")
+        )
+        let transcriptionTarget = SpeechServiceUsageTarget.speechToTextEndpoint(baseURL: "https://api.openai.com/v1", modelName: "gpt-transcribe")
+        let voiceTarget = SpeechServiceUsageTarget.voiceEndpoint(baseURL: "https://api.elevenlabs.io", modelName: "eleven_flash_v2_5")
+        // A voice the price list doesn't have, on the provider with a limit: its card says the limit can't count it.
+        if let unpricedVoiceTarget = SpeechServiceUsageTarget.voiceEndpoint(baseURL: "https://api.openai.com/v1", modelName: "gpt-4o-mini-tts") {
+            speechUsageLedger.record(unpricedVoiceTarget.report(characters: 12_000), date: sampleDate(daysAgo: 2))
+        }
+        for sendNumber in 0..<24 {
+            if let transcriptionTarget {
+                speechUsageLedger.record(transcriptionTarget.report(audioSeconds: 45), date: sampleDate(daysAgo: sendNumber % 8))
+            }
+            if let voiceTarget {
+                speechUsageLedger.record(voiceTarget.report(characters: 2_400), date: sampleDate(daysAgo: sendNumber % 6))
+            }
+        }
+        return speechUsageLedger
+    }
+
+    /// A store on a throwaway suite with one limit: OpenAI at $2 a month, past 80% by mid-month. The page reads its
+    /// period from the same defaults.
+    private static func sampleSpendLimitStore(selectedPeriod: UsagePeriod = .thisMonth, totalLimitDollars: Double? = nil) -> SpendLimitStore {
+        let spendLimitStore = SpendLimitStore(userDefaults: UserDefaults(suiteName: "elfhub-tests-\(UUID().uuidString)") ?? UserDefaults())
+        spendLimitStore.setLimit(2, for: .provider(.service(.openAI)))
+        spendLimitStore.setLimit(totalLimitDollars, for: .total)
+        spendLimitStore.userDefaults.set(selectedPeriod.rawValue, forKey: UsageAndLimitsPage.selectedPeriodStorageKey)
+        return spendLimitStore
+    }
+}
+
+/// A window that keeps the size it was given, so the title bar snapshot is the same on every screen. In the test host the
+/// hosting view resizes its window after each layout pass (`NSHostingView.windowDidLayout`), adding the toolbar's 66
+/// points each time, and neither `sizingOptions` nor the window's content min and max sizes stop it: a plain window grew
+/// until the screen's edge, about 1,025 points.
+private final class SnapshotWindowKeepingItsSize: NSWindow {
+    /// Nil while AppKit sets the window up; from then on every frame change keeps this size and moves only the origin.
+    var keptFrameSize: NSSize?
+
+    override func setFrame(_ frameRect: NSRect, display flag: Bool) {
+        guard let keptFrameSize else {
+            super.setFrame(frameRect, display: flag)
+            return
+        }
+        super.setFrame(NSRect(origin: frameRect.origin, size: keptFrameSize), display: flag)
     }
 }

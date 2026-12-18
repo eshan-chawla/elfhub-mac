@@ -3,7 +3,7 @@
 //  elfhub
 //
 //  How many tokens elfhub's model requests used, and about what they cost,
-//  for Settings › General › Usage and cost.
+//  for Settings › Usage & limits.
 //
 //  Every provider the app builds (`ProviderConfigurationStore.makeProvider`)
 //  is wrapped in `UsageRecordingLanguageModelProvider`, so chats, screen
@@ -18,12 +18,17 @@
 //     price for it in Settings.
 //
 //  Only counts are kept — never what was asked or answered — in
-//  ~/Library/Application Support/elfhub/Usage/, on this Mac only. The
+//  ~/Library/Application Support/elfhub/Usage/, on this Mac only.
+//  Entries are keyed by provider (language-model-usage-v2.json); the file
+//  older builds wrote is migrated once and left as it was. An entry a newer
+//  build wrote is kept as stored, and a file this build can't read is set
+//  aside before any save (`UsageLedgerFileStorage`). The
 //  estimate is no bill: the provider's own usage page is the source of truth.
 //
 
 import Combine
 import Foundation
+import os
 
 // MARK: - Prices
 
@@ -48,7 +53,7 @@ struct LanguageModelTokenPrices: Codable, Equatable {
 
 /// One model's prices in the price list.
 struct LanguageModelPriceListEntry: Codable, Equatable {
-    /// "anthropic", "openai" or "gemini" (`LanguageModelPricing.priceListProvider`).
+    /// A provider's `priceListName` ("anthropic", "openai", "gemini", …).
     var provider: String
     var model: String
     var input: Double
@@ -92,25 +97,16 @@ struct LanguageModelPriceList: Codable, Equatable {
     /// dated or suffixed version of ("claude-sonnet-4-5-20250929" →
     /// "claude-sonnet-4-5"; "gpt-5-mini" stays "gpt-5-mini", not "gpt-5").
     func entry(forProvider provider: String, model: String) -> LanguageModelPriceListEntry? {
-        let normalizedModel = Self.normalizedModelIdentifier(model)
-        return models
-            .filter { $0.provider == provider }
-            .filter { listedEntry in
-                let listedModel = listedEntry.model.lowercased()
-                return normalizedModel == listedModel
-                    || normalizedModel.hasPrefix(listedModel + "-")
-                    || normalizedModel.hasPrefix(listedModel + "@")
-            }
-            .max { $0.model.count < $1.model.count }
+        PriceListModelMatching.bestMatch(
+            forModel: model,
+            among: models.filter { $0.provider == provider },
+            listedModel: { $0.model }
+        )
     }
 
     /// Lowercased, without Gemini's "models/" in front.
     static func normalizedModelIdentifier(_ model: String) -> String {
-        var normalizedModel = model.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if normalizedModel.hasPrefix("models/") {
-            normalizedModel.removeFirst("models/".count)
-        }
-        return normalizedModel
+        PriceListModelMatching.normalizedModelIdentifier(model)
     }
 }
 
@@ -130,25 +126,6 @@ enum LanguageModelPricingSource: String, Codable {
 
 /// Prices one request.
 enum LanguageModelPricing {
-    /// The price list's provider name for a model, or nil when it has none.
-    static func priceListProvider(
-        kind: LanguageModelProviderKind,
-        presetIdentifier: String?,
-        baseURL: String
-    ) -> String? {
-        switch kind {
-        case .anthropic:
-            // Only the Claude API's own prices; a proxy may charge otherwise.
-            return host(of: baseURL) == "api.anthropic.com" ? "anthropic" : nil
-        case .gemini:
-            return "gemini"
-        case .openAICompatible:
-            return presetIdentifier == "openai" || host(of: baseURL) == "api.openai.com" ? "openai" : nil
-        case .chatGPTPlan:
-            return nil
-        }
-    }
-
     /// Whether the model runs on this Mac (a local server preset, or any
     /// address on this computer).
     static func runsOnThisMac(presetIdentifier: String?, baseURL: String) -> Bool {
@@ -156,7 +133,15 @@ enum LanguageModelPricing {
             return true
         }
         guard let host = host(of: baseURL) else { return false }
-        return host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "[::1]" || host.hasSuffix(".local")
+        return isHostOnThisMac(host)
+    }
+
+    /// A host that is this Mac (loopback, or a `.local` name): what's sent there is counted as On this Mac. Providers &
+    /// keys asks this of a key's host, so the row's identity is the one its usage is counted under.
+    static func isHostOnThisMac(_ host: String) -> Bool {
+        let lowercasedHost = host.lowercased()
+        return lowercasedHost == "localhost" || lowercasedHost == "127.0.0.1" || lowercasedHost == "::1" || lowercasedHost == "[::1]"
+            || lowercasedHost.hasSuffix(".local")
     }
 
     static func host(of baseURL: String) -> String? {
@@ -167,27 +152,25 @@ enum LanguageModelPricing {
     static func cost(
         of usage: LanguageModelUsage,
         webSearchCount: Int,
-        kind: LanguageModelProviderKind,
-        presetIdentifier: String?,
-        baseURL: String,
+        providerIdentity: UsageProviderIdentity,
         model: String,
         priceList: LanguageModelPriceList
     ) -> (costInDollars: Double, source: LanguageModelPricingSource) {
-        if kind == .chatGPTPlan {
+        if providerIdentity == .chatGPTPlan {
             return (0, .chatGPTPlan)
         }
-        if kind == .openAICompatible, runsOnThisMac(presetIdentifier: presetIdentifier, baseURL: baseURL) {
+        if providerIdentity == .onThisMac {
             return (0, .onThisMac)
         }
         if let reportedCostInDollars = usage.reportedCostInDollars {
             return (reportedCostInDollars, .reportedByProvider)
         }
-        guard let provider = priceListProvider(kind: kind, presetIdentifier: presetIdentifier, baseURL: baseURL),
-              let priceListEntry = priceList.entry(forProvider: provider, model: model) else {
+        guard let priceListProviderName = providerIdentity.priceListProviderName,
+              let priceListEntry = priceList.entry(forProvider: priceListProviderName, model: model) else {
             return (0, .unknown)
         }
         let tokenCost = priceListEntry.prices(forRequestUsing: usage).cost(of: usage)
-        let webSearchCost = Double(webSearchCount) * (priceList.webSearchDollarsPerThousand[provider] ?? 0) / 1000
+        let webSearchCost = Double(webSearchCount) * (priceList.webSearchDollarsPerThousand[priceListProviderName] ?? 0) / 1000
         return (tokenCost + webSearchCost, .priceList)
     }
 }
@@ -250,49 +233,37 @@ struct LanguageModelUsageTotals: Codable, Equatable {
     }
 }
 
-/// One day's usage of one model for one kind of request.
+/// One day's usage of one model of one provider for one kind of request.
 struct LanguageModelUsageEntry: Codable, Equatable {
     /// The local day, "yyyy-MM-dd".
     var day: String
-    /// Which model: kind, preset and model id (`LanguageModelUsageLedger.modelKey`).
-    var modelKey: String
+    var providerIdentity: UsageProviderIdentity
+    /// The model id, lowercased (`PriceListModelMatching.normalizedModelIdentifier`).
+    var modelIdentifier: String
     var modelName: String
-    var providerName: String
     var category: LanguageModelUsageCategory
     var pricingSource: LanguageModelPricingSource
     var totals: LanguageModelUsageTotals
-}
 
-/// The periods the card can show.
-enum LanguageModelUsagePeriod: String, CaseIterable, Identifiable {
-    case today
-    case lastSevenDays
-    case lastThirtyDays
-    case allTime
-
-    var id: String { rawValue }
-
-    var displayName: String {
-        switch self {
-        case .today: return "Today"
-        case .lastSevenDays: return "7 days"
-        case .lastThirtyDays: return "30 days"
-        case .allTime: return "All time"
-        }
+    /// Which model of which provider; the key user prices are kept under.
+    var modelKey: String {
+        UsageModelKey.languageModel(providerIdentity: providerIdentity, modelIdentifier: modelIdentifier)
     }
 
-    /// The first day included, or nil for all time.
-    func firstDay(endingOn today: Date, calendar: Calendar = .current) -> String? {
-        let daysBack: Int
-        switch self {
-        case .today: daysBack = 0
-        case .lastSevenDays: daysBack = 6
-        case .lastThirtyDays: daysBack = 29
-        case .allTime: return nil
-        }
-        let startOfToday = calendar.startOfDay(for: today)
-        let firstDate = calendar.date(byAdding: .day, value: -daysBack, to: startOfToday) ?? startOfToday
-        return LanguageModelUsageLedger.dayString(for: firstDate, calendar: calendar)
+    /// The totals with the price the user set filled in when the list had none. `isUnpriced` is true when
+    /// there is still no price. The one place a model entry's cost is decided, shared by the usage summary
+    /// and by the spend items spend limits add up.
+    func totalsApplyingUserPrices(_ userPricesByModelKey: [String: LanguageModelTokenPrices]) -> (totals: LanguageModelUsageTotals, isUnpriced: Bool) {
+        guard pricingSource == .unknown else { return (totals, false) }
+        guard let userPrices = userPricesByModelKey[modelKey] else { return (totals, true) }
+        var pricedTotals = totals
+        pricedTotals.costInDollars = userPrices.cost(of: LanguageModelUsage(
+            inputTokens: totals.inputTokens,
+            outputTokens: totals.outputTokens,
+            cacheReadInputTokens: totals.cacheReadTokens,
+            cacheCreationInputTokens: totals.cacheWriteTokens
+        ))
+        return (pricedTotals, false)
     }
 }
 
@@ -301,9 +272,10 @@ struct LanguageModelUsageSummary: Equatable {
     struct ModelRow: Equatable, Identifiable {
         var modelKey: String
         var modelName: String
-        var providerName: String
+        var providerIdentity: UsageProviderIdentity
         var pricingSource: LanguageModelPricingSource
         var totals: LanguageModelUsageTotals
+        var providerName: String { providerIdentity.displayName }
         /// No price for some of its requests (and none set by the user).
         var hasUnpricedRequests: Bool
         var id: String { modelKey }
@@ -332,20 +304,9 @@ struct LanguageModelUsageSummary: Equatable {
         var totalsByCategory: [LanguageModelUsageCategory: LanguageModelUsageTotals] = [:]
 
         for entry in entries {
-            var entryTotals = entry.totals
-            var entryIsUnpriced = false
-            if entry.pricingSource == .unknown {
-                if let userPrices = userPricesByModelKey[entry.modelKey] {
-                    entryTotals.costInDollars = userPrices.cost(of: LanguageModelUsage(
-                        inputTokens: entryTotals.inputTokens,
-                        outputTokens: entryTotals.outputTokens,
-                        cacheReadInputTokens: entryTotals.cacheReadTokens,
-                        cacheCreationInputTokens: entryTotals.cacheWriteTokens
-                    ))
-                } else {
-                    entryIsUnpriced = true
-                    summary.unpricedTokens += entryTotals.totalTokens
-                }
+            let (entryTotals, entryIsUnpriced) = entry.totalsApplyingUserPrices(userPricesByModelKey)
+            if entryIsUnpriced {
+                summary.unpricedTokens += entryTotals.totalTokens
             }
 
             summary.totals.add(entryTotals)
@@ -354,7 +315,7 @@ struct LanguageModelUsageSummary: Equatable {
             var modelRow = modelRowsByKey[entry.modelKey] ?? ModelRow(
                 modelKey: entry.modelKey,
                 modelName: entry.modelName,
-                providerName: entry.providerName,
+                providerIdentity: entry.providerIdentity,
                 pricingSource: entry.pricingSource,
                 totals: LanguageModelUsageTotals(),
                 hasUnpricedRequests: false
@@ -388,14 +349,32 @@ final class LanguageModelUsageLedger: ObservableObject {
     /// runs never touch the real file.
     static let shared = LanguageModelUsageLedger(storageDirectoryURL: defaultStorageDirectoryURL)
 
-    static let storageFileName = "language-model-usage.json"
+    static let storageFileName = "language-model-usage-v2.json"
+    /// What builds before phase 3 wrote. Read once to migrate and never written, so an older build run
+    /// after an update keeps working; only Reset usage removes it.
+    static let version1StorageFileName = "language-model-usage.json"
     /// Saved this long after the last request, so a burst writes once.
     static let saveDelaySeconds = 2.0
 
-    @Published private(set) var entries: [LanguageModelUsageEntry] = []
+    /// The `version` this build writes in the v2 file (`{"version": 2, "entries": [...]}`).
+    private static let storageFileVersion = 2
 
+    @Published private(set) var entries: [LanguageModelUsageEntry] = []
+    /// True when a usage file this build couldn't read couldn't be copied aside either: nothing is written this session,
+    /// so the file stays as it was for a build that can read it. Reset usage lifts it.
+    private(set) var isSavingSuspended = false
+
+    /// Entries a newer build wrote that this build can't read (a new category or pricing source), each as its JSON
+    /// value for value; written back after the readable ones so the file never loses them.
+    private var unreadableEntryData: [Data] = []
+    /// Each unreadable entry's day, nil when it has none; in the same order as `unreadableEntryData`.
+    private var unreadableEntryDays: [String?] = []
+
+    private let storageDirectoryURL: URL
     private let storageFileURL: URL
+    private let version1StorageFileURL: URL
     private let priceList: LanguageModelPriceList
+    private let setAsideCopier: (URL, URL) throws -> Void
     private var pendingSaveTask: Task<Void, Never>?
 
     static var defaultStorageDirectoryURL: URL {
@@ -410,25 +389,106 @@ final class LanguageModelUsageLedger: ObservableObject {
             .appendingPathComponent("Usage", isDirectory: true)
     }
 
-    init(storageDirectoryURL: URL, priceList: LanguageModelPriceList = .bundled) {
+    /// `savedConfigurationsForMigration` is asked only when a version 1 file is migrated, so the saved setups
+    /// are read once, and never by a test that has no such file. `setAsideCopier` copies a usage file this build
+    /// can't read to its set-aside name (tests make it fail).
+    init(
+        storageDirectoryURL: URL,
+        priceList: LanguageModelPriceList = .bundled,
+        savedConfigurationsForMigration: @escaping () -> [ProviderConfiguration] = { ProviderConfigurationStore.savedConfigurationsForUsageMigration() },
+        setAsideCopier: @escaping (URL, URL) throws -> Void = { try FileManager.default.copyItem(at: $0, to: $1) }
+    ) {
+        self.storageDirectoryURL = storageDirectoryURL
         self.storageFileURL = storageDirectoryURL.appendingPathComponent(Self.storageFileName)
+        self.version1StorageFileURL = storageDirectoryURL.appendingPathComponent(Self.version1StorageFileName)
         self.priceList = priceList
-        if let storedData = try? Data(contentsOf: storageFileURL),
-           let storedLedgerFile = try? JSONDecoder().decode(StoredLedgerFile.self, from: storedData) {
-            entries = storedLedgerFile.entries
+        self.setAsideCopier = setAsideCopier
+        if FileManager.default.fileExists(atPath: storageFileURL.path) {
+            loadStoredFile()
+        } else if FileManager.default.fileExists(atPath: version1StorageFileURL.path) {
+            if let version1Data = try? Data(contentsOf: version1StorageFileURL),
+               let version1LedgerFile = try? JSONDecoder().decode(StoredVersion1LedgerFile.self, from: version1Data) {
+                entries = LanguageModelUsageMigration.migratedEntries(
+                    version1LedgerFile.entries,
+                    savedConfigurations: savedConfigurationsForMigration()
+                )
+                // Saved at once so the version 1 file is read only this one time.
+                saveNow()
+            } else {
+                setAsideUnreadableVersion1File()
+            }
         }
     }
 
-    private struct StoredLedgerFile: Codable {
+    /// Reads the v2 file entry by entry. A file this build can't read at all is copied aside here, before anything
+    /// could be saved over it.
+    private func loadStoredFile() {
+        guard let storedData = try? Data(contentsOf: storageFileURL) else {
+            setAsideUnreadableStoredFile()
+            return
+        }
+        let readResult = UsageLedgerFileStorage.read(
+            storedData,
+            entryType: LanguageModelUsageEntry.self,
+            highestKnownVersion: Self.storageFileVersion
+        )
+        guard !readResult.isWholeFileUnreadable else {
+            setAsideUnreadableStoredFile()
+            return
+        }
+        entries = readResult.readableEntries
+        unreadableEntryData = readResult.unreadableEntryData
+        unreadableEntryDays = readResult.unreadableEntryDays
+        if !unreadableEntryData.isEmpty {
+            companionLogger.error("Some model usage entries couldn't be read; they're kept as they were.")
+        }
+    }
+
+    private func setAsideUnreadableStoredFile() {
+        let didSetAside = UsageLedgerFileStorage.setAsideUnreadableFile(
+            at: storageFileURL,
+            day: Self.dayString(for: Date()),
+            setAsideCopier: setAsideCopier
+        )
+        if didSetAside {
+            companionLogger.error("The model usage file couldn't be read; a copy was set aside before starting a new one.")
+        } else {
+            isSavingSuspended = true
+            companionLogger.error("The model usage file couldn't be read or copied aside; usage won't be saved this session.")
+        }
+    }
+
+    /// The version 1 file is never written, so moving it to its set-aside name loses nothing, marks the month, and
+    /// stops the next launch (which by then has a v2 file) from passing over it without a trace.
+    private func setAsideUnreadableVersion1File() {
+        let didSetAside = UsageLedgerFileStorage.setAsideUnreadableFile(
+            at: version1StorageFileURL,
+            day: Self.dayString(for: Date()),
+            setAsideCopier: setAsideCopier
+        )
+        guard didSetAside else {
+            // No v2 file is written either, so the next launch finds the version 1 file again and retries.
+            isSavingSuspended = true
+            companionLogger.error("The earlier model usage file couldn't be read or set aside; usage won't be saved this session.")
+            return
+        }
+        try? FileManager.default.removeItem(at: version1StorageFileURL)
+        companionLogger.error("The earlier model usage file couldn't be read; it was set aside.")
+    }
+
+    private struct StoredVersion1LedgerFile: Codable {
         var version = 1
-        var entries: [LanguageModelUsageEntry]
+        var entries: [LanguageModelUsageEntryVersion1]
     }
 
     var pricesAsOf: String { priceList.pricesAsOf }
 
-    /// Which model, as one string: kind, preset and model id.
-    static func modelKey(kind: LanguageModelProviderKind, presetIdentifier: String?, model: String) -> String {
-        [kind.rawValue, presetIdentifier ?? "custom", LanguageModelPriceList.normalizedModelIdentifier(model)].joined(separator: "|")
+    /// Which model of which provider, as one string.
+    static func modelKey(for configuration: ProviderConfiguration) -> String {
+        UsageModelKey.languageModel(
+            providerIdentity: UsageProviderIdentity.forLanguageModel(configuration),
+            modelIdentifier: configuration.model
+        )
     }
 
     static func dayString(for date: Date, calendar: Calendar = .current) -> String {
@@ -445,9 +505,7 @@ final class LanguageModelUsageLedger: ObservableObject {
         LanguageModelPricing.cost(
             of: usage,
             webSearchCount: webSearchCount,
-            kind: configuration.kind,
-            presetIdentifier: configuration.presetIdentifier,
-            baseURL: configuration.baseURL,
+            providerIdentity: UsageProviderIdentity.forLanguageModel(configuration),
             model: configuration.model,
             priceList: priceList
         )
@@ -465,8 +523,7 @@ final class LanguageModelUsageLedger: ObservableObject {
         guard pricedRequest.source == .unknown else {
             return LanguageModelRequestPricing(costInDollars: pricedRequest.costInDollars, source: pricedRequest.source)
         }
-        let modelKey = Self.modelKey(kind: configuration.kind, presetIdentifier: configuration.presetIdentifier, model: configuration.model)
-        let userPrices = userPricesByModelKey[modelKey]
+        let userPrices = userPricesByModelKey[Self.modelKey(for: configuration)]
         return LanguageModelRequestPricing(costInDollars: userPrices?.cost(of: usage), source: .unknown)
     }
 
@@ -491,7 +548,8 @@ final class LanguageModelUsageLedger: ObservableObject {
         requestTotals.costInDollars = pricedRequest.costInDollars
 
         let day = Self.dayString(for: date)
-        let modelKey = Self.modelKey(kind: configuration.kind, presetIdentifier: configuration.presetIdentifier, model: configuration.model)
+        let providerIdentity = UsageProviderIdentity.forLanguageModel(configuration)
+        let modelKey = Self.modelKey(for: configuration)
         if let existingIndex = entries.firstIndex(where: {
             $0.day == day && $0.modelKey == modelKey && $0.category == category && $0.pricingSource == pricedRequest.source
         }) {
@@ -499,9 +557,9 @@ final class LanguageModelUsageLedger: ObservableObject {
         } else {
             entries.append(LanguageModelUsageEntry(
                 day: day,
-                modelKey: modelKey,
+                providerIdentity: providerIdentity,
+                modelIdentifier: PriceListModelMatching.normalizedModelIdentifier(configuration.model),
                 modelName: configuration.model.isEmpty ? configuration.displayName : configuration.model,
-                providerName: Self.providerName(for: configuration),
                 category: category,
                 pricingSource: pricedRequest.source,
                 totals: requestTotals
@@ -510,28 +568,46 @@ final class LanguageModelUsageLedger: ObservableObject {
         scheduleSave()
     }
 
-    static func providerName(for configuration: ProviderConfiguration) -> String {
-        if configuration.kind == .chatGPTPlan { return "ChatGPT plan" }
-        if let preset = LanguageModelProviderCatalog.preset(withIdentifier: configuration.presetIdentifier) {
-            return preset.displayName
+    /// Each entry's day, provider, model and cost (nil when unpriced), for spend limits.
+    func spendItems(userPricesByModelKey: [String: LanguageModelTokenPrices]) -> [UsageSpendItem] {
+        entries.map { entry in
+            let (pricedTotals, isUnpriced) = entry.totalsApplyingUserPrices(userPricesByModelKey)
+            return UsageSpendItem(
+                day: entry.day,
+                providerIdentity: entry.providerIdentity,
+                modelKey: entry.modelKey,
+                costInDollars: isUnpriced ? nil : pricedTotals.costInDollars
+            )
         }
-        return configuration.displayName
     }
 
-    func summary(for period: LanguageModelUsagePeriod, today: Date = Date(), userPricesByModelKey: [String: LanguageModelTokenPrices]) -> LanguageModelUsageSummary {
-        let firstDay = period.firstDay(endingOn: today)
-        let entriesInPeriod = entries.filter { entry in
-            guard let firstDay else { return true }
-            return entry.day >= firstDay
-        }
-        return LanguageModelUsageSummary.summarizing(entriesInPeriod, userPricesByModelKey: userPricesByModelKey)
+    /// Whether usage this build can't count may belong to `monthKey` ("yyyy-MM"), so that month's spend is unknown:
+    /// an unreadable entry dated in that month or undated, a file set aside in that month (the v2 file or the
+    /// version 1 file), or a file that couldn't be set aside this session (its months are unknown, so every month).
+    func hasUnreadableUsage(inMonthKey monthKey: String) -> Bool {
+        if isSavingSuspended { return true }
+        let setAsideDays = UsageLedgerFileStorage.setAsideDays(in: storageDirectoryURL, forFileNamed: Self.storageFileName)
+            + UsageLedgerFileStorage.setAsideDays(in: storageDirectoryURL, forFileNamed: Self.version1StorageFileName)
+        return UsageLedgerFileStorage.unreadableUsageMayBelong(
+            toMonthKey: monthKey,
+            unreadableEntryDays: unreadableEntryDays,
+            setAsideDays: setAsideDays
+        )
     }
 
+    /// Clears everything this ledger kept: entries, unreadable entries, both files and their set-aside copies. The user
+    /// chose to start from zero, so a suspension is lifted too.
     func resetUsage() {
         entries = []
+        unreadableEntryData = []
+        unreadableEntryDays = []
+        isSavingSuspended = false
         pendingSaveTask?.cancel()
         pendingSaveTask = nil
         try? FileManager.default.removeItem(at: storageFileURL)
+        try? FileManager.default.removeItem(at: version1StorageFileURL)
+        UsageLedgerFileStorage.removeSetAsideCopies(in: storageDirectoryURL, forFileNamed: Self.storageFileName)
+        UsageLedgerFileStorage.removeSetAsideCopies(in: storageDirectoryURL, forFileNamed: Self.version1StorageFileName)
     }
 
     private func scheduleSave() {
@@ -543,11 +619,17 @@ final class LanguageModelUsageLedger: ObservableObject {
         }
     }
 
-    /// Writes the file at once (also used by tests).
+    /// Writes the file at once (also used by tests). The one place this ledger writes its file, so a suspension
+    /// here holds for the debounced save, the migration's save and the save at quit alike.
     func saveNow() {
         pendingSaveTask?.cancel()
         pendingSaveTask = nil
-        guard let encodedData = try? JSONEncoder().encode(StoredLedgerFile(entries: entries)) else { return }
+        guard !isSavingSuspended else { return }
+        guard let encodedData = try? UsageLedgerFileStorage.fileData(
+            version: Self.storageFileVersion,
+            readableEntries: entries,
+            keepingUnreadableEntries: unreadableEntryData
+        ) else { return }
         try? FileManager.default.createDirectory(at: storageFileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? encodedData.write(to: storageFileURL, options: .atomic)
     }
@@ -562,24 +644,54 @@ struct LanguageModelRequestPricing: Equatable {
     var source: LanguageModelPricingSource
 }
 
+/// When a provider's requests are checked against the user's spend limits.
+enum SpendLimitEnforcement {
+    /// Before each request is sent: background tasks, the screen agent (it stops at its next step), memory, chat titles,
+    /// the task classifier, kit checks and Dictate cleanup.
+    case beforeEveryRequest
+    /// The caller checked once, at the start of a foreground turn, so the turn's later rounds are never stopped
+    /// mid-reply: an admitted turn finishes, and the limit stops the next one.
+    case checkedOnceByCaller
+}
+
 /// Wraps a provider so each response's tokens go into the ledger. Behaves
-/// exactly like the provider it wraps; a failed request records nothing.
+/// exactly like the provider it wraps. A request that ends without an answer
+/// (stopped, refused, broken mid-stream) records the usage its provider had
+/// reported (`.usageReported`), since the provider bills it; none reported
+/// but some output already forwarded, a request without token counts; neither,
+/// nothing recorded. With a spend-limit gate and `.beforeEveryRequest`, a
+/// request a limit stops throws its `SpendLimitReachedError` before the
+/// wrapped provider is called, so nothing is sent or counted. Every error the
+/// wrapped provider throws is reported to `onModelFailure` after its usage is
+/// recorded and before it's rethrown, so a failing model cools down in one
+/// place whichever work used it (a turn, a background task, the screen agent).
 final class UsageRecordingLanguageModelProvider: LanguageModelProvider {
     let wrappedProvider: LanguageModelProvider
     private let configuration: ProviderConfiguration
     private let usageLedger: LanguageModelUsageLedger
     private let userPricesByModelKey: () -> [String: LanguageModelTokenPrices]
+    /// Nil checks nothing: only tests that don't ask for limits build a wrapper without the gate.
+    let spendLimitGate: SpendLimitGate?
+    let spendLimitEnforcement: SpendLimitEnforcement
+    /// Told about each failure of the wrapped provider (`ProviderConfigurationStore.recordModelFailure`).
+    private let onModelFailure: ((Error) -> Void)?
 
     init(
         wrapping wrappedProvider: LanguageModelProvider,
         configuration: ProviderConfiguration,
         usageLedger: LanguageModelUsageLedger,
-        userPricesByModelKey: @escaping () -> [String: LanguageModelTokenPrices] = { LanguageModelUserPrices.all() }
+        userPricesByModelKey: @escaping () -> [String: LanguageModelTokenPrices] = { LanguageModelUserPrices.all() },
+        spendLimitGate: SpendLimitGate? = nil,
+        spendLimitEnforcement: SpendLimitEnforcement = .beforeEveryRequest,
+        onModelFailure: ((Error) -> Void)? = nil
     ) {
         self.wrappedProvider = wrappedProvider
         self.configuration = configuration
         self.usageLedger = usageLedger
         self.userPricesByModelKey = userPricesByModelKey
+        self.spendLimitGate = spendLimitGate
+        self.spendLimitEnforcement = spendLimitEnforcement
+        self.onModelFailure = onModelFailure
     }
 
     var displayName: String { wrappedProvider.displayName }
@@ -591,7 +703,47 @@ final class UsageRecordingLanguageModelProvider: LanguageModelProvider {
         _ request: LanguageModelRequest,
         onStreamEvent: @MainActor @Sendable (LanguageModelStreamEvent) -> Void
     ) async throws -> LanguageModelResponse {
-        let response = try await wrappedProvider.streamResponse(request, onStreamEvent: onStreamEvent)
+        // The backstop: checked from what's recorded so far, before anything is sent.
+        if spendLimitEnforcement == .beforeEveryRequest,
+           let spendLimitGate,
+           case .stopped(let spendLimitReachedError) = spendLimitGate.check(languageModel: configuration) {
+            throw spendLimitReachedError
+        }
+        let latestReportedUsage = LatestReportedUsageBox()
+        let response: LanguageModelResponse
+        do {
+            response = try await wrappedProvider.streamResponse(request) { streamEvent in
+                switch streamEvent {
+                case let .usageReported(reportedUsage, providerWebSearchCount):
+                    latestReportedUsage.usage = reportedUsage
+                    latestReportedUsage.providerWebSearchCount = providerWebSearchCount
+                case .textDelta, .toolCallCompleted:
+                    latestReportedUsage.didForwardOutput = true
+                }
+                onStreamEvent(streamEvent)
+            }
+        } catch {
+            if let reportedUsage = latestReportedUsage.usage {
+                usageLedger.record(
+                    usage: reportedUsage,
+                    webSearchCount: latestReportedUsage.providerWebSearchCount,
+                    configuration: configuration,
+                    category: request.usageCategory
+                )
+            } else if latestReportedUsage.didForwardOutput {
+                // OpenAI-style streams report usage only in their last chunk, so a stop or
+                // drop mid-reply has no counts, yet the provider bills the input. Count
+                // the request without token counts rather than leave no trace of it.
+                usageLedger.record(
+                    usage: nil,
+                    webSearchCount: 0,
+                    configuration: configuration,
+                    category: request.usageCategory
+                )
+            }
+            onModelFailure?(error)
+            throw error
+        }
         usageLedger.record(
             usage: response.usage,
             webSearchCount: response.providerWebSearchCount,
@@ -609,4 +761,14 @@ final class UsageRecordingLanguageModelProvider: LanguageModelProvider {
         }
         return pricedResponse
     }
+}
+
+/// Holds the latest usage a request reported while streaming. The stream
+/// closure runs on the main actor, so a main-actor class is safe to capture.
+@MainActor
+private final class LatestReportedUsageBox {
+    var usage: LanguageModelUsage?
+    var providerWebSearchCount = 0
+    /// Whether any text or tool call was forwarded, i.e. the provider began answering.
+    var didForwardOutput = false
 }

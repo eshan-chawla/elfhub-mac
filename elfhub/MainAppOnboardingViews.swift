@@ -429,7 +429,8 @@ struct OnboardingPane: View {
             // key, and models on this Mac (Ollama downloads), under Add a model.
             LanguageModelLayerSection(
                 companionManager: companionManager,
-                providerConfigurationStore: providerConfigurationStore
+                providerConfigurationStore: providerConfigurationStore,
+                showsFallbackList: false
             )
             .mainAppCard()
 

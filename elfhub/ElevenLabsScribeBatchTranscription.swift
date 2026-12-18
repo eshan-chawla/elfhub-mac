@@ -17,6 +17,9 @@
 //  or audio too short) is no words, not an error. If ElevenLabs refuses
 //  the keyterms, the request goes once more without them. Redirects are
 //  refused, so the key and the audio never follow one to another host.
+//  Every send ElevenLabs accepts (2xx) is counted with the recording's
+//  seconds (`.elevenLabsScribeBatch`): a send refused for its keyterms
+//  isn't, the one sent again without them is.
 //
 
 import Foundation
@@ -150,9 +153,23 @@ struct ElevenLabsScribeBatchError: LocalizedError {
 /// Sends one recording to Scribe's batch endpoint.
 final class ElevenLabsScribeBatchTranscriber: NSObject, URLSessionTaskDelegate {
     private let apiKey: String
+    /// Where each accepted send is counted, read once here: the sends run off the main actor.
+    private let usageTarget: SpeechServiceUsageTarget
+    private let usageReporter: SpeechServiceUsageReporter
+    /// Sends the request in place of this object's own URL session. Nil in
+    /// the app; tests give one that never reaches the network.
+    private let replacementRequestSender: ((URLRequest) async throws -> (Data, URLResponse))?
 
-    init(apiKey: String) {
+    @MainActor
+    init(
+        apiKey: String,
+        usageReporter: @escaping SpeechServiceUsageReporter = SpeechServiceUsageLedger.reportToSharedLedger,
+        replacementRequestSender: ((URLRequest) async throws -> (Data, URLResponse))? = nil
+    ) {
         self.apiKey = apiKey
+        self.usageTarget = .elevenLabsScribeBatch
+        self.usageReporter = usageReporter
+        self.replacementRequestSender = replacementRequestSender
     }
 
     /// The words in 16 kHz 16-bit mono audio; "" for silence.
@@ -212,19 +229,30 @@ final class ElevenLabsScribeBatchTranscriber: NSObject, URLSessionTaskDelegate {
             audioFile: audioFile
         )
 
-        // A session of its own, so this object can refuse redirects; it's
-        // let go once the answer is in.
-        let urlSession = URLSession(configuration: .ephemeral, delegate: self, delegateQueue: nil)
-        defer { urlSession.finishTasksAndInvalidate() }
-        let (responseData, response) = try await urlSession.data(for: request)
+        let (responseData, response) = try await sendRequest(request)
         guard let httpResponse = response as? HTTPURLResponse else {
             throw ElevenLabsScribeBatchError(message: "ElevenLabs Scribe returned an invalid response.")
+        }
+        // A send ElevenLabs accepted is billed, whatever its answer says.
+        if (200...299).contains(httpResponse.statusCode) {
+            usageReporter(SpeechServiceUsageReport(target: usageTarget, audioSeconds: audioDurationSeconds, characters: 0))
         }
         return ElevenLabsScribeBatch.answer(
             statusCode: httpResponse.statusCode,
             responseData: responseData,
             sentKeyterms: !ElevenLabsScribeBatch.selectedKeyterms(from: keyterms).isEmpty
         )
+    }
+
+    private func sendRequest(_ request: URLRequest) async throws -> (Data, URLResponse) {
+        if let replacementRequestSender {
+            return try await replacementRequestSender(request)
+        }
+        // A session of its own, so this object can refuse redirects; it's
+        // let go once the answer is in.
+        let urlSession = URLSession(configuration: .ephemeral, delegate: self, delegateQueue: nil)
+        defer { urlSession.finishTasksAndInvalidate() }
+        return try await urlSession.data(for: request)
     }
 
     /// Never follows a redirect: the key and the audio stay with ElevenLabs.

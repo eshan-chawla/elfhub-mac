@@ -30,16 +30,6 @@ enum LanguageModelProviderKind: String, Codable, CaseIterable, Identifiable {
         }
     }
 
-    /// Placeholder base URL shown in the settings form to guide the user.
-    var exampleBaseURL: String {
-        switch self {
-        case .anthropic: return "https://api.anthropic.com"
-        case .openAICompatible: return "https://openrouter.ai/api/v1  (or http://localhost:11434/v1)"
-        case .gemini: return "https://generativelanguage.googleapis.com/v1beta"
-        case .chatGPTPlan: return ChatGPTPlanOAuthConstants.resource
-        }
-    }
-
     /// Whether guidance should use native tool calls by default. Cloud APIs
     /// support it reliably; local servers vary by model, so it's opt-in there.
     var defaultSupportsToolCalling: Bool {
@@ -150,10 +140,12 @@ struct ProviderConfiguration: Codable, Identifiable, Equatable {
         )
     }
 
-    /// Whether this configuration needs a key: local servers usually need
-    /// none; cloud APIs always do, except the ChatGPT plan, which uses the
-    /// ChatGPT sign-in instead.
-    var requiresAPIKey: Bool {
+    /// Whether requests send a key when one is saved for this model's service
+    /// or host (account lookup and Add a model's key field go by this). A
+    /// server on this Mac is sent none; one elsewhere on the user's network
+    /// may want one, so a key saved for its host is sent. Claude and Gemini
+    /// formats always take one, even on this Mac.
+    var acceptsAPIKey: Bool {
         switch kind {
         case .anthropic, .gemini: return true
         case .chatGPTPlan: return false
@@ -161,8 +153,26 @@ struct ProviderConfiguration: Codable, Identifiable, Equatable {
         }
     }
 
-    /// True when the model runs on this Mac or the local network, so prompts
-    /// and screenshots never reach a cloud API.
+    /// Whether the model can't be used without a key (readiness, the "needs
+    /// key" badge and onboarding go by this): servers on this Mac and on the
+    /// user's own network usually need none; cloud APIs always do, except the
+    /// ChatGPT plan, which uses the ChatGPT sign-in instead.
+    var requiresAPIKey: Bool {
+        switch kind {
+        case .anthropic, .gemini: return true
+        case .chatGPTPlan: return false
+        case .openAICompatible: return acceptsAPIKey && !isOnPrivateNetwork
+        }
+    }
+
+    /// True for an address on the user's own network (10.x, 172.16–31.x,
+    /// 192.168.x) — not this Mac, not the internet.
+    var isOnPrivateNetwork: Bool {
+        ModelEndpointAddress.isOnPrivateNetwork(baseURL)
+    }
+
+    /// True when the model runs on this Mac, so prompts and screenshots never
+    /// reach a cloud API (`isOnPrivateNetwork` is the user's own network).
     var runsLocally: Bool {
         LocalModelServerPreset.isLocalBaseURL(baseURL)
     }

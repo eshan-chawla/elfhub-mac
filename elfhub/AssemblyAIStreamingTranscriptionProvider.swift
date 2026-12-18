@@ -4,6 +4,9 @@
 //
 //  Streaming AI transcription provider backed by AssemblyAI's websocket API,
 //  authenticated with the user's own API key (from the Keychain).
+//  AssemblyAI bills a stream for the time it's connected, so each session's
+//  time from "Begin" to its cancel or failure is counted
+//  (`SpeechToTextSessionTally`, `.assemblyAIStream`).
 //
 
 import AVFoundation
@@ -21,9 +24,11 @@ final class AssemblyAIStreamingTranscriptionProvider: BuddyTranscriptionProvider
 
     /// The user's AssemblyAI key (nil when not entered yet).
     private let apiKey: String?
+    private let usageReporter: SpeechServiceUsageReporter
 
-    init(apiKey: String?) {
+    init(apiKey: String?, usageReporter: @escaping SpeechServiceUsageReporter = SpeechServiceUsageLedger.reportToSharedLedger) {
         self.apiKey = apiKey
+        self.usageReporter = usageReporter
     }
 
     let displayName = "AssemblyAI"
@@ -82,6 +87,7 @@ final class AssemblyAIStreamingTranscriptionProvider: BuddyTranscriptionProvider
             apiKey: apiKey,
             makeWebSocket: { websocketRequest in urlSession.webSocketTask(with: websocketRequest) },
             keyterms: keyterms,
+            usageTally: SpeechToTextSessionTally(target: .assemblyAIStream, billing: .connectionOpenTime, reporter: usageReporter),
             onTranscriptUpdate: onTranscriptUpdate,
             onCommittedTextUpdate: onCommittedTextUpdate,
             onFinalTranscriptReady: onFinalTranscriptReady,
@@ -163,6 +169,8 @@ final class AssemblyAIStreamingTranscriptionSession: NSObject, BuddyStreamingTra
     }
 
     private static let websocketBaseURLString = "wss://streaming.assemblyai.com/v3/ws"
+    /// The streaming model asked for in the socket's address, and the one its usage is counted under.
+    static let speechModelIdentifier = "u3-rt-pro"
     private static let targetSampleRate = 16_000.0
     private static let explicitFinalTranscriptGracePeriodSeconds = 1.4
 
@@ -181,6 +189,8 @@ final class AssemblyAIStreamingTranscriptionSession: NSObject, BuddyStreamingTra
     private let audioPCM16Converter = BuddyPCM16AudioConverter(targetSampleRate: targetSampleRate)
     private let makeWebSocket: (URLRequest) -> any TranscriptionWebSocket
     private let scheduleStreamOpenDeadline: TranscriptionDeadlineScheduler
+    /// The time connected: opened at "Begin", ended by `cancel()` or a failure.
+    private let usageTally: SpeechToTextSessionTally?
 
     private var webSocketTask: (any TranscriptionWebSocket)?
     private var readyContinuation: CheckedContinuation<Void, Error>?
@@ -200,6 +210,7 @@ final class AssemblyAIStreamingTranscriptionSession: NSObject, BuddyStreamingTra
         makeWebSocket: @escaping (URLRequest) -> any TranscriptionWebSocket,
         keyterms: [String],
         scheduleStreamOpenDeadline: @escaping TranscriptionDeadlineScheduler = TranscriptionDeadline.onTheMainQueue,
+        usageTally: SpeechToTextSessionTally? = nil,
         onTranscriptUpdate: @escaping (String) -> Void,
         onCommittedTextUpdate: @escaping (String) -> Void,
         onFinalTranscriptReady: @escaping (String) -> Void,
@@ -208,6 +219,7 @@ final class AssemblyAIStreamingTranscriptionSession: NSObject, BuddyStreamingTra
         self.apiKey = apiKey
         self.makeWebSocket = makeWebSocket
         self.scheduleStreamOpenDeadline = scheduleStreamOpenDeadline
+        self.usageTally = usageTally
         self.keyterms = keyterms
         self.onTranscriptUpdate = onTranscriptUpdate
         self.onCommittedTextUpdate = onCommittedTextUpdate
@@ -288,6 +300,8 @@ final class AssemblyAIStreamingTranscriptionSession: NSObject, BuddyStreamingTra
     }
 
     func cancel() {
+        // The connection's billed time ends here.
+        usageTally?.sessionEnded()
         stateQueue.async {
             self.explicitFinalTranscriptDeadlineWorkItem?.cancel()
             self.explicitFinalTranscriptDeadlineWorkItem = nil
@@ -329,6 +343,9 @@ final class AssemblyAIStreamingTranscriptionSession: NSObject, BuddyStreamingTra
 
             switch envelope.type.lowercased() {
             case "begin":
+                // Billed from the moment the service says it's ready. Marked
+                // before `open()` returns, so the take's cancel always comes after.
+                usageTally?.connectionOpened()
                 resolveReadyContinuationIfNeeded(with: .success(()))
             case "turn":
                 let turnMessage = try JSONDecoder().decode(TurnMessage.self, from: messageData)
@@ -455,6 +472,9 @@ final class AssemblyAIStreamingTranscriptionSession: NSObject, BuddyStreamingTra
     /// socket: one refused or given up on before it was ready doesn't stay
     /// open.
     private func failSessionOnStateQueue(with error: Error) {
+        // Refused, broken, given up on, or closed after the answer: the
+        // connection is over, and so is its billed time.
+        usageTally?.sessionEnded()
         resolveReadyContinuationOnStateQueue(with: .failure(error))
         // Closing the socket after the transcript was delivered, or after
         // the session failed, isn't another failure.
@@ -515,7 +535,7 @@ final class AssemblyAIStreamingTranscriptionSession: NSObject, BuddyStreamingTra
             URLQueryItem(name: "sample_rate", value: "16000"),
             URLQueryItem(name: "encoding", value: "pcm_s16le"),
             URLQueryItem(name: "format_turns", value: "true"),
-            URLQueryItem(name: "speech_model", value: "u3-rt-pro")
+            URLQueryItem(name: "speech_model", value: speechModelIdentifier)
         ]
 
         // At most 100, most important first.

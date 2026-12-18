@@ -72,7 +72,10 @@ final class OnDeviceVoiceModelLayers {
 
     /// A voice that speaks with the chosen model (and `voiceIdentifierOverride`
     /// for an elf with its own voice), or nil when it isn't ready.
-    func makeSpeechProvider(voiceIdentifierOverride: String? = nil) -> SpeechSynthesisProvider? {
+    func makeSpeechProvider(
+        voiceIdentifierOverride: String? = nil,
+        usageReporter: @escaping SpeechServiceUsageReporter = SpeechServiceUsageLedger.reportToSharedLedger
+    ) -> SpeechSynthesisProvider? {
         guard isReady(kind: .textToSpeech), let activeModelIdentifier = store.activeTextToSpeechModelIdentifier else { return nil }
         // An elf's voice saved for another model isn't passed to this one.
         let availableVoiceIdentifiers = Set(store.availableVoices(forModelIdentifier: activeModelIdentifier).map(\.id))
@@ -80,7 +83,10 @@ final class OnDeviceVoiceModelLayers {
         let voiceIdentifier = usableVoiceOverride ?? store.voiceIdentifier(forModelIdentifier: activeModelIdentifier)
         let runtime = self.runtime
         return NetworkAudioSpeechSynthesisProvider(synthesizeSpeechAudio: { sentence in
-            try await runtime.synthesizeWAVData(sentence: sentence, repositoryIdentifier: activeModelIdentifier, voiceIdentifier: voiceIdentifier)
+            let synthesizedWAVData = try await runtime.synthesizeWAVData(sentence: sentence, repositoryIdentifier: activeModelIdentifier, voiceIdentifier: voiceIdentifier)
+            // Free, but counted so the Usage view shows how much was spoken on this Mac.
+            usageReporter(SpeechServiceUsageTarget.onThisMac(.voice, modelIdentifier: activeModelIdentifier).report(characters: sentence.unicodeScalars.count))
+            return synthesizedWAVData
         })
     }
 }

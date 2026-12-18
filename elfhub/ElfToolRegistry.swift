@@ -144,10 +144,55 @@ struct ElfToolOutcome {
     }
 }
 
-/// What a turn already did, kept across the ChatGPT-plan fallback restart
-/// of that turn so its effects don't happen twice: writing the same text to
-/// the same file again is a no-op, and a repeated task assignment returns
-/// the task already made.
+/// The tools that only read or show, which a turn may call and still start
+/// over on the next model when its own fails: calling them again changes
+/// nothing. Looking at the screen, pointing and marks, reading the Elf's own
+/// files and skills and the user's folders, searching the web and reading
+/// its pages, reading its tasks and saved chats, a page's outline, and the
+/// kit tool when it only lists a kit's commands.
+///
+/// An allow list on purpose: a tool not named here (a new one, a renamed
+/// one, a name the model made up) counts as changing something until
+/// someone adds it, so a restart never repeats a write, a task, a schedule
+/// or reminder, a memory line, a hand-over to the screen agent or a kit
+/// command, however differently the next model words the call.
+enum ElfToolsThatOnlyRead {
+    static let toolNames: Set<String> = [
+        LookAtScreenTool.toolName,
+        GuidanceToolDefinitions.pointToolName,
+        GuidanceToolDefinitions.annotateToolName,
+        "list_files",
+        "read_file",
+        "load_skill",
+        "list_user_folder",
+        "read_user_file",
+        "web_search",
+        "fetch_page",
+        "list_tasks",
+        "check_task",
+        "search_chats",
+        InspectPageTool.toolName,
+    ]
+
+    /// Whether calling `toolName` with `argumentsJSON` may change something
+    /// that calling it again would change twice. The kit tool only reads
+    /// when it's given a kit's name (it lists the kit's commands); given
+    /// "kit/command", or nothing it can read, it counts as running one.
+    static func mayChangeSomething(toolName: String, argumentsJSON: String) -> Bool {
+        if toolName == KitTool.toolName {
+            let commandText = KitTool.parsedArguments(argumentsJSON).command.trimmingCharacters(in: .whitespacesAndNewlines)
+            let onlyListsAKitsCommands = !commandText.isEmpty && !commandText.contains("/")
+            return !onlyListsAKitsCommands
+        }
+        return !toolNames.contains(toolName)
+    }
+}
+
+/// What a turn already did, kept across a fallback restart of that turn so
+/// its effects don't happen twice: writing the same text to the same file
+/// again is a no-op, a repeated task assignment returns the task already
+/// made, and once a tool that may change something was called, or the
+/// screen was acted on, or a kit command ran, the turn isn't restarted.
 @MainActor
 final class ElfTurnEffectLedger {
     private var writtenContentSHA256ByPath: [String: String] = [:]
@@ -155,6 +200,11 @@ final class ElfTurnEffectLedger {
     private var createdScheduleIdentifierByKey: [String: UUID] = [:]
     /// Every file change this turn made, across a fallback restart, in order.
     private(set) var recordedFileChanges: [ElfChangeLogEntry] = []
+    /// Whether this turn called a tool that isn't on `ElfToolsThatOnlyRead`,
+    /// counted as the call starts so one that failed or threw counts too:
+    /// the next model would word the call its own way, which the checks
+    /// against exact repeats don't catch, so the turn isn't restarted.
+    private(set) var didRunAToolThatChangesSomething = false
     /// Whether this turn already acted on the screen (a multi-step run), so
     /// a fallback restart mustn't run the steps again.
     var didActOnScreen = false
@@ -177,6 +227,12 @@ final class ElfTurnEffectLedger {
     /// with Esc still shows (and can undo) what it already saved.
     init(onFileChanged: @escaping (ElfChangeLogEntry) -> Void = { _ in }) {
         self.onFileChanged = onFileChanged
+    }
+
+    func recordToolCallStarting(toolName: String, argumentsJSON: String) {
+        if ElfToolsThatOnlyRead.mayChangeSomething(toolName: toolName, argumentsJSON: argumentsJSON) {
+            didRunAToolThatChangesSomething = true
+        }
     }
 
     func recordKitCommandStarted(_ commandName: String) {

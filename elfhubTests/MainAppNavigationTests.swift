@@ -7,6 +7,7 @@
 //  user came from — the chat or the running tutorial.
 //
 
+import Foundation
 import Testing
 @testable import elfhub
 
@@ -64,11 +65,29 @@ struct MainAppNavigationTests {
         #expect(mainAppNavigation.selectedSection == .chat)
     }
 
-    @Test func settingsHasFiveFullerPages() {
-        #expect(SettingsCategory.allCases == [.general, .accounts, .models, .tools, .kits, .controls, .privacy])
-        #expect(SettingsCategory.privacy.displayTitle == "Privacy & permissions")
-        #expect(SettingsCategory.tools.displayTitle == "Tools & capabilities")
-        #expect(SettingsCategory.controls.displayTitle == "Controls")
+    @Test func settingsPagesAreInTheirNewOrder() {
+        #expect(SettingsCategory.allCases == [.general, .models, .providersAndKeys, .usageAndLimits, .tools, .kits, .controls, .privacy])
+        #expect(SettingsCategory.allCases.map(\.displayTitle) == [
+            "General", "Models", "Providers & keys", "Usage & limits", "Tools & capabilities", "Kits", "Controls",
+            "Privacy & permissions",
+        ])
+        #expect(SettingsCategory.usageAndLimits.systemImageName == "chart.bar")
+    }
+
+    @Test func noTextNamesTheOldPages() throws {
+        let repositoryRootURL = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let appSourceFolderURL = repositoryRootURL.appendingPathComponent("elfhub")
+        let appSourceFileURLs = try FileManager.default.contentsOfDirectory(at: appSourceFolderURL, includingPropertiesForKeys: nil)
+            .filter { ["swift", "json"].contains($0.pathExtension) }
+        let documentURLs = ["CLAUDE.md", "README.md", "docs/agents/architecture.md", "docs/agents/architecture-decisions.md",
+                            "docs/agents/key-files.md", "docs/agents/tests.md"].map { repositoryRootURL.appendingPathComponent($0) }
+        let oldPageNames = ["› Accounts", "in Accounts", "under Accounts", "Accounts page", "General › Usage", "General › Balance"]
+        for fileURL in appSourceFileURLs + documentURLs {
+            let fileText = try String(contentsOf: fileURL, encoding: .utf8)
+            for oldPageName in oldPageNames {
+                #expect(!fileText.contains(oldPageName), "\(fileURL.lastPathComponent) still says “\(oldPageName)”")
+            }
+        }
     }
 
     @Test func everyCategoryHasATitleAndIcon() {
@@ -115,5 +134,19 @@ struct MainAppNavigationTests {
     @Test func settingsNoLongerHasAnElfCategory() {
         #expect(SettingsCategory.allCases.first == .general)
         #expect(!SettingsCategory.allCases.map(\.rawValue).contains("elf"))
+    }
+
+    @Test func everyPageSubtitleFitsOneLine() {
+        for category in SettingsCategory.allCases {
+            #expect(category.subtitle.count <= 80, "\(category.displayTitle): \(category.subtitle.count) characters")
+        }
+    }
+
+    @Test func shortenedSubtitlesKeepTheirWholeTextBehindTheInfoButton() {
+        #expect(SettingsCategory.tools.subtitleInfo == "What your Elfs can do beyond the model: act on your screen, search the web, and use the web and your folders. Whatever you pick, the pages they open are fetched by this Mac.")
+        #expect(SettingsCategory.providersAndKeys.subtitleInfo == "Your keys and sign-ins. Each key is saved once and used wherever its service can help: models, speech recognition, voices and web search.")
+        #expect(SettingsCategory.models.subtitleInfo?.hasSuffix("Keys are saved once, under Providers & keys.") == true)
+        #expect(SettingsCategory.kits.subtitleInfo?.hasPrefix("Packaged commands every Elf can run on its own") == true)
+        #expect(SettingsCategory.general.subtitleInfo == nil)
     }
 }

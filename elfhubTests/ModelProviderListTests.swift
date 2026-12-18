@@ -27,20 +27,36 @@ struct ModelProviderListTests {
         let everyCloudPresetIdentifier = LanguageModelProviderCatalog.presets(in: .cloudAPI).map(\.id)
         #expect(Array(cloudChoiceIdentifiers.prefix(everyCloudPresetIdentifier.count)) == everyCloudPresetIdentifier,
                 "nothing is held back behind a 'More providers' step")
-        #expect(cloudChoiceIdentifiers.last == LanguageModelAddChoice.customEndpoint.id)
+        #expect(!groups.flatMap(\.choices).contains(.customEndpoint))
+        #expect(LanguageModelAddChoices.customEndpointChoice == .customEndpoint)
 
         let ollamaChoice = groups[2].choices.first { $0.id == LocalModelServerPreset.ollama.rawValue }
         #expect(ollamaChoice?.opensOnDeviceModelDownloads == true, "Ollama's tile opens the download helper")
         #expect(groups[2].choices.filter(\.opensOnDeviceModelDownloads).count == 1)
-        #expect(LanguageModelAddChoice.chatGPTPlan.subtitle?.contains("no API key") == true)
+        #expect(LanguageModelAddChoice.chatGPTPlan.summary.contains("no API key"))
     }
 
-    @Test func theChatGPTPlanRowWarnsOnlyWhileItsUsageLimitPauseLasts() {
-        let now = Date()
-        #expect(!LanguageModelAddChoices.isChatGPTPlanPaused(unavailableSince: nil, now: now))
-        #expect(LanguageModelAddChoices.isChatGPTPlanPaused(unavailableSince: now.addingTimeInterval(-60), now: now))
-        let afterTheRetryHour = now.addingTimeInterval(-(LanguageModelTurnRouting.chatGPTPlanRetryIntervalInSeconds + 1))
-        #expect(!LanguageModelAddChoices.isChatGPTPlanPaused(unavailableSince: afterTheRetryHour, now: now))
+    @Test func aCoolingModelsRowSaysWhyAndWhatAnswersInstead() {
+        func badgeText(_ reason: LanguageModelFallbackReason, answeringInsteadName: String? = nil) -> String {
+            LanguageModelAddChoices.cooldownBadgeText(
+                for: LanguageModelCooldown(reason: reason, ends: .at(.distantFuture)),
+                answeringInsteadName: answeringInsteadName
+            )
+        }
+        #expect(badgeText(.chatGPTPlanUnavailable(.usageLimitReached), answeringInsteadName: "Claude") == "usage limit · using Claude")
+        #expect(LanguageModelAddChoices.cooldownBadgeText(
+            for: LanguageModelCooldown(reason: .keyRejected, ends: .whenSetupChanges),
+            answeringInsteadName: nil
+        ) == "key refused")
+        #expect(badgeText(.outage(.timedOut), answeringInsteadName: "Llama") == "not answering · using Llama")
+
+        #expect(badgeText(.chatGPTPlanUnavailable(.notEligible)) == "can't be used here")
+        #expect(badgeText(.chatGPTPlanUnavailable(.usageTemporarilyUnavailable)) == "not answering")
+        #expect(badgeText(.chatGPTPlanUnavailable(.credentialRejected)) == "sign-in needs attention")
+        #expect(badgeText(.chatGPTPlanUnavailable(.planUsageNotEnabled)) == "sign-in needs attention")
+        #expect(badgeText(.rateLimited, answeringInsteadName: "Gemini") == "too many requests · using Gemini")
+        #expect(badgeText(.outage(.serverError)) == "not answering")
+        #expect(badgeText(.outage(.unreachable)) == "not answering")
     }
 
     // MARK: - Text-to-speech
@@ -63,6 +79,18 @@ struct ModelProviderListTests {
             hasDownloadedVoiceModel: hasDownloadedVoiceModel,
             providersWithSavedKeys: providersWithSavedKeys
         )
+    }
+
+    @Test func aSavedVoiceNeedsNoKeyOnThisMacOrTheUsersNetworkButDoesOnThePublicInternet() {
+        for keylessBaseURL in ["http://localhost:8880/v1", "http://192.168.1.20:8880/v1", "http://10.0.0.5:8880/v1"] {
+            let keylessVoice = voiceSetup(openAICompatibleBaseURL: keylessBaseURL, hasSavedOpenAICompatibleEndpoint: true)
+            #expect(TextToSpeechProviderList.isOpenAICompatibleSpeechSetUp(keylessVoice), "\(keylessBaseURL)")
+        }
+        let publicVoiceWithoutKey = voiceSetup(openAICompatibleBaseURL: "https://speech.example.com/v1", hasSavedOpenAICompatibleEndpoint: true)
+        #expect(!TextToSpeechProviderList.isOpenAICompatibleSpeechSetUp(publicVoiceWithoutKey))
+        let privateVoiceWithKey = voiceSetup(openAICompatibleBaseURL: "http://192.168.1.20:8880/v1", hasOpenAICompatibleKey: true,
+                                             hasSavedOpenAICompatibleEndpoint: true)
+        #expect(TextToSpeechProviderList.isOpenAICompatibleSpeechSetUp(privateVoiceWithKey))
     }
 
     @Test func appleVoicesAndDontSpeakAreAlwaysListedAndNothingElseUntilSetUp() {
@@ -156,6 +184,15 @@ struct ModelProviderListTests {
             isElevenLabsScribeSetUp: isElevenLabsScribeSetUp,
             providersWithSavedKeys: providersWithSavedKeys
         )
+    }
+
+    @Test func aSavedWhisperEndpointNeedsNoKeyOnThisMacOrTheUsersNetworkButDoesOnThePublicInternet() {
+        for keylessBaseURL in ["http://localhost:8000/v1", "http://192.168.1.20:8000/v1", "http://172.16.0.9:8000/v1"] {
+            let keylessEndpoint = hearingSetup(whisperBaseURL: keylessBaseURL, hasSavedWhisperEndpoint: true)
+            #expect(SpeechToTextProviderList.isWhisperEndpointSetUp(keylessEndpoint), "\(keylessBaseURL)")
+        }
+        let publicEndpointWithoutKey = hearingSetup(whisperBaseURL: "https://stt.example.com/v1", hasSavedWhisperEndpoint: true)
+        #expect(!SpeechToTextProviderList.isWhisperEndpointSetUp(publicEndpointWithoutKey))
     }
 
     @Test func appleRecognitionIsAlwaysListedAndNothingElseUntilSetUp() {

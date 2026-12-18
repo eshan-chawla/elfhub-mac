@@ -41,10 +41,11 @@ nonisolated struct KitRepairRequest: Equatable, Sendable {
 final class KitRepairQueue {
     private(set) var waitingRepairs: [KitRepairRequest] = []
     private let library: KitLibrary
-    private let startRepair: (KitRepairRequest) -> Void
+    /// Queues the repair as a background task; false when it wasn't queued (an automatic repair held back at a spend limit).
+    private let startRepair: (KitRepairRequest) -> Bool
     private let isRepairUnderway: (KitCommandReference) -> Bool
 
-    init(library: KitLibrary, startRepair: @escaping (KitRepairRequest) -> Void, isRepairUnderway: @escaping (KitCommandReference) -> Bool) {
+    init(library: KitLibrary, startRepair: @escaping (KitRepairRequest) -> Bool, isRepairUnderway: @escaping (KitCommandReference) -> Bool) {
         self.library = library
         self.startRepair = startRepair
         self.isRepairUnderway = isRepairUnderway
@@ -75,16 +76,29 @@ final class KitRepairQueue {
     }
 
     /// The request was answered (a turn or a background task ended): the
-    /// waiting repairs start.
+    /// waiting repairs start. Only an automatic repair that was really
+    /// queued counts as this code's one automatic repair, so one held back
+    /// (a spend limit) may be asked for again once the limit allows.
     func startWaitingRepairs() {
         let repairsToStart = waitingRepairs
         waitingRepairs = []
         for repairRequest in repairsToStart {
-            if !repairRequest.wasAskedByUser, let codeSHA256 = currentCodeSHA256(of: repairRequest.commandReference) {
-                library.updateRunStats(of: repairRequest.commandReference) { $0.automaticRepairStartedForCodeSHA256 = codeSHA256 }
+            let codeSHA256AtStart = currentCodeSHA256(of: repairRequest.commandReference)
+            let wasQueued = startRepair(repairRequest)
+            if wasQueued, !repairRequest.wasAskedByUser, let codeSHA256AtStart {
+                library.updateRunStats(of: repairRequest.commandReference) { $0.automaticRepairStartedForCodeSHA256 = codeSHA256AtStart }
             }
-            startRepair(repairRequest)
         }
+    }
+
+    /// Whether a repair waits rather than being queued because the model it would run on is at a spend limit. Only an
+    /// automatic repair (learning on) waits, quietly: one the user asked for (fix_command) is queued whatever the limit
+    /// and pauses with the spend-limit question, like any background task, so the repair the Elf promised is never
+    /// dropped. `backgroundWorkSpendLimitCheck` is asked only for an automatic repair; nil means no model to check.
+    static func isHeldBackAtSpendLimit(wasAskedByUser: Bool, backgroundWorkSpendLimitCheck: () -> SpendLimitCheck?) -> Bool {
+        guard !wasAskedByUser else { return false }
+        guard case .stopped = backgroundWorkSpendLimitCheck() else { return false }
+        return true
     }
 }
 

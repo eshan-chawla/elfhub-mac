@@ -37,9 +37,16 @@ final class TextChatViewModel: ObservableObject {
     @Published var draft: String = ""
     /// The elf picked for the next message, if any (else: by name, or main).
     @Published var composerElfSelection = ChatComposerElfSelection()
-    /// Shown above the chat whose turn the ChatGPT plan handed to the
-    /// fallback model (or took over again), until the user dismisses it.
+    /// Shown above the chat whose turn moved to a fallback model (or back),
+    /// until the user dismisses it or presses its button.
     @Published private(set) var languageModelSwitchChatNotice: LanguageModelSwitchChatNotice?
+    /// Where the switch banner's button leads (CompanionManager opens the page that fixes the cause).
+    var onLanguageModelSwitchNoticeAction: ((LanguageModelSwitchNoticeAction) -> Void)?
+    /// A spend limit's notice (close to it, at it, or this month unreadable) or the limit that stopped a turn, shown
+    /// above whichever chat is open until the user closes it or presses one of its buttons, or it no longer holds.
+    @Published private(set) var spendLimitNotice: SpendLimitNotice?
+    /// Where the spend-limit banner's buttons lead (CompanionManager opens the Settings page).
+    var onSpendLimitNoticeAction: ((SpendLimitNotice.Action) -> Void)?
     /// Set when a message typed in the main elf's chat went to a side elf:
     /// the main window opens that elf's page, where the reply is.
     @Published var elfThreadToShowForTypedMessage: String?
@@ -295,7 +302,7 @@ final class TextChatViewModel: ObservableObject {
                             switchNotice,
                             inConversationWithIdentifier: recordedExchange.conversationIdentifier
                         )
-                        guard case .switchedToFallback = switchNotice else { return }
+                        guard switchNotice.restartsTheReply else { return }
                         recordedExchange = self.restartExchangeAfterLanguageModelSwitch(
                             recordedExchange,
                             userText: trimmed,
@@ -719,6 +726,8 @@ final class TextChatViewModel: ObservableObject {
         return restartedExchange
     }
 
+    /// A switch away from a model at its spend limit says the same as that limit's banner and offers its fix, so it
+    /// takes the banner's place. Matched by the limit, not the whole error: the stop names the model it stopped.
     func showLanguageModelSwitchNotice(
         _ switchNotice: LanguageModelSwitchNotice,
         inConversationWithIdentifier conversationIdentifier: UUID
@@ -727,10 +736,58 @@ final class TextChatViewModel: ObservableObject {
             switchNotice: switchNotice,
             conversationIdentifier: conversationIdentifier
         )
+        if case .switchedToFallback(let fallbackSwitch) = switchNotice,
+           case .spendLimitReached(let spendLimitReachedError) = fallbackSwitch.reason,
+           let spendLimitNotice,
+           spendLimitNotice.scope == SpendLimitNotice(stoppedBy: spendLimitReachedError).scope {
+            self.spendLimitNotice = nil
+        }
     }
 
     func dismissLanguageModelSwitchNotice() {
         languageModelSwitchChatNotice = nil
+    }
+
+    /// The switch banner's button: the place that fixes the cause opens, and the banner closes because the user went
+    /// to deal with it, as the spend-limit banner does.
+    func takeLanguageModelSwitchNoticeAction() {
+        guard let switchNoticeAction = visibleLanguageModelSwitchNotice?.action else { return }
+        onLanguageModelSwitchNoticeAction?(switchNoticeAction)
+        languageModelSwitchChatNotice = nil
+    }
+
+    /// The newest notice says where spend stands now, so it replaces the one shown — except that a heads-up never
+    /// hides a stop, whose Raise limit the user needs first.
+    func showSpendLimitNotice(_ notice: SpendLimitNotice) {
+        if !notice.saysRequestsAreStopped, let spendLimitNotice, spendLimitNotice.saysRequestsAreStopped {
+            return
+        }
+        spendLimitNotice = notice
+    }
+
+    /// A foreground turn on this provider was let through: a stop it shows no longer holds (the limit was raised
+    /// elsewhere, the month turned, or the user switched model) is taken down.
+    func takeDownSpendLimitNotice(outdatedByTurnAdmittedOn admittedProviderIdentity: UsageProviderIdentity, countsTowardTotal: Bool) {
+        guard let spendLimitNotice,
+              spendLimitNotice.isOutdated(byTurnAdmittedOn: admittedProviderIdentity, countsTowardTotal: countsTowardTotal) else { return }
+        self.spendLimitNotice = nil
+    }
+
+    /// The limits changed: a notice about a limit that's no longer set at that value is taken down.
+    func takeDownSpendLimitNotice(outdatedByLimits limits: SpendLimits) {
+        guard let spendLimitNotice, !spendLimitNotice.stillHolds(underLimits: limits) else { return }
+        self.spendLimitNotice = nil
+    }
+
+    func dismissSpendLimitNotice() {
+        spendLimitNotice = nil
+    }
+
+    /// A banner button: the page that fixes it opens, and the banner closes because the user went to deal with it
+    /// (a turn stopped again shows it again).
+    func takeSpendLimitNoticeAction(_ action: SpendLimitNotice.Action) {
+        onSpendLimitNoticeAction?(action)
+        spendLimitNotice = nil
     }
 
     /// "Try again" under a failed reply: asks the same question again, as a
@@ -854,7 +911,15 @@ struct TextChatView: View {
             if let visibleLanguageModelSwitchNotice = viewModel.visibleLanguageModelSwitchNotice {
                 LanguageModelSwitchNoticeBanner(
                     switchNotice: visibleLanguageModelSwitchNotice,
+                    onAction: viewModel.takeLanguageModelSwitchNoticeAction,
                     onDismiss: viewModel.dismissLanguageModelSwitchNotice
+                )
+            }
+            if let spendLimitNotice = viewModel.spendLimitNotice {
+                SpendLimitNoticeBanner(
+                    notice: spendLimitNotice,
+                    onAction: viewModel.takeSpendLimitNoticeAction,
+                    onDismiss: viewModel.dismissSpendLimitNotice
                 )
             }
             // No rule above the composer: it's its own rounded box.
@@ -1608,17 +1673,30 @@ private struct ModelSetupBanner: View {
 
 // MARK: - Language Model Switch Notice
 
-/// Says the ChatGPT plan handed a turn to the fallback model (or answers
-/// again), so typed chats see what the status pill said. Stays until closed.
-/// After the usage limit, "Manage usage" (ChatGPT's usage settings) is its
-/// main action, as OpenAI's guidelines ask; the click-through pill can't
-/// hold a button, so this banner carries it.
+/// Says why a turn moved to a fallback model (or is back on the user's own), so typed chats see what the status pill
+/// said. Stays until closed or its button is pressed. When the user can fix the cause (Manage usage after the ChatGPT
+/// plan's usage limit, as OpenAI's guidelines ask; Sign in; Fix key; Raise limit; Open Models), the click-through pill
+/// can't hold that button, so this banner carries it, as a plain secondary button: a spend-limit banner's Raise limit
+/// may be the view's one emphasized action.
 private struct LanguageModelSwitchNoticeBanner: View {
     let switchNotice: LanguageModelSwitchNotice
+    let onAction: () -> Void
     let onDismiss: () -> Void
 
     @State private var isCloseButtonHovered = false
-    @State private var isManageUsageButtonHovered = false
+    @State private var isActionButtonHovered = false
+
+    private static func buttonHelpText(for action: LanguageModelSwitchNoticeAction) -> String {
+        switch action {
+        case .manageChatGPTUsage: return "Open ChatGPT's usage settings in your browser"
+        case .fixKey: return "Open Settings › Providers & keys"
+        case .signInToChatGPT: return "Sign in to ChatGPT in Settings › Models"
+        case .spendLimit(.raiseLimit): return "Change this limit in Settings › Usage & limits"
+        case .spendLimit(.openUsageAndLimits): return "Open Settings › Usage & limits"
+        case .spendLimit(.switchModel), .spendLimit(.switchElfModel): return "Choose another model"
+        case .openModelSettings: return "Allow a cloud fallback in Settings › Models"
+        }
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
@@ -1629,23 +1707,22 @@ private struct LanguageModelSwitchNoticeBanner: View {
                 .font(DS.Typography.interface(size: 12, weight: .medium))
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
-            if switchNotice.offersManageUsage {
-                Button {
-                    NSWorkspace.shared.open(ChatGPTPlanOAuthConstants.manageUsageURL)
-                } label: {
-                    Text("Manage usage")
-                        .font(DS.Typography.interface(size: 11, weight: .semibold))
-                        .foregroundColor(DS.Colors.textPrimary)
-                        .padding(.horizontal, 8)
+            if let action = switchNotice.action, let actionTitle = switchNotice.actionTitle {
+                Button(action: onAction) {
+                    Text(actionTitle)
+                        .font(DS.Typography.interface(size: 11, weight: .medium))
+                        .foregroundColor(isActionButtonHovered ? DS.Colors.textPrimary : DS.Colors.textSecondary)
+                        .padding(.horizontal, 6)
                         .padding(.vertical, 3)
                         .background(
-                            RoundedRectangle(cornerRadius: 5)
-                                .fill(DS.Colors.textSecondary.opacity(isManageUsageButtonHovered ? 0.25 : 0.15))
+                            Capsule(style: .continuous)
+                                .fill(DS.Colors.textSecondary.opacity(isActionButtonHovered ? 0.1 : 0))
                         )
+                        .contentShape(Capsule(style: .continuous))
                 }
                 .buttonStyle(.plain)
-                .help("Open ChatGPT's usage settings in your browser")
-                .onHover { isManageUsageButtonHovered = $0 }
+                .help(Self.buttonHelpText(for: action))
+                .onHover { isActionButtonHovered = $0 }
                 .pointerCursor()
             }
             Button(action: onDismiss) {
@@ -1665,6 +1742,122 @@ private struct LanguageModelSwitchNoticeBanner: View {
         }
         .foregroundColor(DS.Colors.textSecondary)
         .padding(.horizontal, 16)
+        .padding(.vertical, 9)
+        .background(DS.Colors.textSecondary.opacity(0.08))
+    }
+}
+
+// MARK: - Spend Limit Notice
+
+/// A spend limit's notice, or the limit that stopped a turn: which limit, where spend stands, and the way out. The
+/// first action ("Raise limit", or "Open Usage & limits" when this month couldn't be read) is the banner's one
+/// emphasized button; at a limit a plain "Switch model" follows (a side Elf's own model when it answered on one). The
+/// gauge is in the warning colour, and the words carry the meaning. Stays until closed, a button is pressed, or it no
+/// longer holds.
+private struct SpendLimitNoticeBanner: View {
+    let notice: SpendLimitNotice
+    let onAction: (SpendLimitNotice.Action) -> Void
+    let onDismiss: () -> Void
+
+    @State private var isPrimaryActionButtonHovered = false
+    @State private var isSwitchModelButtonHovered = false
+    @State private var isCloseButtonHovered = false
+
+    private var primaryAction: SpendLimitNotice.Action? {
+        notice.actions.first
+    }
+
+    /// "Switch model" at a limit: the main model's, or a side Elf's own.
+    private var secondaryAction: SpendLimitNotice.Action? {
+        notice.actions.dropFirst().first
+    }
+
+    private static func buttonTitle(for action: SpendLimitNotice.Action) -> String {
+        switch action {
+        case .raiseLimit: return "Raise limit"
+        case .switchModel, .switchElfModel: return "Switch model"
+        case .openUsageAndLimits: return "Open Usage & limits"
+        }
+    }
+
+    private static func buttonHelpText(for action: SpendLimitNotice.Action) -> String {
+        switch action {
+        case .raiseLimit: return "Change this limit in Settings › Usage & limits"
+        case .switchModel: return "Choose another model in Settings › Models"
+        case .switchElfModel: return "Choose another model in this Elf's settings"
+        case .openUsageAndLimits: return "Open Settings › Usage & limits"
+        }
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: DS.Spacing.sm) {
+            Image(systemName: "gauge.with.needle")
+                .font(DS.Typography.interface(size: 11, weight: .semibold))
+                .foregroundColor(DS.Colors.warning)
+                .padding(.top, 1)
+                .accessibilityHidden(true)
+            Text(notice.chatMessage)
+                .font(DS.Typography.interface(size: 12, weight: .medium))
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: DS.Spacing.sm)
+            if let primaryAction {
+                Button {
+                    onAction(primaryAction)
+                } label: {
+                    Text(Self.buttonTitle(for: primaryAction))
+                        .font(DS.Typography.interface(size: 11, weight: .semibold))
+                        .foregroundColor(DS.Colors.textPrimary)
+                        .padding(.horizontal, DS.Spacing.sm)
+                        .padding(.vertical, 3)
+                        .background(
+                            Capsule(style: .continuous)
+                                .fill(DS.Colors.textSecondary.opacity(isPrimaryActionButtonHovered ? 0.25 : 0.15))
+                        )
+                        .contentShape(Capsule(style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .help(Self.buttonHelpText(for: primaryAction))
+                .onHover { isPrimaryActionButtonHovered = $0 }
+                .pointerCursor()
+            }
+            if let secondaryAction {
+                Button {
+                    onAction(secondaryAction)
+                } label: {
+                    Text(Self.buttonTitle(for: secondaryAction))
+                        .font(DS.Typography.interface(size: 11, weight: .medium))
+                        .foregroundColor(isSwitchModelButtonHovered ? DS.Colors.textPrimary : DS.Colors.textSecondary)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 3)
+                        .background(
+                            Capsule(style: .continuous)
+                                .fill(DS.Colors.textSecondary.opacity(isSwitchModelButtonHovered ? 0.1 : 0))
+                        )
+                        .contentShape(Capsule(style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .help(Self.buttonHelpText(for: secondaryAction))
+                .onHover { isSwitchModelButtonHovered = $0 }
+                .pointerCursor()
+            }
+            Button(action: onDismiss) {
+                Image(systemName: "xmark")
+                    .font(DS.Typography.interface(size: 10, weight: .semibold))
+                    .padding(DS.Spacing.xs)
+                    .background(
+                        RoundedRectangle(cornerRadius: DS.CornerRadius.small, style: .continuous)
+                            .fill(DS.Colors.textSecondary.opacity(isCloseButtonHovered ? 0.15 : 0))
+                    )
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Dismiss")
+            .accessibilityLabel("Dismiss")
+            .onHover { isCloseButtonHovered = $0 }
+            .pointerCursor()
+        }
+        .foregroundColor(DS.Colors.textSecondary)
+        .padding(.horizontal, DS.Spacing.lg)
         .padding(.vertical, 9)
         .background(DS.Colors.textSecondary.opacity(0.08))
     }

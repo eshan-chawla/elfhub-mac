@@ -6,7 +6,8 @@
 One entry per test file, with what it covers.
 
 - `LanguageModelProviderTests` (also: Claude's body drops an empty or blank text block beside a tool use, the same bytes every
-  time, and leaves out a message with nothing but empty text; Gemini drops an empty text part and a turn left with no parts)
+  time, and leaves out a message with nothing but empty text; Gemini drops an empty text part and a turn left with no parts; usage
+  is passed on only when it changes, Claude says its input at message_start)
 - `ProviderConfigurationTests`
 - `ScreenActionParsingTests`
 - `ScreenshotGeometryTests` (also a Core Graphics point to a screenshot pixel and back on a Retina display with a non-zero origin, nil
@@ -71,7 +72,8 @@ One entry per test file, with what it covers.
   characters, the Whisper prompt's order and limit; "Words to recognize" parsed and saved in a throwaway folder; a recited list dropped
   in either order, real speech and one multi-word term kept, a recited last sentence cut but not after an abbreviation)
 - `DictationTranscriptCleanerTests` (the fixed instructions first and unchanging, words → tone → transcript in tags → the rule, low effort
-  and the "Dictation" usage line, room and time growing with the take, tone by app or web host, and each answer check)
+  and the "Dictation" usage line, room and time growing with the take, tone by app or web host, and each answer check; at a spend
+  limit the words typed as heard with the limit's pill note, `resultAtSpendLimit`)
 - `OpenAITranscriptionRequestTests` (the `gpt-transcribe` preset, both request bodies, no language or keyterms, moving retired OpenAI
   models, the wait for long takes; `stream=true` only for OpenAI's own transcribe models, and reading the streamed events)
 - `OpenAILiveTranscriptionTests` (the transcription socket and its `session.update`, no words or language sent when there are none,
@@ -86,7 +88,9 @@ One entry per test file, with what it covers.
   take to the recording, which records before the stream opens; a take over the cap says it was too long, also after an empty answer,
   while an incomplete answer to it keeps its words; each live session (also AssemblyAI) closes its socket when refused and gives up
   on a service not ready in 8 s, failing once; a take cancelled before its stream opens never makes a socket, and freeing an upload
-  session doesn't crash; Scribe's batch request, answers and refused keyterms, and which takes use it)
+  session doesn't crash; Scribe's batch request, answers and refused keyterms, and which takes use it) — its `FallbackHarness`,
+  `ControlledStreamingSession` (which keeps the seconds it was sent), `LiveSessionUnderTest` and `LiveStreamFallbackHarness` (also
+  Scribe's commit at every pause) take a usage tally for `SpeechToTextUsageCountingTests`
 - `OnDeviceTranscriptionGuardTests` (`[BLANK_AUDIO]` is no words, a short take whole, long takes cut inside their pauses or at the limit,
   a silent take never decoded, an empty answer tried once more and a second believed)
 - `AppUpdateTests` (which builds update, feed override, shipped Sparkle settings)
@@ -98,7 +102,8 @@ One entry per test file, with what it covers.
   main Elf's page, a side Elf's Work view, the Elf settings sheet, the main window's pages (`MainAppView(…,
   showsPagesBeforeSetupForSnapshots:)`), the menu bar panel, the notepad and the status pill, the "Screen agent" card folded and open
   (with Replay), a run trace's replay on a click step and a drag step and Settings' list of replays (`computerUseRunReplay`, from a
-  throwaway store with drawn screens), in light and dark — only when `TEST_RUNNER_ELFHUB_SNAPSHOT_DIR` is set)
+  throwaway store with drawn screens), Usage & limits with sample usage and the chart's hover readout (`usage-and-cost`,
+  `usage-chart-readout`), in light and dark — only when `TEST_RUNNER_ELFHUB_SNAPSHOT_DIR` is set)
 - `MainElfMemoryTests` (only quiet, unfolded main chats, oldest first; an imported Elf's chat never
   folded, even after the Elf is deleted; transcript keeps text and notepads, drops errors; a quoted
   addition folded once through the change log with its source comment and undoable; a fact quoted only from the Elf never written; user.md
@@ -106,7 +111,9 @@ One entry per test file, with what it covers.
   while off, busy, not taking notes or too soon; on by default; Update now;
   a full memory makes no model call and leaves the chat unfolded; a batch stops once memory fills; one Undo of a rotation write;
   a service failure waits and doesn't count against the chat; a chat given up after five failures, Update now still tries it;
-  failures sorted into service and chat; a signed-out plan is the service, not the chat; a cancelled fold is not counted; a failing chat
+  failures sorted into service and chat; a signed-out plan is the service, not the chat; a cancelled fold is not counted, nor one a
+  spend limit held back (no failure, no backoff, the batch ends), and only the user's own Update now says why (`updateNowStopReason`,
+  cleared by the next press) while an automatic fold stays silent; a failing chat
   skipped for its wait, back with a new exchange; a deleted chat's failure
   dropped; lines that can't fit leave the chat unfolded and memory full until user.md changes; older state files load)
 - `MainElfMemoryEditorTests` (an addition with its source comment and recorded hash; a title can't break out of the comment; the keeper
@@ -143,7 +150,7 @@ One entry per test file, with what it covers.
   rosters never move siblings; a side Elf's own user.md moved into its files once through the change log, an Undo staying undone, a
   starter-only one removed, an existing notes-about-you.md never overwritten, the main Elf's never moved)
 - `BrandDesignSystemTests` (palette roles in light and dark, the interface in the system font and Inter no longer bundled, bundled fonts
-  load, Fraunces axes, avatar initials and fills, older elf.json without an avatar color)
+  load, Fraunces axes, avatar initials and fills, older elf.json without an avatar color, the usage chart's validated colours)
 - `ElfAvatarPictureTests` (the main Elf always on Igloo Blue even with a saved color, side Elfs keep theirs, any picture becomes a small
   square without blowing small ones up, non-pictures refused, saved in `.elfhub/` out of the tools' reach, shown at once and removable, main
   can have one, a deleted Elf's folder never comes back)
@@ -163,7 +170,8 @@ One entry per test file, with what it covers.
   and don't bring back a removed row, legacy items collected per service and custom host, replacing updates and removing deletes the old
   copies, the same key reused, which account a use picks, a model using its service's key, usages (a web-search key only while its search
   is selected), kinds, what each service powers, fallbacks to Apple's, older saved models, saving a model saves the account and removing
-  it keeps the key)
+  it keeps the key; a server on the user's network — 10.x, 172.16–31.x, 192.168.x, not 172.32.x or a public host — needs no key to be
+  ready but sends one saved for its host, one on this Mac takes none, Claude's format always needs one)
 - `ServiceAccountKeychainFailureTests` (in `ServiceAccountTests.swift`; a Keychain that refuses a key: adding, replacing and removing
   throw and change nothing, a refused replacement still tells the views, a removal refused part-way keeps the account and its key, a
   refused import is retried next launch, a refused model save saves no model, the messages name no key)
@@ -180,12 +188,98 @@ One entry per test file, with what it covers.
 - `SpeechCaptureTests` (audio heard while connecting goes in first, in order, as copies, at most 30 s, a buffer that can't wait
   reported; sessions that ignore the text before speech; the resampler's tail at the end of a take; a silent take never uploaded; M4A
   for OpenAI and WAV for other servers, both built without a file; the WAV header)
+- `ProviderKeyRowsTests` (keys grouped one row per provider in provider order with custom hosts last, which rows offer Check balance,
+  each row's usage identity, the month spend line with "at least" for an
+  unknown month, a reached total limit said on every paid row (with or without its own limit, at the gate's boundary, within 14
+  words), no line for a host marked free or an always-free provider, a key for a host on this Mac counted as On this Mac with no
+  line, as its senders count it).
 - `ProviderAccountBalanceTests` (which models have a balance to read, one account per key, each service's request, reading OpenRouter /
   DeepSeek / ElevenLabs answers, errors, never from the test host)
 - `LanguageModelUsageTests` (each provider's counts with cached input apart, OpenRouter's cost, only known servers asked, the bundled price
   list and model matching, Claude's cache rates, long prompts, web searches, OpenAI's cached input, free and plan models, unknown models and
-  Claude behind a proxy, daily totals per model and kind, requests without counts, periods, a price the user set, saving, reset, the test
-  host's own folder, every response recorded with its kind, an Elf turn that can hand over screen work still counts as chat, formatting)
+  Claude behind a proxy, daily totals per model and kind, requests without counts, a price the user set, saving, reset, the test
+  host's own folder, every response recorded with its kind, an Elf turn that can hand over screen work still counts as chat, formatting,
+  the price list covering xAI, Groq, Mistral, DeepSeek and Together and only known services, Grok's long-prompt card, DeepSeek's cache
+  hits, an OpenAI preset at a proxy unpriced, an OpenAI-compatible setup at Google's address priced from Gemini's list, a stopped or
+  refused request counted with the usage already reported, a stop before any usage recording nothing, a finished request counted once,
+  every failed request reported to `onModelFailure` after its usage is counted and before it's rethrown)
+- `LanguageModelUsageMigrationTests` (each earlier usage entry goes to its provider, entries that meet are added together, user prices follow
+  their model and migrate once, the old usage file is left untouched and Reset removes both, a deleted custom endpoint's usage and price
+  stay together)
+- `SpendLimitPolicyTests` (a provider or the total at its limit stops, 80% is the first approaching amount and 4.99 of 5 still allowed,
+  the boundary within a rounding error ($2.40 of $3 approaching, a hair under $5 of $5 reached), a month's total the same in any order,
+  the provider's limit reported before the total and a tie going to the provider, free and marked-free providers never limited, an
+  unreadable month stopping only where a limit applies, other custom endpoints limited like any paid provider, months following the
+  local calendar, February's last day, January's last month being December, day ranges and month names)
+- `SpendLimitStoreTests` (limits and the total surviving a relaunch, a limit of zero, less, nothing or infinity removing it, a limit
+  above $1,000,000 never kept, also when read back from defaults, only a private-network host being markable free, also when a damaged
+  list is read back, notices kept for the current month only and forgotten for Reset, the acknowledged unreadable month remembered, the
+  shared store never on standard defaults)
+- `SpendLimitGateTests` (this month's spend from models and speech, last month left out, the third request stopping at the limit, the
+  approaching notice once a month per limit value and again after a raise, the reached notice with its two actions, always-free and
+  marked-free providers left out of the total, an unreadable month stopping only limited providers until accepted, the unknown notice, the
+  exact chat, pill and spoken copy, nothing added up without limits, the month following a time-zone change while the app runs and rolling
+  over at local midnight, a quiet check (`raisingNotices: false`) raising and recording no reached, approaching or unknown notice so the
+  next notifying check still raises it); support in `SpendLimitTestSupport.swift`
+- `UsagePageModelTests` (the periods' days, a provider's models and speech added up, unpriced speech and voice warned only under a limit,
+  a price the user set counting, a private-network host markable free and then $0, requests without token counts shown for paid
+  providers only, other custom endpoints' own card, a limit with no use still a card, card order, month dollars agreeing with the spend
+  limit gate, chart colours staying with their provider across periods, all time by month, none for today, the month header; slot 1
+  at the bottom of a stack and Other on top, the not-counted warning following this month whichever period is shown, a marked-free card
+  without a limit, a $0 paid provider adding no Other, each card's chart series, a marked-free host's cost left out of the kinds of work)
+- `UsageAndLimitsPageTests` (the page's words: Reset, the footnote (a turn under way can go over; its ⓘ on how each request is
+  checked), the unreadable banner by whether a limit is set and its ⓘ with and without saving suspended, "at least" in the header, the
+  period names, the limit meter from 80% and at the limit (the gate's own boundary), requests without token
+  counts; typed amounts read one way for limits and prices (decimals, thousands, comma decimals, refusals) and written back without
+  `Int`, a limit up to $1,000,000 with its error words; a requested limit opening now or after the price sheet closes; Reset clearing
+  both ledgers, lifting a suspension and forgetting the notices; Check balance only for a provider that reports one with a saved key;
+  the chart's stacks (`dollarsBelow`, `isTopOfStack`, month buckets); the page and the gate agreeing on an unknown month; "No usage
+  yet" once the user counted from what's readable and nothing readable is left, `showsNoUsageYet`)
+- `SpeechLayerUsageIdentityTests` (also `SpeechLayerUsageIdentityWiringTests`: a voice not set up unchecked, every Scribe stream model and
+  the OpenAI live resend counted where checked, a reminder read by the system voice at a limit; the speech-to-text and voice identities
+  matching where the senders count, an Elf's own voice under its
+  service, a paid speech service refused at its limit, on-device and localhost never refused, the pill lines)
+- `SpendLimitEnforcementTests` (a request checked before sending never reaching its provider, a turn admitted under the limit finishing
+  every round, a burst crossing the limit only by what was already admitted and the next turn and background request stopping, a wrapper
+  without a gate checking nothing, no error report for a spend limit, the spoken line naming the limit, a stop never taken for the user's
+  own stop nor restarting a turn mid-reply (`restartAfterFailure`), a stopped turn's banner text and buttons, the chat's notice shown in any
+  chat until closed or a button is pressed, Switch model leading to a side Elf's own model only when that model answered (a stop naming no
+  model leading to Models), no key-up screenshot when the model that will answer is at a limit or can't see, the key-up screenshot following
+  the fallback that will answer (`takesKeyUpScreenCapture` with the selection's quiet check), a heads-up never hiding a stop, a stop taken
+  down by a turn let through on its provider or a paid one for the total, a notice taken down when its limit's value changes, the store's
+  wrapping on the shared gate before every request, a side Elf's long request refused with the limit only when its background model is
+  stopped and its turn's model isn't, `CompanionManager.longRequestHandOffAtSpendLimit`, a long request handed to the background on a
+  fallback that uses tools when the Elf's model is at its limit, a switch away from a model at its limit taking down that limit's banner
+  (matched by the limit, not the whole error) and no other, the switch banner's button passing its action and closing it)
+- `SpeechServiceUsageTests` (the bundled speech prices and only known services, Groq's 10-second minimum, speech priced per hour and voice
+  per million characters, this Mac free and unlisted models unpriced, speech addresses grouped by host, sends added up per day and model, a
+  price the user set for an unpriced service, speech prices kept apart from model prices, saving, reading back and reset, the test host's
+  own folder, a provider's spend over the days asked across models, speech and voice, unpriced items adding nothing)
+  — also holds `CapturedSpeechUsageReports`, `temporarySpeechLedger()` and `localNoon(year:month:day:)` for the speech and voice client
+  tests, and `VoiceUsageCountingTests` (voice services under their provider and priced per character, Apple's voice counted free, an
+  ElevenLabs or OpenAI-compatible sentence counted only when the service answers 2xx, one stopped after the answer still counted, a local
+  server "On this Mac", characters counted as code points so non-Latin text isn't undercounted; every send through a canned sender,
+  none to the network)
+- `SpeechToTextUsageCountingTests` (a stream's audio reported once it opened, once however its end races, from any thread, never for
+  a connection that never opened or ended first; a connection billed for the time it stayed open; a buffer counted by its frames and
+  rate; a failed Scribe stream's seconds counted beside its upload and only what reached the stream; a stream that never opened counting
+  nothing; an answered stream counting what it was sent; Scribe's 0.35 s commit silence counted at key-up and at a commit along the
+  way, over the fake socket; AssemblyAI billed from "Begin" to cancel, and not at all when refused; a Scribe batch send counted only
+  when accepted (its refused-keyterms send not); a silent take neither uploaded nor counted (OpenAI-compatible, and Scribe batch
+  through a request stand-in that can't send); an OpenAI-compatible upload counted at 2xx only, plain or streamed, once, through
+  the session's test-only request sender; each service's provider and model, all on the price
+  list; Apple's recognition and downloaded models counted as free on this Mac, ending at the answer, an error or the cancel, and the
+  wrapper passing the provider's properties through) — also holds `SettableClock`
+- `UsageProviderIdentityTests` (each model setup's provider — services, custom hosts, on this Mac, ChatGPT plan —, saved as one string
+  with unknown ones kept, lining up with Providers & keys rows, price list names and always-free providers, provider-scoped model keys,
+  Gemini behind a proxy has no list price)
+- `UsageLedgerFileStorageTests` (a model entry with a newer build's category or pricing source and a speech entry with a new layer
+  written back value for value after a record and save, marking only their month; an undated one marking every month; entries that
+  aren't objects kept; a readable file round-tripping unchanged with nothing set aside; which files are wholly unreadable; a file that
+  isn't usage, or a newer version, copied aside at load before any save, for both ledgers; a copy that fails leaving the file unwritten
+  and every month unknown; a copy already made today reused, a different file under its name never overwritten; an unreadable version 1
+  file moved aside, or left with no v2 written when that fails; Reset removing set-aside copies and unreadable entries and lifting a
+  suspension; set-aside names and days; throwaway folders only)
 - `ConversationHistoryBudgetTests` (short chats unchanged, long messages keep start and end, oldest dropped first within the total, the
   newest always kept, the pipeline's history within the budget)
 - `StableRequestBytesTests` (the same request is the same bytes with sorted keys on Claude, OpenAI-compatible, Gemini and the
@@ -312,7 +406,8 @@ One entry per test file, with what it covers.
   tools — and reads its report, screen work ending before the run so a report that ran out of time is still read and the task finishes, no
   hand-over without a grant, a no carries on without, stopped on screen, at the user's step or after the Mac slept asks how to go on,
   unavailable screen explained, a locked screen refusing the task's hand-over before any capture, the task keeping its screen work
-  record as it runs)
+  record as it runs, a yes the run never used kept, with its date, when a spend limit pauses it, so "go on" has the screen, a screen
+  agent at a spend limit while the worker isn't pausing the task on the first refused hand-over, never failing it)
 - `ScreenAgentRunRecordTests` (a record decodes with defaults and a damaged one never breaks the chat or task, totals and closing open
   sub-tasks, the card's words, sub-task records sent live — open, after each step, finished with the report and their own share of the
   budget — and closed as stopped on Esc before the error goes on, nothing recorded when the screen agent can't start, the reply's record
@@ -320,7 +415,10 @@ One entry per test file, with what it covers.
   steps naming role, app and site while the report keeps the short ones, a step kept in memory until the record change after it writes both,
   a task's runs upserted by id and closed as interrupted when requeued)
 - `ElfTaskSchedulerTests` (one per elf and three overall, a full run with summary and files, a long summary kept whole, ask and answer,
-  budgets, cancel, no screen/task tools for workers, non-tool elf on main's model)
+  budgets, cancel, no screen/task tools for workers, non-tool elf on main's model; a run at a spend limit paused as needs-input with
+  `questionAtSpendLimit`, never failed or reported as an error, journalled as asking, and done once answered; an unreadable month's
+  question naming Usage & limits; a repair the user asked for pausing at a limit like any task; a screen agent's spend-limit reason
+  asked about in whole sentences)
 - `ElfScheduleTests` (daily time kept across spring forward and fall back, skipped and repeated times, weekdays, once, weekly on a leap day,
   store round trip beside a run log and a stray file, run log kept to 100 with a damaged line skipped, delete, never exported, older files
   load; `aScheduleSavedBeforeThisChangeStillDecodes`: a file with the old `createdFromUserWords` loads with no allowed hosts and that
@@ -332,7 +430,9 @@ One entry per test file, with what it covers.
   previous run call the model; both texts fenced in `scheduledRunNote` while `instruction` stays the schedule's; links in watched text
   open nothing; the baseline moves only when the run ends done; an unreadable file is `.checkFailed`; a deleted schedule leaves no
   state file; a no-change check posts "Checked: no change." only with notify "After every check"; a file watch's run can't use the web
-  even for a host the user gave; a failed page read is offline when the fake network path is unsatisfied, else an ordinary failure)
+  even for a host the user gave; a failed page read is offline when the fake network path is unsatisfied, else an ordinary failure;
+  at a spend limit a changed watch is skipped with the reason, keeps its state and runs on the change once the limit is raised,
+  while a watch with no change still checks)
 - `ElfNotificationTests` (a route round trip through `userInfo`; a scheduled result posted, an ordinary or cancelled one not; a
   question only while elfhub isn't in front; the test host gets the silent poster)
 - `RecordingNotificationPoster` (test double, not a suite: keeps `postedNotifications` (what went through), `attemptedNotifications`,
@@ -375,7 +475,9 @@ One entry per test file, with what it covers.
 - `ElfScheduleFiringTests` (a reminder spoken and notified with no model call, late suffix, a task queued as its Elf's background task,
   a run whose schedule changed or was paused is cancelled and logged, no screen without request_screen, permission asked on the first
   save only, a run requeued at launch counts as active; `aScheduledRunReachesOnlyTheAddressesTheUserGave`: a run's fetch_page opens its
-  instruction's address on a host the user gave, never another, and an older schedule's none, with a recording page fetcher)
+  instruction's address on a host the user gave, never another, and an older schedule's none, with a recording page fetcher; at a
+  spend limit a task schedule is skipped with the reason, asked about by its Elf's identifier, queues nothing and is recorded
+  "couldn't start", while a reminder still fires and never asks)
 - `ElfTaskTests` (status moves, store round trip, requeue at launch, never exported, older files load, new budget fields default, a
   task without an origin is from a chat)
 - `ScreenAgentHandoverTests` (a hand-over returns the report and marks the turn screen-influenced, steps shared across sub-tasks, a
@@ -389,8 +491,14 @@ One entry per test file, with what it covers.
   once unlocked), no screenshot for the Elf after a sub-task a lock ended, the Mac going to sleep ending the Elf's run with no further
   request and the fixed reply, only the display sleeping keeping its round, the history note naming why the screen work stopped, the
   Elf's own pointer kept up after acting — and set again by the guidance rules when its hide came due while acting — while an action
-  preview's goes, with hides fired by hand; a ChatGPT-plan limit before any step moving the sub-task to the fallback under a new record
-  and a fresh conversation, but not after a step (the pause still asked for), without a fallback, a second time, or once the screen locked)
+  preview's goes, with hides fired by hand; a ChatGPT-plan limit, a 429 or a 5xx before any step moving the sub-task to the next model
+  under a new record and a fresh conversation, a refusal never, nor a failure after a step (the switch still told, so the next sub-task
+  moves), without a fallback, a second time, or once the screen locked; the rerun's model only when allowed, able to act and not cooling,
+  so no second ChatGPT plan model after the plan's limit (`selectionForNextSubtaskAfterModelFailure`);
+  a spend limit mid-run ending at the user's step with the short reason, closing screen work, never asking for the fallback; a screen
+  agent at a spend limit refused before any capture with the reason as a sentence and not to hand over again,
+  `ScreenWorkForTurn.unavailableAtSpendLimit(screenAgentConfiguration:spendLimitCheck:)` on the setup's own configuration, the turn's
+  run going on and a background task's ending on it)
 - `ScreenAgentTests` (a sub-task needs a task and long fields are cut, the report is short and quoted so it can't break out, step names and
   reasons cut and stripped of quote marks, hand-overs left when known, which endings close screen work for the turn; the runner starts a
   fresh conversation without the Elf's name, counts as screen work, reports its steps and steps left, still reports when out of steps,
@@ -406,16 +514,17 @@ One entry per test file, with what it covers.
 - `ElfAddressRouterTests` (vocative, hey, ask/tell, trailing, alone, mid-sentence, possessive, everyday-word names, longest match, aliases,
   accents, main's own name)
 - `ElfToolTagTests` (file / delete / skill tags, silent blocks never spoken, notes preloaded for tag models)
-- `ElfAgentLoopTests` (stop rules, results fed back, round cap, guidance merged, cancellation, restart without repeated writes, round flush,
-  history footnote, a run's conversation only ever grows (also after a sub-task runs out of steps and is reminded), a hand-over in the last
-  round doesn't start the screen agent, pointing before looking is answered "not shown: look first" and never drawn, a look in the last
-  round isn't taken, a foreground turn whose tool failed three rounds in a row answers in one more round told the note (the run's
-  history unchanged, its file change kept, that round its last, also when it is the round cap; one that says nothing says
-  `repeatedToolFailureFallbackReply`, after any earlier words, which a cap reached in silence doesn't) while the default still
-  throws `sameToolKeptFailing`, and only `CompanionTurnPipeline`'s one call passes `endsRunOnRepeatedToolFailure: false` (read from
-  the source: the pipeline has no test seam); a worker's round that said nothing isn't sent back before its reminder but one with
-  only its own search is, a paused turn that came back empty isn't sent as an empty message, and with an empty text block beside a
-  call each Claude body's messages are a byte prefix of the next — with `ScriptedLanguageModelProvider`)
+- `ElfAgentLoopTests` (stop rules, results fed back, round cap, guidance merged, cancellation, restart without repeated writes, a round that
+  only read leaving a rate-limited turn free to start over and a write not, a tool counted as changing as it starts so one that throws
+  counts, round flush, history footnote, a run's conversation only ever grows (also after a sub-task runs out of steps and is reminded), a
+  hand-over in the last round doesn't start the screen agent, pointing before looking is answered "not shown: look first" and never drawn, a
+  look in the last round isn't taken, a foreground turn whose tool failed three rounds in a row answers in one more round told the note (the
+  run's history unchanged, its file change kept, that round its last, also when it is the round cap; one that says nothing says
+  `repeatedToolFailureFallbackReply`, after any earlier words, which a cap reached in silence doesn't) while the default still throws
+  `sameToolKeptFailing`, and only `CompanionTurnPipeline`'s one call passes `endsRunOnRepeatedToolFailure: false` (read from the source: the
+  pipeline has no test seam); a worker's round that said nothing isn't sent back before its reminder but one with only its own search is, a
+  paused turn that came back empty isn't sent as an empty message, and with an empty text block beside a call each Claude body's messages
+  are a byte prefix of the next — with `ScriptedLanguageModelProvider`)
 - `ScreenLookToolTests` (the screen on request: no image with the message without ink, the inked screenshot always attached and counted
   as shown, models without tool calling still get it and their prompt is unchanged, the Elf's prompt says how to look (and to look before
   answering when the question needs the screen), background workers never look, the first look returns the held capture and later ones
@@ -443,7 +552,9 @@ One entry per test file, with what it covers.
   `aChatThatReadOutsideContentKeepsSayingSoAcrossSavesAndRelaunches`: `hasReadOutsideContent` false for older files, kept when an
   older copy is saved again and across a relaunch, only on the chat marked)
 - `UserScreenInkTests` (stroke recording, ink into screenshot pixels and image, mark description, modifier safety net)
-- `MainAppNavigationTests` (Settings and Back, the Back row naming where it returns, elf pages and falling back to main when an elf is gone)
+- `MainAppNavigationTests` (Settings and Back, the eight pages in order, no text naming a page by its old name, the Back row naming where it
+  returns, elf pages and falling back to main when an elf is gone, page subtitles of at most 80 characters with their longer text behind
+  `subtitleInfo`)
 - `ChatTitleTests` (when a chat gets a generated title, never over a renamed one, old chats load, the small request, cleaning answers,
   rename keeps the chat's place, date groups, search, which chats the sidebar lists: Recents, All chats, none when folded)
 - `NotepadTests` (notepad tags, blocks, copies, replies as markdown and safe links, lines in step with speech, prompt, chat history)
@@ -457,9 +568,51 @@ One entry per test file, with what it covers.
 - `ChatGPTPlanSignInTests` (PKCE, authorize URL, callback checks, token bodies, credentials, ID-token validation)
 - `ChatGPTPlanAccountTests` (full sign-in through a simulated browser, consent re-prompt, renewal once for two callers, terminal vs
   temporary refresh errors, sign-out, loopback listener; the shared account is in memory under tests)
-- `ChatGPTPlanResponsesTests` (plan body rules, namespace tools, raw-item replay, stream events, plan errors, no retry on the limit, model
-  list)
-- `LanguageModelFallbackTests` (next-turn routing, the hour rule, switch decision, notices, screenshot fit)
+- `ChatGPTPlanResponsesTests` (plan body rules, namespace tools, raw-item replay, stream events, plan errors, a 403 naming no plan error
+  the plan briefly unavailable and never a refused key, no retry on the limit, model list)
+- `LanguageModelFallbackTests` (a side Elf on the plan keeping it while the list has a ready model, screenshot fit; on a model store with
+  its own throwaway list and spend gate: a new sign-in ending the plan's cooldowns, a changed key ending a refused key's, no cooldown for a
+  stop or a refusal, choosing a model quiet and only a stop telling the user (its stop naming the stopped model), the return told once, a
+  cause told mid-turn not told again at the next start, a cause first told at the start not told again at the next start while the same
+  cause met mid-turn has the same kind and is always told, each switch notice's "tried again" promise kept by its cooldown, "Back on …"
+  only for the model the turn started from (the final review's offline Gemini → home server → Ollama turn, then the home server answering
+  for Gemini; a side Elf's own model answering for the main model; nothing said when a turn restarted onto its own model)); also
+  `LanguageModelFallbackSwitchTests`: a failed turn's restart (`restartAfterFailure`: the next model and why; the plan's errors, a 429 and a
+  refused key even after something streamed while every tool called only read (`ElfToolsThatOnlyRead`: looking, pointing, reading,
+  searching, inspect_page, a kit's listing); never, for any cause, after a tool that may change something (a write, a schedule, remember, a
+  task, a hand-over, a kit command, any tool not on the list), screen steps, a kit command or a streamed outage, for a refusal, a bad
+  request, a stop or a spend limit, nor with no model left), no restart into a model at its spend limit (the failure stands; a stop found
+  only at the restart's admission gives back the failure, `admitRestart`; at a turn's start the stop is still the last resort), offline
+  restarting only on a model that keeps its requests off the internet, never on a ChatGPT plan model cooling after the plan failed
+  (`configurationIdentifiersARestartLeavesOut`), `TurnAttempts` (each model once, streaming counted per attempt), a turn that
+  keeps failing trying the model and each fallback once and then stopping, a text-only fallback told it can't see the screen
+  (`fallbackCannotSeeTheScreen`; the prompt's last sentence), the plan's notices in today's words, each reason's sentence and when the
+  original is tried again, "It can't see your screen" only when the original could, the pill lines, each cause's fix button, only a mid-turn
+  switch restarting the reply, a switch's names and screen from its models, `LanguageModelSwitchAnnouncements` (told once per turn
+  primary, fallback and kind of cause until that primary answers, then "Back on" once; a fallback answering says nothing; a hop from a
+  failed fallback told under the turn's own model; a mid-turn switch always told and not again at the next start; a model not set up
+  passed over quietly; the cloud notice once per turn primary); helpers `makeSwitch` and `fallbackSwitchTestIdentifier` in
+  `LanguageModelFallbackTestSupport`
+- `LanguageModelFallbackTriggerTests` (failure → trigger table, every 5xx an outage, no fallback for refusals and bad requests, restart
+  rule, cooldown lengths and clearing, a plan problem cooling every ChatGPT plan model and any other failure only its own; helper
+  `httpError` in `LanguageModelFallbackTestSupport`)
+- `LanguageModelFallbackChainTests` (the primary first, the list in order past models at their spend limit, the first stop standing when all
+  are at it, cooling models and a signed-out plan primary tried last, a non-plan primary without a key keeping its error, not-ready and
+  missing entries never used, the cloud tick for models on this Mac or the network, an Ollama "-cloud" / ":cloud" model counting as cloud,
+  tools and screen requirements for fallbacks only, a private Elf's screen work never reaching an unticked cloud model through its ticked
+  cloud fallback (cooling or failed) while a cloud Elf's still can and a chosen screen model on this Mac counts as the user's own
+  (`screenAgentSelectionForTest`), models tried this turn and repeats skipped, an entry without a tick decoding as off,
+  `SpendLimitRouting.admitTurn`'s one notifying check, its stop naming the stopped model and its error with no model left); fixtures
+  (`fallbackTestClaude`, `…Plan`, `…SecondPlanModel`, `…Gemini`, `…LlamaOnThisMac`, `…ModelOnTheNetwork`, `…OllamaCloudModel`, all in
+  `fallbackTestConfigurations`), `selectForTest` and
+  `fallbackEntry` in `LanguageModelFallbackTestSupport`
+- `LanguageModelFallbackListStoreTests` (each on its own throwaway suite: the ChatGPT plan's fallback becoming entry 1 once and an
+  emptied list staying empty, entry 1 mirrored to the older build's key, at most three and each model once, moving within the list, the
+  cloud tick kept per entry, a deleted model's entry dropped, the old plan pause keys removed at launch, an entry without the tick read
+  as off and an unreadable element skipped, a list value that isn't an array never written over, the model store offering only unlisted
+  models, re-publishing the list and forgetting a deleted model, the chain considering a listed model and a saved or deleted model's
+  cooldown cleared; `LanguageModelFallbackListRows`' row details,
+  when the cloud tick shows, and the Add menu's help when it can add, when full and when nothing is left)
 - `LanguageModelReliabilityTests` (retry policy, cache breakpoints, effort gating, image labels, stop reasons, stream errors)
 - `BrowserExtensionFilesTests` (browser-extension/ files equal their embedded copies with none missing or extra, the extension ID is
   what Chrome derives from the manifest key, only the alarms / nativeMessaging / scripting / storage / tabGroups / tabs / userScripts
@@ -620,7 +773,9 @@ One entry per test file, with what it covers.
   `aRepairsInstructionNamesTheKitAndCommandBySlug`: save_command is told the kit and command slugs, the user still reads names;
   `aHandWrittenCommandIsNeverQueuedForABackgroundRepair`: the queue and fix_command refuse a hand-written page command until its
   code carries the Elf's mark; `aHandWrittenCommandTheUserSaidWasWrongStillCountsAsAFailedRun`: fix_command on a hand-written page
-  command is refused but counts a failed run, and a hand-written screen command still gets the kind's answer)
+  command is refused but counts a failed run, and a hand-written screen command still gets the kind's answer;
+  `aRepairThatWasNotQueuedIsAskedForAgainLater`: an automatic repair the start closure didn't queue isn't marked, so it's asked for
+  again; `onlyAnAutomaticRepairIsHeldBackAtASpendLimit`: `KitRepairQueue.isHeldBackAtSpendLimit`, never one the user asked for)
 - `KitPageCodeRunnerTests` (`anOutlinesPersonalNumbersAreHiddenWhileTheSettingIsOn`: the outline and title, only while the switch is on;
   `theFirstOutlineOfATurnSaysHowToWriteAPageCommandAndSaveCommandNoLongerDoes`;
   `theExtensionCountsAsConnectedOnlyWhileABrowserIsConnected`;
@@ -704,7 +859,9 @@ One entry per test file, with what it covers.
   harmless command or a note's word in backticks not), a downloaded file run by a later line or another command blocked (data run
   through the kit's own script only worth a look), the verdict read from the review's JSON and never from an unclear answer, the
   review's file boundaries, a blocking finding failing without the model, nothing saved without a verdict (a caller that joins gets
-  "could not check" too, without a review of its own), links and non-text files failing, a line too long to check blocking without
+  "could not check" too, without a review of its own; a review at a spend limit could not check, with the short reason as a sentence),
+  links and
+  non-text files failing, a line too long to check blocking without
   being matched, a kit too large to check failing before its files are scanned, a check joined while it runs passed on only for
   unchanged files (one review; files changed once or twice since are checked again, with `GatedReviewAnswers`), a command the shell
   starts after a `\` that doesn't run on read from its start (also after a here-document of any delimiter), a split command or extra
@@ -739,7 +896,55 @@ One entry per test file, with what it covers.
 - `FullScreenOverlayTests` (the overlay is a non-activating panel that joins every Space as a full-screen auxiliary and never takes focus
   or clicks)
 - `ModelProviderListTests` (Settings › Models in every layer: what's set up and in use, the "Add" grid grouped by where providers run, the
-  ChatGPT plan as an option in the language model grid, Ollama's downloads from its tile, rows built from what's saved)
+  ChatGPT plan as an option among the language model's Add a model choices, Ollama's downloads from its row, a cooling model's badge
+  saying why and which model answers instead, rows built from what's saved; a saved speech or voice endpoint
+  needs no key on this Mac or the user's network but does on the internet)
+- `ModelEndpointAddressTests` (a pasted address is cleaned — quotes, spaces, no scheme, `/chat/completions` —; Anthropic and Gemini
+  addresses keep their own shape and Gemini is cut only at `/models` in the path; private-network addresses get http; text that's only a
+  query or fragment is empty; a bare host also tries `/v1`; the format guessed from the host; addresses told from other text; the host;
+  connection problems explained in full; a 404 with the service's JSON message says it, an HTML or empty one points at the address; a
+  missing Claude or Gemini key asks for the key, not the address; the user's own network told from this Mac and the internet; what a
+  sheet's model lists add up to — models first, a rejected key
+  over an empty list, `/v1` among empty lists, a 404 last)
+- `AddSpeechEndpointDraftTests` (a pasted speech address is cleaned and idempotent; the speech model filter keeps order and never offers
+  retired OpenAI models; presets prefill; a bare host also tries `/v1`; a key is optional on this Mac and the user's network, not the
+  internet; detected models never choose one; a voice needs a voice name; typing the model; editing keeps the key; a typed key is saved
+  once; a key chosen for one host is never used for another address and a chosen account of the right kind wins; the lookup decision;
+  the speech key rule and the "on your network" label; a Whisper server on the network is configured without a key; for the sheet: each
+  layer's slot and titles, "Replaces <endpoint>." only when adding over a set-up slot, requests use the typed key else the listing
+  account's, the note when a saved key hides a typed one, what Save writes (cleaned address, trimmed names), a model the list lacks stays
+  in the typed field, typing the model after a failed Continue drops an earlier address's list, only this Mac runs locally, and a
+  cancelled lookup asks no further address)
+- `AddLanguageModelSearchTests` (keys recognised by prefix, a Cursor / Grok Build key included; a one-line note for a subscription,
+  matched as whole words, with the providers that work here before Custom URL; only chat models listed; Grok and Groq told apart; a
+  pasted address or key offers to use it, and "x.ai" / "claude.ai" also list their provider or note; a generic `sk-` key asks for its
+  provider over every choice; a typed key's note names its service when it isn't the address's; an empty search lists Custom URL first,
+  then every choice; a custom endpoint starts text-only with tools)
+- `ModelCapabilityCheckTests` (a model that answers, calls the tool and sees red passes everything; a tool or image error means "no", not a
+  failure; a failed answer is thrown; only OpenAI-compatible models are checked; the image answer is read as a whole word; the square's
+  colour is picked per check from six and only its name counts; probes get 4096 tokens and one cut off at the limit is inconclusive;
+  stages come in order; a cancelled request ends the check instead of counting as "no")
+- `AddLanguageModelDraftTests` (a custom address is cleaned, named after its host and given its format; Continue needs a host; a bare host
+  lists at `/v1` and keeps the address that worked; a model already chosen is kept; a pasted known address opens its provider; the check
+  sets capabilities unless the user did; Save needs a model and an address; editing opens on the model step and an unchanged saved model
+  isn't checked, a changed one is; the user's name stops the automatic one; local presets take their address from the input; skipping the
+  list moves to typing the model; Claude and Gemini addresses see images and the custom defaults return; a saved or picked API format
+  survives an address edit; a Claude-format proxy on this Mac gets its key on the model step; which key field shows and which key is
+  sent and saved on this Mac, the user's network and the internet; a typed key's note; a cloud provider moved to a proxy shows its
+  address; an inconclusive capability keeps its value)
 - `ScriptedLanguageModelProvider` (a helper, not a test: a language model that answers each request with the next scripted response and
   keeps every request it was sent)
+- `ModelsSettingsTabTests` (the Models page's tabs in layer order with their titles; `initialTab` opens on the first layer that
+  isn't ready, else the language model)
+- `SettingsTextLengthTests` (the Settings text check: `SettingsTextScanner` — a helper, not a test — reads the app's Swift sources and
+  finds the string literals in `SettingsToggleRow.detail`, `SettingsLabeledRow.detail`, `SettingsRowDetail.text`,
+  `SettingsSection.caption` and `ModelLayerCard.subtitle`, skipping comments and decoding multi-line, raw and interpolated literals; its own
+  cases (a toggle's detail and not its `info:`, multi-line/raw/`+`-joined literals with line numbers, interpolation as one word of twelve
+  characters, both ternary branches, look-alike names); over the real sources: the scan finds the pages, no Settings text anywhere is over
+  its limit
+  (strict, no per-file allowance), every key of
+  `limitsByComponentAndLabel` still has a scanned text (a renamed component fails), and every long explanation in
+  `explanationsThatMustSurvive` is still a string literal of the app word for word; the Models page's short speech-recognition language
+  line is at most 14 words for every provider and language; so are the General and Tools short lines: each safety mode's, each web search
+  service's, the browser extension row's and the screen agent model's; and the Dictate pickers' and snippets' short lines)
 - `elfhubTests` (the Xcode template's placeholder test)

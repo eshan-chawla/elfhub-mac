@@ -54,13 +54,13 @@ elfhub is **desktop-first and bring-your-own-key**. There is no elfhub server, a
 - **Kits.** Saved commands — a script, a web page job or steps on screen — that your Elfs run without asking you each time. A kit that isn't elfhub's own runs only after it passes a check, and official kits come from elfhub's registry on GitHub.
 - **Browser extension.** elfhub's Chrome extension reads pages for your Elf and runs a kit's page commands, only on that kit's own sites. elfhub never asks it for a private website, and on its own it never types into a page or goes online.
 - **Schedules.** Reminders, scheduled tasks and watches on a file or page, made only from your own words or by hand, and run only while elfhub is open and your Mac is awake. A reminder never calls a model, and a scheduled run sees the screen only if you say yes.
-- **Accounts.** Each key is saved once, in your Keychain, and picked wherever it's needed. **Check balances** asks OpenRouter, DeepSeek and ElevenLabs what's left on your account.
+- **Providers & keys.** Each key is saved once, in your Keychain, and picked wherever it's needed. Each provider has one row with its keys and what uses them; **Check balance** on the OpenRouter, DeepSeek and ElevenLabs rows asks what's left on your account.
 
 ### Chat, history and costs
 
 - **Every chat saved on your Mac**, searchable, renamable, named for you after the first reply (optional), with a fresh chat after a quiet half hour.
 - **Screenshots in context** (optional): see the screenshot each question sent, with a Before / After switch for your drawing and the Elf's marks.
-- **Usage and cost**: tokens and an estimated cost per model and kind of work, kept only on your Mac.
+- **Usage & limits**: tokens and an estimated cost per model and kind of work, kept only on your Mac.
 - **Built to stay affordable on long sessions**: prompt caching, a trimmed history, and only the newest screenshots of a long screen run are sent.
 
 ## Your models, your choice
@@ -86,7 +86,7 @@ There's no elfhub server, account or analytics. This is everything that leaves y
 - **Kits:** when you add a kit or press Check now, when an Elf saves a command, and when an Elf first uses a kit that hasn't been checked, the kit's files go to your model to be checked. Once a day, and when you press Update now, Browse, Add or Update, elfhub reads its list of official kits on GitHub and adds or updates them; switch the daily update off in Settings › Kits. Official kits are not signed: a kit is official because it is in the main branch of `eshan-chawla/elfhub-kits`, which only its maintainer can change, and elfhub checks each download against the size and SHA-256 in that repository's index.
 - **Web searches and pages** — only for Elfs you let use the web, and the pages you asked an Elf to watch, at the watch's times (if your Mac was offline, read again 5 minutes later, at most twice). Elfs never open a page on your own network.
 - **Model downloads** from Hugging Face — when you press Download, or when you leave "Download a natural voice" ticked during setup. No account.
-- **Balance checks** — when you press Check balances, OpenRouter, DeepSeek and ElevenLabs are asked what's left on your account, with your key.
+- **Balance checks** — when you press Check balance on a row, OpenRouter, DeepSeek and ElevenLabs are asked what's left on your account, with your key.
 - **A daily update check** with GitHub (turn it off in Settings › General).
 - **ChatGPT sign-in** goes to OpenAI when you choose Continue with ChatGPT.
 

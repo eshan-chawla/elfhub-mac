@@ -3,7 +3,7 @@
 //  elfhub
 //
 //  Streaming speech recognition with ElevenLabs Scribe (realtime), using the
-//  same ElevenLabs key as the voice (Settings › Accounts). While the
+//  same ElevenLabs key as the voice (Settings › Providers & keys). While the
 //  push-to-talk keys are held, microphone audio goes to Scribe as 16 kHz
 //  16-bit PCM in base64 chunks of at least 100 ms (ElevenLabs asks for
 //  0.1–1 s; one message per tap buffer was too many); partial transcripts
@@ -23,6 +23,13 @@
 //  the answer at key-up waits for every commit sent. The first chunk can
 //  carry `previous_text`: up to 50 characters that come before what's said
 //  (the text before the caret when dictating), for names and capitals.
+//
+//  The audio the socket is sent is counted under the take's model
+//  (`.elevenLabsScribeStream(model:)`); the batch upload counts itself.
+//  The 0.35 s of silence each committing chunk carries is sent and billed
+//  too, so the session counts it at every commit (at key-up and each one
+//  along the way) on the same tally the recording fallback counts the
+//  take's audio on.
 //
 
 import AVFoundation
@@ -95,6 +102,8 @@ enum ElevenLabsScribeProtocol {
     static let minimumAudioChunkByteCount = sampleRate * 2 / 10
     /// Silence sent with the committing chunk: 0.35 s of zeros.
     static let commitSilenceByteCount = sampleRate * 2 * 35 / 100
+    /// The same silence in seconds, for the usage count: it's billed like speech.
+    static let commitSilenceSeconds = Double(commitSilenceByteCount) / Double(sampleRate * 2)
 
     /// The audio of the chunk that commits when the key is let go: what is
     /// left of the recording, then a little silence, so the commit always
@@ -263,9 +272,11 @@ struct ScribeCommitScheduler: Equatable {
 final class ElevenLabsScribeTranscriptionProvider: BuddyTranscriptionProvider {
     /// The ElevenLabs key (nil when no ElevenLabs account is saved).
     private let apiKey: String?
+    private let usageReporter: SpeechServiceUsageReporter
 
-    init(apiKey: String?) {
+    init(apiKey: String?, usageReporter: @escaping SpeechServiceUsageReporter = SpeechServiceUsageLedger.reportToSharedLedger) {
         self.apiKey = apiKey
+        self.usageReporter = usageReporter
     }
 
     let displayName = "ElevenLabs Scribe"
@@ -276,7 +287,7 @@ final class ElevenLabsScribeTranscriptionProvider: BuddyTranscriptionProvider {
     }
 
     var unavailableExplanation: String? {
-        isConfigured ? nil : "Add your ElevenLabs key in Settings › Accounts to use ElevenLabs Scribe."
+        isConfigured ? nil : "Add your ElevenLabs key in Settings › Providers & keys to use ElevenLabs Scribe."
     }
 
     /// One long-lived URLSession shared by every session (a session per
@@ -314,8 +325,17 @@ final class ElevenLabsScribeTranscriptionProvider: BuddyTranscriptionProvider {
             throw ElevenLabsScribeTranscriptionError(message: unavailableExplanation ?? "ElevenLabs Scribe isn't set up.")
         }
         let languageCode = SpeechRecognitionLanguageSettings.chosenLanguageCode
+        // Read once, so the stream and its usage name the same model.
+        let chosenScribeModel = ElevenLabsScribeProtocol.chosenModel
         let urlSession = sharedWebSocketURLSession
-        let batchTranscriber = ElevenLabsScribeBatchTranscriber(apiKey: apiKey)
+        let batchTranscriber = ElevenLabsScribeBatchTranscriber(apiKey: apiKey, usageReporter: usageReporter)
+        // One tally for the take: the fallback counts the audio that reaches
+        // the stream and ends it, the session adds each commit's silence.
+        let streamUsageTally = SpeechToTextSessionTally(
+            target: .elevenLabsScribeStream(model: chosenScribeModel),
+            billing: .audioSent,
+            reporter: usageReporter
+        )
         // The take is recorded too: batch scribe_v3 transcribes it if the
         // stream fails, or instead of the stream when the user chose it for
         // dictation (RecordingFallbackTranscription.swift).
@@ -331,8 +351,9 @@ final class ElevenLabsScribeTranscriptionProvider: BuddyTranscriptionProvider {
                     makeWebSocket: { websocketRequest in urlSession.webSocketTask(with: websocketRequest) },
                     keyterms: keyterms,
                     languageCode: languageCode,
-                    model: ElevenLabsScribeProtocol.chosenModel,
+                    model: chosenScribeModel,
                     commitsAtEveryPause: options.commitsTextWhileSpeaking,
+                    usageTally: streamUsageTally,
                     onTranscriptUpdate: streamCallbacks.onTranscriptUpdate,
                     onCommittedTextUpdate: streamCallbacks.onCommittedTextUpdate,
                     onFinalTranscriptReady: streamCallbacks.onFinalTranscriptReady,
@@ -343,6 +364,7 @@ final class ElevenLabsScribeTranscriptionProvider: BuddyTranscriptionProvider {
                 try await batchTranscriber.transcribe(pcm16AudioData: pcm16AudioData, keyterms: keyterms, languageCode: languageCode)
             },
             recordingWaitSeconds: OpenAITranscriptionTiming.finalTranscriptWaitSeconds(forAudioDurationSeconds:),
+            streamUsageTally: streamUsageTally,
             callbacks: TranscriptionStreamCallbacks(
                 onTranscriptUpdate: onTranscriptUpdate,
                 onCommittedTextUpdate: onCommittedTextUpdate,
@@ -377,6 +399,10 @@ final class ElevenLabsScribeTranscriptionSession: NSObject, LiveTranscriptionStr
     private let makeWebSocket: (URLRequest) -> any TranscriptionWebSocket
     private let scheduleStreamOpenDeadline: TranscriptionDeadlineScheduler
     private let scheduleFinalTranscriptDeadline: TranscriptionDeadlineScheduler
+    /// The take's usage tally, shared with the recording fallback (which
+    /// counts the take's audio and ends it). The session adds only the
+    /// commit silence, which never passes through the fallback.
+    private let usageTally: SpeechToTextSessionTally?
 
     /// Set on `stateQueue`, where `cancel()` reads it.
     private var webSocketTask: (any TranscriptionWebSocket)?
@@ -412,6 +438,7 @@ final class ElevenLabsScribeTranscriptionSession: NSObject, LiveTranscriptionStr
         commitsAtEveryPause: Bool,
         scheduleStreamOpenDeadline: @escaping TranscriptionDeadlineScheduler = TranscriptionDeadline.onTheMainQueue,
         scheduleFinalTranscriptDeadline: @escaping TranscriptionDeadlineScheduler = TranscriptionDeadline.onTheMainQueue,
+        usageTally: SpeechToTextSessionTally? = nil,
         onTranscriptUpdate: @escaping (String) -> Void,
         onCommittedTextUpdate: @escaping (String) -> Void,
         onFinalTranscriptReady: @escaping (_ transcriptText: String, _ isComplete: Bool) -> Void,
@@ -421,6 +448,7 @@ final class ElevenLabsScribeTranscriptionSession: NSObject, LiveTranscriptionStr
         self.makeWebSocket = makeWebSocket
         self.scheduleStreamOpenDeadline = scheduleStreamOpenDeadline
         self.scheduleFinalTranscriptDeadline = scheduleFinalTranscriptDeadline
+        self.usageTally = usageTally
         self.keyterms = keyterms
         self.languageCode = languageCode
         self.model = model
@@ -492,6 +520,7 @@ final class ElevenLabsScribeTranscriptionSession: NSObject, LiveTranscriptionStr
             let shouldCommit = self.commitScheduler.shouldCommit(afterChunkOfSeconds: chunkSeconds, isQuiet: isQuietChunk)
             if shouldCommit {
                 chunkAudioData = ElevenLabsScribeProtocol.finalCommitAudio(pendingPCM16AudioData: chunkAudioData)
+                self.usageTally?.countAudioSent(seconds: ElevenLabsScribeProtocol.commitSilenceSeconds)
                 self.stateQueue.async { self.unansweredCommitCount += 1 }
             }
             self.sendTextOnSendQueue(ElevenLabsScribeProtocol.audioChunkMessage(
@@ -529,6 +558,7 @@ final class ElevenLabsScribeTranscriptionSession: NSObject, LiveTranscriptionStr
                 pendingPCM16AudioData: self.pendingPCM16AudioData + resamplerTailAudioData
             )
             self.pendingPCM16AudioData = Data()
+            self.usageTally?.countAudioSent(seconds: ElevenLabsScribeProtocol.commitSilenceSeconds)
             self.stateQueue.async {
                 guard !self.hasDeliveredFinalTranscript else { return }
                 self.unansweredCommitCount += 1

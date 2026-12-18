@@ -284,6 +284,12 @@ enum DictationTranscriptCleaner {
     /// The pill's note when the words were typed as heard.
     static let typedAsHeardNote = "cleanup didn't work. typed as heard"
 
+    /// The cleanup model is at a spend limit, so it isn't asked: the words are
+    /// typed as heard, and the pill says which limit rather than that cleanup failed.
+    static func resultAtSpendLimit(rawTranscript: String, error spendLimitReachedError: SpendLimitReachedError) -> DictationCleanupResult {
+        DictationCleanupResult(textToInsert: rawTranscript, noteForThePill: spendLimitReachedError.dictationCleanupNote)
+    }
+
     /// Asks the model once, within the time limit; any failure types the
     /// words as heard, with a note.
     static func cleanUp(

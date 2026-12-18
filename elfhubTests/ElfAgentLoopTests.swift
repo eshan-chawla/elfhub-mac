@@ -4,8 +4,9 @@
 //
 //  The loop that lets a model use its tools within one turn: results fed
 //  back, stopping when it has answered, a round cap that forces an answer,
-//  guidance from every round kept, cancellation between tools, and a turn
-//  restarted on the fallback model that doesn't repeat its writes.
+//  guidance from every round kept, cancellation between tools, a turn
+//  restarted on the fallback model that doesn't repeat its writes, and
+//  tools that may change something counted before they run.
 //
 
 import Foundation
@@ -375,6 +376,58 @@ struct ElfAgentLoopTests {
         #expect(restartedResult.toolOutcomes.flatMap(\.fileChanges).isEmpty)
         // The change the first try made is still the turn's, for chat's Undo.
         #expect(turnEffectLedger.recordedFileChanges.map(\.path) == ["files/trip.md"])
+    }
+
+    @Test func aRoundThatOnlyReadLeavesARateLimitedTurnFreeToStartOverButAWriteDoesNot() async throws {
+        let nextSelection = selectForTest(
+            primary: fallbackTestGemini, entries: [fallbackEntry(fallbackTestClaude)], excluding: [fallbackTestGemini.id]
+        )
+        for (toolCall, changesSomething) in [
+            (ScriptedLanguageModelProvider.toolCall("read_file", ["path": "files/trip.md"]), false),
+            (ScriptedLanguageModelProvider.toolCall("write_file", ["path": "files/trip.md", "content": "lisbon"]), true),
+        ] {
+            let turnEffectLedger = ElfTurnEffectLedger()
+            let (toolContext, home) = try makeToolContext(turnEffectLedger: turnEffectLedger)
+            defer { try? FileManager.default.removeItem(at: home.directory) }
+            // The round's tool runs, then the round that would read its result meets a rate limit.
+            let provider = ScriptedLanguageModelProvider(scriptedResponses: [ScriptedLanguageModelProvider.toolCalls([toolCall])])
+            provider.errorToThrowOnRequestNumber = (2, httpError(429))
+            await #expect(throws: LanguageModelProviderError.self) {
+                _ = try await runLoop(provider: provider, toolContext: toolContext)
+            }
+            #expect(turnEffectLedger.didRunAToolThatChangesSomething == changesSomething, "\(toolCall.toolName)")
+            let turnRestart = CompanionTurnPipeline.restartAfterFailure(
+                httpError(429),
+                somethingStreamedInAttempt: true,
+                didActOnScreen: turnEffectLedger.didActOnScreen,
+                didRunKitCommand: turnEffectLedger.didRunKitCommand,
+                didRunAToolThatChangesSomething: turnEffectLedger.didRunAToolThatChangesSomething,
+                nextSelection: nextSelection
+            )
+            #expect((turnRestart == nil) == changesSomething, "\(toolCall.toolName)")
+        }
+    }
+
+    @Test func aToolCountsAsChangingFromTheMomentItStartsSoOneThatThrowsStillCounts() async throws {
+        let turnEffectLedger = ElfTurnEffectLedger()
+        let (toolContext, home) = try makeToolContext(turnEffectLedger: turnEffectLedger)
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall(ThrowingTestTool.toolName, [:])]),
+        ])
+        await #expect(throws: URLError.self) {
+            _ = try await ElfAgentLoop.run(
+                initialRequest: LanguageModelRequest(systemPrompt: "s", userText: "send it"),
+                languageModelProvider: provider,
+                toolRegistry: ElfToolRegistry(tools: [ThrowingTestTool()]),
+                toolContext: toolContext,
+                guidanceToolNames: [],
+                maximumRounds: 3,
+                onReplyTextDelta: { _ in },
+                onModelRoundEnded: { _ in }
+            )
+        }
+        #expect(turnEffectLedger.didRunAToolThatChangesSomething)
     }
 
     @Test func eachFileChangeIsReportedAsItHappens() async throws {
@@ -1178,6 +1231,19 @@ private struct ScreenshotReturningTestTool: ElfTool {
 
 /// A tool whose outcome ends the run (like finish_task or ask_user).
 @MainActor
+/// A tool that may have changed something before it threw (like a send that
+/// lost its connection partway).
+private struct ThrowingTestTool: ElfTool {
+    static let toolName = "send_and_throw"
+    let definition = LanguageModelToolDefinition(name: toolName, description: "sends, then throws", inputSchema: ["type": "object"])
+    let group = ElfToolGroup.worker
+    let resultFeedsBackToModel = true
+    func isAvailable(for role: ElfPromptRole, configuration: ElfConfiguration) -> Bool { true }
+    func run(argumentsJSON: String, context: ElfToolContext) async throws -> ElfToolOutcome {
+        throw URLError(.networkConnectionLost)
+    }
+}
+
 private struct RunEndingTestTool: ElfTool {
     let definition = LanguageModelToolDefinition(name: "end_run", description: "ends the run", inputSchema: ["type": "object"])
     let group = ElfToolGroup.worker

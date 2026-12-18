@@ -14,6 +14,10 @@
 //  the start (ElevenLabs batch for dictation). The recording is never
 //  written to disk and is let go when the take ends.
 //
+//  The stream's seconds are counted as its audio reaches it, and reported
+//  once when the take ends, only if it opened (`SpeechToTextSessionTally`);
+//  the recording's upload is counted by its uploader.
+//
 
 import AVFoundation
 import Foundation
@@ -142,7 +146,8 @@ final class RecordingFallbackTranscriptionSession: BuddyStreamingTranscriptionSe
     /// Returns at once, recording from the first buffer. The stream (unless
     /// `startsStream` is false) opens beside it, and the audio heard
     /// meanwhile goes to it in order once it's open. A stream that can't
-    /// open leaves the take to the recording.
+    /// open leaves the take to the recording. `streamUsageTally` counts the
+    /// audio that reaches the stream.
     static func start(
         serviceName: String,
         startsStream: Bool,
@@ -150,6 +155,7 @@ final class RecordingFallbackTranscriptionSession: BuddyStreamingTranscriptionSe
         transcribeRecording: @escaping RecordingTranscriber,
         recordingWaitSeconds: @escaping (_ audioDurationSeconds: TimeInterval) -> TimeInterval,
         maximumRecordingSeconds: Double = TakeRecording.defaultMaximumSeconds,
+        streamUsageTally: SpeechToTextSessionTally? = nil,
         callbacks: TranscriptionStreamCallbacks
     ) -> RecordingFallbackTranscriptionSession {
         let session = RecordingFallbackTranscriptionSession(
@@ -158,6 +164,7 @@ final class RecordingFallbackTranscriptionSession: BuddyStreamingTranscriptionSe
             transcribeRecording: transcribeRecording,
             recordingWaitSeconds: recordingWaitSeconds,
             maximumRecordingSeconds: maximumRecordingSeconds,
+            streamUsageTally: streamUsageTally,
             callbacks: callbacks
         )
         guard startsStream else { return session }
@@ -178,6 +185,9 @@ final class RecordingFallbackTranscriptionSession: BuddyStreamingTranscriptionSe
     private let transcribeRecording: RecordingTranscriber
     private let recordingWaitSeconds: (TimeInterval) -> TimeInterval
     private let callbacks: TranscriptionStreamCallbacks
+    /// The stream's billed seconds: told when it opens, given each buffer
+    /// that reaches it, and ended once with the take.
+    private let streamUsageTally: SpeechToTextSessionTally?
     private let audioPCM16Converter = BuddyPCM16AudioConverter(targetSampleRate: Double(TakeRecording.sampleRate))
     private let stateQueue = DispatchQueue(label: "com.elfhub.recording-fallback.state")
     /// The audio heard while the stream opens waits here for it (≤ 30 s).
@@ -203,6 +213,7 @@ final class RecordingFallbackTranscriptionSession: BuddyStreamingTranscriptionSe
         transcribeRecording: @escaping RecordingTranscriber,
         recordingWaitSeconds: @escaping (TimeInterval) -> TimeInterval,
         maximumRecordingSeconds: Double,
+        streamUsageTally: SpeechToTextSessionTally?,
         callbacks: TranscriptionStreamCallbacks
     ) {
         self.recording = TakeRecording(maximumSeconds: maximumRecordingSeconds)
@@ -210,6 +221,7 @@ final class RecordingFallbackTranscriptionSession: BuddyStreamingTranscriptionSe
         self.startsStream = startsStream
         self.transcribeRecording = transcribeRecording
         self.recordingWaitSeconds = recordingWaitSeconds
+        self.streamUsageTally = streamUsageTally
         self.callbacks = callbacks
     }
 
@@ -247,9 +259,19 @@ final class RecordingFallbackTranscriptionSession: BuddyStreamingTranscriptionSe
                 return
             }
             isStreamOpen = true
+            // From here the stream is billed for the audio it's sent.
+            streamUsageTally?.connectionOpened()
             // What was heard while it opened goes first, in order; new audio
-            // follows straight through.
-            audioWaitingForTheStream.attach(openedStreamSession)
+            // follows straight through. Each buffer is counted as it's
+            // handed over, so audio that waited and was let go never is.
+            if let streamUsageTally {
+                audioWaitingForTheStream.attach(AudioCountingStreamSession(
+                    countedStreamSession: openedStreamSession,
+                    streamUsageTally: streamUsageTally
+                ))
+            } else {
+                audioWaitingForTheStream.attach(openedStreamSession)
+            }
             if hasRequestedFinalTranscript {
                 openedStreamSession.requestFinalTranscript()
             }
@@ -313,7 +335,7 @@ final class RecordingFallbackTranscriptionSession: BuddyStreamingTranscriptionSe
 
     func cancel() {
         stateQueue.async {
-            self.hasFinished = true
+            self.markTheTakeFinished()
             self.streamSession?.cancel()
             self.streamSession = nil
             self.audioWaitingForTheStream.reset()
@@ -344,7 +366,7 @@ final class RecordingFallbackTranscriptionSession: BuddyStreamingTranscriptionSe
             let hasWords = !transcriptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             // A complete answer with words is the take's transcript.
             if isComplete && hasWords {
-                self.hasFinished = true
+                self.markTheTakeFinished()
                 self.callbacks.onFinalTranscriptReady(transcriptText)
                 return
             }
@@ -353,7 +375,7 @@ final class RecordingFallbackTranscriptionSession: BuddyStreamingTranscriptionSe
             // has; with no words, say the take was too long, whatever was
             // audible (the audible count stops at the cap).
             if self.recording.isTooLongToKeep {
-                self.hasFinished = true
+                self.markTheTakeFinished()
                 if hasWords {
                     self.callbacks.onFinalTranscriptReady(transcriptText)
                 } else {
@@ -373,7 +395,7 @@ final class RecordingFallbackTranscriptionSession: BuddyStreamingTranscriptionSe
                 self.startTranscribingRecording()
                 return
             }
-            self.hasFinished = true
+            self.markTheTakeFinished()
             self.callbacks.onFinalTranscriptReady(transcriptText)
         }
     }
@@ -382,7 +404,7 @@ final class RecordingFallbackTranscriptionSession: BuddyStreamingTranscriptionSe
         stateQueue.async {
             guard !self.hasFinished, !self.hasStreamFailed else { return }
             guard !self.recording.isTooLongToKeep else {
-                self.hasFinished = true
+                self.markTheTakeFinished()
                 self.callbacks.onError(TakeTooLongToKeepError())
                 return
             }
@@ -400,6 +422,13 @@ final class RecordingFallbackTranscriptionSession: BuddyStreamingTranscriptionSe
         }
     }
 
+    /// Call only on `stateQueue`. The take is over: the stream's seconds are
+    /// reported now (once, and only if it opened).
+    private func markTheTakeFinished() {
+        hasFinished = true
+        streamUsageTally?.sessionEnded()
+    }
+
     // MARK: Transcribing the recording
 
     /// Call only on `stateQueue`, once the take has ended.
@@ -409,7 +438,7 @@ final class RecordingFallbackTranscriptionSession: BuddyStreamingTranscriptionSe
             startTranscribingRecording()
             return
         }
-        hasFinished = true
+        markTheTakeFinished()
         if recording.isTooLongToKeep {
             // Said whether or not the stream failed too: in recording-only
             // mode there is no stream error, and "nothing was said" would
@@ -440,7 +469,7 @@ final class RecordingFallbackTranscriptionSession: BuddyStreamingTranscriptionSe
     private func recordingTranscribed(_ result: Result<String, Error>) {
         stateQueue.async {
             guard !self.hasFinished else { return }
-            self.hasFinished = true
+            self.markTheTakeFinished()
             self.recording = TakeRecording()
             // When the recording gives no words after an incomplete answer,
             // the words the stream did hear are better than losing the take.
@@ -464,5 +493,39 @@ final class RecordingFallbackTranscriptionSession: BuddyStreamingTranscriptionSe
                 }
             }
         }
+    }
+}
+
+/// The opened stream as the waiting audio is handed to it: each buffer is
+/// counted on its way in, so what's counted is exactly what reached the
+/// stream. Only `CaptureFirstAudioBuffer` holds it, and only hands it audio.
+private final class AudioCountingStreamSession: BuddyStreamingTranscriptionSession {
+    private let countedStreamSession: any BuddyStreamingTranscriptionSession
+    private let streamUsageTally: SpeechToTextSessionTally
+
+    init(countedStreamSession: any BuddyStreamingTranscriptionSession, streamUsageTally: SpeechToTextSessionTally) {
+        self.countedStreamSession = countedStreamSession
+        self.streamUsageTally = streamUsageTally
+    }
+
+    var finalTranscriptFallbackDelaySeconds: TimeInterval {
+        countedStreamSession.finalTranscriptFallbackDelaySeconds
+    }
+
+    func appendAudioBuffer(_ audioBuffer: AVAudioPCMBuffer) {
+        streamUsageTally.countAudioSent(audioBuffer)
+        countedStreamSession.appendAudioBuffer(audioBuffer)
+    }
+
+    func requestFinalTranscript() {
+        countedStreamSession.requestFinalTranscript()
+    }
+
+    func cancel() {
+        countedStreamSession.cancel()
+    }
+
+    func provideTextBeforeSpeech(_ textBeforeSpeech: String) {
+        countedStreamSession.provideTextBeforeSpeech(textBeforeSpeech)
     }
 }

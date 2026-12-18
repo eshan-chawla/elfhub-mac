@@ -82,7 +82,8 @@ struct OfficialKitsSection: View {
     var body: some View {
         SettingsSection(
             title: "Official kits",
-            caption: "Kits from elfhub's registry on GitHub (eshan-chawla/elfhub-kits), reviewed by elfhub's maintainer. They run without the check other kits get, and Elfs leave them as published.",
+            caption: "Reviewed by elfhub's maintainer; they run without the check other kits get.",
+            info: "Kits from elfhub's registry on GitHub (eshan-chawla/elfhub-kits), reviewed by elfhub's maintainer. They run without the check other kits get, and Elfs leave them as published.",
             trailingAccessory: AnyView(browseButton)
         ) {
             if let kitRegistryUpdater = companionManager.kitRegistryUpdater {
@@ -117,8 +118,11 @@ struct OfficialKitsSection: View {
                     .padding(.top, 8)
             }
 
-            sectionNote("To share one of your kits, choose Publish… in its menu above. elfhub saves it as a .kit and opens the registry's upload page on GitHub, where you propose it. It's listed here once elfhub's maintainer has reviewed it and added it to the registry.")
-                .padding(.top, 8)
+            sectionNote(
+                "To share one of your kits, choose Publish… in its menu above.",
+                info: "To share one of your kits, choose Publish… in its menu above. elfhub saves it as a .kit and opens the registry's upload page on GitHub, where you propose it. It's listed here once elfhub's maintainer has reviewed it and added it to the registry."
+            )
+            .padding(.top, 8)
         }
         .onChange(of: companionManager.kitLibraryRevision) { _, _ in refreshStatuses() }
     }
@@ -130,12 +134,13 @@ struct OfficialKitsSection: View {
             .pointerCursor(isEnabled: !isBrowsing && registryClient != nil)
     }
 
-    private func sectionNote(_ noteText: String) -> some View {
-        Text(noteText)
-            .font(DS.Typography.interface(size: 12))
-            .foregroundColor(DS.Colors.textSecondary)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.vertical, 4)
+    private func sectionNote(_ noteText: String, info: String? = nil) -> some View {
+        SettingsInfoLine(info: info) {
+            Text(noteText)
+                .font(DS.Typography.interface(size: 12))
+                .foregroundColor(DS.Colors.textSecondary)
+        }
+        .padding(.vertical, 4)
     }
 
     private func browse() {
@@ -196,7 +201,10 @@ private struct OfficialKitsAutomaticUpdateRow: View {
             SettingsToggleRow(
                 iconName: "arrow.triangle.2.circlepath",
                 title: "Keep official kits up to date",
-                detail: "On: once a day elfhub reads the registry on GitHub, adds the official kits you don't have and updates the ones you do. A command or file you changed or added stays as you have it; an update only adds new commands that aren't like one of yours. It doesn't add back a kit you deleted, or one named like a kit of your own. Off: only when you press a button here.",
+                detail: keepsOfficialKitsUpToDate
+                    ? "Once a day, adds and updates official kits from the registry on GitHub."
+                    : "Only when you press a button here.",
+                info: "On: once a day elfhub reads the registry on GitHub, adds the official kits you don't have and updates the ones you do. A command or file you changed or added stays as you have it; an update only adds new commands that aren't like one of yours. It doesn't add back a kit you deleted, or one named like a kit of your own. Off: only when you press a button here.",
                 isOn: $keepsOfficialKitsUpToDate
             )
             HStack(alignment: .firstTextBaseline, spacing: 12) {

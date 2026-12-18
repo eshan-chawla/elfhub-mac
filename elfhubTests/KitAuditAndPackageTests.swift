@@ -633,6 +633,18 @@ struct KitAuditTests {
         #expect(library.trust(forKitSlug: "notes") == .failedCheck(auditRecord))
     }
 
+    @Test func aKitCheckAtASpendLimitCouldNotCheck() async throws {
+        let (library, cleanUp) = Self.makeLibrary()
+        defer { cleanUp() }
+        try Self.addKit(script: "echo saved\n", to: library)
+        let auditor = KitAuditor(library: library, modelReviewer: {
+            KitModelReviewer(modelName: "gpt-5.4") { _ in throw sampleSpendLimitReachedError() }
+        })
+        let outcome = await auditor.check(kitSlug: "notes")
+        #expect(outcome == .couldNotCheck(reason: "OpenAI's monthly spend limit is reached."))
+        #expect(library.readAuditRecord(forKitSlug: "notes") == nil)
+    }
+
     @Test(.timeLimit(.minutes(1))) func withoutAClearVerdictNothingIsSaved() async throws {
         let (library, cleanUp) = Self.makeLibrary()
         defer { cleanUp() }

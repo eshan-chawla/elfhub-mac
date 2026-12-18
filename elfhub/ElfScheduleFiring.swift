@@ -5,7 +5,9 @@
 //  What a due schedule does. A reminder is delivered with no model call: a
 //  macOS notification and a spoken line. A scheduled task is queued with the
 //  task scheduler, as a background task of its Elf, and starts only while the
-//  schedule still matches (ElfScheduleRunner.scheduledTaskMayStart).
+//  schedule still matches (ElfScheduleRunner.scheduledTaskMayStart). At a
+//  spend limit a task, or a watch that would call the model, is skipped with
+//  the reason on its run record; a reminder never calls a model and fires.
 //
 
 import Foundation
@@ -75,9 +77,13 @@ final class LiveElfScheduleFiring: ElfScheduleFiring {
     private let locale: Locale
     private let watchReader: ElfScheduleWatchReader?
     private let now: () -> Date
+    private let spendLimitStopReason: (String) -> String?
 
     /// `conversationStillExists` lets a reminder's notification open the chat
     /// it was made in; without it a click opens the Elf's page.
+    /// `spendLimitStopReason` gets the schedule's Elf identifier and says why
+    /// that Elf's background work is stopped by a spend limit now (the
+    /// error's short reason), or nil when it may run.
     init(
         elfManager: ElfManager,
         elfTaskScheduler: ElfTaskScheduler,
@@ -86,7 +92,8 @@ final class LiveElfScheduleFiring: ElfScheduleFiring {
         conversationStillExists: @escaping (UUID) -> Bool = { _ in false },
         locale: Locale = .autoupdatingCurrent,
         watchReader: ElfScheduleWatchReader? = nil,
-        now: @escaping () -> Date = Date.init
+        now: @escaping () -> Date = Date.init,
+        spendLimitStopReason: @escaping (String) -> String? = { _ in nil }
     ) {
         self.elfManager = elfManager
         self.elfTaskScheduler = elfTaskScheduler
@@ -96,6 +103,7 @@ final class LiveElfScheduleFiring: ElfScheduleFiring {
         self.locale = locale
         self.watchReader = watchReader
         self.now = now
+        self.spendLimitStopReason = spendLimitStopReason
     }
 
     func fire(_ schedule: ElfSchedule, dueAt: Date?, secondsLate: TimeInterval?) async -> ElfScheduleFiringResult {
@@ -124,6 +132,10 @@ final class LiveElfScheduleFiring: ElfScheduleFiring {
         case .watch(let watch):
             return await fireWatch(schedule, watch: watch)
         case .task:
+            // Skipped, not queued to pause at once: the reason goes on the run's record.
+            if let spendLimitStopReason = spendLimitStopReason(schedule.elfIdentifier) {
+                return .couldNotStart(reason: spendLimitStopReason)
+            }
             do {
                 let queuedTask = try elfTaskScheduler.enqueue(
                     elfIdentifier: schedule.elfIdentifier,
@@ -178,6 +190,12 @@ final class LiveElfScheduleFiring: ElfScheduleFiring {
                 ))
             }
             return .checkedNoChange
+        }
+        // The model would be called now. At a spend limit the run is skipped and
+        // nothing is kept as seen, so the next check after the limit is raised
+        // still runs on this change.
+        if let spendLimitStopReason = spendLimitStopReason(schedule.elfIdentifier) {
+            return .couldNotStart(reason: spendLimitStopReason)
         }
 
         let runNote = ElfScheduleWatchNote.text(

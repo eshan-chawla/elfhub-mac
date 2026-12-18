@@ -2,7 +2,7 @@
 //  ServiceAccountTests.swift
 //  elfhubTests
 //
-//  Settings › Accounts: a key is saved once per service and every layer
+//  Settings › Providers & keys: a key is saved once per service and every layer
 //  that service powers uses it; keys older builds saved in several places
 //  become one account; removing an account removes the key everywhere.
 //  Every store here keeps keys in memory, so the user's Keychain is never
@@ -186,6 +186,36 @@ struct ServiceAccountTests {
                 "a custom endpoint on a known service uses that service's key")
     }
 
+    @Test func aServerOnTheUsersNetworkNeedsNoKeyButUsesOneSavedForItsHost() throws {
+        func openAICompatibleModel(at baseURL: String) -> ProviderConfiguration {
+            ProviderConfiguration(kind: .openAICompatible, displayName: "Server", baseURL: baseURL, model: "m", supportsVision: false)
+        }
+        for privateNetworkAddress in ["http://10.0.0.5:8000/v1", "http://172.16.4.2/v1", "http://172.31.0.9/v1", "http://192.168.1.20:1234/v1"] {
+            let configuration = openAICompatibleModel(at: privateNetworkAddress)
+            #expect(!configuration.requiresAPIKey && configuration.acceptsAPIKey, "\(privateNetworkAddress)")
+        }
+        for publicAddress in ["https://172.32.0.1/v1", "https://gw.example.com/v1"] {
+            let configuration = openAICompatibleModel(at: publicAddress)
+            #expect(configuration.requiresAPIKey && configuration.acceptsAPIKey, "\(publicAddress)")
+        }
+        for onThisMacAddress in ["http://localhost:1234/v1", "http://127.0.0.1:8080", "http://[::1]:8080/v1", "http://studio.local:1234/v1"] {
+            let configuration = openAICompatibleModel(at: onThisMacAddress)
+            #expect(!configuration.requiresAPIKey && !configuration.acceptsAPIKey, "\(onThisMacAddress)")
+            #expect(ServiceAccountKind.forLanguageModel(configuration) == nil)
+        }
+        var claudeFormatOnTheNetwork = openAICompatibleModel(at: "http://192.168.1.20:4000")
+        claudeFormatOnTheNetwork.kind = .anthropic
+        #expect(claudeFormatOnTheNetwork.requiresAPIKey, "Claude's format always needs a key")
+
+        let lanModel = openAICompatibleModel(at: "http://192.168.1.20:1234/v1")
+        #expect(ServiceAccountKind.forLanguageModel(lanModel) == ServiceAccountKind(provider: .customEndpoint, customHost: "192.168.1.20"))
+        let (store, _) = makeIsolatedStore()
+        #expect(store.key(forLanguageModel: lanModel) == nil)
+        try store.addAccount(kind: ServiceAccountKind(provider: .customEndpoint, customHost: "192.168.1.20"), key: "lan-server-key")
+        #expect(store.key(forLanguageModel: lanModel) == "lan-server-key", "a key saved for its host is sent")
+        #expect(ProviderConfigurationStore().isReady(lanModel), "ready without a key: onboarding isn't blocked")
+    }
+
     @Test func eachServiceSaysWhatItsKeyPowers() {
         #expect(ServiceAccountProvider.openAI.capabilities == [.languageModel, .speechToText, .textToSpeech])
         #expect(ServiceAccountProvider.elevenLabs.capabilities == [.speechToText, .textToSpeech])
@@ -244,7 +274,7 @@ struct ServiceAccountTests {
 
         providerConfigurationStore.delete(id: mistralModel.id)
         let mistralAccount = ServiceAccountStore.shared.accounts.first { ServiceAccountStore.shared.key(for: $0) == keyForThisTest }
-        #expect(mistralAccount != nil, "the key stays in Accounts for other models")
+        #expect(mistralAccount != nil, "the key stays in Providers & keys for other models")
         if let mistralAccount {
             try ServiceAccountStore.shared.removeAccount(withIdentifier: mistralAccount.id)
         }

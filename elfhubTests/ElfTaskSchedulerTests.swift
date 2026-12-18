@@ -192,6 +192,79 @@ struct ElfTaskSchedulerTests {
         #expect(resumedUserText?.contains("May") == true)
     }
 
+    // MARK: Spend limits
+
+    @Test func aTaskAtASpendLimitPausesWithAQuestionInsteadOfFailing() async throws {
+        let (scheduler, provider, _, cleanUp) = try makeScheduler(scriptedResponses: [ScriptedLanguageModelProvider.reply("unused")])
+        defer { cleanUp() }
+        provider.errorToThrowOnRequestNumber = (requestNumber: 1, error: sampleSpendLimitReachedError())
+        var failuresReported: [Error] = []
+        scheduler.onTaskRunFailedWithError = { failuresReported.append($0) }
+        let elfTask = try scheduler.enqueue(elfIdentifier: "juniper", instruction: "find flights")
+        await scheduler.waitUntilIdle()
+        let pausedTask = try #require(scheduler.tasks.first { $0.id == elfTask.id })
+        #expect(pausedTask.status == .needsInput)
+        #expect(pausedTask.pendingQuestion == "OpenAI's monthly spend limit is reached, so i've paused. raise it in Settings › Usage & limits, then tell me to go on.")
+        #expect(pausedTask.failureReason == nil)
+        #expect(!pausedTask.isWaitingForTheScreen)
+        #expect(failuresReported.isEmpty)
+        let runEndReasons = scheduler.journalEntries(forTask: pausedTask).compactMap { journalEntry -> ElfTaskRunEndReason? in
+            if case let .runEnded(reason) = journalEntry.event { return reason }
+            return nil
+        }
+        #expect(runEndReasons == [.askedAQuestion])
+    }
+
+    @Test func aTaskPausedAtASpendLimitGoesOnWhenTheUserAnswers() async throws {
+        let (scheduler, provider, _, cleanUp) = try makeScheduler(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([finishCall("Found three flights.")]),
+        ])
+        defer { cleanUp() }
+        provider.errorToThrowOnRequestNumber = (requestNumber: 1, error: sampleSpendLimitReachedError())
+        let elfTask = try scheduler.enqueue(elfIdentifier: "juniper", instruction: "find flights")
+        await scheduler.waitUntilIdle()
+        #expect(scheduler.tasks.first { $0.id == elfTask.id }?.status == .needsInput)
+        // The user raised the limit and said to go on.
+        try scheduler.answer(taskIdentifier: elfTask.id, answer: "go on")
+        await scheduler.waitUntilIdle()
+        let finishedTask = try #require(scheduler.tasks.first { $0.id == elfTask.id })
+        #expect(finishedTask.status == .done)
+        #expect(finishedTask.result?.summary == "Found three flights.")
+        #expect(provider.receivedRequests.count == 2)
+    }
+
+    @Test func anUnreadableMonthAsksTheUserToChooseInUsageAndLimits() {
+        let unknownMonthError = SpendLimitReachedError(stopReason: .monthSpendUnknown(scope: .provider(.service(.openAI))))
+        #expect(ElfTaskScheduler.questionAtSpendLimit(unknownMonthError)
+            == "this month's usage couldn't all be read, so i've paused. open Usage & limits in Settings to choose, then tell me to go on.")
+    }
+
+    @Test func aKitRepairTheUserAskedForPausesAtASpendLimit() async throws {
+        let (scheduler, provider, _, cleanUp) = try makeScheduler(scriptedResponses: [ScriptedLanguageModelProvider.reply("unused")])
+        defer { cleanUp() }
+        provider.errorToThrowOnRequestNumber = (requestNumber: 1, error: sampleSpendLimitReachedError())
+        // As CompanionManager.startKitRepair queues a fix_command repair, whatever the limit.
+        let repairTask = try scheduler.enqueue(
+            elfIdentifier: "juniper",
+            instruction: "Repair the kit command trello/list-cards.",
+            kitRepairCommand: "trello/list-cards",
+            title: "fix the Trello kit's “list cards”"
+        )
+        await scheduler.waitUntilIdle()
+        let pausedRepair = try #require(scheduler.task(withIdentifier: repairTask.id))
+        #expect(pausedRepair.status == .needsInput)
+        #expect(pausedRepair.pendingQuestion == ElfTaskScheduler.questionAtSpendLimit(sampleSpendLimitReachedError()))
+        #expect(scheduler.isKitRepairUnderway(try #require(KitCommandReference("trello/list-cards"))))
+    }
+
+    @Test func aScreenAgentStoppedAtASpendLimitAsksInWholeSentences() {
+        // The screen agent's spend-limit ending carries the short reason, which has no full stop of its own.
+        #expect(ElfTaskScheduler.questionAfterScreenWorkStopped(screenAgentEnding: .usersStep(reason: "OpenAI's monthly spend limit is reached"))
+            == "OpenAI's monthly spend limit is reached. should i carry on another way, or leave it there?")
+        #expect(ElfTaskScheduler.questionAfterScreenWorkStopped(screenAgentEnding: .usersStep(reason: "the screen locked."))
+            == "the screen locked. should i carry on another way, or leave it there?")
+    }
+
     @Test func budgetsStopATaskAsFailedWithItsNotes() async throws {
         var expensiveResponse = ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("report_progress", ["note": "checked TAP"])])
         expensiveResponse.usage = LanguageModelUsage(outputTokens: 600)
@@ -389,7 +462,7 @@ struct ElfTaskSchedulerTests {
 
     @Test func aModelTheUserPricedItselfCountsToo() async throws {
         let unknownConfiguration = ProviderConfiguration(kind: .openAICompatible, displayName: "Mystery", baseURL: "https://example.com/v1", model: "mystery-1", supportsVision: false, presetIdentifier: nil)
-        let modelKey = LanguageModelUsageLedger.modelKey(kind: .openAICompatible, presetIdentifier: nil, model: "mystery-1")
+        let modelKey = LanguageModelUsageLedger.modelKey(for: unknownConfiguration)
         let userPrices = LanguageModelTokenPrices(input: 1.0, output: 2.0)
         let (finishedTask, _) = try await runTask(
             on: unknownConfiguration,

@@ -22,6 +22,9 @@ import Foundation
 /// in words the Elf passes on to the user.
 struct ScreenWorkUnavailable: Error, Equatable {
     var reasonForElf: String
+    /// Set when the screen agent's model is at a spend limit, so a background task can pause on it instead of the
+    /// worker trying again until it fails.
+    var spendLimitReachedError: SpendLimitReachedError? = nil
 }
 
 /// What one user request shares across its sub-tasks. Made with the turn
@@ -44,6 +47,47 @@ final class ScreenWorkForTurn {
     static let marksAreOffNote = "on-screen marks are off while acting: don't point or annotate; describe what the report says instead."
     /// The same for an Elf that can look at the screen itself.
     static let noFreshScreenshotLookFirstNote = "no new screenshot came with this report; call look_at_screen before pointing."
+
+    /// A hand-over refused before its first screenshot because the screen
+    /// agent's model is at a spend limit, so nothing is captured and no run
+    /// on the screen begins; nil when the check let it through. Both prepare
+    /// closures (the turn's and a background task's) ask this first. The
+    /// reason tells the Elf not to try again this turn and to tell the user,
+    /// since every hand-over would meet the same limit.
+    static func unavailableAtSpendLimit(
+        screenAgentConfiguration: ProviderConfiguration,
+        spendLimitCheck: (ProviderConfiguration) -> SpendLimitCheck
+    ) -> ScreenWorkUnavailable? {
+        guard case .stopped(let spendLimitReachedError) = spendLimitCheck(screenAgentConfiguration) else { return nil }
+        return ScreenWorkUnavailable(
+            reasonForElf: ScreenAgentReport.reasonAsSentence(spendLimitReachedError.shortReason) + " don't hand over again this turn; tell the user.",
+            spendLimitReachedError: spendLimitReachedError
+        )
+    }
+
+    /// The model the next sub-task is prepared on after a sub-task's model
+    /// failed — the failed sub-task run once more when it hadn't touched the
+    /// screen, else the Elf's next hand-over: `nextSelection` (the screen
+    /// agent's pick through the fallback list with the failed model left
+    /// out) when its quiet spend-limit check allowed it, it can act on the
+    /// screen, and it isn't cooling down after failing a moment ago itself —
+    /// so after the ChatGPT plan's limit or sign-in problem, which cools
+    /// every plan model, no other plan model is asked. Nil when none
+    /// qualifies: the failure is reported, nothing runs again, and the next
+    /// hand-over picks afresh (a stop at a spend limit is told then).
+    static func selectionForNextSubtaskAfterModelFailure(
+        _ nextSelection: LanguageModelSelection?,
+        activeCooldown: (ProviderConfiguration) -> LanguageModelCooldown?
+    ) -> LanguageModelSelection? {
+        guard let nextSelection,
+              let nextConfiguration = nextSelection.answering,
+              nextSelection.answeringSpendLimitCheck == .allowed,
+              ScreenAgentSettings.canActOnScreen(nextConfiguration),
+              activeCooldown(nextConfiguration) == nil else {
+            return nil
+        }
+        return nextSelection
+    }
 
     /// A hand-over refused because the screen can't be worked on right now.
     static func screenUnavailableReason(_ screenUnavailability: ComputerUseScreenUnavailability) -> String {
@@ -103,6 +147,12 @@ final class ScreenWorkForTurn {
     /// pointing.
     var showsMarksWhileActing = true
     private(set) var isClosedForThisTurn = false
+    /// Set by a background task: a hand-over refused at a spend limit ends the worker's run, so the task pauses with
+    /// the limit's question rather than failing when the worker tries again. A foreground turn leaves it off: its Elf
+    /// tells the user in its next round.
+    var endsTheElfsRunAtSpendLimit = false
+    /// The limit that refused a hand-over, for the task to ask about; nil while none has.
+    private(set) var spendLimitThatRefusedAHandover: SpendLimitReachedError?
     private(set) var performedStepDescriptions: [String] = []
     private(set) var stepLeftWaitingForApproval: String?
     /// The step a stop landed on while it was being done (it may have
@@ -164,7 +214,7 @@ final class ScreenWorkForTurn {
     private let recordsRunTraces: () -> Bool
     private let currentScreenUnavailability: () -> ComputerUseScreenUnavailability?
     private let endsTheElfsRunWhenTheMacSleeps: Bool
-    private let switchToFallbackAfterChatGPTPlanFailure: @MainActor (ChatGPTPlanUsageError) -> Bool
+    private let switchToFallbackAfterModelFailure: @MainActor (LanguageModelFallbackReason) -> Bool
 
     init(
         totalStepsForRequest: Int,
@@ -198,13 +248,15 @@ final class ScreenWorkForTurn {
         /// A foreground turn ends at once when the Mac goes to sleep; a
         /// background task asks its question after the report as before.
         endsTheElfsRunWhenTheMacSleeps: Bool = false,
-        /// Told when the ChatGPT plan failed inside a sub-task: pauses the
-        /// plan when that failure calls for it, and says whether the next
-        /// `prepareScreenAgent` will hand out another model (the fallback).
-        /// False where nothing can move (a background task).
-        switchToFallbackAfterChatGPTPlanFailure: @escaping @MainActor (ChatGPTPlanUsageError) -> Bool = { _ in false }
+        /// Told when the screen agent's model failed inside a sub-task for a
+        /// reason another model could answer through
+        /// (`ScreenAgentRunResult.fallbackReasonOfModelFailure`), whether or
+        /// not the run had touched the screen: says whether the next
+        /// `prepareScreenAgent` will hand out another model (the next on the
+        /// fallback list). False where nothing moves (a background task).
+        switchToFallbackAfterModelFailure: @escaping @MainActor (LanguageModelFallbackReason) -> Bool = { _ in false }
     ) {
-        self.switchToFallbackAfterChatGPTPlanFailure = switchToFallbackAfterChatGPTPlanFailure
+        self.switchToFallbackAfterModelFailure = switchToFallbackAfterModelFailure
         self.runTraceStore = runTraceStore
         self.recordsRunTraces = recordsRunTraces
         self.currentScreenUnavailability = currentScreenUnavailability
@@ -249,7 +301,14 @@ final class ScreenWorkForTurn {
         case let .success(preparedSetup):
             screenAgentSetup = preparedSetup
         case let .failure(screenWorkUnavailable):
-            return .failure(screenWorkUnavailable.reasonForElf)
+            guard let spendLimitReachedError = screenWorkUnavailable.spendLimitReachedError else {
+                return .failure(screenWorkUnavailable.reasonForElf)
+            }
+            // Every later hand-over would meet the same limit.
+            spendLimitThatRefusedAHandover = spendLimitReachedError
+            var spendLimitRefusal = ElfToolOutcome.failure(screenWorkUnavailable.reasonForElf)
+            spendLimitRefusal.endsTheRun = endsTheElfsRunAtSpendLimit
+            return spendLimitRefusal
         }
 
         // The first screenshot took a moment: a screen that locked meanwhile
@@ -262,15 +321,18 @@ final class ScreenWorkForTurn {
         let budgetAtHandoverStart = RequestBudgetReading(requestBudget)
         var runResult = try await runSubtaskUnderItsOwnRecord(subtask, screenAgentSetup: screenAgentSetup, toolContext: toolContext)
 
-        // The ChatGPT plan failing (its usage limit, its sign-in) is the
-        // plan's problem, not the sub-task's: the plan is paused for later
-        // hand-overs as a turn would pause it, and a sub-task that hasn't
-        // touched the screen yet runs once more on the fallback model, under
-        // its own record, in a fresh conversation from a fresh first
-        // capture. The failed run's conversation is finished and stays as it
-        // was. A second failure is reported, never run again.
-        if let chatGPTPlanFailure = runResult.chatGPTPlanFailure {
-            let nextSetupUsesAnotherModel = switchToFallbackAfterChatGPTPlanFailure(chatGPTPlanFailure)
+        // The model failing (a 429, an outage, the ChatGPT plan's limit or
+        // sign-in, a refused key) is the model's problem, not the
+        // sub-task's: the switch is told so the next sub-task starts on
+        // another model (its provider recorded the failure, so it cools
+        // down), and a sub-task that hasn't touched the screen yet runs once
+        // more on that model, under its own record, in a fresh conversation
+        // from a fresh first capture. One that did is never moved mid-run:
+        // another model would start its steps over. The failed run's
+        // conversation is finished and stays as it was. A second failure is
+        // reported, never run again.
+        if let fallbackReasonOfModelFailure = runResult.fallbackReasonOfModelFailure {
+            let nextSetupUsesAnotherModel = switchToFallbackAfterModelFailure(fallbackReasonOfModelFailure)
             let failedRunLeftTheScreenAlone = runResult.report.performedStepDescriptions.isEmpty && !runResult.didTryToAct
             if nextSetupUsesAnotherModel, failedRunLeftTheScreenAlone,
                let fallbackSetup = try await screenAgentSetupForRunningTheSubtaskAgain() {
@@ -434,9 +496,9 @@ final class ScreenWorkForTurn {
         return runResult
     }
 
-    /// The setup for running a sub-task again after the ChatGPT plan
-    /// failed (the fallback model and a fresh first capture), or nil when
-    /// it can't start: the request's time is up, the screen is locked,
+    /// The setup for running a sub-task again after its model failed (the
+    /// next model on the fallback list and a fresh first capture), or nil
+    /// when it can't start: the request's time is up, the screen is locked,
     /// asleep or another user's (it is never captured then), or the setup
     /// failed. Throws only on cancellation, before anything is captured.
     private func screenAgentSetupForRunningTheSubtaskAgain() async throws -> ScreenAgentSetup? {

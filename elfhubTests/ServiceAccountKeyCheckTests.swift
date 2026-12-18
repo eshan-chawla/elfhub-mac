@@ -2,7 +2,7 @@
 //  ServiceAccountKeyCheckTests.swift
 //  elfhubTests
 //
-//  Settings › Accounts › Check key: what each service's answer is called.
+//  Settings › Providers & keys › Check key: what each service's answer is called.
 //  Every answer here is stubbed from the service's documented response; no
 //  request leaves the test host.
 //

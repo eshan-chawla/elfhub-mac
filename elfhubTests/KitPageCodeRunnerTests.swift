@@ -1000,7 +1000,7 @@ struct KitPageCodeRunnerTests {
         var underwayReferences: Set<KitCommandReference> = []
         let repairQueue = KitRepairQueue(
             library: library,
-            startRepair: { startedRepairs.append($0) },
+            startRepair: { startedRepairs.append($0); return true },
             isRepairUnderway: { underwayReferences.contains($0) }
         )
         let repairRequest = KitRepairRequest(commandReference: Self.reference, problem: "only 9 of 32", elfIdentifier: "main", conversationIdentifier: nil)

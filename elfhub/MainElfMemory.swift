@@ -295,6 +295,9 @@ nonisolated enum MainElfMemoryPlanner {
 final class MainElfMemoryKeeper: ObservableObject {
     @Published private(set) var memoryState: MainElfMemoryState
     @Published private(set) var isUpdating = false
+    /// Why the user's last "Update memory now" stopped before the model was asked (a spend limit), shown on the
+    /// memory card until the next press; nil otherwise. Automatic folds held back by a limit stay silent.
+    @Published private(set) var updateNowStopReason: String?
 
     private let elfManager: ElfManager
     private let chatConversationStore: ChatConversationStore
@@ -390,16 +393,18 @@ final class MainElfMemoryKeeper: ObservableObject {
     @discardableResult
     func updateNow() async -> Bool {
         guard reasonNotToRun == nil else { return false }
+        updateNowStopReason = nil
         let conversationsToFold = MainElfMemoryPlanner.conversationsToFold(
             conversations: chatConversationStore.conversations,
             foldedDateByConversationIdentifier: memoryState.foldedDateByConversationIdentifier,
             now: now(),
             requiresQuietPeriod: false
         )
-        return await fold(Array(conversationsToFold.prefix(10)))
+        return await fold(Array(conversationsToFold.prefix(10)), isAskedByUser: true)
     }
 
-    private func fold(_ conversations: [ChatConversation]) async -> Bool {
+    /// `isAskedByUser`: the user pressed "Update memory now", so a stop they can do something about is shown to them.
+    private func fold(_ conversations: [ChatConversation], isAskedByUser: Bool = false) async -> Bool {
         guard !conversations.isEmpty, let languageModelProvider = languageModelProvider() else { return false }
         isUpdating = true
         defer { isUpdating = false }
@@ -477,6 +482,14 @@ final class MainElfMemoryKeeper: ObservableObject {
                 memoryState.consecutiveFailureCount = 0
             } catch is CancellationError {
                 // Stopped, not failed: nothing is counted against the chat or the service, and the batch ends.
+                return didChangeMemory
+            } catch let spendLimitReachedError as SpendLimitReachedError {
+                // The model is at a spend limit and nothing was sent: memory waits quietly, with no failure counted
+                // against the chat or the service and no backoff, so it goes on as soon as the limit allows. Only
+                // the user's own press is told why.
+                if isAskedByUser {
+                    updateNowStopReason = spendLimitReachedError.shortReason
+                }
                 return didChangeMemory
             } catch {
                 companionLogger.error("Memory update failed: \(error.localizedDescription, privacy: .public)")

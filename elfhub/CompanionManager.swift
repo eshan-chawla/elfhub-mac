@@ -100,7 +100,7 @@ final class CompanionManager: ObservableObject {
     /// Models UI can read/edit it.
     let providerConfigurationStore = ProviderConfigurationStore()
     private var providerConfigurationStoreCancellable: AnyCancellable?
-    /// Rebuilds speech recognition when a saved key changes (Settings › Accounts).
+    /// Rebuilds speech recognition when a saved key changes (Settings › Providers & keys).
     private var serviceAccountStoreCancellable: AnyCancellable?
 
     /// Text chats, saved only on this Mac.
@@ -167,20 +167,37 @@ final class CompanionManager: ObservableObject {
     /// found them wanting is answered (KitRepair).
     lazy var kitRepairQueue = KitRepairQueue(
         library: kitLibrary,
-        startRepair: { [weak self] repairRequest in self?.startKitRepair(repairRequest) },
+        startRepair: { [weak self] repairRequest in self?.startKitRepair(repairRequest) ?? false },
         isRepairUnderway: { [weak self] commandReference in self?.elfTaskScheduler.isKitRepairUnderway(commandReference) ?? false }
     )
 
+    /// The Elf a repair runs as: the one that ran the command, or the main Elf when it's gone.
+    private func repairingElfIdentifier(for repairRequest: KitRepairRequest) -> String {
+        elfManager.elf(withIdentifier: repairRequest.elfIdentifier) != nil ? repairRequest.elfIdentifier : ElfManager.mainElfIdentifier
+    }
+
+    /// An automatic repair whose background model is at a spend limit isn't asked for, so nothing promises it and
+    /// the gate's reached notice is the only word; one the user asked for always goes ahead (it pauses at the limit).
+    private func isKitRepairHeldBackAtSpendLimit(_ repairRequest: KitRepairRequest) -> Bool {
+        KitRepairQueue.isHeldBackAtSpendLimit(wasAskedByUser: repairRequest.wasAskedByUser) {
+            guard let repairingElf = elfManager.elf(withIdentifier: repairingElfIdentifier(for: repairRequest)) else { return nil }
+            return spendLimitCheckForBackgroundWork(of: repairingElf)
+        }
+    }
+
     /// A repair as a background task for the Elf that ran the command,
     /// reporting into the chat it came from. Never in the unit-test host.
-    private func startKitRepair(_ repairRequest: KitRepairRequest) {
+    /// Returns whether it was queued: an automatic repair held back at a
+    /// spend limit isn't, so it isn't this code's one automatic repair and a
+    /// later failure asks again. One the user asked for (fix_command) is
+    /// queued whatever the limit: its task pauses with the spend-limit
+    /// question, so the repair the Elf promised is never dropped.
+    private func startKitRepair(_ repairRequest: KitRepairRequest) -> Bool {
         guard !CompanionManager.isRunningUnitTests,
-              let (kit, command) = kitLibrary.command(repairRequest.commandReference) else { return }
-        let repairingElfIdentifier = elfManager.elf(withIdentifier: repairRequest.elfIdentifier) != nil
-            ? repairRequest.elfIdentifier
-            : ElfManager.mainElfIdentifier
-        _ = try? elfTaskScheduler.enqueue(
-            elfIdentifier: repairingElfIdentifier,
+              let (kit, command) = kitLibrary.command(repairRequest.commandReference),
+              !isKitRepairHeldBackAtSpendLimit(repairRequest) else { return false }
+        let repairTask = try? elfTaskScheduler.enqueue(
+            elfIdentifier: repairingElfIdentifier(for: repairRequest),
             instruction: KitRepairInstruction.text(
                 for: repairRequest,
                 command: command,
@@ -191,6 +208,7 @@ final class CompanionManager: ObservableObject {
             kitRepairCommand: repairRequest.commandReference.description,
             title: KitRepairInstruction.title(command: command, kit: kit)
         )
+        return repairTask != nil
     }
 
     /// The kits and the `kit` tool for a turn or a background run: every
@@ -218,7 +236,11 @@ final class CompanionManager: ObservableObject {
                     hasAccessibilityPermission: { [weak self] in self?.hasAccessibilityPermission ?? false },
                     screenWork: screenWork,
                     reportKitActivity: reportKitActivity,
-                    requestRepair: { [weak self] repairRequest in self?.kitRepairQueue.request(repairRequest) ?? false }
+                    requestRepair: { [weak self] repairRequest in
+                        // Held back at a spend limit (automatic only): false, so no activity line or sentence promises it.
+                        guard let self, !self.isKitRepairHeldBackAtSpendLimit(repairRequest) else { return false }
+                        return self.kitRepairQueue.request(repairRequest)
+                    }
                 )
             }
         )
@@ -424,7 +446,12 @@ final class CompanionManager: ObservableObject {
             // The same fetcher as fetch_page, so a watch gets its redirect and private-address checks.
             watchReader: ElfScheduleWatchReader(
                 pageFetcher: webPageFetcher, isNetworkPathSatisfied: { [networkPathStatus] in networkPathStatus.isSatisfied }
-            )
+            ),
+            // The model the run would work with, checked when it would be queued.
+            spendLimitStopReason: { [weak self] elfIdentifier in
+                guard let self, let scheduleElf = self.elfManager.elf(withIdentifier: elfIdentifier) else { return nil }
+                return self.spendLimitStopForBackgroundWork(of: scheduleElf)?.shortReason
+            }
         ),
         notificationPoster: notificationPoster,
         waitForNetwork: { await ElfScheduleRunner.waitForSatisfiedNetworkPath() }
@@ -452,15 +479,9 @@ final class CompanionManager: ObservableObject {
     }
 
     /// Whether an elf can work in the background: it (or the main elf) has
-    /// a model that can use tools.
+    /// a model that can use tools, on its own or through the fallback list.
     func canWorkInBackground(_ workingElf: Elf) -> Bool {
-        let elfPreferredConfigurationIdentifier = workingElf.id == ElfManager.mainElfIdentifier
-            ? nil
-            : workingElf.home.readLocalSettings().languageModelConfigurationIdentifier
-        return ElfTaskScheduler.workerConfiguration(
-            elfPreferredConfiguration: providerConfigurationStore.configurationForNextTurn(preferredConfigurationIdentifier: elfPreferredConfigurationIdentifier),
-            mainConfiguration: providerConfigurationStore.configurationForNextTurn()
-        ) != nil
+        workerConfigurationForBackgroundWork(of: workingElf) != nil
     }
 
     /// The model an elf works with in the background: its own (when it has
@@ -470,14 +491,43 @@ final class CompanionManager: ObservableObject {
         return try? providerConfigurationStore.makeProvider(for: workerConfiguration)
     }
 
-    private func workerConfigurationForBackgroundWork(of workingElf: Elf) -> ProviderConfiguration? {
+    /// How an elf's background work picks its model when it starts: through the fallback list from the elf's own
+    /// model (the main one's for the main elf), taking only fallbacks that use tools, when the model that answers
+    /// uses tools; else the same from the main model; else none (`ElfTaskScheduler.workerConfiguration`'s rule).
+    /// Background work never moves to another model mid-run: the next run picks again.
+    private func workerSelectionForBackgroundWork(of workingElf: Elf) -> LanguageModelSelection? {
         let elfPreferredConfigurationIdentifier = workingElf.id == ElfManager.mainElfIdentifier
             ? nil
             : workingElf.home.readLocalSettings().languageModelConfigurationIdentifier
-        return ElfTaskScheduler.workerConfiguration(
-            elfPreferredConfiguration: providerConfigurationStore.configurationForNextTurn(preferredConfigurationIdentifier: elfPreferredConfigurationIdentifier),
-            mainConfiguration: providerConfigurationStore.configurationForNextTurn()
-        )
+        if let elfSelection = providerConfigurationStore.selection(
+            preferredConfigurationIdentifier: elfPreferredConfigurationIdentifier,
+            requirement: .callsTools
+        ), elfSelection.answering?.supportsToolCalling == true {
+            return elfSelection
+        }
+        if let mainSelection = providerConfigurationStore.selection(preferredConfigurationIdentifier: nil, requirement: .callsTools),
+           mainSelection.answering?.supportsToolCalling == true {
+            return mainSelection
+        }
+        return nil
+    }
+
+    private func workerConfigurationForBackgroundWork(of workingElf: Elf) -> ProviderConfiguration? {
+        workerSelectionForBackgroundWork(of: workingElf)?.answering
+    }
+
+    /// The spend-limit check of this elf's background work now (its worker
+    /// setup's), or nil when it has no model. Choosing is quiet; only a stop
+    /// tells the user.
+    private func spendLimitCheckForBackgroundWork(of workingElf: Elf) -> SpendLimitCheck? {
+        workerSelectionForBackgroundWork(of: workingElf).map(providerConfigurationStore.spendLimitCheckTellingTheUserAtAStop(for:))
+    }
+
+    /// The spend limit that would stop this elf's background work now (its
+    /// worker setup's check), or nil when it may run or has no model.
+    private func spendLimitStopForBackgroundWork(of workingElf: Elf) -> SpendLimitReachedError? {
+        guard case .stopped(let spendLimitReachedError) = spendLimitCheckForBackgroundWork(of: workingElf) else { return nil }
+        return spendLimitReachedError
     }
 
     /// One turn of capture → model → guidance → consent → placement.
@@ -532,6 +582,9 @@ final class CompanionManager: ObservableObject {
         },
         onConversationReadOutsideContent: { [weak self] conversationIdentifier in
             self?.chatConversationStore.markReadOutsideContent(conversationIdentifier: conversationIdentifier)
+        },
+        onTurnAdmittedUnderSpendLimits: { [weak self] admittedConfiguration in
+            self?.takeDownSpendLimitStopOutdatedByTurn(admittedOn: admittedConfiguration)
         }
     )
 
@@ -685,8 +738,14 @@ final class CompanionManager: ObservableObject {
             speaksReports: true
         )
         showTaskReportHintWhenIdle(reminderAnnouncement.spokenLine)
-        guard reminderDelivery == .speakNow, let speechProvider = speechProviderForCurrentSettings() else { return }
-        streamingSpeechPlayer.speakAfterCurrentUtterance(reminderAnnouncement.spokenLine, using: speechProvider)
+        guard reminderDelivery == .speakNow else { return }
+        let reminderSpeechProvider: SpeechSynthesisProvider?
+        switch Self.reminderVoice(whenVoiceCheck: voiceSpendLimitCheck(answeredBy: nil)) {
+        case .chosenVoice: reminderSpeechProvider = speechProviderForCurrentSettings()
+        case .systemVoice: reminderSpeechProvider = systemSpeechProvider
+        }
+        guard let reminderSpeechProvider else { return }
+        streamingSpeechPlayer.speakAfterCurrentUtterance(reminderAnnouncement.spokenLine, using: reminderSpeechProvider)
     }
 
     /// Idle for reports: no turn under way and nothing being said.
@@ -709,33 +768,79 @@ final class CompanionManager: ObservableObject {
         }
     }
 
+    /// What a side Elf does with a request at a spend limit, decided before
+    /// the request is classified. `turnSpendLimitCheck` is the check of the
+    /// model its turn would answer on (nil: no model), asked only when the
+    /// background model is stopped.
+    enum LongRequestHandOffAtSpendLimit: Equatable {
+        /// Its background model may be used: a long request becomes a background task.
+        case handOver
+        /// The turn's own check says why (the same model, another one at a limit too, or none): answer as usual.
+        case leaveToTheTurn
+        /// The background model is at a limit while the turn's own model isn't: a long request ends the turn with
+        /// this error, so the user reads and hears which limit held it back; a quick one is answered as usual.
+        case refuseALongRequest(SpendLimitReachedError)
+    }
+
+    /// A side Elf whose own model can't use tools works in the background on
+    /// the main model, while its turn answers on its own: when only the main
+    /// model is at a limit, a long request would otherwise be answered in the
+    /// foreground with no word about the limit.
+    static func longRequestHandOffAtSpendLimit(
+        backgroundWorkSpendLimitCheck: SpendLimitCheck,
+        turnSpendLimitCheck: () -> SpendLimitCheck?
+    ) -> LongRequestHandOffAtSpendLimit {
+        guard case .stopped(let backgroundWorkSpendLimitReachedError) = backgroundWorkSpendLimitCheck else { return .handOver }
+        guard case .allowed = turnSpendLimitCheck() else { return .leaveToTheTurn }
+        return .refuseALongRequest(backgroundWorkSpendLimitReachedError)
+    }
+
     /// When the user calls a side elf by name with something long ("Juniper,
     /// research flights to Lisbon"), the elf takes it on as a background
     /// task and says so; returns that short reply, or nil to answer the turn
     /// as usual (quick questions, and screen work — done in the foreground,
-    /// step by step when action mode is on).
+    /// step by step when action mode is on). Throws the spend limit that
+    /// holds back a long request's background work when the turn's own model
+    /// could still answer, so the turn ends with the foreground stop (its
+    /// reply text, voice, banner and pill).
     private func turnResultIfHandedToBackgroundTask(
         speakingElf: Elf?,
         userText: String,
         originConversationIdentifier: UUID?
-    ) async -> CompanionTurnPipeline.TurnResult? {
+    ) async throws -> CompanionTurnPipeline.TurnResult? {
         guard let speakingElf, speakingElf.id != ElfManager.mainElfIdentifier else { return nil }
         // Without a model that can use tools, the elf answers now instead
         // of promising work it can't do.
-        guard canWorkInBackground(speakingElf) else { return nil }
+        guard let workerSelection = workerSelectionForBackgroundWork(of: speakingElf) else { return nil }
+        // The model the turn answers on, as the pipeline picks it.
+        let turnSelection = providerConfigurationStore.selection(
+            preferredConfigurationIdentifier: speakingElf.home.readLocalSettings().languageModelConfigurationIdentifier,
+            requirement: .answersTurn
+        )
+        // Not at a spend limit, where the task would only pause at once. Both picks checked quietly, past any model at
+        // its limit to a fallback that isn't: only a stop the user then meets tells them.
+        let handOffAtSpendLimit = Self.longRequestHandOffAtSpendLimit(
+            backgroundWorkSpendLimitCheck: workerSelection.answeringSpendLimitCheck,
+            turnSpendLimitCheck: { turnSelection?.answeringSpendLimitCheck }
+        )
+        guard handOffAtSpendLimit != .leaveToTheTurn else { return nil }
         // What was said to the elf, without its name ("Juniper, research…").
         let requestText = ElfAddressRouter.route(transcript: userText, elfs: elfManager.elfs)?.textForElf ?? userText
         let requestKind: ElfTaskKind
         if let shortcutKind = ElfTaskClassifier.shortcutKind(for: requestText) {
             requestKind = shortcutKind
-        } else if let classifierConfiguration = providerConfigurationStore.configurationForNextTurn(
-            preferredConfigurationIdentifier: speakingElf.home.readLocalSettings().languageModelConfigurationIdentifier
-        ), let classifierProvider = try? providerConfigurationStore.makeProvider(for: classifierConfiguration) {
+        } else if let classifierConfiguration = turnSelection?.answering,
+                  let classifierProvider = try? providerConfigurationStore.makeProvider(for: classifierConfiguration) {
             requestKind = await ElfTaskClassifier.classify(requestText: requestText, languageModelProvider: classifierProvider)
         } else {
             requestKind = .quick
         }
         guard requestKind == .long else { return nil }
+        // Long, and only the background model is at its limit: say so plainly rather than answer as if taken on.
+        if case .refuseALongRequest = handOffAtSpendLimit,
+           case .stopped(let spendLimitReachedError) = providerConfigurationStore.spendLimitCheckTellingTheUserAtAStop(for: workerSelection) {
+            throw spendLimitReachedError
+        }
         // What was said just before, in the chat the request came from (the
         // elf's own chat when the user talked to it).
         let originConversation = originConversationIdentifier.flatMap { chatConversationStore.conversation(withIdentifier: $0) }
@@ -784,6 +889,19 @@ final class CompanionManager: ObservableObject {
     /// The main-window section another surface (e.g. the menu bar panel)
     /// asked to show; MainAppView switches to it and clears the request.
     @Published var requestedMainAppSection: MainAppSection?
+
+    /// The spend limit a "Raise limit" button asked to change; the Usage &
+    /// limits page opens that limit's editor and clears the request.
+    @Published var requestedSpendLimitScopeToEdit: SpendLimitScope?
+
+    /// A side Elf whose settings (where its own model is chosen) a "Switch
+    /// model" button asked for; MainAppView opens its page and settings and
+    /// clears the request.
+    @Published var requestedElfSettings: String?
+
+    /// A language-model panel (ChatGPT plan, Ollama downloads) another page asked the Models page
+    /// to open; ProviderSettingsView opens it once and clears the request.
+    @Published var requestedLanguageModelPanel: LanguageModelPanelRequest?
 
     /// An Elf whose page, on its Work tab, a notification click asked for;
     /// MainAppView opens it and clears the request.
@@ -851,6 +969,140 @@ final class CompanionManager: ObservableObject {
     /// Opens model setup (Settings › Models in the main window).
     func openProviderSettings() {
         showMainWindow(section: .settings(.models))
+    }
+
+    // MARK: - Spend Limits
+
+    /// Takes down a notice about a limit whose value changed (raised,
+    /// lowered or removed in Settings › Usage & limits).
+    private var spendLimitsChangeSubscription: AnyCancellable?
+
+    /// Spend-limit notices (close to a limit, at it, or a month that couldn't
+    /// be read) show above the open chat and as a pill line at a quiet
+    /// moment; the banner's buttons open the page that fixes it.
+    private func bindSpendLimitNotices() {
+        textChatViewModel.onSpendLimitNoticeAction = { [weak self] spendLimitNoticeAction in
+            self?.openSettingsPage(for: spendLimitNoticeAction)
+        }
+        // Never in the test host: the shared gate's notices there are nobody's
+        // to see, and an unhandled notice stays unrecorded (SpendLimitGate).
+        guard !Self.isRunningUnitTests else { return }
+        SpendLimitGate.shared.onNotice = { [weak self] spendLimitNotice in
+            guard let self else { return }
+            self.textChatViewModel.showSpendLimitNotice(spendLimitNotice)
+            if self.isHoldingBackNoticePillLine {
+                self.heldBackNoticePillLine = spendLimitNotice.pillText
+            } else {
+                self.showTaskReportHintWhenIdle(spendLimitNotice.pillText)
+            }
+        }
+        spendLimitsChangeSubscription = SpendLimitStore.shared.$limits
+            .dropFirst()
+            .removeDuplicates()
+            .sink { [weak self] changedLimits in
+                self?.textChatViewModel.takeDownSpendLimitNotice(outdatedByLimits: changedLimits)
+            }
+    }
+
+    /// A turn was let through on this model: a stop the chat still shows for
+    /// its provider (or the total, when it counts toward it) no longer holds.
+    private func takeDownSpendLimitStopOutdatedByTurn(admittedOn admittedConfiguration: ProviderConfiguration) {
+        let admittedProviderIdentity = UsageProviderIdentity.forLanguageModel(admittedConfiguration)
+        textChatViewModel.takeDownSpendLimitNotice(
+            outdatedByTurnAdmittedOn: admittedProviderIdentity,
+            countsTowardTotal: SpendLimitGate.shared.countsTowardSpendLimits(admittedProviderIdentity)
+        )
+    }
+
+    /// Where a spend-limit banner button leads, in the main window.
+    func openSettingsPage(for spendLimitNoticeAction: SpendLimitNotice.Action) {
+        switch spendLimitNoticeAction {
+        case .raiseLimit(let spendLimitScope):
+            // Set before the page appears, so it opens on this limit.
+            requestedSpendLimitScopeToEdit = spendLimitScope
+            showMainWindow(section: .settings(.usageAndLimits))
+        case .switchModel:
+            showMainWindow(section: .settings(.models))
+        case .switchElfModel(let elfIdentifier):
+            requestedElfSettings = elfIdentifier
+            showMainWindow()
+        case .openUsageAndLimits:
+            showMainWindow(section: .settings(.usageAndLimits))
+        }
+    }
+
+    /// A foreground turn a spend limit stopped: its reply already says which
+    /// limit (and a voice turn says it aloud). The chat banner offers Raise
+    /// limit and Switch model, and the pill says it once the turn is quiet —
+    /// on every stopped turn, not only the first of the month that the
+    /// gate's own notice covers.
+    private func showSpendLimitStopIfALimitStoppedTheTurn(_ turnError: Error, speakingElf: Elf?) {
+        guard let spendLimitReachedError = turnError as? SpendLimitReachedError else { return }
+        let stoppedTurnNotice = SpendLimitNotice(
+            stoppedBy: spendLimitReachedError,
+            elfIdentifierAnsweringOnItsOwnModel: elfIdentifierAnsweringOnItsOwnModel(speakingElf, stoppedBy: spendLimitReachedError)
+        )
+        textChatViewModel.showSpendLimitNotice(stoppedTurnNotice)
+        showTaskReportHintWhenIdle(stoppedTurnNotice.pillText)
+    }
+
+    /// The side Elf whose own model the stop is for, read from the stop
+    /// itself (`stoppedConfigurationIdentifier`, the model the turn's pick
+    /// stopped), never picked again: the list may choose another model by now.
+    private func elfIdentifierAnsweringOnItsOwnModel(
+        _ speakingElf: Elf?,
+        stoppedBy spendLimitReachedError: SpendLimitReachedError
+    ) -> String? {
+        guard let speakingElf, speakingElf.id != ElfManager.mainElfIdentifier else { return nil }
+        return Self.elfIdentifierAnsweringOnItsOwnModel(
+            speakingElfIdentifier: speakingElf.id,
+            elfOwnModelConfigurationIdentifier: speakingElf.home.readLocalSettings().languageModelConfigurationIdentifier,
+            turnConfigurationIdentifier: spendLimitReachedError.stoppedConfigurationIdentifier
+        )
+    }
+
+    /// The side Elf whose own model answered (and so stopped) its turn, so
+    /// "Switch model" leads to its settings, the only place that model is
+    /// chosen. Nil leads to Settings › Models: the main Elf, a side Elf with
+    /// no model of its own, or a stop on another model (its own model wasn't
+    /// ready, so the main model answered, or a fallback was stopped).
+    static func elfIdentifierAnsweringOnItsOwnModel(
+        speakingElfIdentifier: String?,
+        elfOwnModelConfigurationIdentifier: UUID?,
+        turnConfigurationIdentifier: UUID?
+    ) -> String? {
+        guard let speakingElfIdentifier,
+              speakingElfIdentifier != ElfManager.mainElfIdentifier,
+              let elfOwnModelConfigurationIdentifier,
+              turnConfigurationIdentifier == elfOwnModelConfigurationIdentifier else { return nil }
+        return speakingElfIdentifier
+    }
+
+    // MARK: - Model Switch Notices
+
+    /// The switch banner's button opens the place that fixes why the turn moved to a fallback.
+    private func bindLanguageModelSwitchNoticeActions() {
+        textChatViewModel.onLanguageModelSwitchNoticeAction = { [weak self] languageModelSwitchNoticeAction in
+            self?.openPage(for: languageModelSwitchNoticeAction)
+        }
+    }
+
+    /// Where a switch banner's button leads.
+    func openPage(for languageModelSwitchNoticeAction: LanguageModelSwitchNoticeAction) {
+        switch languageModelSwitchNoticeAction {
+        case .manageChatGPTUsage:
+            NSWorkspace.shared.open(ChatGPTPlanOAuthConstants.manageUsageURL)
+        case .fixKey:
+            showMainWindow(section: .settings(.providersAndKeys))
+        case .signInToChatGPT:
+            // Set before the page appears, so the Models page opens on the plan's panel.
+            requestedLanguageModelPanel = .chatGPTPlan
+            showMainWindow(section: .settings(.models))
+        case .spendLimit(let spendLimitNoticeAction):
+            openSettingsPage(for: spendLimitNoticeAction)
+        case .openModelSettings:
+            showMainWindow(section: .settings(.models))
+        }
     }
 
     /// One chat for the whole app (main window and the standalone chat
@@ -1087,9 +1339,114 @@ final class CompanionManager: ObservableObject {
         }
     }
 
-    /// The provider for the current voice setting, or nil when speech is off.
-    /// A voice that isn't set up yet falls back to the on-device voice.
+    /// While a speech check runs, a notice it raises keeps its banner but holds back its pill line here: if the check stops, the
+    /// caller's own refusal line is the pill's (so "speech-to-text is off" isn't replaced by the generic line); if it allows,
+    /// the held line is shown as usual.
+    private var isHoldingBackNoticePillLine = false
+    private var heldBackNoticePillLine: String?
+
+    private func checkHoldingBackNoticePillLine(_ check: () -> SpendLimitCheck) -> SpendLimitCheck {
+        isHoldingBackNoticePillLine = true
+        heldBackNoticePillLine = nil
+        let spendLimitCheck = check()
+        isHoldingBackNoticePillLine = false
+        if let heldBackNoticePillLine, spendLimitCheck == .allowed {
+            showTaskReportHintWhenIdle(heldBackNoticePillLine)
+        }
+        heldBackNoticePillLine = nil
+        return spendLimitCheck
+    }
+
+    /// What the dictation manager's speech-to-text provider was built from. A change made during a take is deferred, so the
+    /// setting can differ from the provider that really sends; key-down checks (and rebuilds) against this.
+    private var transcriptionProviderBuiltFor: (choice: TranscriptionProviderChoice, whisperBaseURL: String)?
+
+    /// The spend-limit check of the speech-to-text service a take would go to, asked at key-down by push-to-talk and Dictate.
+    /// A setting changed during an earlier take is applied first (no take is under way at key-down), so the identity checked
+    /// is the one of the provider that will send.
+    private func speechToTextSpendLimitCheckForKeyDown() -> SpendLimitCheck {
+        let currentWhisperBaseURL = WhisperTranscriptionSettings.baseURL
+        if transcriptionProviderBuiltFor?.choice != transcriptionProviderChoice
+            || transcriptionProviderBuiltFor?.whisperBaseURL != currentWhisperBaseURL {
+            applyTranscriptionProviderChoice()
+        }
+        let choiceInUse = transcriptionProviderBuiltFor ?? (transcriptionProviderChoice, currentWhisperBaseURL)
+        return checkHoldingBackNoticePillLine {
+            SpendLimitGate.shared.checkSpeechToText(choiceInUse.choice, whisperBaseURL: choiceInUse.whisperBaseURL)
+        }
+    }
+
+    /// Who the voice of this turn is billed under: nil when nothing paid is sent. `speakingElf` nil is the main Elf.
+    private func paidVoiceProviderIdentity(answeredBy speakingElf: Elf?) -> UsageProviderIdentity? {
+        let elfSpeechChoice = speakingElf.map {
+            ElfSpeechChoice.choice(for: $0.home.readLocalSettings(), isMainElf: $0.id == ElfManager.mainElfIdentifier)
+        } ?? .sameAsMain
+        return SpeechLayerUsageIdentity.paidVoice(
+            elfSpeechChoice: elfSpeechChoice,
+            mainMode: speechOutputMode,
+            openAICompatibleSpeechBaseURL: OpenAICompatibleSpeechSettings.baseURL,
+            elevenLabsKeyIsSaved: ServiceAccountStore.shared.key(for: .elevenLabsVoice)?.isEmpty == false,
+            openAICompatibleSpeechIsReady: OpenAICompatibleSpeechSettings.isReady
+        )
+    }
+
+    /// The voice check decided when the current turn began, reused for everything that turn says (reply, action lines,
+    /// consent prompts) so the voice is never re-judged mid-turn. Lines outside a turn check afresh.
+    private var voiceDecisionForCurrentTurn: (turnToken: UUID, speakingElfIdentifier: String?, check: SpendLimitCheck)?
+
+    /// Decides the voice for a turn that is starting and remembers it until `endVoiceDecision(forTurnToken:)`.
+    private func decideVoiceForTurn(withToken turnToken: UUID, answeredBy speakingElf: Elf?) -> SpendLimitCheck {
+        voiceDecisionForCurrentTurn = nil
+        let voiceCheck = voiceSpendLimitCheck(answeredBy: speakingElf)
+        voiceDecisionForCurrentTurn = (turnToken, normalizedSpeakingElfIdentifier(speakingElf), voiceCheck)
+        return voiceCheck
+    }
+
+    /// Only the turn that decided clears it, so an older turn finishing late can't clear a newer turn's decision.
+    private func endVoiceDecision(forTurnToken turnToken: UUID) {
+        if voiceDecisionForCurrentTurn?.turnToken == turnToken {
+            voiceDecisionForCurrentTurn = nil
+        }
+    }
+
+    /// The main Elf is nil whichever way it was named.
+    private func normalizedSpeakingElfIdentifier(_ speakingElf: Elf?) -> String? {
+        speakingElf.flatMap { $0.id == ElfManager.mainElfIdentifier ? nil : $0.id }
+    }
+
+    /// The spend-limit check of the voice a reply answered by `speakingElf` (nil: the main Elf) would speak with: this
+    /// turn's decision when one was made for that Elf, else a fresh check.
+    private func voiceSpendLimitCheck(answeredBy speakingElf: Elf?) -> SpendLimitCheck {
+        if let voiceDecisionForCurrentTurn,
+           voiceDecisionForCurrentTurn.speakingElfIdentifier == normalizedSpeakingElfIdentifier(speakingElf) {
+            return voiceDecisionForCurrentTurn.check
+        }
+        let providerIdentity = paidVoiceProviderIdentity(answeredBy: speakingElf)
+        return checkHoldingBackNoticePillLine { SpendLimitGate.shared.checkVoice(providerIdentity) }
+    }
+
+    /// How a reminder is spoken: a reminder isn't a reply, so when its chosen voice is at a limit the free system voice reads it
+    /// (as it does when a voice errors or isn't set up) instead of it going silent.
+    enum ReminderVoice: Equatable {
+        case chosenVoice
+        case systemVoice
+    }
+
+    static func reminderVoice(whenVoiceCheck voiceCheck: SpendLimitCheck) -> ReminderVoice {
+        voiceCheck == .allowed ? .chosenVoice : .systemVoice
+    }
+
+    /// The provider for the current voice setting, or nil when speech is off or its paid service is at a spend limit
+    /// (the reply is shown, not spoken; task reports then wait for the next reply). A voice that isn't set up yet falls back to
+    /// the on-device voice.
     private func speechProviderForCurrentSettings() -> SpeechSynthesisProvider? {
+        guard voiceSpendLimitCheck(answeredBy: nil) == .allowed else { return nil }
+        return speechProviderForCurrentSettingsWithoutSpendLimitCheck()
+    }
+
+    /// The same voice, never stopped by a limit: Settings' own "Preview" (the user presses it; it is still counted), and the
+    /// builders above once their check has passed.
+    private func speechProviderForCurrentSettingsWithoutSpendLimitCheck() -> SpeechSynthesisProvider? {
         switch speechOutputMode {
         case .off:
             return nil
@@ -1117,8 +1474,14 @@ final class CompanionManager: ObservableObject {
 
     /// The voice an elf speaks with: its own, set up on this Mac, or the
     /// voice in Settings › Models. A service that isn't ready falls back to
-    /// the on-device voice.
+    /// the on-device voice. Nil when its voice is off or its paid service is
+    /// at a spend limit (the reply is shown, not spoken).
     func speechProvider(for elf: Elf) -> SpeechSynthesisProvider? {
+        guard voiceSpendLimitCheck(answeredBy: elf) == .allowed else { return nil }
+        return speechProviderWithoutSpendLimitCheck(for: elf)
+    }
+
+    private func speechProviderWithoutSpendLimitCheck(for elf: Elf) -> SpeechSynthesisProvider? {
         let elfSpeechChoice = ElfSpeechChoice.choice(
             for: elf.home.readLocalSettings(),
             isMainElf: elf.id == ElfManager.mainElfIdentifier
@@ -1131,7 +1494,7 @@ final class CompanionManager: ObservableObject {
             if isSideElf && speechOutputMode == .elevenLabs {
                 return elevenLabsSpeechProvider(voiceIdentifier: automaticElevenLabsVoiceIdentifier(for: elf))
             }
-            return speechProviderForCurrentSettings()
+            return speechProviderForCurrentSettingsWithoutSpendLimitCheck()
         case .off:
             return nil
         case let .system(voiceIdentifier):
@@ -1209,7 +1572,7 @@ final class CompanionManager: ObservableObject {
     func previewCurrentVoice() {
         stopSpeech()
         let previewSentence = ElfVoicePreview.sentence(forElfName: elfManager.mainElf.configuration.identity.name)
-        streamingSpeechPlayer.speakCompleteText(previewSentence, using: speechProviderForCurrentSettings() ?? systemSpeechProvider)
+        streamingSpeechPlayer.speakCompleteText(previewSentence, using: speechProviderForCurrentSettingsWithoutSpendLimitCheck() ?? systemSpeechProvider)
     }
 
     /// Speaks a complete line (e.g. a consent prompt) after anything already
@@ -1295,7 +1658,9 @@ final class CompanionManager: ObservableObject {
     /// Call after keys or Whisper settings change too.
     func applyTranscriptionProviderChoice() {
         let transcriptionProvider = BuddyTranscriptionProviderFactory.makeProvider(for: transcriptionProviderChoice)
-        if !buddyDictationManager.replaceTranscriptionProvider(transcriptionProvider) {
+        if buddyDictationManager.replaceTranscriptionProvider(transcriptionProvider) {
+            transcriptionProviderBuiltFor = (transcriptionProviderChoice, WhisperTranscriptionSettings.baseURL)
+        } else {
             print("🎙️ Transcription: change deferred — a dictation is in progress")
         }
         objectWillChange.send()
@@ -1383,10 +1748,18 @@ final class CompanionManager: ObservableObject {
         guard hasAccessibilityPermission else {
             return .unavailable(reason: "elfhub doesn't have Accessibility permission, which acting on the screen needs.")
         }
-        guard let workerConfiguration = workerConfigurationForBackgroundWork(of: workingElf),
-              let screenAgentConfiguration = providerConfigurationStore.screenAgentConfiguration(elfTurnConfiguration: workerConfiguration) else {
-            return .unavailable(reason: "no model that can act on the screen is set up.")
+        let noScreenAgentModelReason = "no model that can act on the screen is set up."
+        // The worker's model, and the user's own model it may be a fallback for,
+        // which the screen agent's cloud tick is judged against.
+        guard let workerSelection = workerSelectionForBackgroundWork(of: workingElf),
+              let workerConfiguration = workerSelection.answering,
+              providerConfigurationStore.screenAgentConfiguration(
+                  elfTurnConfiguration: workerConfiguration,
+                  elfPrimaryConfiguration: workerSelection.primary
+              ) != nil else {
+            return .unavailable(reason: noScreenAgentModelReason)
         }
+        let workerPrimaryConfiguration = workerSelection.primary
         guard isScreenFreeForBackgroundWork else {
             return .unavailable(reason: Self.userIsBusyForBackgroundScreenWorkReason)
         }
@@ -1407,6 +1780,22 @@ final class CompanionManager: ObservableObject {
             deadline: screenWorkDeadline,
             prepareScreenAgent: { [weak self] userWordsForConsent in
                 guard let self else { return .failure(ScreenWorkUnavailable(reasonForElf: "elfhub is closing.")) }
+                // Picked through the fallback list as each sub-task starts, so a
+                // screen agent model that failed or is at its limit gives way.
+                guard let screenAgentSelection = providerConfigurationStore.screenAgentSelection(
+                    elfTurnConfiguration: workerConfiguration,
+                    elfPrimaryConfiguration: workerPrimaryConfiguration
+                ), let screenAgentConfiguration = screenAgentSelection.answering else {
+                    return .failure(ScreenWorkUnavailable(reasonForElf: noScreenAgentModelReason))
+                }
+                // Before the first screenshot: at a limit nothing is captured
+                // and no run on the screen begins.
+                if let spendLimitRefusal = ScreenWorkForTurn.unavailableAtSpendLimit(
+                    screenAgentConfiguration: screenAgentConfiguration,
+                    spendLimitCheck: { _ in providerConfigurationStore.spendLimitCheckTellingTheUserAtAStop(for: screenAgentSelection) }
+                ) {
+                    return .failure(spendLimitRefusal)
+                }
                 let screenAgentProvider: LanguageModelProvider
                 do {
                     screenAgentProvider = try providerConfigurationStore.makeProvider(for: screenAgentConfiguration)
@@ -1533,6 +1922,8 @@ final class CompanionManager: ObservableObject {
         wireScreenActionCoordinator()
         bindEscapeStop()
         bindElfNamesForDictation()
+        bindSpendLimitNotices()
+        bindLanguageModelSwitchNoticeActions()
         // Unit tests run inside the app: never pick up (and run, or fail)
         // the user's real background tasks there.
         if !Self.isRunningUnitTests {
@@ -2100,7 +2491,8 @@ final class CompanionManager: ObservableObject {
             if self.screenActionCoordinator.isComputerUseRunActive {
                 return "an Elf is using the screen. dictate when it's done, or press esc"
             }
-            return nil
+            // The same speech-to-text service push-to-talk uses (and, for Scribe v3, the same ElevenLabs account).
+            return self.speechToTextSpendLimitCheckForKeyDown().speechToTextRefusalPillText
         }
         focusedFieldDictationController.isElfUsingThePill = { [weak self] in
             guard let self else { return false }
@@ -2141,14 +2533,20 @@ final class CompanionManager: ObservableObject {
             } else {
                 cleanupConfiguration = self.providerConfigurationStore.configurationForNextTurn()
             }
-            guard let cleanupConfiguration,
-                  let cleanupLanguageModelProvider = try? self.providerConfigurationStore.makeProvider(for: cleanupConfiguration) else {
-                return DictationCleanupResult(
-                    textToInsert: rawTranscript,
-                    noteForThePill: runsOnThisMac
-                        ? "no model on this Mac picked for cleanup. typed as heard"
-                        : "no language model to clean up with. typed as heard"
-                )
+            let noCleanupModelResult = DictationCleanupResult(
+                textToInsert: rawTranscript,
+                noteForThePill: runsOnThisMac
+                    ? "no model on this Mac picked for cleanup. typed as heard"
+                    : "no language model to clean up with. typed as heard"
+            )
+            guard let cleanupConfiguration else { return noCleanupModelResult }
+            // Checked before the provider is made, so the pill names the limit
+            // instead of reading as a failed cleanup. The model on this Mac is free.
+            if case .stopped(let spendLimitReachedError) = SpendLimitGate.shared.check(languageModel: cleanupConfiguration) {
+                return DictationTranscriptCleaner.resultAtSpendLimit(rawTranscript: rawTranscript, error: spendLimitReachedError)
+            }
+            guard let cleanupLanguageModelProvider = try? self.providerConfigurationStore.makeProvider(for: cleanupConfiguration) else {
+                return noCleanupModelResult
             }
             // Snippet phrases are listed so the model keeps them as said:
             // they're expanded after cleanup (DictationSnippets.swift).
@@ -2279,8 +2677,16 @@ final class CompanionManager: ObservableObject {
             guard interactionInputMode.isVoiceInputEnabled else { return }
             guard !buddyDictationManager.isDictationInProgress else { return }
 
-            // The last Dictate take's field is no longer watched for corrections.
+            // The last Dictate take's field is no longer watched for corrections (a refused press ends the watch too).
             focusedFieldDictationController.stopWatchingCorrections()
+
+            // A paid speech-to-text service at its spend limit is refused here, before anything is recorded, captured or
+            // opened (a take already under way was let through by the guard above and is never asked again). The press
+            // starts nothing, so push-to-talk stays idle.
+            if let speechToTextRefusalPillText = speechToTextSpendLimitCheckForKeyDown().speechToTextRefusalPillText {
+                companionEventBus.emit(.hintRequested(speechToTextRefusalPillText))
+                return
+            }
 
             // Dismiss the menu bar panel so it doesn't cover the screen
             NotificationCenter.default.post(name: .dismissCompanionPanel, object: nil)
@@ -2428,6 +2834,9 @@ final class CompanionManager: ObservableObject {
                 companionEventBus.emit(.processingStarted)
             }
             voiceState = .processing
+            // Decided once, here: this turn's reply, action lines and consent prompts all follow it.
+            let voiceCheckForThisTurn = decideVoiceForTurn(withToken: responseIdentifier, answeredBy: speakingElf)
+            defer { endVoiceDecision(forTurnToken: responseIdentifier) }
             var streamingReplyPresenter = StreamingReplyPresenter(
                 companionEventBus: companionEventBus,
                 streamingSpeechPlayer: streamingSpeechPlayer,
@@ -2441,7 +2850,7 @@ final class CompanionManager: ObservableObject {
                 // A long request to a side elf becomes a background task:
                 // the elf says it's on it, and the turn ends there.
                 let turnResult: CompanionTurnPipeline.TurnResult
-                if let backgroundTaskTurnResult = await turnResultIfHandedToBackgroundTask(
+                if let backgroundTaskTurnResult = try await turnResultIfHandedToBackgroundTask(
                     speakingElf: speakingElf,
                     userText: transcript,
                     originConversationIdentifier: recordedVoiceExchange.conversationIdentifier
@@ -2481,12 +2890,12 @@ final class CompanionManager: ObservableObject {
                     onLanguageModelSwitched: { [weak self] switchNotice in
                         guard let self else { return }
                         languageModelSwitchNotice = switchNotice
-                        self.companionEventBus.emit(.hintRequested(switchNotice.message))
+                        self.companionEventBus.emit(.hintRequested(switchNotice.pillText))
                         self.textChatViewModel.showLanguageModelSwitchNotice(
                             switchNotice,
                             inConversationWithIdentifier: recordedVoiceExchange.conversationIdentifier
                         )
-                        guard case .switchedToFallback = switchNotice else { return }
+                        guard switchNotice.restartsTheReply else { return }
                         // The fallback answers from the start: stop what was
                         // being said, keep any partial reply as interrupted,
                         // and stream the new answer into a fresh reply.
@@ -2515,6 +2924,12 @@ final class CompanionManager: ObservableObject {
                     streamingReplyPresenter.abandon()
                 } else {
                     streamingReplyPresenter.finish(finalSpokenText: turnResult.spokenText)
+                    // A reply was shown that would have been spoken: say why it wasn't, once the pill is quiet. Never for a
+                    // turn a limit stopped (that has its own line) or one the user stopped.
+                    if let voiceSkippedPillText = voiceCheckForThisTurn.voiceSkippedPillText,
+                       !turnResult.spokenText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        showTaskReportHintWhenIdle(voiceSkippedPillText)
+                    }
                 }
                 textChatViewModel.completeExchange(recordedVoiceExchange, with: turnResult, wasStoppedByUser: wasStoppedByUser)
                 if turnResult.consentCardIsPending && !wasStoppedByUser {
@@ -2534,6 +2949,7 @@ final class CompanionManager: ObservableObject {
                 print("⚠️ Companion response error: \(error)")
                 textChatViewModel.failExchange(recordedVoiceExchange, with: error)
                 speakResponseErrorFallback(for: error)
+                showSpendLimitStopIfALimitStoppedTheTurn(error, speakingElf: speakingElf)
                 errorReportPresenter.offerReport(for: error, origin: .voiceTurn)
             }
 
@@ -2549,7 +2965,7 @@ final class CompanionManager: ObservableObject {
                    Self.shouldShowLanguageModelSwitchHintAfterTurn(
                        isRunningScreenActions: screenActionCoordinator.isRunningActions
                    ) {
-                    companionEventBus.emit(.hintRequested(languageModelSwitchNotice.message))
+                    companionEventBus.emit(.hintRequested(languageModelSwitchNotice.pillText))
                 }
             }
             if inFlightResponseIdentifier == responseIdentifier {
@@ -2563,9 +2979,9 @@ final class CompanionManager: ObservableObject {
     /// Runs the same screenshot + guidance + actions pipeline, and speaks per
     /// the current voice setting.
     /// - Parameter onLanguageModelSwitched: the turn moved between the
-    ///   ChatGPT plan and the fallback model. On `.switchedToFallback` the
-    ///   fallback starts over, so the chat keeps what streamed so far as an
-    ///   interrupted reply.
+    ///   model the user chose and a fallback. When the notice
+    ///   `restartsTheReply`, the fallback starts over, so the chat keeps what
+    ///   streamed so far as an interrupted reply.
     func respondToChatMessage(
         _ userText: String,
         chosenElfIdentifier: String? = nil,
@@ -2593,6 +3009,10 @@ final class CompanionManager: ObservableObject {
 
         let speakingElf = addressedElf(for: userText, chosenElfIdentifier: chosenElfIdentifier)
         handOverScreen(to: speakingElf)
+        // Decided once for this turn, like a spoken one.
+        let chatTurnVoiceDecisionToken = UUID()
+        _ = decideVoiceForTurn(withToken: chatTurnVoiceDecisionToken, answeredBy: speakingElf)
+        defer { endVoiceDecision(forTurnToken: chatTurnVoiceDecisionToken) }
         var streamingReplyPresenter = StreamingReplyPresenter(
             companionEventBus: companionEventBus,
             streamingSpeechPlayer: streamingSpeechPlayer,
@@ -2602,7 +3022,7 @@ final class CompanionManager: ObservableObject {
         var holdsSpeechForScreenWork = false
         do {
             let turnResult: CompanionTurnPipeline.TurnResult
-            if let backgroundTaskTurnResult = await turnResultIfHandedToBackgroundTask(
+            if let backgroundTaskTurnResult = try await turnResultIfHandedToBackgroundTask(
                 speakingElf: speakingElf,
                 userText: userText,
                 originConversationIdentifier: conversationIdentifier ?? textChatViewModel.activeConversation.id
@@ -2633,8 +3053,8 @@ final class CompanionManager: ObservableObject {
                 onScreenAgentProgress: onScreenAgentProgress,
                 onLanguageModelSwitched: { [weak self] switchNotice in
                     guard let self else { return }
-                    self.companionEventBus.emit(.hintRequested(switchNotice.message))
-                    if case .switchedToFallback = switchNotice {
+                    self.companionEventBus.emit(.hintRequested(switchNotice.pillText))
+                    if switchNotice.restartsTheReply {
                         streamingReplyPresenter.abandon()
                         streamingReplyPresenter = StreamingReplyPresenter(
                             companionEventBus: self.companionEventBus,
@@ -2654,6 +3074,8 @@ final class CompanionManager: ObservableObject {
             return turnResult
         } catch {
             streamingReplyPresenter.abandon()
+            // The chat shows the reply's error; the banner and pill come from here.
+            showSpendLimitStopIfALimitStoppedTheTurn(error, speakingElf: speakingElf)
             throw error
         }
     }
@@ -2674,6 +3096,9 @@ final class CompanionManager: ObservableObject {
         } else if let planUsageError = error as? ChatGPTPlanUsageError {
             // No fallback model answered, so say what to do about the plan.
             return planUsageError.errorDescription ?? "Your ChatGPT plan couldn't answer."
+        } else if let spendLimitReachedError = error as? SpendLimitReachedError {
+            // Which limit stopped it; the chat banner says how to raise it.
+            return spendLimitReachedError.spokenText
         } else {
             return "Sorry, I couldn't get a response. Check your connection or model settings and try again."
         }

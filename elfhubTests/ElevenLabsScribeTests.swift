@@ -144,7 +144,7 @@ struct ElevenLabsScribeTests {
     @Test @MainActor func withoutAnElevenLabsKeyScribeSaysWhereToAddOne() {
         let scribeProvider = ElevenLabsScribeTranscriptionProvider(apiKey: nil)
         #expect(!scribeProvider.isConfigured)
-        #expect(scribeProvider.unavailableExplanation?.contains("Settings › Accounts") == true)
+        #expect(scribeProvider.unavailableExplanation?.contains("Settings › Providers & keys") == true)
         #expect(ElevenLabsScribeTranscriptionProvider(apiKey: "xi-key").isConfigured)
     }
 

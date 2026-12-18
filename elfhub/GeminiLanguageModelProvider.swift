@@ -57,12 +57,16 @@ final class GeminiLanguageModelProvider: LanguageModelProvider {
         var toolCalls: [LanguageModelToolCall] = []
         var lastFinishReason: String?
         var usage: LanguageModelUsage?
+        var usageReportTracker = LanguageModelUsageReportTracker()
         for try await line in byteStream.lines {
             try Task.checkCancellation()
             let parsedChunk = Self.parseStreamedChunk(fromSSELine: line)
             // Every chunk carries the counts so far; the last one is the total.
             if let chunkUsage = Self.usage(fromSSELine: line) {
                 usage = chunkUsage
+                if let usageReportedEvent = usageReportTracker.eventIfChanged(usage: chunkUsage, providerWebSearchCount: 0) {
+                    onStreamEvent(usageReportedEvent)
+                }
             }
             if let finishReason = Self.finishReason(fromSSELine: line) {
                 lastFinishReason = finishReason

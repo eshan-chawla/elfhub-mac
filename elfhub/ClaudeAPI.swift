@@ -219,9 +219,19 @@ final class ClaudeAPI {
         let byteStream = try await LanguageModelHTTPStreaming.openStream(request, using: session, providerName: "Claude")
 
         var streamAccumulator = AnthropicStreamAccumulator()
+        var usageReportTracker = LanguageModelUsageReportTracker()
         streamLoop: for try await line in byteStream.lines {
             try Task.checkCancellation()
-            switch streamAccumulator.consume(sseLine: line) {
+            let lineOutcome = streamAccumulator.consume(sseLine: line)
+            // Reported after every line (message_start carries the input), so
+            // a request stopped mid-reply can still be counted.
+            if let usageReportedEvent = usageReportTracker.eventIfChanged(
+                usage: streamAccumulator.usage,
+                providerWebSearchCount: streamAccumulator.providerWebSearchCount
+            ) {
+                onStreamEvent(usageReportedEvent)
+            }
+            switch lineOutcome {
             case .none:
                 continue
             case let .textDelta(textDelta):

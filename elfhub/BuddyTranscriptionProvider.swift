@@ -318,7 +318,7 @@ enum BuddyTranscriptionProviderFactory {
     private static func resolveProvider(for transcriptionProviderChoice: TranscriptionProviderChoice) -> any BuddyTranscriptionProvider {
         switch transcriptionProviderChoice {
         case .appleOnDevice:
-            return makeAppleOnDeviceProvider()
+            return makeAppleOnDeviceProviderCountedOnThisMac()
 
         case .assemblyAI:
             return AssemblyAIStreamingTranscriptionProvider(apiKey: ServiceAccountStore.shared.key(for: .assemblyAITranscription))
@@ -336,10 +336,22 @@ enum BuddyTranscriptionProviderFactory {
         case .onDeviceModel:
             // Until a speech model is downloaded and chosen, Apple's
             // on-device recognition listens (choosing one reloads this).
-            return OnDeviceVoiceModelLayers.shared.isReady(kind: .speechToText)
-                ? OnDeviceModelTranscriptionProvider()
-                : makeAppleOnDeviceProvider()
+            guard OnDeviceVoiceModelLayers.shared.isReady(kind: .speechToText) else {
+                return makeAppleOnDeviceProviderCountedOnThisMac()
+            }
+            return OnThisMacTranscriptionUsageCountingProvider(
+                wrapping: OnDeviceModelTranscriptionProvider(),
+                modelIdentifier: OnDeviceVoiceModelLayers.shared.store.activeSpeechToTextModelIdentifier ?? "on-device-model"
+            )
         }
+    }
+
+    /// Apple's recognition with its seconds counted, as free on this Mac.
+    private static func makeAppleOnDeviceProviderCountedOnThisMac() -> any BuddyTranscriptionProvider {
+        OnThisMacTranscriptionUsageCountingProvider(
+            wrapping: makeAppleOnDeviceProvider(),
+            modelIdentifier: SpeechServiceUsageTarget.appleOnDeviceModelIdentifier
+        )
     }
 
     /// SpeechAnalyzer where available (better accuracy, fully on-device),
@@ -431,6 +443,20 @@ enum SpeechRecognitionLanguageSettings {
             return localeInMainRegion
         }
         return localesForLanguage.first
+    }
+
+    /// The line shown under the picker: the full explanation, except where
+    /// that is long, then a short one (the full text goes behind the ⓘ).
+    static func shortExplanation(
+        for transcriptionProviderChoice: TranscriptionProviderChoice,
+        chosenLanguageCode: String?
+    ) -> String {
+        switch transcriptionProviderChoice {
+        case .assemblyAI, .onDeviceModel:
+            return "\(transcriptionProviderChoice.displayLabel) picks the language itself."
+        default:
+            return explanation(for: transcriptionProviderChoice, chosenLanguageCode: chosenLanguageCode)
+        }
     }
 
     /// What the setting does with the speech recognition in use, shown under

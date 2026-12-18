@@ -68,6 +68,10 @@ nonisolated enum ErrorReportEligibility {
         if error is ElfAgentLoopError {
             return false
         }
+        // A spend limit the user set did what they asked.
+        if error is SpendLimitReachedError {
+            return false
+        }
         return true
     }
 

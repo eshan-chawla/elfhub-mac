@@ -31,7 +31,7 @@ enum ModelProviderAddGroup: String, CaseIterable, Identifiable {
 
 // MARK: - Language model
 
-/// One tile in the language model's "Add a model" grid.
+/// One option in the language model's "Add a model" search.
 enum LanguageModelAddChoice: Identifiable, Equatable {
     /// Sign in with ChatGPT and use the plan instead of a key.
     case chatGPTPlan
@@ -51,16 +51,26 @@ enum LanguageModelAddChoice: Identifiable, Equatable {
         switch self {
         case .chatGPTPlan: return "ChatGPT plan"
         case let .preset(preset): return preset.displayName
-        case .customEndpoint: return "Other endpoint…"
+        case .customEndpoint: return "Custom URL"
         }
     }
 
-    var subtitle: String? {
+    /// One line under the title in the "Add a model" search results.
+    var summary: String {
         switch self {
         case .chatGPTPlan: return "Sign in · no API key"
-        case let .preset(preset) where preset.id == LocalModelServerPreset.ollama.rawValue:
-            return "Download a model"
-        default: return nil
+        case let .preset(preset): return preset.summary
+        case .customEndpoint: return "Any OpenAI-compatible address, with its key"
+        }
+    }
+
+    /// Extra words that find this choice in the search (lowercase).
+    var searchAliases: [String] {
+        switch self {
+        case .chatGPTPlan: return ["chatgpt", "plus", "pro", "subscription"]
+        case let .preset(preset): return preset.searchAliases
+        case .customEndpoint:
+            return ["custom", "url", "endpoint", "other", "vllm", "gateway", "proxy", "openai-compatible", "self-hosted"]
         }
     }
 
@@ -74,21 +84,46 @@ enum LanguageModelAddChoice: Identifiable, Equatable {
 }
 
 enum LanguageModelAddChoices {
-    /// Every option, always: the ChatGPT plan, then cloud APIs (and any other
-    /// endpoint), then servers on this Mac.
+    /// The "Custom URL" option, listed first by the search rather than in a group.
+    static let customEndpointChoice: LanguageModelAddChoice = .customEndpoint
+
+    /// Every option except Custom URL: the ChatGPT plan, then cloud APIs,
+    /// then servers on this Mac.
     static var groups: [(group: ModelProviderAddGroup, choices: [LanguageModelAddChoice])] {
         [
             (.chatGPTPlan, [.chatGPTPlan]),
-            (.cloud, LanguageModelProviderCatalog.presets(in: .cloudAPI).map { .preset($0) } + [.customEndpoint]),
+            (.cloud, LanguageModelProviderCatalog.presets(in: .cloudAPI).map { .preset($0) }),
             (.onThisMac, LanguageModelProviderCatalog.presets(in: .onThisMac).map { .preset($0) }),
         ]
     }
 
-    /// How long a ChatGPT-plan row shows its usage-limit warning: while turns
-    /// go to the fallback model, before the plan is tried again.
-    static func isChatGPTPlanPaused(unavailableSince: Date?, now: Date = Date()) -> Bool {
-        guard let unavailableSince else { return false }
-        return now.timeIntervalSince(unavailableSince) < LanguageModelTurnRouting.chatGPTPlanRetryIntervalInSeconds
+    /// The badge on the row of a model that is cooling down after failing: why, in a few words, then the model
+    /// answering in its place when there is one ("usage limit · using Claude").
+    static func cooldownBadgeText(for cooldown: LanguageModelCooldown, answeringInsteadName: String?) -> String {
+        let reasonText: String
+        switch cooldown.reason {
+        case .chatGPTPlanUnavailable(.usageLimitReached):
+            reasonText = "usage limit"
+        case .chatGPTPlanUnavailable(.notEligible):
+            reasonText = "can't be used here"
+        case .chatGPTPlanUnavailable(.usageTemporarilyUnavailable):
+            reasonText = "not answering"
+        case .chatGPTPlanUnavailable:
+            reasonText = "sign-in needs attention"
+        case .rateLimited:
+            reasonText = "too many requests"
+        case .outage:
+            reasonText = "not answering"
+        case .keyRejected:
+            reasonText = "key refused"
+        case .spendLimitReached:
+            // Never a cooldown (the live spend-limit check decides); worded so every reason has words.
+            reasonText = "spend limit reached"
+        case .notReady:
+            reasonText = "not set up"
+        }
+        guard let answeringInsteadName else { return reasonText }
+        return reasonText + " · using \(answeringInsteadName)"
     }
 }
 
@@ -101,7 +136,7 @@ struct TextToSpeechSetupState: Equatable {
     /// say for Scribe, doesn't add the row).
     var isElevenLabsSetUp: Bool
     var openAICompatibleBaseURL: String
-    /// A key is saved for the endpoint's service (Settings › Accounts).
+    /// A key is saved for the endpoint's service (Settings › Providers & keys).
     var hasOpenAICompatibleKey: Bool
     /// True once an endpoint was saved: an OpenAI key saved for a model
     /// doesn't make an OpenAI voice by itself.
@@ -184,11 +219,11 @@ enum TextToSpeechProviderList {
 
     static func isOpenAICompatibleSpeechSetUp(_ setupState: TextToSpeechSetupState) -> Bool {
         setupState.hasSavedOpenAICompatibleEndpoint
-            && (setupState.hasOpenAICompatibleKey || LocalModelServerPreset.isLocalBaseURL(setupState.openAICompatibleBaseURL))
+            && (setupState.hasOpenAICompatibleKey || ModelEndpointAddress.isKeyOptionalForSpeech(setupState.openAICompatibleBaseURL))
     }
 
     /// A tile's second line: the voice it would replace, else "key saved"
-    /// when its service's key is already in Accounts.
+    /// when its service's key is already in Providers & keys.
     static func tileSubtitle(for addChoice: TextToSpeechAddChoice, setupState: TextToSpeechSetupState) -> String? {
         if let replacedEndpointTitle = endpointReplacedByAdding(addChoice, setupState: setupState) {
             return "replaces \(replacedEndpointTitle)"
@@ -244,7 +279,7 @@ struct SpeechToTextSetupState: Equatable {
     var activeChoice: TranscriptionProviderChoice
     var isAssemblyAISetUp: Bool
     var whisperBaseURL: String
-    /// A key is saved for the endpoint's service (Settings › Accounts).
+    /// A key is saved for the endpoint's service (Settings › Providers & keys).
     var hasWhisperKey: Bool
     /// True once an endpoint was saved: an OpenAI key saved for a model
     /// doesn't make OpenAI speech recognition by itself.
@@ -344,11 +379,11 @@ enum SpeechToTextProviderList {
 
     static func isWhisperEndpointSetUp(_ setupState: SpeechToTextSetupState) -> Bool {
         setupState.hasSavedWhisperEndpoint
-            && (setupState.hasWhisperKey || LocalModelServerPreset.isLocalBaseURL(setupState.whisperBaseURL))
+            && (setupState.hasWhisperKey || ModelEndpointAddress.isKeyOptionalForSpeech(setupState.whisperBaseURL))
     }
 
     /// A tile's second line: the endpoint it would replace, else "key
-    /// saved" when its service's key is already in Accounts.
+    /// saved" when its service's key is already in Providers & keys.
     static func tileSubtitle(for addChoice: SpeechToTextAddChoice, setupState: SpeechToTextSetupState) -> String? {
         if let replacedEndpointTitle = endpointReplacedByAdding(addChoice, setupState: setupState) {
             return "replaces \(replacedEndpointTitle)"

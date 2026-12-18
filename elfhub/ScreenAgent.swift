@@ -174,9 +174,18 @@ nonisolated struct ScreenAgentReport: Equatable, Sendable {
         case .didNotReport: return "it stopped without reporting."
         case .outOfSteps(let reason): return "\(endingReasonCutShort(reason))."
         case .stoppedByUser: return "the user stopped it. don't hand over anything else this turn."
-        case .usersStep(let reason): return "the next step is the user's: \(endingReasonCutShort(reason)) don't hand over anything else this turn; tell them."
+        case .usersStep(let reason):
+            return "the next step is the user's: \(Self.reasonAsSentence(endingReasonCutShort(reason))) don't hand over anything else this turn; tell them."
         case .modelFailed(let reason): return "its model failed: \(endingReasonCutShort(reason))"
         }
+    }
+
+    /// A reason as a sentence of its own, since what follows it starts a new
+    /// one: the screen's reasons end in a full stop ("the screen locked."), a
+    /// spend limit's short reason doesn't.
+    static func reasonAsSentence(_ reason: String) -> String {
+        guard let lastCharacter = reason.last, !".?!…".contains(lastCharacter) else { return reason }
+        return reason + "."
     }
 
     private func endingReasonCutShort(_ reason: String) -> String {
@@ -279,10 +288,12 @@ struct ScreenAgentRunResult {
     /// Why the sub-task ended as the user's step when the Mac slept, the
     /// screen locked or the user switched away; nil otherwise.
     var screenUnavailabilityThatEndedTheRun: ComputerUseScreenUnavailability?
-    /// The ChatGPT plan's own failure (its usage limit, sign-in, …) that
-    /// ended the run, so the hand-over can pause the plan and move the
-    /// sub-task to the fallback model, as a turn does; nil otherwise.
-    var chatGPTPlanFailure: ChatGPTPlanUsageError? = nil
+    /// Why another model may take over after the model failure that ended
+    /// the run (a 429, an outage, the ChatGPT plan's limit or sign-in, a
+    /// refused key), so the hand-over can move the sub-task to the next
+    /// model on the fallback list; nil otherwise (a refusal, a bad request,
+    /// a stop, and a spend limit, which is the user's step).
+    var fallbackReasonOfModelFailure: LanguageModelFallbackReason? = nil
 }
 
 @MainActor
@@ -420,15 +431,27 @@ enum ScreenAgentRunner {
             // task counts as stopped whatever it threw.
             let wasStoppedByUser = error is CancellationError || Task.isCancelled
             let ending: ScreenAgentReport.Ending
-            var chatGPTPlanFailure: ChatGPTPlanUsageError?
+            var fallbackReasonOfModelFailure: LanguageModelFallbackReason?
             if wasStoppedByUser {
                 ending = .stoppedByUser
+            } else if let spendLimitReachedError = error as? SpendLimitReachedError {
+                // The step's request wasn't sent: raising the limit is the
+                // user's step, the Elf tells them, and no other model takes
+                // over mid-run (phase 4: a limit is acted on only when a
+                // sub-task's model is chosen).
+                ending = .usersStep(reason: spendLimitReachedError.shortReason)
             } else if let loopError = error as? ElfAgentLoopError, loopError == .budgetExceeded {
                 // The request's time is up: out of steps, not a failure.
                 ending = .outOfSteps(reason: Self.requestTimeRanOutReason)
             } else {
                 ending = .modelFailed(reason: error.localizedDescription)
-                chatGPTPlanFailure = error as? ChatGPTPlanUsageError
+                // Only a cause another model could answer through, judged as
+                // for a turn's attempt that hadn't streamed: whether the run
+                // touched the screen is the hand-over's to judge.
+                if let fallbackReason = LanguageModelFallbackReason.forFailure(error),
+                   fallbackReason.allowsRestart(afterSomethingStreamed: false) {
+                    fallbackReasonOfModelFailure = fallbackReason
+                }
             }
             var interruptedReport = ScreenAgentReport(
                 status: computerUseSession.performedStepDescriptions.isEmpty ? .couldNot : .partlyDone,
@@ -441,7 +464,7 @@ enum ScreenAgentRunner {
             interruptedReport.stepStoppedWhileFiring = computerUseSession.stepStoppedWhileFiring
             await finishRunTrace(with: interruptedReport)
             var interruptedResult = runResult(with: interruptedReport)
-            interruptedResult.chatGPTPlanFailure = chatGPTPlanFailure
+            interruptedResult.fallbackReasonOfModelFailure = fallbackReasonOfModelFailure
             if wasStoppedByUser {
                 onStoppedBeforeReporting(interruptedResult)
                 throw error

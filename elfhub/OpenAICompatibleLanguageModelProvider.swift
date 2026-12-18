@@ -81,9 +81,14 @@ final class OpenAICompatibleLanguageModelProvider: LanguageModelProvider {
         let byteStream = try await LanguageModelHTTPStreaming.openStream(urlRequest, using: session, providerName: displayName)
 
         var streamAccumulator = OpenAIStreamAccumulator()
+        var usageReportTracker = LanguageModelUsageReportTracker()
         streamLoop: for try await line in byteStream.lines {
             try Task.checkCancellation()
-            switch streamAccumulator.consume(sseLine: line) {
+            let lineOutcome = streamAccumulator.consume(sseLine: line)
+            if let usageReportedEvent = usageReportTracker.eventIfChanged(usage: streamAccumulator.usage, providerWebSearchCount: 0) {
+                onStreamEvent(usageReportedEvent)
+            }
+            switch lineOutcome {
             case .none:
                 continue
             case let .textDelta(textDelta):

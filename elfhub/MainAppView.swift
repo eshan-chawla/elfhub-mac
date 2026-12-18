@@ -11,8 +11,8 @@
 //    sheet, SupportViews.swift), then Settings last. There is no Quit button and no separate
 //    home page.
 //  - Settings (the sidebar's Settings row, or ⌘, from the app menu) swaps
-//    the sidebar to its categories (General, Models, Tools & capabilities,
-//    Controls, Privacy & permissions) with a "Back to …" row naming where the user came
+//    the sidebar to its categories (General, Models, Providers & keys, Usage & limits, Tools & capabilities,
+//    Kits, Controls, Privacy & permissions) with a "Back to …" row naming where the user came
 //    from; Esc and ⌘[ go back too (see MainAppSettingsViews.swift).
 //  - Until setup is complete the detail pane shows onboarding exclusively
 //    (see MainAppOnboardingViews.swift, which also holds the tutorial).
@@ -215,6 +215,14 @@ struct MainAppView: View {
             guard let requestedElfWorkPage else { return }
             openElfPage(requestedElfWorkPage, on: .work)
             companionManager.requestedElfWorkPage = nil
+        }
+        // "Switch model" after a side Elf's own model hit a spend limit: its
+        // chat, with its settings open, where that model is chosen.
+        .onReceive(companionManager.$requestedElfSettings) { requestedElfSettings in
+            guard let requestedElfSettings else { return }
+            openElfPage(requestedElfSettings, on: .chat)
+            elfSettingsRequest = ElfSettingsRequest(elfIdentifier: requestedElfSettings)
+            companionManager.requestedElfSettings = nil
         }
         // A message typed in the main elf's chat to a side elf: its page
         // (on its chat) is where the question and the reply are.
@@ -716,13 +724,21 @@ private struct SidebarBackButton: View {
 struct MainAppPage<Content: View>: View {
     let title: String?
     let subtitle: String?
+    /// The subtitle's full explanation, behind an ⓘ at the end of the line.
+    let subtitleInfo: String?
     let content: Content
 
     private let readingColumnMaximumWidth: CGFloat = 720
 
-    init(title: String? = nil, subtitle: String? = nil, @ViewBuilder content: () -> Content) {
+    init(
+        title: String? = nil,
+        subtitle: String? = nil,
+        subtitleInfo: String? = nil,
+        @ViewBuilder content: () -> Content
+    ) {
         self.title = title
         self.subtitle = subtitle
+        self.subtitleInfo = subtitleInfo
         self.content = content()
     }
 
@@ -737,10 +753,11 @@ struct MainAppPage<Content: View>: View {
                                 .foregroundColor(DS.Colors.textPrimary)
                         }
                         if let subtitle {
-                            Text(subtitle)
-                                .font(DS.Typography.body)
-                                .foregroundColor(DS.Colors.textSecondary)
-                                .fixedSize(horizontal: false, vertical: true)
+                            SettingsInfoLine(info: subtitleInfo) {
+                                Text(subtitle)
+                                    .font(DS.Typography.body)
+                                    .foregroundColor(DS.Colors.textSecondary)
+                            }
                         }
                     }
                 }

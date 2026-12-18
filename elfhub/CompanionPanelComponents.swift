@@ -114,6 +114,9 @@ struct SettingsToggleRow: View {
     let iconName: String
     let title: String
     let detail: String?
+    /// The row's full explanation, behind an ⓘ at the end of the detail line
+    /// (or after the title when there is no detail).
+    var info: String? = nil
     @Binding var isOn: Bool
 
     @Environment(\.usesSettingsListStyle) private var usesSettingsListStyle
@@ -124,14 +127,17 @@ struct SettingsToggleRow: View {
                 SettingsRowIcon(systemName: iconName)
 
                 VStack(alignment: .leading, spacing: usesSettingsListStyle ? 3 : 2) {
-                    Text(title)
-                        .font(SettingsRowMetrics.titleFont(usesSettingsListStyle: usesSettingsListStyle))
-                        .foregroundColor(SettingsRowMetrics.titleColor(usesSettingsListStyle: usesSettingsListStyle))
+                    SettingsInfoLine(info: detail == nil ? info : nil) {
+                        Text(title)
+                            .font(SettingsRowMetrics.titleFont(usesSettingsListStyle: usesSettingsListStyle))
+                            .foregroundColor(SettingsRowMetrics.titleColor(usesSettingsListStyle: usesSettingsListStyle))
+                    }
                     if let detail {
-                        Text(detail)
-                            .font(SettingsRowMetrics.detailFont(usesSettingsListStyle: usesSettingsListStyle))
-                            .foregroundColor(SettingsRowMetrics.detailColor(usesSettingsListStyle: usesSettingsListStyle))
-                            .fixedSize(horizontal: false, vertical: true)
+                        SettingsInfoLine(info: info) {
+                            Text(detail)
+                                .font(SettingsRowMetrics.detailFont(usesSettingsListStyle: usesSettingsListStyle))
+                                .foregroundColor(SettingsRowMetrics.detailColor(usesSettingsListStyle: usesSettingsListStyle))
+                        }
                     }
                 }
             }

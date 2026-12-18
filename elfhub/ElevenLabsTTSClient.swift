@@ -20,10 +20,20 @@ final class ElevenLabsTTSClient {
     private let apiKey: String
     private let voiceIdentifier: String
     private let session: URLSession
+    private let usageReporter: SpeechServiceUsageReporter
+    /// Tests send through this instead of the network; nil in the app.
+    private let replacementRequestSender: ((URLRequest) async throws -> (Data, URLResponse))?
 
-    init(apiKey: String, voiceIdentifier: String) {
+    init(
+        apiKey: String,
+        voiceIdentifier: String,
+        usageReporter: @escaping SpeechServiceUsageReporter = SpeechServiceUsageLedger.reportToSharedLedger,
+        replacementRequestSender: ((URLRequest) async throws -> (Data, URLResponse))? = nil
+    ) {
         self.apiKey = apiKey
         self.voiceIdentifier = voiceIdentifier
+        self.usageReporter = usageReporter
+        self.replacementRequestSender = replacementRequestSender
 
         let configuration = URLSessionConfiguration.default
         configuration.timeoutIntervalForRequest = 30
@@ -44,7 +54,14 @@ final class ElevenLabsTTSClient {
             ],
         ] as [String: Any])
 
-        return try await NetworkSpeechAudioRequest.perform(request, using: session, serviceName: "ElevenLabs")
+        let usageReporter = self.usageReporter
+        return try await NetworkSpeechAudioRequest.perform(
+            request,
+            using: session,
+            serviceName: "ElevenLabs",
+            replacementRequestSender: replacementRequestSender,
+            onAccepted: { usageReporter(SpeechServiceUsageTarget.elevenLabsVoice.report(characters: text.unicodeScalars.count)) }
+        )
     }
 
     /// Builds the request (pure; unit-tested).
@@ -71,12 +88,24 @@ final class OpenAICompatibleSpeechClient {
     private let modelName: String
     private let voiceName: String
     private let session: URLSession
+    private let usageReporter: SpeechServiceUsageReporter
+    /// Tests send through this instead of the network; nil in the app.
+    private let replacementRequestSender: ((URLRequest) async throws -> (Data, URLResponse))?
 
-    init(baseURL: String, apiKey: String?, modelName: String, voiceName: String) {
+    init(
+        baseURL: String,
+        apiKey: String?,
+        modelName: String,
+        voiceName: String,
+        usageReporter: @escaping SpeechServiceUsageReporter = SpeechServiceUsageLedger.reportToSharedLedger,
+        replacementRequestSender: ((URLRequest) async throws -> (Data, URLResponse))? = nil
+    ) {
         self.baseURL = baseURL
         self.apiKey = apiKey
         self.modelName = modelName
         self.voiceName = voiceName
+        self.usageReporter = usageReporter
+        self.replacementRequestSender = replacementRequestSender
 
         let configuration = URLSessionConfiguration.default
         configuration.timeoutIntervalForRequest = 30
@@ -92,7 +121,18 @@ final class OpenAICompatibleSpeechClient {
             voiceName: voiceName,
             text: text
         )
-        return try await NetworkSpeechAudioRequest.perform(request, using: session, serviceName: "Speech server")
+        // nil when the address isn't one: the request can't be built then either, so nothing is counted.
+        let usageTarget = SpeechServiceUsageTarget.voiceEndpoint(baseURL: baseURL, modelName: modelName)
+        let usageReporter = self.usageReporter
+        return try await NetworkSpeechAudioRequest.perform(
+            request,
+            using: session,
+            serviceName: "Speech server",
+            replacementRequestSender: replacementRequestSender,
+            onAccepted: {
+                if let usageTarget { usageReporter(usageTarget.report(characters: text.unicodeScalars.count)) }
+            }
+        )
     }
 
     /// Builds the request (pure; unit-tested).
@@ -119,8 +159,21 @@ final class OpenAICompatibleSpeechClient {
 
 /// Shared send-and-check for the network voices.
 enum NetworkSpeechAudioRequest {
-    static func perform(_ request: URLRequest, using session: URLSession, serviceName: String) async throws -> Data {
-        let (data, response) = try await session.data(for: request)
+    /// `onAccepted` runs once the service answered 2xx and before cancellation is checked: a sentence the
+    /// service made is billed even if playback was stopped meanwhile.
+    static func perform(
+        _ request: URLRequest,
+        using session: URLSession,
+        serviceName: String,
+        replacementRequestSender: ((URLRequest) async throws -> (Data, URLResponse))? = nil,
+        onAccepted: () -> Void
+    ) async throws -> Data {
+        let (data, response): (Data, URLResponse)
+        if let replacementRequestSender {
+            (data, response) = try await replacementRequestSender(request)
+        } else {
+            (data, response) = try await session.data(for: request)
+        }
         guard let httpResponse = response as? HTTPURLResponse else {
             throw NSError(domain: "NetworkSpeech", code: -1,
                           userInfo: [NSLocalizedDescriptionKey: "\(serviceName): invalid response"])
@@ -129,7 +182,17 @@ enum NetworkSpeechAudioRequest {
             throw NSError(domain: "NetworkSpeech", code: httpResponse.statusCode,
                           userInfo: [NSLocalizedDescriptionKey: "\(serviceName) error (\(httpResponse.statusCode))"])
         }
+        onAccepted()
         try Task.checkCancellation()
         return data
     }
+}
+
+extension SpeechServiceUsageTarget {
+    /// ElevenLabs' voice, which is billed per character.
+    static let elevenLabsVoice = SpeechServiceUsageTarget(
+        layer: .voice,
+        providerIdentity: .service(.elevenLabs),
+        modelIdentifier: ElevenLabsTTSClient.speechModelIdentifier
+    )
 }

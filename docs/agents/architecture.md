@@ -21,9 +21,11 @@
   bug report, a feature request or a question (`SupportRequestKind`, each its own issue title, label and template), then email the
   developers and the website's report form, each opened in the user's browser or mail app, links in `SupportLinks.published`, rows
   without a link hidden); no home page; Settings (the sidebar row, or ⌘, / the app menu's "Settings…" — `OpenSettingsMenuItem` in
-  `elfhubApp.swift`, replacing the empty SwiftUI Settings scene's item) swaps the sidebar to its categories (General, Accounts, Models,
-  Tools & capabilities, Kits, Controls, Privacy & permissions — the sidebar's Settings row and ⌘, open General; model-setup links open
-  Models) with a full-width "Back to chat / <Elf> / the tutorial" row (`MainAppNavigation.settingsBackTitle`), Esc and ⌘[ going back
+  `elfhubApp.swift`, replacing the empty SwiftUI Settings scene's item) swaps the sidebar to its categories (General, Models, Providers &
+  keys,
+  Usage & limits, Tools & capabilities, Kits, Controls, Privacy & permissions — the sidebar's Settings row and ⌘, open General;
+  model-setup links open Models) with a full-width "Back to chat / <Elf> / the tutorial" row (`MainAppNavigation.settingsBackTitle`), Esc
+  and ⌘[ going back
   too; the title bar is part of the content (`MainWindowChrome.swift`, `MainWindowPresenter.applyContentTitleBar`:
   `.fullSizeContentView`, hidden title, transparent title bar, no separator, an empty unified toolbar so the band is 52 pt with the
   window buttons centered, `safeAreaRegions = []` so nothing stretches into it; the sidebar's band holds the window buttons then the
@@ -35,19 +37,52 @@
   AND a menu bar status item whose floating panel hosts the compact `CompanionPanelView`. The main window is the management surface
   (and where onboarding happens); the menu bar panel is the quick-access surface. Both share row-level components from
   `CompanionPanelComponents.swift` and `ModelLayerComponents.swift`.
+- **Settings text**: Settings lines stay short and nothing is dropped. (1) Page subtitles, section captions and layer-card subtitles are at
+  most 80 characters. (2) Row details (`SettingsToggleRow.detail`, `SettingsLabeledRow.detail`, `SettingsRowDetail`) are at most 14 words.
+  (3) What a short line drops goes word for word into `info:` — an ⓘ (`SettingsInfoButton`, a 320 pt popover) at the end of the line it
+  expands (`SettingsInfoLine`); `SettingsCategory.subtitleInfo` holds the old page subtitles. (4) Text for one choice shows only for the
+  current choice; the ⓘ keeps every choice's sentence. (5) Rare rows go in a `SettingsMoreDisclosure` at the end of their section (closed on
+  every visit; never a row that can show a warning or a setup step). (6) Warnings, button titles, editor panels, sheets, tooltips,
+  onboarding and the Elf pages are exempt. (7) Custom rows show their detail through `SettingsRowDetail`.
+  `SettingsTextLengthTests` (with the test helper `SettingsTextScanner`) enforces 1 and 2 on the Swift sources (every `elfhub/*.swift` but
+  onboarding and the Elf pages) for the whole app, strictly: any over-long text fails, with no per-file allowance left; it also fails if a
+  counted component or label is renamed or no longer found (every key of `limitsByComponentAndLabel` must have a scanned text), and
+  `explanationsThatMustSurvive` pins every long explanation word for word. Privacy & permissions follows it too: each disclosure row (chat
+  history, screenshots, chat names, action log, personal-number masking, memory, private websites) shows a short line that keeps what stays
+  on this Mac, what is never captured and where text goes, with its original text word for word in the ⓘ (chat names shows only the current
+  state's sentence; the memory row is shared with onboarding, which shows the same short line and ⓘ).
+  General and Tools & capabilities follow it: Tutorial and Onboarding sit under General's More; Tools' Acting on your screen shows the
+  chosen
+  "Before acting" mode's `ScreenActionModeControls.shortExplanation(for:)` (the menu bar panel keeps `explanation(for:)`; the ⓘ holds all
+  three, each after its mode name), the web search card the chosen service's `WebSearchServicePreset.shortExplanation` (ⓘ: `explanation`),
+  the browser extension row `BrowserExtensionDescriptions.settingsRowShort` (ⓘ: `settingsRow`), the screen-agent-model row
+  `ScreenAgentSettings.screenAgentShortExplanationDetail` (ⓘ: `screenAgentExplanationDetail`; its warnings stay in full), "What your Elfs
+  reach" one line with both paragraphs in its ⓘ; Steps per task, Speak updates, Show marks and Record runs are under More there.
+  Controls, Dictate and Kits follow it too: "Say when background work is done", "Clean up before typing" (only the chosen cleanup model's
+  sentence), "Learn from my corrections", "Keep official kits up to date" and "Learn kit commands as Elfs work" (only the chosen state's
+  line) show one short line with the full disclosure word for word in their ⓘ; the Dictate pickers' texts come from static
+  `DictationKeyBehaviorPicker.detailText(for:)`, `DictationTypingTimingPicker.detailText(for:canTypeAsYouSpeakWithCurrentSpeechService:)`,
+  `DictationCleanupModelPicker.shortDetailTextForModelOnThisMac` / `detailTextForYourLanguageModel` (the full static
+  `detailTextForModelOnThisMac` stays; a model not listed shows it in full, a problem message) and
+  `DictationSnippetsRow.emptySummaryShortText`;
+  the Your kits and Official kits captions and the Publish note keep their full wording behind an ⓘ.
 - **Framework**: SwiftUI (macOS native) with AppKit bridging for panels, overlay, and secondary windows
 - **Pattern**: MVVM with `@StateObject` / `@Published` state management
 - **Three Model Layers** (each configured independently in Settings › Models, and in onboarding step 2): speech-to-text
   (`TranscriptionProviderChoice`), language model (`ProviderConfigurationStore`), text-to-speech (`SpeechOutputMode`). Multimodal is
   optional — a text-only model still talks and chats; `ProviderConfiguration.supportsVision` decides whether screenshots are sent.
+  Settings › Models shows one layer at a time as tabs (`ModelsSettingsTab`: Language model, Speech-to-text, Voice — the text-to-speech
+  layer), opening on the first layer that needs setup each visit (`initialTab`); the tab never changes by itself afterwards. The
+  Language model tab lists the models, then the fallback list "If it can't answer, use…" (see Fallback models).
 - **Onboarding** (`OnboardingPane`, one decision per step, `OnboardingStep`): 1 Welcome (stacked logo `BrandStackedLockup` —
   `BrandMark` + template `Wordmark` assets —, the Mac line in Fraunces and the sentence that says an Elf is an AI agent) → 2 Your Elf
   (a suggested name from `ElfNameSuggestions` with "Suggest another" — never the placeholder "elf" —, `ElfAvatar` preview (always Igloo
   Blue) and an optional picture (`ElfAvatarPictureButtons`), optional description, the Researcher / Writer starter Elfs under a
   collapsed "Add more Elfs (optional)", unchecked by default, added at Finish; "Import an .elf file…") → 3 Model (one card holding
-  `LanguageModelLayerSection`: with no model yet its "Add a model" grid is open and shows every option — the ChatGPT plan, every cloud
-  API, and On this Mac, where Ollama opens the download helper) → 4 Voice (how the Elf hears — Apple on-device by default, "Change how
-  it hears" — and the natural voice: `OnboardingNaturalVoice`, Kokoro 82M with its box ticked and a short voice list; when the user
+  `LanguageModelLayerSection`, without the fallback list: "Add a model" opens the add sheet with every option — the ChatGPT plan,
+  every cloud API, and On this Mac, where Ollama opens the download helper — and "Custom URL…" opens it at the address) → 4 Voice
+  (how the Elf hears — Apple on-device by default, "Change how it hears" — and the natural voice: `OnboardingNaturalVoice`, Kokoro 82M
+  with its box ticked and a short voice list; when the user
   moves on with it ticked, `CompanionManager.startNaturalVoiceDownload` downloads it in the background and switches the voice to it
   once ready unless the user changed the voice meanwhile; `NaturalVoiceDownloadStatusRow` follows it on the later steps and in the
   tutorial) → 5 Shortcut and permissions → 6 Dictate (`OnboardingDictationControls`: the Dictate key, hold or tap, the fn-key warning,
@@ -66,7 +101,7 @@
   (`ElfManager.renameElf`). The main Elf's name is used wherever elfhub speaks as itself (prompt, voice preview `ElfVoicePreview`, the
   action consent card). The optional `GuidedTutorialController` walkthrough (talk → point → Esc → chat → actions) advances itself from
   `CompanionEvent`s and voice/chat signals; every step is skippable; while it runs it has a Tutorial row in the sidebar; replay from
-  Settings › General › Tutorial and setup.
+  Settings › General › More › Tutorial.
 - **AI Chat**: Provider-agnostic `LanguageModelProvider` (capabilities: vision, tool calling, `ModelVisionProfile`; content-block messages;
   delta-only streaming; structured tool calls). Claude with your key (direct `/v1/messages`, `fallbacks: "default"` for refusals; on
   anthropic.com also prompt-cache breakpoints after tools + system and after the earlier conversation, and `output_config.effort` per turn —
@@ -77,23 +112,274 @@
   image's label (screen + coordinate space) next to the image; requests default to 8192 output tokens so thinking never truncates a reply.
   Every request body (and every raw block, item or tool input kept for replay) is serialized with sorted keys
   (`LanguageModelWireFormatSupport.requestBodyData(for:)`), so the same request is always the same bytes and the prompt cache reads it.
-  **Usage and cost**: every provider reports `LanguageModelUsage` the same way (`inputTokens` = input neither read from nor written to the
-  cache; Claude as reported, OpenAI-compatible — `stream_options.include_usage` asked only of
-  `ProviderConfigurationStore.presetIdentifiersThatReportUsageWhenAsked`, usage read from any chunk that carries it,
+  **Usage & limits** (Settings › Usage & limits): every provider reports `LanguageModelUsage` the same way
+  (`inputTokens` = input neither read from nor written to the cache; Claude as reported, OpenAI-compatible — `stream_options.include_usage`
+  asked only of `ProviderConfigurationStore.presetIdentifiersThatReportUsageWhenAsked`, usage read from any chunk that carries it,
   `prompt_tokens_details.cached_tokens` / DeepSeek's `prompt_cache_hit_tokens` and OpenRouter's `cost` —, the Responses API and Gemini's
   `usageMetadata` subtract their cached part); `ProviderConfigurationStore.makeProvider(for:)` wraps every provider it builds in
-  `UsageRecordingLanguageModelProvider`, which adds each response to `LanguageModelUsageLedger` (daily totals per model and
+  `UsageRecordingLanguageModelProvider`, which adds each response to `LanguageModelUsageLedger`: daily totals per model and
   `LanguageModelUsageCategory` — chats, screen work (the screen agent's requests), background tasks, memory, dictation, other — from
-  `LanguageModelRequest.usageCategory`; `~/Library/Application Support/elfhub/Usage/language-model-usage.json`, counts only, saved 2 s after
-  a burst, a throwaway folder in the test host), priced when recorded by `LanguageModelPricing`: the bundled, dated
-  `LanguageModelPrices.json` (Anthropic direct only, OpenAI, Gemini; cache-write and cache-read rates, long-prompt rate cards, Claude's web
-  search per thousand; exact or dated/suffixed model ids, longest match), OpenRouter's reported cost, free on this Mac, nothing extra on the
-  ChatGPT plan, else unknown — a price the user sets for such a model (`LanguageModelUserPrices`) applies when shown. Settings › General
-  shows it (`LanguageModelUsageSettingsSection`: Today / 7 days / 30 days / All time, estimated cost, tokens, requests, new / cached /
-  cache-write / output tokens and the cached share, by model with Set price…, by kind of work, the price list's date, Reset usage…). "Test
-  connection" isn't counted. `LanguageModelProviderCatalog` presets (Anthropic, OpenAI, Gemini, OpenRouter, Mistral, xAI, Groq, DeepSeek,
-  Together, Ollama, LM Studio, llama.cpp, custom) fill in base URL / format / defaults; "Detect models" lists models per kind
-  (`LocalModelServerDiscovery`).
+  `LanguageModelRequest.usageCategory`, in `~/Library/Application Support/elfhub/Usage/language-model-usage-v2.json` (counts only, saved
+  2 s after a burst, a throwaway folder in the test host). A request that ends without an answer — stopped, refused, failed mid-stream — is
+  counted with the usage its provider had reported (`.usageReported`, which every provider's stream loop sends through
+  `LanguageModelUsageReportTracker` whenever the counts change and no consumer treats as output); none reported but some output
+  already shown (OpenAI-style streams send usage only in their last chunk), a request without token counts; neither, nothing counted. Each
+  request is priced when recorded by `LanguageModelPricing`: the bundled, dated `LanguageModelPrices.json` (Anthropic direct, OpenAI,
+  Gemini, xAI, Groq, Mistral, DeepSeek (peak-hour prices, so up to twice the bill) and Together, with a `sources` list of where and when
+  the newer prices were read; cache-write and cache-read rates, long-prompt rate cards, Claude's web search per thousand; exact or
+  dated/suffixed model ids, longest match, `PriceListModelMatching`), OpenRouter's reported cost, free on this Mac, nothing extra on the
+  ChatGPT plan, else unknown. Pricing goes by `UsageProviderIdentity` (the Providers & keys kind — a service or a custom host — plus
+  ChatGPT plan, on this Mac and other custom endpoints; `UsageProviderIdentity.forLanguageModel`), and a price list is found by the
+  identity's `priceListName`, so a Gemini-format model behind a proxy (a custom host) has no list price, like Claude behind one — a price
+  the user sets for such a model (`LanguageModelUserPrices`) applies when shown. Usage entries and user prices are keyed by provider and
+  model (`UsageModelKey`, "openAI|gpt-5.4"). Usage saved by earlier builds (`language-model-usage.json`, keyed "kind|preset|model") is
+  moved once, on first load, into the v2 file by `LanguageModelUsageMigration`: ChatGPT plan, on this Mac and preset services keep their
+  identity; a custom key goes to its host only when exactly one saved setup (no preset, same kind and model) names it, else to "Other
+  custom endpoints"; entries that meet under one provider are added together. User prices are rewritten at launch to the same keys
+  (`migrateVersion1KeysIfNeeded`, never in the test host); the old file is never rewritten, so an older build keeps working, and Reset
+  usage removes both files. **Speech and voice usage** (`SpeechServiceUsage.swift`): the speech-to-text and voice clients report each
+  send the service accepted as a `SpeechServiceUsageReport` (audio seconds or characters, never audio or words) to a
+  `SpeechServiceUsageReporter`, by default `SpeechServiceUsageLedger.reportToSharedLedger`. The ledger adds them up per day, layer,
+  provider and model in `Usage/speech-usage.json` (same folder, same 2 s save, saved at quit, a throwaway folder in the test host),
+  priced when recorded from the bundled, dated `SpeechServicePrices.json` (speech-to-text per hour with an optional minimum billed per
+  send — Groq bills at least 10 s, so a 2 s send stores 10 billed seconds —, voice per million characters; same model matching), free
+  on this Mac, else unknown. A speech address groups by host (`UsageProviderIdentity.forSpeechEndpoint`: localhost is "On this Mac", a
+  named service its provider, any other address its own host), and a price the user sets for an unpriced model
+  (`SpeechServiceUserPrices`, keyed `UsageModelKey.speech`, per hour or per million characters) applies when shown. Both ledgers give
+  `[UsageSpendItem]` (day, provider, model key, cost or nil when unpriced; `spendItems`), which `UsageSpendTotals.dollarsByProvider`
+  adds up for the days asked — what the spend limits sum. **Usage files a build can't read** (`UsageLedgerFileStorage`): spend
+  limits rest on both files, so neither ledger may quietly empty itself and save over the user's history. Each entry is decoded on its
+  own (as `ProviderConfigurationStore` reads saved setups); one this build can't read — a newer build's category, pricing source or layer
+  — is kept as its JSON value for value (key order and spacing may change), uncounted, and written back after the readable ones. So that
+  an older build never miscounts a newer one's entries, a new field in an entry must be optional, its absence meaning "not recorded",
+  never zero, and anything that changes what an entry cost stays in `costInDollars`, or comes as a new enum case (which an older build
+  can't read, so it keeps the entry and the month is unknown), or raises the file's `version`. A file that isn't JSON, has no `entries`
+  list or a `version` above the one this build writes is copied at load, before any save (debounced, migration or at quit) can run, to
+  `<name>.unreadable-<yyyy-MM-dd>.json` (today, by `dayString`); a copy already under that name with the same bytes is enough, a
+  different one is never overwritten. A version 1 file that doesn't decode (no v2 file) is moved to its set-aside name: it's never
+  written, so nothing is lost, and the next launch can't pass over it. When the file can't be kept safely, the ledger sets
+  `isSavingSuspended` and writes nothing that session — `saveNow()` is its only write: the copy failed (`setAsideCopier` threw), a
+  different file (or one that couldn't be read) is already under today's set-aside name, or a version 1 file couldn't be set aside. Such
+  usage makes its month unknown: `hasUnreadableUsage(inMonthKey:)` on each ledger is true for an unreadable entry dated in that month or
+  with no day, a copy set aside in that month (`setAsideDays`), or any month while saving is suspended. Reset usage also removes the
+  set-aside copies, drops unreadable entries and lifts a suspension. **Voice characters** are counted where speech is made, so replies,
+  side Elfs' own voices, reminders and voice previews all count: `ElevenLabsTTSClient` and `OpenAICompatibleSpeechClient` report the
+  sentence's characters (code points, so non-Latin text and emoji aren't undercounted) through `NetworkSpeechAudioRequest.perform`'s
+  `onAccepted`, which runs after the 2xx check and before the cancellation check (a sentence the service made is billed even if playback
+  was stopped; a refused one is not); Apple's voice (`SystemSpeechSynthesisProvider.prepareSpeech`, "apple-on-device") and a downloaded
+  voice model (`OnDeviceVoiceModelLayers.makeSpeechProvider`, after each sentence is synthesized) report under "On this Mac", free.
+  **The Usage & limits page** (`UsageAndLimitsPage`, `UsageAndLimitsViews.swift`) builds `UsagePageModel` once per render from both
+  ledgers, the limits and the user's prices, and asks the gate's own rule whether this month is unknown
+  (`SpendLimitGate.hasUnreadableUsage` and `isMonthSpendUnknown`, read once, never per card). This month's total is said once, in the
+  header: "December: $12.40 of $50.00" (its ⓘ says what's counted) with a meter — ink below 80%, the warning colour with an icon and "N%
+  used" from 80% (`UsageLimitMeterState`, the gate's own thresholds), "Limit reached" at it — or "December: $12.40" with Set total
+  limit…, the page's one primary action; while the month is unknown it reads "at least $12.40" and no meter shows. Then a banner while
+  this month couldn't all be read ("Limits stop requests until you choose." with a limit set, else "these totals may be low"; "Count
+  from what's readable" → `acknowledgeUnreadableUsage`; its ⓘ names the usage folder and the `.unreadable-<date>.json` copies), and,
+  whatever was chosen, a one-line note while either ledger `isSavingSuspended` ("Usage isn't being saved this session. Reset usage
+  starts saving again."). With nothing readable recorded the page says "No usage yet…" unless the banner is up (`showsNoUsageYet`: not
+  while the month is unknown, so also after Count from what's readable). The period (This month · Last month · 7 days · Today · All
+  time, `@AppStorage("usageAndLimitsSelectedPeriod")` in the store's defaults) sits above everything it scopes, with "Last month ·
+  $4.20" beside it for any period but This month; the spend chart (`UsageSpendChart`, Swift Charts, alone in its card: each paid
+  provider's dollars stacked per day — per month for All time — in fixed colour order, slot 1 at the bottom and Other on top, square
+  segments with a 2 pt surface gap and only the top one's upper corners rounded (`DS.CornerRadius.chartBarCap`, clipped, no seam), free
+  providers and $0 use left out, a dollar axis, the legend below, a hover readout listing the day's providers top first); one card per
+  provider (`UsageProviderCardView`, the chart's table): the period's dollars (Free / Marked free, or "No price" when nothing it used is
+  priced; on a limited card a period other than This month is named beside them and "This month: $X" shows), its limit (Set limit… / the
+  meter with "Limit $X · Change…"), Check balance (OpenRouter, DeepSeek, ElevenLabs with a saved key; asked only on press; "Couldn't
+  read this key." when no key could be read), "Some use here has no price, so limits don't count it." (this month's unpriced use on a
+  provider a limit applies to, whichever period is shown), "N requests had no token counts, so they aren't in the estimate.", Mark free
+  / Count its cost for a server on the user's network (its badge says Marked free), and each model with its units, cost or "No price"
+  and Set price… (`LanguageModelPriceEditorSheet`, or `SpeechServicePriceEditorSheet` per hour of audio / per million characters); "What
+  used the models" (closed: requests, tokens and dollars by kind of work, marked-free hosts' cost left out); the footnote ("Estimates
+  from the price list. A turn under way can go over a limit.", its ⓘ on how the estimate is made and how a limit is checked: background
+  requests and screen steps before each one, a chat or voice turn once as it starts, so a turn under way finishes past it); Reset
+  usage…, which clears both ledgers (lifting a suspension) and forgets this month's notices shown (`SpendLimitStore.forgetNoticesShown`,
+  so the 80% heads-up comes again) ("…so this month's spend limits count from zero again. Prices and limits you set stay."). Text
+  actions inside a line (Change…, Set price…, Count its cost) are ink with a standing underline. A limit is set in
+  `SpendLimitEditorSheet` (US dollars a month, at most $1,000,000 — `SpendLimitStore.largestLimitDollars`, which the store also enforces
+  —, the amount it read shown under the field, Remove limit), opened from the header, a card, or
+  `CompanionManager.requestedSpendLimitScopeToEdit` (then cleared; while a price sheet is open it closes first and the editor opens
+  after). Typed amounts, limits and prices alike, are read by `UsageAmountText` ("$", spaces and "'" ignored; a single "." or a "," not
+  followed by exactly three digits is the decimal point; with both, the last one is). The add sheet's model lists and capability check
+  aren't counted.
+  **Providers & keys** (`ProvidersAndKeysSettingsContent`) shows the same month beside each provider's key: `ProviderMonthSpendLine`
+  ("$3.20 this month · limit $10.00", "· no limit", "at least $3.20 …" while the month is unknown, and "· total limit reached" on every
+  paid row once the total is reached, by the gate's own `hasReached`, so a row never says only "no limit" while the total stops its
+  requests; `ProviderMonthSpendLine.text(for:monthSpend:limits:)`) from one `SpendLimitGate.monthSpend()` snapshot
+  (`monthSpendSnapshot`), taken on appear and again when either ledger, the limits store or the account store changes, passed to every
+  card, and Set limit… (`SpendLimitEditorSheet`) for the row's `usageProviderIdentity`; a host marked free shows no line, and the
+  ChatGPT plan section shows none. A key for a host on this Mac (`LanguageModelPricing.isHostOnThisMac`, the senders' own test: loopback
+  or `.local`) is On this Mac, as an OpenAI-compatible model or a speech server there is counted, so it shows no line and offers no
+  limit that couldn't apply (nor a $0 card on Usage & limits); a Claude- or Gemini-format setup at such an address is still counted
+  under its host, and its card and limit are on Usage & limits.
+  **Spend limits, checked** (`SpendLimitGate`; model requests below, speech and voice in the next paragraph): `check(_:)` /
+  `check(languageModel:)` return `.allowed` without adding anything up when no limit applies to the provider or the total. Otherwise
+  `monthSpend()` adds this local calendar month (`Calendar.current` read at each check, as the ledgers file entries and the page reads
+  it, so all three follow a time-zone change while elfhub runs) from both ledgers' `spendItems` (user prices read from
+  `SpendLimitStore.userDefaults`), leaves out always-free and marked-free providers and unpriced items, and is unknown while either
+  ledger `hasUnreadableUsage(inMonthKey:)` unless the user accepted that month; `SpendLimitPolicy` decides (stop at the limit,
+  approaching from 80%, both through `hasReached` / `isApproaching`, which count a billionth of a dollar either side as the amount and
+  which the page's meter asks too; the total is added in storage-key order, `UsageSpendTotals.totalDollars`, by the gate and the page
+  alike, so they agree to the last bit). Spend is what the ledgers hold in memory, with no reservation, so what was already admitted (a
+  turn under way, a request in flight) can take spend past a limit, and speech reports reach the ledger on a main-actor hop, so a check
+  can miss the last send by one run-loop turn (checks are at key-down or reply start, never mid-reply). A stop is a
+  `SpendLimitReachedError` carrying every line for chat, pill, voice, speech-to-text and Dictate. Each notice (approaching, reached,
+  unknown month) is raised once per key `<yyyy-MM>|<kind>|<scope>|<limit with 2 decimals>`, so raising a limit re-arms it, through
+  `onNotice`; a quiet check (`raisingNotices: false`, the fallback chain's) raises and records none.
+  `SpendLimitRouting.admitTurn` is the turn's seam: it admits the fallback chain's choice with the one check that may tell the user, or
+  throws the stop (see Fallback models). **Where model requests are checked**:
+  `UsageRecordingLanguageModelProvider` is the backstop —
+  `ProviderConfigurationStore.makeProvider(for:spendLimitEnforcement:)` wraps through the static
+  `usageRecordingProvider(wrapping:configuration:spendLimitEnforcement:onModelFailure:)`, which passes the shared ledger and
+  `SpendLimitGate.shared`, and with the default `.beforeEveryRequest` a stopped check throws its `SpendLimitReachedError` before the
+  wrapped provider is called (nothing sent, nothing counted): the screen agent (stops at its next step), background tasks, memory, chat
+  titles, the task classifier, kit checks and Dictate cleanup. A foreground turn — typed chat, push-to-talk, a side Elf answering by
+  name (same `runTurn`, role `.sideElfForeground`, its own model) — is checked only when its model is chosen, in
+  `CompanionTurnPipeline.runTurn`: right after `selection(primary:requirement:)` picks the model (through the fallback list, quietly),
+  `SpendLimitRouting.admitTurn` makes the one notifying check, before the turn takes or sends a screenshot; its provider is made with
+  `.checkedOnceByCaller`, so an admitted attempt finishes every round (never stopped mid-reply) and the limit stops the next turn.
+  Push-to-talk's key-up capture (`captureCursorScreenForActiveModel`) follows the model that will answer: the main model's selection
+  (`selection(preferredConfigurationIdentifier: nil, requirement: .answersTurn)`), its `answering` model and quiet
+  `answeringSpendLimitCheck` (no notifying check), so it's sized for a fallback answering in the main model's place and skipped when that
+  model can't see or every model left is at a limit (`takesKeyUpScreenCapture`); the transcript hasn't named the Elf yet, so a side Elf on
+  its own model takes its screenshot in the turn when it needs one (`pendingHeldCaptureUse` captures again; its first look takes a fresh
+  one). Before a failed attempt restarts on the next model, that model is admitted the same way (a stop ends the turn before the switch is
+  announced).
+  The static `makeProvider(for:apiKey:)` (the add sheet's capability check) is never wrapped. A spend-limit error is never a stop by the
+  user (`ReplyStopDetection`), never restarts a turn mid-reply (a model at its limit gives way only when a model is chosen, see Fallback
+  models) and is never offered as an error report (`ErrorReportEligibility`). **What a stopped foreground turn shows**: the reply says which
+  limit (`failExchange`, the error's `errorDescription`); a voice turn says it in the system voice (`spokenErrorUtterance` → `spokenText`);
+  on every stopped turn (`CompanionManager.showSpendLimitStopIfALimitStoppedTheTurn`) the chat banner shows `SpendLimitNotice(stoppedBy:)`
+  — `SpendLimitNoticeBanner` above whichever chat is open (`TextChatViewModel.spendLimitNotice`, shared by the main window, an Elf's
+  page and the compact chat), gauge in the warning colour, Raise limit (or Open Usage & limits for an unreadable month) and Switch
+  model, closed by its xmark or by pressing a button — and its `pillText` shows at the next quiet moment. The gate's own notices
+  (`onNotice`, set in `CompanionManager.start` outside the test host) show the same way. Raise limit opens Settings › Usage & limits
+  with `requestedSpendLimitScopeToEdit`; Switch model opens Settings › Models, or — when a side Elf answered on its own model
+  (`CompanionManager.elfIdentifierAnsweringOnItsOwnModel`, read from the stop's `stoppedConfigurationIdentifier`, never picked again) —
+  that Elf's chat with its settings open, where its model is chosen (`.switchElfModel`, `requestedElfSettings`). The banner holds one
+  notice: a heads-up (approaching) never replaces a stop (reached, a stopped turn, an unreadable month), which a newer one replaces; a
+  stop comes down when a foreground turn is let through on its provider, or on any paid provider for the total (the pipeline's
+  `onTurnAdmittedUnderSpendLimits`, `SpendLimitNotice.isOutdated(byTurnAdmittedOn:countsTowardTotal:)`), and any notice about a limit
+  whose value changed comes down when `SpendLimitStore.limits` changes (`stillHolds(underLimits:)`).
+  **Background work at a limit** (work the user asked for asks; automatic work waits quietly; none of it is a failure, a backoff or an
+  error report). Each piece of background work picks its model through the fallback list when it starts, with quiet checks, so a model at
+  its limit gives way to a fallback that can do the work; only when every model left is at a limit does it stop, and only that stop tells
+  the user (`ProviderConfigurationStore.spendLimitCheckTellingTheUserAtAStop(for:)`, or the wrapper's own check): a background task's
+  run (`ElfTaskScheduler.run`, a scheduled task once queued too, and
+  a repair the user asked for) that gets a `SpendLimitReachedError` pauses as needs-input with `questionAtSpendLimit` ("OpenAI's monthly
+  spend limit is reached, so i've paused. raise it in Settings › Usage & limits, then tell me to go on."; for a month that couldn't all be
+  read: "…so i've paused. open Usage & limits in Settings to choose, then tell me to go on."), its notes kept and the run journalled as
+  asking; the user's answer runs it again. A yes to the screen that run never used (no hand-over) is kept with its own date for the next
+  run, so it still runs out as before. A due scheduled task, and a watch at the point it would call the model, is skipped with the reason
+  (`LiveElfScheduleFiring`'s `spendLimitStopReason`: CompanionManager checks the Elf's worker pick,
+  `workerSelectionForBackgroundWork`; `.couldNotStart(reason:)`, "couldn't start: …" on the Scheduled card) and queues nothing; the
+  watch keeps no state, so the next check after the limit is raised still runs on the change, and a watch whose file or page didn't change
+  isn't held back; reminders never call a model and always fire. Memory (`MainElfMemoryKeeper.fold`) ends the batch as for a cancel,
+  silently, except that "Update memory now" pressed at a limit shows "Not updated: …" with the reason on the memory card
+  (`updateNowStopReason`, cleared by the next press). Chat titles and the task classifier use `try?` and skip. A kit check returns
+  `.couldNotCheck` with the error's `shortReason` as a sentence (`KitAuditor`). An automatic kit repair (learning on) isn't asked for when
+  the repairing Elf's worker setup is stopped (`KitRepairQueue.isHeldBackAtSpendLimit`, asked by the kit tools' `requestRepair` closure
+  and again by `CompanionManager.startKitRepair`): no activity line or sentence promises it, the gate's reached notice is the only word,
+  and `startKitRepair` returns false, so `KitRepairQueue.startWaitingRepairs` doesn't mark it as this code's one automatic repair
+  (`automaticRepairStartedForCodeSHA256` is set only for one really queued) and a later failure asks again. A repair the user asked for
+  (`fix_command`) is always queued and pauses with the question above, so the repair the Elf promised is never dropped. A side Elf called
+  by name: `turnResultIfHandedToBackgroundTask` takes the worker's pick (`.callsTools`) and the turn's (`.answersTurn`), both quiet, and
+  when the worker's is stopped (every model it could use at a limit) compares it with the turn's
+  (`CompanionManager.longRequestHandOffAtSpendLimit`, before the classifier, which runs on the turn's model). The same model, another one at
+  a limit too, or none: the turn answers and its own check says why. Its turn's model allowed (its own model can't use tools, so its
+  background work would run on the main model): a long request throws the worker's stop from the check that tells the user
+  (`spendLimitCheckTellingTheUserAtAStop`), so the turn ends with the foreground stop (reply text, voice, banner and pill, "Switch model"
+  leading to the Elf's page, where a model that can use tools moves its background work off the main model), and a quick one is answered as
+  usual. Dictate cleanup checks its setup before the provider is made and types the words as
+  heard with the limit in the pill (`DictationTranscriptCleaner.resultAtSpendLimit`, `dictationCleanupNote`); cleanup on this Mac is free.
+  The screen agent is checked before each sub-task's first screenshot, in a turn (`makeScreenWorkForTurn`) and a background task
+  (`screenAccessForBackgroundTask`), whose model is picked through the list afresh for each sub-task (`screenAgentSelection`) and refused
+  with `spendLimitCheckTellingTheUserAtAStop`, through
+  `ScreenWorkForTurn.unavailableAtSpendLimit(screenAgentConfiguration:spendLimitCheck:)`: stopped, the hand-over fails with the short reason
+  as a sentence and "don't hand over again this turn; tell the user.", nothing is captured and no run begins. In a background task the
+  refusal also ends the worker's run (`endsTheElfsRunAtSpendLimit`, set by `ElfTaskScheduler`), and the task pauses with
+  `questionAtSpendLimit` (`spendLimitThatRefusedAHandover`), keeping a yes to the screen
+  no hand-over used, so a worker that tries again can never fail it as `sameToolKeptFailing`. A step stopped mid-run ends the sub-task
+  at the user's step (`ScreenAgentRunner`, `.usersStep(reason: shortReason)`), closing screen work for the turn; the Elf's next round
+  tells the user (a turn's later rounds aren't checked), and a background task's next request pauses it, or it asks as after any user's
+  step.
+
+  **Speech and voice at a limit** (`SpeechLayerUsageIdentity`): one function names the provider a speech-to-text choice is billed under
+  and one the voice's (the main mode, or an Elf's `ElfSpeechChoice`, whose "same as main" follows the main mode), each answering with the
+  identity the senders record under (`SpeechServiceUsageTarget.providerIdentity`; localhost and on-device are `.onThisMac`, never
+  limited). `SpendLimitGate.checkSpeechToText` / `checkVoice` ask `check(_:)`. Speech-to-text is asked only at key-down: push-to-talk's
+  `.pressed` (after the take-under-way guard and after ending the corrections watch, before anything is recorded, captured or opened; a
+  refusal shows `speechToTextRefusal` in the pill and leaves push-to-talk idle) and `reasonDictationCannotStart` for the Dictate key (the
+  same line, nothing starts). The identity is that of the provider the dictation manager holds: a choice changed during a take is deferred,
+  so key-down applies it first (`transcriptionProviderBuiltFor`). A notice a speech check raises keeps its banner but holds back its pill
+  line, so a refusal's own line isn't replaced. A take already under way, including its recording's resend, is never asked again. A
+  reply's voice is decided once at the turn's start (`decideVoiceForTurn`; its action lines and consent prompts follow that decision, lines
+  outside a turn check afresh) through `speechProviderForCurrentSettings` / `speechProvider(for:)`: a stopped check returns nil, so the
+  reply is shown, not spoken, and a push-to-talk reply adds `voiceSkippedPillText` once it has finished (never after a limit stopped the
+  turn or the user pressed Esc). What else goes quiet at a voice limit: task reports (the pill line shows; they stay unreported, so the
+  main Elf mentions them in its next reply), consent prompts and action lines (shown as captions). A reminder is read by the system voice
+  instead. A voice that isn't set up (no key, no address) falls back to the on-device voice and isn't checked
+  (`SpeechLayerUsageIdentity.paidVoice`). "Preview" and the add sheet's capability check build their providers directly, unchecked
+  (still counted).
+- **Adding a language model** (`AddLanguageModelSheet` over the pure `AddLanguageModelDraft`, from "Add a model" and "Custom URL…" on the
+  language model layer, in Settings and onboarding): Choose → Connect → Pick a model. Choose is one search box ("Search, or paste a URL or
+  key", `LanguageModelAddSearch`): Custom URL pinned first, then Your ChatGPT plan / Cloud (your key) / On this Mac, with one-line summaries
+  from `LanguageModelProviderCatalog` (Anthropic, OpenAI, Gemini, OpenRouter, Mistral, xAI — Grok —, Groq — fast open models, not Grok —,
+  DeepSeek, Together, Ollama, LM Studio, llama.cpp) and "key saved" where the service has an account; a subscription's name (whole words,
+  so "codex subscription" isn't "x subscription") gets one line on where it works (Cursor and Grok Build credits only inside Grok Build)
+  with the providers that do work here listed under it, before Custom URL (`ModelSubscriptionAdvice`: xAI and OpenRouter; Anthropic;
+  Gemini; the ChatGPT plan; OpenAI, Anthropic and Gemini for Copilot); a pasted address opens its catalog provider, else Custom, and an
+  address that names a provider or plan ("x.ai", "claude.ai") also lists what it matches after the address row; a pasted key is
+  recognised by its prefix only (`ServiceKeyRecognizer`, nothing sent) and opens its provider with the key filled in, while a Cursor /
+  Grok Build (`crsr_`) or ElevenLabs key says where it belongs and a generic `sk-` key says "This looks like an API key — choose its
+  provider." over every choice (the key is never repeated). The ChatGPT plan and Ollama close the sheet and open their inline panels.
+  Connect: a custom or on-this-Mac address (or a saved cloud provider whose address was changed, a proxy) comes first with its key right
+  under it: a plain key field until the address has a host, then `AccountKeyPicker` for its service or host; none when the model takes
+  no key (`acceptsAPIKey` false: an OpenAI-compatible server on this Mac; Claude and Gemini formats always take one), as in chats; marked
+  optional, with "Leave empty if the server needs none.", only where it isn't needed (`requiresAPIKey` false: a server on the user's
+  network). A cloud provider shows only its key. Under the key one line says what a typed key is (`ServiceKeyNotice`: a Cursor / Grok
+  Build or ElevenLabs key's notice, or "This looks like an OpenRouter key." for another known service's key than the address's; never the
+  key). Addresses are cleaned as typed (`ModelEndpointAddress`: no scheme, quotes, a pasted `/chat/completions`…), and Continue lists
+  models (`LocalModelServerDiscovery`) at the address, then at `/v1` for a bare host, with the typed or saved key; what the answers add up
+  to is decided in the pure `ModelEndpointListing` (also used by the speech endpoint lookup; the first list with models; else a rejected
+  key, 401/403, beats an empty list; among empty lists the `/v1` one; else the most useful failure, a 404 last), shown in full and
+  selectable (`ModelConnectionProblem`: a
+  404 with the service's own JSON message says it, an HTML or empty one points at the address; a missing Claude or Gemini key is "Add
+  its API key.") with "Type the model ID instead".
+  A custom speech-to-text or voice endpoint has the same shape in the pure `AddSpeechEndpointDraft` (address and key first, `/v1` tried,
+  the same `ModelEndpointListing` choice through `SpeechEndpointModelLookup`, then the model and for a voice its name). Its key is optional
+  on this Mac and on the user's network (`ModelEndpointAddress.isKeyOptionalForSpeech`; also the readiness of saved speech and voice
+  endpoints, `isConfigured` of the Whisper provider and the removal fallback); a key saved for such a host is still sent, since the
+  providers take it from the endpoint's account slot whatever the host. Rows say "on your network" for such an address. A chosen key
+  account counts only for the address it belongs to (resolved by kind), never after the address moves to another host.
+  `AddSpeechEndpointSheet` (520 wide, like Add a model) is where both speech layers add and edit that endpoint: the add grid's endpoint
+  tiles (OpenAI, Groq, Whisper server; OpenAI, Kokoro server) open it on Connect with the preset filled in, "Custom URL…" beside each
+  layer's add button opens it empty, and the endpoint row's pencil opens it on Pick a model with the saved address, model, voice and the
+  slot's account, listing that address once in the background (silent on failure; applied only if the step and address are unchanged).
+  Connect: "Replaces <endpoint>." when adding over the layer's set-up slot, the local-server hint, the address, the key right under it
+  (`AccountKeyPicker` once the address has a host, a plain field before; a typed key a saved one hides gets "Uses the key you entered
+  (…a1b2)."); Continue lists models with the typed or listing account's key ("Looking for models…"; a failure in full and selectable
+  with "Type the model ID instead"). Pick a model: the address · key ending with Change, the layer's models as radio rows (a filter over
+  8), "Not listed? Type its ID" (a saved or preset model the list lacks stays in the field), and for a voice its name. Add / Save saves
+  a typed key first (a Keychain refusal shows inline and saves nothing), then the cleaned address and trimmed names, the slot's account
+  (`markSetUp` / `chooseAccount`), and makes a new endpoint the layer's choice (editing rebuilds the Whisper provider or redraws the
+  voice rows). Cancel and Esc stop the request themselves before closing; a cancelled lookup asks no further address and its outcome
+  is never shown. AssemblyAI, Scribe, OpenAI live, ElevenLabs, Apple and downloaded models keep their inline editors.
+  The API format is guessed from a custom address's host until the user picks one in
+  Advanced (`chooseAPIFormat`; a saved model's format counts as picked), and from then on the address is read in the picked format and
+  never re-guessed, so changing a Claude-format proxy's address to rotate its key keeps its format and capabilities. Pick a model lists
+  chat models only (`ChatModelListFilter`), never picks one, filters past 8 and takes a typed ID; when the chosen format needs a key and
+  none resolves (a Claude-format proxy on this Mac, which Connect asked no key for) the key field shows there too and stays while the
+  user types; Advanced holds name, sees your screen, uses tools, API format, address and screen coordinates. Saving a new
+  OpenAI-compatible model, or one whose model or address changed, first runs `ModelCapabilityChecker` (three tiny requests to that
+  service: an answer, a tool call, a square in a colour picked per check from six, whose name only counts) to set tools and sees-screen
+  unless the user set them; the probes allow 4096 output tokens for reasoning models, and a probe cut off at that limit before it passed
+  is inconclusive and leaves that capability as it was; a failed check offers "Save anyway". A custom endpoint starts text-only with
+  tools until then, so a text-only model never gets a screenshot with every message. Keys are saved only through
+  `ProviderConfigurationStore.upsert(_:apiKey:)` or the picker (Keychain); a new model becomes the one
+  in use. Editing (a row's pencil) opens the sheet on the model step and lists its service once in the background. The sheet reaches the
+  network only on Continue, Add model or Save (and that one listing), only to the service chosen; closing it cancels the request.
 - **ChatGPT plan ("Continue with ChatGPT")**: OpenAI's Sign in with ChatGPT for open-source local apps lets requests use the user's ChatGPT
   plan instead of a key. `ChatGPTPlanAccount.shared` signs in through the system browser (OIDC discovery, PKCE, dynamic client registration
   — `client_id=dynamic_agent_client` the first time, then the issued `oaiapp_…` id — a stable `urn:uuid:` host id, a one-shot
@@ -110,26 +396,159 @@
   system prompt as `instructions`, no `max_output_tokens`/`temperature`, tools in one `elfhub_screen` namespace, `include:
   reasoning.encrypted_content`; output items are kept verbatim (`.openAIResponsesRawItem`, ids stripped except reasoning) for the tool
   follow-up; a reply counts only on `response.completed`; plan errors (`ChatGPTPlanUsageError`: usage limit, unavailable, not eligible,
-  unsupported capability, …) come from HTTP bodies or `response.failed`, and the usage limit is never retried. Fallback: the user picks a
-  fallback model on the card; `ProviderConfigurationStore.configurationForNextTurn()` (`LanguageModelTurnRouting`) answers with it while the
-  plan can't be used and for an hour after the plan hit its usage limit or proved ineligible (`ChatGPTPlanUnavailableReason`, recorded only
-  when a switch happens; other plan errors move just that turn), then tries the plan again; a new sign-in ends the pause; the active model
-  never changes. When the plan fails mid-turn, `CompanionTurnPipeline.runTurn` reruns the model part on the fallback (same screenshot if it
-  fits the fallback's `ModelVisionProfile`, else a new one), `CompanionManager` stops the spoken reply,
-  `TextChatViewModel.restartExchangeAfterLanguageModelSwitch` keeps any partial reply as interrupted, and a `LanguageModelSwitchNotice`
-  shows as a pill hint (not repeated over running actions) and a dismissible notice in the chat whose turn switched
-  (`LanguageModelSwitchChatNotice`; after the usage limit it has a Manage usage button); the fallback's answer goes into that same chat.
-  When the plan fails inside a hand-over (`ScreenAgentRunResult.chatGPTPlanFailure`), the turn's `switchToFallbackAfterChatGPTPlanFailure`
-  (`makeScreenWorkForTurn`) pauses it the same way and moves the request's screen agent to the fallback when that can act on the screen;
-  a sub-task that had done nothing yet runs once more there (`ScreenWorkForTurn.handOver`: a new record, a fresh conversation from a fresh
-  first capture, one hand-over counted; the failed run is left as it was, and a second failure is reported, never run again). UI:
-  no card — the plan is the first tile in the language model's "Add a model" grid ("ChatGPT plan · Sign in · no API key"), a row in the
-  model list once set up (model and account; "needs sign-in", and a "usage limit · using <fallback>" badge during the hour's pause), and its
-  editor `ChatGPTPlanEditor` (Continue with ChatGPT, model picker from `/v1/models`, "Using ChatGPT plan" + Manage usage, sees-screen
-  toggle, fallback picker) opened from the tile or the row's pencil; `finishesChatGPTPlanSignIn` (on `LanguageModelLayerSection`, so
-  onboarding and Settings) creates the ChatGPT model and makes it active only right after a sign-in, via `consumeNewlyCompletedSignIn()`,
-  even if the editor was closed meanwhile and the one-time `ChatGPTPlanWelcomeSheet`. Speech-to-text and voice are not covered by the plan.
+  unsupported capability, …) come from HTTP bodies or `response.failed`, and the usage limit is never retried. A body that names no plan
+  error goes by its status (`ChatGPTPlanUsageError.from`): 401 `credentialRejected`; 503, and a 403 (a proxy, a firewall or Cloudflare's
+  check in front of the plan, never a key, which the plan doesn't have), `usageTemporarilyUnavailable`. Fallback: the user's fallback
+  list, like any model's (see Fallback models): a signed-out plan is tried after the list's ready models, and a plan failure cools the plan
+  down (an hour for its usage limit or ineligibility, a few minutes when it's briefly unavailable, until a new sign-in for a sign-in
+  problem); the active model never changes. When the plan fails mid-turn, `CompanionTurnPipeline.runTurn` restarts the turn on the next
+  model like any model's failure (even after part of the reply streamed, while every tool the turn called only read; see Fallback
+  models, A failed turn restarts).
+  When the plan fails inside a hand-over, the screen agent moves on as for any model's failure, between sub-tasks only, and after the
+  plan's own limit or sign-in problem never to another plan model (see Fallback models, The screen agent). UI:
+  no card — the plan is the row under "Your ChatGPT plan" in the Add a model sheet ("ChatGPT plan · Sign in · no API key"), a row in the
+  model list once set up (model and account; "needs sign-in", and while it cools down a badge such as "usage limit · using <fallback>",
+  see Fallback models), and its editor `ChatGPTPlanEditor` (Continue with ChatGPT, model picker from `/v1/models`, "Using ChatGPT plan" +
+  Manage usage, sees-screen toggle, a line pointing to the fallback list under Language model; while the plan's usage limit or
+  ineligibility cools it down, a warning naming the model answering instead) opened from the sheet or the row's pencil;
+  `finishesChatGPTPlanSignIn` (on `LanguageModelLayerSection`, so onboarding and Settings) creates the ChatGPT model and makes it active
+  only right after a sign-in, via `consumeNewlyCompletedSignIn()`, even if the editor was closed meanwhile and the one-time
+  `ChatGPTPlanWelcomeSheet`. Speech-to-text and voice are not covered by the plan.
   The button shows the ChatGPT logo when an approved `ChatGPTLogo` asset is added to `Assets.xcassets`.
+- **Fallback models**: **The list** lives in `LanguageModelFallbackListStore` (`.shared`; a throwaway suite in the test host) as JSON under
+  `languageModelFallbackList`: up to 3 `LanguageModelFallbackEntry`s, each model once, in the order they're tried. The first launch with
+  no list moves the old ChatGPT-plan fallback (`languageModelFallbackProviderID`) into entry 1, tick off; it never runs again once a list
+  is saved, so a list the user emptied stays empty. Entry 1 is mirrored back into `languageModelFallbackProviderID` (removed when the list
+  is empty), so an older build keeps its plan fallback. An element that doesn't decode is skipped and gone at the next edit; a value that
+  isn't a JSON array is never written over until the user adds a model. `ProviderConfigurationStore(fallbackListStore:)` re-publishes the
+  list, drops entries whose model is gone at load (only when every saved model was read) and on `delete(id:)`, and offers
+  `fallbackEntries` and `fallbackEntryChoices`. The old plan pause keys (`chatGPTPlanUnavailableSince`, `…Reason`) are removed at launch.
+  **Every pick goes through the list** (`ProviderConfigurationStore`): `primaryConfiguration(preferredConfigurationIdentifier:)` is where
+  the list starts (a side Elf's own model when ready, else the main one; a side Elf on the plan keeps it while the list has a ready model
+  for it, `LanguageModelTurnRouting.activeConfiguration`), and `selection(primary:requirement:excludingConfigurationIdentifiers:)` runs
+  `LanguageModelFallbackChain.select` with the store's readiness, cooldowns and quiet spend-limit checks.
+  `configurationForNextTurn(preferredConfigurationIdentifier:requirement:)` is its answering model, used by turns, memory, chat titles, kit
+  checks and Dictate cleanup. Background work picks once, when it starts (`CompanionManager.workerSelectionForBackgroundWork`: the Elf's own
+  `.callsTools` pick when it answers with tools, else the main one's), and never moves mid-run; its screen agent is picked afresh for each
+  sub-task (`screenAgentSelection`, `.actsOnScreen`, from the chosen screen model or the Elf's own, `ScreenAgentSettings.configuration`).
+  **The screen agent** of a turn is picked the same way, afresh as each sub-task is prepared (`makeScreenWorkForTurn`'s
+  `prepareScreenAgent`, from the turn's admitted model), and never switches mid-run. When a sub-task's model fails for a reason another
+  model could answer through (`ScreenAgentRunResult.fallbackReasonOfModelFailure`: `forFailure`'s reason when it
+  `allowsRestart(afterSomethingStreamed: false)`, so a 429, an outage, the plan's limit or sign-in, a refused key; never a refusal, a bad
+  request or a stop, and a spend limit mid-run stays the user's step), `ScreenWorkForTurn.handOver` tells
+  `switchToFallbackAfterModelFailure`, which picks the next model for the next sub-task to be prepared (`screenAgentSelection` with the
+  failed model left out, kept by `ScreenWorkForTurn.selectionForNextSubtaskAfterModelFailure` only when its quiet check allowed it, it can
+  act and it isn't cooling down, so after the plan's limit or sign-in problem no other plan model is asked). The failed sub-task runs once
+  more on it only when the failed run left the screen alone (no steps, `didTryToAct` false): a new record, a fresh conversation from a fresh
+  first capture, one hand-over counted, the same consent gate and the request's one approval; the failed run is left as it was, and a second
+  failure is reported, never run again. A run that touched the screen ends there, and the Elf's next hand-over starts on the model chosen
+  then (or picks afresh when none qualified). Background screen work never runs a sub-task again (its `switchToFallbackAfterModelFailure`
+  stays `{ _ in false }`).
+  The cloud tick is always judged against the user's own model for the work, never a fallback answering in its place: the screen agent
+  starts from the Elf's answering model, so `screenAgentSelection` also takes the Elf's own (`elfPrimaryConfiguration`: the turn's primary,
+  or the worker selection's) and the chain judges the tick against `ScreenAgentSettings.privacyOriginConfiguration` (the chosen screen model
+  when the work starts from it, else the Elf's own; `select`'s `privacyOriginConfiguration`), so a cloud fallback ticked for a model on this
+  Mac never opens the way to an unticked one. A pick is quiet; work about to start tells the user only at a stop
+  (`spendLimitCheckTellingTheUserAtAStop(for:)`, the notifying check on the stopped model). **Cooldowns**: every provider
+  `makeProvider(for:)` builds reports a failed request (`UsageRecordingLanguageModelProvider`'s `onModelFailure`, after counting its usage
+  and before rethrowing) to `recordModelFailure(_:of:)`, which keeps the `LanguageModelCooldownBook` (`cooldownBook`, published, memory
+  only: a relaunch tries every model again). A problem with the ChatGPT plan itself (its limit, eligibility, availability or sign-in)
+  cools every ChatGPT plan model, since they share one sign-in (`record(_:forFailedConfiguration:amongConfigurations:now:)`); any other
+  failure only the model that failed. A model's cooldown ends when it answers (`recordModelAnswered`), when it is saved again or
+  deleted (`upsert`, `delete`), for a refused key when any service account changes, and for the plan's sign-in problems when a sign-in
+  completes; each switch notice's "tried again" promise matches its cooldown (a few minutes, about an hour, after a sign-in or a key fix;
+  nothing kept for offline or a spend limit). The language model rows show a warning badge while a model cools down
+  (`LanguageModelAddChoices.cooldownBadgeText`: "usage limit", "can't be used here", "not answering", "sign-in needs attention", "too many
+  requests" or "key refused", then " · using <model>" when the list answers in its place).
+  **Settings › Models › Language model** ends with "If it can't answer, use…" (`LanguageModelFallbackListSection`; not in onboarding):
+  numbered rows ("1. Claude", detail "model · sees screen" or "· text only", plus what it still needs) with Try earlier / Try later /
+  Remove; under a cloud entry, when some model keeps its requests off the internet, the tick "Also for models on this Mac or your
+  network"; "None yet" when empty; "Add a fallback" (secondary menu of the models set up but not listed; its help says "Up to 3
+  fallbacks" when full, "Set up another model first" when nothing is left). The rules are behind the caption's ⓘ.
+  `LanguageModelFallbackReason.forFailure` decides which failure lets any model give way, never looking at which model failed (a Claude
+  401 is `keyRejected`, never a plan error): a typed `ChatGPTPlanUsageError` that `switchesToFallbackModel`, `SpendLimitReachedError`,
+  HTTP 429 (`rateLimited`), every 5xx (500–599: proxies answer outages with 520–524) and a stream error (`outage(.serverError)`), 408 and
+  `URLError.timedOut` (`.timedOut`), cannot-connect/find-host, DNS and TLS failures (`.unreachable`), no-network codes (`.offline`),
+  401/403 or a 400 naming `API_KEY_INVALID` (`keyRejected`). Refusals, other 4xx, cancellations, an invalid response and a model with no
+  key never fall back. `allowsRestart(afterSomethingStreamed:)`: a spend limit and `notReady` never restart; an outage restarts only
+  before anything streamed; the rest always. `LanguageModelCooldownBook` (memory only) skips a failed model: 5 minutes for a rate limit,
+  an outage (not offline) or the plan briefly unavailable; an hour for the plan's usage limit or ineligibility; until the setup changes
+  (`clearKeyRejectedCooldowns`, `clearChatGPTPlanCooldowns`, `clear`) for a rejected key or sign-in; nothing for offline, a spend limit or
+  `notReady`. `LanguageModelFallbackChain.select` (pure; readiness, cooldowns and spend limits come in as closures) picks the model that
+  answers: the primary, then the list's `LanguageModelFallbackEntry`s in order (up to 3; a missing model, a repeat or the primary again
+  skipped). The first matching rule places each model: tried this turn or left out by a restart (`alreadyTriedThisTurn`); a fallback that
+  can't do the work (`LanguageModelWorkRequirement`: background tasks need tools, the screen agent `canActOnScreen`; the primary is never
+  judged on it); a cloud fallback for a primary (or `privacyOriginConfiguration`, the user's own model behind it) whose requests stay off
+  the internet (`keepsRequestsOffTheInternet`: on this Mac or the user's network, never an Ollama "-cloud" or ":cloud" model, which Ollama
+  sends to its cloud) without its tick `answersForModelsOnThisMacOrNetwork` (off by default; cloud to local needs none); a fallback that
+  isn't ready (never used); then the last tier for a signed-out ChatGPT plan primary and cooling models, the first tier for the rest (a
+  non-plan primary without a key stays there, so its missing-key error says what to add). The first model, first tier then last, whose quiet
+  spend-limit check allows it answers; one stopped on the way is passed over at its limit; when every model left is stopped, the first of
+  them is chosen with its stop (phase 4's, the last resort); nothing
+  left gives `answering` nil (`cloudFallbacksWereHeldBack` when an unticked cloud entry was all there was). Quiet checks
+  (`SpendLimitGate.check(languageModel:raisingNotices: false)`) neither raise nor record a notice, so a model passed over gets no stale
+  "reached" notice; `SpendLimitRouting.admitTurn` then makes the one notifying check on the chosen model (its heads-up near the limit
+  still shows; `runTurn` calls it at a turn's start and before each restart) and throws its stop with `stoppedConfigurationIdentifier`,
+  so Switch model leads to the stopped model; with no model left it asks for one in Models. Notices (`LanguageModelSwitchNotice`, from a
+  `LanguageModelFallbackSwitch` with both models' display names): the
+  banner says why ("Gemini has had too many requests for now — answering with Claude."), then "It can't see your screen." when the original
+  could and the fallback can't, then when the original is tried again (in a few minutes; in about an hour for the plan's usage limit or
+  eligibility, in today's words; on the next message when this Mac is offline; after a sign-in; when the limit is raised or the month ends);
+  the pill line says the same in lowercase with no full stop. A cause the user can fix gets one plain secondary button (`action`,
+  `actionTitle`): Manage usage (the plan's usage limit; ChatGPT's page in the browser), Sign in (the plan's sign-in; Models on the plan's
+  panel), Fix key (Providers & keys), Raise limit or Open Usage & limits (the spend-limit banner's own action), Open Models
+  (`cloudFallbacksNotAllowed`: only unticked cloud fallbacks were left for a private model); pressing it opens that place
+  (`CompanionManager.openPage(for:)`) and closes the banner. Only a mid-turn switch `restartsTheReply` (the voice and typed handlers then
+  start a fresh reply). `LanguageModelSwitchAnnouncements` (memory only) tells a switch once per (the turn's primary, fallback,
+  `reason.kind`) until that primary answers a turn of its own again, then "Back on X." once (`noticeWhenTurnAnswered`), only if a switch
+  away from it was told and that turn didn't restart onto it (the restart's notice, and its button, stays up); a fallback answering, even
+  one a turn once moved off, is never "back" and clears nothing but its cooldown; a mid-turn switch is always told, and recorded under the
+  turn's primary even when the model that failed was a fallback itself (`LanguageModelFallbackSwitch.turnPrimaryConfigurationIdentifier`;
+  the words name the model that failed); passing over a model that isn't set up (`notReady`) is quiet; the cloud notice is told once per
+  turn primary until it answers. A switch
+  away from a model at a spend limit takes down that limit's banner (`showLanguageModelSwitchNotice`, matched by
+  `SpendLimitNotice(stoppedBy:).scope`, never the whole error), since it says the same and offers Raise limit. The store keeps the
+  announcements (`noticeForSwitch`, `recordModelAnswered`, `noticeWhenOnlyCloudFallbacksWereLeft`). **A failed turn restarts**
+  (`CompanionTurnPipeline.runTurn`): the turn's primary is `primaryConfiguration(preferredConfigurationIdentifier:)` (a side Elf's own
+  or nil), `selection(primary:requirement: .answersTurn)` picks the model and `admitTurn` admits it (`onTurnAdmittedUnderSpendLimits`);
+  when a fallback answers from the start (`isOnFallback`, `reasonPrimaryWasPassedOver`) its switch notice goes out (`happenedMidTurn:
+  false`, told once per cause). `TurnAttempts` keeps the models the turn ran on (`triedConfigurationIdentifiers`) and whether the attempt
+  under way put anything out (`somethingStreamedInCurrentAttempt`: a reply text delta or a finished model round, `noteOutput`). When an
+  attempt fails, the next pick is `selection(primary:…, excludingConfigurationIdentifiers:)` of every model tried and those
+  `configurationIdentifiersARestartLeavesOut` names (while this Mac is offline, every model that needs the internet, so only one on this
+  Mac or the user's network takes the restart; any model cooling after a ChatGPT plan problem, which every plan model shares, as the
+  screen agent's rerun never takes a cooling model; other cooling models are still tried last), always from the
+  turn's primary (so the cloud tick is judged against the user's own model, never the one that failed), and `restartAfterFailure` gives a
+  `LanguageModelTurnRestart` (reason and model) only when all hold: `forFailure` names a reason, it `allowsRestart(afterSomethingStreamed:)`
+  (an outage only before anything streamed in that attempt; the plan's errors, a 429 and a refused key even after, the partial reply kept as
+  interrupted; a spend limit never: limits are acted on only when a model is chosen, never mid-reply), `mayRestartTurnOnFallbackModel` (no
+  screen steps, no kit command), no tool that may change something called in any attempt (`didRunAToolThatChangesSomething`, for every
+  cause) and a model is left under its spend limit (`answeringSpendLimitCheck == .allowed`). `ElfAgentLoop` records each tool call on
+  the turn's `ElfTurnEffectLedger` as it starts
+  (`recordToolCallStarting`), so one that fails or throws counts too, and any tool not on the allow list `ElfToolsThatOnlyRead` counts:
+  looking at the screen, pointing and marks, reading the Elf's files, skills and the user's folders, web search and fetch_page, reading
+  tasks and saved chats, inspect_page, and the kit tool only when it lists a kit's commands. The next model would word a write, a task, a
+  schedule or a memory line its own way, which the ledger's checks against exact repeats don't catch; a new tool counts as changing until
+  it's added to the list. When no restart happens, the turn fails like any other, typed or spoken: `TextChatViewModel.failExchange` replaces
+  the words streamed so far with the failure's message, marked as an error, and a voice turn also plays the failure sound and says
+  `spokenErrorUtterance` in the on-device voice (a partial reply an earlier attempt left before a restart stays as interrupted). When
+  every model left is at a limit, no restart happens and the failure the turn met stands, its message and its own handling: the message
+  already went to the model that failed, so phase 4's stop ("didn't send this") is the last resort only at a turn's start. The next
+  model is then admitted like a turn's start (`admitRestart`: `admitTurn`'s notifying check; a stop it finds only now, after a request
+  landed since the quiet pick, gives back the failure the turn met), its
+  notice always goes out (`happenedMidTurn: true`, so `restartsTheReply`: the voice and typed handlers stop the spoken reply, keep any
+  partial one as interrupted with `TextChatViewModel.restartExchangeAfterLanguageModelSwitch` and stream the new answer into a fresh reply
+  in the same chat), and the screenshot is kept when it fits the new model's `ModelVisionProfile`, else taken again at its size (none for
+  a text-only model). Each model is tried at most once per turn (the primary and 3 entries: 4 attempts at most); a start and a restart for
+  the same cause pass the same `reason.kind` (the cooldown's reason is `forFailure`'s), so the next turn's start doesn't tell it again. With
+  no restart the failure stands; when it had a reason and only unticked cloud fallbacks were left (`cloudFallbacksWereHeldBack`), the cloud
+  notice goes out for the turn's primary, the model the tick is judged against. Whichever model answers goes to
+  `recordModelAnswered(_:turnPrimary:turnRestartedAfterAFailure:)` (its cooldown ends; "Back on …" only when it is the turn's primary, a
+  switch away from it was told and the turn didn't restart, `TurnAttempts.hasRestartedOnAnotherModel`). A text-only fallback answering
+  for a primary that sees (`fallbackCannotSeeTheScreen`: different models, the
+  primary sees, the answering one doesn't) gets `CompanionPromptBuilder.systemPrompt(…, answeringWithoutTheScreenOnAFallback: true)`, which
+  ends the prompt with "You're answering in place of the user's usual model and can't see their screen in this turn. If they ask about it,
+  say you can't see it right now."
 - **On-device models**: `OnDeviceModelAssistant` talks only to Ollama on localhost (`/api/version`, `/api/tags`, `/api/pull` NDJSON progress
   via `OllamaPullProgressAccumulator`, `/api/show` capabilities, `/api/delete`) to download recommended models (`OnDeviceModelCatalog`) and
   make one active; also pre-downloads Apple's SpeechTranscriber model (`AppleOnDeviceSpeechModelInstaller`, macOS 26+).
@@ -180,7 +599,16 @@
   image (the user drew, or a model without tool calling) fails as before. Reopening a saved chat replaces the pipeline history with that
   chat's recent exchanges (`replaceConversationHistory`), including the recorded screen steps even if the reply stopped before any words.
   A turn keeps the main chat history it started with. If another chat loads before the turn ends, its reply is saved to the original
-  chat without adding an exchange to the newly loaded history.
+  chat without adding an exchange to the newly loaded history. The model that answers is the fallback list's pick (see Fallback models):
+  the turn's own model, or the first fallback that can answer in its place. A failed attempt starts over on the next model only when
+  nothing done so far would be repeated (`restartAfterFailure`: a reason another model can answer through, an outage only before
+  anything streamed in that attempt, never a spend limit, no screen steps or kit command, no tool called that may change something — only
+  the read-only ones on `ElfToolsThatOnlyRead` —, an untried model left), each model at most once per turn (`TurnAttempts`). A restart keeps
+  the same turn ledger, which records the file changes of every attempt for Undo; it only stops an exact repeat, which is why any changing
+  tool rules a restart out. A text-only fallback answering for a model that sees is told it can't see the screen this turn
+  (`fallbackCannotSeeTheScreen`, `answeringWithoutTheScreenOnAFallback`). Push-to-talk's key-up screenshot follows the same pick: sized for
+  the model that will answer, none when it can't see or every model left is at a limit (`captureCursorScreenForActiveModel`,
+  `takesKeyUpScreenCapture`).
 - **Speech-to-Text**: runtime-switchable `TranscriptionProviderChoice` — on-device Apple (`SpeechAnalyzerTranscriptionProvider` on macOS
   26+, `AppleSpeechTranscriptionProvider` before; the default), AssemblyAI with your key, ElevenLabs Scribe with your ElevenLabs key
   (`ElevenLabsScribeTranscriptionProvider`: the realtime websocket, `scribe_v2_realtime`, 16 kHz PCM in base64 chunks, manual commit when
@@ -188,7 +616,8 @@
   transcription socket, `gpt-live-transcribe`, 24 kHz PCM, no server turn detection, so `OpenAILiveCommitScheduler` commits at a 0.6 s
   pause after 1 s of speech or at 30 s; refused vocabulary or language is retried once without it), or any OpenAI-compatible
   `/audio/transcriptions` endpoint (`WhisperTranscriptionEndpointPreset`: OpenAI, Groq, local faster-whisper; OpenAI's own transcribe
-  models answer with `stream=true`, so the pill shows words while the upload is transcribed, `OpenAITranscriptionStreaming`).
+  models answer with `stream=true`, so the pill shows words while the upload is transcribed, `OpenAITranscriptionStreaming`), added
+  and edited in `AddSpeechEndpointSheet` (address and key first, then the model; see Adding a language model).
   ElevenLabs Scribe and OpenAI live keep the take's 16 kHz audio in memory (`TakeRecording`, ≤ 10 minutes, never on disk; the chat
   upload-model buffer has the same cap). `RecordingFallbackTranscriptionSession.start` returns at once and records from the first
   buffer; the stream (`LiveTranscriptionStream`) opens beside it in a task of its own, and the audio heard meanwhile waits for it
@@ -207,43 +636,66 @@
   639-1 language, read at each recording's start) fixes the language for Scribe (`language_code`), Whisper endpoints (`language`;
   Automatic sends none, so they detect it) and Apple's recognition (the chosen language's locale in the user's region, else its main
   region, else the Mac's language); AssemblyAI and downloaded speech models pick their own.
-- **Accounts (keys saved once)**: every API key is a `ServiceAccount` of its service (`ServiceAccountProvider`: Anthropic, OpenAI,
+  **Usage** (`SpeechToTextUsageCounting.swift`): seconds are counted where the audio is sent and reported to the speech usage ledger,
+  without changing what is sent. A live stream (Scribe, OpenAI live) counts the audio as it reaches the stream, including what waited
+  while it opened, and reports it once when the take ends, only if the stream opened (`SpeechToTextSessionTally`, the recording fallback's
+  `streamUsageTally`), so a stream that never opened counts nothing. Scribe's session adds to the same tally the 0.35 s of silence each
+  committing chunk carries (at key-up and at each commit along the way, such as every pause when typing as you speak), since it's sent and
+  billed too; OpenAI live sends none. AssemblyAI bills connection time, so its sessions count from the service's "Begin" to their cancel
+  or failure, by a monotonic clock (a change to the Mac's clock can't skew a count). Each upload the service answered 2xx counts the
+  take's seconds: OpenAI-compatible endpoints under the address's provider and model (Groq's 10 s minimum is applied when priced),
+  Scribe's batch under `scribe_v3` (a send refused for its keyterms isn't counted, its resend is). A take sent again from its recording
+  therefore counts twice, its streamed seconds and its upload, as both are billed; a silent take is neither sent nor counted. Apple's
+  recognition and downloaded models count as free on this Mac (`OnThisMacTranscriptionUsageCountingProvider`, from the factory).
+- **Providers & keys (keys saved once)**: every API key is a `ServiceAccount` of its service (`ServiceAccountProvider`: Anthropic, OpenAI,
   Gemini, OpenRouter, Mistral, xAI, Groq, DeepSeek, Together, ElevenLabs, AssemblyAI, Firecrawl, Brave, Tavily, Exa, or a custom
   endpoint by host), with a name ("OpenRouter · Work"); the key is only in the Keychain (`service-account-<uuid>`), the rest in
   UserDefaults (`serviceAccounts.v1`). Every layer the service can power uses it: a model through
-  `ProviderConfiguration.accountIdentifier` (nil = the service's first account), every other use through a `ServiceAccountSlot`
+  `ProviderConfiguration.accountIdentifier` (nil = the service's first account; `ServiceAccountKind.forLanguageModel` is nil only for
+  a model that takes no key — `acceptsAPIKey` false: the ChatGPT plan, an OpenAI-compatible server on this Mac —, while readiness, the
+  "needs key" badge and onboarding go by `requiresAPIKey`, also false for an OpenAI-compatible server on the user's own network, 10/8,
+  172.16/12 or 192.168/16, which still sends a key saved for its host; its row says "on your network"), every other use through a
+  `ServiceAccountSlot`
   (AssemblyAI, Whisper and Scribe recognition, the ElevenLabs and OpenAI-compatible voices, each web search service), which records
   that it's set up and which account it picked (`ServiceAccountStore.slotSelections`); `ServiceAccountResolver` picks the chosen
   account, else the service's first, never another service's. A saved key alone never adds a row to a layer: Whisper and the
   OpenAI-compatible voice show once their endpoint is saved, the others once set up. Removing a model or a layer row keeps the key;
-  only removing the account in Settings › Accounts deletes it (speech recognition and a voice left without a key go back to Apple's,
-  `ServiceAccountRemovalFallback`). A web-search key shows "Web search" as used exactly when its search is the selected one
+  only removing the account in Settings › Providers & keys deletes it (speech recognition and a voice left without a key go back to Apple's,
+  `ServiceAccountRemovalFallback`). The page shows one row per provider (`ProviderKeyRows`: provider order, custom hosts last by
+  host; `ProvidersAndKeysSettingsContent`): each key with what uses it, rename / replace / check / remove, Add another key, and
+  "Check balance" on OpenRouter, DeepSeek and ElevenLabs rows, which asks only that row's keys and only when pressed (never on
+  appear). Its foot has Add a key and "Add custom endpoint", a menu that opens the language-model
+  sheet or the speech-to-text / voice sheet at the custom-address step (the model sheet's ChatGPT plan and Ollama choices close it, set
+  `CompanionManager.requestedLanguageModelPanel` and go to Settings › Models, which opens on the language model tab and has
+  `ProviderSettingsView` open that panel once and clear the request). A web-search key shows "Web search" as used exactly when its search is
+  the selected one
   (`usages(of:)` reads `WebSearchSettings.selectedPreset`, not set-up). Keys older builds saved per model, per speech slot and per web
   search service are imported at every launch (`ServiceAccountMigration`, from `ProviderConfigurationStore.init`, never in the
   unit-test host): the same key for the same service becomes one account, the old items are kept for a downgrade
   (`legacyKeychainAccountNames`: replacing the key updates them, removing the account deletes them) and items already imported are
   skipped. A Keychain that refuses a key (locked, access denied) is told and changes nothing: adding, replacing and removing throw
   `ServiceAccountStoreError` (the editor, `AccountKeyPicker` and the model editor show it and stay open), a refused import is skipped
-  and retried next launch. The Accounts page shows a refusal at the row the user acted on and clears it when the Add picker opens or
+  and retried next launch. The Providers & keys page shows a refusal at the row the user acted on and clears it when the Add picker opens or
   the page appears again. A model with no saved account (its migration mapping not stored yet) uses the account of its own service
   whose old names include its own old key name (`account(forLanguageModel:)`), so two models on one service keep their own keys; never
   another service's. Check key (`ServiceAccountKeyCheck`, the user's own press; every service goes through one request function, so
   tests stub it and the unit-test host reaches no service) says what each service answered: OpenRouter is asked `GET /api/v1/key` (its
   model list is public, so it says nothing about the key; 401 is "didn't accept the key"); ElevenLabs `GET /v1/user/subscription`,
   where 401 with `detail.status == "missing_permissions"` (or 403) is "works for speech but can't read your account (it lacks the
-  user_read permission)", also in Check balances; Gemini's model list answers an unknown key with 400 and `API_KEY_INVALID` in
-  `error.details`, which is "didn't accept the key" (also in Detect models). A success whose body isn't the service's shape is
+  user_read permission)", also in Check balance; Gemini's model list answers an unknown key with 400 and `API_KEY_INVALID` in
+  `error.details`, which is "didn't accept the key". A success whose body isn't the service's shape is
   "Couldn't check", never "works": a model list counts only with its `data` (`models` for Gemini) array, an empty one included. The key
   goes only in the service's header. `AccountKeyPicker` is the one key control (model, speech, voice and web search editors): a key
   field when the service has none, "Uses your OpenAI key (…a1b2)" with Change ▾ when it has one, a picker when it has several; Add
-  grids say "key saved" on those services' tiles. The unit-test host's `ServiceAccountStore.shared` keeps keys in memory.
+  grids and the Add a model sheet say "key saved" on those services' tiles and rows. The unit-test host's
+  `ServiceAccountStore.shared` keeps keys in memory.
 - **Text-to-Speech**: streaming and sentence-by-sentence — `StreamingReplyPresenter` feeds `SpokenSentenceSegmenter` (strips guidance
   tags, holds back half-written ones) and then `SpeakableMarkdownFilter` (markdown marks removed, fenced code skipped and said once as
   "(the code is in the chat)", a fresh filter per reply; captions get the same text, the chat keeps its markdown) into
   `StreamingSpeechPlayer`, which prepares the next sentence while the current one plays and falls back to the on-device voice on
   failure. With "Speak updates while acting" off and `hand_to_screen_agent` offered this turn
   (`CompanionTurnPipeline.holdsSpeechForScreenWork`, reported through `runTurn`'s `onSpeechHeldForScreenWorkDecided` before the first
-  round and kept for the ChatGPT-plan fallback's presenter), the presenter's `holdsSpeechForScreenWork` holds each round's sentences:
+  round and kept for the presenter of a restart on the next model), the presenter's `holdsSpeechForScreenWork` holds each round's sentences:
   at round end a round that called the hand-over is left unsaid (its notepad lines show at once); after a hand-over any other round
   stays held at its own end, whatever tools it called (the loop may stop after pointing, saving a file or the last allowed round), and
   is left unsaid only when a later round ends; before any hand-over the round is said then. `finish` says the round still held (the
@@ -262,7 +714,8 @@
   Rachel counts as automatic —; each side Elf on ElevenLabs without a voice of its own gets one no other side Elf has, kept in its
   `ElfLocalSettings.automaticElevenLabsVoiceIdentifier` (`ElevenLabsVoiceAssignment`, `automaticElevenLabsVoiceIdentifier(for:)`), and
   its settings say which; samples with `previewElevenLabsVoice`), any OpenAI-compatible `/audio/speech` endpoint
-  (`SpeechSynthesisEndpointPreset`: OpenAI, local Kokoro), or off. Network voices play through `NetworkAudioSpeechSynthesisProvider`.
+  (`SpeechSynthesisEndpointPreset`: OpenAI, local Kokoro; added and edited in `AddSpeechEndpointSheet`, address and key first, then
+  the model and voice name), or off. Network voices play through `NetworkAudioSpeechSynthesisProvider`.
   Earcons (`CompanionEarcon`) mark accepted / needs-confirmation / failed. **Live captions** (off by default, Settings › Controls "Show
   live captions"): captions follow the voice, not the model stream —
   `SpeechSynthesisProvider.playPreparedSpeech(_:onPlaybackProgress:)` reports progress (Apple's voice through
@@ -367,10 +820,10 @@
   (main's `answer_task` passes them on; its own wording never counts) within 5 minutes lets its next run hand screen work to the screen
   agent like a foreground Elf (`hand_to_screen_agent` with a `ScreenWorkForTurn`; `ElfWorkerScreenAccess`, set up by
   `CompanionManager.screenAccessForBackgroundTask`, which only checks action mode, Accessibility, a screen agent model for the worker's
-  model (`screenAgentConfiguration(elfTurnConfiguration:)`) and that nothing else is using the screen; the screenshot, the run
-  (`beginComputerUseRun`) and the elf holding the screen start on the first hand-over, when the screen is checked to be free again, and
-  later hand-overs reuse them; the worker never sees or acts on the screen itself, it reads the reports; the first step always shows
-  the card, no words count as the user's so anything consequential asks, one approval per run; Esc — `stopComputerUseRuns` — or
+  model (`screenAgentConfiguration(elfTurnConfiguration:elfPrimaryConfiguration:)`) and that nothing else is using the screen; the
+  screenshot, the run (`beginComputerUseRun`) and the elf holding the screen start on the first hand-over, when the screen is checked to be
+  free again, and later hand-overs reuse them; the worker never sees or acts on the screen itself, it reads the reports; the first step
+  always shows the card, no words count as the user's so anything consequential asks, one approval per run; Esc — `stopComputerUseRuns` — or
   touching the mouse or keyboard stops it and the task asks how to go on, as it does when the report says the next step is the user's;
   what the screen agent did is kept with the task as it happens — `ElfTask.screenAgentRuns`, one record per run with the screen,
   upserted by `ScreenWorkForTurn.onRunChanged` set by the scheduler after the grant, decoded with `try?`, open sub-tasks closed as
@@ -427,7 +880,8 @@
   (`MainElfMemoryPlanner.failureKind`): a service failure (`URLError`, HTTP 401, 403, 404, 408, 429 or 5xx, a broken stream, no
   configuration, any `ChatGPTPlanUsageError` or `ChatGPTPlanSignInError`, a user.md save that failed, `MainElfMemorySaveError`) raises
   the failures in a row and sets `serviceRetryDate` 5 minutes ahead, doubled each time up to an hour, ends the batch and counts nothing
-  against the chat; a cancelled fold (`CancellationError`) counts nothing and ends the batch; any other failure is the chat's
+  against the chat; a cancelled fold (`CancellationError`), and one a spend limit held back (`SpendLimitReachedError`, nothing sent),
+  counts nothing and ends the batch, with no wait; any other failure is the chat's
   (`ChatFailure`: count, next attempt 30, 60, 120 or 240 minutes ahead, and the exchange it failed on) and the batch goes on. The
   background job skips a waiting chat and gives one up after five failures on the same last exchange (a new exchange starts it again at
   one); "Update memory now" ignores both waits and tries given-up chats. A fold that works clears the chat's failure, the wait and the
@@ -494,7 +948,8 @@
   came due while paused is neither run nor logged. A one-time schedule that ran is forgotten 7 days after its time. Firing
   (`LiveElfScheduleFiring`, `ElfScheduleFiring.swift`): a reminder posts its notification and calls `CompanionManager.presentReminder`
   (earcon, pill line, spoken when idle even with spoken task reports off; no chat bubble, no language model call; the voice is the
-  user's chosen speech output, so a cloud voice receives the reminder's text); a task is queued with `ElfTaskScheduler.enqueue(origin:
+  user's chosen speech output, so a cloud voice receives the reminder's text; with that voice at a spend limit the free system voice reads
+  it, as `CompanionManager.reminderVoice` decides); a task is queued with `ElfTaskScheduler.enqueue(origin:
   .schedule)`. The task scheduler asks the runner's start gate (`scheduledTaskMayStart`) for each queued scheduled task before starting
   any: a schedule that is gone, edited (other `revision`) or paused cancels the run (never reported) and logs
   `.scheduleChangedBeforeStart` (only while the schedule file still exists; a deleted schedule logs nothing) or `.pausedBeforeStart`;
@@ -743,7 +1198,7 @@
   phrases, and a tone for the kind of app (`DictationToneCategory`) to the user's own chosen model, or the Ollama model on this Mac
   picked under "Clean up with" (`DictationCleanupModelChoice`, `DictationCleanupOnThisMac`: Ollama's OpenAI-compatible API on
   localhost, warmed at key-down with an empty generate and `keep_alive` at most every 30 s, 15 s + 1 s per 20 words to answer), in one
-  foreground request (counted as "Dictation" in Usage and cost, never from the unit-test host); a doubtful answer types the words as
+  foreground request (counted as "Dictation" in Usage & limits, never from the unit-test host); a doubtful answer types the words as
   heard with a note in the pill (also refused as an answer: over 30% of its words of 3+ letters not said, from 4 such words; or the
   words began with a question word and the answer does not begin with the same word). "Words to recognize" (Settings › Models ›
   Speech-to-text, `TranscriptionVocabularyStore`, on this Mac only) go first in every speech service's keyterms, for push-to-talk too.
@@ -799,7 +1254,8 @@
   tags (`[CLICK|…]`) an Elf writes anyway are dropped. With action mode on, an Elf whose model calls tools gets `hand_to_screen_agent`
   (`HandToScreenAgentTool`, offered when `CompanionTurnPipeline.handsScreenWorkToScreenAgent`: action mode on, the Elf's model calls
   tools, and there's a screen agent model that sees images and calls tools — the user's pick or the Elf's own, `ScreenAgentSettings`,
-  resolved once per turn and moved to the ChatGPT plan's fallback when the plan fails in a hand-over) and
+  then the fallback list's models that can act, `screenAgentSelection`; picked afresh for each sub-task, and never switched mid-run, see
+  Fallback models) and
   `screenAgentHandoverInstructions` in its prompt: it hands one sub-task at a time to the **screen agent** (`ScreenAgentRunner`: a
   fresh conversation per sub-task with its own app-owned prompt and model — its screen-text safety rule speaks of its sub-task, not the
   user (`ScreenAgentPrompt.screenContentSafetyRule`) —, a fresh screenshot at that model's size, of the held capture's display or else
@@ -876,7 +1332,7 @@
   background task's first step on the screen; passwords, secure entry, privacy-blocked apps and private websites stay the user's step;
   logged as `allowedEverythingWithoutAsking`); a run's conversation only ever grows — nothing is trimmed or edited between rounds,
   since Claude 5 models reject changed history; Esc is watched for the whole run (`isComputerUseRunActive`), touching the mouse or
-  keyboard after a step ends it before the next, a newer turn stops it before its next event, and a ChatGPT-plan fallback never replays
+  keyboard after a step ends it before the next, a newer turn stops it before its next event, and a fallback model never replays
   a turn whose screen agent already acted (`mayRestartTurnOnFallbackModel`, `ElfTurnEffectLedger.didActOnScreen` set even when the turn
   throws; `didRunKitCommand` likewise for any kit command). Esc and takeover are watched for the whole Elf turn while it may hand over.
   A stop before a step's events is "Not executed: the user stopped this." (`.stoppedByUser`); one that lands while the step is being
@@ -1513,7 +1969,8 @@
   everything you read and press, and two bundled OFL typefaces (`elfhub/Fonts/`): Fraunces — weight 400, SOFT 0 (crisp), WONK 0, set at
   runtime by `BrandFonts.frauncesDisplayFont` — only for headings of 24 pt and up, JetBrains Mono for keys and code; `dsLabelStyle()` is 12
   pt semibold SF Pro in sentence case, and page titles (`headingLarge`) are Fraunces 30; registered on first use by `BrandFonts`);
-  `DS.CornerRadius` 6/8/12/16/24/28 drawn `.continuous`; `DS.ShadowLevel` (`dsShadow`, night-tinted in light, black in dark); `DS.Motion`
+  `DS.CornerRadius` 6/8/12/16/24/28 drawn `.continuous` (plus `chartBarCap` 4 and `chartSwatch` 2, the usage chart's own);
+  `DS.ShadowLevel` (`dsShadow`, night-tinted in light, black in dark); `DS.Motion`
   (one easing, 120/200/400 ms, none with Reduce Motion; `dsEntrance()`); `DSButtonStyle` (primary / secondary / ghost / danger / inverted,
   32 pt or 28 pt small, no movement on hover), `DSIconButtonStyle`, `DSTooltipLabel` (night), `DSStatusBadge` (`DSStatusTone`), `dsCard()`;
   `DSButtonKind.destructiveSecondary` (secondary with a red label: the first click toward something destructive, which then confirms with
@@ -1522,7 +1979,10 @@
   Claude's desktop app (warm greys, no blue chrome): the main action and the send button are plain ink (`DS.Colors.accent` = near-black in
   light, near-white in dark, `textOnAccent` the page color), still one per view; color is kept for meaning — status green/amber/red and the
   Elf's orange pen; native toggles and pickers use `DS.Colors.controlTint` (mid ink); Annotation Orange (`DS.Colors.annotate`) is only for
-  what an Elf draws on screen; `DS.Colors.contrastTint.opacity(…)` is the hover/selection wash that works in both appearances. Elfs are
+  what an Elf draws on screen; `DS.Colors.contrastTint.opacity(…)` is the hover/selection wash that works in both appearances; the
+  usage chart alone uses `DS.Colors.chartSeries1`–`chartSeries4` (blue, green, violet, pink) and `chartSeriesOther` (warm grey), a
+  palette validated for colour-vision deficiency on the light and dark card surfaces — 2 and 4 are low-contrast in light, so the chart
+  always has its legend, hover readout and the provider cards as its table. Elfs are
   drawn as `ElfAvatar`: the picture the user chose for it (`.elfhub/avatar.png`, any Elf, main included), else white initials on a rounded
   square — the main Elf always on Igloo Blue 600 (`DS.Colors.mainElfAvatarFill`, the icon's blue; its `avatarColorIndex` is ignored and it
   has no color picker), a side Elf on one of six fills (`ElfConfiguration.Identity.avatarColorIndex`, else picked from the id by

@@ -117,6 +117,7 @@ final class CompanionAppDelegate: NSObject, NSApplicationDelegate {
         // Usage is saved a moment after each request; quitting right after
         // one would otherwise lose its counts.
         LanguageModelUsageLedger.shared.saveNow()
+        SpeechServiceUsageLedger.shared.saveNow()
     }
 }
 

@@ -58,11 +58,13 @@ import Testing
         }
     }
 
-    /// With a `pageFetcher`, the Elf's runs have the web tools on it.
+    /// With a `pageFetcher`, the Elf's runs have the web tools on it. `spendLimitStopReason` stands in for
+    /// CompanionManager's check of the Elf's worker setup against the spend limits.
     private func makeFixture(
         scriptedResponses: [LanguageModelResponse] = [],
         now: Date = Date(),
-        pageFetcher: ElfWebPageFetcher? = nil
+        pageFetcher: ElfWebPageFetcher? = nil,
+        spendLimitStopReason: @escaping (String) -> String? = { _ in nil }
     ) throws -> Fixture {
         let elfsDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("elfs-\(UUID().uuidString)", isDirectory: true)
         let elfManager = ElfManager(elfsDirectory: elfsDirectory, deletedFolderDisposal: .removePermanently)
@@ -87,7 +89,8 @@ import Testing
             elfTaskScheduler: elfTaskScheduler,
             notificationPoster: poster,
             presentReminder: { announcementBox.announcements.append($0) },
-            locale: Self.britishLocale
+            locale: Self.britishLocale,
+            spendLimitStopReason: spendLimitStopReason
         )
         let runner = ElfScheduleRunner(
             elfManager: elfManager,
@@ -376,5 +379,44 @@ import Testing
         #expect(fixture.elfTaskScheduler.task(withIdentifier: runNowTaskIdentifier)?.status == .done)
         #expect(cancelledTaskCount == 0)
         #expect(fixture.store().runRecords(scheduleIdentifier: schedule.id).map(\.outcome) == [.ranNow])
+    }
+
+    // MARK: Spend limits
+
+    @Test func aScheduledTaskAtASpendLimitIsSkippedWithTheReason() async throws {
+        var elfIdentifiersAsked: [String] = []
+        let fixture = try makeFixture(scriptedResponses: [finishCall()], spendLimitStopReason: { elfIdentifier in
+            elfIdentifiersAsked.append(elfIdentifier)
+            return "OpenAI's monthly spend limit is reached"
+        })
+        defer { fixture.cleanUp() }
+        let taskSchedule = makeSchedule(kind: .task)
+        try fixture.runner.add(taskSchedule)
+        #expect(await fixture.firing.fire(taskSchedule, dueAt: nil, secondsLate: nil) == .couldNotStart(reason: "OpenAI's monthly spend limit is reached"))
+        #expect(elfIdentifiersAsked == ["juniper"])
+        #expect(fixture.elfTaskScheduler.tasks.isEmpty)
+        #expect(fixture.provider.receivedRequests.isEmpty)
+        // Run through the runner, the reason is kept on the run's record and shown on the Scheduled card.
+        let runRecord = try #require(await fixture.runner.runNow(scheduleIdentifier: taskSchedule.id))
+        #expect(runRecord.outcome == .skipped(.couldNotStart(reason: "OpenAI's monthly spend limit is reached")))
+        #expect(fixture.store().runRecords(scheduleIdentifier: taskSchedule.id).map(\.outcome)
+            == [.skipped(.couldNotStart(reason: "OpenAI's monthly spend limit is reached"))])
+        #expect(fixture.elfTaskScheduler.tasks.isEmpty)
+    }
+
+    @Test func aReminderStillFiresAtASpendLimit() async throws {
+        var spendLimitChecks = 0
+        let fixture = try makeFixture(spendLimitStopReason: { _ in
+            spendLimitChecks += 1
+            return "OpenAI's monthly spend limit is reached"
+        })
+        defer { fixture.cleanUp() }
+        let reminderSchedule = makeSchedule(kind: .reminder(text: "call Sam"))
+        let result = await fixture.firing.fire(reminderSchedule, dueAt: torontoDate(hour: 15), secondsLate: nil)
+        #expect(result == .reminderDelivered || result == .reminderShownWithoutNotification)
+        #expect(fixture.announcements.announcements.map(\.spokenLine) == ["Reminder from Juniper: call Sam"])
+        // A reminder never calls a language model, so no limit is asked about.
+        #expect(spendLimitChecks == 0)
+        #expect(fixture.provider.receivedRequests.isEmpty)
     }
 }

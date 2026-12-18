@@ -152,6 +152,21 @@ enum DS {
         static let violet = Color(lightHex: "#5B4BC4", darkHex: "#B4A9F0")
         static let violetSoft = Color(lightHex: "#F1EFFC", darkHex: "#221C3D")
 
+        // ── Chart series ─────────────────────────────────────────────
+        // Only for the Usage & limits spend chart: one colour per provider, in this
+        // fixed order (slot 1 is the biggest all-time spender), and a neutral
+        // "Other" for the rest. Validated with the dataviz palette validator on the
+        // card surfaces (#FFFFFF light, #262625 dark): light has no fails (a
+        // contrast warning for 2 and 4, so the chart has a legend, a hover readout
+        // and the provider cards as its table), dark passes. Never for text,
+        // status or anything but that chart's marks and their keys.
+
+        static let chartSeries1 = Color(lightHex: "#257DE0", darkHex: "#338CED")
+        static let chartSeries2 = Color(lightHex: "#00B894", darkHex: "#00A888")
+        static let chartSeries3 = Color(lightHex: "#6A4CE2", darkHex: "#9887EF")
+        static let chartSeries4 = Color(lightHex: "#EE7FAC", darkHex: "#E24D8B")
+        static let chartSeriesOther = Color(lightHex: "#A8A29E", darkHex: "#6B6964")
+
         // ── The Elf's pen ────────────────────────────────────────────
 
         /// Annotation Orange: only what an Elf draws on the screen, and the
@@ -311,6 +326,11 @@ enum DS {
         static let dialog: CGFloat = 16
         /// Pills, badges and people's avatars.
         static let pill: CGFloat = .infinity
+
+        /// The rounded top of a chart's bar (Usage & limits): smaller than `small`, as the bars are at most 24 pt wide.
+        static let chartBarCap: CGFloat = 4
+        /// A chart's colour key, the small square beside a series' name.
+        static let chartSwatch: CGFloat = 2
 
         /// Card radius, named for what it's for.
         static let card: CGFloat = large

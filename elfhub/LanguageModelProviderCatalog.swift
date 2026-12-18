@@ -7,8 +7,8 @@
 //  URLs and wire formats. Each preset fills in a ProviderConfiguration; the
 //  user can still change every field under "Advanced".
 //
-//  Model ids change often, so most presets leave the model empty and the
-//  settings screen lists what the account actually has ("Detect models").
+//  Model ids change often, so most presets leave the model empty and
+//  "Add a model" lists what the account actually has.
 //
 
 import Foundation
@@ -46,6 +46,10 @@ struct LanguageModelProviderPreset: Identifiable, Equatable {
     let coordinateConvention: ModelCoordinateConvention?
     /// One line shown in the editor to help the user finish setup.
     let setupHint: String
+    /// One line under the provider's name in the "Add a model" search results.
+    let summary: String
+    /// Extra words that find this provider in that search (lowercase).
+    let searchAliases: [String]
 
     func makeConfiguration() -> ProviderConfiguration {
         ProviderConfiguration(
@@ -75,7 +79,9 @@ enum LanguageModelProviderCatalog {
             supportsVisionByDefault: true,
             supportsToolCallingByDefault: true,
             coordinateConvention: nil,
-            setupHint: "Claude models can see your screen and point precisely."
+            setupHint: "Claude models can see your screen and point precisely.",
+            summary: "Claude models · see your screen and point precisely",
+            searchAliases: ["claude"]
         ),
         LanguageModelProviderPreset(
             id: "openai",
@@ -88,7 +94,9 @@ enum LanguageModelProviderCatalog {
             supportsVisionByDefault: true,
             supportsToolCallingByDefault: true,
             coordinateConvention: nil,
-            setupHint: "Paste your key, then detect models and pick one that accepts images."
+            setupHint: "Paste your key, then pick a model.",
+            summary: "GPT models, with an OpenAI API key",
+            searchAliases: ["gpt"]
         ),
         LanguageModelProviderPreset(
             id: "gemini",
@@ -101,7 +109,9 @@ enum LanguageModelProviderCatalog {
             supportsVisionByDefault: true,
             supportsToolCallingByDefault: true,
             coordinateConvention: nil,
-            setupHint: "Gemini models see images and answer screen positions on a 0–999 grid."
+            setupHint: "Gemini models see images and answer screen positions on a 0–999 grid.",
+            summary: "Gemini models, with a Google AI Studio key",
+            searchAliases: ["google"]
         ),
         LanguageModelProviderPreset(
             id: "openrouter",
@@ -114,7 +124,9 @@ enum LanguageModelProviderCatalog {
             supportsVisionByDefault: true,
             supportsToolCallingByDefault: true,
             coordinateConvention: nil,
-            setupHint: "One key for hundreds of models. Pick one that accepts images to share your screen."
+            setupHint: "One key for hundreds of models. Pick one that accepts images to share your screen.",
+            summary: "One key for hundreds of models, Grok and Claude included",
+            searchAliases: ["grok", "claude", "llama", "router"]
         ),
         LanguageModelProviderPreset(
             id: "mistral",
@@ -127,7 +139,9 @@ enum LanguageModelProviderCatalog {
             supportsVisionByDefault: true,
             supportsToolCallingByDefault: true,
             coordinateConvention: nil,
-            setupHint: "Pick a Mistral model that accepts images to share your screen."
+            setupHint: "Pick a Mistral model that accepts images to share your screen.",
+            summary: "Mistral models",
+            searchAliases: []
         ),
         LanguageModelProviderPreset(
             id: "xai",
@@ -140,7 +154,9 @@ enum LanguageModelProviderCatalog {
             supportsVisionByDefault: true,
             supportsToolCallingByDefault: true,
             coordinateConvention: nil,
-            setupHint: "Pick a Grok model that accepts images to share your screen."
+            setupHint: "Pick a Grok model that accepts images to share your screen.",
+            summary: "Grok models, with an xAI API key",
+            searchAliases: ["grok", "x.ai"]
         ),
         LanguageModelProviderPreset(
             id: "groq",
@@ -153,7 +169,9 @@ enum LanguageModelProviderCatalog {
             supportsVisionByDefault: false,
             supportsToolCallingByDefault: true,
             coordinateConvention: nil,
-            setupHint: "Very fast. Most Groq models are text-only — turn on \"can see images\" only for a vision model."
+            setupHint: "Very fast. Most Groq models are text-only.",
+            summary: "Fast open models: Llama, Qwen, gpt-oss (not Grok)",
+            searchAliases: ["llama", "qwen", "gpt-oss"]
         ),
         LanguageModelProviderPreset(
             id: "deepseek",
@@ -166,7 +184,9 @@ enum LanguageModelProviderCatalog {
             supportsVisionByDefault: false,
             supportsToolCallingByDefault: true,
             coordinateConvention: nil,
-            setupHint: "Text-only: elfhub can talk and chat, but won't see your screen or point."
+            setupHint: "Text-only: elfhub can talk and chat, but won't see your screen or point.",
+            summary: "DeepSeek models · text only",
+            searchAliases: []
         ),
         LanguageModelProviderPreset(
             id: "together",
@@ -179,7 +199,9 @@ enum LanguageModelProviderCatalog {
             supportsVisionByDefault: false,
             supportsToolCallingByDefault: false,
             coordinateConvention: nil,
-            setupHint: "Open models in the cloud. Turn on \"can see images\" only for a vision model."
+            setupHint: "Open models in the cloud.",
+            summary: "Open models in the cloud",
+            searchAliases: ["llama", "qwen"]
         ),
         LanguageModelProviderPreset(
             id: LocalModelServerPreset.ollama.rawValue,
@@ -192,7 +214,9 @@ enum LanguageModelProviderCatalog {
             supportsVisionByDefault: true,
             supportsToolCallingByDefault: false,
             coordinateConvention: nil,
-            setupHint: "Download a model with the on-device model assistant, or detect ones you already have."
+            setupHint: "Start Ollama, then pick a model you already have.",
+            summary: "Download open models that run on this Mac",
+            searchAliases: ["local", "offline"]
         ),
         LanguageModelProviderPreset(
             id: LocalModelServerPreset.lmStudio.rawValue,
@@ -205,7 +229,9 @@ enum LanguageModelProviderCatalog {
             supportsVisionByDefault: true,
             supportsToolCallingByDefault: false,
             coordinateConvention: nil,
-            setupHint: "Start the local server in LM Studio (Developer tab), then detect its models."
+            setupHint: "Start the local server in LM Studio (Developer tab) first.",
+            summary: "LM Studio's local server",
+            searchAliases: ["local"]
         ),
         LanguageModelProviderPreset(
             id: LocalModelServerPreset.llamaCpp.rawValue,
@@ -218,7 +244,9 @@ enum LanguageModelProviderCatalog {
             supportsVisionByDefault: true,
             supportsToolCallingByDefault: false,
             coordinateConvention: nil,
-            setupHint: "Run llama-server with a vision model and its --mmproj file, then detect its model."
+            setupHint: "Run llama-server first, with its --mmproj file for a vision model.",
+            summary: "A llama-server on this Mac",
+            searchAliases: ["local", "gguf"]
         ),
     ]
 
@@ -239,7 +267,9 @@ enum LanguageModelProviderCatalog {
             displayName: "Custom endpoint",
             baseURL: "",
             model: "",
-            supportsVision: true
+            // Text-only until the user says otherwise: a screenshot with every message breaks text-only models.
+            supportsVision: false,
+            supportsToolCalling: true
         )
     }
 }

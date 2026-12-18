@@ -115,14 +115,18 @@ struct KitsSettingsContent: View {
             SettingsToggleRow(
                 iconName: "sparkles",
                 title: "Learn kit commands as Elfs work",
-                detail: "On: when an Elf finishes a job that could come back (uploading a file, reading a page), it saves it as a kit command without being asked. When a command fails or misses part of a list, it's fixed in the background after your request is done (it may use your browser briefly), and the chat says when the kit was updated. Each one is checked before it's kept. Off: Elfs save and fix commands only when you ask.",
+                detail: learnsCommandsAutomatically
+                    ? "Elfs save repeat jobs as kit commands and fix them without asking."
+                    : "Elfs save and fix commands only when you ask.",
+                info: "On: when an Elf finishes a job that could come back (uploading a file, reading a page), it saves it as a kit command without being asked. When a command fails or misses part of a list, it's fixed in the background after your request is done (it may use your browser briefly), and the chat says when the kit was updated. Each one is checked before it's kept. Off: Elfs save and fix commands only when you ask.",
                 isOn: $learnsCommandsAutomatically
             )
         }
 
         SettingsSection(
             title: "Your kits",
-            caption: "Shared by every Elf. Elfs run a kit's commands without asking each time; ones that act on your screen need action mode on, and none ever types a password.",
+            caption: "Commands run without asking; screen ones need action mode. None type passwords.",
+            info: "Shared by every Elf. Elfs run a kit's commands without asking each time; ones that act on your screen need action mode on, and none ever types a password.",
             trailingAccessory: AnyView(
                 Button("Import a kit…") { chooseKitToImport() }
                     .pointerCursor()

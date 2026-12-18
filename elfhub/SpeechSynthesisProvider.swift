@@ -135,9 +135,9 @@ enum OpenAICompatibleSpeechSettings {
         UserDefaults.standard.removeObject(forKey: voiceKey)
     }
 
-    /// Local speech servers usually need no key; cloud ones always do.
+    /// Speech servers on this Mac or the user's network usually need no key; cloud ones always do.
     static var isReady: Bool {
-        LocalModelServerPreset.isLocalBaseURL(baseURL)
+        ModelEndpointAddress.isKeyOptionalForSpeech(baseURL)
             || ServiceAccountStore.shared.key(for: .openAICompatibleVoice)?.isEmpty == false
     }
 }
@@ -279,9 +279,14 @@ final class SystemSpeechSynthesisProvider: NSObject, SpeechSynthesisProvider, AV
     /// An elf's own Apple voice; nil speaks with the voice chosen in
     /// Settings › Models.
     private let voiceIdentifierOverride: String?
+    private let usageReporter: SpeechServiceUsageReporter
 
-    init(voiceIdentifierOverride: String? = nil) {
+    init(
+        voiceIdentifierOverride: String? = nil,
+        usageReporter: @escaping SpeechServiceUsageReporter = SpeechServiceUsageLedger.reportToSharedLedger
+    ) {
         self.voiceIdentifierOverride = voiceIdentifierOverride
+        self.usageReporter = usageReporter
         super.init()
         speechSynthesizer.delegate = self
     }
@@ -296,7 +301,13 @@ final class SystemSpeechSynthesisProvider: NSObject, SpeechSynthesisProvider, AV
     }
 
     func prepareSpeech(for sentence: String) async throws -> PreparedSpeech {
-        .onDeviceVoiceText(sentence)
+        // Free, but counted so the Usage view shows how much was spoken on this Mac.
+        usageReporter(
+            SpeechServiceUsageTarget
+                .onThisMac(.voice, modelIdentifier: SpeechServiceUsageTarget.appleOnDeviceModelIdentifier)
+                .report(characters: sentence.unicodeScalars.count)
+        )
+        return .onDeviceVoiceText(sentence)
     }
 
     func playPreparedSpeech(

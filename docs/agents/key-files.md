@@ -13,20 +13,23 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   Updates… (`CheckForUpdatesMenuItem`, published app only); `@NSApplicationDelegateAdaptor` with `CompanionAppDelegate` creates
   `MenuBarPanelManager` and starts `CompanionManager`. `MainWindowPresenter` brings the main window forward from AppKit.
   `LaunchAtLoginSetting` handles opt-in launch at login (`SMAppService`).
-- **`CompanionManager.swift`** (~2690 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
+- **`CompanionManager.swift`** (~3115 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
   mounting, the event bus, the model store, chat store + shared `TextChatViewModel`, `OnDeviceModelAssistant`, `GuidedTutorialController`,
   speech output (`StreamingSpeechPlayer`), the speech-recognition choice, and onboarding completion; delegates each turn to
   `CompanionTurnPipeline`; sets up a background task's screen work (`screenAccessForBackgroundTask`: the worker hands it to the screen
-  agent, the run begins on its first hand-over).
+  agent, the run begins on its first hand-over). Spend limits: the gate's notices and limit changes (`bindSpendLimitNotices`), a stopped
+  turn's banner and pill line (`elfIdentifierAnsweringOnItsOwnModel`: a side Elf's own model, read from the stop's
+  `stoppedConfigurationIdentifier`), taking a stop down when a turn is let through, the banner's buttons (`openSettingsPage(for:)`,
+  `requestedSpendLimitScopeToEdit`, `requestedElfSettings`). The model switch banner's button (`openPage(for:)`).
 - **`MenuBarPanelManager.swift`** (~233 lines) — NSStatusItem + custom NSPanel lifecycle. Creates the menu bar icon (igloo template image
   from the `MenuBarIcon` asset), hosts `CompanionPanelView` via `NSHostingView`, manages the floating panel (show/hide/position), installs
   click-outside-to-dismiss monitor.
 - **`MainWindowChrome.swift`** (~60 lines) — The main window's title bar as content: `MainWindowChrome` (band height, room for the window
   buttons) and `WindowDragArea` (drag to move, double-click per System Settings).
-- **`MainAppView.swift`** (~780 lines) — Chat-first main-window shell: `MainAppSection` (chat, tutorial, elf(id), settings(category)) and
+- **`MainAppView.swift`** (~835 lines) — Chat-first main-window shell: `MainAppSection` (chat, tutorial, elf(id), settings(category)) and
   `MainAppNavigation` (Back from Settings returns to the chat, tutorial or elf page; `showMainElfIfElfIsGone`), the sidebar (Elfs section +
   chat list + Tutorial row, or Settings categories) with `SidebarFooterButtons` (Support → `SupportSheet`, then Settings), `MainAppPage`
-  (the shared fixed reading column) and the card modifier.
+  (the shared fixed reading column) and the card modifier; opens an Elf's page and settings on `requestedElfSettings`.
 - **`MainAppOnboardingViews.swift`** (~950 lines) — Eight-step onboarding (welcome → your Elf → model → voice → shortcut and permissions →
   dictate (the Dictate key and a box to try it in) → browser (the extension's Install list) → your data with the "Start the tutorial"
   checkbox), `NameYourElfCard`, the revoked-permissions checklist.
@@ -71,11 +74,14 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `ElfAvatarColorPicker`, `NaturalVoiceDownloadStatusRow`.
 - **`ElfNamingPrompt.swift`** (~40 lines) — When to offer the one-time "Name your elf" card (`ElfNamingPrompt`) and the voice preview
   sentence in the elf's name (`ElfVoicePreview`).
-- **`MainAppSettingsViews.swift`** (~980 lines) — `SettingsCategory` (seven pages, in order: General — startup, sounds, error reports, usage
-  and cost, updates, then Tutorial and setup last (Replay the tutorial, Redo onboarding…); Accounts (`AccountsSettingsContent`); Models;
-  Tools & capabilities — acting on your screen (Take actions, every "Before acting" mode explained, `explainsEveryMode`, steps per task, the
-  model for screen work (`ScreenAgentModelSettingsRow`), spoken stop, "Record screen agent runs" (`RunTraceRecordingSettingsRow`), the
-  browser extension (`BrowserExtensionSettingsRow`), the pending consent card), web search and the Elfs' reach; Kits
+- **`ModelsSettingsView.swift`** (~120 lines) — `ModelsSettingsTab` (Language model · Speech-to-text · Voice, with `initialTab`: the first
+  layer that needs setup) and `ModelsSettingsContent`, the Models page: a segmented picker above one `ModelLayerCard`, set once on appear.
+- **`MainAppSettingsViews.swift`** (~1020 lines) — `SettingsCategory` (eight pages, in order: General — startup, sounds, error reports,
+  updates, with Tutorial and setup (Replay the tutorial, Redo onboarding…) under More; Models (`ModelsSettingsContent`, ModelsSettingsView.swift); Providers & keys (`ProvidersAndKeysSettingsContent`);
+  Usage & limits (`UsageAndLimitsSettingsContent`, hosting `UsageAndLimitsPage` with `requestedSpendLimitScopeToEdit`);
+  Tools & capabilities — acting on your screen (Take actions with only the chosen "Before acting" mode's short line (all three behind its ⓘ),
+  the model for screen work (`ScreenAgentModelSettingsRow`), spoken stop, the browser extension (`BrowserExtensionSettingsRow`), the pending
+  consent card; under More: steps per task, speak updates, show marks, "Record screen agent runs" (`RunTraceRecordingSettingsRow`)), web search and the Elfs' reach; Kits
   (`KitsSettingsContent`, KitsSettingsView.swift); Controls —
   input mode, keys, live captions, task reports; Privacy & permissions — macOS permissions, chats (incl. "Name chats automatically") and
   memory, screenshots (personal numbers, private websites, blocked apps), action log, run traces (`RunTraceStorageSettingsSection`:
@@ -83,26 +89,34 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   apart at the right edge, `dsDestructiveSecondaryButtonStyle`) and `SettingsCategoryPage` (sets `usesSettingsListStyle`; one
   `*SettingsContent` view per page), reusing the model-layer, modes, permission and privacy components; `ChatHistorySettingsSection`;
   `ComputerUseAuditLogSettingsSection`; the General page's Updates section (`AppUpdatesSettingsSection`).
-- **`SettingsListComponents.swift`** (~150 lines) — The Settings pages' look, like Claude's settings: no boxes — `SettingsSection` (heading,
+- **`SettingsListComponents.swift`** (~280 lines) — The Settings pages' look, like Claude's settings: no boxes — `SettingsSection` (heading,
   optional caption, rows), `SettingsRowDivider` (hairline between rows), `SettingsLabeledRow` (title, grey description, a button or picker
   on the right), and the `usesSettingsListStyle` environment flag with `SettingsRowMetrics` / `SettingsRowIcon`, so shared rows
   (`SettingsToggleRow`, `PermissionRow`, `InputModePicker`, the push-to-talk and Esc rows, `ScreenActionModeControls`, …) drop their icon
-  and use list typography only on Settings pages, keeping their compact look in onboarding, the menu bar panel and Elf pages.
+  and use list typography only on Settings pages, keeping their compact look in onboarding, the menu bar panel and Elf pages. Also
+  `SettingsInfoButton` (ⓘ with a popover holding a line's full explanation), `SettingsInfoLine` (a line plus its ⓘ), `SettingsRowDetail`
+  (a custom row's grey detail) and `SettingsMoreDisclosure` (rare rows behind a "More" row, closed on every visit); `info:` on
+  `SettingsSection`, `SettingsLabeledRow`, `SettingsToggleRow`, `ModelLayerCard` and `subtitleInfo:` on `MainAppPage`.
 - **`CompanionPanelView.swift`** (~240 lines) — Compact floating-panel content hosted by the menu bar `NSPanel`: wordmark and close (no
   status label), how to talk (and dictate), input mode, screen actions, the last dictation with Copy, and a footer with Chat (the main
   window's chat) and Settings (Settings › General)
   — no model or voice settings and no Quit (those live in Settings, the Dock and ⌘Q); points to the main window until setup is complete.
 - **`CompanionPanelComponents.swift`** (~370 lines) — Shared rows for panel and main window: `InputModePicker`, `SoundCuesToggleRow`,
   `SettingsToggleRow`, `LaunchAtLoginToggleRow`, permission rows.
-- **`ModelLayerComponents.swift`** (~1550 lines) — The three model-layer sections, each a list + "Add" grid + inline editor (keys
-  through `AccountKeyPicker`; removing a row keeps its key): `SpeechToTextLayerSection` (Apple, AssemblyAI, ElevenLabs Scribe with its
-  model picker and "Dictate with Scribe v3", OpenAI live, a Whisper endpoint, a downloaded speech model; the language picker and
-  `TranscriptionVocabularyRow`, "Words to recognize"), `LanguageModelLayerSection` (`ProviderSettingsView` + the text-only note + the
-  ChatGPT sign-in finisher), `TextToSpeechLayerSection` (Apple voices, ElevenLabs, an OpenAI-compatible voice, a downloaded voice,
-  Don't speak; Preview voice); key fields and endpoint presets, the on-device model assistant view (Ollama downloads, opened from the
-  Ollama tile), Apple speech model status, `PushToTalkShortcutPicker`, `EscapeShortcutInfoRow`, `KeyCapsule`.
-- **`LanguageModelProviderCatalog.swift`** (~245 lines) — Language-model provider presets (cloud APIs with key pages, on-this-Mac servers)
-  that build `ProviderConfiguration`s.
+- **`ModelLayerComponents.swift`** (~1480 lines) — The three model-layer sections, each a list + "Add" grid (the language model's add and
+  edit are the Add a model sheet; speech endpoints open `AddSpeechEndpointSheet` — the grid's endpoint tiles, "Custom URL…" beside each
+  speech layer's add button and the endpoint row's pencil; the other speech and voice choices keep an inline editor; keys through
+  `AccountKeyPicker`; removing a row keeps its key): `SpeechToTextLayerSection` (Apple, AssemblyAI, ElevenLabs Scribe with its model
+  picker and "Dictate with Scribe v3", OpenAI live, a Whisper endpoint, a downloaded speech model; the language picker,
+  `TranscriptionVocabularyRow`, "Words to recognize", and the retired-model note), `LanguageModelLayerSection` (`ProviderSettingsView` +
+  the text-only note + the fallback list, left out in onboarding (`showsFallbackList`) + the ChatGPT sign-in finisher),
+  `TextToSpeechLayerSection` (Apple voices, ElevenLabs, an OpenAI-compatible voice, a downloaded voice, Don't speak; Preview voice); the
+  on-device model assistant view (Ollama downloads, opened from the Add a model sheet's Ollama row), Apple speech model status,
+  `PushToTalkShortcutPicker`, `EscapeShortcutInfoRow`, `KeyCapsule`.
+- **`LanguageModelProviderCatalog.swift`** (~275 lines) — Language-model provider presets (cloud APIs with key pages, on-this-Mac servers)
+  that build `ProviderConfiguration`s, each with a one-line setup hint for Connect, a one-line search summary (xAI: "Grok models, with an
+  xAI API key"; Groq: "Fast open models … (not Grok)") and search aliases; `customOpenAICompatibleConfiguration` (text-only with tools
+  until the capability check says otherwise).
 - **`OnDeviceModelAssistant.swift`** (~495 lines) — Ollama status / list / pull (with progress) / delete / use, `OnDeviceModelCatalog` of
   recommended models, Ollama wire-format parsing, and Apple speech-model pre-download.
 - **`ChatConversationStore.swift`** (~870 lines) — `ChatConversation` / `StoredChatMessage` (typed or spoken, optional screenshot;
@@ -117,18 +131,28 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`OverlayWindow.swift`** (~410 lines) — `OverlayWindow` (click-through, per screen), `OverlayWindowManager` (mount/unmount, rebuild on
   display changes), `ScreenGuidanceOverlayView`, and `PointerAtTargetView` (pointer appears at its target with a pulse, element ring and
   label).
-- **`CompanionTurnPipeline.swift`** (~1740 lines) — One turn shared by voice and chat (capture → model w/ tools or tags → decode → normalize
-  → placement → history) + `CompanionPromptBuilder`; the Elf only points and annotates — with action mode on it hands screen work to the
-  screen agent (`handsScreenWorkToScreenAgent`; the screen agent's model resolved once per turn with
-  `screenAgentConfiguration(elfTurnConfiguration:)`; one `ScreenWorkForTurn` and one `ComputerUseRunApproval` per turn,
-  `HandToScreenAgentTool` in the Elf's registry, `screenAgentHandoverInstructions`; each sub-task's `prepareScreenAgent` makes that model's
-  provider, captures the turn's display at its size and builds a `ComputerUseLiveScreen` given only the user's words); the Elf's request has
-  no computer toolset, controls list or executor. The screen on request: one
-  `ScreenLookForTurn` per turn whose model sees images; `LookAtScreenTool` in the registry when `offersLookAtScreen` (plus one model
-  round); `screenCapturesAttachedToFirstMessage` (the inked screenshot, or every message for a model without tool calling);
-  `guidanceCaptures(latestCaptureShownToElf:)`; `savedTurnScreenshots` (the question's and the reply's own screenshot for chat);
-  `turnMayGoWithoutAHeldCapture` / `heldScreenCaptures` (a failed held capture doesn't fail a turn whose Elf looks on request);
-  `turnToolContext` (the turn's `ElfToolContext`, with `chatHasReadOutsideContent` from its chat; a turn that reads any marks its chat).
+- **`CompanionTurnPipeline.swift`** (~1995 lines) — One turn shared by voice and chat (capture → model w/ tools or tags → decode → normalize
+  → placement → history) + `CompanionPromptBuilder`; the turn's model picked through the fallback list and admitted
+  (`SpendLimitRouting.admitTurn`, the one notifying spend-limit check) at its start, before the turn takes or sends a screenshot, and again
+  before each restart (`admitRestart`: a stop found then gives back the failure): a failed attempt starts over on the next model only when
+  nothing would be repeated and that model is under its limit (`restartAfterFailure`, `LanguageModelTurnRestart`; offline only on a model
+  off the internet, never a cooling ChatGPT plan model, `configurationIdentifiersARestartLeavesOut`), each model at most once
+  (`TurnAttempts`); "Back on …" only for the turn's own model; a text-only fallback told it can't see the screen
+  (`fallbackCannotSeeTheScreen`, `systemPrompt`'s `answeringWithoutTheScreenOnAFallback`); `takesKeyUpScreenCapture` (the key-up capture
+  follows the model that will answer; none when it can't see or every model left is at a limit); the Elf only points and annotates — with
+  action mode on it hands screen work to the screen agent (`handsScreenWorkToScreenAgent`, when
+  `screenAgentConfiguration(elfTurnConfiguration:elfPrimaryConfiguration:)` finds a model that can act; one `ScreenWorkForTurn` and one
+  `ComputerUseRunApproval` per turn, `HandToScreenAgentTool` in the Elf's registry, `screenAgentHandoverInstructions`; each sub-task's
+  `prepareScreenAgent` picks its model afresh — `screenAgentSelection` from the turn's admitted model, or the model chosen after the last
+  sub-task's model failed (`switchToFallbackAfterModelFailure`, through `selectionForNextSubtaskAfterModelFailure`) —, refuses at a stop
+  (`spendLimitCheckTellingTheUserAtAStop`), makes that model's provider, captures the turn's display at its size and builds a
+  `ComputerUseLiveScreen` given only the user's words); the Elf's request has no computer toolset, controls list or executor. The screen on
+  request: one `ScreenLookForTurn` per turn whose model sees images;
+  `LookAtScreenTool` in the registry when `offersLookAtScreen` (plus one model round); `screenCapturesAttachedToFirstMessage` (the inked
+  screenshot, or every message for a model without tool calling); `guidanceCaptures(latestCaptureShownToElf:)`; `savedTurnScreenshots` (the
+  question's and the reply's own screenshot for chat); `turnMayGoWithoutAHeldCapture` / `heldScreenCaptures` (a failed held capture doesn't
+  fail a turn whose Elf looks on request); `turnToolContext` (the turn's `ElfToolContext`, with `chatHasReadOutsideContent` from its chat; a
+  turn that reads any marks its chat).
 - **`StreamingSpeechPlayer.swift`** (~540 lines) — Sentence-queue speech player with next-sentence prefetch, on-device fallback, follow-up
   utterances and per-sentence start actions; `StreamingReplyPresenter` (live captions + speech + notepad lines while streaming; holds
   speech around hand-overs with spoken updates off) and `NotepadItemRevealer`.
@@ -206,21 +230,25 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`CaptureFirstAudioBuffer.swift`** (~100 lines) — Copies of the microphone's buffers while the speech service connects (locked, at
   most 30 s; `append` says when a buffer couldn't wait, and the first drop is logged), handed to the session in order when it attaches;
   afterwards buffers go straight through. The recording fallback keeps one for its stream.
-- **`BuddyTranscriptionProvider.swift`** (~465 lines) — Transcription protocol (sessions may take `provideTextBeforeSpeech`; most ignore
+- **`BuddyTranscriptionProvider.swift`** (~495 lines) — Transcription protocol (sessions may take `provideTextBeforeSpeech`; most ignore
   it; `TranscriptionSessionOptions`: commit text while speaking, a Dictate take; `canCommitTextWhileSpeaking`),
   `TranscriptionWebSocket` (the live sessions' socket: `URLSessionWebSocketTask`, or a test's fake), `TranscriptionDeadline` (when a
   live session stops waiting for its service to be ready, `streamOpenTimeoutSeconds` = 8, and for the last words after key-up; tests
   pass it by hand), `TranscriptionStreamOpenTimeoutError`, `TranscriptionProviderChoice`, `WhisperTranscriptionEndpointPreset`,
-  `WhisperTranscriptionSettings`, and the factory.
-- **`AssemblyAIStreamingTranscriptionProvider.swift`** (~540 lines) — AssemblyAI v3 websocket streaming with the user's own key. Shares
+  `WhisperTranscriptionSettings`, and the factory (Apple's recognition and a downloaded model wrapped in
+  `OnThisMacTranscriptionUsageCountingProvider`, so their seconds count as free on this Mac).
+- **`AssemblyAIStreamingTranscriptionProvider.swift`** (~560 lines) — AssemblyAI v3 websocket streaming with the user's own key. Shares
   one URLSession across sessions; reports formatted turns as committed text for typing as you speak. The session gives up on a service
-  not ready in 8 s and closes its socket when it fails (not wrapped in the recording fallback: the take reports the error).
-- **`OpenAIAudioTranscriptionProvider.swift`** (~615 lines) — Upload-based transcription for any OpenAI-compatible `/audio/transcriptions`
+  not ready in 8 s and closes its socket when it fails (not wrapped in the recording fallback: the take reports the error). Its
+  connected time, from "Begin" to its cancel or failure, is counted under `.assemblyAIStream` (`speechModelIdentifier`, `u3-rt-pro`,
+  also the socket address's model).
+- **`OpenAIAudioTranscriptionProvider.swift`** (~665 lines) — Upload-based transcription for any OpenAI-compatible `/audio/transcriptions`
   endpoint (OpenAI, Groq or local Whisper servers); key optional for local. `OpenAITranscriptionRequestBody` (pure): `gpt-transcribe`
   gets `languages[]`, `keywords[]` and a context prompt, Whisper-family servers `language` and a keyterm prompt; the wait for the answer
   grows with the take (`OpenAITranscriptionTiming`). A silent take isn't uploaded. OpenAI's own transcribe models answer with
   `stream=true` (`OpenAITranscriptionStreaming`, `OpenAITranscriptionStreamedText`: partials to the pill); `transcribeRecording` sends
-  a whole recording (OpenAI live's fallback).
+  a whole recording (OpenAI live's fallback). Each upload answered 2xx (plain or streamed) counts the take's seconds under the
+  address's provider and model (`SpeechServiceUsageTarget.speechToTextEndpoint`).
 - **`TranscriptionAudioUpload.swift`** (~220 lines) — `AudioSilenceGate` (pure: loudest 100 ms window below 0.002 RMS is silence) and
   `TranscriptionAudioUpload` (AAC in M4A at 32 kbps encoded in memory (AudioToolbox callbacks) for `api.openai.com` and Scribe
   batch, WAV for any other server or if encoding fails; never a file).
@@ -282,7 +310,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   either; the promise answers every read until 3 s after ⌘V and only then is the clipboard put back (`ClipboardRestoreTiming`, pure);
   no borrowing while those 3 s are open; a generation per paste; the clipboard behind `PasteFallbackClipboard`
   (`SystemPasteFallbackClipboard`), ⌘V and the waits injected for tests.
-- **`DictationSettingsViews.swift`** (~540 lines) — Settings › Controls › "Dictate into any app" rows (with "When to type", "Clean up
+- **`DictationSettingsViews.swift`** (~600 lines) — Settings › Controls › "Dictate into any app" rows (with "When to type", "Clean up
   with" `DictationCleanupModelPicker`, and `DictationSnippetsRow`), onboarding's Dictate controls, the fn-key warning row, and the menu
   bar panel's `LastDictationRow`.
 - **`ClaudeAPI.swift`** (~630 lines) — Claude Messages client (direct with the user's key), SSE streaming, prompt-cache breakpoints, effort,
@@ -291,7 +319,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   fallback with it), joined `anthropic-beta` values, `AnthropicStreamAccumulator` (text deltas, tool calls — each announced the moment its
   block completes, so screen steps can start early —, verbatim content blocks, usage, stream errors, refusal / fallback handling), TLS
   warmup.
-- **`LanguageModelProvider.swift`** (~510 lines) — Provider-agnostic protocol + normalized request/response model (capabilities, content
+- **`LanguageModelProvider.swift`** (~580 lines) — Provider-agnostic protocol + normalized request/response model (capabilities, content
   blocks incl. `computerToolResult` — a screen step's text, screenshot, error flag and toolset name; each provider puts the image where it
   can, tool definitions/calls, delta stream events, reasoning effort, stop reason, usage), `LanguageModelRetryPolicy` and
   `LanguageModelHTTPStreaming.openStream` (retries before anything streams).; `LanguageModelURLSession.shared` (the one session every model
@@ -301,12 +329,20 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   Ollama, LM Studio, llama.cpp, vLLM…) with tools; `OpenAIStreamAccumulator` stitches streamed tool calls.
 - **`GeminiLanguageModelProvider.swift`** (~270 lines) — Gemini `streamGenerateContent` provider with function declarations / calls /
   responses (a turn's function responses first, then the rest in order — a result's screenshot with its label among them).
-- **`ProviderConfiguration.swift`** (~204 lines) — One LLM endpoint (kind, base URL, model, vision, tool calling, coordinate convention,
-  preset id → `visionProfile` / capabilities); `LocalModelServerPreset`.
-- **`ProviderConfigurationStore.swift`** (~480 lines) — The user's persisted model configs and the active one (read one entry at a time: an
+- **`ProviderConfiguration.swift`** (~245 lines) — One LLM endpoint (kind, base URL, model, vision, tool calling, coordinate convention,
+  preset id → `visionProfile` / capabilities); the key rules: `acceptsAPIKey` (a key saved for it is sent; false only for the ChatGPT
+  plan and an OpenAI-compatible server on this Mac) and `requiresAPIKey` (readiness; also false on the user's own network,
+  `isOnPrivateNetwork`); `LocalModelServerPreset`.
+- **`ProviderConfigurationStore.swift`** (~625 lines) — The user's persisted model configs and the active one (read one entry at a time: an
   entry a newer build wrote is kept exactly as stored and nothing is written back until the user changes a model, so a downgrade never
-  erases setups); builds providers (OpenAI's own API gets `max_completion_tokens`, `usesMaxCompletionTokens`); `LocalModelServerDiscovery`
-  (per-kind model detection incl. Anthropic and Gemini, test connection).
+  erases setups); the fallback list through its `LanguageModelFallbackListStore` (`fallbackEntries`, `fallbackEntryChoices`; re-published; a
+  removed model leaves the list); every model pick (`primaryConfiguration`, `selection(primary:requirement:…)`, `configurationForNextTurn`,
+  quiet spend-limit checks; `spendLimitCheckTellingTheUserAtAStop`, whose stop names its model); the in-memory `cooldownBook`
+  (`recordModelFailure` from each provider it builds, `recordModelAnswered`, cleared by a changed setup, key or sign-in) and the switch
+  announcements (`noticeForSwitch`, `noticeWhenOnlyCloudFallbacksWereLeft`); builds providers (OpenAI's own API gets
+  `max_completion_tokens`, `usesMaxCompletionTokens`; `makeProvider(for:spendLimitEnforcement:)` counts usage, checks spend limits and
+  records failures through the static `usageRecordingProvider`); `LocalModelServerDiscovery` (per-kind model detection incl. Anthropic and
+  Gemini).
 - **`KeychainSecretStore.swift`** (~195 lines) — Keychain wrapper for account keys (`account(forServiceAccountIdentifier:)`), the ChatGPT
   sign-in and the items older builds kept keys in (`account(forProviderID:)`, `ServiceSecretAccount`), with a lock-protected in-memory cache
   (only elfhub writes these items; a failed read is never cached).
@@ -318,25 +354,112 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   injectable for tests), single-flight token renewal, sign-out with revocation, model list (`ChatGPTPlanModel`), first-sign-in welcome flag.
 - **`LoopbackOAuthCallbackListener.swift`** (~195 lines) — One-shot HTTP listener on `127.0.0.1` (port 1455, else any free port) for the
   sign-in callback; callbacks on the main queue.
-- **`OpenAIResponsesLanguageModelProvider.swift`** (~450 lines) — Responses API provider for the ChatGPT plan (body rules, namespace tools,
-  raw-item replay, 401 → renew once), `ChatGPTPlanUsageError`, `OpenAIResponsesStreamAccumulator`.
-- **`LanguageModelFallbackPolicy.swift`** (~70 lines) — `LanguageModelTurnRouting` (an elf's own model when it has a ready one, else the
-  active model; then which model answers the next turn when the ChatGPT plan is active) and `LanguageModelSwitchNotice`.
-- **`ChatGPTPlanViews.swift`** (~450 lines) — `ChatGPTPlanEditor` (the plan's editor, opened from the "Add a model" grid or its row),
-  `finishesChatGPTPlanSignIn` (finishes a sign-in and shows the welcome wherever the language model layer is), `ContinueWithChatGPTButton`,
-  `ChatGPTPlanWelcomeSheet`.
-- **`ModelProviderLists.swift`** (~400 lines) — Pure: what each Models layer lists and offers to add — `ModelProviderAddGroup` (ChatGPT plan
-  / cloud / this Mac), `LanguageModelAddChoices` (every option, Ollama opens downloads, the plan's usage-limit pause),
+- **`OpenAIResponsesLanguageModelProvider.swift`** (~500 lines) — Responses API provider for the ChatGPT plan (body rules, namespace tools,
+  raw-item replay, 401 → renew once), `ChatGPTPlanUsageError` (a 403 naming no plan error is the plan briefly unavailable, never a refused
+  key), `OpenAIResponsesStreamAccumulator`.
+- **`LanguageModelFallbackPolicy.swift`** (~330 lines) — `LanguageModelTurnRouting` (an elf's own model when it has a ready one, else the
+  active model; a side Elf on the ChatGPT plan keeps it while the fallback list has a ready model for it) and the switch notices:
+  `LanguageModelFallbackSwitch`, `LanguageModelSwitchNotice` (banner sentence, pill line, fix button, `restartsTheReply`),
+  `LanguageModelSwitchNoticeAction`, `LanguageModelSwitchAnnouncements` (each switch told once, under the model the turn started from,
+  until that model answers a turn again; "Back on …" only for it) and
+  `LanguageModelSwitchChatNotice`.
+- **`LanguageModelFallbackReason.swift`** (~190 lines) — `LanguageModelFallbackReason.forFailure` (which failures let a fallback answer),
+  `allowsRestart(afterSomethingStreamed:)`, `LanguageModelFallbackReasonKind`, `LanguageModelOutageKind`, `LanguageModelCooldown` and the
+  in-memory `LanguageModelCooldownBook` (5 minutes, an hour, or until the setup changes; a plan problem cools every ChatGPT plan model).
+- **`LanguageModelFallbackChain.swift`** (~295 lines) — `LanguageModelFallbackChain.select` (pure: the primary, then the fallback list in
+  order; ready models before cooling ones and a signed-out plan primary; quiet spend-limit checks; the first stop stands when every model
+  left is at a limit; the cloud tick judged against `privacyOriginConfiguration` when given), `LanguageModelFallbackEntry` (up to 3; the
+  tick that lets a cloud model answer for one on this Mac or the network), `LanguageModelWorkRequirement`, `LanguageModelPassOverReason`,
+  `LanguageModelPassedOver`, `LanguageModelSelection` and `ProviderConfiguration.keepsRequestsOffTheInternet`.
+- **`LanguageModelFallbackListStore.swift`** (~140 lines) — The user's fallback list (`languageModelFallbackList`, JSON in UserDefaults;
+  a throwaway suite in the test host): add (up to 3, each model once), remove, move, the cloud tick, dropping removed models; today's
+  ChatGPT-plan fallback becomes entry 1 once; entry 1 is mirrored to `languageModelFallbackProviderID` for an older build; elements it
+  can't read are skipped, a value that isn't a list is never written over until the user adds a model; the old plan pause keys go at launch.
+- **`LanguageModelFallbackListSection.swift`** (~185 lines) — Settings › Models › Language model's "If it can't answer, use…": the
+  numbered rows with Try earlier / Try later / Remove, the cloud tick under a cloud entry, "Add a fallback"; `LanguageModelFallbackListRows`
+  (pure: a row's detail, when the tick shows, the Add menu's help).
+- **`ChatGPTPlanViews.swift`** (~430 lines) — `ChatGPTPlanEditor` (the plan's editor, opened from the Add a model sheet or its row; its
+  fallbacks are the shared list, one line points there), `finishesChatGPTPlanSignIn` (finishes a sign-in and shows the welcome wherever
+  the language model layer is), `ContinueWithChatGPTButton`, `ChatGPTPlanWelcomeSheet`.
+- **`ModelProviderLists.swift`** (~420 lines) — Pure: what each Models layer lists and offers to add — `ModelProviderAddGroup` (ChatGPT plan
+  / cloud / this Mac), `LanguageModelAddChoice` (title, one-line summary and search aliases for the Add a model search; Ollama opens
+  downloads) and `LanguageModelAddChoices` (the groups, with Custom URL kept apart so the sheet pins it first; `cooldownBadgeText`),
   `TextToSpeechProviderList` / `SpeechToTextProviderList` (rows built from saved keys, endpoints and downloads — no new storage; names from
   the endpoint; removing the one in use falls back to Apple; which endpoint an Add replaces) and their `…AddChoice` tiles.
 - **`ModelProviderListComponents.swift`** (~300 lines) — The shared look of every Models layer: `ModelProviderRow` (radio, In use with a
   blue edge, badges, edit, remove), `ModelProviderAddButton`, `ModelProviderPresetTile` / `ModelProviderPresetGroup` /
   `ModelProviderAddPicker` (the Add grid), `ModelProviderEditorPanel` (inline editor with header, Done / Cancel).
-- **`ProviderSettingsView.swift`** (~545 lines) — Language-model layer UI: configured models as `ModelProviderRow`s (in use / sees screen /
-  needs key or sign-in / the ChatGPT plan's usage limit), the "Add a model" grid with every option (ChatGPT plan → `ChatGPTPlanEditor`,
-  cloud APIs, "Other endpoint…", Ollama → the download helper with "add a model you already have manually", LM Studio, llama.cpp), editor
-  (key + "Get an API key", model detection, multimodal toggle, Advanced: name, format, base URL, tool calling, coordinates), test
-  connection.
+- **`ProviderSettingsView.swift`** (~225 lines) — Language-model layer UI: configured models as `ModelProviderRow`s (in use / sees screen /
+  needs key or sign-in / cooling down after a failure; "on this Mac", "on your network" or "cloud") and their removal, "Add a model"
+  and "Custom URL…" (both open `AddLanguageModelSheet`, the second at Connect), the pencil opening the sheet on the model step (the
+  ChatGPT plan's opens its panel), and the inline ChatGPT plan (`ChatGPTPlanEditor`) and Ollama download panels the sheet's rows open
+  (Ollama's "add a model you already have manually" opens the sheet for Ollama).
+- **`ModelEndpointAddress.swift`** (~340 lines) — Pure: `ModelEndpointAddress` cleans what's typed or pasted as a model address (quotes,
+  spaces, a query, no scheme — http for localhost, `.local` and private-network IPs, else https —, a pasted `/chat/completions`,
+  `/v1/messages` or Gemini `/models…`), the base URLs to try (`candidateBaseURLs`: a bare host also tries `/v1`), the likely format from the
+  host, address or not (`looksLikeAddress`), the host, and whether it's on the user's own network (`isOnPrivateNetwork`,
+  `isPrivateNetworkIPv4Address`: 10/8, 172.16/12, 192.168/16; `isKeyOptionalForSpeech`: this Mac or that network;
+  `whereAnEndpointRuns`: "on this Mac" / "on your network" / "cloud"); `ModelEndpointListing` (`ModelEndpointListingAttempt` →
+  `ModelEndpointListingDecision`) decides what a sheet's model lists add up to;
+  `ModelConnectionProblem` turns a failed request into a full sentence (a
+  rejected key or 429 with the service's own message, a 404 with the service's JSON message or else "most end in /v1", a server not
+  reached, an invalid address, "Add its API key." for a missing Claude or Gemini key).
+- **`AddLanguageModelSearch.swift`** (~295 lines) — Pure: Add a model's one search box. `ServiceKeyRecognizer` (a pasted key's service from
+  its prefix alone, longest first; `crsr_` is a Cursor / Grok Build agent key, not a model key; a bare `sk-` stays unknown but
+  `looksLikeUnrecognizedKey`), `ServiceKeyNotice` (the one-line notes about a key, never containing it: where a non-model key belongs,
+  "This looks like an API key — choose its provider.", and under Connect's key field "This looks like a <service> key." for another
+  known service's key than the address's), `ModelSubscriptionNote` / `ModelSubscriptionAdvice` (one line when the search names a plan,
+  matched as whole words: Cursor / Grok Build, Claude Pro, Google AI, ChatGPT, Copilot, with the choices that work here),
+  `ChatModelListFilter` (drops speech, image, embedding and safety models from a list, never down to nothing), `LanguageModelAddSearch`
+  (a pasted address → a "use this" row then the choices it matches; a pasted key → a "use this" row, never carrying the key in its id; a
+  generic key → the note over every choice; a plan → its recommended choices, then other matches, then Custom URL; a name → title, alias,
+  then summary matches, Custom URL first when it matches and last otherwise; Grok and Groq told apart).
+- **`ModelCapabilityCheck.swift`** (~220 lines) — `ModelCapabilityChecker`: when a new or changed OpenAI-compatible model is saved, three
+  tiny requests to the user's chosen service (a one-word answer, a `report_ready` tool call, a 64×64 square in a colour picked per check,
+  `ModelCapabilityProbeColour`: red, green, blue, yellow, orange or purple, only its name counts) set "uses tools" and "sees your screen";
+  4096 output tokens each, for reasoning models; a failed answer is thrown for the user to read, a failed tool or image probe means "no",
+  a probe cut off at the token limit before it passed is inconclusive (nil in `ModelCapabilityCheckResult`), and a cancel always ends the
+  check (`URLError.cancelled` included). Claude and Gemini are never checked. The provider factory and the colour are injected, for tests.
+- **`AddLanguageModelDraft.swift`** (~320 lines) — Pure state of the Add a model sheet: `AddLanguageModelStep` (Choose → Connect → Pick a
+  model) and `AddLanguageModelDraft` — starting points (choosing, a preset with an optional pasted key, a custom address, a pasted address
+  that opens its catalog provider, editing a saved model on the model step; `showsAddressField` decided at the start, true for a saved
+  cloud provider moved to another host), `applyAddressInput` (a custom address takes its host as the name until the user names it, and
+  its format — with that format's capability defaults — only until one is chosen, `hasUserChosenAPIFormat`, true when editing),
+  `chooseAPIFormat`, the key rules (`showsKeyField`, `isKeyOptional`, `showsOptionalKeyCaption`, `keyAccountKind`, `keyForRequests`,
+  `keyToSave`, `showsKeyFieldOnPickModelStep`, `typedKeyNotice`), the base URLs to list, `applyDetectedModels` (keeps the address that
+  answered, chat models only, never picks a model), `applyCapabilityCheckResult` (an inconclusive capability keeps its value), and whether
+  Continue and Save are possible and Save runs the capability check (a new model, or a changed model or address).
+- **`AddSpeechEndpointDraft.swift`** (~320 lines) — Pure logic of adding a custom speech-to-text or voice endpoint: `SpeechEndpointLayer`
+  (its account slot, the sheet's adding title, the endpoint's row title), `SpeechEndpointAddress` (the model-address cleanup minus a pasted
+  `/audio/transcriptions|translations|speech`), `SpeechModelListFilter` (a layer's own models, never OpenAI's retired ones),
+  `AddSpeechEndpointDraft` (steps Connect → Pick a model, presets, editing, the key rule, the key requests send and the note when a saved
+  key hides a typed one, "Replaces <endpoint>.", a model the list lacks kept in the typed field, saving a typed key once, and
+  `SpeechEndpointSettingsToSave`) and `SpeechEndpointModelLookup` (asks each candidate address, stops once cancelled, then
+  `ModelEndpointListing.decision`).
+- **`AddSpeechEndpointSheet.swift`** (~590 lines) — The speech and voice endpoint sheet (`AddSpeechEndpointSheetRequest`,
+  `AddSpeechEndpointSheet`: title "Add speech recognition" / "Add a voice" / "Edit <endpoint>", Cancel, footer, every request), as Add a
+  model: Connect (`AddSpeechEndpointConnectStepFields`: "Replaces <endpoint>." when adding over a set-up slot, the local-server hint, the
+  address, its key right under it — a plain field until the address has a host, then `AccountKeyPicker` —; Continue lists models through
+  `SpeechEndpointModelLookup`) → Pick a model (`AddSpeechEndpointPickModelStepFields`: address · key ending with Change, radio rows with a
+  filter over 8, "Not listed? Type its ID", a voice's name). Add / Save saves a typed key (a Keychain refusal shown, the sheet stays), the
+  settings and the slot's account, and makes a new endpoint the layer's choice. Network only on Continue and, when editing, one silent
+  listing on opening; Cancel and Esc stop the request before closing.
+- **`AddLanguageModelSheet.swift`** (~1160 lines) — The Add a model sheet (`AddLanguageModelSheetRequest`, `AddLanguageModelSheet`: state,
+  header with Back / Cancel, footer, every request), a step per private view (its model row and labeled field are shared with
+  `AddSpeechEndpointSheet`). Choose (`AddLanguageModelChooseStep`): "Search, or paste a URL
+  or key", Custom URL pinned first, then Your ChatGPT plan / Cloud / On this Mac with "key saved" badges; pasted address and key rows; a
+  Cursor / Grok Build or ElevenLabs key says where it belongs. Connect (`AddLanguageModelConnectStepFields`): the preset's hint; a custom,
+  on-this-Mac or moved address with its key right under it (`AddLanguageModelKeyField`: a plain key field until the address has a host,
+  then `AccountKeyPicker` for its service or host, optional on the user's network; no key when the model takes none — `acceptsAPIKey`
+  false, an OpenAI-compatible server on this Mac —, as in chats; one line on what a typed key is); a cloud provider's key; Continue lists
+  models at each candidate base URL with the typed or saved key and lets `ModelEndpointListing` decide, else shows the full,
+  selectable problem and "Type the model ID instead". Pick a model (`AddLanguageModelPickModelStepFields`): "service · key …a1b2" with
+  Change, the key field when the chosen format needs a key and none resolves, a filter over 8 models, radio rows (≤ 260 pt), "Not
+  listed? Type its ID", Advanced (name, sees your screen, uses tools, API format, address, screen coordinates). Add model / Save runs the
+  capability check with its stage, saves through
+  `ProviderConfigurationStore.upsert(_:apiKey:)` (a Keychain refusal shown, the sheet stays), makes a new model the one in use, shows "Works
+  · uses tools · sees your screen" for a second and closes; a failed check offers "Save anyway". Network only on Continue / Add model / Save
+  and, when editing, one silent model-list fetch on opening; closing the sheet cancels any request.
 - **`ChatScreenshotViews.swift`** (~260 lines) — Saved screenshots in chat: off-main image loading, `ScreenshotWithGuidanceView` (marks
   redrawn at display size, scaled to fit), `CollapsibleScreenshotRow`, `ScreenshotViewerSheet` (Original / With marks).
 - **`Notepad.swift`** (~245 lines) — Pure notepad model: `NotepadTagParser` (`[NOTEPAD:...]` / `[NOTEPAD_LINE:...]`), `SavedNotepad`
@@ -351,14 +474,17 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   spot note in model coordinates).
 - **`SavedScreenGuidance.swift`** (~160 lines) — A reply's pointer and marks (`SavedScreenGuidance`) and the user's own drawing
   (`SavedUserInk`) saved as display-local vector data — never a second image — and rebuilt for the overlay's views.
-- **`TextChatView.swift`** (~2010 lines) — `TextChatViewModel` (active conversation, exchange recording for typed and voice turns,
-  open/new/delete via `ChatConversationStore`), the chat UI (recent-chats menu in the compact window, model-setup banner in the main
-  window), `ChatConversationSidebarList` (the main window's sidebar), spoken-question markers and collapsible saved-screenshot rows with the
-  in-app viewer sheet.
+- **`TextChatView.swift`** (~2175 lines) — `TextChatViewModel` (active conversation, exchange recording for typed and voice turns,
+  open/new/delete via `ChatConversationStore`, the spend-limit notice and when it's replaced or taken down, the model switch notice and
+  its button), the chat UI (recent-chats menu in the compact window, model-setup banner in the main window,
+  `LanguageModelSwitchNoticeBanner` above the chat whose turn switched, `SpendLimitNoticeBanner` above any open chat),
+  `ChatConversationSidebarList` (the main window's sidebar), spoken-question markers and collapsible saved-screenshot rows with the in-app
+  viewer sheet.
 - **`TextChatWindowManager.swift`** (~53 lines) — Owns the compact chat `NSWindow`, sharing the app's single `TextChatViewModel`.
-- **`SpeechSynthesisProvider.swift`** (~425 lines) — `SpeechOutputMode`, `ElfSpeechChoice` (an elf's own voice or main's),
+- **`SpeechSynthesisProvider.swift`** (~450 lines) — `SpeechOutputMode`, `ElfSpeechChoice` (an elf's own voice or main's),
   `SpeechSynthesisEndpointPreset`, `OpenAICompatibleSpeechSettings`, `SystemVoiceSettings`, prepare/play speech providers
-  (`NetworkAudioSpeechSynthesisProvider`, on-device `AVSpeechSynthesizer`), `CompanionEarcon`.
+  (`NetworkAudioSpeechSynthesisProvider`, on-device `AVSpeechSynthesizer`, which counts each sentence's characters as free usage),
+  `CompanionEarcon`.
 - **`SystemVoiceChooser.swift`** (~480 lines) — The Apple voice chooser: `SystemVoiceOption` / `SystemVoiceCatalog` (installed voices for
   the user's language, most natural → standard → novelty (hidden unless asked), one entry per name and region, search, selected voice always
   listed), `SystemVoicePreviewPlayer` (per-voice sample), and `SystemVoiceChooserSheet` (refreshes when voices finish downloading).
@@ -385,11 +511,13 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   (`ElfChangeLogEntry`: create / modify / delete / rename / revert, origin, what influenced it — screen, file, web) plus content-addressed
   backups in `.elfhub/change-backups/<sha256>`; `undo` (refused when the file changed since unless forced; an undo can be undone); `prune`
   (500 entries, 30 days, 20 MB, but never a change from the last day).
-- **`ElfToolRegistry.swift`** (~310 lines) — `ElfTool` (definition, group, whether its result feeds back, availability per role, `run` →
+- **`ElfToolRegistry.swift`** (~365 lines) — `ElfTool` (definition, group, whether its result feeds back, availability per role, `run` →
   `ElfToolOutcome`), `ElfToolContext` (elf, change log, origin, the user's words, what the elf has read this turn, whether an earlier turn
-  of the chat read outside content), `ElfTurnEffectLedger`
+  of the chat read outside content), `ElfToolsThatOnlyRead` (the allow list of tools a turn may call and still restart on the next model;
+  any other tool, and the kit tool running a command, counts as changing something), `ElfTurnEffectLedger`
   (every file change of the turn, reported as it happens so an Esc-stopped reply still shows it; a restarted turn doesn't repeat writes or
-  task assignments), `ElfToolRegistry` and `SkillSaveRequest` (did the user's own words ask to save a skill).
+  task assignments; whether the turn called a tool that may change something, recorded as each call starts),
+  `ElfToolRegistry` and `SkillSaveRequest` (did the user's own words ask to save a skill).
 - **`ElfFileTools.swift`** (~400 lines) — The elf's tools on its own folder: `list_files`, `read_file` (pages of 20,000 characters; marks
   the turn as file-influenced), `write_file` / `delete_file` / `rename_file` (only files/…, never user.md, which the file tools read only;
   through the change log), `load_skill`, `save_skill` (only when the user asked and it learns skills).
@@ -442,7 +570,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   partly done and the update says so, with no extra request), else partly done with the reply text; the session shares the request's
   budget, and its loop stops at the request's deadline (`ElfAgentLoopBudget`) as out of steps, "this request's time ran out"; a failing
   model becomes a report, only cancellation throws; `ScreenAgentRunResult` adds the record's step lines, apps, the step left waiting
-  for approval, whether it tried to act and whether the Mac sleeping or locking ended it). With recording on (`recordsRunTraces`, a
+  for approval, whether it tried to act, whether the Mac sleeping or locking ended it, and `fallbackReasonOfModelFailure` when another
+  model could take over after the failure, never at a spend limit). With recording on (`recordsRunTraces`, a
   `ComputerUseRunTraceIdentity`) it makes the sub-task's `ComputerUseRunTraceRecorder`, feeds it each round's words and finishes the
   trace with the report's ending (also on Esc).
 - **`ScreenAgentRunViews.swift`** (~325 lines) — The "Screen agent" card (`ScreenAgentRunCard(run:isLive:)`) under a reply and on a
@@ -455,7 +584,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   the Elf or the screen is `Text(verbatim:)` — never markdown or links. `ScreenAgentRunWording` holds the words. A sub-task whose run
   trace is still kept shows "Replay" (checked off the main actor and on `tracesDidChangeNotification`; `runTraceStore:` defaults to
   `.shared`), which opens `ComputerUseRunReplayView` in a sheet.
-- **`ScreenAgentHandover.swift`** (~850 lines) — How an Elf hands screen work over: `HandToScreenAgentTool` (`hand_to_screen_agent`:
+- **`ScreenAgentHandover.swift`** (~905 lines) — How an Elf hands screen work over: `HandToScreenAgentTool` (`hand_to_screen_agent`:
   task, context, done_when; `ElfToolGroup.screen`, its result feeds back; no task → "say what to do in task.") and `ScreenWorkForTurn`,
   what one request shares across its sub-tasks — one `requestBudget` of steps, active time, waits and approval cards with a deadline
   (each sub-task gets at most `maximumStepsPerSubtask` = 25 of the steps left; `stepsLeftForRequest` reads it), at most
@@ -471,12 +600,13 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   leaves one round to tell them) — and, in a foreground turn, the Mac itself going to sleep (`endsTheElfsRunWhenTheMacSleeps`,
   `stoppedBecauseTheMacWentToSleep`, `macWentToSleepReply`); a locked session refuses the hand-over before any capture and again once
   the first one is in (`currentScreenUnavailability`), a sub-task a sleep or lock ended, or a lock that came before or during the
-  after-work capture, takes no screenshot for the Elf, and `screenUnavailabilityThatStoppedTheWork` feeds the history note. A
-  ChatGPT-plan failure (`ScreenAgentRunResult.chatGPTPlanFailure`) is told once to `switchToFallbackAfterChatGPTPlanFailure`; when that
-  moved the screen agent to the fallback and the run did nothing yet, the sub-task runs once more on it under a new sub-task record,
-  from a fresh first capture and still one hand-over (not past the request's time, nor on a locked screen). `ComputerUseLiveScreen`
-  takes that shared approval. Every foreground Elf turn in action mode (`CompanionTurnPipeline`, with
-  `ComputerUseRequestBudget.foregroundDeadline`) and every background task run the user let use the screen
+  after-work capture, takes no screenshot for the Elf, and `screenUnavailabilityThatStoppedTheWork` feeds the history note. A model failure
+  another model could answer through (`ScreenAgentRunResult.fallbackReasonOfModelFailure`) is told once to
+  `switchToFallbackAfterModelFailure`; when that chose the next model and the run left the screen alone (no steps, never tried to act), the
+  sub-task runs once more on it under a new sub-task record, from a fresh first capture and still one hand-over (not past the request's
+  time, nor on a locked screen); a second failure is reported, never run again. `selectionForNextSubtaskAfterModelFailure` is the pick's
+  rule (quiet-allowed, can act, not cooling). `ComputerUseLiveScreen` takes that shared approval. Every foreground Elf turn in action mode
+  (`CompanionTurnPipeline`, with `ComputerUseRequestBudget.foregroundDeadline`) and every background task run the user let use the screen
   (`CompanionManager.screenAccessForBackgroundTask`, with `ElfTaskScheduler.screenWorkDeadline(runDeadline:)`, which ends screen work
   before the run so the worker can read the last report) uses it; both begin the computer-use run (Esc and takeover watched, the spoken
   stop listening) only when the first hand-over's screen agent is ready, so a turn that just answers never starts one, and a screen
@@ -558,11 +688,12 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ElfTaskResumeBrief.swift`** (~60 lines) — `ElfTaskResumeBrief.make(from:)`: the fenced "Earlier runs:" block (one line per tool or
   outside effect, newest 60, older counted) a resumed task is given from its journal, plus the check-first sentence after a run cut off
   by an effect; nil with no earlier run.
-- **`ElfTaskScheduler.swift`** (~936 lines) — Runs background tasks (`ElfTaskScheduler`, owned by `CompanionManager`): one per elf, three in
+- **`ElfTaskScheduler.swift`** (~985 lines) — Runs background tasks (`ElfTaskScheduler`, owned by `CompanionManager`): one per elf, three in
   all; each run is `ElfAgentLoop` as `.backgroundWorker` with the elf's file/skill tools plus `ElfWorkerTools` (`report_progress`,
   `ask_user`, `request_screen`, `finish_task`; no pointing or task tools; a run the user said yes to the screen for gets
   `hand_to_screen_agent` instead of `request_screen` and never sees the screen itself — the screen agent's last report decides whether a run
-  that didn't finish parks with a question, `questionAfterScreenWorkStopped`), 25 rounds and 15 minutes per run (plus one round per possible
+  that didn't finish parks with a question, `questionAfterScreenWorkStopped`, and a hand-over refused at a spend limit ends the run and
+  parks it with `questionAtSpendLimit`), 25 rounds and 15 minutes per run (plus one round per possible
   hand-over and the screen run's time with the screen; the screen work's own deadline, `screenWorkDeadline(runDeadline:)`, comes 8 minutes
   before the run's so the worker can read the last report), 80,000 output tokens per task (`ElfAgentLoopBudget`; these cover the worker only
   — the screen agent's tokens aren't counted and the deadline is checked between the worker's rounds, so the screen agent's work is bounded
@@ -652,7 +783,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`OnDeviceVoiceModelStore.swift`** (~445 lines) — Downloads (anonymous, with progress, cancellable), installed list, delete, active model
   and voice per layer, repo check before downloading.
 - **`OnDeviceVoiceModelLayers.swift`** (~265 lines) — The downloaded models as layer choices: `OnDeviceVoiceModelLayers.shared` (store +
-  engine, readiness and what's missing, preloading, the voice provider), `OnDeviceModelTranscriptionProvider` and
+  engine, readiness and what's missing, preloading, the voice provider, which counts its sentences as free usage),
+  `OnDeviceModelTranscriptionProvider` and
   `OnDeviceModelTranscriptionSession` (push-to-talk audio collected as 16 kHz 16-bit mono, transcribed when the user lets go: silent
   takes skipped, long ones in pieces cut at pauses, an empty answer tried once more).
 - **`OnDeviceTranscriptionGuards.swift`** (~115 lines) — Pure: `OnDeviceTranscriptGuards` (`[BLANK_AUDIO]` is no words) and
@@ -662,8 +794,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   voice picker, pasted Hugging Face repos, reveal in Finder.
 - **`OnDeviceVoiceModelRuntime.swift`** (~200 lines) — Actor running the downloaded models with MLX (load once, sentence → WAV, PCM →
   transcript) and `OnDeviceVoiceAudioConversion`.
-- **`ElevenLabsTTSClient.swift`** (~136 lines) — Per-sentence network TTS: ElevenLabs with the user's key and voice, and
-  `OpenAICompatibleSpeechClient` for `/audio/speech`.
+- **`ElevenLabsTTSClient.swift`** (~200 lines) — Per-sentence network TTS: ElevenLabs with the user's key and voice, and
+  `OpenAICompatibleSpeechClient` for `/audio/speech`; both report the characters of each sentence the service accepted
+  (`NetworkSpeechAudioRequest.perform`'s `onAccepted`, `SpeechServiceUsageTarget.elevenLabsVoice`) and take a test-only request sender.
 - **`ElevenLabsVoices.swift`** (~420 lines) — Choosing ElevenLabs voices: `ElevenLabsVoicePresetCatalog` (reads
   `ElevenLabsVoicePresets.json`, built-in fallback), `ElevenLabsAccountVoice` (the voice-list request and reading it),
   `ElevenLabsVoiceDirectory` (the account's voices, loaded when a picker appears), `ElevenLabsVoiceAssignment` (automatic main voice, a
@@ -859,7 +992,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   it has ended, progress, failure, acting steps that worked, pointer to put back), `KitActSessionRegistering`, `KitActPeerRules`
   (only elfhub's own binary as this user; the wrapper script's text), `KitActServer` (the socket via `BrowserExtensionSocketServer`,
   the KitRuntime/elfhub-act wrapper, sessions, steps to the executor).
-- **`KitScreenActionExecutor.swift`** (~1,070 lines) — performs each step with the hard lines checked first: `KitScreenControlling`
+- **`KitScreenActionExecutor.swift`** (~1,130 lines) — performs each step with the hard lines checked first: `KitScreenControlling`
   (the seam), `KitFoundElement` (with every page it's in), `KitScreenActionExecutor` (open, wait, state, click — real pointer
   clicks on web content after scrolling and an on-top check, AXPress on native controls —, keys, type, checks, progress; the
   private-website line on the tab's page, the focus's pages and each element's or drop point's pages, and in a browser a page that
@@ -977,53 +1110,126 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `read_page`, `click_element` (a whole number ≥ 1, else refused) and `open_app_or_website` count as screen calls (`isComputerUseCall`).
 - **`ConversationHistoryBudget.swift`** (~60 lines) — The history sent with each turn within a size budget: messages shortened (start and
   end kept), the total capped oldest first, the newest exchange always kept.
-- **`LanguageModelUsage.swift`** (~610 lines) — Usage and cost: `LanguageModelTokenPrices`, `LanguageModelPriceList` (the bundled
-  `LanguageModelPrices.json`, model matching), `LanguageModelPricing` (price list, reported cost, on this Mac, ChatGPT plan, unknown),
-  `LanguageModelUserPrices`, `LanguageModelUsageTotals` / `Entry` / `Period` / `Summary`, `LanguageModelUsageLedger` (daily totals saved on
-  this Mac) and `UsageRecordingLanguageModelProvider`.
-- **`LanguageModelUsageViews.swift`** (~390 lines) — Settings › General › Usage and cost (`LanguageModelUsageSettingsSection`), the price
-  editor for a model without a price, number formatting.
-- **`ServiceAccounts.swift`** (~860 lines) — Keys saved once: `ServiceAccountProvider` (what each service's key powers, key pages, hosts and
-  presets), `ServiceAccountKind`, `ServiceAccount`, `ServiceAccountSlot`, `ServiceAccountResolver` (pure), the secret storages (Keychain; in
-  memory for tests), `ServiceAccountStore` (accounts, slots, keys per use, usages, importing older builds' keys), `ServiceAccountMigration`
-  and `ServiceAccountKeyCheck` ("Check key").
-- **`ServiceAccountViews.swift`** (~675 lines) — `AccountKeyPicker` (the key control every editor uses) and Settings › Accounts
-  (`AccountsSettingsContent`: the ChatGPT sign-in, each key with what uses it, Add a key grouped Models / Speech and voice / Web search,
-  rename / replace / check / remove, balances per key), `AccountAddGroup`, `ServiceAccountRemovalFallback`.
-- **`ElevenLabsScribeTranscriptionProvider.swift`** (~695 lines) — ElevenLabs Scribe realtime speech recognition:
+- **`LanguageModelUsage.swift`** (~760 lines) — Model usage: `LanguageModelTokenPrices`, `LanguageModelPriceList` (the bundled
+  `LanguageModelPrices.json`, model matching), `LanguageModelPricing` (price list, reported cost, on this Mac — `isHostOnThisMac` —,
+  ChatGPT plan, unknown), `LanguageModelUserPrices`, `LanguageModelUsageTotals` / `Entry` (provider-keyed) / `Summary`,
+  `LanguageModelUsageLedger` (daily totals saved on this Mac in `language-model-usage-v2.json`, migrating the old file once, or setting
+  an unreadable one aside; unreadable entries kept; `hasUnreadableUsage(inMonthKey:)`), `SpendLimitEnforcement` and
+  `UsageRecordingLanguageModelProvider` (also the spend-limit backstop before each request).
+- **`LanguageModelUsageMigration.swift`** (~150 lines) — `LanguageModelUsageEntryVersion1` (what builds before phase 3 wrote),
+  `LanguageModelUsageMigration` (version 1 model keys → provider identity, entries and user prices moved to their providers) and
+  `LanguageModelUserPrices.migrateVersion1KeysIfNeeded`.
+- **`UsageProviderIdentity.swift`** (~200 lines) — `UsageProviderIdentity` (which provider served a request: a service, a custom host,
+  ChatGPT plan, on this Mac or other custom endpoints; one JSON string; `forLanguageModel`, `forSpeechEndpoint`, `customHostName`,
+  `canBeMarkedFree`), `ServiceAccountProvider.priceListName`, `UsageModelKey` (provider-scoped model keys), `UsageSpendItem` /
+  `UsageSpendTotals` (what spend limits add up; `totalDollars(of:)` in storage-key order) and `PriceListModelMatching` (exact or
+  dated/suffixed model ids, longest wins).
+- **`UsageLedgerFileStorage.swift`** (~195 lines) — How both usage files are read and written so nothing a newer build wrote is
+  lost: `UsageLedgerFileReadResult` and `UsageLedgerFileStorage` (`read`: each entry decoded on its own, unreadable ones kept as their
+  JSON with their day; a file that isn't JSON, has no `entries` or a newer `version` is wholly unreadable; `fileData`: readable entries,
+  then the unreadable ones as read; `setAsideFileName` / `setAsideDays` / `setAsideUnreadableFile` / `removeSetAsideCopies` for
+  `<name>.unreadable-<yyyy-MM-dd>.json`; `unreadableUsageMayBelong` / `monthKey(ofDay:)`, the month rule both ledgers share).
+- **`SpendLimitPolicy.swift`** (~170 lines) — The pure spend-limit decision: `SpendLimitScope`, `SpendLimits`, `MonthSpend`,
+  `SpendLimitStanding`, `SpendLimitDecision` (allow, approaching at 80%, stop), `SpendLimitPolicy.hasReached` / `isApproaching` (the
+  boundary, within a billionth of a dollar, shared with the page's meter) and `SpendLimitPolicy.decision` (free providers never
+  limited; the provider's limit is reported before the total; an unreadable month stops only where a limit applies), plus
+  `UsageDayRange` and `SpendLimitMonth` (local calendar months: key, day ranges, name).
+- **`SpendLimitStore.swift`** (~130 lines) — `SpendLimitStore` (`@MainActor`, UserDefaults on this Mac): the monthly limits (per provider
+  and total, each at most `largestLimitDollars`, $1,000,000), private-network hosts marked free (read back only for identities that
+  `canBeMarkedFree`), limit notices already shown (this month's only; `forgetNoticesShown` for Reset usage) and the month whose
+  unreadable usage the user accepted; `shared` uses a throwaway suite in the test host.
+- **`UsagePageModel.swift`** (~475 lines) — The pure data of Settings › Usage & limits: `UsagePeriod` (this month, last month, 7 days,
+  today, all time and their day ranges), `UsagePageModel.build` (one pass over both ledgers' entries: `UsageMonthHeader`,
+  `UsageProviderCard` per provider with use or a limit, free ones last (no limit), its `UsageModelRow`s, month dollars as the gate adds
+  them, unpriced rows, requests without token counts, the not-counted warning from this month's unpriced use, its `chartSeries`,
+  `kindsOfWork`), `UsageChartModel` (bars per day, per month for
+  all time, none for today, free providers left out) and `UsageChartColorSlots` (the top four all-time spenders keep a colour slot).
+- **`SpeechLayerUsageIdentity.swift`** (~115 lines) — `SpeechLayerUsageIdentity`: the one function for the provider a speech-to-text
+  choice is billed under and the two for the voice's (main mode, Elf choice) plus `paidVoice` (readiness included), the identities the
+  speech senders record under; `SpendLimitGate.checkSpeechToText` / `checkVoice` and `SpendLimitCheck`'s `speechToTextRefusalPillText` /
+  `voiceSkippedPillText`.
+- **`SpendLimitGate.swift`** (~460 lines) — `SpendLimitGate` (`@MainActor`; `shared` on the shared store and ledgers): `monthSpend()`
+  adds this month's spend from both ledgers (always-free and marked-free providers left out, unpriced items adding nothing, unknown
+  while a ledger holds unreadable usage the user hasn't accepted — `hasUnreadableUsage` / `isMonthSpendUnknown`, the rule the Usage
+  page reads too) and `check(_:)` / `check(languageModel:)` decide with `SpendLimitPolicy` (nothing added up
+  without a limit), raising each `SpendLimitNotice` once per month and limit value through `onNotice` (`raisingNotices: false` is the
+  fallback chain's quiet check: nothing raised or recorded); `SpendLimitReachedError` (every chat, pill, spoken, speech-to-text, Dictate
+  and voice line for a stop; `stoppedConfigurationIdentifier`, set by `admitTurn` and the store's `spendLimitCheckTellingTheUserAtAStop`),
+  `SpendLimitNotice(stoppedBy:elfIdentifierAnsweringOnItsOwnModel:)` (a stopped turn's banner) and when a notice no longer holds,
+  `countsTowardSpendLimits`, `SpendLimitCheck` and `SpendLimitRouting` (`admitTurn`: the one notifying check on the chain's choice, and
+  phase 4's stop as the last resort; the turn pipeline calls it at a turn's start and before each restart).
+- **`SpeechServiceUsage.swift`** (~440 lines) — Speech and voice usage (an entry's `costApplyingUserPrice`, shared with the Usage
+  page): `SpeechUsageLayer`, `SpeechServiceUsageTarget` / `Report` /
+  `Reporter`, `SpeechServicePriceList` (the bundled `SpeechServicePrices.json`), `SpeechServicePricing` (billed seconds, minimum per send),
+  `SpeechServiceUserPrices`, `SpeechServiceUsageTotals` / `Entry` and `SpeechServiceUsageLedger` (`speech-usage.json`, `spendItems`;
+  unreadable entries kept, an unreadable file set aside, `hasUnreadableUsage(inMonthKey:)`).
+- **`SpeechToTextUsageCounting.swift`** (~255 lines) — Speech-to-text seconds counted where the audio is sent:
+  `SpeechToTextSessionTally` (locked, any thread: audio sent, or connection time for AssemblyAI by a monotonic clock; reports once
+  when the session ends, only if the connection opened), the services' usage targets (`.assemblyAIStream`, `.openAILiveStream`,
+  `.elevenLabsScribeStream(model:)`, `.elevenLabsScribeBatch`) and `OnThisMacTranscriptionUsageCountingProvider` (Apple's recognition
+  or a downloaded model, every property and session passed through, each buffer counted as free on this Mac).
+- **`SpeechServicePrices.json`** — dated speech-to-text (per hour) and voice (per million characters) prices with their sources; edit it
+  to correct a price, not the code.
+- **`LanguageModelUsageViews.swift`** (~285 lines) — The pieces of Usage & limits other screens share: number formatting
+  (`LanguageModelUsageFormatting`), `UsageAmountText` (the one reading of a typed amount, for limits and prices, and its preview), and
+  the price sheets for a model without a price (`LanguageModelPriceEditorSheet` per million tokens; `SpeechServicePriceEditorSheet` per
+  hour of audio or per million characters).
+- **`UsageAndLimitsViews.swift`** (~1580 lines) — Settings › Usage & limits: `UsageAndLimitsPage` (month header against the total
+  limit, unreadable-usage banner, saving-suspended note, page-level period picker, Reset usage…, the page's words and its small
+  decisions as statics: the editor's opening, Reset, which cards offer Check balance), `UsageSpendChart` (`buckets(from:calendar:)`,
+  Swift Charts stacked bars in the chart colours with a rounded top cap, legend, hover readout), `UsageProviderCardView` (limit meter,
+  Check balance on press, unpriced and no-token-count lines, Mark free, model rows with Set price…), "What used the models",
+  `SpendLimitEditorSheet` (`limitDollars`, `limitErrorText`), `UsageLimitMeterState`.
+- **`ServiceAccounts.swift`** (~910 lines) — Keys saved once: `ServiceAccountProvider` (what each service's key powers, key pages, hosts and
+  presets), `ServiceAccountKind` (`forLanguageModel`: nil only when the model takes no key), `ServiceAccount`, `ServiceAccountSlot`,
+  `ServiceAccountResolver` (pure), the secret storages (Keychain; in memory for tests), `ServiceAccountStore` (accounts, slots, keys per
+  use, usages, importing older builds' keys), `ServiceAccountMigration` and `ServiceAccountKeyCheck` ("Check key").
+- **`ServiceAccountViews.swift`** (~230 lines) — `AccountKeyPicker` (the key control every editor uses), `AccountAddGroup` (the groups of
+  the Add a key grid), `ServiceAccountRemovalFallback`.
+- **`ProvidersAndKeysSettingsView.swift`** (~690 lines) — Settings › Providers & keys: `ProviderKeyRow` / `ProviderKeyRows` (keys
+  grouped one row per provider, each with its `usageProviderIdentity`, On this Mac for a host there), `ProviderMonthSpendLine` (the
+  month's spend and limit line, and a reached total limit), `ProvidersAndKeysSettingsContent` (the ChatGPT sign-in, each provider's keys
+  with what uses them, its month spend and Set limit…, per-row Check balance on press, Add another key, the key editor and removal flow,
+  Add a key, the Add custom endpoint menu).
+- **`ElevenLabsScribeTranscriptionProvider.swift`** (~720 lines) — ElevenLabs Scribe realtime speech recognition:
   `ElevenLabsScribeProtocol` (pure: the model, v3 Live by default or v2 Realtime, chosen in the Scribe row's editor; address and
   keyterms within the budget, audio sent in chunks of at least 100 ms, the committing chunk ending in silence, `previous_text`
   (≤ 50 characters) on the first chunk, warnings that don't end the session read as advisory), `ScribeCommitScheduler` (pure: a long
   take commits at the first 0.2 s pause after 20 s, or at 30 s; at every pause when typing as you speak) and the streaming session
   (gives up on a service not ready in 8 s; closes its socket when it fails), whose answer at key-up waits for every commit sent (one
   given at the grace deadline or after the socket broke says it is incomplete); the provider wraps it in
-  `RecordingFallbackTranscriptionSession`, with batch scribe_v3 behind it.
-- **`ElevenLabsScribeBatchTranscription.swift`** (~250 lines) — Scribe's batch endpoint (`POST /v1/speech-to-text`, scribe_v3):
+  `RecordingFallbackTranscriptionSession`, with batch scribe_v3 behind it, and counts the audio the socket is sent under the take's
+  model (`.elevenLabsScribeStream(model:)`), on one tally the session also adds each commit's 0.35 s of silence to.
+- **`ElevenLabsScribeBatchTranscription.swift`** (~265 lines) — Scribe's batch endpoint (`POST /v1/speech-to-text`, scribe_v3):
   `ElevenLabsScribeBatch` (pure: the "Dictate with Scribe v3" setting, which takes use it, the multipart body without audio events or
   timestamps, keyterms within the batch limits and ≤ 5 words, and the answer: `[pause]` and audio too short are no words, refused
-  keyterms retried once without them) and `ElevenLabsScribeBatchTranscriber` (silence gate, M4A, redirects refused).
-- **`RecordingFallbackTranscription.swift`** (~460 lines) — `TakeRecording` (pure: the take's 16 kHz audio and its audible seconds,
+  keyterms retried once without them) and `ElevenLabsScribeBatchTranscriber` (silence gate, M4A, redirects refused; each send answered
+  2xx counted under `.elevenLabsScribeBatch`, so a refused-keyterms send isn't and its resend is; tests replace its request sender).
+- **`RecordingFallbackTranscription.swift`** (~530 lines) — `TakeRecording` (pure: the take's 16 kHz audio and its audible seconds,
   ≤ 10 minutes), `RecordingFallbackDecision` (pure) and `RecordingFallbackTranscriptionSession`: wraps a stream
   (`LiveTranscriptionStream`, made at once and opened in a task of its own while the take records from the first buffer; audio waits
   for it, ≤ 30 s), keeps the recording, and when the stream fails, never opens, answers nothing to over 2 s of speech, or answers
   incompletely (`InnerTranscriptionStreamCallbacks`: the inner session's final answer says whether it is complete), transcribes the
   recording once at key-up with the same service's file endpoint (an incomplete answer's words are kept if that gives none or fails);
-  over the cap, an answer without words says the take was too long; or records only (Dictate with Scribe v3).
-- **`OpenAILiveTranscriptionProvider.swift`** (~695 lines) — OpenAI live speech recognition (`gpt-live-transcribe`) with an OpenAI key:
+  over the cap, an answer without words says the take was too long; or records only (Dictate with Scribe v3). Its `streamUsageTally`
+  counts each buffer as it reaches the opened stream (`AudioCountingStreamSession`), reported once when the take ends, only if the
+  stream opened; the recording's upload is counted by its uploader.
+- **`OpenAILiveTranscriptionProvider.swift`** (~725 lines) — OpenAI live speech recognition (`gpt-live-transcribe`) with an OpenAI key:
   `OpenAILiveTranscriptionProtocol` (pure: the transcription socket, the `session.update` with keywords and language and no turn
   detection, 24 kHz audio in chunks of ≥ 100 ms, server messages and friendly errors), `OpenAILiveTranscriptItems` (pure: items in commit
   order), `OpenAILiveCommitScheduler` (pure: a 0.6 s pause after ≥ 1 s of speech, or 30 s), and the session (refused vocabulary or
   language retried once without; gives up on a service not ready in 8 s and closes its socket when it fails; the answer at key-up
   waits for every commit, and one given at the grace deadline or after the socket broke says it is incomplete), wrapped in
-  `RecordingFallbackTranscriptionSession` with gpt-transcribe behind it.
+  `RecordingFallbackTranscriptionSession` with gpt-transcribe behind it; the audio the socket is sent counts under
+  `.openAILiveStream`, the recording's upload under gpt-transcribe.
 - **`ProviderAccountBalance.swift`** (~420 lines) — What's left on the user's accounts, for providers whose API reports it with an ordinary
   key: `ProviderAccountBalanceService` (OpenRouter `GET /api/v1/key` — the key's limit or spend; DeepSeek `GET /user/balance`; ElevenLabs
   `GET /v1/user/subscription` — characters left; matched by preset or address), `ProviderAccountBalanceParsing` (pure),
-  `ProviderAccountBalanceAccounts` (one per saved key of those services, listing what uses it; shown on Settings › Accounts) and
+  `ProviderAccountBalanceAccounts` (one per saved key of those services, listing what uses it; shown on Settings › Providers & keys) and
   `ProviderAccountBalanceChecker` (asks only when the user presses Check, never in the unit-test host). Anthropic, OpenAI and Gemini need
   admin keys for this, and OpenRouter's account credits a management key, so they aren't asked.
-- **`LanguageModelPrices.json`** (~80 lines) — Prices per million tokens (input, cache write, cache read, output, long-prompt cards) and web
-  search, dated — edit to correct or add prices.
+- **`LanguageModelPrices.json`** (~130 lines) — Prices per million tokens (input, cache write, cache read, output, long-prompt cards) and web
+  search, dated, with the `sources` each newer provider's prices were read from — edit to correct or add prices.
 - **`ComputerUseLoopGuard.swift`** (~375 lines) — Pure run limits: `ComputerUseRunLimits` (steps from Settings, 15 by default; active time
   12 s a step; waits up to 5 min each, 30 min and 30 wait-only rounds a request; 30 rounds of only reading the page a request; model
   rounds a run needs), `ComputerUseRequestBudget` (one
@@ -1043,22 +1249,25 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   pixel events in ≤40-point steps aimed at the target, so every app moves the same amount, async flag-safe typing, shortcuts with real
   modifier presses, scroll) with Accessibility permission; strict, layout-aware key-combo parsing (`resolveKeyCombo`, `UCKeyTranslate`);
   pointer restore. Pauses are async, never blocking.
-- **`ScreenAgentSettings.swift`** (~75 lines) — Which model the screen agent uses: `ScreenAgentSettings` (pure: the remembered choice,
+- **`ScreenAgentSettings.swift`** (~110 lines) — Which model the screen agent uses: `ScreenAgentSettings` (pure: the remembered choice,
   `canActOnScreen` = sees images and calls tools, `configuration(...)` = the chosen model when ready and able, else the Elf's own when able,
   else none; `settingsDetail(...)` = the settings row's line, saying when acting is unavailable: a main model without tool calling can't
-  hand over at all, and with nothing chosen a main model that can't act needs a pick here) and
-  `ProviderConfigurationStore.screenAgentConfiguration(elfTurnConfiguration:)` (looks the choice up, applying the ChatGPT plan's fallback
-  routing). Chosen in Settings › Tools & capabilities, "Model for screen work" (a remembered model that was removed or can no longer act
-  shows as the default).
-- **`ScreenActionPanelControls.swift`** (~230 lines) — Small SwiftUI controls (action mode toggle, the Ask first / Auto / Allow all picker —
+  hand over at all, and with nothing chosen a main model that can't act needs a pick here; `privacyOriginConfiguration(...)` = the model the
+  cloud tick is judged against: the chosen model when the work starts from it, else the Elf's own, never a fallback answering for it) and
+  `ProviderConfigurationStore.screenAgentSelection(elfTurnConfiguration:elfPrimaryConfiguration:excludingConfigurationIdentifiers:)` /
+  `screenAgentConfiguration(elfTurnConfiguration:elfPrimaryConfiguration:)` (looks the choice up, then the fallback list's models that can
+  act on the screen). Chosen in Settings › Tools & capabilities, "Model for screen work" (a remembered model that was removed or can no
+  longer act shows as the default).
+- **`ScreenActionPanelControls.swift`** (~290 lines) — Small SwiftUI controls (action mode toggle, the Ask first / Auto / Allow all picker —
   "Allow all" only after a warning — with a line on what each does, and the consent card) embedded in `CompanionPanelView` and Settings ›
   Tools & capabilities.
 - **`ScreenActionApprovalPanel.swift`** (~270 lines) — The approval popup: `ScreenActionApprovalPanelManager` (follows `pendingConsent`, a
   key-able non-activating floating panel on the target's screen, closed before an approved step fires), `ScreenActionApprovalPanelPlacement`
   (pure: bottom center, top center when the target is low) and `ScreenActionApprovalPopupView` (the asking Elf, what it wants to do, a
   warning for sends and deletes, Go ahead ↩ / Cancel esc, Return only after 0.6 s).
-- **`DesignSystem.swift`** (~1105 lines) — The brand as code: dynamic light/dark `DS.Colors` (palette roles, status, avatar fills,
-  annotate), `DS.Typography` (SF Pro for the interface via `interface(size:weight:)`) + `BrandFonts` (bundled Fraunces / JetBrains Mono,
+- **`DesignSystem.swift`** (~1120 lines) — The brand as code: dynamic light/dark `DS.Colors` (palette roles, status, avatar fills,
+  annotate, the usage chart's `chartSeries1`–`4` and `chartSeriesOther`),
+  `DS.Typography` (SF Pro for the interface via `interface(size:weight:)`) + `BrandFonts` (bundled Fraunces / JetBrains Mono,
   registered on first use), `DS.Spacing`, `DS.CornerRadius`, `DS.ShadowLevel`, `DS.Motion`, `DSButtonStyle` kinds, `DSIconButtonStyle`,
   `DSTooltipLabel`, `DSStatusBadge`, `dsCard()`, `dsLabelStyle()`, cursor and tooltip bridges. All UI references these tokens.
 - **`ElfAvatar.swift`** (~370 lines) — `ElfAvatarAppearance` (pure: the main Elf always on Igloo Blue, six side-Elf fills, stable fill from

@@ -49,10 +49,16 @@ struct BrowserExtensionSettingsRow: View {
             }
 
             VStack(alignment: .leading, spacing: 8) {
-                Text(BrowserExtensionDescriptions.settingsRow)
-                    .font(SettingsRowMetrics.detailFont(usesSettingsListStyle: usesSettingsListStyle))
-                    .foregroundColor(SettingsRowMetrics.detailColor(usesSettingsListStyle: usesSettingsListStyle))
-                    .fixedSize(horizontal: false, vertical: true)
+                if usesSettingsListStyle {
+                    SettingsInfoLine(info: BrowserExtensionDescriptions.settingsRow) {
+                        SettingsRowDetail(text: BrowserExtensionDescriptions.settingsRowShort)
+                    }
+                } else {
+                    Text(BrowserExtensionDescriptions.settingsRow)
+                        .font(SettingsRowMetrics.detailFont(usesSettingsListStyle: usesSettingsListStyle))
+                        .foregroundColor(SettingsRowMetrics.detailColor(usesSettingsListStyle: usesSettingsListStyle))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
 
                 if rowState.foundNoBrowserToSetUp {
                     Text(BrowserExtensionDescriptions.noBrowserFound)

@@ -105,6 +105,16 @@ enum ChatGPTPlanUsageError: LocalizedError, Equatable {
         // Admission errors carry only {"detail": "..."}; the status says it all.
         switch statusCode {
         case 401: return .credentialRejected
+        // A 403 that names no plan error comes from something between elfhub
+        // and the plan (a proxy, a firewall, Cloudflare's bot check), not
+        // from the sign-in: a refused sign-in is a 401, renewed once before
+        // it counts (`streamResponse`), and a sign-in without the plan's
+        // scope is stopped before any request (`planUsageNotEnabled`). So
+        // it's the plan briefly unavailable, in the plan's own words and
+        // tried again in a few minutes — never a refused key, whose notice
+        // would ask to fix a key the plan doesn't have, and whose cooldown a
+        // new sign-in wouldn't end.
+        case 403: return .usageTemporarilyUnavailable
         case 503: return .usageTemporarilyUnavailable
         default: return nil
         }
@@ -161,9 +171,14 @@ final class OpenAIResponsesLanguageModelProvider: LanguageModelProvider {
         }
 
         let streamAccumulator = OpenAIResponsesStreamAccumulator()
+        var usageReportTracker = LanguageModelUsageReportTracker()
         for try await line in byteStream.lines {
             try Task.checkCancellation()
-            switch streamAccumulator.consume(sseLine: line) {
+            let lineOutcome = streamAccumulator.consume(sseLine: line)
+            if let usageReportedEvent = usageReportTracker.eventIfChanged(usage: streamAccumulator.usage, providerWebSearchCount: 0) {
+                onStreamEvent(usageReportedEvent)
+            }
+            switch lineOutcome {
             case let .textDelta(textDelta):
                 onStreamEvent(.textDelta(textDelta))
             case let .failed(code, message, parameter):
