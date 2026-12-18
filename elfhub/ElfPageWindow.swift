@@ -5,8 +5,8 @@
 //  The window an Elf's page opens in ("Open page" on a files card, under a
 //  reply's saved file, or a reply's link to the page): the page in its
 //  sandbox (ElfPageSandboxView) under a bar with its path, a Versions menu
-//  (earlier versions from the Elf's change log, each reopened read only
-//  from a copy of its own), Save as PDF and Show in Finder. A web link the
+//  (earlier versions from the Elf's change log, each shown read only from
+//  memory), Save as PDF and Show in Finder. A web link the
 //  user clicks in the page is only shown here, with "Open in browser".
 //  Like the About window it is an AppKit window hosting SwiftUI; the frame
 //  follows the design system and the page inside is the Elf's content.
@@ -21,7 +21,7 @@ import WebKit
 // MARK: - Opening
 
 /// One window per page: opening a page that is already open brings its
-/// window to the front. Closing a window removes any earlier version's copy.
+/// window to the front.
 @MainActor
 enum ElfPageWindowPresenter {
 
@@ -100,7 +100,6 @@ final class ElfPageWindowModel: ObservableObject {
     @Published private(set) var problemMessage: String?
 
     private var webViewDelegate: ElfPageWebViewDelegate?
-    private var shownVersionCopy: ElfPageLocation?
     private var changeLogObserver: NSObjectProtocol?
 
     init(page: ElfPageLocation, elfHome: ElfHome) {
@@ -128,27 +127,25 @@ final class ElfPageWindowModel: ObservableObject {
             showProblem("This page is no longer in the Elf's folder.")
             return
         }
-        await load(currentPage)
+        await load(currentPage, earlierVersionContent: nil)
         shownEarlierVersion = nil
-        removeShownVersionCopy()
     }
 
-    /// An earlier version, read only, from a copy of its kept content.
+    /// An earlier version, read only: its kept HTML served from memory in
+    /// place of the page, the files beside it read from the page's folder
+    /// as it is now. With the page gone from the Elf's folder, only the
+    /// HTML is shown (nothing beside it is served).
     func showEarlierVersion(_ earlierVersion: ElfFileVersion) async {
         guard let versionContent = ElfChangeLog(home: elfHome).keptContent(of: earlierVersion) else {
             showProblem("That version is no longer kept.")
             return
         }
-        let versionCopy: ElfPageLocation
-        do {
-            versionCopy = try ElfPageVersionCopy.makeCopy(ofContent: versionContent, pagePath: page.homeRelativePath)
-        } catch {
-            showProblem("That version couldn't be opened.")
-            return
-        }
-        removeShownVersionCopy()
-        shownVersionCopy = versionCopy
-        await load(versionCopy)
+        let versionPage = elfHome.elfPage(forPath: page.homeRelativePath) ?? ElfPageLocation(
+            pageFileURL: page.pageFileURL,
+            homeRelativePath: page.homeRelativePath,
+            servesWholeFolder: false
+        )
+        await load(versionPage, earlierVersionContent: versionContent)
         shownEarlierVersion = earlierVersion
     }
 
@@ -201,28 +198,39 @@ final class ElfPageWindowModel: ObservableObject {
         webView?.stopLoading()
         webView = nil
         webViewDelegate = nil
-        removeShownVersionCopy()
     }
 
     // MARK: Loading
 
-    /// A fresh web view for each load, so nothing from one version (its
-    /// script's state, an offered address) carries into the next. The page
-    /// never opens without its content rules.
-    private func load(_ pageToLoad: ElfPageLocation) async {
+    /// A fresh web view for each load, with a fresh window token, so nothing
+    /// from one version (its script's state, an offered address, its
+    /// addresses) carries into the next. The page never opens without its
+    /// content rules.
+    private func load(_ pageToLoad: ElfPageLocation, earlierVersionContent: Data?) async {
         let contentRuleList: WKContentRuleList
         do {
-            contentRuleList = try await ElfPageSandbox.compileContentRuleList(for: pageToLoad)
+            contentRuleList = try await ElfPageSandbox.compileContentRuleList()
         } catch {
             showProblem(error.localizedDescription)
             return
         }
-        let pageWebViewDelegate = ElfPageWebViewDelegate(
+        let fileServer = ElfPageFileServer(
             page: pageToLoad,
+            windowToken: ElfPageAddress.makeWindowToken(),
+            earlierVersionContent: earlierVersionContent
+        )
+        let pageWebViewDelegate = ElfPageWebViewDelegate(
+            windowToken: fileServer.windowToken,
             offerToOpenInBrowser: { [weak self] openableURL in self?.offeredWebAddress = openableURL },
             pageStopped: { [weak self] in self?.showProblem("This page stopped. Close the window and open it again.") }
         )
-        let pageWebView = WKWebView(frame: .zero, configuration: ElfPageSandbox.makeConfiguration(contentRuleList: contentRuleList))
+        let pageWebView = WKWebView(
+            frame: .zero,
+            configuration: ElfPageSandbox.makeConfiguration(
+                contentRuleList: contentRuleList,
+                pageSchemeHandler: ElfPageSchemeHandler(fileServer: fileServer)
+            )
+        )
         pageWebView.navigationDelegate = pageWebViewDelegate
         pageWebView.uiDelegate = pageWebViewDelegate
         pageWebView.allowsBackForwardNavigationGestures = false
@@ -231,7 +239,7 @@ final class ElfPageWindowModel: ObservableObject {
         webViewDelegate = pageWebViewDelegate
         offeredWebAddress = nil
         problemMessage = nil
-        ElfPageSandbox.load(pageToLoad, into: pageWebView)
+        ElfPageSandbox.load(fileServer, into: pageWebView)
         webView = pageWebView
     }
 
@@ -244,13 +252,6 @@ final class ElfPageWindowModel: ObservableObject {
 
     private func refreshEarlierVersions() {
         earlierVersions = ElfChangeLog(home: elfHome).earlierVersions(ofPath: page.homeRelativePath)
-    }
-
-    private func removeShownVersionCopy() {
-        if let shownVersionCopy {
-            ElfPageVersionCopy.removeCopy(shownVersionCopy)
-        }
-        shownVersionCopy = nil
     }
 
     /// The Elf saved the page again (or another file): the Versions menu

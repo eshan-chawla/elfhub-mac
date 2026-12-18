@@ -5,18 +5,21 @@
 //  The locked-down web view an Elf's page opens in. A page is the Elf's
 //  content (it may have been steered by a web page or a file the Elf read),
 //  so it runs with:
-//    - no network: a content rule list blocks every load but the page's own
-//      folder and images written into the page (ElfPageContentRules), and
-//      peer connections (WebRTC), which no content rule can stop, are taken
-//      away before the page's own script runs;
+//    - no network: every file is served by elfhub on a private scheme with
+//      a Content-Security-Policy that allows nothing but the page's own
+//      folder and content written into the page (ElfPageFileServer); a
+//      content rule list blocks every other load as a second layer
+//      (ElfPageContentRules); peer connections (WebRTC), which no content
+//      rule sees, are taken away before the page's own script runs;
 //    - no stored data: a non-persistent website data store, so nothing it
 //      keeps (cookies, local storage, caches) outlives its window;
-//    - no way back into elfhub: no script message handler, no scheme
-//      handler, no script the app runs in it, no new windows, no file
-//      pickers, no camera or microphone;
-//    - its own folder only: WebKit may read the page's folder (or the page
-//      alone, ElfHome.elfPage(forPath:)), and a navigation anywhere else is
-//      refused (ElfPageNavigationPolicy).
+//    - no way back into elfhub: no script message handler, no script the
+//      app runs in it, no new windows, no file pickers, no camera or
+//      microphone; the one scheme handler only answers with files;
+//    - its own folder only: WebKit gets no read access to the disk at all;
+//      the scheme handler reads each file itself, inside the page's folder,
+//      never through a link, and a navigation anywhere else is refused
+//      (ElfPageNavigationPolicy).
 //  Web content already runs in WebKit's own sandboxed process. Safe
 //  Browsing is off, since it would look addresses up with a web service.
 //
@@ -44,7 +47,7 @@ enum ElfPageSandbox {
     """
 
     /// Where compiled rule lists are kept: the temporary folder, never the
-    /// app's own data, since a list is rebuilt from the page's folder.
+    /// app's own data, since the list is rebuilt whenever it's missing.
     nonisolated static var defaultRuleListStoreFolderURL: URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("elfhub-page-rules", isDirectory: true)
     }
@@ -62,11 +65,11 @@ enum ElfPageSandbox {
         }
     }
 
-    /// The page's content rule list, compiled by WebKit. A page never opens
+    /// The content rule list, compiled by WebKit. A page never opens
     /// without it: a failure here means the page isn't shown.
-    static func compileContentRuleList(for page: ElfPageLocation, ruleStore: WKContentRuleListStore? = makeRuleListStore()) async throws -> WKContentRuleList {
+    static func compileContentRuleList(ruleStore: WKContentRuleListStore? = makeRuleListStore()) async throws -> WKContentRuleList {
         guard let ruleStore else { throw SandboxError.contentRulesUnavailable }
-        let ruleListJSON = ElfPageContentRules.ruleListJSON(for: page)
+        let ruleListJSON = ElfPageContentRules.ruleListJSON()
         let ruleListHash = SHA256.hash(data: Data(ruleListJSON.utf8)).map { String(format: "%02x", $0) }.joined()
         let ruleListIdentifier = "elfhub-page-" + ruleListHash.prefix(32)
         guard let compiledRuleList = try await ruleStore.compileContentRuleList(
@@ -77,10 +80,12 @@ enum ElfPageSandbox {
     }
 
     /// The web view's settings. Nothing is added to the user content
-    /// controller but the content rules and the peer-connection removal.
-    static func makeConfiguration(contentRuleList: WKContentRuleList) -> WKWebViewConfiguration {
+    /// controller but the content rules and the peer-connection removal, and
+    /// the only scheme handler is the page's own file server.
+    static func makeConfiguration(contentRuleList: WKContentRuleList, pageSchemeHandler: ElfPageSchemeHandler) -> WKWebViewConfiguration {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
+        configuration.setURLSchemeHandler(pageSchemeHandler, forURLScheme: ElfPageAddress.scheme)
         let userContentController = WKUserContentController()
         userContentController.add(contentRuleList)
         userContentController.addUserScript(WKUserScript(
@@ -98,10 +103,44 @@ enum ElfPageSandbox {
         return configuration
     }
 
-    /// Opens the page with read access to its folder (or itself) only.
-    static func load(_ page: ElfPageLocation, into webView: WKWebView) {
-        webView.loadFileURL(page.pageFileURL, allowingReadAccessTo: page.readAccessURL)
+    /// Opens the page at its address on the private scheme.
+    static func load(_ fileServer: ElfPageFileServer, into webView: WKWebView) {
+        webView.load(URLRequest(url: fileServer.pageAddress))
     }
+}
+
+// MARK: - The private scheme
+
+/// Answers the page's requests on `elfhub-page://` with what
+/// `ElfPageFileServer` allows, and fails every other one. It only ever
+/// answers with a file's bytes: nothing the page sends reaches the app.
+@MainActor
+final class ElfPageSchemeHandler: NSObject, WKURLSchemeHandler {
+    let fileServer: ElfPageFileServer
+
+    init(fileServer: ElfPageFileServer) {
+        self.fileServer = fileServer
+    }
+
+    func webView(_ webView: WKWebView, start urlSchemeTask: any WKURLSchemeTask) {
+        guard let requestURL = urlSchemeTask.request.url,
+              let servedFile = fileServer.servedFile(forRequestURL: requestURL),
+              let servedResponse = HTTPURLResponse(
+                  url: requestURL,
+                  statusCode: 200,
+                  httpVersion: "HTTP/1.1",
+                  headerFields: servedFile.headerFields
+              ) else {
+            urlSchemeTask.didFailWithError(URLError(.fileDoesNotExist))
+            return
+        }
+        urlSchemeTask.didReceive(servedResponse)
+        urlSchemeTask.didReceive(servedFile.content)
+        urlSchemeTask.didFinish()
+    }
+
+    /// Every answer is given at once, so there is nothing to stop.
+    func webView(_ webView: WKWebView, stop urlSchemeTask: any WKURLSchemeTask) {}
 }
 
 // MARK: - Navigation and the page's requests
@@ -111,12 +150,12 @@ enum ElfPageSandbox {
 /// camera or microphone, a download.
 @MainActor
 final class ElfPageWebViewDelegate: NSObject, WKNavigationDelegate, WKUIDelegate {
-    private let page: ElfPageLocation
+    private let windowToken: String
     private let offerToOpenInBrowser: (URL) -> Void
     private let pageStopped: () -> Void
 
-    init(page: ElfPageLocation, offerToOpenInBrowser: @escaping (URL) -> Void, pageStopped: @escaping () -> Void) {
-        self.page = page
+    init(windowToken: String, offerToOpenInBrowser: @escaping (URL) -> Void, pageStopped: @escaping () -> Void) {
+        self.windowToken = windowToken
         self.offerToOpenInBrowser = offerToOpenInBrowser
         self.pageStopped = pageStopped
     }
@@ -127,7 +166,7 @@ final class ElfPageWebViewDelegate: NSObject, WKNavigationDelegate, WKUIDelegate
             forNavigationTo: destinationURL,
             isMainFrame: navigationAction.targetFrame?.isMainFrame ?? true,
             isUserClick: navigationAction.navigationType == .linkActivated,
-            page: page
+            windowToken: windowToken
         )
         switch navigationDecision {
         case .allow:
@@ -160,7 +199,7 @@ final class ElfPageWebViewDelegate: NSObject, WKNavigationDelegate, WKUIDelegate
         if navigationAction.navigationType == .linkActivated,
            let destinationURL = navigationAction.request.url,
            case let .offerToOpenInBrowser(openableURL) = ElfPageNavigationPolicy.decision(
-               forNavigationTo: destinationURL, isMainFrame: true, isUserClick: true, page: page
+               forNavigationTo: destinationURL, isMainFrame: true, isUserClick: true, windowToken: windowToken
            ) {
             offerToOpenInBrowser(openableURL)
         }

@@ -668,9 +668,11 @@ nonisolated struct ElfHome: Equatable, Sendable {
     /// An .html page in this home that may open inside elfhub, by the Elf
     /// file tools' own read rules (no absolute path, no "..", no link
     /// leading out, none of the app's own files), there on the disk now, and
-    /// what the page may read: its own folder, or only itself when it sits
-    /// at the top of the home (so it can never read soul.md or user.md).
-    /// Asked again at every click, like a files card's file.
+    /// what the page may load: the files in its own folder, or only itself
+    /// when it sits at the top of the home (so it can never read soul.md or
+    /// user.md). Which of those files it may read is judged request by
+    /// request (`ElfPageFileServer`: no links, no hard links, no hidden
+    /// names). Asked again at every click, like a files card's file.
     func elfPage(forPath pagePath: String) -> ElfPageLocation? {
         let trimmedPath = pagePath.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedPath.isEmpty,
@@ -685,41 +687,11 @@ nonisolated struct ElfHome: Equatable, Sendable {
         let resolvedHomePath = Self.resolvedPath(of: directory)
         let pageFileURL = URL(fileURLWithPath: resolvedPagePath)
         let pageFolderPath = pageFileURL.deletingLastPathComponent().standardizedFileURL.path
-        // A link anywhere in the folder could lead the page's reads out of
-        // it, so a folder holding one (or more than can be looked through)
-        // is read as if the page sat alone.
-        let pageMayReadItsFolder = pageFolderPath != resolvedHomePath
-            && Self.folderHoldsNoLinks(URL(fileURLWithPath: pageFolderPath, isDirectory: true))
-        let readAccessURL = pageMayReadItsFolder
-            ? URL(fileURLWithPath: pageFolderPath, isDirectory: true)
-            : pageFileURL
         return ElfPageLocation(
             pageFileURL: pageFileURL,
             homeRelativePath: String(resolvedPagePath.dropFirst(resolvedHomePath.count + 1)),
-            readAccessURL: readAccessURL
+            servesWholeFolder: pageFolderPath != resolvedHomePath
         )
-    }
-
-    /// The most items a page's folder is looked through for links.
-    static let pageFolderItemLimit = 2_000
-
-    /// True when nothing in the folder or below it is a symbolic link, and
-    /// it holds at most `pageFolderItemLimit` items.
-    private static func folderHoldsNoLinks(_ folderURL: URL) -> Bool {
-        guard let folderEnumerator = FileManager.default.enumerator(
-            at: folderURL,
-            includingPropertiesForKeys: [.isSymbolicLinkKey],
-            options: [],
-            errorHandler: { _, _ in false }
-        ) else { return false }
-        var lookedThroughItemCount = 0
-        for case let itemURL as URL in folderEnumerator {
-            lookedThroughItemCount += 1
-            guard lookedThroughItemCount <= pageFolderItemLimit,
-                  let itemValues = try? itemURL.resourceValues(forKeys: [.isSymbolicLinkKey]),
-                  itemValues.isSymbolicLink != true else { return false }
-        }
-        return true
     }
 
     /// Kinds that run something or open somewhere else when opened (a
