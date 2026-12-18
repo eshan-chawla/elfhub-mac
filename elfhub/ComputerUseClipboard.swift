@@ -8,8 +8,11 @@
 //  holds something the run itself put there (its own ⌘C / ⌘X or a
 //  write_clipboard), and never an item marked concealed or transient
 //  (password managers mark theirs). write_clipboard is a screen action like
-//  typing: it goes through the consent gate. When the run ends, the user's
-//  clipboard is put back, unless they copied something else meanwhile.
+//  typing: it goes through the consent gate. The user's clipboard is saved
+//  before the run's first step of any kind (a click on an app's Copy button
+//  changes it too) and put back when the run ends — a moment after a last
+//  paste, so the app pastes the run's text — unless they copied something
+//  else meanwhile.
 //  A concealed or transient item of the user's is never saved, so it is
 //  never put back either: the run's own text is cleared instead.
 //
@@ -56,8 +59,8 @@ enum ComputerUseClipboardRules {
         types.contains(concealedType) || types.contains(transientType)
     }
 
-    /// Steps that may change the clipboard: putting text there, and the
-    /// copy and cut keys (⌘C, ⌘X).
+    /// Steps that may change the clipboard: putting text there, the copy
+    /// and cut keys (⌘C, ⌘X) and an app's Copy or Cut menu items.
     static func mayChangeClipboard(_ action: CompanionScreenAction) -> Bool {
         switch action {
         case .writeClipboard:
@@ -65,71 +68,147 @@ enum ComputerUseClipboardRules {
         case let .key(comboString):
             let canonicalCombo = ConsentPolicy.canonicalKeyCombo(comboString)
             return canonicalCombo == "cmd+c" || canonicalCombo == "cmd+x"
+        case let .chooseMenuItem(path):
+            guard let itemTitle = path.last.map(normalizedMenuTitle) else { return false }
+            return itemTitle == "copy" || itemTitle == "cut"
+                || itemTitle.hasPrefix("copy ") || itemTitle.hasPrefix("cut ")
         case let .withModifierKeys(_, innerAction):
             return mayChangeClipboard(innerAction)
         default:
             return false
         }
     }
+
+    /// The paste keys (⌘V, and Paste and Match Style's ⌥⇧⌘V or ⇧⌘V) and
+    /// any menu item whose title starts with Paste: they put the
+    /// clipboard's text into the focused field, so they're judged like
+    /// typing, and the user's clipboard is put back only after they land.
+    static let pasteKeyCombos: Set<String> = ["cmd+v", "cmd+shift+v", "cmd+opt+shift+v", "cmd+opt+v"].reduce(into: []) { combos, combo in
+        combos.insert(ConsentPolicy.canonicalKeyCombo(combo))
+    }
+
+    static func isPaste(_ action: CompanionScreenAction) -> Bool {
+        switch action {
+        case let .key(comboString):
+            return pasteKeyCombos.contains(ConsentPolicy.canonicalKeyCombo(comboString))
+        case let .chooseMenuItem(path):
+            return path.last.map(normalizedMenuTitle)?.hasPrefix("paste") ?? false
+        case let .withModifierKeys(_, innerAction):
+            return isPaste(innerAction)
+        default:
+            return false
+        }
+    }
+
+    /// A menu title as compared: lowercased, without an ellipsis or spaces
+    /// around it.
+    static func normalizedMenuTitle(_ title: String) -> String {
+        title.replacingOccurrences(of: "…", with: "")
+            .replacingOccurrences(of: "...", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+    }
 }
 
-/// One screen-agent sub-task's clipboard: what the user had before the run
-/// first changed it, the change counts the run produced, and putting the
+/// One screen-agent sub-task's clipboard: what the user had before the
+/// run's first step, the change counts the run produced, and putting the
 /// user's back at the end.
 @MainActor
 final class ComputerUseClipboardKeeper {
     private let pasteboard: ComputerUsePasteboard
     private let sleep: (TimeInterval) async -> Void
+    private let now: () -> Date
     /// After a ⌘C / ⌘X, how long to wait for the app to fill the clipboard.
     static let copyWaitSeconds: TimeInterval = 0.5
     static let copyPollIntervalSeconds: TimeInterval = 0.05
+    /// After a paste, how long before the user's clipboard may go back (the
+    /// app reads the clipboard a moment after the key).
+    static let pasteLandingSeconds: TimeInterval = 1.0
 
+    /// Change counts the run's copy steps produced: what read_clipboard
+    /// may read.
     private var changeCountsThisRunProduced: Set<Int> = []
+    /// The clipboard's change count after the run's latest step that
+    /// changed it (any step: a click on an app's own Copy button too).
     private var lastChangeCountThisRunProduced: Int?
-    /// What the user had, saved before the run first changed the clipboard;
-    /// nil until then. An empty array: nothing to put back (it was empty,
-    /// or concealed or transient, which is never saved).
+    /// A copy step whose copy hadn't landed when the wait ended: its change
+    /// count before. The next change, if it's the only one, is the run's.
+    private var changeCountBeforeCopyThatHadNotLanded: Int?
+    private var lastPasteAt: Date?
+    /// What the user had, saved before the run's first step; nil until
+    /// then. An empty array: nothing to put back (it was empty, or
+    /// concealed or transient, which is never saved).
     private var usersSavedItems: [[String: Data]]?
 
     init(
         pasteboard: ComputerUsePasteboard,
-        sleep: @escaping (TimeInterval) async -> Void = { seconds in try? await Task.sleep(for: .seconds(seconds)) }
+        sleep: @escaping (TimeInterval) async -> Void = { seconds in try? await Task.sleep(for: .seconds(seconds)) },
+        now: @escaping () -> Date = { Date() }
     ) {
         self.pasteboard = pasteboard
         self.sleep = sleep
+        self.now = now
     }
 
-    /// Called before a step that may change the clipboard: saves the
-    /// user's clipboard the first time. Returns the change count before
-    /// the step, for `recordChange(after:changeCountBeforeStep:)`.
-    func prepareForStep(_ action: CompanionScreenAction) -> Int? {
-        guard ComputerUseClipboardRules.mayChangeClipboard(action) else { return nil }
+    /// Called before every step: saves the user's clipboard the first
+    /// time (any step may change it: an app's own Copy button), and takes
+    /// in a late copy. Returns the change count before the step, for
+    /// `recordChange(after:changeCountBeforeStep:)`.
+    func prepareForStep(_ action: CompanionScreenAction) -> Int {
         if usersSavedItems == nil {
             usersSavedItems = ComputerUseClipboardRules.isConcealedOrTransient(types: pasteboard.types)
                 ? []
                 : pasteboard.copyOfItems()
         }
+        takeInLateCopy()
         return pasteboard.changeCount
     }
 
-    /// Called after such a step was performed: the clipboard's new change
-    /// count is the run's. A copy key may fill the clipboard a moment
-    /// later, so it is waited for briefly; a copy that changed nothing
-    /// (nothing selected) records nothing.
+    /// Called after a step was performed: a new change count is the run's.
+    /// A copy may fill the clipboard a moment later, so it is waited for
+    /// briefly; a copy that changed nothing (nothing selected) records
+    /// nothing, but a change that lands later, alone, is still the run's.
     func recordChange(after action: CompanionScreenAction, changeCountBeforeStep: Int) async {
-        var waitedSeconds: TimeInterval = 0
-        while pasteboard.changeCount == changeCountBeforeStep && waitedSeconds < Self.copyWaitSeconds {
-            await sleep(Self.copyPollIntervalSeconds)
-            waitedSeconds += Self.copyPollIntervalSeconds
+        let isCopyStep = ComputerUseClipboardRules.mayChangeClipboard(action)
+        if ComputerUseClipboardRules.isPaste(action) {
+            lastPasteAt = now()
         }
-        guard pasteboard.changeCount != changeCountBeforeStep else { return }
-        changeCountsThisRunProduced.insert(pasteboard.changeCount)
+        if isCopyStep {
+            var waitedSeconds: TimeInterval = 0
+            while pasteboard.changeCount == changeCountBeforeStep && waitedSeconds < Self.copyWaitSeconds {
+                await sleep(Self.copyPollIntervalSeconds)
+                waitedSeconds += Self.copyPollIntervalSeconds
+            }
+        }
+        guard pasteboard.changeCount != changeCountBeforeStep else {
+            if isCopyStep { changeCountBeforeCopyThatHadNotLanded = changeCountBeforeStep }
+            return
+        }
+        changeCountBeforeCopyThatHadNotLanded = nil
         lastChangeCountThisRunProduced = pasteboard.changeCount
+        // Only a copy step's change may be read: a click's could be a copy
+        // the user made at the same moment.
+        if isCopyStep {
+            changeCountsThisRunProduced.insert(pasteboard.changeCount)
+        }
+    }
+
+    /// A copy that landed after its wait: exactly one change since its
+    /// step is the run's; more than one, and the user copied too, so
+    /// nothing is taken in.
+    private func takeInLateCopy() {
+        guard let changeCountBeforeCopy = changeCountBeforeCopyThatHadNotLanded,
+              pasteboard.changeCount != changeCountBeforeCopy else { return }
+        changeCountBeforeCopyThatHadNotLanded = nil
+        guard pasteboard.changeCount == changeCountBeforeCopy + 1 else { return }
+        lastChangeCountThisRunProduced = pasteboard.changeCount
+        changeCountsThisRunProduced.insert(pasteboard.changeCount)
     }
 
     /// read_clipboard: the run's own text, cut and masked when masking is
     /// on, fenced as outside content — or why not.
     func read(hidesPersonalNumbers: Bool, fenceMarker: String = UntrustedContentFence.makeMarker()) -> ComputerUseScreenTextReading {
+        takeInLateCopy()
         if ComputerUseClipboardRules.isConcealedOrTransient(types: pasteboard.types) {
             return .notRead(reason: ComputerUseClipboardRules.concealedReason)
         }
@@ -154,13 +233,42 @@ final class ComputerUseClipboardKeeper {
         ))
     }
 
-    /// At the run's end: puts the user's clipboard back, unless it changed
-    /// since the run's last change (the user copied something meanwhile).
-    func putBackUsersClipboard() {
+    /// How long until the latest paste has surely landed; 0 without one.
+    func secondsToWaitForLastPaste() -> TimeInterval {
+        guard let lastPasteAt else { return 0 }
+        return max(0, Self.pasteLandingSeconds - now().timeIntervalSince(lastPasteAt))
+    }
+
+    /// At the run's end: once a paste just before has landed, puts the
+    /// user's clipboard back — only while it holds what the run put there
+    /// (the user copied nothing meanwhile).
+    func putBackUsersClipboard() async {
+        let secondsToWait = secondsToWaitForLastPaste()
+        if secondsToWait > 0 {
+            await sleep(secondsToWait)
+        }
+        putBackUsersClipboardNow()
+    }
+
+    /// For a `defer`: puts it back now, or once a recent paste has landed.
+    func putBackUsersClipboardWhenThePasteHasLanded() {
+        guard secondsToWaitForLastPaste() > 0 else {
+            putBackUsersClipboardNow()
+            return
+        }
+        Task { @MainActor in
+            await self.putBackUsersClipboard()
+        }
+    }
+
+    private func putBackUsersClipboardNow() {
+        takeInLateCopy()
         defer {
             usersSavedItems = nil
             changeCountsThisRunProduced = []
             lastChangeCountThisRunProduced = nil
+            changeCountBeforeCopyThatHadNotLanded = nil
+            lastPasteAt = nil
         }
         guard let usersSavedItems, let lastChangeCountThisRunProduced,
               pasteboard.changeCount == lastChangeCountThisRunProduced else { return }

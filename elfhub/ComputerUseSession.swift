@@ -818,7 +818,8 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         var lastResolvedTargetScreenshotPixel: CGPoint?
         didTryToAct = true
         let actingStartedAt = Date()
-        // A step that may change the clipboard saves the user's first.
+        // The user's clipboard is saved before the run's first step of any
+        // kind (an app's own Copy button changes it too).
         let clipboardChangeCountBeforeStep = clipboardKeeper?.prepareForStep(action)
         for _ in 0..<repeatCount {
             let stepPerformance = await screen.perform(action, on: capture, stepDescription: stepDescription)

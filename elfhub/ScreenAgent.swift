@@ -437,7 +437,7 @@ enum ScreenAgentRunner {
         // The user's clipboard is put back when the sub-task ends, however it ends.
         let clipboardKeeper = ComputerUseClipboardKeeper(pasteboard: clipboardPasteboard)
         computerUseSession.clipboardKeeper = clipboardKeeper
-        defer { clipboardKeeper.putBackUsersClipboard() }
+        defer { clipboardKeeper.putBackUsersClipboardWhenThePasteHasLanded() }
         let reportBackRecord = ReportBackRecord()
         // The check before "done": only for a report sent alone, with a round
         // after it to read the look, while the session can still take steps.

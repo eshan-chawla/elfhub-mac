@@ -27,7 +27,7 @@ struct ComputerUseClipboardTests {
     /// The run puts `text` on the clipboard as write_clipboard would.
     private func runWrites(_ text: String, keeper: ComputerUseClipboardKeeper, pasteboard: InMemoryComputerUsePasteboard) async {
         let action = CompanionScreenAction.writeClipboard(text: text)
-        let changeCountBefore = try! #require(keeper.prepareForStep(action))
+        let changeCountBefore = keeper.prepareForStep(action)
         pasteboard.setString(text)
         await keeper.recordChange(after: action, changeCountBeforeStep: changeCountBefore)
     }
@@ -59,7 +59,7 @@ struct ComputerUseClipboardTests {
         let pasteboard = InMemoryComputerUsePasteboard()
         let keeper = makeKeeper(pasteboard)
         let copyAction = CompanionScreenAction.key(comboString: "cmd+c")
-        let changeCountBefore = try! #require(keeper.prepareForStep(copyAction))
+        let changeCountBefore = keeper.prepareForStep(copyAction)
         pasteboard.replaceItems(with: [[plainTextType: Data("s3cret".utf8), ComputerUseClipboardRules.concealedType: Data()]])
         await keeper.recordChange(after: copyAction, changeCountBeforeStep: changeCountBefore)
         #expect(keeper.read(hidesPersonalNumbers: false) == .notRead(reason: ComputerUseClipboardRules.concealedReason))
@@ -70,7 +70,7 @@ struct ComputerUseClipboardTests {
         let keeper = makeKeeper(pasteboard)
         // ⌘C: the app fills the clipboard a moment after the key.
         let copyAction = CompanionScreenAction.key(comboString: "command+C")
-        let changeCountBefore = try #require(keeper.prepareForStep(copyAction))
+        let changeCountBefore = keeper.prepareForStep(copyAction)
         pasteboard.setString("Total: 1,240.50 <b>SSN 078-05-1120</b>")
         await keeper.recordChange(after: copyAction, changeCountBeforeStep: changeCountBefore)
         let text = try #require(readText(keeper.read(hidesPersonalNumbers: true, fenceMarker: "c0ffee")))
@@ -79,8 +79,8 @@ struct ComputerUseClipboardTests {
         #expect(!text.contains("078-05-1120"))
         #expect(text.contains("<content-c0ffee>"))
         #expect(!text.contains("<b>"))
-        // A click doesn't touch the clipboard; a plain key neither.
-        #expect(keeper.prepareForStep(.key(comboString: "cmd+v")) == nil)
+        // Paste doesn't change the clipboard; cut does.
+        #expect(!ComputerUseClipboardRules.mayChangeClipboard(.key(comboString: "cmd+v")))
         #expect(ComputerUseClipboardRules.mayChangeClipboard(.key(comboString: "cmd+x")))
     }
 
@@ -89,7 +89,7 @@ struct ComputerUseClipboardTests {
         pasteboard.setString("the user's own note")
         let keeper = makeKeeper(pasteboard)
         let copyAction = CompanionScreenAction.key(comboString: "cmd+c")
-        let changeCountBefore = keeper.prepareForStep(copyAction)!
+        let changeCountBefore = keeper.prepareForStep(copyAction)
         // Nothing was selected: the clipboard didn't change.
         await keeper.recordChange(after: copyAction, changeCountBeforeStep: changeCountBefore)
         #expect(keeper.read(hidesPersonalNumbers: false) == .notRead(reason: ComputerUseClipboardRules.notTheRunsReason))
@@ -132,7 +132,7 @@ struct ComputerUseClipboardTests {
         let keeper = makeKeeper(pasteboard)
         await runWrites("first", keeper: keeper, pasteboard: pasteboard)
         await runWrites("second", keeper: keeper, pasteboard: pasteboard)
-        keeper.putBackUsersClipboard()
+        await keeper.putBackUsersClipboard()
         #expect(pasteboard.string() == "the user's own note")
         #expect(pasteboard.types.contains("public.rtf"))
     }
@@ -143,13 +143,13 @@ struct ComputerUseClipboardTests {
         let keeper = makeKeeper(pasteboard)
         await runWrites("the run's text", keeper: keeper, pasteboard: pasteboard)
         pasteboard.setString("copied by the user just now")
-        keeper.putBackUsersClipboard()
+        await keeper.putBackUsersClipboard()
         #expect(pasteboard.string() == "copied by the user just now")
         // A run that never changed the clipboard changes nothing at its end.
         let untouchedPasteboard = InMemoryComputerUsePasteboard()
         untouchedPasteboard.setString("untouched")
         let changeCountBefore = untouchedPasteboard.changeCount
-        makeKeeper(untouchedPasteboard).putBackUsersClipboard()
+        await makeKeeper(untouchedPasteboard).putBackUsersClipboard()
         #expect(untouchedPasteboard.changeCount == changeCountBefore)
     }
 
@@ -158,7 +158,7 @@ struct ComputerUseClipboardTests {
         pasteboard.replaceItems(with: [[plainTextType: Data("p4ssw0rd".utf8), ComputerUseClipboardRules.concealedType: Data()]])
         let keeper = makeKeeper(pasteboard)
         await runWrites("the run's text", keeper: keeper, pasteboard: pasteboard)
-        keeper.putBackUsersClipboard()
+        await keeper.putBackUsersClipboard()
         #expect(pasteboard.string() == nil)
         #expect(pasteboard.types.isEmpty)
     }
@@ -256,5 +256,90 @@ struct ComputerUseClipboardTests {
         #expect(result.resultText.contains("the run's text"))
         #expect(readCount == 1)
         #expect(session.stepsTaken == 0)
+    }
+
+    // MARK: Review fixes: a copy by menu or click, a late ⌘C, a paste at the end
+
+    /// The user's clipboard is saved before the run's first step of any
+    /// kind: a click on an app's own Copy button changes it too.
+    @Test func aClickThatCopiesStillGetsTheUsersClipboardPutBack() async {
+        let pasteboard = InMemoryComputerUsePasteboard()
+        pasteboard.setString("the user's own note")
+        let keeper = makeKeeper(pasteboard)
+        let click = CompanionScreenAction.click(screenshotPixel: CGPoint(x: 10, y: 10), label: "Copy link", screenNumber: nil)
+        let changeCountBefore = keeper.prepareForStep(click)
+        pasteboard.setString("https://example.com/shared")
+        await keeper.recordChange(after: click, changeCountBeforeStep: changeCountBefore)
+        await keeper.putBackUsersClipboard()
+        #expect(pasteboard.string() == "the user's own note")
+    }
+
+    @Test func copyAndCutMenuItemsChangeTheClipboard() async {
+        #expect(ComputerUseClipboardRules.mayChangeClipboard(.chooseMenuItem(path: ["Edit", "Copy"])))
+        #expect(ComputerUseClipboardRules.mayChangeClipboard(.chooseMenuItem(path: ["Edit", "Cut"])))
+        #expect(ComputerUseClipboardRules.mayChangeClipboard(.chooseMenuItem(path: ["Edit", "Copy Link"])))
+        #expect(!ComputerUseClipboardRules.mayChangeClipboard(.chooseMenuItem(path: ["Edit", "Paste"])))
+        #expect(!ComputerUseClipboardRules.mayChangeClipboard(.chooseMenuItem(path: ["Format", "Customize Toolbar…"])))
+        // What a Copy menu item copied may be read, like a ⌘C's.
+        let pasteboard = InMemoryComputerUsePasteboard()
+        let keeper = makeKeeper(pasteboard)
+        let menuCopy = CompanionScreenAction.chooseMenuItem(path: ["Edit", "Copy"])
+        let changeCountBefore = keeper.prepareForStep(menuCopy)
+        pasteboard.setString("Total: 12")
+        await keeper.recordChange(after: menuCopy, changeCountBeforeStep: changeCountBefore)
+        #expect(readText(keeper.read(hidesPersonalNumbers: false))?.contains("Total: 12") == true)
+    }
+
+    /// A ⌘C whose copy lands after the 0.5 s wait is still the run's, so
+    /// the user's clipboard goes back over it — unless the user copied
+    /// something too after it.
+    @Test func aLateCopyIsStillPutBackButNotOverTheUsersNewCopy() async {
+        let pasteboard = InMemoryComputerUsePasteboard()
+        pasteboard.setString("the user's own note")
+        let keeper = makeKeeper(pasteboard)
+        let copy = CompanionScreenAction.key(comboString: "cmd+c")
+        let changeCountBefore = keeper.prepareForStep(copy)
+        await keeper.recordChange(after: copy, changeCountBeforeStep: changeCountBefore)
+        pasteboard.setString("copied late by the app")
+        await keeper.putBackUsersClipboard()
+        #expect(pasteboard.string() == "the user's own note")
+
+        let secondPasteboard = InMemoryComputerUsePasteboard()
+        secondPasteboard.setString("the user's own note")
+        let secondKeeper = makeKeeper(secondPasteboard)
+        let secondChangeCountBefore = secondKeeper.prepareForStep(copy)
+        await secondKeeper.recordChange(after: copy, changeCountBeforeStep: secondChangeCountBefore)
+        secondPasteboard.setString("copied late by the app")
+        secondPasteboard.setString("then the user copied this")
+        await secondKeeper.putBackUsersClipboard()
+        #expect(secondPasteboard.string() == "then the user copied this")
+    }
+
+    /// A paste just before the run ended: the clipboard is put back only
+    /// about a second after it, so the app pastes the run's text, not the user's.
+    @Test func aPasteRightBeforeTheEndIsGivenTimeToLand() async {
+        let pasteboard = InMemoryComputerUsePasteboard()
+        pasteboard.setString("the user's own note")
+        var sleptSeconds: [TimeInterval] = []
+        var currentTime = Date(timeIntervalSinceReferenceDate: 1_000)
+        let keeper = ComputerUseClipboardKeeper(
+            pasteboard: pasteboard,
+            sleep: { seconds in
+                sleptSeconds.append(seconds)
+                currentTime = currentTime.addingTimeInterval(seconds)
+            },
+            now: { currentTime }
+        )
+        await runWrites("the run's text", keeper: keeper, pasteboard: pasteboard)
+        let paste = CompanionScreenAction.key(comboString: "command+v")
+        let changeCountBefore = keeper.prepareForStep(paste)
+        await keeper.recordChange(after: paste, changeCountBeforeStep: changeCountBefore)
+        currentTime = currentTime.addingTimeInterval(0.25)
+        #expect(keeper.secondsToWaitForLastPaste() > 0.7)
+        await keeper.putBackUsersClipboard()
+        #expect(sleptSeconds.last.map { abs($0 - 0.75) < 0.01 } == true)
+        #expect(pasteboard.string() == "the user's own note")
+        // Nothing pasted lately: no wait.
+        #expect(keeper.secondsToWaitForLastPaste() == 0)
     }
 }
