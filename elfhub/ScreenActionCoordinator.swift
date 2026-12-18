@@ -242,6 +242,9 @@ struct ComputerUseStepPerformance: Equatable {
     /// in the screenshot's pixels — for the run trace's marker. Nil for
     /// steps without a point, or that never got that far.
     var resolvedTargetScreenshotPixel: CGPoint? = nil
+    /// For a step held for a check: what it resolved to, so the same step
+    /// sent again fires only while it still lands there.
+    var heldStep: HighImpactHeldStep? = nil
 }
 
 /// What the user has allowed so far in one multi-step run: once they've
@@ -1363,19 +1366,38 @@ final class ScreenActionCoordinator: ObservableObject {
         )
         // A high-impact step that won't be shown on a card is held once for
         // the screen agent to check; past three holds the user is asked.
-        if !needsApproval, let highImpactContext, !highImpactContext.isReissueOfHeldStep {
-            switch HighImpactStepCheck.shouldHold(
-                consequentialEffect: resolvedAction.consequentialEffect,
-                agentFlaggedHighImpact: highImpactContext.agentFlaggedHighImpact,
-                userApprovedThisStepOnACard: false,
-                holdsSoFarThisSubtask: highImpactContext.holdsSoFarThisSubtask
-            ) {
-            case .fire:
-                break
-            case .hold:
-                return performance(.heldForCheck(effect: resolvedAction.consequentialEffect))
-            case .askTheUser:
-                needsApproval = true
+        // The held step sent again fires only if it still resolves to the
+        // same effect and target (a re-sorted list can put another control
+        // under the same id or point).
+        if !needsApproval, let highImpactContext {
+            let isCheckedReissue = highImpactContext.heldStepBeingReissued.map { heldStep in
+                HighImpactStepCheck.reissueStillMatches(
+                    heldStep,
+                    consequentialEffect: resolvedAction.consequentialEffect,
+                    targetTitle: resolvedAction.targetElementFacts?.title,
+                    targetRole: resolvedAction.targetElementFacts?.role
+                )
+            } ?? false
+            if !isCheckedReissue {
+                switch HighImpactStepCheck.shouldHold(
+                    consequentialEffect: resolvedAction.consequentialEffect,
+                    agentFlaggedHighImpact: highImpactContext.agentFlaggedHighImpact,
+                    userApprovedThisStepOnACard: false,
+                    holdsSoFarThisSubtask: highImpactContext.holdsSoFarThisSubtask
+                ) {
+                case .fire:
+                    break
+                case .hold:
+                    var heldPerformance = performance(.heldForCheck(effect: resolvedAction.consequentialEffect))
+                    heldPerformance.heldStep = HighImpactHeldStep(
+                        consequentialEffect: resolvedAction.consequentialEffect,
+                        targetTitle: resolvedAction.targetElementFacts?.title,
+                        targetRole: resolvedAction.targetElementFacts?.role
+                    )
+                    return heldPerformance
+                case .askTheUser:
+                    needsApproval = true
+                }
             }
         }
         let isBackgroundTaskFirstStep = !runApproval.isApproved && runApproval.asksBeforeFirstStep

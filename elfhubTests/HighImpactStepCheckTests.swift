@@ -70,6 +70,77 @@ struct HighImpactStepCheckTests {
         #expect(!HighImpactStepCheck.isSameStep(.pressElement(identifier: "c3", title: nil), .pressElement(identifier: "c4", title: nil)))
     }
 
+    /// The same id sent again after the list re-sorted, now on "Delete"
+    /// instead of the "Archive" that was held: a new target, held again.
+    @Test func aReissueThatNowLandsOnAnotherTargetIsHeldAgain() async throws {
+        let notes = ComputerUseRunApplication(processIdentifier: 502, bundleIdentifier: "com.apple.Notes", name: "Notes")
+        let handle = FakeActionableElement(facts: FakeActionableElement.facts(role: "AXButton", title: "Archive", bundleIdentifier: "com.apple.Notes"))
+        func listed(_ title: String) -> AccessibilityRegisteredElement {
+            AccessibilityRegisteredElement(
+                element: AccessibilitySnapshotElement(
+                    role: "AXButton",
+                    title: title,
+                    value: nil,
+                    frameInCoreGraphicsGlobalCoordinates: CGRect(x: 100, y: 100, width: 60, height: 20),
+                    isEnabled: true,
+                    isSecureTextField: false
+                ),
+                application: notes,
+                isInWebContent: false,
+                handle: handle
+            )
+        }
+        let screenActionCoordinator = ScreenActionCoordinator.withThrowawayPreferences()
+        screenActionCoordinator.setActionModeEnabled(true)
+        screenActionCoordinator.hasAccessibilityPermission = { true }
+        screenActionCoordinator.setExecutionMode(.allowEverythingWithoutAsking)
+        let turnToken = screenActionCoordinator.beginTurn()
+        let runIdentifier = screenActionCoordinator.beginComputerUseRun()
+        defer { screenActionCoordinator.finishComputerUseRun(runIdentifier, didTryToAct: false) }
+        func press(_ title: String, context: ComputerUseHighImpactContext) async -> ComputerUseStepPerformance {
+            await screenActionCoordinator.performActionInComputerUseRun(
+                .pressElement(identifier: "c3", title: title),
+                screenCapture: FakeComputerUseScreen.capture(imageData: Data()),
+                userUtterance: "archive the old note",
+                turnToken: turnToken,
+                runApproval: ComputerUseRunApproval(),
+                stepDescription: "press “\(title)”",
+                registeredElement: listed(title),
+                highImpactContext: context
+            )
+        }
+
+        // The agent flagged "Archive": held, with its target kept.
+        let firstHold = await press("Archive", context: ComputerUseHighImpactContext(agentFlaggedHighImpact: true))
+        #expect(firstHold.outcome == .heldForCheck(effect: nil))
+        let heldArchive = try #require(firstHold.heldStep)
+        #expect(heldArchive.targetTitle == "Archive")
+
+        // Re-sorted: c3 is now "Delete". Same id, another target: held again.
+        handle.facts = FakeActionableElement.facts(role: "AXButton", title: "Delete", bundleIdentifier: "com.apple.Notes")
+        let secondHold = await press("Delete", context: ComputerUseHighImpactContext(holdsSoFarThisSubtask: 1, heldStepBeingReissued: heldArchive))
+        #expect(secondHold.outcome == .heldForCheck(effect: .delete))
+        #expect(handle.pressCount == 0)
+
+        // "Delete" checked and sent again: it fires.
+        let heldDelete = try #require(secondHold.heldStep)
+        let fired = await press("Delete", context: ComputerUseHighImpactContext(holdsSoFarThisSubtask: 2, heldStepBeingReissued: heldDelete))
+        #expect(fired.outcome == .performed)
+        #expect(handle.pressCount == 1)
+
+        // By rule: same effect and title (case and spaces aside) and role.
+        #expect(HighImpactStepCheck.reissueStillMatches(heldArchive, consequentialEffect: nil, targetTitle: " archive", targetRole: "AXButton"))
+        #expect(!HighImpactStepCheck.reissueStillMatches(heldArchive, consequentialEffect: .delete, targetTitle: "Delete", targetRole: "AXButton"))
+        #expect(!HighImpactStepCheck.reissueStillMatches(heldArchive, consequentialEffect: nil, targetTitle: "Archive", targetRole: "AXCheckBox"))
+        // The session passes the held target only for the same step's shape.
+        let screen = FakeComputerUseScreen()
+        screen.scriptedOutcomes = [.heldForCheck(effect: .send)]
+        let session = makeSession(screen)
+        _ = await session.runStep([pressCall()])
+        _ = await session.runStep([LanguageModelToolCall(toolCallIdentifier: "x", toolName: GuidanceToolDefinitions.chooseMenuItemToolName, argumentsJSON: #"{"path":"Message > Delete"}"#)])
+        #expect(screen.highImpactContexts.map(\.isReissueOfHeldStep) == [false, false])
+    }
+
     @Test func aStepApprovedOnACardIsNotHeld() {
         #expect(HighImpactStepCheck.shouldHold(consequentialEffect: .send, agentFlaggedHighImpact: true, userApprovedThisStepOnACard: true, holdsSoFarThisSubtask: 0) == .fire)
     }

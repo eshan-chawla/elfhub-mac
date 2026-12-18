@@ -22,14 +22,27 @@ enum HoldDecision: Equatable {
     case askTheUser
 }
 
+/// What a held step resolved to when it was held: its effect and the
+/// target it would have hit. Sent again, it fires only while it still
+/// resolves to these.
+struct HighImpactHeldStep: Equatable {
+    var consequentialEffect: ConsentSensitiveEffect?
+    var targetTitle: String?
+    var targetRole: String?
+}
+
 /// What the session tells the gate about the step it is sending.
 struct ComputerUseHighImpactContext: Equatable {
     /// The agent called mark_high_impact before this step.
     var agentFlaggedHighImpact = false
     /// Holds already used in this sub-task.
     var holdsSoFarThisSubtask = 0
-    /// The step the last hold held, sent again: it fires.
-    var isReissueOfHeldStep = false
+    /// The step the last hold held, when this one is the same step sent
+    /// again (same kind, id or point, and text): it fires if it still
+    /// resolves to the same effect and target, else it's held again.
+    var heldStepBeingReissued: HighImpactHeldStep? = nil
+
+    var isReissueOfHeldStep: Bool { heldStepBeingReissued != nil }
 }
 
 enum HighImpactStepCheck {
@@ -70,6 +83,24 @@ enum HighImpactStepCheck {
                   let reissuedPixel = ComputerUseRunTraceStep.targetScreenshotPixel(of: reissuedAction) else { return false }
             return hypot(heldPixel.x - reissuedPixel.x, heldPixel.y - reissuedPixel.y) <= sameTargetDistanceInPixels
         }
+    }
+
+    /// The reissued step, resolved now, still has the held step's effect and
+    /// lands on the same target (title, case and spaces aside, and role) —
+    /// a list that re-sorted under the same id or point doesn't.
+    static func reissueStillMatches(
+        _ heldStep: HighImpactHeldStep,
+        consequentialEffect: ConsentSensitiveEffect?,
+        targetTitle: String?,
+        targetRole: String?
+    ) -> Bool {
+        heldStep.consequentialEffect == consequentialEffect
+            && comparableTitle(heldStep.targetTitle) == comparableTitle(targetTitle)
+            && heldStep.targetRole == targetRole
+    }
+
+    private static func comparableTitle(_ title: String?) -> String {
+        (title ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
     /// The held step's tool result.

@@ -221,6 +221,8 @@ final class ComputerUseSession: ComputerUseStepExecutor {
     struct HighImpactCheckState {
         var holdsSoFar = 0
         var heldAction: CompanionScreenAction?
+        /// What the held step resolved to (its effect and target).
+        var heldStep: HighImpactHeldStep?
         var agentFlaggedNextStep = false
     }
     private(set) var highImpactCheck = HighImpactCheckState()
@@ -869,6 +871,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         var performedRepetitionCount = 0
         var lastScreenUnavailability: ComputerUseScreenUnavailability?
         var lastResolvedTargetScreenshotPixel: CGPoint?
+        var lastHeldStep: HighImpactHeldStep?
         didTryToAct = true
         let actingStartedAt = Date()
         // The user's clipboard is saved before the run's first step of any
@@ -882,7 +885,9 @@ final class ComputerUseSession: ComputerUseStepExecutor {
                 highImpactContext: ComputerUseHighImpactContext(
                     agentFlaggedHighImpact: highImpactCheck.agentFlaggedNextStep,
                     holdsSoFarThisSubtask: highImpactCheck.holdsSoFar,
-                    isReissueOfHeldStep: highImpactCheck.heldAction.map { HighImpactStepCheck.isSameStep($0, action) } ?? false
+                    heldStepBeingReissued: highImpactCheck.heldAction.map { HighImpactStepCheck.isSameStep($0, action) } == true
+                        ? highImpactCheck.heldStep ?? HighImpactHeldStep()
+                        : nil
                 )
             )
             requestBudget.recordApprovalWait(seconds: stepPerformance.approvalWaitSeconds, askedForApproval: stepPerformance.askedForApproval)
@@ -892,6 +897,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             lastReceipt = stepPerformance.receipt
             lastScreenUnavailability = stepPerformance.screenUnavailability
             lastResolvedTargetScreenshotPixel = stepPerformance.resolvedTargetScreenshotPixel ?? lastResolvedTargetScreenshotPixel
+            lastHeldStep = stepPerformance.heldStep
             guard lastOutcome == .performed else { break }
             lastPerformedReceipt = stepPerformance.receipt
             performedRepetitionCount += 1
@@ -899,6 +905,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         // A step that ran ends the hold and the agent's flag.
         if performedRepetitionCount > 0 {
             highImpactCheck.heldAction = nil
+            highImpactCheck.heldStep = nil
             highImpactCheck.agentFlaggedNextStep = false
         }
         if performedRepetitionCount > 0, let clipboardChangeCountBeforeStep {
@@ -973,6 +980,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             // round's later calls wait (they may depend on this one).
             highImpactCheck.holdsSoFar += 1
             highImpactCheck.heldAction = action
+            highImpactCheck.heldStep = lastHeldStep ?? HighImpactHeldStep(consequentialEffect: effect)
             highImpactCheck.agentFlaggedNextStep = false
             round.aStepFailed = true
             round.needsFreshScreenshot = true
