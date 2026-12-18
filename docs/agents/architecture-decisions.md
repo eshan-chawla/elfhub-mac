@@ -316,7 +316,12 @@ and on the add card, and a stored command that no longer matches its shown text 
 works and stops with that turn or task, so a server isn't a background process the user forgot about, and its environment is built
 from nothing because elfhub's own environment can carry keys (and a child would inherit every variable). The login shell PATH is read
 once at add time and shown rather than at each start, so a later change to the user's shell files can't change what runs unseen. Its
-stderr may hold anything, so only its end is kept, in memory, and shown fenced. The stdio spec's `server/discover` probe is used
+stderr may hold anything (a command may print its own key), so only its end is kept, in memory, and only a cleaned excerpt is shown.
+Its launch is fingerprinted into the Keychain, not the file, because the file is user-writable: a change made outside elfhub can't
+also update the fingerprint, so a hand edit can't swap what runs. A package runner without a pinned version runs whatever the
+registry serves that day, so its tools are listed again on each run's first start and a changed one is refused until the user
+reviews it; the card says so plainly. Every process group is tracked until empty and a crash's leftovers are killed at the next
+launch only when the recorded start time proves the process is still the one elfhub started (pids are reused). The stdio spec's `server/discover` probe is used
 instead of the HTTP status fallback, since stdio has no status codes.
 **Dictation**: the Dictate key (`FocusedFieldDictationController`, `FocusedFieldTextInserter`) is, with kit commands (below), one of the
 two ways elfhub types into another app outside the consent gate, and it can be, because the words are the user's own, typed where the user

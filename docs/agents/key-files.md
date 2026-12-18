@@ -773,16 +773,17 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   redirects, own line splitter), `ConnectorRefusingExchanger` for the unit-test host.
 - **`ConnectorClient.swift`** (~190 lines) — `ConnectorClient`: tools/list with paging, tools/call, the 2026-07-28 request and the
   initialize fallback for older servers.
-- **`ConnectorStore.swift`** (~565 lines) — `ConnectorServer`, `ConnectorStore` (Connectors.json, tokens in the Keychain),
+- **`ConnectorStore.swift`** (~750 lines) — `ConnectorServer`, `ConnectorStore` (Connectors.json, tokens in the Keychain),
   `ConnectorServices` (preview for the add card, add, refresh dropping changed tools' Always allow, remove, a client per server);
   an unreadable file kept aside and never written over; `ConnectorServer.addressProblem`.
 - **`ConnectorTools.swift`** (~320 lines) — `ConnectorToolNaming`, `ConnectorToolCallTool`, `ConnectorToolCallEffect` (the card and
   its Always allow), `ConnectorToolCallPerformer`.
-- **`ConnectorLocalCommand.swift`** (~345 lines) — a connector that is a command on this Mac: `ConnectorLocalCommand` (path,
-  arguments, PATH, variables), `ConnectorCommandLine` (shell-like splitting without a shell, single-quoted display, finding the
+- **`ConnectorLocalCommand.swift`** (~530 lines) — a connector that is a command on this Mac: `ConnectorLocalCommand` (path,
+  arguments, PATH, variables, launch fingerprint), `ConnectorRunTimeDownload` (unpinned package runners), `ConnectorScriptInterpreter`, `ConnectorCommandLine` (shell-like splitting without a shell, single-quoted display, finding the
   executable), `ConnectorLocalEnvironment` (the environment built from nothing), the login shell PATH reader, `ConnectorLocalCommandDraft`.
-- **`ConnectorStdioTransport.swift`** (~720 lines) — `ConnectorChildProcess` (posix_spawn in its own process group, pipes, stderr tail,
-  close-input/SIGTERM/SIGKILL), `ConnectorLocalProcessRegistry` (quit), `ConnectorStdioTransport` (newline-delimited JSON-RPC, limits,
+- **`ConnectorStdioTransport.swift`** (~935 lines) — `ConnectorChildProcess` (posix_spawn in its own process group, pipes, stderr tail,
+  close-input/SIGTERM/SIGKILL), `ConnectorStandardErrorCleaner`, `ConnectorLocalProcessRegistry` (quit, the crash record and the
+  next launch's cleanup), `ConnectorProcessInformation` (a process's start time, the boot time), `ConnectorStdioTransport` (newline-delimited JSON-RPC, limits,
   restart after a crash) and `ConnectorLocalRun` (a turn's or task's commands, stopped when it ends).
 - **`ConnectorSettingsViews.swift`** (~455 lines) — Settings › Tools and capabilities › Connectors: add form, the add card
   (`ConnectorPreviewCard`) with the tools before Add, server rows with their tools as plain text, Refresh and Remove, an unreadable

@@ -504,8 +504,14 @@ One entry per test file, with what it covers.
   unknown command, PATH or a bad name refused, the login shell PATH first, a hand-edited command turned off; never started by loading
   or offering its tools, started on a run's first call, answering, and gone when the run ends; a parked card answered later runs it
   once; Stop (and a server ignoring SIGTERM) and quit end it; its environment has none of the host's variables (a fake
-  ELFHUB_TEST_SECRET and OPENAI_API_KEY set in the test process), only PATH, HOME, LANG and the user's own, in its own folder; stderr
-  kept to 16 KB with its end shown fenced; a crash reported with its exit code; an oversized line refused; an older server initialized).
+  ELFHUB_TEST_SECRET and OPENAI_API_KEY in a stand-in parent environment), only PATH, HOME, LANG and the user's own, in its own folder;
+  no open file inherited; stderr kept to 16 KB with its end shown fenced and cleaned of secrets, tokens and personal numbers; a crash
+  reported with its exit code; an oversized line refused; an older server initialized; the R7 review fixes: the launch fingerprint
+  checked on load and before a start, PATH or `=` in a variable name refused on load, an unpinned runner named and a script's
+  interpreter shown, a tool changed since Add refused on a run's first start, a crashed command's child killed before the restart
+  and by Stop and quit, a crash's record killing only its own groups at the next launch, a stop before sending "not done", a
+  cancelled card's empty folder removed, working folders moved, a command exiting in the probe started once).
+- `ConnectorChildProcessInputTests` (closing a command's input while a write is blocked leaves the descriptor to that write).
 - `ConnectorToolsTests` (adding lists the tools and keeps the token only in the in-memory Keychain, never in the file; removing deletes
   it; a 401 or an http address isn't added; namespaced names and clashes; the server's description and schema fenced, none in the
   provider's schema; every call on the card with its exact arguments, Don't allow calls nothing, a background call parks; Always allow
@@ -514,7 +520,9 @@ One entry per test file, with what it covers.
   R6 review fixes: a server's error words fenced and marking the turn, version lists cut to five safe names, a timed-out or stopped
   call "may have happened" and logged uncertain, enum values kept only when few short and plain, descriptions cut at 1,000, the
   24,000-character budget and its left-out note, side Elfs off by default, Always allow pinned to the tool's fingerprint and dropped
-  at a Refresh that changed it, an unreadable Connectors.json kept aside and never written over, a loaded http address turned off, the
+  at a Refresh that changed it, an unreadable Connectors.json kept aside and never written over (copied once, a failed copy not claimed, Start over deleting the
+  lost servers' Keychain items), a tool's title in its fingerprint, an Always allow without a fingerprint needing review, a loaded
+  http address turned off, the
   name checked before asking, tools offered only after Add, clash suffixes from the server's id).
 - `ContactsAndMessagesToolsTests` (Contacts through the stand-in: only the asked-for fields for at most 5 people, never a listing,
   offered only with switch, Elf and access, emails and phones refused by memory; Messages through a chat.db the test makes in a

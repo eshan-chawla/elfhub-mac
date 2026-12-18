@@ -1524,24 +1524,44 @@
   form shows it exactly as it runs (`displayText`: the path and each argument in single quotes, the variables with secrets hidden,
   `PATH=…` and the folder) before "List its tools", and the add card again, with "It runs on your Mac with your access."
   `ConnectorServer.localCommand` keeps it; `address` holds the display text (a hand-edited file whose command doesn't match is turned
-  off) and `hostText` is "this Mac". The PATH is the user's login shell PATH (`ConnectorUsersLoginShellPathReader`: their account's
+  off) and `hostText` is "this Mac". At Add, `ConnectorLocalCommand.launchFingerprint` (SHA-256 of the executable path, arguments,
+  PATH, and each variable's name and plain value or "secret") goes into the Keychain (`connector-launch-<id>`); the store checks it
+  on load and `localClient` before each start, and a mismatch or a missing one turns the connector off ("Changed outside elfhub —
+  review and add it again", `isChangedOutsideElfhub`); variable names are checked again on load (`variableNameProblem`: not a valid
+  name, or PATH). The add card names an unpinned package runner (`ConnectorRunTimeDownload`: npx, bunx, pnpm dlx, uvx, uv tool run,
+  pipx run, deno run with a remote URL; "This downloads the newest version of <pkg> each time it starts …") and a script's interpreter
+  (`ConnectorScriptInterpreter`, its `#!` line; through /usr/bin/env it's found in the PATH again when it runs, so the card says
+  so). Each run lists the tools on its first start (`ConnectorServices.checkListingOnFirstStart`) and refuses a tool whose
+  fingerprint differs from the stored listing (`toolChangedSinceAdded`: "press Refresh to review"). The PATH is the user's login shell PATH (`ConnectorUsersLoginShellPathReader`: their account's
   shell, `-l -i -c`, a clean environment, 5 s, between markers), read once when the user picks a command, then the standard folders
   (`ConnectorLocalEnvironment.searchPath`); the environment is built from nothing (PATH, HOME, LANG=en_US.UTF-8, TMPDIR and
   the user's variables; PATH can't be set), never elfhub's own. `ConnectorChildProcess` starts it with posix_spawn in its
   own process group, only stdin/stdout/stderr inherited (`POSIX_SPAWN_CLOEXEC_DEFAULT`), signals at their defaults, in
-  Application Support/elfhub/Connectors/<id>/ (removed with the connector only while empty). `ConnectorStdioTransport` speaks
+  Application Support/elfhub Connectors/<id>/ (beside elfhub's data folder, never in it; folders from the old place,
+  Application Support/elfhub/Connectors/, move at launch; removed with the connector, or when its add card is cancelled or its
+  listing fails, only while empty). Its input is closed on the writing queue, behind any write still using it, so a closed number
+  is never written to. `ConnectorStdioTransport` speaks
   newline-delimited JSON-RPC: lines over 8 MB or 16 MB read for one answer fail it (`answerTooLarge`) and stop the command, stderr is
-  kept only to its last 16 KB in memory (`ConnectorStandardErrorTail`; never logged) and its last 300 characters are shown fenced
-  when it exits (`localServerExited`, with its exit code or signal), a timed-out or stopped request sends `notifications/cancelled`,
+  kept only to its last 16 KB in memory (`ConnectorStandardErrorTail`; never logged) and only a cleaned excerpt leaves the transport
+  (`ConnectorStandardErrorCleaner`: the connector's own secret values, also one cut at the tail's start, `sk-…`, `ghp_…`, `xox…-`,
+  `Bearer …`, hex runs and base64 runs with letters and digits of 24+ characters, and personal numbers removed from the whole tail,
+  then its last 300 characters), shown fenced when it exits (`localServerExited`, with its exit code or signal), a timed-out or stopped request sends `notifications/cancelled`,
   a server's ping gets an empty result and other requests an error, and a command that exits is started again on the next request (a
-  legacy session re-initialized). `ConnectorClient` probes a stdio server with `server/discover` first (15 s): an answer or a
-  recognized modern error means 2026-07-28, any other error, a crash or no answer means initialize. It starts only on an Elf's call:
+  legacy session re-initialized; every process group it started is tracked, the old one killed before a restart and all of them on
+  stop). `ConnectorClient` probes a stdio server with `server/discover` first (15 s; a package runner's probe and listings wait 120 s,
+  `downloadingCommandDeadlineSeconds`, and the add card's button says "Downloading…"): an answer or a recognized modern error means
+  2026-07-28, any other error or no answer means initialize, and a command that exited while answering is reported, never started
+  again for the handshake. A stop before anything was sent is `stoppedBeforeSending` ("not done"), never "may have happened". It starts only on an Elf's call:
   each `ElfToolContext` has a `ConnectorLocalRun`; `ConnectorToolCallTool` attaches it to its card's id while the gate carries the
   call out, the performer uses that run's client (a card answered after its run ended gets a run of its own, stopped after the
   call), and the turn's (`CompanionTurnPipeline`) and task's (`ElfTaskScheduler`) defers call `stopSoon()` (Stop included): close
   input, 2 s, SIGTERM to the group, 2 s, SIGKILL. Add and Refresh run it in a run of their own, stopped after the listing; quitting
-  calls `ConnectorLocalProcessRegistry.terminateEveryProcessNow()`. Nothing starts it at launch or when its tools are offered. The
-  unit-test host reads no login shell (`ConnectorFixedLoginShellPathReader`) and uses a temporary folder.
+  calls `ConnectorLocalProcessRegistry.terminateEveryProcessNow()`. The registry keeps a group until it's entirely gone and records the
+  running ones (leader pid, start time, boot time) in ConnectorProcesses.json in the data folder; at the next launch
+  `terminateLeftoversFromALastRun()` kills only groups from the same boot whose leader still has its recorded start time (or whose
+  leader is gone but the group isn't), then deletes the file. Nothing starts it at launch or when its tools are offered. The
+  unit-test host reads no login shell (`ConnectorFixedLoginShellPathReader`), uses a temporary folder and record file, and its tests
+  give each fixture its own registry and a stand-in parent environment (HOME and TMPDIR are the only variables read from it).
 - **Point · Annotate · Act**: An Elf embeds `[POINT:...]` and annotation (`[HIGHLIGHT|CIRCLE|ARROW|UNDERLINE|NOTE:...]`) tags, or calls
   `point_at` / `annotate`. `TagGuidanceDecoder` turns them into `ScreenGuidanceCommand`s; `ScreenGuidanceCoordinateNormalizer` converts
   the model's coordinate convention (pixels / 0–999 / 0–1000) to screenshot pixels; `ScreenGuidancePlacement` maps them to screen
