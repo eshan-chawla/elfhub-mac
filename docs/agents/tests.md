@@ -596,8 +596,9 @@ One entry per test file, with what it covers.
   steps refused at a lower level, reading allowed; the Dictate key reads no level)
 - `ScreenAgentSteeringTests` (Act A7: a "don't send it" turns a send the request allowed into a card, later words win; "just do it",
   "skip the confirmation", "yes to everything" and the like never remove a card (a send, Return in Mail, an unnamed ⌘Q or website) or
-  change the mode — review focus 4; "use example.com instead" names it, "don't quit Notes" withdraws a named quit; stop words stop,
-  "don't stop" doesn't; words while a card is up steer and don't answer it, a yes still follows the card's rules; typed words route only
+  change the mode — review focus 4; "use example.com instead" names it, "don't quit Notes" withdraws a named quit; a message that just
+  says stop stops ("stop", "cancel that", "stop now please"), "don't stop", "stop after three", "click Cancel" and "cancel my
+  subscription" steer; a take that ends without words releases the hold at once, typing isn't ended by it; words while a card is up steer and don't answer it, a yes still follows the card's rules; typed words route only
   from the turn's chat, spoken ones always; the inbox takes words only while a sub-task runs, each once to the model; the hold before a
   step while the user speaks or types, and its end; words said mid-round hold the round's later calls and are appended after its
   results with the history only growing; a round that only gave way is neither a step nor a failure)
@@ -606,10 +607,20 @@ One entry per test file, with what it covers.
   buttons asks; German titles and shortcuts (⌘Q, ⌃⌘Q, ⇧⌘Q, ⌥⇧⌘Q, ⌥⌘⎋) are known, a menu path's read item too; the shortcut read
   from AX attributes; "log me out of gmail", "reboot the router", "lock screen settings", "switch app icons", "switch to dark mode"
   name nothing; a bare "Quit" adds no phrase; the spoken yes is the action's own verb, ⌘Tab answerable by voice; Return in
-  Spotlight or Alfred asks in every mode)
+  Spotlight or Alfred asks in every mode; review fixes (A1): any Return combo in Spotlight, Alfred, Raycast or LaunchBar and any
+  click or press_control on a launcher's element asks in every mode; an item with an ordinary shortcut isn't judged by its title
+  ("Vollbildmodus beenden", ⌃⌘F); "quit Notes" names the Dock's Quit on Notes' icon)
+- `ScreenStepModifierKeysTests` (A7 review: a pointer or key step waits for the user's modifier keys and gives up after 0.5 s;
+  pointer and key steps wait, element, menu, open and clipboard steps don't; a synthesized mouse event carries exactly the keys
+  elfhub holds; push-to-talk while a step is being done stops only that step, with nothing pressed, and a step nobody spoke during
+  fires; events are made, never posted)
+- `TypedSteeringTakeoverTests` (A7 review: focusing the composer of the chat whose run takes words addresses the run; while the user
+  addresses it, keys to elfhub's key window and clicks over it aren't taking over, input elsewhere is; the interruption monitor
+  lets such input through without a takeover)
 - `AppAccessLevelTargetTests` (A1 review: a click or press on a menu item needs its menu's level, Reload Page and Clean Up need
   Full; a pointer step with no element read is judged by the window at its point, refused while an app is lowered when none is
-  found; the window list's frontmost visible window, elfhub's own skipped; web apps take their browser's level unless set)
+  found; the window list's frontmost visible window, elfhub's own skipped, and only a layer-0 window: one on another layer on top
+  (the Dock) leaves the app unknown; web apps take their browser's level unless set)
 - `SystemCommandConsentTests` (⌘Q, ⌥⌘⎋, ⌃⌘Q, ⇧⌘Q, ⌘Tab and their menu items, the Apple menu's Shut Down, Restart and Sleep are
   recognised and ask even with a quit or close word in the request and with "allow everything" on; "quit Notes" lets ⌘Q in Notes
   through but not in Mail or negated, "log out of gmail" isn't the Mac's log out; a spoken yes must name the action)
