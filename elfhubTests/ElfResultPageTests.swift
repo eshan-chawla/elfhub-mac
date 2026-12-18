@@ -399,6 +399,31 @@ struct ElfResultPageTests {
         #expect(home.readResultPage(taskIdentifier: taskIdentifier) == nil)
     }
 
+    @Test func aDeletedTasksPageAndHistoryAreGoneAndNothingWritesThemBack() async throws {
+        let (home, cleanUp) = try makeHome()
+        defer { cleanUp() }
+        let taskIdentifier = UUID()
+        let sessionContext = makeSessionContext(home: home, taskIdentifier: taskIdentifier)
+        _ = try await runPageTool(["action": "add", "section": "plan", "markdown": "the plan"], in: sessionContext)
+        _ = try await runPageTool(["action": "replace", "section": "plan", "markdown": "the plan, changed"], in: sessionContext)
+        let pagePath = ElfHome.resultPagePath(taskIdentifier: taskIdentifier)
+        let historyURL = home.directory.appendingPathComponent(ElfHome.resultPageHistoryPath(forPagePath: pagePath))
+        #expect(FileManager.default.fileExists(atPath: historyURL.path))
+
+        ElfTaskStore(home: home).delete(taskIdentifier: taskIdentifier)
+        #expect(home.readResultPage(atPath: pagePath) == nil)
+        #expect(!FileManager.default.fileExists(atPath: historyURL.path))
+
+        // A late edit from the session finds no task: refused, no orphan page or history written.
+        let lateEdit = try await runPageTool(["action": "add", "section": "late", "markdown": "too late"], in: sessionContext)
+        #expect(lateEdit.isFailure)
+        #expect(home.readResultPage(atPath: pagePath) == nil)
+        #expect(!FileManager.default.fileExists(atPath: historyURL.path))
+        // Nothing to undo back into place.
+        #expect(try !ElfResultPageWriter(home: home).undoLastChange(pagePath: pagePath))
+        #expect(home.readResultPage(atPath: pagePath) == nil)
+    }
+
     // MARK: The live view
 
     @Test func thePagesViewModelFollowsChangeEventsIncludingUndo() throws {

@@ -178,6 +178,8 @@ nonisolated enum ElfResultPageEditError: LocalizedError, Equatable {
     case tooManySections
     case sectionTooLong
     case pageTooLarge
+    /// The task the page belongs to was deleted.
+    case pageOwnerGone
 
     /// Read back by the worker, so it can fix the call.
     var errorDescription: String? {
@@ -206,6 +208,8 @@ nonisolated enum ElfResultPageEditError: LocalizedError, Equatable {
             return "your page has \(ElfResultPageLimits.maximumSections) sections, the most it can have. replace or remove one instead."
         case .sectionTooLong:
             return "that section is longer than \(ElfResultPageLimits.maximumSectionCharacters) characters. split it into several sections, or write the long part to a file under files/ and list it in a files card."
+        case .pageOwnerGone:
+            return "this task was deleted, so its page is gone. stop here."
         case .pageTooLarge:
             return "that would make your page larger than \(ElfResultPageLimits.maximumPageBytes / 1_000) KB. shorten it, or write the long parts to files under files/ and list them in a files card."
         }
@@ -491,6 +495,7 @@ nonisolated struct ElfResultPageWriter {
         pagePath: String,
         influencedBy: Set<ElfChangeLogEntry.Influence>
     ) throws {
+        guard home.resultPageOwnerExists(pagePath: pagePath) else { throw ElfResultPageEditError.pageOwnerGone }
         let pageURL = home.directory.appendingPathComponent(pagePath)
         let previousText = (try? String(contentsOf: pageURL, encoding: .utf8)) ?? ""
         let editedPage = try ElfResultPageEditor.applying(edit, to: ElfResultPage(fileText: previousText), influencedBy: influencedBy)
@@ -505,6 +510,8 @@ nonisolated struct ElfResultPageWriter {
     /// there is nothing to go back to.
     @discardableResult
     func undoLastChange(pagePath: String) throws -> Bool {
+        // A deleted task's page stays gone, whatever is left behind.
+        guard home.resultPageOwnerExists(pagePath: pagePath) else { return false }
         guard let previousText = ElfResultPageHistory(home: home, pagePath: pagePath).takeNewestVersion() else { return false }
         let pageURL = home.directory.appendingPathComponent(pagePath)
         if previousText.isEmpty {

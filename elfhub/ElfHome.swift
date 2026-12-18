@@ -476,6 +476,19 @@ nonisolated struct ElfHome: Equatable, Sendable {
         return ElfResultPage(fileText: pageText)
     }
 
+    /// Whether what a page belongs to is still there: a task's page needs
+    /// the task's record beside it. Nothing writes a page (or puts back an
+    /// earlier version) for a task that was deleted, so no orphan page
+    /// comes back. Any other path belongs to nothing.
+    func resultPageOwnerExists(pagePath: String) -> Bool {
+        let taskPageFolderPrefix = "\(Self.appDataFolderName)/tasks/"
+        guard pagePath.hasPrefix(taskPageFolderPrefix), pagePath.hasSuffix(Self.resultPageFileSuffix) else { return false }
+        let pageFileName = pagePath.dropFirst(taskPageFolderPrefix.count).dropLast(Self.resultPageFileSuffix.count)
+        guard !pageFileName.contains("/"), let taskIdentifier = UUID(uuidString: String(pageFileName)) else { return false }
+        let taskRecordURL = appDataDirectory.appendingPathComponent("tasks/\(taskIdentifier.uuidString).json")
+        return FileManager.default.fileExists(atPath: taskRecordURL.path)
+    }
+
     /// Where a page's earlier versions are kept (`ElfResultPageHistory`):
     /// a folder beside the page, "…/<id>.page-history".
     static func resultPageHistoryPath(forPagePath pagePath: String) -> String {
