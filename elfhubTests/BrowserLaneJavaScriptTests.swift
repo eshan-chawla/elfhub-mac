@@ -238,9 +238,39 @@ struct BrowserLaneJavaScriptTests {
         #expect(try json(harness, "refusals") as? [String] == Self.fieldsNamedInSeveralLanguagesKinds)
     }
 
+    /// Identity and tax numbers, and bank account details, named in several languages.
+    static let identityAndBankFields = """
+        [
+          makeField("INPUT", { name: "ssn" }),
+          makeField("INPUT", { "aria-label": "Social Security number" }),
+          makeField("INPUT", { type: "text" }, { labels: [{ innerText: "Steuer-ID" }] }),
+          makeField("INPUT", { placeholder: "NIF" }),
+          makeField("INPUT", { "aria-label": "National insurance number" }),
+          makeField("INPUT", { "aria-label": "IBAN" }),
+          makeField("INPUT", { type: "text" }, { labels: [{ innerText: "Routing number" }] }),
+          makeField("INPUT", { name: "accountNumber" }),
+          makeField("INPUT", { placeholder: "Número de cuenta" }),
+          makeField("INPUT", { inputmode: "numeric", maxlength: "6", "aria-label": "Sort code" }),
+          makeField("INPUT", { "aria-label": "First name" }),
+          makeField("INPUT", { "aria-label": "Account name" }),
+        ]
+        """
+
+    static let identityAndBankFieldsKinds = [
+        "identity number", "identity number", "identity number", "identity number", "identity number",
+        "bank account", "bank account", "bank account", "bank account", "bank account",
+        "fillable", "fillable",
+    ]
+
+    @Test func identityTaxAndBankNumbersAreTheUsersStepToo() throws {
+        let harness = try harness(fieldsJavaScript: Self.identityAndBankFields)
+        try harness.runScript("globalThis.refusals = fakeFields.map((field) => elfhubFillRefusal(field) || 'fillable');")
+        #expect(try json(harness, "refusals") as? [String] == Self.identityAndBankFieldsKinds)
+    }
+
     @Test func elfhubsOwnClassifierHasTheExtensionsPatternsAndGivesTheSameAnswers() throws {
         let harness = try harness(fieldsJavaScript: """
-            \(Self.fieldsNamedInSeveralLanguages).concat([
+            \(Self.fieldsNamedInSeveralLanguages).concat(\(Self.identityAndBankFields)).concat([
               makeField("INPUT", { type: "password", name: "secret" }),
               makeField("INPUT", { type: "text", autocomplete: "new-password" }),
               makeField("INPUT", { type: "text", name: "pin-ish" }, { textSecurity: "disc" }),
@@ -259,6 +289,8 @@ struct BrowserLaneJavaScriptTests {
         #expect(extensionPatterns == [
             "password": BrowserLaneSensitiveFieldClassifier.passwordWordsPattern,
             "card": BrowserLaneSensitiveFieldClassifier.cardWordsPattern,
+            "identityNumber": BrowserLaneSensitiveFieldClassifier.identityNumberWordsPattern,
+            "bankAccount": BrowserLaneSensitiveFieldClassifier.bankAccountWordsPattern,
             "oneTimeCode": BrowserLaneSensitiveFieldClassifier.oneTimeCodeWordsPattern,
             "code": BrowserLaneSensitiveFieldClassifier.codeWordsPattern,
             "postalCode": BrowserLaneSensitiveFieldClassifier.postalCodeWordsPattern,
@@ -276,7 +308,7 @@ struct BrowserLaneJavaScriptTests {
             }));
             """)
         let fieldDescriptions = try #require(try json(harness, "fieldDescriptions") as? [[String: Any]])
-        #expect(fieldDescriptions.count == Self.fieldsNamedInSeveralLanguagesKinds.count + 12)
+        #expect(fieldDescriptions.count == Self.fieldsNamedInSeveralLanguagesKinds.count + Self.identityAndBankFieldsKinds.count + 12)
         for fieldDescription in fieldDescriptions {
             let swiftKind = BrowserLaneSensitiveFieldClassifier.sensitiveField(of: .init(
                 tagName: fieldDescription["tagName"] as? String ?? "",

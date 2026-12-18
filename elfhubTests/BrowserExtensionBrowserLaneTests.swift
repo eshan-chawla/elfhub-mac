@@ -206,6 +206,31 @@ struct BrowserExtensionBrowserLaneTests {
         #expect(!channel.sentTypes.contains("fill"))
     }
 
+    @Test func identityAndBankNumbersAreRefusedAsTheUsersStep() async throws {
+        let channel = readyChannel()
+        var payload = Self.outlinePayload
+        payload["elements"] = [
+            ["number": 1, "role": "textbox", "name": "IBAN", "tagName": "input", "fieldType": "text",
+             "fillable": true, "rect": ["x": 10, "y": 20, "width": 300, "height": 30]],
+            ["number": 2, "role": "textbox", "name": "Social Security number", "tagName": "input", "fieldType": "text",
+             "fillable": true, "rect": ["x": 10, "y": 60, "width": 300, "height": 30]],
+        ]
+        channel.answersByType["numberedOutline"] = .success(payload)
+        let outline = try await Self.client(channel).numberedOutline(on: FakeBrowserLaneChannel.connectionIdentifier)
+        #expect(outline.elements.map(\.sensitiveField) == [.bankAccount, .identityNumber])
+        await #expect(throws: BrowserLaneError.fieldRefused(.bankAccount)) {
+            _ = try await Self.client(channel).fill(elementNumber: 1, in: outline, text: "DE89 3704 0044 0532 0130 00")
+        }
+        #expect(!channel.sentTypes.contains("fill"))
+        let mapped = { (words: String) in
+            BrowserLaneRules.error(forExtensionWords: words, browserName: "Google Chrome", extensionVersion: "1.13.0")
+        }
+        #expect(mapped("refused: identity number") == .fieldRefused(.identityNumber))
+        #expect(mapped("refused: bank account") == .fieldRefused(.bankAccount))
+        #expect(BrowserLaneFieldRefusal.identityNumber.isSensitiveField && BrowserLaneFieldRefusal.bankAccount.isSensitiveField)
+        #expect(BrowserLaneError.fieldRefused(.identityNumber).explanation == "That's an identity number field: the user fills it in themselves.")
+    }
+
     // MARK: Refusals
 
     @Test func theExtensionsWordsBecomeTypedErrors() {

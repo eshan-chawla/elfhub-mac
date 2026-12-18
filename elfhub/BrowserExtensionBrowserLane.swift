@@ -55,6 +55,10 @@ nonisolated enum BrowserLaneSensitiveField: String, Equatable, Sendable {
     case password
     case oneTimeCode = "one-time code"
     case card
+    /// A national identity or tax number (a US SSN, a national ID or insurance number, a tax ID).
+    case identityNumber = "identity number"
+    /// Bank account details (an IBAN, an account, routing or sort code number).
+    case bankAccount = "bank account"
 }
 
 nonisolated struct BrowserLaneNumberedOutline: Equatable, Sendable {
@@ -123,6 +127,8 @@ nonisolated enum BrowserLaneFieldRefusal: String, Equatable, Sendable {
     case password
     case oneTimeCode = "one-time code"
     case card
+    case identityNumber = "identity number"
+    case bankAccount = "bank account"
     case hidden
     case disabled
     case readOnly = "read-only"
@@ -131,7 +137,7 @@ nonisolated enum BrowserLaneFieldRefusal: String, Equatable, Sendable {
     case tooLong = "too long"
 
     /// The user's step: a secret elfhub never types.
-    var isSensitiveField: Bool { [.password, .oneTimeCode, .card].contains(self) }
+    var isSensitiveField: Bool { [.password, .oneTimeCode, .card, .identityNumber, .bankAccount].contains(self) }
 }
 
 nonisolated enum BrowserLaneError: Error, Equatable {
@@ -169,8 +175,9 @@ nonisolated enum BrowserLaneError: Error, Equatable {
         case .elementChanged: return "That element changed since the outline; read the page's outline again."
         case let .fieldRefused(refusal):
             switch refusal {
-            case .password, .oneTimeCode, .card:
-                return "That's a \(refusal.rawValue) field: the user fills it in themselves."
+            case .password, .oneTimeCode, .card, .identityNumber, .bankAccount:
+                let article = refusal == .identityNumber ? "an" : "a"
+                return "That's \(article) \(refusal.rawValue) field: the user fills it in themselves."
             case .hidden, .disabled, .readOnly:
                 return "That field is \(refusal.rawValue), so it can't be filled."
             case .notATextField: return "That element isn't a text field."

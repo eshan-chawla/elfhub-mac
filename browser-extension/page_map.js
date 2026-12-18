@@ -751,6 +751,10 @@
   // classify a field again (the tests check both agree); change both together.
   const PASSWORD_WORDS_PATTERN = /\b(password|passwords|passwd|passwort|pwd|pw|pass|kennwort|contrasena|mot de passe|senha|wachtwoord|haslo|losenord|passord|adgangskode|salasana|sifre|kata sandi)\b|hasło|пароль|パスワード|密码|密碼|पासवर्ड|비밀번호|كلمة المرور|סיסמה/;
   const CARD_WORDS_PATTERN = /\b(card ?(number|num|no)|cc ?(number|num|no|csc|exp)|credit ?card|debit ?card|cvc2?|cvv2?|csc|cvn|card ?(code|verification|security)|security ?code|expiry|expiration|exp ?(date|month|year)|mm ?\/ ?yy(yy)?|kartennummer|kreditkarte|kartenprufnummer|prufnummer|sicherheitscode|ablaufdatum|gultig bis|numero de (la )?tarjeta|tarjeta de (credito|debito)|codigo de seguridad|fecha de (vencimiento|caducidad|expiracion)|numero de (la )?carte|carte (bancaire|de credit)|cryptogramme|date d.?expiration|numero do cartao|cartao de (credito|debito)|codigo de seguranca|validade|numero (della )?carta|carta di credito|scadenza|kaartnummer)\b|カード番号|セキュリティコード|有効期限|卡号|卡號|信用卡|安全码|安全碼|有效期|कार्ड नंबर|कार्ड संख्या|номер карты/;
+  // A national identity or tax number (a US SSN, a national ID or insurance number, a tax ID) and bank account details
+  // (an IBAN, an account, routing or sort code number): the user's step too, a ruling taken on the safe side.
+  const IDENTITY_NUMBER_WORDS_PATTERN = /\b(ssn|social security|social insurance|national (id|identity|identification|insurance)|nino|tax ?id|tax identification|taxpayer|tin|itin|employer identification|passport (number|no)|aadhaa?r|steuer ?id|steueridentifikationsnummer|steuernummer|sozialversicherungsnummer|personalausweis(nummer)?|ausweisnummer|dni|nif|numero de (la )?seguridad social|cpf|curp|numero de securite sociale|codice fiscale|bsn|burgerservicenummer|personnummer|henkilotunnus|pesel)\b|マイナンバー|個人番号|身份证|身分證|आधार|주민등록번호/;
+  const BANK_ACCOUNT_WORDS_PATTERN = /\b(iban|bank ?account|account ?(number|no|num)|acct ?(number|no|num)|routing ?(number|no)|aba ?(number|routing)|sort ?code|bsb|kontonummer|bankverbindung|bankleitzahl|blz|numero de cuenta|cuenta bancaria|clabe|numero de compte|compte bancaire|rib|conta bancaria|numero da conta|rekeningnummer|conto corrente)\b|口座番号|银行账号|銀行帳號|बैंक खाता|계좌번호/;
   // A field whose words say it holds a one-time code, a PIN or a passcode, whatever its type.
   const ONE_TIME_CODE_WORDS_PATTERN = /\b(otp|one ?time|2fa|mfa|totp|passcode|pin|two ?factor|2 ?step|verification ?code|auth(entication)? ?code|sms ?code|login ?code|confirmation ?code|codigo|code de (verification|confirmation|securite)|bestatigungscode|verifizierungscode|einmalcode|einmalpasswort|verificatiecode|codice di verifica|codigo de verificacao)\b|認証コード|確認コード|ワンタイム|验证码|驗證碼|动态码|校验码|सत्यापन कोड|ओटीपी|код подтверждения|인증번호/;
   // A short number field near one of these words is taken for a one-time code too.
@@ -793,8 +797,8 @@
     return (element.getAttribute("autocomplete") || "").toLowerCase().split(/\s+/).filter(Boolean);
   }
 
-  // "password", "one-time code" or "card" for a field that holds one (or one the page masks), else null. Any field may
-  // be one, a text field or not.
+  // "password", "card", "identity number", "bank account" or "one-time code" for a field that holds one (or one the page
+  // masks), else null. Any field may be one, a text field or not.
   function sensitiveFieldKind(element) {
     const tagName = element.tagName.toLowerCase();
     const tokens = autocompleteTokens(element);
@@ -806,6 +810,8 @@
     if (tokens.some((token) => token.startsWith("cc-")) || CARD_WORDS_PATTERN.test(words)) {
       return "card";
     }
+    if (IDENTITY_NUMBER_WORDS_PATTERN.test(words)) return "identity number";
+    if (BANK_ACCOUNT_WORDS_PATTERN.test(words)) return "bank account";
     if (tokens.includes("one-time-code")) return "one-time code";
     if (POSTAL_CODE_WORDS_PATTERN.test(words) || NOT_A_SECRET_CODE_WORDS_PATTERN.test(words)) return null;
     if (ONE_TIME_CODE_WORDS_PATTERN.test(words)) return "one-time code";
@@ -837,7 +843,7 @@
   }
 
   // Why this field may not be filled, or null when it may: "not a text field", "password", "one-time code", "card",
-  // "hidden", "disabled" or "read-only".
+  // "identity number", "bank account", "hidden", "disabled" or "read-only".
   function fillRefusal(element) {
     // A password input isn't a field filling sets, but it is refused as what it is, so elfhub knows it's the user's step.
     const isPasswordInput = element.tagName.toLowerCase() === "input" && inputTypeOf(element) === "password";
@@ -1081,6 +1087,7 @@
   // For elfhub's tests: the patterns its own classifier must match source for source.
   globalThis.elfhubSensitiveFieldPatterns = {
     password: PASSWORD_WORDS_PATTERN.source, card: CARD_WORDS_PATTERN.source, oneTimeCode: ONE_TIME_CODE_WORDS_PATTERN.source,
+    identityNumber: IDENTITY_NUMBER_WORDS_PATTERN.source, bankAccount: BANK_ACCOUNT_WORDS_PATTERN.source,
     code: CODE_WORDS_PATTERN.source, postalCode: POSTAL_CODE_WORDS_PATTERN.source,
     notASecretCode: NOT_A_SECRET_CODE_WORDS_PATTERN.source, digitPattern: DIGIT_PATTERN_PATTERN.source,
   };
