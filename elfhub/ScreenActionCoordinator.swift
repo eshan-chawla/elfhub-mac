@@ -702,6 +702,27 @@ final class ScreenActionCoordinator: ObservableObject {
         case refusedOwnWindow(reason: String, partiallyTyped: Bool)
     }
 
+    /// Why a paste can't go now (Secure Event Input on, or the focused
+    /// field a password field), read at the moment of pasting; nil to go.
+    private func pasteRefusalAtDelivery() async -> String? {
+        if IsSecureEventInputEnabled() {
+            return Self.pasteRefusal(isSecureEventInputActive: true, focusedElementFacts: nil)
+        }
+        let focusedElementFacts = await AccessibilityElementLocator.focusedElementFacts()
+        return Self.pasteRefusal(isSecureEventInputActive: false, focusedElementFacts: focusedElementFacts)
+    }
+
+    /// A paste types the clipboard's text, so it follows typing's rules.
+    nonisolated static func pasteRefusal(isSecureEventInputActive: Bool, focusedElementFacts: AccessibilityElementFacts?) -> String? {
+        if isSecureEventInputActive {
+            return "secure keyboard entry is on right now, usually because a password field is active, so please paste that part yourself."
+        }
+        if focusedElementFacts?.isSecureTextField == true {
+            return "that's a password field, so please fill it in yourself."
+        }
+        return nil
+    }
+
     private func perform(_ resolvedAction: ResolvedScreenAction) async -> ScreenActionDelivery {
         var ownWindowRefusal: String?
         var hasStartedTyping = false
@@ -807,6 +828,15 @@ final class ScreenActionCoordinator: ObservableObject {
                 return true
             })
         case let .key(comboString):
+            // A paste types the clipboard's text: re-checked at the moment
+            // of pasting, as typing is.
+            if ComputerUseClipboardRules.isPaste(action) {
+                if let pasteRefusal = await pasteRefusalAtDelivery() {
+                    speak?(pasteRefusal)
+                    return false
+                }
+                guard canDeliver() else { return false }
+            }
             let didPressKeyCombo = await ScreenActionSynthesizer.performKeyCombo(comboString: comboString)
             if !didPressKeyCombo {
                 // In a run the model hears about it in the step's result
@@ -844,6 +874,13 @@ final class ScreenActionCoordinator: ObservableObject {
             guard canDeliver() else { return false }
             ComputerUsePasteboards.forThisProcess().setString(text)
         case let .chooseMenuItem(path):
+            if ComputerUseClipboardRules.isPaste(action) {
+                if let pasteRefusal = await pasteRefusalAtDelivery() {
+                    speak?(pasteRefusal)
+                    return false
+                }
+                guard canDeliver() else { return false }
+            }
             // Pressed with Accessibility: no pointer, no keys.
             return await MenuBarCommandPerformer.chooseInFrontmostApplication(path: path)
         }

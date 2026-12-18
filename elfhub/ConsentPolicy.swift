@@ -152,11 +152,12 @@ enum ConsentPolicy {
     /// "escape" → esc, "enter" and the keypad's enter → return). Unknown parts are kept as written,
     /// so an unrecognized combo simply matches nothing (and the synthesizer
     /// refuses to press it anyway).
-    /// Typing and putting text on the clipboard are judged alike.
+    /// Typing and putting text on the clipboard are judged alike, and so is
+    /// pasting (⌘V, a Paste menu item): it types the clipboard's text.
     static func isTypingLike(_ action: CompanionScreenAction) -> Bool {
         switch action {
         case .type, .writeClipboard: return true
-        default: return false
+        default: return ComputerUseClipboardRules.isPaste(action)
         }
     }
 

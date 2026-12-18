@@ -346,4 +346,40 @@ struct ConsentPolicyTests {
                 == elementFrame.insetBy(dx: -4, dy: -4))
         #expect(AccessibilitySnapping.snappedHighlightFrame(modelFrame: farModelBox, elementFrame: elementFrame) == nil)
     }
+
+    /// Review fix: a paste types the clipboard's text, so Secure Event Input
+    /// and a password field make it the user's step, as typing is — in
+    /// consent and again at the moment of pasting.
+    @Test func pastingIsJudgedLikeTyping() {
+        func decisionUnderSecureInput(_ action: CompanionScreenAction) -> ScreenActionConsentDecision {
+            ConsentPolicy.evaluate(ScreenActionConsentContext(
+                action: action,
+                targetElementFacts: nil,
+                frontmostApplicationBundleIdentifier: "com.apple.TextEdit",
+                isTargetApplicationPrivacyBlocked: false,
+                userUtterance: "paste the total into the form",
+                isSecureEventInputActive: true
+            ))
+        }
+        for paste in [
+            CompanionScreenAction.key(comboString: "cmd+v"),
+            .key(comboString: "command+V"),
+            .key(comboString: "opt+shift+cmd+v"),
+            .chooseMenuItem(path: ["Edit", "Paste"]),
+            .chooseMenuItem(path: ["Edit", "Paste and Match Style"]),
+            .chooseMenuItem(path: ["Edit", "Paste Style…"]),
+        ] {
+            #expect(ConsentPolicy.isTypingLike(paste), "\(paste)")
+            guard case .usersStep = decisionUnderSecureInput(paste) else {
+                Issue.record("\(paste) under Secure Event Input should be the user's step")
+                continue
+            }
+        }
+        #expect(!ConsentPolicy.isTypingLike(.key(comboString: "cmd+c")))
+        #expect(!ConsentPolicy.isTypingLike(.chooseMenuItem(path: ["Edit", "Copy"])))
+        // At the moment of pasting.
+        #expect(ScreenActionCoordinator.pasteRefusal(isSecureEventInputActive: true, focusedElementFacts: nil) != nil)
+        #expect(ScreenActionCoordinator.pasteRefusal(isSecureEventInputActive: false, focusedElementFacts: elementFacts(role: "AXTextField", isSecureTextField: true)) != nil)
+        #expect(ScreenActionCoordinator.pasteRefusal(isSecureEventInputActive: false, focusedElementFacts: elementFacts(role: "AXTextField")) == nil)
+    }
 }
