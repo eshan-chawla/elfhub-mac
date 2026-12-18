@@ -927,7 +927,12 @@ final class CompanionManager: ObservableObject {
             now: Date()
         )
         let requestClassification: ElfTaskClassification
-        if let classifierConfiguration = turnSelection?.answering,
+        if let decidedClassification = ElfTaskClassifier.classificationDecidedByAShortcutAlone(
+            requestText: requestText, recentSessionTitle: recentSession?.displayTitle
+        ) {
+            // Long work with no session to follow (or quick work): no classifier model is made.
+            requestClassification = decidedClassification
+        } else if let classifierConfiguration = turnSelection?.answering,
            let classifierProvider = try? providerConfigurationStore.makeProvider(for: classifierConfiguration) {
             requestClassification = await ElfTaskClassifier.classifyConsideringARecentSession(
                 requestText: requestText,

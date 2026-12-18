@@ -213,6 +213,14 @@ enum ElfTaskClassifier {
         ).kind
     }
 
+    /// A shortcut decides alone, with no model call, when there's no session
+    /// to follow or when the work isn't long; nil when the model must be asked.
+    /// The side-Elf route checks it before it even makes the classifier's model.
+    static func classificationDecidedByAShortcutAlone(requestText: String, recentSessionTitle: String?) -> ElfTaskClassification? {
+        guard let shortcutKind = shortcutKind(for: requestText), recentSessionTitle == nil || shortcutKind != .long else { return nil }
+        return ElfTaskClassification(kind: shortcutKind, continuesRecentSession: false)
+    }
+
     /// As `classify`, and with a recent session's title, whether long work
     /// continues it. A shortcut's kind stands; with a recent session the
     /// model is still asked whether a long request follows on (one call,
@@ -224,11 +232,10 @@ enum ElfTaskClassifier {
         recentSessionTitle: String?,
         modelAnswerTimeoutInSeconds: Double = defaultModelAnswerTimeoutInSeconds
     ) async -> ElfTaskClassification {
-        let shortcutKind = shortcutKind(for: requestText)
-        // A shortcut decides alone when there's no session to follow, or when the work isn't long.
-        if let shortcutKind, recentSessionTitle == nil || shortcutKind != .long {
-            return ElfTaskClassification(kind: shortcutKind, continuesRecentSession: false)
+        if let decidedClassification = classificationDecidedByAShortcutAlone(requestText: requestText, recentSessionTitle: recentSessionTitle) {
+            return decidedClassification
         }
+        let shortcutKind = shortcutKind(for: requestText)
         let answer = await modelAnswer(
             requestText: requestText,
             recentSessionTitle: recentSessionTitle,

@@ -340,6 +340,18 @@ struct ElfTaskReportingTests {
         ) == nil)
     }
 
+    @Test func aShortcutDecidesWithoutAModelOnlyWhenNoSessionCouldBeContinued() {
+        // Long work with no recent session from this chat: decided here, so no classifier model is even made.
+        #expect(ElfTaskClassifier.classificationDecidedByAShortcutAlone(requestText: "research hotels in Porto", recentSessionTitle: nil)
+            == ElfTaskClassification(kind: .long, continuesRecentSession: false))
+        #expect(ElfTaskClassifier.classificationDecidedByAShortcutAlone(requestText: "remind me tomorrow to call Sam", recentSessionTitle: "find flights")
+            == ElfTaskClassification(kind: .quick, continuesRecentSession: false))
+        // Long work after a recent session asks the model whether it continues it.
+        #expect(ElfTaskClassifier.classificationDecidedByAShortcutAlone(requestText: "research hotels in Porto", recentSessionTitle: "find flights") == nil)
+        // No shortcut: the model decides.
+        #expect(ElfTaskClassifier.classificationDecidedByAShortcutAlone(requestText: "blue elephants", recentSessionTitle: nil) == nil)
+    }
+
     @Test func aSideElfsFollowUpNeverContinuesAScheduledRunOrWorkTheMainElfHandedOver() {
         let now = Date(timeIntervalSince1970: 10 * 86_400)
         let chatIdentifier = UUID()
