@@ -660,6 +660,40 @@ nonisolated struct ElfHome: Equatable, Sendable {
         return ElfHomeReplyCardFile(fileURL: resolvedFileURL, opensWithDefaultApp: opensWithDefaultApp)
     }
 
+    // MARK: Pages an Elf made
+
+    /// The file kinds that open as a page inside elfhub (ElfPageSandboxView).
+    static let pageFileExtensions: Set<String> = ["html", "htm"]
+
+    /// An .html page in this home that may open inside elfhub, by the Elf
+    /// file tools' own read rules (no absolute path, no "..", no link
+    /// leading out, none of the app's own files), there on the disk now, and
+    /// what the page may load: the files in its own folder, or only itself
+    /// when it sits at the top of the home (so it can never read soul.md or
+    /// user.md). Which of those files it may read is judged request by
+    /// request (`ElfPageFileServer`: no links, no hard links, no hidden
+    /// names). Asked again at every click, like a files card's file.
+    func elfPage(forPath pagePath: String) -> ElfPageLocation? {
+        let trimmedPath = pagePath.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedPath.isEmpty,
+              let resolvedPageURL = try? resolvedURLForElfTool(trimmedPath, access: .read) else { return nil }
+        let resolvedPagePath = Self.resolvedPath(of: resolvedPageURL)
+        // Judged by the file the path really lands on: a link named
+        // "page.html" that points at a text file is no page.
+        guard Self.pageFileExtensions.contains(URL(fileURLWithPath: resolvedPagePath).pathExtension.lowercased()) else { return nil }
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: resolvedPagePath, isDirectory: &isDirectory), !isDirectory.boolValue else { return nil }
+
+        let resolvedHomePath = Self.resolvedPath(of: directory)
+        let pageFileURL = URL(fileURLWithPath: resolvedPagePath)
+        let pageFolderPath = pageFileURL.deletingLastPathComponent().standardizedFileURL.path
+        return ElfPageLocation(
+            pageFileURL: pageFileURL,
+            homeRelativePath: String(resolvedPagePath.dropFirst(resolvedHomePath.count + 1)),
+            servesWholeFolder: pageFolderPath != resolvedHomePath
+        )
+    }
+
     /// Kinds that run something or open somewhere else when opened (a
     /// .command runs in Terminal, a .webloc opens a page, an .svg or .html
     /// can run script in a browser), named so that a type the system files

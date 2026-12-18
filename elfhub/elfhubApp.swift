@@ -90,6 +90,9 @@ final class CompanionAppDelegate: NSObject, NSApplicationDelegate {
         print("🎯 elfhub: Version \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "unknown")")
 
         UserDefaults.standard.register(defaults: ["NSInitialToolTipDelay": 0])
+        if !CompanionManager.isRunningUnitTests {
+            ElfPageSandbox.sweepLeftoversFromEarlierRuns()
+        }
 
         menuBarPanelManager = MenuBarPanelManager(companionManager: companionManager)
         companionManager.start()

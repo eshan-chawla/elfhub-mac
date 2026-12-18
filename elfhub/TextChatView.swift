@@ -629,6 +629,36 @@ final class TextChatViewModel: ObservableObject {
         }
     }
 
+    /// Whether the row under a reply offers "Open page": the path its note
+    /// names (`SavedElfFileChange.notedPath`) is a page `ElfHome` would open
+    /// now. A cheap look, without the change log, since every row asks it;
+    /// the click judges the change itself (`elfPage(savedBy:)`).
+    func savedFileMayBeElfPage(_ savedFileChange: SavedElfFileChange) -> Bool {
+        guard !savedFileChange.isUndone,
+              let notedPath = savedFileChange.notedPath,
+              !notedPath.hasPrefix("/"),
+              ElfHome.pageFileExtensions.contains(URL(fileURLWithPath: notedPath).pathExtension.lowercased()),
+              let changedElf = companionManager.elfManager.elf(withIdentifier: savedFileChange.elfIdentifier) else { return false }
+        return changedElf.home.elfPage(forPath: notedPath) != nil
+    }
+
+    /// The page a file change under a reply saved, when it is an .html page
+    /// in that Elf's folder that may open inside elfhub (ElfPageWindow),
+    /// judged by `ElfHome` now. Only a change whose note names a page reads
+    /// the change log; asked at the click.
+    func elfPage(savedBy savedFileChange: SavedElfFileChange) -> (page: ElfPageLocation, elfHome: ElfHome)? {
+        let notedPathExtension = URL(fileURLWithPath: savedFileChange.note).pathExtension.lowercased()
+        guard !savedFileChange.isUndone,
+              ElfHome.pageFileExtensions.contains(notedPathExtension),
+              let changedElf = companionManager.elfManager.elf(withIdentifier: savedFileChange.elfIdentifier),
+              let changeEntry = ElfChangeLog(home: changedElf.home).entries().first(where: { $0.id == savedFileChange.changeEntryIdentifier }),
+              changeEntry.newContentSHA256 != nil else { return nil }
+        let savedPath = changeEntry.renamedToPath ?? changeEntry.path
+        // A file in a folder the user granted is logged by its full path: not the Elf's page.
+        guard !savedPath.hasPrefix("/"), let savedPage = changedElf.home.elfPage(forPath: savedPath) else { return nil }
+        return (savedPage, changedElf.home)
+    }
+
     /// Undoes a file change shown under a reply, through that elf's change
     /// log. Throws `ElfChangeLogError.fileChangedSinceThisChange` when the
     /// file changed since, so the user can choose to undo anyway (`force`).
@@ -2207,6 +2237,9 @@ private struct ChatFileChangeRow: View {
     @State private var isConfirmingForcedUndo = false
     @State private var undoErrorMessage: String?
     @State private var isUndoHovered = false
+    /// Whether the saved file is a page that opens inside elfhub.
+    @State private var savedFileIsElfPage = false
+    @State private var isOpenPageHovered = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -2230,7 +2263,19 @@ private struct ChatFileChangeRow: View {
                         .onHover { isUndoHovered = $0 }
                         .pointerCursor()
                         .help("Put the file back the way it was")
+                    if savedFileIsElfPage {
+                        Button("Open page") { openSavedPage() }
+                            .buttonStyle(.plain)
+                            .font(DS.Typography.interface(size: 11, weight: .medium))
+                            .foregroundColor(isOpenPageHovered ? DS.Colors.textPrimary : DS.Colors.accentText)
+                            .onHover { isOpenPageHovered = $0 }
+                            .pointerCursor()
+                            .help("Opens inside elfhub, with no network")
+                    }
                 }
+            }
+            .task(id: savedFileChange.isUndone) {
+                savedFileIsElfPage = viewModel.savedFileMayBeElfPage(savedFileChange)
             }
             if let undoErrorMessage {
                 Text(undoErrorMessage)
@@ -2243,6 +2288,15 @@ private struct ChatFileChangeRow: View {
         } message: {
             Text("Undoing puts back the earlier version. The newer one is kept in the Elf's changes, so you can undo this too.")
         }
+    }
+
+    /// Checked again at the click, so a page moved or swapped since is judged as it is now.
+    private func openSavedPage() {
+        guard let savedPage = viewModel.elfPage(savedBy: savedFileChange) else {
+            savedFileIsElfPage = false
+            return
+        }
+        ElfPageWindowPresenter.open(savedPage.page, elfHome: savedPage.elfHome)
     }
 
     private func undo(force: Bool) {
