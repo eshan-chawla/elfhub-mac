@@ -63,6 +63,22 @@ private final class RecordingLessonReplayAudioOutput: LessonReplayAudioOutput {
     func finishClip() { onClipFinished?() }
 }
 
+/// Hands out a lesson's files from memory and notes every name asked for.
+@MainActor
+private final class RecordingLessonFileReader: LessonFileReading {
+    let fileDataByName: [String: Data]
+    private(set) var requestedFileNames: [String] = []
+
+    init(fileDataByName: [String: Data]) {
+        self.fileDataByName = fileDataByName
+    }
+
+    func lessonFileData(named fileName: String) -> Data? {
+        requestedFileNames.append(fileName)
+        return fileDataByName[fileName]
+    }
+}
+
 @MainActor
 struct SavedLessonTests {
 
@@ -582,9 +598,12 @@ struct SavedLessonTests {
         audioOutput: LessonReplayAudioOutput,
         replayCoordinator: SavedLessonReplayCoordinator = SavedLessonReplayCoordinator()
     ) -> SavedLessonReplayPlayer {
-        SavedLessonReplayPlayer(
-            lesson: lesson,
-            sentenceAudioData: { sentence in sentence.audioFileName.map { Data($0.utf8) } },
+        // Each file's bytes are its own name.
+        let lessonFileReader = RecordingLessonFileReader(fileDataByName: Dictionary(
+            uniqueKeysWithValues: ([lesson.screenshotFileName] + lesson.sentences.compactMap(\.audioFileName)).map { ($0, Data($0.utf8)) }
+        ))
+        return SavedLessonReplayPlayer(
+            lessonFiles: SavedLessonFiles.load(lesson: lesson, from: lessonFileReader),
             audioOutput: audioOutput,
             replayCoordinator: replayCoordinator,
             ticksAutomatically: false
@@ -815,8 +834,44 @@ struct SavedLessonTests {
         #expect(replayCoordinator.activeReplayPlayer == nil)
     }
 
-    /// Replay is built only from what was stored: no model, voice or network
-    /// is reachable from its code at all.
+    /// Replay is built only from what was stored: the lesson's files are
+    /// read once, by their own names, and the sound played is only their bytes.
+    @Test func aWholeReplayReadsOnlyTheLessonsOwnFilesAndPlaysOnlyTheirBytes() {
+        let lesson = makeReplayLesson(withAudio: true)
+        let firstClipData = Data([0x01, 0x02, 0x03])
+        let secondClipData = Data([0x04, 0x05, 0x06])
+        let lessonFileReader = RecordingLessonFileReader(fileDataByName: [
+            "screenshot.jpg": maskedScreenshotJPEGData,
+            "sentence-1.m4a": firstClipData,
+            "sentence-2.m4a": secondClipData,
+            "someone-elses-file.m4a": Data([0x09]),
+        ])
+        let lessonFiles = SavedLessonFiles.load(lesson: lesson, from: lessonFileReader)
+        #expect(lessonFiles.screenshotJPEGData == maskedScreenshotJPEGData)
+        #expect(lessonFileReader.requestedFileNames.sorted() == ["screenshot.jpg", "sentence-1.m4a", "sentence-2.m4a"],
+                "each of the lesson's own files, once, and nothing else")
+
+        let audioOutput = RecordingLessonReplayAudioOutput()
+        let replayPlayer = SavedLessonReplayPlayer(
+            lessonFiles: lessonFiles,
+            audioOutput: audioOutput,
+            replayCoordinator: SavedLessonReplayCoordinator(),
+            ticksAutomatically: false
+        )
+        replayPlayer.play()
+        replayPlayer.advance(bySeconds: 2)
+        audioOutput.finishClip()
+        replayPlayer.advance(bySeconds: 4)
+        audioOutput.finishClip()
+        #expect(replayPlayer.playbackState == .finished)
+
+        #expect(lessonFileReader.requestedFileNames.count == 3, "playing reads nothing more")
+        #expect(audioOutput.startedClips == [firstClipData, secondClipData], "only the kept bytes are played")
+        #expect(audioOutput.preparedClips.allSatisfy { [firstClipData, secondClipData].contains($0) })
+    }
+
+    /// A second check beside the types: the replay's code names no model,
+    /// voice or network at all.
     @Test func replayCodeReachesNoModelVoiceOrNetwork() throws {
         let repositoryRootURL = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         let forbiddenNames = [

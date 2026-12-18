@@ -62,7 +62,6 @@ struct KeepLessonRow: View {
 /// A kept lesson inside its reply.
 struct SavedLessonReplayCard: View {
     let keptLesson: SavedLesson
-    let lessonFileData: (String) -> Data?
     let onRemove: () -> Void
 
     @StateObject private var replayPlayer: SavedLessonReplayPlayer
@@ -70,15 +69,14 @@ struct SavedLessonReplayCard: View {
     @State private var isConfirmingRemoval = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(keptLesson: SavedLesson, lessonFileData: @escaping (String) -> Data?, onRemove: @escaping () -> Void) {
+    /// The lesson's files are read once, when the card first appears (a
+    /// state object's value is made only once), and everything the card
+    /// shows and plays comes from them.
+    init(keptLesson: SavedLesson, lessonFileReader: LessonFileReading, onRemove: @escaping () -> Void) {
         self.keptLesson = keptLesson
-        self.lessonFileData = lessonFileData
         self.onRemove = onRemove
         _replayPlayer = StateObject(wrappedValue: SavedLessonReplayPlayer(
-            lesson: keptLesson,
-            sentenceAudioData: { savedLessonSentence in
-                savedLessonSentence.audioFileName.flatMap(lessonFileData)
-            }
+            lessonFiles: SavedLessonFiles.load(lesson: keptLesson, from: lessonFileReader)
         ))
     }
 
@@ -108,7 +106,7 @@ struct SavedLessonReplayCard: View {
                 .stroke(DS.Colors.borderSubtle, lineWidth: 1)
         )
         .task(id: keptLesson.id) {
-            guard let screenshotJPEGData = lessonFileData(keptLesson.screenshotFileName) else { return }
+            guard let screenshotJPEGData = replayPlayer.lessonFiles.screenshotJPEGData else { return }
             screenshotImage = NSImage(data: screenshotJPEGData)
         }
         .onDisappear {

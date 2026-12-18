@@ -1260,7 +1260,7 @@ struct TextChatView: View {
         if let keptLesson = message.keptLesson {
             SavedLessonReplayCard(
                 keptLesson: keptLesson,
-                lessonFileData: { fileName in viewModel.lessonFileData(named: fileName, of: keptLesson) },
+                lessonFileReader: viewModel.lessonFileReader(for: keptLesson),
                 onRemove: { viewModel.removeLesson(forReplyWithIdentifier: message.id) }
             )
             .id(keptLesson.id)

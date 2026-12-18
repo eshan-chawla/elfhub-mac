@@ -121,6 +121,15 @@ extension TextChatViewModel {
         )
     }
 
+    /// What the chat on screen's replay card reads its lesson's files with.
+    func lessonFileReader(for keptLesson: SavedLesson) -> LessonFileReading {
+        ChatLessonFileReader(
+            chatConversationStore: chatConversationStore,
+            lessonIdentifier: keptLesson.id,
+            conversationIdentifier: activeConversation.id
+        )
+    }
+
     // MARK: Holding material
 
     /// After a reply that drew: holds what it could be kept with. Only the
@@ -168,5 +177,21 @@ extension TextChatViewModel {
     private func forgetLessonMaterial(ofReplyWithIdentifier replyIdentifier: UUID) {
         lessonMaterialByReplyIdentifier[replyIdentifier] = nil
         replyIdentifiersHoldingLessonMaterial.removeAll { $0 == replyIdentifier }
+    }
+}
+
+/// A kept lesson's files in its chat's lesson folder (or in memory while
+/// "Save chats" is off), through the chat store.
+struct ChatLessonFileReader: LessonFileReading {
+    let chatConversationStore: ChatConversationStore
+    let lessonIdentifier: UUID
+    let conversationIdentifier: UUID
+
+    func lessonFileData(named fileName: String) -> Data? {
+        chatConversationStore.lessonFileData(
+            named: fileName,
+            lessonIdentifier: lessonIdentifier,
+            conversationIdentifier: conversationIdentifier
+        )
     }
 }

@@ -18,6 +18,40 @@ import AVFoundation
 import Combine
 import Foundation
 
+// MARK: - The lesson's own files
+
+/// Reads one of a kept lesson's own files on this Mac (its chat's lesson
+/// folder, or memory while "Save chats" is off) — the only way replay gets
+/// anything.
+protocol LessonFileReading {
+    func lessonFileData(named fileName: String) -> Data?
+}
+
+/// A kept lesson and its files, read once before it's shown: everything the
+/// replay card draws and plays comes from this value, so replay can't reach
+/// anything else.
+struct SavedLessonFiles {
+    let lesson: SavedLesson
+    /// The masked screenshot; nil when its file is gone.
+    let screenshotJPEGData: Data?
+    /// Each sentence's kept audio, by its file name.
+    let audioDataByFileName: [String: Data]
+
+    /// Asks the reader for the lesson's own files only — its screenshot and
+    /// each sentence's audio, once each.
+    static func load(lesson: SavedLesson, from lessonFileReader: LessonFileReading) -> SavedLessonFiles {
+        var audioDataByFileName: [String: Data] = [:]
+        for audioFileName in lesson.sentences.compactMap(\.audioFileName) where audioDataByFileName[audioFileName] == nil {
+            audioDataByFileName[audioFileName] = lessonFileReader.lessonFileData(named: audioFileName)
+        }
+        return SavedLessonFiles(
+            lesson: lesson,
+            screenshotJPEGData: lessonFileReader.lessonFileData(named: lesson.screenshotFileName),
+            audioDataByFileName: audioDataByFileName
+        )
+    }
+}
+
 // MARK: - Timeline
 
 enum SavedLessonReplayTimeline {
@@ -194,7 +228,8 @@ final class SavedLessonReplayPlayer: ObservableObject {
         case finished
     }
 
-    let lesson: SavedLesson
+    let lessonFiles: SavedLessonFiles
+    var lesson: SavedLesson { lessonFiles.lesson }
     @Published private(set) var playbackState: PlaybackState = .notStarted
     @Published private(set) var currentSentenceIndex = 0
     @Published private(set) var secondsIntoSentence: Double = 0
@@ -204,7 +239,6 @@ final class SavedLessonReplayPlayer: ObservableObject {
     /// pen never draws backwards).
     @Published private(set) var replayRunIdentifier = UUID()
 
-    private let sentenceAudioData: (SavedLessonSentence) -> Data?
     private let audioOutput: LessonReplayAudioOutput
     private let replayCoordinator: SavedLessonReplayCoordinator
     /// Off in tests, which move the clock themselves with `advance`.
@@ -223,14 +257,12 @@ final class SavedLessonReplayPlayer: ObservableObject {
     static let maximumSecondsToWaitForAClip: Double = 5
 
     init(
-        lesson: SavedLesson,
-        sentenceAudioData: @escaping (SavedLessonSentence) -> Data?,
+        lessonFiles: SavedLessonFiles,
         audioOutput: LessonReplayAudioOutput = AudioPlayerLessonReplayAudioOutput(),
         replayCoordinator: SavedLessonReplayCoordinator = .shared,
         ticksAutomatically: Bool = true
     ) {
-        self.lesson = lesson
-        self.sentenceAudioData = sentenceAudioData
+        self.lessonFiles = lessonFiles
         self.audioOutput = audioOutput
         self.replayCoordinator = replayCoordinator
         self.ticksAutomatically = ticksAutomatically
@@ -364,7 +396,8 @@ final class SavedLessonReplayPlayer: ObservableObject {
     private func audioClip(ofSentenceAt sentenceIndex: Int) -> LessonAudioClip? {
         guard lesson.sentences.indices.contains(sentenceIndex) else { return nil }
         let sentence = lesson.sentences[sentenceIndex]
-        guard let audioFileName = sentence.audioFileName, let audioData = sentenceAudioData(sentence) else { return nil }
+        guard let audioFileName = sentence.audioFileName,
+              let audioData = lessonFiles.audioDataByFileName[audioFileName] else { return nil }
         let audioFileExtension = (audioFileName as NSString).pathExtension
         return LessonAudioClip(
             audioData: audioData,
