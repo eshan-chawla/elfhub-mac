@@ -138,6 +138,8 @@ nonisolated enum BrowserLaneFieldRefusal: String, Equatable, Sendable {
     case hidden
     case disabled
     case readOnly = "read-only"
+    /// Something else is on top of the field at its centre (a person couldn't type into it there).
+    case covered
     case notATextField = "not a text field"
     case longerThanTheFieldTakes = "longer than the field takes"
     case tooLong = "too long"
@@ -186,6 +188,7 @@ nonisolated enum BrowserLaneError: Error, Equatable {
                 return "That's \(article) \(refusal.rawValue) field: the user fills it in themselves."
             case .hidden, .disabled, .readOnly:
                 return "That field is \(refusal.rawValue), so it can't be filled."
+            case .covered: return "Something else covers that field, so it can't be filled."
             case .notATextField: return "That element isn't a text field."
             case .longerThanTheFieldTakes: return "The text is longer than that field takes."
             case .tooLong: return "The text is longer than elfhub fills in one step (\(BrowserLaneRules.fillMaximumCharacters) characters)."
@@ -335,6 +338,21 @@ nonisolated enum BrowserLaneRules {
             inputType: fieldType,
             describingTexts: [name]
         ))
+    }
+}
+
+/// Hosts as the lane compares them: lowercased, an IPv6 address without its
+/// brackets (a page's location.hostname keeps them; URL's host may not), the
+/// same as page_map.js's comparableHost.
+nonisolated enum BrowserLaneHosts {
+    static func comparableHost(_ host: String) -> String {
+        let lowercasedHost = host.lowercased()
+        guard lowercasedHost.hasPrefix("["), lowercasedHost.hasSuffix("]"), lowercasedHost.count >= 2 else { return lowercasedHost }
+        return String(lowercasedHost.dropFirst().dropLast())
+    }
+
+    static func areTheSame(_ firstHost: String, _ secondHost: String) -> Bool {
+        comparableHost(firstHost) == comparableHost(secondHost)
     }
 }
 
@@ -561,12 +579,12 @@ final class BrowserLaneClient {
         let activeTabHost = BrowserPageMapBuilder.pageHost(fromWebAreaAddress: pingAnswer["url"] as? String)
         if isPrivateHost(activeTabHost) { throw BrowserLaneError.privateWebsite }
         guard let activeTabHost else { throw BrowserLaneError.notAWebPage }
-        return activeTabHost
+        return BrowserLaneHosts.comparableHost(activeTabHost)
     }
 
     private func checkActiveTabIsStillOn(_ pageHost: String, connection: BrowserExtensionConnectionInfo) async throws {
         let activeTabHost = try await checkedActiveTabHost(of: connection)
-        guard activeTabHost == pageHost else { throw BrowserLaneError.tabMovedToAnotherSite }
+        guard BrowserLaneHosts.areTheSame(activeTabHost, pageHost) else { throw BrowserLaneError.tabMovedToAnotherSite }
     }
 
     /// The answer's own address: never a private website, and still the host asked about.
@@ -574,8 +592,8 @@ final class BrowserLaneClient {
         let returnedHost = BrowserPageMapBuilder.pageHost(fromWebAreaAddress: payload["url"] as? String)
         if isPrivateHost(returnedHost) { throw BrowserLaneError.privateWebsite }
         guard let returnedHost else { throw BrowserLaneError.unexpectedAnswer }
-        guard returnedHost == expectedHost else { throw BrowserLaneError.tabMovedToAnotherSite }
-        return returnedHost
+        guard BrowserLaneHosts.areTheSame(returnedHost, expectedHost) else { throw BrowserLaneError.tabMovedToAnotherSite }
+        return BrowserLaneHosts.comparableHost(returnedHost)
     }
 
     private func send(

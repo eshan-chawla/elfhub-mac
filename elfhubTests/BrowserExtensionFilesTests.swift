@@ -194,7 +194,7 @@ struct BrowserExtensionFilesTests {
         // whose answer is kept so the code's answer says how the load ended.
         #expect(serviceWorker.contains("js: [{ code: wrappedPageCode(request.code, inputs, pageCodeMilliseconds(request), request.expectedHost) }]"))
         #expect(serviceWorker.contains("wholePageLoad = await runInTab(chosenTab, loadWholePageInPage, [WHOLE_PAGE_LOAD_MILLISECONDS, request.expectedHost], requestExpiry);"))
-        #expect(BrowserExtensionFiles.files["page_map.js"]?.contains("if (expectedHost && location.hostname.toLowerCase() !== String(expectedHost).toLowerCase()) return { wrongHost: true };") == true)
+        #expect(BrowserExtensionFiles.files["page_map.js"]?.contains("if (expectedHost && comparableHost(location.hostname) !== comparableHost(expectedHost)) return { wrongHost: true };") == true)
     }
 
     @Test func aPageCommandWhoseRequestTimedOutIsNeverRun() throws {

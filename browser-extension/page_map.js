@@ -570,7 +570,7 @@
   // the page still grew during the last one), or neither (out of time, or a page longer than its most screens);
   // `stillGrowing`: the page grew during the last screen it scrolled.
   async function loadWholePage(maximumMilliseconds, expectedHost) {
-    if (expectedHost && location.hostname.toLowerCase() !== String(expectedHost).toLowerCase()) return { wrongHost: true };
+    if (expectedHost && comparableHost(location.hostname) !== comparableHost(expectedHost)) return { wrongHost: true };
     const deadline = Date.now() + Math.min(Math.max(Number(maximumMilliseconds) || 15000, 1000), 30000);
     let lastSignature = "";
     let quietSince = Date.now();
@@ -746,6 +746,7 @@
   const FILL_MAXIMUM_CHARACTERS = 20000;
   const FILLABLE_INPUT_TYPES = ["text", "search", "email", "url", "tel", "number"];
   const TYPED_TEXT_FIELD_TAGS = ["input", "textarea", "select"];
+  const NON_TEXT_CONTROL_TAGS = ["a", "button", "summary"];
   // Matched against a field's describing words (its name, id, autocomplete, label, placeholder, title), folded by
   // describingWords. elfhub's BrowserLaneSensitiveFieldClassifier has the same patterns, source for source, so it can
   // classify a field again (the tests check both agree); change both together.
@@ -785,12 +786,24 @@
   }
 
   // Whether this is a field filling can set: a text-like input, a text area, or an element the page edits as text.
+  // A link, a button or any other control inside an editor is editable too (isContentEditable is inherited), but it is
+  // no text field.
   function isTextField(element) {
     const tagName = element.tagName.toLowerCase();
     if (tagName === "input") return FILLABLE_INPUT_TYPES.includes(inputTypeOf(element));
     if (tagName === "textarea") return true;
-    if (TYPED_TEXT_FIELD_TAGS.includes(tagName)) return false;
+    if (TYPED_TEXT_FIELD_TAGS.includes(tagName) || NON_TEXT_CONTROL_TAGS.includes(tagName)) return false;
+    const explicitRole = (element.getAttribute("role") || "").split(/\s+/)[0].toLowerCase();
+    if (explicitRole && !TYPED_TEXT_ROLES.includes(explicitRole)) return false;
     return element.isContentEditable === true;
+  }
+
+  // Whether the element, or anything it sits in, is fully transparent: nothing typed there could be seen.
+  function isFullyTransparent(element) {
+    for (let ancestor = element; ancestor; ancestor = ancestor.parentElement || (ancestor.getRootNode().host || null)) {
+      if (Number.parseFloat(getComputedStyle(ancestor).opacity) === 0) return true;
+    }
+    return false;
   }
 
   function autocompleteTokens(element) {
@@ -902,7 +915,7 @@
     if (!isTextField(element) && !isPasswordInput) return "not a text field";
     const sensitiveKind = sensitiveFieldKind(element);
     if (sensitiveKind) return sensitiveKind;
-    if (!isVisible(element)) return "hidden";
+    if (!isVisible(element) || isFullyTransparent(element)) return "hidden";
     if (isDisabledField(element)) return "disabled";
     if (isReadOnlyField(element)) return "read-only";
     return null;
@@ -948,9 +961,14 @@
     return Array.from(randomBytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
   }
 
+  // A host as compared: lowercased, an IPv6 address without its brackets (location.hostname keeps them, elfhub may not).
+  function comparableHost(host) {
+    return String(host).toLowerCase().replace(/^\[(.*)\]$/, "$1");
+  }
+
   function isOnTheExpectedHost(expectedHost) {
     return typeof expectedHost === "string" && expectedHost !== ""
-      && location.hostname.toLowerCase() === expectedHost.toLowerCase();
+      && comparableHost(location.hostname) === comparableHost(expectedHost);
   }
 
   // A heading typed into an editor is the user's text, never one of the page's headings.
@@ -1062,7 +1080,10 @@
     const element = numberedElement(number, outlineToken);
     if (!element) return { gone: true };
     if (elementChangedSinceTheOutline(number, element, expectedRole, expectedName)) return { changed: true };
-    element.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+    // Scrolled only when it isn't wholly in view already, so a page isn't moved under the user for nothing.
+    if (!isWhollyInTheViewport(rectangleOf(element))) {
+      element.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+    }
     const rectangle = rectangleOf(element);
     const centreX = rectangle.x + rectangle.width / 2;
     const centreY = rectangle.y + rectangle.height / 2;
@@ -1080,6 +1101,23 @@
       url: location.href.slice(0, MAXIMUM_ADDRESS_LENGTH),
       documentToken: documentToken(),
     };
+  }
+
+  function isWhollyInTheViewport(rectangle) {
+    return rectangle.width > 0 && rectangle.height > 0 && rectangle.x >= 0 && rectangle.y >= 0
+      && rectangle.x + rectangle.width <= window.innerWidth && rectangle.y + rectangle.height <= window.innerHeight;
+  }
+
+  // Whether a person could type into the field where it is: it is on top at its centre, or its own label is (a floating
+  // label drawn over its field focuses the field when clicked).
+  function isOnTopForTyping(element, rectangle) {
+    if (isOnTopAtItsCentre(element, rectangle)) return true;
+    const ownRoot = element.getRootNode();
+    const hitTestRoot = ownRoot && typeof ownRoot.elementFromPoint === "function" ? ownRoot : document;
+    const elementAtCentre = hitTestRoot.elementFromPoint(rectangle.x + rectangle.width / 2, rectangle.y + rectangle.height / 2);
+    if (!elementAtCentre || !element.labels) return false;
+    const labelAtCentre = typeof elementAtCentre.closest === "function" ? elementAtCentre.closest("label") : null;
+    return Array.from(element.labels).some((label) => label === elementAtCentre || label === labelAtCentre);
   }
 
   // The page's frameworks listen for these, so a value set from here reaches them as if typed.
@@ -1105,6 +1143,11 @@
       && text.length > maximumLength) {
       return { refused: "longer than the field takes" };
     }
+    // Only a field a person could type into where it is: brought into view first when it isn't, then on top at its centre.
+    if (!isWhollyInTheViewport(rectangleOf(element))) {
+      element.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+    }
+    if (!isOnTopForTyping(element, rectangleOf(element))) return { refused: "covered" };
     element.focus();
     let holdsTheText = false;
     if (tagName === "input" || tagName === "textarea") {

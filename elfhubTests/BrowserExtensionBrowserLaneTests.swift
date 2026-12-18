@@ -411,6 +411,28 @@ struct BrowserExtensionBrowserLaneTests {
         }
     }
 
+    // MARK: Small guards
+
+    @Test func anIPv6PageIsTheSameHostWithOrWithoutBracketsAndACoveredFieldIsTyped() async throws {
+        let address = "http://[::1]:8080/form"
+        let channel = readyChannel()
+        channel.answersByType["ping"] = Self.ping(url: address)
+        var payload = Self.outlinePayload
+        payload["url"] = address
+        channel.answersByType["numberedOutline"] = .success(payload)
+        let outline = try await Self.client(channel).numberedOutline(on: FakeBrowserLaneChannel.connectionIdentifier)
+        #expect(outline.pageHost == "::1")
+        channel.answersByType["fill"] = .success(["filled": true, "holdsTheText": true, "role": "textbox", "name": "Email", "url": address])
+        _ = try await Self.client(channel).fill(elementNumber: 1, in: outline, text: "ada@example.com")
+        let fillRequest = try #require(channel.sentRequests.first { $0.type == "fill" })
+        #expect(fillRequest.fields["expectedHost"] as? String == "::1")
+        #expect(BrowserLaneHosts.areTheSame("[::1]", "::1") && BrowserLaneHosts.areTheSame("Shop.Example.com", "shop.example.com"))
+
+        let mapped = BrowserLaneRules.error(forExtensionWords: "refused: covered", browserName: "Google Chrome", extensionVersion: "1.13.0")
+        #expect(mapped == .fieldRefused(.covered))
+        #expect(BrowserLaneError.fieldRefused(.covered).explanation == "Something else covers that field, so it can't be filled.")
+    }
+
     // MARK: Locate and the screen
 
     @Test func locateGivesTheElementsPointOnScreen() async throws {

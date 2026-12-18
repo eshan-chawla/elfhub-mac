@@ -122,7 +122,7 @@ struct BrowserLaneJavaScriptTests {
           }) || null;
         };
         globalThis.getComputedStyle = (element) => ({
-          display: "block", visibility: "visible", overflowY: "visible",
+          display: "block", visibility: "visible", overflowY: "visible", opacity: element.opacity || "1",
           getPropertyValue: (propertyName) => (propertyName === "-webkit-text-security" ? element.textSecurity || "none" : ""),
         });
         Object.assign(window, { innerWidth: 1200, innerHeight: 700, screenX: 50, screenY: 30, outerWidth: 1200, outerHeight: 787, devicePixelRatio: 2 });
@@ -408,7 +408,8 @@ struct BrowserLaneJavaScriptTests {
         #expect(located["name"] as? String == "Pay now")
         #expect(located["isInViewport"] as? Bool == true)
         #expect(located["isCovered"] as? Bool == false)
-        #expect(try json(harness, "scrolledIntoView") as? [[String: String]] == [["label": "BUTTON", "block": "center"]])
+        // Already wholly in view: not scrolled.
+        #expect(try harness.readJSON("scrolledIntoView") == "[]")
         let window = try #require(located["window"] as? [String: Any])
         #expect(window["screenY"] as? Int == 30 && window["outerHeight"] as? Int == 787)
 
@@ -546,6 +547,62 @@ struct BrowserLaneJavaScriptTests {
             """#)
         let filledAnswer = try #require(try filled.get() as? [String: Any])
         #expect(Set(filledAnswer.keys) == ["filled", "holdsTheText", "role", "name", "url", "documentToken"])
+    }
+
+    // MARK: Small guards
+
+    @Test func aFillNeedsTheFieldOnTopAndVisibleAndNeverTakesALinkOrButtonInsideAnEditor() throws {
+        let harness = try harness(fieldsJavaScript: """
+            [
+              makeField("INPUT", { type: "text", "aria-label": "Name" }),
+              makeField("INPUT", { type: "text", "aria-label": "Faded" }, { opacity: "0" }),
+              makeField("INPUT", { type: "text", "aria-label": "Inside a faded box" }, { parentElement: makeField("DIV", {}, { opacity: "0" }) }),
+              makeField("A", { href: "https://shop.example.com/help" }, { isContentEditable: true, innerText: "Help" }),
+              makeField("BUTTON", {}, { isContentEditable: true, innerText: "Bold" }),
+              makeField("DIV", { role: "button", tabindex: "0", "aria-label": "Mention" }, { isContentEditable: true }),
+              makeField("DIV", { contenteditable: "true", "aria-label": "Reply" }, { isContentEditable: true }),
+            ]
+            """)
+        try harness.runScript("""
+            globalThis.WeakRef = class { constructor(target) { this.target = target; } deref() { return this.target; } };
+            globalThis.refusals = fakeFields.map((field) => elfhubFillRefusal(field) || 'fillable');
+            globalThis.outline = elfhubReadNumberedOutline('shop.example.com');
+            // Something else lies on top of the field at its centre.
+            globalThis.elementOnTop = makeField("DIV", { "aria-label": "Cookie banner" });
+            globalThis.coveredFill = elfhubFillNumberedElement(1, outline.outlineToken, 'Ada', 'shop.example.com');
+            // The field's own floating label on top doesn't cover it.
+            const floatingLabel = makeField("LABEL", {});
+            fakeFields[0].labels = [floatingLabel];
+            globalThis.elementOnTop = floatingLabel;
+            globalThis.labelledFill = elfhubFillNumberedElement(1, outline.outlineToken, 'Ada', 'shop.example.com');
+            """)
+        #expect(try json(harness, "refusals") as? [String] == [
+            "fillable", "hidden", "hidden", "not a text field", "not a text field", "not a text field", "fillable",
+        ])
+        #expect(try json(harness, "coveredFill") as? [String: String] == ["refused": "covered"])
+        #expect((try json(harness, "labelledFill") as? [String: Any])?["filled"] as? Bool == true)
+        #expect(try json(harness, "valueSetterCalls") as? [String] == ["Name"])
+    }
+
+    @Test func locateScrollsOnlyAnElementNotAlreadyInViewAndAnIPv6HostMatchesWithOrWithoutBrackets() throws {
+        let harness = try harness(fieldsJavaScript: """
+            [
+              makeField("BUTTON", {}, { innerText: "Near", textContent: "Near" }),
+              makeField("BUTTON", {}, { innerText: "Far", textContent: "Far", getBoundingClientRect: () => ({ x: 10, y: 2000, width: 100, height: 20 }) }),
+            ]
+            """)
+        try harness.runScript("""
+            globalThis.WeakRef = class { constructor(target) { this.target = target; } deref() { return this.target; } };
+            globalThis.outline = elfhubReadNumberedOutline('shop.example.com');
+            elfhubLocateNumberedElement(1, outline.outlineToken, 'shop.example.com');
+            elfhubLocateNumberedElement(2, outline.outlineToken, 'shop.example.com');
+            location.hostname = "[::1]";
+            globalThis.bareIPv6Outline = elfhubReadNumberedOutline('::1');
+            globalThis.bracketedIPv6Outline = elfhubReadNumberedOutline('[::1]');
+            """)
+        #expect(try json(harness, "scrolledIntoView") as? [[String: String]] == [["label": "BUTTON", "block": "center"]])
+        #expect((try json(harness, "bareIPv6Outline") as? [String: Any])?["wrongHost"] == nil)
+        #expect((try json(harness, "bracketedIPv6Outline") as? [String: Any])?["wrongHost"] == nil)
     }
 
     // MARK: Expiry
