@@ -247,9 +247,12 @@ enum ScreenMarkSummary {
     }
 
     /// The history's note of the marks a turn left up, with their ids.
+    /// Only named marks: a follow-up can refer to nothing else (the turn
+    /// names every mark it places).
     static func historyNote(placedAnnotations: [PlacedAnnotation]) -> String? {
-        guard !placedAnnotations.isEmpty else { return nil }
-        return "(marks you drew: " + placedAnnotations.map(describe).joined(separator: "; ") + ")"
+        let namedMarks = placedAnnotations.filter { $0.markIdentifier != nil }
+        guard !namedMarks.isEmpty else { return nil }
+        return "(marks you drew: " + namedMarks.map(describe).joined(separator: "; ") + ")"
     }
 }
 

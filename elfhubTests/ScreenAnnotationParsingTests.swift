@@ -22,7 +22,9 @@ struct ScreenAnnotationParsingTests {
         #expect(result.annotations == [ScreenAnnotation(
             shape: .highlight(firstCorner: CGPoint(x: 10, y: 20), oppositeCorner: CGPoint(x: 110, y: 60)),
             label: "with tax",
-            screenNumber: nil
+            screenNumber: nil,
+            // The words the tag follows: the pen draws it as they're spoken.
+            spokenCue: "these two differ"
         )])
     }
 

@@ -236,6 +236,12 @@ struct ScreenMarksTests {
         #expect(historyText.contains("total (highlight, \"with tax\")"))
     }
 
+    @Test func historyLeavesOutMarksWithNoName() {
+        var unnamedCircle = placedMark("x", shape: .circle(center: .zero, radius: 3))
+        unnamedCircle.markIdentifier = nil
+        #expect(ScreenMarkSummary.historyNote(placedAnnotations: [unnamedCircle]) == nil)
+    }
+
     // MARK: - Lifetime in the overlay
 
     private func makeOverlayModel() -> (CompanionEventBus, ScreenGuidanceOverlayModel, ManuallyFiredScheduler) {
