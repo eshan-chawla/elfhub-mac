@@ -441,6 +441,39 @@ private struct ContextRecordingTool: ElfTool {
         #expect(ElfhubShortcutActions.defaultMaximumSecondsToWaitForAnAnswer <= 20)
     }
 
+    @Test func atMostFiveShortcutTasksWaitOrRunAtOnce() async throws {
+        let fixture = try Fixture(modelResponseDelayInSeconds: 30)
+        defer { fixture.cleanUp() }
+        // A task the user's own chat started doesn't count.
+        _ = try fixture.elfTaskScheduler.enqueue(elfIdentifier: "juniper", instruction: "a chat's task")
+        for shortcutNumber in 1...5 {
+            let startedText = fixture.shortcutActions.startTask(elfIdentifier: "juniper", instruction: "task \(shortcutNumber)")
+            #expect(startedText.hasSuffix("started it. Its report will appear in its chat in elfhub."))
+        }
+        let refusedText = fixture.shortcutActions.startTask(elfIdentifier: nil, instruction: "one too many")
+        #expect(refusedText == ElfhubShortcutActions.tooManyShortcutTasksMessage)
+        #expect(await fixture.shortcutActions.askElf(elfIdentifier: "juniper", text: "and another") == ElfhubShortcutActions.tooManyShortcutTasksMessage)
+        #expect(fixture.elfTaskScheduler.tasks.filter(\.instructionCameFromAShortcut).count == 5)
+        #expect(fixture.recordedBubbles.count == 5)
+
+        // Once one ends, another may start.
+        let firstShortcutTask = try #require(fixture.elfTaskScheduler.tasks.first { $0.instructionCameFromAShortcut })
+        fixture.elfTaskScheduler.cancel(taskIdentifier: firstShortcutTask.id)
+        await waitUntil { fixture.elfTaskScheduler.task(withIdentifier: firstShortcutTask.id)?.status == .cancelled }
+        #expect(fixture.shortcutActions.startTask(elfIdentifier: nil, instruction: "now there's room") != ElfhubShortcutActions.tooManyShortcutTasksMessage)
+
+        for leftoverTask in fixture.elfTaskScheduler.tasks {
+            fixture.elfTaskScheduler.cancel(taskIdentifier: leftoverTask.id)
+        }
+        await fixture.elfTaskScheduler.waitUntilIdle()
+    }
+
+    private func waitUntil(_ condition: () -> Bool) async {
+        for _ in 0..<200 where !condition() {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
     @Test func theShortcutMarkIsSavedAndOlderTasksReadWithoutIt() throws {
         let shortcutTask = ElfTask(elfIdentifier: "juniper", instruction: "x", instructionCameFromAShortcut: true)
         let encodedTask = try JSONEncoder().encode(shortcutTask)

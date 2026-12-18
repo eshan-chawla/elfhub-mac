@@ -60,6 +60,12 @@ final class ElfhubShortcutActions {
     /// isn't named), and Siri may stop waiting sooner, so it answers in time.
     nonisolated static let defaultMaximumSecondsToWaitForAnAnswer: TimeInterval = 20
     nonisolated static let titlePrefix = "Shortcut: "
+    /// Shortcut-started tasks queued or running at once, across all Elfs: a
+    /// Shortcut in a loop or an automation can't pile up model calls. A task
+    /// waiting on the user's answer doesn't count (it calls no model).
+    nonisolated static let maximumShortcutTasksAtOnce = 5
+    nonisolated static let tooManyShortcutTasksMessage =
+        "Five Shortcut tasks are already waiting or running in elfhub. Run this again when one has finished."
 
     private let elfManager: ElfManager
     private let elfTaskScheduler: ElfTaskScheduler
@@ -205,6 +211,12 @@ final class ElfhubShortcutActions {
         guard !trimmedText.isEmpty else { return .refused("There's no text to send.") }
         guard trimmedText.count <= Self.maximumShortcutTextCharacters else {
             return .refused("That text is longer than 8,000 characters, so it wasn't sent. Shorten it and run the Shortcut again.")
+        }
+        let shortcutTasksWaitingOrRunning = elfTaskScheduler.tasks.filter { listedTask in
+            listedTask.instructionCameFromAShortcut && (listedTask.status == .queued || listedTask.status == .running)
+        }
+        guard shortcutTasksWaitingOrRunning.count < Self.maximumShortcutTasksAtOnce else {
+            return .refused(Self.tooManyShortcutTasksMessage)
         }
         let workingElf: Elf
         if let elfIdentifier {
