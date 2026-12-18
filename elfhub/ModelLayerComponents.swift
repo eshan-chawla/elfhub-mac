@@ -776,6 +776,7 @@ struct OnDeviceLanguageModelAssistantView: View {
                 }
                 .buttonStyle(.plain)
                 .help("Refresh")
+                .accessibilityLabel("Refresh")
                 .pointerCursor()
             }
         }
@@ -928,6 +929,7 @@ struct OnDeviceLanguageModelAssistantView: View {
                     }
                     .buttonStyle(.plain)
                     .help("Delete from this Mac")
+                    .accessibilityLabel("Delete from this Mac")
                     .pointerCursor()
                 } else {
                     Button("Download") { onDeviceModelAssistant.downloadLanguageModel(named: modelName) }
@@ -1369,7 +1371,7 @@ struct PushToTalkShortcutPicker: View {
                         .foregroundColor(SettingsRowMetrics.titleColor(usesSettingsListStyle: usesSettingsListStyle))
                     HStack(spacing: 4) {
                         ForEach(companionManager.pushToTalkShortcutOption.keyCapsuleLabels, id: \.self) { keyLabel in
-                            KeyCapsule(keyLabel: keyLabel)
+                            DSKeycap(keyLabel)
                         }
                         Text("hold, talk, release")
                             .font(usesSettingsListStyle
@@ -1424,7 +1426,7 @@ struct EscapeShortcutInfoRow: View {
                     .font(SettingsRowMetrics.titleFont(usesSettingsListStyle: usesSettingsListStyle))
                     .foregroundColor(SettingsRowMetrics.titleColor(usesSettingsListStyle: usesSettingsListStyle))
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    KeyCapsule(keyLabel: "esc")
+                    DSKeycap("esc")
                     Text("stops elfhub — listening, thinking, talking or acting — and clears the pointer and marks.")
                         .font(usesSettingsListStyle
                               ? SettingsRowMetrics.detailFont(usesSettingsListStyle: true)
@@ -1449,38 +1451,7 @@ struct InUseBadge: View {
     var text: String = "In use"
 
     var body: some View {
-        HStack(spacing: 4) {
-            Image(systemName: "checkmark.circle.fill")
-                .font(DS.Typography.interface(size: 10, weight: .semibold))
-            Text(text)
-                .font(DS.Typography.interface(size: 11, weight: .medium))
-        }
-        .foregroundColor(DSStatusTone.info.textColor)
-        .lineLimit(1)
-        .padding(.horizontal, 8)
-        .frame(height: 20)
-        .background(Capsule().fill(DSStatusTone.info.backgroundColor))
-        .fixedSize()
-    }
-}
-
-struct KeyCapsule: View {
-    let keyLabel: String
-
-    var body: some View {
-        // Keys are set in JetBrains Mono (the brand's face for keys and code).
-        Text(keyLabel)
-            .font(DS.Typography.mono(size: 10, weight: .semibold))
-            .foregroundColor(DS.Colors.textSecondary)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(
-                RoundedRectangle(cornerRadius: DS.CornerRadius.small, style: .continuous)
-                    .fill(DS.Colors.contrastTint.opacity(0.08))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: DS.CornerRadius.small, style: .continuous)
-                    .stroke(DS.Colors.borderSubtle, lineWidth: 0.5)
-            )
+        DSStatusBadge(text: text, tone: .info)
+            .fixedSize()
     }
 }

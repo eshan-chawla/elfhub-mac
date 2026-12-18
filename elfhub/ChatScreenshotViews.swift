@@ -206,6 +206,7 @@ struct CollapsibleScreenshotRow: View {
                 }
                 .buttonStyle(.plain)
                 .help("Open screenshot")
+                .accessibilityLabel("Open screenshot")
                 .onHover { isThumbnailHovered = $0 }
                 .pointerCursor()
                 .transition(.opacity)

@@ -352,6 +352,7 @@ private struct KitSettingsRow: View {
                 .tint(DS.Colors.textSecondary)
                 .fixedSize()
                 .help("More for \(kit.name)")
+                .accessibilityLabel("More for \(kit.name)")
                 .pointerCursor()
                 Toggle("", isOn: Binding(get: { kitEntry.isTurnedOn }, set: { onTurnedOnChanged($0) }))
                     .toggleStyle(.switch)

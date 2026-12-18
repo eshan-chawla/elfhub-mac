@@ -225,6 +225,7 @@ struct PrivateWebsiteListEditor: View {
                     .buttonStyle(.plain)
                     .pointerCursor()
                     .help("Let elfhub see this website")
+                    .accessibilityLabel("Let elfhub see this website")
                 }
                 .padding(.vertical, 2)
             }

@@ -90,7 +90,7 @@ struct GuidedTutorialPane: View {
             if tutorialStep == .pushToTalk {
                 HStack(spacing: 4) {
                     ForEach(companionManager.pushToTalkShortcutOption.keyCapsuleLabels, id: \.self) { keyLabel in
-                        KeyCapsule(keyLabel: keyLabel)
+                        DSKeycap(keyLabel)
                     }
                 }
             }

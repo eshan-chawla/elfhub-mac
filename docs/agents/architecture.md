@@ -1977,8 +1977,12 @@
   `DS.ShadowLevel` (`dsShadow`, night-tinted in light, black in dark; only what floats); `DS.OverlayShadowLevel` (`dsOverlayShadow`,
   `.mark` and `.panel`, black in both appearances: what's drawn on the person's screen); `DS.Motion` (one easing, 120/200/400 ms, plus
   `spinnerRotation`, `pointerPulse` and `audioLevel`; every animation goes through `DS.Motion.animation(_:reduceMotion:)`, so nothing
-  moves with Reduce Motion; nothing fades or slides in by itself); `DSButtonStyle` (primary / secondary / ghost / danger / inverted,
-  32 pt or 28 pt small, no movement on hover, a press shrinks it to 98% (`DS.Motion.pressScale`, not with Reduce Motion)), `DSIconButtonStyle`, `DSTooltipLabel` (night), `DSStatusBadge` (`DSStatusTone`), `dsCard()`;
+  moves with Reduce Motion; nothing fades or slides in by itself); `DSButtonStyle` (primary / secondary / ghost / danger / inverted /
+  invertedOutline, 32 pt or 28 pt small, no movement on hover, a press shrinks it to 98% over the fast timing (`DS.Motion.pressScale`, not
+  with Reduce Motion), keyboard focus draws its own 2 pt ring, white on `inverted` and `invertedOutline`), `DSIconButtonStyle` (a tooltip is
+  also its accessibility label), `DSTooltipLabel` (night, 13 pt, at most 240 pt wide), `DSStatusBadge` (`DSStatusTone`: a dot and a 13 pt
+  word; neutral has a 1 pt edge), `DSKeycap` (keys, JetBrains Mono, text as given), `DSFactList`, `DSTextField` / `dsFieldChrome()` (32 pt,
+  38 prominent), `dsCard()`;
   `DSButtonKind.destructiveSecondary` (secondary with a red label: the first click toward something destructive, which then confirms with
   `.danger`); `InUseBadge` (`ModelLayerComponents.swift`: the one "In use" marker on the Models page — on the provider row in use in each
   layer (`ModelProviderRow`, with a blue edge) and on the on-device model in use). The interface is quiet and neutral, in the spirit of

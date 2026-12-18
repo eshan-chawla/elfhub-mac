@@ -112,7 +112,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   the text-only note + the fallback list, left out in onboarding (`showsFallbackList`) + the ChatGPT sign-in finisher),
   `TextToSpeechLayerSection` (Apple voices, ElevenLabs, an OpenAI-compatible voice, a downloaded voice, Don't speak; Preview voice); the
   on-device model assistant view (Ollama downloads, opened from the Add a model sheet's Ollama row), Apple speech model status,
-  `PushToTalkShortcutPicker`, `EscapeShortcutInfoRow`, `KeyCapsule`.
+  `PushToTalkShortcutPicker`, `EscapeShortcutInfoRow`, `InUseBadge`.
 - **`LanguageModelProviderCatalog.swift`** (~275 lines) — Language-model provider presets (cloud APIs with key pages, on-this-Mac servers)
   that build `ProviderConfiguration`s, each with a one-line setup hint for Connect, a one-line search summary (xAI: "Grok models, with an
   xAI API key"; Groq: "Fast open models … (not Grok)") and search aliases; `customOpenAICompatibleConfiguration` (text-only with tools
@@ -1268,8 +1268,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`DesignSystem.swift`** (~1120 lines) — The brand as code: dynamic light/dark `DS.Colors` (palette roles, status, avatar fills,
   annotate, the usage chart's `chartSeries1`–`4` and `chartSeriesOther`),
   `DS.Typography` (SF Pro for the interface via `interface(size:weight:)`) + `BrandFonts` (bundled Fraunces / JetBrains Mono,
-  registered on first use), `DS.Spacing`, `DS.CornerRadius`, `DS.ShadowLevel`, `DS.Motion`, `DSButtonStyle` kinds, `DSIconButtonStyle`,
-  `DSTooltipLabel`, `DSStatusBadge`, `dsCard()`, `dsLabelStyle()`, cursor and tooltip bridges. All UI references these tokens.
+  registered on first use), `DS.Spacing`, `DS.CornerRadius`, `DS.ShadowLevel`, `DS.Motion`, `DSButtonStyle` kinds (with the white focus
+  ring on `inverted` and `invertedOutline`), `DSIconButtonStyle`, `DSTooltipLabel`, `DSStatusBadge`, `DSKeycap`, `DSFactList`,
+  `DSTextField` and `dsFieldChrome()`, `dsCard()`, `dsLabelStyle()`, cursor and tooltip bridges. All UI references these tokens.
 - **`ElfAvatar.swift`** (~370 lines) — `ElfAvatarAppearance` (pure: the main Elf always on Igloo Blue, six side-Elf fills, stable fill from
   the Elf's id, up to two initials), `ElfAvatarPicture` (any image → upright middle square, 512 px PNG, ≤50 MB source),
   `ElfAvatarPictureStore` (pictures read once and shared, so every avatar updates when one changes), `ElfAvatar` (the picture, else white

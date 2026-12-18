@@ -34,6 +34,7 @@ struct BrandSourceLintTests {
             ruleName: "Raw colour",
             patterns: [
                 #"Color\((hex|lightHex|red|\.sRGB)"#,
+                #"Color\(white:"#,
                 #"NSColor\((srgbRed|deviceRed|red):"#,
                 #"CGColor\(srgbRed:"#,
             ],
@@ -47,8 +48,12 @@ struct BrandSourceLintTests {
             ruleName: "Named colour",
             patterns: [
                 #"Color\.(white|black|gray|blue|orange|red|green|yellow)\b"#,
+                #"NSColor\.(white|black)\b"#,
                 // Ends at a word boundary rather than `\)`, so `.white.opacity(0.6)` is caught too.
                 #"\.foregroundColor\(\.(white|black|secondary|primary)\b"#,
+                #"\.(foregroundStyle|fill|stroke)\(\.(white|black)\b"#,
+                // A ternary's branch (`isOn ? .white : .black`) or a labelled argument (`color: .black`).
+                #"[?:]\s*\.(white|black)\b"#,
             ],
             allowedFileReasons: [
                 "ChatGPTPlanViews.swift": "ChatGPT's own sign-in button, drawn in OpenAI's colours",
@@ -76,7 +81,9 @@ struct BrandSourceLintTests {
         SourceLintRule(
             ruleName: "Raw radius",
             patterns: [
-                #"cornerRadius: [0-9]"#,
+                #"cornerRadius:\s*[0-9]"#,
+                // The modifier with a number in it; a zero radius is a square corner, not a size.
+                #"\.cornerRadius\((?!\s*0+(\.0+)?\s*[,)])\s*[0-9.]"#,
             ]
         ),
         SourceLintRule(
@@ -88,7 +95,8 @@ struct BrandSourceLintTests {
         SourceLintRule(
             ruleName: "Raw timing",
             patterns: [
-                #"\.(easeOut|easeIn|easeInOut|linear|spring)\("#,
+                // With or without arguments (`.easeOut`, `.spring(response: 0.3)`), except the progress bar's `.progressViewStyle(.linear)`.
+                #"(?<!progressViewStyle\()\.(easeOut|easeIn|easeInOut|linear|spring|snappy|smooth|bouncy|interactiveSpring|timingCurve)\b"#,
             ]
         ),
     ]
@@ -99,6 +107,23 @@ struct BrandSourceLintTests {
         return try FileManager.default.contentsOfDirectory(at: appSourceFolderURL, includingPropertiesForKeys: nil)
             .filter { $0.pathExtension == "swift" && $0.lastPathComponent != "DesignSystem.swift" }
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
+    }
+
+    /// Whether one line of source writes what the rule says only the design system may,
+    /// before any allow-list is looked at.
+    private static func lineBreaksTheRule(
+        _ lineText: String,
+        sourceLintRule: SourceLintRule,
+        regularExpressions: [NSRegularExpression]
+    ) -> Bool {
+        let lineRange = NSRange(lineText.startIndex..., in: lineText)
+        return regularExpressions.contains { regularExpression in
+            regularExpression.matches(in: lineText, range: lineRange).contains { match in
+                guard let allowedCapturedValues = sourceLintRule.allowedCapturedValues else { return true }
+                guard let capturedRange = Range(match.range(at: 1), in: lineText) else { return true }
+                return !allowedCapturedValues.contains(String(lineText[capturedRange]))
+            }
+        }
     }
 
     /// Every line, outside DesignSystem.swift and its allow-list, that writes
@@ -116,15 +141,7 @@ struct BrandSourceLintTests {
                     allowedLine.fileName == fileName && lineText.contains(allowedLine.lineContains)
                 }
                 if isAllowedLine { continue }
-                let lineRange = NSRange(lineText.startIndex..., in: lineText)
-                let lineBreaksTheRule = regularExpressions.contains { regularExpression in
-                    regularExpression.matches(in: lineText, range: lineRange).contains { match in
-                        guard let allowedCapturedValues = sourceLintRule.allowedCapturedValues else { return true }
-                        guard let capturedRange = Range(match.range(at: 1), in: lineText) else { return true }
-                        return !allowedCapturedValues.contains(String(lineText[capturedRange]))
-                    }
-                }
-                if lineBreaksTheRule {
+                if Self.lineBreaksTheRule(lineText, sourceLintRule: sourceLintRule, regularExpressions: regularExpressions) {
                     let trimmedLineText = lineText.trimmingCharacters(in: .whitespaces)
                     violationDescriptions.append("\(fileName):\(lineIndex + 1): \(trimmedLineText)")
                 }
@@ -143,6 +160,68 @@ struct BrandSourceLintTests {
             violationDescriptions.isEmpty,
             "\(ruleName) outside DesignSystem.swift (\(violationDescriptions.count)):\n\(violationDescriptions.joined(separator: "\n"))"
         )
+    }
+
+    /// Each form the lint exists to stop, written the way someone would write it, and the near
+    /// misses it must leave alone: the lint is only a guard if its patterns really match.
+    @Test func theRulesCatchEachFormTheyAreMeantToStop() throws {
+        let linesEachRuleMustFlag: [(ruleName: String, sourceLine: String)] = [
+            ("Raw radius", "RoundedRectangle(cornerRadius:8)"),
+            ("Raw radius", "RoundedRectangle(cornerRadius: 8, style: .continuous)"),
+            ("Raw radius", ".cornerRadius(8)"),
+            ("Raw radius", ".cornerRadius( 6.5 )"),
+            ("Raw timing", ".animation(.easeOut, value: isOn)"),
+            ("Raw timing", "withAnimation(.easeInOut(duration: 0.2)) {"),
+            ("Raw timing", ".animation(.easeIn, value: isOn)"),
+            ("Raw timing", ".animation(.linear, value: isOn)"),
+            ("Raw timing", "withAnimation(.spring()) {"),
+            ("Raw timing", "withAnimation(.snappy) {"),
+            ("Raw timing", "withAnimation(.smooth) {"),
+            ("Raw timing", "withAnimation(.bouncy) {"),
+            ("Raw timing", ".animation(.interactiveSpring(response: 0.3), value: isOn)"),
+            ("Raw timing", "withAnimation(.timingCurve(0.2, 0.8, 0.2, 1)) {"),
+            ("Raw colour", "Color(white: 0.5)"),
+            ("Raw colour", "NSColor(white: 0.5, alpha: 1)"),
+            ("Named colour", "NSColor.white"),
+            ("Named colour", "NSColor.black.setFill()"),
+            ("Named colour", ".foregroundStyle(.white)"),
+            ("Named colour", ".foregroundStyle(.black.opacity(0.5))"),
+            ("Named colour", ".fill(.white)"),
+            ("Named colour", ".stroke(.black, lineWidth: 1)"),
+            ("Named colour", ".foregroundColor(isOn ? .white : DS.Colors.textPrimary)"),
+            ("Named colour", ".foregroundColor(isOn ? DS.Colors.textPrimary : .black)"),
+            ("Named colour", "gradientStop(color: .black, location: 0)"),
+        ]
+        for (ruleName, sourceLine) in linesEachRuleMustFlag {
+            let sourceLintRule = try #require(Self.sourceLintRules.first { $0.ruleName == ruleName })
+            let regularExpressions = try sourceLintRule.patterns.map { try NSRegularExpression(pattern: $0) }
+            #expect(
+                Self.lineBreaksTheRule(sourceLine, sourceLintRule: sourceLintRule, regularExpressions: regularExpressions),
+                "\(ruleName) should flag: \(sourceLine)"
+            )
+        }
+
+        let linesNoRuleMayFlag = [
+            ".cornerRadius(0)",
+            ".cornerRadius(0.0)",
+            ".cornerRadius(DS.CornerRadius.control)",
+            "RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)",
+            ".progressViewStyle(.linear)",
+            "LinearGradient(colors: [DS.Colors.accent], startPoint: .top, endPoint: .bottom)",
+            ".foregroundStyle(DS.Colors.textPrimary)",
+            ".fill(DS.Colors.surface1)",
+            ".foregroundColor(isOn ? DS.Colors.textOnAccent : DS.Colors.textPrimary)",
+            "let title: String = isOn ? \"On\" : \"Off\"",
+        ]
+        for sourceLine in linesNoRuleMayFlag {
+            for sourceLintRule in Self.sourceLintRules {
+                let regularExpressions = try sourceLintRule.patterns.map { try NSRegularExpression(pattern: $0) }
+                #expect(
+                    !Self.lineBreaksTheRule(sourceLine, sourceLintRule: sourceLintRule, regularExpressions: regularExpressions),
+                    "\(sourceLintRule.ruleName) should leave alone: \(sourceLine)"
+                )
+            }
+        }
     }
 
     /// The user's ink is burned into the screenshot with a CGColor written in

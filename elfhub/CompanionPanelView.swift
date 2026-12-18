@@ -174,17 +174,8 @@ struct CompanionPanelView: View {
     private var finishSetupButton: some View {
         Button(action: { companionManager.showMainWindow() }) {
             Text(companionManager.hasCompletedOnboarding ? "Open elfhub" : "Finish setup")
-                .font(DS.Typography.interface(size: 14, weight: .semibold))
-                .foregroundColor(DS.Colors.textOnAccent)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 10)
-                .background(
-                    RoundedRectangle(cornerRadius: DS.CornerRadius.large, style: .continuous)
-                        .fill(DS.Colors.accent)
-                )
         }
-        .buttonStyle(.plain)
-        .pointerCursor()
+        .dsPrimaryButtonStyle(isFullWidth: true)
     }
 
     // MARK: - Footer

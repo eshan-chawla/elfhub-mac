@@ -477,6 +477,11 @@ private struct SystemVoiceChooserRow: View {
 
     @State private var isHovered = false
 
+    /// What the preview button does right now: its tooltip, and its name for VoiceOver.
+    private var previewButtonName: String {
+        isPreviewing ? "Stop" : "Hear this voice"
+    }
+
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
@@ -509,7 +514,8 @@ private struct SystemVoiceChooserRow: View {
                     .foregroundColor(isPreviewing ? DS.Colors.accentText : DS.Colors.textSecondary)
             }
             .buttonStyle(.plain)
-            .help(isPreviewing ? "Stop" : "Hear this voice")
+            .help(previewButtonName)
+            .accessibilityLabel(previewButtonName)
             .pointerCursor()
         }
         .padding(.horizontal, 10)

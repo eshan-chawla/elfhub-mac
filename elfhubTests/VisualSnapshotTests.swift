@@ -368,6 +368,154 @@ struct VisualSnapshotTests {
         }
     }
 
+    /// Every shared control in one picture: the button kinds, fields, badges on the page and on a
+    /// quiet panel, keycaps, a fact list and tooltips, on the page, on night and on blue. (Keyboard
+    /// focus can't be shown offscreen, so no focus ring appears.)
+    @Test(.enabled(if: VisualSnapshotTests.snapshotDirectory != nil))
+    func sharedControls() async throws {
+        struct SharedControlsGallery: View {
+            @State private var fieldText = "Quiet"
+            @State private var emptyText = ""
+            @State private var secretText = "sk-sample"
+
+            var body: some View {
+                VStack(alignment: .leading, spacing: 0) {
+                    VStack(alignment: .leading, spacing: 16) {
+                        HStack(spacing: 8) {
+                            Button("Primary") {}.dsPrimaryButtonStyle()
+                            Button("Secondary") {}.dsSecondaryButtonStyle()
+                            Button("Ghost") {}.dsGhostButtonStyle()
+                            Button("Danger") {}.dsDangerButtonStyle()
+                            Button("Delete all…") {}.dsDestructiveSecondaryButtonStyle()
+                            Button("Disabled") {}.dsPrimaryButtonStyle().disabled(true)
+                            Button("Small") {}.dsSecondaryButtonStyle(size: .small)
+                            Button(action: {}) { Image(systemName: "xmark") }.dsIconButtonStyle(tooltip: "Close")
+                        }
+                        HStack(alignment: .top, spacing: 16) {
+                            DSTextField(label: "Name", placeholder: "Juniper", text: $emptyText)
+                            DSTextField(label: "Prominent", placeholder: "Search chats", text: $fieldText, isProminent: true)
+                            DSTextField(label: "With an error", placeholder: "https://", text: $emptyText, errorMessage: "Use a full web address.")
+                            SecureField("Paste a key", text: $secretText).dsFieldChrome().frame(width: 180)
+                        }
+                        HStack(spacing: 8) {
+                            ForEach([("Waiting", DSStatusTone.neutral), ("Running", .info), ("Done", .success),
+                                     ("Needs you", .warning), ("Failed", .danger), ("Skill", .violet)], id: \.0) { word, tone in
+                                DSStatusBadge(text: word, tone: tone)
+                            }
+                        }
+                        HStack(spacing: 8) {
+                            Text("On a quiet panel").font(DS.Typography.body).foregroundColor(DS.Colors.textPrimary)
+                            DSStatusBadge(text: "Waiting", tone: .neutral)
+                            DSStatusBadge(text: "Running", tone: .info)
+                            Spacer()
+                        }
+                        .padding(12)
+                        .background(RoundedRectangle(cornerRadius: DS.CornerRadius.card, style: .continuous).fill(DS.Colors.surface2))
+                        HStack(spacing: 6) {
+                            DSKeycap("Control"); DSKeycap("Option"); DSKeycap("Esc"); DSKeycap("esc"); DSKeycap("⌘[")
+                        }
+                        DSFactList(facts: ["Runs on your Mac", "Your keys stay in the Keychain", "Nothing leaves unless you ask"])
+                        HStack(alignment: .top, spacing: 16) {
+                            DSTooltipLabel(text: "Close")
+                            DSTooltipLabel(text: "Stops the reply, clears the pointer and anything drawn, and returns the shortcut to listening")
+                        }
+                    }
+                    .padding(24)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(DS.Colors.background)
+
+                    VStack(alignment: .leading, spacing: 16) {
+                        HStack(spacing: 8) {
+                            Button("Inverted") {}.dsInvertedButtonStyle()
+                            Button("Inverted outline") {}.dsInvertedOutlineButtonStyle()
+                            DSKeycap("Esc", isOnNight: true)
+                            DSFactList(facts: ["On night"], textColor: DS.Colors.textOnNight)
+                        }
+                    }
+                    .padding(24)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(DS.Colors.night)
+
+                    VStack(alignment: .leading, spacing: 16) {
+                        HStack(spacing: 8) {
+                            Button("Inverted") {}.dsInvertedButtonStyle()
+                            Button("Inverted outline") {}.dsInvertedOutlineButtonStyle()
+                            Button("Disabled") {}.dsInvertedOutlineButtonStyle().disabled(true)
+                        }
+                    }
+                    .padding(24)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(DS.Colors.welcomeGroundTop)
+                }
+            }
+        }
+
+        for appearanceName in [NSAppearance.Name.aqua, .darkAqua] {
+            try await writeSnapshot(
+                of: SharedControlsGallery(),
+                named: "shared-controls",
+                size: NSSize(width: 1000, height: 640),
+                appearanceName: appearanceName
+            )
+        }
+    }
+
+    /// The Scheduled card with a reminder, a task and a paused task: each row carries a kind badge
+    /// (and "Paused"), so this is where badges sit beside a title and a switch. A throwaway roster
+    /// and a runner that never starts, so nothing real is touched and nothing fires.
+    @Test(.enabled(if: VisualSnapshotTests.snapshotDirectory != nil))
+    func scheduledRows() async throws {
+        let elfsDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("snapshot-elfs-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: elfsDirectory) }
+        let elfManager = ElfManager(elfsDirectory: elfsDirectory, deletedFolderDisposal: .removePermanently)
+        let juniper = try elfManager.createElf(identity: .init(name: "Juniper"))
+        let elfTaskScheduler = ElfTaskScheduler(elfManager: elfManager, languageModelProviderForWorker: { _ in nil })
+        let notificationPoster = SilentNotificationPoster()
+        let elfScheduleRunner = ElfScheduleRunner(
+            elfManager: elfManager,
+            elfTaskScheduler: elfTaskScheduler,
+            firing: LiveElfScheduleFiring(
+                elfManager: elfManager,
+                elfTaskScheduler: elfTaskScheduler,
+                notificationPoster: notificationPoster,
+                presentReminder: { _ in }
+            ),
+            notificationPoster: notificationPoster,
+            sleeper: { _ in },
+            workspaceNotificationCenter: NotificationCenter()
+        )
+        let timeZoneIdentifier = TimeZone.current.identifier
+        try elfScheduleRunner.add(ElfSchedule(
+            elfIdentifier: juniper.id, title: "Stretch break", instruction: "Stand up and stretch",
+            kind: .reminder(text: "Stand up and stretch"), timing: .weekdays(hour: 15, minute: 0), timeZoneIdentifier: timeZoneIdentifier
+        ))
+        try elfScheduleRunner.add(ElfSchedule(
+            elfIdentifier: juniper.id, title: "Morning summary", instruction: "Summarise my unread email",
+            kind: .task, timing: .daily(hour: 8, minute: 30), timeZoneIdentifier: timeZoneIdentifier
+        ))
+        try elfScheduleRunner.add(ElfSchedule(
+            elfIdentifier: juniper.id, title: "Weekly review", instruction: "Write up the week",
+            kind: .task, timing: .weekly(weekday: 6, hour: 16, minute: 0), timeZoneIdentifier: timeZoneIdentifier, isPaused: true
+        ))
+        for appearanceName in [NSAppearance.Name.aqua, .darkAqua] {
+            try await writeSnapshot(
+                of: ElfSchedulesSection(
+                    elfIdentifier: juniper.id,
+                    elfName: "Juniper",
+                    elfHome: juniper.home,
+                    elfScheduleRunner: elfScheduleRunner,
+                    elfTaskScheduler: elfTaskScheduler,
+                    onOpenGeneralSettings: {}
+                )
+                .padding(24)
+                .background(DS.Colors.background),
+                named: "scheduled-rows",
+                size: NSSize(width: 640, height: 600),
+                appearanceName: appearanceName
+            )
+        }
+    }
+
     /// The main Elf's page, a side Elf's Work view (with its files) and the
     /// settings sheet, with a side Elf and a few files set up in the test
     /// host's throwaway roster.

@@ -219,9 +219,7 @@ struct ScreenActionApprovalPopupView: View {
                 Button(action: onCancel) {
                     HStack(spacing: 6) {
                         Text("Cancel")
-                        Text("esc")
-                            .font(DS.Typography.interface(size: 10, weight: .semibold))
-                            .foregroundColor(DS.Colors.textTertiary)
+                        DSKeycap("esc")
                     }
                 }
                 .dsSecondaryButtonStyle(isFullWidth: true, size: .small)

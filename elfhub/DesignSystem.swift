@@ -134,6 +134,11 @@ enum DS {
         /// A hairline on night: dividers inside the status pill and tooltips.
         static let hairlineOnNight = Color.white.opacity(0.14)
 
+        /// The fill of a keycap that sits on night. It is a fill, not a border,
+        /// so it has its own name: `hairlineOnNight` is for lines, and the two
+        /// may part ways without moving the keys.
+        static let keycapFillOnNight = Color.white.opacity(0.14)
+
         // ── Welcome screen ───────────────────────────────────────────
         // The only place blue is a background: a gentle top-to-bottom
         // gradient behind the welcome screen.
@@ -720,13 +725,14 @@ private struct DSShadowModifier: ViewModifier {
 
 // MARK: - Button Styles
 //
-// Flat, rounded, quiet (brand chapter 07). One blue button per view. Buttons
-// don't move on hover — only their color changes; a press shrinks them to 98%
-// (not under Reduce Motion) — and they never take status colors: approve is
-// primary, deny is secondary, and solid red is only for confirming something
-// destructive. The first click toward something destructive (a "Delete all…"
-// that opens a confirmation) is a secondary button with a red label, set apart
-// from the neutral buttons beside it.
+// Flat, rounded, quiet (brand chapter 07). One blue button per view. A button
+// changes only its colour on hover; a press shrinks it to 98%, eased over the
+// brand's fast timing (not at all under Reduce Motion). A button with keyboard
+// focus draws the one focus ring around itself. Buttons never take status
+// colors: approve is primary, deny is secondary, and solid red is only for
+// confirming something destructive. The first click toward something
+// destructive (a "Delete all…" that opens a confirmation) is a secondary
+// button with a red label, set apart from the neutral buttons beside it.
 
 /// The kinds of button the brand defines.
 enum DSButtonKind {
@@ -743,6 +749,19 @@ enum DSButtonKind {
     case destructiveSecondary
     /// White fill, night label — only on a night or blue background.
     case inverted
+    /// No fill, white label, a 1 pt white outline — the quieter button beside
+    /// an inverted one, on a night or blue background.
+    case invertedOutline
+
+    /// The colour of the focus ring around a button of this kind: white on
+    /// the kinds that sit on blue or night, where a blue ring would vanish
+    /// into the ground, the brand's focus blue everywhere else.
+    var focusRingColor: Color {
+        switch self {
+        case .inverted, .invertedOutline: return DS.Colors.focusRingOnColor
+        case .primary, .secondary, .ghost, .danger, .destructiveSecondary: return DS.Colors.focusRing
+        }
+    }
 }
 
 /// The brand's button sizes: 32 pt tall by default, 28 pt small.
@@ -790,6 +809,10 @@ private struct DSButtonBody: View {
     let isFullWidth: Bool
 
     @Environment(\.isEnabled) private var isEnabled
+    /// Whether this button has keyboard focus. Inside a button style's body
+    /// view the environment reports the button's own focus (macOS 14 and
+    /// later), which is why the ring is drawn here.
+    @Environment(\.isFocused) private var isFocused
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isHovered = false
 
@@ -810,10 +833,21 @@ private struct DSButtonBody: View {
                 RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
                     .strokeBorder(borderColor, lineWidth: hasBorder ? 1 : 0)
             )
+            // The system's own focus ring is switched off; this is the brand's:
+            // 2 pt thick, 2 pt outside the button, its corners 2 pt rounder.
+            .focusEffectDisabled()
+            .overlay(
+                RoundedRectangle(cornerRadius: DS.CornerRadius.control + 2, style: .continuous)
+                    .strokeBorder(kind.focusRingColor, lineWidth: 2)
+                    .padding(-4)
+                    .opacity(isFocused ? 1 : 0)
+                    .allowsHitTesting(false)
+            )
             .contentShape(RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous))
             .scaleEffect(DS.Motion.pressScale(isPressed: configuration.isPressed, reduceMotion: reduceMotion))
             .opacity(isEnabled ? 1 : DS.Colors.disabledOpacity)
             .animation(DS.Motion.animation(DS.Motion.fast, reduceMotion: reduceMotion), value: isHighlighted)
+            .animation(DS.Motion.animation(DS.Motion.fast, reduceMotion: reduceMotion), value: configuration.isPressed)
             .onHover { hovering in isHovered = hovering }
             .pointerCursor(isEnabled: isEnabled)
     }
@@ -826,6 +860,8 @@ private struct DSButtonBody: View {
         case .ghost: return isHighlighted ? DS.Colors.surface2 : Color.clear
         case .danger: return isHighlighted ? DS.Colors.destructiveHover : DS.Colors.destructive
         case .inverted: return isHighlighted ? Color.white.opacity(0.9) : Color.white
+        // White at 8% behind the label while hovered or pressed, nothing at rest.
+        case .invertedOutline: return isHighlighted ? DS.Colors.textOnNight.opacity(0.08) : Color.clear
         }
     }
 
@@ -836,15 +872,21 @@ private struct DSButtonBody: View {
         case .destructiveSecondary: return DS.Colors.destructiveText
         case .ghost: return isHighlighted ? DS.Colors.textPrimary : DS.Colors.textSecondary
         case .inverted: return DS.Colors.night
+        case .invertedOutline: return DS.Colors.textOnNight
         }
     }
 
     private var hasBorder: Bool {
-        kind == .secondary || kind == .destructiveSecondary
+        kind == .secondary || kind == .destructiveSecondary || kind == .invertedOutline
     }
 
     private var borderColor: Color {
-        hasBorder ? DS.Colors.borderStrong : Color.clear
+        switch kind {
+        case .secondary, .destructiveSecondary: return DS.Colors.borderStrong
+        // The 1 pt outline: white at 40%.
+        case .invertedOutline: return DS.Colors.textOnNight.opacity(0.4)
+        case .primary, .ghost, .danger, .inverted: return Color.clear
+        }
     }
 }
 
@@ -903,6 +945,7 @@ private struct DSIconButtonBody: View {
             .scaleEffect(DS.Motion.pressScale(isPressed: configuration.isPressed, reduceMotion: reduceMotion))
             .opacity(isEnabled ? 1 : DS.Colors.disabledOpacity)
             .animation(DS.Motion.animation(DS.Motion.fast, reduceMotion: reduceMotion), value: isHighlighted)
+            .animation(DS.Motion.animation(DS.Motion.fast, reduceMotion: reduceMotion), value: configuration.isPressed)
             .pointerCursor(isEnabled: isEnabled)
             .onHover { hovering in
                 isHovered = hovering
@@ -959,21 +1002,50 @@ private struct DSIconButtonBody: View {
 }
 
 /// The brand tooltip: night background, white text, 6 pt corners, no arrow,
-/// small type. The same in light and dark.
+/// 13 pt type, at most 240 pt wide (longer words wrap). The same in light and
+/// dark.
 struct DSTooltipLabel: View {
+    /// The widest a tooltip grows before its words wrap.
+    static let maximumWidth: CGFloat = 240
+
     let text: String
 
     var body: some View {
-        Text(text)
-            .font(DS.Typography.interface(size: 12, weight: .medium))
-            .foregroundColor(.white)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(
-                RoundedRectangle(cornerRadius: DS.CornerRadius.small, style: .continuous)
-                    .fill(DS.Colors.night)
-            )
-            .dsShadow(.medium)
+        DSWidthLimitedLayout(maximumWidth: Self.maximumWidth) {
+            Text(text)
+                .font(DS.Typography.small)
+                .foregroundColor(DS.Colors.textOnNight)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+        }
+        .background(
+            RoundedRectangle(cornerRadius: DS.CornerRadius.small, style: .continuous)
+                .fill(DS.Colors.night)
+        )
+        .dsShadow(.medium)
+    }
+}
+
+/// Offers its one child no more than `maximumWidth`, even when the parent
+/// offers no width at all. A tooltip sits in an overlay and is fitted to its
+/// content (`fixedSize()`), which offers none, so a plain `frame(maxWidth:)`
+/// would let a long line run on instead of wrapping at the limit.
+private struct DSWidthLimitedLayout: Layout {
+    let maximumWidth: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let onlySubview = subviews.first else { return .zero }
+        return onlySubview.sizeThatFits(limitedProposal(from: proposal))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let onlySubview = subviews.first else { return }
+        onlySubview.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
+    }
+
+    private func limitedProposal(from proposal: ProposedViewSize) -> ProposedViewSize {
+        ProposedViewSize(width: min(proposal.width ?? maximumWidth, maximumWidth), height: proposal.height)
     }
 }
 
@@ -1011,11 +1083,26 @@ extension View {
         self.buttonStyle(DSButtonStyle(kind: .inverted, size: size))
     }
 
+    /// The quieter button beside an inverted one, on a night or blue
+    /// background: a white outline, no fill.
+    func dsInvertedOutlineButtonStyle(size: DSButtonSize = .regular) -> some View {
+        self.buttonStyle(DSButtonStyle(kind: .invertedOutline, size: size))
+    }
+
     /// The icon-only button. `tooltipAlignment` controls where the tooltip
     /// sits horizontally: `.leading` for left-edge buttons, `.trailing` for
     /// right-edge buttons, `.center` for the middle.
+    ///
+    /// A button with no words needs a name for VoiceOver, so when a tooltip is
+    /// given it is also the button's accessibility label.
+    @ViewBuilder
     func dsIconButtonStyle(size: CGFloat = 28, isDestructiveOnHover: Bool = false, tooltip: String? = nil, tooltipAlignment: Alignment = .center) -> some View {
-        self.buttonStyle(DSIconButtonStyle(size: size, isDestructiveOnHover: isDestructiveOnHover, tooltipText: tooltip, tooltipAlignment: tooltipAlignment))
+        let iconButton = self.buttonStyle(DSIconButtonStyle(size: size, isDestructiveOnHover: isDestructiveOnHover, tooltipText: tooltip, tooltipAlignment: tooltipAlignment))
+        if let tooltip, !tooltip.isEmpty {
+            iconButton.accessibilityLabel(tooltip)
+        } else {
+            iconButton
+        }
     }
 
     /// Attaches the shared pointing-hand cursor treatment used across interactive controls.
@@ -1031,33 +1118,108 @@ extension View {
 
 // MARK: - Text field
 
+/// What a field looks like in each state, kept apart from the views so the
+/// choices can be checked on their own.
+enum DSFieldChrome {
+    /// A field is 32 pt tall, or 38 when it is the one the view is about.
+    static func height(isProminent: Bool) -> CGFloat {
+        isProminent ? 38 : 32
+    }
+
+    /// 1 pt: red with an error, blue while focused, otherwise the strong border.
+    static func borderColor(isFocused: Bool, hasError: Bool) -> Color {
+        if hasError { return DS.Colors.destructiveText }
+        if isFocused { return DS.Colors.accentText }
+        return DS.Colors.borderStrong
+    }
+
+    /// The 3 pt ring around a focused field, at 25%: the colour of its border,
+    /// so an error stays red while it is being typed into. None when the field
+    /// is not focused.
+    static func focusRingColor(isFocused: Bool, hasError: Bool) -> Color? {
+        guard isFocused else { return nil }
+        let borderColor = borderColor(isFocused: isFocused, hasError: hasError)
+        return borderColor.opacity(0.25)
+    }
+}
+
+/// The brand field's look, for a `TextField` or `SecureField`: plain style,
+/// body type, 10 pt side padding, 32 pt tall (38 when prominent), surface
+/// fill, 1 pt strong border, 8 pt corners. Focused, the border turns blue and
+/// a 3 pt soft ring surrounds it; with an error the border is red.
+private struct DSFieldChromeModifier: ViewModifier {
+    let isProminent: Bool
+    let hasError: Bool
+
+    @FocusState private var isFocused: Bool
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .textFieldStyle(.plain)
+            .font(DS.Typography.body)
+            .foregroundColor(isEnabled ? DS.Colors.textPrimary : DS.Colors.textTertiary)
+            .focused($isFocused)
+            .padding(.horizontal, 10)
+            .frame(height: DSFieldChrome.height(isProminent: isProminent))
+            .background(
+                RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
+                    .fill(isEnabled ? DS.Colors.surface1 : DS.Colors.surface2)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
+                    .strokeBorder(DSFieldChrome.borderColor(isFocused: isFocused, hasError: hasError), lineWidth: 1)
+            )
+            // The ring sits just outside the border: 3 pt thick, its corners 3 pt rounder.
+            .overlay(
+                RoundedRectangle(cornerRadius: DS.CornerRadius.control + 3, style: .continuous)
+                    .strokeBorder(
+                        DSFieldChrome.focusRingColor(isFocused: isFocused, hasError: hasError) ?? Color.clear,
+                        lineWidth: 3
+                    )
+                    .padding(-3)
+                    .allowsHitTesting(false)
+            )
+            .overlay(IBeamCursorView())
+            .animation(DS.Motion.animation(DS.Motion.fast, reduceMotion: reduceMotion), value: isFocused)
+    }
+}
+
+extension View {
+    /// The brand field's chrome for a `TextField` or `SecureField`. Use it on
+    /// a field that needs more than `DSTextField` gives (no label above it, a
+    /// secure field, its own submit handling).
+    func dsFieldChrome(isProminent: Bool = false, hasError: Bool = false) -> some View {
+        modifier(DSFieldChromeModifier(isProminent: isProminent, hasError: hasError))
+    }
+}
+
 /// The brand field (chapter 07): a visible label above it in small muted
-/// text, surface fill, strong border, 8 pt corners, 34 pt tall, SF Pro 14.
-/// On focus the border turns Igloo Blue and the focus ring appears; an
-/// error turns the border red and says what to do underneath. The
-/// placeholder is an example, never the label.
+/// text, then the field with `dsFieldChrome`. An error turns the border red
+/// and says what to do underneath. The placeholder is an example, never the
+/// label.
 struct DSTextField: View {
     let label: String?
     let placeholder: String
     @Binding var text: String
     var errorMessage: String? = nil
+    var isProminent: Bool = false
     var onSubmit: () -> Void = {}
-
-    @FocusState private var isFocused: Bool
-    @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(
         label: String?,
         placeholder: String,
         text: Binding<String>,
         errorMessage: String? = nil,
+        isProminent: Bool = false,
         onSubmit: @escaping () -> Void = {}
     ) {
         self.label = label
         self.placeholder = placeholder
         self._text = text
         self.errorMessage = errorMessage
+        self.isProminent = isProminent
         self.onSubmit = onSubmit
     }
 
@@ -1069,30 +1231,8 @@ struct DSTextField: View {
                     .foregroundColor(DS.Colors.textSecondary)
             }
             TextField(placeholder, text: $text)
-                .textFieldStyle(.plain)
-                .font(DS.Typography.body)
-                .foregroundColor(isEnabled ? DS.Colors.textPrimary : DS.Colors.textTertiary)
-                .focused($isFocused)
                 .onSubmit(onSubmit)
-                .padding(.horizontal, 10)
-                .frame(height: 34)
-                .background(
-                    RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
-                        .fill(isEnabled ? DS.Colors.surface1 : DS.Colors.surface2)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
-                        .strokeBorder(borderColor, lineWidth: 1)
-                )
-                // The one focus ring: 2 pt, 2 pt outside the control.
-                .overlay(
-                    RoundedRectangle(cornerRadius: DS.CornerRadius.control + 2, style: .continuous)
-                        .strokeBorder(DS.Colors.focusRing, lineWidth: 2)
-                        .padding(-4)
-                        .opacity(isFocused ? 1 : 0)
-                )
-                .overlay(IBeamCursorView())
-                .animation(DS.Motion.animation(DS.Motion.fast, reduceMotion: reduceMotion), value: isFocused)
+                .dsFieldChrome(isProminent: isProminent, hasError: errorMessage != nil)
             if let errorMessage {
                 Text(errorMessage)
                     .font(DS.Typography.small)
@@ -1100,12 +1240,6 @@ struct DSTextField: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-    }
-
-    private var borderColor: Color {
-        if errorMessage != nil { return DS.Colors.destructiveText }
-        if isFocused { return DS.Colors.accentText }
-        return DS.Colors.borderStrong
     }
 }
 
@@ -1142,21 +1276,109 @@ enum DSStatusTone: Equatable {
         case .violet: return DS.Colors.violetSoft
         }
     }
+
+    /// A 1 pt edge around the badge, only where its fill would otherwise
+    /// vanish: the neutral tone's fill is the quiet panel's own, so on a row
+    /// of that panel it needs an edge to read as a pill.
+    var edgeColor: Color? {
+        switch self {
+        case .neutral: return DS.Colors.borderSubtle
+        case .info, .success, .warning, .danger, .violet: return nil
+        }
+    }
 }
 
-/// A short status or category word in a fully rounded pill, 20 pt tall.
+/// A short status or category word in a fully rounded pill: a 6 pt dot in
+/// the tone's colour, the word at 13 pt medium, on the tone's soft fill (and
+/// the neutral tone's 1 pt edge, `DSStatusTone.edgeColor`).
 struct DSStatusBadge: View {
     let text: String
     let tone: DSStatusTone
 
     var body: some View {
-        Text(text)
-            .font(DS.Typography.interface(size: 11, weight: .medium))
-            .foregroundColor(tone.textColor)
-            .lineLimit(1)
-            .padding(.horizontal, 8)
-            .frame(height: 20)
-            .background(Capsule().fill(tone.backgroundColor))
+        HStack(spacing: 8) {
+            Circle()
+                .fill(tone.textColor)
+                .frame(width: 6, height: 6)
+            Text(text)
+                .font(DS.Typography.smallMedium)
+                .foregroundColor(tone.textColor)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 4)
+        // Circular ends: a capsule's default (continuous) corners overshoot a
+        // pill's height, which shows as ticks at its ends once it is outlined.
+        .background(Capsule(style: .circular).fill(tone.backgroundColor))
+        .overlay {
+            if let edgeColor = tone.edgeColor {
+                Capsule(style: .circular).strokeBorder(edgeColor, lineWidth: 1)
+            }
+        }
+    }
+}
+
+// MARK: - Keycap
+
+/// A key as it is written in the interface: JetBrains Mono 11 medium, 6 pt
+/// corners, on a quiet fill with a hairline outline — or, on night, white
+/// text on a soft white fill. The text is drawn exactly as given: a caller
+/// who writes "Esc" gets "Esc", never "ESC".
+struct DSKeycap: View {
+    let keyName: String
+    let isOnNight: Bool
+
+    init(_ keyName: String, isOnNight: Bool = false) {
+        self.keyName = keyName
+        self.isOnNight = isOnNight
+    }
+
+    var body: some View {
+        Text(keyName)
+            .font(DS.Typography.mono(size: 11, weight: .medium))
+            .textCase(nil)
+            .foregroundColor(isOnNight ? DS.Colors.textOnNight : DS.Colors.textPrimary)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(
+                RoundedRectangle(cornerRadius: DS.CornerRadius.small, style: .continuous)
+                    .fill(isOnNight ? DS.Colors.keycapFillOnNight : DS.Colors.surface1)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: DS.CornerRadius.small, style: .continuous)
+                    .strokeBorder(DS.Colors.borderStrong, lineWidth: isOnNight ? 0 : 1)
+            )
+            .fixedSize()
+    }
+}
+
+// MARK: - Fact list
+
+/// Short facts, one to a row, each led by a check mark: 14 pt medium, 6 pt
+/// between rows. For what a step does or what stays private.
+struct DSFactList: View {
+    let facts: [String]
+    let textColor: Color
+
+    init(facts: [String], textColor: Color = DS.Colors.textPrimary) {
+        self.facts = facts
+        self.textColor = textColor
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(facts, id: \.self) { fact in
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: "checkmark")
+                        .font(DS.Typography.interface(size: 11, weight: .semibold))
+                        .foregroundColor(textColor)
+                    Text(fact)
+                        .font(DS.Typography.bodyMedium)
+                        .foregroundColor(textColor)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
     }
 }
 

@@ -136,6 +136,7 @@ struct ScreenCaptureBlocklistEditor: View {
                     .buttonStyle(.plain)
                     .pointerCursor()
                     .help("Allow this app in screenshots")
+                    .accessibilityLabel("Allow this app in screenshots")
                 }
                 .padding(.vertical, 2)
             }

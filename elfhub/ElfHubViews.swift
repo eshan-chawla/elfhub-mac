@@ -74,6 +74,7 @@ struct MainElfSidebarRow: View {
             .onHover { isOverviewButtonHovered = $0 }
             .pointerCursor()
             .help("Overview: your Elfs, handed-out work, memory and files")
+            .accessibilityLabel("Overview: your Elfs, handed-out work, memory and files")
             .padding(.trailing, 6)
             .opacity(isHovered || isSelected ? 1 : 0)
         }
@@ -201,6 +202,7 @@ struct ElfsSidebarSection: View {
                 .fixedSize()
                 .pointerCursor()
                 .help("Add an Elf")
+                .accessibilityLabel("Add an Elf")
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 4)

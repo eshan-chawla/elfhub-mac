@@ -840,7 +840,6 @@ struct NameYourElfCard: View {
                         .font(DS.Typography.interface(size: 11, weight: .semibold))
                 }
                 .dsIconButtonStyle(size: 24, tooltip: "Don't ask again", tooltipAlignment: .trailing)
-                .accessibilityLabel("Don't ask again")
             }
             HStack(alignment: .center, spacing: 10) {
                 ElfAvatar(elf: elfManager.mainElf, displayedName: nameDraft, size: 32)

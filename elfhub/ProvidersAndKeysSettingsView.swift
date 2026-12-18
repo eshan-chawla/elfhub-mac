@@ -364,12 +364,14 @@ struct ProvidersAndKeysSettingsContent: View {
             }
             .buttonStyle(.plain)
             .help("Rename, replace or check the key")
+            .accessibilityLabel("Rename, replace or check the key")
             .pointerCursor()
             Button(action: { accountPendingRemoval = account }) {
                 Image(systemName: "trash").foregroundColor(DS.Colors.textTertiary)
             }
             .buttonStyle(.plain)
             .help("Remove the key from your Keychain")
+            .accessibilityLabel("Remove the key from your Keychain")
             .pointerCursor()
         }
         .padding(.vertical, 4)
@@ -522,6 +524,7 @@ struct ProvidersAndKeysSettingsContent: View {
             }
             .buttonStyle(.plain)
             .help("Dismiss")
+            .accessibilityLabel("Dismiss")
             .pointerCursor()
         }
         .padding(.horizontal, 10)

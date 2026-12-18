@@ -683,9 +683,7 @@ private struct SidebarBackButton: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Spacer(minLength: 4)
-                Text("esc")
-                    .font(DS.Typography.interface(size: 10, weight: .semibold))
-                    .foregroundColor(DS.Colors.sidebarTextMuted)
+                DSKeycap("esc")
                     .opacity(isHovered ? 1 : 0)
             }
             .foregroundColor(isHovered ? DS.Colors.sidebarText : DS.Colors.sidebarTextMuted)

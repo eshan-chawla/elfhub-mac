@@ -142,6 +142,7 @@ struct DictationSnippetsRow: View {
                             }
                             .dsGhostButtonStyle(size: .small)
                             .help("Remove this snippet")
+                            .accessibilityLabel("Remove this snippet")
                             .pointerCursor()
                         }
                     }
@@ -216,7 +217,7 @@ struct DictationShortcutPicker: View {
                     HStack(spacing: 4) {
                         if let dictationShortcutOption = focusedFieldDictationController.dictationShortcutOption {
                             ForEach(dictationShortcutOption.keyCapsuleLabels, id: \.self) { keyLabel in
-                                KeyCapsule(keyLabel: keyLabel)
+                                DSKeycap(keyLabel)
                             }
                         }
                         Text(focusedFieldDictationController.dictationShortcutOption == nil

@@ -318,6 +318,7 @@ struct ElevenLabsVoicePicker: View {
                         Image(systemName: "play.circle")
                     }
                     .help("Hear this voice (uses a few ElevenLabs characters)")
+                    .accessibilityLabel("Hear this voice (uses a few ElevenLabs characters)")
                     .pointerCursor()
                 }
                 Button {
@@ -326,6 +327,7 @@ struct ElevenLabsVoicePicker: View {
                     Image(systemName: "arrow.clockwise")
                 }
                 .help("Load the voices on your ElevenLabs account again")
+                .accessibilityLabel("Load the voices on your ElevenLabs account again")
                 .disabled(voiceDirectory.loadState == .loading)
                 .pointerCursor()
             }

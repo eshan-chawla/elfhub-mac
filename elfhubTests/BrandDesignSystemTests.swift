@@ -93,6 +93,7 @@ struct BrandDesignSystemTests {
             ("pressedWash", DS.Colors.pressedWash, "#0F172A", "#FFFFFF", 0.10),
             ("textOnNightMuted", DS.Colors.textOnNightMuted, "#FFFFFF", "#FFFFFF", 0.6),
             ("hairlineOnNight", DS.Colors.hairlineOnNight, "#FFFFFF", "#FFFFFF", 0.14),
+            ("keycapFillOnNight", DS.Colors.keycapFillOnNight, "#FFFFFF", "#FFFFFF", 0.14),
         ]
         for (tokenName, color, lightHex, darkHex, expectedOpacity) in expectedOpacityValues {
             #expect(resolvedHex(color, colorScheme: .light) == lightHex, "\(tokenName) in light")
@@ -181,6 +182,95 @@ struct BrandDesignSystemTests {
         #expect(DS.Motion.pressScale(isPressed: true, reduceMotion: false) == 0.98)
         #expect(DS.Motion.pressScale(isPressed: true, reduceMotion: true) == 1)
         #expect(DS.Motion.pressScale(isPressed: false, reduceMotion: false) == 1)
+    }
+
+    // MARK: - Buttons
+
+    @Test func buttonsOnBlueOrNightTakeTheWhiteFocusRing() {
+        #expect(DSButtonKind.inverted.focusRingColor == DS.Colors.focusRingOnColor)
+        #expect(DSButtonKind.invertedOutline.focusRingColor == DS.Colors.focusRingOnColor)
+        #expect(DSButtonKind.primary.focusRingColor == DS.Colors.focusRing)
+    }
+
+    // MARK: - Fields, badges, tooltips and keycaps
+
+    @Test func aFieldIsThirtyTwoPointsTallAndThirtyEightWhenProminent() {
+        #expect(DSFieldChrome.height(isProminent: false) == 32)
+        #expect(DSFieldChrome.height(isProminent: true) == 38)
+    }
+
+    @Test func aFieldsBorderIsRedWithAnErrorBlueWhenFocusedAndStrongOtherwise() {
+        #expect(DSFieldChrome.borderColor(isFocused: false, hasError: false) == DS.Colors.borderStrong)
+        #expect(DSFieldChrome.borderColor(isFocused: true, hasError: false) == DS.Colors.accentText)
+        #expect(DSFieldChrome.borderColor(isFocused: false, hasError: true) == DS.Colors.destructiveText)
+        // An error stays red while the field is being typed into.
+        #expect(DSFieldChrome.borderColor(isFocused: true, hasError: true) == DS.Colors.destructiveText)
+    }
+
+    @Test func aFocusedFieldHasARingInItsBordersColourAtAQuarterStrengthAndAnUnfocusedOneHasNone() throws {
+        #expect(DSFieldChrome.focusRingColor(isFocused: false, hasError: false) == nil)
+        #expect(DSFieldChrome.focusRingColor(isFocused: false, hasError: true) == nil)
+
+        func resolvedOpacity(_ color: Color, colorScheme: ColorScheme) -> Float {
+            var environment = EnvironmentValues()
+            environment.colorScheme = colorScheme
+            return color.resolve(in: environment).opacity
+        }
+        let blueRingColor = try #require(DSFieldChrome.focusRingColor(isFocused: true, hasError: false))
+        let redRingColor = try #require(DSFieldChrome.focusRingColor(isFocused: true, hasError: true))
+        for colorScheme in [ColorScheme.light, .dark] {
+            #expect(resolvedHex(blueRingColor, colorScheme: colorScheme) == resolvedHex(DS.Colors.accentText, colorScheme: colorScheme))
+            #expect(resolvedHex(redRingColor, colorScheme: colorScheme) == resolvedHex(DS.Colors.destructiveText, colorScheme: colorScheme))
+            #expect(abs(resolvedOpacity(blueRingColor, colorScheme: colorScheme) - 0.25) < 0.001)
+            #expect(abs(resolvedOpacity(redRingColor, colorScheme: colorScheme) - 0.25) < 0.001)
+        }
+    }
+
+    /// The neutral badge's fill is the quiet panel's own, so it is the only tone that needs an edge.
+    @Test func onlyTheNeutralBadgeHasAnEdge() {
+        #expect(DSStatusTone.neutral.edgeColor == DS.Colors.borderSubtle)
+        for toneWithoutEdge in [DSStatusTone.info, .success, .warning, .danger, .violet] {
+            #expect(toneWithoutEdge.edgeColor == nil)
+        }
+        #expect(DSStatusTone.neutral.backgroundColor == DS.Colors.surface2)
+    }
+
+    @Test func aBadgeIsADotAndAWordAtLeastTwentyFourPointsTall() {
+        for tone in [DSStatusTone.neutral, .info, .success, .warning, .danger, .violet] {
+            let badgeSize = NSHostingView(rootView: DSStatusBadge(text: "Running", tone: tone).fixedSize()).fittingSize
+            // 13 pt type is about 16 pt of line, with 4 pt above and below.
+            #expect(badgeSize.height >= 24 && badgeSize.height <= 26, "\(tone) badge is \(badgeSize.height) pt tall")
+            // 12 + 6 + 8 + the word + 12.
+            #expect(badgeSize.width > 12 + 6 + 8 + 12)
+        }
+    }
+
+    @Test func aTooltipIsNeverWiderThanTwoHundredFortyPointsAndWrapsBeyondThat() {
+        let shortTooltipSize = NSHostingView(rootView: DSTooltipLabel(text: "Close").fixedSize()).fittingSize
+        let longTooltipSize = NSHostingView(
+            rootView: DSTooltipLabel(text: "Stops the reply, clears the pointer and anything drawn, and returns the shortcut to listening").fixedSize()
+        ).fittingSize
+        #expect(shortTooltipSize.width < 240)
+        #expect(longTooltipSize.width <= 240)
+        #expect(longTooltipSize.width > 200, "a long tooltip fills its width before it wraps")
+        #expect(longTooltipSize.height > shortTooltipSize.height)
+        #expect(DSTooltipLabel.maximumWidth == 240)
+    }
+
+    @Test func aKeycapKeepsItsTextAsGivenAndTakesOnNightOnlyWhenAsked() {
+        #expect(DSKeycap("Esc").keyName == "Esc")
+        #expect(DSKeycap("esc").keyName == "esc")
+        #expect(DSKeycap("⌘").isOnNight == false)
+        #expect(DSKeycap("Control", isOnNight: true).isOnNight)
+    }
+
+    @Test func aFactListHasOneRowPerFactInTheOrderGiven() {
+        let facts = ["Runs on your Mac", "Keys stay in the Keychain", "Nothing leaves without you"]
+        #expect(DSFactList(facts: facts).facts == facts)
+        let threeRowsSize = NSHostingView(rootView: DSFactList(facts: facts).fixedSize()).fittingSize
+        let oneRowSize = NSHostingView(rootView: DSFactList(facts: [facts[0]]).fixedSize()).fittingSize
+        // Three rows and two 6 pt gaps.
+        #expect(abs(threeRowsSize.height - (oneRowSize.height * 3 + 12)) < 1.5)
     }
 
     /// The glyphs CoreText actually draws for a string, after any contextual substitution the font's features apply.

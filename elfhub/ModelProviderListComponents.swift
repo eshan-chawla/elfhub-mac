@@ -85,6 +85,7 @@ struct ModelProviderRow: View {
                 }
                 .buttonStyle(.plain)
                 .help(editHelp)
+                .accessibilityLabel(editHelp)
                 .pointerCursor()
             }
 
@@ -94,6 +95,7 @@ struct ModelProviderRow: View {
                 }
                 .buttonStyle(.plain)
                 .help(removeHelp)
+                .accessibilityLabel(removeHelp)
                 .pointerCursor()
             }
         }
@@ -271,26 +273,14 @@ struct ModelProviderEditorPanel<Content: View>: View {
             HStack(spacing: 10) {
                 Button(action: onPrimary) {
                     Text(primaryTitle)
-                        .font(DS.Typography.interface(size: 13, weight: .semibold))
-                        .foregroundColor(DS.Colors.textOnAccent)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
-                        .background(RoundedRectangle(cornerRadius: DS.CornerRadius.control).fill(DS.Colors.accent))
                 }
-                .buttonStyle(.plain)
-                .pointerCursor()
+                .dsPrimaryButtonStyle(isFullWidth: true)
 
                 if let onCancel {
                     Button(action: onCancel) {
                         Text("Cancel")
-                            .font(DS.Typography.interface(size: 13, weight: .medium))
-                            .foregroundColor(DS.Colors.textSecondary)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 8)
-                            .background(RoundedRectangle(cornerRadius: DS.CornerRadius.control).fill(DS.Colors.contrastTint.opacity(0.06)))
                     }
-                    .buttonStyle(.plain)
-                    .pointerCursor()
+                    .dsSecondaryButtonStyle(isFullWidth: true)
                 }
             }
             .padding(.top, 4)

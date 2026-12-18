@@ -175,6 +175,7 @@ struct NotepadCopyButton: View {
         )
         .onHover { isHovered = $0 }
         .help("Copy the notepad as plain text — the arrow also has Copy as Markdown")
+        .accessibilityLabel("Copy the notepad")
         .pointerCursor()
     }
 
@@ -262,6 +263,7 @@ struct FloatingNotepadView: View {
             .buttonStyle(.plain)
             .onHover { isCloseButtonHovered = $0 }
             .help("Close the notepad (it stays saved in the chat)")
+            .accessibilityLabel("Close the notepad (it stays saved in the chat)")
             .pointerCursor()
 
             Image(systemName: "note.text")

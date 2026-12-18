@@ -963,6 +963,7 @@ struct TextChatView: View {
                 .menuStyle(.borderlessButton)
                 .fixedSize()
                 .help("Recent chats")
+                .accessibilityLabel("Recent chats")
                 .pointerCursor()
 
                 Button(action: { viewModel.startNewConversation() }) {
@@ -972,6 +973,7 @@ struct TextChatView: View {
                 }
                 .buttonStyle(.plain)
                 .help("New chat")
+                .accessibilityLabel("New chat")
                 .pointerCursor(isEnabled: !viewModel.isResponding)
                 .disabled(viewModel.isResponding)
             }
@@ -1624,6 +1626,7 @@ private struct ChatListSearchField: View {
                 }
                 .buttonStyle(.plain)
                 .help("Clear search")
+                .accessibilityLabel("Clear search")
                 .pointerCursor()
             }
         }
@@ -1759,6 +1762,7 @@ private struct LanguageModelSwitchNoticeBanner: View {
             }
             .buttonStyle(.plain)
             .help("Dismiss")
+            .accessibilityLabel("Dismiss")
             .onHover { isCloseButtonHovered = $0 }
             .pointerCursor()
         }
@@ -1932,6 +1936,7 @@ private struct QuietChatRestartNoticeBanner: View {
             }
             .buttonStyle(.plain)
             .help("Dismiss")
+            .accessibilityLabel("Dismiss")
             .onHover { isCloseButtonHovered = $0 }
             .pointerCursor()
         }
@@ -2011,6 +2016,7 @@ private struct ConversationListRow: View {
                 }
                 .buttonStyle(.plain)
                 .help("Delete chat…")
+                .accessibilityLabel("Delete chat…")
                 .pointerCursor()
             }
         }
@@ -2205,6 +2211,11 @@ private struct ChatComposerElfPicker: View {
         }
     }
 
+    /// Who the next message goes to, as the picker's tooltip and its name for VoiceOver.
+    private var pickerHelp: String {
+        chosenElf.map { "Sending to \($0.configuration.identity.name)" } ?? "Who answers: by name, or the main Elf"
+    }
+
     var body: some View {
         Menu {
             Button("By name (or the main Elf)") { viewModel.composerElfSelection.chosenElfIdentifier = nil }
@@ -2229,6 +2240,7 @@ private struct ChatComposerElfPicker: View {
         .tint(DS.Colors.textSecondary)
         .fixedSize()
         .pointerCursor()
-        .help(chosenElf.map { "Sending to \($0.configuration.identity.name)" } ?? "Who answers: by name, or the main Elf")
+        .help(pickerHelp)
+        .accessibilityLabel(pickerHelp)
     }
 }
