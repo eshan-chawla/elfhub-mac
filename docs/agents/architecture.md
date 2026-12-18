@@ -1340,7 +1340,8 @@
   there now. The row asks when it appears (not on every redraw) and again inside each click, so a file moved or swapped for a
   link leading out since is refused; clicking opens documents, images, PDFs and media and only shows in Finder anything that
   could run or open elsewhere (apps, packages, scripts, executables, links, HTML, SVG, folders); any other path is plain text.
-  The question card is display only in chat ("Answer by replying in the chat."); W2 makes it park a task for its answer. The
+  The question card is display only in chat ("Answer by replying in the chat."); on a result page it is the task's parked
+  question (below). The
   prompt tells the Elf about cards (`CompanionPromptBuilder.replyCardInstructions`, examples that parse) on every turn, spoken
   or typed, so the system prompt (and its cache) is the same either way. The voice never reads a card's JSON: the sentence
   splitter marks whether each piece starts a line (`SpokenSentenceSegment.startsAtLineStart`), `SpeakableMarkdownFilter`
@@ -1349,6 +1350,39 @@
   (`ReplyCardKind.spokenMention(shownIn:)`, `ReplyCardPlace`: in the chat, on the page, on screen). The chat-title request gets
   the same mentions in place of cards (`ReplyCardParser.textWithCardsAsMentions`). Cards are shared by chat replies, a task's
   result page (W2) and cards on screen (S4).
+- **Result pages** (W2 of Watch): each task session keeps one page (`ElfResultPage`, `ElfResultPage.swift`), a Markdown file in
+  the task's own data beside its record (`ElfHome.resultPagePath(taskIdentifier:)` = `.elfhub/tasks/<id>.page.md`, read and
+  deleted through `ElfHome`), made of sections. Each section starts with a marker line
+  (`<!-- elfhub-section: findings read: file, web -->`: its id, then the outside content the session had read when it last
+  wrote it) and holds Markdown with reply cards. A worker changes its page only with `update_result_page`
+  (`UpdateResultPageTool`, background workers only, not kit repairs: `workerToolRegistry(offersResultPage:)`): add (at the
+  end), replace or remove a section by id, or tick one plan step (done, doing, todo) or checklist item by its id. A tick reads
+  the section's closed card blocks as the chat draws them (`ElfResultPageEditor.cardBlocks`: a card fence in ordinary code is
+  code), changes the one item and writes that card back with `ReplyCardWriter`, so every other line stays byte for byte; an
+  unknown id, or one in two cards, is refused with the ids there are. The tool takes no task id or path: it writes the running
+  session's page (`ElfChangeLogEntry.Origin.task`), so two sessions of one Elf each keep their own, and a file both write is
+  still guarded by read before replace. `ElfResultPageWriter` reads the page as it is on disk, applies the edit
+  (`ElfResultPageEditor`, pure) and saves it through `ElfChangeLog.recordWrite` with the session's marks, so every change has
+  Undo and an edit builds on an Undo made a moment before; the change list names it "updated a task's page". Refused (nothing
+  cut, the worker told why): a section id that isn't lowercase letters, digits, - and _ (≤ 40), empty Markdown, a line that
+  reads as a section marker, a question card (asking is `ask_user`), more than 30 sections, a section over 40,000
+  characters, a page over 256 KB (`ElfResultPageLimits`). A card that doesn't parse is kept as written and the worker is told
+  it shows as text. Each run's first message ends with the page's section ids (`ElfTaskScheduler.resultPageNote`), so a
+  continued session updates rather than starts over. The page goes with its task (`ElfTaskStore.delete`: forgotten after 30
+  days, the Work tab's Delete…, an Elf deleted) and is never exported (`.elfhub/`); its earlier versions stay in the change
+  log's backups as long as that keeps them (30 days, 500 changes, 20 MB).
+  **Shown live**: `ElfChangeLog` posts `didRecordChangeNotification` (the Elf's folder and the changed paths) after every
+  recorded change; `ElfResultPageViewModel` reads its page again only for its own path (the worker's edit or the user's Undo)
+  and parses each section once per change. `ElfResultPageView` draws the sections with `ReplyMarkdownWithCardsView`
+  (`cardPlace: .resultPage`), in place, nothing fading in, and a quiet "Written from what the Elf read." line when any section
+  is marked: what is on a page is the worker's text, never the user's words, and it is never put into a chat's text or history.
+  The reply that handed the work off keeps the task ids (`StoredChatMessage.startedTaskIdentifiers`, from
+  `ElfTurnEffectLedger.handedOffTaskIdentifiers` through `TurnResult.startedTaskIdentifiers`, and the side Elf's long-request
+  route; never exported) and shows `ChatTaskResultPageCard` under it: the task's title and state, its parked question, its
+  page. The Work tab's row has a "Page" disclosure (`ElfTaskRow`, read only when opened). A parked question
+  (`parkForAnswer`) shows as a question card (`ElfResultPageQuestion.card(for:)`, when the row would offer Answer) with the Work
+  tab's field and Answer button (`ElfResultPageQuestionView`): only what the user types there answers it, and the task goes
+  back in the queue as from the row.
 - **Voice Input**: Push-to-talk via `AVAudioEngine` + pluggable transcription-provider layer. System-wide keyboard shortcut via listen-only
   CGEvent tap; the shortcut (`BuddyPushToTalkShortcut.ShortcutOption`) is user-selectable and persisted. What's heard so far shows under
   the pill's label (`CompanionEvent.heardTextUpdated`, the newest six words dimmer, `HeardTextDisplay`), whatever the captions setting.

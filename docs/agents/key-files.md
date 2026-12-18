@@ -538,11 +538,12 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   from what it knows, hand the web, several files or many steps to a background task, then stop; a worker with folders and the web,
   `webOrFoldersRuleForWorkers`) → `writingRules` →
   `screenContentSafetyRule`) and `ElfPromptContext` (the data, read from a home with `reading(home:)`).
-- **`ElfChangeLog.swift`** (~400 lines) — Every change an elf's tools make — in its folder, or (by absolute path) in a folder the user
+- **`ElfChangeLog.swift`** (~460 lines) — Every change an elf's tools make — in its folder, or (by absolute path) in a folder the user
   granted, never inside elfhub's own data — made and recorded (hub edits and imports can use it later): `.elfhub/changes.jsonl`
   (`ElfChangeLogEntry`: create / modify / delete / rename / revert, origin, what influenced it — screen, file, web) plus content-addressed
   backups in `.elfhub/change-backups/<sha256>`; `undo` (refused when the file changed since unless forced; an undo can be undone); `prune`
-  (500 entries, 30 days, 20 MB, but never a change from the last day).
+  (500 entries, 30 days, 20 MB, but never a change from the last day); `didRecordChangeNotification` after each recorded change (the Elf's
+  folder and the changed paths), which a task's result page view follows.
 - **`ElfToolRegistry.swift`** (~430 lines) — `ElfTool` (definition, group, whether its result feeds back, availability per role, `run` →
   `ElfToolOutcome`), `ElfToolContext` (elf, change log, origin, the user's words, what the elf has read this turn, whether an earlier turn
   of the chat read outside content, the one task whose report is all the prompt read and whether a tool read more since,
@@ -738,7 +739,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ElfTaskResumeBrief.swift`** (~60 lines) — `ElfTaskResumeBrief.make(from:)`: the fenced "Earlier runs:" block (one line per tool or
   outside effect, newest 60, older counted) a resumed task is given from its journal, plus the check-first sentence after a run cut off
   by an effect; nil with no earlier run.
-- **`ElfTaskScheduler.swift`** (~1,160 lines) — Runs background tasks (`ElfTaskScheduler`, owned by `CompanionManager`): three in all, in
+- **`ElfTaskScheduler.swift`** (~1,220 lines) — Runs background tasks (`ElfTaskScheduler`, owned by `CompanionManager`): three in all, in
   the order they joined the queue, several of them the same elf's (`tasksToStart`; the roster row shows one, a task waiting on the user first,
   `taskToShowOnTheRoster`); each run is `ElfAgentLoop` as `.backgroundWorker` with the elf's file/skill tools plus `ElfWorkerTools` (`report_progress`,
   `ask_user`, `request_screen`, `finish_task`; no pointing or task tools; a run the user said yes to the screen for gets
@@ -754,6 +755,16 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   finished one back in the queue with a follow-up and a fresh allowance), `continueTaskFromTheWorkTab` (the Work tab's typed words, the
   user's own, unmarked), `addFollowUpToQueuedTask` (keeps its queue place), `deleteFinishedTask` (not while its run is still closing),
   `workerTaskInstruction` (the instruction plus the newest follow-up) and `wordsThatCountAsTheUsersOwn`.
+- **`ElfResultPage.swift`** (~615 lines) — A task session's result page, no UI: `ElfResultPage` / `ElfResultPageSection` (the
+  file's section markers with their read marks, parsed and written), `ElfResultPageLimits` (30 sections, 40,000 characters a
+  section, 256 KB a page), `ElfResultPageEdit` and `ElfResultPageEditor` (add, replace, remove, tick one item by id through
+  `ReplyCardWriter`; refusals as `ElfResultPageEditError`), `ElfResultPageWriter` (read, edit, save through the change log),
+  `UpdateResultPageTool` (`update_result_page`, background workers only, always the session's own page),
+  `ElfResultPageQuestion` (a parked question as a question card) and `ElfResultPageViewModel` (reads the page again on the
+  change log's change events).
+- **`ElfResultPageViews.swift`** (~150 lines) — `ElfResultPageView` (a page's sections with the reply card views, updating in
+  place), `ElfResultPageQuestionView` (the parked question with the Work tab's answer field) and `ChatTaskResultPageCard`
+  (under the reply that started a task: title, state, question, page).
 - **`ElfTaskTools.swift`** (~755 lines) — The main elf's manager tools (main foreground only): `continue_task` (a finished session by
   its id, with a follow-up: the same admission as assign_task, `admitHandOff`; unknown id → list_tasks; repairs and unfinished tasks
   refused with the scheduler's words, before the user-words gate), `assign_task` (by name or alias, or

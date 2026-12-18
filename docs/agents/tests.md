@@ -463,6 +463,15 @@ One entry per test file, with what it covers.
   answer still to act on listed, fenced when it was passed on after outside content; where things stand the newest note when the last run didn't finish; the order of the first message with the
   brief last and whole; the Elf's own words fenced; outside-content marks fenced on both sides; an old file rebuilt from instruction,
   answers and result, each with the task's mark; files from the journal without deleted ones; every bound, no fence cut in half)
+- `ElfResultPageTests` (sections and their read marks round-trip through the file; add, replace and remove leave other sections
+  as they were; a tick rewrites only its card through `ReplyCardWriter`, plan and checklist, refused for an unknown id, an id in
+  two cards or a card in ordinary code; refusals for a bad id, empty Markdown, a section marker or a question card; the limits;
+  the tool writes through the change log as the task, out of the Elf tools' reach, and Undo puts each version back; marks kept;
+  only a background session has a page and the tool names no task or path; two sessions of one Elf keep their own pages and a
+  stale write to a shared file is refused; the page goes with its task and is never exported; the change list's wording; the
+  view model follows change events and Undo, not another task's; a parked question shows on the page and an answer resumes
+  the task to done; no page for a kit repair; the reply keeps the task ids it handed off, older replies have none, exports
+  drop them)
 - `ElfTaskToolTests` (assign by name, alias or yourself, unknown elf, no double assignment on restart, check/answer/cancel by short id,
   search chats, only main has them, task tags, roster; the user-words gate's table: in a chat that only read outside content earlier,
   "send it to Juniper", "do the same for Porto", "research hotels in Porto" and "search for flights" assign, "yes", "tell me more" and
