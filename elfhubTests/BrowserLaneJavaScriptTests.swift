@@ -197,6 +197,99 @@ struct BrowserLaneJavaScriptTests {
         ])
     }
 
+    /// Password, card and code fields named in several languages, by attribute or by their label element.
+    static let fieldsNamedInSeveralLanguages = """
+        [
+          makeField("INPUT", { name: "user_pass" }),
+          makeField("INPUT", { id: "loginPw" }),
+          makeField("INPUT", { type: "text" }, { labels: [{ innerText: "Passwort" }] }),
+          makeField("INPUT", { type: "text" }, { labels: [{ innerText: "Contraseña" }] }),
+          makeField("INPUT", { placeholder: "Mot de passe" }),
+          makeField("INPUT", { "aria-label": "Senha" }),
+          makeField("INPUT", { "aria-label": "パスワード" }),
+          makeField("INPUT", { "aria-label": "密码" }),
+          makeField("INPUT", { "aria-label": "पासवर्ड" }),
+          makeField("INPUT", { type: "text" }, { labels: [{ innerText: "Kartennummer" }] }),
+          makeField("INPUT", { placeholder: "Número de tarjeta" }),
+          makeField("INPUT", { "aria-label": "Numéro de carte" }),
+          makeField("INPUT", { "aria-label": "Código" }),
+          makeField("INPUT", { type: "text" }, { labels: [{ innerText: "Bestätigungscode" }] }),
+          makeField("INPUT", { placeholder: "Code de vérification" }),
+          makeField("INPUT", { "aria-label": "Passport office" , name: "city" }),
+          makeField("INPUT", { "aria-label": "Código postal" }),
+          makeField("INPUT", { type: "text" }, { labels: [{ innerText: "Pin code" }] }),
+          makeField("INPUT", { inputmode: "numeric", maxlength: "8", "aria-label": "Promo code" }),
+          makeField("INPUT", { "aria-label": "Company" }),
+        ]
+        """
+
+    static let fieldsNamedInSeveralLanguagesKinds = [
+        "password", "password", "password", "password", "password", "password", "password", "password", "password",
+        "card", "card", "card",
+        "one-time code", "one-time code", "one-time code",
+        "fillable", "fillable", "fillable", "fillable", "fillable",
+    ]
+
+    @Test func passwordCardAndCodeWordsAreKnownInSeveralLanguagesAndPostalOrPromoCodesAreNotCodes() throws {
+        let harness = try harness(fieldsJavaScript: Self.fieldsNamedInSeveralLanguages)
+        try harness.runScript("globalThis.refusals = fakeFields.map((field) => elfhubFillRefusal(field) || 'fillable');")
+        #expect(try json(harness, "refusals") as? [String] == Self.fieldsNamedInSeveralLanguagesKinds)
+    }
+
+    @Test func elfhubsOwnClassifierHasTheExtensionsPatternsAndGivesTheSameAnswers() throws {
+        let harness = try harness(fieldsJavaScript: """
+            \(Self.fieldsNamedInSeveralLanguages).concat([
+              makeField("INPUT", { type: "password", name: "secret" }),
+              makeField("INPUT", { type: "text", autocomplete: "new-password" }),
+              makeField("INPUT", { type: "text", name: "pin-ish" }, { textSecurity: "disc" }),
+              makeField("INPUT", { autocomplete: "cc-exp" }),
+              makeField("INPUT", { autocomplete: "one-time-code", "aria-label": "ZIP" }),
+              makeField("INPUT", { inputmode: "numeric", maxlength: "6", "aria-label": "Verification code" }),
+              makeField("INPUT", { type: "tel", maxlength: "4", name: "smsCode" }),
+              makeField("INPUT", { type: "text", pattern: "[0-9]*", maxlength: "6", name: "code" }),
+              makeField("INPUT", { type: "text", maxlength: "1" }),
+              makeField("INPUT", { inputmode: "numeric", maxlength: "5", "aria-label": "ZIP code" }),
+              makeField("INPUT", { type: "email", name: "email" }),
+              makeField("TEXTAREA", { "aria-label": "Message" }),
+            ])
+            """)
+        let extensionPatterns = try #require(try json(harness, "elfhubSensitiveFieldPatterns") as? [String: String])
+        #expect(extensionPatterns == [
+            "password": BrowserLaneSensitiveFieldClassifier.passwordWordsPattern,
+            "card": BrowserLaneSensitiveFieldClassifier.cardWordsPattern,
+            "oneTimeCode": BrowserLaneSensitiveFieldClassifier.oneTimeCodeWordsPattern,
+            "code": BrowserLaneSensitiveFieldClassifier.codeWordsPattern,
+            "postalCode": BrowserLaneSensitiveFieldClassifier.postalCodeWordsPattern,
+            "notASecretCode": BrowserLaneSensitiveFieldClassifier.notASecretCodeWordsPattern,
+            "digitPattern": BrowserLaneSensitiveFieldClassifier.digitPatternPattern,
+        ])
+        #expect(BrowserLaneSensitiveFieldClassifier.patternsThatDidNotCompile.isEmpty)
+        try harness.runScript("""
+            globalThis.fieldDescriptions = fakeFields.map((field) => ({
+              tagName: field.tagName, type: field.getAttribute("type"), autocomplete: field.getAttribute("autocomplete"),
+              texts: ["name", "id", "autocomplete", "aria-label", "placeholder", "title"].map((attributeName) => field.getAttribute(attributeName))
+                .concat(field.labels.map((label) => label.innerText)),
+              inputMode: field.getAttribute("inputmode"), maximumLength: field.getAttribute("maxlength"), pattern: field.getAttribute("pattern"),
+              masked: !!field.textSecurity, kind: elfhubSensitiveFieldKind(field) || "none",
+            }));
+            """)
+        let fieldDescriptions = try #require(try json(harness, "fieldDescriptions") as? [[String: Any]])
+        #expect(fieldDescriptions.count == Self.fieldsNamedInSeveralLanguagesKinds.count + 12)
+        for fieldDescription in fieldDescriptions {
+            let swiftKind = BrowserLaneSensitiveFieldClassifier.sensitiveField(of: .init(
+                tagName: fieldDescription["tagName"] as? String ?? "",
+                inputType: fieldDescription["type"] as? String,
+                autocomplete: fieldDescription["autocomplete"] as? String,
+                describingTexts: (fieldDescription["texts"] as? [Any] ?? []).map { $0 as? String },
+                inputMode: fieldDescription["inputMode"] as? String,
+                maximumLength: (fieldDescription["maximumLength"] as? String).flatMap { Int($0) },
+                pattern: fieldDescription["pattern"] as? String,
+                isMaskedByStyle: fieldDescription["masked"] as? Bool == true
+            ))
+            #expect(swiftKind?.rawValue ?? "none" == fieldDescription["kind"] as? String, "\(fieldDescription)")
+        }
+    }
+
     // MARK: Numbers
 
     private static let threeFieldPage = """

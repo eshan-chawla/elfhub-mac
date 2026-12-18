@@ -182,6 +182,30 @@ struct BrowserExtensionBrowserLaneTests {
         #expect(!String(describing: outline).contains("ada@example.com"))
     }
 
+    @Test func elfhubClassifiesAFieldAgainByItsNameWhenTheExtensionDidnt() async throws {
+        let channel = readyChannel()
+        var payload = Self.outlinePayload
+        payload["elements"] = [
+            ["number": 1, "role": "textbox", "name": "Contraseña", "tagName": "input", "fieldType": "text",
+             "fillable": true, "rect": ["x": 10, "y": 20, "width": 300, "height": 30]],
+            ["number": 2, "role": "textbox", "name": "Kartennummer", "tagName": "input", "fieldType": "text",
+             "fillable": true, "rect": ["x": 10, "y": 60, "width": 300, "height": 30]],
+            // A button's words never make it a field.
+            ["number": 3, "role": "button", "name": "Show password", "tagName": "button",
+             "rect": ["x": 10, "y": 100, "width": 60, "height": 20]],
+            ["number": 4, "role": "textbox", "name": "City", "tagName": "input", "fieldType": "text",
+             "fillable": true, "rect": ["x": 10, "y": 130, "width": 300, "height": 30]],
+        ]
+        channel.answersByType["numberedOutline"] = .success(payload)
+        let outline = try await Self.client(channel).numberedOutline(on: FakeBrowserLaneChannel.connectionIdentifier)
+        #expect(outline.elements.map(\.sensitiveField) == [.password, .card, nil, nil])
+        #expect(outline.elements.map(\.isFillable) == [false, false, false, true])
+        await #expect(throws: BrowserLaneError.fieldRefused(.password)) {
+            _ = try await Self.client(channel).fill(elementNumber: 1, in: outline, text: "hunter2")
+        }
+        #expect(!channel.sentTypes.contains("fill"))
+    }
+
     // MARK: Refusals
 
     @Test func theExtensionsWordsBecomeTypedErrors() {

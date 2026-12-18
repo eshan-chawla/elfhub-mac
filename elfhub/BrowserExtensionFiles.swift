@@ -974,15 +974,19 @@ enum BrowserExtensionFiles {
   const FILL_MAXIMUM_CHARACTERS = 20000;
   const FILLABLE_INPUT_TYPES = ["text", "search", "email", "url", "tel", "number"];
   const TYPED_TEXT_FIELD_TAGS = ["input", "textarea", "select"];
-  // Matched against a field's describing words (its name, id, autocomplete, label, placeholder, title), lowercased with
-  // camelCase, "_", "-" and "." split into spaces.
-  const PASSWORD_WORDS_PATTERN = /\b(password|passwd|pwd)\b/;
-  const CARD_WORDS_PATTERN = /\b(card ?(number|num|no)|cc ?(number|num|no|csc|exp)|credit ?card|debit ?card|cvc2?|cvv2?|csc|cvn|card ?(code|verification|security)|security ?code|expiry|expiration|exp ?(date|month|year)|mm ?\/ ?yy(yy)?)\b/;
+  // Matched against a field's describing words (its name, id, autocomplete, label, placeholder, title), folded by
+  // describingWords. elfhub's BrowserLaneSensitiveFieldClassifier has the same patterns, source for source, so it can
+  // classify a field again (the tests check both agree); change both together.
+  const PASSWORD_WORDS_PATTERN = /\b(password|passwords|passwd|passwort|pwd|pw|pass|kennwort|contrasena|mot de passe|senha|wachtwoord|haslo|losenord|passord|adgangskode|salasana|sifre|kata sandi)\b|hasło|пароль|パスワード|密码|密碼|पासवर्ड|비밀번호|كلمة المرور|סיסמה/;
+  const CARD_WORDS_PATTERN = /\b(card ?(number|num|no)|cc ?(number|num|no|csc|exp)|credit ?card|debit ?card|cvc2?|cvv2?|csc|cvn|card ?(code|verification|security)|security ?code|expiry|expiration|exp ?(date|month|year)|mm ?\/ ?yy(yy)?|kartennummer|kreditkarte|kartenprufnummer|prufnummer|sicherheitscode|ablaufdatum|gultig bis|numero de (la )?tarjeta|tarjeta de (credito|debito)|codigo de seguridad|fecha de (vencimiento|caducidad|expiracion)|numero de (la )?carte|carte (bancaire|de credit)|cryptogramme|date d.?expiration|numero do cartao|cartao de (credito|debito)|codigo de seguranca|validade|numero (della )?carta|carta di credito|scadenza|kaartnummer)\b|カード番号|セキュリティコード|有効期限|卡号|卡號|信用卡|安全码|安全碼|有效期|कार्ड नंबर|कार्ड संख्या|номер карты/;
   // A field whose words say it holds a one-time code, a PIN or a passcode, whatever its type.
-  const ONE_TIME_CODE_WORDS_PATTERN = /\b(otp|one ?time|2fa|mfa|totp|passcode|pin|two ?factor|2 ?step|verification ?code|auth(entication)? ?code|sms ?code|login ?code|confirmation ?code)\b/;
-  // A short number field near one of these words is taken for a one-time code too; a postal or ZIP code is not one.
+  const ONE_TIME_CODE_WORDS_PATTERN = /\b(otp|one ?time|2fa|mfa|totp|passcode|pin|two ?factor|2 ?step|verification ?code|auth(entication)? ?code|sms ?code|login ?code|confirmation ?code|codigo|code de (verification|confirmation|securite)|bestatigungscode|verifizierungscode|einmalcode|einmalpasswort|verificatiecode|codice di verifica|codigo de verificacao)\b|認証コード|確認コード|ワンタイム|验证码|驗證碼|动态码|校验码|सत्यापन कोड|ओटीपी|код подтверждения|인증번호/;
+  // A short number field near one of these words is taken for a one-time code too.
   const CODE_WORDS_PATTERN = /\b(code|otp|verification|verify)\b/;
-  const POSTAL_CODE_WORDS_PATTERN = /\b(zip|postal|post ?code|postcode)\b/;
+  // A postal code (a ZIP, India's "PIN code") and a promotion or discount code are never one-time codes, whatever else
+  // their words say.
+  const POSTAL_CODE_WORDS_PATTERN = /\b(zip|postal|post ?code|postcode|pin ?code|plz|postleitzahl|cep|code postal|codigo postal|codice postale|postnummer)\b|郵便番号|邮编|邮政编码|पिन ?कोड/;
+  const NOT_A_SECRET_CODE_WORDS_PATTERN = /\b(promo|promotional|promocional|coupon|cupon|discount|descuento|voucher|referral|gutschein|rabatt)\b/;
   const ONE_TIME_CODE_MAXIMUM_LENGTH = 8;
   // A field's pattern attribute that asks for digits.
   const DIGIT_PATTERN_PATTERN = /0-9|\\d/;
@@ -993,7 +997,10 @@ enum BrowserExtensionFiles {
       element.getAttribute("aria-label"), element.getAttribute("placeholder"), element.getAttribute("title"),
       textOfElementsReferencedBy(element, "aria-labelledby"), labelText(element),
     ].filter(Boolean).join(" ");
-    return words.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().replace(/[_\-.:\[\]]+/g, " ");
+    const separatedWords = words.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().replace(/[_\-.:\[\]]+/g, " ");
+    // Accents off (é → e, ñ → n), so one spelling of a word matches however a page writes it; a Japanese or Devanagari
+    // word keeps its marks, which aren't in the combining accents' block.
+    return separatedWords.normalize("NFD").replace(/[\u0300-\u036f]/g, "").normalize("NFC");
   }
 
   function inputTypeOf(element) {
@@ -1027,9 +1034,9 @@ enum BrowserExtensionFiles {
     if (tokens.some((token) => token.startsWith("cc-")) || CARD_WORDS_PATTERN.test(words)) {
       return "card";
     }
-    if (tokens.includes("one-time-code") || ONE_TIME_CODE_WORDS_PATTERN.test(words)) {
-      return "one-time code";
-    }
+    if (tokens.includes("one-time-code")) return "one-time code";
+    if (POSTAL_CODE_WORDS_PATTERN.test(words) || NOT_A_SECRET_CODE_WORDS_PATTERN.test(words)) return null;
+    if (ONE_TIME_CODE_WORDS_PATTERN.test(words)) return "one-time code";
     const inputMode = (element.getAttribute("inputmode") || "").toLowerCase();
     // A pattern asking for digits ("[0-9]*", "\d{6}") makes a field a number field as much as its type does.
     const asksForDigits = DIGIT_PATTERN_PATTERN.test(element.getAttribute("pattern") || "");
@@ -1040,9 +1047,7 @@ enum BrowserExtensionFiles {
     // One box of a code split into single characters usually has no words at all, and may be a plain text box.
     const isTextLikeInput = tagName === "input" && FILLABLE_INPUT_TYPES.includes(inputTypeOf(element));
     if (isTextLikeInput && maximumLength === 1) return "one-time code";
-    if (isNumberField && isShort && CODE_WORDS_PATTERN.test(words) && !POSTAL_CODE_WORDS_PATTERN.test(words)) {
-      return "one-time code";
-    }
+    if (isNumberField && isShort && CODE_WORDS_PATTERN.test(words)) return "one-time code";
     return null;
   }
 
@@ -1280,6 +1285,13 @@ enum BrowserExtensionFiles {
   globalThis.elfhubLocateNumberedElement = locateNumberedElement;
   globalThis.elfhubFillNumberedElement = fillNumberedElement;
   globalThis.elfhubFillRefusal = fillRefusal;
+  globalThis.elfhubSensitiveFieldKind = sensitiveFieldKind;
+  // For elfhub's tests: the patterns its own classifier must match source for source.
+  globalThis.elfhubSensitiveFieldPatterns = {
+    password: PASSWORD_WORDS_PATTERN.source, card: CARD_WORDS_PATTERN.source, oneTimeCode: ONE_TIME_CODE_WORDS_PATTERN.source,
+    code: CODE_WORDS_PATTERN.source, postalCode: POSTAL_CODE_WORDS_PATTERN.source,
+    notASecretCode: NOT_A_SECRET_CODE_WORDS_PATTERN.source, digitPattern: DIGIT_PATTERN_PATTERN.source,
+  };
   globalThis.elfhubScrollElementIntoView = scrollElementIntoView;
   globalThis.elfhubReadPageOutline = readPageOutline;
   globalThis.elfhubLoadWholePage = loadWholePage;

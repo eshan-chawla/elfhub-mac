@@ -244,15 +244,22 @@ nonisolated enum BrowserLaneRules {
                   let number = (fields["number"] as? NSNumber)?.intValue ?? fields["number"] as? Int, number >= 1,
                   let viewportRect = ExtensionPageMapBuilder.rect(from: fields["rect"]) else { continue }
             let role = (fields["role"] as? String ?? "").lowercased()
+            let name = ExtensionPageMapBuilder.shortText(fields["name"] as? String)
+            let tagName = (fields["tagName"] as? String ?? "").lowercased()
+            let fieldType = (fields["fieldType"] as? String)?.lowercased()
+            // elfhub classifies a field again from its name and type, so a field the extension missed (or an older
+            // extension's answer) is still the user's step.
+            let sensitiveField = (fields["sensitiveField"] as? String).flatMap(BrowserLaneSensitiveField.init(rawValue:))
+                ?? sensitiveFieldFromItsName(role: role, tagName: tagName, fieldType: fieldType, name: name)
             elements.append(BrowserLaneNumberedElement(
                 number: number,
                 role: role,
-                name: ExtensionPageMapBuilder.shortText(fields["name"] as? String),
-                tagName: (fields["tagName"] as? String ?? "").lowercased(),
-                fieldType: (fields["fieldType"] as? String)?.lowercased(),
+                name: name,
+                tagName: tagName,
+                fieldType: fieldType,
                 linkAddress: role == "link" ? AccessibilitySnapshotter.webAddressText(from: fields["href"] as? String) : nil,
-                sensitiveField: (fields["sensitiveField"] as? String).flatMap(BrowserLaneSensitiveField.init(rawValue:)),
-                isFillable: fields["fillable"] as? Bool == true && fields["sensitiveField"] == nil,
+                sensitiveField: sensitiveField,
+                isFillable: fields["fillable"] as? Bool == true && fields["sensitiveField"] == nil && sensitiveField == nil,
                 isChecked: fields["checked"] as? Bool,
                 isDisabled: fields["disabled"] as? Bool == true,
                 viewportRect: viewportRect
@@ -271,6 +278,20 @@ nonisolated enum BrowserLaneRules {
             outlineToken: outlineToken,
             documentToken: documentToken
         )
+    }
+
+    /// Roles of an element the user types into, as page_map.js counts them.
+    static let typedTextRoles: Set<String> = ["textbox", "searchbox", "combobox", "spinbutton"]
+
+    /// A form field's (or typing role's) kind from what the outline says of it: its name (its label) and input type.
+    static func sensitiveFieldFromItsName(role: String, tagName: String, fieldType: String?, name: String?) -> BrowserLaneSensitiveField? {
+        let isField = ["input", "textarea", "select"].contains(tagName) || typedTextRoles.contains(role)
+        guard isField else { return nil }
+        return BrowserLaneSensitiveFieldClassifier.sensitiveField(of: BrowserLaneSensitiveFieldClassifier.FieldDescription(
+            tagName: tagName,
+            inputType: fieldType,
+            describingTexts: [name]
+        ))
     }
 }
 
