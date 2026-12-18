@@ -154,18 +154,30 @@ struct ElfTaskRequeueTests {
     @Test func aRequeuedTaskStillStartsAfterARelaunch() async throws {
         let elfsDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("elfs-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: elfsDirectory) }
-        let elfTaskIdentifier = try await requeueATaskThenQuit(elfsDirectory: elfsDirectory, delayInSeconds: 0.3)
+        let elfTaskIdentifier = try await requeueATaskThenQuit(elfsDirectory: elfsDirectory, delayInSeconds: 60)
 
         let relaunchedProvider = ScriptedLanguageModelProvider(scriptedResponses: [
             ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("finish_task", ["summary": "done.", "files": []])]),
         ])
         let relaunchedElfManager = ElfManager(elfsDirectory: elfsDirectory, deletedFolderDisposal: .removePermanently)
+        // Its time set from here, so a slow machine can't let it pass
+        // before the relaunch has even loaded.
+        let juniperTaskStore = ElfTaskStore(home: try #require(relaunchedElfManager.elf(withIdentifier: "juniper")).home)
+        var requeuedTask = try #require(juniperTaskStore.tasks().first { $0.id == elfTaskIdentifier })
+        let notBefore = Date().addingTimeInterval(1)
+        requeuedTask.notBefore = notBefore
+        try juniperTaskStore.save(requeuedTask)
         let relaunchedScheduler = ElfTaskScheduler(elfManager: relaunchedElfManager, languageModelProviderForWorker: { _ in relaunchedProvider })
         relaunchedScheduler.loadTasksAndResumeInterruptedOnes()
-        #expect(relaunchedScheduler.tasks.first { $0.id == elfTaskIdentifier }?.status == .queued)
+        if Date() < notBefore {
+            #expect(relaunchedScheduler.tasks.first { $0.id == elfTaskIdentifier }?.status == .queued)
+        }
 
-        try await Task.sleep(nanoseconds: 800_000_000)
-        await relaunchedScheduler.waitUntilIdle()
+        // Nothing else starts it: only the wake-up set at launch.
+        for _ in 0..<100 where relaunchedScheduler.tasks.first(where: { $0.id == elfTaskIdentifier })?.status != .done {
+            try await Task.sleep(nanoseconds: 100_000_000)
+            await relaunchedScheduler.waitUntilIdle()
+        }
         #expect(relaunchedScheduler.tasks.first { $0.id == elfTaskIdentifier }?.status == .done)
     }
 
