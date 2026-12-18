@@ -584,6 +584,55 @@ struct ConnectorToolsTests {
         #expect(try Data(contentsOf: folderURL.appendingPathComponent(try #require(asideFiles.first))) == unreadableBytes, "the copy stays")
     }
 
+    @Test func anUnreadableFileIsCopiedOnceAndStartOverDeletesTheKeychainItemsItCanName() throws {
+        let folderURL = FileManager.default.temporaryDirectory.appendingPathComponent("connectors-file-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folderURL) }
+        let fileURL = folderURL.appendingPathComponent("Connectors.json")
+        let lostIdentifier = UUID()
+        // Still names a connector (its id, name and a secret variable) but isn't a list elfhub can decode.
+        try Data(#"[{"id":"\#(lostIdentifier.uuidString)","name":"Files","localCommand":{"environmentVariables":[{"name":"API_KEY","isSecret":true}]}}]"#.utf8).write(to: fileURL)
+        let secretStorage = InMemoryServiceAccountSecretStorage()
+        let keychainAccounts = [
+            ConnectorServer.tokenKeychainAccount(forServerIdentifier: lostIdentifier),
+            ConnectorServer.launchFingerprintKeychainAccount(forServerIdentifier: lostIdentifier),
+            ConnectorServer.environmentSecretKeychainAccount(forServerIdentifier: lostIdentifier, variableName: "API_KEY"),
+        ]
+        for keychainAccount in keychainAccounts { secretStorage.setSecret("kept", forKeychainAccount: keychainAccount) }
+
+        let firstStore = ConnectorStore(fileURL: fileURL, secretStorage: secretStorage)
+        #expect(firstStore.loadProblem?.contains("A copy was kept") == true)
+        _ = ConnectorStore(fileURL: fileURL, secretStorage: secretStorage)
+        let asideFiles = try FileManager.default.contentsOfDirectory(atPath: folderURL.path).filter { $0.hasPrefix("Connectors.unreadable-") }
+        #expect(asideFiles.count == 1, "the same bytes aren't copied twice")
+
+        firstStore.startOver()
+        for keychainAccount in keychainAccounts { #expect(secretStorage.secret(forKeychainAccount: keychainAccount) == nil, "\(keychainAccount)") }
+        #expect(firstStore.startOverNote == nil)
+
+        // A file that names nothing: Start over says its items couldn't be named.
+        try Data("not json at all".utf8).write(to: fileURL)
+        let secondStore = ConnectorStore(fileURL: fileURL, secretStorage: secretStorage)
+        secondStore.startOver()
+        #expect(secondStore.startOverNote?.contains("couldn't be named") == true)
+    }
+
+    @Test func anUnreadableFileThatCouldntBeCopiedDoesntSayACopyWasKept() throws {
+        let folderURL = FileManager.default.temporaryDirectory.appendingPathComponent("connectors-file-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folderURL.path)
+            try? FileManager.default.removeItem(at: folderURL)
+        }
+        let fileURL = folderURL.appendingPathComponent("Connectors.json")
+        try Data("not json".utf8).write(to: fileURL)
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folderURL.path)
+        let store = ConnectorStore(fileURL: fileURL, secretStorage: InMemoryServiceAccountSecretStorage())
+        let loadProblem = try #require(store.loadProblem)
+        #expect(!loadProblem.contains("A copy was kept"), "\(loadProblem)")
+        #expect(loadProblem.contains("no copy could be kept"))
+    }
+
     @Test func aLoadedServerWhoseAddressFailsTheRuleIsTurnedOff() async throws {
         let fixture = try ConnectorFixture()
         defer { fixture.cleanUp() }

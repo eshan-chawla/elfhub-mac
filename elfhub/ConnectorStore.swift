@@ -120,6 +120,11 @@ final class ConnectorStore: ObservableObject {
     /// Connectors.json was there but couldn't be read: a copy was kept aside, nothing is saved (so the file is never
     /// written over) and Settings shows this until the user chooses Start over or Read again.
     @Published private(set) var loadProblem: String?
+    /// After Start over: the lost connectors whose Keychain items couldn't be named (so the user can remove them).
+    @Published private(set) var startOverNote: String?
+    /// What could still be read of an unreadable file: each lost connector's id, name and secret variables' names.
+    private var lostServersInUnreadableFile: [ConnectorLostServer] = []
+    private var unreadableFileNamedEveryServer = true
 
     init(fileURL: URL = ConnectorStore.defaultFileURL, secretStorage: ServiceAccountSecretStorage) {
         self.fileURL = fileURL
@@ -139,17 +144,56 @@ final class ConnectorStore: ObservableObject {
             loadProblem = nil
         case let .failure(readProblem):
             servers = []
-            let asideFileURL = fileURL.deletingLastPathComponent().appendingPathComponent("Connectors.unreadable-\(Self.asideFileDateText()).json")
-            try? FileManager.default.copyItem(at: fileURL, to: asideFileURL)
-            loadProblem = "Connectors.json couldn't be read (\(readProblem)). A copy was kept as \(asideFileURL.lastPathComponent)."
+            let unreadableBytes = (try? Data(contentsOf: fileURL)) ?? Data()
+            (lostServersInUnreadableFile, unreadableFileNamedEveryServer) = ConnectorLostServer.servers(namedIn: unreadableBytes)
+            if let keptCopyName = keepCopyAside(of: unreadableBytes) {
+                loadProblem = "Connectors.json couldn't be read (\(readProblem)). A copy was kept as \(keptCopyName)."
+            } else {
+                loadProblem = "Connectors.json couldn't be read (\(readProblem)), and no copy could be kept: look at it before you choose Start over."
+            }
         }
     }
 
-    /// The user chose to start with no connectors: saving works again (the copy kept aside stays).
+    /// The name of a copy of the unreadable bytes beside the file: one already there with the same bytes, else a new
+    /// one; nil when none could be made.
+    private func keepCopyAside(of unreadableBytes: Data) -> String? {
+        let folderURL = fileURL.deletingLastPathComponent()
+        let existingCopyNames = ((try? FileManager.default.contentsOfDirectory(atPath: folderURL.path)) ?? [])
+            .filter { $0.hasPrefix("Connectors.unreadable-") && $0.hasSuffix(".json") }
+            .sorted()
+        for existingCopyName in existingCopyNames where (try? Data(contentsOf: folderURL.appendingPathComponent(existingCopyName))) == unreadableBytes {
+            return existingCopyName
+        }
+        let asideFileURL = folderURL.appendingPathComponent("Connectors.unreadable-\(Self.asideFileDateText()).json")
+        guard (try? FileManager.default.copyItem(at: fileURL, to: asideFileURL)) != nil else { return nil }
+        return asideFileURL.lastPathComponent
+    }
+
+    /// The user chose to start with no connectors: saving works again (the copy kept aside stays). The Keychain items of
+    /// the lost connectors it can still name are deleted; the others are listed in `startOverNote`.
     func startOver() {
+        for lostServer in lostServersInUnreadableFile {
+            deleteKeychainItems(ofServerIdentifier: lostServer.identifier, secretVariableNames: lostServer.secretVariableNames)
+        }
+        if unreadableFileNamedEveryServer {
+            startOverNote = nil
+        } else {
+            let unnamedServers = lostServersInUnreadableFile.isEmpty ? "" : " (it named \(lostServersInUnreadableFile.map(\.name).joined(separator: ", ")))"
+            startOverNote = "Some lost connectors couldn't be named\(unnamedServers), so their Keychain items stay: in Keychain Access they start with “connector-”."
+        }
+        lostServersInUnreadableFile = []
+        unreadableFileNamedEveryServer = true
         loadProblem = nil
         servers = []
         save()
+    }
+
+    private func deleteKeychainItems(ofServerIdentifier serverIdentifier: UUID, secretVariableNames: [String]) {
+        for variableName in secretVariableNames {
+            secretStorage.setSecret(nil, forKeychainAccount: ConnectorServer.environmentSecretKeychainAccount(forServerIdentifier: serverIdentifier, variableName: variableName))
+        }
+        secretStorage.setSecret(nil, forKeychainAccount: ConnectorServer.tokenKeychainAccount(forServerIdentifier: serverIdentifier))
+        secretStorage.setSecret(nil, forKeychainAccount: ConnectorServer.launchFingerprintKeychainAccount(forServerIdentifier: serverIdentifier))
     }
 
     /// The user fixed the file by hand: read it again.
@@ -309,6 +353,35 @@ final class ConnectorStore: ObservableObject {
         } catch {
             return .failure(ElfToolFailure("it isn't a list of connectors elfhub understands"))
         }
+    }
+}
+
+/// A connector named in a Connectors.json that couldn't be read, as far as it can still be read.
+nonisolated struct ConnectorLostServer: Equatable {
+    let identifier: UUID
+    let name: String
+    let secretVariableNames: [String]
+
+    /// The connectors an unreadable file still names (an object with a valid id), and whether every entry had one.
+    static func servers(namedIn fileBytes: Data) -> (servers: [ConnectorLostServer], namedEveryServer: Bool) {
+        guard let entries = try? JSONSerialization.jsonObject(with: fileBytes) as? [Any] else { return ([], false) }
+        var namedServers: [ConnectorLostServer] = []
+        var namedEveryServer = true
+        for entry in entries {
+            guard let entryObject = entry as? [String: Any], let identifierText = entryObject["id"] as? String,
+                  let identifier = UUID(uuidString: identifierText) else {
+                namedEveryServer = false
+                continue
+            }
+            let localCommand = entryObject["localCommand"] as? [String: Any]
+            let variables = localCommand?["environmentVariables"] as? [[String: Any]] ?? []
+            namedServers.append(ConnectorLostServer(
+                identifier: identifier,
+                name: ElfEffectPayloadText.visibleOnOneLine(entryObject["name"] as? String ?? identifierText),
+                secretVariableNames: variables.filter { $0["isSecret"] as? Bool == true }.compactMap { $0["name"] as? String }
+            ))
+        }
+        return (namedServers, namedEveryServer)
     }
 }
 

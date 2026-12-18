@@ -71,6 +71,12 @@ struct ConnectorSettingsSection: View {
                     }
                 }
             }
+            if let startOverNote = connectorStore.startOverNote {
+                Text(startOverNote)
+                    .font(DS.Typography.interface(size: 11))
+                    .foregroundColor(DS.Colors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             ForEach(connectorStore.servers) { server in
                 ConnectorServerRow(
                     server: server,
