@@ -39,7 +39,9 @@ final class TextChatViewModel: ObservableObject {
     @Published private(set) var replyIdentifierWithLiveScreenWork: UUID?
 
     /// The composer can send while idle, or to answer a waiting action or card.
-    var canSendDraft: Bool { !isResponding || isScreenActionWaitingForAnswer || !visibleEffectApprovalCards.isEmpty }
+    var canSendDraft: Bool {
+        !isResponding || isScreenActionWaitingForAnswer || visibleEffectApprovalCards.contains { $0.waitingTaskIdentifier == nil }
+    }
 
     /// The approval cards that belong in the chat on screen.
     var visibleEffectApprovalCards: [ElfEffectApprovalCard] {
@@ -54,7 +56,22 @@ final class TextChatViewModel: ObservableObject {
 
     /// A click on a card in the chat.
     func answerEffectApprovalCard(_ approvalCard: ElfEffectApprovalCard, with approvalAnswer: ElfEffectApprovalAnswer) {
-        companionManager.answerEffectApprovalCard(approvalCard, with: approvalAnswer, source: .click)
+        answerEffectApprovalCard(approvalCard, with: approvalAnswer, source: .click)
+    }
+
+    /// Why the last answer on a card didn't reach it (the card was gone), shown under the cards
+    /// until the next answer — never swallowed.
+    @Published private(set) var effectApprovalAnswerProblem: String?
+
+    private func answerEffectApprovalCard(
+        _ approvalCard: ElfEffectApprovalCard,
+        with approvalAnswer: ElfEffectApprovalAnswer,
+        source: ElfEffectApprovalAnswerSource
+    ) {
+        effectApprovalAnswerProblem = nil
+        companionManager.answerEffectApprovalCard(approvalCard, with: approvalAnswer, source: source) { [weak self] problem in
+            self?.effectApprovalAnswerProblem = problem
+        }
     }
     @Published var draft: String = ""
     /// The elf picked for the next message, if any (else: by name, or main).
@@ -291,12 +308,15 @@ final class TextChatViewModel: ObservableObject {
             draft = ""
             return
         }
-        // "allow", "no" or "always allow" answers the newest card in this chat;
-        // anything else is a new message.
-        if let newestVisibleCard = visibleEffectApprovalCards.last,
-           let typedApprovalAnswer = ElfEffectApprovalTypedAnswer.interpret(trimmed, cardOffersAlwaysAllow: newestVisibleCard.offersAlwaysAllow) {
-            companionManager.answerEffectApprovalCard(newestVisibleCard, with: typedApprovalAnswer, source: .typedText)
+        // Exactly "allow", "yes", "don't allow", "no" or "always allow" answers the
+        // foreground card waiting in this chat; anything else (and any text while
+        // only a parked task's card is here) is a new message.
+        if let (answeredCard, typedApprovalAnswer) = ElfEffectApprovalTypedAnswer.cardAnswered(
+            byTypedText: trimmed,
+            visibleCards: visibleEffectApprovalCards
+        ) {
             draft = ""
+            answerEffectApprovalCard(answeredCard, with: typedApprovalAnswer, source: .typedText)
             return
         }
         guard !isResponding else { return }
@@ -975,6 +995,14 @@ struct TextChatView: View {
                 .frame(maxWidth: Self.readingColumnWidth)
                 .padding(.horizontal, 16)
                 .padding(.bottom, 8)
+            }
+            if let effectApprovalAnswerProblem = viewModel.effectApprovalAnswerProblem {
+                Text(effectApprovalAnswerProblem)
+                    .font(DS.Typography.interface(size: 11))
+                    .foregroundColor(DS.Colors.destructiveText)
+                    .frame(maxWidth: Self.readingColumnWidth, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 8)
             }
             composer
         }

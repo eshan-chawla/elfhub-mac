@@ -100,27 +100,50 @@ struct ElfEffectApprovalPolicyTests {
 
     // MARK: Typed answers
 
-    @Test(arguments: ["allow", "Allow.", "yes", "ok", "okay", "go ahead", "yes, allow it"])
+    /// Only an exact short answer counts, ignoring case and trailing punctuation.
+    @Test(arguments: ["allow", "Allow.", "yes", "YES!", "  yes  "])
     func typedYesAllowsOnce(typedText: String) {
         #expect(ElfEffectApprovalTypedAnswer.interpret(typedText, cardOffersAlwaysAllow: true) == .allowOnce)
     }
 
-    @Test(arguments: ["don't allow", "no", "nope", "do not allow it", "stop", "cancel", "never"])
+    @Test(arguments: ["don't allow", "Don’t allow.", "no", "No!"])
     func typedNoDoesNotAllow(typedText: String) {
         #expect(ElfEffectApprovalTypedAnswer.interpret(typedText, cardOffersAlwaysAllow: true) == .dontAllow)
     }
 
     @Test func typedAlwaysAllowAllowsAlwaysOnlyWhereTheCardOffersIt() {
         #expect(ElfEffectApprovalTypedAnswer.interpret("always allow", cardOffersAlwaysAllow: true) == .allowAlways)
-        #expect(ElfEffectApprovalTypedAnswer.interpret("Always allow this", cardOffersAlwaysAllow: true) == .allowAlways)
+        #expect(ElfEffectApprovalTypedAnswer.interpret("Always allow.", cardOffersAlwaysAllow: true) == .allowAlways)
         // The user plainly allowed it; where the card offers no Always allow, that's a yes for this once.
         #expect(ElfEffectApprovalTypedAnswer.interpret("always allow", cardOffersAlwaysAllow: false) == .allowOnce)
-        #expect(ElfEffectApprovalTypedAnswer.interpret("don't always allow", cardOffersAlwaysAllow: true) == .dontAllow)
     }
 
-    @Test(arguments: ["what's on my calendar tomorrow?", "", "tell me more about what it will post before I decide on anything"])
+    /// Messages that merely start with a yes, or mention "always allow" in a
+    /// sentence, are new messages: they never answer, and never store a key.
+    @Test(arguments: [
+        "what's on my calendar tomorrow?", "", "go to settings", "continue", "should I always allow cookies?",
+        "go to my inbox", "sure, what else?", "ok", "okay", "go ahead", "yes, allow it", "Always allow this",
+        "nope", "stop", "cancel", "don't always allow", "do not allow it",
+    ])
     func anythingElseIsNotAnAnswer(typedText: String) {
         #expect(ElfEffectApprovalTypedAnswer.interpret(typedText, cardOffersAlwaysAllow: true) == nil)
+    }
+
+    private func card(waitingTaskIdentifier: UUID?) -> ElfEffectApprovalCard {
+        ElfEffectApprovalCard(request: request(), waitingTaskIdentifier: waitingTaskIdentifier)
+    }
+
+    /// Typed text answers only the foreground card of the turn that's
+    /// running; a parked task's card is answered only by its buttons.
+    @Test func typedTextAnswersOnlyAForegroundCardNeverAParkedOne() {
+        let parkedCard = card(waitingTaskIdentifier: UUID())
+        #expect(ElfEffectApprovalTypedAnswer.cardAnswered(byTypedText: "yes", visibleCards: [parkedCard]) == nil)
+
+        let foregroundCard = card(waitingTaskIdentifier: nil)
+        let answered = ElfEffectApprovalTypedAnswer.cardAnswered(byTypedText: "yes", visibleCards: [foregroundCard, parkedCard])
+        #expect(answered?.card.id == foregroundCard.id)
+        #expect(answered?.answer == .allowOnce)
+        #expect(ElfEffectApprovalTypedAnswer.cardAnswered(byTypedText: "continue", visibleCards: [foregroundCard]) == nil)
     }
 
     // MARK: Always allow storage

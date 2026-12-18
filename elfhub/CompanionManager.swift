@@ -2791,20 +2791,33 @@ final class CompanionManager: ObservableObject {
     }
 
     /// The user's answer on an approval card — a click, or what they typed
-    /// into the chat. A foreground turn's card resumes that turn; a parked
-    /// task's carries out its parked request and queues the task again.
-    func answerEffectApprovalCard(_ approvalCard: ElfEffectApprovalCard, with approvalAnswer: ElfEffectApprovalAnswer, source: ElfEffectApprovalAnswerSource) {
+    /// into the chat (foreground cards only). A foreground turn's card resumes
+    /// that turn; a parked task's carries out its parked request and queues the
+    /// task again. When the answer can't reach the card (answered already, or
+    /// its turn stopped), `onCouldNotAnswer` hears why instead of it being swallowed.
+    func answerEffectApprovalCard(
+        _ approvalCard: ElfEffectApprovalCard,
+        with approvalAnswer: ElfEffectApprovalAnswer,
+        source: ElfEffectApprovalAnswerSource,
+        onCouldNotAnswer: @escaping (String) -> Void = { _ in }
+    ) {
         guard let waitingTaskIdentifier = approvalCard.waitingTaskIdentifier else {
-            effectApprovalGate.answer(requestIdentifier: approvalCard.id, with: approvalAnswer, source: source)
+            if !effectApprovalGate.answer(requestIdentifier: approvalCard.id, with: approvalAnswer, source: source) {
+                onCouldNotAnswer(ElfEffectApprovalGate.cardIsGoneText)
+            }
             return
         }
         Task { [elfTaskScheduler] in
-            try? await elfTaskScheduler.answerEffectApproval(
-                taskIdentifier: waitingTaskIdentifier,
-                requestIdentifier: approvalCard.id,
-                answer: approvalAnswer,
-                source: source
-            )
+            do {
+                try await elfTaskScheduler.answerEffectApproval(
+                    taskIdentifier: waitingTaskIdentifier,
+                    requestIdentifier: approvalCard.id,
+                    answer: approvalAnswer,
+                    source: source
+                )
+            } catch {
+                onCouldNotAnswer(error.localizedDescription)
+            }
         }
     }
 

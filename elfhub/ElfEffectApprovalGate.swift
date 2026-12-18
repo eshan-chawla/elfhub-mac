@@ -37,6 +37,8 @@ final class ElfEffectApprovalGate: ObservableObject {
     /// What the pill says when push-to-talk words come while a card waits:
     /// spoken words never answer a card (see `spokenWordsAnswerNoCard`).
     static let spokenAnswerRefusalHint = "Answer the card in elfhub: click Allow, or type allow."
+    /// What the chat says when an answer reaches no card (answered already, or its turn stopped).
+    static let cardIsGoneText = "That card is gone: it was answered already, or its turn stopped. Nothing was done."
 
     /// The hook for any spoken answer (push-to-talk now, a hands-free mode
     /// later): always false. A card is answered only by a click, a key or

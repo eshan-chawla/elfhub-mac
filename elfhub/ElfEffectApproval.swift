@@ -214,27 +214,54 @@ nonisolated enum ElfEffectApprovalPolicy {
     }
 }
 
-/// A card's answer typed into the chat's message box ("allow", "no",
-/// "always allow"). Anything else is a new message, not an answer.
+/// A card's answer typed into the chat's message box. Only an exact short
+/// answer counts — "allow", "yes", "don't allow", "no" or "always allow",
+/// ignoring case and trailing punctuation — and only for the foreground
+/// card of the turn that's running: a parked task's card is answered only
+/// by its buttons. Anything else is a new message, never swallowed, so a
+/// message that merely starts with a yes ("go to my inbox", "sure, what
+/// else?") or mentions "always allow" in a sentence approves nothing.
 nonisolated enum ElfEffectApprovalTypedAnswer {
     static func interpret(_ typedText: String, cardOffersAlwaysAllow: Bool) -> ElfEffectApprovalAnswer? {
-        let answerWords = UtteranceWords.words(in: typedText)
-        guard !answerWords.isEmpty, answerWords.count <= SpokenConfirmationParser.maximumAnswerLengthInWords else { return nil }
-        // Any no wins ("don't always allow", "no, don't").
-        switch SpokenConfirmationParser.interpret(typedText, requiredVerbKeywords: []) {
-        case .declined:
+        switch normalizedAnswer(typedText) {
+        case "allow", "yes":
+            return .allowOnce
+        case "don't allow", "no":
             return .dontAllow
-        case .confirmed, .needsVerbRestatement, .unrelated:
-            break
-        }
-        if UtteranceWords.firstIndex(ofPhrase: "always allow", in: answerWords) != nil {
+        case "always allow":
             // The user plainly allowed it; where Always allow isn't offered, that's this once.
             return cardOffersAlwaysAllow ? .allowAlways : .allowOnce
+        default:
+            return nil
         }
-        if SpokenConfirmationParser.interpret(typedText, requiredVerbKeywords: []) == .confirmed {
-            return .allowOnce
+    }
+
+    /// The card a typed message answers, and how: the newest foreground card
+    /// on screen (a turn waiting on it), never a parked task's.
+    static func cardAnswered(
+        byTypedText typedText: String,
+        visibleCards: [ElfEffectApprovalCard]
+    ) -> (card: ElfEffectApprovalCard, answer: ElfEffectApprovalAnswer)? {
+        guard let newestForegroundCard = visibleCards.last(where: { $0.waitingTaskIdentifier == nil }),
+              let typedAnswer = interpret(typedText, cardOffersAlwaysAllow: newestForegroundCard.offersAlwaysAllow) else { return nil }
+        return (newestForegroundCard, typedAnswer)
+    }
+
+    /// Lowercased, curly apostrophes straightened, inner spaces collapsed,
+    /// and trailing punctuation dropped ("Don’t allow." → "don't allow").
+    static func normalizedAnswer(_ typedText: String) -> String {
+        let trailingPunctuation = CharacterSet(charactersIn: ".!?,;:")
+        var normalizedText = typedText
+            .lowercased()
+            .replacingOccurrences(of: "\u{2019}", with: "'")
+            .components(separatedBy: .whitespacesAndNewlines)
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        while let lastScalar = normalizedText.unicodeScalars.last, trailingPunctuation.contains(lastScalar) {
+            normalizedText.removeLast()
+            normalizedText = normalizedText.trimmingCharacters(in: .whitespaces)
         }
-        return nil
+        return normalizedText
     }
 }
 
