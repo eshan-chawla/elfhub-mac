@@ -340,6 +340,32 @@ struct ElfTaskReportingTests {
         ) == nil)
     }
 
+    @Test func aSideElfsFollowUpNeverContinuesAScheduledRunOrWorkTheMainElfHandedOver() {
+        let now = Date(timeIntervalSince1970: 10 * 86_400)
+        let chatIdentifier = UUID()
+        func session(hoursAgo: Double) -> ElfTask {
+            var elfTask = ElfTask(elfIdentifier: "juniper", instruction: "x", originConversationIdentifier: chatIdentifier)
+            elfTask.status = .done
+            elfTask.lastActivityAt = now.addingTimeInterval(-hoursAgo * 3_600)
+            return elfTask
+        }
+        let ownChatSession = session(hoursAgo: 5)
+        // A schedule's run reporting into the same chat, newer.
+        var scheduledRun = session(hoursAgo: 1)
+        scheduledRun.origin = .schedule(identifier: UUID(), revision: 1)
+        // Work the main Elf handed to this Elf from the same chat, newer still.
+        var mainElfHandOff = session(hoursAgo: 0.5)
+        mainElfHandOff.wasAssignedByMainElf = true
+        #expect(ElfTaskClassifier.recentSessionToContinue(
+            forElfIdentifier: "juniper", originConversationIdentifier: chatIdentifier,
+            among: [ownChatSession, scheduledRun, mainElfHandOff], now: now
+        )?.id == ownChatSession.id)
+        #expect(ElfTaskClassifier.recentSessionToContinue(
+            forElfIdentifier: "juniper", originConversationIdentifier: chatIdentifier,
+            among: [scheduledRun, mainElfHandOff], now: now
+        ) == nil)
+    }
+
     @Test func scheduleRequestsToASideElfStayInTheForeground() {
         #expect(ElfTaskClassifier.shortcutKind(for: "every weekday at 8 summarise my notes") == .quick)
         #expect(ElfTaskClassifier.shortcutKind(for: "remind me tomorrow to call Sam") == .quick)

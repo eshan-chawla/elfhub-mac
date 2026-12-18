@@ -156,7 +156,10 @@ enum ElfTaskClassifier {
 
     /// The side elf's session a long request may continue: its own, from the
     /// same chat, finished in the last 24 hours (the most recently active),
-    /// never a kit repair. Nil without a chat.
+    /// started in that chat by the user's request to this elf — never a
+    /// schedule's run or work the main elf handed over (those report into
+    /// the chat but aren't the side elf's conversation), nor a kit repair.
+    /// Nil without a chat.
     nonisolated static func recentSessionToContinue(
         forElfIdentifier elfIdentifier: String,
         originConversationIdentifier: UUID?,
@@ -170,6 +173,8 @@ enum ElfTaskClassifier {
                     && elfTask.originConversationIdentifier == originConversationIdentifier
                     && elfTask.status.isFinished
                     && elfTask.kitRepairCommand == nil
+                    && elfTask.origin == .chat
+                    && !elfTask.wasAssignedByMainElf
                     && now.timeIntervalSince(elfTask.lastActivityAt) <= recentSessionLifetimeInSeconds
             }
             .max { $0.lastActivityAt < $1.lastActivityAt }
