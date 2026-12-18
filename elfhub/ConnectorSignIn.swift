@@ -37,6 +37,10 @@ nonisolated enum ConnectorSignInConstants {
     static var fixedRedirectURI: String { "http://127.0.0.1:\(callbackPort)\(callbackPath)" }
     /// Renew this long before the access token's expiry.
     static let refreshMarginSeconds: TimeInterval = 60
+    /// A token said to last a minute or less is taken to last a minute, and a connector's tokens are renewed at most
+    /// once a minute, so a service can't have elfhub ask its token endpoint before every request.
+    static let shortestTokenLifetimeSeconds: TimeInterval = 60
+    static let minimumSecondsBetweenRenewals: TimeInterval = 60
     /// The longest metadata, registration or token answer read.
     static let maximumAnswerBytes = 1_024 * 1_024
     /// The most one request may take, its whole answer included (not reset by each byte that arrives).
@@ -551,7 +555,7 @@ nonisolated struct ConnectorSignInCredentials: Codable, Equatable, Sendable {
         accessToken = tokenAnswer.accessToken
         // A refresh answer without a new refresh token keeps the old one.
         if let newRefreshToken = tokenAnswer.refreshToken { refreshToken = newRefreshToken }
-        expiresAt = tokenAnswer.expiresInSeconds.map { now.addingTimeInterval($0) }
+        expiresAt = tokenAnswer.expiresInSeconds.map { now.addingTimeInterval(max($0, ConnectorSignInConstants.shortestTokenLifetimeSeconds)) }
         if let scope = tokenAnswer.scope { grantedScope = scope }
     }
 }
@@ -581,6 +585,10 @@ final class ConnectorSignInService {
     private let browserWaitSeconds: Double
     private let requestDeadlineSeconds: Double
     private let networkBudgetSeconds: Double
+    /// The time (the real clock; a test's stand-in).
+    private let now: () -> Date
+    /// When each connector's last renewal started, for the once-a-minute rule.
+    private var lastRenewalStartByServerIdentifier: [UUID: Date] = [:]
     /// Sign-ins finished on an add card before Add: in memory only, kept in the Keychain on Add.
     private var pendingCredentialsByServerIdentifier: [UUID: ConnectorSignInCredentials] = [:]
     /// One renewal at a time per connector.
@@ -594,7 +602,8 @@ final class ConnectorSignInService {
         openURLInBrowser: @escaping @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) },
         browserWaitSeconds: Double = ConnectorSignInConstants.browserWaitSeconds,
         requestDeadlineSeconds: Double = ConnectorSignInConstants.requestDeadlineSeconds,
-        networkBudgetSeconds: Double = ConnectorSignInConstants.signInNetworkBudgetSeconds
+        networkBudgetSeconds: Double = ConnectorSignInConstants.signInNetworkBudgetSeconds,
+        now: @escaping () -> Date = { Date() }
     ) {
         self.secretStorage = secretStorage
         self.exchanger = exchanger
@@ -602,6 +611,7 @@ final class ConnectorSignInService {
         self.browserWaitSeconds = browserWaitSeconds
         self.requestDeadlineSeconds = requestDeadlineSeconds
         self.networkBudgetSeconds = networkBudgetSeconds
+        self.now = now
     }
 
     static func credentialsKeychainAccount(forServerIdentifier serverIdentifier: UUID) -> String {
@@ -681,7 +691,10 @@ final class ConnectorSignInService {
 
     func currentAccessToken(forServerIdentifier serverIdentifier: UUID) async throws -> String? {
         guard let keptCredentials = credentials(forServerIdentifier: serverIdentifier) else { return nil }
-        guard keptCredentials.needsRenewal(), keptCredentials.refreshToken != nil else { return keptCredentials.accessToken }
+        guard keptCredentials.needsRenewal(now: now()), keptCredentials.refreshToken != nil else { return keptCredentials.accessToken }
+        if let runningRenewal = renewalTasksByServerIdentifier[serverIdentifier] { return try await runningRenewal.value.accessToken }
+        // Renewed less than a minute ago: the token kept is used (a 401 then says so).
+        guard !wasRenewedWithinTheLastMinute(serverIdentifier: serverIdentifier) else { return keptCredentials.accessToken }
         return try await renew(serverIdentifier: serverIdentifier).accessToken
     }
 
@@ -690,11 +703,22 @@ final class ConnectorSignInService {
         // Another request already renewed it: use the new one.
         if keptCredentials.accessToken != refusedToken { return keptCredentials.accessToken }
         guard keptCredentials.refreshToken != nil else { return nil }
+        if let runningRenewal = renewalTasksByServerIdentifier[serverIdentifier] { return try await runningRenewal.value.accessToken }
+        guard !wasRenewedWithinTheLastMinute(serverIdentifier: serverIdentifier) else {
+            // Temporary: the call fails for now (not "needs sign-in"), and the next one after the minute may renew.
+            throw ConnectorSignInError.renewalFailed("it was renewed less than a minute ago")
+        }
         return try await renew(serverIdentifier: serverIdentifier).accessToken
+    }
+
+    private func wasRenewedWithinTheLastMinute(serverIdentifier: UUID) -> Bool {
+        guard let lastRenewalStart = lastRenewalStartByServerIdentifier[serverIdentifier] else { return false }
+        return now().timeIntervalSince(lastRenewalStart) < ConnectorSignInConstants.minimumSecondsBetweenRenewals
     }
 
     private func renew(serverIdentifier: UUID) async throws -> ConnectorSignInCredentials {
         if let runningRenewal = renewalTasksByServerIdentifier[serverIdentifier] { return try await runningRenewal.value }
+        lastRenewalStartByServerIdentifier[serverIdentifier] = now()
         let renewalTask = Task { @MainActor in try await self.performRenewal(serverIdentifier: serverIdentifier) }
         renewalTasksByServerIdentifier[serverIdentifier] = renewalTask
         defer {
@@ -712,6 +736,7 @@ final class ConnectorSignInService {
     private func startNewSignInGeneration(forServerIdentifier serverIdentifier: UUID) {
         signInGenerationByServerIdentifier[serverIdentifier] = signInGeneration(ofServerIdentifier: serverIdentifier) + 1
         renewalTasksByServerIdentifier[serverIdentifier] = nil
+        lastRenewalStartByServerIdentifier[serverIdentifier] = nil
     }
 
     private func performRenewal(serverIdentifier: UUID) async throws -> ConnectorSignInCredentials {
@@ -736,7 +761,7 @@ final class ConnectorSignInService {
             throw ConnectorSignInError.renewalFailed("HTTP \(statusCode)")
         }
         let tokenAnswer = try ConnectorTokenAnswer.validated(from: answerObject).get()
-        keptCredentials.apply(tokenAnswer)
+        keptCredentials.apply(tokenAnswer, now: now())
         guard isStillTheSameSignIn else {
             // The user signed out, removed the connector or signed in again while this answer was on its way: the
             // tokens it brought are never kept, and the service is asked to revoke them.
@@ -909,7 +934,7 @@ final class ConnectorSignInService {
             revocationEndpoint: serverMetadata.revocationEndpoint, registration: keptRegistration, accessToken: tokenAnswer.accessToken,
             refreshToken: nil, expiresAt: nil, grantedScope: scope
         )
-        signedInCredentials.apply(tokenAnswer)
+        signedInCredentials.apply(tokenAnswer, now: now())
         startNewSignInGeneration(forServerIdentifier: serverIdentifier)
         if keepsUntilAdd {
             pendingCredentialsByServerIdentifier[serverIdentifier] = signedInCredentials

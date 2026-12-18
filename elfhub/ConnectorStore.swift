@@ -506,12 +506,13 @@ final class ConnectorServices: ObservableObject {
         signInBrowserOpener: @escaping @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) },
         signInBrowserWaitSeconds: Double = ConnectorSignInConstants.browserWaitSeconds,
         signInRequestDeadlineSeconds: Double = ConnectorSignInConstants.requestDeadlineSeconds,
-        signInNetworkBudgetSeconds: Double = ConnectorSignInConstants.signInNetworkBudgetSeconds
+        signInNetworkBudgetSeconds: Double = ConnectorSignInConstants.signInNetworkBudgetSeconds,
+        signInClock: @escaping () -> Date = { Date() }
     ) {
         self.signInService = ConnectorSignInService(
             secretStorage: store.secretStorage, exchanger: exchanger,
             openURLInBrowser: signInBrowserOpener, browserWaitSeconds: signInBrowserWaitSeconds,
-            requestDeadlineSeconds: signInRequestDeadlineSeconds, networkBudgetSeconds: signInNetworkBudgetSeconds
+            requestDeadlineSeconds: signInRequestDeadlineSeconds, networkBudgetSeconds: signInNetworkBudgetSeconds, now: signInClock
         )
         self.localListingDeadlineSeconds = localListingDeadlineSeconds
         self.parentEnvironment = parentEnvironment

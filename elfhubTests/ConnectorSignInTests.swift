@@ -147,6 +147,20 @@ final class StandInSignInService: @unchecked Sendable {
     }
 }
 
+/// The sign-in's clock: real time plus however far a test moved it on.
+final class StandInClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var offsetSeconds: TimeInterval = 0
+
+    var now: Date { lock.lock(); defer { lock.unlock() }; return Date().addingTimeInterval(offsetSeconds) }
+
+    func advance(bySeconds seconds: TimeInterval) {
+        lock.lock()
+        offsetSeconds += seconds
+        lock.unlock()
+    }
+}
+
 /// The user's browser: reads the authorization address and comes back to its redirect address, as the service would.
 @MainActor
 final class StandInBrowser {
@@ -176,6 +190,7 @@ final class ConnectorSignInFixture {
     let folderURL: URL
     let service: StandInSignInService
     let browser = StandInBrowser()
+    let clock = StandInClock()
     let secretStorage = InMemoryServiceAccountSecretStorage()
     let services: ConnectorServices
 
@@ -188,6 +203,7 @@ final class ConnectorSignInFixture {
         try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
         self.service = service
         let browser = self.browser
+        let clock = self.clock
         services = ConnectorServices(
             store: ConnectorStore(fileURL: folderURL.appendingPathComponent("Connectors.json"), secretStorage: secretStorage),
             exchanger: service.exchanger,
@@ -195,7 +211,8 @@ final class ConnectorSignInFixture {
             signInBrowserOpener: { browser.open($0) },
             signInBrowserWaitSeconds: 10,
             signInRequestDeadlineSeconds: signInRequestDeadlineSeconds,
-            signInNetworkBudgetSeconds: signInNetworkBudgetSeconds
+            signInNetworkBudgetSeconds: signInNetworkBudgetSeconds,
+            signInClock: { clock.now }
         )
     }
 
@@ -543,7 +560,8 @@ struct ConnectorSignInTests {
         let refreshesAfterAdd = service.refreshesMade
         #expect(refreshesAfterAdd >= 1, "the 30 s token was renewed before the listing used it")
 
-        // A token the server no longer accepts: one 401, one renewal, one retry.
+        // A token the server no longer accepts: one 401, one renewal, one retry (a minute after the last renewal).
+        fixture.clock.advance(bySeconds: 61)
         service.expiresInSeconds = 3_600
         var kept = try #require(fixture.services.signInService.credentials(forServerIdentifier: addedServer.id))
         kept.accessToken = "revoked-by-the-server"
@@ -557,6 +575,34 @@ struct ConnectorSignInTests {
         #expect(service.refreshesMade == refreshesAfterAdd + 1)
         let refreshPairs = StandInSignInService.formPairs(of: try #require(fixture.requests.last { StandInSignInService.formPairs(of: $0)["grant_type"] == "refresh_token" }))
         #expect(refreshPairs["resource"] == "https://mcp.example.com/mcp")
+    }
+
+    @Test func aShortLivedTokenCountsAsAMinuteAndIsRenewedAtMostOnceAMinute() async throws {
+        let service = StandInSignInService()
+        service.expiresInSeconds = 5
+        let fixture = try ConnectorSignInFixture(service: service)
+        defer { fixture.cleanUp() }
+        let addedServer = try await fixture.addSignedInServer()
+        let kept = try #require(fixture.services.signInService.credentials(forServerIdentifier: addedServer.id))
+        #expect(try #require(kept.expiresAt).timeIntervalSince(fixture.clock.now) > 55, "5 seconds counts as a minute")
+        let refreshesAfterAdd = service.refreshesMade
+        #expect(refreshesAfterAdd == 1)
+
+        for _ in 0..<3 { _ = try await fixture.services.client(for: addedServer).listTools() }
+        #expect(service.refreshesMade == refreshesAfterAdd, "not renewed again within the minute")
+        // A 401 within the minute isn't a reason to renew again either: the call fails for now.
+        var refusedCredentials = kept
+        refusedCredentials.accessToken = "refused-by-the-server"
+        fixture.secretStorage.setSecret(
+            String(decoding: try JSONEncoder().encode(refusedCredentials), as: UTF8.self),
+            forKeychainAccount: ConnectorSignInService.credentialsKeychainAccount(forServerIdentifier: addedServer.id)
+        )
+        await #expect(throws: ConnectorSignInError.self) { _ = try await fixture.services.client(for: addedServer).listTools() }
+        #expect(service.refreshesMade == refreshesAfterAdd)
+
+        fixture.clock.advance(bySeconds: 61)
+        _ = try await fixture.services.client(for: addedServer).listTools()
+        #expect(service.refreshesMade == refreshesAfterAdd + 1)
     }
 
     @Test func aRefusedRenewalMeansSignInAgain() async throws {
