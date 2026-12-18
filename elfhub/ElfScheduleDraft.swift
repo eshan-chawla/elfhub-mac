@@ -104,6 +104,8 @@ nonisolated struct ElfScheduleDraft {
     var watchPageAddress = ""
     var watchFilePath = ""
     var notifiesOnlyWhenChanged = true
+    /// The user's "Include Messages" tick; a task or watch keeps it, a reminder never reads anything.
+    var includesMessages = false
     var repeatChoice: ElfScheduleRepeatChoice = .once
     /// Calendar numbering, 1 Sunday … 7 Saturday; used by a weekly schedule.
     var weekday = 2
@@ -199,7 +201,8 @@ nonisolated struct ElfScheduleDraft {
             timing: timing,
             timeZoneIdentifier: timeZone.identifier,
             allowedAddressHosts: ElfScheduleTypedAddresses.hosts(in: typedTexts).sorted(),
-            createdAt: now
+            createdAt: now,
+            includesMessages: kind != .reminder && includesMessages
         ))
     }
 

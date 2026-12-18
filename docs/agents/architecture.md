@@ -1045,7 +1045,9 @@
   is pasted material); an addition's fact shares a word with that message, ignoring everyday words such as "is" and "this" (words of four or
   more characters match when one starts the other; removals are exempt); and neither the fact nor the quote holds a key, token, password or
   PIN with its value, card, health or insurance number, any other run of seven or more digits (dates and year ranges aside), email or phone
-  number (the same validator, stricter than an error report). An unreadable reply changes nothing and the chat counts as folded.
+  number, date of birth ("birthday is May 4"; a bare year or a party's date aside) or street address ("1 Main St": a number, one to four
+  capitalised words, then a street word; way, close, place and drive don't count alone) (the same
+  validator, stricter than an error report). An unreadable reply changes nothing and the chat counts as folded.
   `MainElfMemoryEditor` only adds lines — `- fact <!-- from “Chat title”, yyyy-MM-dd -->`, about you at the end of its section, talked about
   first — and removes only a line the keeper wrote that nobody has changed since: it records each line it writes by SHA-256 in
   `MainElfMemoryState.keeperWrittenLines` (title, date, quote), and lines the user or the Elf wrote are never its to remove. It keeps at
@@ -1592,6 +1594,247 @@
   or a kit command of kind screen or page starting (`KitCommandRunner`) ends the watch, and none starts while an Elf is using the pill
   or a run is active; `DictationCorrectionLearner` (ported from OpenWhispr's correctionLearner.js) finds the words the user fixed and
   adds them to Words to recognize, with a note in the pill when no Elf is using it.
+- **Approval card (effects that aren't screen steps)** (`ElfEffectApproval.swift`, `ElfEffectApprovalGate.swift`,
+  `ElfEffectAlwaysAllowStore.swift`, `ElfEffectApprovalCardView.swift`): a feature whose tool changes something outside elfhub (a
+  calendar event, a connector call, a command, a protected save) defines its kind (`ElfEffectKindDefinition`: a Codable payload, plain
+  words built from the kind of change only — never the payload's text —, the card's text rendered from the payload by a pure function,
+  `runsCommands`, and, where a narrow one exists, an Always allow pattern with its label and its own matcher), registers an
+  `ElfEffectPerforming` for it with `CompanionManager.effectApprovalGate` (`register(_:)`), builds the request with
+  `ElfEffectApprovalRequest.make` (the payload stored as `ElfEffectStructuredPayload`, the text shown with hidden characters as ⟨U+XXXX⟩
+  by `ElfEffectPayloadText`, a command kind's payload with control, format, bidi or zero-width characters or an escape refused, the
+  user's own words for the turn and what outside content the turn (`ElfToolContext.influencedBy`) or chat (`chatHasReadOutsideContent`)
+  read) and calls `gate.carryOut(_:in:)`. The gate refuses a request whose text or plain words aren't what its stored payload renders to
+  (`refusal(for:)`), and checks it again when it runs. `ElfEffectApprovalPolicy.decide` answers allow without asking (a stored pattern of
+  the kind covers the payload, by the kind's matcher — never a prefix or string compare —, and nothing outside was read), ask on the card
+  (a foreground turn) or park on the card (a background run); the user's words are not an input, so no sentence skips the card. Always
+  allow is offered and applied only while nothing outside was read (a page, file, the screen, a connector result, an attachment, text
+  from a Shortcut or Services, Mac data: `ElfChangeLogEntry.Influence`); a card shown after outside content offers it not and says why
+  (`withheldAlwaysAllowNote`), and one that offers it says what it covers beside the button (`alwaysAllowScopeText`). **Foreground**:
+  the turn waits on the card (`waitingCards`, a continuation; Stop or Esc drops it as CancellationError); the card shows in the chat
+  above the composer (`TextChatViewModel.visibleEffectApprovalCards`: the turn's conversation, or a parked task's origin chat or its
+  Elf's chat) and the pill says "<Elf> needs your OK: … Answer in elfhub." (`.effectApprovalWaiting` →
+  `CompanionStatusPillPhase.waitingForApproval`, kept up — another turn starting included — until `.effectApprovalAnswered`, then
+  "thinking"). It is answered by a click (Allow, the one primary button; Always allow where offered; Don't allow) or by typing exactly
+  "allow", "yes", "don't allow", "no" or "always allow" (case and trailing punctuation aside; `ElfEffectApprovalTypedAnswer`) while that
+  foreground card waits; every other message is a message, and an answer that reaches no card says so under the cards. No keyboard
+  shortcut answers it. A push-to-talk sentence while a card waits doesn't answer it or start a turn: the pill says to answer the card
+  (`spokenWordsAnswerNoCard`, the hook a hands-free mode must keep). **Background**: the tool sets `ElfToolContext.parkedEffectApproval`
+  and ends the run; the scheduler parks the task (`pendingEffectApproval`, the existing needs-input path, before any `finish_task` of the
+  same round) and posts "<Elf> needs your OK" with a fixed body, never the plain words or payload
+  (`ElfNotificationPolicy.notification(forApprovalCardOf:)`); it waits with no time limit, across relaunches. A parked card is answered
+  only by its buttons (on the task's row in the Work tab or in its chat): `ElfTaskScheduler.answerEffectApproval` saves the task with the
+  card gone and `effectBeingCarriedOut` set before the performer runs (so concurrent answers run it once), carries out exactly the parked
+  request, then queues the task with the result as its answer; a relaunch that finds the marker asks the user to check, since it may have
+  happened, and never offers the card again; a stop meanwhile says it may have happened, then records what came of it. Don't allow runs
+  nothing and the task's report gets "Not done, as you chose: …" whatever the Elf writes. `answer_task` and the Work tab's answer field
+  never answer a card (`ElfTaskError.waitsForAnApprovalOnItsCard`); Cancel drops the effect. The gate performs every approved effect itself
+  through the registered performer, from the stored payload decoded (never the card's text), after the performer's precondition holds
+  (a late approval whose folder is gone or app isn't in front runs nothing and says why), and writes one action-log entry (`actionKind`
+  "effect", kind, Elf and payload length, provenance `userClickedConfirm` / `userTypedYes` / `alwaysAllowedByUser`, never the payload).
+  Always allow lives in `.elfhub/always-allow.json` (`ElfEffectAlwaysAllowStore`, per Elf, per kind and pattern, never exported); the Elf
+  page's "Always allowed" list (`ElfAlwaysAllowedSection`, shown only when there is one) takes one back.
+- **Calendar and Reminders (Mac data)** (`MacDataSources.swift`, `MacDataTools.swift`, `MacDataEffects.swift`,
+  `EventKitMacDataSource.swift`, `MacDataSettingsViews.swift`): two tool groups (`MacDataToolGroup`; Contacts and Messages join it in R5),
+  each with its own switch in Settings › Tools and capabilities › Calendar and Reminders (`MacDataToolSwitches`, UserDefaults
+  `macDataCalendarToolsEnabled` / `macDataRemindersToolsEnabled`, off by default) and on the Elf
+  (`ElfConfiguration.Capabilities.calendarEnabled` / `remindersEnabled`, nil = on; `ElfImporter.capabilitiesForImportedElf` sets both
+  off with the web). `CompanionManager.outsideTools(for:role:)` adds `MacDataTools.tools(...)` for foreground turns and background
+  runs alike: a group's tools only while its switch is on and EventKit reports full access; each tool's `isAvailable` checks the Elf's
+  capability. Turning a switch on asks macOS for full access (`requestFullAccessToEvents` / `ToReminders`, usage strings in Info.plist;
+  hardened runtime needs `com.apple.security.personal-information.calendars`), never at launch; denied, write-only or restricted access
+  shows under the switch with "Open System Settings" (`MacDataAccessText`). Tools: `find_calendar_events` (from/to in the user's time,
+  default today plus 7 days, at most a year; text; calendar), `find_reminders` (text, list, due_before, include_completed) — no card,
+  results one line per item (at most 50) inside `UntrustedContentFence`, each field cleaned (`AccessibilitySnapshotFormatter
+  .cleanedLongScreenText`: no brackets, no invisible characters, personal numbers hidden while masking is on), marking the turn
+  `influencedBy .macData`; both are in `ElfToolsThatOnlyRead`. `change_calendar_event` (create, change, delete) and `change_reminder`
+  (create, change, complete, delete) build the structured payload (`CalendarChangeEffect` / `ReminderChangeEffect`: the fields, and
+  for a change or delete the item as it was when asked) and go through the approval card; the card lists the item (title,
+  calendar/list, start/end or due in the payload's own time zone, location, notes, repeats, done) and, for a change, only the changed
+  lines "from → to"; a change or delete of a repeating event touches one occurrence (`span .thisEvent`, said on the card); existing
+  items' repeating isn't changed. Always allow is offered only for adding to one calendar or list (the pattern is its identifier).
+  The performers (`CalendarChangePerformer`, `ReminderChangePerformer`) run only while access holds, the calendar can be changed and
+  the item still equals the card's "before" ("changed since you were asked"), write exactly the stored payload, and record the change
+  in `MacDataChangeLog` (Application Support/elfhub/MacDataChanges.json, newest 100; a throwaway file in the unit-test host). Settings
+  lists the last five with Undo, which removes an added item, restores a changed one or recreates a deleted one (an occurrence comes back
+  as a single event), only while the item is still what the change made (`MacDataUndoError.changedSince`). The current date and time zone
+  are in each tool's description (rebuilt each turn). The unit-test host uses `InMemoryCalendarDataSource` /
+  `InMemoryRemindersDataSource` (`MacDataServices.makeForThisProcess`), never EventKit.
+  Since the R4 review: an event with invitees or organised by someone else (`MacCalendarEventFields.hasInvitees`, read from
+  `hasAttendees` / `organizer.isCurrentUser`) is never changed or deleted ("change it in Calendar so they're told the way you choose"),
+  and creating never adds invitees; an all-day event shows its last day ("Last day:" on cards, "to … (last day)" in finds; an all-day
+  `end` from the model is the last day) and its end compares equal whether stored as the midnight after or 23:59:59 on it
+  (`isSameEvent`, which also ignores how the calendar's name reads); titles, places and calendar/list names are flattened to one line
+  by the tools (`MacDataTools.singleLine`) and shown with any line break left as its code point (`ElfEffectPayloadText
+  .visibleOnOneLine`); one occurrence of a repeating event isn't moved to another calendar; calendars or lists sharing a title show
+  their account ("Home (iCloud)", `MacDataTools.displayTitle`, also accepted as a name); Always allow covers one-off creates only; a
+  switch that's on while access is undetermined shows "Allow access" (`MacDataAccessText.fix`); turning a switch off forgets its
+  recent changes (`MacDataChangeLog.removeRecords(of:)`), whose ⓘ says they're kept on this Mac for Undo; `MacDataServices
+  .changeRecords` is read once per change. A double click answers a card once (`ElfEffectApprovalAnsweredCards`), and a parked card's
+  problem reads as a plain sentence (`ElfEffectApprovalAnswerProblemText`).
+- **Contacts and Messages (Mac data)** (`ContactsAndMessagesSources.swift`, `ContactsAndMessagesTools.swift`,
+  `ContactsFrameworkDataSource.swift`): two more groups in the same section (renamed "Your Mac's data"), with switches
+  `macDataContactsToolsEnabled` / `macDataMessagesToolsEnabled` (off by default) and Elf capabilities `contactsEnabled` /
+  `messagesEnabled` (nil = on; imported Elfs off). `MacDataTools.tools(...)` adds `ContactsAndMessagesTools.tools(...)`.
+  `look_up_contact` (name, at least two letters, no wildcard; fields among phone, email, birthday, address) fetches through
+  `CNContact.predicateForContacts(matchingName:)` only the name keys and the asked-for keys, at most 5 people and 3 values per field,
+  the rest counted; access is asked when the switch goes on (`NSContactsUsageDescription`; hardened runtime needs
+  `com.apple.security.personal-information.addressbook`). `find_messages` (text: every word, at least two letters; with: a phone number in
+  any format (at least four digits), an email or a group's name (at least two letters); from/to, the last 12 months when from is
+  missing; limit ≤ 50, default 20; needs text or with) reads `~/Library/Messages/chat.db` in place through
+  the system's SQLite (`import SQLite3`, autolinked by the SDK's module map: no package, no project change), opened `mode=ro` with
+  `PRAGMA query_only`, never copied (the database and its -wal are never written; SQLite may create or update -shm, and can't
+  checkpoint): messages joined to their chat and sender handle, reactions and non-text items left out, newest
+  first, text from `text` or, when that is empty, from `attributedBody` (`MessagesAttributedBodyDecoder`: the typedstream's one
+  string read by its layout, bounds-checked, never unarchived; others counted as "couldn't be read"). The query runs off the main
+  thread (`MessagesDatabaseDataSource` is nonisolated) and stops after 5 s or at Stop (`sqlite3_progress_handler` reads the query's
+  deadline and its stop flag, which the turn's cancellation sets; the result says it stopped); find_messages re-checks the Settings
+  switch and, in a background run, the task's tick at every call (`ContactsAndMessagesTools.messagesRefusal`);
+  SQL narrows only by dates and conversation, and the words are matched in Swift, case and accents aside, on `text` and
+  `attributedBody` alike. Messages that look like
+  one-time codes are dropped whole and counted (`MessagesOneTimeCodeFilter`: a 4–8 digit, "123 456", "G-123456" or mixed 6–8
+  letter-and-digit token plus a code, sign-in or verify word or stem (`cod`, `kod`, `код`, `парол`…) in several languages, or a
+  sender that is neither a phone number nor an email); senders and 1:1 chats show as the contact's name when Contacts is on for that
+  Elf, else masked ("phone ending 42", "j…@example.com", `MessagesHandleText`); each message ≤ 600
+  characters, a result ≤ 12,000, personal numbers always hidden. Access is whether the file opens (`MessagesDatabaseDataSource
+  .accessStatus(ofDatabaseAt:)`: not permitted = Full Disk Access missing, with "Open System Settings" to Privacy_AllFiles; missing
+  = `.unavailable`, "There are no Messages on this Mac to read"). Both tools are in `ElfToolsThatOnlyRead`, fence their results and
+  mark the turn `macData`; emails, phone numbers, dates of birth and street addresses stay out of memory
+  (`holdsSomethingMemoryNeverKeeps`). chat.db isn't opened (not even to check access) while the Messages switch is off, and turning
+  it off clears every task's and schedule's "Include Messages" tick (`clearIncludeMessagesTicks`). Contacts lookups run off the main
+  thread. An event's or reminder's notes on a card keep line breaks visible as code points. Background runs:
+  `ElfTaskScheduler.outsideToolsForRun` drops `find_messages` unless `ElfTask.includesMessages`, which only the user sets — the
+  Scheduled card's Add and Edit sheets (`ElfSchedule.includesMessages`, task and watch kinds; passed to each run by
+  `LiveElfScheduleFiring`) or the "Include Messages" checkbox beside the Work tab's Continue (`IncludeMessagesCheckbox`, shown while
+  Messages is on); `enqueue` and `continueTask` default it off, so assign_task, continue_task and a chat's continuation never set
+  it, and a continue that isn't the Work tab's clears it. Schedules and tasks live in `.elfhub/`, never exported; a schedule file
+  copied into another Elf's folder isn't loaded. The unit-test host uses `InMemoryContactsDataSource` / `InMemoryMessagesDataSource`;
+  tests read a database they make in a temporary folder.
+- **Connectors (Reach R6)** (`ConnectorProtocol.swift`, `ConnectorTransport.swift`, `ConnectorClient.swift`, `ConnectorStore.swift`,
+  `ConnectorTools.swift`, `ConnectorSettingsViews.swift`): remote MCP servers the user adds in Settings › Tools and capabilities ›
+  Connectors (name, address, optional token; `ConnectorSettingsSection`). `ConnectorServices.previewServer` checks the name
+  (`ConnectorStore.validatedName`) and the address (`ConnectorAddressRule`: https, http only for localhost/127.0.0.1/::1, no
+  credentials, query or fragment) before asking, lists the tools with `ConnectorClient.listTools` for the add card
+  (`ConnectorPreviewCard`, the tools and descriptions as plain text), and only Add there (`ConnectorServices.add`) stores the server (`ConnectorStore`, Application Support/elfhub/Connectors.json; the token
+  in the Keychain under `connector-token-<id>` through `ServiceAccountSecretStorage`); the row opens to show every tool and its
+  description as plain text, the tools left out and why, Refresh and Remove (which deletes the token). `ConnectorClient` tries the
+  2026-07-28 request first (`_meta` with the version, empty client capabilities and client info; headers `MCP-Protocol-Version`,
+  `Mcp-Method`, `Mcp-Name`, `Mcp-Param-*` from `x-mcp-header`, values base64-wrapped when not plain ASCII) and falls back to
+  `initialize` + `notifications/initialized` + `Mcp-Session-Id` (re-initialized once on a 404) for older servers; `tools/list` follows
+  `nextCursor` up to 20 pages; `ConnectorToolCatalog` keeps at most 50 tools and leaves out (and names) a tool with a bad name, no
+  object schema, a schema over 16 KB, an outside `$ref`, a property name providers reject, a bad `x-mcp-header` or a duplicate name.
+  `ConnectorHTTPTransport` posts JSON-RPC, reads a JSON or event-stream answer (other messages skipped), maps 401 to `needsSignIn`
+  (with `resource_metadata` kept for R8) and 403 to `accessRefused`, never follows a redirect (`ConnectorURLSessionExchanger`), and
+  stops at 8 MB and its deadline (30 s to list, 120 s to call); a 2025-11-25 call stream that closes after an event id is resumed
+  with a GET and `Last-Event-ID` (at most 3 times, `retry:` up to 5 s, within the deadline), a ping on the stream is answered with an
+  empty result and any other server request (elicitation, sampling, roots) with an error; `endSession` sends DELETE with the legacy
+  `Mcp-Session-Id` after an add card's listing, on Remove and when a cached client is replaced. The exchanger is nonisolated (the
+  bytes and the redirect delegate stay off the main actor). `ConnectorTools.tools(services:gate:elf:)` makes one `ConnectorToolCallTool` per listed tool
+  of each server whose address passes the rule (`ConnectorServer.addressProblem`), for an Elf whose switch is on
+  (`isConnectorsEnabled(isMainElf:)`: nil = on for the main Elf only; side Elfs start off, imported Elfs off; Elf page "Can use your
+  connectors"), in server order within 24,000 characters a turn (`toolsWithinTheBudget`; the last tool kept says "N more tools from
+  <server> left out"), named `<server>__<tool>` (`ConnectorToolNaming`: `[A-Za-z0-9_-]`, ≤ 64, a letter first, a clash suffixed with
+  `shortHash` of the server's id, then of the id and tool name), its name, title and description (≤ 1,000 characters) inside
+  `UntrustedContentFence`, and only the provider's schema from `ConnectorSchemaForModel.sanitized` (an enum kept only with ≤ 20 values
+  of ≤ 40 characters from `[A-Za-z0-9 _.-]`, or numbers). A call
+  becomes a `ConnectorToolCallEffect` card (server, address, tool, pretty-printed sorted arguments; the payload carries the tool's
+  `fingerprint`, a SHA-256 of its name, description and schema; Always allow = that server's tool with that fingerprint, and a Refresh
+  that finds it changed revokes it in every Elf (`alwaysAllowStoresProvider`) and marks the row "Changed since you allowed it");
+  `ConnectorToolCallPerformer` checks the Elf's switch, the server (its address still passing), the tool and its fingerprint, calls
+  with the server's own token, and returns the answer fenced (text; structured content when there's no text; images, audio and binary
+  files named only; 20,000 characters at most) with influence `.connector`; a server's error message is fenced too, and every
+  `ConnectorError` but 401/403 marks `.connector`; a timeout, Stop, cut-off or unreadable answer or dropped connection returns
+  `mayHaveHappened` ("may have happened — check before trying again", action log `.mayHaveHappened`); a 401 marks the server "needs
+  sign-in". `ConnectorStore` copies a Connectors.json that doesn't decode aside as `Connectors.unreadable-<date>.json`, saves nothing
+  until the user picks Start over or Read again (`loadProblem`, shown in Settings), and a loaded server whose address fails the rule is
+  turned off. Connector tools aren't in
+  `ElfToolsThatOnlyRead`. The unit-test host gets a temporary file, in-memory secrets and `ConnectorRefusingExchanger`.
+- **Connectors: Sign in with your browser (Reach R8)** (`ConnectorSignIn.swift`): when listing a new address answers 401, the add form
+  offers "Sign in with your browser" (and optional Client ID / Client secret fields, explained in an ⓘ); a server row that needs
+  sign-in offers it too, and a signed-in one offers Sign out. `ConnectorSignInService.signIn` sends one unauthenticated request for the
+  401 and its Bearer challenge (`resource_metadata`, `scope`), reads the protected resource metadata (the challenge's address only on
+  the server's own origin, else `/.well-known/oauth-protected-resource<path>` then the root one), checks its `resource` names this
+  server (the same canonical address, a trailing slash aside; sent as `resource`), reads the authorization server's metadata (RFC 8414 then OpenID,
+  path-inserted order) and requires the exact issuer, S256 in `code_challenge_methods_supported`, and every endpoint https (http only
+  to this Mac for a connector on this Mac). Scope: the challenge's, else the resource's `scopes_supported`, plus `offline_access` when
+  offered. Registration: a client ID the user pasted (kept in `connector-oauth-client-<id>` until Remove; redirect fixed at
+  http://127.0.0.1:47819/callback; secret via client_secret_basic when offered, else post; tied to the issuer of its first successful
+  sign-in, so a later sign-in naming another issuer stops with "this service's sign-in moved to <host>. Paste its client ID again."
+  and the row shows the Client ID fields), else dynamic registration (native, public, the listener's redirect, bound to the issuer),
+  else "paste a client ID" (a client ID metadata document needs a hosted address elfhub doesn't have). A pasted client returns on the
+  fixed port, so its service must promise `iss` (`authorization_response_iss_parameter_supported`, RFC 9207); one that doesn't is
+  refused before the browser opens (`issuerNotSentBack`, a mix-up risk) unless the user ticks "I trust this sign-in page" (kept with
+  the pasted client, per server). The state and PKCE verifier are made before the listener starts (`SecRandomCopyBytes`' status
+  checked: `randomUnavailable` stops the sign-in), and `LoopbackOAuthCallbackListener` refuses every return until it knows the state,
+  then takes one request with that state; the browser opens the authorization URL (PKCE S256, `state`, `resource`); the return is
+  checked state first, then `iss` (required when the metadata promises it), then `error`. The code exchange carries the verifier and
+  `resource`; only a Bearer answer is kept. Each request, its whole answer included, has 30 s (`requestDeadlineSeconds`, not reset by
+  each byte; `requestTimedOut`), and a sign-in's requests 2 minutes in all (`ConnectorSignInNetworkBudget`; the time in the browser
+  isn't counted; `signInTookTooLong`). Credentials (access and refresh tokens, expiry, registration) are one Keychain item,
+  `connector-oauth-<id>`; an add card's sign-in stays in memory until Add (Cancel revokes it). `ConnectorHTTPTransport` takes a
+  `ConnectorBearerTokenSource`: the token is renewed 60 s before expiry and once after a 401 (then retried once), at most once a
+  minute per connector (within it the kept token is used, and a 401 fails the call for now), and an `expires_in` of 60 s or less
+  counts as 60 s; a refresh refused with invalid_grant/invalid_client/unauthorized_client deletes the credentials and the connector
+  shows "needs sign-in". Each sign-in kept, sign out and forget starts a new sign-in generation: a renewal that was waiting on the
+  token endpoint keeps its answer only if the generation is unchanged, else revokes the tokens it brought and keeps nothing. Sign out
+  and Remove call the revocation endpoint when offered and delete the tokens; Start over after an unreadable Connectors.json
+  (`ConnectorServices.startOver`) deletes a lost connector's `connector-oauth-<id>` and `connector-oauth-client-<id>` too, then
+  revokes its tokens (best effort). Everything goes through the connectors' exchanger (no redirects, tested for the metadata and token
+  endpoints behind a real URLSession; the unit-test host's refuses). Step-up on 403 insufficient_scope isn't done.
+- **Connectors: a command on this Mac (Reach R7)** (`ConnectorLocalCommand.swift`, `ConnectorStdioTransport.swift`): the add form's
+  "Command on this Mac" takes a command line and environment variables (a variable ticked Secret keeps its value only in the
+  Keychain, `connector-env-<id>-<NAME>`). `ConnectorCommandLine.words` splits it as a shell would without running one (quotes,
+  backslashes, a leading `~`; no variables or globs; control characters refused), the executable is found in the PATH shown, and the
+  form shows it exactly as it runs (`displayText`: the path and each argument in single quotes, the variables with secrets hidden,
+  `PATH=…` and the folder) before "List its tools", and the add card again, with "It runs on your Mac with your access."
+  `ConnectorServer.localCommand` keeps it; `address` holds the display text (a hand-edited file whose command doesn't match is turned
+  off) and `hostText` is "this Mac". At Add, `ConnectorLocalCommand.launchFingerprint` (SHA-256 of the executable path, arguments,
+  PATH, each variable's name and plain value or "secret", and the script's interpreter shown) goes into the Keychain
+  (`connector-launch-<id>`); the store checks it on load and `localClient` before each start, the interpreter read again from the
+  script (`withInterpreterReadNow`; it must equal the one shown), and a mismatch turns the connector off ("Changed outside elfhub —
+  review and add it again", `isChangedOutsideElfhub`). A command with no fingerprint (saved before fingerprints), or with the older
+  one that didn't cover the interpreter and still matches (`launchFingerprintWithoutInterpreter`), is off with "saved before elfhub
+  checked commands — review it and save it again" (`needsLaunchReview`): its row's "Review and save again" opens it, shown as it would
+  run now, and "Save again" keeps its fingerprint (`saveReviewedLaunch`); variable names are checked again on load
+  (`variableNameProblem`: not a valid name, or PATH). The add card names an unpinned package runner (`ConnectorRunTimeDownload`: npx, bunx, pnpm dlx, uvx, uv tool run,
+  pipx run, deno run with a remote URL; "This downloads the newest version of <pkg> each time it starts …") and a script's interpreter
+  (`ConnectorScriptInterpreter`, its `#!` line; through /usr/bin/env it's found in the PATH again when it runs, so the card says
+  so). Each run lists the tools on its first start (`ConnectorServices.checkListingOnFirstStart`) and refuses a tool whose
+  fingerprint differs from the stored listing (`toolChangedSinceAdded`: "press Refresh to review"). The PATH is the user's login shell PATH (`ConnectorUsersLoginShellPathReader`: their account's
+  shell, `-l -i -c`, a clean environment, 5 s, between markers), read once when the user picks a command, then the standard folders
+  (`ConnectorLocalEnvironment.searchPath`); the environment is built from nothing (PATH, HOME, LANG=en_US.UTF-8, TMPDIR and
+  the user's variables; PATH can't be set), never elfhub's own. `ConnectorChildProcess` starts it with posix_spawn in its
+  own process group, only stdin/stdout/stderr inherited (`POSIX_SPAWN_CLOEXEC_DEFAULT`), signals at their defaults, in
+  Application Support/elfhub Connectors/<id>/ (beside elfhub's data folder, never in it; folders from the old place,
+  Application Support/elfhub/Connectors/, move at launch; removed with the connector, or when its add card is cancelled or its
+  listing fails, only while empty). Its input is closed on the writing queue, behind any write still using it, so a closed number
+  is never written to. `ConnectorStdioTransport` speaks
+  newline-delimited JSON-RPC: lines over 8 MB or 16 MB read for one answer fail it (`answerTooLarge`) and stop the command, stderr is
+  kept only to its last 16 KB in memory (`ConnectorStandardErrorTail`; never logged) and only a cleaned excerpt leaves the transport
+  (`ConnectorStandardErrorCleaner`: the connector's own secret values, also one cut at the tail's start, `sk-…`, `ghp_…`, `xox…-`,
+  `AKIA…`, `Bearer …`, the value of a `password=`/`pwd=`/`secret=` pair of any length (`db_password:`, `client_secret=` and JSON keys
+  too; the key stays), hex runs and base64 runs with letters and digits of 24+ characters, and personal numbers removed from the whole tail,
+  then its last 300 characters), shown fenced when it exits (`localServerExited`, with its exit code or signal), a timed-out or stopped request sends `notifications/cancelled`,
+  a server's ping gets an empty result and other requests an error, and a command that exits is started again on the next request (a
+  legacy session re-initialized; every process group it started is tracked, the old one killed before a restart and all of them on
+  stop). `ConnectorClient` probes a stdio server with `server/discover` first (15 s; a package runner's probe and listings wait 120 s,
+  `downloadingCommandDeadlineSeconds`, and the add card's button says "Downloading…"): an answer or a recognized modern error means
+  2026-07-28, any other error or no answer means initialize, and a command that exited while answering is reported, never started
+  again for the handshake. A stop before anything was sent is `stoppedBeforeSending` ("not done"), never "may have happened". It starts only on an Elf's call:
+  each `ElfToolContext` has a `ConnectorLocalRun`; `ConnectorToolCallTool` attaches it to its card's id while the gate carries the
+  call out, the performer uses that run's client (a card answered after its run ended gets a run of its own, stopped after the
+  call), and the turn's (`CompanionTurnPipeline`) and task's (`ElfTaskScheduler`) defers call `stopSoon()` (Stop included): close
+  input, 2 s, SIGTERM to the group, 2 s, SIGKILL. Add and Refresh run it in a run of their own, stopped after the listing; quitting
+  calls `ConnectorLocalProcessRegistry.terminateEveryProcessNow()`. The registry keeps a group until it's entirely gone and records the
+  running ones (leader pid, start time, boot time) in ConnectorProcesses-<bundle id>.json in the data folder (the published app and a
+  dev build share that folder), in a part of its own named by its owner (`ConnectorProcessOwner`: elfhub's pid and start time, plus
+  when the part was saved), read and written under a flock on the `.lock` file beside it. At the next launch
+  `terminateLeftoversFromALastRun()` skips every part whose elfhub is still running, and for a crashed one's (same boot only) kills a
+  group only when `ConnectorLeftoverGroup.mayBeKilled`: its leader still has its recorded start time, or, the leader gone, every
+  member (`ConnectorProcessInformation.processesInGroup`, KERN_PROC_PGRP) started between the recorded leader's start and the part's
+  last write (the earlier of its saved time and the file's modification time); any other entry is dropped, and the crashed parts
+  with it. Nothing starts it at launch or when its tools are offered. The
+  unit-test host reads no login shell (`ConnectorFixedLoginShellPathReader`), uses a temporary folder and record file, and its tests
+  give each fixture its own registry and a stand-in parent environment (HOME and TMPDIR are the only variables read from it).
 - **Point · Annotate · Act**: An Elf embeds `[POINT:...]` and annotation (`[HIGHLIGHT|CIRCLE|ARROW|UNDERLINE|NOTE:...]`) tags, or calls
   `point_at` / `annotate`. `TagGuidanceDecoder` turns them into `ScreenGuidanceCommand`s; `ScreenGuidanceCoordinateNormalizer` converts
   the model's coordinate convention (pixels / 0–999 / 0–1000) to screenshot pixels; `ScreenGuidancePlacement` maps them to screen

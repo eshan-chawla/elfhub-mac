@@ -536,6 +536,90 @@ One entry per test file, with what it covers.
   saved to disk as it changes and closed when the exchange is interrupted, completed or failed, exports drop it and the step list, recorded
   steps naming role, app and site while the report keeps the short ones, a step kept in memory until the record change after it writes both,
   a task's runs upserted by id and closed as interrupted when requeued)
+- `ElfEffectApprovalPolicyTests` (allow / ask / park for a clean turn with and without Always allow, a turn that read any kind of outside
+  content (page, file, screen, connector, attachment, shared text, Mac data) and a marked chat — Always allow neither applies nor is
+  offered nor remembered there —, every kind kept by name, the user's words never skip the card, only exact typed answers count and only
+  on a foreground card ("go to settings", "continue", "should I always allow cookies?" don't), the Always allow store's round-trip of
+  patterns, revocation, per-Elf file in `.elfhub/` and an unreadable file; hidden characters shown as code points and found anywhere in a
+  payload, a command kind refusing them, a command pattern not covering a chained command, the card naming what Always allow covers)
+- `MacDataToolsTests` (Calendar and Reminders through the in-memory stores: tools only with the Settings switch, the Elf's capability
+  and full access; imported Elfs off; denied access text; finds fenced, masked, marking `macData`; adding, changing, deleting events and
+  adding or completing reminders ask on the card with the exact item from → to and perform exactly it; Don't allow leaves the store as it
+  was; Always allow only for adding to one calendar, and never after a find; a change after the card isn't overwritten; a background
+  run parks and the answer performs; Undo restores, recreates a deleted event, and refuses once the item changed since; date parsing;
+  the R4 review fixes: invitees refused, all-day last day and Undo, line breaks shown, no calendar move for a repeating event,
+  undetermined access offers Allow access, one-off Always allow, account names, switch off forgets changes, blank-looking characters).
+- `ConnectorClientTests` (a stand-in server, never a real one: the 2026-07-28 request's `_meta` and headers, the initialize fallback
+  with its session and version header, a version error naming older versions, a version elfhub doesn't speak, a lost session renewed
+  once, cursor paging, the 50-tool and 20-page caps, tools left out and why, long descriptions cut, tools/call's `Mcp-Name` and
+  `Mcp-Param-*` headers and base64 values, structured content and isError, images/audio/files named only, an event-stream answer,
+  input_required declined, a long answer cut, 401 = needs sign-in, the call deadline, the token only to its own server, a redirect
+  never followed on a real URLSession with a redirecting URLProtocol stub, a closed 2025-11-25 stream resumed with Last-Event-ID (its
+  ping and elicitation answered, at most 3 resumes), a legacy session ended with DELETE (after an add's listing and on Remove),
+  https or this Mac's http only, the unit-test host's refusing exchanger).
+- `ConnectorLocalCommandTests` (a /bin/sh MCP server written into a temporary folder: the command split like a shell would and
+  shown exactly as it runs before and after adding, a secret variable only in the in-memory Keychain and deleted on Remove, an
+  unknown command, PATH or a bad name refused, the login shell PATH first, a hand-edited command turned off; never started by loading
+  or offering its tools, started on a run's first call, answering, and gone when the run ends; a parked card answered later runs it
+  once; Stop (and a server ignoring SIGTERM) and quit end it; its environment has none of the host's variables (a fake
+  ELFHUB_TEST_SECRET and OPENAI_API_KEY in a stand-in parent environment), only PATH, HOME, LANG and the user's own, in its own folder;
+  no open file inherited; stderr kept to 16 KB with its end shown fenced and cleaned of secrets, tokens and personal numbers; a crash
+  reported with its exit code; an oversized line refused; an older server initialized; the R7 review fixes: the launch fingerprint
+  checked on load and before a start, PATH or `=` in a variable name refused on load, an unpinned runner named and a script's
+  interpreter shown, a tool changed since Add refused on a run's first start, a crashed command's child killed before the restart
+  and by Stop and quit, a crash's record killing only its own groups at the next launch, a stop before sending "not done", a
+  cancelled card's empty folder removed, working folders moved, a command exiting in the probe started once; the second review
+  pass: a second running elfhub's part of the record left alone and only a crashed one's cleaned up, a group whose leader is gone
+  killed only when every member started inside the recorded window (`ConnectorLeftoverGroup` with injected process lists), a
+  group's members listed with their start times, a command saved before fingerprints asking once for "Review and save again", the
+  interpreter shown covered by the fingerprint, AWS keys and password/pwd/secret values of any length cleaned from stderr).
+- `ConnectorChildProcessInputTests` (closing a command's input while a write is blocked leaves the descriptor to that write).
+- `ConnectorSignInTests` (a stand-in MCP server and authorization server on the connectors' exchanger and a stand-in browser that
+  comes back to the real loopback listener: the Bearer challenge parsed, discovery order (challenge address only on the server's
+  origin, path-inserted well-known), PKCE S256 against RFC 7636's example, the return checked state then `iss`, an issuer mismatch,
+  missing S256, an http authorization server or another server's resource refused, a non-Bearer answer refused; the whole sign-in
+  (registration body, authorization query, code exchange with verifier and resource, tokens only in the in-memory Keychain),
+  well-known discovery, a wrong state never exchanged, a pasted client ID with client_secret_basic, renewal before expiry and once
+  after a 401, a refused renewal meaning sign in again, sign out revoking and deleting, a cancelled add card revoking, the access
+  token only ever sent to the server, an existing server signing in and Remove deleting; the review fixes: sign out or Remove
+  during a held renewal never bringing tokens back (revoked instead), Start over deleting a lost connector's sign-in and pasted
+  client and revoking its tokens, a pasted client tied to its issuer (a moved sign-in asks for a fresh paste), a pasted client
+  without `iss` signing in only with "I trust this sign-in page" while a registered one needn't, the resource metadata naming
+  exactly this server, no random values stopping the sign-in, an answer trickling in stopped at its request's overall deadline and
+  a slow service at the sign-in's budget, a short-lived token counted as a minute and renewed at most once a minute, and a 3xx
+  from the metadata or token endpoints never followed on a real URLSession with a URLProtocol stub).
+- `ConnectorToolsTests` (adding lists the tools and keeps the token only in the in-memory Keychain, never in the file; removing deletes
+  it; a 401 or an http address isn't added; namespaced names and clashes; the server's description and schema fenced, none in the
+  provider's schema; every call on the card with its exact arguments, Don't allow calls nothing, a background call parks; Always allow
+  for one tool on one server only; after web or connector content the card comes back; each server gets only its own token; a 401 on a
+  call marks needs sign-in; imported Elfs off and a switched-off Elf's approved call doesn't run; non-object arguments refused; the
+  R6 review fixes: a server's error words fenced and marking the turn, version lists cut to five safe names, a timed-out or stopped
+  call "may have happened" and logged uncertain, enum values kept only when few short and plain, descriptions cut at 1,000, the
+  24,000-character budget and its left-out note, side Elfs off by default, Always allow pinned to the tool's fingerprint and dropped
+  at a Refresh that changed it, an unreadable Connectors.json kept aside and never written over (copied once, a failed copy not claimed, Start over deleting the
+  lost servers' Keychain items), a tool's title in its fingerprint, an Always allow without a fingerprint needing review, a loaded
+  http address turned off, the
+  name checked before asking, tools offered only after Add, clash suffixes from the server's id).
+- `ContactsAndMessagesToolsTests` (Contacts through the stand-in: only the asked-for fields for at most 5 people, never a listing,
+  offered only with switch, Elf and access, emails and phones refused by memory; Messages through a chat.db the test makes in a
+  temporary folder: words and conversation search, attributedBody decoded, reactions left out, unreadable counted, one-time codes left
+  out by the rule, personal numbers hidden, the file unchanged; Full Disk Access missing vs. no database; a background run has
+  find_messages only with the tick, assign_task, continue_task and the schedule tool can't set it, an Elf's continue clears it; the
+  tick never travels in an export, an import or a copied schedule file, and an older file reads it off; find_messages re-checks the
+  switch and the task's tick at each call; a stopped read ends with a cancellation; street addresses need a capitalised street name,
+  so "the 3 of us usually drive" and "I only know 1 way" stay allowed).
+- `ElfEffectApprovalGateTests` (end to end through `ElfAgentLoop` with a test-only tool: a foreground card runs exactly the shown payload
+  once allowed with one action-log entry without it, Don't allow runs nothing and says so, typed Always allow sticks for the next clean
+  turn, model text can't answer it, Stop drops it, a tainted turn or marked chat asks again; the pill's events and phase; a background task
+  parks with a notification without the payload, resumes with exactly the parked payload, reports "Not done" after Don't allow, never times
+  out into running or survives a relaunch unparked, refuses `answer_task` and the plain answer path, a tainted run parks despite Always allow,
+  a clean one runs unattended, one card at a time; the shown text and the performed payload come from one stored value, a request whose
+  text doesn't match its payload is refused, Always allow for a command doesn't cover one chained to it, a failed precondition runs
+  nothing; an allowed parked effect is saved as being carried out before it runs, a relaunch then says it may have happened, a stop
+  meanwhile says so and records the outcome, concurrent answers run it once; another turn starting doesn't hide the pill; the
+  notification carries no plain words)
+- `ElfEffectApprovalTestSupport` (the test-only kinds — a test-log post and a command —, their tool, recording performers (one can hold a
+  perform until released) and fixture: throwaway Elfs folder and action log)
 - `ElfTaskSchedulerTests` (several of one Elf's tasks start together, three overall oldest first, a scheduled run beside a chat task
   of the same Elf, two sessions of one Elf at once where only the one that read the file may replace it, a read and a write in one
   round refused and the next round's write allowed, a full run with summary and files, a long summary kept whole, ask and answer,
@@ -736,7 +820,8 @@ One entry per test file, with what it covers.
 - `ComputerUseAuditLogTests` (round trip, no typed text, off/delete, latency timeline, a Dictate take's own milestones)
 - `ChatGPTPlanSignInTests` (PKCE, authorize URL, callback checks, token bodies, credentials, ID-token validation)
 - `ChatGPTPlanAccountTests` (full sign-in through a simulated browser, consent re-prompt, renewal once for two callers, terminal vs
-  temporary refresh errors, sign-out, loopback listener; the shared account is in memory under tests)
+  temporary refresh errors, sign-out, loopback listener (a return before it knows the state refused without ending the sign-in);
+  the shared account is in memory under tests)
 - `ChatGPTPlanResponsesTests` (plan body rules, namespace tools, raw-item replay, stream events, plan errors, a 403 naming no plan error
   the plan briefly unavailable and never a refused key, no retry on the limit, model list)
 - `LanguageModelFallbackTests` (a side Elf on the plan keeping it while the list has a ready model, screenshot fit; on a model store with

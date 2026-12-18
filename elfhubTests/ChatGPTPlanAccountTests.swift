@@ -496,7 +496,7 @@ struct ChatGPTPlanAccountTests {
     }
 
     @Test func listenerReceivesTheBrowserCallbackOnLoopback() async throws {
-        let callbackListener = try await LoopbackOAuthCallbackListener.start(preferredPort: 0)
+        let callbackListener = try await LoopbackOAuthCallbackListener.start(preferredPort: 0, expectedState: "the-state")
         defer { callbackListener.stop() }
         #expect(callbackListener.redirectURI.hasPrefix("http://127.0.0.1:"))
         #expect(callbackListener.redirectURI.hasSuffix("/auth/callback"))
@@ -521,6 +521,21 @@ struct ChatGPTPlanAccountTests {
         let (_, strayResponse) = try await URLSession.shared.data(from: strayURL)
         #expect((strayResponse as? HTTPURLResponse)?.statusCode == 400)
 
+        let callbackURL = URL(string: "\(callbackListener.redirectURI)?code=the-code&state=the-state")!
+        async let browserVisit = URLSession.shared.data(from: callbackURL)
+        let queryItems = try await callbackListener.waitForCallback(timeoutInSeconds: 10)
+        _ = try await browserVisit
+        #expect(queryItems.first(where: { $0.name == "code" })?.value == "the-code")
+    }
+
+    @Test func aCallbackBeforeTheStateIsSetIsRefusedAndDoesNotEndTheSignIn() async throws {
+        let callbackListener = try await LoopbackOAuthCallbackListener.start(preferredPort: 0)
+        defer { callbackListener.stop() }
+        let earlyURL = URL(string: "\(callbackListener.redirectURI)?code=early-code&state=any-state")!
+        let (_, earlyResponse) = try await URLSession.shared.data(from: earlyURL)
+        #expect((earlyResponse as? HTTPURLResponse)?.statusCode == 400, "nothing is taken before the sign-in's state is known")
+
+        callbackListener.expectedState = "the-state"
         let callbackURL = URL(string: "\(callbackListener.redirectURI)?code=the-code&state=the-state")!
         async let browserVisit = URLSession.shared.data(from: callbackURL)
         let queryItems = try await callbackListener.waitForCallback(timeoutInSeconds: 10)

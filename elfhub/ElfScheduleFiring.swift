@@ -142,7 +142,8 @@ final class LiveElfScheduleFiring: ElfScheduleFiring {
                     instruction: schedule.instruction,
                     originConversationIdentifier: schedule.originConversationIdentifier,
                     title: schedule.title,
-                    origin: .schedule(identifier: schedule.id, revision: schedule.revision)
+                    origin: .schedule(identifier: schedule.id, revision: schedule.revision),
+                    includesMessages: schedule.includesMessages
                 )
                 return .taskStarted(taskIdentifier: queuedTask.id)
             } catch {
@@ -219,7 +220,8 @@ final class LiveElfScheduleFiring: ElfScheduleFiring {
                 scheduledRunNote: runNote,
                 // The worker starts as if it had read the source: it can't mix web and folders, and what it changes is flagged.
                 usedResources: sourceResource,
-                influencedBy: sourceInfluence
+                influencedBy: sourceInfluence,
+                includesMessages: schedule.includesMessages
             )
             // No suspension since the enqueue, so the run can't have finished yet.
             watchState.pendingToken = reading.token

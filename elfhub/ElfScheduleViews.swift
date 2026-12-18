@@ -185,11 +185,14 @@ nonisolated struct ElfScheduleEditDraft: Equatable {
     /// Only a watch has this; editing it never changes what is watched.
     let isWatch: Bool
     var notifiesOnlyWhenChanged: Bool
+    /// The user's "Include Messages" tick, as the schedule has it.
+    var includesMessages: Bool
     /// The words the sheet opened with. Addresses already in them are not the user's typing, so they unlock nothing.
     private let textTheSheetOpenedWith: String
 
     init(schedule: ElfSchedule) {
         title = schedule.title
+        includesMessages = schedule.includesMessages
         if case .watch(let watch) = schedule.kind {
             isWatch = true
             notifiesOnlyWhenChanged = watch.notifiesOnlyWhenChanged
@@ -286,6 +289,7 @@ nonisolated struct ElfScheduleEditDraft: Equatable {
             editedSchedule.kind = .watch(editedWatch)
         }
         editedSchedule.timing = editedTiming
+        editedSchedule.includesMessages = !isReminder && includesMessages
         return .success(editedSchedule)
     }
 }
@@ -676,6 +680,9 @@ struct ElfScheduleEditSheet: View {
                     .labelsHidden()
                     .environment(\.timeZone, schedule.timeZone)
                     .pointerCursor()
+            }
+            if !draft.isReminder {
+                IncludeMessagesCheckbox(isOn: $draft.includesMessages)
             }
 
             if let errorMessage {

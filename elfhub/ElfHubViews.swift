@@ -584,6 +584,9 @@ struct ElfSettingsContent: View {
         }
         ElfFolderGrantsSection(elfEditor: elfEditor)
             .mainAppCard()
+        // Effects the user chose "Always allow" for on an approval card, to take back.
+        ElfAlwaysAllowedSection(home: elfEditor.home)
+            .id(elfEditor.elf.id)
         if includesWorkSections {
             ElfChangesSection(elfEditor: elfEditor)
                 .mainAppCard()
@@ -759,6 +762,7 @@ struct ElfTaskRow: View {
 
     @State private var answerDraft = ""
     @State private var answerErrorMessage: String?
+    @State private var answeredApprovalCards = ElfEffectApprovalAnsweredCards()
     @State private var isShowingDetails = false
     /// Read from the journal once, when Details opens.
     @State private var runLines: [String] = []
@@ -769,6 +773,8 @@ struct ElfTaskRow: View {
     /// follow-up into.
     @State private var isWritingFollowUp = false
     @State private var followUpDraft = ""
+    /// The user's "Include Messages" tick for this continue; off each time the field opens.
+    @State private var followUpIncludesMessages = false
     @State private var continueErrorMessage: String?
     @FocusState private var isFollowUpFieldFocused: Bool
     @State private var isConfirmingDelete = false
@@ -843,7 +849,17 @@ struct ElfTaskRow: View {
                     .font(DS.Typography.interface(size: 11))
                     .foregroundColor(DS.Colors.destructiveText)
             }
-            if rowActions.contains(.answer), let pendingQuestion = elfTask.pendingQuestion {
+            if rowActions.contains(.answer), let approvalCard = ElfEffectApprovalCard.parkedCard(for: elfTask) {
+                // Parked on an approval card: answered on the card, never in the answer field.
+                ElfEffectApprovalCardView(card: approvalCard) { approvalAnswer in
+                    answerApprovalCard(approvalCard, with: approvalAnswer)
+                }
+                if let answerErrorMessage {
+                    Text(answerErrorMessage)
+                        .font(DS.Typography.interface(size: 11))
+                        .foregroundColor(DS.Colors.destructiveText)
+                }
+            } else if rowActions.contains(.answer), let pendingQuestion = elfTask.pendingQuestion {
                 Text(pendingQuestion)
                     .font(DS.Typography.interface(size: 12))
                     .foregroundColor(DS.Colors.textPrimary)
@@ -952,6 +968,7 @@ struct ElfTaskRow: View {
                 Button("Cancel") { stopWritingFollowUp() }
                     .dsGhostButtonStyle(size: .small)
             }
+            IncludeMessagesCheckbox(isOn: $followUpIncludesMessages)
         } else {
             HStack(spacing: 8) {
                 if rowActions.contains(.continueSession) {
@@ -982,6 +999,7 @@ struct ElfTaskRow: View {
 
     private func startWritingFollowUp() {
         followUpDraft = ""
+        followUpIncludesMessages = false
         continueErrorMessage = nil
         isWritingFollowUp = true
     }
@@ -1003,7 +1021,9 @@ struct ElfTaskRow: View {
             return
         }
         do {
-            try elfTaskScheduler.continueTaskFromTheWorkTab(taskIdentifier: elfTask.id, typedFollowUp: followUpDraft)
+            try elfTaskScheduler.continueTaskFromTheWorkTab(
+                taskIdentifier: elfTask.id, typedFollowUp: followUpDraft, includesMessages: followUpIncludesMessages
+            )
             continueErrorMessage = nil
             stopWritingFollowUp()
         } catch {
@@ -1032,6 +1052,27 @@ struct ElfTaskRow: View {
                 }
             }
         )
+    }
+
+    private func answerApprovalCard(_ approvalCard: ElfEffectApprovalCard, with approvalAnswer: ElfEffectApprovalAnswer) {
+        guard let waitingTaskIdentifier = approvalCard.waitingTaskIdentifier else { return }
+        // A double click answers once.
+        guard answeredApprovalCards.isFirstAnswer(toCardWithIdentifier: approvalCard.id) else { return }
+        Task {
+            do {
+                try await elfTaskScheduler.answerEffectApproval(
+                    taskIdentifier: waitingTaskIdentifier,
+                    requestIdentifier: approvalCard.id,
+                    answer: approvalAnswer,
+                    source: .click
+                )
+                answerErrorMessage = nil
+            } catch {
+                let problemText = ElfEffectApprovalAnswerProblemText.plainSentence(for: error)
+                answeredApprovalCards.answerDidNotReach(cardWithIdentifier: approvalCard.id, problemText: problemText)
+                answerErrorMessage = problemText
+            }
+        }
     }
 
     private func sendAnswer() {
@@ -1132,7 +1173,7 @@ private struct ElfChangeRow: View {
     @State private var isUndoHovered = false
 
     private var wasSteeredByWhatItRead: Bool {
-        changeLogEntry.influencedBy.contains(.file) || changeLogEntry.influencedBy.contains(.web)
+        !changeLogEntry.influencedBy.isDisjoint(with: [.file, .web, .connector, .macData])
     }
 
     var body: some View {
@@ -1156,7 +1197,7 @@ private struct ElfChangeRow: View {
                 Image(systemName: "exclamationmark.triangle")
                     .font(DS.Typography.interface(size: 10))
                     .foregroundColor(DS.Colors.warning)
-                    .help("Made after the Elf read a file or a web page, which may have steered it. Check it's what you wanted.")
+                    .help("Made after the Elf read a file, a web page, a connector's answer or your Mac's data, which may have steered it. Check it's what you wanted.")
             }
             Spacer()
             if changeLogEntry.isUndone {
@@ -1644,6 +1685,51 @@ private struct ElfBehaviourSection: View {
                         // A failed save (the elf's folder is gone) sends the page back to main.
                         try? elfEditor.updateCapabilities { $0.webEnabled = isWebEnabled }
                     }
+                )
+            )
+            SettingsToggleRow(
+                iconName: "calendar",
+                title: "Can use your calendar",
+                detail: "Finds events and asks you before any change. Needs Calendar on in Settings.",
+                isOn: Binding(
+                    get: { elfEditor.elf.configuration.capabilities.isCalendarEnabled },
+                    set: { isCalendarEnabled in try? elfEditor.updateCapabilities { $0.calendarEnabled = isCalendarEnabled } }
+                )
+            )
+            SettingsToggleRow(
+                iconName: "checklist",
+                title: "Can use your reminders",
+                detail: "Finds reminders and asks you before any change. Needs Reminders on in Settings.",
+                isOn: Binding(
+                    get: { elfEditor.elf.configuration.capabilities.isRemindersEnabled },
+                    set: { isRemindersEnabled in try? elfEditor.updateCapabilities { $0.remindersEnabled = isRemindersEnabled } }
+                )
+            )
+            SettingsToggleRow(
+                iconName: "person.crop.circle",
+                title: "Can look up your contacts",
+                detail: "By name, only what you ask about. Needs Contacts on in Settings.",
+                isOn: Binding(
+                    get: { elfEditor.elf.configuration.capabilities.isContactsEnabled },
+                    set: { isContactsEnabled in try? elfEditor.updateCapabilities { $0.contactsEnabled = isContactsEnabled } }
+                )
+            )
+            SettingsToggleRow(
+                iconName: "message",
+                title: "Can read your messages",
+                detail: "Searches and reads, never sends. Needs Messages on in Settings.",
+                isOn: Binding(
+                    get: { elfEditor.elf.configuration.capabilities.isMessagesEnabled },
+                    set: { isMessagesEnabled in try? elfEditor.updateCapabilities { $0.messagesEnabled = isMessagesEnabled } }
+                )
+            )
+            SettingsToggleRow(
+                iconName: "point.3.connected.trianglepath.dotted",
+                title: "Can use your connectors",
+                detail: "Asks before every call. Add connectors in Settings.",
+                isOn: Binding(
+                    get: { elfEditor.elf.configuration.capabilities.isConnectorsEnabled(isMainElf: elfEditor.elf.id == ElfManager.mainElfIdentifier) },
+                    set: { isConnectorsEnabled in try? elfEditor.updateCapabilities { $0.connectorsEnabled = isConnectorsEnabled } }
                 )
             )
             SettingsToggleRow(

@@ -1043,6 +1043,8 @@ final class CompanionTurnPipeline {
             if let conversationIdentifier, let elfToolContext, !elfToolContext.influencedBy.isEmpty {
                 onConversationReadOutsideContent(conversationIdentifier, elfToolContext.influencedBy)
             }
+            // The local connector commands this turn started stop with it (Stop included).
+            elfToolContext?.connectorLocalRun.stopSoon()
         }
         // Each hand-over uses up a round of the Elf's (the next one reads its
         // report), so the Elf gets one more round per hand-over it may make —

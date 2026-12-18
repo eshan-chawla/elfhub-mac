@@ -58,20 +58,69 @@ nonisolated struct ElfConfiguration: Codable, Equatable, Sendable {
         /// A task may use both the web and the user's folders. Off by
         /// default, so a page can't steer an elf into the user's files.
         var allowsWebAndUserFoldersTogether: Bool
+        /// The Calendar and Reminders tool groups (MacDataTools), each offered
+        /// only while the user's Settings switch for it is on too. nil: on, for
+        /// every Elf the user makes; an imported Elf arrives with false.
+        var calendarEnabled: Bool?
+        var remindersEnabled: Bool?
+        /// The Contacts and Messages tool groups (ContactsAndMessagesTools), the same way.
+        var contactsEnabled: Bool?
+        var messagesEnabled: Bool?
+        /// The tools of the connector servers the user added (ConnectorTools). nil: on for
+        /// the main Elf only (other Elfs start with it off); an imported Elf arrives with false.
+        var connectorsEnabled: Bool?
 
-        init(webEnabled: Bool? = nil, allowsWebAndUserFoldersTogether: Bool = false) {
+        init(
+            webEnabled: Bool? = nil,
+            allowsWebAndUserFoldersTogether: Bool = false,
+            calendarEnabled: Bool? = nil,
+            remindersEnabled: Bool? = nil,
+            contactsEnabled: Bool? = nil,
+            messagesEnabled: Bool? = nil,
+            connectorsEnabled: Bool? = nil
+        ) {
             self.webEnabled = webEnabled
             self.allowsWebAndUserFoldersTogether = allowsWebAndUserFoldersTogether
+            self.calendarEnabled = calendarEnabled
+            self.remindersEnabled = remindersEnabled
+            self.contactsEnabled = contactsEnabled
+            self.messagesEnabled = messagesEnabled
+            self.connectorsEnabled = connectorsEnabled
         }
 
         init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             webEnabled = try container.decodeIfPresent(Bool.self, forKey: .webEnabled)
             allowsWebAndUserFoldersTogether = try container.decodeIfPresent(Bool.self, forKey: .allowsWebAndUserFoldersTogether) ?? false
+            calendarEnabled = try? container.decodeIfPresent(Bool.self, forKey: .calendarEnabled)
+            remindersEnabled = try? container.decodeIfPresent(Bool.self, forKey: .remindersEnabled)
+            contactsEnabled = try? container.decodeIfPresent(Bool.self, forKey: .contactsEnabled)
+            messagesEnabled = try? container.decodeIfPresent(Bool.self, forKey: .messagesEnabled)
+            connectorsEnabled = try? container.decodeIfPresent(Bool.self, forKey: .connectorsEnabled)
         }
 
         var isWebEnabled: Bool {
             webEnabled ?? true
+        }
+
+        var isCalendarEnabled: Bool {
+            calendarEnabled ?? true
+        }
+
+        var isRemindersEnabled: Bool {
+            remindersEnabled ?? true
+        }
+
+        var isContactsEnabled: Bool {
+            contactsEnabled ?? true
+        }
+
+        var isMessagesEnabled: Bool {
+            messagesEnabled ?? true
+        }
+
+        func isConnectorsEnabled(isMainElf: Bool) -> Bool {
+            connectorsEnabled ?? isMainElf
         }
     }
 

@@ -776,6 +776,9 @@ private struct AnswerTaskTool: MainElfOnlyTool {
                 influencedBy: conversationHandOff.taskInfluence(addingTurnInfluence: context.influencedBy)
             )
             return ElfToolOutcome(resultText: "passed on; the task carries on.")
+        } catch ElfTaskError.waitsForAnApprovalOnItsCard {
+            // Only the user answers a card, on the card: an answer passed on by an Elf never approves an effect.
+            return .failure("that task is waiting for the user to allow or refuse something on its card. only they answer it, on the card; tell them.")
         } catch {
             return .failure("that task isn't waiting for an answer.")
         }

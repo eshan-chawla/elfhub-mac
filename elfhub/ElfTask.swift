@@ -61,6 +61,11 @@ nonisolated enum ElfTaskError: LocalizedError, Equatable {
     case finishedSoContinueInstead
     case notStartedSoCannotBeTold
     case kitRepairCannotBeTold
+    /// It waits on an approval card, which only the user answers, on the card
+    /// (never an answer passed on by an Elf).
+    case waitsForAnApprovalOnItsCard
+    /// The card it was waiting on was answered already, or it never had that card.
+    case notWaitingOnThatApprovalCard
 
     var errorDescription: String? {
         switch self {
@@ -87,6 +92,10 @@ nonisolated enum ElfTaskError: LocalizedError, Equatable {
             return "That task hasn't started yet. Tell it once it's working."
         case .kitRepairCannotBeTold:
             return "A kit repair can't be told anything; elfhub runs it on its own."
+        case .waitsForAnApprovalOnItsCard:
+            return "It's waiting for you to allow or refuse something on its card. Answer it there."
+        case .notWaitingOnThatApprovalCard:
+            return "That card was already answered."
         }
     }
 
@@ -234,6 +243,14 @@ nonisolated enum ElfTaskOrigin: Codable, Equatable, Hashable, Sendable {
     case schedule(identifier: UUID, revision: Int)
 }
 
+/// An approved effect of a parked task while it's being carried out: what it
+/// was, in plain words, and which card it came from.
+nonisolated struct ElfEffectBeingCarriedOut: Codable, Equatable, Sendable {
+    let requestIdentifier: UUID
+    let plainWords: String
+    let startedAt: Date
+}
+
 nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
     let id: UUID
     /// The elf doing the work ("main" for a background copy of the main elf).
@@ -248,6 +265,17 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
     var progressNotes: [String]
     /// A question the elf asked; the task waits for the answer.
     var pendingQuestion: String?
+    /// The effect it parked on an approval card (ElfEffectApprovalGate),
+    /// carried out exactly as shown once the user allows it on the card.
+    var pendingEffectApproval: ElfEffectApprovalRequest?
+    /// Effects the user didn't allow (or that couldn't be done) since the
+    /// last report: said in the next report whatever the Elf writes, so a
+    /// task never reports done over an effect that didn't happen.
+    var effectsNotCarriedOut: [String]
+    /// Set (and saved) the moment the user allowed its parked effect, before
+    /// the effect is carried out, and cleared once it's done: a relaunch that
+    /// finds it set says the effect may have happened, never offers the card again.
+    var effectBeingCarriedOut: ElfEffectBeingCarriedOut?
     /// True when the question is the elf asking for the screen.
     var isWaitingForTheScreen: Bool
     /// When the user said yes to the elf using their screen: its next run
@@ -297,6 +325,11 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
     /// continue gets a fresh `maximumOutputTokensPerTask` from here, while
     /// `budgetUsage` keeps the lifetime totals for Details. 0 until continued.
     var outputTokensAtLastContinuation: Int
+    /// The user's "Include Messages" tick for this one task: only then does a
+    /// run have find_messages. Set only by the user's own hand (the Scheduled
+    /// card's form, or the Work tab's Continue); an Elf's assign_task or
+    /// continue_task can't set it, and a continue that isn't the user's clears it.
+    var includesMessages: Bool
 
     /// Output tokens used since the session was made or last continued.
     var outputTokensSinceLastContinuation: Int {
@@ -342,6 +375,7 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         title: String? = nil,
         origin: ElfTaskOrigin = .chat,
         scheduledRunNote: String? = nil,
+        includesMessages: Bool = false,
         createdAt: Date = Date()
     ) {
         self.id = id
@@ -353,6 +387,9 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         self.status = .queued
         self.progressNotes = []
         self.pendingQuestion = nil
+        self.pendingEffectApproval = nil
+        self.effectsNotCarriedOut = []
+        self.effectBeingCarriedOut = nil
         self.isWaitingForTheScreen = false
         self.screenGrantedAt = nil
         self.answers = []
@@ -372,6 +409,7 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         self.sessionMessages = []
         self.lastActivityAt = createdAt
         self.outputTokensAtLastContinuation = 0
+        self.includesMessages = includesMessages
     }
 
     /// Adds a message to the session's conversation (a blank one says
@@ -468,8 +506,9 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         case id, elfIdentifier, instruction, contextFromMain, conversationExcerpt, originConversationIdentifier, status
         case progressNotes, pendingQuestion, isWaitingForTheScreen, screenGrantedAt, answers, result, failureReason, budgetUsage
         case reportedToUser, createdAt, usedResources, influencedBy, wasAssignedByMainElf, screenAgentRuns, kitRepairCommand, title, origin, scheduledRunNote
-        case sessionMessages, lastActivityAt, outputTokensAtLastContinuation
+        case sessionMessages, lastActivityAt, outputTokensAtLastContinuation, includesMessages
         case resultPageAtRunStart, resultPageChanges
+        case pendingEffectApproval, effectsNotCarriedOut, effectBeingCarriedOut
     }
 
     /// Fields missing from older files get their defaults.
@@ -484,6 +523,10 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         status = (try? container.decodeIfPresent(ElfTaskStatus.self, forKey: .status)) ?? .failed
         progressNotes = try container.decodeIfPresent([String].self, forKey: .progressNotes) ?? []
         pendingQuestion = try container.decodeIfPresent(String.self, forKey: .pendingQuestion)
+        // A parked request that can't be read is dropped with its question kept, so the task still waits for the user.
+        pendingEffectApproval = try? container.decodeIfPresent(ElfEffectApprovalRequest.self, forKey: .pendingEffectApproval)
+        effectsNotCarriedOut = (try? container.decodeIfPresent([String].self, forKey: .effectsNotCarriedOut)) ?? []
+        effectBeingCarriedOut = try? container.decodeIfPresent(ElfEffectBeingCarriedOut.self, forKey: .effectBeingCarriedOut)
         isWaitingForTheScreen = try container.decodeIfPresent(Bool.self, forKey: .isWaitingForTheScreen) ?? false
         screenGrantedAt = try container.decodeIfPresent(Date.self, forKey: .screenGrantedAt)
         answers = try container.decodeIfPresent([String].self, forKey: .answers) ?? []
@@ -519,6 +562,7 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         // Kept so a run resumed after a relaunch reports against the page as it began; unreadable, it's as if unset.
         resultPageAtRunStart = (try? container.decodeIfPresent([ElfResultPageSectionFingerprint].self, forKey: .resultPageAtRunStart)) ?? nil
         resultPageChanges = (try? container.decodeIfPresent(ElfResultPageChanges.self, forKey: .resultPageChanges)) ?? nil
+        includesMessages = (try? container.decodeIfPresent(Bool.self, forKey: .includesMessages)) ?? false
     }
 
     /// Reads past one element of a list without keeping it.

@@ -240,6 +240,107 @@ unit-testable `ScreenActionParsing`; how much consent each action needs is decid
 `click_element` (click element N of the latest read_page list) resolves to an ordinary click at the element's centre, performed through
 the same step path as the model's own clicks, so consent, snapping, the audit record and the trace are unchanged — it adds no way to act.
 
+**Effect approval is its own policy, beside ConsentPolicy**: effects that aren't screen steps (calendar, connectors, commands, protected
+saves) ask on one approval card judged by `ElfEffectApprovalPolicy`, not by `ConsentPolicy`. ConsentPolicy decides from a real on-screen
+target (role, app, website, password field) and from the user's words authorizing a verb; these effects have no screen target, and their
+risk is in the payload, which the user must see verbatim. So the user's words never skip the card (only Always allow does, and only while
+nothing outside was read — a page, file, connector result or screenshot could have steered the payload), and ConsentPolicy's screen
+behaviour is untouched. The gate carries out the approved request itself, through a performer each feature registers for its kind, so
+what runs is exactly what the card showed in a foreground turn and in a parked background task alike, and a parked task's effect runs when
+the user answers, before the task is queued again — it can't be dropped while the task reports done, and a task never times out into
+running it. Each kind owns a Codable payload, the pure function that renders the card's text from it and its own Always allow matcher, so
+the performer gets the stored payload (never parsed display text), the gate can refuse a request whose text isn't what its payload renders
+to, and Always allow for "git status" can't cover "git status && …"; hidden characters are shown as code points, and kinds that run
+commands refuse them outright. A parked effect is saved as being carried out before it runs, so a relaunch or a stop can say it may have
+happened instead of offering the card again. Conservative calls: no keyboard shortcut on the card (an accidental Return must not approve), typed text answers only a foreground card and only as an exact short answer, a spoken sentence never answers
+it (a hands-free mode must keep the `spokenWordsAnswerNoCard` check), no time limit (Esc or Stop drops a foreground card), Always allow
+hidden rather than greyed after outside content, "always allow" typed where it isn't offered counts as Allow once, only approved effects
+are logged, and payloads never go in the action log or a notification.
+
+**Calendar and Reminders go through tool groups and the approval card**: the user's calendar holds other people's words (an
+invitation's title and notes), so a find's result is outside content like a page: fenced, marking the turn, which also withholds Always
+allow. Two switches (Settings and the Elf) because the Settings switch is where macOS's full-access prompt belongs (asked only then, never
+at launch), while the Elf's own lets the user keep a side Elf or an imported one away from their data. A change carries the item as it
+was when asked and runs only while it still is, so a late approval (a parked background card) can't overwrite an edit made meanwhile;
+undo has the same rule. Always allow exists only for adding to one named calendar or list: adding is the one change that can't destroy
+anything, and a calendar's identifier is a narrow, exact matcher; changing, completing and deleting always ask. Repeating events change
+one occurrence at a time, and the tools don't change an existing item's repeating, because a series-wide change is easy to misjudge on
+a card. EventKit full access is the only access level used (write-only can't check "unchanged since").
+
+**Contacts and Messages only read, and Messages is narrower still**: Contacts are looked up by name for the few fields the user asked
+about, never listed, so a stray "list everyone" (or a page asking for it) can't move the address book into a model. Messages hold the
+most sensitive outside text on the Mac (codes, other people's words), so the group only reads, leaves out whatever looks like a
+one-time code (dropping a harmless "code review at 1530" costs less than reading a code to a model), hides personal numbers always,
+and caps what it returns. Reading it needs Full Disk Access, which covers nearly every file, so the switch says so in its ⓘ rather than
+hiding it. The database is opened read-only in place (`mode=ro`, `query_only`), not copied (a copy is a second place the messages live)
+and not `immutable` (which would miss messages still in the write-ahead log). "Read only" means the database file and its -wal are
+never written; SQLite may still create or update the -shm index beside them, as any reader does, and a read-only connection can't
+checkpoint (a WAL-mode fixture test checks both files' bytes). Text kept only in `attributedBody` is read by the
+typedstream's layout instead of unarchiving, so a file another app writes never runs Foundation's decoder. Background runs get
+Messages only with the user's per-task or per-schedule tick, set only by the user's click and never carried by an export, an import or
+an Elf's continue, so a task an Elf hands out can't decide on its own to read the user's messages.
+
+
+**Connectors: a hand-written client that only lists and calls tools (Reach R6)**: a connector is a Model Context Protocol server the
+user adds (Settings › Tools and capabilities › Connectors). The client is written by hand on URLSession (no SDK package) and does two
+things, `tools/list` and `tools/call`; it declares no client capabilities, so a server can't ask for sampling, roots or elicitation,
+and a result asking for more input (`resultType: "input_required"`) is declined with nothing more sent. Resources and prompts would be
+more outside text reaching a model with no card in front of it, so they're left out. It speaks the current revision, 2026-07-28
+(stateless: the version, `clientCapabilities: {}` and client info in each request's `_meta`, and `MCP-Protocol-Version`, `Mcp-Method`,
+`Mcp-Name` and `Mcp-Param-*` headers), and falls back, as the spec's backward-compatibility section says, to the initialize handshake
+and a session id (2025-11-25, 2025-06-18, 2025-03-26) when the modern request gets a plain 400/404/405 or a version error naming only
+those; the pre-2025 HTTP+SSE transport isn't spoken. A tool list is fetched only when the user adds a server or presses Refresh, and
+the stored list — what the user read — is what Elfs get, so a server can't swap a tool's description in later. Its descriptions and
+schemas are someone else's words: they reach the model only inside the outside-content fence, and the schema the provider gets is cut
+to structural keywords (type, properties, required, items, enum, bounds, anyOf; an outside `$ref` or a property name a provider
+rejects leaves the tool out). A tool with an invalid `x-mcp-header` is left out, as the spec says. Every call is an effect on the R1
+approval card with its exact arguments; "Always allow" covers one tool on one server (any arguments) and, as for every card, never
+applies after the turn, its chat or the run read outside content — a connector's own answer marks the turn `.connector`, so a second
+call in that turn asks again. Tokens live in the Keychain (`connector-token-<id>`, not a `ServiceAccount`, since it isn't a model
+provider's key) and go only in the Authorization header to their own server; redirects are refused, so a request never carries it
+elsewhere, and an address can't hold a query, a fragment or credentials (a key there would end up in Connectors.json). https only, and
+http only on this Mac (localhost, 127.0.0.1, ::1): a plain-http server elsewhere would expose the token and the arguments on the
+network. A 401 reads "needs sign-in" (browser sign-in is R8's), and an imported Elf arrives with connectors off. Limits: 20 servers, 50
+tools each (20 pages), 16 KB a schema, 2,000 characters a description, 32 KB of arguments, 20,000 characters of answer (cut with a
+note), 8 MB read, 30 s to list and 120 s to call. A local command (R7) is meant to be a second `ConnectorTransport`.
+The R6 review tightened this: only the sanitized schema reaches the model (the raw one carried the server's words twice), enum values
+pass only when few, short and plain, descriptions stop at 1,000 characters and all connector tools share 24,000 characters a turn (so
+connectors can't crowd out the Elf's own tools); connectors are on by default for the main Elf only. Any words a server sends back —
+an error's too — are fenced and mark the turn, and a call that went out without a full answer is reported as "may have happened",
+since the server may have acted. Always allow is pinned to a hash of the tool as listed, so a server can't keep an allowance while
+changing what the tool does. A server's tools are offered only after the user pressed Add on the card that lists them, and an
+unreadable Connectors.json is never written over (the user's connectors aren't silently lost).
+A local command (R7) runs as the user with no sandbox, so what runs is exactly what the user read: the line is split without a
+shell (no expansion that could differ from what's shown) and shown with its resolved path and every argument quoted, before listing
+and on the add card, and a stored command that no longer matches its shown text is turned off. It runs only while an Elf that uses it
+works and stops with that turn or task, so a server isn't a background process the user forgot about, and its environment is built
+from nothing because elfhub's own environment can carry keys (and a child would inherit every variable). The login shell PATH is read
+once at add time and shown rather than at each start, so a later change to the user's shell files can't change what runs unseen. Its
+stderr may hold anything (a command may print its own key), so only its end is kept, in memory, and only a cleaned excerpt is shown.
+Its launch is fingerprinted into the Keychain, not the file, because the file is user-writable: a change made outside elfhub can't
+also update the fingerprint, so a hand edit can't swap what runs. A package runner without a pinned version runs whatever the
+registry serves that day, so its tools are listed again on each run's first start and a changed one is refused until the user
+reviews it; the card says so plainly. A script's interpreter is in the fingerprint and read again before each start, since it is
+part of what runs. A command saved before fingerprints can't be told from an edited one, so it isn't called "changed": it asks once
+to be reviewed (shown as it would run now) and saved again. Every process group is tracked until empty and a crash's leftovers are
+killed at the next launch only when they are provably elfhub's (pids are reused): the leader's recorded start time, or, with the
+leader gone, every member having started while the crashed elfhub still recorded it; anything else is left alone. The record is one
+file per bundle id with a part per running elfhub, written under a lock, because a dev build and the published app share the data
+folder and may run at once: a launch never touches a running elfhub's part. The stdio spec's `server/discover` probe is used
+instead of the HTTP status fallback, since stdio has no status codes.
+A connector's browser sign-in (R8) is MCP's own authorization (OAuth 2.1, PKCE) as a native public client, because elfhub has no
+server to hold a client secret or host a client ID metadata document: it registers itself where the service allows (dynamic
+registration) and otherwise asks the user to paste a client ID registered with a fixed loopback redirect. Every address it learns
+comes from the server the user added and is checked (its own origin for the resource metadata, the exact issuer, https), so a
+server can't send the sign-in, or the tokens, somewhere else; the `iss` check stops a mix-up between services. A pasted client ID
+comes back on the same fixed port for every service it is registered with, so it is tied to the issuer it first signed in with and
+used only where its service promises `iss`, unless the user says they trust that sign-in page. Every request has an overall
+deadline and a sign-in its 2 minutes, since a URLRequest timeout restarts with each byte a slow service sends; tokens said to last a
+minute or less count as a minute and are renewed at most once a minute, so a service can't make elfhub ask before every request; a
+sign out or removal starts a new sign-in generation, so a renewal answered afterwards can't bring the tokens back. Tokens are the
+user's credentials, so they live only in the Keychain, are sent only to the connector's address (the refresh token only to its
+token and revocation endpoints) and are revoked on sign out. Requests happen only when the user presses Sign in, a token needs
+renewing, or the user signs out or removes the connector.
 **Dictation**: the Dictate key (`FocusedFieldDictationController`, `FocusedFieldTextInserter`) is, with kit commands (below), one of the
 two ways elfhub types into another app outside the consent gate, and it can be, because the words are the user's own, typed where the user
 already is, on the user's own key: no Elf chooses what or where. So the gate's question ("did the user ask elfhub to do this?") is

@@ -32,6 +32,10 @@ nonisolated enum ElfToolGroup: String, Codable, CaseIterable, Sendable {
     case kits
     /// Reminders and schedules, made only by the Elf the user is talking to.
     case schedules
+    /// The user's Calendar, Reminders, Contacts and Messages (MacDataTools, ContactsAndMessagesTools), each group switched on by the user.
+    case macData
+    /// Tools on the connector servers the user added (ConnectorTools); every call asks on the approval card.
+    case connectors
 }
 
 @MainActor
@@ -85,6 +89,12 @@ final class ElfToolContext {
     /// The page `update_result_page` writes, set by the scheduler for each
     /// run: a scheduled run's is its schedule's. Nil means the task's own.
     var resultPagePath: String?
+    /// An effect a background run needs the user's yes for
+    /// (ElfEffectApprovalGate): the run ends, and the scheduler parks the
+    /// task on its card. One at a time.
+    var parkedEffectApproval: ElfEffectApprovalRequest?
+    /// The local connector commands this turn or task started (on first use); stopped when it ends.
+    let connectorLocalRun = ConnectorLocalRun()
 
     /// `addressHostsTheUserGave` is a scheduled run's: its `userUtterance` is
     /// an instruction the model wrote, so only its addresses on these hosts,
@@ -192,6 +202,10 @@ enum ElfToolsThatOnlyRead {
         "check_task",
         "search_chats",
         InspectPageTool.toolName,
+        MacDataTools.findEventsToolName,
+        MacDataTools.findRemindersToolName,
+        ContactsAndMessagesTools.lookUpContactToolName,
+        ContactsAndMessagesTools.findMessagesToolName,
     ]
 
     /// Whether calling `toolName` with `argumentsJSON` may change something
@@ -434,6 +448,27 @@ nonisolated struct ElfToolArguments {
     func string(_ argumentName: String) -> String? {
         guard let stringValue = argumentValues[argumentName] as? String else { return nil }
         return stringValue
+    }
+
+    /// A list of words, given as a JSON array of strings or as one comma-separated string.
+    func stringList(_ argumentName: String) -> [String]? {
+        if let stringValues = argumentValues[argumentName] as? [Any] { return stringValues.compactMap { $0 as? String } }
+        if let stringValue = argumentValues[argumentName] as? String {
+            return stringValue.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        }
+        return nil
+    }
+
+    func boolean(_ argumentName: String) -> Bool? {
+        if let booleanValue = argumentValues[argumentName] as? Bool { return booleanValue }
+        if let stringValue = argumentValues[argumentName] as? String {
+            switch stringValue.lowercased() {
+            case "true", "yes": return true
+            case "false", "no": return false
+            default: return nil
+            }
+        }
+        return nil
     }
 
     func integer(_ argumentName: String) -> Int? {

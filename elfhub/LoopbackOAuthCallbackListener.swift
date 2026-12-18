@@ -21,9 +21,10 @@ final class LoopbackOAuthCallbackListener {
 
     /// The redirect URI to send in the authorize request and the code exchange.
     let redirectURI: String
-    /// The `state` of the sign-in in progress, set before the browser opens.
-    /// A callback with any other state (a stale tab, or another program
-    /// probing the port) gets an error page and doesn't end the sign-in.
+    /// The `state` of the sign-in in progress, set before the browser opens
+    /// (or given to `start`). A callback with any other state (a stale tab,
+    /// or another program probing the port), or any callback before it is
+    /// set, gets an error page and doesn't end the sign-in.
     var expectedState: String?
 
     private let listener: NWListener
@@ -41,15 +42,18 @@ final class LoopbackOAuthCallbackListener {
     /// otherwise on any free port (OpenAI allows the port to change).
     static func start(
         preferredPort: UInt16 = ChatGPTPlanOAuthConstants.preferredCallbackPort,
-        callbackPath: String = ChatGPTPlanOAuthConstants.callbackPath
+        callbackPath: String = ChatGPTPlanOAuthConstants.callbackPath,
+        expectedState: String? = nil
     ) async throws -> LoopbackOAuthCallbackListener {
-        if let preferredPortListener = try? await startListener(onPort: preferredPort, callbackPath: callbackPath) {
+        if let preferredPortListener = try? await startListener(onPort: preferredPort, callbackPath: callbackPath, expectedState: expectedState) {
             return preferredPortListener
         }
-        return try await startListener(onPort: 0, callbackPath: callbackPath)
+        return try await startListener(onPort: 0, callbackPath: callbackPath, expectedState: expectedState)
     }
 
-    private static func startListener(onPort requestedPort: UInt16, callbackPath: String) async throws -> LoopbackOAuthCallbackListener {
+    private static func startListener(
+        onPort requestedPort: UInt16, callbackPath: String, expectedState: String?
+    ) async throws -> LoopbackOAuthCallbackListener {
         let parameters = NWParameters.tcp
         // Bind to the loopback address only: nothing on the network can reach it.
         parameters.requiredLocalEndpoint = .hostPort(
@@ -90,6 +94,7 @@ final class LoopbackOAuthCallbackListener {
         }
 
         let callbackListener = LoopbackOAuthCallbackListener(listener: listener, port: boundPort, callbackPath: callbackPath)
+        callbackListener.expectedState = expectedState
         callbackListener.acceptConnections(callbackPath: callbackPath)
         return callbackListener
     }
@@ -162,8 +167,9 @@ final class LoopbackOAuthCallbackListener {
                 Self.respond(on: connection, statusLine: "404 Not Found", htmlBody: "Not found")
                 return
             }
-            if let expectedState = self.expectedState,
-               queryItems.first(where: { $0.name == "state" })?.value != expectedState {
+            // Until the sign-in's state is known, nothing that arrives is taken.
+            guard let expectedState = self.expectedState,
+                  queryItems.first(where: { $0.name == "state" })?.value == expectedState else {
                 Self.respond(on: connection, statusLine: "400 Bad Request", htmlBody: Self.unexpectedSignInPage)
                 return
             }

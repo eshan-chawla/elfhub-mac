@@ -261,6 +261,20 @@ private struct ToolsAndCapabilitiesSettingsContent: View {
             WebSearchSettingsCard()
         }
 
+        SettingsSection(
+            title: "Your Mac's data",
+            caption: "Off until you switch them on. Changes ask first; Messages is read only."
+        ) {
+            MacDataSettingsSection(macDataServices: companionManager.macDataServices)
+        }
+
+        SettingsSection(
+            title: "Connectors",
+            caption: "Servers that give Elfs extra tools. Every call asks you first."
+        ) {
+            ConnectorSettingsSection(connectorServices: companionManager.connectorServices)
+        }
+
         SettingsSection(title: "What your Elfs reach") {
             ElfsReachSettingsSection()
         }

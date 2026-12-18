@@ -43,11 +43,22 @@ nonisolated struct ElfChangeLogEntry: Codable, Equatable, Identifiable, Sendable
 
     /// Content the elf had read before making the change, which may have
     /// steered it (text on screen, in a file, on a web page). The hub
-    /// shows a warning on such changes.
+    /// shows a warning on such changes. Every kind marks the turn as one that
+    /// read outside content (memory, schedules, Always allow). A raw value
+    /// this build doesn't know reads as `.file` where tasks and chats load it.
     enum Influence: String, Codable, Hashable, Sendable {
         case screen
         case file
         case web
+        /// A connector's tool result (a server the user added).
+        case connector
+        /// A file the user attached to a message.
+        case attachment
+        /// Text handed in from outside elfhub: a Shortcut's input, a Services selection.
+        case sharedText = "shared-text"
+        /// The user's Mac data read through a tool group (Calendar, Reminders,
+        /// Contacts, Messages): an invitation's title is someone else's text.
+        case macData = "mac-data"
     }
 
     let id: UUID

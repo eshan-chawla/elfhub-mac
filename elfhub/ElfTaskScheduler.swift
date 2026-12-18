@@ -86,6 +86,16 @@ final class ElfTaskScheduler: ObservableObject {
     /// false when the schedule was paused, edited or deleted since (the task
     /// is then cancelled, never run).
     private let scheduledTaskMayStart: (ElfTask) -> Bool
+    /// Where effects that aren't screen steps are approved and carried out:
+    /// a run that needs a yes parks on its card, and the user's answer on
+    /// the card carries out exactly the parked request.
+    let effectApprovalGate: ElfEffectApprovalGate
+    /// Told when a task parks on an approval card, so the user hears of it
+    /// while away (the unit-test host gets one that posts nothing).
+    private let approvalNotificationPoster: ElfNotificationPosting
+    /// Tasks whose card answer is being carried out right now, so a second
+    /// click can't carry it out twice.
+    private var taskIdentifiersBeingAnsweredOnTheirCard: Set<UUID> = []
 
     static let noModelForBackgroundWorkReason = "background work needs a language model that can use tools. pick one in Settings › Models."
 
@@ -106,9 +116,13 @@ final class ElfTaskScheduler: ObservableObject {
             .unavailable(reason: "the screen isn't available to background work here.")
         },
         kitsForTurnProvider: @escaping () -> KitsForTurn? = { nil },
-        scheduledTaskMayStart: @escaping (ElfTask) -> Bool = { _ in true }
+        scheduledTaskMayStart: @escaping (ElfTask) -> Bool = { _ in true },
+        effectApprovalGate: ElfEffectApprovalGate? = nil,
+        approvalNotificationPoster: ElfNotificationPosting? = nil
     ) {
         self.scheduledTaskMayStart = scheduledTaskMayStart
+        self.effectApprovalGate = effectApprovalGate ?? ElfEffectApprovalGate()
+        self.approvalNotificationPoster = approvalNotificationPoster ?? SilentNotificationPoster()
         self.screenAccessForWorker = screenAccessForWorker
         self.kitsForTurnProvider = kitsForTurnProvider
         self.outsideToolsForElf = outsideToolsForElf
@@ -150,6 +164,19 @@ final class ElfTaskScheduler: ObservableObject {
             }
         }
         tasks = loadedTasks.filter { !forgottenTaskIdentifiers.contains($0.id) }.sorted { $0.createdAt < $1.createdAt }
+        // An approved effect was being carried out when elfhub quit: it may have
+        // happened, so the task asks the user to check — the card is never offered again.
+        for var interruptedTask in tasks where interruptedTask.effectBeingCarriedOut != nil {
+            let plainWords = interruptedTask.effectBeingCarriedOut?.plainWords ?? ""
+            interruptedTask.effectBeingCarriedOut = nil
+            interruptedTask.pendingEffectApproval = nil
+            interruptedTask.effectsNotCarriedOut.append("It may have happened (elfhub closed while carrying it out): \(plainWords). Check it.")
+            if interruptedTask.status == .needsInput {
+                interruptedTask.pendingQuestion = Self.interruptedWhileCarryingOutQuestion(plainWords)
+                tasksParkedAtLaunch.append(interruptedTask)
+            }
+            store(interruptedTask)
+        }
         startTasksThatHaveRoom()
         for parkedTask in tasksParkedAtLaunch where tasks.contains(where: { $0.id == parkedTask.id }) {
             onTaskNeedsInput?(parkedTask)
@@ -173,7 +200,8 @@ final class ElfTaskScheduler: ObservableObject {
         origin: ElfTaskOrigin = .chat,
         scheduledRunNote: String? = nil,
         usedResources: Set<ElfOutsideResource> = [],
-        influencedBy: Set<ElfChangeLogEntry.Influence> = []
+        influencedBy: Set<ElfChangeLogEntry.Influence> = [],
+        includesMessages: Bool = false
     ) throws -> ElfTask {
         guard elfManager.elf(withIdentifier: elfIdentifier) != nil else { throw ElfManagerError.unknownElf(elfIdentifier) }
         var newTask = ElfTask(
@@ -186,7 +214,8 @@ final class ElfTaskScheduler: ObservableObject {
             kitRepairCommand: kitRepairCommand,
             title: title,
             origin: origin,
-            scheduledRunNote: scheduledRunNote
+            scheduledRunNote: scheduledRunNote,
+            includesMessages: includesMessages
         )
         newTask.usedResources = usedResources
         newTask.influencedBy = influencedBy
@@ -219,7 +248,8 @@ final class ElfTaskScheduler: ObservableObject {
         contextFromMain: String = "",
         usersOwnWords: String?,
         originConversationIdentifier: UUID? = nil,
-        influencedBy: Set<ElfChangeLogEntry.Influence> = []
+        influencedBy: Set<ElfChangeLogEntry.Influence> = [],
+        includesMessages: Bool = false
     ) throws -> ElfTask {
         guard var continuedTask = task(withIdentifier: taskIdentifier) else { throw ElfTaskError.unknownTask }
         guard continuedTask.kitRepairCommand == nil else { throw ElfTaskError.kitRepairCannotBeContinued }
@@ -244,6 +274,8 @@ final class ElfTaskScheduler: ObservableObject {
         continuedTask.outputTokensAtLastContinuation = continuedTask.budgetUsage.outputTokens
         continuedTask.resultPageAtRunStart = nil
         continuedTask.resultPageChanges = nil
+        // Ticked again by the user for each continue (the Work tab); any other continue reads no Messages.
+        continuedTask.includesMessages = includesMessages
         // New context replaces the old: earlier runs already worked from it, and their words are in the session.
         let trimmedContext = contextFromMain.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedContext.isEmpty {
@@ -357,14 +389,22 @@ final class ElfTaskScheduler: ObservableObject {
     /// stands between the user and the field. The report goes where the
     /// session's reports went before.
     @discardableResult
-    func continueTaskFromTheWorkTab(taskIdentifier: UUID, typedFollowUp: String) throws -> ElfTask {
+    func continueTaskFromTheWorkTab(taskIdentifier: UUID, typedFollowUp: String, includesMessages: Bool = false) throws -> ElfTask {
         let trimmedTypedFollowUp = typedFollowUp.trimmingCharacters(in: .whitespacesAndNewlines)
         return try continueTask(
             taskIdentifier: taskIdentifier,
             followUp: trimmedTypedFollowUp,
             usersOwnWords: trimmedTypedFollowUp,
-            influencedBy: []
+            influencedBy: [],
+            // The user's own tick beside the field.
+            includesMessages: includesMessages
         )
+    }
+
+    /// The outside tools a run gets: Messages only when the user ticked "Include Messages" for this task.
+    static func outsideToolsForRun(_ outsideTools: [ElfTool], includesMessages: Bool) -> [ElfTool] {
+        guard !includesMessages else { return outsideTools }
+        return outsideTools.filter { !ContactsAndMessagesTools.messagesToolNames.contains($0.definition.name) }
     }
 
     /// More work for a task the same turn handed off that hasn't started yet
@@ -528,6 +568,11 @@ final class ElfTaskScheduler: ObservableObject {
     ) throws {
         guard var answeredTask = task(withIdentifier: taskIdentifier) else { throw ElfTaskError.unknownTask }
         answeredTask.materializeRebuiltSession()
+        // An approval card is answered only on the card, by the user — never by
+        // words passed on here (an Elf's answer_task, or the Work tab's field).
+        guard answeredTask.pendingEffectApproval == nil, answeredTask.effectBeingCarriedOut == nil else {
+            throw ElfTaskError.waitsForAnApprovalOnItsCard
+        }
         try answeredTask.move(to: .queued)
         let taskJournal = journal(forTask: answeredTask)
         try? taskJournal?.append(.answerReceived)
@@ -563,7 +608,18 @@ final class ElfTaskScheduler: ObservableObject {
         }
         cancelledTask.materializeRebuiltSession()
         try? cancelledTask.move(to: .cancelled)
-        cancelledTask.appendSessionMessage(.couldNotFinish, text: Self.stoppedBeforeFinishingText, influencedBy: cancelledTask.influencedBy)
+        // Stopped while it waited on a card: the effect is dropped, never run.
+        cancelledTask.pendingEffectApproval = nil
+        var stoppedText = Self.stoppedBeforeFinishingText
+        // Stopped while its approved effect was being carried out: it can't be
+        // called back, so the report says it may have happened (and, once the
+        // performer is done, what came of it).
+        if let effectBeingCarriedOut = cancelledTask.effectBeingCarriedOut {
+            let mayHaveHappenedText = Self.stoppedWhileCarryingOutText(effectBeingCarriedOut.plainWords)
+            stoppedText += " " + mayHaveHappenedText
+            cancelledTask.failureReason = mayHaveHappenedText
+        }
+        cancelledTask.appendSessionMessage(.couldNotFinish, text: stoppedText, influencedBy: cancelledTask.influencedBy)
         store(cancelledTask)
         onTaskFinished?(cancelledTask)
     }
@@ -882,7 +938,11 @@ final class ElfTaskScheduler: ObservableObject {
         let workerToolRegistry = Self.workerToolRegistry(
             session: workerSession,
             outsideTools: Self.outsideToolsForRun(
-                of: runningTask, elfsOutsideTools: outsideToolsForElf(workingElf, .backgroundWorker(taskInstruction: taskInstruction))
+                of: runningTask,
+                elfsOutsideTools: Self.outsideToolsForRun(
+                    outsideToolsForElf(workingElf, .backgroundWorker(taskInstruction: taskInstruction)),
+                    includesMessages: runningTask.includesMessages
+                )
             )
                 + CompanionTurnPipeline.handToScreenAgentTools(
                     screenWork: screenAccess?.screenWork, kitsForTurn: kitsForTurn, offer: kitToolOffer, reportKitActivity: nil
@@ -928,6 +988,8 @@ final class ElfTaskScheduler: ObservableObject {
         // Whatever happens, the next run (and the hub) know what this one used.
         defer {
             dropUnreadSteeringWords(forTask: taskIdentifier)
+            // The local connector commands this run started stop with it (Stop included).
+            toolContext.connectorLocalRun.stopSoon()
             if var endedTask = task(withIdentifier: taskIdentifier) {
                 endedTask.usedResources.formUnion(toolContext.usedResources)
                 endedTask.influencedBy.formUnion(toolContext.influencedBy)
@@ -1050,6 +1112,13 @@ final class ElfTaskScheduler: ObservableObject {
                 finish(&runningTask, as: .cancelled, failureReason: nil)
                 return
             }
+            // An effect waiting on the user's card comes first: a worker that
+            // also called finish_task in that round hasn't done it yet.
+            if let parkedEffectApproval = toolContext.parkedEffectApproval {
+                runEndReason = .askedAQuestion
+                parkOnApprovalCard(&runningTask, request: parkedEffectApproval)
+                return
+            }
             if let pendingQuestion = workerSession.pendingQuestion {
                 runEndReason = .askedAQuestion
                 parkForAnswer(&runningTask, question: pendingQuestion, isAskingForTheScreen: false)
@@ -1104,6 +1173,11 @@ final class ElfTaskScheduler: ObservableObject {
             if taskIdentifiersBeingCancelled.remove(taskIdentifier) != nil {
                 runEndReason = .stopped
                 finish(&runningTask, as: .cancelled, failureReason: nil)
+            } else if let parkedEffectApproval = toolContext.parkedEffectApproval, !(error is CancellationError) {
+                // A later call in the parking round failed the run: the effect
+                // still waits for the user rather than being dropped.
+                runEndReason = .askedAQuestion
+                parkOnApprovalCard(&runningTask, request: parkedEffectApproval)
             } else if let spendLimitReachedError = error as? SpendLimitReachedError {
                 // Work the user asked for waits for them at a limit: its notes
                 // are kept, it asks, and the user's answer once they've raised
@@ -1160,6 +1234,125 @@ final class ElfTaskScheduler: ObservableObject {
         }
     }
 
+    /// What a task stopped while its approved effect was being carried out says.
+    static func stoppedWhileCarryingOutText(_ plainWords: String) -> String {
+        "It was stopped while carrying out what you allowed (\(plainWords)), so that may have happened. Check it."
+    }
+
+    /// What a task asks after elfhub closed while its approved effect was being carried out.
+    static func interruptedWhileCarryingOutQuestion(_ plainWords: String) -> String {
+        "elfhub closed while carrying out what you allowed (\(plainWords)), so it may have happened. Check it, then answer to let the task go on."
+    }
+
+    /// What a task parked on an approval card says it waits for.
+    static func questionForApprovalCard(_ request: ElfEffectApprovalRequest) -> String {
+        "Needs your OK on its card: \(request.plainWords). Allow it or not there."
+    }
+
+    /// Parks the task on the effect's card and tells the user, here and in
+    /// a notification. It waits — with no time limit — until the user
+    /// answers on the card or stops the task.
+    private func parkOnApprovalCard(_ parkedTask: inout ElfTask, request: ElfEffectApprovalRequest) {
+        parkedTask.pendingEffectApproval = request
+        parkForAnswer(&parkedTask, question: Self.questionForApprovalCard(request), isAskingForTheScreen: false)
+        let elfName = elfManager.elf(withIdentifier: parkedTask.elfIdentifier)?.configuration.identity.name ?? request.elfName
+        let approvalNotification = ElfNotificationPolicy.notification(forApprovalCardOf: parkedTask, request: request, elfName: elfName)
+        let approvalNotificationPoster = approvalNotificationPoster
+        Task { _ = await approvalNotificationPoster.post(approvalNotification) }
+    }
+
+    /// The user's answer on a parked task's card (a click, a key or typed
+    /// text — nothing an Elf passes on reaches this). Allowed: the parked
+    /// request is carried out exactly as shown, with its action-log entry,
+    /// and the task goes on knowing the result. Not allowed: nothing runs,
+    /// the task goes on told so, and its next report says it wasn't done.
+    func answerEffectApproval(
+        taskIdentifier: UUID,
+        requestIdentifier: UUID,
+        answer: ElfEffectApprovalAnswer,
+        source: ElfEffectApprovalAnswerSource
+    ) async throws {
+        guard let waitingTask = task(withIdentifier: taskIdentifier) else { throw ElfTaskError.unknownTask }
+        guard waitingTask.status == .needsInput,
+              let parkedRequest = waitingTask.pendingEffectApproval,
+              parkedRequest.id == requestIdentifier,
+              !taskIdentifiersBeingAnsweredOnTheirCard.contains(taskIdentifier) else {
+            throw ElfTaskError.notWaitingOnThatApprovalCard
+        }
+        taskIdentifiersBeingAnsweredOnTheirCard.insert(taskIdentifier)
+        defer { taskIdentifiersBeingAnsweredOnTheirCard.remove(taskIdentifier) }
+
+        var answerText: String
+        var answerInfluence: Set<ElfChangeLogEntry.Influence> = []
+        var effectNotCarriedOutNote: String?
+        if answer.allows, let workingElf = elfManager.elf(withIdentifier: waitingTask.elfIdentifier) {
+            // Saved before the performer is awaited: the card is gone for good, and a
+            // relaunch or a stop meanwhile knows the effect may have happened.
+            var taskBeingCarriedOut = waitingTask
+            taskBeingCarriedOut.pendingEffectApproval = nil
+            taskBeingCarriedOut.pendingQuestion = nil
+            taskBeingCarriedOut.effectBeingCarriedOut = ElfEffectBeingCarriedOut(
+                requestIdentifier: parkedRequest.id,
+                plainWords: parkedRequest.plainWords,
+                startedAt: Date()
+            )
+            store(taskBeingCarriedOut)
+
+            let performanceResult = await effectApprovalGate.carryOutApprovedEffect(parkedRequest, elf: workingElf, answer: answer, source: source)
+            answerInfluence = performanceResult.influencedBy
+            if performanceResult.happened {
+                answerText = "the user allowed it on the card (\(parkedRequest.plainWords)), and it's done: \(performanceResult.resultText)"
+            } else if performanceResult.mayHaveHappened {
+                answerText = "the user allowed it on the card (\(parkedRequest.plainWords)), and it may have happened — check before trying again: \(performanceResult.resultText)"
+                effectNotCarriedOutNote = "May have happened: \(parkedRequest.plainWords). Check it."
+            } else {
+                answerText = "the user allowed it on the card (\(parkedRequest.plainWords)), but it couldn't be done: \(performanceResult.resultText)"
+                effectNotCarriedOutNote = "Couldn't do: \(parkedRequest.plainWords) (\(performanceResult.resultText))"
+            }
+            guard var carriedOutTask = task(withIdentifier: taskIdentifier) else { return }
+            carriedOutTask.effectBeingCarriedOut = nil
+            if carriedOutTask.status == .cancelled {
+                // Stopped meanwhile: it stays stopped, and says what came of the effect.
+                let outcomeText: String
+                if performanceResult.happened {
+                    outcomeText = "\(parkedRequest.plainWords) was done after you stopped the task."
+                } else if performanceResult.mayHaveHappened {
+                    outcomeText = "\(parkedRequest.plainWords) may have happened after you stopped the task. Check it."
+                } else {
+                    outcomeText = "\(parkedRequest.plainWords) wasn't done (\(performanceResult.resultText))."
+                }
+                carriedOutTask.failureReason = outcomeText
+                carriedOutTask.appendSessionMessage(.couldNotFinish, text: outcomeText, influencedBy: carriedOutTask.influencedBy)
+                store(carriedOutTask)
+                return
+            }
+            store(carriedOutTask)
+        } else if answer.allows {
+            answerText = "the user allowed it, but this Elf is gone, so it wasn't done."
+            effectNotCarriedOutNote = "Not done: \(parkedRequest.plainWords)."
+        } else {
+            answerText = "the user didn't allow it on the card (\(parkedRequest.plainWords)), so it wasn't done. don't try it another way; carry on without it, and say in your summary that it wasn't done."
+            effectNotCarriedOutNote = "Not done, as you chose: \(parkedRequest.plainWords)."
+        }
+
+        // Read again: the task may have changed while the effect was carried out.
+        guard var answeredTask = task(withIdentifier: taskIdentifier), answeredTask.status == .needsInput else { return }
+        answeredTask.pendingEffectApproval = nil
+        answeredTask.pendingQuestion = nil
+        answeredTask.isWaitingForTheScreen = false
+        if let effectNotCarriedOutNote {
+            answeredTask.effectsNotCarriedOut.append(effectNotCarriedOutNote)
+        }
+        answeredTask.answers.append(answerText)
+        answeredTask.influencedBy.formUnion(answerInfluence)
+        // What came back from outside is marked, so it's fenced for the next run.
+        answeredTask.appendSessionMessage(.answer, text: answerText, influencedBy: answerInfluence)
+        try answeredTask.move(to: .queued)
+        try? journal(forTask: answeredTask)?.append(.answerReceived)
+        store(answeredTask)
+        startTasksThatHaveRoom()
+    }
+
     private func parkForAnswer(_ parkedTask: inout ElfTask, question: String, isAskingForTheScreen: Bool) {
         try? parkedTask.move(to: .needsInput)
         parkedTask.pendingQuestion = question
@@ -1195,6 +1388,17 @@ final class ElfTaskScheduler: ObservableObject {
         }
         guard (try? finishedTask.move(to: finalStatus)) != nil else { return }
         finishedTask.failureReason = failureReason
+        // Effects that didn't happen are said in the report, whatever the Elf wrote.
+        if !finishedTask.effectsNotCarriedOut.isEmpty {
+            let notCarriedOutText = finishedTask.effectsNotCarriedOut.joined(separator: " ")
+            if finalStatus == .done, var finishedResult = finishedTask.result {
+                finishedResult.summary += " " + notCarriedOutText
+                finishedTask.result = finishedResult
+            } else if finalStatus == .failed {
+                finishedTask.failureReason = [failureReason, notCarriedOutText].compactMap { $0 }.joined(separator: " ")
+            }
+            finishedTask.effectsNotCarriedOut = []
+        }
         finishedTask.resultPageChanges = nil
         // A page whose schedule was deleted mid-run is gone, not emptied: the report is then the run's summary.
         let resultPagePath = ElfHome.resultPagePath(for: finishedTask)
@@ -1253,6 +1457,16 @@ final class ElfTaskScheduler: ObservableObject {
     func fileURL(forTask elfTask: ElfTask, homeRelativePath: String) -> URL? {
         guard let taskElf = elfManager.elf(withIdentifier: elfTask.elfIdentifier) else { return nil }
         return try? taskElf.home.resolvedURLForElfTool(homeRelativePath, access: .read)
+    }
+
+    /// Messages was switched off: no task keeps an "Include Messages" tick, so turning it
+    /// back on later doesn't quietly bring back a run's access to it.
+    func clearIncludeMessagesTicks() {
+        for tickedTask in tasks where tickedTask.includesMessages {
+            var clearedTask = tickedTask
+            clearedTask.includesMessages = false
+            store(clearedTask)
+        }
     }
 
     // MARK: Storage

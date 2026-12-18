@@ -73,6 +73,11 @@ enum CompanionEvent {
     /// The take is done. A message ("Typed into Notes.", "That's a
     /// password field, so it wasn't typed.") stays briefly; nil hides the pill now.
     case dictationFinished(resultMessage: String?)
+    /// A turn waits on an approval card (ElfEffectApprovalGate): who asks and
+    /// what, never the payload. The card itself is in the chat.
+    case effectApprovalWaiting(summary: String)
+    /// No card waits any more (answered, or its turn stopped).
+    case effectApprovalAnswered
 }
 
 @MainActor
@@ -105,6 +110,8 @@ enum CompanionStatusPillPhase: Equatable {
     case dictating(handsFreeStopHint: String?)
     /// A Dictate take's words are being transcribed, cleaned up or typed.
     case dictationWorking(String)
+    /// A turn waits for the user's answer on an approval card in elfhub.
+    case waitingForApproval(String)
 }
 
 /// The heard text under the pill's label: the newest words may still change as
@@ -210,6 +217,8 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
     private var isListening = false
     /// A Dictate take is recording or its words are on their way.
     private var isDictating = false
+    /// A turn waits on an approval card: the pill stays until it's answered.
+    private var isWaitingForApproval = false
     private var heardTextLastShownDate: Date?
     private var pendingHeardText: String?
     private var pendingHeardTextTask: Task<Void, Never>?
@@ -268,6 +277,8 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
             liveCaptionTranscript = nil
             isSpeaking = false
             isActing = false
+            // A card still waiting keeps the pill: only its answer (or its turn
+            // stopping) ends that, never another turn starting.
             statusPillScreenFrame = primaryFocusScreenFrame ?? Self.screenFrameContainingMouse()
 
         case .listeningStarted:
@@ -475,6 +486,23 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
                 guard let self, case .hint = self.statusPillPhase else { return }
                 self.statusPillPhase = .hidden
             }
+
+        case let .effectApprovalWaiting(summary):
+            isWaitingForApproval = true
+            statusPillHideTask?.cancel()
+            // Screen work and a Dictate take keep their own pill; the card is still in the chat.
+            guard !isActing, !isDictating else { return }
+            if statusPillScreenFrame == nil {
+                statusPillScreenFrame = Self.screenFrameContainingMouse()
+            }
+            statusPillPhase = .waitingForApproval(summary)
+
+        case .effectApprovalAnswered:
+            isWaitingForApproval = false
+            // The turn goes on (carrying it out, or saying it wasn't done).
+            if case .waitingForApproval = statusPillPhase {
+                statusPillPhase = .thinking
+            }
         }
     }
 
@@ -548,10 +576,10 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
     }
 
     private func scheduleStatusPillHideIfIdle() {
-        guard !isSpeaking, !isActing, !isListening, !isDictating else { return }
+        guard !isSpeaking, !isActing, !isListening, !isDictating, !isWaitingForApproval else { return }
         statusPillHideTask?.cancel()
         statusPillHideTask = delayedTask(seconds: Self.pillLingerAfterTurnSeconds) { [weak self] in
-            guard let self, !self.isSpeaking, !self.isActing, !self.isListening, !self.isDictating else { return }
+            guard let self, !self.isSpeaking, !self.isActing, !self.isListening, !self.isDictating, !self.isWaitingForApproval else { return }
             self.statusPillPhase = .hidden
         }
     }

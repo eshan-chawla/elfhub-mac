@@ -59,7 +59,7 @@ struct CompanionStatusPillView: View {
             ListeningDotView(audioPowerLevel: audioPowerLevel, dotColor: DS.Colors.overlayUserInk)
         case .thinking, .transcribing, .acting, .dictationWorking:
             ThinkingSpinnerView()
-        case .hint:
+        case .hint, .waitingForApproval:
             // The flat glyph, the one mark elfhub puts in front of a hint.
             Image("MenuBarIcon")
                 .renderingMode(.template)
@@ -89,6 +89,8 @@ struct CompanionStatusPillView: View {
             return "Transcribing…"
         case let .hint(hintText):
             return hintText
+        case let .waitingForApproval(summary):
+            return summary
         case .acting, .hidden:
             return nil
         }
@@ -100,7 +102,7 @@ struct CompanionStatusPillView: View {
         case .listening, .dictating:
             // The words heard so far sit under the label.
             labelWithHeardText(Self.labelText(for: statusPillPhase) ?? "")
-        case .dictationWorking, .thinking, .transcribing, .hint:
+        case .dictationWorking, .thinking, .transcribing, .hint, .waitingForApproval:
             pillLabel(Self.labelText(for: statusPillPhase) ?? "")
         case let .acting(summary):
             VStack(alignment: .leading, spacing: 2) {
