@@ -44,6 +44,16 @@ final class ScriptedLanguageModelProvider: LanguageModelProvider {
     /// agent's check before "done" is answered by sending the same report
     /// again, without using a scripted reply. Tests of the check switch it off.
     var confirmsDoneChecksByRepeatingTheReport = true
+    /// Like Claude's own API: keep-alives during long waits are sent (and recorded here).
+    var supportsPromptCacheKeepAlive = false
+    var keepAliveRequests: [LanguageModelRequest] = []
+
+    @discardableResult
+    func keepPromptCacheWarm(for request: LanguageModelRequest) async throws -> LanguageModelUsage? {
+        guard supportsPromptCacheKeepAlive else { return nil }
+        keepAliveRequests.append(request)
+        return LanguageModelUsage(inputTokens: 0, outputTokens: 0, cacheReadInputTokens: 1_000, cacheCreationInputTokens: 0)
+    }
 
     /// Whether it can search the web itself (like Claude with its web
     /// search tool).

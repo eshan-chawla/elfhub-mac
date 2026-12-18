@@ -403,6 +403,48 @@ final class ClaudeAPI {
     /// breakpoints and the effort setting are only added when talking to the
     /// Claude API itself, since other Anthropic-compatible endpoints may
     /// reject them.
+    /// The keep-alive: the same request (tools, system, messages, thinking and
+    /// effort, so the cached prefix is the one read) with `max_tokens: 0` and
+    /// not streamed, as Claude's docs pre-warm a cache ("Pre-warming the
+    /// cache": rejected when streamed). Returns at once, with no output billed.
+    static func keepAliveRequestBody(model: String, request: LanguageModelRequest) -> [String: Any] {
+        var body = buildRequestBody(model: model, request: request, isDirectToAnthropic: true)
+        body["max_tokens"] = 0
+        body["stream"] = false
+        return body
+    }
+
+    /// The usage of a whole (non-streamed) Messages response.
+    static func usage(fromMessageResponseJSON responseJSON: [String: Any]) -> LanguageModelUsage? {
+        guard let reportedUsage = responseJSON["usage"] as? [String: Any] else { return nil }
+        return LanguageModelUsage(
+            inputTokens: reportedUsage["input_tokens"] as? Int ?? 0,
+            outputTokens: reportedUsage["output_tokens"] as? Int ?? 0,
+            cacheReadInputTokens: reportedUsage["cache_read_input_tokens"] as? Int ?? 0,
+            cacheCreationInputTokens: reportedUsage["cache_creation_input_tokens"] as? Int ?? 0
+        )
+    }
+
+    /// Sends the keep-alive for `languageModelRequest`, on Claude's own API
+    /// only (nil elsewhere: a gateway may not cache, or may bill output).
+    func keepPromptCacheWarm(for languageModelRequest: LanguageModelRequest) async throws -> LanguageModelUsage? {
+        guard isDirectToAnthropic else { return nil }
+        // The same betas as the round's own request; no server-side
+        // fallback, since nothing is generated to fall back from.
+        let betaNames = Self.betaNames(model: model, isDirectToAnthropic: true, requestsServerSideFallback: false)
+        var request = makeAPIRequest(betaNames: betaNames)
+        request.httpBody = try LanguageModelWireFormatSupport.requestBodyData(
+            for: Self.keepAliveRequestBody(model: model, request: languageModelRequest)
+        )
+        let (responseData, response) = try await session.data(for: request)
+        guard let httpResponse = response as? HTTPURLResponse else { throw LanguageModelProviderError.invalidResponse }
+        guard (200...299).contains(httpResponse.statusCode) else {
+            throw LanguageModelProviderError.httpError(statusCode: httpResponse.statusCode, body: String(decoding: responseData, as: UTF8.self))
+        }
+        let responseJSON = (try? JSONSerialization.jsonObject(with: responseData)) as? [String: Any] ?? [:]
+        return Self.usage(fromMessageResponseJSON: responseJSON)
+    }
+
     static func buildRequestBody(
         model: String,
         request: LanguageModelRequest,

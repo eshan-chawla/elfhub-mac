@@ -316,6 +316,24 @@ enum ElfAgentLoop {
             while roundResponseAndItsSteps == nil {
                 let streamedRound = StreamedComputerUseRound()
                 let cutOffRoundUsage = CutOffRoundUsageBox()
+                // This request uses the prompt cache: the run's waits keep it
+                // warm from here (Claude's own API only), with this request.
+                if let computerUseExecutor {
+                    var keepAlive: (@MainActor () async -> Void)?
+                    if languageModelProvider.supportsPromptCacheKeepAlive {
+                        let requestToKeepWarm = roundRequest
+                        keepAlive = { @MainActor in
+                            do {
+                                try await languageModelProvider.keepPromptCacheWarm(for: requestToKeepWarm)
+                            } catch {
+                                // Only an optimization: a failed keep-alive
+                                // means the next round writes the cache again.
+                                print("⚠️ Couldn't keep the prompt cache warm: \(error.localizedDescription)")
+                            }
+                        }
+                    }
+                    computerUseExecutor.modelRequestWasSent(keepingPromptCacheWarmWith: keepAlive)
+                }
                 do {
                     let attemptResponse = try await withTaskCancellationHandler {
                         try await languageModelProvider.streamResponse(roundRequest) { streamEvent in

@@ -698,6 +698,23 @@ final class UsageRecordingLanguageModelProvider: LanguageModelProvider {
     var capabilities: LanguageModelCapabilities { wrappedProvider.capabilities }
     var supportsProviderWebSearch: Bool { wrappedProvider.supportsProviderWebSearch }
     var supportsAnthropicComputerToolset: Bool { wrappedProvider.supportsAnthropicComputerToolset }
+    var supportsPromptCacheKeepAlive: Bool { wrappedProvider.supportsPromptCacheKeepAlive }
+
+    /// A keep-alive is a paid request (its cache reads): checked against the
+    /// spend limits like any other and recorded in the ledger. At a limit it
+    /// isn't sent, quietly — the wait goes on; the next round's own request
+    /// is what the limit stops.
+    @discardableResult
+    func keepPromptCacheWarm(for request: LanguageModelRequest) async throws -> LanguageModelUsage? {
+        if spendLimitEnforcement == .beforeEveryRequest,
+           let spendLimitGate,
+           case .stopped = spendLimitGate.check(languageModel: configuration) {
+            return nil
+        }
+        guard let keepAliveUsage = try await wrappedProvider.keepPromptCacheWarm(for: request) else { return nil }
+        usageLedger.record(usage: keepAliveUsage, webSearchCount: 0, configuration: configuration, category: request.usageCategory)
+        return keepAliveUsage
+    }
 
     func streamResponse(
         _ request: LanguageModelRequest,

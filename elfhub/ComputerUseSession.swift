@@ -68,6 +68,9 @@ protocol ComputerUseStepExecutor: AnyObject {
     /// `looksAtTheScreen` false skips the fresh screenshot after acting, for
     /// a round no model round follows (the run ended with a report).
     func finishRound(looksAtTheScreen: Bool) async -> ComputerUseStepResult
+    /// The model was just asked again (its prompt cache used): waits from
+    /// now send `keepAlive` every 270 s of waiting (nil: never).
+    func modelRequestWasSent(keepingPromptCacheWarmWith keepAlive: (@MainActor () async -> Void)?)
 }
 
 /// The screen a run works on: capturing it and acting on it.
@@ -164,6 +167,13 @@ final class ComputerUseSession: ComputerUseStepExecutor {
     /// the fresh screenshot goes through (something there keeps moving —
     /// a video, a terminal — and the model has now seen it).
     private var clickTargetsHeldBackAsChanged: [CGPoint] = []
+    /// Sends the latest round's request again with no output, to keep its
+    /// prompt cache warm through a long wait; nil for providers that don't.
+    private var promptCacheKeepAlive: (@MainActor () async -> Void)?
+    /// Waiting done since the cache was last used (the round's request or a
+    /// keep-alive). Only waits count: steps take seconds, inside the margin
+    /// 270 s leaves under the cache's 5 minutes.
+    private var secondsWaitedSinceCacheLastUsed: Double = 0
     /// Whether the last finished round had a step that failed.
     private(set) var lastRoundHadFailure = false
     /// The page read_page read last, for a later step that names one of its
@@ -198,6 +208,41 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         self.latestCapture = firstCapture
         self.coordinateConvention = coordinateConvention
         self.loopGuard = ComputerUseLoopGuard(limits: limits, requestBudget: requestBudget)
+    }
+
+    func modelRequestWasSent(keepingPromptCacheWarmWith keepAlive: (@MainActor () async -> Void)?) {
+        promptCacheKeepAlive = keepAlive
+        secondsWaitedSinceCacheLastUsed = 0
+    }
+
+    /// Waits `seconds`, sending the keep-alive whenever 270 s of waiting have
+    /// passed since the cache was last used. Without one, a single wait as
+    /// before. Esc stops it before and after each keep-alive.
+    private func waitKeepingPromptCacheWarm(seconds: Double) async throws {
+        guard let promptCacheKeepAlive else {
+            try await screen.wait(seconds: seconds)
+            return
+        }
+        var secondsWaitedSoFar: Double = 0
+        for keepAliveOffset in PromptCacheKeepAlivePlanner.keepAliveOffsets(
+            forWaitSeconds: seconds,
+            secondsSinceCacheLastUsed: secondsWaitedSinceCacheLastUsed
+        ) {
+            let secondsUntilKeepAlive = keepAliveOffset - secondsWaitedSoFar
+            if secondsUntilKeepAlive > 0 {
+                try await screen.wait(seconds: secondsUntilKeepAlive)
+                secondsWaitedSoFar += secondsUntilKeepAlive
+            }
+            try Task.checkCancellation()
+            await promptCacheKeepAlive()
+            secondsWaitedSinceCacheLastUsed = 0
+            try Task.checkCancellation()
+        }
+        let secondsLeftToWait = seconds - secondsWaitedSoFar
+        if secondsLeftToWait > 0 {
+            try await screen.wait(seconds: secondsLeftToWait)
+        }
+        secondsWaitedSinceCacheLastUsed += secondsLeftToWait
     }
 
     /// One model round's screen calls, in order: begin, each call, finish.
@@ -394,7 +439,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
                 )
             }
             do {
-                try await screen.wait(seconds: seconds)
+                try await waitKeepingPromptCacheWarm(seconds: seconds)
                 // A finished wait counts as the time asked for.
                 requestBudget.recordWait(seconds: seconds)
                 secondsWaitedInThisCall = seconds
@@ -559,7 +604,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             if textIsThere != untilGone { return (.conditionMet, secondsWaited) }
             guard secondsWaited < timeoutSeconds else { return (.timedOut, secondsWaited) }
             do {
-                try await screen.wait(seconds: 1)
+                try await waitKeepingPromptCacheWarm(seconds: 1)
                 secondsWaited += 1
             } catch let screenUnavailableError as ComputerUseScreenUnavailableError {
                 return (.screenUnavailable(screenUnavailableError.unavailability), secondsWaited)

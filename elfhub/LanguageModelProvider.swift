@@ -395,11 +395,23 @@ protocol LanguageModelProvider {
     /// Whether the model takes Claude's computer toolset (else a run on the
     /// screen uses elfhub's own perform_screen_action).
     var supportsAnthropicComputerToolset: Bool { get }
+
+    /// Whether `keepPromptCacheWarm` sends anything (Claude's own API only).
+    var supportsPromptCacheKeepAlive: Bool { get }
+
+    /// Sends `request` again with no output, only so its cached prefix stays
+    /// warm through a long wait; returns the usage billed (cache reads), or
+    /// nil when nothing was sent.
+    @discardableResult
+    func keepPromptCacheWarm(for request: LanguageModelRequest) async throws -> LanguageModelUsage?
 }
 
 extension LanguageModelProvider {
     var supportsProviderWebSearch: Bool { false }
     var supportsAnthropicComputerToolset: Bool { false }
+    var supportsPromptCacheKeepAlive: Bool { false }
+    @discardableResult
+    func keepPromptCacheWarm(for request: LanguageModelRequest) async throws -> LanguageModelUsage? { nil }
     var supportsVision: Bool { capabilities.supportsVision }
 }
 

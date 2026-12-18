@@ -30,6 +30,14 @@ final class AnthropicLanguageModelProvider: LanguageModelProvider {
         claudeAPI.isDirectToAnthropic && ClaudeAPI.supportsComputerToolset(model: claudeAPI.model)
     }
 
+    /// Claude's pre-warming (max_tokens 0) only on the Claude API itself.
+    var supportsPromptCacheKeepAlive: Bool { claudeAPI.isDirectToAnthropic }
+
+    @discardableResult
+    func keepPromptCacheWarm(for request: LanguageModelRequest) async throws -> LanguageModelUsage? {
+        try await claudeAPI.keepPromptCacheWarm(for: request)
+    }
+
     func streamResponse(
         _ request: LanguageModelRequest,
         onStreamEvent: @MainActor @Sendable (LanguageModelStreamEvent) -> Void
