@@ -47,17 +47,46 @@ final class ElfEffectApprovalGate: ObservableObject {
     static let spokenWordsAnswerNoCard = true
 
     private let actionLog: ComputerUseAuditLog
-    private var performersByKind: [ElfEffectKind: ElfEffectPerforming] = [:]
+    private var handlersByKind: [ElfEffectKind: ElfEffectKindHandler] = [:]
     private var answerContinuationsByRequestIdentifier: [UUID: CheckedContinuation<(ElfEffectApprovalAnswer, ElfEffectApprovalAnswerSource)?, Never>] = [:]
 
     init(actionLog: ComputerUseAuditLog = .shared) {
         self.actionLog = actionLog
     }
 
-    /// A feature says how its kind of effect is carried out.
-    func register(_ performer: ElfEffectPerforming, for kind: ElfEffectKind) {
-        performersByKind[kind] = performer
+    /// A feature says how its kind of effect is shown, matched and carried out.
+    func register<Performer: ElfEffectPerforming>(_ performer: Performer) {
+        handlersByKind[Performer.Definition.kind] = ElfEffectKindHandler(performer: performer)
     }
+
+    /// Whether the user's own "Always allow" covers this payload, by the
+    /// kind's own matcher against each stored pattern of that kind.
+    func isAlwaysAllowed(_ structuredPayload: ElfEffectStructuredPayload, home: ElfHome) -> Bool {
+        guard let handler = handlersByKind[structuredPayload.kind] else { return false }
+        return ElfEffectAlwaysAllowStore(home: home).isAlwaysAllowed(kind: structuredPayload.kind) { encodedPattern in
+            handler.patternCovers(encodedPattern, structuredPayload)
+        }
+    }
+
+    /// Why a request can't go on a card or run at all, or nil when it can:
+    /// no feature carries out its kind, its shown text or plain words aren't
+    /// what its stored payload renders to, or a command hides characters.
+    func refusal(for request: ElfEffectApprovalRequest) -> String? {
+        guard let handler = handlersByKind[request.kind], request.structuredPayload.kind == request.kind else {
+            return Self.nothingCarriesThisOutText
+        }
+        guard let shownText = handler.shownText(request.structuredPayload),
+              shownText == request.exactPayload,
+              handler.plainWords(request.structuredPayload) == request.plainWords else {
+            return "what the card would show isn't what would run, so it wasn't asked or done."
+        }
+        if handler.runsCommands, ElfEffectPayloadText.containsHiddenCharacters(inStringsOf: request.structuredPayload) {
+            return ElfEffectRequestRefusal.hiddenCharactersInACommand.reason
+        }
+        return nil
+    }
+
+    static let nothingCarriesThisOutText = "nothing in elfhub can carry this out yet."
 
     var hasWaitingCard: Bool { !waitingCards.isEmpty }
 
@@ -72,9 +101,10 @@ final class ElfEffectApprovalGate: ObservableObject {
         } else {
             isBackgroundRun = false
         }
-        let isAlwaysAllowedByTheUser = request.alwaysAllowOffer.map { offer in
-            ElfEffectAlwaysAllowStore(home: context.elf.home).isAlwaysAllowed(kind: request.kind, featureKey: offer.featureKey)
-        } ?? false
+        if let refusalReason = refusal(for: request) {
+            return .failure(refusalReason)
+        }
+        let isAlwaysAllowedByTheUser = isAlwaysAllowed(request.structuredPayload, home: context.elf.home)
 
         switch ElfEffectApprovalPolicy.decide(request, isBackgroundRun: isBackgroundRun, isAlwaysAllowedByTheUser: isAlwaysAllowedByTheUser) {
         case .allowWithoutAsking:
@@ -174,6 +204,9 @@ final class ElfEffectApprovalGate: ObservableObject {
 
     // MARK: Carrying out
 
+    /// Carries out an approved request through its kind's performer, from its
+    /// stored payload, after checking again that it can (its text still
+    /// matches its payload, and the performer's precondition holds now).
     private func perform(
         _ approvedRequest: ElfEffectApprovalRequest,
         elf: Elf,
@@ -181,10 +214,16 @@ final class ElfEffectApprovalGate: ObservableObject {
         consentDecision: String
     ) async -> ElfEffectPerformanceResult {
         let performanceResult: ElfEffectPerformanceResult
-        if let performer = performersByKind[approvedRequest.kind] {
-            performanceResult = await performer.perform(approvedRequest, elf: elf)
+        if let refusalReason = refusal(for: approvedRequest) {
+            performanceResult = ElfEffectPerformanceResult(happened: false, resultText: refusalReason)
+        } else if let handler = handlersByKind[approvedRequest.kind] {
+            if let preconditionFailure = await handler.preconditionFailure(approvedRequest.structuredPayload, elf) {
+                performanceResult = ElfEffectPerformanceResult(happened: false, resultText: "it wasn't done: \(preconditionFailure)")
+            } else {
+                performanceResult = await handler.perform(approvedRequest.structuredPayload, approvedRequest, elf)
+            }
         } else {
-            performanceResult = ElfEffectPerformanceResult(happened: false, resultText: "nothing in elfhub can carry this out yet.")
+            performanceResult = ElfEffectPerformanceResult(happened: false, resultText: Self.nothingCarriesThisOutText)
         }
         actionLog.record(Self.actionLogEntry(
             for: approvedRequest,

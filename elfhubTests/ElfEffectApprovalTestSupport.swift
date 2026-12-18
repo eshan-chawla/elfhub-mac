@@ -11,12 +11,71 @@
 import Foundation
 @testable import elfhub
 
+/// The test log's kind of effect: a message, posted as is.
+enum TestLogEffect: ElfEffectKindDefinition {
+    struct Payload: Codable, Equatable, Sendable {
+        let message: String
+    }
+    /// Always allow covers every post to the one test log.
+    struct AlwaysAllowPattern: Codable, Equatable, Sendable {
+        let logName: String
+    }
+
+    static let kind = ElfEffectKind(rawValue: "test-log-post")
+    static let runsCommands = false
+
+    static func plainWords(for payload: Payload) -> String {
+        "Post a message to the test log"
+    }
+
+    static func displayText(for payload: Payload) -> String {
+        payload.message
+    }
+
+    static func alwaysAllowOffer(for payload: Payload) -> ElfEffectAlwaysAllowProposal<AlwaysAllowPattern>? {
+        ElfEffectAlwaysAllowProposal(pattern: AlwaysAllowPattern(logName: "test-log"), label: "Post messages to the test log")
+    }
+
+    static func pattern(_ pattern: AlwaysAllowPattern, covers payload: Payload) -> Bool {
+        pattern.logName == "test-log"
+    }
+}
+
+/// A kind that runs a command, for the matcher and hidden-character rules:
+/// "Always allow" for a command covers exactly that command, nothing added to it.
+enum TestCommandEffect: ElfEffectKindDefinition {
+    struct Payload: Codable, Equatable, Sendable {
+        let command: String
+    }
+    struct AlwaysAllowPattern: Codable, Equatable, Sendable {
+        let exactCommand: String
+    }
+
+    static let kind = ElfEffectKind(rawValue: "test-command")
+    static let runsCommands = true
+
+    static func plainWords(for payload: Payload) -> String {
+        "Run a command"
+    }
+
+    static func displayText(for payload: Payload) -> String {
+        payload.command
+    }
+
+    static func alwaysAllowOffer(for payload: Payload) -> ElfEffectAlwaysAllowProposal<AlwaysAllowPattern>? {
+        ElfEffectAlwaysAllowProposal(pattern: AlwaysAllowPattern(exactCommand: payload.command), label: "Run “\(payload.command)”")
+    }
+
+    static func pattern(_ pattern: AlwaysAllowPattern, covers payload: Payload) -> Bool {
+        pattern.exactCommand == payload.command
+    }
+}
+
 /// Posts the model's message to the test log, through the approval gate.
 @MainActor
 struct ApprovalTestEffectTool: ElfTool {
     static let toolName = "post_to_test_log"
-    static let effectKind = ElfEffectKind(rawValue: "test-log-post")
-    static let alwaysAllowFeatureKey = "test-log"
+    static let effectKind = TestLogEffect.kind
 
     let gate: ElfEffectApprovalGate
     /// Whether this feature offers "Always allow" on its card.
@@ -35,15 +94,17 @@ struct ApprovalTestEffectTool: ElfTool {
         guard let message = ElfToolArguments(argumentsJSON: argumentsJSON).string("message"), !message.isEmpty else {
             return .failure("give the message.")
         }
-        let approvalRequest = ElfEffectApprovalRequest.make(
-            kind: Self.effectKind,
-            plainWords: "Post a message to the test log",
-            exactPayload: message,
-            alwaysAllowOffer: offersAlwaysAllow
-                ? ElfEffectAlwaysAllowOffer(featureKey: Self.alwaysAllowFeatureKey, label: "Post messages to the test log")
-                : nil,
-            context: context
-        )
+        let approvalRequest: ElfEffectApprovalRequest
+        do {
+            approvalRequest = try ElfEffectApprovalRequest.make(
+                TestLogEffect.self,
+                payload: TestLogEffect.Payload(message: message),
+                offersAlwaysAllow: offersAlwaysAllow,
+                context: context
+            )
+        } catch {
+            return .failure(error.localizedDescription)
+        }
         return try await gate.carryOut(approvalRequest, in: context)
     }
 }
@@ -51,12 +112,38 @@ struct ApprovalTestEffectTool: ElfTool {
 /// Carries out test-log posts by remembering their payloads.
 @MainActor
 final class RecordingEffectPerformer: ElfEffectPerforming {
-    private(set) var performedPayloads: [String] = []
-    var resultToReturn = ElfEffectPerformanceResult(happened: true, resultText: "posted to the test log.")
+    typealias Definition = TestLogEffect
 
-    func perform(_ approvedRequest: ElfEffectApprovalRequest, elf: Elf) async -> ElfEffectPerformanceResult {
-        performedPayloads.append(approvedRequest.exactPayload)
+    private(set) var performedPayloads: [String] = []
+    /// The decoded payload each perform got, to compare with what the card showed.
+    private(set) var performedStructuredPayloads: [TestLogEffect.Payload] = []
+    var resultToReturn = ElfEffectPerformanceResult(happened: true, resultText: "posted to the test log.")
+    /// Why it can't run when it's finally approved (a folder gone); nil: it can.
+    var preconditionFailureToReturn: String?
+
+    func preconditionFailure(for payload: TestLogEffect.Payload, elf: Elf) async -> String? {
+        preconditionFailureToReturn
+    }
+
+    func perform(_ payload: TestLogEffect.Payload, approvedRequest: ElfEffectApprovalRequest, elf: Elf) async -> ElfEffectPerformanceResult {
+        performedPayloads.append(payload.message)
+        performedStructuredPayloads.append(payload)
         return resultToReturn
+    }
+}
+
+/// Carries out test commands by remembering them.
+@MainActor
+final class RecordingCommandPerformer: ElfEffectPerforming {
+    typealias Definition = TestCommandEffect
+
+    private(set) var performedCommands: [String] = []
+
+    func preconditionFailure(for payload: TestCommandEffect.Payload, elf: Elf) async -> String? { nil }
+
+    func perform(_ payload: TestCommandEffect.Payload, approvedRequest: ElfEffectApprovalRequest, elf: Elf) async -> ElfEffectPerformanceResult {
+        performedCommands.append(payload.command)
+        return ElfEffectPerformanceResult(happened: true, resultText: "ran it.")
     }
 }
 
@@ -69,6 +156,7 @@ final class EffectApprovalFixture {
     let actionLog: ComputerUseAuditLog
     let gate: ElfEffectApprovalGate
     let performer = RecordingEffectPerformer()
+    let commandPerformer = RecordingCommandPerformer()
     let notificationPoster = RecordingNotificationPoster()
 
     init() throws {
@@ -77,7 +165,8 @@ final class EffectApprovalFixture {
         try elfManager.createElf(identity: .init(name: "Juniper"))
         actionLog = ComputerUseAuditLog(logFileURL: elfsDirectory.appendingPathComponent("ActionLog.jsonl"))
         gate = ElfEffectApprovalGate(actionLog: actionLog)
-        gate.register(performer, for: ApprovalTestEffectTool.effectKind)
+        gate.register(performer)
+        gate.register(commandPerformer)
     }
 
     func cleanUp() {
@@ -122,15 +211,17 @@ final class EffectApprovalFixture {
 
     func alwaysAllowTheTestLog() throws {
         try ElfEffectAlwaysAllowStore(home: juniper.home).allow(
-            kind: ApprovalTestEffectTool.effectKind,
-            offer: ElfEffectAlwaysAllowOffer(featureKey: ApprovalTestEffectTool.alwaysAllowFeatureKey, label: "Post messages to the test log")
+            kind: TestLogEffect.kind,
+            offer: try ElfEffectAlwaysAllowOffer(
+                proposal: TestLogEffect.alwaysAllowOffer(for: TestLogEffect.Payload(message: "any"))!
+            )
         )
     }
 
     func isTheTestLogAlwaysAllowed() -> Bool {
-        ElfEffectAlwaysAllowStore(home: juniper.home).isAlwaysAllowed(
-            kind: ApprovalTestEffectTool.effectKind,
-            featureKey: ApprovalTestEffectTool.alwaysAllowFeatureKey
+        gate.isAlwaysAllowed(
+            try! ElfEffectStructuredPayload(encoding: TestLogEffect.Payload(message: "any"), kind: TestLogEffect.kind),
+            home: juniper.home
         )
     }
 

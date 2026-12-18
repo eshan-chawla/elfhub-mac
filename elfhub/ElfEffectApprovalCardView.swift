@@ -68,6 +68,14 @@ struct ElfEffectApprovalCardView: View {
                     .dsPrimaryButtonStyle(size: .small)
                     .help("Do exactly this, once")
             }
+            // Always allow's scope, beside its button: what it would let run without asking.
+            if let alwaysAllowScopeText = card.alwaysAllowScopeText {
+                Text(alwaysAllowScopeText)
+                    .font(DS.Typography.interface(size: 11))
+                    .foregroundColor(DS.Colors.textTertiary)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .dsCard(padding: DS.Spacing.md)
     }
@@ -128,7 +136,7 @@ struct ElfAlwaysAllowedSection: View {
 
     private func revoke(_ alwaysAllowedEntry: ElfEffectAlwaysAllowEntry) {
         do {
-            try ElfEffectAlwaysAllowStore(home: home).revoke(kind: alwaysAllowedEntry.kind, featureKey: alwaysAllowedEntry.featureKey)
+            try ElfEffectAlwaysAllowStore(home: home).revoke(alwaysAllowedEntry)
             errorMessage = nil
         } catch {
             errorMessage = error.localizedDescription

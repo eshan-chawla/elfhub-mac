@@ -42,13 +42,152 @@ nonisolated struct ElfEffectKind: RawRepresentable, Codable, Hashable, Sendable 
     }
 }
 
-/// "Always allow", where a feature offers it: the key that names this exact
-/// kind of effect each time it comes back (a connector's tool, a command
-/// pattern), and how the Elf page lists it for the user to take back.
+/// What a feature says about its kind of effect: its structured payload,
+/// how the card shows it, its payload-free plain words, and what "Always
+/// allow" would store and cover. All pure, so card text, matching and
+/// refusals can be audited and tested on their own.
+protocol ElfEffectKindDefinition {
+    /// The effect itself (an event's fields, a command and its folder), stored
+    /// with the card and handed to the performer decoded — never parsed back
+    /// out of the card's text.
+    associatedtype Payload: Codable & Equatable & Sendable
+    /// What "Always allow" stores: a narrow pattern the feature's own matcher
+    /// reads (a calendar's identifier, an exact command), never a free string.
+    associatedtype AlwaysAllowPattern: Codable & Equatable & Sendable
+
+    static var kind: ElfEffectKind { get }
+    /// The payload runs as a command (a shell line, a line typed into a
+    /// terminal): a payload with control, format, bidi or zero-width
+    /// characters, or an ANSI escape, is refused rather than shown.
+    static var runsCommands: Bool { get }
+    /// What will happen in plain words, for the card, the status pill and a
+    /// parked task's question. Built from the kind of change only, never from
+    /// the payload's text (an event's title, a command's arguments).
+    static func plainWords(for payload: Payload) -> String
+    /// The exact payload as the card shows it, from the payload alone: every
+    /// part that will run must appear in it.
+    static func displayText(for payload: Payload) -> String
+    /// "Always allow" for this payload — the pattern to store and the label
+    /// the card and the Elf page show — or nil when the feature has no narrow
+    /// enough pattern to offer.
+    static func alwaysAllowOffer(for payload: Payload) -> ElfEffectAlwaysAllowProposal<AlwaysAllowPattern>?
+    /// Whether a stored pattern covers this payload. The feature's own rule:
+    /// never a prefix match, so "git status" can't cover "git status && …".
+    static func pattern(_ pattern: AlwaysAllowPattern, covers payload: Payload) -> Bool
+}
+
+/// A feature's offer of "Always allow" before it's stored: the pattern and its label.
+nonisolated struct ElfEffectAlwaysAllowProposal<Pattern: Codable & Equatable & Sendable>: Equatable, Sendable {
+    let pattern: Pattern
+    /// "Add events to your “Home” calendar", "Run “git status” in any folder".
+    let label: String
+}
+
+/// One effect's structured payload as it's stored with its card: which kind,
+/// and the kind's own payload as JSON. The card's text is rendered from it
+/// and the performer gets it back decoded, so what runs is what was shown.
+nonisolated struct ElfEffectStructuredPayload: Codable, Equatable, Sendable {
+    let kind: ElfEffectKind
+    let encodedValue: Data
+
+    init(kind: ElfEffectKind, encodedValue: Data) {
+        self.kind = kind
+        self.encodedValue = encodedValue
+    }
+
+    init<Payload: Encodable>(encoding payload: Payload, kind: ElfEffectKind) throws {
+        let jsonEncoder = JSONEncoder()
+        jsonEncoder.outputFormatting = [.sortedKeys]
+        jsonEncoder.dateEncodingStrategy = .iso8601
+        self.init(kind: kind, encodedValue: try jsonEncoder.encode(payload))
+    }
+
+    func decoded<Payload: Decodable>(as payloadType: Payload.Type) -> Payload? {
+        let jsonDecoder = JSONDecoder()
+        jsonDecoder.dateDecodingStrategy = .iso8601
+        return try? jsonDecoder.decode(payloadType, from: encodedValue)
+    }
+}
+
+/// "Always allow", where a feature offers it: the pattern it would store
+/// (encoded, read only by the kind's own matcher) and how the card and the
+/// Elf page name what it covers.
 nonisolated struct ElfEffectAlwaysAllowOffer: Codable, Equatable, Hashable, Sendable {
-    let featureKey: String
+    let encodedPattern: Data
     /// "Post messages to #general", "Run “git status” in any folder".
     let label: String
+
+    init(encodedPattern: Data, label: String) {
+        self.encodedPattern = encodedPattern
+        self.label = label
+    }
+
+    init<Pattern>(proposal: ElfEffectAlwaysAllowProposal<Pattern>) throws {
+        let jsonEncoder = JSONEncoder()
+        jsonEncoder.outputFormatting = [.sortedKeys]
+        jsonEncoder.dateEncodingStrategy = .iso8601
+        self.init(encodedPattern: try jsonEncoder.encode(proposal.pattern), label: proposal.label)
+    }
+}
+
+/// Why a tool's effect can't even be put on a card; the model reads it back.
+nonisolated struct ElfEffectRequestRefusal: LocalizedError, Equatable, Sendable {
+    let reason: String
+    var errorDescription: String? { reason }
+
+    static let hiddenCharactersInACommand = ElfEffectRequestRefusal(
+        reason: "it has hidden characters (control, format, bidi or zero-width characters, or terminal escapes), which a command can't carry. write it with plain characters only."
+    )
+}
+
+/// The card's payload text, with nothing hidden in it: control, format,
+/// bidi and zero-width characters and the escape that starts an ANSI
+/// sequence are each shown as their code point ("⟨U+202E⟩"); new lines and
+/// tabs stay.
+nonisolated enum ElfEffectPayloadText {
+    static func isHidden(_ unicodeScalar: Unicode.Scalar) -> Bool {
+        if unicodeScalar == "\n" || unicodeScalar == "\t" { return false }
+        switch unicodeScalar.properties.generalCategory {
+        case .control, .format, .lineSeparator, .paragraphSeparator, .surrogate, .privateUse, .unassigned:
+            return true
+        default:
+            return false
+        }
+    }
+
+    static func visible(_ text: String) -> String {
+        var visibleText = ""
+        visibleText.unicodeScalars.reserveCapacity(text.unicodeScalars.count)
+        for unicodeScalar in text.unicodeScalars {
+            if isHidden(unicodeScalar) {
+                visibleText += "⟨U+" + String(format: "%04X", unicodeScalar.value) + "⟩"
+            } else {
+                visibleText.unicodeScalars.append(unicodeScalar)
+            }
+        }
+        return visibleText
+    }
+
+    static func containsHiddenCharacters(_ text: String) -> Bool {
+        text.unicodeScalars.contains(where: isHidden)
+    }
+
+    /// Whether any string in the payload — every value and key, however deep — hides characters.
+    static func containsHiddenCharacters(inStringsOf structuredPayload: ElfEffectStructuredPayload) -> Bool {
+        guard let jsonValue = try? JSONSerialization.jsonObject(with: structuredPayload.encodedValue, options: [.fragmentsAllowed]) else {
+            return true
+        }
+        return containsHiddenCharacters(inJSONValue: jsonValue)
+    }
+
+    private static func containsHiddenCharacters(inJSONValue jsonValue: Any) -> Bool {
+        if let stringValue = jsonValue as? String { return containsHiddenCharacters(stringValue) }
+        if let arrayValue = jsonValue as? [Any] { return arrayValue.contains { containsHiddenCharacters(inJSONValue: $0) } }
+        if let dictionaryValue = jsonValue as? [String: Any] {
+            return dictionaryValue.contains { key, value in containsHiddenCharacters(key) || containsHiddenCharacters(inJSONValue: value) }
+        }
+        return false
+    }
 }
 
 /// One effect an Elf wants to have, as the card shows it and as it will run.
@@ -57,12 +196,15 @@ nonisolated struct ElfEffectApprovalRequest: Codable, Equatable, Identifiable, S
     let kind: ElfEffectKind
     let elfIdentifier: String
     let elfName: String
-    /// What will happen, in plain words ("Add “Dentist” to your Home calendar, Friday 3–4 pm").
+    /// What will happen, in plain words, without the payload's text ("Add an
+    /// event to your calendar"): the pill and a parked task's question show it.
     let plainWords: String
-    /// The exact payload, shown verbatim on the card and carried out verbatim
-    /// (the event, the tool's arguments, the command and its folder).
+    /// The exact payload as the card shows it: rendered from `structuredPayload`
+    /// by the kind's display function, with hidden characters made visible.
     let exactPayload: String
-    /// Nil when the feature doesn't offer "Always allow".
+    /// What runs: the kind's own payload, handed to its performer decoded.
+    let structuredPayload: ElfEffectStructuredPayload
+    /// Nil when the feature doesn't offer "Always allow" for it.
     let alwaysAllowOffer: ElfEffectAlwaysAllowOffer?
     /// What the user said this turn (for a task: its instruction and the
     /// user's own follow-ups). Kept with the card; it never skips it.
@@ -83,6 +225,7 @@ nonisolated struct ElfEffectApprovalRequest: Codable, Equatable, Identifiable, S
         elfName: String,
         plainWords: String,
         exactPayload: String,
+        structuredPayload: ElfEffectStructuredPayload,
         alwaysAllowOffer: ElfEffectAlwaysAllowOffer?,
         usersOwnWords: String,
         outsideContentReadThisTurn: Set<ElfChangeLogEntry.Influence>,
@@ -96,6 +239,7 @@ nonisolated struct ElfEffectApprovalRequest: Codable, Equatable, Identifiable, S
         self.elfName = elfName
         self.plainWords = plainWords
         self.exactPayload = exactPayload
+        self.structuredPayload = structuredPayload
         self.alwaysAllowOffer = alwaysAllowOffer
         self.usersOwnWords = usersOwnWords
         self.outsideContentReadThisTurn = outsideContentReadThisTurn
@@ -109,16 +253,25 @@ nonisolated struct ElfEffectApprovalRequest: Codable, Equatable, Identifiable, S
         !outsideContentReadThisTurn.isEmpty || chatHasReadOutsideContent
     }
 
-    /// A request built from the tool's context, so a feature can't forget
-    /// what the turn read, whose words they were or which chat it's in.
+    /// A request built from the kind's definition and the tool's context: the
+    /// card's text is rendered from the payload, the plain words come from the
+    /// kind, and the feature can't forget what the turn read, whose words they
+    /// were or which chat it's in. Throws `ElfEffectRequestRefusal` when the
+    /// kind runs commands and the payload hides characters.
     @MainActor
-    static func make(
-        kind: ElfEffectKind,
-        plainWords: String,
-        exactPayload: String,
-        alwaysAllowOffer: ElfEffectAlwaysAllowOffer?,
+    static func make<Definition: ElfEffectKindDefinition>(
+        _ definition: Definition.Type,
+        payload: Definition.Payload,
+        offersAlwaysAllow: Bool,
         context: ElfToolContext
-    ) -> ElfEffectApprovalRequest {
+    ) throws -> ElfEffectApprovalRequest {
+        let structuredPayload = try ElfEffectStructuredPayload(encoding: payload, kind: Definition.kind)
+        if Definition.runsCommands, ElfEffectPayloadText.containsHiddenCharacters(inStringsOf: structuredPayload) {
+            throw ElfEffectRequestRefusal.hiddenCharactersInACommand
+        }
+        let alwaysAllowOffer = offersAlwaysAllow
+            ? try Definition.alwaysAllowOffer(for: payload).map { try ElfEffectAlwaysAllowOffer(proposal: $0) }
+            : nil
         let conversationIdentifier: UUID?
         if case let .turn(turnConversationIdentifier) = context.origin {
             conversationIdentifier = turnConversationIdentifier
@@ -126,11 +279,12 @@ nonisolated struct ElfEffectApprovalRequest: Codable, Equatable, Identifiable, S
             conversationIdentifier = nil
         }
         return ElfEffectApprovalRequest(
-            kind: kind,
+            kind: Definition.kind,
             elfIdentifier: context.elf.id,
             elfName: context.elf.configuration.identity.name,
-            plainWords: plainWords,
-            exactPayload: exactPayload,
+            plainWords: Definition.plainWords(for: payload),
+            exactPayload: ElfEffectPayloadText.visible(Definition.displayText(for: payload)),
+            structuredPayload: structuredPayload,
             alwaysAllowOffer: alwaysAllowOffer,
             usersOwnWords: context.userUtterance,
             outsideContentReadThisTurn: context.influencedBy,
@@ -278,7 +432,56 @@ nonisolated struct ElfEffectPerformanceResult: Equatable, Sendable {
 /// the card showed it. Each feature registers one with the gate.
 @MainActor
 protocol ElfEffectPerforming: AnyObject {
-    func perform(_ approvedRequest: ElfEffectApprovalRequest, elf: Elf) async -> ElfEffectPerformanceResult
+    associatedtype Definition: ElfEffectKindDefinition
+    /// Checked just before an approved request runs — it may have been
+    /// approved long after it was asked (a parked task): nil when it still
+    /// can run, else why not, and then nothing runs.
+    func preconditionFailure(for payload: Definition.Payload, elf: Elf) async -> String?
+    /// Carries out the stored payload, decoded: never anything read back
+    /// from the card's text.
+    func perform(_ payload: Definition.Payload, approvedRequest: ElfEffectApprovalRequest, elf: Elf) async -> ElfEffectPerformanceResult
+}
+
+/// A registered kind as the gate sees it: the definition's pure functions
+/// and the performer, behind the stored (encoded) payload and patterns.
+@MainActor
+struct ElfEffectKindHandler {
+    let runsCommands: Bool
+    /// The card's text for a stored payload (hidden characters made visible); nil when it doesn't decode.
+    let shownText: (ElfEffectStructuredPayload) -> String?
+    let plainWords: (ElfEffectStructuredPayload) -> String?
+    let patternCovers: (_ encodedPattern: Data, ElfEffectStructuredPayload) -> Bool
+    let preconditionFailure: (ElfEffectStructuredPayload, Elf) async -> String?
+    let perform: (ElfEffectStructuredPayload, ElfEffectApprovalRequest, Elf) async -> ElfEffectPerformanceResult
+
+    init<Performer: ElfEffectPerforming>(performer: Performer) {
+        typealias Definition = Performer.Definition
+        runsCommands = Definition.runsCommands
+        shownText = { structuredPayload in
+            structuredPayload.decoded(as: Definition.Payload.self).map { ElfEffectPayloadText.visible(Definition.displayText(for: $0)) }
+        }
+        plainWords = { structuredPayload in
+            structuredPayload.decoded(as: Definition.Payload.self).map { Definition.plainWords(for: $0) }
+        }
+        patternCovers = { encodedPattern, structuredPayload in
+            let jsonDecoder = JSONDecoder()
+            jsonDecoder.dateDecodingStrategy = .iso8601
+            guard let pattern = try? jsonDecoder.decode(Definition.AlwaysAllowPattern.self, from: encodedPattern),
+                  let payload = structuredPayload.decoded(as: Definition.Payload.self) else { return false }
+            return Definition.pattern(pattern, covers: payload)
+        }
+        preconditionFailure = { [weak performer] structuredPayload, elf in
+            guard let performer else { return "elfhub can't carry this out right now." }
+            guard let payload = structuredPayload.decoded(as: Definition.Payload.self) else { return "its details couldn't be read." }
+            return await performer.preconditionFailure(for: payload, elf: elf)
+        }
+        perform = { [weak performer] structuredPayload, approvedRequest, elf in
+            guard let performer, let payload = structuredPayload.decoded(as: Definition.Payload.self) else {
+                return ElfEffectPerformanceResult(happened: false, resultText: "its details couldn't be read, so nothing was done.")
+            }
+            return await performer.perform(payload, approvedRequest: approvedRequest, elf: elf)
+        }
+    }
 }
 
 /// A card waiting for the user: a foreground turn's, or a parked task's.
@@ -290,6 +493,11 @@ nonisolated struct ElfEffectApprovalCard: Identifiable, Equatable, Sendable {
     var id: UUID { request.id }
     var offersAlwaysAllow: Bool { ElfEffectApprovalPolicy.cardOffersAlwaysAllow(request) }
     var title: String { "\(request.elfName) needs your OK" }
+    /// What Always allow would cover, shown with its button so the user sees its scope.
+    var alwaysAllowScopeText: String? {
+        guard offersAlwaysAllow, let alwaysAllowOffer = request.alwaysAllowOffer else { return nil }
+        return "Always allow covers: \(alwaysAllowOffer.label)"
+    }
     /// Shown when the feature offers Always allow but this turn read something, so the user knows why it's missing.
     var withheldAlwaysAllowNote: String? {
         guard request.alwaysAllowOffer != nil, !offersAlwaysAllow else { return nil }
