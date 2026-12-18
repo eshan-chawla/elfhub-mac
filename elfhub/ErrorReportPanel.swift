@@ -266,8 +266,10 @@ struct ErrorReportView: View {
                 Text("Issue")
                     .font(DS.Typography.smallMedium)
                     .foregroundColor(DS.Colors.textSecondary)
+                // Literal characters: the issue is posted as written, so "<!--" and
+                // "-->" must not be drawn as arrows.
                 TextEditor(text: $bodyText)
-                    .font(DS.Typography.mono(size: 12))
+                    .font(DS.Typography.literalMono(size: 12))
                     .scrollContentBackground(.hidden)
                     .padding(6)
                     .background(

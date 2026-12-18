@@ -175,6 +175,47 @@ struct BrandDesignSystemTests {
         #expect(DS.Typography.DisplaySize.emptyState == 24)
     }
 
+    /// The glyphs CoreText actually draws for a string, after any contextual substitution the font's features apply.
+    private func drawnGlyphs(for text: String, font: CTFont) -> [CGGlyph] {
+        let attributedText = NSAttributedString(string: text, attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font])
+        let line = CTLineCreateWithAttributedString(attributedText)
+        let runs = CTLineGetGlyphRuns(line) as? [CTRun] ?? []
+        var glyphs: [CGGlyph] = []
+        for run in runs {
+            var runGlyphs = [CGGlyph](repeating: 0, count: CTRunGetGlyphCount(run))
+            CTRunGetGlyphs(run, CFRange(location: 0, length: 0), &runGlyphs)
+            glyphs += runGlyphs
+        }
+        return glyphs
+    }
+
+    @Test func literalMonoIsJetBrainsMonoWithContextualAlternatesOff() throws {
+        BrandFonts.registerBundledFontsIfNeeded()
+        let literalMonoFont = BrandFonts.literalMonoFont(size: 12)
+        #expect(CTFontCopyPostScriptName(literalMonoFont) as String == "JetBrainsMono-Regular")
+        #expect(CTFontGetSize(literalMonoFont) == 12)
+
+        // The feature setting that switches contextual alternates (type 36), which is where this font keeps all its ligatures, off.
+        let featureSettings = try #require(
+            CTFontDescriptorCopyAttribute(CTFontCopyFontDescriptor(literalMonoFont), kCTFontFeatureSettingsAttribute) as? [[String: Any]]
+        )
+        func selector(forFeatureType featureType: Int) -> Int? {
+            featureSettings.first { ($0[kCTFontFeatureTypeIdentifierKey as String] as? Int) == featureType }?[kCTFontFeatureSelectorIdentifierKey as String] as? Int
+        }
+        #expect(selector(forFeatureType: kContextualAlternatesType) == kContextualAlternatesOffSelector)
+
+        // What that means on screen: "<!--" and "-->" are drawn as the plain characters they are, where the
+        // brand's own mono (ligatures on) draws them as arrow and comment shapes.
+        let plainBrandMonoFont = CTFontCreateWithName("JetBrainsMono-Regular" as CFString, 12, nil)
+        for sampleText in ["<!--", "-->", "=>", "!=="] {
+            let characters = Array(sampleText.utf16)
+            var nominalGlyphs = [CGGlyph](repeating: 0, count: characters.count)
+            #expect(CTFontGetGlyphsForCharacters(plainBrandMonoFont, characters, &nominalGlyphs, characters.count))
+            #expect(drawnGlyphs(for: sampleText, font: literalMonoFont) == nominalGlyphs, "\(sampleText) is drawn as typed")
+            #expect(drawnGlyphs(for: sampleText, font: plainBrandMonoFont) != nominalGlyphs, "\(sampleText) is joined in the brand's own mono")
+        }
+    }
+
     @Test func theInterfaceIsSetInTheSystemFont() {
         // SF Pro, at the size and weight asked for — nothing bundled.
         #expect(DS.Typography.interface(size: 14, weight: .medium) == Font.system(size: 14, weight: .medium))

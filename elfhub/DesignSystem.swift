@@ -325,6 +325,13 @@ enum DS {
             return Font.custom(BrandFonts.monoPostScriptName(for: weight), fixedSize: size)
         }
 
+        /// JetBrains Mono with ligatures and contextual alternates off, for text a
+        /// person edits or copies character for character, where "<!--" must not
+        /// be drawn as an arrow. Use `mono(size:)` everywhere else.
+        static func literalMono(size: CGFloat) -> Font {
+            Font(BrandFonts.literalMonoFont(size: size))
+        }
+
         /// Fraunces at weight 430, soft (SOFT 100), never wonky, its optical size
         /// following the point size — the brand's display setting. Below 24 pt
         /// the soft serifs clog, so smaller sizes fall back to the interface
@@ -542,6 +549,34 @@ enum BrandFonts {
         case .medium, .semibold, .bold, .heavy, .black: return "JetBrainsMono-Medium"
         default: return "JetBrainsMono-Regular"
         }
+    }
+
+    /// JetBrains Mono (regular) with contextual alternates switched off, so
+    /// every character is drawn as itself. For text a person edits or copies
+    /// character for character, where "<!--" must not be drawn as an arrow or
+    /// a comment mark. All of this font's ligatures are contextual alternates
+    /// (it has no separate ligature feature), so this one switch turns them
+    /// all off. The feature is set at runtime, so the bundled file stays the
+    /// unmodified upstream release. Falls back to the system's fixed-pitch
+    /// font when the bundled one isn't registered.
+    static func literalMonoFont(size: CGFloat) -> CTFont {
+        registerBundledFontsIfNeeded()
+        let featureSettings: [[CFString: Int]] = [
+            [kCTFontFeatureTypeIdentifierKey: kContextualAlternatesType, kCTFontFeatureSelectorIdentifierKey: kContextualAlternatesOffSelector],
+        ]
+        let attributes: [CFString: Any] = [
+            kCTFontNameAttribute: monoPostScriptName(for: .regular),
+            kCTFontFeatureSettingsAttribute: featureSettings,
+        ]
+        let descriptor = CTFontDescriptorCreateWithAttributes(attributes as CFDictionary)
+        let font = CTFontCreateWithFontDescriptor(descriptor, size, nil)
+        // CoreText falls back to another family when the name isn't
+        // registered; only return the font when it really is JetBrains Mono.
+        let isJetBrainsMono = (CTFontCopyFamilyName(font) as String) == "JetBrains Mono"
+        guard isJetBrainsMono else {
+            return CTFontCreateUIFontForLanguage(.userFixedPitch, size, nil) ?? font
+        }
+        return font
     }
 
     /// Fraunces set the brand's way. The variation is applied at runtime

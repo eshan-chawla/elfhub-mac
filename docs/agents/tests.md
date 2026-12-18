@@ -150,7 +150,7 @@ One entry per test file, with what it covers.
   rosters never move siblings; a side Elf's own user.md moved into its files once through the change log, an Undo staying undone, a
   starter-only one removed, an existing notes-about-you.md never overwritten, the main Elf's never moved)
 - `BrandDesignSystemTests` (palette roles in light and dark, the interface in the system font and Inter no longer bundled, bundled fonts
-  load, Fraunces axes and display sizes, avatar initials and fills, older elf.json without an avatar color, the usage chart's validated colours)
+  load, Fraunces axes and display sizes, the literal mono's ligatures off, avatar initials and fills, older elf.json without an avatar color, the usage chart's validated colours)
 - `ElfAvatarPictureTests` (the main Elf always on Igloo Blue even with a saved color, side Elfs keep theirs, any picture becomes a small
   square without blowing small ones up, non-pictures refused, saved in `.elfhub/` out of the tools' reach, shown at once and removable, main
   can have one, a deleted Elf's folder never comes back)
