@@ -14,7 +14,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   app only); `@NSApplicationDelegateAdaptor` with `CompanionAppDelegate` creates
   `MenuBarPanelManager` and starts `CompanionManager`. `MainWindowPresenter` brings the main window forward from AppKit.
   `LaunchAtLoginSetting` handles opt-in launch at login (`SMAppService`).
-- **`CompanionManager.swift`** (~3115 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
+- **`CompanionManager.swift`** (~3170 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
   mounting, the event bus, the model store, chat store + shared `TextChatViewModel`, `OnDeviceModelAssistant`, `GuidedTutorialController`,
   speech output (`StreamingSpeechPlayer`), the speech-recognition choice, and onboarding completion; delegates each turn to
   `CompanionTurnPipeline`; sets up a background task's screen work (`screenAccessForBackgroundTask`: the worker hands it to the screen
@@ -203,6 +203,10 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `ToolCallGuidanceDecoder`.
 - **`ScreenAnnotationParsing.swift`** (~250 lines) — Pure parser for annotation tags, with a mark's `#id` and the edit tags
   (`[ERASE:id]`, `[EMPHASIS:id:style]`, `[KEEP_MARKS]`).
+- **`ScreenMarkAnchor.swift`** (~505 lines) — Marks that follow scrolling (Show S3): `ScreenMarkAnchor`/`ScreenMarkAnchorMath` (anchor
+  point per shape, offset from the element's frame, clip to its window, new page on a gone element or retitled window, usable anchors),
+  `ScreenMarkAnchorPrivacy` (Secure Event Input, privacy-blocked apps, password fields, private websites), `ScreenMarkElementReading` and
+  its Accessibility reader, and `ScreenMarkAnchorTracker` (0.1 s polling only while anchored marks are up).
 - **`ScreenMarkTimeline.swift`** (~280 lines) — Marks in time with speech (Show S2), pure: `ScreenMarkSpokenCue` (a tag's cue from the
   sentence it follows, the tool's `with_words`, whole-word matching) and `ScreenMarkTimeline` (marks wait for their sentence, drawn as it
   is said, sharing a sentence in turn, paused by an interruption, whole when speech ends, at once without speech or with Reduce Motion).
@@ -214,8 +218,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   conversion.
 - **`ScreenGuidancePlacement.swift`** (~116 lines) — Places pointer/annotations on real screens with Accessibility refinement (element ring,
   highlight snapping).
-- **`AccessibilityElementLocator.swift`** (~950 lines) — AX hit-test/focused-element facts (off main thread, 50 ms timeout; web page host
-  and web-content flag from the enclosing `AXWebArea`), `focusedTextFieldContext` for dictation (role, whether the caret can be set, ≤ 50
+- **`AccessibilityElementLocator.swift`** (~1100 lines) — AX hit-test/focused-element facts (off main thread, 50 ms timeout; web page host
+  and web-content flag from the enclosing `AXWebArea`), the reads a mark's anchor makes (`screenMarkElementCandidate`,
+  `screenMarkElementFacts`, `screenMarkAnchorReading`: frames, role, window title, never a field's value), `focusedTextFieldContext` for dictation (role, whether the caret can be set, ≤ 50
   characters before it, never from a secure field; 250 ms timeout), Type as I speak's field reading and one-step replace
   (`liveTypingFieldReading`, `replaceText(inRange:of:with:)` → `TextSpanReplacementResult`: after a failure it collapses a selection
   it can read to its end, and reports `unknown` when it can't; its steps are a pure `replaceText(inRange:with:…)` over the calls

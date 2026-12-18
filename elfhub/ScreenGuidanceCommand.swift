@@ -206,4 +206,7 @@ struct PlacedAnnotation: Identifiable, Equatable {
     /// How much of the mark the Elf's pen has drawn, 0…1
     /// (`ScreenMarkTimeline`); 1 everywhere but the live overlay.
     var drawProgress: Double = 1
+    /// The window the mark's element is in (AppKit global): a mark that
+    /// follows its element is cut off at the window's edge (Show S3).
+    var clipFrame: CGRect? = nil
 }

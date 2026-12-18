@@ -38,6 +38,9 @@ enum CompanionEvent {
     /// The page or window these marks were drawn on is gone (another app came
     /// forward, or their element disappeared): they come down.
     case screenMarksLeftTheirPage(markIdentifiers: [String])
+    /// Marks whose element moved (the page scrolled): where each is drawn
+    /// now, clipped to its window (`ScreenMarkAnchorTracker`, Show S3).
+    case screenMarksFollowedTheirElements(placements: [String: ScreenMarkAnchorPlacement])
     case speechStarted
     case speechFinished
     /// A spoken reply's utterance opened: its marks wait for their sentences
@@ -174,6 +177,8 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
     private var markBoard = ScreenMarkBoard()
     /// How far each mark of a spoken reply is drawn (Show S2).
     private var markTimeline = ScreenMarkTimeline()
+    /// Where marks that follow their element are drawn now, by name (Show S3).
+    private var markPlacements: [String: ScreenMarkAnchorPlacement] = [:]
     /// Reduce Motion, read when the pen would move.
     private let isReduceMotionEnabled: () -> Bool
     /// The marks as placed (before following their element), for whoever
@@ -361,6 +366,10 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
                 // Marks drawn now (new, or drawn again by name) follow the
                 // reply's speech; restyled ones stay as drawn.
                 let newlyDrawnMarks = markBoard.marks.filter { mark in !marksBefore.contains { $0.id == mark.id } }
+                // A mark drawn again is where it was drawn, until its element moves.
+                for newlyDrawnMark in newlyDrawnMarks {
+                    markPlacements[newlyDrawnMark.markIdentifier ?? ""] = nil
+                }
                 markTimeline.marksPlaced(
                     newlyDrawnMarks.map { ($0.markIdentifier ?? "", $0.spokenCue) },
                     reduceMotion: isReduceMotionEnabled()
@@ -374,10 +383,18 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
         case let .screenMarksLeftTheirPage(markIdentifiers):
             for markIdentifier in markIdentifiers {
                 markTimeline.forget(markIdentifier: markIdentifier)
+                markPlacements[markIdentifier] = nil
             }
             if markBoard.removeMarks(withIdentifiers: Set(markIdentifiers)) {
                 publishMarks()
             }
+
+        case let .screenMarksFollowedTheirElements(placements):
+            let markIdentifiersOnBoard = Set(markBoard.marks.compactMap(\.markIdentifier))
+            for (markIdentifier, placement) in placements where markIdentifiersOnBoard.contains(markIdentifier) {
+                markPlacements[markIdentifier] = placement
+            }
+            publishMarks()
 
         case .replySpeechOpened:
             markTimeline.replySpeechOpened()
@@ -472,6 +489,7 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
             activePointerIsActionPreview = false
             markBoard.removeAll()
             markTimeline.forgetEveryMark()
+            markPlacements = [:]
             publishMarks()
             activeUserInkStrokes = []
             liveCaptionTranscript = nil
@@ -602,6 +620,12 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
         let marksAsDrawn = markBoard.marks.map { mark in
             var markAsDrawn = mark
             markAsDrawn.drawProgress = markTimeline.drawProgress(ofMarkIdentifier: mark.markIdentifier ?? "")
+            // A mark that follows its element is drawn where the element is
+            // now, and only inside its window.
+            if let markIdentifier = mark.markIdentifier, let placement = markPlacements[markIdentifier] {
+                markAsDrawn.shape = ScreenMarkAnchorMath.translated(mark.shape, by: placement.offset)
+                markAsDrawn.clipFrame = placement.clipFrame
+            }
             return markAsDrawn
         }
         guard marksAsDrawn != activeAnnotations else { return }

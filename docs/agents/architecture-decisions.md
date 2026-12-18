@@ -68,7 +68,18 @@ model's, sanitized, or the lowest free "mark-N"), and `ScreenMarkBoard` applies 
 reply refers to them — draws one again by its id (moved in place), erases or restyles one, or keeps the others (`keep_other_marks`,
 `[KEEP_MARKS]`), when they merge, at most six on screen. A reply with no marks leaves them alone. Their page changes when another app
 comes forward (`ScreenMarkPageTracker`, from the system's app activations, no permission needed; elfhub itself coming forward to type a
-follow-up doesn't count). A follow-up can't recolour a mark — what an Elf draws is Annotation Orange only — so it offers emphasis (bold
+follow-up doesn't count). With Accessibility a mark also follows its element (Show S3, `ScreenMarkAnchor.swift`): when it's placed,
+`ScreenMarkAnchorTracker` notes the element under what it points at (an arrow's head, a highlight's or circle's centre, the words above
+an underline; a note in empty space borrows another mark of its reply; a page, pane or window is no anchor) and its window's title, then
+reads its frame every 0.1 s (one poll at a time, each distinct element once, ≤ six, off the main thread with the 50 ms Accessibility
+timeout) only while anchored marks are up, stopping when none remain. The mark moves by as much as its element moved, cut off at the
+window's edge (`PlacedAnnotation.clipFrame`, a mask, never a fade); the element gone or the window retitled is a new page
+(`.screenMarksLeftTheirPage`). Why polling: Accessibility notifications for scrolling aren't sent by every app (web areas least), and a
+bounded poll that stops by itself costs nothing when no mark is up. Privacy: nothing is looked for under Secure Event Input or with a
+privacy-blocked app in front; an element of a privacy-blocked app is never read past its owner; a password field is refused on its
+subrole with nothing more read; private websites and browser pages whose address can't be read (while the guard is on) are never
+anchored; Secure Event Input coming on stops all following. Without Accessibility, or when refused, a mark stays where it was drawn and
+comes down as above. A follow-up can't recolour a mark — what an Elf draws is Annotation Orange only — so it offers emphasis (bold
 or dashed) and the tool answers that colours aren't available (`GuidanceToolDefinitions.shownResultText`). Marks stay declarative: no
 model-written drawing code runs. The user's ink still goes 8 s after the reply. Esc stops everything, not just marks (`CompanionManager.stopEverythingOnEscape`): a
 push-to-talk recording is dropped unsent, a voice or typed reply that is thinking or streaming is cancelled (saved as interrupted: the text

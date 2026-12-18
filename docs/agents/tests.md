@@ -13,6 +13,10 @@ One entry per test file, with what it covers.
 - `ScreenshotGeometryTests` (also a Core Graphics point to a screenshot pixel and back on a Retina display with a non-zero origin, nil
   off the captured display)
 - `ScreenAnnotationParsingTests`
+- `ScreenMarkAnchorTests` (Show S3: a scrolled element moving its mark and clipping it to the window, a gone element or retitled
+  window as a new page, every shape moved, anchor points, containers refused, Secure Event Input / privacy-blocked app / password field /
+  private website / unreadable page refused with nothing read, a stand-in reader driving the tracker, a note borrowing another mark's
+  element, polling stopping when marks are dismissed or Secure Event Input comes on, the overlay drawing a followed mark moved and clipped)
 - `ScreenMarkTimelineTests` (Show S2: cues from tags and `with_words`, whole-word matching, marks waiting for their sentence and drawn as
   it is said, sharing a sentence in turn, already-said sentences whole, an interruption pausing the pen until the next turn ends,
   Reduce Motion whole at the sentence's start, unsaid words whole at the end, without speech whole at once, the overlay following the

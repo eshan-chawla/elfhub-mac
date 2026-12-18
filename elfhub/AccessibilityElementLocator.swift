@@ -462,6 +462,11 @@ enum GlobalCoordinateSpaceConversion {
         CGPoint(x: coreGraphicsGlobalPoint.x, y: primaryDisplayHeight - coreGraphicsGlobalPoint.y)
     }
 
+    /// The same flip the other way (it is its own inverse).
+    static func coreGraphicsPoint(fromAppKitGlobalPoint appKitGlobalPoint: CGPoint) -> CGPoint {
+        CGPoint(x: appKitGlobalPoint.x, y: primaryDisplayHeight - appKitGlobalPoint.y)
+    }
+
     static func appKitRect(fromCoreGraphicsGlobalRect coreGraphicsGlobalRect: CGRect) -> CGRect {
         CGRect(
             x: coreGraphicsGlobalRect.origin.x,
@@ -569,6 +574,111 @@ extension AccessibilityElementLocator {
         let wholeValueAsNSString = wholeValue as NSString
         guard caretLocation <= wholeValueAsNSString.length else { return nil }
         return wholeValueAsNSString.substring(with: NSRange(location: startLocation, length: caretLocation - startLocation))
+    }
+}
+
+// MARK: - Screen marks that follow their element (Show S3)
+
+/// What a mark's element says, read once when the mark is placed. Core
+/// Graphics global coordinates. Never carries a value or any text but the
+/// window's title (compared in memory to tell a new page).
+nonisolated struct ScreenMarkRawElementFacts: Sendable {
+    let role: String?
+    let isSecureTextField: Bool
+    let webPageHost: String?
+    let isInsideBrowserWebContent: Bool
+    let coreGraphicsElementFrame: CGRect
+    let coreGraphicsWindowFrame: CGRect
+    let windowTitle: String?
+}
+
+nonisolated enum ScreenMarkRawAnchorReading: Sendable {
+    case found(coreGraphicsElementFrame: CGRect, coreGraphicsWindowFrame: CGRect, windowTitle: String?)
+    case gone
+    case unreadable
+}
+
+extension AccessibilityElementLocator {
+
+    /// The element at a point and its owner's bundle id, nothing else read
+    /// (the owner is checked against the privacy blocklist first). Nil
+    /// without Accessibility, over nothing, or over elfhub itself.
+    nonisolated static func screenMarkElementCandidate(
+        atCoreGraphicsGlobalPoint coreGraphicsGlobalPoint: CGPoint
+    ) -> (elementReference: AccessibilityElementReference, ownerBundleIdentifier: String?)? {
+        guard AXIsProcessTrusted() else { return nil }
+        let systemWideElement = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(systemWideElement, messagingTimeoutInSeconds)
+        var hitElement: AXUIElement?
+        guard AXUIElementCopyElementAtPosition(
+            systemWideElement,
+            Float(coreGraphicsGlobalPoint.x),
+            Float(coreGraphicsGlobalPoint.y),
+            &hitElement
+        ) == .success, let hitElement else { return nil }
+        var owningProcessIdentifier: pid_t = 0
+        AXUIElementGetPid(hitElement, &owningProcessIdentifier)
+        guard owningProcessIdentifier != ProcessInfo.processInfo.processIdentifier else { return nil }
+        let ownerBundleIdentifier = NSRunningApplication(processIdentifier: owningProcessIdentifier)?.bundleIdentifier
+        return (AccessibilityElementReference(element: hitElement), ownerBundleIdentifier)
+    }
+
+    /// Role, password-field subrole, page host, frames and window title:
+    /// nothing a field holds.
+    nonisolated static func screenMarkElementFacts(of elementReference: AccessibilityElementReference) -> ScreenMarkRawElementFacts? {
+        guard AXIsProcessTrusted() else { return nil }
+        let element = elementReference.element
+        AXUIElementSetMessagingTimeout(element, messagingTimeoutInSeconds)
+        let subrole = stringAttribute(kAXSubroleAttribute, of: element)
+        let isSecureTextField = subrole == (kAXSecureTextFieldSubrole as String)
+        guard let elementFrame = frameAttribute(of: element),
+              let window = windowElement(of: element),
+              let windowFrame = frameAttribute(of: window) else { return nil }
+        var owningProcessIdentifier: pid_t = 0
+        AXUIElementGetPid(element, &owningProcessIdentifier)
+        let isOwnedByBrowser = isBrowser(bundleIdentifier: NSRunningApplication(processIdentifier: owningProcessIdentifier)?.bundleIdentifier)
+        // A password field is refused without reading anything more of it.
+        let enclosingWebArea = isSecureTextField || !isOwnedByBrowser ? nil : enclosingWebAreaElement(of: element)
+        return ScreenMarkRawElementFacts(
+            role: stringAttribute(kAXRoleAttribute, of: element),
+            isSecureTextField: isSecureTextField,
+            webPageHost: enclosingWebArea.flatMap { webPageHost(ofWebArea: $0) },
+            isInsideBrowserWebContent: enclosingWebArea != nil,
+            coreGraphicsElementFrame: elementFrame,
+            coreGraphicsWindowFrame: windowFrame,
+            windowTitle: isSecureTextField ? nil : stringAttribute(kAXTitleAttribute, of: window)
+        )
+    }
+
+    /// The element's frame now, its window's frame and title; `.gone` once
+    /// the element no longer exists (its page changed).
+    nonisolated static func screenMarkAnchorReading(of elementReference: AccessibilityElementReference) -> ScreenMarkRawAnchorReading {
+        guard AXIsProcessTrusted() else { return .unreadable }
+        let element = elementReference.element
+        AXUIElementSetMessagingTimeout(element, messagingTimeoutInSeconds)
+        var positionValue: CFTypeRef?
+        let positionResult = AXUIElementCopyAttributeValue(element, kAXPositionAttribute as CFString, &positionValue)
+        if positionResult == .invalidUIElement { return .gone }
+        guard positionResult == .success,
+              let elementFrame = frameAttribute(of: element),
+              let window = windowElement(of: element),
+              let windowFrame = frameAttribute(of: window) else { return .unreadable }
+        // An element whose page went away can linger without a size.
+        if elementFrame.width <= 0 || elementFrame.height <= 0 { return .gone }
+        return .found(
+            coreGraphicsElementFrame: elementFrame,
+            coreGraphicsWindowFrame: windowFrame,
+            windowTitle: stringAttribute(kAXTitleAttribute, of: window)
+        )
+    }
+
+    nonisolated private static func windowElement(of element: AXUIElement) -> AXUIElement? {
+        var windowValue: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXWindowAttribute as CFString, &windowValue) == .success,
+              let windowValue, CFGetTypeID(windowValue) == AXUIElementGetTypeID() else { return nil }
+        let window = windowValue as! AXUIElement
+        AXUIElementSetMessagingTimeout(window, messagingTimeoutInSeconds)
+        return window
     }
 }
 

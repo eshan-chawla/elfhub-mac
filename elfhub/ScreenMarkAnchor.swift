@@ -1,0 +1,505 @@
+//
+//  ScreenMarkAnchor.swift
+//  elfhub
+//
+//  Marks that follow scrolling (Show S3). When a mark is placed, elfhub
+//  notes the element under what it points at (through Accessibility) and
+//  that element's frame. While marks are up it reads the element's frame
+//  again every 0.1 s and moves the mark by as much as the element moved,
+//  clipped at the window's edge (no fade: the brand rule; the mark moves
+//  only because the page did). The element gone, or its window retitled,
+//  means the page changed: the mark comes down.
+//
+//  Cost: one poll at a time, every `pollIntervalSeconds` (0.1 s), only
+//  while anchored marks are up; each poll reads each distinct element once
+//  (its frame, its window's frame and title: about five Accessibility
+//  messages, each with the locator's 50 ms timeout), at most six elements,
+//  off the main thread. It stops when no anchored mark remains.
+//
+//  Without Accessibility nothing is read: marks stay where they were drawn
+//  and come down when another app comes forward (ScreenMarkPageTracker).
+//
+//  Privacy: nothing is looked for under Secure Event Input or with a
+//  privacy-blocked app in front; an element owned by a privacy-blocked app
+//  is never read past its owner; a password field, a private website and a
+//  browser page whose address can't be read are never anchored to. Secure
+//  Event Input coming on stops all following.
+//
+
+import AppKit
+import ApplicationServices
+import Carbon.HIToolbox
+import Combine
+import CoreGraphics
+import Foundation
+
+// MARK: - Anchor and math
+
+/// What a mark is attached to: its element's frame when it was placed, and
+/// its window's title then (compared in memory only, never kept or sent).
+struct ScreenMarkAnchor: Equatable {
+    /// AppKit global coordinates.
+    let elementFrameWhenPlaced: CGRect
+    let windowTitleWhenPlaced: String?
+}
+
+/// Where a mark is drawn now: moved with its element, clipped to its window.
+struct ScreenMarkAnchorPlacement: Equatable {
+    let offset: CGVector
+    /// AppKit global coordinates.
+    let clipFrame: CGRect
+}
+
+/// One read of an anchored element.
+enum ScreenMarkAnchorReading: Equatable {
+    /// AppKit global coordinates.
+    case found(elementFrame: CGRect, windowFrame: CGRect, windowTitle: String?)
+    /// The element no longer exists: its page changed.
+    case gone
+    /// No answer this time (a busy app): keep the mark as it is.
+    case unreadable
+}
+
+enum ScreenMarkAnchorOutcome: Equatable {
+    case follow(ScreenMarkAnchorPlacement)
+    case leftItsPage
+    case unchanged
+}
+
+enum ScreenMarkAnchorMath {
+
+    /// Where to look for a mark's element: what it points at.
+    static func anchorPoint(of shape: PlacedAnnotationShape) -> CGPoint {
+        switch shape {
+        case let .highlight(frame):
+            return CGPoint(x: frame.midX, y: frame.midY)
+        case let .circle(center, _):
+            return center
+        case let .arrow(_, head):
+            return head
+        case let .underline(start, end):
+            // An underline sits under its words; they're just above it
+            // (AppKit's y grows upward).
+            return CGPoint(x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 + 4)
+        case let .note(anchor, _):
+            return anchor
+        }
+    }
+
+    static func outcome(of anchor: ScreenMarkAnchor, reading: ScreenMarkAnchorReading) -> ScreenMarkAnchorOutcome {
+        switch reading {
+        case .unreadable:
+            return .unchanged
+        case .gone:
+            return .leftItsPage
+        case let .found(elementFrame, windowFrame, windowTitle):
+            // A browser's window takes the page's title: a new title is a new page.
+            if let windowTitleWhenPlaced = anchor.windowTitleWhenPlaced, let windowTitle, windowTitle != windowTitleWhenPlaced {
+                return .leftItsPage
+            }
+            let offset = CGVector(
+                dx: elementFrame.minX - anchor.elementFrameWhenPlaced.minX,
+                dy: elementFrame.minY - anchor.elementFrameWhenPlaced.minY
+            )
+            return .follow(ScreenMarkAnchorPlacement(offset: offset, clipFrame: windowFrame))
+        }
+    }
+
+    static func translated(_ shape: PlacedAnnotationShape, by offset: CGVector) -> PlacedAnnotationShape {
+        func moved(_ point: CGPoint) -> CGPoint {
+            CGPoint(x: point.x + offset.dx, y: point.y + offset.dy)
+        }
+        switch shape {
+        case let .highlight(frame):
+            return .highlight(frame: frame.offsetBy(dx: offset.dx, dy: offset.dy))
+        case let .circle(center, radius):
+            return .circle(center: moved(center), radius: radius)
+        case let .arrow(tail, head):
+            return .arrow(tail: moved(tail), head: moved(head))
+        case let .underline(start, end):
+            return .underline(start: moved(start), end: moved(end))
+        case let .note(anchor, text):
+            return .note(anchor: moved(anchor), text: text)
+        }
+    }
+
+    /// A real element, not a whole page, pane or window and not a sliver:
+    /// one that moves when its content scrolls.
+    static func isUsableAnchor(elementFrame: CGRect, role: String?, windowFrame: CGRect) -> Bool {
+        if let role, AccessibilitySnapping.containerRoles.contains(role) || role == "AXWebArea" || role == "AXWindow" {
+            return false
+        }
+        guard elementFrame.width >= 6, elementFrame.height >= 6 else { return false }
+        return elementFrame.width <= windowFrame.width * 0.8
+            && elementFrame.height <= windowFrame.height * 0.6
+    }
+}
+
+// MARK: - Privacy
+
+/// What the privacy lines are judged against, read when needed.
+struct ScreenMarkAnchorPrivacyEnvironment {
+    let isSecureEventInputEnabled: () -> Bool
+    let frontmostBundleIdentifier: () -> String?
+    let isPrivacyBlocked: (String?) -> Bool
+    let isPrivateWebsiteGuardEnabled: () -> Bool
+    let privateWebsiteDomains: () -> [String]
+
+    /// The Mac's own settings and state (read on the main actor).
+    static func live() -> ScreenMarkAnchorPrivacyEnvironment {
+        ScreenMarkAnchorPrivacyEnvironment(
+            isSecureEventInputEnabled: { IsSecureEventInputEnabled() },
+            frontmostBundleIdentifier: { NSWorkspace.shared.frontmostApplication?.bundleIdentifier },
+            isPrivacyBlocked: { bundleIdentifier in ScreenCapturePrivacyBlocklist.shared.isBlocked(bundleIdentifier: bundleIdentifier) },
+            isPrivateWebsiteGuardEnabled: { PrivateWebsiteList.shared.isGuardEnabled },
+            privateWebsiteDomains: { PrivateWebsiteList.shared.privateWebsiteDomains }
+        )
+    }
+}
+
+/// What a mark's element read through Accessibility says, AppKit global.
+struct ScreenMarkElementFacts: Equatable {
+    let role: String?
+    let isSecureTextField: Bool
+    let webPageHost: String?
+    /// Inside a browser's web page (its host may then be unreadable).
+    let isInsideBrowserWebContent: Bool
+    let elementFrame: CGRect
+    let windowFrame: CGRect
+    let windowTitle: String?
+}
+
+enum ScreenMarkAnchorPrivacy {
+
+    /// Before anything is read: not under Secure Event Input, not with a
+    /// privacy-blocked app in front.
+    static func mayLookForAnElement(in environment: ScreenMarkAnchorPrivacyEnvironment) -> Bool {
+        !environment.isSecureEventInputEnabled()
+            && !environment.isPrivacyBlocked(environment.frontmostBundleIdentifier())
+    }
+
+    /// Once the element's owner is known, before any of its attributes are read.
+    static func mayReadElement(ownerBundleIdentifier: String?, in environment: ScreenMarkAnchorPrivacyEnvironment) -> Bool {
+        !environment.isPrivacyBlocked(ownerBundleIdentifier)
+    }
+
+    /// Never a password field; while "Keep private websites private" is on,
+    /// never a private website or a page whose address can't be read.
+    static func mayAnchor(to elementFacts: ScreenMarkElementFacts, in environment: ScreenMarkAnchorPrivacyEnvironment) -> Bool {
+        guard !elementFacts.isSecureTextField else { return false }
+        guard environment.isPrivateWebsiteGuardEnabled() else { return true }
+        if PrivateWebsiteList.isPrivate(host: elementFacts.webPageHost, domains: environment.privateWebsiteDomains()) {
+            return false
+        }
+        let isPageHostUnreadable = elementFacts.webPageHost?.isEmpty ?? true
+        return !(elementFacts.isInsideBrowserWebContent && isPageHostUnreadable)
+    }
+}
+
+// MARK: - Reading elements
+
+/// An element kept between reads (an Accessibility element in the app; any
+/// object in tests).
+final class ScreenMarkElementHandle: @unchecked Sendable {
+    let element: AnyObject
+
+    init(element: AnyObject) {
+        self.element = element
+    }
+}
+
+struct ScreenMarkElementCandidate {
+    let handle: ScreenMarkElementHandle
+    let ownerBundleIdentifier: String?
+}
+
+/// The Accessibility reads the tracker makes; tests give a stand-in.
+@MainActor
+protocol ScreenMarkElementReading: AnyObject {
+    /// The element at a point and its owner, nothing else read. Nil without
+    /// Accessibility, over nothing, or over elfhub itself.
+    func elementCandidate(atAppKitPoint appKitPoint: CGPoint) async -> ScreenMarkElementCandidate?
+    func elementFacts(of elementHandle: ScreenMarkElementHandle) async -> ScreenMarkElementFacts?
+    func anchorReading(of elementHandle: ScreenMarkElementHandle) async -> ScreenMarkAnchorReading
+}
+
+/// The real reads, off the main thread, through AccessibilityElementLocator.
+@MainActor
+final class AccessibilityScreenMarkElementReader: ScreenMarkElementReading {
+
+    func elementCandidate(atAppKitPoint appKitPoint: CGPoint) async -> ScreenMarkElementCandidate? {
+        let coreGraphicsPoint = GlobalCoordinateSpaceConversion.coreGraphicsPoint(fromAppKitGlobalPoint: appKitPoint)
+        let foundElement = await Task.detached(priority: .userInitiated) {
+            AccessibilityElementLocator.screenMarkElementCandidate(atCoreGraphicsGlobalPoint: coreGraphicsPoint)
+        }.value
+        guard let foundElement else { return nil }
+        return ScreenMarkElementCandidate(
+            handle: ScreenMarkElementHandle(element: foundElement.elementReference),
+            ownerBundleIdentifier: foundElement.ownerBundleIdentifier
+        )
+    }
+
+    func elementFacts(of elementHandle: ScreenMarkElementHandle) async -> ScreenMarkElementFacts? {
+        guard let elementReference = elementHandle.element as? AccessibilityElementReference else { return nil }
+        let rawFacts = await Task.detached(priority: .userInitiated) {
+            AccessibilityElementLocator.screenMarkElementFacts(of: elementReference)
+        }.value
+        guard let rawFacts else { return nil }
+        return ScreenMarkElementFacts(
+            role: rawFacts.role,
+            isSecureTextField: rawFacts.isSecureTextField,
+            webPageHost: rawFacts.webPageHost,
+            isInsideBrowserWebContent: rawFacts.isInsideBrowserWebContent,
+            elementFrame: GlobalCoordinateSpaceConversion.appKitRect(fromCoreGraphicsGlobalRect: rawFacts.coreGraphicsElementFrame),
+            windowFrame: GlobalCoordinateSpaceConversion.appKitRect(fromCoreGraphicsGlobalRect: rawFacts.coreGraphicsWindowFrame),
+            windowTitle: rawFacts.windowTitle
+        )
+    }
+
+    func anchorReading(of elementHandle: ScreenMarkElementHandle) async -> ScreenMarkAnchorReading {
+        guard let elementReference = elementHandle.element as? AccessibilityElementReference else { return .gone }
+        let rawReading = await Task.detached(priority: .userInitiated) {
+            AccessibilityElementLocator.screenMarkAnchorReading(of: elementReference)
+        }.value
+        switch rawReading {
+        case .gone:
+            return .gone
+        case .unreadable:
+            return .unreadable
+        case let .found(coreGraphicsElementFrame, coreGraphicsWindowFrame, windowTitle):
+            return .found(
+                elementFrame: GlobalCoordinateSpaceConversion.appKitRect(fromCoreGraphicsGlobalRect: coreGraphicsElementFrame),
+                windowFrame: GlobalCoordinateSpaceConversion.appKitRect(fromCoreGraphicsGlobalRect: coreGraphicsWindowFrame),
+                windowTitle: windowTitle
+            )
+        }
+    }
+}
+
+// MARK: - Tracker
+
+/// Keeps anchored marks on their elements. Learns of marks from the bus,
+/// reads their elements, and tells the overlay through the bus
+/// (`.screenMarksFollowedTheirElements`, `.screenMarksLeftTheirPage`).
+@MainActor
+final class ScreenMarkAnchorTracker {
+    /// How often an anchored element is read while marks are up.
+    static let pollIntervalSeconds: TimeInterval = 0.1
+
+    private struct AnchoredMark {
+        let elementHandle: ScreenMarkElementHandle
+        let anchor: ScreenMarkAnchor
+    }
+
+    private let companionEventBus: CompanionEventBus
+    private let elementReader: ScreenMarkElementReading
+    private let privacyEnvironment: ScreenMarkAnchorPrivacyEnvironment
+    private let sleepBetweenPolls: () async -> Void
+    /// The names of the marks still on screen (the overlay's board), so a
+    /// mark erased or replaced stops being read. Nil: every anchor counts.
+    private let markIdentifiersOnScreen: (() -> [String])?
+    private var anchoredMarks: [String: AnchoredMark] = [:]
+    private(set) var anchoredMarkIdentifiers: [String] = []
+    private var lastSentPlacements: [String: ScreenMarkAnchorPlacement] = [:]
+    /// Bumped when every mark is dismissed, so a late read can't bring an
+    /// anchor back.
+    private var generation = 0
+    private var eventSubscription: AnyCancellable?
+    private var resolutionTask: Task<Void, Never>?
+    private var pollingTask: Task<Void, Never>?
+
+    var isPolling: Bool { pollingTask != nil }
+
+    init(
+        companionEventBus: CompanionEventBus,
+        elementReader: ScreenMarkElementReading,
+        privacyEnvironment: ScreenMarkAnchorPrivacyEnvironment,
+        markIdentifiersOnScreen: (() -> [String])? = nil,
+        sleepBetweenPolls: @escaping () async -> Void = {
+            try? await Task.sleep(nanoseconds: UInt64(ScreenMarkAnchorTracker.pollIntervalSeconds * 1_000_000_000))
+        }
+    ) {
+        self.companionEventBus = companionEventBus
+        self.elementReader = elementReader
+        self.privacyEnvironment = privacyEnvironment
+        self.sleepBetweenPolls = sleepBetweenPolls
+        self.markIdentifiersOnScreen = markIdentifiersOnScreen
+    }
+
+    func start() {
+        guard eventSubscription == nil else { return }
+        eventSubscription = companionEventBus.events
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] event in self?.handle(event) }
+    }
+
+    func stop() {
+        eventSubscription = nil
+        resolutionTask?.cancel()
+        dropEveryAnchor()
+    }
+
+    func elementHandle(ofMarkIdentifier markIdentifier: String) -> ScreenMarkElementHandle? {
+        anchoredMarks[markIdentifier]?.elementHandle
+    }
+
+    /// Waits for the anchors of the newest placed marks to be read.
+    func waitForAnchorResolution() async {
+        await resolutionTask?.value
+    }
+
+    private func handle(_ event: CompanionEvent) {
+        switch event {
+        case let .guidancePlaced(_, annotations, _):
+            guard !annotations.isEmpty else { return }
+            // Marks drawn now (new or redrawn by name) get fresh anchors.
+            dropAnchors(ofMarkIdentifiers: annotations.compactMap(\.markIdentifier))
+            let previousResolutionTask = resolutionTask
+            let generationAtPlacement = generation
+            resolutionTask = Task { [weak self] in
+                await previousResolutionTask?.value
+                await self?.resolveAnchors(for: annotations, generationAtPlacement: generationAtPlacement)
+            }
+        case .allGuidanceDismissed:
+            generation += 1
+            dropEveryAnchor()
+        case let .screenMarksLeftTheirPage(markIdentifiers):
+            dropAnchors(ofMarkIdentifiers: markIdentifiers)
+        default:
+            break
+        }
+    }
+
+    private func resolveAnchors(for annotations: [PlacedAnnotation], generationAtPlacement: Int) async {
+        guard ScreenMarkAnchorPrivacy.mayLookForAnElement(in: privacyEnvironment) else { return }
+        var resolvedMarks: [(markIdentifier: String, anchoredMark: AnchoredMark, displayFrame: CGRect)] = []
+        // Marks with no element of their own (a note in empty space) follow
+        // another mark of the same reply; never one refused for privacy.
+        var marksWithoutAnElement: [PlacedAnnotation] = []
+        for annotation in annotations {
+            guard let markIdentifier = annotation.markIdentifier else { continue }
+            guard let candidate = await elementReader.elementCandidate(atAppKitPoint: ScreenMarkAnchorMath.anchorPoint(of: annotation.shape)),
+                  ScreenMarkAnchorPrivacy.mayReadElement(ownerBundleIdentifier: candidate.ownerBundleIdentifier, in: privacyEnvironment),
+                  let elementFacts = await elementReader.elementFacts(of: candidate.handle),
+                  ScreenMarkAnchorPrivacy.mayAnchor(to: elementFacts, in: privacyEnvironment) else {
+                continue
+            }
+            guard ScreenMarkAnchorMath.isUsableAnchor(
+                elementFrame: elementFacts.elementFrame,
+                role: elementFacts.role,
+                windowFrame: elementFacts.windowFrame
+            ) else {
+                marksWithoutAnElement.append(annotation)
+                continue
+            }
+            let anchoredMark = AnchoredMark(
+                elementHandle: candidate.handle,
+                anchor: ScreenMarkAnchor(elementFrameWhenPlaced: elementFacts.elementFrame, windowTitleWhenPlaced: elementFacts.windowTitle)
+            )
+            resolvedMarks.append((markIdentifier, anchoredMark, annotation.displayFrame))
+        }
+        for markWithoutAnElement in marksWithoutAnElement {
+            guard let markIdentifier = markWithoutAnElement.markIdentifier,
+                  let sameScreenMark = resolvedMarks.first(where: { $0.displayFrame == markWithoutAnElement.displayFrame }) else { continue }
+            resolvedMarks.append((markIdentifier, sameScreenMark.anchoredMark, markWithoutAnElement.displayFrame))
+        }
+        // Everything was dismissed meanwhile, or the user went into a
+        // password field: no anchor is kept.
+        guard generation == generationAtPlacement, !Task.isCancelled,
+              ScreenMarkAnchorPrivacy.mayLookForAnElement(in: privacyEnvironment) else { return }
+        for resolvedMark in resolvedMarks {
+            anchoredMarks[resolvedMark.markIdentifier] = resolvedMark.anchoredMark
+            anchoredMarkIdentifiers.removeAll { $0 == resolvedMark.markIdentifier }
+            anchoredMarkIdentifiers.append(resolvedMark.markIdentifier)
+        }
+        startPollingIfNeeded()
+    }
+
+    /// One read of every anchored element; moves marks whose element moved
+    /// and takes down marks whose page changed.
+    func pollOnce() async {
+        if let markIdentifiersOnScreen {
+            let markIdentifiersStillOnScreen = Set(markIdentifiersOnScreen())
+            dropAnchors(ofMarkIdentifiers: anchoredMarkIdentifiers.filter { !markIdentifiersStillOnScreen.contains($0) })
+        }
+        guard !anchoredMarkIdentifiers.isEmpty else {
+            stopPolling()
+            return
+        }
+        // Secure Event Input came on (a password field) or a private app is
+        // in front: stop following; the marks stay where they are.
+        guard ScreenMarkAnchorPrivacy.mayLookForAnElement(in: privacyEnvironment) else {
+            dropEveryAnchor()
+            return
+        }
+        let generationAtStart = generation
+        var readingsByElement: [ObjectIdentifier: ScreenMarkAnchorReading] = [:]
+        for markIdentifier in anchoredMarkIdentifiers {
+            guard let elementHandle = anchoredMarks[markIdentifier]?.elementHandle else { continue }
+            let elementKey = ObjectIdentifier(elementHandle)
+            if readingsByElement[elementKey] == nil {
+                readingsByElement[elementKey] = await elementReader.anchorReading(of: elementHandle)
+            }
+        }
+        guard generation == generationAtStart else { return }
+
+        var followedPlacements: [String: ScreenMarkAnchorPlacement] = [:]
+        var marksThatLeftTheirPage: [String] = []
+        for markIdentifier in anchoredMarkIdentifiers {
+            guard let anchoredMark = anchoredMarks[markIdentifier],
+                  let reading = readingsByElement[ObjectIdentifier(anchoredMark.elementHandle)] else { continue }
+            switch ScreenMarkAnchorMath.outcome(of: anchoredMark.anchor, reading: reading) {
+            case let .follow(placement):
+                if lastSentPlacements[markIdentifier] != placement {
+                    followedPlacements[markIdentifier] = placement
+                    lastSentPlacements[markIdentifier] = placement
+                }
+            case .leftItsPage:
+                marksThatLeftTheirPage.append(markIdentifier)
+            case .unchanged:
+                break
+            }
+        }
+        if !followedPlacements.isEmpty {
+            companionEventBus.emit(.screenMarksFollowedTheirElements(placements: followedPlacements))
+        }
+        if !marksThatLeftTheirPage.isEmpty {
+            dropAnchors(ofMarkIdentifiers: marksThatLeftTheirPage)
+            companionEventBus.emit(.screenMarksLeftTheirPage(markIdentifiers: marksThatLeftTheirPage))
+        }
+    }
+
+    private func startPollingIfNeeded() {
+        guard pollingTask == nil, !anchoredMarkIdentifiers.isEmpty else { return }
+        pollingTask = Task { [weak self, sleepBetweenPolls] in
+            while !Task.isCancelled {
+                await sleepBetweenPolls()
+                guard !Task.isCancelled, let self else { return }
+                await self.pollOnce()
+            }
+        }
+    }
+
+    private func stopPolling() {
+        pollingTask?.cancel()
+        pollingTask = nil
+    }
+
+    private func dropAnchors(ofMarkIdentifiers markIdentifiers: [String]) {
+        for markIdentifier in markIdentifiers {
+            anchoredMarks[markIdentifier] = nil
+            lastSentPlacements[markIdentifier] = nil
+        }
+        anchoredMarkIdentifiers.removeAll { markIdentifiers.contains($0) }
+        if anchoredMarkIdentifiers.isEmpty {
+            stopPolling()
+        }
+    }
+
+    private func dropEveryAnchor() {
+        anchoredMarks = [:]
+        anchoredMarkIdentifiers = []
+        lastSentPlacements = [:]
+        stopPolling()
+    }
+}

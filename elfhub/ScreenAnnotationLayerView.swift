@@ -87,6 +87,18 @@ struct ScreenAnnotationShapeView: View {
             }
         }
         .frame(width: screenFrame.width, height: screenFrame.height, alignment: .topLeading)
+        // A mark that follows its element is cut off at its window's edge,
+        // never faded (Show S3).
+        .mask(alignment: .topLeading) {
+            if let clipFrame = placedAnnotation.clipFrame {
+                let localClipFrame = clipFrame.overlayLocalRect(inScreenFrame: screenFrame)
+                Rectangle()
+                    .frame(width: max(0, localClipFrame.width), height: max(0, localClipFrame.height))
+                    .offset(x: localClipFrame.minX, y: localClipFrame.minY)
+            } else {
+                Rectangle()
+            }
+        }
         // Between the voice's word steps the pen moves smoothly ("Pen draws");
         // with Reduce Motion it doesn't move at all.
         .animation(DS.Motion.animation(DS.Motion.fast, reduceMotion: reduceMotion), value: placedAnnotation.drawProgress)

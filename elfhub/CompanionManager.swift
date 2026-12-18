@@ -62,6 +62,16 @@ final class CompanionManager: ObservableObject {
         companionEventBus: companionEventBus,
         marksOnScreen: { [weak self] in self?.screenGuidanceOverlayModel.marksOnBoard ?? [] }
     )
+    /// Keeps an Elf's marks on their element while its page scrolls (Show S3;
+    /// needs Accessibility, reads every 0.1 s only while anchored marks are up).
+    private lazy var screenMarkAnchorTracker = ScreenMarkAnchorTracker(
+        companionEventBus: companionEventBus,
+        elementReader: AccessibilityScreenMarkElementReader(),
+        privacyEnvironment: .live(),
+        markIdentifiersOnScreen: { [weak self] in
+            self?.screenGuidanceOverlayModel.marksOnBoard.compactMap(\.markIdentifier) ?? []
+        }
+    )
 
     /// Watches for Esc while elfhub is listening, thinking, talking or showing
     /// guidance, so the user can stop all of it (see `stopEverythingOnEscape`).
@@ -1965,6 +1975,7 @@ final class CompanionManager: ObservableObject {
         wireScreenActionCoordinator()
         bindEscapeStop()
         screenMarkPageTracker.start()
+        screenMarkAnchorTracker.start()
         bindElfNamesForDictation()
         bindSpendLimitNotices()
         bindLanguageModelSwitchNoticeActions()

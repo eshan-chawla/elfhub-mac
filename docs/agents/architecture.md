@@ -1273,7 +1273,14 @@
   others (`keep_other_marks`, `[KEEP_MARKS]`); these come as `ScreenMarkEdits` on `.guidancePlaced`. While marks are up, the user's
   message carries `ScreenMarkSummary.promptNote` (each mark's id, kind and label, and how to change them; only for a model that sees),
   and the history keeps "(marks you drew: …)" (`historyNote`). `ScreenMarkPageTracker` emits `.screenMarksLeftTheirPage` when another
-  app comes forward (`ScreenMarkPageWatch`, pure; elfhub itself doesn't count). **The screen on request**: the turn holds the screenshot
+  app comes forward (`ScreenMarkPageWatch`, pure; elfhub itself doesn't count). **Marks follow scrolling** (Show S3,
+  `ScreenMarkAnchor.swift`): `ScreenMarkAnchorTracker` (started by `CompanionManager`) anchors each placed mark to the element under
+  `ScreenMarkAnchorMath.anchorPoint` through `ScreenMarkElementReading` (`AccessibilityScreenMarkElementReader` →
+  `AccessibilityElementLocator.screenMarkElementCandidate` / `screenMarkElementFacts` / `screenMarkAnchorReading`), checked by
+  `ScreenMarkAnchorPrivacy` (`ScreenMarkAnchorPrivacyEnvironment.live()`), polls every `pollIntervalSeconds` (0.1 s) while anchored marks
+  are up and sends `.screenMarksFollowedTheirElements` (offset and window clip per id, only when changed) or `.screenMarksLeftTheirPage`;
+  the overlay keeps the board's marks as placed (`marksOnBoard`) and draws them moved (`ScreenMarkAnchorMath.translated`) and masked to
+  `clipFrame`. Lifetime, cost and privacy lines: Guidance Lifetime in `architecture-decisions.md`. **The screen on request**: the turn holds the screenshot
   taken when the request ended (`ScreenLookForTurn.heldCaptures`, in memory, dropped with the turn unless shown). An Elf whose model
   sees images and calls tools, answering in the foreground (`CompanionTurnPipeline.offersLookAtScreen`; background workers never), gets
   no screenshot with the message: it calls `look_at_screen` (`LookAtScreenTool`, no arguments, `ScreenLookTool.swift`) — the first look
