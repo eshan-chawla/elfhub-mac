@@ -1190,6 +1190,16 @@ final class ElfTaskScheduler: ObservableObject {
         return try? taskElf.home.resolvedURLForElfTool(homeRelativePath, access: .read)
     }
 
+    /// Messages was switched off: no task keeps an "Include Messages" tick, so turning it
+    /// back on later doesn't quietly bring back a run's access to it.
+    func clearIncludeMessagesTicks() {
+        for tickedTask in tasks where tickedTask.includesMessages {
+            var clearedTask = tickedTask
+            clearedTask.includesMessages = false
+            store(clearedTask)
+        }
+    }
+
     // MARK: Storage
 
     /// Saves the task in its elf's folder and updates the published list.

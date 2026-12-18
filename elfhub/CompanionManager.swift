@@ -2726,6 +2726,11 @@ final class CompanionManager: ObservableObject {
         effectApprovalGate.emitCompanionEvent = { [weak self] companionEvent in
             self?.companionEventBus.emit(companionEvent)
         }
+        // Turning Messages off clears every task's and schedule's "Include Messages" tick.
+        macDataServices.onMessagesSwitchedOff = { [weak self] in
+            self?.elfTaskScheduler.clearIncludeMessagesTicks()
+            self?.elfScheduleRunner.clearIncludeMessagesTicks()
+        }
         // Calendar and Reminders changes are carried out only through their cards.
         effectApprovalGate.register(CalendarChangePerformer(dataSource: macDataServices.calendarDataSource, changeLog: macDataServices.changeLog))
         effectApprovalGate.register(ReminderChangePerformer(dataSource: macDataServices.remindersDataSource, changeLog: macDataServices.changeLog))

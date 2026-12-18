@@ -610,4 +610,87 @@ struct ContactsAndMessagesToolsTests {
         #expect(try Data(contentsOf: databaseFixture.databaseURL) == databaseBytesBefore)
         #expect(try Data(contentsOf: writeAheadLogURL) == writeAheadLogBytesBefore)
     }
+
+    /// Birthdays and street addresses never go into memory either (Contacts reads them on request).
+    @Test func datesOfBirthAndStreetAddressesStayOutOfMemory() {
+        for privateLine in ["Jane's birthday is May 4", "Jane was born on 1990-05-04", "Jane's date of birth: 04/05/1990",
+                            "Jane lives at 1 Main St, Springfield", "Send the gift to 742 Evergreen Terrace", "DOB 4 May 1990",
+                            "lives at flat 12, 221B Baker Street"] {
+            #expect(MainElfMemoryChangeValidator.holdsSomethingMemoryNeverKeeps(privateLine), "\(privateLine)")
+        }
+        for ordinaryLine in ["Jane loves birthday cake", "The meeting is on May 4", "Jane prefers Main Street cafés",
+                            "born in 1990", "birthday party on 14.12.2026"] {
+            #expect(!MainElfMemoryChangeValidator.holdsSomethingMemoryNeverKeeps(ordinaryLine), "\(ordinaryLine)")
+        }
+    }
+
+    /// Messages that is off isn't opened at launch, even to check access.
+    @Test func messagesIsNotOpenedWhileItsSwitchIsOff() throws {
+        let countingSource = AccessCountingMessagesDataSource()
+        let services = MacDataServices(
+            calendarDataSource: InMemoryCalendarDataSource(), remindersDataSource: InMemoryRemindersDataSource(),
+            messagesDataSource: countingSource, changeLog: MacDataChangeLog(fileURL: FileManager.default.temporaryDirectory.appendingPathComponent("unused-\(UUID().uuidString).json")),
+            isMessagesSwitchOn: { false }
+        )
+        services.refreshAccessStatuses()
+        #expect(countingSource.accessChecks == 0)
+    }
+
+    /// Turning Messages off clears every stored "Include Messages" tick, on tasks and schedules.
+    @Test func turningMessagesOffClearsEveryTick() async throws {
+        let elfsDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("elfs-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: elfsDirectory) }
+        let elfManager = ElfManager(elfsDirectory: elfsDirectory, deletedFolderDisposal: .removePermanently)
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: (1...4).map { _ in
+            ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("finish_task", ["summary": "done.", "files": [String]()])])
+        })
+        let scheduler = ElfTaskScheduler(elfManager: elfManager, languageModelProviderForWorker: { _ in provider })
+        let task = try scheduler.enqueue(elfIdentifier: ElfManager.mainElfIdentifier, instruction: "summarise my messages", includesMessages: true)
+        await scheduler.waitUntilIdle()
+        #expect(scheduler.task(withIdentifier: task.id)?.includesMessages == true)
+        let scheduleRunner = ElfScheduleRunner(
+            elfManager: elfManager, elfTaskScheduler: scheduler, firing: UnusedScheduleFiring(), notificationPoster: RecordingNotificationPoster(),
+            sleeper: { _ in }, workspaceNotificationCenter: NotificationCenter()
+        )
+        var draft = ElfScheduleDraft(elfIdentifier: ElfManager.mainElfIdentifier, existingScheduleCount: 0, fileTargetResolver: nil)
+        draft.kind = .task
+        draft.title = "Morning brief"
+        draft.text = "summarise my messages"
+        draft.repeatChoice = .daily
+        draft.includesMessages = true
+        try scheduleRunner.add(try draft.validated().get())
+        #expect(scheduleRunner.schedules.first?.includesMessages == true)
+
+        scheduler.clearIncludeMessagesTicks()
+        scheduleRunner.clearIncludeMessagesTicks()
+        #expect(scheduler.task(withIdentifier: task.id)?.includesMessages == false)
+        #expect(scheduleRunner.schedules.allSatisfy { !$0.includesMessages })
+        #expect(ElfScheduleStore(home: elfManager.mainElf.home).schedules().allSatisfy { !$0.includesMessages })
+    }
+
+    /// An event's notes can't fake a card line: a line break in them shows as its code point.
+    @Test func notesOnACardStayOnTheirLine() {
+        let fields = MacCalendarEventFields(
+            title: "Lunch", calendarIdentifier: "home", calendarTitle: "Home",
+            startDate: MessagesDatabaseFixture.now, endDate: MessagesDatabaseFixture.now.addingTimeInterval(3600), isAllDay: false,
+            location: nil, notes: "Bring cake\nCalendar: Work", recurrence: nil, timeZoneIdentifier: "America/Los_Angeles"
+        )
+        let cardLines = MacDataCardText.eventLines(fields)
+        #expect(cardLines.filter { $0.hasPrefix("Calendar:") } == ["Calendar: Home"])
+        #expect(cardLines.contains { $0.hasPrefix("Notes: Bring cake") && $0.contains("⟨U+000A⟩") })
+    }
+}
+
+/// Counts how often Messages' access is checked (each check opens chat.db).
+@MainActor
+private final class AccessCountingMessagesDataSource: MessagesDataSource {
+    private(set) var accessChecks = 0
+    var accessStatus: MacDataAccessStatus {
+        accessChecks += 1
+        return .granted
+    }
+
+    func messages(matching query: MacMessagesQuery) async throws -> MacMessagesReadResult {
+        MacMessagesReadResult(messages: [], unreadableCount: 0)
+    }
 }

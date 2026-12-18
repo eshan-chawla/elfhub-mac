@@ -978,7 +978,8 @@
   is pasted material); an addition's fact shares a word with that message, ignoring everyday words such as "is" and "this" (words of four or
   more characters match when one starts the other; removals are exempt); and neither the fact nor the quote holds a key, token, password or
   PIN with its value, card, health or insurance number, any other run of seven or more digits (dates and year ranges aside), email or phone
-  number (the same validator, stricter than an error report). An unreadable reply changes nothing and the chat counts as folded.
+  number, date of birth ("birthday is May 4"; a bare year or a party's date aside) or street address ("1 Main St") (the same
+  validator, stricter than an error report). An unreadable reply changes nothing and the chat counts as folded.
   `MainElfMemoryEditor` only adds lines — `- fact <!-- from “Chat title”, yyyy-MM-dd -->`, about you at the end of its section, talked about
   first — and removes only a line the keeper wrote that nobody has changed since: it records each line it writes by SHA-256 in
   `MainElfMemoryState.keeperWrittenLines` (title, date, quote), and lines the user or the Elf wrote are never its to remove. It keeps at
@@ -1445,19 +1446,28 @@
   `look_up_contact` (name, at least two letters, no wildcard; fields among phone, email, birthday, address) fetches through
   `CNContact.predicateForContacts(matchingName:)` only the name keys and the asked-for keys, at most 5 people and 3 values per field,
   the rest counted; access is asked when the switch goes on (`NSContactsUsageDescription`; hardened runtime needs
-  `com.apple.security.personal-information.addressbook`). `find_messages` (text: every word; with: a phone number in any format, an
-  email or a group's name; from/to; limit ≤ 50, default 20; needs text or with) reads `~/Library/Messages/chat.db` in place through
+  `com.apple.security.personal-information.addressbook`). `find_messages` (text: every word, at least two letters; with: a phone number in
+  any format (at least four digits), an email or a group's name (at least two letters); from/to, the last 12 months when from is
+  missing; limit ≤ 50, default 20; needs text or with) reads `~/Library/Messages/chat.db` in place through
   the system's SQLite (`import SQLite3`, autolinked by the SDK's module map: no package, no project change), opened `mode=ro` with
   `PRAGMA query_only`, never copied (the database and its -wal are never written; SQLite may create or update -shm, and can't
   checkpoint): messages joined to their chat and sender handle, reactions and non-text items left out, newest
   first, text from `text` or, when that is empty, from `attributedBody` (`MessagesAttributedBodyDecoder`: the typedstream's one
-  string read by its layout, bounds-checked, never unarchived; others counted as "couldn't be read"). Messages that look like
+  string read by its layout, bounds-checked, never unarchived; others counted as "couldn't be read"). The query runs off the main
+  thread (`MessagesDatabaseDataSource` is nonisolated) and stops after 5 s (`sqlite3_progress_handler`; the result says it stopped);
+  SQL narrows only by dates and conversation, and the words are matched in Swift, case and accents aside, on `text` and
+  `attributedBody` alike. Messages that look like
   one-time codes are dropped whole and counted (`MessagesOneTimeCodeFilter`: a 4–8 digit, "123 456", "G-123456" or mixed 6–8
-  capital-and-digit token plus a code, sign-in or verify word in several languages, or a short-code sender); each message ≤ 600
+  letter-and-digit token plus a code, sign-in or verify word or stem (`cod`, `kod`, `код`, `парол`…) in several languages, or a
+  sender that is neither a phone number nor an email); senders and 1:1 chats show as the contact's name when Contacts is on for that
+  Elf, else masked ("phone ending 42", "j…@example.com", `MessagesHandleText`); each message ≤ 600
   characters, a result ≤ 12,000, personal numbers always hidden. Access is whether the file opens (`MessagesDatabaseDataSource
   .accessStatus(ofDatabaseAt:)`: not permitted = Full Disk Access missing, with "Open System Settings" to Privacy_AllFiles; missing
   = `.unavailable`, "There are no Messages on this Mac to read"). Both tools are in `ElfToolsThatOnlyRead`, fence their results and
-  mark the turn `macData`; emails and phone numbers stay out of memory (`holdsSomethingMemoryNeverKeeps`). Background runs:
+  mark the turn `macData`; emails, phone numbers, dates of birth and street addresses stay out of memory
+  (`holdsSomethingMemoryNeverKeeps`). chat.db isn't opened (not even to check access) while the Messages switch is off, and turning
+  it off clears every task's and schedule's "Include Messages" tick (`clearIncludeMessagesTicks`). Contacts lookups run off the main
+  thread. An event's or reminder's notes on a card keep line breaks visible as code points. Background runs:
   `ElfTaskScheduler.outsideToolsForRun` drops `find_messages` unless `ElfTask.includesMessages`, which only the user sets — the
   Scheduled card's Add and Edit sheets (`ElfSchedule.includesMessages`, task and watch kinds; passed to each run by
   `LiveElfScheduleFiring`) or the "Include Messages" checkbox beside the Work tab's Continue (`IncludeMessagesCheckbox`, shown while

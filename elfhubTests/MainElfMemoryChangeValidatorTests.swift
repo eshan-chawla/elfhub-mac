@@ -327,7 +327,7 @@ struct MainElfMemoryChangeValidatorTests {
         "moved to Lisbon on 2026-12-14", "trip 2026-12-14 3 people", "flight AC 1234 on 2026-12-14",
         "birthday party on 14.12.2026", "flies out 12/14/2026", "worked at Acme 2019-2024", "worked at Acme 2019 - 2024",
         "standup at 10:30 every day", "runs 5 km three times a week", "has 3 kids aged 4, 7 and 11", "sizes 10 11 12",
-        "pays 1,250.50 a month for rent", "is on macOS 15.3.1", "zip 90210", "postal code M5V 3L9", "lives at flat 12, 221B Baker Street",
+        "pays 1,250.50 a month for rent", "is on macOS 15.3.1", "zip 90210", "postal code M5V 3L9",
         "uses a password manager", "forgot the password again last week", "wants to pin the tab bar", "pinned 3 tabs",
         "uses state-of-the-art-2026 tooling",
         "worked at Acme 2019\u{2013}2024", "at university 1990\u{2013}1995", "worked at Acme 2019/2020", "the 2018/2019 season",

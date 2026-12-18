@@ -30,14 +30,20 @@ final class MacDataServices: ObservableObject {
     /// The change log as last read: read once per change, never on every view update.
     @Published private(set) var changeRecords: [MacDataChangeRecord] = []
     private var changeLogRevisionCancellable: AnyCancellable?
+    /// Whether the Messages switch is on: while it's off, chat.db isn't opened, not even to check access.
+    private let isMessagesSwitchOn: () -> Bool
+    /// Called when the user turns Messages off (CompanionManager clears every "Include Messages" tick).
+    var onMessagesSwitchedOff: (() -> Void)?
 
     init(
         calendarDataSource: CalendarDataSource,
         remindersDataSource: RemindersDataSource,
         contactsDataSource: ContactsDataSource? = nil,
         messagesDataSource: MessagesDataSource? = nil,
-        changeLog: MacDataChangeLog
+        changeLog: MacDataChangeLog,
+        isMessagesSwitchOn: @escaping () -> Bool = { UserDefaults.standard.bool(forKey: MacDataToolSwitches.messagesKey) }
     ) {
+        self.isMessagesSwitchOn = isMessagesSwitchOn
         self.calendarDataSource = calendarDataSource
         self.remindersDataSource = remindersDataSource
         let contactsDataSource = contactsDataSource ?? InMemoryContactsDataSource()
@@ -48,7 +54,7 @@ final class MacDataServices: ObservableObject {
         calendarAccessStatus = calendarDataSource.accessStatus
         remindersAccessStatus = remindersDataSource.accessStatus
         contactsAccessStatus = contactsDataSource.accessStatus
-        messagesAccessStatus = messagesDataSource.accessStatus
+        messagesAccessStatus = isMessagesSwitchOn() ? messagesDataSource.accessStatus : .notDetermined
         // Settings lists the changes, so it hears of each one.
         changeRecords = changeLog.records()
         changeLogRevisionCancellable = changeLog.$revision.dropFirst().sink { [weak self] _ in
@@ -90,7 +96,14 @@ final class MacDataServices: ObservableObject {
         calendarAccessStatus = calendarDataSource.accessStatus
         remindersAccessStatus = remindersDataSource.accessStatus
         contactsAccessStatus = contactsDataSource.accessStatus
-        messagesAccessStatus = messagesDataSource.accessStatus
+        // Checking opens chat.db: only while the user has Messages on.
+        messagesAccessStatus = isMessagesSwitchOn() ? messagesDataSource.accessStatus : .notDetermined
+    }
+
+    /// The user turned Messages off: no task or schedule keeps its "Include Messages" tick.
+    func messagesSwitchedOff() {
+        refreshAccessStatuses()
+        onMessagesSwitchedOff?()
     }
 
     /// Called when the user turns a group's switch on: asks macOS once, if it never asked.
@@ -130,7 +143,7 @@ struct MacDataSettingsSection: View {
     /// How many recent changes the section lists.
     private static let listedChangeCount = 5
 
-    static let contactsInfo = "When this is on, Elfs whose own Contacts switch is on (every Elf you make; imported Elfs start with it off) can look up a person by name and read only what you asked about: a phone number, email, birthday or address, for at most five people. They can't list your contacts or change them. What they read goes to your language model like the rest of the conversation, and is never kept in memory."
+    static let contactsInfo = "When this is on, Elfs whose own Contacts switch is on (every Elf you make; imported Elfs start with it off) can look up a person by name and read only what you asked about: a phone number, email, birthday or address, for at most five people. They can't list your contacts or change them. What they read goes to your language model like the rest of the conversation. Memory never keeps phone numbers, emails, birthdays or street addresses."
     static let messagesInfo = "Reading Messages needs Full Disk Access, which lets elfhub read far more than Messages: almost every file on this Mac. Turn it on only if you're comfortable with that. When this is on, Elfs whose own Messages switch is on (every Elf you make; imported Elfs start with it off) can search and read your messages in chats; a background task or schedule reads them only when you tick Include Messages for it. They never send a message. The text of the messages they read goes to your language model. Messages that look like one-time codes are left out, and card and ID numbers are hidden."
 
     var body: some View {
@@ -206,6 +219,7 @@ private struct MacDataGroupSwitchRow: View {
                         isGroupOn = isOn
                         guard isOn else {
                             macDataServices.forgetChanges(of: group)
+                            if group == .messages { macDataServices.messagesSwitchedOff() }
                             return
                         }
                         // Full access is asked for only now, when the user turns it on.

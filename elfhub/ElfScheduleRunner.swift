@@ -388,6 +388,17 @@ final class ElfScheduleRunner: ObservableObject {
         reload()
     }
 
+    /// Messages was switched off: no schedule keeps an "Include Messages" tick (the tick
+    /// isn't a change to what the schedule does, so its revision and timing stay).
+    func clearIncludeMessagesTicks() {
+        for tickedSchedule in schedules where tickedSchedule.includesMessages {
+            var clearedSchedule = tickedSchedule
+            clearedSchedule.includesMessages = false
+            try? save(clearedSchedule)
+        }
+        reload()
+    }
+
     /// Resuming plans from now: what came due while paused is neither run nor recorded.
     func setPaused(_ isPaused: Bool, scheduleIdentifier: UUID) throws {
         guard var changedSchedule = schedule(withIdentifier: scheduleIdentifier) else {

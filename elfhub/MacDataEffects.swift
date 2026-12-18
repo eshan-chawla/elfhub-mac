@@ -49,7 +49,8 @@ nonisolated enum MacDataCardText {
             lines.append("Ends: \(timeText(fields.endDate, timeZoneIdentifier: fields.timeZoneIdentifier, includesTime: true))")
         }
         if let location = fields.location, !location.isEmpty { lines.append("Location: \(oneLine(location))") }
-        if let notes = fields.notes, !notes.isEmpty { lines.append("Notes: \(notes)") }
+        // Notes keep their text, but a line break in them shows as its code point, so it can't fake a card line.
+        if let notes = fields.notes, !notes.isEmpty { lines.append("Notes: \(oneLine(notes))") }
         if let recurrence = fields.recurrence { lines.append("Repeats: \(recurrence.description)") }
         return lines
     }
@@ -62,7 +63,7 @@ nonisolated enum MacDataCardText {
         if let dueDate = fields.dueDate {
             lines.append("Due: \(timeText(dueDate, timeZoneIdentifier: fields.timeZoneIdentifier, includesTime: fields.dueDateIncludesTime))")
         }
-        if let notes = fields.notes, !notes.isEmpty { lines.append("Notes: \(notes)") }
+        if let notes = fields.notes, !notes.isEmpty { lines.append("Notes: \(oneLine(notes))") }
         if let recurrence = fields.recurrence { lines.append("Repeats: \(recurrence.description)") }
         lines.append("Done: \(fields.isCompleted ? "yes" : "no")")
         return lines
