@@ -19,7 +19,7 @@ struct GuidanceToolAndSpeechTests {
 
     // MARK: - Tool call decoding
 
-    @Test func decodesPointAnnotationAndActionToolCalls() {
+    @Test func decodesPointAndAnnotationToolCallsAndDropsAStepCall() {
         let result = ToolCallGuidanceDecoder.decode(responseText: " here it is ", toolCalls: [
             toolCall("annotate", #"{"shape":"highlight","x":1,"y":2,"x2":30,"y2":40,"label":"total"}"#),
             toolCall("point_at", #"{"x":100,"y":200,"label":"save button","screen":2}"#),
@@ -33,7 +33,9 @@ struct GuidanceToolAndSpeechTests {
             label: "total",
             screenNumber: nil
         )])
-        #expect(result.actions == [.click(screenshotPixel: CGPoint(x: 100, y: 200), label: "save", screenNumber: nil)])
+        // Elfs never act: a step call they weren't given decodes to nothing.
+        #expect(result.actions.isEmpty)
+        #expect(result.commands.count == 2)
     }
 
     @Test func skipsMalformedToolCallsAndUnknownTools() {
@@ -54,14 +56,15 @@ struct GuidanceToolAndSpeechTests {
         #expect(result.annotations.first?.shape == .circle(center: CGPoint(x: 10, y: 20), radius: 5))
     }
 
-    @Test func onlyOnePointerAndCappedActions() {
+    @Test func onlyOnePointerAndNoSteps() {
         let manyActions = (0..<8).map { toolCall("perform_screen_action", #"{"action":"key","keys":"tab"}"#, identifier: "a\($0)") }
         let result = ToolCallGuidanceDecoder.decode(responseText: "", toolCalls: [
             toolCall("point_at", #"{"x":1,"y":1,"label":"first"}"#),
             toolCall("point_at", #"{"x":2,"y":2,"label":"second"}"#),
         ] + manyActions)
         #expect(result.pointCommand?.label == "first")
-        #expect(result.actions.count == ScreenActionParser.maximumActionsPerResponse)
+        #expect(result.actions.isEmpty)
+        #expect(result.commands.count == 1)
     }
 
     @Test func elfsAreOnlyOfferedPointingAndAnnotating() {

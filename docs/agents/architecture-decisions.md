@@ -235,7 +235,8 @@ switch, with its fix button, while that switch still holds.
 
 **Screen Action Consent**: screen actions only execute through `ScreenActionCoordinator`'s per-turn consent gate — context alone is never
 consent; the user's own words must ask elfhub to *do* something (the screen agent's steps are judged against them, never the sub-task an Elf
-wrote; an Elf's own CLICK/KEY tags are dropped, and `handleParsedActions` is no longer reached from a turn). Parsing lives in pure,
+wrote; an Elf's own CLICK/KEY tags and step calls are dropped, and the one-shot batch path that fired them was removed: every step
+goes through a run, `performActionInComputerUseRun`). Parsing lives in pure,
 unit-testable `ScreenActionParsing`; how much consent each action needs is decided only by `ConsentPolicy` from the real target.
 `click_element` (click element N of the latest read_page list) resolves to an ordinary click at the element's centre, performed through
 the same step path as the model's own clicks, so consent, snapping, the audit record and the trace are unchanged — it adds no way to act.

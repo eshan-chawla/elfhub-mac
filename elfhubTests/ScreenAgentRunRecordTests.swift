@@ -322,7 +322,7 @@ struct ScreenAgentRunRecordTests {
             "click “Appearance” (button) in System Settings",
             "click “Dark” (radio button) in System Settings (example.com)",
         ])
-        // The Elf's report, the reply's step list and recipes keep the short ones.
+        // The Elf's report and the reply's step list keep the short ones.
         #expect(screenWork.performedStepDescriptions == ["click “Appearance”", "click “Dark”"])
         #expect(stepsSentLive == screenWork.performedStepDescriptions)
         #expect(recordedSubtask.stepsTaken == 2)

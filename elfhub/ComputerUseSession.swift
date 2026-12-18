@@ -50,7 +50,7 @@ struct ComputerUseStepResult {
 
 /// One action done on the screen, told as it's performed.
 struct PerformedComputerUseStep: Equatable {
-    /// "click “Export”": for the Elf's report, the history and recipes.
+    /// "click “Export”": for the Elf's report and the history.
     var historyDescription: String
     /// "click “Export” (button) in Numbers (example.com) ×2": for the
     /// screen agent's audit record.

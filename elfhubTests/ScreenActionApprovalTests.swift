@@ -39,11 +39,22 @@ struct ScreenActionApprovalTests {
                 "a background task starts while the user may not be watching")
     }
 
-    @Test func oneShotBatchesFireWithoutAskingOnlyWhenTheModeAllows() {
-        #expect(!ScreenActionExecutionMode.confirmEachAction.firesBatchWithoutAsking(includesActionNeedingExplicitConfirmation: false))
-        #expect(ScreenActionExecutionMode.autoFire.firesBatchWithoutAsking(includesActionNeedingExplicitConfirmation: false))
-        #expect(!ScreenActionExecutionMode.autoFire.firesBatchWithoutAsking(includesActionNeedingExplicitConfirmation: true))
-        #expect(ScreenActionExecutionMode.allowEverythingWithoutAsking.firesBatchWithoutAsking(includesActionNeedingExplicitConfirmation: true))
+    /// Elfs stopped acting themselves when the screen agent came: every
+    /// step now goes through a run (`performActionInComputerUseRun`), so the
+    /// one-shot batch that fired a reply's action tags is gone for good.
+    @Test func theOneShotActionPathsAreGone() throws {
+        let repositoryRootURL = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let appSourceFolderURL = repositoryRootURL.appendingPathComponent("elfhub", isDirectory: true)
+        let swiftFileURLs = try FileManager.default.contentsOfDirectory(at: appSourceFolderURL, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "swift" }
+        #expect(!swiftFileURLs.isEmpty)
+        let removedNames = ["handleParsedActions", "firesBatchWithoutAsking", "runActionChain"]
+        for swiftFileURL in swiftFileURLs {
+            let sourceText = try String(contentsOf: swiftFileURL, encoding: .utf8)
+            for removedName in removedNames {
+                #expect(!sourceText.contains(removedName), "\(swiftFileURL.lastPathComponent) still has \(removedName)")
+            }
+        }
     }
 
     @Test func allowEverythingIsNeverSavedForTheNextLaunch() {

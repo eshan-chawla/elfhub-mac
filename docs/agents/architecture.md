@@ -591,7 +591,8 @@
 - **Turn Pipeline**: `CompanionTurnPipeline` runs capture → model (with the hand-over to the screen agent in action mode) → decode →
   normalize → placement → history for both voice and chat; `CompanionPromptBuilder` builds the prompt per coordinate convention, guidance
   encoding and whether the Elf hands screen work over (`screenAgentHandoverInstructions`). The Elf's own decoded actions are dropped — the
-  pipeline never calls `ScreenActionCoordinator.handleParsedActions`. The turn's screenshot is taken when the request ends — at
+  coordinator has no one-shot path to fire them, and `ToolCallGuidanceDecoder` decodes a `perform_screen_action` call to nothing (a
+  source check, `ScreenActionApprovalTests`, keeps the old path out). The turn's screenshot is taken when the request ends — at
   push-to-talk key-up (`CompanionManager.takesHeldScreenshot`), or at Send for typed chat — and retaken if the cursor moved to another
   display before the turn is sent (`PendingHeldScreenCapture.isStillOnTheUsersScreen`, from the display id taken at key-up). It's held
   in memory and sent only as Point · Annotate · Act describes (the screen on request). A voice turn doesn't wait for the key-up capture

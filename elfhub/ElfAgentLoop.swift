@@ -298,10 +298,8 @@ enum ElfAgentLoop {
             roundRequest.providerWebSearch = providerWebSearch
             roundRequest.usesAnthropicComputerToolset = initialRequest.usesAnthropicComputerToolset
             roundRequest.dropsThinkingThatNoLongerMatchesItsHistory = dropsThinkingThatNoLongerMatchesItsHistory
-            // A chat turn that works on the screen counts as screen work.
-            roundRequest.usageCategory = computerUseExecutor != nil && initialRequest.usageCategory == .chat
-                ? .screenWork
-                : initialRequest.usageCategory
+            // The screen agent names its own category (.screenWork).
+            roundRequest.usageCategory = initialRequest.usageCategory
             // Screen steps start as soon as each call is complete, while the
             // rest of the reply is still arriving (Claude's computer toolset
             // announces them) — not on the last round, whose steps never run.

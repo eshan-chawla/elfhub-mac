@@ -82,16 +82,6 @@ enum ScreenActionExecutionMode: String, CaseIterable {
         }
     }
 
-    /// Whether a one-shot batch of actions (a model that acts with tags)
-    /// fires without the card.
-    func firesBatchWithoutAsking(includesActionNeedingExplicitConfirmation: Bool) -> Bool {
-        switch self {
-        case .allowEverythingWithoutAsking: return true
-        case .autoFire: return !includesActionNeedingExplicitConfirmation
-        case .confirmEachAction: return false
-        }
-    }
-
     /// The mode saved for the next launch: everything but "allow
     /// everything", which is chosen again each time on purpose.
     var isSavedAcrossLaunches: Bool { self != .allowEverythingWithoutAsking }
@@ -433,7 +423,7 @@ final class ScreenActionCoordinator: ObservableObject {
     /// doesn't fire much later against a screen that has since changed.
     private var pendingConsentTimeoutTask: Task<Void, Never>?
     /// Set while a multi-step run waits on the consent card: confirming or
-    /// cancelling answers the run instead of firing a stored chain.
+    /// cancelling answers the run.
     private var pendingRunApprovalContinuation: CheckedContinuation<ScreenActionApprovalProvenance?, Never>?
     /// Where the pointer was when the current run started, so it goes back
     /// there at the end if the user hasn't moved it.
@@ -466,7 +456,6 @@ final class ScreenActionCoordinator: ObservableObject {
 
     @Published private(set) var isRunningActions = false
     private var isStopRequested = false
-    private var actionExecutionTask: Task<Void, Never>?
     private let userInterruptionMonitor = UserInterruptionMonitor()
 
     /// Esc while elfhub is acting. This tap swallows the Esc, so the app's
@@ -489,8 +478,6 @@ final class ScreenActionCoordinator: ObservableObject {
     /// How long the pointer sits on a target before the action fires, so the
     /// user always sees where it will land.
     private static let previewBeforeFiringNanoseconds: UInt64 = 350_000_000
-    /// Gap between chained actions so the target UI can settle.
-    private static let gapBetweenActionsNanoseconds: UInt64 = 150_000_000
 
     // MARK: - Turns
 
@@ -507,65 +494,6 @@ final class ScreenActionCoordinator: ObservableObject {
     }
 
     // MARK: - Arming
-
-    /// Entry point after a reply is decoded. Resolves each action against the
-    /// real UI, applies ConsentPolicy, then fires (auto-fire, nothing
-    /// consequential) or arms the consent card. Returns true if it took
-    /// ownership of these actions.
-    @discardableResult
-    func handleParsedActions(
-        _ actions: [CompanionScreenAction],
-        screenCaptures: [CompanionScreenCapture],
-        userUtterance: String,
-        turnToken: ScreenActionTurnToken
-    ) async -> Bool {
-        guard isActionModeEnabled, !actions.isEmpty else { return false }
-        guard turnToken == currentTurnToken else {
-            print("🛑 Screen actions: ignoring actions from a turn that a newer turn replaced")
-            return false
-        }
-
-        guard hasAccessibilityPermission?() == true else {
-            speak?("i'd need accessibility permission to actually do that. you can turn it on from my menu bar panel.")
-            return true
-        }
-
-        let resolvedActions = await resolve(actions, screenCaptures: screenCaptures, userUtterance: userUtterance)
-        // A newer turn may have started while the Accessibility lookups ran.
-        guard turnToken == currentTurnToken else { return false }
-
-        // Anything that's the user's own step blocks the whole batch: acting
-        // halfway (e.g. clicking into a password field, then stopping) is worse
-        // than not acting.
-        for resolvedAction in resolvedActions {
-            if case let .usersStep(reason) = resolvedAction.consentDecision {
-                previewTarget(of: resolvedAction)
-                speak?(reason)
-                recordAuditEntry(for: resolvedAction, approvalProvenance: nil, outcome: .handedToUser)
-                return true
-            }
-        }
-
-        let includesHighRisk = resolvedActions.contains { $0.requiresExplicitConfirmation }
-
-        if executionMode.firesBatchWithoutAsking(includesActionNeedingExplicitConfirmation: includesHighRisk) {
-            fireActions(
-                resolvedActions,
-                screenCaptures: screenCaptures,
-                userUtterance: userUtterance,
-                approvalProvenance: executionMode == .allowEverythingWithoutAsking ? .allowedEverythingWithoutAsking : .autoFireMode
-            )
-            return true
-        }
-
-        armPendingConsent(
-            resolvedActions: resolvedActions,
-            screenCaptures: screenCaptures,
-            userUtterance: userUtterance,
-            spokenIntroduction: nil
-        )
-        return true
-    }
 
     /// Shows the consent card for these actions and asks out loud.
     /// Internal, not private, only so tests can drive it: it skips the
@@ -671,20 +599,16 @@ final class ScreenActionCoordinator: ObservableObject {
     /// "go" (for a consequential action: "yes, send it"). The actions are
     /// re-checked against the live screen as they fire.
     func confirmPendingActions(approvalProvenance: ScreenActionApprovalProvenance = .userClickedConfirm) {
-        guard let pendingConsent else { return }
-        if let pendingRunApprovalContinuation {
-            self.pendingRunApprovalContinuation = nil
+        guard pendingConsent != nil else { return }
+        // Every card belongs to a run waiting for the answer; one without
+        // (only tests arm a card directly) has nothing left to fire.
+        guard let pendingRunApprovalContinuation else {
             clearPending()
-            pendingRunApprovalContinuation.resume(returning: approvalProvenance)
             return
         }
+        self.pendingRunApprovalContinuation = nil
         clearPending()
-        fireActions(
-            pendingConsent.resolvedActions,
-            screenCaptures: pendingConsent.screenCaptures,
-            userUtterance: pendingConsent.userUtterance,
-            approvalProvenance: approvalProvenance
-        )
+        pendingRunApprovalContinuation.resume(returning: approvalProvenance)
     }
 
     /// The user said a bare "yes" to a consequential action. Ask them to name
@@ -740,149 +664,6 @@ final class ScreenActionCoordinator: ObservableObject {
         isStopRequested = true
         if let spokenReason {
             speakUnlessScreenWorkIsQuiet(spokenReason)
-        }
-    }
-
-    /// Fires the approved actions in order. Each one is re-resolved against
-    /// the live screen first, because earlier actions (and time) change what
-    /// is under the pointer and which app has focus.
-    private func fireActions(
-        _ approvedActions: [ResolvedScreenAction],
-        screenCaptures: [CompanionScreenCapture],
-        userUtterance: String,
-        approvalProvenance: ScreenActionApprovalProvenance
-    ) {
-        guard hasAccessibilityPermission?() == true else { return }
-
-        // One chain at a time, and the newest wins. A chain that was just told
-        // to stop (beginTurn does that) may still be finishing its current
-        // step, so the new chain waits for it instead of being dropped.
-        let previousActionExecutionTask = actionExecutionTask
-        stopRunningActions(spokenReason: nil)
-
-        actionExecutionTask = Task { @MainActor in
-            await previousActionExecutionTask?.value
-            await runActionChain(
-                approvedActions,
-                screenCaptures: screenCaptures,
-                userUtterance: userUtterance,
-                approvalProvenance: approvalProvenance
-            )
-        }
-    }
-
-    /// Runs one approved chain from start to finish. Only ever runs after the
-    /// previous chain has fully ended (see fireActions).
-    private func runActionChain(
-        _ approvedActions: [ResolvedScreenAction],
-        screenCaptures: [CompanionScreenCapture],
-        userUtterance: String,
-        approvalProvenance: ScreenActionApprovalProvenance
-    ) async {
-        isStopRequested = false
-        isRunningActions = true
-        emitCompanionEvent?(.actionsStarted(summary: summarize(approvedActions)))
-
-        userInterruptionMonitor.onEscapePressed = { [weak self] in
-            self?.handleEscapeWhileActing()
-        }
-        userInterruptionMonitor.onUserTookControl = { [weak self] in
-            self?.stopRunningActions(spokenReason: "okay, you've got it.")
-        }
-        userInterruptionMonitor.start(mode: .stopActionsOnEscapeOrUserInput)
-
-        // The pointer goes back here afterwards if the user hasn't touched it,
-        // so elfhub borrowing the mouse doesn't leave it somewhere unexpected.
-        let pointerLocationBeforeChain = ScreenActionSynthesizer.currentPointerLocation()
-
-        var actionsNeedingFreshApproval: [ResolvedScreenAction] = []
-
-        for (actionIndex, approvedAction) in approvedActions.enumerated() {
-            if isStopRequested {
-                recordAuditEntry(for: approvedAction, approvalProvenance: approvalProvenance, outcome: .stoppedByUser)
-                break
-            }
-
-            let currentAction = await resolveSingleAction(
-                approvedAction.action,
-                screenCaptures: screenCaptures,
-                userUtterance: userUtterance
-            )
-            if isStopRequested {
-                recordAuditEntry(for: currentAction, approvalProvenance: approvalProvenance, outcome: .stoppedByUser)
-                break
-            }
-
-            // The first target is the one the user saw and approved. If
-            // something else is under the pointer now, don't fire.
-            if actionIndex == 0 && !currentAction.targetsSameElement(as: approvedAction) {
-                speakUnlessScreenWorkIsQuiet("the screen changed since i checked, so i stopped before doing anything. ask me again if you still want it.")
-                recordAuditEntry(for: currentAction, approvalProvenance: approvalProvenance, outcome: .screenChanged)
-                break
-            }
-
-            if case let .usersStep(reason) = currentAction.consentDecision {
-                previewTarget(of: currentAction)
-                speak?(reason)
-                recordAuditEntry(for: currentAction, approvalProvenance: approvalProvenance, outcome: .handedToUser)
-                break
-            }
-
-            // Riskier than when it was approved: pause and ask again for
-            // this action and everything after it.
-            if executionMode != .allowEverythingWithoutAsking, ConsentPolicy.requiresFreshApproval(
-                approvedDecision: approvedAction.consentDecision,
-                currentDecision: currentAction.consentDecision
-            ) {
-                actionsNeedingFreshApproval = [currentAction] + approvedActions.dropFirst(actionIndex + 1)
-                recordAuditEntry(for: currentAction, approvalProvenance: approvalProvenance, outcome: .pausedForFreshApproval)
-                break
-            }
-
-            // Show, then do: the pointer lands on the exact target first.
-            await previewTargetBeforeFiring(of: currentAction)
-            if isStopRequested {
-                recordAuditEntry(for: currentAction, approvalProvenance: approvalProvenance, outcome: .stoppedByUser)
-                break
-            }
-
-            let delivery = await perform(currentAction)
-            if case let .refusedOwnWindow(reason, partiallyTyped) = delivery {
-                speak?(reason)
-                recordAuditEntry(
-                    for: currentAction,
-                    approvalProvenance: approvalProvenance,
-                    outcome: partiallyTyped ? .stoppedWhileFiring : .handedToUser
-                )
-                break
-            }
-            let didPerformAction = delivery == .performed
-            recordAuditEntry(
-                for: currentAction,
-                approvalProvenance: approvalProvenance,
-                outcome: didPerformAction ? .performed : .notPerformed
-            )
-            guard didPerformAction else { break }
-
-            try? await Task.sleep(nanoseconds: Self.gapBetweenActionsNanoseconds)
-        }
-
-        let wasStoppedByUser = isStopRequested
-        if let pointerLocationBeforeChain {
-            ScreenActionSynthesizer.restorePointerIfUntouched(to: pointerLocationBeforeChain)
-        }
-        userInterruptionMonitor.stop()
-        isRunningActions = false
-        isStopRequested = false
-        emitCompanionEvent?(.actionsFinished)
-
-        if !actionsNeedingFreshApproval.isEmpty && !wasStoppedByUser {
-            armPendingConsent(
-                resolvedActions: actionsNeedingFreshApproval,
-                screenCaptures: screenCaptures,
-                userUtterance: userUtterance,
-                spokenIntroduction: "before i keep going: "
-            )
         }
     }
 
@@ -1554,18 +1335,6 @@ final class ScreenActionCoordinator: ObservableObject {
     }
 
     // MARK: - Resolution
-
-    private func resolve(
-        _ actions: [CompanionScreenAction],
-        screenCaptures: [CompanionScreenCapture],
-        userUtterance: String
-    ) async -> [ResolvedScreenAction] {
-        var resolvedActions: [ResolvedScreenAction] = []
-        for action in actions {
-            resolvedActions.append(await resolveSingleAction(action, screenCaptures: screenCaptures, userUtterance: userUtterance))
-        }
-        return resolvedActions
-    }
 
     /// Resolves one action against the screen as it is right now: where it
     /// lands, which real element is there (or has keyboard focus, for

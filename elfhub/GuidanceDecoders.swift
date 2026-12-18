@@ -198,7 +198,6 @@ enum ToolCallGuidanceDecoder {
         var commands: [ScreenGuidanceCommand] = []
         var pointLabel: String?
         var annotationCount = 0
-        var actionCount = 0
 
         for toolCall in toolCalls {
             let arguments = toolCall.argumentsDictionary
@@ -223,12 +222,8 @@ enum ToolCallGuidanceDecoder {
                     screenNumber: screenNumber
                 )))
 
-            case GuidanceToolDefinitions.screenActionToolName:
-                guard actionCount < ScreenActionParser.maximumActionsPerResponse,
-                      let action = screenAction(from: arguments, screenNumber: screenNumber) else { continue }
-                actionCount += 1
-                commands.append(.act(action))
-
+            // perform_screen_action is the screen agent's tool, never an
+            // Elf's: a call to it here decodes to nothing, like any other.
             default:
                 continue
             }
@@ -263,34 +258,6 @@ enum ToolCallGuidanceDecoder {
         case "note":
             guard let noteText = stringValue(arguments["text"]) else { return nil }
             return .note(anchor: firstPoint, text: noteText)
-        default:
-            return nil
-        }
-    }
-
-    private static func screenAction(from arguments: [String: Any], screenNumber: Int?) -> CompanionScreenAction? {
-        guard let actionName = stringValue(arguments["action"]) else { return nil }
-        let targetPoint: CGPoint? = {
-            guard let x = doubleValue(arguments["x"]), let y = doubleValue(arguments["y"]) else { return nil }
-            return CGPoint(x: x, y: y)
-        }()
-        let label = stringValue(arguments["label"])
-
-        switch actionName {
-        case "click":
-            return targetPoint.map { .click(screenshotPixel: $0, label: label, screenNumber: screenNumber) }
-        case "double_click":
-            return targetPoint.map { .doubleClick(screenshotPixel: $0, label: label, screenNumber: screenNumber) }
-        case "scroll":
-            guard let targetPoint,
-                  let direction = stringValue(arguments["direction"]).flatMap(ScreenActionSynthesizer.ScrollDirection.init(rawValue:)) else {
-                return nil
-            }
-            return .scroll(screenshotPixel: targetPoint, direction: direction, screenNumber: screenNumber)
-        case "type":
-            return stringValue(arguments["text"]).map { .type(text: $0) }
-        case "key":
-            return stringValue(arguments["keys"]).map { .key(comboString: $0) }
         default:
             return nil
         }
