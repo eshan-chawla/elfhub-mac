@@ -502,6 +502,42 @@ struct ConnectorLocalCommandTests {
         #expect(await LocalConnectorFixture.waitUntilGone(startedProcess), "SIGKILL ends one that ignores SIGTERM")
     }
 
+    @Test func aCancelledAddCardRemovesItsWorkingFolderOnlyWhileEmpty() async throws {
+        let fixture = try LocalConnectorFixture()
+        defer { fixture.cleanUp() }
+        let preview = try await fixture.services.previewLocalServer(name: "Shell", draft: try fixture.draft())
+        let workingFolderURL = ConnectorLocalCommandDraft.workingFolderURL(root: fixture.workingFoldersRootURL, serverIdentifier: preview.serverIdentifier)
+        // The stand-in leaves notes in its folder: a folder with something in it stays.
+        fixture.services.discard(preview)
+        #expect(FileManager.default.fileExists(atPath: workingFolderURL.path))
+        for leftName in try FileManager.default.contentsOfDirectory(atPath: workingFolderURL.path) {
+            try FileManager.default.removeItem(at: workingFolderURL.appendingPathComponent(leftName))
+        }
+        fixture.services.discard(preview)
+        #expect(!FileManager.default.fileExists(atPath: workingFolderURL.path), "an empty one goes")
+    }
+
+    @Test func workingFoldersMoveOutOfTheDataFolder() throws {
+        let folderURL = FileManager.default.temporaryDirectory.appendingPathComponent("moving-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folderURL) }
+        let formerRootURL = folderURL.appendingPathComponent("elfhub/Connectors", isDirectory: true)
+        let newRootURL = folderURL.appendingPathComponent("elfhub Connectors", isDirectory: true)
+        let movedIdentifier = UUID()
+        let keptIdentifier = UUID()
+        try FileManager.default.createDirectory(at: formerRootURL.appendingPathComponent(movedIdentifier.uuidString), withIntermediateDirectories: true)
+        try Data("left by the command".utf8).write(to: formerRootURL.appendingPathComponent(movedIdentifier.uuidString + "/notes.txt"))
+        try FileManager.default.createDirectory(at: formerRootURL.appendingPathComponent(keptIdentifier.uuidString), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: newRootURL.appendingPathComponent(keptIdentifier.uuidString), withIntermediateDirectories: true)
+
+        ConnectorServices.moveWorkingFolders(from: formerRootURL, to: newRootURL)
+        #expect(try String(contentsOf: newRootURL.appendingPathComponent(movedIdentifier.uuidString + "/notes.txt"), encoding: .utf8) == "left by the command")
+        #expect(FileManager.default.fileExists(atPath: formerRootURL.appendingPathComponent(keptIdentifier.uuidString).path), "one already there isn't replaced")
+        try FileManager.default.removeItem(at: formerRootURL.appendingPathComponent(keptIdentifier.uuidString))
+        ConnectorServices.moveWorkingFolders(from: formerRootURL, to: newRootURL)
+        #expect(!FileManager.default.fileExists(atPath: formerRootURL.path), "the old folder goes once empty")
+        #expect(ConnectorServices.defaultLocalWorkingFoldersRootURL.path.contains("elfhub-tests-"), "the test host never uses the real folder")
+    }
+
     @Test func aStopBeforeAnythingWasSentIsNotDoneRatherThanMayHaveHappened() async throws {
         let fixture = try LocalConnectorFixture()
         defer { fixture.cleanUp() }

@@ -121,7 +121,10 @@ struct ConnectorSettingsSection: View {
                 ConnectorPreviewCard(
                     preview: pendingPreview,
                     onAdd: { addPreviewedServer(pendingPreview) },
-                    onCancel: { self.pendingPreview = nil }
+                    onCancel: {
+                        connectorServices.discard(pendingPreview)
+                        self.pendingPreview = nil
+                    }
                 )
             }
             HStack(spacing: DS.Spacing.sm) {

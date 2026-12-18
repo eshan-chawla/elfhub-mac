@@ -519,7 +519,8 @@ nonisolated struct ConnectorLocalCommandDraft: Equatable, Sendable {
         ))
     }
 
-    /// Application Support/elfhub/Connectors/<id>/: an empty folder of its own (never an Elf's folder).
+    /// Application Support/elfhub Connectors/<id>/: an empty folder of its own (never an Elf's folder, nor in elfhub's
+    /// data folder).
     static func workingFolderURL(root: URL, serverIdentifier: UUID) -> URL {
         root.appendingPathComponent(serverIdentifier.uuidString, isDirectory: true)
     }

@@ -92,6 +92,7 @@ final class CompanionAppDelegate: NSObject, NSApplicationDelegate {
         UserDefaults.standard.register(defaults: ["NSInitialToolTipDelay": 0])
         // Connector commands a crashed elfhub left running (same boot, same processes) are stopped first.
         ConnectorLocalProcessRegistry.shared.terminateLeftoversFromALastRun()
+        ConnectorServices.moveWorkingFoldersOutOfTheDataFolder()
 
         menuBarPanelManager = MenuBarPanelManager(companionManager: companionManager)
         companionManager.start()

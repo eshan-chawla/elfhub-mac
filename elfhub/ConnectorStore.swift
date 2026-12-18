@@ -409,7 +409,8 @@ final class ConnectorServices: ObservableObject {
     private var clientsByServerIdentifier: [UUID: (address: String, client: ConnectorClient)] = [:]
     /// Reads the user's login shell PATH once, when a command is added (a fixed stand-in in the unit-test host).
     private let loginShellPathReader: ConnectorLoginShellPathReading
-    /// Application Support/elfhub/Connectors/: one empty folder per local command, its working folder.
+    /// Application Support/elfhub Connectors/: one empty folder per local command, its working folder (beside elfhub's
+    /// data folder, never in it, so a command can't reach elfhub's own files from where it starts).
     let localWorkingFoldersRootURL: URL
     private let localLimits: ConnectorStdioLimits
     /// Where the commands it starts are tracked for quitting (the app's one; a test's own).
@@ -444,7 +445,29 @@ final class ConnectorServices: ObservableObject {
             return FileManager.default.temporaryDirectory
                 .appendingPathComponent("elfhub-tests-connector-folders-\(ProcessInfo.processInfo.processIdentifier)", isDirectory: true)
         }
-        return ConnectorStore.defaultFileURL.deletingLastPathComponent().appendingPathComponent("Connectors", isDirectory: true)
+        return ConnectorStore.defaultFileURL.deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("elfhub Connectors", isDirectory: true)
+    }
+
+    /// Where working folders were before they moved out of elfhub's data folder.
+    nonisolated static var formerLocalWorkingFoldersRootURL: URL {
+        ConnectorStore.defaultFileURL.deletingLastPathComponent().appendingPathComponent("Connectors", isDirectory: true)
+    }
+
+    /// Moves each working folder from the old place to the new one (one already there is left as it is), then removes
+    /// the old folder once empty.
+    nonisolated static func moveWorkingFolders(from formerRootURL: URL, to newRootURL: URL) {
+        let fileManager = FileManager.default
+        guard let folderNames = try? fileManager.contentsOfDirectory(atPath: formerRootURL.path) else { return }
+        try? fileManager.createDirectory(at: newRootURL, withIntermediateDirectories: true)
+        for folderName in folderNames where UUID(uuidString: folderName) != nil {
+            let destinationURL = newRootURL.appendingPathComponent(folderName, isDirectory: true)
+            guard !fileManager.fileExists(atPath: destinationURL.path) else { continue }
+            try? fileManager.moveItem(at: formerRootURL.appendingPathComponent(folderName, isDirectory: true), to: destinationURL)
+        }
+        if (try? fileManager.contentsOfDirectory(atPath: formerRootURL.path))?.isEmpty == true {
+            try? fileManager.removeItem(at: formerRootURL)
+        }
     }
 
     static func makeForThisProcess(alwaysAllowStoresProvider: @escaping @MainActor () -> [ElfEffectAlwaysAllowStore] = { [] }) -> ConnectorServices {
@@ -465,6 +488,12 @@ final class ConnectorServices: ObservableObject {
             alwaysAllowStoresProvider: alwaysAllowStoresProvider,
             loginShellPathReader: ConnectorUsersLoginShellPathReader()
         )
+    }
+
+    /// Once at launch (the app, never the unit-test host): working folders leave elfhub's data folder.
+    static func moveWorkingFoldersOutOfTheDataFolder() {
+        guard !CompanionManager.isRunningUnitTests else { return }
+        moveWorkingFolders(from: formerLocalWorkingFoldersRootURL, to: defaultLocalWorkingFoldersRootURL)
     }
 
     nonisolated static func exchangerForThisProcess() -> ConnectorHTTPExchanging {
@@ -520,6 +549,7 @@ final class ConnectorServices: ObservableObject {
             listing = try await listingClient.listTools()
         } catch {
             await listingRun.stop()
+            removeWorkingFolderWhileEmpty(ofServerIdentifier: draft.serverIdentifier)
             throw error
         }
         await listingRun.stop()
@@ -663,11 +693,21 @@ final class ConnectorServices: ObservableObject {
         store.remove(serverIdentifier: serverIdentifier)
         await cachedClient?.client.endSession()
         if wasALocalCommand {
-            // Its working folder goes only while empty: anything the command left there is the user's to look at.
-            let workingFolderURL = ConnectorLocalCommandDraft.workingFolderURL(root: localWorkingFoldersRootURL, serverIdentifier: serverIdentifier)
-            if (try? FileManager.default.contentsOfDirectory(atPath: workingFolderURL.path))?.isEmpty == true {
-                try? FileManager.default.removeItem(at: workingFolderURL)
-            }
+            removeWorkingFolderWhileEmpty(ofServerIdentifier: serverIdentifier)
+        }
+    }
+
+    /// The user cancelled the add card: a command's listing made its working folder, which goes if still empty.
+    func discard(_ preview: ConnectorServerPreview) {
+        guard preview.localCommandDraft != nil, store.server(withIdentifier: preview.serverIdentifier) == nil else { return }
+        removeWorkingFolderWhileEmpty(ofServerIdentifier: preview.serverIdentifier)
+    }
+
+    /// Its working folder goes only while empty: anything the command left there is the user's to look at.
+    private func removeWorkingFolderWhileEmpty(ofServerIdentifier serverIdentifier: UUID) {
+        let workingFolderURL = ConnectorLocalCommandDraft.workingFolderURL(root: localWorkingFoldersRootURL, serverIdentifier: serverIdentifier)
+        if (try? FileManager.default.contentsOfDirectory(atPath: workingFolderURL.path))?.isEmpty == true {
+            try? FileManager.default.removeItem(at: workingFolderURL)
         }
     }
 
