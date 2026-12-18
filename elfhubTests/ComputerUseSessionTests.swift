@@ -139,10 +139,21 @@ final class FakeComputerUseScreen: ComputerUseScreen {
     var waitTakesRealTime = false
     func wait(seconds: Double) async throws {
         waitedSeconds.append(seconds)
+        clockNow = clockNow.addingTimeInterval(seconds)
         if waitTakesRealTime {
             try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
         }
     }
+
+    /// The screen's clock: starts at the real time and moves only when the
+    /// screen waits, a window text check takes time, or a test moves it.
+    var clockNow = Date()
+    var now: Date { clockNow }
+    func advanceClock(bySeconds seconds: Double) {
+        clockNow = clockNow.addingTimeInterval(seconds)
+    }
+    /// How long each window text check takes (on the clock).
+    var secondsEachWindowTextCheckTakes: Double = 0
 
     /// Whether the target's part of the screen changed since the
     /// screenshot the model saw.
@@ -169,6 +180,7 @@ final class FakeComputerUseScreen: ComputerUseScreen {
         guard !windowTextsByCheck.isEmpty else { return nil }
         let windowText = windowTextsByCheck[min(windowTextCheckCount, windowTextsByCheck.count - 1)]
         windowTextCheckCount += 1
+        advanceClock(bySeconds: secondsEachWindowTextCheckTakes)
         return windowText
     }
 

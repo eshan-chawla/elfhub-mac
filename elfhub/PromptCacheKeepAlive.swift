@@ -16,6 +16,9 @@ import Foundation
 
 enum PromptCacheKeepAlivePlanner {
     static let secondsBetweenKeepAlives: Double = 270
+    /// How long the cache lives after its last use: a keep-alive sent later
+    /// would write it again, not read it.
+    static let cacheLifetimeSeconds: Double = 300
 
     /// When, counted from the wait's start, to send a keep-alive: every 270 s
     /// after the cache was last used, strictly before the wait ends (the

@@ -90,6 +90,22 @@ struct ComputerUseWaitUntilTests {
         #expect(screen.windowTextCheckCount == 6)
     }
 
+    /// Slow checks count: the wait ends at its timeout by the clock, not
+    /// after as many one-second waits as the timeout has seconds.
+    @Test func slowChecksStillEndAtTheTimeout() async throws {
+        let screen = FakeComputerUseScreen()
+        screen.windowTextsByCheck = Array(repeating: "Downloading…", count: 10)
+        screen.secondsEachWindowTextCheckTakes = 2
+        let requestBudget = ComputerUseRequestBudget(totalSteps: 15, deadline: nil)
+        let waitingBefore = requestBudget.waitingSecondsLeft
+        let session = makeSession(screen: screen, requestBudget: requestBudget)
+        let result = try onlyResult(await session.runStep([waitUntilCall(timeoutSeconds: 5)]))
+        #expect(result.resultText.hasPrefix("still not there after 5 s."))
+        // Checked at 0 s and at 3 s (each check takes 2 s); by then it's 5 s.
+        #expect(screen.windowTextCheckCount == 2)
+        #expect(waitingBefore - requestBudget.waitingSecondsLeft == 5)
+    }
+
     @Test func waitUntilCountsTowardTheRequestsWaitPool() async throws {
         let screen = FakeComputerUseScreen()
         screen.windowTextsByCheck = ["no", "no", "no", "no", "no", "yes Download complete"]

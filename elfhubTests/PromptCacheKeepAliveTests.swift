@@ -103,6 +103,32 @@ struct PromptCacheKeepAliveTests {
         #expect(provider.receivedRequests.count == 2)
     }
 
+    /// Time outside waits (steps, the model's own reply) counts from the
+    /// request that last used the cache: a keep-alive goes 270 s after it.
+    @Test func timeBeforeAWaitCountsTowardTheKeepAlive() async throws {
+        let screen = FakeComputerUseScreen()
+        let session = makeSession(screen: screen)
+        var keepAlivesSent = 0
+        session.modelRequestWasSent(keepingPromptCacheWarmWith: { keepAlivesSent += 1 })
+        screen.advanceClock(bySeconds: 200)
+        _ = await session.runStep([waitCall("w1", seconds: 100)])
+        #expect(keepAlivesSent == 1)
+        #expect(screen.waitedSeconds == [70, 30])
+    }
+
+    /// Past the cache's 5 minutes a keep-alive would write the cache, not
+    /// read it: none is sent.
+    @Test func noKeepAliveOnceTheCacheHasExpired() async throws {
+        let screen = FakeComputerUseScreen()
+        let session = makeSession(screen: screen)
+        var keepAlivesSent = 0
+        session.modelRequestWasSent(keepingPromptCacheWarmWith: { keepAlivesSent += 1 })
+        screen.advanceClock(bySeconds: 320)
+        _ = await session.runStep([waitCall("w1", seconds: 300)])
+        #expect(keepAlivesSent == 0)
+        #expect(screen.waitedSeconds == [300])
+    }
+
     @Test func noKeepAliveForShortWaits() async throws {
         let screen = FakeComputerUseScreen()
         let provider = ScriptedLanguageModelProvider(scriptedResponses: [
