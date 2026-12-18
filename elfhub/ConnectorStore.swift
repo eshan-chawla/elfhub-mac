@@ -33,6 +33,14 @@ nonisolated struct ConnectorServer: Codable, Equatable, Identifiable, Sendable {
     var toolsChangedSinceAllowed: [String] = []
     /// A command on this Mac (stdio) instead of an address; `address` then holds its display text, exactly as it runs.
     var localCommand: ConnectorLocalCommand?
+    /// Set on load (never saved): the command's launch fingerprint isn't the one kept in the Keychain at Add.
+    var isChangedOutsideElfhub = false
+
+    static let changedOutsideElfhubProblem = "Changed outside elfhub — review and add it again"
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, address, listing, addedAt, listedAt, needsSignIn, toolsChangedSinceAllowed, localCommand
+    }
 
     init(
         id: UUID, name: String, address: String, listing: ConnectorToolListing, addedAt: Date, listedAt: Date, needsSignIn: Bool,
@@ -68,6 +76,11 @@ nonisolated struct ConnectorServer: Codable, Equatable, Identifiable, Sendable {
         "connector-token-" + serverIdentifier.uuidString
     }
 
+    /// The Keychain account holding a local command's launch fingerprint, written at Add.
+    static func launchFingerprintKeychainAccount(forServerIdentifier serverIdentifier: UUID) -> String {
+        "connector-launch-" + serverIdentifier.uuidString
+    }
+
     /// The Keychain account holding one secret environment variable of a local command.
     static func environmentSecretKeychainAccount(forServerIdentifier serverIdentifier: UUID, variableName: String) -> String {
         "connector-env-" + serverIdentifier.uuidString + "-" + variableName
@@ -83,10 +96,11 @@ nonisolated struct ConnectorServer: Codable, Equatable, Identifiable, Sendable {
     /// must still read exactly as the user was shown it, from an absolute path.
     var addressProblem: String? {
         if let localCommand {
+            guard !isChangedOutsideElfhub else { return Self.changedOutsideElfhubProblem }
             guard localCommand.executablePath.hasPrefix("/"), address == localCommand.displayText else {
                 return "its command isn't the one you were shown"
             }
-            return nil
+            return localCommand.variableNameProblem
         }
         switch ConnectorAddressRule.validatedURL(from: address) {
         case .success: return nil
@@ -117,7 +131,11 @@ final class ConnectorStore: ObservableObject {
     private func loadServersFromFile() {
         switch Self.readServers(from: fileURL) {
         case let .success(readServers):
-            servers = readServers
+            servers = readServers.map { readServer in
+                var checkedServer = readServer
+                checkedServer.isChangedOutsideElfhub = !launchMatchesWhatWasAdded(readServer)
+                return checkedServer
+            }
             loadProblem = nil
         case let .failure(readProblem):
             servers = []
@@ -219,9 +237,22 @@ final class ConnectorStore: ObservableObject {
             }
             savedKeychainAccounts.append(keychainAccount)
         }
+        let launchKeychainAccount = ConnectorServer.launchFingerprintKeychainAccount(forServerIdentifier: draft.serverIdentifier)
+        guard secretStorage.setSecret(draft.command.launchFingerprint, forKeychainAccount: launchKeychainAccount) else {
+            for savedKeychainAccount in savedKeychainAccounts { secretStorage.setSecret(nil, forKeychainAccount: savedKeychainAccount) }
+            throw ElfToolFailure("its fingerprint couldn't be saved in the Keychain, so the connector wasn't added.")
+        }
         servers.append(addedServer)
         save()
         return addedServer
+    }
+
+    /// Whether a local command is still exactly what was added: its launch fingerprint matches the one the Keychain
+    /// kept at Add (checked on load and again before every start). An address server has none to check.
+    func launchMatchesWhatWasAdded(_ server: ConnectorServer) -> Bool {
+        guard let localCommand = server.localCommand else { return true }
+        let keptFingerprint = secretStorage.secret(forKeychainAccount: ConnectorServer.launchFingerprintKeychainAccount(forServerIdentifier: server.id))
+        return keptFingerprint == localCommand.launchFingerprint
     }
 
     func environmentSecret(forServerIdentifier serverIdentifier: UUID, variableName: String) -> String? {
@@ -234,6 +265,7 @@ final class ConnectorStore: ObservableObject {
             secretStorage.setSecret(nil, forKeychainAccount: ConnectorServer.environmentSecretKeychainAccount(forServerIdentifier: serverIdentifier, variableName: variable.name))
         }
         secretStorage.setSecret(nil, forKeychainAccount: ConnectorServer.tokenKeychainAccount(forServerIdentifier: serverIdentifier))
+        secretStorage.setSecret(nil, forKeychainAccount: ConnectorServer.launchFingerprintKeychainAccount(forServerIdentifier: serverIdentifier))
         servers.removeAll { $0.id == serverIdentifier }
         save()
     }
@@ -423,6 +455,10 @@ final class ConnectorServices: ObservableObject {
     /// The client for a local command in this run: started on its first request there, stopped with the run.
     func localClient(for server: ConnectorServer, in run: ConnectorLocalRun) throws -> ConnectorClient {
         guard let localCommand = server.localCommand else { throw ElfToolFailure("that connector isn't a command on this Mac.") }
+        // Before every start: the command must still be the one the user added (its fingerprint in the Keychain).
+        guard store.launchMatchesWhatWasAdded(server) else {
+            throw ElfToolFailure("this connector is turned off: \(ConnectorServer.changedOutsideElfhubProblem).")
+        }
         var secretValuesByName: [String: String] = [:]
         for variable in localCommand.environmentVariables where variable.isSecret {
             guard let secretValue = store.environmentSecret(forServerIdentifier: server.id, variableName: variable.name) else {

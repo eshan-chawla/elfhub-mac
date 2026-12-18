@@ -17,6 +17,7 @@
 //  reach it.
 //
 
+import CryptoKit
 import Foundation
 
 /// The command as it is kept in Connectors.json (secret values aside).
@@ -31,6 +32,40 @@ nonisolated struct ConnectorLocalCommand: Codable, Equatable, Sendable {
     /// The command line exactly as it runs: the executable's path and each argument in single quotes.
     var displayText: String {
         ConnectorCommandLine.displayText(executablePath: executablePath, arguments: arguments)
+    }
+
+    /// SHA-256 (hex) of everything that decides what runs: the executable's path, each argument, the PATH, and each
+    /// variable's name, kind and plain value. Kept in the Keychain at Add, so a Connectors.json edited outside elfhub
+    /// (even one that keeps its display text consistent) is caught on load and before every start.
+    var launchFingerprint: String {
+        var fingerprintedData = Data()
+        func appendField(_ text: String) {
+            fingerprintedData.append(contentsOf: text.utf8)
+            fingerprintedData.append(0)
+        }
+        appendField(executablePath)
+        appendField(String(arguments.count))
+        arguments.forEach(appendField)
+        appendField(searchPath)
+        appendField(String(environmentVariables.count))
+        for variable in environmentVariables {
+            appendField(variable.name)
+            appendField(variable.isSecret ? "secret" : "plain")
+            appendField(variable.value ?? "")
+        }
+        return SHA256.hash(data: fingerprintedData).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Why one of its variables can't be set, or nil: names are checked again on load (a hand-edited file could
+    /// name PATH or hold an "=").
+    var variableNameProblem: String? {
+        for variable in environmentVariables {
+            guard ConnectorLocalEnvironment.isVariableName(variable.name),
+                  !ConnectorLocalEnvironment.namesTheUserCantSet.contains(variable.name) else {
+                return "its variable “\(ElfEffectPayloadText.visibleOnOneLine(variable.name))” can't be set"
+            }
+        }
+        return nil
     }
 
     /// The variables as the add card and the server's row show them: a secret one's value is never shown.

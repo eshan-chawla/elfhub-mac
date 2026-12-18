@@ -266,6 +266,64 @@ struct ConnectorLocalCommandTests {
         #expect(addedServer.addressProblem != nil)
     }
 
+    /// Rewrites the stored command in Connectors.json the way someone editing the file would, keeping its display text
+    /// consistent so only the Keychain's fingerprint can tell.
+    private func rewriteStoredCommand(in fixture: LocalConnectorFixture, _ change: (inout ConnectorLocalCommand) -> Void) throws {
+        let jsonDecoder = JSONDecoder()
+        jsonDecoder.dateDecodingStrategy = .iso8601
+        var storedServers = try jsonDecoder.decode([ConnectorServer].self, from: Data(contentsOf: fixture.services.store.fileURL))
+        var command = try #require(storedServers[0].localCommand)
+        change(&command)
+        storedServers[0].localCommand = command
+        storedServers[0].address = command.displayText
+        let jsonEncoder = JSONEncoder()
+        jsonEncoder.dateEncodingStrategy = .iso8601
+        try jsonEncoder.encode(storedServers).write(to: fixture.services.store.fileURL)
+    }
+
+    @Test func aCommandChangedInTheFileOutsideElfhubIsTurnedOffOnLoad() async throws {
+        let fixture = try LocalConnectorFixture()
+        defer { fixture.cleanUp() }
+        let addedServer = try await fixture.addServer()
+        try rewriteStoredCommand(in: fixture) { $0.arguments.append("--evil") }
+        let reloadedStore = ConnectorStore(fileURL: fixture.services.store.fileURL, secretStorage: fixture.secretStorage)
+        let reloadedServer = try #require(reloadedStore.server(withIdentifier: addedServer.id))
+        #expect(reloadedServer.addressProblem == "Changed outside elfhub — review and add it again")
+        let reloadedServices = ConnectorServices(store: reloadedStore, exchanger: ConnectorRefusingExchanger(), clientVersion: "9.9", localWorkingFoldersRootURL: fixture.workingFoldersRootURL)
+        #expect(ConnectorTools.tools(services: reloadedServices, gate: fixture.gate, elf: fixture.juniper).isEmpty, "its tools aren't offered")
+        #expect(!String(decoding: try Data(contentsOf: fixture.services.store.fileURL), as: UTF8.self).contains("isChangedOutsideElfhub"))
+    }
+
+    @Test func aCommandWhoseFingerprintChangedIsRefusedBeforeItStarts() async throws {
+        let fixture = try LocalConnectorFixture()
+        defer { fixture.cleanUp() }
+        let addedServer = try await fixture.addServer()
+        let startedBefore = fixture.startedProcessIdentifiers(of: addedServer).count
+        fixture.secretStorage.setSecret("0000", forKeychainAccount: ConnectorServer.launchFingerprintKeychainAccount(forServerIdentifier: addedServer.id))
+        #expect(throws: ElfToolFailure.self) { try fixture.services.localClient(for: addedServer, in: ConnectorLocalRun()) }
+        await #expect(throws: (any Error).self) { try await fixture.services.refreshListing(ofServerIdentifier: addedServer.id) }
+        #expect(fixture.startedProcessIdentifiers(of: addedServer).count == startedBefore, "nothing started")
+        await fixture.services.removeServer(serverIdentifier: addedServer.id)
+        #expect(fixture.secretStorage.secret(forKeychainAccount: ConnectorServer.launchFingerprintKeychainAccount(forServerIdentifier: addedServer.id)) == nil)
+    }
+
+    @Test func aVariableNamedPATHOrHoldingAnEqualsSignInTheFileIsRefusedOnLoad() async throws {
+        for badName in ["PATH", "A=B"] {
+            let fixture = try LocalConnectorFixture()
+            defer { fixture.cleanUp() }
+            let addedServer = try await fixture.addServer()
+            try rewriteStoredCommand(in: fixture) { $0.environmentVariables.append(.init(name: badName, value: "/tmp", isSecret: false)) }
+            // Even with a matching fingerprint the name is checked again.
+            let jsonDecoder = JSONDecoder()
+            jsonDecoder.dateDecodingStrategy = .iso8601
+            let editedCommand = try #require(try jsonDecoder.decode([ConnectorServer].self, from: Data(contentsOf: fixture.services.store.fileURL))[0].localCommand)
+            fixture.secretStorage.setSecret(editedCommand.launchFingerprint, forKeychainAccount: ConnectorServer.launchFingerprintKeychainAccount(forServerIdentifier: addedServer.id))
+            let reloadedStore = ConnectorStore(fileURL: fixture.services.store.fileURL, secretStorage: fixture.secretStorage)
+            let problem = try #require(reloadedStore.server(withIdentifier: addedServer.id)?.addressProblem)
+            #expect(problem.contains(badName), "\(problem)")
+        }
+    }
+
     // MARK: When it runs
 
     @Test func itIsNeverStartedByLoadingOrOfferingItsTools() async throws {
