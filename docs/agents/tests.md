@@ -513,7 +513,7 @@ One entry per test file, with what it covers.
   cancelled card's empty folder removed, working folders moved, a command exiting in the probe started once; the second review
   pass: a second running elfhub's part of the record left alone and only a crashed one's cleaned up, a group whose leader is gone
   killed only when every member started inside the recorded window (`ConnectorLeftoverGroup` with injected process lists), a
-  group's members listed with their start times, a command saved before fingerprints asking once for "Review and save again", the
+  group's members listed with their start times, a command with the older fingerprint asking once for "Review and save again" and one with none called changed, the
   interpreter shown covered by the fingerprint, AWS keys and password/pwd/secret values of any length cleaned from stderr).
 - `ConnectorChildProcessInputTests` (closing a command's input while a write is blocked leaves the descriptor to that write).
 - `ConnectorSignInTests` (a stand-in MCP server and authorization server on the connectors' exchanger and a stand-in browser that

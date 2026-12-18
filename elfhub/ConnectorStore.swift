@@ -38,8 +38,8 @@ nonisolated struct ConnectorServer: Codable, Equatable, Identifiable, Sendable {
     var localCommand: ConnectorLocalCommand?
     /// Set on load (never saved): the command's launch fingerprint isn't the one kept in the Keychain at Add.
     var isChangedOutsideElfhub = false
-    /// Set on load (never saved): a command saved before elfhub kept its launch fingerprint (or kept it without the
-    /// interpreter) — not known to be changed, so it's off only until the user reviews it and saves it again, once.
+    /// Set on load (never saved): a command whose launch fingerprint was kept without the interpreter and still matches —
+    /// not known to be changed, so it's off only until the user reviews it and saves it again, once.
     var needsLaunchReview = false
 
     static let changedOutsideElfhubProblem = "Changed outside elfhub — review and add it again"
@@ -330,12 +330,13 @@ final class ConnectorStore: ObservableObject {
         return commandAsItIsNow.interpreterText == localCommand.interpreterText && keptFingerprint == commandAsItIsNow.launchFingerprint
     }
 
-    /// A local command saved before elfhub kept launch fingerprints (none in the Keychain), or kept with the older one
-    /// that didn't cover the interpreter and still matches: not known to be changed, so it asks for one review.
+    /// A local command kept with the older fingerprint that didn't cover the interpreter and still matches: not known
+    /// to be changed, so it asks for one review. A missing fingerprint isn't that: every command was added with one, so
+    /// none at all (deleted from the Keychain, or a file brought from elsewhere) is "changed outside elfhub".
     private func launchWasSavedBeforeFingerprintsCoveredIt(_ server: ConnectorServer) -> Bool {
         guard let localCommand = server.localCommand else { return false }
         guard let keptFingerprint = secretStorage.secret(forKeychainAccount: ConnectorServer.launchFingerprintKeychainAccount(forServerIdentifier: server.id)) else {
-            return true
+            return false
         }
         return keptFingerprint == localCommand.launchFingerprintWithoutInterpreter
     }

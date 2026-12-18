@@ -1560,10 +1560,11 @@
   PATH, each variable's name and plain value or "secret", and the script's interpreter shown) goes into the Keychain
   (`connector-launch-<id>`); the store checks it on load and `localClient` before each start, the interpreter read again from the
   script (`withInterpreterReadNow`; it must equal the one shown), and a mismatch turns the connector off ("Changed outside elfhub —
-  review and add it again", `isChangedOutsideElfhub`). A command with no fingerprint (saved before fingerprints), or with the older
-  one that didn't cover the interpreter and still matches (`launchFingerprintWithoutInterpreter`), is off with "saved before elfhub
-  checked commands — review it and save it again" (`needsLaunchReview`): its row's "Review and save again" opens it, shown as it would
-  run now, and "Save again" keeps its fingerprint (`saveReviewedLaunch`); variable names are checked again on load
+  review and add it again", `isChangedOutsideElfhub`). A command kept with the older fingerprint that didn't cover the interpreter
+  and still matches (`launchFingerprintWithoutInterpreter`; one with no fingerprint at all is "Changed outside elfhub"), is off
+  with "saved before elfhub checked commands — review it and save it again" (`needsLaunchReview`): its row's "Review and save
+  again" opens it, shown as it would run now, and "Save again" keeps its fingerprint (`saveReviewedLaunch`); variable names are
+  checked again on load
   (`variableNameProblem`: not a valid name, or PATH). The add card names an unpinned package runner (`ConnectorRunTimeDownload`: npx, bunx, pnpm dlx, uvx, uv tool run,
   pipx run, deno run with a remote URL; "This downloads the newest version of <pkg> each time it starts …") and a script's interpreter
   (`ConnectorScriptInterpreter`, its `#!` line; through /usr/bin/env it's found in the PATH again when it runs, so the card says
