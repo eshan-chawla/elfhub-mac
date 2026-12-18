@@ -120,6 +120,11 @@ struct ElfAgentLoopResult {
 enum ElfAgentLoop {
     /// Added to the newest message of the last allowed round.
     static let answerNowInstruction = "you've used all your tool rounds for this reply. answer now with what you have."
+    /// The note in a held step's turn, which makes it new input so the
+    /// higher effort after it applies to the check round.
+    static let heldStepCheckNote = "a step was held for a check: look closely at its target before you send it again."
+    /// The note in the turn after the check, where the effort goes back.
+    static let afterHeldStepCheckNote = "the check is over; carry on with the task."
 
     /// Added instead, in a foreground turn, to the round after one tool
     /// failed in three rounds in a row (see endsRunOnRepeatedToolFailure).
@@ -292,6 +297,9 @@ enum ElfAgentLoop {
         // thinking instead of failing (the setting isn't kept between
         // requests, so every later round has to carry it).
         var dropsThinkingThatNoLongerMatchesItsHistory = initialRequest.dropsThinkingThatNoLongerMatchesItsHistory
+        // The screen agent's check round after a held step thinks at high
+        // effort; this is the effort to go back to after it (nil: none raised).
+        var effortToRestoreAfterCheckRound: LanguageModelReasoningEffort?
         let providerWebSearch = providerWebSearch(
             toolRegistry: toolRegistry,
             toolContext: toolContext,
@@ -730,6 +738,7 @@ enum ElfAgentLoop {
                 onReplyTextDelta((roundReplyTexts.isEmpty ? "" : " ") + skippedFinalStepsNote)
                 roundReplyTexts.append(skippedFinalStepsNote)
             }
+            var roundHeldAStepForCheck = false
             if let computerUseExecutor, !computerUseToolCalls.isEmpty, !isFinalRound {
                 if Task.isCancelled {
                     await streamedRound.stopStartedSteps()
@@ -755,6 +764,7 @@ enum ElfAgentLoop {
                     computerUseStepResult = await computerUseExecutor.runStep(computerUseToolCalls)
                 }
                 toolResultBlocks += computerUseStepResult.resultBlocks
+                roundHeldAStepForCheck = computerUseStepResult.heldAStepForCheck
                 try Task.checkCancellation()
                 switch computerUseStepResult.ending {
                 case let .stopNow(spokenReason):
@@ -793,7 +803,23 @@ enum ElfAgentLoop {
                 break
             }
             appendAssistantContent(roundResponse.assistantContent, to: &messages)
-            messages.append(LanguageModelMessage(role: .user, content: toolResultBlocks))
+            // Effort for a held step's check (Claude's per-message effort,
+            // left out by providers and models that don't take it): an
+            // effort message applies after a user turn with new input, which
+            // tool results alone aren't, so the turn gets a short note. Only
+            // ever appended, never edited or moved.
+            let effortBeforeThisTurn = messages.last(where: { $0.effortChange != nil })?.effortChange ?? initialRequest.reasoningEffort
+            if roundHeldAStepForCheck, effortBeforeThisTurn != .high {
+                messages.append(LanguageModelMessage(role: .user, content: toolResultBlocks + [.text(Self.heldStepCheckNote)]))
+                messages.append(.effortChange(.high))
+                effortToRestoreAfterCheckRound = effortToRestoreAfterCheckRound ?? effortBeforeThisTurn
+            } else if !roundHeldAStepForCheck, let effortToRestore = effortToRestoreAfterCheckRound {
+                messages.append(LanguageModelMessage(role: .user, content: toolResultBlocks + [.text(Self.afterHeldStepCheckNote)]))
+                messages.append(.effortChange(effortToRestore))
+                effortToRestoreAfterCheckRound = nil
+            } else {
+                messages.append(LanguageModelMessage(role: .user, content: toolResultBlocks))
+            }
         }
 
         return ElfAgentLoopResult(
