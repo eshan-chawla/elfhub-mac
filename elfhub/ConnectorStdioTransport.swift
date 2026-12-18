@@ -401,6 +401,8 @@ nonisolated enum ConnectorStandardErrorCleaner {
         #"\bgithub_pat_[A-Za-z0-9_]{6,}"#,
         #"\bxox[abposr]-[A-Za-z0-9-]+"#,
         #"\bAKIA[0-9A-Z]{16}\b"#,
+        // A temporary (STS) AWS access key.
+        #"\bASIA[0-9A-Z]{16}\b"#,
         #"\b[0-9A-Fa-f]{24,}\b"#,
     ].compactMap { try? NSRegularExpression(pattern: $0) }
     /// A key that names a password or secret (db_password, client_secret, PWD, "secret" in JSON…), then = or :, then its
@@ -408,6 +410,8 @@ nonisolated enum ConnectorStandardErrorCleaner {
     private static let passwordPairPattern = try? NSRegularExpression(
         pattern: #"(?i)([A-Za-z0-9_.-]*(?:password|passwd|pwd|secret)["']?)(\s*[=:]\s*)("[^"]*"|'[^']*'|[^\s,;&"'}]+)"#
     )
+    /// The user (and password) in an address — scheme://user:password@host —: the scheme and host stay.
+    private static let addressUserInformationPattern = try? NSRegularExpression(pattern: #"(?i)\b([a-z][a-z0-9+.-]*://)[^\s/?#@]+@"#)
     /// A run of 24 or more base64 characters holding both a letter and a digit (a key, not a word or a path).
     private static let base64RunPattern = try? NSRegularExpression(pattern: #"[A-Za-z0-9+/_-]{24,}={0,2}"#)
 
@@ -423,6 +427,11 @@ nonisolated enum ConnectorStandardErrorCleaner {
                     break
                 }
             }
+        }
+        if let addressUserInformationPattern {
+            cleanedText = addressUserInformationPattern.stringByReplacingMatches(
+                in: cleanedText, range: NSRange(cleanedText.startIndex..., in: cleanedText), withTemplate: "$1" + hiddenText + "@"
+            )
         }
         if let passwordPairPattern {
             cleanedText = passwordPairPattern.stringByReplacingMatches(

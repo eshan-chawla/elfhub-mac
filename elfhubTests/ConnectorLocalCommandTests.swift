@@ -1020,6 +1020,18 @@ struct ConnectorLocalCommandTests {
         #expect(cleaned.contains("then gave up"))
     }
 
+    @Test func aTemporaryAWSKeyAndTheUserAndPasswordInAnAddressAreHidden() {
+        let cleaned = ConnectorStandardErrorCleaner.cleanedExcerpt(
+            of: "session key ASIAQWERTYUIOPAS1234 refused; connecting to postgres://bob:hunter3@db.example.com:5432/app and https://alice:pa55word@api.example.com/v1 failed",
+            secretValues: []
+        )
+        for leakedText in ["ASIAQWERTYUIOPAS1234", "bob", "hunter3", "alice", "pa55word"] {
+            #expect(!cleaned.contains(leakedText), "\(leakedText) leaked: \(cleaned)")
+        }
+        #expect(cleaned.contains("postgres://[hidden]@db.example.com:5432/app"), "the address still reads: \(cleaned)")
+        #expect(cleaned.contains("https://[hidden]@api.example.com/v1"), "\(cleaned)")
+    }
+
     @Test func aTailThatStartsPartwayThroughASecretHidesItsEnd() {
         let cleaned = ConnectorStandardErrorCleaner.cleanedExcerpt(of: "in-keychain-value-77 then it failed", secretValues: ["kept-in-keychain-value-77"])
         #expect(!cleaned.contains("value-77"), "\(cleaned)")
