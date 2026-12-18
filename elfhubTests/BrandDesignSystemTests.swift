@@ -273,6 +273,16 @@ struct BrandDesignSystemTests {
         #expect(abs(threeRowsSize.height - (oneRowSize.height * 3 + 12)) < 1.5)
     }
 
+    /// The system's blue focus ring is kept on every button, so keyboard focus can never go missing; the app adds
+    /// its own white ring only where a blue one would be hard to see, on blue or night.
+    @Test func onlyTheButtonsOnBlueOrNightDrawTheirOwnFocusRing() {
+        #expect(DSButtonKind.inverted.drawsOwnFocusRing)
+        #expect(DSButtonKind.invertedOutline.drawsOwnFocusRing)
+        for kindOnThePage in [DSButtonKind.primary, .secondary, .ghost, .danger, .destructiveSecondary] {
+            #expect(!kindOnThePage.drawsOwnFocusRing, "\(kindOnThePage) keeps the system ring alone")
+        }
+    }
+
     /// The glyphs CoreText actually draws for a string, after any contextual substitution the font's features apply.
     private func drawnGlyphs(for text: String, font: CTFont) -> [CGGlyph] {
         let attributedText = NSAttributedString(string: text, attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font])

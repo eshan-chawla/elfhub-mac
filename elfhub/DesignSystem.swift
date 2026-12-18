@@ -727,8 +727,10 @@ private struct DSShadowModifier: ViewModifier {
 //
 // Flat, rounded, quiet (brand chapter 07). One blue button per view. A button
 // changes only its colour on hover; a press shrinks it to 98%, eased over the
-// brand's fast timing (not at all under Reduce Motion). A button with keyboard
-// focus draws the one focus ring around itself. Buttons never take status
+// brand's fast timing (not at all under Reduce Motion). Keyboard focus keeps
+// the system's own ring on every button, so focus can never go missing; the
+// two kinds that sit on blue or night add a white ring of their own, where
+// the system's blue would be hard to see. Buttons never take status
 // colors: approve is primary, deny is secondary, and solid red is only for
 // confirming something destructive. The first click toward something
 // destructive (a "Delete all…" that opens a confirmation) is a secondary
@@ -753,13 +755,25 @@ enum DSButtonKind {
     /// an inverted one, on a night or blue background.
     case invertedOutline
 
-    /// The colour of the focus ring around a button of this kind: white on
+    /// The colour a focus ring around a button of this kind must be: white on
     /// the kinds that sit on blue or night, where a blue ring would vanish
     /// into the ground, the brand's focus blue everywhere else.
     var focusRingColor: Color {
         switch self {
         case .inverted, .invertedOutline: return DS.Colors.focusRingOnColor
         case .primary, .secondary, .ghost, .danger, .destructiveSecondary: return DS.Colors.focusRing
+        }
+    }
+
+    /// Whether the button draws a focus ring of its own on top of the system's.
+    /// Only the kinds on blue or night do: the system ring is blue, which is
+    /// hard to see there, so they add `focusRingColor` (white). Every other
+    /// kind keeps the system ring alone, so keyboard focus is always visible
+    /// even if the app's own ring were ever to fail to draw.
+    var drawsOwnFocusRing: Bool {
+        switch self {
+        case .inverted, .invertedOutline: return true
+        case .primary, .secondary, .ghost, .danger, .destructiveSecondary: return false
         }
     }
 }
@@ -809,9 +823,9 @@ private struct DSButtonBody: View {
     let isFullWidth: Bool
 
     @Environment(\.isEnabled) private var isEnabled
-    /// Whether this button has keyboard focus. Inside a button style's body
-    /// view the environment reports the button's own focus (macOS 14 and
-    /// later), which is why the ring is drawn here.
+    /// Whether this button has keyboard focus, read inside the style's body
+    /// view (macOS 14 and later). Only used for the white ring of the kinds
+    /// on blue or night; every kind keeps the system's ring either way.
     @Environment(\.isFocused) private var isFocused
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isHovered = false
@@ -833,14 +847,14 @@ private struct DSButtonBody: View {
                 RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
                     .strokeBorder(borderColor, lineWidth: hasBorder ? 1 : 0)
             )
-            // The system's own focus ring is switched off; this is the brand's:
-            // 2 pt thick, 2 pt outside the button, its corners 2 pt rounder.
-            .focusEffectDisabled()
+            // The system's focus ring stays on every button. On blue or night it
+            // is blue on blue, so those kinds add a white ring over it: 2 pt
+            // thick, 2 pt outside the button, its corners 2 pt rounder.
             .overlay(
                 RoundedRectangle(cornerRadius: DS.CornerRadius.control + 2, style: .continuous)
                     .strokeBorder(kind.focusRingColor, lineWidth: 2)
                     .padding(-4)
-                    .opacity(isFocused ? 1 : 0)
+                    .opacity(kind.drawsOwnFocusRing && isFocused ? 1 : 0)
                     .allowsHitTesting(false)
             )
             .contentShape(RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous))

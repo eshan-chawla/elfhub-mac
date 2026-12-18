@@ -152,8 +152,8 @@ One entry per test file, with what it covers.
   starter-only one removed, an existing notes-about-you.md never overwritten, the main Elf's never moved)
 - `BrandDesignSystemTests` (palette roles in light and dark, the interface in the system font and Inter no longer bundled, bundled fonts
   load, Fraunces axes and display sizes, the literal mono's ligatures off, avatar initials and fills, older elf.json without an avatar color,
-  the usage chart's validated colours, a press scaling only when motion is allowed, the white focus ring on blue or night buttons, field
-  height and border and ring colours, the neutral badge's edge, a tooltip's 240 pt limit, keycaps and fact lists)
+  the usage chart's validated colours, a press scaling only when motion is allowed, the white focus ring only on blue or night buttons,
+  field height and border and ring colours, the neutral badge's edge, a tooltip's 240 pt limit, keycaps and fact lists)
 - `BrandSourceLintTests` (no colour, system font, off-scale text size, corner radius, shadow or animation timing written outside
   `DesignSystem.swift`, each allowed exception named with its reason, each form of them (`.cornerRadius(8)`, `.easeOut`, `Color(white:)`,
   `? .white`) caught by its pattern; the ink burned into screenshots is the overlay's `#1F74E3`)

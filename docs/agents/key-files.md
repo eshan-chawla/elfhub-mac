@@ -1268,9 +1268,10 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`DesignSystem.swift`** (~1120 lines) — The brand as code: dynamic light/dark `DS.Colors` (palette roles, status, avatar fills,
   annotate, the usage chart's `chartSeries1`–`4` and `chartSeriesOther`),
   `DS.Typography` (SF Pro for the interface via `interface(size:weight:)`) + `BrandFonts` (bundled Fraunces / JetBrains Mono,
-  registered on first use), `DS.Spacing`, `DS.CornerRadius`, `DS.ShadowLevel`, `DS.Motion`, `DSButtonStyle` kinds (with the white focus
-  ring on `inverted` and `invertedOutline`), `DSIconButtonStyle`, `DSTooltipLabel`, `DSStatusBadge`, `DSKeycap`, `DSFactList`,
-  `DSTextField` and `dsFieldChrome()`, `dsCard()`, `dsLabelStyle()`, cursor and tooltip bridges. All UI references these tokens.
+  registered on first use), `DS.Spacing`, `DS.CornerRadius`, `DS.ShadowLevel`, `DS.Motion`, `DSButtonStyle` kinds (the system focus ring on
+  all, plus a white one on `inverted` and `invertedOutline`), `DSIconButtonStyle`, `DSTooltipLabel`, `DSStatusBadge`, `DSKeycap`,
+  `DSFactList`, `DSTextField` and `dsFieldChrome()`, `dsCard()`, `dsLabelStyle()`, cursor and tooltip bridges. All UI references these
+  tokens.
 - **`ElfAvatar.swift`** (~370 lines) — `ElfAvatarAppearance` (pure: the main Elf always on Igloo Blue, six side-Elf fills, stable fill from
   the Elf's id, up to two initials), `ElfAvatarPicture` (any image → upright middle square, 512 px PNG, ≤50 MB source),
   `ElfAvatarPictureStore` (pictures read once and shared, so every avatar updates when one changes), `ElfAvatar` (the picture, else white
