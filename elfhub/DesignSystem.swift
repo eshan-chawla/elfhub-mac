@@ -279,8 +279,6 @@ enum DS {
             static let emptyState: CGFloat = 24
         }
 
-        /// Window and page titles: the serif, like the display headings.
-        static var headingLarge: Font { fraunces(size: DisplaySize.mainViewTitle) }
         /// Card titles, dialog titles.
         static var headingMedium: Font { interface(size: 18, weight: .semibold) }
         /// Section headers, large button labels.

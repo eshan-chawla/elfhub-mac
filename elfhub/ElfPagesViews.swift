@@ -26,12 +26,22 @@ struct ElfPageHeader<Trailing: View>: View {
     var avatarSize: CGFloat = 32
     @ViewBuilder let trailing: () -> Trailing
 
+    /// The Elf's name: a main view's title beside a large avatar, a section heading beside a small one.
+    @ViewBuilder
+    private var elfNameHeading: some View {
+        let elfName = elf.configuration.identity.name
+        if avatarSize >= 48 {
+            Text(elfName).dsDisplayHeading(size: DS.Typography.DisplaySize.mainViewTitle)
+        } else {
+            Text(elfName).font(DS.Typography.headingSmall)
+        }
+    }
+
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
             ElfAvatar(elf: elf, size: avatarSize)
             VStack(alignment: .leading, spacing: 2) {
-                Text(elf.configuration.identity.name)
-                    .font(avatarSize >= 48 ? DS.Typography.headingLarge : DS.Typography.headingSmall)
+                elfNameHeading
                     .foregroundColor(DS.Colors.textPrimary)
                     .lineLimit(1)
                 Text(subtitle)

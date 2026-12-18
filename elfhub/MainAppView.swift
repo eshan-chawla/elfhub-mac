@@ -749,7 +749,7 @@ struct MainAppPage<Content: View>: View {
                     VStack(alignment: .leading, spacing: 6) {
                         if let title {
                             Text(title)
-                                .font(DS.Typography.headingLarge)
+                                .dsDisplayHeading(size: DS.Typography.DisplaySize.mainViewTitle)
                                 .foregroundColor(DS.Colors.textPrimary)
                         }
                         if let subtitle {

@@ -23,7 +23,7 @@ struct GuidedTutorialPane: View {
             HStack {
                 // A page title, like every other page's (MainAppPage).
                 Text("Tutorial")
-                    .font(DS.Typography.headingLarge)
+                    .dsDisplayHeading(size: DS.Typography.DisplaySize.mainViewTitle)
                     .foregroundColor(DS.Colors.textPrimary)
                 Spacer()
                 Button("End tutorial") { guidedTutorialController.endTutorial() }
