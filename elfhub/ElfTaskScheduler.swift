@@ -790,7 +790,7 @@ final class ElfTaskScheduler: ObservableObject {
                 endedTask.influencedBy.formUnion(toolContext.influencedBy)
                 store(endedTask)
             }
-            if !turnEffectLedger.recordedFileChanges.isEmpty || turnEffectLedger.didChangeResultPage {
+            if !turnEffectLedger.recordedFileChanges.isEmpty {
                 try? ElfChangeLog(home: workingElf.home).prune(now: Date())
             }
         }

@@ -354,14 +354,6 @@ final class ElfTurnEffectLedger {
     /// reply that started them shows their result pages (`StoredChatMessage.startedTaskIdentifiers`).
     private(set) var handedOffTaskIdentifiers: [UUID] = []
 
-    /// Whether this run changed its task's result page (the run then keeps
-    /// the change log within its limits, as after a file change).
-    private(set) var didChangeResultPage = false
-
-    func recordResultPageChange() {
-        didChangeResultPage = true
-    }
-
     func recordAssignedTask(_ taskIdentifier: UUID, forKey assignmentKey: String, instruction: String? = nil) {
         if !handedOffTaskIdentifiers.contains(taskIdentifier) {
             handedOffTaskIdentifiers.append(taskIdentifier)

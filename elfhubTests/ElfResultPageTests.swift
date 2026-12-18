@@ -4,8 +4,9 @@
 //
 //  A task session's result page: sections of Markdown with reply cards,
 //  edited one section at a time (add, replace, remove, tick an item) by the
-//  worker's update_result_page, every change through the Elf's change log
-//  (undoable), kept in the task's own data beside its record, deleted with
+//  worker's update_result_page, each earlier version kept in the page's own
+//  history (never the Elf's change log) for the page's "Undo last change",
+//  kept in the task's own data beside its record, deleted with
 //  the task and never exported. Two sessions of one Elf each keep their own
 //  page. A parked question shows on the page; the page's view model follows
 //  change events. Throwaway folders only.
@@ -27,8 +28,14 @@ struct ElfResultPageTests {
         return (home, { try? FileManager.default.removeItem(at: homeDirectory) })
     }
 
+    /// A page belongs to a task that exists: its record is saved first.
+    private func saveTaskRecord(home: ElfHome, taskIdentifier: UUID) throws {
+        try ElfTaskStore(home: home).save(ElfTask(id: taskIdentifier, elfIdentifier: "main", instruction: "research hotels in Porto"))
+    }
+
     private func makeSessionContext(home: ElfHome, taskIdentifier: UUID, influencedBy: Set<ElfChangeLogEntry.Influence> = []) -> ElfToolContext {
-        ElfToolContext(
+        try? saveTaskRecord(home: home, taskIdentifier: taskIdentifier)
+        return ElfToolContext(
             elf: Elf(id: "main", home: home, configuration: home.readConfiguration()),
             changeLog: ElfChangeLog(home: home),
             origin: .task(taskIdentifier: taskIdentifier),
@@ -231,9 +238,9 @@ struct ElfResultPageTests {
         }
     }
 
-    // MARK: The tool, the change log and undo
+    // MARK: The tool, the page's own history and undo
 
-    @Test func theToolWritesTheSessionsPageThroughTheChangeLogAndUndoPutsItBack() async throws {
+    @Test func theToolWritesTheSessionsPageOutsideTheChangeLogAndUndoOnThePagePutsItBack() async throws {
         let (home, cleanUp) = try makeHome()
         defer { cleanUp() }
         let taskIdentifier = UUID()
@@ -241,25 +248,76 @@ struct ElfResultPageTests {
 
         let addOutcome = try await runPageTool(["action": "add", "section": "plan", "markdown": Self.planMarkdown], in: sessionContext)
         #expect(!addOutcome.isFailure)
+        #expect(addOutcome.fileChanges.isEmpty)
         let tickOutcome = try await runPageTool(["action": "tick", "section": "plan", "item": "find"], in: sessionContext)
         #expect(!tickOutcome.isFailure, "\(tickOutcome.resultText)")
 
         let pageAfterTick = try #require(home.readResultPage(taskIdentifier: taskIdentifier))
         #expect(pageAfterTick.section(withIdentifier: "plan")?.markdown.contains("\"status\":\"done\"") == true)
 
-        let changeLog = ElfChangeLog(home: home)
-        let newestEntry = try #require(changeLog.entries().first)
-        #expect(newestEntry.path == ElfHome.resultPagePath(taskIdentifier: taskIdentifier))
-        #expect(newestEntry.origin == .task(taskIdentifier: taskIdentifier))
-        // The page is in the task's own data, beside its record, where Elf tools can't reach.
-        #expect(newestEntry.path.hasPrefix(".elfhub/tasks/"))
-        #expect(throws: (any Error).self) { try home.resolvedURLForElfTool(newestEntry.path, access: .read) }
+        // The Elf's change log (and so the hub's Changes list) never hears of the page.
+        #expect(ElfChangeLog(home: home).entries().isEmpty)
+        let pagePath = ElfHome.resultPagePath(taskIdentifier: taskIdentifier)
+        let pageHistory = ElfResultPageHistory(home: home, pagePath: pagePath)
+        #expect(pageHistory.versionCount() == 2)
+        // The page and its history are in the task's own data, beside its record, where Elf tools can't reach.
+        #expect(pagePath.hasPrefix(".elfhub/tasks/"))
+        #expect(throws: (any Error).self) { try home.resolvedURLForElfTool(pagePath, access: .read) }
+        #expect(ElfHome.resultPageHistoryPath(forPagePath: pagePath).hasPrefix(".elfhub/tasks/"))
 
-        try changeLog.undo(entryIdentifier: newestEntry.id, force: false)
+        let pageWriter = ElfResultPageWriter(home: home)
+        #expect(try pageWriter.undoLastChange(pagePath: pagePath))
         #expect(home.readResultPage(taskIdentifier: taskIdentifier)?.section(withIdentifier: "plan")?.markdown == Self.planMarkdown)
-        let addEntry = try #require(ElfChangeLog(home: home).entries().first { $0.operation == .create })
-        try changeLog.undo(entryIdentifier: addEntry.id, force: false)
+        #expect(try pageWriter.undoLastChange(pagePath: pagePath))
         #expect(home.readResultPage(taskIdentifier: taskIdentifier) == nil)
+        // Nothing older to go back to.
+        #expect(try !pageWriter.undoLastChange(pagePath: pagePath))
+        #expect(ElfChangeLog(home: home).entries().isEmpty)
+    }
+
+    @Test func aHundredTicksLeaveTheChangeLogUntouchedAndKeepTwentyVersions() async throws {
+        let (home, cleanUp) = try makeHome()
+        defer { cleanUp() }
+        let taskIdentifier = UUID()
+        let sessionContext = makeSessionContext(home: home, taskIdentifier: taskIdentifier)
+        // A file the Elf changed earlier: its entry must stay the only one.
+        try ElfChangeLog(home: home).recordWrite(path: "files/notes.md", newText: "notes", origin: .hub, influencedBy: [])
+        _ = try await runPageTool(["action": "add", "section": "plan", "markdown": Self.planMarkdown], in: sessionContext)
+        for tickNumber in 1...100 {
+            let tickOutcome = try await runPageTool(
+                ["action": "tick", "section": "plan", "item": "find", "status": tickNumber.isMultiple(of: 2) ? "done" : "doing"],
+                in: sessionContext
+            )
+            #expect(!tickOutcome.isFailure)
+        }
+        #expect(ElfChangeLog(home: home).entries().map(\.path) == ["files/notes.md"])
+        let pageHistory = ElfResultPageHistory(home: home, pagePath: ElfHome.resultPagePath(taskIdentifier: taskIdentifier))
+        #expect(ElfResultPageHistory.maximumVersions == 20)
+        #expect(pageHistory.versionCount() == 20)
+    }
+
+    @Test func aPagesHistoryIsCappedInBytesTooOldestFirst() throws {
+        let (home, cleanUp) = try makeHome()
+        defer { cleanUp() }
+        #expect(ElfResultPageHistory.maximumBytes == 2 * 1024 * 1024)
+        let taskIdentifier = UUID()
+        try saveTaskRecord(home: home, taskIdentifier: taskIdentifier)
+        let pagePath = ElfHome.resultPagePath(taskIdentifier: taskIdentifier)
+        let pageWriter = ElfResultPageWriter(home: home)
+        // Each version about 230 KB: only the newest ones that fit in 2 MB stay.
+        let largeMarkdown = String(repeating: "a", count: 38_000)
+        try pageWriter.apply(.add(sectionIdentifier: "s0", markdown: largeMarkdown), pagePath: pagePath, influencedBy: [])
+        for sectionNumber in 1...5 {
+            try pageWriter.apply(.add(sectionIdentifier: "s\(sectionNumber)", markdown: largeMarkdown), pagePath: pagePath, influencedBy: [])
+        }
+        for versionNumber in 1...12 {
+            try pageWriter.apply(.replace(sectionIdentifier: "s0", markdown: largeMarkdown + "\(versionNumber)"), pagePath: pagePath, influencedBy: [])
+        }
+        let pageHistory = ElfResultPageHistory(home: home, pagePath: pagePath)
+        #expect(pageHistory.storedByteCount() <= ElfResultPageHistory.maximumBytes)
+        #expect(pageHistory.versionCount() < 18)
+        // The newest version kept is the page just before the last change.
+        #expect(pageHistory.versionTexts().last?.contains(largeMarkdown + "11") == true)
     }
 
     @Test func theToolKeepsTheSessionsMarksOnWhatItWrote() async throws {
@@ -269,7 +327,6 @@ struct ElfResultPageTests {
         let sessionContext = makeSessionContext(home: home, taskIdentifier: taskIdentifier, influencedBy: [.web])
         _ = try await runPageTool(["action": "add", "section": "findings", "markdown": "## Findings\nthree hotels"], in: sessionContext)
         #expect(home.readResultPage(taskIdentifier: taskIdentifier)?.section(withIdentifier: "findings")?.influencedBy == [.web])
-        #expect(ElfChangeLog(home: home).entries().first?.influencedBy == [.web])
     }
 
     @Test func onlyABackgroundSessionHasAPageAndItCantNameAnother() async throws {
@@ -342,50 +399,42 @@ struct ElfResultPageTests {
         #expect(home.readResultPage(taskIdentifier: taskIdentifier) == nil)
     }
 
-    @Test func aPageChangeReadsPlainlyInTheChangeList() {
-        let taskIdentifier = UUID()
-        let pageChange = ElfChangeLogEntry(
-            id: UUID(), date: Date(), path: ElfHome.resultPagePath(taskIdentifier: taskIdentifier), renamedToPath: nil,
-            operation: .modify, previousContentSHA256: nil, newContentSHA256: nil, origin: .task(taskIdentifier: taskIdentifier),
-            influencedBy: [], revertsEntryIdentifier: nil
-        )
-        #expect(ElfFileTools.chatNote(for: pageChange) == "updated a task's page")
-        #expect(ElfHome.taskIdentifierOfResultPage(atPath: pageChange.path) == taskIdentifier)
-        #expect(ElfHome.taskIdentifierOfResultPage(atPath: "files/x.md") == nil)
-    }
-
     // MARK: The live view
 
     @Test func thePagesViewModelFollowsChangeEventsIncludingUndo() throws {
         let (home, cleanUp) = try makeHome()
         defer { cleanUp() }
         let taskIdentifier = UUID()
+        try saveTaskRecord(home: home, taskIdentifier: taskIdentifier)
         let pageViewModel = ElfResultPageViewModel(home: home, taskIdentifier: taskIdentifier)
         #expect(pageViewModel.page.sections.isEmpty)
 
         let pageWriter = ElfResultPageWriter(home: home)
         try pageWriter.apply(
             .add(sectionIdentifier: "plan", markdown: Self.planMarkdown),
-            taskIdentifier: taskIdentifier, origin: .task(taskIdentifier: taskIdentifier), influencedBy: []
+            taskIdentifier: taskIdentifier, influencedBy: []
         )
         #expect(pageViewModel.page.sections.map(\.identifier) == ["plan"])
+        #expect(pageViewModel.canUndo)
         #expect(pageViewModel.sectionSegments.first?.segments.contains { $0.segment.isCard } == true)
 
-        let tickEntry = try pageWriter.apply(
+        try pageWriter.apply(
             .tick(sectionIdentifier: "plan", itemIdentifier: "compare", status: .doing),
-            taskIdentifier: taskIdentifier, origin: .task(taskIdentifier: taskIdentifier), influencedBy: []
+            taskIdentifier: taskIdentifier, influencedBy: []
         )
         #expect(pageViewModel.page.section(withIdentifier: "plan")?.markdown.contains("\"status\":\"doing\"") == true)
 
-        try ElfChangeLog(home: home).undo(entryIdentifier: tickEntry.id, force: false)
+        // The page's own "Undo last change".
+        pageViewModel.undoLastChange()
         #expect(pageViewModel.page.section(withIdentifier: "plan")?.markdown == Self.planMarkdown)
 
         // Another task's page changing leaves this one alone.
         let otherTaskIdentifier = UUID()
+        try saveTaskRecord(home: home, taskIdentifier: otherTaskIdentifier)
         let reloadsBefore = pageViewModel.reloadCount
         try pageWriter.apply(
             .add(sectionIdentifier: "x", markdown: "y"),
-            taskIdentifier: otherTaskIdentifier, origin: .task(taskIdentifier: otherTaskIdentifier), influencedBy: []
+            taskIdentifier: otherTaskIdentifier, influencedBy: []
         )
         #expect(pageViewModel.reloadCount == reloadsBefore)
     }

@@ -20,7 +20,11 @@ struct ElfResultPageView: View {
     private let fileLocator: ReplyCardFileLocator
 
     init(home: ElfHome, taskIdentifier: UUID) {
-        _pageViewModel = StateObject(wrappedValue: ElfResultPageViewModel(home: home, taskIdentifier: taskIdentifier))
+        self.init(home: home, pagePath: ElfHome.resultPagePath(taskIdentifier: taskIdentifier))
+    }
+
+    init(home: ElfHome, pagePath: String) {
+        _pageViewModel = StateObject(wrappedValue: ElfResultPageViewModel(home: home, pagePath: pagePath))
         // A files card opens only files in this Elf's folder, by the Elf file tools' rules.
         fileLocator = ReplyCardFileLocator(elfHome: home, attachmentsFolderURL: nil)
     }
@@ -44,6 +48,17 @@ struct ElfResultPageView: View {
                 Text("Written from what the Elf read. Check before you rely on it.")
                     .font(DS.Typography.micro)
                     .foregroundColor(DS.Colors.textTertiary)
+            }
+            if pageViewModel.canUndo {
+                // The page's own history, never the Elf's Changes list: one step back each press.
+                Button("Undo last change") { pageViewModel.undoLastChange() }
+                    .dsGhostButtonStyle(size: .small)
+                    .help("Put the page back the way it was before its last change")
+            }
+            if let undoErrorMessage = pageViewModel.undoErrorMessage {
+                Text(undoErrorMessage)
+                    .font(DS.Typography.interface(size: 11))
+                    .foregroundColor(DS.Colors.destructiveText)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -12,11 +12,14 @@
 //  replace, remove, or tick one plan step or checklist item by its id —
 //  never by sending the whole file. A tick reads the card, changes the one
 //  item and writes the card back with `ReplyCardWriter`, so every other line
-//  stays as it was. Every change goes through the Elf's change log (Undo).
+//  stays as it was. Each earlier version is kept in the page's own history
+//  (`ElfResultPageHistory`, the last 20, at most 2 MB), never in the Elf's
+//  change log, so a busy page doesn't push the Elf's file changes out of it;
+//  the page's "Undo last change" puts the previous version back.
 //  The tool takes no task or path: a session only ever writes its own page,
 //  so two sessions of one Elf never write each other's.
 //
-//  The page goes when its task goes (`ElfTaskStore.delete`), lives in
+//  The page and its history go when its task goes (`ElfTaskStore.delete`), live in
 //  .elfhub/ (out of the Elf tools' reach) and is never exported. A question
 //  the task waits on shows on the page as a question card with the Work
 //  tab's answer field (`ElfResultPageQuestion`); a worker can't write one.
@@ -390,30 +393,134 @@ nonisolated enum ElfResultPageEditor {
     }
 }
 
+// MARK: - A page's history
+
+/// The earlier versions of one page, kept in a folder beside it
+/// (`ElfHome.resultPageHistoryPath`), one file per version, oldest first. It
+/// is the page's own: outside the Elf's change log (and its 500 changes and
+/// the hub's Changes list), and deleted with the page. It keeps the last
+/// 20 versions and at most 2 MB of them; the oldest go first. A version that
+/// is empty text stands for "no page yet".
+nonisolated struct ElfResultPageHistory {
+    static let maximumVersions = 20
+    static let maximumBytes = 2 * 1024 * 1024
+
+    let home: ElfHome
+    let pagePath: String
+
+    var directoryURL: URL {
+        home.directory.appendingPathComponent(ElfHome.resultPageHistoryPath(forPagePath: pagePath), isDirectory: true)
+    }
+
+    /// The version files, oldest first (their names are a zero-padded count).
+    private func versionFileURLs() -> [URL] {
+        let fileNames = (try? FileManager.default.contentsOfDirectory(atPath: directoryURL.path)) ?? []
+        return fileNames
+            .filter { $0.hasSuffix(Self.versionFileExtension) }
+            .sorted()
+            .map { directoryURL.appendingPathComponent($0) }
+    }
+
+    private static let versionFileExtension = ".md"
+
+    func versionCount() -> Int {
+        versionFileURLs().count
+    }
+
+    /// Every kept version's text, oldest first.
+    func versionTexts() -> [String] {
+        versionFileURLs().compactMap { try? String(contentsOf: $0, encoding: .utf8) }
+    }
+
+    func storedByteCount() -> Int {
+        versionFileURLs().reduce(0) { byteCount, versionFileURL in
+            byteCount + ((try? FileManager.default.attributesOfItem(atPath: versionFileURL.path)[.size] as? Int) ?? 0)
+        }
+    }
+
+    /// Keeps the page as it was before a change, then drops the oldest
+    /// versions beyond the count and the bytes.
+    func record(previousText: String) throws {
+        try FileManager.default.createDirectory(at: directoryURL, withIntermediateDirectories: true)
+        let newestNumber = versionFileURLs().last.flatMap { Int($0.deletingPathExtension().lastPathComponent) } ?? 0
+        let versionFileName = String(format: "%010d", newestNumber + 1) + Self.versionFileExtension
+        try Data(previousText.utf8).write(to: directoryURL.appendingPathComponent(versionFileName), options: .atomic)
+        var keptVersionFileURLs = versionFileURLs()
+        while keptVersionFileURLs.count > Self.maximumVersions
+                || (keptVersionFileURLs.count > 1 && storedByteCount() > Self.maximumBytes) {
+            try? FileManager.default.removeItem(at: keptVersionFileURLs.removeFirst())
+        }
+    }
+
+    /// Takes the newest version out of the history; nil when there is none.
+    func takeNewestVersion() -> String? {
+        guard let newestVersionFileURL = versionFileURLs().last,
+              let newestText = try? String(contentsOf: newestVersionFileURL, encoding: .utf8) else { return nil }
+        try? FileManager.default.removeItem(at: newestVersionFileURL)
+        return newestText
+    }
+}
+
 // MARK: - Writing a session's page
 
-/// Applies one edit to a task's page as it is on disk now, and saves the
-/// result through the Elf's change log (so it can be undone). Read and
-/// write happen together on the caller's actor, so an edit always builds on
-/// the latest page — an Undo the user made a moment ago included.
+/// Applies one edit to a page as it is on disk now, keeping the version it
+/// replaces in the page's history. Read and write happen together on the
+/// caller's actor, so an edit always builds on the latest page — an Undo
+/// the user made a moment ago included.
 nonisolated struct ElfResultPageWriter {
     let home: ElfHome
 
-    @discardableResult
+    /// Posted after a page changed (an edit or an Undo), so a view showing
+    /// it reads it again.
+    static let didChangePageNotification = Notification.Name("ElfResultPageDidChange")
+    /// The changed page's Elf folder, as a standardized path.
+    static let changedElfDirectoryPathKey = "changedElfDirectoryPath"
+    /// The changed page's path from the home.
+    static let changedPagePathKey = "changedPagePath"
+
     func apply(
         _ edit: ElfResultPageEdit,
         taskIdentifier: UUID,
-        origin: ElfChangeLogEntry.Origin,
         influencedBy: Set<ElfChangeLogEntry.Influence>
-    ) throws -> ElfChangeLogEntry {
-        let currentPage = home.readResultPage(taskIdentifier: taskIdentifier) ?? ElfResultPage(sections: [])
-        let editedPage = try ElfResultPageEditor.applying(edit, to: currentPage, influencedBy: influencedBy)
-        return try ElfChangeLog(home: home).recordWrite(
-            path: ElfHome.resultPagePath(taskIdentifier: taskIdentifier),
-            newText: editedPage.fileText,
-            origin: origin,
-            influencedBy: influencedBy
-        )
+    ) throws {
+        try apply(edit, pagePath: ElfHome.resultPagePath(taskIdentifier: taskIdentifier), influencedBy: influencedBy)
+    }
+
+    func apply(
+        _ edit: ElfResultPageEdit,
+        pagePath: String,
+        influencedBy: Set<ElfChangeLogEntry.Influence>
+    ) throws {
+        let pageURL = home.directory.appendingPathComponent(pagePath)
+        let previousText = (try? String(contentsOf: pageURL, encoding: .utf8)) ?? ""
+        let editedPage = try ElfResultPageEditor.applying(edit, to: ElfResultPage(fileText: previousText), influencedBy: influencedBy)
+        try ElfResultPageHistory(home: home, pagePath: pagePath).record(previousText: previousText)
+        try FileManager.default.createDirectory(at: pageURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(editedPage.fileText.utf8).write(to: pageURL, options: .atomic)
+        postPageChanged(pagePath: pagePath)
+    }
+
+    /// The page's "Undo last change": puts back the version before the
+    /// newest change (no page at all when that was the first). False when
+    /// there is nothing to go back to.
+    @discardableResult
+    func undoLastChange(pagePath: String) throws -> Bool {
+        guard let previousText = ElfResultPageHistory(home: home, pagePath: pagePath).takeNewestVersion() else { return false }
+        let pageURL = home.directory.appendingPathComponent(pagePath)
+        if previousText.isEmpty {
+            try? FileManager.default.removeItem(at: pageURL)
+        } else {
+            try Data(previousText.utf8).write(to: pageURL, options: .atomic)
+        }
+        postPageChanged(pagePath: pagePath)
+        return true
+    }
+
+    private func postPageChanged(pagePath: String) {
+        NotificationCenter.default.post(name: Self.didChangePageNotification, object: nil, userInfo: [
+            Self.changedElfDirectoryPathKey: home.directory.standardizedFileURL.path,
+            Self.changedPagePathKey: pagePath,
+        ])
     }
 }
 
@@ -464,14 +571,12 @@ struct UpdateResultPageTool: ElfTool {
         }
         try Task.checkCancellation()
         do {
-            let pageChange = try ElfResultPageWriter(home: context.elf.home).apply(
+            try ElfResultPageWriter(home: context.elf.home).apply(
                 pageEdit,
                 taskIdentifier: taskIdentifier,
-                origin: context.origin,
                 influencedBy: context.influencedBy
             )
-            context.turnEffectLedger.recordResultPageChange()
-            return ElfToolOutcome(resultText: Self.resultText(for: pageEdit), fileChanges: [pageChange])
+            return ElfToolOutcome(resultText: Self.resultText(for: pageEdit))
         } catch let pageEditError as ElfResultPageEditError {
             return .failure(pageEditError.errorDescription ?? "that change can't be made.")
         } catch {
@@ -554,34 +659,42 @@ struct ElfResultPageSectionSegments: Identifiable, Equatable {
     var id: String { identifier }
 }
 
-/// A task's page for a view: read when made, and read again whenever the
-/// Elf's change log records a change to this page (the worker's edit, or
-/// the user's Undo), so it updates in place while the task works.
+/// A page for a view: read when made, and read again whenever it changes
+/// (the worker's edit, or the user's Undo on the page), so it updates in
+/// place while the task works.
 @MainActor
 final class ElfResultPageViewModel: ObservableObject {
     let home: ElfHome
-    let taskIdentifier: UUID
+    let pagePath: String
 
     @Published private(set) var page: ElfResultPage
     @Published private(set) var sectionSegments: [ElfResultPageSectionSegments]
+    /// Whether the page's history has a version to go back to.
+    @Published private(set) var canUndo: Bool
+    @Published private(set) var undoErrorMessage: String?
     /// How many times the page was read again (for tests).
     private(set) var reloadCount = 0
 
     private var changeSubscription: AnyCancellable?
 
-    init(home: ElfHome, taskIdentifier: UUID) {
+    convenience init(home: ElfHome, taskIdentifier: UUID) {
+        self.init(home: home, pagePath: ElfHome.resultPagePath(taskIdentifier: taskIdentifier))
+    }
+
+    init(home: ElfHome, pagePath: String) {
         self.home = home
-        self.taskIdentifier = taskIdentifier
-        let loadedPage = home.readResultPage(taskIdentifier: taskIdentifier) ?? ElfResultPage(sections: [])
+        self.pagePath = pagePath
+        let loadedPage = home.readResultPage(atPath: pagePath) ?? ElfResultPage(sections: [])
         page = loadedPage
         sectionSegments = Self.sectionSegments(of: loadedPage)
+        canUndo = ElfResultPageHistory(home: home, pagePath: pagePath).versionCount() > 0
         let watchedElfDirectoryPath = home.directory.standardizedFileURL.path
-        let watchedPagePath = ElfHome.resultPagePath(taskIdentifier: taskIdentifier)
-        changeSubscription = NotificationCenter.default.publisher(for: ElfChangeLog.didRecordChangeNotification)
+        let watchedPagePath = pagePath
+        changeSubscription = NotificationCenter.default.publisher(for: ElfResultPageWriter.didChangePageNotification)
             .sink { @Sendable [weak self] notification in
-                guard notification.userInfo?[ElfChangeLog.changedElfDirectoryPathKey] as? String == watchedElfDirectoryPath,
-                      (notification.userInfo?[ElfChangeLog.changedPathsKey] as? [String] ?? []).contains(watchedPagePath) else { return }
-                // Changes are recorded on the main actor (tools, Undo); one from elsewhere is read on it next.
+                guard notification.userInfo?[ElfResultPageWriter.changedElfDirectoryPathKey] as? String == watchedElfDirectoryPath,
+                      notification.userInfo?[ElfResultPageWriter.changedPagePathKey] as? String == watchedPagePath else { return }
+                // Pages change on the main actor (tools, Undo); one from elsewhere is read on it next.
                 if Thread.isMainThread {
                     MainActor.assumeIsolated { self?.reload() }
                 } else {
@@ -594,10 +707,22 @@ final class ElfResultPageViewModel: ObservableObject {
 
     func reload() {
         reloadCount += 1
-        let reloadedPage = home.readResultPage(taskIdentifier: taskIdentifier) ?? ElfResultPage(sections: [])
+        canUndo = ElfResultPageHistory(home: home, pagePath: pagePath).versionCount() > 0
+        let reloadedPage = home.readResultPage(atPath: pagePath) ?? ElfResultPage(sections: [])
         guard reloadedPage != page else { return }
         page = reloadedPage
         sectionSegments = Self.sectionSegments(of: reloadedPage)
+    }
+
+    /// The page's "Undo last change", the user's own button.
+    func undoLastChange() {
+        do {
+            try ElfResultPageWriter(home: home).undoLastChange(pagePath: pagePath)
+            undoErrorMessage = nil
+        } catch {
+            undoErrorMessage = error.localizedDescription
+        }
+        reload()
     }
 
     private static func sectionSegments(of page: ElfResultPage) -> [ElfResultPageSectionSegments] {

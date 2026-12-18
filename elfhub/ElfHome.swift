@@ -452,23 +452,14 @@ nonisolated struct ElfHome: Equatable, Sendable {
 
     // MARK: A task's result page (.elfhub/tasks/<id>.page.md)
 
-    /// Where a task's result page is, from the home ("…/tasks/<id>.page.md"),
-    /// as its changes are logged: beside the task's record in the app's own
-    /// data, out of the Elf tools' reach and never exported.
+    /// Where a task's result page is, from the home ("…/tasks/<id>.page.md"):
+    /// beside the task's record in the app's own data, out of the Elf tools'
+    /// reach and never exported.
     static func resultPagePath(taskIdentifier: UUID) -> String {
         "\(appDataFolderName)/tasks/\(taskIdentifier.uuidString)\(resultPageFileSuffix)"
     }
 
     static let resultPageFileSuffix = ".page.md"
-
-    /// The task a logged path is the result page of; nil for any other path.
-    static func taskIdentifierOfResultPage(atPath path: String) -> UUID? {
-        let pageFolderPrefix = "\(appDataFolderName)/tasks/"
-        guard path.hasPrefix(pageFolderPrefix), path.hasSuffix(resultPageFileSuffix) else { return nil }
-        let pageFileName = path.dropFirst(pageFolderPrefix.count).dropLast(resultPageFileSuffix.count)
-        guard !pageFileName.contains("/"), let taskIdentifier = UUID(uuidString: String(pageFileName)) else { return nil }
-        return taskIdentifier
-    }
 
     func resultPageURL(taskIdentifier: UUID) -> URL {
         directory.appendingPathComponent(Self.resultPagePath(taskIdentifier: taskIdentifier))
@@ -476,13 +467,32 @@ nonisolated struct ElfHome: Equatable, Sendable {
 
     /// The task's page as saved now; nil when it has none.
     func readResultPage(taskIdentifier: UUID) -> ElfResultPage? {
-        guard let pageText = try? String(contentsOf: resultPageURL(taskIdentifier: taskIdentifier), encoding: .utf8) else { return nil }
+        readResultPage(atPath: Self.resultPagePath(taskIdentifier: taskIdentifier))
+    }
+
+    /// A page by its path from the home; nil when there is none.
+    func readResultPage(atPath pagePath: String) -> ElfResultPage? {
+        guard let pageText = try? String(contentsOf: directory.appendingPathComponent(pagePath), encoding: .utf8) else { return nil }
         return ElfResultPage(fileText: pageText)
     }
 
-    /// The page goes with its task (`ElfTaskStore.delete`).
+    /// Where a page's earlier versions are kept (`ElfResultPageHistory`):
+    /// a folder beside the page, "…/<id>.page-history".
+    static func resultPageHistoryPath(forPagePath pagePath: String) -> String {
+        let pathWithoutExtension = pagePath.hasSuffix(".md") ? String(pagePath.dropLast(".md".count)) : pagePath
+        return pathWithoutExtension + "-history"
+    }
+
+    /// The page goes with its task (`ElfTaskStore.delete`), its history too.
     func deleteResultPage(taskIdentifier: UUID) {
-        try? FileManager.default.removeItem(at: resultPageURL(taskIdentifier: taskIdentifier))
+        deleteResultPage(atPath: Self.resultPagePath(taskIdentifier: taskIdentifier))
+    }
+
+    /// Removes a page and every earlier version of it, so nothing is left to
+    /// undo back into place.
+    func deleteResultPage(atPath pagePath: String) {
+        try? FileManager.default.removeItem(at: directory.appendingPathComponent(pagePath))
+        try? FileManager.default.removeItem(at: directory.appendingPathComponent(Self.resultPageHistoryPath(forPagePath: pagePath)))
     }
 
     // MARK: The user's folders (access.json)

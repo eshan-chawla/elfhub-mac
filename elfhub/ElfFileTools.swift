@@ -130,14 +130,6 @@ enum ElfFileTools {
 
     /// One line per changed file, for the chat.
     static func chatNote(for fileChange: ElfChangeLogEntry) -> String {
-        // A task's result page lives in the app's own data: named for what it is, not its path.
-        if ElfHome.taskIdentifierOfResultPage(atPath: fileChange.path) != nil {
-            switch fileChange.operation {
-            case .create, .modify, .rename: return "updated a task's page"
-            case .delete: return "deleted a task's page"
-            case .revert: return "undid a change to a task's page"
-            }
-        }
         switch fileChange.operation {
         case .create, .modify: return "saved \(fileChange.path)"
         case .delete: return "deleted \(fileChange.path)"
