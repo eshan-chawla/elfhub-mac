@@ -326,7 +326,12 @@ final class ElfTaskScheduler: ObservableObject {
         guard toldTask.kitRepairCommand == nil else { throw ElfTaskError.kitRepairCannotBeTold }
         switch toldTask.status {
         case .running: break
-        case .needsInput: throw ElfTaskError.askingSoAnswerInstead
+        case .needsInput:
+            // Waiting on its approval card (or carrying out what was allowed there): only the card answers it.
+            if toldTask.pendingEffectApproval != nil || toldTask.effectBeingCarriedOut != nil {
+                throw ElfTaskError.waitsForAnApprovalOnItsCard
+            }
+            throw ElfTaskError.askingSoAnswerInstead
         case .queued: throw ElfTaskError.notStartedSoCannotBeTold
         case .done, .failed, .cancelled: throw ElfTaskError.finishedSoContinueInstead
         }

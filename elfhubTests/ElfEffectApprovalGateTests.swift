@@ -593,6 +593,23 @@ struct ElfEffectApprovalGateTests {
         return (parkedTask, parkedRequest)
     }
 
+    /// Telling a task that waits on its card points at the card, not at an answer.
+    @Test func tellingATaskThatWaitsOnItsCardSaysToAnswerTheCard() async throws {
+        let fixture = try EffectApprovalFixture()
+        defer { fixture.cleanUp() }
+        let (scheduler, provider) = makeScheduler(fixture: fixture, scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([postCall("the weekly report")]),
+        ])
+        let (parkedTask, _) = try await parkTask(fixture: fixture, scheduler: scheduler)
+        #expect(throws: ElfTaskError.waitsForAnApprovalOnItsCard) {
+            try scheduler.tell(taskIdentifier: parkedTask.id, words: "go ahead and post it", usersOwnWords: "go ahead and post it")
+        }
+        #expect(scheduler.steeringWordsWaiting(forTask: parkedTask.id).isEmpty)
+        #expect(scheduler.task(withIdentifier: parkedTask.id)?.status == .needsInput)
+        #expect(fixture.performer.performedPayloads.isEmpty)
+        #expect(provider.receivedRequests.count == 1)
+    }
+
     /// Before the performer is awaited, the task is saved as "approved, being
     /// carried out": its card is gone, so nothing can offer or answer it again.
     @Test func anApprovedParkedEffectIsSavedAsBeingCarriedOutBeforeItRuns() async throws {
