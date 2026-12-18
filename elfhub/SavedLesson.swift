@@ -324,7 +324,7 @@ enum SavedLessonKeeper {
         lessonIdentifier: UUID = UUID(),
         createdAt: Date = Date(),
         screenshotMasker: (Data) async -> Data = defaultScreenshotMasker,
-        audioCompressor: (Data) async -> CompactLessonAudio? = { await SavedLessonAudioCompressor.compactAudio(from: $0) },
+        audioCompressor: (Data) async -> CompactLessonAudio? = { await SavedLessonAudioCompressor.compactAudio(from: $0, mayWriteTemporaryFiles: false) },
         maximumLessonSizeInBytes: Int64 = SavedLessonLimits.maximumLessonSizeInBytes
     ) async -> Result<KeptLessonFiles, KeepFailure> {
         guard let screenshotJPEGData = screen.screenshotJPEGData else { return .failure(.noScreenshot) }
@@ -385,34 +385,43 @@ nonisolated struct CompactLessonAudio: Equatable, Sendable {
 /// Keeps a voice's audio small with AVFoundation alone: compressed audio
 /// (MP3 from ElevenLabs, AAC, Opus…) is kept as the voice made it, and
 /// uncompressed audio (WAV from an on-device model or a speech server) is
-/// turned into a raw AAC stream at 32 kbit/s a channel (about 4 KB a second).
+/// turned into a raw AAC stream at 32 kbit/s a channel (about 4 KB a second)
+/// — but only while chats are saved: AVFoundation encodes through a file, and
+/// with "Save chats" off no voice audio may reach the disk, so the WAV is then
+/// kept in memory as it came (bigger, and counted against the caps).
 nonisolated enum SavedLessonAudioCompressor {
     static let aacBitRatePerChannel = 32_000
+    /// Our work folders in the temporary folder start with this, so the ones
+    /// a crash left behind can be found and removed at launch.
+    static let workFolderNamePrefix = "elfhub-lesson-audio-"
 
-    /// Nil when the bytes aren't audio AVFoundation can read.
-    @concurrent static func compactAudio(from audioData: Data) async -> CompactLessonAudio? {
-        let workFolderURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("elfhub-lesson-audio-\(UUID().uuidString)", isDirectory: true)
+    /// Nil when the bytes aren't audio AVFoundation can read. Reading the
+    /// audio and measuring it happen in memory; only transcoding uses a
+    /// work file, and only when `mayWriteTemporaryFiles` ("Save chats" on).
+    @concurrent static func compactAudio(
+        from audioData: Data,
+        mayWriteTemporaryFiles: Bool,
+        temporaryDirectoryURL: URL = FileManager.default.temporaryDirectory
+    ) async -> CompactLessonAudio? {
+        guard let audioPlayer = try? AVAudioPlayer(data: audioData), audioPlayer.duration > 0 else { return nil }
+        let sourceFileExtension = audioFileExtension(guessedFrom: audioData)
+        let sourceFormatIdentifier = (audioPlayer.format.settings[AVFormatIDKey] as? NSNumber)?.uint32Value
+        let isUncompressed = sourceFormatIdentifier == kAudioFormatLinearPCM
+        guard isUncompressed, mayWriteTemporaryFiles else {
+            // Already compressed, or chats aren't saved: kept exactly as the
+            // voice made it.
+            return CompactLessonAudio(data: audioData, fileExtension: sourceFileExtension, durationSeconds: audioPlayer.duration)
+        }
+
+        let workFolderURL = temporaryDirectoryURL
+            .appendingPathComponent("\(workFolderNamePrefix)\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: workFolderURL) }
         do {
             try FileManager.default.createDirectory(at: workFolderURL, withIntermediateDirectories: true)
-            let sourceFileExtension = audioFileExtension(guessedFrom: audioData)
             let sourceFileURL = workFolderURL.appendingPathComponent("source.\(sourceFileExtension)")
             try audioData.write(to: sourceFileURL)
             let sourceAudioFile = try AVAudioFile(forReading: sourceFileURL)
-            let sourceSampleRate = sourceAudioFile.fileFormat.sampleRate
-            guard sourceSampleRate > 0, sourceAudioFile.length > 0 else { return nil }
-            let durationSeconds = Double(sourceAudioFile.length) / sourceSampleRate
-
-            let sourceFormatIdentifier = (sourceAudioFile.fileFormat.settings[AVFormatIDKey] as? NSNumber)?.uint32Value
-            guard sourceFormatIdentifier == kAudioFormatLinearPCM else {
-                // Already compressed: kept exactly as the voice made it.
-                return CompactLessonAudio(
-                    data: audioData,
-                    fileExtension: sourceFileExtension,
-                    durationSeconds: playedDurationSeconds(of: audioData) ?? durationSeconds
-                )
-            }
+            guard sourceAudioFile.fileFormat.sampleRate > 0, sourceAudioFile.length > 0 else { return nil }
             // A raw AAC stream (ADTS, by its extension): an .m4a's header
             // alone is about 32 KB, more than a sentence's sound.
             let compactFileURL = workFolderURL.appendingPathComponent("compact.aac")
@@ -421,16 +430,29 @@ nonisolated enum SavedLessonAudioCompressor {
             return CompactLessonAudio(
                 data: compactAudioData,
                 fileExtension: "aac",
-                durationSeconds: playedDurationSeconds(of: compactAudioData) ?? durationSeconds
+                durationSeconds: playedDurationSeconds(of: compactAudioData) ?? audioPlayer.duration
             )
         } catch {
-            return nil
+            // Couldn't transcode: kept as it came rather than lost.
+            return CompactLessonAudio(data: audioData, fileExtension: sourceFileExtension, durationSeconds: audioPlayer.duration)
         }
     }
 
-    /// How long the stored bytes play for, measured the way replay plays
-    /// them (an encoder's padding included), so the replay's clock matches
-    /// the clip.
+    /// At launch: work folders a crash or a quit mid-keep left behind (ours
+    /// only, by their name).
+    static func removeLeftoverWorkFolders(in temporaryDirectoryURL: URL = FileManager.default.temporaryDirectory) {
+        let temporaryItemURLs = (try? FileManager.default.contentsOfDirectory(
+            at: temporaryDirectoryURL,
+            includingPropertiesForKeys: nil
+        )) ?? []
+        for temporaryItemURL in temporaryItemURLs where temporaryItemURL.lastPathComponent.hasPrefix(workFolderNamePrefix) {
+            try? FileManager.default.removeItem(at: temporaryItemURL)
+        }
+    }
+
+    /// How long the stored bytes play for, measured in memory the way replay
+    /// plays them (an encoder's padding included), so the replay's clock
+    /// matches the clip.
     static func playedDurationSeconds(of audioData: Data) -> Double? {
         guard let audioPlayer = try? AVAudioPlayer(data: audioData), audioPlayer.duration > 0 else { return nil }
         return audioPlayer.duration

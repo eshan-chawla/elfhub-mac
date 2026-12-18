@@ -250,16 +250,78 @@ struct SavedLessonTests {
 
     // MARK: - Compact audio
 
-    @Test func uncompressedAudioIsKeptAsAAC() async throws {
+    /// A folder of its own standing in for the system's temporary folder.
+    private static func makeIsolatedTemporaryDirectoryURL() -> URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("elfhub-lesson-temp-tests-\(UUID().uuidString)", isDirectory: true)
+    }
+
+    @Test func uncompressedAudioIsKeptAsAACWhileChatsAreSaved() async throws {
+        let temporaryDirectoryURL = Self.makeIsolatedTemporaryDirectoryURL()
+        try FileManager.default.createDirectory(at: temporaryDirectoryURL, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: temporaryDirectoryURL) }
         let waveData = try Self.makeOneSecondToneWAVData()
-        let compactAudio = try #require(await SavedLessonAudioCompressor.compactAudio(from: waveData))
+        let compactAudio = try #require(await SavedLessonAudioCompressor.compactAudio(
+            from: waveData,
+            mayWriteTemporaryFiles: true,
+            temporaryDirectoryURL: temporaryDirectoryURL
+        ))
         #expect(compactAudio.fileExtension == "aac")
         #expect(compactAudio.data.count < waveData.count / 3, "AAC is much smaller than the WAV it came from")
         #expect(abs(compactAudio.durationSeconds - 1) < 0.1)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: temporaryDirectoryURL.path).isEmpty, "its work folder is gone")
+    }
+
+    @Test func withSaveChatsOffVoiceAudioNeverTouchesTheDisk() async throws {
+        let temporaryDirectoryURL = Self.makeIsolatedTemporaryDirectoryURL()
+        defer { try? FileManager.default.removeItem(at: temporaryDirectoryURL) }
+        let waveData = try Self.makeOneSecondToneWAVData()
+        let compactAudio = try #require(await SavedLessonAudioCompressor.compactAudio(
+            from: waveData,
+            mayWriteTemporaryFiles: false,
+            temporaryDirectoryURL: temporaryDirectoryURL
+        ))
+        #expect(!FileManager.default.fileExists(atPath: temporaryDirectoryURL.path), "nothing was written, not even a work file")
+        #expect(compactAudio.data == waveData, "kept in memory as the voice made it, untranscoded")
+        #expect(compactAudio.fileExtension == "wav")
+        #expect(abs(compactAudio.durationSeconds - 1) < 0.1, "measured in memory")
+    }
+
+    @Test func leftoverWorkFoldersAreRemovedAtLaunch() throws {
+        let temporaryDirectoryURL = Self.makeIsolatedTemporaryDirectoryURL()
+        defer { try? FileManager.default.removeItem(at: temporaryDirectoryURL) }
+        let leftoverWorkFolderURL = temporaryDirectoryURL.appendingPathComponent("\(SavedLessonAudioCompressor.workFolderNamePrefix)\(UUID().uuidString)")
+        let someoneElsesFolderURL = temporaryDirectoryURL.appendingPathComponent("another-apps-folder")
+        try FileManager.default.createDirectory(at: leftoverWorkFolderURL, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: someoneElsesFolderURL, withIntermediateDirectories: true)
+
+        SavedLessonAudioCompressor.removeLeftoverWorkFolders(in: temporaryDirectoryURL)
+
+        #expect(!FileManager.default.fileExists(atPath: leftoverWorkFolderURL.path))
+        #expect(FileManager.default.fileExists(atPath: someoneElsesFolderURL.path), "only ours")
+    }
+
+    @Test func keepingWithSaveChatsOffKeepsTheVoicesAudioUntranscoded() async throws {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        let chatConversationStore = isolatedChatStorage.makeStore()
+        chatConversationStore.setSavingChatsEnabled(false)
+        let textChatViewModel = TextChatViewModel(companionManager: CompanionManager.shared, chatConversationStore: chatConversationStore)
+        let waveData = try Self.makeOneSecondToneWAVData()
+        let speechRecording = ReplySpeechRecording()
+        let sentenceIndex = speechRecording.sentenceQueued("First, click the Save button.")
+        speechRecording.sentencePlayed(atIndex: sentenceIndex, preparedSpeech: .audioData(waveData))
+        speechRecording.finish()
+        let recordedExchange = completeReplyThatDrew(in: textChatViewModel, screenshotJPEGData: unmaskedScreenshotJPEGData, speechRecording: speechRecording)
+
+        await textChatViewModel.keepLesson(forReplyWithIdentifier: recordedExchange.assistantMessageIdentifier, screenshotMasker: { $0 })
+
+        let keptLesson = try #require(textChatViewModel.activeConversation.messages.last?.keptLesson)
+        #expect(keptLesson.sentences.first?.audioFileName == "sentence-1.wav", "no transcoding, so no work file on disk")
+        #expect(textChatViewModel.lessonFileData(named: "sentence-1.wav", of: keptLesson) == waveData)
     }
 
     @Test func audioThatIsntAudioIsLeftOut() async {
-        #expect(await SavedLessonAudioCompressor.compactAudio(from: Data("not audio".utf8)) == nil)
+        #expect(await SavedLessonAudioCompressor.compactAudio(from: Data("not audio".utf8), mayWriteTemporaryFiles: false) == nil)
     }
 
     /// A 24 kHz mono 440 Hz tone, the shape of an on-device voice's WAV.

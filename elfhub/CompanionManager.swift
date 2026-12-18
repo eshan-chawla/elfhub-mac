@@ -1991,6 +1991,8 @@ final class CompanionManager: ObservableObject {
             // At launch no import is in progress yet, so any staging folder
             // left in Imports/ is from one that never finished.
             Task.detached(priority: .utility) { ElfImporter.removeLeftoverStagingFolders() }
+            // Likewise a lesson's audio work folder left by a quit mid-keep.
+            Task.detached(priority: .utility) { SavedLessonAudioCompressor.removeLeftoverWorkFolders() }
             elfTaskScheduler.onTaskFinished = { [weak self] finishedTask in
                 self?.reportBackgroundTask(finishedTask)
                 self?.elfScheduleRunner.noteTaskFinished(finishedTask)

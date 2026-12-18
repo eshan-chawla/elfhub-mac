@@ -44,8 +44,14 @@ extension TextChatViewModel {
     func keepLesson(
         forReplyWithIdentifier replyIdentifier: UUID,
         screenshotMasker: (Data) async -> Data = SavedLessonKeeper.defaultScreenshotMasker,
-        audioCompressor: (Data) async -> CompactLessonAudio? = { await SavedLessonAudioCompressor.compactAudio(from: $0) }
+        audioCompressor injectedAudioCompressor: ((Data) async -> CompactLessonAudio?)? = nil
     ) async {
+        // With "Save chats" off, no voice audio may touch the disk, not even
+        // a work file to transcode it: it's kept in memory as it came.
+        let mayWriteTemporaryFiles = chatConversationStore.isSavingChatsEnabled
+        let audioCompressor = injectedAudioCompressor ?? { audioData in
+            await SavedLessonAudioCompressor.compactAudio(from: audioData, mayWriteTemporaryFiles: mayWriteTemporaryFiles)
+        }
         guard lessonOffer(forReplyWithIdentifier: replyIdentifier) == .available,
               let lessonMaterial = lessonMaterialByReplyIdentifier[replyIdentifier] else { return }
         lessonNoticeByReplyIdentifier[replyIdentifier] = nil
