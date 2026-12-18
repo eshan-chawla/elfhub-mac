@@ -1068,13 +1068,32 @@ enum BrowserExtensionFiles {
     return null;
   }
 
-  // A control's name for the numbered outline. A form field's comes only from its label, title or placeholder, never
-  // from its text or value (what the user typed); anything else's as in the page map.
+  // Roles a page gives an element the user types into (a custom text box, search box, combo box or spin button).
+  const TYPED_TEXT_ROLES = ["textbox", "searchbox", "combobox", "spinbutton"];
+  // An element inside which the user may have typed: its text (innerText) would carry what they typed.
+  const EDITABLE_DESCENDANT_SELECTOR = TYPED_TEXT_HOLDER_SELECTOR
+    + ", input, [role=textbox], [role=searchbox], [role=combobox], [role=spinbutton]";
+
+  // Whether the element's own text may be what the user typed: a form field, an editor, an element with a typing role,
+  // or one that holds any of these.
+  function holdsTypedText(element) {
+    const tagName = element.tagName.toLowerCase();
+    if (TYPED_TEXT_FIELD_TAGS.includes(tagName) || element.isContentEditable === true) return true;
+    const explicitRole = (element.getAttribute("role") || "").split(/\s+/)[0].toLowerCase();
+    if (TYPED_TEXT_ROLES.includes(explicitRole)) return true;
+    try {
+      return typeof element.querySelector === "function" && element.querySelector(EDITABLE_DESCENDANT_SELECTOR) !== null;
+    } catch (error) {
+      return true;
+    }
+  }
+
+  // A control's name for the numbered outline. A field's (or anything holding typed text) comes only from its label,
+  // title or placeholder, never from its text or value (what the user typed); anything else's as in the page map.
   function numberedOutlineName(element) {
     const tagName = element.tagName.toLowerCase();
-    const holdsTypedText = TYPED_TEXT_FIELD_TAGS.includes(tagName) || element.isContentEditable === true;
     const isButtonInput = tagName === "input" && ["button", "submit", "reset"].includes(inputTypeOf(element));
-    if (!holdsTypedText || isButtonInput) return accessibleName(element);
+    if (!holdsTypedText(element) || isButtonInput) return accessibleName(element);
     const ariaLabel = shortened(element.getAttribute("aria-label"), MAXIMUM_NAME_LENGTH);
     if (ariaLabel) return ariaLabel;
     const labelledByText = textOfElementsReferencedBy(element, "aria-labelledby");

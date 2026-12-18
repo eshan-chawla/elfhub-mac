@@ -20,7 +20,8 @@ import Testing
 struct BrowserLaneJavaScriptTests {
 
     /// A fake page: `makeField(tagName, attributes, properties)` builds a visible element (100×20 at y = its index × 30)
-    /// that matches every selector; `page(fields)` makes them the page's elements in that order. Inputs and text areas
+    /// that matches selectors by its tag and attributes (and `closest` walks `parentElement`; `querySelector` searches
+    /// its `descendants`; `labels` are its label elements); `page(fields)` makes them the page's elements in that order. Inputs and text areas
     /// are made from fake HTMLInputElement / HTMLTextAreaElement prototypes whose value setter records each call.
     private static let fakePageJavaScript = """
         if (typeof WeakRef === "undefined") globalThis.WeakRef = class { constructor(target) { this.target = target; } deref() { return this.target; } };
@@ -46,6 +47,34 @@ struct BrowserLaneJavaScriptTests {
         HTMLTextAreaElement.prototype = makeFieldPrototype();
         globalThis.Event = class { constructor(type, options) { this.type = type; this.bubbles = !!(options && options.bubbles); } };
         globalThis.InputEvent = class extends Event { constructor(type, options) { super(type, options); this.inputType = options && options.inputType; } };
+        // A small selector matcher, enough for page_map.js's selectors: comma lists of a tag (or *), [attribute],
+        // [attribute=value] (quoted or not), :not(…) and :disabled. Anything else throws, so a test never passes by a
+        // selector the fake can't read.
+        const matchesCompoundSelector = (element, compoundSelector) => {
+          let rest = compoundSelector.trim();
+          const tagMatch = rest.match(/^[a-zA-Z0-9*]+/);
+          if (tagMatch) {
+            if (tagMatch[0] !== "*" && tagMatch[0].toLowerCase() !== element.tagName.toLowerCase()) return false;
+            rest = rest.slice(tagMatch[0].length);
+          }
+          while (rest.length > 0) {
+            let partMatch = rest.match(/^\\[([^\\]=]+)(?:=(?:'([^']*)'|"([^"]*)"|([^\\]]*)))?\\]/);
+            if (partMatch) {
+              const expectedValue = partMatch[2] !== undefined ? partMatch[2] : partMatch[3] !== undefined ? partMatch[3] : partMatch[4];
+              const actualValue = element.getAttribute(partMatch[1]);
+              if (actualValue === null || (expectedValue !== undefined && actualValue !== expectedValue)) return false;
+            } else if ((partMatch = rest.match(/^:not\\(([^)]*)\\)/))) {
+              if (matchesCompoundSelector(element, partMatch[1])) return false;
+            } else if ((partMatch = rest.match(/^:disabled/))) {
+              if (element.disabled !== true) return false;
+            } else {
+              throw new Error("the fake page can't match " + compoundSelector);
+            }
+            rest = rest.slice(partMatch[0].length);
+          }
+          return true;
+        };
+        globalThis.matchesSelector = (element, selector) => selector.split(",").some((compoundSelector) => matchesCompoundSelector(element, compoundSelector));
         let fakeFieldCount = 0;
         const makeField = (tagName, attributes = {}, properties = {}) => {
           const lowerTagName = tagName.toLowerCase();
@@ -65,7 +94,15 @@ struct BrowserLaneJavaScriptTests {
             type: lowerTagName === "input" ? (attributes.type || "text") : undefined,
             getAttribute: (attributeName) => (attributeName in attributes ? attributes[attributeName] : null),
             hasAttribute: (attributeName) => attributeName in attributes,
-            matches: (selector) => (selector === ":disabled" ? field.disabled === true : true),
+            // Elements inside this one (not in the page's own list), for querySelector.
+            descendants: [],
+            matches: (selector) => matchesSelector(field, selector),
+            querySelector: (selector) => field.descendants.find((descendant) => descendant.matches(selector)) || null,
+            querySelectorAll: (selector) => field.descendants.filter((descendant) => descendant.matches(selector)),
+            closest: (selector) => {
+              for (let ancestor = field; ancestor; ancestor = ancestor.parentElement) if (ancestor.matches(selector)) return ancestor;
+              return null;
+            },
             getRootNode: () => document,
             getBoundingClientRect: () => (field.hiddenBySize ? { x: 0, y: 0, width: 0, height: 0 } : { x: 10, y: fieldIndex * 30, width: 100, height: 20 }),
             scrollIntoView: (options) => { scrolledIntoView.push({ label: field.label, block: options.block }); },
@@ -173,6 +210,30 @@ struct BrowserLaneJavaScriptTests {
         // Another site in the tab now: nothing is read.
         try harness.runScript("globalThis.wrongHostOutline = elfhubReadNumberedOutline('other.example.com');")
         #expect(try json(harness, "wrongHostOutline") as? [String: Bool] == ["wrongHost": true])
+    }
+
+    @Test func aTextRoleOrAnElementHoldingAnEditorIsNeverNamedByItsText() throws {
+        let harness = try harness(fieldsJavaScript: """
+            [
+              makeField("DIV", { role: "textbox" }, { innerText: "typed into a textbox", textContent: "typed into a textbox" }),
+              makeField("DIV", { role: "searchbox", "aria-label": "Search" }, { innerText: "typed search words", textContent: "typed search words" }),
+              makeField("DIV", { role: "combobox", tabindex: "0" }, { innerText: "typed city name", textContent: "typed city name" }),
+              makeField("DIV", { role: "spinbutton", tabindex: "0", "aria-label": "Quantity" }, { innerText: "4217", textContent: "4217" }),
+              makeField("DIV", { role: "spinbutton", tabindex: "0" }, { innerText: "9931", textContent: "9931" }),
+              makeField("DIV", { role: "button", tabindex: "0" }, {
+                innerText: "Reply a private draft", textContent: "Reply a private draft",
+                descendants: [makeField("DIV", { contenteditable: "true" }, { isContentEditable: true })],
+              }),
+            ]
+            """)
+        try harness.runScript("globalThis.outline = elfhubReadNumberedOutline('shop.example.com');")
+        let outlineJSON = try harness.readJSON("outline")
+        for typedText in ["typed into a textbox", "typed search words", "typed city name", "4217", "9931", "a private draft"] {
+            #expect(!outlineJSON.contains(typedText), "\(typedText)")
+        }
+        let outline = try #require(try json(harness, "outline") as? [String: Any])
+        let names = try #require(outline["elements"] as? [[String: Any]]).compactMap { $0["name"] as? String }
+        #expect(names.contains("Search") && names.contains("Quantity"))
     }
 
     @Test func aNumberStaysWithItsElementUntilTheOutlineIsReadAgainOrItLeavesThePage() throws {
