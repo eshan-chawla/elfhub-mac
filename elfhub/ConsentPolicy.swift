@@ -79,6 +79,45 @@ struct ScreenActionConsentContext {
     /// something the way the user's own words always can. Nothing in them
     /// answers or removes a card ("just do it" names nothing).
     var steeringWords: [String] = []
+    /// A menu path step: the item found at that path in the app's menu bar,
+    /// with its shortcut and whether it's in the Apple menu; nil when it
+    /// wasn't read.
+    var chosenMenuItemFacts: AccessibilityElementFacts? = nil
+    /// The names of the apps open now, for ⌘Tab: "switch to Safari" names
+    /// a switch only when Safari is one of them ("switch to dark mode" doesn't).
+    var runningApplicationNames: [String] = []
+}
+
+/// A menu item's shortcut from its Accessibility attributes.
+nonisolated enum MenuItemShortcut {
+    /// AXMenuItemCmdModifiers bits: shift, option, control, and "no ⌘".
+    static let shiftBit = 1 << 0
+    static let optionBit = 1 << 1
+    static let controlBit = 1 << 2
+    static let noCommandBit = 1 << 3
+    /// AXMenuItemCmdGlyph for ⎋ (kMenuEscapeGlyph).
+    static let escapeGlyph = 27
+
+    /// The shortcut as `ConsentPolicy.canonicalKeyCombo` writes it
+    /// ("cmd+opt+esc"), or nil when the item has none.
+    static func canonicalCombo(commandCharacter: String?, modifiers: Int?, glyph: Int?) -> String? {
+        let keyName: String
+        if let commandCharacter, !commandCharacter.isEmpty {
+            keyName = commandCharacter == "\u{1b}" ? "esc" : commandCharacter.lowercased()
+        } else if glyph == escapeGlyph {
+            keyName = "esc"
+        } else {
+            return nil
+        }
+        let modifierBits = modifiers ?? 0
+        var parts: [String] = []
+        if modifierBits & noCommandBit == 0 { parts.append("cmd") }
+        if modifierBits & controlBit != 0 { parts.append("ctrl") }
+        if modifierBits & optionBit != 0 { parts.append("opt") }
+        if modifierBits & shiftBit != 0 { parts.append("shift") }
+        parts.append(keyName)
+        return parts.joined(separator: "+")
+    }
 }
 
 /// Commands that leave the app or the session: quitting, force quitting,
@@ -137,7 +176,7 @@ enum ConsentPolicy {
                   "don't save", "don’t save", "dont save", "do not save", "delete draft", "move to trash"],
         .purchase: ["buy", "purchase", "pay", "checkout", "check out", "place order", "subscribe", "order now"],
         .submit: ["submit", "confirm", "sign up", "register", "apply", "accept", "agree"],
-        .closeOrQuit: ["quit", "close", "log out", "sign out", "shut down", "restart", "sleep", "force quit"]
+        .closeOrQuit: ["quit", "close", "log out", "sign out", "shut down", "restart", "sleep", "force quit", "lock screen"]
     ]
 
     /// Words in the user's request that authorize that effect.
@@ -290,17 +329,29 @@ enum ConsentPolicy {
         // Quit, force quit, lock, log out, switch apps, shut down, restart,
         // sleep: only the user's own words naming that exact action let it
         // through ("quit Notes"), never a "quit" or "close" elsewhere.
-        if let systemCommand = systemCommand(of: context.action) {
+        if let systemCommand = systemCommand(
+            of: context.action,
+            targetElementFacts: context.targetElementFacts,
+            chosenMenuItemFacts: context.chosenMenuItemFacts
+        ) {
             if userWordsNameSystemCommand(
                 systemCommand,
                 userUtterance: context.userUtterance,
                 steeringWords: context.steeringWords,
                 applicationName: context.targetApplicationName,
-                action: context.action
+                action: context.action,
+                targetTitle: context.chosenMenuItemFacts?.title ?? context.targetElementFacts?.title,
+                runningApplicationNames: context.runningApplicationNames
             ) {
                 return .proceedWithPreview
             }
             return .requiresExplicitConfirmation(reason: systemCommand.confirmationReason)
+        }
+
+        // Return in Spotlight or Alfred runs what was typed there, which can
+        // be anything ("Log Out", a shell command): asked in every mode.
+        if runsWhatIsTypedInALauncher(context.action, targetApplicationBundleIdentifier: context.targetElementFacts?.owningApplicationBundleIdentifier ?? context.frontmostApplicationBundleIdentifier) {
+            return .requiresExplicitConfirmation(reason: launcherReturnConfirmationReason)
         }
 
         let authorizedEffects = authorizedEffects(fromUserUtterance: context.userUtterance, steeringWords: context.steeringWords)
@@ -423,30 +474,98 @@ enum ConsentPolicy {
         return commandsByCanonicalForm
     }()
 
-    /// The command a key combo or menu item leaves the app or the session
-    /// with, or nil. Menu items count anywhere for quit, force quit, lock
-    /// and log out; Shut Down, Restart and Sleep only in the Apple menu,
-    /// since apps use those words for their own commands.
-    static func systemCommand(of action: CompanionScreenAction) -> SystemCommand? {
+    /// The command a key combo, a menu item, or a click or pressed control
+    /// on one leaves the app or the session with, or nil. A menu item is
+    /// known by its shortcut (⌘Q, ⌃⌘Q, ⇧⌘Q, ⌥⇧⌘Q, ⌥⌘⎋) whatever its
+    /// language, else by its title; Shut Down, Restart and Sleep count only
+    /// in the Apple menu (the menu bar's first menu), since apps use those
+    /// words for their own commands. A Dock menu's Quit and Force Quit and
+    /// loginwindow's buttons (its shut down and log out dialogs, the Force
+    /// Quit window) count too.
+    static func systemCommand(
+        of action: CompanionScreenAction,
+        targetElementFacts: AccessibilityElementFacts? = nil,
+        chosenMenuItemFacts: AccessibilityElementFacts? = nil
+    ) -> SystemCommand? {
         switch action {
         case let .key(comboString):
             return systemCommandsByKeyCombo[canonicalKeyCombo(comboString)]
         case let .chooseMenuItem(path):
-            guard let itemTitle = path.last else { return nil }
-            let comparableItemTitle = MenuBarPathResolver.comparableTitle(itemTitle)
-            if comparableItemTitle.hasPrefix("force quit") { return .forceQuit }
-            if comparableItemTitle == "quit" || comparableItemTitle.hasPrefix("quit ") { return .quitApplication }
-            if comparableItemTitle == "lock screen" { return .lockScreen }
-            if comparableItemTitle.hasPrefix("log out") { return .logOut }
-            guard let menuTitle = path.first, MenuBarPathResolver.comparableTitle(menuTitle) == "apple" else { return nil }
-            switch comparableItemTitle {
-            case "shut down": return .shutDown
-            case "restart": return .restart
-            case "sleep": return .sleep
-            default: return nil
+            if let shortcutCommand = systemCommand(ofMenuItemShortcut: chosenMenuItemFacts?.menuItemShortcut) {
+                return shortcutCommand
             }
+            guard let itemTitle = path.last else { return nil }
+            let isInTheAppleMenu = chosenMenuItemFacts?.isInTheAppleMenu == true
+                || path.first.map(isAppleMenuTitle) == true
+            return systemCommand(ofMenuItemTitle: itemTitle, isInTheAppleMenu: isInTheAppleMenu)
+        case .click, .doubleClick, .tripleClick, .pressElement:
+            guard let targetElementFacts else { return nil }
+            return systemCommand(ofTarget: targetElementFacts)
+        case let .withModifierKeys(_, innerAction):
+            return systemCommand(of: innerAction, targetElementFacts: targetElementFacts, chosenMenuItemFacts: chosenMenuItemFacts)
         default:
             return nil
+        }
+    }
+
+    static let menuItemRole = "AXMenuItem"
+    static let dockBundleIdentifier = "com.apple.dock"
+    /// Owns the shut down, restart and log out dialogs and the Force Quit window.
+    static let loginWindowBundleIdentifier = "com.apple.loginwindow"
+
+    /// A pointer or element step's target: a menu item (an app's, the
+    /// Apple menu's, the Dock's) or a loginwindow button.
+    private static func systemCommand(ofTarget targetElementFacts: AccessibilityElementFacts) -> SystemCommand? {
+        if targetElementFacts.role == menuItemRole {
+            if let shortcutCommand = systemCommand(ofMenuItemShortcut: targetElementFacts.menuItemShortcut) {
+                return shortcutCommand
+            }
+            guard let itemTitle = targetElementFacts.title else { return nil }
+            return systemCommand(ofMenuItemTitle: itemTitle, isInTheAppleMenu: targetElementFacts.isInTheAppleMenu)
+        }
+        if targetElementFacts.role == "AXButton",
+           targetElementFacts.owningApplicationBundleIdentifier?.caseInsensitiveCompare(loginWindowBundleIdentifier) == .orderedSame,
+           let buttonTitle = targetElementFacts.title {
+            let comparableButtonTitle = MenuBarPathResolver.comparableTitle(buttonTitle)
+            if comparableButtonTitle == "relaunch" || comparableButtonTitle == "neu starten" { return .forceQuit }
+            // The dialogs' buttons are named like the Apple menu's items.
+            return systemCommand(ofMenuItemTitle: buttonTitle, isInTheAppleMenu: true)
+        }
+        return nil
+    }
+
+    /// The command a menu item's shortcut gives it (⌘Q quits, ⌃⌘Q locks,
+    /// ⇧⌘Q and ⌥⇧⌘Q log out, ⌥⌘⎋ force quits), in any language.
+    private static func systemCommand(ofMenuItemShortcut menuItemShortcut: String?) -> SystemCommand? {
+        guard let menuItemShortcut,
+              let shortcutCommand = systemCommandsByKeyCombo[canonicalKeyCombo(menuItemShortcut)],
+              shortcutCommand != .switchApplication else { return nil }
+        return shortcutCommand
+    }
+
+    /// The Apple menu as a menu path names it: "Apple", its logo, or nothing.
+    private static func isAppleMenuTitle(_ menuTitle: String) -> Bool {
+        ["apple", "\u{F8FF}", ""].contains(MenuBarPathResolver.comparableTitle(menuTitle))
+    }
+
+    /// Menu item titles in English and German (the items with no shortcut
+    /// can only be known by title: Shut Down, Restart, Sleep, the Dock's
+    /// Quit and Force Quit).
+    private static func systemCommand(ofMenuItemTitle itemTitle: String, isInTheAppleMenu: Bool) -> SystemCommand? {
+        let comparableItemTitle = MenuBarPathResolver.comparableTitle(itemTitle)
+        func isOrEndsWith(_ word: String) -> Bool {
+            comparableItemTitle == word || comparableItemTitle.hasSuffix(" " + word)
+        }
+        if comparableItemTitle.hasPrefix("force quit") || comparableItemTitle.hasPrefix("sofort beenden") { return .forceQuit }
+        if comparableItemTitle == "quit" || comparableItemTitle.hasPrefix("quit ") || isOrEndsWith("beenden") { return .quitApplication }
+        if comparableItemTitle == "lock screen" || comparableItemTitle == "bildschirm sperren" { return .lockScreen }
+        if comparableItemTitle.hasPrefix("log out") || isOrEndsWith("abmelden") { return .logOut }
+        guard isInTheAppleMenu else { return nil }
+        switch comparableItemTitle {
+        case "shut down", "ausschalten": return .shutDown
+        case "restart", "neustart": return .restart
+        case "sleep", "ruhezustand": return .sleep
+        default: return nil
         }
     }
 
@@ -459,10 +578,15 @@ enum ConsentPolicy {
         _ systemCommand: SystemCommand,
         userUtterance: String,
         applicationName: String?,
-        action: CompanionScreenAction
+        action: CompanionScreenAction,
+        targetTitle: String? = nil,
+        runningApplicationNames: [String] = []
     ) -> Bool {
         func saysAnyOf(_ phrases: [String]) -> Bool {
             phrases.contains { containsAffirmedPhrase($0, in: userUtterance, mustBeUsedAsCommand: true) }
+        }
+        func says(pattern: String) -> Bool {
+            userUtterance.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
         }
         switch systemCommand {
         case .quitApplication:
@@ -470,32 +594,69 @@ enum ConsentPolicy {
             if let applicationName, !UtteranceWords.words(in: applicationName).isEmpty {
                 quitPhrases.append("quit " + applicationName)
             }
-            if case let .chooseMenuItem(path) = action, let itemTitle = path.last {
-                quitPhrases.append(itemTitle)
+            // An item's own title said whole ("quit and keep windows"); a
+            // bare "Quit" names no app, so it adds nothing.
+            let menuItemTitle: String?
+            if case let .chooseMenuItem(path) = action { menuItemTitle = path.last } else { menuItemTitle = targetTitle }
+            if let menuItemTitle, UtteranceWords.words(in: menuItemTitle).count >= 2 {
+                quitPhrases.append(menuItemTitle)
             }
             return saysAnyOf(quitPhrases)
         case .forceQuit:
             return saysAnyOf(["force quit"])
         case .lockScreen:
-            return saysAnyOf(["lock the screen", "lock my screen", "lock screen", "lock the mac", "lock my mac",
+            // "lock" as the verb: not "lock screen settings" or "my lock screen wallpaper".
+            let speaksOfTheLockScreenItself = says(pattern: #"\block\s+screen\s+(settings?|wallpaper|preferences|options|message|picture|photo|image|widgets?)\b"#)
+            return !speaksOfTheLockScreenItself
+                && saysAnyOf(["lock the screen", "lock my screen", "lock screen", "lock the mac", "lock my mac",
                               "lock the computer", "lock my computer"])
         case .logOut:
-            // "log out of gmail" leaves a website, not the Mac.
-            let leavesSomethingElse = userUtterance.range(
-                of: #"\blog\s+(out|off)\s+of\s+(?!(the|my)\s+(mac|computer)\b)"#,
-                options: [.regularExpression, .caseInsensitive]
-            ) != nil
+            // "log out of gmail", "log me out of slack", "sign out of my
+            // bank" leave a website or an app, not the Mac.
+            let leavesSomethingElse = says(pattern: #"\b(log\s+(me\s+)?(out|off)|sign\s+(me\s+)?out)\s+of\s+(?!(the|my)\s+(mac|computer)\b)"#)
             return !leavesSomethingElse && saysAnyOf(["log out", "log off", "log me out"])
         case .switchApplication:
-            return saysAnyOf(["switch apps", "switch app", "switch applications", "switch between apps", "command tab", "cmd tab"])
+            // "switch to Safari" names a switch only when Safari is open.
+            let switchesToAnOpenApp = runningApplicationNames.contains { runningApplicationName in
+                !UtteranceWords.words(in: runningApplicationName).isEmpty
+                    && containsAffirmedPhrase("switch to " + runningApplicationName, in: userUtterance, mustBeUsedAsCommand: true)
+            }
+            return switchesToAnOpenApp
+                || saysAnyOf(["switch apps", "switch applications", "switch between apps", "command tab", "cmd tab"])
         case .shutDown:
             return saysAnyOf(["shut down the mac", "shut down my mac", "shut down the computer", "shut down my computer",
                               "shut the mac down", "shut my mac down"])
         case .restart:
-            return saysAnyOf(["restart the mac", "restart my mac", "restart the computer", "restart my computer", "reboot"])
+            return saysAnyOf(["restart the mac", "restart my mac", "restart the computer", "restart my computer",
+                              "reboot the mac", "reboot my mac", "reboot the computer", "reboot my computer"])
         case .sleep:
             return saysAnyOf(["put the mac to sleep", "put my mac to sleep", "put the computer to sleep", "put my computer to sleep",
                               "sleep the mac", "sleep my mac"])
+        }
+    }
+
+    // MARK: - Launchers
+
+    /// Spotlight and Alfred: Return there opens or runs whatever was typed.
+    static let launcherBundleIdentifiers: Set<String> = [
+        "com.apple.spotlight", "com.runningwithcrayons.alfred", "com.runningwithcrayons.alfred-preferences",
+    ]
+
+    static let launcherReturnConfirmationReason = "this would run what's typed in a launcher"
+    /// What a spoken yes says for it ("yes, run it").
+    static let launcherReturnConfirmationVerbKeywords = ["run"]
+
+    /// Return pressed (or typed as a new line) in Spotlight or Alfred.
+    static func runsWhatIsTypedInALauncher(_ action: CompanionScreenAction, targetApplicationBundleIdentifier: String?) -> Bool {
+        guard let targetApplicationBundleIdentifier,
+              launcherBundleIdentifiers.contains(targetApplicationBundleIdentifier.lowercased()) else { return false }
+        switch action {
+        case let .key(comboString):
+            return canonicalKeyCombo(comboString) == "return"
+        case let .type(text):
+            return text.contains("\n") || text.contains("\r")
+        default:
+            return false
         }
     }
 
@@ -558,14 +719,26 @@ enum ConsentPolicy {
         userUtterance: String,
         steeringWords: [String],
         applicationName: String?,
-        action: CompanionScreenAction
+        action: CompanionScreenAction,
+        targetTitle: String? = nil,
+        runningApplicationNames: [String] = []
     ) -> Bool {
-        var isNamed = userUtteranceNamesSystemCommand(systemCommand, userUtterance: userUtterance, applicationName: applicationName, action: action)
+        func names(in userWords: String) -> Bool {
+            userUtteranceNamesSystemCommand(
+                systemCommand,
+                userUtterance: userWords,
+                applicationName: applicationName,
+                action: action,
+                targetTitle: targetTitle,
+                runningApplicationNames: runningApplicationNames
+            )
+        }
+        var isNamed = names(in: userUtterance)
         for steeringMessage in steeringWords {
             let negatesTheCommand = systemCommand.confirmationVerbKeywords.contains { containsNegatedPhrase($0, in: steeringMessage) }
             if negatesTheCommand {
                 isNamed = false
-            } else if userUtteranceNamesSystemCommand(systemCommand, userUtterance: steeringMessage, applicationName: applicationName, action: action) {
+            } else if names(in: steeringMessage) {
                 isNamed = true
             }
         }

@@ -312,6 +312,13 @@ struct ResolvedScreenAction {
     /// press_control / set_text: the control acted on through
     /// Accessibility (no pointer, no keys).
     var elementHandle: AccessibilityActionableElement? = nil
+    /// A menu path step: the item found at that path, when it was read.
+    var chosenMenuItemFacts: AccessibilityElementFacts? = nil
+
+    /// The quit, lock, log out, … this step would do, or nil.
+    var systemCommand: SystemCommand? {
+        ConsentPolicy.systemCommand(of: action, targetElementFacts: targetElementFacts, chosenMenuItemFacts: chosenMenuItemFacts)
+    }
 
     /// Plain-English description for the consent card and narration. Prefers
     /// the real element's title over the model's label.
@@ -353,7 +360,24 @@ struct ResolvedScreenAction {
     /// sleep the user's words didn't name: it asks in every mode, "allow
     /// everything" included.
     var asksInEveryMode: Bool {
-        requiresExplicitConfirmation && ConsentPolicy.systemCommand(of: action) != nil
+        requiresExplicitConfirmation && (systemCommand != nil || runsWhatIsTypedInALauncher)
+    }
+
+    /// Return in Spotlight or Alfred (ConsentPolicy.runsWhatIsTypedInALauncher).
+    var runsWhatIsTypedInALauncher: Bool {
+        ConsentPolicy.runsWhatIsTypedInALauncher(
+            action,
+            targetApplicationBundleIdentifier: targetElementFacts?.owningApplicationBundleIdentifier ?? frontmostApplicationBundleIdentifier
+        )
+    }
+
+    /// The words a spoken yes must say when it asks in every mode: only
+    /// the action's own ("lock", "log out", "switch", "run"), never an
+    /// effect's ("close" doesn't answer a quit).
+    var everyModeConfirmationVerbKeywords: [String] {
+        guard asksInEveryMode else { return [] }
+        if let systemCommand { return systemCommand.confirmationVerbKeywords }
+        return ConsentPolicy.launcherReturnConfirmationVerbKeywords
     }
 
     /// True when the element under the target is still the one that was
@@ -416,16 +440,27 @@ struct PendingScreenActionConsent: Identifiable, Equatable {
         return uniqueEffects
     }
 
+    /// What a spoken yes says, for the card and the voice: the action's own
+    /// verb when it asks in every mode ("yes, lock"), else the effect's
+    /// ("yes, send it"); nil when a plain "go" will do.
+    var spokenYesPhrase: String? {
+        if let everyModeVerb = resolvedActions.lazy.compactMap(\.everyModeConfirmationVerbKeywords.first).first {
+            return "yes, \(everyModeVerb)"
+        }
+        return confirmationEffects.first.map { "yes, \($0.spokenVerb) it" }
+    }
+
     /// Words that name those effects, for SpokenConfirmationParser.
     /// A quit, lock, log out or app switch asks for its own word too ("yes, lock it").
     var requiredConfirmationVerbKeywords: [String] {
-        let effectKeywords = confirmationEffects.flatMap { ConsentPolicy.utteranceKeywordsByEffect[$0] ?? [] }
-        let systemCommandKeywords = resolvedActions
-            .filter(\.asksInEveryMode)
-            .compactMap { ConsentPolicy.systemCommand(of: $0.action) }
-            .flatMap(\.confirmationVerbKeywords)
+        // A step that asks in every mode is answered only by its own verb:
+        // when one is on the card, the effects' words don't count.
+        let everyModeKeywords = resolvedActions.flatMap(\.everyModeConfirmationVerbKeywords)
+        let keywords = everyModeKeywords.isEmpty
+            ? confirmationEffects.flatMap { ConsentPolicy.utteranceKeywordsByEffect[$0] ?? [] }
+            : everyModeKeywords
         var uniqueKeywords: [String] = []
-        for keyword in effectKeywords + systemCommandKeywords where !uniqueKeywords.contains(keyword) {
+        for keyword in keywords where !uniqueKeywords.contains(keyword) {
             uniqueKeywords.append(keyword)
         }
         return uniqueKeywords
@@ -659,7 +694,13 @@ final class ScreenActionCoordinator: ObservableObject {
         }
 
         let request: String
-        if let firstConfirmationEffect = newPendingConsent.confirmationEffects.first {
+        if let firstEveryModeAction = resolvedActions.first(where: \.asksInEveryMode),
+           let spokenYesPhrase = newPendingConsent.spokenYesPhrase {
+            // Quit, lock, log out, switch apps, Return in a launcher: the
+            // action's own verb must be said back.
+            let reason = firstEveryModeAction.systemCommand?.confirmationReason ?? ConsentPolicy.launcherReturnConfirmationReason
+            request = "i can \(newPendingConsent.summary). \(reason), so press return or say \"\(spokenYesPhrase)\"."
+        } else if let firstConfirmationEffect = newPendingConsent.confirmationEffects.first {
             // Consequential: a reflexive "yes" isn't enough, the verb must be said back.
             request = "i can \(newPendingConsent.summary). that would \(firstConfirmationEffect.spokenVerb) something, so press return or say \"yes, \(firstConfirmationEffect.spokenVerb) it\"."
         } else if newPendingConsent.includesHighRiskAction {
@@ -764,8 +805,8 @@ final class ScreenActionCoordinator: ObservableObject {
             // already shows what to say ("yes, send it").
             playNeedsConfirmationChime()
         } else {
-            let verb = pendingConsent.confirmationEffects.first?.spokenVerb ?? "do"
-            speakWhileConsentIsPending("just to be sure, say \"\(verb) it\" and i'll do it, or say no.", consentIdentifier: pendingConsent.id)
+            let spokenYesPhrase = pendingConsent.spokenYesPhrase ?? "yes, do it"
+            speakWhileConsentIsPending("just to be sure, say \"\(spokenYesPhrase)\" and i'll do it, or say no.", consentIdentifier: pendingConsent.id)
         }
         startPendingConsentTimeout(for: pendingConsent.id)
     }
@@ -1877,7 +1918,12 @@ final class ScreenActionCoordinator: ObservableObject {
             }
             return await AccessibilityElementLocator.focusedElementFacts()
         },
-        frontmostApplicationBundleIdentifier: String? = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        frontmostApplicationBundleIdentifier: String? = NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
+        /// A menu path's item in the front app's menu bar, with its
+        /// shortcut: a quit or log out is known by it in any language.
+        readChosenMenuItemFacts: @MainActor ([String]) async -> AccessibilityElementFacts? = { path in
+            await MenuBarCommandPerformer.chosenMenuItemFactsInFrontmostApplication(path: path)
+        }
     ) async -> ResolvedScreenAction {
         var coreGraphicsTargetPoint: CGPoint?
         var appKitTargetPoint: CGPoint?
@@ -1935,9 +1981,14 @@ final class ScreenActionCoordinator: ObservableObject {
             : screenCapturePrivacyBlocklist.isBlocked(bundleIdentifier: targetElementFacts?.owningApplicationBundleIdentifier)
                 || screenCapturePrivacyBlocklist.isBlocked(bundleIdentifier: frontmostApplicationBundleIdentifier)
 
+        var chosenMenuItemFacts: AccessibilityElementFacts?
+        if case let .chooseMenuItem(path) = action {
+            chosenMenuItemFacts = await readChosenMenuItemFacts(path)
+        }
+
         // The app the keys or the menu go to, by name, for "quit Notes".
         let targetApplicationBundleIdentifier = targetElementFacts?.owningApplicationBundleIdentifier ?? frontmostApplicationBundleIdentifier
-        let consentContext = ScreenActionConsentContext(
+        var consentContext = ScreenActionConsentContext(
             action: action,
             targetElementFacts: targetElementFacts,
             frontmostApplicationBundleIdentifier: isOpenStep ? openedApplicationBundleIdentifier : frontmostApplicationBundleIdentifier,
@@ -1951,13 +2002,19 @@ final class ScreenActionCoordinator: ObservableObject {
             targetApplicationName: targetApplicationBundleIdentifier.map(applicationDisplayName),
             steeringWords: steeringWords
         )
+        consentContext.chosenMenuItemFacts = chosenMenuItemFacts
+        if ConsentPolicy.systemCommand(of: action) == .switchApplication {
+            consentContext.runningApplicationNames = NSWorkspace.shared.runningApplications
+                .filter { $0.activationPolicy == .regular }
+                .compactMap(\.localizedName)
+        }
         let consentJudgement = consentDecisionAndConsequentialEffect(
             for: consentContext,
             appKitTargetPoint: appKitTargetPoint,
             coreGraphicsDragEndPoint: coreGraphicsDragEndPoint
         )
 
-        return ResolvedScreenAction(
+        var resolvedAction = ResolvedScreenAction(
             action: action,
             coreGraphicsTargetPoint: coreGraphicsTargetPoint,
             appKitTargetPoint: appKitTargetPoint,
@@ -1970,6 +2027,8 @@ final class ScreenActionCoordinator: ObservableObject {
             dragDropTargetElementFacts: dragDropTargetElementFacts,
             openedApplicationBundleIdentifier: openedApplicationBundleIdentifier
         )
+        resolvedAction.chosenMenuItemFacts = chosenMenuItemFacts
+        return resolvedAction
     }
 
     // MARK: - elfhub's own window

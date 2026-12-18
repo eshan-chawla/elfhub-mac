@@ -260,8 +260,8 @@ struct ScreenActionApprovalPopupView: View {
     }
 
     private var spokenAnswerHint: String {
-        if let firstConfirmationEffect = pendingConsent.confirmationEffects.first {
-            return "Or say \u{201C}yes, \(firstConfirmationEffect.spokenVerb) it\u{201D}. Stops by itself after a minute."
+        if let spokenYesPhrase = pendingConsent.spokenYesPhrase {
+            return "Or say \u{201C}\(spokenYesPhrase)\u{201D}. Stops by itself after a minute."
         }
         return "Or say \u{201C}go\u{201D}. Stops by itself after a minute."
     }

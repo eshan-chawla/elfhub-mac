@@ -56,6 +56,16 @@ struct AccessibilityElementFacts: Equatable, Sendable {
     /// The frame of the window it's in: a control with no id or name is
     /// found again by its spot in that window.
     var windowFrameInCoreGraphicsGlobalCoordinates: CGRect? = nil
+    /// A menu item's keyboard shortcut in canonical form ("cmd+q"), from
+    /// its AXMenuItemCmd attributes: a quit, lock or log out is known by it
+    /// whatever the menu's language.
+    var menuItemShortcut: String? = nil
+    /// True for an item in the menu bar's first menu, the Apple menu,
+    /// whatever its title.
+    var isInTheAppleMenu: Bool = false
+    /// The title of the menu bar menu a menu item is in ("View"); nil for a
+    /// context menu or the Dock's.
+    var menuBarMenuTitle: String? = nil
 }
 
 // MARK: - Locator
@@ -159,7 +169,7 @@ enum AccessibilityElementLocator {
             isBrowser(bundleIdentifier: owningApplicationBundleIdentifier) ? webPageHost(ofWebArea: webArea) : nil
         }
 
-        return AccessibilityElementFacts(
+        var facts = AccessibilityElementFacts(
             frameInCoreGraphicsGlobalCoordinates: frameAttribute(of: element),
             role: role,
             subrole: subrole,
@@ -173,6 +183,46 @@ enum AccessibilityElementLocator {
             nameForKitMatching: titleAttribute.flatMap { $0.isEmpty ? nil : $0 } ?? descriptionAttribute.flatMap { $0.isEmpty ? nil : $0 },
             windowFrameInCoreGraphicsGlobalCoordinates: windowFrame(of: element)
         )
+        if role == ConsentPolicy.menuItemRole {
+            facts.menuItemShortcut = MenuItemShortcut.canonicalCombo(
+                commandCharacter: stringAttribute(kAXMenuItemCmdCharAttribute, of: element),
+                modifiers: numberAttribute(kAXMenuItemCmdModifiersAttribute, of: element),
+                glyph: numberAttribute(kAXMenuItemCmdGlyphAttribute, of: element)
+            )
+            if let menuBarPlace = menuBarPlace(ofMenuItem: element) {
+                facts.isInTheAppleMenu = menuBarPlace.isFirstMenu
+                facts.menuBarMenuTitle = menuBarPlace.menuTitle
+            }
+        }
+        return facts
+    }
+
+    nonisolated private static func numberAttribute(_ attributeName: String, of element: AXUIElement) -> Int? {
+        var valueReference: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, attributeName as CFString, &valueReference) == .success else { return nil }
+        return (valueReference as? NSNumber)?.intValue
+    }
+
+    /// For a menu item in the menu bar: the title of its top menu and
+    /// whether that menu is the bar's first (the Apple menu, in any
+    /// language). Nil for a context menu or the Dock's.
+    nonisolated private static func menuBarPlace(ofMenuItem element: AXUIElement) -> (menuTitle: String?, isFirstMenu: Bool)? {
+        var currentElement = element
+        for _ in 0..<12 {
+            var parentReference: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(currentElement, kAXParentAttribute as CFString, &parentReference) == .success,
+                  let parentReference, CFGetTypeID(parentReference) == AXUIElementGetTypeID() else { return nil }
+            let parentElement = parentReference as! AXUIElement
+            if stringAttribute(kAXRoleAttribute, of: parentElement) == (kAXMenuBarRole as String) {
+                var childrenReference: CFTypeRef?
+                guard AXUIElementCopyAttributeValue(parentElement, kAXChildrenAttribute as CFString, &childrenReference) == .success,
+                      let menuBarItems = childrenReference as? [AnyObject], let firstMenuBarItem = menuBarItems.first,
+                      CFGetTypeID(firstMenuBarItem) == AXUIElementGetTypeID() else { return nil }
+                return (stringAttribute(kAXTitleAttribute, of: currentElement), CFEqual(firstMenuBarItem, currentElement))
+            }
+            currentElement = parentElement
+        }
+        return nil
     }
 
     /// The frame of the window an element is in (its AXWindow), or nil.

@@ -30,6 +30,12 @@ nonisolated protocol MenuBarNode: AnyObject {
     var children: [MenuBarNode] { get }
     /// Presses it with Accessibility; true when the app took the press.
     func press() -> Bool
+    /// Its keyboard shortcut in canonical form ("cmd+q"), or nil.
+    var menuItemShortcut: String? { get }
+}
+
+extension MenuBarNode {
+    var menuItemShortcut: String? { nil }
 }
 
 nonisolated enum MenuItemResolution {
@@ -95,6 +101,29 @@ nonisolated enum MenuBarPathResolver {
     static func choose(path: [String], in menuBar: MenuBarNode) -> Bool {
         guard case let .found(itemNode) = resolve(path: path, in: menuBar) else { return false }
         return itemNode.press()
+    }
+
+    /// The item at `path` as consent judges it: its title, its shortcut,
+    /// and whether its menu is the menu bar's first (the Apple menu,
+    /// whatever its title); nil when the path doesn't end at an item.
+    static func chosenMenuItemFacts(path: [String], in menuBar: MenuBarNode, owningApplicationBundleIdentifier: String? = nil) -> AccessibilityElementFacts? {
+        guard case let .found(itemNode) = resolve(path: path, in: menuBar), let menuTitle = path.first else { return nil }
+        let topMenus = menuBar.children
+        let comparableMenuTitle = comparableTitle(menuTitle)
+        let topMenuIndex = topMenus.firstIndex { comparableTitle($0.title) == comparableMenuTitle }
+        var facts = AccessibilityElementFacts(
+            frameInCoreGraphicsGlobalCoordinates: nil,
+            role: ConsentPolicy.menuItemRole,
+            subrole: nil,
+            title: itemNode.title,
+            isSecureTextField: false,
+            isDefaultButton: false,
+            owningApplicationBundleIdentifier: owningApplicationBundleIdentifier
+        )
+        facts.menuItemShortcut = itemNode.menuItemShortcut
+        facts.isInTheAppleMenu = topMenuIndex == 0
+        facts.menuBarMenuTitle = topMenuIndex.map { topMenus[$0].title }
+        return facts
     }
 
     private static func availableTitles(in levelItems: [MenuBarNode]) -> [String] {
@@ -201,6 +230,20 @@ nonisolated final class AccessibilityMenuBarNode: MenuBarNode {
         AXUIElementPerformAction(element, kAXPressAction as CFString) == .success
     }
 
+    var menuItemShortcut: String? {
+        MenuItemShortcut.canonicalCombo(
+            commandCharacter: stringAttribute(kAXMenuItemCmdCharAttribute),
+            modifiers: numberAttribute(kAXMenuItemCmdModifiersAttribute),
+            glyph: numberAttribute(kAXMenuItemCmdGlyphAttribute)
+        )
+    }
+
+    private func numberAttribute(_ attributeName: String) -> Int? {
+        var valueReference: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, attributeName as CFString, &valueReference) == .success else { return nil }
+        return (valueReference as? NSNumber)?.intValue
+    }
+
     private func stringAttribute(_ attributeName: String) -> String? {
         var valueReference: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, attributeName as CFString, &valueReference) == .success else { return nil }
@@ -243,6 +286,17 @@ enum MenuBarCommandPerformer {
             return MenuBarPathResolver.resolve(path: path, in: menuBar)
         }.value
         return resolution.map { ($0, frontmostProcess.isBrowser) }
+    }
+
+    /// The item at `path` in the front app's menu bar as consent judges it, off the main thread.
+    @MainActor
+    static func chosenMenuItemFactsInFrontmostApplication(path: [String]) async -> AccessibilityElementFacts? {
+        guard let frontmostProcess = frontmostMenuBarProcess() else { return nil }
+        let frontmostBundleIdentifier = NSRunningApplication(processIdentifier: frontmostProcess.processIdentifier)?.bundleIdentifier
+        return await Task.detached(priority: .userInitiated) { () -> AccessibilityElementFacts? in
+            guard let menuBar = AccessibilityMenuBarNode.menuBar(ofApplicationWithProcessIdentifier: frontmostProcess.processIdentifier) else { return nil }
+            return MenuBarPathResolver.chosenMenuItemFacts(path: path, in: menuBar, owningApplicationBundleIdentifier: frontmostBundleIdentifier)
+        }.value
     }
 
     /// Chooses `path` in the front app's menu bar; false when it isn't
