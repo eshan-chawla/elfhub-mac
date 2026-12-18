@@ -39,7 +39,7 @@ enum ElfTaskTools {
             ListTasksTool(elfManager: elfManager, scheduler: scheduler),
             CheckTaskTool(elfManager: elfManager, scheduler: scheduler),
             CancelTaskTool(elfManager: elfManager, scheduler: scheduler),
-            AnswerTaskTool(elfManager: elfManager, scheduler: scheduler),
+            AnswerTaskTool(elfManager: elfManager, scheduler: scheduler, conversationHandOffProvider: conversationHandOffProvider),
             SearchChatsTool(savedConversationsProvider: savedConversationsProvider),
         ]
     }
@@ -160,13 +160,9 @@ enum ElfTaskTools {
             return .alreadyHandedOff(thisTurnsTaskIdentifier)
         }
         try Task.checkCancellation()
-        var originConversationIdentifier: UUID?
-        if case let .turn(conversationIdentifier) = context.origin {
-            originConversationIdentifier = conversationIdentifier
-        }
-        var conversationHandOff = conversationHandOffProvider(originConversationIdentifier)
-        // The turn's own view of the chat counts too (it's read live).
-        conversationHandOff.chatHasReadOutsideContent = conversationHandOff.chatHasReadOutsideContent || context.chatHasReadOutsideContent
+        let (conversationHandOff, originConversationIdentifier) = conversationHandOffOfTheTurnsChat(
+            context: context, conversationHandOffProvider: conversationHandOffProvider
+        )
         if let refusal = refusalUnlessTheUserAskedForBackgroundWork(
             assignedElf: assignedElf,
             instruction: instruction,
@@ -191,6 +187,22 @@ enum ElfTaskTools {
             return .addedToThisTurnsTask(joinedTask)
         }
         return .admitted(conversationHandOff, originConversationIdentifier: originConversationIdentifier)
+    }
+
+    /// What the chat the turn is in passes on (its excerpt and its mark),
+    /// and that chat's identifier; the turn's own live view of whether the
+    /// chat read outside content counts too.
+    static func conversationHandOffOfTheTurnsChat(
+        context: ElfToolContext,
+        conversationHandOffProvider: (UUID?) -> ElfTaskConversationHandOff
+    ) -> (conversationHandOff: ElfTaskConversationHandOff, originConversationIdentifier: UUID?) {
+        var originConversationIdentifier: UUID?
+        if case let .turn(conversationIdentifier) = context.origin {
+            originConversationIdentifier = conversationIdentifier
+        }
+        var conversationHandOff = conversationHandOffProvider(originConversationIdentifier)
+        conversationHandOff.chatHasReadOutsideContent = conversationHandOff.chatHasReadOutsideContent || context.chatHasReadOutsideContent
+        return (conversationHandOff, originConversationIdentifier)
     }
 
     /// The same instruction, but for case and spacing: a retry of the call.
@@ -581,6 +593,7 @@ private struct CancelTaskTool: MainElfOnlyTool {
 private struct AnswerTaskTool: MainElfOnlyTool {
     let elfManager: ElfManager
     let scheduler: ElfTaskScheduler
+    let conversationHandOffProvider: (UUID?) -> ElfTaskConversationHandOff
     let group = ElfToolGroup.tasks
     let resultFeedsBackToModel = false
     let definition = LanguageModelToolDefinition(
@@ -603,9 +616,16 @@ private struct AnswerTaskTool: MainElfOnlyTool {
         guard TaskRequest.answerComesFromTheUser(answer: answer, userUtterance: context.userUtterance) else {
             return .failure("that isn't what the user said. ask them, and pass on their words.")
         }
+        // The answer carries what this turn and the chat it's in read, as a hand-off from that chat does.
+        let conversationHandOff = ElfTaskTools.conversationHandOffOfTheTurnsChat(
+            context: context, conversationHandOffProvider: conversationHandOffProvider
+        ).conversationHandOff
         do {
             try scheduler.answer(
-                taskIdentifier: answeredTask.id, answer: answer, usersOwnWords: context.userUtterance, influencedBy: context.influencedBy
+                taskIdentifier: answeredTask.id,
+                answer: answer,
+                usersOwnWords: context.userUtterance,
+                influencedBy: conversationHandOff.taskInfluence(addingTurnInfluence: context.influencedBy)
             )
             return ElfToolOutcome(resultText: "passed on; the task carries on.")
         } catch {

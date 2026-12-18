@@ -133,6 +133,25 @@ struct ElfTaskToolTests {
         #expect(fixture.scheduler.task(withIdentifier: waitingTask.id)?.status == .cancelled)
     }
 
+    @Test func anAnswerPassedOnFromAChatThatReadTheWebCarriesTheChatsMark() async throws {
+        var webChat = chat(withExchangeCount: 1, hasReadOutsideContent: true)
+        webChat.outsideContentKindsRead = [.web]
+        let fixture = try makeFixture(conversationHandOff: CompanionManager.conversationHandOff(from: webChat))
+        defer { try? FileManager.default.removeItem(at: fixture.elfsDirectory) }
+        let waitingTask = try fixture.scheduler.enqueue(elfIdentifier: "juniper", instruction: "find flights")
+        await fixture.scheduler.waitUntilIdle()
+        #expect(fixture.scheduler.task(withIdentifier: waitingTask.id)?.status == .needsInput)
+        // The turn itself read nothing; the chat it's in read a page earlier.
+        let answerOutcome = try await run(
+            "answer_task", ["id": ElfStatusBlock.shortTaskIdentifier(waitingTask.id), "answer": "May"], fixture,
+            context: toolContext(fixture, userUtterance: "May", conversationIdentifier: UUID())
+        )
+        #expect(!answerOutcome.isFailure)
+        let answeredTask = try #require(fixture.scheduler.task(withIdentifier: waitingTask.id))
+        #expect(answeredTask.sessionMessages.last { $0.kind == .answer }?.influencedBy == [.web])
+        await fixture.scheduler.waitUntilIdle()
+    }
+
     @Test func mainSearchesSavedChats() async throws {
         var tripConversation = ChatConversation(title: "Trip")
         tripConversation.messages = [StoredChatMessage(role: .user, text: "flights to Lisbon in May?")]
