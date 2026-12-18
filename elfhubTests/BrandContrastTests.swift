@@ -1,0 +1,149 @@
+//
+//  BrandContrastTests.swift
+//  elfhubTests
+//
+//  The brand's colour pairs are readable in light and dark: text reaches
+//  4.5 to 1 (WCAG 2 AA) on every surface it sits on, and shapes and rings
+//  reach 3 to 1. The ratios come from the resolved colours themselves, so
+//  a token changed to a paler value fails here before anyone sees it.
+//
+
+import Foundation
+import SwiftUI
+import Testing
+@testable import elfhub
+
+@MainActor
+struct BrandContrastTests {
+
+    private static let colorSchemesUnderTest: [ColorScheme] = [.light, .dark]
+
+    private static let minimumContrastForText = 4.5
+    private static let minimumContrastForShapesAndRings = 3.0
+
+    // MARK: - WCAG 2 contrast ratio
+
+    /// The relative luminance of a colour as WCAG 2 defines it. The resolved
+    /// components are gamma-encoded sRGB, so each is linearised first.
+    private func relativeLuminance(of color: Color, colorScheme: ColorScheme) -> Double {
+        var environment = EnvironmentValues()
+        environment.colorScheme = colorScheme
+        let resolvedColor = color.resolve(in: environment)
+
+        func linearisedChannel(_ gammaEncodedChannel: Float) -> Double {
+            let channel = Double(gammaEncodedChannel)
+            if channel <= 0.04045 {
+                return channel / 12.92
+            }
+            return pow((channel + 0.055) / 1.055, 2.4)
+        }
+
+        let linearRed = linearisedChannel(resolvedColor.red)
+        let linearGreen = linearisedChannel(resolvedColor.green)
+        let linearBlue = linearisedChannel(resolvedColor.blue)
+        return 0.2126 * linearRed + 0.7152 * linearGreen + 0.0722 * linearBlue
+    }
+
+    /// The contrast ratio between two colours in one appearance, from 1 (the
+    /// same) to 21 (black on white), whichever of the two is lighter.
+    private func contrastRatio(_ foregroundColor: Color, on backgroundColor: Color, colorScheme: ColorScheme) -> Double {
+        let foregroundLuminance = relativeLuminance(of: foregroundColor, colorScheme: colorScheme)
+        let backgroundLuminance = relativeLuminance(of: backgroundColor, colorScheme: colorScheme)
+        let lighterLuminance = max(foregroundLuminance, backgroundLuminance)
+        let darkerLuminance = min(foregroundLuminance, backgroundLuminance)
+        return (lighterLuminance + 0.05) / (darkerLuminance + 0.05)
+    }
+
+    /// Expects one pair to reach a minimum, naming the pair and the appearance
+    /// when it doesn't so a failure says exactly which token to change.
+    private func expectContrast(
+        _ foreground: (name: String, color: Color),
+        on background: (name: String, color: Color),
+        atLeast minimumContrast: Double,
+        colorScheme: ColorScheme
+    ) {
+        let measuredContrast = contrastRatio(foreground.color, on: background.color, colorScheme: colorScheme)
+        #expect(
+            measuredContrast >= minimumContrast,
+            "\(foreground.name) on \(background.name) in \(colorScheme): \(measuredContrast) is below \(minimumContrast)"
+        )
+    }
+
+    // MARK: - Text
+
+    @Test func textReachesFourPointFiveToOneOnEverySurfaceItSitsOn() {
+        let textColors: [(name: String, color: Color)] = [
+            ("textPrimary", DS.Colors.textPrimary),
+            ("textSecondary", DS.Colors.textSecondary),
+            ("textTertiary", DS.Colors.textTertiary),
+            ("accentText", DS.Colors.accentText),
+            ("success", DS.Colors.success),
+            ("warning", DS.Colors.warning),
+            ("destructiveText", DS.Colors.destructiveText),
+        ]
+        let surfaces: [(name: String, color: Color)] = [
+            ("background", DS.Colors.background),
+            ("surface1", DS.Colors.surface1),
+            ("surface2", DS.Colors.surface2),
+        ]
+        for colorScheme in Self.colorSchemesUnderTest {
+            for textColor in textColors {
+                for surface in surfaces {
+                    expectContrast(textColor, on: surface, atLeast: Self.minimumContrastForText, colorScheme: colorScheme)
+                }
+            }
+        }
+    }
+
+    @Test func labelsOnFilledAndTintedBackgroundsReachFourPointFiveToOne() {
+        let labelsOnBackgrounds: [((name: String, color: Color), (name: String, color: Color))] = [
+            (("accentSubtleText", DS.Colors.accentSubtleText), ("accentSubtle", DS.Colors.accentSubtle)),
+            (("textOnAccent", DS.Colors.textOnAccent), ("accent", DS.Colors.accent)),
+            (("textOnAccent", DS.Colors.textOnAccent), ("accentHover", DS.Colors.accentHover)),
+            (("textOnAccent", DS.Colors.textOnAccent), ("destructive", DS.Colors.destructive)),
+            (("white", Color.white), ("night", DS.Colors.night)),
+            (("white", Color.white), ("elfPenLabel", DS.Colors.elfPenLabel)),
+            (("success", DS.Colors.success), ("successSoft", DS.Colors.successSoft)),
+            (("warning", DS.Colors.warning), ("warningSoft", DS.Colors.warningSoft)),
+            (("destructiveText", DS.Colors.destructiveText), ("destructiveSoft", DS.Colors.destructiveSoft)),
+        ]
+        for colorScheme in Self.colorSchemesUnderTest {
+            for (label, background) in labelsOnBackgrounds {
+                expectContrast(label, on: background, atLeast: Self.minimumContrastForText, colorScheme: colorScheme)
+            }
+        }
+    }
+
+    // MARK: - Shapes and rings
+
+    @Test func theFocusRingReachesThreeToOneOnThePageAndOnQuietPanels() {
+        let surfaces: [(name: String, color: Color)] = [
+            ("background", DS.Colors.background),
+            ("surface2", DS.Colors.surface2),
+        ]
+        for colorScheme in Self.colorSchemesUnderTest {
+            for surface in surfaces {
+                expectContrast(
+                    ("focusRing", DS.Colors.focusRing),
+                    on: surface,
+                    atLeast: Self.minimumContrastForShapesAndRings,
+                    colorScheme: colorScheme
+                )
+            }
+        }
+    }
+
+    @Test func whiteInitialsAreReadableOnEveryAvatarFill() {
+        var avatarFills: [(name: String, color: Color)] = DS.Colors.elfAvatarFills.enumerated().map { fillIndex, fillColor in
+            ("elfAvatarFills[\(fillIndex)]", fillColor)
+        }
+        avatarFills.append(("mainElfAvatarFill", DS.Colors.mainElfAvatarFill))
+        avatarFills.append(("personAvatarFill", DS.Colors.personAvatarFill))
+
+        for colorScheme in Self.colorSchemesUnderTest {
+            for avatarFill in avatarFills {
+                expectContrast(("white", Color.white), on: avatarFill, atLeast: Self.minimumContrastForText, colorScheme: colorScheme)
+            }
+        }
+    }
+}

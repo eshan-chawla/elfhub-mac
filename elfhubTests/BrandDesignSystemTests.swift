@@ -31,24 +31,40 @@ struct BrandDesignSystemTests {
     }
 
     @Test func colorRolesResolveToTheBrandValuesInLightAndDark() {
-        // Warm neutral greys and plain ink — no blue in the interface;
+        // Cool slate neutrals, Igloo Blue as the accent and night as the igloo's doorway;
         // status colors and the Elf's orange pen keep their meaning.
         let expectedRoleValues: [(String, Color, String, String)] = [
-            ("background", DS.Colors.background, "#FAF9F7", "#1F1F1E"),
-            ("surface", DS.Colors.surface1, "#FFFFFF", "#262625"),
-            ("surfaceMuted", DS.Colors.surface2, "#F3F2EE", "#2D2D2B"),
-            ("text", DS.Colors.textPrimary, "#1F1E1D", "#EEEDE9"),
-            ("textMuted", DS.Colors.textSecondary, "#5E5D59", "#B4B2AC"),
-            ("textSubtle", DS.Colors.textTertiary, "#77756F", "#8F8D87"),
-            ("border", DS.Colors.borderSubtle, "#E8E6E1", "#363634"),
-            ("borderStrong", DS.Colors.borderStrong, "#D7D4CE", "#474744"),
-            ("accentFill", DS.Colors.accent, "#1F1E1D", "#EEEDE9"),
-            ("textOnAccent", DS.Colors.textOnAccent, "#FFFFFF", "#1F1F1E"),
-            ("accentText", DS.Colors.accentText, "#1F1E1D", "#EEEDE9"),
-            ("accentSoft", DS.Colors.accentSubtle, "#EEECE7", "#353533"),
+            ("background", DS.Colors.background, "#F7F8FB", "#0E131A"),
+            ("surface1", DS.Colors.surface1, "#FFFFFF", "#161C24"),
+            ("surface2", DS.Colors.surface2, "#F1F4F9", "#1C2430"),
+            ("borderSubtle", DS.Colors.borderSubtle, "#E2E8F0", "#273140"),
+            ("borderStrong", DS.Colors.borderStrong, "#CBD5E1", "#34404F"),
+            ("textPrimary", DS.Colors.textPrimary, "#0F172A", "#E6EBF2"),
+            ("textSecondary", DS.Colors.textSecondary, "#4B5A6E", "#A6B2C2"),
+            ("textTertiary", DS.Colors.textTertiary, "#5B6B80", "#8593A6"),
+            ("textOnAccent", DS.Colors.textOnAccent, "#FFFFFF", "#FFFFFF"),
+            ("accent", DS.Colors.accent, "#0D66DA", "#0D66DA"),
+            ("accentHover", DS.Colors.accentHover, "#0C53C9", "#0C53C9"),
+            ("accentText", DS.Colors.accentText, "#0D66DA", "#4C90EA"),
+            ("accentTextHover", DS.Colors.accentTextHover, "#0C53C9", "#84B4F3"),
+            ("accentSubtle", DS.Colors.accentSubtle, "#EEF5FE", "#0A1D45"),
+            ("accentSubtleText", DS.Colors.accentSubtleText, "#0A3F9A", "#B5D2F9"),
+            ("accentOnDark", DS.Colors.accentOnDark, "#84B4F3", "#84B4F3"),
+            ("focusRing", DS.Colors.focusRing, "#1F74E3", "#84B4F3"),
+            ("focusRingOnColor", DS.Colors.focusRingOnColor, "#FFFFFF", "#FFFFFF"),
+            ("night", DS.Colors.night, "#1F1E4A", "#1F1E4A"),
+            ("textOnNight", DS.Colors.textOnNight, "#FFFFFF", "#FFFFFF"),
+            ("contrastTint", DS.Colors.contrastTint, "#0F172A", "#FFFFFF"),
+            ("successBorder", DS.Colors.successBorder, "#BBF7D0", "#14532D"),
+            ("warningBorder", DS.Colors.warningBorder, "#FDE68A", "#713F12"),
+            ("destructiveBorder", DS.Colors.destructiveBorder, "#FECACA", "#7F1D1D"),
+            ("elfPenLabel", DS.Colors.elfPenLabel, "#C2410C", "#C2410C"),
+            ("welcomeGroundTop", DS.Colors.welcomeGroundTop, "#0D66DA", "#0D66DA"),
+            ("welcomeGroundBottom", DS.Colors.welcomeGroundBottom, "#0C53C9", "#0C53C9"),
+            ("overlayNoteSurface", DS.Colors.overlayNoteSurface, "#FFFFFF", "#FFFFFF"),
+            ("overlayNoteText", DS.Colors.overlayNoteText, "#0F172A", "#0F172A"),
+            ("personAvatarFill", DS.Colors.personAvatarFill, "#1E293B", "#334155"),
             ("annotate", DS.Colors.annotate, "#EA580C", "#FB923C"),
-            ("sidebar", DS.Colors.sidebar, "#F3F1EC", "#262624"),
-            ("sidebarSelected", DS.Colors.sidebarSelected, "#E2DED6", "#3A3A37"),
             ("success", DS.Colors.success, "#15803D", "#4ADE80"),
             ("warning", DS.Colors.warning, "#B45309", "#FBBF24"),
             ("danger", DS.Colors.destructiveText, "#B91C1C", "#F87171"),
@@ -57,15 +73,58 @@ struct BrandDesignSystemTests {
             #expect(resolvedHex(color, colorScheme: .light) == lightHex, "\(roleName) in light")
             #expect(resolvedHex(color, colorScheme: .dark) == darkHex, "\(roleName) in dark")
         }
+
+        // Fills stay the same blue in dark; blue as text gets lighter.
+        #expect(resolvedHex(DS.Colors.accent, colorScheme: .dark) == "#0D66DA")
+        #expect(resolvedHex(DS.Colors.accentText, colorScheme: .dark) == "#4C90EA")
+        #expect(resolvedHex(DS.Colors.controlTint, colorScheme: .dark) == "#0D66DA")
+    }
+
+    /// The tokens the brand gives as an opacity of another colour: the colour underneath and how much of it shows.
+    @Test func washesAndNightTextAreTheBrandsColorAtTheBrandsOpacity() {
+        func resolvedOpacity(_ color: Color, colorScheme: ColorScheme) -> Float {
+            var environment = EnvironmentValues()
+            environment.colorScheme = colorScheme
+            return color.resolve(in: environment).opacity
+        }
+
+        let expectedOpacityValues: [(String, Color, String, String, Float)] = [
+            ("hoverWash", DS.Colors.hoverWash, "#0F172A", "#FFFFFF", 0.06),
+            ("pressedWash", DS.Colors.pressedWash, "#0F172A", "#FFFFFF", 0.10),
+            ("textOnNightMuted", DS.Colors.textOnNightMuted, "#FFFFFF", "#FFFFFF", 0.6),
+            ("hairlineOnNight", DS.Colors.hairlineOnNight, "#FFFFFF", "#FFFFFF", 0.14),
+        ]
+        for (tokenName, color, lightHex, darkHex, expectedOpacity) in expectedOpacityValues {
+            #expect(resolvedHex(color, colorScheme: .light) == lightHex, "\(tokenName) in light")
+            #expect(resolvedHex(color, colorScheme: .dark) == darkHex, "\(tokenName) in dark")
+            #expect(abs(resolvedOpacity(color, colorScheme: .light) - expectedOpacity) < 0.001, "\(tokenName) opacity in light")
+            #expect(abs(resolvedOpacity(color, colorScheme: .dark) - expectedOpacity) < 0.001, "\(tokenName) opacity in dark")
+        }
+    }
+
+    /// The sidebar has no colors of its own: it is the quiet panel with the selected and hover looks of the rest of the app.
+    @Test func theSidebarUsesTheSharedSurfaceSelectionAndHoverColors() {
+        let expectedAliases: [(String, Color, Color)] = [
+            ("sidebar", DS.Colors.sidebar, DS.Colors.surface2),
+            ("sidebarSelected", DS.Colors.sidebarSelected, DS.Colors.accentSubtle),
+            ("sidebarText", DS.Colors.sidebarText, DS.Colors.textPrimary),
+            ("sidebarTextMuted", DS.Colors.sidebarTextMuted, DS.Colors.textSecondary),
+            ("sidebarHover", DS.Colors.sidebarHover, DS.Colors.hoverWash),
+            ("controlTint", DS.Colors.controlTint, DS.Colors.accent),
+        ]
+        for (tokenName, sidebarColor, sharedColor) in expectedAliases {
+            #expect(resolvedHex(sidebarColor, colorScheme: .light) == resolvedHex(sharedColor, colorScheme: .light), "\(tokenName) in light")
+            #expect(resolvedHex(sidebarColor, colorScheme: .dark) == resolvedHex(sharedColor, colorScheme: .dark), "\(tokenName) in dark")
+        }
     }
 
     /// The usage chart's four provider colours and "Other", as validated with the dataviz palette validator on the card
-    /// surfaces (#FFFFFF light, #262625 dark).
+    /// surfaces (#FFFFFF light, #161C24 dark).
     @Test func chartSeriesColorsAreTheValidatedPalette() {
         let expected: [(Color, String, String)] = [
             (DS.Colors.chartSeries1, "#257DE0", "#338CED"), (DS.Colors.chartSeries2, "#00B894", "#00A888"),
             (DS.Colors.chartSeries3, "#6A4CE2", "#9887EF"), (DS.Colors.chartSeries4, "#EE7FAC", "#E24D8B"),
-            (DS.Colors.chartSeriesOther, "#A8A29E", "#6B6964"),
+            (DS.Colors.chartSeriesOther, "#94A3B8", "#64748B"),
         ]
         for (color, lightHex, darkHex) in expected {
             #expect(resolvedHex(color, colorScheme: .light) == lightHex)
@@ -73,9 +132,13 @@ struct BrandDesignSystemTests {
         }
     }
 
-    @Test func thereAreSixElfAvatarFills() {
+    @Test func thereAreSixElfAvatarFillsInTheBrandsOrder() {
         #expect(DS.Colors.elfAvatarFills.count == ElfAvatarAppearance.fillCount)
-        #expect(resolvedHex(DS.Colors.elfAvatarFills[0], colorScheme: .light) == "#4A4744")
+        let expectedFillHexValues = ["#0A3F9A", "#0F766E", "#6D5BD0", "#9A6B1F", "#B4505A", "#1F1E4A"]
+        for (fillIndex, expectedHex) in expectedFillHexValues.enumerated() {
+            #expect(resolvedHex(DS.Colors.elfAvatarFills[fillIndex], colorScheme: .light) == expectedHex, "fill \(fillIndex) in light")
+            #expect(resolvedHex(DS.Colors.elfAvatarFills[fillIndex], colorScheme: .dark) == expectedHex, "fill \(fillIndex) in dark")
+        }
     }
 
     // MARK: - Fonts

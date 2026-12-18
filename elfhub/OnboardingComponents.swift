@@ -124,7 +124,7 @@ struct OnboardingStepHeading: View {
 struct ElfAvatarColorPicker: View {
     @Binding var selectedFillIndex: Int
 
-    private static let fillNames = ["Graphite", "Teal", "Ice violet", "Amber", "Rose", "Night"]
+    private static let fillNames = ["Deep blue", "Teal", "Violet", "Amber", "Rose", "Night"]
 
     var body: some View {
         HStack(spacing: 8) {

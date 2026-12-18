@@ -2,15 +2,17 @@
 //  DesignSystem.swift
 //  elfhub
 //
-//  The elfhub brand (brand guide v2, 14 November 2026) as code: the colors
+//  The elfhub brand (brand guide v3, 29 November 2026) as code: the colors
 //  in light and dark, the three typefaces and their scale, corner radii,
 //  shadows, motion, and the shared controls. Every value here comes from the
 //  brand guide's palette.json and chapters 03–07; screens use these tokens
 //  instead of their own values so the app stays one system.
 //
-//  The interface is quiet and neutral: warm greys, plain ink for the main
-//  action and the selected thing, no blue chrome. Color is kept for meaning —
-//  status (green, amber, red) and the Elf's orange pen on the user's screen.
+//  The interface is quiet and cool: slate neutrals with Igloo Blue as the
+//  one accent — the main button, the selected thing, links, the focus ring
+//  and switched-on controls — and night, a deep indigo, where a surface is
+//  dark on purpose. Color is kept for meaning: status (green, amber, red)
+//  and the Elf's orange pen on the user's screen.
 //
 //  Colors follow the system's appearance (brand decision 25): each token is a
 //  dynamic color with a light and a dark value, resolved by SwiftUI against
@@ -33,103 +35,136 @@ enum DS {
     enum Colors {
 
         // ── Page and surfaces ────────────────────────────────────────
-        // Warm neutral greys (no blue cast), light and dark.
+        // Cool slate neutrals, light and dark: a faint blue cast so the page
+        // belongs to Igloo Blue rather than sitting beside it.
 
         /// The page background behind everything.
-        static let background = Color(lightHex: "#FAF9F7", darkHex: "#1F1F1E")
+        static let background = Color(lightHex: "#F7F8FB", darkHex: "#0E131A")
 
         /// Cards, fields, popovers.
-        static let surface1 = Color(lightHex: "#FFFFFF", darkHex: "#262625")
+        static let surface1 = Color(lightHex: "#FFFFFF", darkHex: "#161C24")
 
-        /// Quiet panels, table headers, inline code, the user's chat bubbles.
-        static let surface2 = Color(lightHex: "#F3F2EE", darkHex: "#2D2D2B")
+        /// Quiet panels, table headers, inline code, the user's chat bubbles, the sidebar.
+        static let surface2 = Color(lightHex: "#F1F4F9", darkHex: "#1C2430")
 
-        /// Hover fill on interactive rows and buttons — one step past the muted surface.
+        /// A step past the quiet panel. Kept only until the places that still use it move to
+        /// `hoverWash` and `pressedWash`.
         static let surface3 = Color(lightHex: "#ECEAE5", darkHex: "#343432")
-
-        /// Pressed fill on interactive rows and buttons.
-
-        /// The sidebar: a step off the page, following the appearance.
-        static let sidebar = Color(lightHex: "#F3F1EC", darkHex: "#262624")
-
-        /// Hover fill on sidebar rows.
-        static let sidebarHover = Color(lightHex: "#E9E6E0", darkHex: "#31312F")
-
-        /// The selected sidebar row: a plain grey pill, no color.
-        static let sidebarSelected = Color(lightHex: "#E2DED6", darkHex: "#3A3A37")
-
-        /// Sidebar labels when hovered or selected.
-        static let sidebarText = Color(lightHex: "#1F1E1D", darkHex: "#EEEDE9")
-
-        /// Sidebar labels at rest.
-        static let sidebarTextMuted = Color(lightHex: "#5E5D59", darkHex: "#A9A7A1")
 
         // ── Borders ──────────────────────────────────────────────────
 
         /// Dividers and card outlines.
-        static let borderSubtle = Color(lightHex: "#E8E6E1", darkHex: "#363634")
+        static let borderSubtle = Color(lightHex: "#E2E8F0", darkHex: "#273140")
 
         /// Field outlines and secondary buttons.
-        static let borderStrong = Color(lightHex: "#D7D4CE", darkHex: "#474744")
+        static let borderStrong = Color(lightHex: "#CBD5E1", darkHex: "#34404F")
 
         // ── Text ─────────────────────────────────────────────────────
+        // Each reaches 4.5 to 1 on the page, cards and quiet panels in both
+        // appearances (`BrandContrastTests`).
 
         /// Primary text — body text, titles, headings.
-        static let textPrimary = Color(lightHex: "#1F1E1D", darkHex: "#EEEDE9")
+        static let textPrimary = Color(lightHex: "#0F172A", darkHex: "#E6EBF2")
 
         /// Secondary text — descriptions and supporting lines.
-        static let textSecondary = Color(lightHex: "#5E5D59", darkHex: "#B4B2AC")
+        static let textSecondary = Color(lightHex: "#4B5A6E", darkHex: "#A6B2C2")
 
         /// Captions, placeholders, small labels, timestamps.
-        static let textTertiary = Color(lightHex: "#77756F", darkHex: "#8F8D87")
+        static let textTertiary = Color(lightHex: "#5B6B80", darkHex: "#8593A6")
 
-        /// Text on the accent fill (ink in light, near-white in dark — so the
-        /// label is the page color) and on night or status fills.
-        static let textOnAccent = Color(lightHex: "#FFFFFF", darkHex: "#1F1F1E")
+        /// Text on the accent fill and on night or status fills: white in both
+        /// appearances, because the accent fill is the same blue in both.
+        static let textOnAccent = Color(lightHex: "#FFFFFF", darkHex: "#FFFFFF")
 
         // ── Igloo Blue ───────────────────────────────────────────────
         // The brand's blue (the full scale is in the brand guide's
-        // palette.json). The interface itself no longer uses it: only the
-        // main Elf's avatar does, in the app icon's blue.
+        // palette.json). Blue means one of five things: the one main button,
+        // the selected item, a link, the focus ring or a switched-on control,
+        // and "working". Nothing else is blue.
 
         static let igloo600 = Color(hex: "#0D66DA")
 
-        // ── Accent: plain ink ────────────────────────────────────────
-        // The main action and the selected thing are plain ink: near-black
-        // in light, near-white in dark. Still rationed — one per view.
+        // ── Accent ───────────────────────────────────────────────────
 
-        /// Solid fill for the primary button and the send button.
-        static let accent = Color(lightHex: "#1F1E1D", darkHex: "#EEEDE9")
+        /// Solid fill behind a white label: the primary button, the send
+        /// button, a switched-on control. The same blue in both appearances.
+        static let accent = Color(lightHex: "#0D66DA", darkHex: "#0D66DA")
 
         /// Hover and pressed fill for the primary button.
-        static let accentHover = Color(lightHex: "#3D3C39", darkHex: "#D6D4CE")
+        static let accentHover = Color(lightHex: "#0C53C9", darkHex: "#0C53C9")
 
-        /// Accent as text, icons and outlines: links, selected labels.
-        static let accentText = Color(lightHex: "#1F1E1D", darkHex: "#EEEDE9")
+        /// Blue as text, an icon or a 1 pt outline: links, selected labels.
+        /// Lighter in dark so it still reads on the dark surfaces.
+        static let accentText = Color(lightHex: "#0D66DA", darkHex: "#4C90EA")
 
         /// Accent text on hover.
-        static let accentTextHover = Color(lightHex: "#5E5D59", darkHex: "#B4B2AC")
+        static let accentTextHover = Color(lightHex: "#0C53C9", darkHex: "#84B4F3")
 
-        /// Selected rows, soft badges, quiet highlights.
-        static let accentSubtle = Color(lightHex: "#EEECE7", darkHex: "#353533")
+        /// The selected row and soft badges.
+        static let accentSubtle = Color(lightHex: "#EEF5FE", darkHex: "#0A1D45")
 
-        /// Text on the soft surface.
-        static let accentSubtleText = Color(lightHex: "#1F1E1D", darkHex: "#EEEDE9")
+        /// Text on the soft accent surface.
+        static let accentSubtleText = Color(lightHex: "#0A3F9A", darkHex: "#B5D2F9")
 
         /// Accents on a dark surface such as the status pill.
-        static let accentOnDark = Color(lightHex: "#D9D7D2", darkHex: "#D9D7D2")
+        static let accentOnDark = Color(lightHex: "#84B4F3", darkHex: "#84B4F3")
 
-        /// The one focus ring.
-        static let focusRing = Color(lightHex: "#8F8D87", darkHex: "#8F8D87")
+        /// The one focus ring, on the page and on cards.
+        static let focusRing = Color(lightHex: "#1F74E3", darkHex: "#84B4F3")
 
-        /// Native toggles, pickers and progress: a mid ink, so a switched-on
-        /// toggle's white knob still reads in both appearances.
-        static let controlTint = Color(lightHex: "#3D3C39", darkHex: "#8F8D87")
+        /// The focus ring on a filled control, where a blue ring would vanish
+        /// into the blue.
+        static let focusRingOnColor = Color(lightHex: "#FFFFFF", darkHex: "#FFFFFF")
 
-        // ── Night and ice ────────────────────────────────────────────
+        /// Native toggles, pickers and progress: the accent, so a switched-on
+        /// control is the brand's blue in both appearances.
+        static let controlTint = accent
 
-        /// Tooltips, a dark banner, code blocks, the status pill: warm near-black.
-        static let night = Color(hex: "#1F1E1D")
+        // ── Night ────────────────────────────────────────────────────
+        // Night is the igloo's doorway: a deep indigo for the few places that
+        // are dark on purpose, in both appearances.
+
+        /// Tooltips, a dark banner, code blocks, the status pill.
+        static let night = Color(hex: "#1F1E4A")
+
+        /// Text on night.
+        static let textOnNight = Color.white
+
+        /// Quieter text on night: captions and hints.
+        static let textOnNightMuted = Color.white.opacity(0.6)
+
+        /// A hairline on night: dividers inside the status pill and tooltips.
+        static let hairlineOnNight = Color.white.opacity(0.14)
+
+        // ── Welcome screen ───────────────────────────────────────────
+        // The only place blue is a background: a gentle top-to-bottom
+        // gradient behind the welcome screen.
+
+        static let welcomeGroundTop = Color(lightHex: "#0D66DA", darkHex: "#0D66DA")
+        static let welcomeGroundBottom = Color(lightHex: "#0C53C9", darkHex: "#0C53C9")
+
+        // ── Tints over a surface ─────────────────────────────────────
+
+        /// The ink of the current appearance — dark ink in light, white in dark.
+        /// Used at low opacity for hover and selection washes that must work on
+        /// both light and dark surfaces.
+        static let contrastTint = Color(lightHex: "#0F172A", darkHex: "#FFFFFF")
+
+        /// Hover fill on interactive rows and buttons.
+        static let hoverWash = contrastTint.opacity(0.06)
+
+        /// Pressed fill on interactive rows and buttons.
+        static let pressedWash = contrastTint.opacity(0.10)
+
+        // ── Sidebar ──────────────────────────────────────────────────
+        // The sidebar has no colors of its own: it is the quiet panel with
+        // the selected and hover looks the rest of the app uses.
+
+        static let sidebar = surface2
+        static let sidebarSelected = accentSubtle
+        static let sidebarText = textPrimary
+        static let sidebarTextMuted = textSecondary
+        static let sidebarHover = hoverWash
 
         // ── Status ───────────────────────────────────────────────────
         // Green ended well · amber waits on a person · red ended badly ·
@@ -137,9 +172,11 @@ enum DS {
 
         static let success = Color(lightHex: "#15803D", darkHex: "#4ADE80")
         static let successSoft = Color(lightHex: "#ECFDF3", darkHex: "#0F2A1B")
+        static let successBorder = Color(lightHex: "#BBF7D0", darkHex: "#14532D")
 
         static let warning = Color(lightHex: "#B45309", darkHex: "#FBBF24")
         static let warningSoft = Color(lightHex: "#FFF7E6", darkHex: "#2E2208")
+        static let warningBorder = Color(lightHex: "#FDE68A", darkHex: "#713F12")
 
         /// Danger text and icons (brand role `danger`).
         static let destructiveText = Color(lightHex: "#B91C1C", darkHex: "#F87171")
@@ -147,6 +184,7 @@ enum DS {
         static let destructive = Color(lightHex: "#B91C1C", darkHex: "#B91C1C")
         static let destructiveHover = Color(lightHex: "#991B1B", darkHex: "#991B1B")
         static let destructiveSoft = Color(lightHex: "#FEF2F2", darkHex: "#2E1112")
+        static let destructiveBorder = Color(lightHex: "#FECACA", darkHex: "#7F1D1D")
 
         /// Category tags only (brand roles `violet` / `indigo`).
         static let violet = Color(lightHex: "#5B4BC4", darkHex: "#B4A9F0")
@@ -156,7 +194,7 @@ enum DS {
         // Only for the Usage & limits spend chart: one colour per provider, in this
         // fixed order (slot 1 is the biggest all-time spender), and a neutral
         // "Other" for the rest. Validated with the dataviz palette validator on the
-        // card surfaces (#FFFFFF light, #262625 dark): light has no fails (a
+        // card surfaces (#FFFFFF light, #161C24 dark): light has no fails (a
         // contrast warning for 2 and 4, so the chart has a legend, a hover readout
         // and the provider cards as its table), dark passes. Never for text,
         // status or anything but that chart's marks and their keys.
@@ -165,7 +203,7 @@ enum DS {
         static let chartSeries2 = Color(lightHex: "#00B894", darkHex: "#00A888")
         static let chartSeries3 = Color(lightHex: "#6A4CE2", darkHex: "#9887EF")
         static let chartSeries4 = Color(lightHex: "#EE7FAC", darkHex: "#E24D8B")
-        static let chartSeriesOther = Color(lightHex: "#A8A29E", darkHex: "#6B6964")
+        static let chartSeriesOther = Color(lightHex: "#94A3B8", darkHex: "#64748B")
 
         // ── The Elf's pen ────────────────────────────────────────────
 
@@ -182,6 +220,14 @@ enum DS {
         /// The light outer edge every mark gets, so it reads on any
         /// background (orange content included).
         static let elfPenEdge = Color.white.opacity(0.9)
+        /// The Elf's pen as a fill behind a white label. Darker than
+        /// `annotate` so the white label reaches 4.5 to 1.
+        static let elfPenLabel = Color(lightHex: "#C2410C", darkHex: "#C2410C")
+        /// The surface of a note the Elf draws on the user's screen: white in
+        /// both appearances, because it sits over whatever is on the screen.
+        static let overlayNoteSurface = Color(lightHex: "#FFFFFF", darkHex: "#FFFFFF")
+        /// The text of that note.
+        static let overlayNoteText = Color(lightHex: "#0F172A", darkHex: "#0F172A")
         /// The user's own ink while drawing with push-to-talk held: Igloo
         /// Blue 500, so it's never mistaken for the Elf's orange pen. Matches
         /// UserInkAppearance.inkCGColor, which is burned into the screenshot.
@@ -196,23 +242,16 @@ enum DS {
         /// The six fills side Elfs choose from, each readable with white
         /// initials. Fills only, never text colors.
         static let elfAvatarFills: [Color] = [
-            Color(hex: "#4A4744"),  // Graphite
+            Color(hex: "#0A3F9A"),  // Deep blue
             Color(hex: "#0F766E"),  // Teal
-            Color(hex: "#6D5BD0"),  // Ice violet
+            Color(hex: "#6D5BD0"),  // Violet
             Color(hex: "#9A6B1F"),  // Amber
             Color(hex: "#B4505A"),  // Rose
-            Color(hex: "#2B2A28"),  // Night
+            Color(hex: "#1F1E4A"),  // Night
         ]
 
         /// The one fill for people's (circular) avatars.
-        static let personAvatarFill = Color(lightHex: "#5E5D59", darkHex: "#4A4744")
-
-        // ── Tints over a surface ─────────────────────────────────────
-
-        /// The ink of the current appearance — dark ink in light, white in dark.
-        /// Used at low opacity for hover and selection washes that must work on
-        /// both light and dark surfaces: `DS.Colors.contrastTint.opacity(0.06)`.
-        static let contrastTint = Color(lightHex: "#1F1E1D", darkHex: "#FFFFFF")
+        static let personAvatarFill = Color(lightHex: "#1E293B", darkHex: "#334155")
 
         // ── Disabled State ───────────────────────────────────────────
 
