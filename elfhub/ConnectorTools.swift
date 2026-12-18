@@ -297,7 +297,11 @@ final class ConnectorToolCallPerformer: ElfEffectPerforming {
         defer {
             callOnlyRun?.stopSoon()
         }
+        // Set just before tools/call goes out: a stop or failure before it (starting the command, its first listing)
+        // is "not done", never "may have happened".
+        var callWasSent = false
         do {
+            if Task.isCancelled { throw ConnectorError.stoppedBeforeSending }
             let client: ConnectorClient
             if server.localCommand != nil {
                 let run: ConnectorLocalRun
@@ -312,6 +316,7 @@ final class ConnectorToolCallPerformer: ElfEffectPerforming {
             } else {
                 client = services.client(for: server)
             }
+            callWasSent = true
             let callResult = try await client.callTool(tool, argumentsJSON: payload.argumentsJSON)
             let answerText = KitTool.textHidingPersonalNumbersWhileSwitchedOn(callResult.text)
             let fencedAnswer = UntrustedContentFence.fenced(
@@ -330,9 +335,12 @@ final class ConnectorToolCallPerformer: ElfEffectPerforming {
                 happened: false,
                 resultText: connectorError.localizedDescription,
                 influencedBy: connectorError.mayCarryTheServersWords ? [.connector] : [],
-                mayHaveHappened: connectorError.leavesTheCallUncertain
+                mayHaveHappened: callWasSent && connectorError.leavesTheCallUncertain
             )
         } catch is CancellationError {
+            guard callWasSent else {
+                return ElfEffectPerformanceResult(happened: false, resultText: ConnectorError.stoppedBeforeSending.localizedDescription)
+            }
             // Stopped after the call went out: the server may have carried it out.
             return ElfEffectPerformanceResult(
                 happened: false, resultText: "it was stopped before the connector answered.", influencedBy: [.connector], mayHaveHappened: true

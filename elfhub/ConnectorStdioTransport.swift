@@ -640,8 +640,8 @@ actor ConnectorStdioTransport: ConnectorTransport {
     func endSession() {}
 
     func send(_ message: ConnectorOutgoingMessage) async throws -> ConnectorIncomingAnswer {
-        guard !isStopped else { throw ConnectorError.localServerStopped }
-        try Task.checkCancellation()
+        // Nothing has gone out yet: a stop here is "not done", never "may have happened".
+        guard !isStopped, !Task.isCancelled else { throw ConnectorError.stoppedBeforeSending }
         if childProcess == nil || currentProcessHasEnded {
             // A legacy session lived in the command that stopped: the client starts a new one.
             if currentProcessHadLegacySession && message.method != "initialize" {
@@ -893,7 +893,7 @@ final class ConnectorLocalRun {
     }
 
     func client(for server: ConnectorServer, making makeClient: () -> (ConnectorStdioTransport, ConnectorClient)) throws -> ConnectorClient {
-        guard !isStopped else { throw ConnectorError.localServerStopped }
+        guard !isStopped else { throw ConnectorError.stoppedBeforeSending }
         if let existingEntry = clientsByServerIdentifier[server.id], existingEntry.commandText == server.address {
             return existingEntry.client
         }

@@ -502,6 +502,27 @@ struct ConnectorLocalCommandTests {
         #expect(await LocalConnectorFixture.waitUntilGone(startedProcess), "SIGKILL ends one that ignores SIGTERM")
     }
 
+    @Test func aStopBeforeAnythingWasSentIsNotDoneRatherThanMayHaveHappened() async throws {
+        let fixture = try LocalConnectorFixture()
+        defer { fixture.cleanUp() }
+        let addedServer = try await fixture.addServer()
+        let startedBefore = fixture.startedProcessIdentifiers(of: addedServer).count
+        let turnContext = fixture.context()
+        // Stop came first: the run ended before its card was carried out.
+        await turnContext.connectorLocalRun.stop()
+        let payload = ConnectorToolCallEffect.Payload(
+            serverIdentifier: addedServer.id, serverName: addedServer.name, serverAddress: addedServer.address,
+            toolName: "say_hello", toolFingerprint: try #require(addedServer.listing.tools.first).fingerprint, argumentsJSON: "{}"
+        )
+        let request = try ElfEffectApprovalRequest.make(ConnectorToolCallEffect.self, payload: payload, offersAlwaysAllow: false, context: turnContext)
+        fixture.services.attach(turnContext.connectorLocalRun, toApprovalRequestIdentifier: request.id)
+        let result = await ConnectorToolCallPerformer(services: fixture.services).perform(payload, approvedRequest: request, elf: fixture.juniper)
+        #expect(!result.happened)
+        #expect(!result.mayHaveHappened, "\(result.resultText)")
+        #expect(result.resultText.contains("nothing was called"))
+        #expect(fixture.startedProcessIdentifiers(of: addedServer).count == startedBefore, "nothing started")
+    }
+
     @Test func quittingStopsEveryCommandStillRunning() async throws {
         let fixture = try LocalConnectorFixture(behaviour: .init(ignoresTerminate: true))
         defer { fixture.cleanUp() }

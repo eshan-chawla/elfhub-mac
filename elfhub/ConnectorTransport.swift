@@ -159,6 +159,7 @@ actor ConnectorHTTPTransport: ConnectorTransport {
     }
 
     func send(_ message: ConnectorOutgoingMessage) async throws -> ConnectorIncomingAnswer {
+        guard !Task.isCancelled else { throw ConnectorError.stoppedBeforeSending }
         let requestIdentifier = nextRequestIdentifier
         nextRequestIdentifier += 1
         let urlRequest = try makeURLRequest(for: message, requestIdentifier: requestIdentifier)
