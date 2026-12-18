@@ -86,7 +86,8 @@ struct TerminalCommandApprovalTests {
 
     private func pressReturn(
         _ screenActionCoordinator: ScreenActionCoordinator,
-        combo: String = "return"
+        combo: String = "return",
+        runApplication: ComputerUseRunApplication? = nil
     ) async -> ComputerUseStepPerformance {
         let turnToken = screenActionCoordinator.beginTurn()
         let runIdentifier = screenActionCoordinator.beginComputerUseRun()
@@ -97,7 +98,8 @@ struct TerminalCommandApprovalTests {
             userUtterance: "run the tests in the terminal",
             turnToken: turnToken,
             runApproval: ComputerUseRunApproval(),
-            stepDescription: "press \(combo)"
+            stepDescription: "press \(combo)",
+            runApplication: runApplication
         )
     }
 
@@ -291,6 +293,70 @@ struct TerminalCommandApprovalTests {
         #expect(performance.outcome == .performed)
         #expect(performance.askedForApproval)
         #expect(postedKeyCombos.combos == ["return"])
+    }
+
+    // MARK: - After the card
+
+    /// The user took time on the card: secure keyboard entry came on (a password prompt) by then, so Return is theirs.
+    @Test func secureKeyboardEntryOnAfterTheCardMakesReturnTheUsersStep() async {
+        let postedKeyCombos = RecordedKeyCombos()
+        let askedEffects = RecordedScreenStepEffects()
+        let screenActionCoordinator = coordinator(
+            terminalReadings: [.line(Self.line("$ sudo make install"))],
+            cardAnswer: .allowed(approvalProvenance: .userClickedConfirm),
+            askedEffects: askedEffects,
+            postedKeyCombos: postedKeyCombos
+        )
+        screenActionCoordinator.askOnTheApprovalCardBeforeAStep = { screenStepEffect, _ in
+            askedEffects.effects.append(screenStepEffect)
+            screenActionCoordinator.isSecureEventInputActive = { true }
+            return .allowed(approvalProvenance: .userClickedConfirm)
+        }
+        let performance = await pressReturn(screenActionCoordinator)
+        guard case .handedToUser = performance.outcome else {
+            Issue.record("expected the user's step, got \(performance.outcome)")
+            return
+        }
+        #expect(askedEffects.effects.count == 1)
+        #expect(postedKeyCombos.combos.isEmpty)
+    }
+
+    /// Answering the card can leave elfhub in front: the run's terminal is brought back before Return goes, and when
+    /// it can't be, nothing is pressed.
+    @Test func theRunsTerminalIsBroughtBackToTheFrontBeforeReturn() async {
+        let terminal = ComputerUseRunApplication(processIdentifier: 4242, bundleIdentifier: "com.apple.Terminal", name: "Terminal")
+        let elfhubItself = ComputerUseRunApplication(processIdentifier: 1, bundleIdentifier: "com.elfhub.os", name: "elfhub")
+        for terminalComesForward in [true, false] {
+            let postedKeyCombos = RecordedKeyCombos()
+            let screenActionCoordinator = coordinator(
+                terminalReadings: [.line(Self.line("$ ls"))],
+                cardAnswer: .allowed(approvalProvenance: .userClickedConfirm),
+                askedEffects: RecordedScreenStepEffects(),
+                postedKeyCombos: postedKeyCombos
+            )
+            var applicationInFront = terminal
+            var broughtForward: [ComputerUseRunApplication] = []
+            screenActionCoordinator.frontmostRunApplication = { applicationInFront }
+            screenActionCoordinator.bringApplicationToFront = { application in
+                broughtForward.append(application)
+                if terminalComesForward { applicationInFront = application }
+                return terminalComesForward
+            }
+            screenActionCoordinator.askOnTheApprovalCardBeforeAStep = { _, _ in
+                // The click on the card put elfhub in front.
+                applicationInFront = elfhubItself
+                return .allowed(approvalProvenance: .userClickedConfirm)
+            }
+            let performance = await pressReturn(screenActionCoordinator, runApplication: terminal)
+            #expect(broughtForward == [terminal])
+            if terminalComesForward {
+                #expect(performance.outcome == .performed)
+                #expect(postedKeyCombos.combos == ["return"])
+            } else {
+                #expect(performance.outcome == .notPerformed(reason: ScreenActionCoordinator.runApplicationNotInFrontReason(terminal)))
+                #expect(postedKeyCombos.combos.isEmpty)
+            }
+        }
     }
 
     @Test func aTimedOutOrStoppedCardPressesNothing() async {

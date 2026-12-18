@@ -1184,7 +1184,10 @@ final class ScreenActionCoordinator: ObservableObject {
                 : (typesAControlCharacter ? TerminalCommandRules.controlCharacterReason : TerminalCommandRules.pasteReason)
             switch await terminalCommandLineReader.readLineReturnWouldRun() {
             case .notATerminal:
-                break
+                // The line allowed on its card is no longer where Return goes.
+                if pressesReturn, case .terminalCommand? = resolvedAction.screenStepEffectAllowedOnItsCard {
+                    return (TerminalCommandRules.changedLineReason, false)
+                }
             case .unreadable:
                 return pressesReturn ? (TerminalCommandRules.unreadableLineReason, true) : (refusalOutsideAReturn, false)
             case let .line(currentLine):
@@ -1835,6 +1838,64 @@ final class ScreenActionCoordinator: ObservableObject {
                 if computerUseRunLastStepEndedAt != nil {
                     computerUseRunLastStepEndedAt = computerUseRunClock()
                 }
+                // The card was answered in elfhub, and the user took their
+                // time: as after the step's own card, the screen, the run's
+                // app, the target, the user's-step lines, the app's level and
+                // the line or destination itself are all checked again.
+                if let unavailability = currentScreenUnavailability() {
+                    return refusalForUnavailableScreen(unavailability, resolvedAction: resolvedAction)
+                }
+                if let runApplication, Self.stepGoesToTheApplicationInFront(action),
+                   frontmostRunApplication()?.processIdentifier != runApplication.processIdentifier {
+                    let broughtToFront = await bringApplicationToFront(runApplication)
+                    guard turnToken == currentTurnToken, !Task.isCancelled else { return performance(.stoppedByUser) }
+                    guard broughtToFront, frontmostRunApplication()?.processIdentifier == runApplication.processIdentifier else {
+                        recordAuditEntry(for: resolvedAction, approvalProvenance: approvalProvenance, outcome: .notPerformed)
+                        return performance(.notPerformed(reason: Self.runApplicationNotInFrontReason(runApplication)))
+                    }
+                }
+                let freshlyResolvedAction: ResolvedScreenAction
+                switch await resolveForThisRun() {
+                case let .refused(reason):
+                    return performance(.notPerformed(reason: reason))
+                case let .resolved(resolution):
+                    freshlyResolvedAction = resolution
+                }
+                guard turnToken == currentTurnToken, !Task.isCancelled else { return performance(.stoppedByUser) }
+                guard freshlyResolvedAction.targetsSameElement(as: resolvedAction) else {
+                    recordAuditEntry(for: freshlyResolvedAction, approvalProvenance: approvalProvenance, outcome: .screenChanged)
+                    return performance(.notPerformed(reason: "the screen changed while waiting for the user's okay, so nothing was done. take a new screenshot."))
+                }
+                if case let .usersStep(reason) = freshlyResolvedAction.consentDecision {
+                    recordAuditEntry(for: freshlyResolvedAction, approvalProvenance: approvalProvenance, outcome: .handedToUser)
+                    return performance(.handedToUser(reason: reason))
+                }
+                // A Return isn't typing, so the consent check above doesn't
+                // see a password prompt that came up meanwhile (sudo's).
+                if isSecureEventInputActive() {
+                    recordAuditEntry(for: freshlyResolvedAction, approvalProvenance: approvalProvenance, outcome: .handedToUser)
+                    return performance(.handedToUser(reason: Self.secureKeyboardEntryAfterTheCardReason))
+                }
+                if let levelRefusal = appAccessLevelRefusal(for: freshlyResolvedAction, runApplication: runApplication) {
+                    recordAuditEntry(for: freshlyResolvedAction, approvalProvenance: approvalProvenance, outcome: .notPerformed)
+                    return performance(.notPerformed(reason: levelRefusal))
+                }
+                let effectNow = await screenStepEffectCheck(for: freshlyResolvedAction)
+                guard turnToken == currentTurnToken, !Task.isCancelled else { return performance(.stoppedByUser) }
+                guard effectNow == .asksOnTheCard(screenStepEffect) else {
+                    recordAuditEntry(for: freshlyResolvedAction, approvalProvenance: approvalProvenance, outcome: .screenChanged)
+                    if effectNow == .unreadableTerminalLine {
+                        return performance(.handedToUser(reason: TerminalCommandRules.unreadableLineReason))
+                    }
+                    let changedReason: String
+                    switch screenStepEffect {
+                    case .terminalCommand: changedReason = TerminalCommandRules.changedLineReason
+                    case .protectedSave: changedReason = SaveDialogRules.changedDestinationReason
+                    }
+                    return performance(.notPerformed(reason: changedReason))
+                }
+                resolvedAction = freshlyResolvedAction
+                resolvedTargetScreenshotPixel = resolvedAction.appKitTargetPoint.map { screenCapture.screenshotPixel(fromAppKitGlobalPoint: $0) }
                 var allowedAction = resolvedAction
                 allowedAction.screenStepEffectAllowedOnItsCard = screenStepEffect
                 let firedStep = await fireActionInComputerUseRun(
@@ -3132,6 +3193,9 @@ extension ScreenActionCoordinator {
             return true
         }
     }
+
+    /// Secure keyboard entry came on while a terminal line's or a protected save's card waited (a password prompt).
+    static let secureKeyboardEntryAfterTheCardReason = "secure keyboard entry is on right now, usually because a password prompt is active, so please do that part yourself."
 
     static func runApplicationNotInFrontReason(_ runApplication: ComputerUseRunApplication) -> String {
         "\(runApplication.name ?? "the app you work in") couldn't be brought to the front, so nothing was done. open the app first (open_application), then try the step again."
