@@ -201,6 +201,20 @@ enum GuidanceToolDefinitions {
     /// are never drawn; the tool says so.
     private static let colourArgumentNames: Set<String> = ["color", "colour", "stroke_color", "fill"]
 
+    /// An annotate call that only erases, restyles or keeps a mark already
+    /// named (an id, no shape): it draws nothing new, so it needs no look at
+    /// the screen first.
+    static func onlyChangesMarksOnScreen(_ toolCall: LanguageModelToolCall) -> Bool {
+        guard toolCall.toolName == annotateToolName else { return false }
+        let arguments = toolCall.argumentsDictionary
+        guard arguments["shape"] == nil,
+              ScreenMarkIdentifiers.sanitized(arguments["id"] as? String) != nil else { return false }
+        let erases = arguments["erase"] as? Bool == true
+        let restyles = (arguments["emphasis"] as? String).flatMap { ScreenMarkEmphasis(rawValue: $0.lowercased()) } != nil
+        let keepsOtherMarks = arguments["keep_other_marks"] as? Bool == true
+        return erases || restyles || keepsOtherMarks
+    }
+
     /// What a guidance call that was drawn is answered: "shown", plus, when
     /// it asked for a colour, that colours aren't available.
     /// Also, when it added marks beside the ones up, that at most six stay.

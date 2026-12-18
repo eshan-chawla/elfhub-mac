@@ -143,6 +143,20 @@ enum ElfAgentLoop {
     /// yet this turn: it would be pointing blind.
     static let guidanceNotShownBeforeLookingText = "not shown: look at the screen first (look_at_screen)"
 
+    /// The look-first rule is for pointing and drawing: erasing, restyling
+    /// or keeping a mark already up by its name isn't blind, so it goes
+    /// through. Every other reason holds for every call.
+    static func reasonGuidanceCallIsNotShown(
+        _ toolCall: LanguageModelToolCall,
+        reasonThisRoundsGuidanceIsNotShown: String?
+    ) -> String? {
+        if reasonThisRoundsGuidanceIsNotShown == guidanceNotShownBeforeLookingText,
+           GuidanceToolDefinitions.onlyChangesMarksOnScreen(toolCall) {
+            return nil
+        }
+        return reasonThisRoundsGuidanceIsNotShown
+    }
+
     /// What a look in the last allowed round gets back: no round after it
     /// would see the screenshot, so none is taken.
     static let lookSkippedOnFinalRoundReason = "no room left to look at the screen this turn; answer with what you have."
@@ -377,10 +391,10 @@ enum ElfAgentLoop {
             // before the round: with no screenshot yet, it was made blind; with
             // marks switched off after a hand-over, it isn't drawn at all.
             let reasonThisRoundsGuidanceIsNotShown = reasonGuidanceIsNotShown()
-            if reasonThisRoundsGuidanceIsNotShown == nil {
-                guidanceToolCalls += roundResponse.toolCalls.filter { toolCall in
-                    guidanceToolNames.contains(toolCall.toolName) && !computerUseToolCallIdentifiers.contains(toolCall.toolCallIdentifier)
-                }
+            guidanceToolCalls += roundResponse.toolCalls.filter { toolCall in
+                guidanceToolNames.contains(toolCall.toolName)
+                    && !computerUseToolCallIdentifiers.contains(toolCall.toolCallIdentifier)
+                    && Self.reasonGuidanceCallIsNotShown(toolCall, reasonThisRoundsGuidanceIsNotShown: reasonThisRoundsGuidanceIsNotShown) == nil
             }
             // The server paused a long turn (its own searches): sending the
             // turn back as it is lets it carry on.
@@ -411,16 +425,20 @@ enum ElfAgentLoop {
             var roundToolResults: [ElfToolFailureStreak.ToolResult] = []
             for toolCall in roundResponse.toolCalls where !computerUseToolCallIdentifiers.contains(toolCall.toolCallIdentifier) {
                 if guidanceToolNames.contains(toolCall.toolName) {
+                    let reasonThisCallIsNotShown = Self.reasonGuidanceCallIsNotShown(
+                        toolCall,
+                        reasonThisRoundsGuidanceIsNotShown: reasonThisRoundsGuidanceIsNotShown
+                    )
                     // Pointing made blind isn't drawn; the Elf gets a round
                     // to look and point again. With marks switched off there
                     // is nothing to look for, so no extra round.
-                    if reasonThisRoundsGuidanceIsNotShown == Self.guidanceNotShownBeforeLookingText {
+                    if reasonThisCallIsNotShown == Self.guidanceNotShownBeforeLookingText {
                         needsAnotherRound = true
                     }
                     toolResultBlocks.append(.toolResult(
                         toolCallIdentifier: toolCall.toolCallIdentifier,
                         toolName: toolCall.toolName,
-                        resultText: reasonThisRoundsGuidanceIsNotShown ?? GuidanceToolDefinitions.shownResultText(for: toolCall)
+                        resultText: reasonThisCallIsNotShown ?? GuidanceToolDefinitions.shownResultText(for: toolCall)
                     ))
                     continue
                 }

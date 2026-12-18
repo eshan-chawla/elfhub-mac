@@ -1182,6 +1182,42 @@ struct ElfAgentLoopTests {
         assertEachRequestOnlyGrows(provider.receivedRequests)
     }
 
+    @Test func erasingOrRestylingAMarkByItsNameNeedsNoLook() async throws {
+        let (toolContext, home) = try makeToolContext(userUtterance: "remove that arrow and make the box bold")
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let screenLook = ScreenLookForTurn(
+            heldCaptures: [FakeComputerUseScreen.capture(imageData: Data([0xFF, 0xD8, 0x01]))],
+            coordinateConvention: .imagePixels,
+            captureFreshScreen: { FakeComputerUseScreen.capture(imageData: Data([0xFF, 0xD8, 0x02])) }
+        )
+        let annotateToolName = GuidanceToolDefinitions.annotateToolName
+        let eraseCall = ScriptedLanguageModelProvider.toolCall(annotateToolName, ["id": "save-arrow", "erase": true])
+        let emphasisCall = ScriptedLanguageModelProvider.toolCall(annotateToolName, ["id": "total", "emphasis": "bold"])
+        // Drawing something new is still pointing made blind.
+        let newMarkCall = ScriptedLanguageModelProvider.toolCall(
+            annotateToolName, ["id": "total", "shape": "circle", "x": 5, "y": 5, "radius": 3]
+        )
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([eraseCall, emphasisCall, newMarkCall], text: "done."),
+            ScriptedLanguageModelProvider.toolCalls([], text: "done."),
+        ])
+        let loopResult = try await runLoopWithLookTool(provider: provider, toolContext: toolContext, screenLook: screenLook)
+
+        #expect(loopResult.guidanceToolCalls.map(\.toolCallIdentifier) == [eraseCall.toolCallIdentifier, emphasisCall.toolCallIdentifier])
+        #expect(guidanceResultTexts(in: provider.receivedRequests[1].messages.last) == [
+            ElfAgentLoop.guidanceToolResultText,
+            ElfAgentLoop.guidanceToolResultText,
+            ElfAgentLoop.guidanceNotShownBeforeLookingText,
+        ])
+        #expect(GuidanceToolDefinitions.onlyChangesMarksOnScreen(eraseCall))
+        #expect(GuidanceToolDefinitions.onlyChangesMarksOnScreen(emphasisCall))
+        #expect(!GuidanceToolDefinitions.onlyChangesMarksOnScreen(newMarkCall))
+        #expect(!GuidanceToolDefinitions.onlyChangesMarksOnScreen(
+            ScriptedLanguageModelProvider.toolCall(annotateToolName, ["erase": true])
+        ))
+        #expect(!GuidanceToolDefinitions.onlyChangesMarksOnScreen(pointCall("save")))
+    }
+
     @Test func aLookInTheLastRoundIsNotTaken() async throws {
         let (toolContext, home) = try makeToolContext(userUtterance: "what's this button?")
         defer { try? FileManager.default.removeItem(at: home.directory) }
