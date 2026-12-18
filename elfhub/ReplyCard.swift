@@ -186,7 +186,8 @@ nonisolated struct ReplyCardTable: Equatable, Sendable, Codable {
 
 nonisolated struct ReplyCardChartSeries: Equatable, Sendable, Codable {
     let name: String?
-    /// One value per label of the chart, in the labels' order.
+    /// One value per label of the chart, in the labels' order, each within
+    /// ±`ReplyCardLimits.largestChartValue`.
     let values: [Double]
 }
 
@@ -445,6 +446,12 @@ nonisolated enum ReplyCardLimits {
     static let maximumFiles = 30
     static let maximumSources = 20
     static let maximumQuestionOptions = 8
+    /// How deeply the JSON may nest (a card needs four levels). Deeper is
+    /// refused before it is parsed, so no body can exhaust the parser.
+    static let maximumNestingDepth = 32
+    /// The largest chart value either way; a value past it is drawn at it.
+    /// Beyond it an axis is unreadable and the number has no exact text.
+    static let largestChartValue: Double = 1e15
 }
 
 // MARK: - Parsing
@@ -595,10 +602,64 @@ nonisolated enum ReplyCardParser {
     /// JSON5 is accepted (trailing commas, comments, single quotes), since
     /// those are the slips models make most; the result must be an object.
     private static func jsonObject(fromBody cardBody: String) -> [String: Any]? {
-        guard let parsedValue = try? JSONSerialization.jsonObject(with: Data(cardBody.utf8), options: [.json5Allowed]) else {
+        guard nestingDepthIsWithinLimit(cardBody),
+              let parsedValue = try? JSONSerialization.jsonObject(with: Data(cardBody.utf8), options: [.json5Allowed]) else {
             return nil
         }
         return parsedValue as? [String: Any]
+    }
+
+    /// Whether no list or object in the body nests deeper than the limit.
+    /// Brackets inside strings (either quote) and comments don't count.
+    static func nestingDepthIsWithinLimit(_ cardBody: String) -> Bool {
+        enum ScanState {
+            case outsideStrings
+            case insideString(quote: UInt8, isEscaped: Bool)
+            case insideLineComment
+            case insideBlockComment(sawStar: Bool)
+        }
+        let slash = UInt8(ascii: "/")
+        let star = UInt8(ascii: "*")
+        let backslash = UInt8(ascii: "\\")
+        var scanState = ScanState.outsideStrings
+        var nestingDepth = 0
+        var previousByte: UInt8 = 0
+        for byte in cardBody.utf8 {
+            switch scanState {
+            case let .insideString(quote, isEscaped):
+                if isEscaped {
+                    scanState = .insideString(quote: quote, isEscaped: false)
+                } else if byte == backslash {
+                    scanState = .insideString(quote: quote, isEscaped: true)
+                } else if byte == quote {
+                    scanState = .outsideStrings
+                }
+            case .insideLineComment:
+                if byte == UInt8(ascii: "\n") || byte == UInt8(ascii: "\r") { scanState = .outsideStrings }
+            case let .insideBlockComment(sawStar):
+                if sawStar && byte == slash {
+                    scanState = .outsideStrings
+                } else {
+                    scanState = .insideBlockComment(sawStar: byte == star)
+                }
+            case .outsideStrings:
+                if byte == UInt8(ascii: "\"") || byte == UInt8(ascii: "'") {
+                    scanState = .insideString(quote: byte, isEscaped: false)
+                } else if previousByte == slash && byte == slash {
+                    scanState = .insideLineComment
+                } else if previousByte == slash && byte == star {
+                    scanState = .insideBlockComment(sawStar: false)
+                } else if byte == UInt8(ascii: "[") || byte == UInt8(ascii: "{") {
+                    nestingDepth += 1
+                    if nestingDepth > ReplyCardLimits.maximumNestingDepth { return false }
+                } else if byte == UInt8(ascii: "]") || byte == UInt8(ascii: "}") {
+                    nestingDepth -= 1
+                }
+            }
+            // A slash that opened a comment can't also start the next one.
+            if case .outsideStrings = scanState { previousByte = byte } else { previousByte = 0 }
+        }
+        return true
     }
 
     /// Trimmed text, nil when missing, empty or not text.
@@ -653,7 +714,8 @@ nonisolated enum ReplyCardParser {
         return Set(givenIdentifiers).count != givenIdentifiers.count
     }
 
-    /// A chart value: a finite number, or text that reads as one ("140").
+    /// A chart value: a finite number, or text that reads as one ("140"),
+    /// held within ±`ReplyCardLimits.largestChartValue`.
     private static func chartValue(_ jsonValue: Any) -> Double? {
         var parsedValue: Double?
         if let number = jsonValue as? NSNumber, !isJSONBool(number) {
@@ -662,7 +724,7 @@ nonisolated enum ReplyCardParser {
             parsedValue = Double(text.trimmingCharacters(in: .whitespaces))
         }
         guard let parsedValue, parsedValue.isFinite else { return nil }
-        return parsedValue
+        return min(max(parsedValue, -ReplyCardLimits.largestChartValue), ReplyCardLimits.largestChartValue)
     }
 
     // MARK: Kinds

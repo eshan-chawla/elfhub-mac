@@ -301,6 +301,34 @@ struct ReplyCardParserTests {
         #expect(onlyCard(in: cardFence(.question, "{\"question\": \"q\", \"options\": [\(tooManyOptions)]}")) == nil)
     }
 
+    /// 19,000 levels of lists (inside the size limit) are refused before
+    /// they reach the JSON parser, and nothing crashes.
+    @Test func deeplyNestedJSONIsRefusedWithoutACrash() {
+        let deepBody = "{\"steps\": " + String(repeating: "[", count: 19_000) + String(repeating: "]", count: 19_000) + "}"
+        #expect(deepBody.count <= ReplyCardLimits.maximumBodyCharacters)
+        #expect(!ReplyCardParser.nestingDepthIsWithinLimit(deepBody))
+        #expect(ReplyCardParser.card(ofKind: .plan, fromBody: deepBody) == nil)
+        #expect(ReplyCardParser.segments(fromReplyMarkdown: cardFence(.plan, deepBody)) == [
+            .markdown(lines: ["```", deepBody, "```"]),
+        ])
+    }
+
+    @Test func bracketsInsideStringsAndCommentsDontCountAsNesting() {
+        let manyBrackets = String(repeating: "[", count: ReplyCardLimits.maximumNestingDepth + 5)
+        let body = "{\"question\": \"\(manyBrackets) \\\" \(manyBrackets)\", // \(manyBrackets) it's\n 'options': ['\(manyBrackets)'] /* \(manyBrackets) */}"
+        #expect(ReplyCardParser.nestingDepthIsWithinLimit(body))
+        #expect(ReplyCardParser.card(ofKind: .question, fromBody: body) != nil)
+    }
+
+    @Test func chartValuesAreHeldWithinTheLargestValue() {
+        let chartBody = #"{"labels": ["a", "b", "c"], "series": [{"values": [1e20, -1e300, 42]}]}"#
+        guard case let .chart(chart) = ReplyCardParser.card(ofKind: .chart, fromBody: chartBody) else {
+            Issue.record("the chart didn't parse")
+            return
+        }
+        #expect(chart.series[0].values == [ReplyCardLimits.largestChartValue, -ReplyCardLimits.largestChartValue, 42])
+    }
+
     @Test func aCardBodyOverTheSizeLimitIsNotParsed() {
         let longText = String(repeating: "x", count: ReplyCardLimits.maximumBodyCharacters)
         #expect(onlyCard(in: cardFence(.question, "{\"question\": \"\(longText)\"}")) == nil)
