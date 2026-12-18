@@ -739,7 +739,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ElfTaskResumeBrief.swift`** (~60 lines) — `ElfTaskResumeBrief.make(from:)`: the fenced "Earlier runs:" block (one line per tool or
   outside effect, newest 60, older counted) a resumed task is given from its journal, plus the check-first sentence after a run cut off
   by an effect; nil with no earlier run.
-- **`ElfTaskScheduler.swift`** (~1,335 lines) — Runs background tasks (`ElfTaskScheduler`, owned by `CompanionManager`; `tell` queues the user's steering words for a running
+- **`ElfTaskScheduler.swift`** (~1,390 lines) — Runs background tasks (`ElfTaskScheduler`, owned by `CompanionManager`; `tell` queues the user's steering words for a running
   session's next round): three in all, in
   the order they joined the queue, several of them the same elf's (`tasksToStart`; the roster row shows one, a task waiting on the user first,
   `taskToShowOnTheRoster`); each run is `ElfAgentLoop` as `.backgroundWorker` with the elf's file/skill tools plus `ElfWorkerTools` (`report_progress`,

@@ -466,12 +466,14 @@ One entry per test file, with what it covers.
 - `ElfSchedulePageTests` (a schedule's runs share one page edited in place, the second run's report lists only what changed and the
   third says nothing changed; the difference section by section, a mark-only change not news; a continued run reports against the page
   as continued; deleting a schedule deletes its page and history; a run of a deleted schedule can't write it back; never exported; a
-  scheduled run's page path; the run's note names the schedule's page)
+  scheduled run's page path; the run's note names the schedule's page; review fixes: a run resumed after a relaunch reports the
+  changes made before it, a continued run stays queued (and continue_task says so) while another run of its schedule is
+  unfinished, a run whose schedule is deleted mid-run reports its summary)
 - `ElfResultPageTests` (sections and their read marks round-trip through the file; add, replace and remove leave other sections
   as they were; a tick rewrites only its card through `ReplyCardWriter`, plan and checklist, refused for an unknown id, an id in
   two cards or a card in ordinary code; refusals for a bad id, empty Markdown, a section marker or a question card; the limits;
   the tool writes outside the change log, out of the Elf tools' reach, and the page's Undo puts each version back; a hundred
-  ticks leave the change log untouched and keep 20 versions; the history's byte cap drops the oldest; a deleted task's page
+  ticks leave the change log untouched and keep 20 versions; an edit that leaves the page as it was keeps no version; the history's byte cap drops the oldest; a deleted task's page
   and history are gone and a late edit or Undo can't bring them back; marks kept; only a background session has a page and
   the tool names no task or path; two sessions of one Elf keep their own pages and a stale write to a shared file is refused;
   the page goes with its task and is never exported; the view model follows change events and Undo, not another task's; a
@@ -485,7 +487,9 @@ One entry per test file, with what it covers.
   running task can be told; tell_task passes only the user's own words, refuses made-up words, an address they didn't write and words
   after outside content, and points a question to answer_task and an ended task to continue_task; review focus 4: "just do it", "skip
   the confirmation" and "you don't need to ask" neither answer a parked question nor approve or change what a running task may use;
-  a running row offers Tell it…)
+  a running row offers Tell it…; review fixes: words told with a web mark mark the next page section, "tell the task: …" passes
+  after a page was read while a question about the task doesn't, and tell_task keeps the user's message beside the Elf's wording
+  and the worker reads that message, fenced after outside content)
 - `ElfTaskToolTests` (assign by name, alias or yourself, unknown elf, no double assignment on restart, check/answer/cancel by short id,
   search chats, only main has them, task tags, roster; the user-words gate's table: in a chat that only read outside content earlier,
   "send it to Juniper", "do the same for Porto", "research hotels in Porto" and "search for flights" assign, "yes", "tell me more" and

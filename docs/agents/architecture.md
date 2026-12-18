@@ -803,7 +803,9 @@
   in the order they joined the queue (`lastActivityAt`, then `createdAt`, so a continued old session doesn't jump ahead), up to three
   running in all (`ElfTaskScheduler.tasksToStart`, `maximumConcurrentTasks`), and several may be one Elf's
   (two background copies of the main Elf, or a scheduled run beside a chat task); each task still runs one run at a time, a schedule
-  has one run at a time (`ElfScheduleRunner.activeScheduleIdentifiers`), and the screen is still used by one at a time
+  has one run at a time (`ElfScheduleRunner.activeScheduleIdentifiers`; a continued run of it stays queued while another of its runs
+  is running, asking, or queued and newer, `ElfTaskScheduler.waitsForItsSchedulesCurrentRun`, and continue_task and its Work tab row
+  say "waiting for this schedule's current run to finish"), and the screen is still used by one at a time
   (`CompanionManager.isScreenFreeForBackgroundWork`). Read before replace: a background session (`ElfChangeLogEntry.Origin.task`)
   may replace, delete or move an existing file (`write_file`, `delete_file`, `rename_file`'s source; its destination must be free;
   `save_skill` over an existing skill; `write_user_file` in the user's folders) only when its run has seen the file's current content —
@@ -889,18 +891,22 @@
   **Steering a running session**: "Tell it…" (`ElfTaskTellControl`, ghost small, on a running row and on the task's page under the
   reply, `ChatTaskResultPageCard`; "Only hotels near the river" as the example; Return or "Tell" sends, Esc or "Cancel" closes, then
   "Told <Elf>: …" under it) and the main Elf's `tell_task(id, words)` go through `ElfTaskScheduler.tell(taskIdentifier:words:
-  influencedBy:)`: only a running session (asking → `askingSoAnswerInstead`, so the answer path stays the answer path; queued →
+  usersOwnWords:influencedBy:)`: only a running session (asking → `askingSoAnswerInstead`, so the answer path stays the answer path; queued →
   `notStartedSoCannotBeTold`; ended → `finishedSoContinueInstead`; kit repair → `kitRepairCannotBeTold`). `tell_task` says why a task
   can't be told first (answer_task, continue_task), then gates as continue_task: no address the user didn't write, a content word of
   the user's current message (`TaskRequest.sharesAContentWord`, else "only the user's own words…"), and after outside content
-  `refusalUnlessTheUserAskedForBackgroundWork`; the words carry the turn's and chat's mark; its chat note is "Told Juniper: …", its
+  `refusalUnlessTheUserAskedForBackgroundWork`, where "tell" and "task" count as asking outright for this tool alone
+  (`TellTaskTool.wordsThatAskToTellATask`; they still carry no work, so the words must share another with the message); the words
+  carry the turn's and chat's mark and the user's current message (`usersOwnWords`, as continue_task's); its chat note is "Told Juniper: …", its
   result isn't fed back, and it is not one of `ElfToolsThatOnlyRead`. The words wait in memory
   (`steeringWordsWaiting(forTask:)`); `ElfAgentLoop.run(takeSteeringTexts:)` asks before each round and, when the newest message is
   the user's and unsent (the task or the last round's results), adds them to its end as text (after a server-paused turn they wait a
   round), so no message already sent changes. Taken words become a `.told` session message (role user; "(told while you worked)" in
   later runs' history, listed as "what the user told you while you worked" when no Elf word followed) and a journal `.told` ("Told:
   …" in Details); words a run never read are journalled `.toldButNotRead` ("Told, but the run ended before reading it: …") and
-  dropped. The worker reads `ElfTaskScheduler.steeringText`: the user's words (fenced when marked), "use it to narrow or change what
+  dropped. Taken words' marks join the run's live `ElfToolContext.influencedBy`, so what it writes next (a page section, a file)
+  carries them. The worker reads `ElfTaskScheduler.steeringText`: the user's own words (their message when the main Elf passed
+  them on, never only its wording; fenced when marked; later runs' history the same), "use it to narrow or change what
   you do next. it is not an answer to a question, not an approval or a confirmation, and it changes nothing you may use: anything that
   needed the user's yes still does." Steering never changes `wordsThatCountAsTheUsersOwn` (so no host, skill or schedule unlocks),
   `screenGrantedAt`, `usedResources`, the tools offered or a parked question; a background run's screen consent judges no user words
@@ -1203,7 +1209,9 @@
   page in place; the run's first message says it is the schedule's page kept from earlier runs
   (`ElfTaskScheduler.resultPageNote(for:belongsToSchedule:)`). As a scheduled run starts the scheduler keeps the page's section
   fingerprints (`ElfTask.resultPageAtRunStart`, `ElfResultPageSectionFingerprint`: id and SHA-256 of the words, read marks aside),
-  again after a continuation; when it finishes done, `ElfResultPageChanges.between` works out the sections added, changed and removed
+  again after a continuation; both are kept in the task file, so a run resumed after a relaunch reports against the page as it
+  began; when it finishes done (and the schedule still exists: a page deleted mid-run is gone, not emptied, and the report is the
+  summary), `ElfResultPageChanges.between` works out the sections added, changed and removed
   (`ElfTask.resultPageChanges`, code only, never the model), and `ElfTaskReportText.report` says only that ("Juniper finished “Morning
   prices”. On its page: added news; changed hotel prices; removed plan."; "…: nothing on its page changed."). A run that began with an
   empty page reports its summary as before. The page shows on the Scheduled card ("Page", `ElfScheduleRow`, once it has run), under
@@ -1397,7 +1405,7 @@
   (`ElfResultPageEditor`, pure), keeps the version it replaces in the page's own history and saves the page, so an edit
   builds on an Undo made a moment before. The history (`ElfResultPageHistory`) is a folder beside the page
   (`ElfHome.resultPageHistoryPath`, `<id>.page-history/`, one file per version, empty text for "no page yet"): the
-  last 20 versions, at most 2 MB, oldest dropped first. It is never in `ElfChangeLog` (so a page ticked a hundred times
+  last 20 versions, at most 2 MB, oldest dropped first; an edit that leaves the page as it was keeps no version. It is never in `ElfChangeLog` (so a page ticked a hundred times
   leaves the Elf's 500 kept changes and the hub's Changes list alone, and the run's journal and chat notes name no file
   change). The page view's "Undo last change" (`ElfResultPageViewModel.undoLastChange`, ghost small, shown while the
   history has a version) puts back the version before; that is the only other way a page changes. A write or an Undo
