@@ -146,6 +146,8 @@ enum ElfExporter {
                     // this Mac's, like the action log.
                     cleanedMessage.screenAgentRun = nil
                     cleanedMessage.screenSteps = []
+                    // Tasks and their result pages stay on this Mac.
+                    cleanedMessage.startedTaskIdentifiers = []
                     keptMessages.append(cleanedMessage)
                 }
                 pendingQuestion = nil

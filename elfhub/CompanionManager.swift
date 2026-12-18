@@ -953,17 +953,18 @@ final class CompanionManager: ObservableObject {
         let conversationHandOff = conversationHandOffForBackgroundTask(originConversationIdentifier: originConversationIdentifier)
         // A follow-up to its recent session continues it; anything else, or a session that can't be continued, is new work.
         if requestClassification.continuesRecentSession, let recentSession,
-           (try? elfTaskScheduler.continueTask(
+           let continuedTask = try? elfTaskScheduler.continueTask(
                taskIdentifier: recentSession.id,
                followUp: userText,
                usersOwnWords: userText,
                originConversationIdentifier: originConversationIdentifier,
                influencedBy: conversationHandOff.taskInfluence(addingTurnInfluence: [])
-           )) != nil {
-            return Self.backgroundTaskTurnResult(elfIdentifier: speakingElf.id)
+           ) {
+            return Self.backgroundTaskTurnResult(elfIdentifier: speakingElf.id, startedTaskIdentifier: continuedTask.id)
         }
+        let startedTask: ElfTask
         do {
-            try elfTaskScheduler.enqueue(
+            startedTask = try elfTaskScheduler.enqueue(
                 elfIdentifier: speakingElf.id,
                 instruction: userText,
                 conversationExcerpt: conversationHandOff.excerpt,
@@ -973,11 +974,12 @@ final class CompanionManager: ObservableObject {
         } catch {
             return nil
         }
-        return Self.backgroundTaskTurnResult(elfIdentifier: speakingElf.id)
+        return Self.backgroundTaskTurnResult(elfIdentifier: speakingElf.id, startedTaskIdentifier: startedTask.id)
     }
 
-    /// The side elf's short reply when it took the request on in the background.
-    private static func backgroundTaskTurnResult(elfIdentifier: String) -> CompanionTurnPipeline.TurnResult {
+    /// The side elf's short reply when it took the request on in the
+    /// background; the task's result page shows under it.
+    private static func backgroundTaskTurnResult(elfIdentifier: String, startedTaskIdentifier: UUID) -> CompanionTurnPipeline.TurnResult {
         CompanionTurnPipeline.TurnResult(
             spokenText: "on it. i'll let you know when it's done.",
             consentCardIsPending: false,
@@ -985,7 +987,8 @@ final class CompanionManager: ObservableObject {
             shownUserInk: nil,
             shownScreenGuidance: nil,
             shownNotepad: nil,
-            elfIdentifier: elfIdentifier
+            elfIdentifier: elfIdentifier,
+            startedTaskIdentifiers: [startedTaskIdentifier]
         )
     }
 

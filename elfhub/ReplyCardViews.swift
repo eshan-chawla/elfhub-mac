@@ -23,6 +23,8 @@ import SwiftUI
 struct ReplyMarkdownWithCardsView: View {
     let replySegments: [IdentifiedReplyMarkdownSegment]
     let fileLocator: ReplyCardFileLocator
+    /// A chat reply, or a task's result page (ElfResultPageViews).
+    var cardPlace: ReplyCardPlace = .chat
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -31,7 +33,7 @@ struct ReplyMarkdownWithCardsView: View {
                 case let .markdown(lines):
                     NotepadContentView(markdownLines: lines, textStyle: .chatReply)
                 case let .card(replyCard):
-                    ReplyCardView(replyCard: replyCard, fileLocator: fileLocator)
+                    ReplyCardView(replyCard: replyCard, fileLocator: fileLocator, cardPlace: cardPlace)
                 }
             }
         }
@@ -43,6 +45,7 @@ struct ReplyMarkdownWithCardsView: View {
 struct ReplyCardView: View {
     let replyCard: ReplyCard
     let fileLocator: ReplyCardFileLocator
+    var cardPlace: ReplyCardPlace = .chat
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -116,7 +119,7 @@ struct ReplyCardView: View {
         case let .files(files):
             ReplyCardFilesView(files: files, fileLocator: fileLocator)
         case let .question(question):
-            ReplyCardQuestionView(question: question)
+            ReplyCardQuestionView(question: question, cardPlace: cardPlace)
         case let .source(sources):
             ReplyCardSourcesView(sources: sources)
         }
@@ -447,10 +450,12 @@ private struct ReplyCardFileRow: View {
 
 // MARK: - Question
 
-/// Shown only: the user answers by replying in the chat. (A task's result
-/// page turns this card into a question the task waits on.)
+/// Shown only: in a chat reply the user answers by replying in the chat.
+/// On a task's result page it is the question the task waits on, and the
+/// page puts the answer field under it (ElfResultPageView).
 private struct ReplyCardQuestionView: View {
     let question: ReplyCardQuestion
+    let cardPlace: ReplyCardPlace
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -472,9 +477,11 @@ private struct ReplyCardQuestionView: View {
                     }
                 }
             }
-            Text("Answer by replying in the chat.")
-                .font(DS.Typography.micro)
-                .foregroundColor(DS.Colors.textTertiary)
+            if cardPlace == .chat {
+                Text("Answer by replying in the chat.")
+                    .font(DS.Typography.micro)
+                    .foregroundColor(DS.Colors.textTertiary)
+            }
         }
     }
 }

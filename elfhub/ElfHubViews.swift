@@ -763,6 +763,8 @@ struct ElfTaskRow: View {
     /// Read from the journal once, when Details opens.
     @State private var runLines: [String] = []
     @State private var isShowingScreenWork = false
+    /// The task's result page, open in the row.
+    @State private var isShowingResultPage = false
     /// "Continue…" swaps the row's buttons for a field the user types their
     /// follow-up into.
     @State private var isWritingFollowUp = false
@@ -782,14 +784,7 @@ struct ElfTaskRow: View {
     }
 
     private var statusText: String {
-        switch elfTask.status {
-        case .queued: return "Waiting to start"
-        case .running: return "Working…"
-        case .needsInput: return "Has a question"
-        case .done: return "Done"
-        case .failed: return "Couldn't finish"
-        case .cancelled: return "Stopped"
-        }
+        elfTask.status.statusText
     }
 
     var body: some View {
@@ -857,6 +852,19 @@ struct ElfTaskRow: View {
                         .font(DS.Typography.interface(size: 11))
                         .foregroundColor(DS.Colors.destructiveText)
                 }
+            }
+            // The page the task writes as it works (read only when opened, so a render never touches the disk);
+            // its question is answered above, in the row. A kit repair has none.
+            if elfTask.kitRepairCommand == nil, elfTask.budgetUsage.startedAt != nil, let home = elfTaskScheduler.home(forTask: elfTask) {
+                DisclosureGroup(isExpanded: $isShowingResultPage) {
+                    ElfResultPageView(home: home, taskIdentifier: elfTask.id)
+                        .padding(.top, 4)
+                } label: {
+                    Text("Page")
+                        .font(DS.Typography.interface(size: 11))
+                        .foregroundColor(DS.Colors.textTertiary)
+                }
+                .pointerCursor()
             }
             if elfTask.budgetUsage.startedAt != nil || !elfTask.progressNotes.isEmpty {
                 DisclosureGroup(isExpanded: detailsExpansionBinding) {
@@ -2162,6 +2170,18 @@ private struct ElfOnDeviceModelVoicePicker: View {
 // MARK: - Task status tones
 
 extension ElfTaskStatus {
+    /// The state in words, as a task's row and its page show it.
+    var statusText: String {
+        switch self {
+        case .queued: return "Waiting to start"
+        case .running: return "Working…"
+        case .needsInput: return "Has a question"
+        case .done: return "Done"
+        case .failed: return "Couldn't finish"
+        case .cancelled: return "Stopped"
+        }
+    }
+
     /// The brand's tone for each state (chapter 07): working is blue (never
     /// amber), waiting on the user amber, done green, failed red, queued and
     /// cancelled grey.

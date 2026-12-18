@@ -468,6 +468,7 @@ final class TextChatViewModel: ObservableObject {
             )
             conversation.recordNotepad(turnResult.shownNotepad, assistantMessageIdentifier: recordedExchange.assistantMessageIdentifier)
             conversation.recordSpeakingElf(turnResult.elfIdentifier, assistantMessageIdentifier: recordedExchange.assistantMessageIdentifier)
+            conversation.recordStartedTasks(turnResult.startedTaskIdentifiers, assistantMessageIdentifier: recordedExchange.assistantMessageIdentifier)
             conversation.recordFileChanges(
                 turnResult.elfFileChanges.map { fileChange in
                     SavedElfFileChange(
@@ -584,6 +585,11 @@ final class TextChatViewModel: ObservableObject {
 
     func replyCardSegments(for message: StoredChatMessage) -> [IdentifiedReplyMarkdownSegment] {
         replyCardSegmentsCache.segments(forMessageIdentifier: message.id, replyMarkdown: message.text)
+    }
+
+    /// The background tasks, for the result pages under the replies that started them.
+    var elfTaskScheduler: ElfTaskScheduler {
+        companionManager.elfTaskScheduler
     }
 
     /// Where a reply's files card may open files: the folder of the Elf
@@ -1176,6 +1182,13 @@ struct TextChatView: View {
 
                 if !isFromUser, let savedNotepad = message.notepad {
                     SavedNotepadCard(notepad: savedNotepad)
+                }
+
+                if !isFromUser {
+                    // The page of each task this reply handed off, filling in as it works.
+                    ForEach(message.startedTaskIdentifiers, id: \.self) { startedTaskIdentifier in
+                        ChatTaskResultPageCard(taskIdentifier: startedTaskIdentifier, elfTaskScheduler: viewModel.elfTaskScheduler)
+                    }
                 }
 
                 if !isFromUser {

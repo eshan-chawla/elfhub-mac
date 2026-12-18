@@ -439,6 +439,20 @@ nonisolated struct ElfChangeLog {
         } else {
             try Data(logLine.utf8).write(to: logFileURL, options: .atomic)
         }
+        NotificationCenter.default.post(name: Self.didRecordChangeNotification, object: nil, userInfo: [
+            Self.changedElfDirectoryPathKey: home.directory.standardizedFileURL.path,
+            Self.changedPathsKey: [entry.path] + [entry.renamedToPath].compactMap { $0 },
+        ])
         return entry
     }
+
+    // MARK: Change events
+
+    /// Posted after each change is recorded (a tool's, a page edit, an Undo),
+    /// so a view showing a file (a task's result page) reads it again.
+    static let didRecordChangeNotification = Notification.Name("ElfChangeLogDidRecordChange")
+    /// The changed Elf's folder, as a standardized path.
+    static let changedElfDirectoryPathKey = "changedElfDirectoryPath"
+    /// The logged paths the change touched (both of a rename's).
+    static let changedPathsKey = "changedPaths"
 }

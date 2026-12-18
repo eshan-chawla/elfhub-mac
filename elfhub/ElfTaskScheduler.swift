@@ -598,8 +598,29 @@ final class ElfTaskScheduler: ObservableObject {
         return elfsOutsideTools.filter { $0.group != .web }
     }
 
-    static func workerToolRegistry(session: ElfWorkerSession, outsideTools: [ElfTool] = [], mayRequestScreen: Bool = true) -> ElfToolRegistry {
-        ElfToolRegistry(tools: ElfFileTools.allTools + ElfWorkerTools.tools(session: session, mayRequestScreen: mayRequestScreen) + outsideTools)
+    /// `offersResultPage` is false for a kit repair, which reports by a short
+    /// title and never shows a command's code (`UpdateResultPageTool`).
+    static func workerToolRegistry(
+        session: ElfWorkerSession,
+        outsideTools: [ElfTool] = [],
+        mayRequestScreen: Bool = true,
+        offersResultPage: Bool = true
+    ) -> ElfToolRegistry {
+        let resultPageTools: [ElfTool] = offersResultPage ? [UpdateResultPageTool()] : []
+        return ElfToolRegistry(
+            tools: ElfFileTools.allTools + ElfWorkerTools.tools(session: session, mayRequestScreen: mayRequestScreen) + resultPageTools + outsideTools
+        )
+    }
+
+    /// What a worker is told about its page on each run: the sections it
+    /// already has (their ids are its own, letters and digits only), so a
+    /// continued session replaces and ticks rather than starting over.
+    nonisolated static func resultPageNote(for page: ElfResultPage?) -> String {
+        let sectionIdentifiers = page?.sections.map(\.identifier).filter { !$0.isEmpty } ?? []
+        guard !sectionIdentifiers.isEmpty else {
+            return "your result page is empty. start it with update_result_page: a plan card whose steps have ids, then the answer as you find it."
+        }
+        return "your result page has these sections: \(sectionIdentifiers.joined(separator: ", ")). update them with update_result_page (replace, tick) rather than starting over."
     }
 
     /// Added to a worker's last allowed round (to that round's newest
@@ -731,7 +752,8 @@ final class ElfTaskScheduler: ObservableObject {
                 + CompanionTurnPipeline.kitTools(kitsForTurn: kitsForTurn, offer: kitToolOffer, screenWork: screenAccess?.screenWork, reportKitActivity: nil),
             // A repair reaches pages through its kit tools, which bring the
             // browser forward themselves: it never asks for the screen.
-            mayRequestScreen: screenAccess == nil && runningTask.kitRepairCommand == nil
+            mayRequestScreen: screenAccess == nil && runningTask.kitRepairCommand == nil,
+            offersResultPage: runningTask.kitRepairCommand == nil
         )
         let turnEffectLedger = ElfTurnEffectLedger(onFileChanged: { fileChange in
             try? taskJournal?.append(.outsideEffect(kind: .fileChange, summary: "\(fileChange.operation.rawValue) \(fileChange.path)"))
@@ -768,13 +790,16 @@ final class ElfTaskScheduler: ObservableObject {
                 endedTask.influencedBy.formUnion(toolContext.influencedBy)
                 store(endedTask)
             }
-            if !turnEffectLedger.recordedFileChanges.isEmpty {
+            if !turnEffectLedger.recordedFileChanges.isEmpty || turnEffectLedger.didChangeResultPage {
                 try? ElfChangeLog(home: workingElf.home).prune(now: Date())
             }
         }
         // The chat it came from, its own conversation with the user (text only) and where things stand.
         let sessionMemory = ElfTaskSessionMemory.make(task: runningTask, earlierRunEntries: earlierRunEntries)
         var workerUserText = sessionMemory.userText
+        if runningTask.kitRepairCommand == nil {
+            workerUserText += "\n\n" + Self.resultPageNote(for: workingElf.home.readResultPage(taskIdentifier: taskIdentifier))
+        }
         if screenAccess != nil {
             workerUserText += "\n\n" + Self.screenGrantedNote
         } else if let screenUnavailableReason {
@@ -1041,6 +1066,12 @@ final class ElfTaskScheduler: ObservableObject {
     /// The journal's entries for the task's Details (empty when it has none).
     func journalEntries(forTask journaledTask: ElfTask) -> [ElfTaskJournalEntry] {
         journal(forTask: journaledTask)?.entries() ?? []
+    }
+
+    /// The folder of the Elf doing the task (its result page is there); nil
+    /// when the Elf is gone.
+    func home(forTask elfTask: ElfTask) -> ElfHome? {
+        elfManager.elf(withIdentifier: elfTask.elfIdentifier)?.home
     }
 
     /// A file a task lists, found only inside its Elf's folder (nil when the

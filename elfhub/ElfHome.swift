@@ -450,6 +450,41 @@ nonisolated struct ElfHome: Equatable, Sendable {
             .map(\.notePath)
     }
 
+    // MARK: A task's result page (.elfhub/tasks/<id>.page.md)
+
+    /// Where a task's result page is, from the home ("…/tasks/<id>.page.md"),
+    /// as its changes are logged: beside the task's record in the app's own
+    /// data, out of the Elf tools' reach and never exported.
+    static func resultPagePath(taskIdentifier: UUID) -> String {
+        "\(appDataFolderName)/tasks/\(taskIdentifier.uuidString)\(resultPageFileSuffix)"
+    }
+
+    static let resultPageFileSuffix = ".page.md"
+
+    /// The task a logged path is the result page of; nil for any other path.
+    static func taskIdentifierOfResultPage(atPath path: String) -> UUID? {
+        let pageFolderPrefix = "\(appDataFolderName)/tasks/"
+        guard path.hasPrefix(pageFolderPrefix), path.hasSuffix(resultPageFileSuffix) else { return nil }
+        let pageFileName = path.dropFirst(pageFolderPrefix.count).dropLast(resultPageFileSuffix.count)
+        guard !pageFileName.contains("/"), let taskIdentifier = UUID(uuidString: String(pageFileName)) else { return nil }
+        return taskIdentifier
+    }
+
+    func resultPageURL(taskIdentifier: UUID) -> URL {
+        directory.appendingPathComponent(Self.resultPagePath(taskIdentifier: taskIdentifier))
+    }
+
+    /// The task's page as saved now; nil when it has none.
+    func readResultPage(taskIdentifier: UUID) -> ElfResultPage? {
+        guard let pageText = try? String(contentsOf: resultPageURL(taskIdentifier: taskIdentifier), encoding: .utf8) else { return nil }
+        return ElfResultPage(fileText: pageText)
+    }
+
+    /// The page goes with its task (`ElfTaskStore.delete`).
+    func deleteResultPage(taskIdentifier: UUID) {
+        try? FileManager.default.removeItem(at: resultPageURL(taskIdentifier: taskIdentifier))
+    }
+
     // MARK: The user's folders (access.json)
 
     /// The folders the user let this elf use, on this Mac only (never

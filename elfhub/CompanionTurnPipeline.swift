@@ -58,6 +58,9 @@ final class CompanionTurnPipeline {
         /// screen agent changed the screen. Nil otherwise, and when nothing
         /// was drawn.
         var guidanceScreenshotJPEGData: Data? = nil
+        /// Background tasks this turn handed off or continued: their result
+        /// pages show under the reply.
+        var startedTaskIdentifiers: [UUID] = []
     }
 
     private let providerConfigurationStore: ProviderConfigurationStore
@@ -1227,7 +1230,8 @@ final class CompanionTurnPipeline {
             shownNotepad: shownNotepad,
             elfFileChanges: turnFileChanges,
             elfIdentifier: elfToolContextForTurn?.id,
-            guidanceScreenshotJPEGData: savedTurnScreenshots.replyScreenshotJPEGData
+            guidanceScreenshotJPEGData: savedTurnScreenshots.replyScreenshotJPEGData,
+            startedTaskIdentifiers: turnEffectLedger.handedOffTaskIdentifiers
         )
     }
 

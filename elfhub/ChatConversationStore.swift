@@ -78,6 +78,10 @@ struct StoredChatMessage: Codable, Identifiable, Equatable {
     var kind: Kind
     /// For a task report: the task.
     var taskIdentifier: UUID?
+    /// On a reply: the background tasks it handed off or continued, whose
+    /// result pages show under it as they fill in. This Mac's only: never
+    /// sent to a model, never exported.
+    var startedTaskIdentifiers: [UUID]
 
     init(
         id: UUID = UUID(),
@@ -97,7 +101,8 @@ struct StoredChatMessage: Codable, Identifiable, Equatable {
         screenAgentRun: SavedScreenAgentRun? = nil,
         kitActivities: [SavedKitActivity] = [],
         kind: Kind = .exchange,
-        taskIdentifier: UUID? = nil
+        taskIdentifier: UUID? = nil,
+        startedTaskIdentifiers: [UUID] = []
     ) {
         self.id = id
         self.role = role
@@ -117,10 +122,11 @@ struct StoredChatMessage: Codable, Identifiable, Equatable {
         self.kitActivities = kitActivities
         self.kind = kind
         self.taskIdentifier = taskIdentifier
+        self.startedTaskIdentifiers = startedTaskIdentifiers
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, role, text, createdAt, isError, inputSource, screenshotFileName, screenGuidance, userInk, notepad, fileChanges, speakingElfIdentifier, screenSteps, wasStoppedByUser, screenAgentRun, kitActivities, kind, taskIdentifier
+        case id, role, text, createdAt, isError, inputSource, screenshotFileName, screenGuidance, userInk, notepad, fileChanges, speakingElfIdentifier, screenSteps, wasStoppedByUser, screenAgentRun, kitActivities, kind, taskIdentifier, startedTaskIdentifiers
     }
 
     init(from decoder: Decoder) throws {
@@ -148,6 +154,8 @@ struct StoredChatMessage: Codable, Identifiable, Equatable {
         kitActivities = (try? container.decodeIfPresent([SavedKitActivity].self, forKey: .kitActivities)) ?? []
         kind = (try? container.decodeIfPresent(Kind.self, forKey: .kind)) ?? .exchange
         taskIdentifier = try container.decodeIfPresent(UUID.self, forKey: .taskIdentifier)
+        // Replies saved before result pages started none; an unreadable list is dropped, never the chat.
+        startedTaskIdentifiers = (try? container.decodeIfPresent([UUID].self, forKey: .startedTaskIdentifiers)) ?? []
     }
 }
 
@@ -366,6 +374,17 @@ struct ChatConversation: Codable, Identifiable, Equatable {
     }
 
     /// Marks a reply as answered by a side elf (nil or main: the main elf).
+    /// The tasks a reply handed off or continued, each once, so their
+    /// result pages show under it.
+    mutating func recordStartedTasks(_ startedTaskIdentifiers: [UUID], assistantMessageIdentifier: UUID) {
+        guard !startedTaskIdentifiers.isEmpty,
+              let assistantMessageIndex = messages.firstIndex(where: { $0.id == assistantMessageIdentifier }) else { return }
+        for startedTaskIdentifier in startedTaskIdentifiers
+        where !messages[assistantMessageIndex].startedTaskIdentifiers.contains(startedTaskIdentifier) {
+            messages[assistantMessageIndex].startedTaskIdentifiers.append(startedTaskIdentifier)
+        }
+    }
+
     mutating func recordSpeakingElf(_ speakingElfIdentifier: String?, assistantMessageIdentifier: UUID) {
         guard let assistantMessageIndex = messages.firstIndex(where: { $0.id == assistantMessageIdentifier }) else { return }
         messages[assistantMessageIndex].speakingElfIdentifier =

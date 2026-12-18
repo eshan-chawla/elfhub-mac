@@ -598,9 +598,11 @@ nonisolated struct ElfTaskStore {
         tasksDirectory.appendingPathComponent("\(taskIdentifier.uuidString).events.jsonl")
     }
 
+    /// The task, its journal and its result page go together.
     func delete(taskIdentifier: UUID) {
         try? FileManager.default.removeItem(at: tasksDirectory.appendingPathComponent("\(taskIdentifier.uuidString).json"))
         try? FileManager.default.removeItem(at: journalURL(taskIdentifier: taskIdentifier))
+        home.deleteResultPage(taskIdentifier: taskIdentifier)
     }
 
     static let maximumInterruptedRunsInARow = 2
