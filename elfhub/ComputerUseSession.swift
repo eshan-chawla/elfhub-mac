@@ -705,11 +705,34 @@ final class ComputerUseSession: ComputerUseStepExecutor {
                 )
                 break
             }
+            // An element step names a control of the latest list; an id
+            // that isn't there is answered without a step. A press carries
+            // the listed title, so a changed control is told apart.
+            var actionToPerform = action
+            if let elementIdentifier = actionToPerform.elementIdentifier {
+                guard let registeredElement = screen.registeredElement(for: elementIdentifier) else {
+                    round.aStepFailed = true
+                    round.results.append((toolCall, "Error: " + ScreenActionCoordinator.elementNotListedReason, nil, true))
+                    traceRecorder?.recordStep(
+                        kind: ComputerUseRunTraceStep.kind(of: action),
+                        recordLine: ComputerUseRunTraceStep.recordLineWithoutTypedText(of: action),
+                        outcome: .refused,
+                        outcomeReason: "not in the latest controls list",
+                        screenshotTheModelSaw: latestCapture,
+                        hasBeforeFrame: false,
+                        awaitsAfterFrame: false
+                    )
+                    break
+                }
+                if case let .pressElement(identifier, _) = actionToPerform {
+                    actionToPerform = .pressElement(identifier: identifier, title: registeredElement.element.title)
+                }
+            }
             await performScreenAction(
-                action,
+                actionToPerform,
                 repeatCount: repeatCount,
                 on: latestCapture,
-                actionDescription: action.humanReadableDescription,
+                actionDescription: actionToPerform.humanReadableDescription,
                 for: toolCall,
                 round: &round,
                 approvalWaitSeconds: &approvalWaitSecondsInThisCall,
@@ -1329,7 +1352,8 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             return startPixel
         case let .withModifierKeys(_, innerAction):
             return clickTargetPixel(of: innerAction)
-        case .scroll, .moveMouse, .type, .key, .openApplication, .openWebsite, .writeClipboard, .chooseMenuItem:
+        case .scroll, .moveMouse, .type, .key, .openApplication, .openWebsite, .writeClipboard, .chooseMenuItem,
+             .pressElement, .setElementText:
             return nil
         }
     }
@@ -1586,7 +1610,8 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
             userUtterance: userUtterance,
             turnToken: turnToken,
             runApproval: runApproval,
-            stepDescription: stepDescription
+            stepDescription: stepDescription,
+            registeredElement: action.elementIdentifier.flatMap { elementRegistry.element(for: $0) }
         )
     }
 

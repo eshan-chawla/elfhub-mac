@@ -287,6 +287,8 @@ nonisolated struct ComputerUseRunTraceStep: Codable, Equatable, Sendable {
         case .openApplication, .openWebsite: return .openAppOrWebsite
         case .writeClipboard: return .clipboard
         case .chooseMenuItem: return .menuCommand
+        case .pressElement: return .click
+        case .setElementText: return .type
         case let .withModifierKeys(_, innerAction): return kind(of: innerAction)
         }
     }
@@ -310,6 +312,8 @@ nonisolated struct ComputerUseRunTraceStep: Codable, Equatable, Sendable {
         case "read_page": return .readPage
         case "write_clipboard": return .clipboard
         case "choose_menu_item": return .menuCommand
+        case "press_control": return .click
+        case "set_text": return .type
         // A page element is clicked like any click.
         case "click_element": return .click
         default: return .other
@@ -335,7 +339,7 @@ nonisolated struct ComputerUseRunTraceStep: Codable, Equatable, Sendable {
             return startPixel
         case let .withModifierKeys(_, innerAction):
             return targetScreenshotPixel(of: innerAction)
-        case .type, .key, .openApplication, .openWebsite, .writeClipboard, .chooseMenuItem:
+        case .type, .key, .openApplication, .openWebsite, .writeClipboard, .chooseMenuItem, .pressElement, .setElementText:
             return nil
         }
     }
@@ -353,6 +357,7 @@ nonisolated struct ComputerUseRunTraceStep: Codable, Equatable, Sendable {
     static func typedText(of action: CompanionScreenAction) -> String? {
         if case let .type(typedText) = action.withoutModifierKeys { return typedText }
         if case let .writeClipboard(clipboardText) = action.withoutModifierKeys { return clipboardText }
+        if case let .setElementText(_, fieldText) = action.withoutModifierKeys { return fieldText }
         return nil
     }
 
@@ -361,6 +366,7 @@ nonisolated struct ComputerUseRunTraceStep: Codable, Equatable, Sendable {
     static func typedCharacterCount(of action: CompanionScreenAction) -> Int? {
         if case let .type(typedText) = action.withoutModifierKeys { return typedText.count }
         if case let .writeClipboard(clipboardText) = action.withoutModifierKeys { return clipboardText.count }
+        if case let .setElementText(_, fieldText) = action.withoutModifierKeys { return fieldText.count }
         return nil
     }
 
@@ -372,6 +378,9 @@ nonisolated struct ComputerUseRunTraceStep: Codable, Equatable, Sendable {
         }
         if case let .writeClipboard(clipboardText) = action.withoutModifierKeys {
             return clipboardRecordLine(characterCount: clipboardText.count)
+        }
+        if case let .setElementText(identifier, fieldText) = action.withoutModifierKeys {
+            return "set the text of [\(identifier)] to \(fieldText.count) characters"
         }
         return action.humanReadableDescription
     }

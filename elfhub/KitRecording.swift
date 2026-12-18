@@ -186,6 +186,9 @@ nonisolated enum KitRecordedStep: Equatable, Sendable {
         // isn't one of their steps yet.
         case .chooseMenuItem:
             return [.unrepeatable("a menu command")]
+        // A control's id lasts one sub-task's list.
+        case .pressElement, .setElementText:
+            return [.unrepeatable("a control pressed or filled by its id")]
         }
     }
 }

@@ -156,7 +156,7 @@ enum ConsentPolicy {
     /// pasting (⌘V, a Paste menu item): it types the clipboard's text.
     static func isTypingLike(_ action: CompanionScreenAction) -> Bool {
         switch action {
-        case .type, .writeClipboard: return true
+        case .type, .writeClipboard, .setElementText: return true
         default: return ComputerUseClipboardRules.isPaste(action)
         }
     }
@@ -304,6 +304,15 @@ enum ConsentPolicy {
             return nil
         // A menu command is judged by its own title, as a button is
         // ("Delete", "Send Message", "Quit"); a submenu's name adds caution.
+        // A control pressed by its id is judged like a click on it: the
+        // real title wins, the listed one can only add caution.
+        case let .pressElement(_, listedTitle):
+            return sensitiveEffect(forTargetText: context.targetElementFacts?.title)
+                ?? sensitiveEffect(forTargetText: listedTitle)
+        // Setting a field's text presses nothing (no Return): judged by
+        // where it is, as typing is.
+        case .setElementText:
+            return nil
         case let .chooseMenuItem(path):
             return sensitiveEffect(forTargetText: path.last)
                 ?? path.dropLast().lazy.compactMap { sensitiveEffect(forTargetText: $0) }.first
@@ -357,7 +366,7 @@ enum ConsentPolicy {
     /// default button submits just like a click).
     static func isClickOnTarget(_ action: CompanionScreenAction) -> Bool {
         switch action {
-        case .click, .doubleClick, .tripleClick: return true
+        case .click, .doubleClick, .tripleClick, .pressElement: return true
         case let .withModifierKeys(_, innerAction): return isClickOnTarget(innerAction)
         default: return false
         }

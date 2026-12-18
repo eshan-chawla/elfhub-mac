@@ -51,6 +51,13 @@ enum CompanionScreenAction: Equatable {
     /// Choose a menu command by its path in the front app's menu bar
     /// (choose_menu_item), pressed with Accessibility; never from tags.
     case chooseMenuItem(path: [String])
+    /// Press a control of the run's app by its id in the controls list
+    /// (press_control): AXPress only, no pointer; never from tags. The
+    /// title is the one listed, to tell a changed control from it.
+    case pressElement(identifier: String, title: String?)
+    /// Set a field's text by its id (set_text): AXValue only, no keys;
+    /// judged like typing; never from tags.
+    case setElementText(identifier: String, text: String)
     /// A click, drag or scroll with keys held (cmd-click opens a link in a
     /// new tab, shift-click selects a range). Names are canonical: cmd,
     /// shift, opt, ctrl, fn.
@@ -120,6 +127,10 @@ enum CompanionScreenAction: Equatable {
             return "put \"\(text)\" on the clipboard"
         case let .chooseMenuItem(path):
             return "choose " + path.joined(separator: " › ") + " in the menu bar"
+        case let .pressElement(identifier, title):
+            return "press " + (title.map { "“\($0)” " } ?? "") + "[\(identifier)]"
+        case let .setElementText(identifier, text):
+            return "set the text of [\(identifier)] to \"\(text)\""
         case let .withModifierKeys(modifierNames, innerAction):
             return modifierNames.joined(separator: "+") + "+" + innerAction.humanReadableDescription
         }

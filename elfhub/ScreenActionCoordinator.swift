@@ -259,6 +259,9 @@ struct ResolvedScreenAction {
     /// The app an open step brings up (the app itself, or the browser a
     /// website opens in) — that's the app the step works in.
     var openedApplicationBundleIdentifier: String? = nil
+    /// press_control / set_text: the control acted on through
+    /// Accessibility (no pointer, no keys).
+    var elementHandle: AccessibilityActionableElement? = nil
 
     /// Plain-English description for the consent card and narration. Prefers
     /// the real element's title over the model's label.
@@ -280,6 +283,10 @@ struct ResolvedScreenAction {
             return "triple-click " + (targetName ?? label.map { "the \($0)" } ?? "here")
         case .drag:
             return "drag " + (targetName ?? "from here")
+        case let .pressElement(_, listedTitle):
+            return "press " + (targetName ?? listedTitle.map { "“\($0)”" } ?? "the control")
+        case let .setElementText(_, text):
+            return "fill " + (targetName ?? "the field") + " with \(text.count) characters"
         case let .withModifierKeys(modifierNames, innerAction):
             return modifierNames.joined(separator: "+") + "+" + description(of: innerAction, targetName: targetName)
         default:
@@ -873,6 +880,13 @@ final class ScreenActionCoordinator: ObservableObject {
             }
             guard canDeliver() else { return false }
             ComputerUsePasteboards.forThisProcess().setString(text)
+        case .pressElement, .setElementText:
+            // Through Accessibility only: the pointer never moves and no key
+            // is pressed. set_text is re-checked at the moment of setting.
+            guard let elementHandle = resolvedAction.elementHandle, canDeliver() else { return false }
+            let delivery = await Self.deliverElementAction(action, to: elementHandle, isSecureEventInputActive: IsSecureEventInputEnabled())
+            if let refusal = delivery.refusal { speak?(refusal) }
+            return delivery.performed
         case let .chooseMenuItem(path):
             if ComputerUseClipboardRules.isPaste(action) {
                 if let pasteRefusal = await pasteRefusalAtDelivery() {
@@ -1095,7 +1109,8 @@ final class ScreenActionCoordinator: ObservableObject {
         userUtterance: String,
         turnToken: ScreenActionTurnToken,
         runApproval: ComputerUseRunApproval,
-        stepDescription: String
+        stepDescription: String,
+        registeredElement: AccessibilityRegisteredElement? = nil
     ) async -> ComputerUseStepPerformance {
         // How long the card waited for the user, returned with every
         // outcome (the run's time budget leaves it out).
@@ -1160,7 +1175,21 @@ final class ScreenActionCoordinator: ObservableObject {
         }
 
         let screenCaptures = [screenCapture]
-        var resolvedAction = await resolveSingleAction(action, screenCaptures: screenCaptures, userUtterance: userUtterance)
+        // press_control / set_text: judged by the element itself, in its
+        // own app, read again now (it may have changed or gone).
+        func resolveForThisRun() async -> ElementActionResolution {
+            guard action.isElementAction else {
+                return .resolved(await resolveSingleAction(action, screenCaptures: screenCaptures, userUtterance: userUtterance))
+            }
+            return await resolveElementActionNow(action, registeredElement: registeredElement, userUtterance: userUtterance)
+        }
+        var resolvedAction: ResolvedScreenAction
+        switch await resolveForThisRun() {
+        case let .refused(reason):
+            return performance(.notPerformed(reason: reason))
+        case let .resolved(resolution):
+            resolvedAction = resolution
+        }
         resolvedTargetScreenshotPixel = resolvedAction.appKitTargetPoint.map { screenCapture.screenshotPixel(fromAppKitGlobalPoint: $0) }
         guard turnToken == currentTurnToken, !Task.isCancelled else { return performance(.stoppedByUser) }
 
@@ -1218,7 +1247,13 @@ final class ScreenActionCoordinator: ObservableObject {
 
             // Approval is bound to what was shown: the target is checked
             // again now, since waiting for an answer takes time.
-            let freshlyResolvedAction = await resolveSingleAction(action, screenCaptures: screenCaptures, userUtterance: userUtterance)
+            let freshlyResolvedAction: ResolvedScreenAction
+            switch await resolveForThisRun() {
+            case let .refused(reason):
+                return performance(.notPerformed(reason: reason))
+            case let .resolved(resolution):
+                freshlyResolvedAction = resolution
+            }
             guard freshlyResolvedAction.targetsSameElement(as: resolvedAction) else {
                 recordAuditEntry(for: freshlyResolvedAction, approvalProvenance: approvalProvenance, outcome: .screenChanged)
                 return performance(.notPerformed(reason: "the screen changed while waiting for the user's okay, so nothing was done. take a new screenshot."))
@@ -1624,8 +1659,10 @@ final class ScreenActionCoordinator: ObservableObject {
         // A menu command goes to the app in front: never elfhub's own.
         case .type, .key, .writeClipboard, .chooseMenuItem:
             return ownWindowHasKeyboardFocus ? ownWindowHasKeyboardReason : nil
-        // Opening an app or a website has no point to land on.
-        case .moveMouse, .openApplication, .openWebsite:
+        // Opening an app or a website has no point to land on; an element
+        // step acts on a control of the run's app (never elfhub's: its
+        // window is never listed with ids).
+        case .moveMouse, .openApplication, .openWebsite, .pressElement, .setElementText:
             return nil
         // Keys held don't change where a step lands: judged like the step
         // itself. Unwrapped here rather than with withoutModifierKeys, which
@@ -1692,7 +1729,9 @@ final class ScreenActionCoordinator: ObservableObject {
         // A menu command acts on the app in front and its focused element
         // (Paste into a password field), so it's judged the same way.
         case .type, .key, .writeClipboard, .chooseMenuItem: return true
-        case .click, .doubleClick, .scroll, .rightClick, .tripleClick, .drag, .moveMouse, .openApplication, .openWebsite: return false
+        // An element step is judged by its own element, read when it fires.
+        case .click, .doubleClick, .scroll, .rightClick, .tripleClick, .drag, .moveMouse, .openApplication, .openWebsite,
+             .pressElement, .setElementText: return false
         case let .withModifierKeys(_, innerAction): return isKeystrokeAction(innerAction)
         }
     }
@@ -1709,7 +1748,7 @@ final class ScreenActionCoordinator: ObservableObject {
         // A drag is judged by where it starts: that's what it picks up.
         case let .drag(fromScreenshotPixel, _, screenNumber):
             return (fromScreenshotPixel, screenNumber)
-        case .type, .key, .openApplication, .openWebsite, .writeClipboard, .chooseMenuItem:
+        case .type, .key, .openApplication, .openWebsite, .writeClipboard, .chooseMenuItem, .pressElement, .setElementText:
             return nil
         case let .withModifierKeys(_, innerAction):
             return targetScreenshotPixel(of: innerAction)
@@ -1787,8 +1826,10 @@ final class ScreenActionCoordinator: ObservableObject {
             return "drag from here"
         case .moveMouse:
             return "pointer"
-        case .type, .key, .openApplication, .openWebsite, .writeClipboard, .chooseMenuItem:
+        case .type, .key, .openApplication, .openWebsite, .writeClipboard, .chooseMenuItem, .setElementText:
             return nil
+        case let .pressElement(_, title):
+            return title
         case let .withModifierKeys(_, innerAction):
             return modelLabel(of: innerAction)
         }
@@ -1837,3 +1878,160 @@ final class ScreenActionCoordinator: ObservableObject {
         recordAuditEntry(for: refusedAction, approvalProvenance: approvalProvenance, outcome: .handedToUser)
     }
 }
+
+// MARK: - Element steps (press_control, set_text)
+
+/// An element step resolved against its control as it is now, or why it
+/// can't run (the model is told and can try another way).
+enum ElementActionResolution {
+    case resolved(ResolvedScreenAction)
+    case refused(reason: String)
+}
+
+extension CompanionScreenAction {
+    /// press_control or set_text: acts through Accessibility on a listed
+    /// control, without the pointer or the keyboard.
+    var isElementAction: Bool {
+        switch self {
+        case .pressElement, .setElementText: return true
+        default: return false
+        }
+    }
+
+    /// The control's id, for press_control and set_text.
+    var elementIdentifier: String? {
+        switch self {
+        case let .pressElement(identifier, _), let .setElementText(identifier, _): return identifier
+        default: return nil
+        }
+    }
+}
+
+extension ScreenActionCoordinator {
+    static let elementNotListedReason = "that id isn't in the latest controls list. take a new screenshot and use an id from its list."
+    static let elementInWebContentReason = "that control is inside a web page; use click_element (after read_page) or click it."
+    static let elementInBrowserReason = "in a browser, controls aren't pressed by id; use click_element (after read_page) or click."
+    static let elementGoneReason = "that control isn't there any more. take a new screenshot."
+    static let elementChangedReason = "that control changed since the list (its title isn't the same), so nothing was done. take a new screenshot."
+    static let elementCantTakeTextReason = "set_text is for text fields; that control isn't one. click it and type, or use another control."
+
+    /// Reads the control's facts now (off the main thread) and judges it.
+    func resolveElementActionNow(
+        _ action: CompanionScreenAction,
+        registeredElement: AccessibilityRegisteredElement?,
+        userUtterance: String
+    ) async -> ElementActionResolution {
+        guard let registeredElement else { return .refused(reason: Self.elementNotListedReason) }
+        let elementHandle = registeredElement.handle
+        let liveFacts = await Task.detached(priority: .userInitiated) { elementHandle.currentFacts() }.value
+        return Self.resolveElementAction(
+            action,
+            registeredElement: registeredElement,
+            liveFacts: liveFacts,
+            userUtterance: userUtterance,
+            isSecureEventInputActive: IsSecureEventInputEnabled(),
+            isApplicationPrivacyBlocked: { ScreenCapturePrivacyBlocklist.shared.isBlocked(bundleIdentifier: $0) },
+            isWebsitePrivate: { PrivateWebsiteList.shared.isPrivate(host: $0) }
+        )
+    }
+
+    /// The pure judgement: refused in web content, in a browser, when the
+    /// control is gone or changed (or set_text on a control that takes no
+    /// text); otherwise consent judged like a click (press) or typing
+    /// (set_text) on that control, in its own app — not the app in front.
+    static func resolveElementAction(
+        _ action: CompanionScreenAction,
+        registeredElement: AccessibilityRegisteredElement,
+        liveFacts: AccessibilityElementFacts?,
+        userUtterance: String,
+        isSecureEventInputActive: Bool,
+        isApplicationPrivacyBlocked: (String?) -> Bool,
+        isWebsitePrivate: (String?) -> Bool
+    ) -> ElementActionResolution {
+        if registeredElement.isInWebContent || liveFacts?.isInsideWebContent == true {
+            return .refused(reason: elementInWebContentReason)
+        }
+        let applicationBundleIdentifier = liveFacts?.owningApplicationBundleIdentifier
+            ?? registeredElement.application.bundleIdentifier
+        if AccessibilityElementLocator.isBrowser(bundleIdentifier: applicationBundleIdentifier) {
+            return .refused(reason: elementInBrowserReason)
+        }
+        guard let liveFacts else { return .refused(reason: elementGoneReason) }
+        // A password field is the user's step whatever its title says now.
+        // (Only when both titles are known: an empty one can't be compared.)
+        let listedTitle = normalizedTitle(registeredElement.element.title)
+        let currentTitle = normalizedTitle(liveFacts.title)
+        if !liveFacts.isSecureTextField, !listedTitle.isEmpty, !currentTitle.isEmpty, listedTitle != currentTitle {
+            return .refused(reason: elementChangedReason)
+        }
+        if case .setElementText = action, !liveFacts.isSecureTextField, !acceptsText(role: liveFacts.role) {
+            return .refused(reason: elementCantTakeTextReason)
+        }
+        let consentContext = ScreenActionConsentContext(
+            action: action,
+            targetElementFacts: liveFacts,
+            frontmostApplicationBundleIdentifier: applicationBundleIdentifier,
+            isTargetApplicationPrivacyBlocked: isApplicationPrivacyBlocked(applicationBundleIdentifier),
+            userUtterance: userUtterance,
+            isSecureEventInputActive: isSecureEventInputActive,
+            isTargetWebsitePrivate: isWebsitePrivate(liveFacts.webPageHost)
+        )
+        var resolvedAction = ResolvedScreenAction(
+            action: action,
+            coreGraphicsTargetPoint: nil,
+            appKitTargetPoint: nil,
+            displayFrame: nil,
+            targetElementFacts: liveFacts,
+            frontmostApplicationBundleIdentifier: applicationBundleIdentifier,
+            consentDecision: ConsentPolicy.evaluate(consentContext),
+            consequentialEffect: ConsentPolicy.consequentialEffect(of: consentContext)
+        )
+        resolvedAction.elementHandle = registeredElement.handle
+        return .resolved(resolvedAction)
+    }
+
+    /// Presses the control or sets its text — the only things an element
+    /// step does (no pointer, no keys); set_text first re-checks Secure
+    /// Event Input and the field.
+    nonisolated static func deliverElementAction(
+        _ action: CompanionScreenAction,
+        to elementHandle: AccessibilityActionableElement,
+        isSecureEventInputActive: Bool
+    ) async -> (performed: Bool, refusal: String?) {
+        switch action {
+        case .pressElement:
+            let didPress = await Task.detached(priority: .userInitiated) { elementHandle.press() }.value
+            return (didPress, nil)
+        case let .setElementText(_, text):
+            if let refusal = await setTextRefusalAtDelivery(of: elementHandle, isSecureEventInputActive: isSecureEventInputActive) {
+                return (false, refusal)
+            }
+            let didSetText = await Task.detached(priority: .userInitiated) { elementHandle.setTextValue(text) }.value
+            return (didSetText, nil)
+        default:
+            return (false, nil)
+        }
+    }
+
+    /// set_text at the moment of setting: never under Secure Event Input
+    /// or into a password field.
+    nonisolated static func setTextRefusalAtDelivery(of elementHandle: AccessibilityActionableElement, isSecureEventInputActive: Bool) async -> String? {
+        if isSecureEventInputActive {
+            return "secure keyboard entry is on right now, usually because a password field is active, so please type that part yourself."
+        }
+        let liveFacts = await Task.detached(priority: .userInitiated) { elementHandle.currentFacts() }.value
+        if liveFacts?.isSecureTextField == true {
+            return "that's a password field, so please fill it in yourself."
+        }
+        return nil
+    }
+
+    private static func normalizedTitle(_ title: String?) -> String {
+        (title ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    private static func acceptsText(role: String?) -> Bool {
+        ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"].contains(role ?? "")
+    }
+}
+

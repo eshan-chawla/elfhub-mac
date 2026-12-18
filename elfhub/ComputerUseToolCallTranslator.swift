@@ -73,6 +73,8 @@ enum ComputerUseToolCallTranslator {
             || toolCall.toolName == GuidanceToolDefinitions.readClipboardToolName
             || toolCall.toolName == GuidanceToolDefinitions.writeClipboardToolName
             || toolCall.toolName == GuidanceToolDefinitions.chooseMenuItemToolName
+            || toolCall.toolName == GuidanceToolDefinitions.pressControlToolName
+            || toolCall.toolName == GuidanceToolDefinitions.setTextToolName
     }
 
     static func command(
@@ -124,6 +126,23 @@ enum ComputerUseToolCallTranslator {
                 return .refuse(reason: "write_clipboard needs text, up to \(ComputerUseClipboardRules.maximumWrittenCharacters) characters.")
             }
             return .act(.writeClipboard(text: clipboardText), repeatCount: 1)
+        }
+        if toolCall.toolName == GuidanceToolDefinitions.pressControlToolName {
+            guard let identifier = stepReader.string(named: "id").map(AccessibilityElementRegistry.normalizedIdentifier), !identifier.isEmpty else {
+                return .refuse(reason: "press_control needs the control's [id] from the controls list, like \"c12\".")
+            }
+            return .act(.pressElement(identifier: identifier, title: nil), repeatCount: 1)
+        }
+        if toolCall.toolName == GuidanceToolDefinitions.setTextToolName {
+            guard let identifier = stepReader.string(named: "id").map(AccessibilityElementRegistry.normalizedIdentifier), !identifier.isEmpty else {
+                return .refuse(reason: "set_text needs the field's [id] from the controls list, like \"c12\".")
+            }
+            // Not trimmed: the field gets exactly this text (empty clears it).
+            let fieldText = stepReader.rawString(named: "text") ?? ""
+            guard fieldText.count <= ComputerUseClipboardRules.maximumWrittenCharacters else {
+                return .refuse(reason: "set_text takes up to \(ComputerUseClipboardRules.maximumWrittenCharacters) characters.")
+            }
+            return .act(.setElementText(identifier: identifier, text: fieldText), repeatCount: 1)
         }
         if toolCall.toolName == GuidanceToolDefinitions.clickElementToolName {
             guard let elementNumber = stepReader.wholeNumber(named: "number"), elementNumber >= 1 else {
@@ -532,6 +551,34 @@ extension GuidanceToolDefinitions {
                 "text": ["type": "string", "description": "the text to put on the clipboard"],
             ],
             "required": ["text"],
+        ]
+    )
+
+    static let pressControlToolName = "press_control"
+    static let setTextToolName = "set_text"
+
+    static let pressControlToolDefinition = LanguageModelToolDefinition(
+        name: pressControlToolName,
+        description: "Press a control of a native app by its [id] from the controls list (a button, checkbox, menu button, tab), through Accessibility: the pointer doesn't move, so the user can keep working in another app. Prefer it to clicking in native apps. Not for web pages (click_element) or browsers. It's a step, checked like a click.",
+        inputSchema: [
+            "type": "object",
+            "properties": [
+                "id": ["type": "string", "description": "the control's id from the latest controls list, like \"c12\""],
+            ],
+            "required": ["id"],
+        ]
+    )
+
+    static let setTextToolDefinition = LanguageModelToolDefinition(
+        name: setTextToolName,
+        description: "Replace the text of a native app's text field by its [id] from the controls list, through Accessibility: no keys are pressed and Return isn't, so nothing is sent. Prefer it to clicking and typing in native apps. Not for web pages or browsers. It's a step, checked like typing.",
+        inputSchema: [
+            "type": "object",
+            "properties": [
+                "id": ["type": "string", "description": "the field's id from the latest controls list, like \"c7\""],
+                "text": ["type": "string", "description": "the field's whole new text"],
+            ],
+            "required": ["id", "text"],
         ]
     )
 
