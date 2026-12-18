@@ -1352,7 +1352,8 @@
   attachments (`ElfHome.replyCardFile(forCardPath:insideFolder:)`; chats have no attachments folder yet, R2 fills it in), and
   there now. The row asks when it appears (not on every redraw) and again inside each click, so a file moved or swapped for a
   link leading out since is refused; clicking opens documents, images, PDFs and media and only shows in Finder anything that
-  could run or open elsewhere (apps, packages, scripts, executables, links, HTML, SVG, folders); any other path is plain text.
+  could run or open elsewhere (apps, packages, scripts, executables, links, HTML, SVG, folders; an .html page in the Elf's own
+  folder opens in elfhub's sandbox instead, "Pages made by Elfs" below); any other path is plain text.
   The question card is display only in chat ("Answer by replying in the chat."); on a result page it is the task's parked
   question (below). The
   prompt tells the Elf about cards (`CompanionPromptBuilder.replyCardInstructions`, examples that parse) on every turn, spoken
@@ -1408,6 +1409,41 @@
   (`parkForAnswer`) shows as a question card (`ElfResultPageQuestion.card(for:)`, when the row would offer Answer) with the Work
   tab's field and Answer button (`ElfResultPageQuestionView`): only what the user types there answers it, and the task goes
   back in the queue as from the row.
+- **Pages made by Elfs** (W5 of Watch): an Elf saves an `.html` or `.htm` file in its folder with its own file tools (as any file,
+  through `ElfChangeLog`); the prompt's card rules tell it the page runs offline, so styles, scripts and data go in the file and
+  only images in its own folder load. A reply offers "Open page" three ways, each judged by `ElfHome.elfPage(forPath:)` when it
+  appears and again at the click: a files card row (`ReplyCardFileLocator.elfPage(forCardPath:)`, the speaking Elf's folder only,
+  never the chat's attachments; the name opens the page too), the "saved files/x.html" row under a reply
+  (`TextChatViewModel.elfPage(savedBy:)`, reading the change log only when the note names a page; never an undone change or a
+  granted folder's file), and a Markdown link in the reply that is a bare path (`[the timer](files/timer.html)`,
+  `ElfPageLink`: no scheme and no host, through `NotepadContentView`'s link action and the `elfPageLinkOpener` environment value
+  `ReplyMarkdownWithCardsView` sets; any other link keeps the old rule, only http(s) and mailto). `ElfHome.elfPage(forPath:)`
+  takes the Elf file tools' read rules (no absolute path, `~`, `..`, link leading out, `.elfhub/` / `elf.json` / `access.json`),
+  judges the extension on the file the path really lands on, and picks what the page may read (`ElfPageLocation.readAccessURL`):
+  its own folder, or the page alone when it sits at the top of the Elf's folder (so it never reads soul.md or user.md) or its
+  folder holds a symbolic link anywhere below it or more than 2,000 items. The page opens in its own window
+  (`ElfPageWindowPresenter`, one per page, brought to the front when opened again) inside `ElfPageSandboxView`, a `WKWebView` made
+  by `ElfPageSandbox`: a non-persistent website data store (nothing outlives the window), a content rule list compiled first and
+  never skipped (`ElfPageContentRules`: block `.*`, then let through only `^file://<its folder>/` (or the page itself, exact or
+  with `?`/`#`) and `data:` / `blob:` images; regex characters escaped; compiled into a store in the temporary folder), one
+  document-start script in every frame that takes away `RTCPeerConnection` and its kin (no content rule sees a peer
+  connection's STUN/TURN traffic), Safe Browsing off (it would look addresses up), no windows opened by script, no fullscreen,
+  media only on a click, no AirPlay, no back/forward swipe. There is no bridge back into the app: no script message handler,
+  no scheme handler, no script the app evaluates in the page (`ElfPageSandboxConfigurationTests` checks the sources).
+  `ElfPageWebViewDelegate` decides each navigation by `ElfPageNavigationPolicy`: a file URL only inside the page's folder
+  (resolved, so a link leading out is refused) or only the page itself; `about:blank` / `about:srcdoc` only in a subframe; an
+  http(s) link the user clicked in the main frame (or a `target="_blank"` one) is never loaded but offered in a bar under the
+  window's bar, host whole in punycode (`ReplyCardSourceLink`), opening in the user's browser only on "Open in browser";
+  everything else (another scheme, a script's redirect, a download, a response WebKit can't show) is refused. File pickers
+  get nothing, camera and microphone are denied, a crashed page says so. The window's bar shows the page's path, "Made by the
+  Elf · runs with no network", a Versions menu, Save as PDF (`WKWebView.pdf` → `NSSavePanel`) and Show in Finder (checked by
+  `ElfHome` again). **Versions** come from the Elf's change log (`ElfChangeLog.earlierVersions(ofPath:)`: each content a change
+  left the path with, newest first, once each at its latest date, not the current content, only while its backup is kept);
+  choosing one reads it (`keptContent(of:)`, only when its SHA-256 still matches) into a copy alone in a new folder in the
+  temporary folder (`ElfPageVersionCopy`), opened read only with the same sandbox and read access to that folder only (images
+  beside the page aren't copied); "Current version" goes back, and the copy is removed then and when the window closes. When the
+  Elf saves the page again (`ElfChangeLog.didRecordChangeNotification` for its path) the menu gains the replaced version and
+  the current page reloads unless an earlier one is being read.
 - **Voice Input**: Push-to-talk via `AVAudioEngine` + pluggable transcription-provider layer. System-wide keyboard shortcut via listen-only
   CGEvent tap; the shortcut (`BuddyPushToTalkShortcut.ShortcutOption`) is user-selectable and persisted. What's heard so far shows under
   the pill's label (`CompanionEvent.heardTextUpdated`, the newest six words dimmer, `HeardTextDisplay`), whatever the captions setting.

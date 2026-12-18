@@ -73,6 +73,17 @@ nonisolated struct ElfChangeLogEntry: Codable, Equatable, Identifiable, Sendable
     var isUndone: Bool { revertedByEntryIdentifier != nil }
 }
 
+/// One content a file had, kept in the change log's backups.
+nonisolated struct ElfFileVersion: Equatable, Hashable, Identifiable, Sendable {
+    /// The logged path ("files/tool.html").
+    let path: String
+    let contentSHA256: String
+    /// The latest time a change left the file with this content.
+    let savedDate: Date
+
+    var id: String { contentSHA256 }
+}
+
 nonisolated enum ElfChangeLogError: LocalizedError, Equatable {
     case fileChangedSinceThisChange(path: String)
     case alreadyUndone
@@ -214,6 +225,39 @@ nonisolated struct ElfChangeLog {
             storedEntries[entryIndex].revertedByEntryIdentifier = undoEntryIdentifierByUndoneEntryIdentifier[storedEntries[entryIndex].id]
         }
         return storedEntries.reversed()
+    }
+
+    // MARK: Earlier versions of a file
+
+    /// The contents a file in the elf's folder was left with by its recorded
+    /// changes (a page's "Versions" menu), newest first, each content once
+    /// at the latest date it was saved, leaving out what the file holds now
+    /// and any whose backup is no longer kept.
+    func earlierVersions(ofPath path: String) -> [ElfFileVersion] {
+        let currentContentSHA256 = (try? fileURL(forLoggedPath: path))
+            .flatMap { try? Data(contentsOf: $0) }
+            .map(Self.sha256)
+        var listedContentSHA256s: Set<String> = []
+        var earlierVersions: [ElfFileVersion] = []
+        for entry in entries() {
+            let landedOnThisPath = entry.renamedToPath.map { $0 == path } ?? (entry.path == path)
+            guard landedOnThisPath,
+                  let newContentSHA256 = entry.newContentSHA256,
+                  newContentSHA256 != currentContentSHA256,
+                  !listedContentSHA256s.contains(newContentSHA256),
+                  FileManager.default.fileExists(atPath: backupURL(forContentSHA256: newContentSHA256).path) else { continue }
+            listedContentSHA256s.insert(newContentSHA256)
+            earlierVersions.append(ElfFileVersion(path: path, contentSHA256: newContentSHA256, savedDate: entry.date))
+        }
+        return earlierVersions
+    }
+
+    /// A version's content from its backup, only when it still is exactly
+    /// what was saved (its hash matches).
+    func keptContent(of fileVersion: ElfFileVersion) -> Data? {
+        guard let backupContent = try? Data(contentsOf: backupURL(forContentSHA256: fileVersion.contentSHA256)),
+              Self.sha256(of: backupContent) == fileVersion.contentSHA256 else { return nil }
+        return backupContent
     }
 
     // MARK: Undo

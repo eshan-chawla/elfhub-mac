@@ -525,9 +525,20 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   main/everyone, duplicates ignoring case and accents, whole-word prefix of another name = warning), `namesInUse` (every other elf's name
   and aliases), `cleanedAliases` (at most `maximumAliasCount` = 5), `normalizedEmoji` (first emoji only) and `uniqueIdentifier` (folder id
   from the name, `-2`, `-3`…, never `main`).
-- **`ElfHome.swift`** (~805 lines) — The elf's home folder: layout, starter soul/profile, reading and writing elf.json, soul, profile and
+- **`ElfHome.swift`** (~895 lines) — The elf's home folder: layout, starter soul/profile, reading and writing elf.json, soul, profile and
   skills, size caps, `resolvedURLInsideHome`; `replyCardFile(forCardPath:)` (and `insideFolder:` for attachments) — whether a reply
-  card's file may be reached now and whether it opens or is only shown in Finder (`ElfHomeReplyCardFile`).
+  card's file may be reached now and whether it opens or is only shown in Finder (`ElfHomeReplyCardFile`); `elfPage(forPath:)` — an
+  .html page that may open in elfhub's sandbox and what it may read (its folder, or itself at the top or beside a link).
+- **`ElfPage.swift`** (~185 lines) — Pages an Elf makes, no UI and no WebKit: `ElfPageLocation` (the page, its path, its read
+  access), `ElfPageLink` (a reply's bare-path link to a page), `ElfPageContentRules` (the rule list: block everything, then the
+  page's folder and data:/blob: images), `ElfPageNavigationPolicy` (`ElfPageNavigationDecision`: allow, refuse, offer a clicked web
+  link to the browser) and `ElfPageVersionCopy` (an earlier version's copy, alone in a temporary folder).
+- **`ElfPageSandboxView.swift`** (~195 lines) — `ElfPageSandbox` (compiles the content rules, makes the configuration: non-persistent
+  data, the rules, the peer-connection removal script, Safe Browsing off; loads with read access to the folder only),
+  `ElfPageWebViewDelegate` (every navigation by the policy; no windows, file pickers, camera or microphone) and `ElfPageSandboxView`.
+- **`ElfPageWindow.swift`** (~425 lines) — `ElfPageWindowPresenter` (one window per page), `ElfPageWindowModel` (loads the current
+  page or an earlier version in a fresh web view, reloads on the Elf's changes, Save as PDF, Show in Finder, the offered web
+  address) and `ElfPageWindowView` (the bar with the path, Versions, Save as PDF, Show in Finder; the "Open in browser" bar).
 - **`ElfManager.swift`** (~285 lines) — The roster of Elfs (`Elfs`: main first, then by name; every visible folder in `Elfs/` is an elf;
   `reloadRoster`; `mainElf`), `createElf` / `renameElf` / `deleteElf` (names checked with `ElfNameRules`; main can't be deleted; deleted
   Elfs go to the Trash), `ElfManagerError`, and the main elf's prompt (`promptContext()`, read off the main actor).
@@ -538,7 +549,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   from what it knows, hand the web, several files or many steps to a background task, then stop; a worker with folders and the web,
   `webOrFoldersRuleForWorkers`) → `writingRules` →
   `screenContentSafetyRule`) and `ElfPromptContext` (the data, read from a home with `reading(home:)`).
-- **`ElfChangeLog.swift`** (~460 lines) — Every change an elf's tools make — in its folder, or (by absolute path) in a folder the user
+- **`ElfChangeLog.swift`** (~500 lines) — Every change an elf's tools make — in its folder, or (by absolute path) in a folder the user
   granted, never inside elfhub's own data — made and recorded (hub edits and imports can use it later): `.elfhub/changes.jsonl`
   (`ElfChangeLogEntry`: create / modify / delete / rename / revert, origin, what influenced it — screen, file, web) plus content-addressed
   backups in `.elfhub/change-backups/<sha256>`; `undo` (refused when the file changed since unless forced; an undo can be undone); `prune`

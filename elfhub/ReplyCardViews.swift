@@ -37,6 +37,17 @@ struct ReplyMarkdownWithCardsView: View {
                 }
             }
         }
+        .environment(\.elfPageLinkOpener, openLinkedElfPage)
+    }
+
+    /// A link in the reply to one of the speaking Elf's own pages
+    /// ("files/timer.html") opens it in elfhub's sandboxed window, judged
+    /// by `ElfHome` at the click.
+    private func openLinkedElfPage(_ linkURL: URL) -> Bool {
+        guard let elfHome = fileLocator.elfHome,
+              let linkedPage = ElfPageLink.page(forLinkURL: linkURL, in: elfHome) else { return false }
+        ElfPageWindowPresenter.open(linkedPage, elfHome: elfHome)
+        return true
     }
 }
 
@@ -388,6 +399,9 @@ private struct ReplyCardFileRow: View {
     let fileLocator: ReplyCardFileLocator
 
     @State private var reachableFile: ElfHomeReplyCardFile?
+    /// Set when the file is an .html page in the Elf's folder, which opens
+    /// inside elfhub (ElfPageWindow) rather than in a browser.
+    @State private var elfPage: ElfPageLocation?
     @State private var isNameHovered = false
 
     var body: some View {
@@ -409,7 +423,15 @@ private struct ReplyCardFileRow: View {
                     .buttonStyle(.plain)
                     .onHover { isNameHovered = $0 }
                     .pointerCursor()
-                    .help(reachableFile.opensWithDefaultApp ? "Open" : "Show in Finder")
+                    .help(elfPage != nil ? "Open page" : (reachableFile.opensWithDefaultApp ? "Open" : "Show in Finder"))
+                    if elfPage != nil {
+                        Button("Open page") {
+                            openPageAfterCheckingAgain()
+                        }
+                        .buttonStyle(DSButtonStyle(kind: .ghost, size: .small))
+                        .pointerCursor()
+                        .help("Opens inside elfhub, with no network")
+                    }
                     Button("Show in Finder") {
                         revealAfterCheckingAgain()
                     }
@@ -427,11 +449,16 @@ private struct ReplyCardFileRow: View {
         }
         .task(id: fileEntry.path) {
             reachableFile = fileLocator.reachableFile(forCardPath: fileEntry.path)
+            elfPage = fileLocator.elfPage(forCardPath: fileEntry.path)
         }
     }
 
     /// Resolved and judged again now: what opens is what the check saw.
     private func openOrRevealAfterCheckingAgain() {
+        if elfPage != nil {
+            openPageAfterCheckingAgain()
+            return
+        }
         reachableFile = fileLocator.reachableFile(forCardPath: fileEntry.path)
         guard let reachableFile else { return }
         if reachableFile.opensWithDefaultApp {
@@ -439,6 +466,13 @@ private struct ReplyCardFileRow: View {
         } else {
             NSWorkspace.shared.activateFileViewerSelecting([reachableFile.fileURL])
         }
+    }
+
+    /// The page opens in elfhub's own sandboxed window, never a browser.
+    private func openPageAfterCheckingAgain() {
+        elfPage = fileLocator.elfPage(forCardPath: fileEntry.path)
+        guard let elfPage, let elfHome = fileLocator.elfHome else { return }
+        ElfPageWindowPresenter.open(elfPage, elfHome: elfHome)
     }
 
     private func revealAfterCheckingAgain() {

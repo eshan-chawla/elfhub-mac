@@ -948,6 +948,13 @@ nonisolated struct ReplyCardFileLocator: Equatable, Sendable {
         }
         return nil
     }
+
+    /// The page a card path names, when it is an .html page in the speaking
+    /// Elf's own folder that may open inside elfhub (ElfPageSandboxView).
+    /// Never one among the chat's attachments: those aren't the Elf's pages.
+    func elfPage(forCardPath cardPath: String) -> ElfPageLocation? {
+        elfHome?.elfPage(forPath: cardPath)
+    }
 }
 
 // MARK: - What a source card may open

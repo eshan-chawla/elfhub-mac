@@ -670,6 +670,16 @@ One entry per test file, with what it covers.
   file's own refusals, a read under one spelling counting under another (on the disk's own case rules), foreground turns unchanged; a background session refused user.md with "user.md is kept by the main Elf in conversation…")
 - `ElfChangeLogTests` (undo of create / modify / delete / rename, refused when changed, force, undo of undo, pruning, backups once per
   content)
+- `ElfPageSandboxTests` — `ElfPageLocationTests` (a page in a subfolder reads that folder, one at the top or beside a link only
+  itself; not a page: other kinds, `.elfhub/`, links leading out or into the app's data, absolute, `~`, folders, missing; a files
+  card offers pages only from the Elf's folder; a reply's link only as a bare path), `ElfPageContentRulesTests` (block `.*` first;
+  the only exceptions the page's folder and data:/blob: images; http, https, ws, wss, other files matched by none; regex characters
+  escaped; the list compiles in WebKit), `ElfPageNavigationPolicyTests` (same-folder files open, other files and links leading out
+  refused, a web link only offered on a click, other schemes refused, empty frames only inside), `ElfPageSandboxConfigurationTests`
+  (non-persistent data, no automatic windows, Safe Browsing off, the one script; no bridge in the sources), `ElfPageLoadTests` (a
+  headless page loads an image beside it but not one outside its folder or from a probe scheme the test answers, and does without
+  the rules), `ElfPageVersionTests` (earlier versions newest first without the current one, once each, a changed backup not
+  offered, a copy alone in a folder of its own)
 - `ElfPromptAssemblerTests` (prompt order and content per role, notes index, roster only for main, the foreground web rule for main and
   side Elfs and not for workers, the main Elf with its web off not told "yourself", the hand-off rule with and without a roster, a side Elf's (with its web off, or
   without tools; screen work kept in the foreground), the no-tools main Elf's [ASSIGN_TASK] rule (only when asked outright), the

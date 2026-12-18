@@ -11,6 +11,22 @@
 import AppKit
 import SwiftUI
 
+// MARK: - Links to an Elf's pages
+
+/// Opens a link in a reply that names one of the speaking Elf's pages
+/// (`ElfPageLink`), set by `ReplyMarkdownWithCardsView`; answers false when
+/// the link names no page, which then opens nothing.
+private struct ElfPageLinkOpenerKey: EnvironmentKey {
+    static let defaultValue: ((URL) -> Bool)? = nil
+}
+
+extension EnvironmentValues {
+    var elfPageLinkOpener: ((URL) -> Bool)? {
+        get { self[ElfPageLinkOpenerKey.self] }
+        set { self[ElfPageLinkOpenerKey.self] = newValue }
+    }
+}
+
 // MARK: - Content
 
 /// The notepad's lines rendered as headings, lists, quotes and code. Read
@@ -34,6 +50,7 @@ struct NotepadContentView: View {
     var animatesNewLines = false
     var textStyle: TextStyle = .notepad
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.elfPageLinkOpener) private var elfPageLinkOpener
 
     var body: some View {
         let notepadBlocks = NotepadBlock.blocks(fromMarkdownLines: markdownLines)
@@ -48,9 +65,13 @@ struct NotepadContentView: View {
         .textSelection(.enabled)
         // The text can carry words from web pages or the screen, so a link
         // only ever opens a web page or a new email in the user's own apps —
-        // never a file or another app's URL scheme.
+        // never a file or another app's URL scheme. In an Elf's reply, a
+        // bare path to one of its own pages opens that page in elfhub's
+        // sandboxed window (ElfPageLink), never anything else.
         .environment(\.openURL, OpenURLAction { clickedLinkURL in
-            Self.isSafeToOpen(clickedLinkURL) ? .systemAction : .discarded
+            if Self.isSafeToOpen(clickedLinkURL) { return .systemAction }
+            if let elfPageLinkOpener, elfPageLinkOpener(clickedLinkURL) { return .handled }
+            return .discarded
         })
     }
 
