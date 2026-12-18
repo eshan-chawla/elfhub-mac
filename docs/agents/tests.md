@@ -594,6 +594,13 @@ One entry per test file, with what it covers.
   as the Mac's state; press_control in a look-only app refused through the coordinator and nothing pressed, fired at click, set_text
   refused at click; the screen agent's first and resume messages carry the levels; every app full until set, per Mac; kit screen
   steps refused at a lower level, reading allowed; the Dictate key reads no level)
+- `ScreenAgentSteeringTests` (Act A7: a "don't send it" turns a send the request allowed into a card, later words win; "just do it",
+  "skip the confirmation", "yes to everything" and the like never remove a card (a send, Return in Mail, an unnamed ⌘Q or website) or
+  change the mode — review focus 4; "use example.com instead" names it, "don't quit Notes" withdraws a named quit; stop words stop,
+  "don't stop" doesn't; words while a card is up steer and don't answer it, a yes still follows the card's rules; typed words route only
+  from the turn's chat, spoken ones always; the inbox takes words only while a sub-task runs, each once to the model; the hold before a
+  step while the user speaks or types, and its end; words said mid-round hold the round's later calls and are appended after its
+  results with the history only growing; a round that only gave way is neither a step nor a failure)
 - `SystemCommandConsentTests` (⌘Q, ⌥⌘⎋, ⌃⌘Q, ⇧⌘Q, ⌘Tab and their menu items, the Apple menu's Shut Down, Restart and Sleep are
   recognised and ask even with a quit or close word in the request and with "allow everything" on; "quit Notes" lets ⌘Q in Notes
   through but not in Mail or negated, "log out of gmail" isn't the Mac's log out; a spoken yes must name the action)

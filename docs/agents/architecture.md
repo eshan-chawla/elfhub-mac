@@ -1392,6 +1392,31 @@
   happened to its hand-over before propagating the cancellation. A report about a model failure also includes the step that may have
   happened. A cancelled turn adds a history exchange when the screen agent finished a step or may have done part of one, so the next
   request can take that work into account. Models without tool calling only point and annotate.
+- **Steering screen work** (Act A7, `ScreenAgentSteering.swift`): while a foreground turn's sub-task runs, the user's words reach the
+  screen agent instead of stopping it. `CompanionTurnPipeline` makes one `ScreenAgentSteering` per turn attempt
+  (`activeScreenAgentSteering`, shared by its sub-tasks; background work has none and is steered through its task), which takes words
+  only while a sub-task runs (`ScreenWorkForTurn.runSubtaskUnderItsOwnRecord`). Typed: the composer can send while the run takes
+  words from that chat (`TextChatViewModel.canSendDraft`, `CompanionManager.takeUsersWordsForTheRunningScreenAgent(_:from:)`); a
+  message that isn't taken keeps its draft. Spoken: a push-to-talk press while a sub-task takes words doesn't stop the turn
+  (`currentTakeAddressesTheScreenAgent`; no ink, no held screenshot) and its transcript goes to the run; if the sub-task ended
+  meanwhile it's a new turn as before. Routing (`ScreenAgentSteering.route`): "stop", "cancel", "halt", "abort", "never mind" (not
+  negated, not a noun) stop everything as Esc does; with a card up, a yes or no by the card's own rules (`SpokenConfirmationParser`)
+  answers it as before, and anything else steers the run and leaves the card waiting — words never answer a card otherwise. While the
+  user holds push-to-talk (and up to 20 s for its transcript) or types in the composer (until 5 s of quiet), the run's next call waits
+  (`ScreenActionCoordinator.waitWhileTheUserAddressesTheRun`, at most 2 minutes, counted like an approval card's time, the pill says
+  "Waiting for your words before the next step"); once the words reach the run, or push-to-talk comes up, the user's input so far
+  isn't taking over; typing that goes quiet without sending is judged as before. Words the model hasn't read answer the round's
+  remaining calls "Not executed: the user spoke to you…" (`ComputerUseSession`, not a failure; a round that only gave way is no step)
+  and are appended as one text block after the round's results, before the next round (`ElfAgentLoop.run(takeUsersWordsForNextRound:)`,
+  also after a text-only nudge): the conversation only grows. Consent (`ScreenActionConsentContext.steeringWords`, read live by
+  `ComputerUseLiveScreen`) judges every later step against the request and then each message in order: a negated request word
+  withdraws its effect ("don't send it"), a command word allows it as the request's would, a message doing both withdraws; a named quit
+  or lock is withdrawn by "don't quit"; a website or a default button can be named; "just do it", "skip the confirmation", "you don't
+  need to ask", "yes to everything" name nothing and never change the mode, so no card is skipped. Each message shows on its
+  sub-task's record ("You told it", `SavedScreenAgentSubtask.usersWords`) and in the pill ("Told the screen agent: …"), and the Elf
+  gets them with the report (`reportNoteForTheElf`). Steering words are the user's own and mark nothing as outside content. Known
+  gaps: a `wait` (up to 300 s) isn't cut short by words — they're read when it ends (Esc still ends it); pressing push-to-talk while
+  a step is being done still stops that step as taking over.
 - **Long sub-tasks** (phase 1 of the computer-use plan): the screen agent also has `wait_until` (`ComputerUseStepCommand.waitUntil`:
   1–200 characters of text, `appears` or `gone`, 1–300 s; the window's text — a browser page's text through the extension, else the
   Accessibility titles and values, never a secure field — is checked at once and every second, counted as waiting like `wait`, and
