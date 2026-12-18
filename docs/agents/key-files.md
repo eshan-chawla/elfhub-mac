@@ -198,27 +198,30 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   hand); heard text (throttled to 50 ms) and the dictation pill phases; `HeardTextDisplay` (pure: the newest six words apart).
 - **`ScreenGuidanceCommand.swift`** (~163 lines) — Internal guidance vocabulary (`ScreenGuidanceCommand`, `ScreenAnnotation`), coordinate
   normalizer, and placed (screen-point) types.
-- **`GuidanceDecoders.swift`** (~315 lines) — `PointTagParser`, `TagGuidanceDecoder`, `GuidanceToolDefinitions` (an Elf's guidance tools:
+- **`GuidanceDecoders.swift`** (~385 lines) — `PointTagParser`, `TagGuidanceDecoder`, `GuidanceToolDefinitions` (an Elf's guidance tools:
   `point_at` and `annotate` only — `toolNames` is those two; `screenActionToolName` stays for the screen agent's step tool) and
   `ToolCallGuidanceDecoder`.
 - **`ScreenAnnotationParsing.swift`** (~250 lines) — Pure parser for annotation tags, with a mark's `#id` and the edit tags
   (`[ERASE:id]`, `[EMPHASIS:id:style]`, `[KEEP_MARKS]`).
-- **`ScreenMarkAnchor.swift`** (~505 lines) — Marks that follow scrolling (Show S3): `ScreenMarkAnchor`/`ScreenMarkAnchorMath` (anchor
-  point per shape, offset from the element's frame, clip to its window, new page on a gone element or retitled window, usable anchors),
-  `ScreenMarkAnchorPrivacy` (Secure Event Input, privacy-blocked apps, password fields, private websites), `ScreenMarkElementReading` and
-  its Accessibility reader, and `ScreenMarkAnchorTracker` (0.1 s polling only while anchored marks are up).
+- **`ScreenMarkAnchor.swift`** (~680 lines) — Marks that follow scrolling (Show S3): `ScreenMarkAnchor`/`ScreenMarkAnchorMath` (anchor
+  point per shape, offset from the element's frame, clip to its page within the window, new page on a gone element or another page,
+  usable anchors), `ScreenMarkPageIdentity` (a browser page's address, a window's title less counts and "Edited"),
+  `ScreenMarkAnchorPrivacy` (Secure Event Input, privacy-blocked apps, password fields, private websites, browser pages that couldn't be
+  checked, the screenshot rule), `ScreenMarkElementReading` and its Accessibility reader, `ScreenMarkAnchorPollSchedule` (0.1 s moving,
+  0.5 s still, paused while the screen is away) and `ScreenMarkAnchorTracker` (only while anchored marks are up; follows to other displays).
 - **`ScreenMarkTimeline.swift`** (~280 lines) — Marks in time with speech (Show S2), pure: `ScreenMarkSpokenCue` (a tag's cue from the
   sentence it follows, the tool's `with_words`, whole-word matching) and `ScreenMarkTimeline` (marks wait for their sentence, drawn as it
   is said, sharing a sentence in turn, paused by an interruption, whole when speech ends, at once without speech or with Reduce Motion).
-- **`ScreenMarks.swift`** (~330 lines) — Marks that last (Show S1): `ScreenMarkEmphasis` (normal, bold, dashed; never a colour),
-  `ScreenMarkEdits`, `ScreenMarkIdentifiers` (sanitized ids, the lowest free "mark-N"), `ScreenMarkBoard` (a reply's marks replace the
-  ones up unless it refers to them; moves, erasures, emphasis, keep; at most six), `ScreenMarkSummary` (the prompt and history notes),
-  `ScreenMarkPageWatch` (pure) and `ScreenMarkPageTracker` (another app coming forward takes the marks down).
+- **`ScreenMarks.swift`** (~555 lines) — Marks that last (Show S1): `ScreenMarkEmphasis` (normal, bold, dashed; never a colour),
+  `ScreenMarkEdits`, `ScreenMarkIdentifiers` (sanitized ids, the lowest free "mark-N", repeats renamed "save-2"), `ScreenMarkBoard` (a
+  reply's marks replace the ones up unless it refers to one still up; moves, erasures, emphasis, keep; at most six, the oldest untouched
+  taken down first), `ScreenMarkSummary` (the prompt and history notes), `ScreenMarkPageWatch` (pure) and `ScreenMarkPageTracker` (another
+  app, window or Space coming forward takes the marks down; front window checked every 0.5 s while marks are up).
 - **`ScreenshotGeometry.swift`** (~235 lines) — `ModelCoordinateConvention`, `ModelVisionProfile`, per-model capture sizing and coordinate
   conversion.
 - **`ScreenGuidancePlacement.swift`** (~116 lines) — Places pointer/annotations on real screens with Accessibility refinement (element ring,
   highlight snapping).
-- **`AccessibilityElementLocator.swift`** (~1100 lines) — AX hit-test/focused-element facts (off main thread, 50 ms timeout; web page host
+- **`AccessibilityElementLocator.swift`** (~1245 lines) — AX hit-test/focused-element facts (off main thread, 50 ms timeout; web page host
   and web-content flag from the enclosing `AXWebArea`), the reads a mark's anchor makes (`screenMarkElementCandidate`,
   `screenMarkElementFacts`, `screenMarkAnchorReading`: frames, role, window title, never a field's value), `focusedTextFieldContext` for dictation (role, whether the caret can be set, ≤ 50
   characters before it, never from a secure field; 250 ms timeout), Type as I speak's field reading and one-step replace
@@ -547,7 +550,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ElfFileTools.swift`** (~400 lines) — The elf's tools on its own folder: `list_files`, `read_file` (pages of 20,000 characters; marks
   the turn as file-influenced), `write_file` / `delete_file` / `rename_file` (only files/…, never user.md, which the file tools read only;
   through the change log), `load_skill`, `save_skill` (only when the user asked and it learns skills).
-- **`ElfAgentLoop.swift`** (~680 lines) — Lets the model use its tools within one turn: runs the elf's tool calls (`hand_to_screen_agent`
+- **`ElfAgentLoop.swift`** (~730 lines) — Lets the model use its tools within one turn: runs the elf's tool calls (`hand_to_screen_agent`
   among them in action mode) and feeds results back for another round, hands a run's screen calls to its `ComputerUseStepExecutor` (only the
   screen agent's run has one; Elf turns and background workers pass none) — each one starting as soon as the provider announces it complete
   while the reply still streams (`LanguageModelStreamEvent.toolCallCompleted`, `StreamedComputerUseRound`: in order, never on the last

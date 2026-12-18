@@ -738,7 +738,8 @@
   until a spoken sentence holds its cue (whole words, normalized) and draws it as that sentence is said, marks sharing a sentence one
   after the other, never backwards. A mark whose sentence was already said when the reply's marks were placed appears whole; one being
   said picks up where the voice is. An interruption pauses the pen where it is; the next spoken reply or the next turn ending finishes
-  what was left. Speech ending finishes every mark; no speech, no cue or Reduce Motion (whole at its sentence's start) as described
+  what was left, and after `ScreenGuidanceOverlayModel.pausedPenFinishSeconds` (5 s) it finishes anyway (the Dictate key can stop the
+  voice after the turn ended, when neither follows). Labels and note text appear whole, never fading in (only strokes draw). Speech ending finishes every mark; no speech, no cue or Reduce Motion (whole at its sentence's start) as described
   under Motion.
 - **On-device speech models (MLX)**: downloadable speech-to-text and voice models from Hugging Face, run with mlx-audio-swift.
   `OnDeviceComputeProfile` (chip + memory → `ComputeTier`), `OnDeviceVoiceModelCatalog` (recommended picks per tier with license/credit,
@@ -1266,21 +1267,31 @@
   the model's coordinate convention (pixels / 0–999 / 0–1000) to screenshot pixels; `ScreenGuidancePlacement` maps them to screen
   points and refines them with Accessibility (`AccessibilityElementLocator`). **Marks that last** (`ScreenMarks.swift`): every mark
   has an id — `annotate`'s `id`, or `#id` after a tag's name (`[ARROW#save:…]`), else `CompanionTurnPipeline.identifyingMarks` gives
-  the lowest "mark-N" not on screen — and stays up after the reply until its page changes, Esc, or a next reply's marks replace it
+  the lowest "mark-N" not on screen; a name a reply gives twice goes to its first mark and the repeats become "save-2", … — and stays up after the reply until its page changes, Esc, or a next reply's marks replace it
   (`ScreenMarkBoard` in `ScreenGuidanceOverlayModel`; see Guidance Lifetime in `architecture-decisions.md`). A follow-up draws a mark
   again by its id to move it, erases one (`erase: true`, `[ERASE:id]`), gives one emphasis (`emphasis` bold / dashed / normal,
   `[EMPHASIS:id:bold]`; never a colour: a colour argument is answered "colours aren't available", `shownResultText`) or keeps the
-  others (`keep_other_marks`, `[KEEP_MARKS]`); these come as `ScreenMarkEdits` on `.guidancePlaced`. While marks are up, the user's
-  message carries `ScreenMarkSummary.promptNote` (each mark's id, kind and label, and how to change them; only for a model that sees),
-  and the history keeps "(marks you drew: …)" (`historyNote`). `ScreenMarkPageTracker` emits `.screenMarksLeftTheirPage` when another
-  app comes forward (`ScreenMarkPageWatch`, pure; elfhub itself doesn't count). **Marks follow scrolling** (Show S3,
+  others (`keep_other_marks`, `[KEEP_MARKS]`); these come as `ScreenMarkEdits` on `.guidancePlaced`. An edit naming a mark no longer up
+  refers to nothing (new marks still replace the board). A call that only erases, restyles or keeps a named mark (no shape,
+  `GuidanceToolDefinitions.onlyChangesMarksOnScreen`) goes through before any look (`ElfAgentLoop.reasonGuidanceCallIsNotShown`). At
+  most six marks stay up: past that the oldest ones the reply didn't draw or change come down
+  (`ScreenMarkBoard.markIdentifiersTakenDownToMakeRoom`), the history note names them and a `keep_other_marks` call's result says so.
+  While marks are up, the user's message carries `ScreenMarkSummary.promptNote` (each mark's id, kind and label, and how to change
+  them; only for a model that sees), and the history keeps "(marks you drew: …)" (`historyNote`, named marks only).
+  `ScreenMarkPageTracker` emits `.screenMarksLeftTheirPage` when another app comes forward, the user moves to another Space
+  (`activeSpaceDidChangeNotification`) or another window of the marks' app comes to the front (the window list's front window number,
+  checked every 0.5 s while marks are up; `ScreenMarkPageWatch`, pure; elfhub's own windows don't count). **Marks follow scrolling** (Show S3,
   `ScreenMarkAnchor.swift`): `ScreenMarkAnchorTracker` (started by `CompanionManager`) anchors each placed mark to the element under
   `ScreenMarkAnchorMath.anchorPoint` through `ScreenMarkElementReading` (`AccessibilityScreenMarkElementReader` →
   `AccessibilityElementLocator.screenMarkElementCandidate` / `screenMarkElementFacts` / `screenMarkAnchorReading`), checked by
-  `ScreenMarkAnchorPrivacy` (`ScreenMarkAnchorPrivacyEnvironment.live()`), polls every `pollIntervalSeconds` (0.1 s) while anchored marks
-  are up and sends `.screenMarksFollowedTheirElements` (offset and window clip per id, only when changed) or `.screenMarksLeftTheirPage`;
-  the overlay keeps the board's marks as placed (`marksOnBoard`) and draws them moved (`ScreenMarkAnchorMath.translated`) and masked to
-  `clipFrame`. Lifetime, cost and privacy lines: Guidance Lifetime in `architecture-decisions.md`. **The screen on request**: the turn holds the screenshot
+  `ScreenMarkAnchorPrivacy` (`ScreenMarkAnchorPrivacyEnvironment.live()`), polls on `ScreenMarkAnchorPollSchedule` (0.1 s while marks
+  move and for 1 s after, 0.5 s while still, nothing read and 1 s between checks while the screen sleeps, locks or switches user) while
+  anchored marks are up and sends `.screenMarksFollowedTheirElements` (offset, clip and display per id, only when changed) or
+  `.screenMarksLeftTheirPage`. The clip is the element's page — its nearest `AXScrollArea` or `AXWebArea`, cut at the window
+  (`ScreenMarkAnchorMath.visibleFrame`); a window moved to another display takes its marks there (`ScreenMarkAnchorPlacement.displayFrame`).
+  A page is told by `ScreenMarkPageIdentity`: a browser page by its address less the #part, other windows by their title less digits,
+  brackets and an "Edited" note; a mark placed with none readable takes the first one read. The overlay keeps the board's marks as
+  placed (`marksOnBoard`) and draws them moved (`ScreenMarkAnchorMath.translated`) and masked to `clipFrame`. Lifetime, cost and privacy lines: Guidance Lifetime in `architecture-decisions.md`. **The screen on request**: the turn holds the screenshot
   taken when the request ended (`ScreenLookForTurn.heldCaptures`, in memory, dropped with the turn unless shown). An Elf whose model
   sees images and calls tools, answering in the foreground (`CompanionTurnPipeline.offersLookAtScreen`; background workers never), gets
   no screenshot with the message: it calls `look_at_screen` (`LookAtScreenTool`, no arguments, `ScreenLookTool.swift`) — the first look
@@ -2071,7 +2082,7 @@
     itself, with two named exceptions: the welcome's one arrival (`DS.Motion.arrival(duration:delay:)`, cubic-bezier(0.23, 1, 0.32, 1)),
     and "Pen draws" (decided 2026-12-18, Show S2): while a reply is spoken, the Elf's pen draws each mark stroke by stroke as its sentence
     is said (`ScreenMarkTimeline` → `PlacedAnnotation.drawProgress` → `trim` in `ScreenAnnotationShapeView`, smoothed between the voice's
-    word steps over `DS.Motion.fast`); with Reduce Motion a mark appears whole when its sentence starts, and with no speech marks appear
+    word steps over `DS.Motion.fast`; labels and note text go on whole, with no animation on their opacity); with Reduce Motion a mark appears whole when its sentence starts, and with no speech marks appear
     whole as before. Otherwise what appears in answer to a turn — an Elf's marks, the status pill and captions, the lines an Elf writes
     into the notepad — comes with its event, not with time. Nothing decorative loops: only the spinner and the listening dot, which show state.
   - **Buttons, badges and keys**: `DSButtonStyle` kinds are `primary` (solid `accent`, white label: the one main action in a view),

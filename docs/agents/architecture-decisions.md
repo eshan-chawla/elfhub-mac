@@ -66,20 +66,30 @@ a next reply's marks replace them. Why: a drawn explanation is read after it's s
 button") needs the mark still there, so the next turn starting leaves them up. Every mark has an id (`ScreenMarkIdentifiers`: the
 model's, sanitized, or the lowest free "mark-N"), and `ScreenMarkBoard` applies a reply's marks: new marks replace the ones up unless the
 reply refers to them — draws one again by its id (moved in place), erases or restyles one, or keeps the others (`keep_other_marks`,
-`[KEEP_MARKS]`), when they merge, at most six on screen. A reply with no marks leaves them alone. Their page changes when another app
-comes forward (`ScreenMarkPageTracker`, from the system's app activations, no permission needed; elfhub itself coming forward to type a
-follow-up doesn't count). With Accessibility a mark also follows its element (Show S3, `ScreenMarkAnchor.swift`): when it's placed,
+`[KEEP_MARKS]`), when they merge, at most six on screen — past that the oldest marks the reply didn't draw or change come down, never
+the reply's own, and the Elf is told which. A reply with no marks leaves them alone. Their page changes when another app or another
+window of the same app comes forward, or the user moves to another Space (`ScreenMarkPageTracker`, from the system's app activations
+and Space changes and the window list's front window number every 0.5 s while marks are up — numbers only, no titles or pixels, no
+permission needed; elfhub itself coming forward to type a follow-up doesn't count). With Accessibility a mark also follows its element (Show S3, `ScreenMarkAnchor.swift`): when it's placed,
 `ScreenMarkAnchorTracker` notes the element under what it points at (an arrow's head, a highlight's or circle's centre, the words above
 an underline; a note in empty space borrows another mark of its reply; a page, pane or window is no anchor) and its window's title, then
-reads its frame every 0.1 s (one poll at a time, each distinct element once, ≤ six, off the main thread with the 50 ms Accessibility
-timeout) only while anchored marks are up, stopping when none remain. The mark moves by as much as its element moved, cut off at the
-window's edge (`PlacedAnnotation.clipFrame`, a mask, never a fade); the element gone or the window retitled is a new page
-(`.screenMarksLeftTheirPage`). Why polling: Accessibility notifications for scrolling aren't sent by every app (web areas least), and a
-bounded poll that stops by itself costs nothing when no mark is up. Privacy: nothing is looked for under Secure Event Input or with a
-privacy-blocked app in front; an element of a privacy-blocked app is never read past its owner; a password field is refused on its
-subrole with nothing more read; private websites and browser pages whose address can't be read (while the guard is on) are never
-anchored; Secure Event Input coming on stops all following. Without Accessibility, or when refused, a mark stays where it was drawn and
-comes down as above. A follow-up can't recolour a mark — what an Elf draws is Annotation Orange only — so it offers emphasis (bold
+reads its frame every 0.1 s while marks move and for a second after, every 0.5 s while they're still, and not at all while the screen
+sleeps, locks or switches user (`ScreenMarkAnchorPollSchedule`; one poll at a time, each distinct element once, ≤ six, off the main
+thread with the 50 ms Accessibility timeout) only while anchored marks are up, stopping when none remain. The mark moves by as much as
+its element moved, cut off at its page's edge — the nearest scroll area or web area, within the window (`PlacedAnnotation.clipFrame`,
+a mask, never a fade) — and goes with its window to another display; the element gone or its page changed is a new page
+(`.screenMarksLeftTheirPage`). Ruling on page changes (2026-12-18): a browser page is told by its address (less the #part), any other
+window by its title less digits, brackets and an "Edited" note, so an unread count ticking or a document being edited isn't a new
+page; a mark placed while neither could be read takes the first one read after. Why polling: Accessibility notifications for scrolling aren't sent by every app (web areas least), and a
+bounded poll that slows down when nothing moves and stops by itself costs little when no mark is up. Privacy: nothing is looked for
+under Secure Event Input or with a privacy-blocked app in front; an element of a privacy-blocked app is never read past its owner; a
+password field is refused on its subrole with nothing more of it read; while the guard is on, in a known browser only what is clearly
+outside the page (the search up reached the window) or on a page whose address was read and isn't private is anchored — a search that
+failed, timed out or ran past its depth refuses — an app that isn't a known browser but shows an http(s) page is checked the same way,
+and an app the screenshot rule leaves out (a private site or a window it couldn't check) is never anchored; Secure Event Input coming
+on stops all following. Without Accessibility, or when refused, a mark stays where it was drawn and
+comes down as above. Erasing, restyling or keeping a mark by its name needs no look at the screen first (it draws nothing blind);
+drawing anything new still does. A pen paused by an interruption finishes after 5 s if no reply or turn end does first. A follow-up can't recolour a mark — what an Elf draws is Annotation Orange only — so it offers emphasis (bold
 or dashed) and the tool answers that colours aren't available (`GuidanceToolDefinitions.shownResultText`). Marks stay declarative: no
 model-written drawing code runs. The user's ink still goes 8 s after the reply. Esc stops everything, not just marks (`CompanionManager.stopEverythingOnEscape`): a
 push-to-talk recording is dropped unsent, a voice or typed reply that is thinking or streaming is cancelled (saved as interrupted: the text

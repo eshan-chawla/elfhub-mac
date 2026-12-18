@@ -13,18 +13,23 @@ One entry per test file, with what it covers.
 - `ScreenshotGeometryTests` (also a Core Graphics point to a screenshot pixel and back on a Retina display with a non-zero origin, nil
   off the captured display)
 - `ScreenAnnotationParsingTests`
-- `ScreenMarkAnchorTests` (Show S3: a scrolled element moving its mark and clipping it to the window, a gone element or retitled
-  window as a new page, every shape moved, anchor points, containers refused, Secure Event Input / privacy-blocked app / password field /
-  private website / unreadable page refused with nothing read, a stand-in reader driving the tracker, a note borrowing another mark's
-  element, polling stopping when marks are dismissed or Secure Event Input comes on, the overlay drawing a followed mark moved and clipped)
+- `ScreenMarkAnchorTests` (Show S3: a scrolled element moving its mark and clipping it to its page within the window, a gone element or
+  another page (address, title less counts and "Edited", the first page read taken when none was) as a new page, every shape moved,
+  anchor points, containers refused, Secure Event Input / privacy-blocked app / password field / private website / unreadable page
+  refused with nothing read, in a browser only the toolbar or a checked page, an unknown app's web page checked like a browser's, the
+  screenshot rule, a stand-in reader driving the tracker, a note borrowing another mark's element, the poll schedule (fast while
+  moving, slow when still, nothing read while the screen is away), a window moved to another display, polling stopping when marks are
+  dismissed or Secure Event Input comes on, the overlay drawing a followed mark moved, clipped and on its display)
 - `ScreenMarkTimelineTests` (Show S2: cues from tags and `with_words`, whole-word matching, marks waiting for their sentence and drawn as
-  it is said, sharing a sentence in turn, already-said sentences whole, an interruption pausing the pen until the next turn ends,
+  it is said, sharing a sentence in turn, already-said sentences whole, an interruption pausing the pen until the next turn ends or
+  5 s pass, labels and notes appearing whole with no animation,
   Reduce Motion whole at the sentence's start, unsaid words whole at the end, without speech whole at once, the overlay following the
   speech events, the presenter opening speech and the player reporting an utterance that ended on its own but not one stopped)
-- `ScreenMarksTests` (Show S1: ids sanitized and assigned, the board replacing, moving, erasing, restyling and keeping marks, at most
-  six, `#id` and the edit tags parsed and never spoken, the annotate tool's id / erase / emphasis / keep and its answer to a colour, the
-  prompt and history notes, marks outliving the turn and its timers until Esc, a follow-up moving the mark it names, marks whose page
-  changed taken down, the app-switch page watch and tracker)
+- `ScreenMarksTests` (Show S1: ids sanitized and assigned, repeats in one reply renamed, the board replacing, moving, erasing,
+  restyling and keeping marks, an edit of a gone mark keeping nothing, at most six with the oldest untouched taken down and named in
+  the history and tool result, `#id` and the edit tags parsed and never spoken, the annotate tool's id / erase / emphasis / keep and its
+  answer to a colour, the prompt and history notes, marks outliving the turn and its timers until Esc, a follow-up moving the mark it
+  names, marks whose page changed taken down, the app / window / Space page watch and tracker)
 - `ConsentPolicyTests`
 - `EscapeStopTests` (when the Esc tap runs)
 - `DictationShortcutTests` (right Option by default and matched only by the right-hand key, the fn preset, matching an explicit shortcut,
@@ -198,7 +203,8 @@ One entry per test file, with what it covers.
   comment lines are skipped, each allowed exception is named with its reason, and each form of a rule (`.cornerRadius(8)`, `.easeOut`,
   `Color(white:)`, `? .white`) is caught by its pattern; also the system's colours (`Color(nsColor:)`, `NSColor.system…`,
   `NSColor(calibrated…)`), named colours in `strokeBorder`, `background`, `tint` and `border`, `interpolatingSpring`, a bare
-  `withAnimation {` and `.animation(.default`, mono sizes off the scale and display sizes other than 24, 30 and 40; a failure says to
+  `withAnimation {` and `.animation(.default`, mono sizes off the scale and display sizes other than 24, 30 and 40, the Elf's pen
+  widths and dash only from `DS.Pen`; a failure says to
   use a `DS` token or add an allow-list entry with its reason; every outlined capsule has circular ends; the ink burned into screenshots
   is the overlay's `#1F74E3`)
 - `ElfAvatarPictureTests` (the main Elf always on Igloo Blue even with a saved color, side Elfs keep theirs, any picture becomes a small
@@ -570,7 +576,8 @@ One entry per test file, with what it covers.
 - `ElfAgentLoopTests` (stop rules, results fed back, round cap, guidance merged, cancellation, restart without repeated writes, a round that
   only read leaving a rate-limited turn free to start over and a write not, a tool counted as changing as it starts so one that throws
   counts, round flush, history footnote, a run's conversation only ever grows (also after a sub-task runs out of steps and is reminded), a
-  hand-over in the last round doesn't start the screen agent, pointing before looking is answered "not shown: look first" and never drawn, a
+  hand-over in the last round doesn't start the screen agent, pointing before looking is answered "not shown: look first" and never drawn
+  (erasing or restyling a named mark goes through without a look), a
   look in the last round isn't taken, a foreground turn whose tool failed three rounds in a row answers in one more round told the note (the
   run's history unchanged, its file change kept, that round its last, also when it is the round cap; one that says nothing says
   `repeatedToolFailureFallbackReply`, after any earlier words, which a cap reached in silence doesn't) while the default still throws
