@@ -35,6 +35,8 @@ final class StandInSignInService: @unchecked Sendable {
     var refreshHold: StandInHold?
     /// Set: a code exchange's answer (its tokens already issued) waits until the test releases it.
     var codeExchangeHold: StandInHold?
+    /// Set: the revocation endpoint's answer waits until the test releases it.
+    var revocationHold: StandInHold?
     /// Seconds every answer waits before it starts.
     var answerDelaySeconds: Double = 0
     /// Seconds between the lines of the protected resource metadata's answer (it trickles in).
@@ -143,7 +145,9 @@ final class StandInSignInService: @unchecked Sendable {
             return tokenReply
         }
         if address == issuer + "/revoke" {
-            return StandInConnectorServer.Reply(statusCode: 200, headerFields: [:], bodyLines: [])
+            var revocationReply = StandInConnectorServer.Reply(statusCode: 200, headerFields: [:], bodyLines: [])
+            revocationReply.holdUntilReleased = revocationHold
+            return revocationReply
         }
         return StandInConnectorServer.Reply(statusCode: 404, headerFields: [:], bodyLines: [])
     }
@@ -227,6 +231,20 @@ final class StandInClock: @unchecked Sendable {
     func advance(bySeconds seconds: TimeInterval) {
         lock.lock()
         offsetSeconds += seconds
+        lock.unlock()
+    }
+}
+
+/// A flag set from any task (a test polls it to see that something ended without waiting for it).
+final class StandInFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var wasSet = false
+
+    var isSet: Bool { lock.lock(); defer { lock.unlock() }; return wasSet }
+
+    func set() {
+        lock.lock()
+        wasSet = true
         lock.unlock()
     }
 }
@@ -757,14 +775,68 @@ struct ConnectorSignInTests {
                 await fixture.services.signOut(serverIdentifier: addedServer.id)
             }
             refreshHold.release()
-            await #expect(throws: (any Error).self) { _ = try await renewal.value }
+            await #expect(throws: ConnectorSignInError.cancelled) { _ = try await renewal.value }
 
             #expect(fixture.secretStorage.secret(forKeychainAccount: credentialsAccount) == nil, "removeServer: \(endsWithRemove)")
             #expect(!signInService.isSignedIn(serverIdentifier: addedServer.id))
-            let revokedTokens = fixture.requests.filter { $0.url?.path == "/revoke" }.compactMap { StandInSignInService.formPairs(of: $0)["token"] }
-            #expect(revokedTokens.contains(try #require(service.lastIssuedAccessToken)), "the late access token is revoked")
-            #expect(revokedTokens.contains(try #require(service.lastIssuedRefreshToken)), "the late refresh token is revoked")
+            let lateAccessToken = try #require(service.lastIssuedAccessToken)
+            func revokedTokens() -> [String] {
+                fixture.requests.filter { $0.url?.path == "/revoke" }.compactMap { StandInSignInService.formPairs(of: $0)["token"] }
+            }
+            // The revocation runs on its own, after the renewal has ended.
+            for _ in 0..<250 where !revokedTokens().contains(lateAccessToken) { try await Task.sleep(nanoseconds: 20_000_000) }
+            #expect(revokedTokens().contains(lateAccessToken), "the late access token is revoked")
+            #expect(revokedTokens().contains(try #require(service.lastIssuedRefreshToken)), "the late refresh token is revoked")
         }
+    }
+
+    /// Sign out and sign in again while a renewal waits on the token endpoint: the late renewal hands back the new
+    /// sign-in's token (so the connector never flips to "Sign in"), and revokes its own tokens without waiting for that.
+    @Test func aRenewalAnsweredAfterSignOutAndSignInAgainUsesTheNewSignInAndDoesntWaitForItsRevocation() async throws {
+        let service = StandInSignInService()
+        let fixture = try ConnectorSignInFixture(service: service)
+        defer { fixture.cleanUp() }
+        let addedServer = try await fixture.addSignedInServer()
+        let credentialsAccount = ConnectorSignInService.credentialsKeychainAccount(forServerIdentifier: addedServer.id)
+        var kept = try #require(fixture.services.signInService.credentials(forServerIdentifier: addedServer.id))
+        kept.expiresAt = Date().addingTimeInterval(5)
+        fixture.secretStorage.setSecret(String(decoding: try JSONEncoder().encode(kept), as: UTF8.self), forKeychainAccount: credentialsAccount)
+
+        let refreshHold = StandInHold()
+        service.refreshHold = refreshHold
+        let services = fixture.services
+        let staleRefresh = Task { @MainActor in try await services.refreshListing(ofServerIdentifier: addedServer.id) }
+        for _ in 0..<250 where service.refreshesMade == 0 { try await Task.sleep(nanoseconds: 20_000_000) }
+        #expect(service.refreshesMade == 1, "the renewal is waiting on the token endpoint")
+        let lateAccessToken = try #require(service.lastIssuedAccessToken)
+
+        await fixture.services.signOut(serverIdentifier: addedServer.id)
+        try await fixture.services.signIn(serverIdentifier: addedServer.id)
+        let newSignIn = try #require(fixture.services.signInService.credentials(forServerIdentifier: addedServer.id))
+        #expect(newSignIn.accessToken != lateAccessToken)
+
+        // The service takes its time to revoke: the late renewal mustn't wait for it.
+        let revocationHold = StandInHold()
+        service.revocationHold = revocationHold
+        let staleRefreshEnded = StandInFlag()
+        let staleRefreshOutcome = Task { @MainActor () -> Result<Void, Error> in
+            defer { staleRefreshEnded.set() }
+            do { try await staleRefresh.value; return .success(()) } catch { return .failure(error) }
+        }
+        refreshHold.release()
+        for _ in 0..<250 where !staleRefreshEnded.isSet { try await Task.sleep(nanoseconds: 20_000_000) }
+        #expect(staleRefreshEnded.isSet, "the late renewal ended while its revocation was still held")
+        revocationHold.release()
+        if case let .failure(error) = await staleRefreshOutcome.value { Issue.record("the late renewal failed: \(error)") }
+
+        let serverAfterwards = try #require(fixture.services.store.server(withIdentifier: addedServer.id))
+        #expect(!serverAfterwards.needsSignIn, "a freshly signed-in connector doesn't flip to Sign in")
+        #expect(fixture.services.signInService.credentials(forServerIdentifier: addedServer.id) == newSignIn, "the new sign-in is kept as it was")
+        func revokedTokens() -> [String] {
+            fixture.requests.filter { $0.url?.path == "/revoke" }.compactMap { StandInSignInService.formPairs(of: $0)["token"] }
+        }
+        for _ in 0..<250 where !revokedTokens().contains(lateAccessToken) { try await Task.sleep(nanoseconds: 20_000_000) }
+        #expect(revokedTokens().contains(lateAccessToken), "the late renewal's token is revoked")
     }
 
     /// Sign out, Remove or the add card's discard while a sign-in's code exchange waits on the token endpoint: the

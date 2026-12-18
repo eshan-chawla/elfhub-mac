@@ -753,7 +753,7 @@ final class ConnectorSignInService {
         let (statusCode, answerObject) = try await jsonExchange(refreshRequest, budget: nil, failure: { ConnectorSignInError.renewalFailed($0) })
         let isStillTheSameSignIn = signInGeneration(ofServerIdentifier: serverIdentifier) == generationAtStart
         guard (200..<300).contains(statusCode) else {
-            guard isStillTheSameSignIn else { throw ConnectorError.needsSignIn(resourceMetadataAddress: nil) }
+            guard isStillTheSameSignIn else { return try currentCredentialsAfterAStaleRenewal(serverIdentifier: serverIdentifier) }
             if ConnectorTokenRequest.isTerminalRefreshError(answerObject["error"] as? String) {
                 // The service won't renew it again: forget it, so the connector shows "needs sign-in".
                 forgetCredentials(forServerIdentifier: serverIdentifier)
@@ -765,12 +765,19 @@ final class ConnectorSignInService {
         keptCredentials.apply(tokenAnswer, now: now())
         guard isStillTheSameSignIn else {
             // The user signed out, removed the connector or signed in again while this answer was on its way: the
-            // tokens it brought are never kept, and the service is asked to revoke them.
-            await revoke(keptCredentials)
-            throw ConnectorError.needsSignIn(resourceMetadataAddress: nil)
+            // tokens it brought are never kept, and the service is asked to revoke them (nobody waits for that).
+            revokeInTheBackground(keptCredentials)
+            return try currentCredentialsAfterAStaleRenewal(serverIdentifier: serverIdentifier)
         }
         keep(keptCredentials, forServerIdentifier: serverIdentifier)
         return keptCredentials
+    }
+
+    /// A renewal answered after a sign out, Remove or new sign-in: the connector's sign-in as it is now, when it has
+    /// one, else cancelled — never "needs sign-in", which would turn a freshly signed-in connector back to "Sign in".
+    private func currentCredentialsAfterAStaleRenewal(serverIdentifier: UUID) throws -> ConnectorSignInCredentials {
+        guard let currentCredentials = credentials(forServerIdentifier: serverIdentifier) else { throw ConnectorSignInError.cancelled }
+        return currentCredentials
     }
 
     private func forgetCredentials(forServerIdentifier serverIdentifier: UUID) {
