@@ -223,6 +223,23 @@ struct PausedScreenAgentRunTests {
         #expect(firstMessageText.range(of: "the form has 5 pages")!.lowerBound > fenceOpening.lowerBound)
     }
 
+    /// A run that had to drop thinking whose history no longer matched
+    /// keeps doing so when it resumes: its conversation still holds them.
+    @Test func aResumedRunStillDropsThinkingThatNoLongerMatches() async throws {
+        let (toolContext, home) = try makeToolContext(chatIdentifier: chatIdentifier)
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let store = PausedScreenAgentRunStore()
+        _ = try await pauseARunByTakingOver(store: store, toolContext: toolContext)
+        var pausedRun = try #require(store.latest(forChat: chatIdentifier))
+        pausedRun.dropsThinkingThatNoLongerMatchesItsHistory = true
+        store.keep(pausedRun, forChat: chatIdentifier)
+
+        let resumedProvider = ScriptedLanguageModelProvider(scriptedResponses: [reportBack("done", "sent")])
+        let resumedWork = makeScreenWork(provider: resumedProvider, screen: FakeComputerUseScreen(), store: store)
+        _ = try await HandToScreenAgentTool(screenWork: resumedWork).run(argumentsJSON: #"{"resume":true}"#, context: toolContext)
+        #expect(resumedProvider.receivedRequests.first?.dropsThinkingThatNoLongerMatchesItsHistory == true)
+    }
+
     @Test func aResumedRunGetsANewRequestBudget() async throws {
         let (toolContext, home) = try makeToolContext(chatIdentifier: chatIdentifier)
         defer { try? FileManager.default.removeItem(at: home.directory) }

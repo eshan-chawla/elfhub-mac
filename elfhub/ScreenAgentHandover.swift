@@ -639,7 +639,8 @@ final class ScreenWorkForTurn {
             pausedAt: Date(),
             stepsTaken: performedStepDescriptions.count,
             performedStepDescriptions: performedStepDescriptions,
-            workingNotes: runResult.workingNotes
+            workingNotes: runResult.workingNotes,
+            dropsThinkingThatNoLongerMatchesItsHistory: runResult.dropsThinkingThatNoLongerMatchesItsHistory
         ), forChat: chatIdentifier)
         return true
     }

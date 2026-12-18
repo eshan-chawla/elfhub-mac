@@ -55,6 +55,9 @@ struct PausedScreenAgentRun {
     /// What it did on the screen, for a fresh start on another model.
     let performedStepDescriptions: [String]
     let workingNotes: ScreenAgentWorkingNotes
+    /// Its requests dropped thinking whose history no longer matched: the
+    /// resume, sending the same conversation, does too.
+    var dropsThinkingThatNoLongerMatchesItsHistory = false
 
     /// Whether a resume may append to this conversation: only on the same
     /// model through the same provider (another model can't read its

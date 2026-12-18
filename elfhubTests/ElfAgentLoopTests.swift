@@ -1346,6 +1346,23 @@ struct ElfAgentLoopConversationTests {
             == LanguageModelWireFormatSupport.requestBodyData(for: ClaudeAPI.buildRequestBody(model: "claude-sonnet-5-5", request: request(lastSentMessages), isDirectToAnthropic: true)))
         #expect(loopResult.conversation.count == lastSentMessages.count + 2)
     }
+    @Test func theResultSaysWhenThinkingThatNoLongerMatchedWasDropped() async throws {
+        var droppingResponse = ScriptedLanguageModelProvider.reply("done.")
+        droppingResponse.droppedThinkingBlocks = [LanguageModelDroppedThinkingBlock(messagePath: "messages.1.content.0", reason: LanguageModelDroppedThinkingBlock.changedHistoryReason)]
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [droppingResponse])
+        let loopResult = try await ElfAgentLoop.run(
+            initialRequest: LanguageModelRequest(systemPrompt: "system", userText: "do it"),
+            languageModelProvider: provider,
+            toolRegistry: ElfToolRegistry(tools: []),
+            toolContext: nil,
+            guidanceToolNames: [],
+            maximumRounds: 2,
+            computerUseExecutor: nil,
+            onReplyTextDelta: { _ in },
+            onModelRoundEnded: { _ in }
+        )
+        #expect(loopResult.dropsThinkingThatNoLongerMatchesItsHistory)
+    }
 }
 
 private struct RunEndingTestTool: ElfTool {

@@ -111,6 +111,9 @@ struct ElfAgentLoopResult {
     /// then — when a step's stop ended it — the last round's reply and its
     /// results, so a paused screen run can carry on by appending to it.
     var conversation: [LanguageModelMessage] = []
+    /// Whether the run's requests drop thinking whose history no longer
+    /// matches (a round had one dropped): a resume of its conversation must too.
+    var dropsThinkingThatNoLongerMatchesItsHistory = false
 }
 
 @MainActor
@@ -791,7 +794,8 @@ enum ElfAgentLoop {
             screenCallsNotCarriedOut: screenCallsNotCarriedOut,
             screenStepFailedInEndingRound: screenStepFailedInEndingRound,
             guidanceWasInvalidated: guidanceWasInvalidated,
-            conversation: (messagesTheEndingRoundSent ?? messages) + endingRoundMessages
+            conversation: (messagesTheEndingRoundSent ?? messages) + endingRoundMessages,
+            dropsThinkingThatNoLongerMatchesItsHistory: dropsThinkingThatNoLongerMatchesItsHistory
         )
     }
 }

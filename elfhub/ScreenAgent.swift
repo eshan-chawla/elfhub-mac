@@ -355,6 +355,8 @@ struct ScreenAgentRunResult {
     var tools: [LanguageModelToolDefinition] = []
     var usesAnthropicComputerToolset = false
     var workingNotes = ScreenAgentWorkingNotes()
+    /// Carried to a paused run, so its resume drops stale thinking too.
+    var dropsThinkingThatNoLongerMatchesItsHistory = false
 }
 
 @MainActor
@@ -495,6 +497,7 @@ enum ScreenAgentRunner {
                 reasoningEffort: ScreenAgentEffortPolicy.topLevelEffort
             )
             initialRequest.usesAnthropicComputerToolset = pausedRun.usesAnthropicComputerToolset
+            initialRequest.dropsThinkingThatNoLongerMatchesItsHistory = pausedRun.dropsThinkingThatNoLongerMatchesItsHistory
         } else {
             var firstUserText = ScreenAgentPrompt.firstUserText(
                 subtask: subtask,
@@ -724,6 +727,7 @@ enum ScreenAgentRunner {
             requestBudget: requestBudget
         )
         finishedResult.conversation = loopResult.conversation
+        finishedResult.dropsThinkingThatNoLongerMatchesItsHistory = loopResult.dropsThinkingThatNoLongerMatchesItsHistory
         return finishedResult
     }
 
