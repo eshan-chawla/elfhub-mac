@@ -241,14 +241,14 @@ struct BrowserExtensionFilesTests {
         let serviceWorker = try #require(BrowserExtensionFiles.files["service_worker.js"])
         let pageMap = try #require(BrowserExtensionFiles.files["page_map.js"])
         // Only while the browser window is the one in front, and never in a tab named by id.
-        #expect(serviceWorker.contains("|| request.type === \"numberedOutline\" || request.type === \"locate\" || request.type === \"fill\";"))
+        #expect(serviceWorker.contains("|| request.type === \"numberedOutline\" || request.type === \"locate\" || request.type === \"fill\"\n    || request.type === \"usersTurnState\";"))
         #expect(serviceWorker.contains("const activeTab = await activeTabOfLastFocusedWindow();\n  throwIfTheRequestExpired(requestExpiry);"))
         #expect(serviceWorker.contains("return browserLaneAnswer(request.type, await runInTab(activeTab, readNumberedOutlineInPage, [request.expectedHost], requestExpiry));"))
         #expect(!serviceWorker.contains("runInTab(await requestedTab(request), readNumberedOutlineInPage"))
         // Every one names the site elfhub checked, which the page checks before it reads, scrolls or fills.
         #expect(serviceWorker.contains("if (typeof request.expectedHost !== \"string\" || request.expectedHost === \"\") {\n    throw new Error(\"no site given\");"))
         #expect(pageMap.contains("if (!isOnTheExpectedHost(expectedHost)) return { wrongHost: true };"))
-        #expect(pageMap.components(separatedBy: "if (!isOnTheExpectedHost(expectedHost)) return { wrongHost: true };").count == 4)
+        #expect(pageMap.components(separatedBy: "if (!isOnTheExpectedHost(expectedHost)) return { wrongHost: true };").count == 5)
         // A fill goes through the browser's own value setter and refuses before it touches the field.
         #expect(pageMap.contains("const refusal = fillRefusal(element);\n    if (refusal) return { refused: refusal };"))
         #expect(pageMap.contains("Object.getOwnPropertyDescriptor(fieldPrototype, \"value\").set"))

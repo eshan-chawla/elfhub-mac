@@ -598,6 +598,10 @@ function locateNumberedElementInPage(elementNumber, outlineToken, expectedHost, 
   return globalThis.elfhubLocateNumberedElement(elementNumber, outlineToken, expectedHost, expectedRole, expectedName);
 }
 
+function usersTurnStateInPage(elementNumber, outlineToken, expectedHost) {
+  return globalThis.elfhubUsersTurnState(elementNumber, outlineToken, expectedHost);
+}
+
 function fillNumberedElementInPage(elementNumber, outlineToken, text, expectedHost, expectedRole, expectedName) {
   return globalThis.elfhubFillNumberedElement(elementNumber, outlineToken, text, expectedHost, expectedRole, expectedName);
 }
@@ -619,6 +623,16 @@ function browserLaneAnswer(requestType, pageAnswer) {
   }
   if (typeof pageAnswer.refused === "string") {
     throw new Error("refused: " + pageAnswer.refused);
+  }
+  // The user's turn at a secret field: whether the page moved on, and true or false for the field, never its text.
+  if (requestType === "usersTurnState") {
+    return {
+      url: typeof pageAnswer.url === "string" ? pageAnswer.url : "",
+      documentToken: typeof pageAnswer.documentToken === "string" ? pageAnswer.documentToken : "",
+      fieldPresent: pageAnswer.fieldPresent === true,
+      hasValue: pageAnswer.hasValue === true,
+      hasFocus: pageAnswer.hasFocus === true,
+    };
   }
   if (requestType === "fill") {
     return {
@@ -653,6 +667,10 @@ async function answerBrowserLaneRequest(request, requestExpiry) {
   // remembers what each number named).
   const expectedRole = typeof request.expectedRole === "string" ? request.expectedRole : null;
   const expectedName = typeof request.expectedName === "string" ? request.expectedName : null;
+  if (request.type === "usersTurnState") {
+    return browserLaneAnswer(request.type, await runInTab(activeTab, usersTurnStateInPage,
+      [elementNumber, request.outlineToken, request.expectedHost], requestExpiry));
+  }
   if (request.type === "locate") {
     return browserLaneAnswer(request.type, await runInTab(activeTab, locateNumberedElementInPage,
       [elementNumber, request.outlineToken, request.expectedHost, expectedRole, expectedName], requestExpiry));
@@ -1160,7 +1178,8 @@ async function answerRequest(request, requestExpiry) {
   // The one exception: a tab this extension opened for a kit command (named by its id, which requestedTab checks),
   // so a command can run in the background without taking over the screen.
   const needsWindowInFront = request.type === "pageMap" || request.type === "scrollIntoView" || request.type === "runPageCode"
-    || request.type === "pageOutline" || request.type === "numberedOutline" || request.type === "locate" || request.type === "fill";
+    || request.type === "pageOutline" || request.type === "numberedOutline" || request.type === "locate" || request.type === "fill"
+    || request.type === "usersTurnState";
   const isInOwnBackgroundTab = (request.type === "runPageCode" || request.type === "pageOutline") && request.tabId !== undefined;
   if (needsWindowInFront && !isInOwnBackgroundTab && !(await isBrowserWindowFocused())) {
     throw new Error("browser window not in front");
@@ -1187,7 +1206,7 @@ async function answerRequest(request, requestExpiry) {
   if (request.type === "pageMap") {
     return await runInActiveTab(readPageMapInPage, []);
   }
-  if (request.type === "numberedOutline" || request.type === "locate" || request.type === "fill") {
+  if (request.type === "numberedOutline" || request.type === "locate" || request.type === "fill" || request.type === "usersTurnState") {
     return await answerBrowserLaneRequest(request, requestExpiry);
   }
   if (request.type === "scrollIntoView") {

@@ -1800,7 +1800,18 @@
       `BrowserElementStepTarget` (the outline's element as `AccessibilityElementFacts`: a text field in the browser's web content on
       the outline's host, a password field as secure; `resolveBrowserElementStep`, pure) and its delivery (`lane.fill` / `lane.locate`),
       run only once allowed. A fill is judged exactly as typing its text (`ConsentPolicy.isTypingLike`; its effect is typing's, so a
-      new line on a mail or chat page is a send: the card, or a high-impact hold); Full level, scroll-to Click. A fill takes the
+      new line on a mail or chat page is a send: the card, or a high-impact hold); Full level, scroll-to Click. A secret field
+      (`BrowserStepRules.sensitiveField`), filled or clicked, is the user's turn (`waitForTheUsersTurnAtSecretField`): one log
+      entry (handed to the user), then the pill and the chat (`onUsersTurn` → the progress note) and a card with Continue
+      (`ScreenActionCoordinator.pendingUsersTurn`, `UsersTurnCardView` beside the mouse card) say "Your turn: enter the <kind> in
+      <site> — I'll pick up when the page moves on" (`usersTurnText`, no value); the run reads the extension's `usersTurnState`
+      every 0.5 s (address, document, and only true or false for the field being there, holding something, focused) and picks up
+      when `usersTurnHasMovedOn` (another address or document, the field gone, or filled and left after the user was in it), on
+      Continue, or on "go on" said to the run (`saysToGoOn`); a private website ends it as the user's step; after 10 minutes it
+      pauses (`ScreenAgentPauseReason.waitingForTheUsersTurn`, kept an hour). Picked up, the outline is dropped and the round's
+      later calls wait for a fresh look; nothing is ever typed instead. A pointer step the gate hands over for a password field
+      (secure text field or Secure Event Input) waits the same way while `usersTurnFocus` can tell the focused app (the same app on
+      another page, or a secure field entered and left, picks up; another app in front keeps waiting), else it ends as before. A fill takes the
       page's keyboard focus, so it counts as typing for the mouse card (it asks while the user works alongside) and for taking over;
       after it the extension puts back the element and selection the user had focused (or lets go of the focus when nothing was).
       A scroll-to moves neither the pointer nor a key. A secret field — the outline's `sensitiveField`, a payment processor's frame, or the extension's

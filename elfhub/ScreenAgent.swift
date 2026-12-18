@@ -448,6 +448,8 @@ enum ScreenAgentRunner {
         )
         computerUseSession.onStepPerformed = onStepPerformed
         computerUseSession.steering = steering
+        // A secret field's "Your turn: …" shows in the pill and under the live run.
+        computerUseSession.onUsersTurn = { usersTurnText in onProgressNote(usersTurnText) }
         // Screen text read back to the agent counts for the Elf's turn at once
         // (the hand-over marks it too, but only once the sub-task is over).
         computerUseSession.onReadScreenText = { toolContext.influencedBy.insert(.screen) }

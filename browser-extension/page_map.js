@@ -1095,6 +1095,26 @@
     return false;
   }
 
+  // While a secret field is the user's turn: whether the page has moved on (its address and document) and whether the
+  // field holds something and has the focus — true or false only, never what it holds. A host that changed answers
+  // wrongHost, and a field that left the page (or a new outline) answers fieldPresent false.
+  function usersTurnState(number, outlineToken, expectedHost) {
+    if (!isOnTheExpectedHost(expectedHost)) return { wrongHost: true };
+    const element = numberedElement(number, outlineToken);
+    const fieldPresent = !!element && element.isConnected !== false;
+    let hasValue = false;
+    if (fieldPresent) {
+      hasValue = typeof element.value === "string" ? element.value.length > 0 : collapseWhitespace(element.textContent).length > 0;
+    }
+    return {
+      url: location.href.slice(0, MAXIMUM_ADDRESS_LENGTH),
+      documentToken: documentToken(),
+      fieldPresent,
+      hasValue: hasValue === true,
+      hasFocus: fieldPresent && document.activeElement === element,
+    };
+  }
+
   function locateNumberedElement(number, outlineToken, expectedHost, expectedRole, expectedName) {
     if (!isOnTheExpectedHost(expectedHost)) return { wrongHost: true };
     const element = numberedElement(number, outlineToken);
@@ -1277,6 +1297,7 @@
   globalThis.elfhubReadPageMap = readPageMap;
   globalThis.elfhubReadNumberedOutline = readNumberedOutline;
   globalThis.elfhubLocateNumberedElement = locateNumberedElement;
+  globalThis.elfhubUsersTurnState = usersTurnState;
   globalThis.elfhubFillNumberedElement = fillNumberedElement;
   globalThis.elfhubFillRefusal = fillRefusal;
   globalThis.elfhubSensitiveFieldKind = sensitiveFieldKind;

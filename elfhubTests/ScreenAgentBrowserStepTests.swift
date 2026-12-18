@@ -31,6 +31,9 @@ final class FakeBrowserStepLane: BrowserStepLane {
     /// The active tab after a step, at each reading, in order; the last one stays.
     var activeTabReadingsToReturn: [Result<BrowserLaneActiveTabReading, Error>]
     var privateHosts: Set<String> = []
+    /// The user's turn at a secret field, at each check, in order; the last one stays.
+    var usersTurnStatesToReturn: [Result<BrowserLaneUsersTurnState, Error>] = [.success(FakeBrowserStepLane.turnState())]
+    private(set) var usersTurnStateCount = 0
     var webAreaToReturn: ExtensionPageWebArea?
     var hitElementsToReturn: [AccessibilityElementFacts]
     var browserBundleIdentifierToReturn: String? = ScreenAgentBrowserStepTests.chrome
@@ -89,6 +92,23 @@ final class FakeBrowserStepLane: BrowserStepLane {
 
     func isPrivateWebsite(host: String?) -> Bool {
         host.map { privateHosts.contains($0) } ?? false
+    }
+
+    func usersTurnState(elementNumber: Int, in outline: BrowserLaneNumberedOutline) async throws -> BrowserLaneUsersTurnState {
+        let stateIndex = min(usersTurnStateCount, usersTurnStatesToReturn.count - 1)
+        usersTurnStateCount += 1
+        return try usersTurnStatesToReturn[stateIndex].get()
+    }
+
+    static func turnState(
+        _ address: String = "https://shop.example/checkout",
+        document documentToken: String = "document-1",
+        present fieldIsPresent: Bool = true,
+        value fieldHasValue: Bool = false,
+        focus fieldHasFocus: Bool = false
+    ) -> BrowserLaneUsersTurnState {
+        BrowserLaneUsersTurnState(address: address, documentToken: documentToken, fieldIsPresent: fieldIsPresent,
+                                  fieldHasValue: fieldHasValue, fieldHasFocus: fieldHasFocus)
     }
 
     static func reading(_ address: String, pending pendingAddress: String = "", status loadingStatus: String = "complete") -> BrowserLaneActiveTabReading {
@@ -876,25 +896,146 @@ struct ScreenAgentBrowserStepTests {
         }
     }
 
-    // MARK: - Secret fields are the user's
+    // MARK: - Secret fields are the user's turn
 
-    @Test func secretFieldsAreTheUsersStepWithNoTypingFallback() async {
-        for elementNumber in [3, 4, 5] {
-            let screen = FakeComputerUseScreen()
-            let lane = Self.makeLane()
-            let session = await sessionThatReadTheOutline(screen: screen, lane: lane)
-            let stepResult = await session.runStep([fillCall(number: elementNumber, text: "hunter2")])
-            guard case let .stopNow(spokenReason) = stepResult.ending else {
-                Issue.record("expected the run to end as the user's step for element \(elementNumber)")
-                continue
+    /// Every secret kind, filled or clicked: the run waits for the user's turn with the right words and no value, and
+    /// picks up when the page moves on — never typed or clicked instead.
+    @Test func everySecretKindWaitsForTheUsersTurnAndPicksUpWhenThePageMovesOn() async {
+        let kinds: [(BrowserLaneSensitiveField, String)] = [
+            (.password, "password"), (.oneTimeCode, "one-time code"), (.card, "card details"),
+            (.identityNumber, "identity number"), (.bankAccount, "bank details"),
+        ]
+        for (kind, kindWords) in kinds {
+            for usesClick in [false, true] {
+                let screen = FakeComputerUseScreen()
+                let lane = Self.makeLane()
+                let shopOutline = Self.outline()
+                var elements = shopOutline.elements
+                elements[2] = Self.element(number: 3, role: "textbox", name: "Secret", tagName: "input", sensitiveField: kind, isFillable: true)
+                lane.outlineToReturn = .success(BrowserLaneNumberedOutline(
+                    connectionIdentifier: shopOutline.connectionIdentifier,
+                    pageHost: shopOutline.pageHost,
+                    pageAddress: shopOutline.pageAddress,
+                    pageTitle: shopOutline.pageTitle,
+                    headings: shopOutline.headings,
+                    elements: elements,
+                    isTruncated: false,
+                    viewportSizeInCSSPixels: Self.viewportSize,
+                    outlineToken: shopOutline.outlineToken,
+                    documentToken: shopOutline.documentToken
+                ))
+                lane.usersTurnStatesToReturn = [.success(FakeBrowserStepLane.turnState()), .success(FakeBrowserStepLane.turnState()),
+                                                .success(FakeBrowserStepLane.turnState("https://shop.example/checkout/review", document: "document-2"))]
+                var usersTurnTexts: [String] = []
+                let session = await sessionThatReadTheOutline(screen: screen, lane: lane)
+                session.onUsersTurn = { usersTurnTexts.append($0) }
+                let stepResult = await session.runStep([usesClick ? clickCall(number: 3) : fillCall(number: 3, text: "hunter2")])
+                let expectedText = "Your turn: enter the \(kindWords) in shop.example — I'll pick up when the page moves on"
+                #expect(usersTurnTexts == [expectedText], "\(kind) click \(usesClick)")
+                #expect(screen.usersTurnTexts == [expectedText], "\(kind) click \(usesClick)")
+                #expect(stepResult.ending == nil, "\(kind) click \(usesClick): the run goes on")
+                #expect(session.pauseReason == nil)
+                #expect(results(stepResult).first?.resultText.contains("the page moved on") == true)
+                #expect(results(stepResult).first?.resultText.contains("hunter2") == false)
+                #expect(lane.filledTexts.isEmpty)
+                #expect(lane.locatedElementNumbers.isEmpty)
+                #expect(screen.performedActions.isEmpty)
+                #expect(screen.browserElementStepActions.isEmpty)
+                #expect(screen.browserStepActionLogEntries.last?.outcome == .handedToUser)
+                #expect(screen.usersTurnEndedCount == 1)
             }
-            #expect(spokenReason?.contains("fill it in yourself") == true)
-            #expect(lane.filledTexts.isEmpty)
-            // Never typed instead, nor clicked into.
-            #expect(screen.performedActions.isEmpty)
-            #expect(screen.browserElementStepActions.isEmpty)
-            #expect(screen.browserStepActionLogEntries.last?.outcome == .handedToUser)
         }
+    }
+
+    /// The field filled and the focus gone from it picks up too; filled while still typing in it doesn't, nor a value
+    /// that was there before the user ever went into it.
+    @Test func aFieldFilledAndLeftPicksUpButNotWhileTheUserIsStillInIt() async {
+        let screen = FakeComputerUseScreen()
+        let lane = Self.makeLane()
+        lane.usersTurnStatesToReturn = [
+            .success(FakeBrowserStepLane.turnState(value: true)),             // autofilled before: not the user's doing
+            .success(FakeBrowserStepLane.turnState(value: true)),
+            .success(FakeBrowserStepLane.turnState(value: false, focus: true)),
+            .success(FakeBrowserStepLane.turnState(value: true, focus: true)), // still typing
+            .success(FakeBrowserStepLane.turnState(value: true, focus: false)), // done and left
+        ]
+        let session = await sessionThatReadTheOutline(screen: screen, lane: lane)
+        let stepResult = await session.runStep([fillCall(number: 3, text: "x")])
+        #expect(stepResult.ending == nil)
+        #expect(lane.usersTurnStateCount == 5)
+        #expect(results(stepResult).first?.resultText.contains("the page moved on") == true)
+    }
+
+    @Test func continueOrGoOnPicksUpTheRun() async {
+        // The card's Continue.
+        let screen = FakeComputerUseScreen()
+        screen.usersTurnContinuedAfterChecks = 3
+        let lane = Self.makeLane()
+        let session = await sessionThatReadTheOutline(screen: screen, lane: lane)
+        let stepResult = await session.runStep([fillCall(number: 3, text: "x")])
+        #expect(stepResult.ending == nil)
+        #expect(results(stepResult).first?.resultText.contains("the user said to go on") == true)
+        #expect(lane.filledTexts.isEmpty)
+        #expect(screen.performedActions.isEmpty)
+
+        // "go on" said to the run.
+        let steeringScreen = FakeComputerUseScreen()
+        let steeringLane = Self.makeLane()
+        let steeringSession = await sessionThatReadTheOutline(screen: steeringScreen, lane: steeringLane)
+        let steering = ScreenAgentSteering(conversationIdentifier: nil)
+        steering.beginAcceptingWords()
+        steeringSession.steering = steering
+        steeringScreen.onWait = { waitCount in
+            if waitCount == 4 { _ = steering.receive("ok go on") }
+        }
+        let steeredResult = await steeringSession.runStep([fillCall(number: 3, text: "x")])
+        #expect(steeredResult.ending == nil)
+        #expect(results(steeredResult).first?.resultText.contains("the user said to go on") == true)
+        #expect(steeringLane.filledTexts.isEmpty)
+        #expect(BrowserStepRules.saysToGoOn("Go on!"))
+        #expect(BrowserStepRules.saysToGoOn("I'm done"))
+        #expect(!BrowserStepRules.saysToGoOn("don't go on"))
+        #expect(!BrowserStepRules.saysToGoOn("just type my password, it's hunter2"))
+    }
+
+    /// Ten minutes with no change: the run pauses (kept like other paused work), nothing typed.
+    @Test func tenMinutesWithoutTheUsersTurnLeavesTheRunPaused() async {
+        let screen = FakeComputerUseScreen()
+        let lane = Self.makeLane()
+        let session = await sessionThatReadTheOutline(screen: screen, lane: lane)
+        let startedAt = screen.now
+        let stepResult = await session.runStep([fillCall(number: 4, text: "4242 4242 4242 4242")])
+        #expect(stepResult.ending == .stopNow(spokenReason: nil))
+        #expect(session.pauseReason == .waitingForTheUsersTurn)
+        #expect(screen.now.timeIntervalSince(startedAt) >= BrowserStepRules.usersTurnTimeoutSeconds)
+        #expect(screen.now.timeIntervalSince(startedAt) < BrowserStepRules.usersTurnTimeoutSeconds + 5)
+        #expect(results(stepResult).first?.resultText.contains("4242") == false)
+        #expect(lane.filledTexts.isEmpty)
+        #expect(screen.performedActions.isEmpty)
+        #expect(ScreenAgentPauseReason.waitingForTheUsersTurn.explanation == "it was the user's turn to enter something secret, and they hadn't yet")
+    }
+
+    /// The tab going to a private website while waiting is the user's step: the run ends there.
+    @Test func aPrivateWebsiteWhileWaitingEndsTheRunAsTheUsersStep() async {
+        let screen = FakeComputerUseScreen()
+        let lane = Self.makeLane()
+        lane.usersTurnStatesToReturn = [.success(FakeBrowserStepLane.turnState()), .failure(BrowserLaneError.privateWebsite)]
+        let session = await sessionThatReadTheOutline(screen: screen, lane: lane)
+        let stepResult = await session.runStep([fillCall(number: 3, text: "x")])
+        #expect(stepResult.ending == .stopNow(spokenReason: BrowserStepRules.privateWebsiteUsersStepReason))
+        #expect(lane.filledTexts.isEmpty)
+    }
+
+    /// The moved-on rule, pure.
+    @Test func theMovedOnRuleReadsOnlyTheAddressTheDocumentAndTheFieldsFlags() {
+        let start = FakeBrowserStepLane.turnState()
+        #expect(!BrowserStepRules.usersTurnHasMovedOn(start: start, now: start, fieldWasFocusedDuringTheTurn: false))
+        #expect(BrowserStepRules.usersTurnHasMovedOn(start: start, now: FakeBrowserStepLane.turnState("https://shop.example/checkout#done"), fieldWasFocusedDuringTheTurn: false))
+        #expect(BrowserStepRules.usersTurnHasMovedOn(start: start, now: FakeBrowserStepLane.turnState(document: "document-2"), fieldWasFocusedDuringTheTurn: false))
+        #expect(BrowserStepRules.usersTurnHasMovedOn(start: start, now: FakeBrowserStepLane.turnState(present: false), fieldWasFocusedDuringTheTurn: false))
+        #expect(!BrowserStepRules.usersTurnHasMovedOn(start: start, now: FakeBrowserStepLane.turnState(value: true), fieldWasFocusedDuringTheTurn: false))
+        #expect(!BrowserStepRules.usersTurnHasMovedOn(start: start, now: FakeBrowserStepLane.turnState(value: true, focus: true), fieldWasFocusedDuringTheTurn: true))
+        #expect(BrowserStepRules.usersTurnHasMovedOn(start: start, now: FakeBrowserStepLane.turnState(value: true), fieldWasFocusedDuringTheTurn: true))
     }
 
     @Test func aFieldTheExtensionRefusesAsSecretIsTheUsersStep() async {

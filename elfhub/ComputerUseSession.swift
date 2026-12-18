@@ -52,6 +52,34 @@ struct ComputerUseStepResult {
     var heldAStepForCheck = false
 }
 
+/// What has the keyboard while a pointer step's password field is the
+/// user's turn: the app, the web page's host in it, and whether the focused
+/// field is a secure one — never what any field holds.
+struct ComputerUseUsersTurnFocus: Equatable {
+    var applicationBundleIdentifier: String?
+    var applicationName: String?
+    var webPageHost: String?
+    var focusedFieldIsSecure: Bool
+}
+
+/// How a pointer step's password field becomes the user's turn (pure).
+enum ComputerUseUsersTurnRules {
+    /// The hand-over reasons that mean a password field (Accessibility's
+    /// secure text field, or Secure Event Input).
+    static func isAPasswordFieldsUsersStep(reason: String) -> Bool {
+        reason.hasPrefix("that's a password field") || reason.hasPrefix("secure keyboard entry is on right now")
+    }
+
+    /// Moved on: in the same app, another page, or the user went into a
+    /// secure field and has left it. Another app in front (a password
+    /// manager) is still the user's turn.
+    static func hasMovedOn(start: ComputerUseUsersTurnFocus, now: ComputerUseUsersTurnFocus, secureFieldWasFocusedDuringTheTurn: Bool) -> Bool {
+        guard now.applicationBundleIdentifier == start.applicationBundleIdentifier else { return false }
+        if now.webPageHost != start.webPageHost { return true }
+        return secureFieldWasFocusedDuringTheTurn && !now.focusedFieldIsSecure
+    }
+}
+
 /// One action done on the screen, told as it's performed.
 struct PerformedComputerUseStep: Equatable {
     /// "click “Export”": for the Elf's report and the history.
@@ -158,6 +186,18 @@ protocol ComputerUseScreen: AnyObject {
     /// Why browser_click can't be done in this browser at its level
     /// (Settings), asked before the extension scrolls anything; nil when it may.
     func appAccessLevelRefusalForBrowserClick(inBrowser browserBundleIdentifier: String?) -> String?
+    /// A secret field is the user's turn: shows its words with a Continue
+    /// button until `endUsersTurn`; `usersTurnWasContinued` is true once
+    /// the user pressed it.
+    func beginUsersTurn(text: String) -> UUID
+    func usersTurnWasContinued(_ turnIdentifier: UUID) -> Bool
+    func endUsersTurn(_ turnIdentifier: UUID)
+    /// A wait between looks during the user's turn, which leaves the pill
+    /// saying whose turn it is (`wait` shows "waiting …").
+    func waitDuringTheUsersTurn(seconds: Double) async throws
+    /// The focused element's app, page and whether it's a secure field, for
+    /// a pointer step's user's turn; nil when it can't be told.
+    func usersTurnFocus() async -> ComputerUseUsersTurnFocus?
     /// browser_click's pointer click through the gate, which runs
     /// `recheckAfterAsking` (the element found and hit-tested again) after
     /// any card it showed, and fires only when that returns nil.
@@ -204,6 +244,13 @@ extension ComputerUseScreen {
     var browserStepLane: BrowserStepLane? { nil }
     func recordBrowserStepInActionLog(_ entry: ComputerUseAuditEntry) {}
     func appAccessLevelRefusalForBrowserClick(inBrowser browserBundleIdentifier: String?) -> String? { nil }
+    func beginUsersTurn(text: String) -> UUID { UUID() }
+    func usersTurnWasContinued(_ turnIdentifier: UUID) -> Bool { false }
+    func endUsersTurn(_ turnIdentifier: UUID) {}
+    func waitDuringTheUsersTurn(seconds: Double) async throws {
+        try await wait(seconds: seconds)
+    }
+    func usersTurnFocus() async -> ComputerUseUsersTurnFocus? { nil }
     func performBrowserClick(
         _ action: CompanionScreenAction,
         on capture: CompanionScreenCapture,
@@ -310,6 +357,9 @@ final class ComputerUseSession: ComputerUseStepExecutor {
     /// Told about each step as it's performed, so the chat lists the run's
     /// steps live — and a run stopped with Esc still shows how far it got.
     var onStepPerformed: (PerformedComputerUseStep) -> Void = { _ in }
+    /// Told the user's-turn words when a secret field waits for the user
+    /// (the pill and the chat, under the live run).
+    var onUsersTurn: (String) -> Void = { _ in }
     /// Told when screen text went back to the model (find_control,
     /// read_window_text, read_clipboard), so the turn counts as having read
     /// outside content.
@@ -1252,6 +1302,23 @@ final class ComputerUseSession: ComputerUseStepExecutor {
                 // Typed or clipboard text only as its length.
                 stepLeftWaitingForApproval = ComputerUseRunTraceStep.recordLineWithoutTypedText(of: action)
             }
+            // A password field the user's turn, when what has the keyboard
+            // can be told: the run waits for them instead of ending.
+            if lastScreenUnavailability == nil, ComputerUseUsersTurnRules.isAPasswordFieldsUsersStep(reason: reason),
+               let startFocus = await screen.usersTurnFocus() {
+                recordActionStep(recordLine: recordLineWithoutTypedText, outcome: .usersStep, outcomeReason: "the user's turn to enter the password")
+                let focusWatch = UsersTurnFocusWatch(startFocus: startFocus)
+                let usersTurnEnding = await waitForTheUsersTurn(
+                    text: BrowserStepRules.usersTurnText(kindWords: "password", site: startFocus.webPageHost ?? startFocus.applicationName ?? "this app"),
+                    check: { [screen] in
+                        guard let focusNow = await screen.usersTurnFocus() else { return .stillWaiting }
+                        return focusWatch.hasMovedOn(focusNow: focusNow) ? .movedOn : .stillWaiting
+                    }
+                )
+                finishUsersTurn(usersTurnEnding, kindWords: "password", recordLine: recordLineWithoutTypedText, resultPrefix: partlyRepeatedNote,
+                                for: toolCall, round: &round)
+                return lastOutcome
+            }
             round.ending = .stopNow(spokenReason: reason)
             round.results.append((toolCall, partlyRepeatedNote + "Not executed: " + reason, nil, true))
             recordActionStep(recordLine: recordLineWithoutTypedText, outcome: .usersStep, outcomeReason: reason)
@@ -1485,6 +1552,172 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             awaitsAfterFrame: false,
             typedText: typedText
         )
+    }
+
+    /// A secret field (password, one-time code, card, identity number,
+    /// bank details, a payment processor's frame) is the user's turn: the
+    /// run waits, saying so in the pill and the chat (the kind and the
+    /// site, never a value), and picks up when the page moves on (another
+    /// address or document, the field gone, or filled and left), the user
+    /// presses Continue or says "go on". Ten minutes without that pauses the
+    /// run like other paused work. Nothing is ever typed or clicked instead.
+    private func waitForTheUsersTurnAtSecretField(
+        _ sensitiveField: BrowserLaneSensitiveField,
+        element: BrowserLaneNumberedElement,
+        outline: BrowserLaneNumberedOutline,
+        lane: BrowserStepLane,
+        actionKind: String,
+        recordLine: String,
+        traceKind: ComputerUseRunTraceStep.Kind,
+        typedText: String? = nil,
+        for toolCall: LanguageModelToolCall,
+        round: inout RoundInProgress
+    ) async {
+        let kindWords = BrowserStepRules.usersTurnKindWords(sensitiveField)
+        let usersTurnText = BrowserStepRules.usersTurnText(kindWords: kindWords, site: outline.pageHost)
+        recordBrowserStepInActionLog(actionKind: actionKind, summary: recordLine, element: element, outline: outline,
+                                     consentDecision: "user's step: their turn to enter the " + kindWords, outcome: .handedToUser)
+        traceRecorder?.recordStep(
+            kind: traceKind,
+            recordLine: recordLine,
+            outcome: .usersStep,
+            outcomeReason: "the user's turn to enter the " + kindWords,
+            screenshotTheModelSaw: latestCapture,
+            hasBeforeFrame: false,
+            awaitsAfterFrame: false,
+            typedText: typedText
+        )
+        let usersTurnState = BrowserUsersTurnWatch()
+        let usersTurnEnding = await waitForTheUsersTurn(text: usersTurnText, check: {
+            do {
+                let stateNow = try await lane.usersTurnState(elementNumber: element.number, in: outline)
+                return usersTurnState.hasMovedOn(stateNow: stateNow) ? .movedOn : .stillWaiting
+            } catch BrowserLaneError.privateWebsite {
+                return .wentToPrivateWebsite
+            } catch BrowserLaneError.tabMovedToAnotherSite {
+                return .movedOn
+            } catch {
+                // The browser not in front (the user is elsewhere) or no
+                // answer: keep waiting.
+                return .stillWaiting
+            }
+        })
+        finishUsersTurn(usersTurnEnding, kindWords: kindWords, recordLine: recordLine, resultPrefix: "", for: toolCall, round: &round)
+    }
+
+    enum UsersTurnCheck { case stillWaiting, movedOn, wentToPrivateWebsite }
+    enum UsersTurnEnding { case movedOn, saidToGoOn, timedOut, stopped, wentToPrivateWebsite }
+
+    /// The browser's user's turn: the first reading is the start; moved on
+    /// by BrowserStepRules.usersTurnHasMovedOn.
+    private final class BrowserUsersTurnWatch {
+        private var startState: BrowserLaneUsersTurnState?
+        private var fieldWasFocusedDuringTheTurn = false
+
+        func hasMovedOn(stateNow: BrowserLaneUsersTurnState) -> Bool {
+            guard let startState else {
+                startState = stateNow
+                // A value already there before the user went in doesn't count.
+                fieldWasFocusedDuringTheTurn = stateNow.fieldHasFocus && !stateNow.fieldHasValue
+                return false
+            }
+            if stateNow.fieldHasFocus { fieldWasFocusedDuringTheTurn = true }
+            return BrowserStepRules.usersTurnHasMovedOn(start: startState, now: stateNow, fieldWasFocusedDuringTheTurn: fieldWasFocusedDuringTheTurn)
+        }
+    }
+
+    /// A pointer step's user's turn (ComputerUseUsersTurnRules.hasMovedOn).
+    private final class UsersTurnFocusWatch {
+        private let startFocus: ComputerUseUsersTurnFocus
+        private var secureFieldWasFocusedDuringTheTurn: Bool
+
+        init(startFocus: ComputerUseUsersTurnFocus) {
+            self.startFocus = startFocus
+            secureFieldWasFocusedDuringTheTurn = startFocus.focusedFieldIsSecure
+        }
+
+        func hasMovedOn(focusNow: ComputerUseUsersTurnFocus) -> Bool {
+            if focusNow.focusedFieldIsSecure && focusNow.applicationBundleIdentifier == startFocus.applicationBundleIdentifier {
+                secureFieldWasFocusedDuringTheTurn = true
+            }
+            return ComputerUseUsersTurnRules.hasMovedOn(start: startFocus, now: focusNow, secureFieldWasFocusedDuringTheTurn: secureFieldWasFocusedDuringTheTurn)
+        }
+    }
+
+    /// Says whose turn it is (the pill, the chat, the card with Continue)
+    /// and looks every half second until `check` says the page moved on,
+    /// the user pressed Continue or said "go on", the run was stopped, or
+    /// ten minutes passed. The first look is right away.
+    private func waitForTheUsersTurn(text usersTurnText: String, check: @MainActor () async -> UsersTurnCheck) async -> UsersTurnEnding {
+        onUsersTurn(usersTurnText)
+        let turnIdentifier = screen.beginUsersTurn(text: usersTurnText)
+        defer { screen.endUsersTurn(turnIdentifier) }
+        let startedAt = screen.now
+        let steeringWordCountAtStart = steering?.receivedWords.count ?? 0
+        var isFirstLook = true
+        while screen.now.timeIntervalSince(startedAt) < BrowserStepRules.usersTurnTimeoutSeconds {
+            if !isFirstLook {
+                do {
+                    try await screen.waitDuringTheUsersTurn(seconds: BrowserStepRules.usersTurnCheckIntervalSeconds)
+                } catch {
+                    return .stopped
+                }
+            }
+            isFirstLook = false
+            if Task.isCancelled { return .stopped }
+            if screen.usersTurnWasContinued(turnIdentifier) { return .saidToGoOn }
+            if let steering, steering.receivedWords.count > steeringWordCountAtStart,
+               steering.receivedWords[steeringWordCountAtStart...].contains(where: BrowserStepRules.saysToGoOn) {
+                return .saidToGoOn
+            }
+            switch await check() {
+            case .stillWaiting: continue
+            case .movedOn: return .movedOn
+            case .wentToPrivateWebsite: return .wentToPrivateWebsite
+            }
+        }
+        return .timedOut
+    }
+
+    /// The call's result after the user's turn: picked up (the outline read
+    /// again), paused after ten minutes, stopped, or a private website.
+    private func finishUsersTurn(
+        _ usersTurnEnding: UsersTurnEnding,
+        kindWords: String,
+        recordLine: String,
+        resultPrefix: String,
+        for toolCall: LanguageModelToolCall,
+        round: inout RoundInProgress
+    ) {
+        let doneBecause: String
+        switch usersTurnEnding {
+        case .movedOn:
+            doneBecause = "the page moved on"
+        case .saidToGoOn:
+            doneBecause = "the user said to go on"
+        case .timedOut:
+            pauseReason = .waitingForTheUsersTurn
+            stepLeftWaitingForApproval = recordLine
+            round.ending = .stopNow(spokenReason: nil)
+            round.results.append((toolCall, resultPrefix + "Not executed: it's the user's turn to enter the \(kindWords) here, and they haven't yet. The run paused until they say continue.", nil, true))
+            return
+        case .stopped:
+            round.ending = .stopNow(spokenReason: nil)
+            round.results.append((toolCall, resultPrefix + "Not executed: the user stopped this.", nil, true))
+            return
+        case .wentToPrivateWebsite:
+            latestBrowserOutline = nil
+            round.ending = .stopNow(spokenReason: BrowserStepRules.privateWebsiteUsersStepReason)
+            round.results.append((toolCall, resultPrefix + "Not executed: " + BrowserStepRules.privateWebsiteUsersStepReason, nil, true))
+            return
+        }
+        // The page may be another one now: its outline is read again, and
+        // the round's later calls (typing meant for that field, a Sign in)
+        // wait for a fresh look.
+        latestBrowserOutline = nil
+        round.needsFreshScreenshot = true
+        round.aStepFailed = true
+        round.results.append((toolCall, resultPrefix + "Not executed: the \(kindWords) was the user's to enter, and \(doneBecause). Never fill, type or paste into such a field. Look again and carry on with the rest.", nil, false))
     }
 
     /// The tab moved to another site before the step: nothing is done and
@@ -1770,10 +2003,10 @@ final class ComputerUseSession: ComputerUseStepExecutor {
                                   traceKind: .click, element: element, outline: outline, for: toolCall, round: &round)
             return
         }
-        // A secret field is the user's, as a click on a password field is.
+        // A secret field is the user's turn, as a click on a password field is.
         if let sensitiveField = BrowserStepRules.sensitiveField(of: element) {
-            handBrowserStepToUser(reason: BrowserStepRules.sensitiveFieldUsersStepReason(sensitiveField), actionKind: actionKind, recordLine: recordLine,
-                                  traceKind: .click, element: element, outline: outline, for: toolCall, round: &round)
+            await waitForTheUsersTurnAtSecretField(sensitiveField, element: element, outline: outline, lane: lane, actionKind: actionKind,
+                                                   recordLine: recordLine, traceKind: .click, for: toolCall, round: &round)
             return
         }
         // A link's own address: a private website is the user's step before
@@ -1965,8 +2198,8 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             // Password, one-time code, card, identity number, bank account,
             // a payment processor's frame: the user's, and never typed instead.
             if let sensitiveField = BrowserStepRules.sensitiveField(of: element) {
-                handBrowserStepToUser(reason: BrowserStepRules.sensitiveFieldUsersStepReason(sensitiveField), actionKind: actionKind, recordLine: recordLine,
-                                      traceKind: traceKind, element: element, outline: outline, typedText: fillText, for: toolCall, round: &round)
+                await waitForTheUsersTurnAtSecretField(sensitiveField, element: element, outline: outline, lane: lane, actionKind: actionKind,
+                                                       recordLine: recordLine, traceKind: traceKind, typedText: fillText, for: toolCall, round: &round)
                 return
             }
             guard element.isFillable else {
@@ -2661,6 +2894,33 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
 
     func recordBrowserStepInActionLog(_ entry: ComputerUseAuditEntry) {
         screenActionCoordinator.recordComputerUseAuditEntry(entry)
+    }
+
+    func beginUsersTurn(text: String) -> UUID {
+        screenActionCoordinator.beginUsersTurn(text: text)
+    }
+
+    func usersTurnWasContinued(_ turnIdentifier: UUID) -> Bool {
+        screenActionCoordinator.usersTurnWasContinued(turnIdentifier)
+    }
+
+    func endUsersTurn(_ turnIdentifier: UUID) {
+        screenActionCoordinator.endUsersTurn(turnIdentifier)
+    }
+
+    func waitDuringTheUsersTurn(seconds: Double) async throws {
+        try await screenActionCoordinator.waitInComputerUseRun(seconds: seconds)
+    }
+
+    func usersTurnFocus() async -> ComputerUseUsersTurnFocus? {
+        guard let frontmostApplication = NSWorkspace.shared.frontmostApplication else { return nil }
+        let focusedFacts = await AccessibilityElementLocator.focusedElementFacts()
+        return ComputerUseUsersTurnFocus(
+            applicationBundleIdentifier: frontmostApplication.bundleIdentifier,
+            applicationName: frontmostApplication.localizedName,
+            webPageHost: focusedFacts?.webPageHost,
+            focusedFieldIsSecure: focusedFacts?.isSecureTextField == true
+        )
     }
 
     func appAccessLevelRefusalForBrowserClick(inBrowser browserBundleIdentifier: String?) -> String? {

@@ -365,6 +365,17 @@ nonisolated struct BrowserLaneActiveTabReading: Equatable, Sendable {
     var loadingStatus: String
 }
 
+/// While a secret field is the user's turn: where the page is and whether
+/// the field is still there, holds something and has the focus — true or
+/// false only, never what it holds.
+nonisolated struct BrowserLaneUsersTurnState: Equatable, Sendable {
+    var address: String
+    var documentToken: String
+    var fieldIsPresent: Bool
+    var fieldHasValue: Bool
+    var fieldHasFocus: Bool
+}
+
 nonisolated enum BrowserLaneHosts {
     static func comparableHost(_ host: String) -> String {
         let lowercasedHost = host.lowercased()
@@ -622,6 +633,28 @@ final class BrowserLaneClient {
     /// loading and whether it finished, in the focused window. Throws
     /// BrowserLaneError.privateWebsite when either address is on a private
     /// website (neither is handed on then).
+    /// The user's turn at a secret field: the page's address and document,
+    /// and true or false for the field (there, holding something, focused).
+    /// Asked only after the ping found the outline's host in front (never a
+    /// private website); the answer's own address is checked again.
+    func usersTurnState(elementNumber: Int, in outline: BrowserLaneNumberedOutline) async throws -> BrowserLaneUsersTurnState {
+        let connection = try connectionReadyForTheLane(outline.connectionIdentifier)
+        try await checkActiveTabIsStillOn(outline.pageHost, connection: connection)
+        let payload = try await send("usersTurnState", fields: [
+            "elementNumber": elementNumber,
+            "outlineToken": outline.outlineToken,
+            "expectedHost": outline.pageHost,
+        ], to: connection)
+        _ = try checkedReturnedHost(payload, expectedHost: outline.pageHost)
+        return BrowserLaneUsersTurnState(
+            address: payload["url"] as? String ?? "",
+            documentToken: payload["documentToken"] as? String ?? "",
+            fieldIsPresent: payload["fieldPresent"] as? Bool == true,
+            fieldHasValue: payload["hasValue"] as? Bool == true,
+            fieldHasFocus: payload["hasFocus"] as? Bool == true
+        )
+    }
+
     func activeTabReading(on connectionIdentifier: UUID) async throws -> BrowserLaneActiveTabReading {
         let connection = try connectionReadyForTheLane(connectionIdentifier)
         let pingAnswer = try await send("ping", fields: [:], to: connection, timeoutSeconds: BrowserLaneRules.pingTimeoutSeconds)

@@ -886,7 +886,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   look and moves only with the run's own steps (`mayBringAnotherApplicationUp`), never elfhub or a private app; browsers get no ids), `AccessibilityActionableElement` (press, set
   text, current facts; `AccessibilityLiveActionableElement` for real apps, fakes in tests) and `AccessibilityElementRegistry`, which
   gives each listed control an id (`[c12]`) that stays while it is the same element and stops resolving once it leaves the newest list.
-- **`MouseHandOffCard.swift`** (~150 lines) — The mouse card: `MouseHandOffCardManager` shows a non-activating floating panel while
+- **`MouseHandOffCard.swift`** (~255 lines) — The user's-turn card too (`UsersTurnCardView`: a secret field's "Your turn: …" and Continue, `pendingUsersTurn`). The mouse card: `MouseHandOffCardManager` shows a non-activating floating panel while
   `ScreenActionCoordinator.pendingMouseHandOff` is set ("The Elf needs your mouse and keyboard for a moment", Go ahead / Not now),
   answered only by a click, armed after 0.6 s, never taking the keyboard.
 - **`HighImpactStepCheck.swift`** (~200 lines) — Holding a high-impact step once for the screen agent to check: `shouldHold` (fire,
@@ -914,7 +914,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   (the latest map's node only, the browser still in front, the front window's web area host and frame, the element still inside that
   web area, its role and name read as read_page reads them, a hit test at its centre — itself, inside it or its 2 nearest parents —,
   `AXScrollToVisible`, off the main thread).
-- **`BrowserExtensionFiles.swift`** (~2790 lines) — `BrowserExtensionFiles`: `extensionIdentifier` (derived from the manifest's "key") and
+- **`BrowserExtensionFiles.swift`** (~2845 lines) — `BrowserExtensionFiles`: `extensionIdentifier` (derived from the manifest's "key") and
   the exact text of each file of the browser extension (`kit-tab-visibility-helper.js`, `manifest.json`, `page_map.js`, `service_worker.js`) for Setup to write to disk.
   Written by `swift scripts/extension/embed-browser-extension.swift` (`--check` writes nothing and exits 1 when it would change);
   never edited by hand; `BrowserExtensionFilesTests` fails when the two differ.
@@ -1100,7 +1100,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   bridge, faked in tests), `BrowserLaneClient` (version gate, ping, private-website refusal before asking and on the answer, host
   re-checks, the outline's role and name sent with locate and fill, personal numbers hidden while that's on) and
   `BrowserExtensionBridge.numberedOutline` / `locate` / `fill`; `activeTabHost(on:)` for the steps' address checks.
-- **`ScreenAgentBrowserSteps.swift`** (~800 lines) — the screen agent's browser steps: the four tool definitions (browser_outline,
+- **`ScreenAgentBrowserSteps.swift`** (~870 lines) — the screen agent's browser steps: the four tool definitions (browser_outline,
   browser_click, browser_fill, browser_scroll_to; added only when offered at a sub-task's start), `BrowserElementStepTarget` /
   `BrowserElementStepDelivery` (a fill's or scroll-to's element as the gate judges it, and the extension's part once allowed), the
   `BrowserStepLane` seam (extension and Accessibility, faked in tests), `BrowserStepRules` (pure: the outline's fenced text, the
@@ -1153,7 +1153,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   personal numbers hidden when asked — in the page's text also a value judged with the piece before it as its label, then cut) and
   `AccessibilityBrowserPageSource` (`@MainActor`: refusals, the walk off the main thread, the
   latest map's `AXUIElement`s by number — `elementNode(number:inMapWithIdentifier:)`, for a later step to find element N again).
-- **`ComputerUseSession.swift`** (~2,880 lines) — One multi-step run on the screen (a screen agent's sub-task, foreground or
+- **`ComputerUseSession.swift`** (~3,140 lines) — One multi-step run on the screen (a screen agent's sub-task, foreground or
   background): `ComputerUseSession` runs each model round's screen calls in order (`stepsTaken` counts the rounds that acted or looked,
   waits apart; a round counts the moment its first action is performed, so a round that Esc, a declined card or the user's own step
   ends partway still counts beside the action it listed — steps are rounds, while the numbered step lines are actions) (a key repeat

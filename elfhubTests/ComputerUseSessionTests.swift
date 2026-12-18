@@ -137,8 +137,11 @@ final class FakeComputerUseScreen: ComputerUseScreen {
 
     /// Waits really take time (to stop a run in the middle of one).
     var waitTakesRealTime = false
+    /// Told each wait's count (1 for the first), to change things mid-wait.
+    var onWait: ((Int) -> Void)?
     func wait(seconds: Double) async throws {
         waitedSeconds.append(seconds)
+        onWait?(waitedSeconds.count)
         clockNow = clockNow.addingTimeInterval(seconds)
         if waitTakesRealTime {
             try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
@@ -283,6 +286,34 @@ final class FakeComputerUseScreen: ComputerUseScreen {
     /// yes: `whileTheCardIsUp` runs (the page changing meanwhile), then the
     /// session's own check of the element again.
     var browserClickAsksFirst = false
+    /// The user's turn at a secret field: its words, the card's Continue
+    /// after this many checks (nil: never), and how many turns ended.
+    private(set) var usersTurnTexts: [String] = []
+    var usersTurnContinuedAfterChecks: Int?
+    private(set) var usersTurnChecks = 0
+    private(set) var usersTurnEndedCount = 0
+    func beginUsersTurn(text: String) -> UUID {
+        usersTurnTexts.append(text)
+        usersTurnChecks = 0
+        return UUID()
+    }
+    func usersTurnWasContinued(_ turnIdentifier: UUID) -> Bool {
+        usersTurnChecks += 1
+        return usersTurnContinuedAfterChecks.map { usersTurnChecks >= $0 } ?? false
+    }
+    func endUsersTurn(_ turnIdentifier: UUID) {
+        usersTurnEndedCount += 1
+    }
+    /// The focused element at each look during a pointer step's user's
+    /// turn, in order; the last one stays. [nil]: can't tell (the run
+    /// ends as the user's step, as before).
+    var usersTurnFocusStates: [ComputerUseUsersTurnFocus?] = [nil]
+    private(set) var usersTurnFocusReadCount = 0
+    func usersTurnFocus() async -> ComputerUseUsersTurnFocus? {
+        let stateIndex = min(usersTurnFocusReadCount, usersTurnFocusStates.count - 1)
+        usersTurnFocusReadCount += 1
+        return usersTurnFocusStates[stateIndex]
+    }
     var whileTheCardIsUp: (() -> Void)?
     func performBrowserClick(
         _ action: CompanionScreenAction,
@@ -812,6 +843,54 @@ struct ComputerUseSessionTests {
             #expect(screen.performedActions.isEmpty)
             #expect(session.hasEnded)
         }
+    }
+
+    /// A click or typing that lands on a password field (Accessibility's
+    /// secure text field, or Secure Event Input) is the user's turn: the
+    /// run waits with the same words and no value, and picks up when the
+    /// user went into the field and left it, or the page in that app moved
+    /// on; it never types. Another app in front (a password manager) keeps
+    /// it waiting; ten minutes pause the run.
+    @Test func aPointerStepOnAPasswordFieldWaitsForTheUsersTurn() async {
+        let loginPage = ComputerUseUsersTurnFocus(applicationBundleIdentifier: "com.apple.Safari", applicationName: "Safari", webPageHost: "login.example", focusedFieldIsSecure: false)
+        var inThePasswordField = loginPage
+        inThePasswordField.focusedFieldIsSecure = true
+        var passwordManager = loginPage
+        passwordManager.applicationBundleIdentifier = "com.example.passwords"
+        passwordManager.webPageHost = nil
+        for reason in ["that's a password field, so please fill it in yourself.",
+                       "secure keyboard entry is on right now, usually because a password field is active, so please type that part yourself."] {
+            let screen = FakeComputerUseScreen()
+            screen.scriptedOutcomes = [.handedToUser(reason: reason)]
+            screen.usersTurnFocusStates = [loginPage, passwordManager, inThePasswordField, inThePasswordField, loginPage]
+            let session = makeSession(screen: screen)
+            var usersTurnTexts: [String] = []
+            session.onUsersTurn = { usersTurnTexts.append($0) }
+            let stepResult = await session.runStep([
+                toolsetCall("a", "left_click", #"{"coordinate":[100,200]}"#),
+                toolsetCall("b", "type", #"{"text":"hunter2"}"#),
+            ])
+            #expect(usersTurnTexts == ["Your turn: enter the password in login.example — I'll pick up when the page moves on"])
+            #expect(stepResult.ending == nil)
+            // The typing sent with it waits for a fresh look: never typed.
+            #expect(screen.performedActions.isEmpty)
+            #expect(screen.usersTurnFocusReadCount == 5)
+            #expect(session.pauseReason == nil)
+            #expect(screen.usersTurnEndedCount == 1)
+        }
+        // Nothing changes for ten minutes: paused.
+        let screen = FakeComputerUseScreen()
+        screen.scriptedOutcomes = [.handedToUser(reason: "that's a password field, so please fill it in yourself.")]
+        screen.usersTurnFocusStates = [loginPage]
+        let session = makeSession(screen: screen)
+        let stepResult = await session.runStep([
+            toolsetCall("a", "left_click", #"{"coordinate":[100,200]}"#),
+            toolsetCall("b", "type", #"{"text":"hunter2"}"#),
+        ])
+        #expect(stepResult.ending == .stopNow(spokenReason: nil))
+        #expect(session.pauseReason == .waitingForTheUsersTurn)
+        #expect(screen.performedActions.isEmpty)
+        #expect(ComputerUseUsersTurnRules.hasMovedOn(start: loginPage, now: passwordManager, secureFieldWasFocusedDuringTheTurn: true) == false)
     }
 
     /// Push-to-talk during a step stops only that step: the run goes on,

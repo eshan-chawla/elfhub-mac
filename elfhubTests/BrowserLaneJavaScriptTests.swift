@@ -397,6 +397,50 @@ struct BrowserLaneJavaScriptTests {
         #expect(elements.map { $0["formContext"] as? String } == ["Pay with card", "Shipping address", nil, nil, nil])
     }
 
+    /// While a secret field is the user's turn, the page says only true or false for it (there, holding something,
+    /// focused) with its address and document — never what it holds — and the service worker passes on nothing else.
+    @Test func theUsersTurnStateSaysOnlyFlagsNeverTheFieldsText() throws {
+        let harness = try harness(fieldsJavaScript: Self.threeFieldPage)
+        try harness.runScript("""
+            globalThis.outline = elfhubReadNumberedOutline('shop.example.com');
+            const passwordField = fakeFields[3];
+            passwordField.storedValue = "hunter2!";
+            document.activeElement = passwordField;
+            globalThis.typingState = elfhubUsersTurnState(4, outline.outlineToken, 'shop.example.com');
+            document.activeElement = null;
+            globalThis.leftState = elfhubUsersTurnState(4, outline.outlineToken, 'shop.example.com');
+            passwordField.storedValue = "";
+            globalThis.emptyState = elfhubUsersTurnState(4, outline.outlineToken, 'shop.example.com');
+            globalThis.staleState = elfhubUsersTurnState(4, 'an-older-outline', 'shop.example.com');
+            globalThis.otherSiteState = elfhubUsersTurnState(4, outline.outlineToken, 'other.example.com');
+            """)
+        let typingState = try #require(try json(harness, "typingState") as? [String: Any])
+        #expect(Set(typingState.keys) == ["url", "documentToken", "fieldPresent", "hasValue", "hasFocus"])
+        #expect(typingState["fieldPresent"] as? Bool == true)
+        #expect(typingState["hasValue"] as? Bool == true)
+        #expect(typingState["hasFocus"] as? Bool == true)
+        let leftState = try #require(try json(harness, "leftState") as? [String: Any])
+        #expect(leftState["hasValue"] as? Bool == true && leftState["hasFocus"] as? Bool == false)
+        let emptyState = try #require(try json(harness, "emptyState") as? [String: Any])
+        #expect(emptyState["hasValue"] as? Bool == false)
+        #expect(try json(harness, "staleState") as? [String: Any] != nil)
+        #expect((try json(harness, "staleState") as? [String: Any])?["fieldPresent"] as? Bool == false)
+        #expect(try json(harness, "otherSiteState") as? [String: Bool] == ["wrongHost": true])
+        for stateName in ["typingState", "leftState"] {
+            #expect(!(try harness.readJSON(stateName)).contains("hunter2"))
+        }
+        // The service worker keeps only those five, whatever the page answered.
+        let serviceWorkerHarness = try ExtensionJavaScriptHarness()
+        let filtered = try serviceWorkerHarness.callServiceWorkerFunction(
+            "browserLaneAnswer",
+            argumentsJSON: #"["usersTurnState", { "url": "https://shop.example.com/checkout", "documentToken": "d", "fieldPresent": true, "hasValue": "hunter2!", "hasFocus": false, "value": "hunter2!" }]"#
+        )
+        let filteredAnswer = try #require(try filtered.get() as? [String: Any])
+        #expect(Set(filteredAnswer.keys) == ["url", "documentToken", "fieldPresent", "hasValue", "hasFocus"])
+        #expect(filteredAnswer["hasValue"] as? Bool == false)
+        #expect(!filteredAnswer.values.contains { ($0 as? String)?.contains("hunter2") == true })
+    }
+
     @Test func aTextRoleOrAnElementHoldingAnEditorIsNeverNamedByItsText() throws {
         let harness = try harness(fieldsJavaScript: """
             [

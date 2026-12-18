@@ -412,7 +412,7 @@ One entry per test file, with what it covers.
   over; stepping pauses and opens a step on its first frame; the marker on the resolved point, placed into a scaled view, a drag's line
   and a scroll's direction, none for steps without a point; "typed N characters"; a lock or sleep shown as the run's end; Replay hidden
   when the trace is gone or `hasTrace` is false; a trace's size)
-- `ComputerUseSessionTests` (wait-only rounds use no steps, read_page answering with the page — no step, screenshot or action — or why
+- `ComputerUseSessionTests` (a pointer step on a password field waiting for the user's turn, its typing never sent, ten minutes pausing; wait-only rounds use no steps, read_page answering with the page — no step, screenshot or action — or why
   not without stopping the round, the latest map kept, refused after the request's 30 read-only rounds; click_element clicking the
   element's centre pixel through the usual step — on the model's screenshot, or on a fresh capture after scrolling (also the target
   check's), read again after that capture (moved → captured once more and clicked where it settled; still moving or changed → refused)
@@ -803,7 +803,7 @@ other events, the visibility helper only in tabs
   fill never sent when the tab moved to a private website; the checked host sent; a window not in front refused; the outline decoded
   without a value; the extension's words as typed errors; a stale number → `elementGone`; a field the outline marked sensitive and
   text over 20,000 refused without asking; a fill's result never carrying the text; locate's screen point (and under pinch zoom)
-  and another document → gone; the after-step reading with the pending address and status, a private one refused; `BrowserLaneScreenGeometry` at 150 %, on a non-Retina display left of the main one, with a side panel, and without the
+  and another document → gone; the after-step reading with the pending address and status, a private one refused; a button's form name kept (numbers hidden); the user's-turn state flags only, never asked on a private website; `BrowserLaneScreenGeometry` at 150 %, on a non-Retina display left of the main one, with a side panel, and without the
   display's scale; a field classified again by its name ("Contraseña", "Kartennummer", "IBAN", "Social Security number") when the
   extension didn't mark it, and refused without asking; "refused: identity number" / "bank account" typed, with "an identity
   number"; locate and fill sending the outline's role and name and "element changed" → `elementChanged`; personal numbers hidden in
@@ -823,7 +823,9 @@ other events, the visibility helper only in tabs
   run-ended words); the check after a step read until two readings agree (a navigation starting after the click, a blank new tab
   loading a private website, a tab that never settles); a link to a private website the user's step before any scroll, a link to
   another site clicked then stopped; an outline not offered using no reading round; levels per kind through the gate; one log entry
-  per step; a trace keeping a fill's length only, also when the fill never ran; the tool calls parsed; the tool list the same when the lane goes away mid-run, and
+  per step; a trace keeping a fill's length only, also when the fill never ran; every secret kind, filled or clicked, waiting
+  for the user's turn with the right words and no value and picking up when the page moves on, a field filled and left (not one
+  autofilled before or still being typed in), Continue or "go on"; ten minutes leaving it paused; a private website ending it; the tool calls parsed; the tool list the same when the lane goes away mid-run, and
   absent when unavailable at the start)
 - `BrowserLaneJavaScriptTests` (page_map.js's browser lane in JavaScriptCore on a fake page: `fillRefusal` for password (type,
   autocomplete, label, CSS mask), one-time code (autocomplete, "Verification code", a single-digit box, "OTP"), card (cc-number,
@@ -844,7 +846,7 @@ other events, the visibility helper only in tabs
   refused when something else covers the field ("covered", its own floating label allowed) or it or a parent is fully transparent,
   a link, button or button-role inside an editor no text field; locate scrolling only an element not wholly in view, and under
   pinch zoom saying the visual viewport and judging in view by the part that shows; a fill putting back the focus and selection
-  the user had (or letting go of the focus); the ping's `pendingUrl` and `status`; an IPv6 host matched with or without brackets. Its fake page matches selectors by tag and attribute, walks `closest`, searches descendants,
+  the user had (or letting go of the focus); the ping's `pendingUrl` and `status`; a button's form name in the outline; the user's-turn state only true or false, never the field's text, and the service worker keeping only those; an IPv6 host matched with or without brackets. Its fake page matches selectors by tag and attribute, walks `closest`, searches descendants,
   has label elements and a small `URL`)
 - `BrowserExtensionJavaScriptTests` (the extension's own JavaScript run in JavaScriptCore against a fake page by
   `ExtensionJavaScriptHarness`: `wrappedPageCode` runs page code with its inputs and returns its result as JSON, a page code error

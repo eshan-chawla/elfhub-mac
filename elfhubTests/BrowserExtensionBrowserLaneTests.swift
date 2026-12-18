@@ -130,6 +130,24 @@ struct BrowserExtensionBrowserLaneTests {
         #expect(channel.sentTypes == ["ping"])
     }
 
+    /// The user's turn at a secret field: never asked on a private website, and only true or false for the field.
+    @Test func theUsersTurnStateIsFlagsOnlyAndNeverAskedOnAPrivateWebsite() async throws {
+        let channel = readyChannel()
+        channel.answersByType["usersTurnState"] = .success([
+            "url": Self.pageAddress, "documentToken": "document-1", "fieldPresent": true, "hasValue": true, "hasFocus": false,
+        ])
+        let outline = try await Self.client(channel).numberedOutline(on: FakeBrowserLaneChannel.connectionIdentifier)
+        let state = try await Self.client(channel).usersTurnState(elementNumber: 2, in: outline)
+        #expect(state == BrowserLaneUsersTurnState(address: Self.pageAddress, documentToken: "document-1", fieldIsPresent: true,
+                                                   fieldHasValue: true, fieldHasFocus: false))
+        #expect(channel.sentTypes.last == "usersTurnState")
+        let requestCountBefore = channel.sentTypes.count
+        await #expect(throws: BrowserLaneError.privateWebsite) {
+            _ = try await Self.client(channel, privateHosts: ["shop.example.com"]).usersTurnState(elementNumber: 2, in: outline)
+        }
+        #expect(!channel.sentTypes.dropFirst(requestCountBefore).contains("usersTurnState"))
+    }
+
     @Test func anAnswerFromAPrivateWebsiteIsDropped() async {
         let channel = readyChannel()
         var payload = Self.outlinePayload

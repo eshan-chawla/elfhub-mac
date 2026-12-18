@@ -23,6 +23,9 @@ enum ScreenAgentPauseReason: Equatable {
     case outOfTime
     case modelFailed
     case waitingForTheMouse
+    /// A secret field was the user's turn (BrowserStepRules.usersTurnText)
+    /// and ten minutes passed without the page moving on.
+    case waitingForTheUsersTurn
 
     /// Told to the agent when it carries on: "you were paused because …".
     var explanation: String {
@@ -33,6 +36,7 @@ enum ScreenAgentPauseReason: Equatable {
         case .outOfTime: return "the request ran out of time"
         case .modelFailed: return "your model failed for a moment"
         case .waitingForTheMouse: return "the user was using the mouse"
+        case .waitingForTheUsersTurn: return "it was the user's turn to enter something secret, and they hadn't yet"
         }
     }
 }

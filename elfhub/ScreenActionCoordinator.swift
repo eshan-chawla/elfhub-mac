@@ -636,6 +636,10 @@ final class ScreenActionCoordinator: ObservableObject {
     /// The mouse card on screen, while a step waits for the user's mouse
     /// and keyboard (MouseHandOffCard.swift); nil otherwise.
     @Published private(set) var pendingMouseHandOff: PendingMouseHandOff?
+    /// A secret field waiting for the user (its card), and the turns whose
+    /// Continue was pressed.
+    @Published private(set) var pendingUsersTurn: PendingUsersTurn?
+    var continuedUsersTurnIdentifiers: Set<UUID> = []
     private var mouseHandOffContinuation: (handOffIdentifier: UUID, continuation: CheckedContinuation<MouseHandOffAnswer, Never>)?
     /// How the card's minute is waited (tests answer at once).
     var mouseHandOffWait: @MainActor (TimeInterval) async throws -> Void = { seconds in
@@ -2832,6 +2836,14 @@ extension ScreenActionCoordinator {
 
 /// The mouse card's question, while a step waits for the user's mouse and
 /// keyboard.
+/// A secret field is the user's turn (ComputerUseSession): its words for
+/// the card, which has a Continue button the run reads.
+struct PendingUsersTurn: Identifiable, Equatable {
+    let id: UUID
+    /// "Your turn: enter the password in shop.example — …", never a value.
+    let text: String
+}
+
 struct PendingMouseHandOff: Identifiable, Equatable {
     let id = UUID()
     /// The step that needs them ("click “Save”"), for the card.
@@ -2926,6 +2938,32 @@ extension ScreenActionCoordinator {
             try? await Task.sleep(nanoseconds: 50_000_000)
         }
         return NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier
+    }
+
+    /// The user's turn at a secret field: the card shows `text` with
+    /// Continue until the run ends the turn; the pill says it too.
+    func beginUsersTurn(text: String) -> UUID {
+        let turnIdentifier = UUID()
+        pendingUsersTurn = PendingUsersTurn(id: turnIdentifier, text: text)
+        emitCompanionEvent?(.actionsStarted(summary: text))
+        return turnIdentifier
+    }
+
+    /// The card's Continue: the waiting run picks up at its next look.
+    func continueUsersTurn() {
+        guard let pendingUsersTurn else { return }
+        continuedUsersTurnIdentifiers.insert(pendingUsersTurn.id)
+    }
+
+    func usersTurnWasContinued(_ turnIdentifier: UUID) -> Bool {
+        continuedUsersTurnIdentifiers.contains(turnIdentifier)
+    }
+
+    func endUsersTurn(_ turnIdentifier: UUID) {
+        continuedUsersTurnIdentifiers.remove(turnIdentifier)
+        if pendingUsersTurn?.id == turnIdentifier {
+            pendingUsersTurn = nil
+        }
     }
 
     /// The card's buttons.

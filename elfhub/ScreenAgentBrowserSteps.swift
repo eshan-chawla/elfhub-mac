@@ -137,6 +137,10 @@ protocol BrowserStepLane: AnyObject {
     func activeTabReading(of outline: BrowserLaneNumberedOutline) async throws -> BrowserLaneActiveTabReading
     /// Whether the user keeps this host private (Settings).
     func isPrivateWebsite(host: String?) -> Bool
+    /// While a secret field is the user's turn: the page's address and
+    /// document, and true or false for the field; throws
+    /// BrowserLaneError.privateWebsite for a private website.
+    func usersTurnState(elementNumber: Int, in outline: BrowserLaneNumberedOutline) async throws -> BrowserLaneUsersTurnState
     /// The outline's browser window's page web area (Accessibility), when
     /// that browser is in front.
     func pageWebArea(of outline: BrowserLaneNumberedOutline) async -> ExtensionPageWebArea?
@@ -292,6 +296,56 @@ nonisolated enum BrowserStepRules {
     }
 
     /// The user's step for a secret field: never typed instead.
+    // MARK: The user's turn at a secret field
+
+    /// How long the run waits for the user's turn before it pauses (kept
+    /// then like other paused work), and how often it looks.
+    static let usersTurnTimeoutSeconds: TimeInterval = 600
+    static let usersTurnCheckIntervalSeconds: TimeInterval = 0.5
+
+    /// What a secret field is, in the user's turn's words.
+    static func usersTurnKindWords(_ sensitiveField: BrowserLaneSensitiveField) -> String {
+        switch sensitiveField {
+        case .password: return "password"
+        case .oneTimeCode: return "one-time code"
+        case .card: return "card details"
+        case .identityNumber: return "identity number"
+        case .bankAccount: return "bank details"
+        }
+    }
+
+    /// The pill's and the chat's words: the kind and the site, never a value.
+    static func usersTurnText(kindWords: String, site: String) -> String {
+        "Your turn: enter the \(kindWords) in \(site) — I'll pick up when the page moves on"
+    }
+
+    /// Whether the page moved on since the user's turn began: another
+    /// address or document, the field gone, or the field filled and left
+    /// after the user was in it (a value there before they went in, or one
+    /// still being typed, isn't). Reads only flags, never the field's text.
+    static func usersTurnHasMovedOn(start: BrowserLaneUsersTurnState, now: BrowserLaneUsersTurnState, fieldWasFocusedDuringTheTurn: Bool) -> Bool {
+        if now.address != start.address || now.documentToken != start.documentToken { return true }
+        if start.fieldIsPresent && !now.fieldIsPresent { return true }
+        return fieldWasFocusedDuringTheTurn && now.fieldHasValue && !now.fieldHasFocus
+    }
+
+    /// Words said to the run that pick up the user's turn ("go on", "done").
+    /// A resume only: they never answer a card or allow anything.
+    static func saysToGoOn(_ words: String) -> Bool {
+        let normalizedWords = words.lowercased()
+            .replacingOccurrences(of: "’", with: "'")
+            .components(separatedBy: CharacterSet.letters.union(CharacterSet(charactersIn: "' ")).inverted).joined(separator: " ")
+            .split(separator: " ").joined(separator: " ")
+        let goOnPhrases = ["go on", "continue", "carry on", "keep going", "done", "i'm done", "im done", "i did it", "all done", "finished",
+                           "i entered it", "i've entered it", "it's in", "go ahead"]
+        let leadingFillers = ["ok ", "okay ", "alright ", "right ", "yes ", "yep ", "now "]
+        var remainingWords = normalizedWords
+        for leadingFiller in leadingFillers where remainingWords.hasPrefix(leadingFiller) {
+            remainingWords = String(remainingWords.dropFirst(leadingFiller.count))
+        }
+        return goOnPhrases.contains(remainingWords)
+    }
+
     static func sensitiveFieldUsersStepReason(_ sensitiveField: BrowserLaneSensitiveField) -> String {
         let article = sensitiveField == .identityNumber ? "an" : "a"
         return "that's \(article) \(sensitiveField.rawValue) field, so please fill it in yourself."
@@ -730,6 +784,10 @@ final class LiveBrowserStepLane: BrowserStepLane {
 
     func isPrivateWebsite(host: String?) -> Bool {
         PrivateWebsiteList.shared.isPrivate(host: host)
+    }
+
+    func usersTurnState(elementNumber: Int, in outline: BrowserLaneNumberedOutline) async throws -> BrowserLaneUsersTurnState {
+        try await client.usersTurnState(elementNumber: elementNumber, in: outline)
     }
 
     func pageWebArea(of outline: BrowserLaneNumberedOutline) async -> ExtensionPageWebArea? {
