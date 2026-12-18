@@ -1567,36 +1567,78 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         }
     }
 
-    /// The page's address after a browser step that went through: a
-    /// private website now is the user's step; another site stops the run
-    /// so the agent reports what happened. A tab that can't be read right
-    /// now is left to the next step's check.
+    /// The page after a browser step that went through, read until it
+    /// settles (BrowserStepRules.afterStepVerdict, up to 2 s): a private
+    /// website now is the user's step; another site, or a tab that never
+    /// settled, stops the run so the agent reports what happened.
+    /// `linkHostOnAnotherSite`: a clicked link's own host when it's another
+    /// site than the outline's; the result says where it goes and the run
+    /// stops after it, wherever the tab is.
     private func checkBrowserPageAfterStep(
         lane: BrowserStepLane,
         outline: BrowserLaneNumberedOutline,
+        linkHostOnAnotherSite: String? = nil,
         for toolCall: LanguageModelToolCall,
         round: inout RoundInProgress
     ) async {
         let resultIndex = round.results.count - 1
-        do {
-            let hostAfterStep = try await lane.activeTabHost(of: outline)
-            guard !BrowserLaneHosts.areTheSame(hostAfterStep, outline.pageHost) else { return }
-            latestBrowserOutline = nil
-            let reason = BrowserStepRules.movedToAnotherSiteReason(
-                host: AccessibilitySnapshotFormatter.cleanedScreenText(hostAfterStep, hidesPersonalNumbers: false)
-            )
-            round.ending = .summarize(reason: reason)
-            if resultIndex >= 0 {
-                round.results[resultIndex].text += "\n" + reason + " " + Self.runEndedInstruction
-            }
-        } catch BrowserLaneError.privateWebsite {
+        let afterStepVerdict = await settledBrowserPageAfterStep(lane: lane, outline: outline)
+        let stopReason: String
+        switch afterStepVerdict {
+        case .wentToPrivateWebsite:
             latestBrowserOutline = nil
             round.ending = .stopNow(spokenReason: BrowserStepRules.wentToPrivateWebsiteUsersStepReason)
             if resultIndex >= 0 {
                 round.results[resultIndex].text += "\n" + BrowserStepRules.wentToPrivateWebsiteUsersStepReason
             }
-        } catch {
             return
+        case let .movedToAnotherSite(host):
+            stopReason = BrowserStepRules.movedToAnotherSiteReason(host: AccessibilitySnapshotFormatter.cleanedScreenText(host, hidesPersonalNumbers: false))
+        case .checkAgain:
+            stopReason = BrowserStepRules.unsettledAfterStepReason
+        case .samePage:
+            guard let linkHostOnAnotherSite else { return }
+            stopReason = BrowserStepRules.opensAnotherSiteReason(host: AccessibilitySnapshotFormatter.cleanedScreenText(linkHostOnAnotherSite, hidesPersonalNumbers: false))
+        }
+        latestBrowserOutline = nil
+        round.ending = .summarize(reason: stopReason)
+        if resultIndex >= 0 {
+            if let linkHostOnAnotherSite, !stopReason.hasPrefix("this opens") {
+                round.results[resultIndex].text += "\nthis opens " + AccessibilitySnapshotFormatter.cleanedScreenText(linkHostOnAnotherSite, hidesPersonalNumbers: false) + "."
+            }
+            round.results[resultIndex].text += "\n" + stopReason + " " + Self.runEndedInstruction
+        }
+    }
+
+    /// Reads the tab after a step until a verdict (`afterStepVerdict`) or
+    /// 2 s by the screen's clock; still unknown then is `.checkAgain`.
+    private func settledBrowserPageAfterStep(lane: BrowserStepLane, outline: BrowserLaneNumberedOutline) async -> BrowserStepRules.AfterStepVerdict {
+        let checkEndsAt = screen.now.addingTimeInterval(BrowserStepRules.afterStepCheckSeconds)
+        var previousReading: BrowserLaneActiveTabReading?
+        while true {
+            let reading: BrowserLaneActiveTabReading?
+            do {
+                reading = try await lane.activeTabReading(of: outline)
+            } catch BrowserLaneError.privateWebsite {
+                return .wentToPrivateWebsite
+            } catch {
+                // Not readable now (the window lost focus, no answer): read again.
+                reading = nil
+            }
+            let verdict = BrowserStepRules.afterStepVerdict(
+                reading: reading,
+                previousReading: previousReading,
+                outlineHost: outline.pageHost,
+                isPrivateHost: { host in lane.isPrivateWebsite(host: host) }
+            )
+            if verdict != .checkAgain { return verdict }
+            previousReading = reading
+            guard !Task.isCancelled, screen.now < checkEndsAt else { return .checkAgain }
+            do {
+                try await screen.wait(seconds: BrowserStepRules.afterStepCheckIntervalSeconds)
+            } catch {
+                return .checkAgain
+            }
         }
     }
 
@@ -1690,6 +1732,19 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             handBrowserStepToUser(reason: BrowserStepRules.sensitiveFieldUsersStepReason(sensitiveField), actionKind: actionKind, recordLine: recordLine,
                                   traceKind: .click, element: element, outline: outline, for: toolCall, round: &round)
             return
+        }
+        // A link's own address: a private website is the user's step before
+        // anything scrolls; another site may be clicked, then the run stops.
+        var linkHostOnAnotherSite: String?
+        if let linkHost = BrowserStepRules.linkHost(of: element) {
+            if lane.isPrivateWebsite(host: linkHost) {
+                handBrowserStepToUser(reason: BrowserStepRules.linkToPrivateWebsiteUsersStepReason, actionKind: actionKind, recordLine: recordLine,
+                                      traceKind: .click, element: element, outline: outline, for: toolCall, round: &round)
+                return
+            }
+            if !BrowserLaneHosts.areTheSame(linkHost, outline.pageHost) {
+                linkHostOnAnotherSite = linkHost
+            }
         }
         // Asleep or locked: nothing scrolls and nothing is captured.
         if let screenUnavailability = screen.currentScreenUnavailability() {
@@ -1788,7 +1843,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             traceCaptureSeconds: &traceCaptureSecondsInThisCall
         )
         if outcome == .performed {
-            await checkBrowserPageAfterStep(lane: lane, outline: outline, for: toolCall, round: &round)
+            await checkBrowserPageAfterStep(lane: lane, outline: outline, linkHostOnAnotherSite: linkHostOnAnotherSite, for: toolCall, round: &round)
         }
     }
 

@@ -28,6 +28,9 @@ final class FakeBrowserStepLane: BrowserStepLane {
     var fillResultToReturn: Result<BrowserLaneFillResult, Error>
     /// The active tab's host at each check, in order; the last one stays.
     var activeTabHostsToReturn: [Result<String, Error>]
+    /// The active tab after a step, at each reading, in order; the last one stays.
+    var activeTabReadingsToReturn: [Result<BrowserLaneActiveTabReading, Error>]
+    var privateHosts: Set<String> = []
     var webAreaToReturn: ExtensionPageWebArea?
     var hitElementsToReturn: [AccessibilityElementFacts]
     var browserBundleIdentifierToReturn: String? = ScreenAgentBrowserStepTests.chrome
@@ -37,6 +40,7 @@ final class FakeBrowserStepLane: BrowserStepLane {
     private(set) var filledTexts: [(elementNumber: Int, text: String)] = []
     private(set) var hitTestPoints: [CGPoint] = []
     private(set) var activeTabHostCheckCount = 0
+    private(set) var activeTabReadingCount = 0
 
     init(
         outline: BrowserLaneNumberedOutline,
@@ -49,6 +53,7 @@ final class FakeBrowserStepLane: BrowserStepLane {
         self.fillResultToReturn = .success(BrowserLaneFillResult(elementNumber: 2, role: "textbox", name: "Email", fieldHoldsTheText: true,
                                                                  pageAddress: "https://shop.example/checkout"))
         self.activeTabHostsToReturn = [.success(outline.pageHost)]
+        self.activeTabReadingsToReturn = [.success(Self.reading(outline.pageAddress))]
         self.webAreaToReturn = webArea
         self.hitElementsToReturn = hitElements
     }
@@ -74,6 +79,20 @@ final class FakeBrowserStepLane: BrowserStepLane {
         let hostIndex = min(activeTabHostCheckCount, activeTabHostsToReturn.count - 1)
         activeTabHostCheckCount += 1
         return try activeTabHostsToReturn[hostIndex].get()
+    }
+
+    func activeTabReading(of outline: BrowserLaneNumberedOutline) async throws -> BrowserLaneActiveTabReading {
+        let readingIndex = min(activeTabReadingCount, activeTabReadingsToReturn.count - 1)
+        activeTabReadingCount += 1
+        return try activeTabReadingsToReturn[readingIndex].get()
+    }
+
+    func isPrivateWebsite(host: String?) -> Bool {
+        host.map { privateHosts.contains($0) } ?? false
+    }
+
+    static func reading(_ address: String, pending pendingAddress: String = "", status loadingStatus: String = "complete") -> BrowserLaneActiveTabReading {
+        BrowserLaneActiveTabReading(address: address, pendingAddress: pendingAddress, loadingStatus: loadingStatus)
     }
 
     func pageWebArea(of outline: BrowserLaneNumberedOutline) async -> ExtensionPageWebArea? { webAreaToReturn }
@@ -113,7 +132,8 @@ struct ScreenAgentBrowserStepTests {
         fieldType: String? = nil,
         sensitiveField: BrowserLaneSensitiveField? = nil,
         isFillable: Bool = false,
-        frameOrigin: String? = nil
+        frameOrigin: String? = nil,
+        linkAddress: String? = nil
     ) -> BrowserLaneNumberedElement {
         var element = BrowserLaneNumberedElement(
             number: number,
@@ -121,7 +141,7 @@ struct ScreenAgentBrowserStepTests {
             name: name,
             tagName: tagName,
             fieldType: fieldType,
-            linkAddress: nil,
+            linkAddress: linkAddress,
             sensitiveField: sensitiveField,
             isFillable: isFillable,
             isChecked: nil,
@@ -132,7 +152,7 @@ struct ScreenAgentBrowserStepTests {
         return element
     }
 
-    static func outline(host: String = shopHost) -> BrowserLaneNumberedOutline {
+    static func outline(host: String = shopHost, placeOrderLinkAddress: String? = nil) -> BrowserLaneNumberedOutline {
         BrowserLaneNumberedOutline(
             connectionIdentifier: UUID(),
             pageHost: host,
@@ -140,7 +160,7 @@ struct ScreenAgentBrowserStepTests {
             pageTitle: "Checkout",
             headings: ["Your order"],
             elements: [
-                element(number: 1, role: "button", name: "Place order", tagName: "button"),
+                element(number: 1, role: "button", name: "Place order", tagName: "button", linkAddress: placeOrderLinkAddress),
                 element(number: 2, role: "textbox", name: "Email", tagName: "input", fieldType: "email", isFillable: true),
                 element(number: 3, role: "textbox", name: "Password", tagName: "input", fieldType: "password", sensitiveField: .password, isFillable: true),
                 element(number: 4, role: "textbox", name: "Card number", tagName: "input", sensitiveField: .card, isFillable: true),
@@ -328,8 +348,9 @@ struct ScreenAgentBrowserStepTests {
             #expect(label == "Place order")
         }
         #expect(session.stepsTaken == 1)
-        // The address was checked before and after.
-        #expect(lane.activeTabHostCheckCount == 2)
+        // The address was checked before, and after until two readings agreed.
+        #expect(lane.activeTabHostCheckCount == 1)
+        #expect(lane.activeTabReadingCount == 2)
     }
 
     @Test func aClickWhoseHitTestLandsOutsideThePageIsRefused() async {
@@ -722,10 +743,125 @@ struct ScreenAgentBrowserStepTests {
         let screen = FakeComputerUseScreen()
         let lane = Self.makeLane()
         let session = await sessionThatReadTheOutline(screen: screen, lane: lane)
-        lane.activeTabHostsToReturn = [.success(Self.shopHost), .failure(BrowserLaneError.privateWebsite)]
+        lane.activeTabReadingsToReturn = [.failure(BrowserLaneError.privateWebsite)]
         let stepResult = await session.runStep([clickCall()])
         #expect(screen.performedActions.count == 1)
         #expect(stepResult.ending == .stopNow(spokenReason: BrowserStepRules.wentToPrivateWebsiteUsersStepReason))
+    }
+
+    /// The race: right after the click the tab still shows the old page
+    /// (the navigation hasn't started); the next reading has the new site
+    /// pending. The check reads until two readings agree, so it sees it.
+    @Test func aNavigationThatStartsJustAfterTheClickIsStillCaught() async {
+        let screen = FakeComputerUseScreen()
+        let lane = Self.makeLane()
+        let session = await sessionThatReadTheOutline(screen: screen, lane: lane)
+        lane.activeTabReadingsToReturn = [
+            .success(FakeBrowserStepLane.reading("https://shop.example/checkout")),
+            .success(FakeBrowserStepLane.reading("https://shop.example/checkout", pending: "https://pay.elsewhere.example/session", status: "loading")),
+        ]
+        let stepResult = await session.runStep([clickCall()])
+        #expect(screen.performedActions.count == 1)
+        #expect(stepResult.ending == .summarize(reason: BrowserStepRules.movedToAnotherSiteReason(host: "pay.elsewhere.example")))
+        #expect(results(stepResult).first?.resultText.contains(ComputerUseSession.runEndedInstruction) == true)
+        #expect(session.latestBrowserOutline == nil)
+    }
+
+    /// A blank tab (a new tab the click opened, still empty) is read again,
+    /// never taken as "nothing changed"; a private website it then loads is
+    /// the user's step.
+    @Test func aBlankTabAfterTheClickIsReadAgainUntilItShowsWhereItGoes() async {
+        let screen = FakeComputerUseScreen()
+        let lane = Self.makeLane()
+        lane.privateHosts = ["bank.example"]
+        let session = await sessionThatReadTheOutline(screen: screen, lane: lane)
+        lane.activeTabReadingsToReturn = [
+            .success(FakeBrowserStepLane.reading("", status: "loading")),
+            .success(FakeBrowserStepLane.reading("about:blank", status: "loading")),
+            .success(FakeBrowserStepLane.reading("about:blank", pending: "https://bank.example/login", status: "loading")),
+        ]
+        let stepResult = await session.runStep([clickCall()])
+        #expect(stepResult.ending == .stopNow(spokenReason: BrowserStepRules.wentToPrivateWebsiteUsersStepReason))
+        #expect(lane.activeTabReadingCount == 3)
+    }
+
+    /// A tab that never settles within 2 s (or can't be read) stops the run:
+    /// where the step led can't be told.
+    @Test func aTabThatNeverSettlesStopsTheRun() async {
+        let screen = FakeComputerUseScreen()
+        let lane = Self.makeLane()
+        let session = await sessionThatReadTheOutline(screen: screen, lane: lane)
+        lane.activeTabReadingsToReturn = [.success(FakeBrowserStepLane.reading("about:blank", status: "loading"))]
+        let stepResult = await session.runStep([clickCall()])
+        #expect(stepResult.ending == .summarize(reason: BrowserStepRules.unsettledAfterStepReason))
+        #expect(screen.waitedSeconds.reduce(0, +) >= BrowserStepRules.afterStepCheckSeconds - 0.001)
+        #expect(screen.waitedSeconds.reduce(0, +) <= BrowserStepRules.afterStepCheckSeconds + BrowserStepRules.afterStepCheckIntervalSeconds)
+
+        let unreadableLane = Self.makeLane()
+        let unreadableSession = await sessionThatReadTheOutline(screen: FakeComputerUseScreen(), lane: unreadableLane)
+        unreadableLane.activeTabReadingsToReturn = [.failure(BrowserLaneError.browserWindowNotInFront)]
+        let unreadableResult = await unreadableSession.runStep([clickCall()])
+        #expect(unreadableResult.ending == .summarize(reason: BrowserStepRules.unsettledAfterStepReason))
+    }
+
+    /// A link's own address is checked before the click: a private website
+    /// is the user's step and nothing is clicked (nor scrolled).
+    @Test func aLinkToAPrivateWebsiteIsTheUsersStepBeforeAnythingHappens() async {
+        let screen = FakeComputerUseScreen()
+        let lane = FakeBrowserStepLane(
+            outline: Self.outline(placeOrderLinkAddress: "https://bank.example/pay"),
+            location: Self.buttonLocation(),
+            webArea: ExtensionPageWebArea(pageAddress: "https://shop.example/checkout", frameInCoreGraphicsGlobalCoordinates: Self.webAreaFrame),
+            hitElements: [Self.hitFacts()]
+        )
+        lane.privateHosts = ["bank.example"]
+        let session = await sessionThatReadTheOutline(screen: screen, lane: lane)
+        let stepResult = await session.runStep([clickCall()])
+        #expect(stepResult.ending == .stopNow(spokenReason: BrowserStepRules.linkToPrivateWebsiteUsersStepReason))
+        #expect(screen.performedActions.isEmpty)
+        #expect(lane.locatedElementNumbers.isEmpty)
+        #expect(screen.browserStepActionLogEntries.last?.outcome == .handedToUser)
+    }
+
+    /// A link to another site may be clicked, but the result says where it
+    /// goes and the run stops after it, even when the tab stays put.
+    @Test func aLinkToAnotherSiteIsClickedThenTheRunStops() async {
+        let screen = FakeComputerUseScreen()
+        let lane = FakeBrowserStepLane(
+            outline: Self.outline(placeOrderLinkAddress: "https://partner.example/offer"),
+            location: Self.buttonLocation(),
+            webArea: ExtensionPageWebArea(pageAddress: "https://shop.example/checkout", frameInCoreGraphicsGlobalCoordinates: Self.webAreaFrame),
+            hitElements: [Self.hitFacts()]
+        )
+        let session = await sessionThatReadTheOutline(screen: screen, lane: lane)
+        let stepResult = await session.runStep([clickCall()])
+        #expect(screen.performedActions.count == 1)
+        #expect(results(stepResult).first?.resultText.contains("this opens partner.example") == true)
+        #expect(stepResult.ending == .summarize(reason: BrowserStepRules.opensAnotherSiteReason(host: "partner.example")))
+    }
+
+    @Test func theCheckAfterAStepReadsTheTabUntilTwoReadingsAgree() {
+        typealias Reading = BrowserLaneActiveTabReading
+        let isPrivate: (String?) -> Bool = { $0 == "bank.example" }
+        func verdict(_ reading: Reading?, after previousReading: Reading? = nil) -> BrowserStepRules.AfterStepVerdict {
+            BrowserStepRules.afterStepVerdict(reading: reading, previousReading: previousReading, outlineHost: "shop.example", isPrivateHost: isPrivate)
+        }
+        let checkout = FakeBrowserStepLane.reading("https://shop.example/checkout")
+        #expect(verdict(checkout) == .checkAgain)
+        #expect(verdict(checkout, after: checkout) == .samePage)
+        #expect(verdict(nil, after: checkout) == .checkAgain)
+        #expect(verdict(FakeBrowserStepLane.reading("")) == .checkAgain)
+        #expect(verdict(FakeBrowserStepLane.reading("about:blank"), after: FakeBrowserStepLane.reading("about:blank")) == .checkAgain)
+        #expect(verdict(FakeBrowserStepLane.reading("chrome://newtab/"), after: FakeBrowserStepLane.reading("chrome://newtab/")) == .checkAgain)
+        #expect(verdict(FakeBrowserStepLane.reading("https://elsewhere.example/")) == .movedToAnotherSite(host: "elsewhere.example"))
+        #expect(verdict(FakeBrowserStepLane.reading("https://bank.example/")) == .wentToPrivateWebsite)
+        #expect(verdict(FakeBrowserStepLane.reading("https://shop.example/checkout", pending: "https://bank.example/", status: "loading")) == .wentToPrivateWebsite)
+        #expect(verdict(FakeBrowserStepLane.reading("https://shop.example/checkout", pending: "https://elsewhere.example/", status: "loading"))
+            == .movedToAnotherSite(host: "elsewhere.example"))
+        // Loading on the same site, settled at the same address.
+        let loading = FakeBrowserStepLane.reading("https://shop.example/thanks", status: "loading")
+        #expect(verdict(loading, after: checkout) == .checkAgain)
+        #expect(verdict(loading, after: loading) == .samePage)
     }
 
     @Test func anotherSiteBeforeTheStepStopsAndReports() async {
@@ -742,7 +878,7 @@ struct ScreenAgentBrowserStepTests {
         let screen = FakeComputerUseScreen()
         let lane = Self.makeLane()
         let session = await sessionThatReadTheOutline(screen: screen, lane: lane)
-        lane.activeTabHostsToReturn = [.success(Self.shopHost), .success("elsewhere.example")]
+        lane.activeTabReadingsToReturn = [.success(FakeBrowserStepLane.reading("https://elsewhere.example/"))]
         let stepResult = await session.runStep([fillCall(text: "sam@example.com"), scrollToCall()])
         #expect(lane.filledTexts.count == 1)
         #expect(stepResult.ending == .summarize(reason: BrowserStepRules.movedToAnotherSiteReason(host: "elsewhere.example")))

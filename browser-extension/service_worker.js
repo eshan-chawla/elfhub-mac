@@ -1125,14 +1125,22 @@ async function runPageCode(request, requestExpiry) {
   return answer;
 }
 
+// The ping's answer: the active tab's address, the address it is loading (pendingUrl, set until the navigation commits)
+// and whether it finished loading, so elfhub can tell where a step led once the tab settles.
+function pingAnswer(activeTab, browserWindowFocused, userScriptsAllowed) {
+  return {
+    browserWindowFocused,
+    url: activeTab && activeTab.url ? activeTab.url : "",
+    pendingUrl: activeTab && activeTab.pendingUrl ? activeTab.pendingUrl : "",
+    status: activeTab && activeTab.status ? activeTab.status : "",
+    userScriptsAllowed,
+  };
+}
+
 async function answerRequest(request, requestExpiry) {
   if (request.type === "ping") {
     const activeTab = await activeTabOfLastFocusedWindow();
-    return {
-      browserWindowFocused: await isBrowserWindowFocused(),
-      url: activeTab && activeTab.url ? activeTab.url : "",
-      userScriptsAllowed: areUserScriptsAllowed(),
-    };
+    return pingAnswer(activeTab, await isBrowserWindowFocused(), areUserScriptsAllowed());
   }
   // The user's Reload button in elfhub: the extension reloads itself (its new files take effect) and reconnects.
   if (request.type === "reload") {

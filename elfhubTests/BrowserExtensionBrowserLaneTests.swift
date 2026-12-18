@@ -158,6 +158,35 @@ struct BrowserExtensionBrowserLaneTests {
         #expect(outlineRequest.fields["expectedHost"] as? String == "shop.example.com")
     }
 
+    /// The check after a step reads the tab's address, the address it's
+    /// loading and whether it finished; a private one, loaded or pending,
+    /// is refused without handing its address on.
+    @Test func theActiveTabReadingCarriesThePendingAddressAndTheLoadingStatus() async throws {
+        let channel = readyChannel()
+        channel.answersByType["ping"] = .success([
+            "browserWindowFocused": true, "url": Self.pageAddress, "pendingUrl": "https://pay.example.net/session", "status": "loading",
+            "userScriptsAllowed": true,
+        ])
+        let reading = try await Self.client(channel).activeTabReading(on: FakeBrowserLaneChannel.connectionIdentifier)
+        #expect(reading == BrowserLaneActiveTabReading(address: Self.pageAddress, pendingAddress: "https://pay.example.net/session", loadingStatus: "loading"))
+
+        // An extension that sends neither: empty, never taken as settled.
+        channel.answersByType["ping"] = Self.ping(url: "")
+        let blankReading = try await Self.client(channel).activeTabReading(on: FakeBrowserLaneChannel.connectionIdentifier)
+        #expect(blankReading == BrowserLaneActiveTabReading(address: "", pendingAddress: "", loadingStatus: ""))
+
+        channel.answersByType["ping"] = .success([
+            "browserWindowFocused": true, "url": Self.pageAddress, "pendingUrl": "https://bank.example.org/login", "status": "loading",
+        ])
+        await #expect(throws: BrowserLaneError.privateWebsite) {
+            _ = try await Self.client(channel, privateHosts: ["bank.example.org"]).activeTabReading(on: FakeBrowserLaneChannel.connectionIdentifier)
+        }
+        channel.answersByType["ping"] = Self.ping(focused: false)
+        await #expect(throws: BrowserLaneError.browserWindowNotInFront) {
+            _ = try await Self.client(channel).activeTabReading(on: FakeBrowserLaneChannel.connectionIdentifier)
+        }
+    }
+
     @Test func aWindowNotInFrontIsRefusedBeforeAsking() async {
         let channel = readyChannel()
         channel.answersByType["ping"] = Self.ping(focused: false)

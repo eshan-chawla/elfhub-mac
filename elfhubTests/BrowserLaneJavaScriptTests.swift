@@ -583,6 +583,26 @@ struct BrowserLaneJavaScriptTests {
         #expect(afterSecondFill["blurCalls"] as? [String] == ["Name"])
     }
 
+    /// The ping tells elfhub the address the tab is loading and whether it
+    /// finished, so the check after a step can wait for a navigation.
+    @Test func thePingCarriesThePendingAddressAndTheLoadingStatus() throws {
+        let harness = try ExtensionJavaScriptHarness()
+        let loading = try harness.callServiceWorkerFunction(
+            "pingAnswer",
+            argumentsJSON: #"[{ "url": "https://shop.example.com/", "pendingUrl": "https://pay.example.net/", "status": "loading", "title": "Shop" }, true, false]"#
+        ).get() as? [String: Any]
+        #expect(loading?["url"] as? String == "https://shop.example.com/")
+        #expect(loading?["pendingUrl"] as? String == "https://pay.example.net/")
+        #expect(loading?["status"] as? String == "loading")
+        #expect(loading?["browserWindowFocused"] as? Bool == true)
+        #expect(loading?["userScriptsAllowed"] as? Bool == false)
+        #expect(loading?["title"] == nil)
+        let noTab = try harness.callServiceWorkerFunction("pingAnswer", argumentsJSON: "[null, false, true]").get() as? [String: Any]
+        #expect(noTab?["url"] as? String == "")
+        #expect(noTab?["pendingUrl"] as? String == "")
+        #expect(noTab?["status"] as? String == "")
+    }
+
     @Test func theServiceWorkerTurnsThePagesAnswersIntoItsErrorsAndKeepsOnlyAFillsOwnFields() throws {
         let harness = try ExtensionJavaScriptHarness()
         let gone = try harness.callServiceWorkerFunction("browserLaneAnswer", argumentsJSON: #"["locate", { "gone": true }]"#)

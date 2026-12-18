@@ -345,6 +345,16 @@ nonisolated enum BrowserLaneRules {
 /// Hosts as the lane compares them: lowercased, an IPv6 address without its
 /// brackets (a page's location.hostname keeps them; URL's host may not), the
 /// same as page_map.js's comparableHost.
+/// The active tab as one ping saw it, for the check after a browser step:
+/// its address, the address it is loading (empty when none) and Chrome's
+/// loading status ("loading", "complete", or empty when not sent). Used for
+/// that check only, never kept or logged.
+nonisolated struct BrowserLaneActiveTabReading: Equatable, Sendable {
+    var address: String
+    var pendingAddress: String
+    var loadingStatus: String
+}
+
 nonisolated enum BrowserLaneHosts {
     static func comparableHost(_ host: String) -> String {
         let lowercasedHost = host.lowercased()
@@ -558,6 +568,26 @@ final class BrowserLaneClient {
     func activeTabHost(on connectionIdentifier: UUID) async throws -> String {
         let connection = try connectionReadyForTheLane(connectionIdentifier)
         return try await checkedActiveTabHost(of: connection)
+    }
+
+    /// The active tab after a browser step: its address, the address it is
+    /// loading and whether it finished, in the focused window. Throws
+    /// BrowserLaneError.privateWebsite when either address is on a private
+    /// website (neither is handed on then).
+    func activeTabReading(on connectionIdentifier: UUID) async throws -> BrowserLaneActiveTabReading {
+        let connection = try connectionReadyForTheLane(connectionIdentifier)
+        let pingAnswer = try await send("ping", fields: [:], to: connection, timeoutSeconds: BrowserLaneRules.pingTimeoutSeconds)
+        guard pingAnswer["browserWindowFocused"] as? Bool == true else { throw BrowserLaneError.browserWindowNotInFront }
+        let reading = BrowserLaneActiveTabReading(
+            address: pingAnswer["url"] as? String ?? "",
+            pendingAddress: pingAnswer["pendingUrl"] as? String ?? "",
+            loadingStatus: pingAnswer["status"] as? String ?? ""
+        )
+        if isPrivateHost(BrowserPageMapBuilder.pageHost(fromWebAreaAddress: reading.address))
+            || isPrivateHost(BrowserPageMapBuilder.pageHost(fromWebAreaAddress: reading.pendingAddress)) {
+            throw BrowserLaneError.privateWebsite
+        }
+        return reading
     }
 
     /// The role and name the outline gave element N, so the page refuses an element it reused for something else

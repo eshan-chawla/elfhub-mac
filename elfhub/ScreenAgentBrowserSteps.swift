@@ -131,6 +131,12 @@ protocol BrowserStepLane: AnyObject {
     /// The active tab's host now, in the outline's browser; throws
     /// BrowserLaneError.privateWebsite for a private website.
     func activeTabHost(of outline: BrowserLaneNumberedOutline) async throws -> String
+    /// The active tab after a step (its address, the one it's loading,
+    /// whether it finished), in the outline's browser; throws
+    /// BrowserLaneError.privateWebsite for a private website.
+    func activeTabReading(of outline: BrowserLaneNumberedOutline) async throws -> BrowserLaneActiveTabReading
+    /// Whether the user keeps this host private (Settings).
+    func isPrivateWebsite(host: String?) -> Bool
     /// The outline's browser window's page web area (Accessibility), when
     /// that browser is in front.
     func pageWebArea(of outline: BrowserLaneNumberedOutline) async -> ExtensionPageWebArea?
@@ -204,6 +210,60 @@ nonisolated enum BrowserStepRules {
     }
 
     static let tabChangedBeforeTheStepReason = "the tab in front is on another site than the outline's now, so the run stopped there. report what you did and that the page changed."
+
+    static let linkToPrivateWebsiteUsersStepReason = "that link goes to a website i keep private, like a bank or a patient portal, so you'll need to do that part yourself."
+
+    /// A link to another site: clicked, then the run stops.
+    static func opensAnotherSiteReason(host: String) -> String {
+        "this opens \(host), another site than the outline's, so the run stopped after the click. report what you did and that the page changed."
+    }
+
+    static let unsettledAfterStepReason = "the tab was still changing after the step, so elfhub couldn't tell which page it led to and the run stopped there. report what you did and that the page may have changed."
+
+    // MARK: Where a step led
+
+    /// How long the check after a step reads the tab, and how often.
+    static let afterStepCheckSeconds = 2.0
+    static let afterStepCheckIntervalSeconds = 0.2
+
+    enum AfterStepVerdict: Equatable {
+        /// Still the outline's site, and two readings in a row agree.
+        case samePage
+        case movedToAnotherSite(host: String)
+        case wentToPrivateWebsite
+        /// Not known yet (blank, unreadable, or still changing): read again.
+        case checkAgain
+    }
+
+    /// What one reading of the tab after a step says. The address the tab
+    /// is loading counts first (a navigation that hasn't committed); an
+    /// empty, about:blank or other non-web address is read again, never
+    /// taken as "nothing changed"; the outline's own site counts as settled
+    /// only once two readings in a row agree, so a navigation that starts
+    /// a moment after the click is still seen.
+    static func afterStepVerdict(
+        reading: BrowserLaneActiveTabReading?,
+        previousReading: BrowserLaneActiveTabReading?,
+        outlineHost: String,
+        isPrivateHost: (String?) -> Bool
+    ) -> AfterStepVerdict {
+        guard let reading else { return .checkAgain }
+        if !reading.pendingAddress.isEmpty {
+            guard let pendingHost = BrowserPageMapBuilder.pageHost(fromWebAreaAddress: reading.pendingAddress) else { return .checkAgain }
+            if isPrivateHost(pendingHost) { return .wentToPrivateWebsite }
+            if !BrowserLaneHosts.areTheSame(pendingHost, outlineHost) { return .movedToAnotherSite(host: pendingHost) }
+        }
+        guard let addressHost = BrowserPageMapBuilder.pageHost(fromWebAreaAddress: reading.address) else { return .checkAgain }
+        if isPrivateHost(addressHost) { return .wentToPrivateWebsite }
+        if !BrowserLaneHosts.areTheSame(addressHost, outlineHost) { return .movedToAnotherSite(host: addressHost) }
+        guard let previousReading, previousReading == reading else { return .checkAgain }
+        return .samePage
+    }
+
+    /// A link's own host, when it's a web address.
+    static func linkHost(of element: BrowserLaneNumberedElement) -> String? {
+        BrowserPageMapBuilder.pageHost(fromWebAreaAddress: element.linkAddress)
+    }
 
     /// The user's step for a secret field: never typed instead.
     static func sensitiveFieldUsersStepReason(_ sensitiveField: BrowserLaneSensitiveField) -> String {
@@ -601,6 +661,14 @@ final class LiveBrowserStepLane: BrowserStepLane {
 
     func activeTabHost(of outline: BrowserLaneNumberedOutline) async throws -> String {
         try await client.activeTabHost(on: outline.connectionIdentifier)
+    }
+
+    func activeTabReading(of outline: BrowserLaneNumberedOutline) async throws -> BrowserLaneActiveTabReading {
+        try await client.activeTabReading(on: outline.connectionIdentifier)
+    }
+
+    func isPrivateWebsite(host: String?) -> Bool {
+        PrivateWebsiteList.shared.isPrivate(host: host)
     }
 
     func pageWebArea(of outline: BrowserLaneNumberedOutline) async -> ExtensionPageWebArea? {
