@@ -165,8 +165,23 @@ nonisolated struct PendingChatAttachment: Identifiable, Equatable, Sendable {
     /// The file it came from (dropped or picked), for a preview while the
     /// chat isn't saved. Kept in memory only, never in a chat's JSON.
     let originalFileURL: URL?
+    /// An image's chip picture, made once at intake (off the main thread),
+    /// so the composer never decodes an image while the user types.
+    let thumbnail: CGImage?
+
+    init(attachment: ChatAttachment, data: Data, originalFileURL: URL?, thumbnail: CGImage? = nil) {
+        self.attachment = attachment
+        self.data = data
+        self.originalFileURL = originalFileURL
+        self.thumbnail = thumbnail
+    }
 
     var id: UUID { attachment.id }
+
+    /// The same file: the thumbnail is made from the data, so it isn't compared.
+    static func == (lhs: PendingChatAttachment, rhs: PendingChatAttachment) -> Bool {
+        lhs.attachment == rhs.attachment && lhs.data == rhs.data && lhs.originalFileURL == rhs.originalFileURL
+    }
 }
 
 /// An attachment and its bytes, as a turn gets them.
@@ -305,7 +320,12 @@ nonisolated enum ChatAttachmentIntake {
             byteCount: fileData.count,
             fileExtension: (fileName as NSString).pathExtension
         )
-        return .success(PendingChatAttachment(attachment: attachment, data: fileData, originalFileURL: originalFileURL))
+        return .success(PendingChatAttachment(
+            attachment: attachment,
+            data: fileData,
+            originalFileURL: originalFileURL,
+            thumbnail: kind.isImage ? ChatAttachmentImageSafety.thumbnail(fromImageData: fileData) : nil
+        ))
     }
 
     /// Adds what fits to the composer's files, in order; the rest is rejected.

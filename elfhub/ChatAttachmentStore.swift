@@ -39,12 +39,24 @@ final class ChatAttachmentStore {
     }
 
     private var attachmentsKeptInMemoryByConversation: [UUID: [UUID: AttachmentKeptInMemory]] = [:]
-    /// Chips redraw with every streamed word; a thumbnail is made once.
-    private var thumbnailCache: [UUID: NSImage] = [:]
+    /// Chips redraw with every streamed word: a thumbnail is made once (at
+    /// intake, or off the main thread for a kept file), by chat, so deleting
+    /// a chat forgets its thumbnails too.
+    private var thumbnailCacheByConversation: [UUID: [UUID: CGImage]] = [:]
+    /// Whether a file is there, by path, asked of the disk once: chips redraw
+    /// with every streamed word. Kept current by the store's own writes and
+    /// deletes.
+    private var fileExistsByPath: [String: Bool] = [:]
+    private let fileExists: (String) -> Bool
 
-    init(rootDirectoryURL: URL, isSavingToDisk: Bool) {
+    init(
+        rootDirectoryURL: URL,
+        isSavingToDisk: Bool,
+        fileExists: @escaping (String) -> Bool = { filePath in FileManager.default.fileExists(atPath: filePath) }
+    ) {
         self.rootDirectoryURL = rootDirectoryURL
         self.isSavingToDisk = isSavingToDisk
+        self.fileExists = fileExists
     }
 
     // MARK: Keeping
@@ -53,6 +65,9 @@ final class ChatAttachmentStore {
     /// in memory. A write that fails keeps it in memory, so the turn still
     /// has it.
     func keep(_ pendingAttachment: PendingChatAttachment, inConversationWithIdentifier conversationIdentifier: UUID) {
+        if let thumbnail = pendingAttachment.thumbnail {
+            thumbnailCacheByConversation[conversationIdentifier, default: [:]][pendingAttachment.id] = thumbnail
+        }
         if isSavingToDisk, write(pendingAttachment.data, of: pendingAttachment.attachment, inConversationWithIdentifier: conversationIdentifier) {
             return
         }
@@ -78,7 +93,9 @@ final class ChatAttachmentStore {
         let conversationDirectoryURL = directoryURL(forConversationIdentifier: conversationIdentifier)
         do {
             try FileManager.default.createDirectory(at: conversationDirectoryURL, withIntermediateDirectories: true)
-            try fileData.write(to: conversationDirectoryURL.appendingPathComponent(attachment.storedFileName), options: .atomic)
+            let savedFileURL = conversationDirectoryURL.appendingPathComponent(attachment.storedFileName)
+            try fileData.write(to: savedFileURL, options: .atomic)
+            fileExistsByPath[savedFileURL.path] = true
             return true
         } catch {
             print("⚠️ Chat attachments: couldn't save a file: \(error.localizedDescription)")
@@ -103,7 +120,14 @@ final class ChatAttachmentStore {
         // Only ever a plain name inside the chat's folder, even from a chat file edited by hand.
         guard !attachment.storedFileName.contains("/"), !attachment.storedFileName.hasPrefix(".") else { return nil }
         let savedFileURL = directoryURL(forConversationIdentifier: conversationIdentifier).appendingPathComponent(attachment.storedFileName)
-        return FileManager.default.fileExists(atPath: savedFileURL.path) ? savedFileURL : nil
+        return cachedFileExists(atPath: savedFileURL.path) ? savedFileURL : nil
+    }
+
+    private func cachedFileExists(atPath filePath: String) -> Bool {
+        if let knownAnswer = fileExistsByPath[filePath] { return knownAnswer }
+        let answer = fileExists(filePath)
+        fileExistsByPath[filePath] = answer
+        return answer
     }
 
     /// What clicking the chip opens: the saved copy; else, for a file kept in
@@ -114,38 +138,62 @@ final class ChatAttachmentStore {
             return .file(savedFileURL)
         }
         guard let attachmentKeptInMemory = attachmentsKeptInMemoryByConversation[conversationIdentifier]?[attachment.id] else { return nil }
-        if let originalFileURL = attachmentKeptInMemory.originalFileURL, FileManager.default.fileExists(atPath: originalFileURL.path) {
+        if let originalFileURL = attachmentKeptInMemory.originalFileURL, cachedFileExists(atPath: originalFileURL.path) {
             return .file(originalFileURL)
         }
         return attachment.kind.isImage ? .imageData(attachmentKeptInMemory.data) : nil
     }
 
-    /// A small picture of an image attachment for its chip.
-    func thumbnail(for attachment: ChatAttachment, inConversationWithIdentifier conversationIdentifier: UUID) -> NSImage? {
-        guard attachment.kind.isImage else { return nil }
-        if let cachedThumbnail = thumbnailCache[attachment.id] { return cachedThumbnail }
-        guard let imageData = data(for: attachment, inConversationWithIdentifier: conversationIdentifier),
-              let thumbnail = Self.thumbnail(fromImageData: imageData) else { return nil }
-        thumbnailCache[attachment.id] = thumbnail
-        return thumbnail
+    /// An image attachment's chip picture, if it's been made: never decodes
+    /// anything, so a chip can ask on every redraw.
+    func cachedThumbnail(for attachment: ChatAttachment, inConversationWithIdentifier conversationIdentifier: UUID) -> CGImage? {
+        thumbnailCacheByConversation[conversationIdentifier]?[attachment.id]
     }
 
-    /// Bounded: never for an image over the pixel limit (ChatAttachmentImageSafety).
-    static func thumbnail(fromImageData imageData: Data) -> NSImage? {
-        guard let thumbnailImage = ChatAttachmentImageSafety.thumbnail(fromImageData: imageData) else { return nil }
-        return NSImage(cgImage: thumbnailImage, size: NSSize(width: thumbnailImage.width, height: thumbnailImage.height))
+    /// Makes an image attachment's chip picture off the main thread (read
+    /// from memory or its kept copy), once; nil for a document, a file no
+    /// longer kept, or an image over the pixel limit.
+    func loadThumbnail(for attachment: ChatAttachment, inConversationWithIdentifier conversationIdentifier: UUID) async -> CGImage? {
+        guard attachment.kind.isImage else { return nil }
+        if let cachedThumbnail = cachedThumbnail(for: attachment, inConversationWithIdentifier: conversationIdentifier) {
+            return cachedThumbnail
+        }
+        let imageDataKeptInMemory = attachmentsKeptInMemoryByConversation[conversationIdentifier]?[attachment.id]?.data
+        let savedFileURL = imageDataKeptInMemory == nil
+            ? savedFileURL(for: attachment, inConversationWithIdentifier: conversationIdentifier)
+            : nil
+        guard imageDataKeptInMemory != nil || savedFileURL != nil else { return nil }
+        let thumbnail = await Task.detached(priority: .utility) { () -> CGImage? in
+            let savedImageData = savedFileURL.flatMap { savedFileURL in
+                try? ChatAttachmentFileReading.readRegularFile(
+                    at: savedFileURL,
+                    maximumByteCount: ChatAttachmentLimits.maximumImageFileSizeInBytes
+                ).get().data
+            }
+            guard let imageData = imageDataKeptInMemory ?? savedImageData else { return nil }
+            return ChatAttachmentImageSafety.thumbnail(fromImageData: imageData)
+        }.value
+        if let thumbnail {
+            thumbnailCacheByConversation[conversationIdentifier, default: [:]][attachment.id] = thumbnail
+        }
+        return thumbnail
     }
 
     // MARK: Deleting
 
     func deleteAttachments(ofConversationWithIdentifier conversationIdentifier: UUID) {
         attachmentsKeptInMemoryByConversation[conversationIdentifier] = nil
-        try? FileManager.default.removeItem(at: directoryURL(forConversationIdentifier: conversationIdentifier))
+        thumbnailCacheByConversation[conversationIdentifier] = nil
+        let conversationDirectoryURL = directoryURL(forConversationIdentifier: conversationIdentifier)
+        try? FileManager.default.removeItem(at: conversationDirectoryURL)
+        let conversationDirectoryPathPrefix = conversationDirectoryURL.path + "/"
+        fileExistsByPath = fileExistsByPath.filter { !$0.key.hasPrefix(conversationDirectoryPathPrefix) }
     }
 
     func deleteAllAttachments() {
         attachmentsKeptInMemoryByConversation.removeAll()
-        thumbnailCache.removeAll()
+        thumbnailCacheByConversation.removeAll()
+        fileExistsByPath.removeAll()
         try? FileManager.default.removeItem(at: rootDirectoryURL)
     }
 

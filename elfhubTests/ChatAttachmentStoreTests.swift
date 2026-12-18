@@ -9,6 +9,7 @@
 //  runs in throwaway folders and settings domains.
 //
 
+import CoreGraphics
 import Foundation
 import Testing
 @testable import elfhub
@@ -208,5 +209,101 @@ struct ChatAttachmentStoreTests {
         conversation.messages[1].text = "done"
         let exportedConversation = try #require(ElfExporter.conversationWithOnlyExchanges(of: ElfManager.mainElfIdentifier, from: conversation))
         #expect(exportedConversation.messages.allSatisfy { $0.attachments.isEmpty })
+    }
+
+    // MARK: - Thumbnails and the disk, once
+
+    /// Counts how often the store asks the disk whether a file is there.
+    private final class FileExistsCallCounter: @unchecked Sendable {
+        private(set) var callCount = 0
+
+        func fileExists(atPath filePath: String) -> Bool {
+            callCount += 1
+            return FileManager.default.fileExists(atPath: filePath)
+        }
+    }
+
+    private func makePendingImageAttachment() throws -> PendingChatAttachment {
+        let imageData = ChatAttachmentSafetyTests.makePNGData(widthInPixels: 1_600, heightInPixels: 1_200)
+        guard case let .success(pendingAttachment) = ChatAttachmentIntake.pendingAttachment(
+            fromData: imageData,
+            fileName: "whiteboard.png",
+            kind: .image,
+            originalFileURL: nil
+        ) else {
+            throw CancellationError()
+        }
+        return pendingAttachment
+    }
+
+    @Test func aPendingImagesThumbnailIsMadeOnceAtIntake() throws {
+        let pendingImageAttachment = try makePendingImageAttachment()
+        let thumbnail = try #require(pendingImageAttachment.thumbnail)
+        #expect(max(thumbnail.width, thumbnail.height) <= ChatAttachmentImageSafety.thumbnailMaximumPixelSize)
+        #expect(makePendingTextAttachment().thumbnail == nil)
+    }
+
+    @Test func chipsDontAskTheDiskOnEveryRedraw() throws {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        let fileExistsCallCounter = FileExistsCallCounter()
+        let attachmentStore = ChatAttachmentStore(
+            rootDirectoryURL: isolatedChatStorage.attachmentsRootDirectoryURL,
+            isSavingToDisk: true,
+            fileExists: fileExistsCallCounter.fileExists(atPath:)
+        )
+        let pendingAttachment = makePendingTextAttachment()
+        let conversationIdentifier = UUID()
+        attachmentStore.keep(pendingAttachment, inConversationWithIdentifier: conversationIdentifier)
+
+        for _ in 0..<20 {
+            _ = attachmentStore.savedFileURL(for: pendingAttachment.attachment, inConversationWithIdentifier: conversationIdentifier)
+            _ = attachmentStore.previewTarget(for: pendingAttachment.attachment, inConversationWithIdentifier: conversationIdentifier)
+        }
+        #expect(fileExistsCallCounter.callCount == 0, "it wrote the file itself, so it knows it's there")
+        #expect(attachmentStore.savedFileURL(for: pendingAttachment.attachment, inConversationWithIdentifier: conversationIdentifier) != nil)
+
+        // After a relaunch, each file is looked for once.
+        let relaunchedFileExistsCallCounter = FileExistsCallCounter()
+        let relaunchedAttachmentStore = ChatAttachmentStore(
+            rootDirectoryURL: isolatedChatStorage.attachmentsRootDirectoryURL,
+            isSavingToDisk: true,
+            fileExists: relaunchedFileExistsCallCounter.fileExists(atPath:)
+        )
+        for _ in 0..<20 {
+            _ = relaunchedAttachmentStore.previewTarget(for: pendingAttachment.attachment, inConversationWithIdentifier: conversationIdentifier)
+        }
+        #expect(relaunchedFileExistsCallCounter.callCount == 1)
+
+        relaunchedAttachmentStore.deleteAttachments(ofConversationWithIdentifier: conversationIdentifier)
+        #expect(relaunchedAttachmentStore.savedFileURL(for: pendingAttachment.attachment, inConversationWithIdentifier: conversationIdentifier) == nil)
+    }
+
+    @Test func aSentImagesThumbnailComesWithItAndAKeptOneIsMadeOffTheMainThread() async throws {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        let chatConversationStore = isolatedChatStorage.makeStore()
+        let pendingImageAttachment = try makePendingImageAttachment()
+        let (conversation, _) = sendExchange(withAttachment: pendingImageAttachment, in: chatConversationStore)
+        #expect(chatConversationStore.attachmentStore.cachedThumbnail(for: pendingImageAttachment.attachment, inConversationWithIdentifier: conversation.id) != nil)
+
+        let reloadedStore = isolatedChatStorage.makeStore()
+        #expect(reloadedStore.attachmentStore.cachedThumbnail(for: pendingImageAttachment.attachment, inConversationWithIdentifier: conversation.id) == nil)
+        let loadedThumbnail = await reloadedStore.attachmentStore.loadThumbnail(for: pendingImageAttachment.attachment, inConversationWithIdentifier: conversation.id)
+        #expect(loadedThumbnail != nil)
+        #expect(reloadedStore.attachmentStore.cachedThumbnail(for: pendingImageAttachment.attachment, inConversationWithIdentifier: conversation.id) != nil)
+    }
+
+    @Test func deletingAChatForgetsItsThumbnails() throws {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        let chatConversationStore = isolatedChatStorage.makeStore()
+        let pendingImageAttachment = try makePendingImageAttachment()
+        let (conversation, _) = sendExchange(withAttachment: pendingImageAttachment, in: chatConversationStore)
+        #expect(chatConversationStore.attachmentStore.cachedThumbnail(for: pendingImageAttachment.attachment, inConversationWithIdentifier: conversation.id) != nil)
+
+        chatConversationStore.deleteConversation(withIdentifier: conversation.id)
+
+        #expect(chatConversationStore.attachmentStore.cachedThumbnail(for: pendingImageAttachment.attachment, inConversationWithIdentifier: conversation.id) == nil)
     }
 }

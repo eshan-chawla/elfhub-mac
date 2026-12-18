@@ -21,7 +21,8 @@ import UniformTypeIdentifiers
 /// One attachment: its picture or icon, its name and a short line under it.
 struct ChatAttachmentChip: View {
     let attachment: ChatAttachment
-    let thumbnail: NSImage?
+    /// Made once, never decoded while drawing the chip.
+    let thumbnail: CGImage?
     /// "Stopped at page 8 of 20", or the kind and size.
     let detailText: String
     let onOpen: (() -> Void)?
@@ -101,7 +102,7 @@ struct ChatAttachmentChip: View {
     @ViewBuilder
     private var preview: some View {
         if let thumbnail {
-            Image(nsImage: thumbnail)
+            Image(decorative: thumbnail, scale: 1)
                 .resizable()
                 .aspectRatio(contentMode: .fill)
                 .frame(width: 28, height: 28)
@@ -242,22 +243,48 @@ struct ChatMessageAttachmentList: View {
     var body: some View {
         VStack(alignment: .trailing, spacing: 6) {
             ForEach(attachments) { attachment in
-                let previewTarget = attachmentStore.previewTarget(for: attachment, inConversationWithIdentifier: conversationIdentifier)
-                let savedFileURL = attachmentStore.savedFileURL(for: attachment, inConversationWithIdentifier: conversationIdentifier)
-                ChatAttachmentChip(
+                ChatMessageAttachmentChip(
                     attachment: attachment,
-                    thumbnail: attachmentStore.thumbnail(for: attachment, inConversationWithIdentifier: conversationIdentifier),
-                    detailText: previewTarget == nil && attachment.deliveryNote == nil
-                        ? "No longer kept on this Mac"
-                        : ChatAttachmentChip.detailText(for: attachment),
-                    onOpen: previewTarget.map { previewTarget in
-                        { onOpenPreview(ChatAttachmentPreviewRequest(title: attachment.displayName, target: previewTarget)) }
-                    },
-                    onRevealInFinder: savedFileURL.map { savedFileURL in
-                        { NSWorkspace.shared.activateFileViewerSelecting([savedFileURL]) }
-                    }
+                    conversationIdentifier: conversationIdentifier,
+                    attachmentStore: attachmentStore,
+                    onOpenPreview: onOpenPreview
                 )
             }
+        }
+    }
+}
+
+/// One of a question's files. Its picture is made off the main thread the
+/// first time it shows, and kept (ChatAttachmentStore); whether its file is
+/// still there is asked of the disk once.
+private struct ChatMessageAttachmentChip: View {
+    let attachment: ChatAttachment
+    let conversationIdentifier: UUID
+    let attachmentStore: ChatAttachmentStore
+    let onOpenPreview: (ChatAttachmentPreviewRequest) -> Void
+
+    @State private var loadedThumbnail: CGImage?
+
+    var body: some View {
+        let previewTarget = attachmentStore.previewTarget(for: attachment, inConversationWithIdentifier: conversationIdentifier)
+        let savedFileURL = attachmentStore.savedFileURL(for: attachment, inConversationWithIdentifier: conversationIdentifier)
+        ChatAttachmentChip(
+            attachment: attachment,
+            thumbnail: loadedThumbnail ?? attachmentStore.cachedThumbnail(for: attachment, inConversationWithIdentifier: conversationIdentifier),
+            detailText: previewTarget == nil && attachment.deliveryNote == nil
+                ? "No longer kept on this Mac"
+                : ChatAttachmentChip.detailText(for: attachment),
+            onOpen: previewTarget.map { previewTarget in
+                { onOpenPreview(ChatAttachmentPreviewRequest(title: attachment.displayName, target: previewTarget)) }
+            },
+            onRevealInFinder: savedFileURL.map { savedFileURL in
+                { NSWorkspace.shared.activateFileViewerSelecting([savedFileURL]) }
+            }
+        )
+        .task(id: attachment.id) {
+            guard attachment.kind.isImage,
+                  attachmentStore.cachedThumbnail(for: attachment, inConversationWithIdentifier: conversationIdentifier) == nil else { return }
+            loadedThumbnail = await attachmentStore.loadThumbnail(for: attachment, inConversationWithIdentifier: conversationIdentifier)
         }
     }
 }
@@ -276,9 +303,8 @@ struct ChatComposerAttachmentStrip: View {
                 ForEach(pendingAttachments) { pendingAttachment in
                     ChatAttachmentChip(
                         attachment: pendingAttachment.attachment,
-                        thumbnail: pendingAttachment.attachment.kind.isImage
-                            ? ChatAttachmentStore.thumbnail(fromImageData: pendingAttachment.data)
-                            : nil,
+                        // Made at intake: typing never decodes an image.
+                        thumbnail: pendingAttachment.thumbnail,
                         detailText: ChatAttachmentChip.detailText(for: pendingAttachment.attachment),
                         onOpen: Self.previewTarget(for: pendingAttachment).map { previewTarget in
                             { onOpenPreview(ChatAttachmentPreviewRequest(title: pendingAttachment.attachment.displayName, target: previewTarget)) }

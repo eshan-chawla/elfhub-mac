@@ -138,7 +138,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `PendingChatAttachment`, `ChatAttachmentPayload` and `ChatAttachmentIntake` (files, pasted images, limits, the composer's notice).
 - **`ChatAttachmentStore.swift`** (~160 lines) — Keeps attached files beside their chat in `Conversations/Attachments/<chat id>/` while
   "Save chats" is on, else in memory for the session; writes them when saving is turned on; deletes with the chat; preview targets
-  (the kept copy, the user's original, or a pasted image's bytes) and chip thumbnails.
+  (the kept copy, the user's original, or a pasted image's bytes), chip thumbnails (cached by chat, made off the main thread) and
+  whether each file is there (asked of the disk once).
 - **`ChatAttachmentFileReading.swift`** (~90 lines) — Reads a composer file safely, off the main thread: symlinks followed and held to
   the target's limit, only ordinary files (never a pipe, device or socket), a cloud file not on this Mac refused rather than
   downloaded, and never more than one byte past the limit.
