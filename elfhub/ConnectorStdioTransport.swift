@@ -540,29 +540,40 @@ nonisolated final class ConnectorLocalProcessRegistry: @unchecked Sendable {
 
     func register(_ childProcess: ConnectorChildProcess) {
         lock.lock()
+        defer { lock.unlock() }
         processesByIdentifier[childProcess.processIdentifier] = childProcess
-        lock.unlock()
-        pruneEndedGroups()
+        removeEndedGroupsWhileLocked()
+        saveRecordWhileLocked()
     }
 
-    /// Lets go of every command whose leader exited and whose group is empty, and writes the record again.
+    /// Lets go of every command whose leader exited and whose group is empty, and writes the record again. The record
+    /// is written under the same lock as the snapshot it's made of, so an older snapshot never overwrites a newer one.
     func pruneEndedGroups() {
         lock.lock()
-        let trackedProcesses = Array(processesByIdentifier.values)
-        lock.unlock()
-        let endedProcessIdentifiers = trackedProcesses.filter { $0.isEntirelyGone() }.map(\.processIdentifier)
-        lock.lock()
-        for endedProcessIdentifier in endedProcessIdentifiers { processesByIdentifier[endedProcessIdentifier] = nil }
-        let remainingProcesses = Array(processesByIdentifier.values)
-        lock.unlock()
-        saveRecord(of: remainingProcesses)
+        defer { lock.unlock() }
+        removeEndedGroupsWhileLocked()
+        saveRecordWhileLocked()
     }
 
+    /// The commands still running. A plain read: the record is written only when a command turned out to have ended.
     var runningProcessIdentifiers: Set<pid_t> {
-        pruneEndedGroups()
         lock.lock()
         defer { lock.unlock() }
+        if removeEndedGroupsWhileLocked() { saveRecordWhileLocked() }
         return Set(processesByIdentifier.keys)
+    }
+
+    /// Takes the commands whose whole group is gone off the list; whether it took any. Called with `lock` held.
+    @discardableResult
+    private func removeEndedGroupsWhileLocked() -> Bool {
+        let endedProcessIdentifiers = processesByIdentifier.values.filter { $0.isEntirelyGone() }.map(\.processIdentifier)
+        for endedProcessIdentifier in endedProcessIdentifiers { processesByIdentifier[endedProcessIdentifier] = nil }
+        return !endedProcessIdentifiers.isEmpty
+    }
+
+    /// Called with `lock` held.
+    private func saveRecordWhileLocked() {
+        saveRecord(of: Array(processesByIdentifier.values))
     }
 
     /// elfhub is quitting: every command it started, and whatever their groups still hold, is stopped now.

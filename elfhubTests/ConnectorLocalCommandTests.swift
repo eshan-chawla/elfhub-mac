@@ -806,6 +806,60 @@ struct ConnectorLocalCommandTests {
         #expect(ConnectorProcessInformation.startTimeLookup(of: getpid()) == .startedAt(try #require(ConnectorProcessOwner.thisProcess.startTimeSeconds)))
     }
 
+    /// The process group ids the record file lists for every elfhub (empty when there's no file).
+    private static func recordedProcessGroups(in recordFileURL: URL) throws -> Set<Int32> {
+        guard FileManager.default.fileExists(atPath: recordFileURL.path) else { return [] }
+        let recordObject = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: recordFileURL)) as? [String: Any])
+        let ownerParts = recordObject["ownerParts"] as? [[String: Any]] ?? []
+        return Set(ownerParts.flatMap { ($0["entries"] as? [[String: Any]] ?? []).compactMap { ($0["processGroupIdentifier"] as? NSNumber)?.int32Value } })
+    }
+
+    @Test func readingWhichCommandsRunDoesntWriteTheRecordAgain() async throws {
+        let recordFileURL = Self.temporaryRecordFileURL()
+        defer { Self.removeRecordFile(at: recordFileURL) }
+        let registry = ConnectorLocalProcessRegistry(recordFileURL: recordFileURL, owner: Self.crashedElfhub)
+        let command = try ConnectorChildProcess.launch(
+            executablePath: "/bin/sleep", arguments: ["300"], environment: [:], workingDirectoryPath: NSTemporaryDirectory(), registry: registry
+        )
+        defer { command.killWhatIsLeftOfItsGroupNow() }
+        #expect(try Self.recordedProcessGroups(in: recordFileURL) == [command.processIdentifier])
+        try FileManager.default.removeItem(at: recordFileURL)
+        #expect(registry.runningProcessIdentifiers == [command.processIdentifier])
+        #expect(!FileManager.default.fileExists(atPath: recordFileURL.path), "nothing ended, so nothing was written")
+
+        // Once something did end, a read lets go of it in the record too.
+        command.killWhatIsLeftOfItsGroupNow()
+        for _ in 0..<150 where !command.isEntirelyGone() { try await Task.sleep(nanoseconds: 20_000_000) }
+        registry.pruneEndedGroups()
+        #expect(registry.runningProcessIdentifiers.isEmpty)
+        #expect(try Self.recordedProcessGroups(in: recordFileURL).isEmpty)
+    }
+
+    /// Commands registered from many threads while others prune: the record ends up naming every one still running
+    /// (a prune never writes a snapshot older than one already written).
+    @Test func concurrentRegistrationsAndPrunesLeaveEveryRunningCommandInTheRecord() async throws {
+        let recordFileURL = Self.temporaryRecordFileURL()
+        defer { Self.removeRecordFile(at: recordFileURL) }
+        let registry = ConnectorLocalProcessRegistry(recordFileURL: recordFileURL, owner: Self.crashedElfhub)
+        let commandCount = 16
+        let launchedCommands = try await withThrowingTaskGroup(of: ConnectorChildProcess?.self) { taskGroup in
+            for _ in 0..<commandCount {
+                taskGroup.addTask {
+                    try ConnectorChildProcess.launch(
+                        executablePath: "/bin/sleep", arguments: ["300"], environment: [:], workingDirectoryPath: NSTemporaryDirectory(), registry: registry
+                    )
+                }
+                for _ in 0..<4 { taskGroup.addTask { registry.pruneEndedGroups(); return nil } }
+            }
+            var launchedCommands: [ConnectorChildProcess] = []
+            for try await launchedCommand in taskGroup { if let launchedCommand { launchedCommands.append(launchedCommand) } }
+            return launchedCommands
+        }
+        defer { launchedCommands.forEach { $0.killWhatIsLeftOfItsGroupNow() } }
+        #expect(launchedCommands.count == commandCount)
+        #expect(try Self.recordedProcessGroups(in: recordFileURL) == Set(launchedCommands.map(\.processIdentifier)))
+    }
+
     @Test func aGroupsMembersAreListedWithTheirStartTimes() async throws {
         let registry = ConnectorLocalProcessRegistry(recordFileURL: nil)
         let command = try ConnectorChildProcess.launch(
