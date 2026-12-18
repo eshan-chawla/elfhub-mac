@@ -486,11 +486,16 @@ struct SavedLessonTests {
         )
     }
 
-    private func makeReplayPlayer(lesson: SavedLesson, audioOutput: LessonReplayAudioOutput) -> SavedLessonReplayPlayer {
+    private func makeReplayPlayer(
+        lesson: SavedLesson,
+        audioOutput: LessonReplayAudioOutput,
+        replayCoordinator: SavedLessonReplayCoordinator = SavedLessonReplayCoordinator()
+    ) -> SavedLessonReplayPlayer {
         SavedLessonReplayPlayer(
             lesson: lesson,
             sentenceAudioData: { sentence in sentence.audioFileName.map { Data($0.utf8) } },
             audioOutput: audioOutput,
+            replayCoordinator: replayCoordinator,
             ticksAutomatically: false
         )
     }
@@ -621,6 +626,58 @@ struct SavedLessonTests {
         let replayPlayer = makeReplayPlayer(lesson: makeReplayLesson(withAudio: true), audioOutput: audioOutput)
         replayPlayer.play()
         #expect(audioOutput.preparedClips == [Data("sentence-2.m4a".utf8)], "ready before its sentence comes, not at the switch")
+    }
+
+    // MARK: - One replay at a time
+
+    @Test func startingOneReplayStopsAnother() {
+        let replayCoordinator = SavedLessonReplayCoordinator()
+        let firstAudioOutput = RecordingLessonReplayAudioOutput()
+        let secondAudioOutput = RecordingLessonReplayAudioOutput()
+        let firstReplayPlayer = makeReplayPlayer(lesson: makeReplayLesson(withAudio: true), audioOutput: firstAudioOutput, replayCoordinator: replayCoordinator)
+        let secondReplayPlayer = makeReplayPlayer(lesson: makeReplayLesson(withAudio: true), audioOutput: secondAudioOutput, replayCoordinator: replayCoordinator)
+        firstReplayPlayer.play()
+        #expect(replayCoordinator.activeReplayPlayer === firstReplayPlayer)
+
+        secondReplayPlayer.play()
+        #expect(firstReplayPlayer.playbackState == .notStarted, "the first lesson stops")
+        #expect(firstAudioOutput.stopCount >= 1, "and its sound with it")
+        #expect(secondReplayPlayer.playbackState == .playing)
+        #expect(replayCoordinator.activeReplayPlayer === secondReplayPlayer)
+    }
+
+    @Test func resumingAPausedReplayStopsTheOneThatStartedSince() {
+        let replayCoordinator = SavedLessonReplayCoordinator()
+        let firstReplayPlayer = makeReplayPlayer(lesson: makeReplayLesson(withAudio: true), audioOutput: RecordingLessonReplayAudioOutput(), replayCoordinator: replayCoordinator)
+        let secondReplayPlayer = makeReplayPlayer(lesson: makeReplayLesson(withAudio: true), audioOutput: RecordingLessonReplayAudioOutput(), replayCoordinator: replayCoordinator)
+        firstReplayPlayer.play()
+        firstReplayPlayer.pause()
+        secondReplayPlayer.play()
+        #expect(firstReplayPlayer.playbackState == .notStarted)
+        firstReplayPlayer.play()
+        #expect(secondReplayPlayer.playbackState == .notStarted)
+        #expect(firstReplayPlayer.playbackState == .playing)
+    }
+
+    @Test func liveSpeechPushToTalkOrAHiddenWindowStopTheReplay() {
+        let replayCoordinator = SavedLessonReplayCoordinator()
+        let audioOutput = RecordingLessonReplayAudioOutput()
+        let replayPlayer = makeReplayPlayer(lesson: makeReplayLesson(withAudio: true), audioOutput: audioOutput, replayCoordinator: replayCoordinator)
+        replayPlayer.play()
+        replayCoordinator.stopActiveReplay()
+        #expect(replayPlayer.playbackState == .notStarted)
+        #expect(audioOutput.stopCount >= 1)
+        #expect(replayCoordinator.activeReplayPlayer == nil)
+    }
+
+    @Test func aReplayThatEndsIsNoLongerTheActiveOne() {
+        let replayCoordinator = SavedLessonReplayCoordinator()
+        let audioOutput = RecordingLessonReplayAudioOutput()
+        let replayPlayer = makeReplayPlayer(lesson: makeReplayLesson(withAudio: false), audioOutput: audioOutput, replayCoordinator: replayCoordinator)
+        replayPlayer.play()
+        replayPlayer.advance(bySeconds: 60)
+        #expect(replayPlayer.playbackState == .finished)
+        #expect(replayCoordinator.activeReplayPlayer == nil)
     }
 
     /// Replay is built only from what was stored: no model, voice or network

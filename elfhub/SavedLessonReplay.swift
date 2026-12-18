@@ -138,6 +138,38 @@ final class AudioPlayerLessonReplayAudioOutput: NSObject, LessonReplayAudioOutpu
     }
 }
 
+// MARK: - One replay at a time
+
+/// Only one lesson replays at a time across every chat window: starting one
+/// stops the other, and the live voice takes over from a replay — it's
+/// stopped when push-to-talk goes down, when a reply starts speaking, and
+/// when the window showing it hides.
+final class SavedLessonReplayCoordinator {
+    static let shared = SavedLessonReplayCoordinator()
+
+    /// The replay playing or paused now, if any.
+    private(set) weak var activeReplayPlayer: SavedLessonReplayPlayer?
+
+    /// A replay starts or resumes: any other one stops.
+    func replayStarted(_ replayPlayer: SavedLessonReplayPlayer) {
+        if let activeReplayPlayer, activeReplayPlayer !== replayPlayer {
+            activeReplayPlayer.stop()
+        }
+        activeReplayPlayer = replayPlayer
+    }
+
+    /// A replay stopped or played to its end.
+    func replayEnded(_ replayPlayer: SavedLessonReplayPlayer) {
+        guard activeReplayPlayer === replayPlayer else { return }
+        activeReplayPlayer = nil
+    }
+
+    /// Push-to-talk, the live voice or a hidden window takes over.
+    func stopActiveReplay() {
+        activeReplayPlayer?.stop()
+    }
+}
+
 // MARK: - Player
 
 /// Where a replay is, and what it shows. The clock is the sentences' stored
@@ -162,6 +194,7 @@ final class SavedLessonReplayPlayer: ObservableObject {
 
     private let sentenceAudioData: (SavedLessonSentence) -> Data?
     private let audioOutput: LessonReplayAudioOutput
+    private let replayCoordinator: SavedLessonReplayCoordinator
     /// Off in tests, which move the clock themselves with `advance`.
     private let ticksAutomatically: Bool
     private var tickingTask: Task<Void, Never>?
@@ -181,11 +214,13 @@ final class SavedLessonReplayPlayer: ObservableObject {
         lesson: SavedLesson,
         sentenceAudioData: @escaping (SavedLessonSentence) -> Data?,
         audioOutput: LessonReplayAudioOutput = AudioPlayerLessonReplayAudioOutput(),
+        replayCoordinator: SavedLessonReplayCoordinator = .shared,
         ticksAutomatically: Bool = true
     ) {
         self.lesson = lesson
         self.sentenceAudioData = sentenceAudioData
         self.audioOutput = audioOutput
+        self.replayCoordinator = replayCoordinator
         self.ticksAutomatically = ticksAutomatically
         audioOutput.onClipFinished = { [weak self] in
             self?.currentClipFinished()
@@ -219,6 +254,7 @@ final class SavedLessonReplayPlayer: ObservableObject {
         case .playing:
             return
         case .paused:
+            replayCoordinator.replayStarted(self)
             playbackState = .playing
             audioOutput.resumeClip()
         case .notStarted, .finished:
@@ -229,6 +265,7 @@ final class SavedLessonReplayPlayer: ObservableObject {
                 playbackState = .finished
                 return
             }
+            replayCoordinator.replayStarted(self)
             playbackState = .playing
             startClipOfCurrentSentence()
         }
@@ -251,6 +288,7 @@ final class SavedLessonReplayPlayer: ObservableObject {
         playbackState = .notStarted
         currentSentenceIndex = 0
         secondsIntoSentence = 0
+        replayCoordinator.replayEnded(self)
     }
 
     /// Moves the replay's clock on; nothing moves unless it's playing. At a
@@ -302,6 +340,7 @@ final class SavedLessonReplayPlayer: ObservableObject {
             stopTicking()
             secondsIntoSentence = 0
             playbackState = .finished
+            replayCoordinator.replayEnded(self)
             return
         }
         currentSentenceIndex = nextSentenceIndex

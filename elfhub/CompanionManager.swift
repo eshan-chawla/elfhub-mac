@@ -1247,6 +1247,8 @@ final class CompanionManager: ObservableObject {
         let streamingSpeechPlayer = StreamingSpeechPlayer(onDeviceFallbackProvider: systemSpeechProvider)
         streamingSpeechPlayer.onSpeechStarted = { [weak self] in
             guard let self else { return }
+            // The live voice takes over from a lesson replaying in a chat.
+            SavedLessonReplayCoordinator.shared.stopActiveReplay()
             self.turnLatencyTimeline.mark(.firstSpeech)
             self.voiceState = .responding
             self.companionEventBus.emit(.speechStarted)
@@ -2730,6 +2732,8 @@ final class CompanionManager: ObservableObject {
             // too so a tap installed right before a mode switch can't start
             // an afterlife dictation session.
             guard interactionInputMode.isVoiceInputEnabled else { return }
+            // A lesson replaying in a chat stops as soon as the user talks.
+            SavedLessonReplayCoordinator.shared.stopActiveReplay()
             guard !buddyDictationManager.isDictationInProgress else { return }
 
             // The last Dictate take's field is no longer watched for corrections (a refused press ends the watch too).

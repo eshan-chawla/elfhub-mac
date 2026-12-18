@@ -114,6 +114,9 @@ struct SavedLessonReplayCard: View {
         .onDisappear {
             replayPlayer.stop()
         }
+        // Closing, minimizing or covering the window (or hiding elfhub)
+        // stops the replay: nobody's watching it.
+        .background(WindowHiddenObserver(onWindowHidden: { replayPlayer.stop() }))
         .confirmationDialog("Remove this lesson?", isPresented: $isConfirmingRemoval, titleVisibility: .visible) {
             Button("Remove lesson", role: .destructive) {
                 replayPlayer.stop()
@@ -261,6 +264,53 @@ struct SavedLessonReplayCard: View {
             replayPlayer.pause()
         } else {
             replayPlayer.play()
+        }
+    }
+}
+
+// MARK: - Window visibility
+
+/// Calls `onWindowHidden` when the window holding this view stops being
+/// visible: closed (the main window only hides), minimized, fully covered,
+/// or elfhub hidden.
+private struct WindowHiddenObserver: NSViewRepresentable {
+    let onWindowHidden: () -> Void
+
+    func makeNSView(context: Context) -> WindowHiddenObserverView {
+        WindowHiddenObserverView()
+    }
+
+    func updateNSView(_ windowHiddenObserverView: WindowHiddenObserverView, context: Context) {
+        windowHiddenObserverView.onWindowHidden = onWindowHidden
+    }
+
+    final class WindowHiddenObserverView: NSView {
+        var onWindowHidden: (() -> Void)?
+        private var occlusionObserver: NSObjectProtocol?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let occlusionObserver {
+                NotificationCenter.default.removeObserver(occlusionObserver)
+                self.occlusionObserver = nil
+            }
+            guard let window else { return }
+            occlusionObserver = NotificationCenter.default.addObserver(
+                forName: NSWindow.didChangeOcclusionStateNotification,
+                object: window,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, let window = self.window, !window.occlusionState.contains(.visible) else { return }
+                    self.onWindowHidden?()
+                }
+            }
+        }
+
+        deinit {
+            if let occlusionObserver {
+                NotificationCenter.default.removeObserver(occlusionObserver)
+            }
         }
     }
 }
