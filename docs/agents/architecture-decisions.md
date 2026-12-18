@@ -69,15 +69,22 @@ agent's record `StoredChatMessage.screenAgentRun`, reported live through `runTur
 marks the point, `wasStoppedByUser`, `ReplyScreenStepsAndStopView`; a request stopped mid-stream throws URLSession's "cancelled", so
 `ReplyStopDetection` treats any error from a cancelled turn as a stop, never an error bubble, spoken error or error report), speech stops
 and the pill clears; the listen-only Esc tap runs only while something can be stopped (`shouldListenForEscape`: guidance visible, voice
-state not idle, or a typed reply streaming) (`UserInterruptionMonitor`, listen-only while only marks are visible).
+state not idle, a typed reply streaming, or a card on screen Esc would close — and when such cards are all there is, Esc closes only
+them, `escapeResponse`) (`UserInterruptionMonitor`, listen-only while only marks are visible).
 
 **Cards on screen outlive the turn** (S4): a spoken reply's checklist, table, chart or picture card stays where it opened, or
 where the user dragged it, until they close it or press Esc — unlike the pointer and marks, a turn starting or ending never clears
 it, because a card is something to keep beside the work (a list to tick, numbers to copy). Unlike the notepad, which Esc leaves
-alone, Esc closes every card: cards come several at a time, and Esc is the one way to clear the screen at once; so the
-listen-only Esc tap also runs while a card is open, and such an Esc also does what Esc always does (stops a turn or speech, if
-any). A new turn doesn't replace cards (the conservative choice: nothing the user may still be using disappears by itself);
+alone, Esc closes the cards: cards come several at a time, and Esc is the one way to clear the screen at once; so the
+listen-only Esc tap also runs while a card Esc would close is open. When cards are the only reason the tap runs, Esc closes just
+the cards (`escapeResponse` → `.screenCardsDismissedOnEscape`), not the whole Esc stop, since the user may be pressing Esc for
+their own app; with a turn, speech or marks going on, Esc does what it always does and closes the cards too. A checklist the user
+has ticked an item on is something they are working through (the owner's ruling): Esc leaves it, and only its X closes it.
+A new turn doesn't replace cards (the conservative choice: nothing the user may still be using disappears by itself);
 instead at most three are open and the oldest closes first, in place, with no animation. Ticks stay on the card on screen.
+While the screen agent runs, the cards are hidden and come back after, so they are never in its way; a card is announced
+"on screen" only once it is whole and will open, and opens only as that sentence is really said, so a reply cut off never
+flashes one.
 
 **Awake while acting**: a run on the screen holds a display-sleep assertion from begin to finish, so a long wait or a slow model doesn't
 let the Mac doze off mid-task. Sleep or a lock can still happen (lid, menu, battery, ⌃⌘Q, another user); acting then would type into the

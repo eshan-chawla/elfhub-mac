@@ -14,7 +14,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   app only); `@NSApplicationDelegateAdaptor` with `CompanionAppDelegate` creates
   `MenuBarPanelManager` and starts `CompanionManager`. `MainWindowPresenter` brings the main window forward from AppKit.
   `LaunchAtLoginSetting` handles opt-in launch at login (`SMAppService`).
-- **`CompanionManager.swift`** (~3115 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
+- **`CompanionManager.swift`** (~3230 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
   mounting, the event bus, the model store, chat store + shared `TextChatViewModel`, `OnDeviceModelAssistant`, `GuidedTutorialController`,
   speech output (`StreamingSpeechPlayer`), the speech-recognition choice, and onboarding completion; delegates each turn to
   `CompanionTurnPipeline`; sets up a background task's screen work (`screenAccessForBackgroundTask`: the worker hands it to the screen
@@ -162,12 +162,14 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   question's and the reply's own screenshot for chat); `turnMayGoWithoutAHeldCapture` / `heldScreenCaptures` (a failed held capture doesn't
   fail a turn whose Elf looks on request); `turnToolContext` (the turn's `ElfToolContext`, with `chatHasReadOutsideContent` from its chat; a
   turn that reads any marks its chat).
-- **`StreamingSpeechPlayer.swift`** (~580 lines) — Sentence-queue speech player with next-sentence prefetch, on-device fallback, follow-up
-  utterances and per-sentence start actions; `StreamingReplyPresenter` (live captions + speech + notepad lines while streaming; holds
-  speech around hand-overs with spoken updates off) and `NotepadItemRevealer`.
-- **`SpeakableMarkdown.swift`** (~140 lines) — `SpeakableMarkdownFilter`: stateful, one per reply; strips markdown marks (emphasis,
-  headings, list and quote marks, code ticks, link syntax), skips fenced code (saying "(the code is in the chat)" once, and a reply
-  card's `ReplyCardKind.spokenMention(shownIn:)` for an `elfhub-` card fence, by its `ReplyCardPlace`; a fence only at a real line
+- **`StreamingSpeechPlayer.swift`** (~700 lines) — Sentence-queue speech player with next-sentence prefetch, on-device fallback, follow-up
+  utterances and per-sentence start actions (`onlyWhenSentencePlays`: dropped, not run, when speech is cut off); `StreamingReplyPresenter`
+  (live captions + speech + notepad lines while streaming; holds speech around hand-overs with spoken updates off; in a spoken turn
+  decides once per card whether it opens on screen and opens it with its mention) and `NotepadItemRevealer`.
+- **`SpeakableMarkdown.swift`** (~190 lines) — `SpeakableMarkdownFilter`: stateful, one per reply; strips markdown marks (emphasis,
+  headings, list and quote marks, code ticks, link syntax), skips fenced code (saying "(the code is in the chat)" once, and, where an
+  `elfhub-` card's fence closes, its `ReplyCardKind.spokenMention(shownIn:)`, by its `ReplyCardPlace` or a per-card
+  `ReplyCardPlaceDecision`, reporting the card's place in the reply (`takeClosedReplyCardIndices`); a fence only at a real line
   start, a card closed only by a line that is exactly ```) and
   reads table rows as cells joined by commas. `StreamingReplyPresenter` applies it before speech and captions,
   `enqueueSentences` to complete texts (task reports, reminders) and `captionText(fromMarkdown:)` to unspoken
@@ -481,16 +483,18 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   notepad's own style, "1." text in the `.chatReply` style that draws chat replies; links open only http(s)/mailto), `NotepadCopyButton`
   (Copy / Copy as Markdown), `FloatingNotepadView` (the window's content: exactly the card — close, title, copy, scrolling lines),
   `SavedNotepadCard` (the notepad in chat).
-- **`ReplyCard.swift`** (~1190 lines) — Reply cards, no UI: `ReplyCardKind` (plan, checklist, table, chart, files, question,
+- **`ReplyCard.swift`** (~1335 lines) — Reply cards, no UI: `ReplyCardKind` (plan, checklist, table, chart, files, question,
   source, image; fence names `elfhub-<kind>`, the voice's short mention by `ReplyCardPlace` (`place(forCardOfKind:)`: on screen only
   for `isShownOnScreen` kinds), display names and symbols), `ReplyCardScalar` (a cell, heading or
   label kept as its JSON type), the `Codable` card structs (optional item ids) and `ReplyCard` (`{"kind", "card"}`, `plainText`
   for Copy with quoted tab-separated cells), `ReplyCardWriter` (a card back to its fenced block, one canonical JSON line),
   `ReplyCardLimits` (incl. nesting depth 32, chart values ±1e15), `ReplyCardParser` (a reply → `IdentifiedReplyMarkdownSegment`s
-  named by start line and kind; malformed, partial, too-deep or over-limit cards become plain code; `textWithCardsAsMentions`
-  for the chat-title request), `ReplyCardFileLocator` (built from the speaking Elf and the attachments folder; asks `ElfHome`;
-  `reachableImage(forCardPath:)` → `ReplyCardReachableImage` with its `ReplyCardImageOrigin` and source line), `ReplyCardChecklist`'s
-  `togglingItem(atIndex:)`,
+  named by start line and kind; malformed, partial, too-deep or over-limit cards become plain code; `closedCardBlocks` →
+  `ClosedReplyCardBlock`s for the voice's decision; `textWithCardsAsMentions` for the chat-title request), `ReplyCardFileLocator`
+  (built from the speaking Elf and the attachments folder; asks `ElfHome`; `reachableImage(forCardPath:)` →
+  `ReplyCardReachableImage` with its file version, `ReplyCardImageOrigin`, `originDescription` and real `displayPath`),
+  `ReplyCardPictureDecoder` (raster types only, ≤ 100 MP from the header, no ImageIO caching, thumbnails kept per file version),
+  `ReplyCardChecklist`'s `togglingItem(atIndex:)`,
   `ReplyCardSourceLink` (only http(s) opens, on click; the host shown whole in punycode) and `ReplyCardSegmentsCache` (a reply
   parsed once per message and text version). Shared by chat replies and cards on screen (S4), result pages (W2) later.
 - **`ReplyCardViews.swift`** (~670 lines) — `ReplyMarkdownWithCardsView` (a reply's parsed segments, keyed by their stable names:
@@ -499,16 +503,19 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `onToggleChecklistItem`), `ReplyCardText` (the Elf's words, the only selectable text) and one view per kind (ticks, a `Grid`
   table, a Swift Charts bar or line chart in the non-blue reply chart tokens, file rows checked when shown and again at each
   click, the display-only question, sources as title, whole ASCII host and cut path, with Open; a picture read off the main thread
-  through `ReplyCardFileLocator` and drawn from an ImageIO thumbnail of at most 1200 px, with its source line).
-- **`ScreenCards.swift`** (~330 lines) — Cards on screen (S4), no windows: `ScreenReplyCard` (the event's payload),
-  `ScreenReplyCardFinder` (a reply's whole on-screen cards, by stable segment name), `ReplyCardScreenRevealer` (the presenter's
-  helper: each card once, nothing after a stop), `ScreenCardStack` (open cards and frames: open with the cap of 3, oldest closed
-  first; move, resize from the top edge, tick, close, close all), `ScreenCardPlacement` (pure: right edge from the top, beside
-  the notepad and other cards, next column, cascade) and `ScreenCardsController` (applies `.replyCardShownOnScreen` and
-  `.allGuidanceDismissed`; nothing else closes or moves a card).
-- **`ScreenCardPanelManager.swift`** (~405 lines) — The cards' windows, following the controller's stack: notepad-style
-  `NotepadPanel`s (exactly the card, system shadow, all Spaces, no window animation, `ScreenCardPanelStyle`), header drag,
-  moves by the system recorded, `FloatingScreenCardView` (close, title, Copy, `ReplyCardContentView`, height from content).
+  through `ReplyCardFileLocator` (cancelled when the view goes) and drawn from `ReplyCardPictureDecoder`'s thumbnail of at most
+  1200 px, with where it came from whole and its real path cut in the middle).
+- **`ScreenCards.swift`** (~385 lines) — Cards on screen (S4), no windows: `ScreenReplyCard` (the event's payload, with its
+  reply and place in it, `ScreenReplyCardOfReply`), `ReplyCardScreenRevealer` (the presenter's helper: nothing after a stop),
+  `ScreenCardStack` (open cards and frames: open with the cap of 3, oldest closed first; move, resize from the top edge, tick,
+  close, close all; Esc closes all but a checklist the user is working through, `hasCardsEscapeCloses`), `ScreenCardPlacement`
+  (pure: right edge from the top, beside the notepad and other cards, next column, cascade) and `ScreenCardsController` (applies
+  `.replyCardShownOnScreen` once per card of a reply, Esc's `.allGuidanceDismissed` / `.screenCardsDismissedOnEscape`, and hides
+  cards between `.computerUseRunStarted` and `.computerUseRunFinished`; nothing else closes or moves a card).
+- **`ScreenCardPanelManager.swift`** (~435 lines) — The cards' windows, following the controller's stack: notepad-style
+  `NotepadPanel`s (`makeCardPanel`: exactly the card, key only when needed, system shadow, all Spaces, no window animation,
+  `ScreenCardPanelStyle`), ordered out while the screen agent runs, header drag, moves by the system recorded,
+  `FloatingScreenCardView` (close, title, Copy, `ReplyCardContentView`, height from content).
 - **`NotepadPanelManager.swift`** (~315 lines) — The floating notepad `NSPanel` (exactly the card, with the system's shadow) driven by
   `.notepadOpened` / `.notepadLineWritten`; closing and the header drag; `NotepadWindowPlacement` (pure: opening place and growth);
   `NotepadPanel` and `FirstClickHostingView`, shared with cards on screen; `notepadWindowFrame` (cards open beside it).
@@ -540,7 +547,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   main/everyone, duplicates ignoring case and accents, whole-word prefix of another name = warning), `namesInUse` (every other elf's name
   and aliases), `cleanedAliases` (at most `maximumAliasCount` = 5), `normalizedEmoji` (first emoji only) and `uniqueIdentifier` (folder id
   from the name, `-2`, `-3`…, never `main`).
-- **`ElfHome.swift`** (~745 lines) — The elf's home folder: layout, starter soul/profile, reading and writing elf.json, soul, profile and
+- **`ElfHome.swift`** (~815 lines) — The elf's home folder: layout, starter soul/profile, reading and writing elf.json, soul, profile and
   skills, size caps, `resolvedURLInsideHome`; `replyCardFile(forCardPath:)` (and `insideFolder:` for attachments) — whether a reply
   card's file may be reached now and whether it opens or is only shown in Finder (`ElfHomeReplyCardFile`).
 - **`ElfManager.swift`** (~285 lines) — The roster of Elfs (`Elfs`: main first, then by name; every visible folder in `Elfs/` is an elf;
