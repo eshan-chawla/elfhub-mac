@@ -1684,6 +1684,30 @@
     every document, so a same-template page or a reload on the same host would match — is "page changed"; not on top after scrolling →
     couldn't be scrolled into view). The frame then goes through the same click path as Accessibility's (`ScreenActionCoordinator`);
     the extension never clicks a control for the Elf (its only presses are a page's own Show more buttons while loading).
+  - The browser lane (`BrowserExtensionBrowserLane.swift`, extension 1.13.0; for A5's browser steps, not yet wired to a tool):
+    `BrowserLaneClient` (also `BrowserExtensionBridge.numberedOutline(on:)` / `locate(elementNumber:in:)` /
+    `fill(elementNumber:in:text:)`, with the user's private websites and the real displays) refuses a connection whose hello version
+    is older than 1.13.0 (or unknown) before asking anything (`extensionNeedsReload`, "Reload it in Settings › Tools and capabilities
+    › Browser extension"; an older extension's "unknown request type" maps there too), pings it (focused window, active tab's host,
+    never kept) and refuses a private website or a non-web page before asking, then sends the request with `expectedHost`; the page
+    answers `wrongHost` when it is on another host. "numberedOutline" (page_map.js `readNumberedOutline`): the visible controls in
+    document order, numbered from 1 (≤ 1,000), each with role, name (a field's only from its label, title or placeholder), tag, an
+    input's type, a link's address, a checkbox's state, rect, `sensitiveField` (password / one-time code / card) and `fillable`;
+    headings (not an editor's); never a value; an `outlineToken` and the document token. The elements are held by WeakRef on the
+    isolated world's globalThis, replaced by each outline; a number from another outline, document or an element no longer in the
+    page answers "element gone, ask for the outline again" (`elementGone`). "locate": scrolls the element to the centre, answers its
+    viewport rect, `isInViewport`, `isCovered` (elementFromPoint at its centre isn't it or inside it), window metrics, viewport size
+    and device pixel ratio; `BrowserLaneScreenGeometry` places it on screen (zoom = device pixel ratio ÷ the display's backing scale,
+    else window width ÷ viewport width; toolbar = window height − viewport height in points; left edge = the window's, certain only
+    when the widths match). "fill": `fillRefusal` (not a text field; password by type, autocomplete current/new-password, CSS mask or
+    the words password/passwd/pwd; card by cc-* autocomplete or card number / CVC / CVV / CSC / expiry / MM/YY words; one-time code by
+    autocomplete one-time-code, OTP / 2FA / passcode / PIN / verification code words, a single-digit number box, or a number field of
+    maxlength ≤ 8 near "code" / "verification" but not ZIP or postal; hidden; disabled; read-only), text over the field's maxlength or
+    20,000 characters refused; the native value setter (or `execCommand("insertText")` for an editor) and input + change events; the
+    answer (`browserLaneAnswer` keeps only filled, holdsTheText, role, name, url, documentToken) never carries the text. The client
+    also refuses a field its outline marked sensitive without asking, re-pings before locate and fill (another host →
+    `tabMovedToAnotherSite`), and checks every answer's address against the private websites and the outline's host, and locate's
+    document token.
   - The bridge: Chrome starts the native messaging host `com.elfhub.browser_bridge`, a script that `exec`s
     `/usr/bin/nc -U` on ~/Library/Application Support/elfhub/browser-bridge.sock; nc relays native messaging (4-byte little-endian
     length + JSON; elfhub reads at most 8 MB of one) to `BrowserExtensionBridge`, which listens there (0600) from launch to quit,
@@ -1695,7 +1719,7 @@
     of the app in front (a program that starts nc itself is nc's parent). When a browser quits
     (`NSWorkspace.didTerminateApplicationNotification`) its connections are dropped, their requests failed and nc's end closed (nc
     can outlive the browser, and its pid can be reused). `isListening` and `lastStartError` are published for Settings.
-  - The extension answers pageMap and scrollIntoView only while its browser window is focused ("browser window not in front"), so
+  - The extension answers pageMap, scrollIntoView and the browser lane's requests only while its browser window is focused ("browser window not in front"), so
     nothing can read pages in the background; elfhub never asks it for a private website (checked before and after), but the extension
     can't tell elfhub from another program of the user's on the socket (accepted; see architecture-decisions.md). Focus and tab-change
     reconnects are limited to one per 10 s. page_map.js lists elements in document order, each open shadow root's right where its host

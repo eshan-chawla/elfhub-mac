@@ -762,7 +762,10 @@ One entry per test file, with what it covers.
 - `LanguageModelReliabilityTests` (retry policy, cache breakpoints, effort gating, image labels, stop reasons, stream errors)
 - `BrowserExtensionFilesTests` (browser-extension/ files equal their embedded copies with none missing or extra, the extension ID is
   what Chrome derives from the manifest key, only the alarms / nativeMessaging / scripting / storage / tabGroups / tabs / userScripts /
-  webNavigation permissions (`theManifestAsksForWebNavigationAndIsVersionOneTwelveZero`; 1.12.0), the visibility helper only in tabs
+  webNavigation permissions (`theManifestAsksForWebNavigationAndIsVersionOneThirteenZero`; 1.13.0), the browser lane only in the focused
+window's active tab with the checked host, refusals before the native setter, numbers by WeakRef
+(`theBrowserLaneWorksOnlyInTheFocusedWindowsActiveTabOnTheSiteElfhubChecked`), and the fill's input and change events as the only
+other events, the visibility helper only in tabs
   opened hidden for a kit, in the main world at commit, as a file, holding no request, event or press
   (`theHelperIsInjectedOnlyIntoTabsOpenedHiddenForAKit`, `theHelperRunsInTheMainWorldAtCommit`), kit tabs opened in the background in a collapsed group or shown apart in a popup window focused only when elfhub asks
   (`takesFocus`), never made active, and only tabs it opened ever closed (a window of its own kept only once the user went into it,
@@ -778,6 +781,20 @@ One entry per test file, with what it covers.
   `aPageCommandWhoseRequestTimedOutIsNeverRun`: the timeout's mark and its check after the whole-page load, after the password read,
   right before `userScripts.execute`, in `runInTab` between page_map.js and the function, and after an outline's tab, which passes it
   to `runInTab`)
+- `BrowserExtensionBrowserLaneTests` (the bridge faked: older than 1.13.0 or no version told to reload without a request, an
+  extension's "unknown request type" too; a private website refused before anything but the ping and an answer from one dropped; a
+  fill never sent when the tab moved to a private website; the checked host sent; a window not in front refused; the outline decoded
+  without a value; the extension's words as typed errors; a stale number → `elementGone`; a field the outline marked sensitive and
+  text over 20,000 refused without asking; a fill's result never carrying the text; locate's screen point and another document →
+  gone; `BrowserLaneScreenGeometry` at 150 %, on a non-Retina display left of the main one, with a side panel, and without the
+  display's scale)
+- `BrowserLaneJavaScriptTests` (page_map.js's browser lane in JavaScriptCore on a fake page: `fillRefusal` for password (type,
+  autocomplete, label, CSS mask), one-time code (autocomplete, "Verification code", a single-digit box, "OTP"), card (cc-number,
+  cardNumber, CVC, MM / YY, billing_cvv), ordinary fields and a ZIP code allowed, hidden / disabled / read-only / not a text field;
+  the numbered outline's numbers and names with no value of an input, text area or password field and `wrongHost` on another site;
+  a number kept until a newer outline, the element leaving the page or its WeakRef emptying, locate's centre scroll and covered
+  check; a fill through the prototype's value setter (not the element's own), input and change events, no text in the answer, a
+  password field and another host never set; the service worker's `browserLaneAnswer` errors and a fill's answer cut to its fields)
 - `BrowserExtensionJavaScriptTests` (the extension's own JavaScript run in JavaScriptCore against a fake page by
   `ExtensionJavaScriptHarness`: `wrappedPageCode` runs page code with its inputs and returns its result as JSON, a page code error
   comes back as its message; a page on another host, one whose host can't be read, or no site named answers `wrongHost` before any of

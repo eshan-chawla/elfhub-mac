@@ -273,8 +273,8 @@ service and key the user chose (no other endpoint). Learn from my corrections re
 off by default, because reading what the user types next is a different thing from typing for them.
 
 **Browser extension**: on its own it only reads pages and scrolls an element into view; it never clicks, types or makes network requests
-itself, elfhub never asks it for a private website, and it talks only to elfhub's bridge (native messaging over a local socket). The one
-exception is a kit's page command ("Page commands" below). Why this shape: an
+itself, elfhub never asks it for a private website, and it talks only to elfhub's bridge (native messaging over a local socket). The
+exceptions are a kit's page command ("Page commands" below) and the browser lane's fill (below). Why this shape: an
 extension that only reads keeps every click on the one path that has consent (`click_element` → an ordinary click through
 `ScreenActionCoordinator`), so there is no second action path. It doesn't use `chrome.debugger`, which would show Chrome's "is debugging
 this browser" bar and could itself click and type; the DevTools protocol on the user's own profile is refused since Chrome 136 (remote
@@ -291,6 +291,21 @@ A signed helper wouldn't close this, since the manifest and script it would be n
 accepted because such a process already runs as the user and can read their files, cookies and browser profile directly; the
 extension adds a narrower view of the same data. To keep it from reading in the background, the extension answers pageMap and
 scrollIntoView only while its browser window is focused ("browser window not in front" otherwise).
+
+**The browser lane (1.13.0: numbered outline, locate, fill)**: the owner's decision for browser steps is "real pointer click":
+the extension reads, scrolls, locates and fills text, and every click stays a real pointer click elfhub makes through
+`ScreenActionCoordinator`, so the screen agent's web steps keep the one consented click path and need no debugging permission.
+Filling a text field is the one new page change, because typing key by key into a web field is slow and lands wherever focus
+moved; the extension sets the value through the browser's own setter (passing a framework's own setter on the element, so React
+and the like see the change in the input and change events it sends) and answers only whether the field now holds the text, never
+what it holds. It refuses password, one-time-code and card fields by type, autocomplete, mask and words (the user's step, A6), and
+hidden, disabled or read-only ones. Numbers instead of the page map's `data-elfhub-id`: they write nothing to the page and are
+held by WeakRef in the isolated world, which dies with the document, and each outline gets a random token that locate and fill
+must name, so a number from an older outline or another page can never reach a new element. The private-website rule stays in
+elfhub (`BrowserLaneClient` pings and refuses before asking, and drops an answer whose address is private); every request also
+names the host elfhub checked and the page checks it before acting. Placing the element on screen uses the window's position
+and size with the device pixel ratio over the display's backing scale for the zoom; a side panel makes the left edge uncertain
+(`isHorizontalPlacementCertain`), and then A5 places the click with the page's web area from Accessibility instead.
 
 **Page commands (kit code inside a web page)**: a kit's page command is JavaScript (`run.js`) that does a job on one site from inside
 the page — reading a list, pressing the site's own buttons — which is faster and steadier than screen steps for sites the user works in
