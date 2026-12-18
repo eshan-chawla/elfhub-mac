@@ -69,7 +69,7 @@ struct ElfEffectApprovalPolicyTests {
 
     /// Review focus 1: a page, a file, a connector result or the screen read
     /// this turn — the card comes back, and it doesn't offer Always allow.
-    @Test(arguments: [ElfChangeLogEntry.Influence.web, .file, .screen])
+    @Test(arguments: [ElfChangeLogEntry.Influence.web, .file, .screen, .connector, .attachment, .sharedText, .macData])
     func aTurnThatReadOutsideContentAlwaysAsksEvenWhenAlwaysAllowed(influence: ElfChangeLogEntry.Influence) {
         let readingRequest = request(outsideContentReadThisTurn: [influence])
         #expect(ElfEffectApprovalPolicy.decide(readingRequest, isBackgroundRun: false, isAlwaysAllowedByTheUser: true)
@@ -100,6 +100,16 @@ struct ElfEffectApprovalPolicyTests {
         #expect(!ElfEffectApprovalPolicy.remembersAlwaysAllow(after: .allowOnce, for: request()))
         #expect(!ElfEffectApprovalPolicy.remembersAlwaysAllow(after: .dontAllow, for: request()))
         #expect(!ElfEffectApprovalPolicy.remembersAlwaysAllow(after: .allowAlways, for: request(offersAlwaysAllow: false)))
+    }
+
+    /// Every kind of outside content survives a save and a reload (a task's
+    /// record, a chat's marks), so a parked run keeps what it read.
+    @Test func everyKindOfOutsideContentIsKeptByName() throws {
+        let everyInfluence: Set<ElfChangeLogEntry.Influence> = [.web, .file, .screen, .connector, .attachment, .sharedText, .macData]
+        let encoded = try JSONEncoder().encode(everyInfluence)
+        #expect(try JSONDecoder().decode(Set<ElfChangeLogEntry.Influence>.self, from: encoded) == everyInfluence)
+        #expect(ElfChangeLogEntry.Influence(rawValue: "connector") == .connector)
+        #expect(ElfChangeLogEntry.Influence(rawValue: "mac-data") == .macData)
     }
 
     // MARK: Typed answers
