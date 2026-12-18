@@ -885,15 +885,24 @@
   stop (`…WithItsWebOff` when the user switched the main Elf's web off: web work only to another Elf, or say it's off). A side Elf the
   user talks to gets `start_background_task` (`ElfTaskTools.sideElfHandOffTool`: always itself, the same user-words gate, idempotent
   through the turn's ledger, its result not fed back) and the same rule (`…ForSideElf`, `…ForSideElfWithItsWebOff`,
-  `…ForSideElfWithoutTools` on a model that can't call tools, `ElfPromptContext.offersSideElfHandOffTool`). Neither tool's result goes
+  `…ForSideElfWithoutTools` on a model that can't call tools, `ElfPromptContext.offersSideElfHandOffTool`); a side Elf's rules and the
+  tool's description keep screen work in the foreground. Each turn hands work to an Elf at most once (`ElfTurnEffectLedger`, keyed on
+  the Elf): a second call, in other words or after a tool-only round, returns the first task's id. Both tools refuse, in the
+  long-request route's words, when the Elf has no model for background work or that model is at a spend limit
+  (`backgroundWorkRefusal`, `CompanionManager.refusalForBackgroundWork`). The user-words gate (`refusalUnlessTheUserAskedForBackgroundWork`)
+  turns on when this turn read outside content or the chat did before. A main Elf on a model without tools hands off with
+  `[ASSIGN_TASK]` (`…ForMainElfWithTaskTags`, `ElfPromptContext.mainElfHandsOffWithTaskTags`: only when the user asks outright, since
+  its notes are in its prompt); a refused tag adds one line to the reply (`CompanionTurnPipeline.runElfTags`,
+  `ElfToolTags.lineWhenAHandOffIsRefused`). Neither tool's result goes
   back to the model, so a hand-off takes one round (the main Elf's round cap is unchanged). Every hand-off — a side Elf's long request
   (`turnResultIfHandedToBackgroundTask`), `assign_task`, `start_background_task` — takes `CompanionManager
   .conversationHandOffForBackgroundTask`: the chat's last 3 exchanges, each side cut to 4,000 characters (`ElfTaskConversationHandOff`),
-  stored as the task's `conversationExcerpt`, and the chat's outside-content mark, which the task carries as `influencedBy` (`.file`
-  for a read of unknown kind, plus what the handing turn itself read; assigning itself still needs only the turn's own reading). A side
+  stored as the task's `conversationExcerpt`, and the chat's outside-content mark, which the task carries as `influencedBy` (the kinds
+  the chat read, `ChatConversation.outsideContentKindsRead`, so a chat that read the web passes `.web`; `.file` for a chat saved before
+  the kinds were kept; plus what the handing turn itself read, an Elf's report counting as what its task read). A side
   Elf's request that needs the web is also long
   (`ElfTaskClassifier`'s web words — look up, find out, research, latest news — after the schedule check, and not for "my …", an app
-  named after in/using, or "how do I …"). A worker whose Elf has folders and the web without both allowed is told to pick one
+  named after inside/using, a well-known app after in/with — not "in Lisbon" or "with Alex" —, or "how do I …"). A worker whose Elf has folders and the web without both allowed is told to pick one
   (`webOrFoldersRuleForWorkers`). Page watches read pages for the
   schedule runner (`ElfScheduleWatchReader`, the Elf's switch) and their runs are background tasks. A background session never writes
   user.md: the file tools refuse it for a `.task` origin with "user.md is kept by the main Elf in conversation; write what you found

@@ -443,8 +443,10 @@ One entry per test file, with what it covers.
   brief last and whole; the Elf's own words fenced; outside-content marks fenced on both sides; an old file rebuilt from instruction,
   answers and result; files from the journal without deleted ones; every bound, no fence cut in half)
 - `ElfTaskToolTests` (assign by name, alias or yourself, unknown elf, no double assignment on restart, check/answer/cancel by short id,
-  search chats, only main has them, task tags, roster; `inAChatThatReadOutsideContentEarlierTheUsersYesStillAssigns`: the chat's mark
-  leaves the turn's own reading empty, so "yes, send it to Juniper" assigns; the hand-off's last 3 exchanges cut to 4,000 characters, stored
+  search chats, only main has them, task tags, roster; `inAChatThatReadOutsideContentOnlyTheUsersOwnAskAssigns`: the chat's mark
+  leaves the turn's own reading empty but turns the gate on, so "yes, send it to Juniper" assigns only in a chat that read nothing; a
+  chat that read the web passes `.web`; a report's marks; a refused task tag's line in the reply; one hand-off per Elf per turn, a
+  tool-only round included; no background model or a spend limit refuses; the hand-off's last 3 exchanges cut to 4,000 characters, stored
   on the task with the chat's mark; a side Elf's `start_background_task` (itself only, once per turn, the user-words gate); a research
   request to the main Elf or a side Elf handed off in one model round with the role's tools and no web)
 - `ElfTaskReportingTests` (when to report, budget line, run lines (a follow-up between runs), status block (a question with its task's title), the roster row
@@ -601,7 +603,8 @@ One entry per test file, with what it covers.
   content)
 - `ElfPromptAssemblerTests` (prompt order and content per role, notes index, roster only for main, the foreground web rule for main and
   side Elfs and not for workers, the main Elf with its web off not told "yourself", the hand-off rule with and without a roster, a side Elf's (with its web off, or
-  without tools), the worker's web-or-folders rule, the context
+  without tools; screen work kept in the foreground), the no-tools main Elf's [ASSIGN_TASK] rule (only when asked outright), the
+  worker's web-or-folders rule, the context
   reading the switches)
 - `ElfTests` (elf.json, skills, home and path safety, size caps, the elf's prompt, exports, the roster, the per-elf editor, aliases, starter
   Elfs, naming the main elf)
@@ -615,7 +618,7 @@ One entry per test file, with what it covers.
   ends, older and damaged lists), voice turns, quiet-period split, screenshot storage, saved marks, exchange lookup and screen steps
   in a reopened chat, including a stopped reply without text and keeping a stopped turn out of a newly loaded chat;
   `aChatThatReadOutsideContentKeepsSayingSoAcrossSavesAndRelaunches`: `hasReadOutsideContent` false for older files, kept when an
-  older copy is saved again and across a relaunch, only on the chat marked)
+  older copy is saved again and across a relaunch, only on the chat marked; the kinds read kept the same way, an unknown kind as a file)
 - `UserScreenInkTests` (stroke recording, ink into screenshot pixels and image, mark description, modifier safety net)
 - `MainAppNavigationTests` (Settings and Back, the eight pages in order, no text naming a page by an old name, the "&" spellings of four
   pages included, the Back row naming where it returns, elf pages and falling back to main when an elf is gone, page subtitles of at most
