@@ -61,7 +61,8 @@ protocol ContactsDataSource: AnyObject {
     var accessStatus: MacDataAccessStatus { get }
     /// Asks macOS (only when the user turns the switch on, or presses Allow access).
     func requestFullAccess() async -> MacDataAccessStatus
-    func contacts(matchingName name: String, fields: Set<MacContactField>, limit: Int) throws -> MacContactLookupResult
+    /// Async, so the Contacts store is read off the main thread.
+    func contacts(matchingName name: String, fields: Set<MacContactField>, limit: Int) async throws -> MacContactLookupResult
     /// The name of the person in Contacts with this phone number or email, if anyone has it.
     func name(forHandle handle: String) async throws -> String?
 }
@@ -86,7 +87,7 @@ final class InMemoryContactsDataSource: ContactsDataSource {
         return accessStatus
     }
 
-    func contacts(matchingName name: String, fields: Set<MacContactField>, limit: Int) throws -> MacContactLookupResult {
+    func contacts(matchingName name: String, fields: Set<MacContactField>, limit: Int) async throws -> MacContactLookupResult {
         guard accessStatus == .granted else { throw MacDataSourceError.noAccess }
         lookups.append((name, fields))
         // Every word of the name in the person's name, as the Contacts framework matches.

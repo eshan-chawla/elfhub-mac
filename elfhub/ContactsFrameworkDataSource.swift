@@ -34,8 +34,15 @@ final class ContactsFrameworkDataSource: ContactsDataSource {
         return accessStatus
     }
 
-    func contacts(matchingName name: String, fields: Set<MacContactField>, limit: Int) throws -> MacContactLookupResult {
+    /// Off the main thread: the lookup runs on a background task with a store of its own.
+    func contacts(matchingName name: String, fields: Set<MacContactField>, limit: Int) async throws -> MacContactLookupResult {
         guard accessStatus == .granted else { throw MacDataSourceError.noAccess }
+        return try await Task.detached(priority: .userInitiated) {
+            try Self.lookUpContacts(matchingName: name, fields: fields, limit: limit)
+        }.value
+    }
+
+    nonisolated private static func lookUpContacts(matchingName name: String, fields: Set<MacContactField>, limit: Int) throws -> MacContactLookupResult {
         var keysToFetch: [CNKeyDescriptor] = [
             CNContactFormatter.descriptorForRequiredKeys(for: .fullName),
             CNContactOrganizationNameKey as CNKeyDescriptor,
@@ -46,24 +53,25 @@ final class ContactsFrameworkDataSource: ContactsDataSource {
         if fields.contains(.address) { keysToFetch.append(CNContactPostalAddressesKey as CNKeyDescriptor) }
         let matchingContacts: [CNContact]
         do {
-            matchingContacts = try contactStore.unifiedContacts(matching: CNContact.predicateForContacts(matchingName: name), keysToFetch: keysToFetch)
+            matchingContacts = try CNContactStore().unifiedContacts(matching: CNContact.predicateForContacts(matchingName: name), keysToFetch: keysToFetch)
         } catch {
-            throw MacDataSourceError.couldNotSave(error.localizedDescription)
+            // A read that failed says so (it was never a save).
+            throw MacDataSourceError.couldNotRead(error.localizedDescription)
         }
         let maximumValues = ContactsAndMessagesTools.maximumValuesPerField
         let matches = matchingContacts.prefix(limit).map { contact in
             MacContact(
-                name: Self.displayName(of: contact),
+                name: displayName(of: contact),
                 phoneNumbers: fields.contains(.phone)
-                    ? contact.phoneNumbers.prefix(maximumValues).map { Self.labelled($0.label, $0.value.stringValue) } : [],
+                    ? contact.phoneNumbers.prefix(maximumValues).map { labelled($0.label, $0.value.stringValue) } : [],
                 emailAddresses: fields.contains(.email)
-                    ? contact.emailAddresses.prefix(maximumValues).map { Self.labelled($0.label, $0.value as String) } : [],
-                birthday: fields.contains(.birthday) ? contact.birthday.flatMap(Self.birthdayText) : nil,
+                    ? contact.emailAddresses.prefix(maximumValues).map { labelled($0.label, $0.value as String) } : [],
+                birthday: fields.contains(.birthday) ? contact.birthday.flatMap(birthdayText) : nil,
                 postalAddresses: fields.contains(.address)
                     ? contact.postalAddresses.prefix(maximumValues).map { labelledAddress in
                         let oneLineAddress = CNPostalAddressFormatter.string(from: labelledAddress.value, style: .mailingAddress)
                             .components(separatedBy: .newlines).filter { !$0.isEmpty }.joined(separator: ", ")
-                        return Self.labelled(labelledAddress.label, oneLineAddress)
+                        return labelled(labelledAddress.label, oneLineAddress)
                     } : []
             )
         }
@@ -94,12 +102,12 @@ final class ContactsFrameworkDataSource: ContactsDataSource {
         return fullName.isEmpty ? contact.organizationName : fullName
     }
 
-    private static func labelled(_ label: String?, _ value: String) -> String {
+    nonisolated private static func labelled(_ label: String?, _ value: String) -> String {
         guard let label, !label.isEmpty else { return value }
         return CNLabeledValue<NSString>.localizedString(forLabel: label) + ": " + value
     }
 
-    private static func birthdayText(_ birthday: DateComponents) -> String? {
+    nonisolated private static func birthdayText(_ birthday: DateComponents) -> String? {
         guard let month = birthday.month, let day = birthday.day else { return nil }
         let monthAndDay = String(format: "%02d-%02d", month, day)
         guard let year = birthday.year else { return "--" + monthAndDay }

@@ -138,7 +138,7 @@ private struct LookUpContactTool: ElfTool {
         let fields = ContactsAndMessagesTools.contactFields(from: arguments.stringList("fields") ?? [])
         let lookupResult: MacContactLookupResult
         do {
-            lookupResult = try dataSource.contacts(matchingName: name, fields: fields, limit: ContactsAndMessagesTools.maximumContactMatches)
+            lookupResult = try await dataSource.contacts(matchingName: name, fields: fields, limit: ContactsAndMessagesTools.maximumContactMatches)
         } catch {
             return .failure(error.localizedDescription)
         }
