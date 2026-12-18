@@ -8,6 +8,7 @@
 //  flag, and after three holds the user is asked. A hold only appends.
 //
 
+import AppKit
 import CoreGraphics
 import Foundation
 import Testing
@@ -348,6 +349,71 @@ struct HighImpactStepCheckTests {
         #expect(texts.count == 2)
         #expect(texts[1].hasPrefix("Not executed"))
         #expect(screen.performedActions.isEmpty)
+    }
+
+    /// The held step's screenshot comes with its target marked (drawn after
+    /// masking, on the picture the agent is sent), in the plan's words.
+    @Test func theHeldScreenshotMarksTheTarget() async throws {
+        let screen = FakeComputerUseScreen()
+        screen.scriptedOutcomes = [.heldForCheck(effect: .send)]
+        let session = makeSession(screen)
+        let clickSend = LanguageModelToolCall(toolCallIdentifier: "c", toolName: "left_click", argumentsJSON: #"{"coordinate":[400,300]}"#, toolsetName: "computer")
+        let laterCall = LanguageModelToolCall(toolCallIdentifier: "k", toolName: "key", argumentsJSON: #"{"text":"Return"}"#, toolsetName: "computer")
+        let stepResult = await session.runStep([clickSend, laterCall])
+        let heldResult = try #require(computerToolResults(stepResult).first)
+        #expect(heldResult.resultText.hasPrefix("held for a check before it runs: it would send something. the screen with the target marked is attached. if it's right, send the same action again; if not, do something else."))
+        let markedImage = try #require(heldResult.image)
+        #expect(markedImage.data != session.latestCapture.imageData)
+        // Dark on the mark's outline, left of the target; the screen there is white.
+        #expect(try brightness(of: markedImage.data, atPixel: CGPoint(x: 400 - HighImpactStepCheck.targetMarkHalfSizeInPixels, y: 300)) < 0.4)
+        #expect(try brightness(of: session.latestCapture.imageData, atPixel: CGPoint(x: 400 - HighImpactStepCheck.targetMarkHalfSizeInPixels, y: 300)) > 0.8)
+        // The later call waited; the screenshot isn't sent twice.
+        #expect(computerToolResults(stepResult).last?.image == nil)
+
+        // A held key has no target: the screen is attached unmarked.
+        let keyScreen = FakeComputerUseScreen()
+        keyScreen.scriptedOutcomes = [.heldForCheck(effect: .send)]
+        let keySession = makeSession(keyScreen)
+        let keyResult = await keySession.runStep([laterCall])
+        let heldKey = try #require(computerToolResults(keyResult).first)
+        #expect(heldKey.resultText.hasPrefix("held for a check before it runs: it would send something. the screen now is attached. if it's right"))
+        #expect(heldKey.image?.data == keySession.latestCapture.imageData)
+    }
+
+    private func computerToolResults(_ stepResult: ComputerUseStepResult) -> [LanguageModelComputerToolResult] {
+        stepResult.resultBlocks.compactMap { resultBlock in
+            if case let .computerToolResult(toolResult) = resultBlock { return toolResult }
+            return nil
+        }
+    }
+
+    private func brightness(of jpegData: Data, atPixel pixel: CGPoint) throws -> CGFloat {
+        let bitmap = try #require(NSBitmapImageRep(data: jpegData))
+        let color = try #require(bitmap.colorAt(x: Int(pixel.x), y: Int(pixel.y))?.usingColorSpace(.deviceRGB))
+        return (color.redComponent + color.greenComponent + color.blueComponent) / 3
+    }
+
+    /// The check round after a hold thinks at high effort (Claude's
+    /// per-message effort: a note in the hold's turn, then the change),
+    /// and the round after it goes back; a sub-task already at high gets
+    /// no extra effort message. Only ever appended.
+    @Test func theCheckRoundThinksHarder() async throws {
+        let requests = try await runHeldSubtask(task: "tidy up the notes")
+        #expect(requests.count >= 3, "\(requests.count) requests")
+        let checkRoundMessages = requests[1].messages
+        #expect(checkRoundMessages.last?.effortChange == .high)
+        let holdTurn = checkRoundMessages[checkRoundMessages.count - 2]
+        #expect(holdTurn.effortChange == nil)
+        #expect(holdTurn.content.contains { contentBlock in
+            if case .text = contentBlock { return true }
+            return false
+        })
+        #expect(requests[2].messages.last?.effortChange == .medium)
+        #expect(requests[2].messages.compactMap(\.effortChange) == [.high, .medium])
+        #expect(requests.allSatisfy { $0.reasoningEffort == .medium })
+
+        let alreadyHighRequests = try await runHeldSubtask(task: "send the draft to Sam")
+        #expect(alreadyHighRequests.allSatisfy { $0.messages.compactMap(\.effortChange) == [.high] })
     }
 
     @Test func ordinaryStepsAreNeverHeld() {

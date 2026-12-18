@@ -47,6 +47,9 @@ struct ComputerUseStepResult {
     /// One result per screen call, in the order they were made.
     var resultBlocks: [LanguageModelContentBlock]
     var ending: ComputerUseRunEnding?
+    /// A step was held for a check: the round that checks it thinks at
+    /// high effort (ElfAgentLoop appends the change).
+    var heldAStepForCheck = false
 }
 
 /// One action done on the screen, told as it's performed.
@@ -343,8 +346,10 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         var countedAsStep = false
         /// A step of it was held for a check (HighImpactStepCheck): the
         /// round's later calls wait, and a round that only held uses no
-        /// step and isn't a failure.
-        var heldAStepForCheck = false
+        /// step and isn't a failure. Its result gets the fresh screenshot,
+        /// with the target marked.
+        var heldStepForCheck: (resultIndex: Int, partlyRepeatedNote: String, effect: ConsentSensitiveEffect?, targetScreenshotPixel: CGPoint?, captureBeforeStep: CompanionScreenCapture)?
+        var heldAStepForCheck: Bool { heldStepForCheck != nil }
         let stepNumber: Int
         /// This step's number in the whole request (every sub-task's steps),
         /// which the pill shows against the request's steps.
@@ -993,7 +998,13 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             highImpactCheck.agentFlaggedNextStep = false
             // Not a failure, and not a step of its own: the check round
             // that follows is.
-            round.heldAStepForCheck = true
+            round.heldStepForCheck = (
+                resultIndex: round.results.count,
+                partlyRepeatedNote: partlyRepeatedNote,
+                effect: effect,
+                targetScreenshotPixel: lastResolvedTargetScreenshotPixel ?? ComputerUseRunTraceStep.targetScreenshotPixel(of: action),
+                captureBeforeStep: captureBeforeStep
+            )
             round.needsFreshScreenshot = true
             round.results.append((toolCall, partlyRepeatedNote + HighImpactStepCheck.heldResultText(effect: effect), nil, false))
             recordActionStep(recordLine: recordLineWithoutTypedText, outcome: .heldForCheck, outcomeReason: "held for a check")
@@ -1322,10 +1333,29 @@ final class ComputerUseSession: ComputerUseStepExecutor {
                 let changeNote = movedDisplays
                     ? " " + ComputerUseDisplayChoice.movedToAnotherDisplayNote
                     : screenChanged.map { $0 ? " the screen changed." : " nothing visible changed on the screen." } ?? ""
-                round.results[lastIndex].text += changeNote + " here's the screen now."
-                round.results[lastIndex].image = screenshotImage(of: latestCapture)
+                // A held step's result gets the screenshot (once per round),
+                // its target marked on the picture the agent is sent.
+                let screenshotResultIndex: Int
+                if let heldStep = round.heldStepForCheck {
+                    screenshotResultIndex = heldStep.resultIndex
+                    let markedImageData = heldStep.targetScreenshotPixel
+                        .flatMap { HighImpactStepCheck.targetPixel($0, on: heldStep.captureBeforeStep, movedTo: latestCapture) }
+                        .flatMap { HighImpactStepCheck.markedScreenshot(jpegData: latestCapture.imageData, targetPixel: $0) }
+                    round.results[screenshotResultIndex].text = heldStep.partlyRepeatedNote + HighImpactStepCheck.heldResultText(
+                        effect: heldStep.effect,
+                        attachment: markedImageData == nil ? .screenOnly : .targetMarked
+                    )
+                    round.results[screenshotResultIndex].image = LanguageModelImage(
+                        data: markedImageData ?? latestCapture.imageData,
+                        label: screenshotImage(of: latestCapture).label
+                    )
+                } else {
+                    screenshotResultIndex = lastIndex
+                    round.results[lastIndex].text += changeNote + " here's the screen now."
+                    round.results[lastIndex].image = screenshotImage(of: latestCapture)
+                }
                 if let interfaceDescription = await screen.describeInterface(on: latestCapture) {
-                    round.results[lastIndex].text += "\n\n" + interfaceDescription
+                    round.results[screenshotResultIndex].text += "\n\n" + interfaceDescription
                 }
             } catch let screenUnavailableError as ComputerUseScreenUnavailableError {
                 // The round's steps were done; the screen went away before
@@ -1385,7 +1415,8 @@ final class ComputerUseSession: ComputerUseStepExecutor {
 
         return ComputerUseStepResult(
             resultBlocks: round.results.map { Self.resultBlock(for: $0.toolCall, text: $0.text, image: $0.image, isError: $0.isError) },
-            ending: round.ending
+            ending: round.ending,
+            heldAStepForCheck: round.heldAStepForCheck
         )
     }
 
