@@ -230,7 +230,9 @@ struct ScreenMarkAnchorTests {
 
     private func makeTracker(
         reader: FakeScreenMarkElementReader,
-        environment: ScreenMarkAnchorPrivacyEnvironment
+        environment: ScreenMarkAnchorPrivacyEnvironment,
+        now: @escaping () -> Date = { Date(timeIntervalSince1970: 0) },
+        isScreenUnavailable: @escaping () -> Bool = { false }
     ) -> (CompanionEventBus, ScreenMarkAnchorTracker, EventRecorder, AnyCancellable) {
         let companionEventBus = CompanionEventBus()
         let eventRecorder = EventRecorder()
@@ -245,8 +247,10 @@ struct ScreenMarkAnchorTests {
             companionEventBus: companionEventBus,
             elementReader: reader,
             privacyEnvironment: environment,
+            now: now,
+            isScreenUnavailable: isScreenUnavailable,
             // Tests poll by hand.
-            sleepBetweenPolls: { try? await Task.sleep(nanoseconds: 3_600_000_000_000) }
+            sleep: { _ in try? await Task.sleep(nanoseconds: 3_600_000_000_000) }
         )
         tracker.start()
         return (companionEventBus, tracker, eventRecorder, subscription)
@@ -283,6 +287,57 @@ struct ScreenMarkAnchorTests {
         #expect(eventRecorder.leftPageIdentifiers == [["para"]])
         #expect(tracker.anchoredMarkIdentifiers.isEmpty)
         #expect(!tracker.isPolling)
+    }
+
+    @Test func thePollSlowsDownWhileNothingMovesAndPausesWhileTheScreenIsAway() {
+        #expect(ScreenMarkAnchorPollSchedule.interval(secondsSinceLastMovement: 0, isScreenUnavailable: false) == 0.1)
+        #expect(ScreenMarkAnchorPollSchedule.interval(secondsSinceLastMovement: 0.9, isScreenUnavailable: false) == 0.1)
+        #expect(ScreenMarkAnchorPollSchedule.interval(secondsSinceLastMovement: 1, isScreenUnavailable: false) == 0.5)
+        #expect(ScreenMarkAnchorPollSchedule.interval(secondsSinceLastMovement: 60, isScreenUnavailable: false) == 0.5)
+        #expect(ScreenMarkAnchorPollSchedule.interval(secondsSinceLastMovement: 0, isScreenUnavailable: true) == 1)
+    }
+
+    @Test func theTrackerBacksOffWhenStillSpeedsUpOnMovementAndReadsNothingWhileTheScreenIsAway() async {
+        let reader = FakeScreenMarkElementReader()
+        let elementHandle = ScreenMarkElementHandle(element: NSObject())
+        reader.defaultCandidate = ScreenMarkElementCandidate(handle: elementHandle, ownerBundleIdentifier: "com.apple.Safari")
+        reader.factsByHandle[ObjectIdentifier(elementHandle)] = facts()
+        reader.readingsByHandle[ObjectIdentifier(elementHandle)] = .found(
+            elementFrame: CGRect(x: 200, y: 400, width: 120, height: 30), visibleFrame: windowFrame, pageIdentity: .windowTitle("Docs")
+        )
+        var currentDate = Date(timeIntervalSince1970: 1000)
+        var isScreenUnavailable = false
+        let (companionEventBus, tracker, _, subscription) = makeTracker(
+            reader: reader,
+            environment: privacyEnvironment(),
+            now: { currentDate },
+            isScreenUnavailable: { isScreenUnavailable }
+        )
+        defer { subscription.cancel(); tracker.stop() }
+        companionEventBus.emit(.guidancePlaced(pointer: nil, annotations: [
+            mark("para", shape: .highlight(frame: CGRect(x: 190, y: 395, width: 140, height: 40))),
+        ], markEdits: .none))
+        await letEventsArrive()
+        await tracker.waitForAnchorResolution()
+        #expect(tracker.currentPollInterval == 0.1)
+
+        currentDate += 1.5
+        await tracker.pollOnce()
+        #expect(tracker.currentPollInterval == 0.5)
+
+        reader.readingsByHandle[ObjectIdentifier(elementHandle)] = .found(
+            elementFrame: CGRect(x: 200, y: 450, width: 120, height: 30), visibleFrame: windowFrame, pageIdentity: .windowTitle("Docs")
+        )
+        await tracker.pollOnce()
+        #expect(tracker.currentPollInterval == 0.1)
+
+        isScreenUnavailable = true
+        let readsBefore = reader.anchorReadCount
+        await tracker.pollOnce()
+        #expect(reader.anchorReadCount == readsBefore)
+        #expect(tracker.currentPollInterval == 1)
+        // Still anchored: following picks up again when the screen is back.
+        #expect(tracker.anchoredMarkIdentifiers == ["para"])
     }
 
     @Test func underSecureEventInputNothingIsReadAndMarksStayWhereDrawn() async {

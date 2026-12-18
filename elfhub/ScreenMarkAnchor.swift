@@ -10,8 +10,10 @@
 //  only because the page did). The element gone, or its window retitled,
 //  means the page changed: the mark comes down.
 //
-//  Cost: one poll at a time, every `pollIntervalSeconds` (0.1 s), only
-//  while anchored marks are up; each poll reads each distinct element once
+//  Cost: one poll at a time, every 0.1 s while marks move and for a second
+//  after, every 0.5 s while they're still, none while the screen is asleep
+//  or locked (`ScreenMarkAnchorPollSchedule`), only while anchored marks
+//  are up; each poll reads each distinct element once
 //  (its frame, its window's frame and title: about five Accessibility
 //  messages, each with the locator's 50 ms timeout), at most six elements,
 //  off the main thread. It stops when no anchored mark remains.
@@ -357,6 +359,30 @@ final class AccessibilityScreenMarkElementReader: ScreenMarkElementReading {
     }
 }
 
+// MARK: - Poll schedule
+
+/// How often anchored elements are read: every 0.1 s while marks move and
+/// for a second after, every 0.5 s while they're still, every second (and
+/// nothing read) while the screen is asleep, locked or another user's.
+enum ScreenMarkAnchorPollSchedule {
+    static let movingIntervalSeconds: TimeInterval = 0.1
+    static let stillIntervalSeconds: TimeInterval = 0.5
+    /// How long without movement before the poll slows down.
+    static let stillAfterSeconds: TimeInterval = 1
+    static let screenUnavailableIntervalSeconds: TimeInterval = 1
+
+    static func interval(secondsSinceLastMovement: TimeInterval, isScreenUnavailable: Bool) -> TimeInterval {
+        if isScreenUnavailable { return screenUnavailableIntervalSeconds }
+        return secondsSinceLastMovement < stillAfterSeconds ? movingIntervalSeconds : stillIntervalSeconds
+    }
+
+    /// The Mac's own state: the session locked or not on the console, or
+    /// the main display asleep.
+    static func isScreenUnavailableNow() -> Bool {
+        SystemComputerUseWakeGuard().currentSessionUnavailability() != nil || CGDisplayIsAsleep(CGMainDisplayID()) != 0
+    }
+}
+
 // MARK: - Tracker
 
 /// Keeps anchored marks on their elements. Learns of marks from the bus,
@@ -364,9 +390,6 @@ final class AccessibilityScreenMarkElementReader: ScreenMarkElementReading {
 /// (`.screenMarksFollowedTheirElements`, `.screenMarksLeftTheirPage`).
 @MainActor
 final class ScreenMarkAnchorTracker {
-    /// How often an anchored element is read while marks are up.
-    static let pollIntervalSeconds: TimeInterval = 0.1
-
     private struct AnchoredMark {
         let elementHandle: ScreenMarkElementHandle
         var anchor: ScreenMarkAnchor
@@ -375,7 +398,11 @@ final class ScreenMarkAnchorTracker {
     private let companionEventBus: CompanionEventBus
     private let elementReader: ScreenMarkElementReading
     private let privacyEnvironment: ScreenMarkAnchorPrivacyEnvironment
-    private let sleepBetweenPolls: () async -> Void
+    private let now: () -> Date
+    private let isScreenUnavailable: () -> Bool
+    private let sleep: (TimeInterval) async -> Void
+    /// When a mark last moved (or was anchored): the poll is fast near it.
+    private var lastMovementDate = Date.distantPast
     /// The names of the marks still on screen (the overlay's board), so a
     /// mark erased or replaced stops being read. Nil: every anchor counts.
     private let markIdentifiersOnScreen: (() -> [String])?
@@ -396,15 +423,28 @@ final class ScreenMarkAnchorTracker {
         elementReader: ScreenMarkElementReading,
         privacyEnvironment: ScreenMarkAnchorPrivacyEnvironment,
         markIdentifiersOnScreen: (() -> [String])? = nil,
-        sleepBetweenPolls: @escaping () async -> Void = {
-            try? await Task.sleep(nanoseconds: UInt64(ScreenMarkAnchorTracker.pollIntervalSeconds * 1_000_000_000))
+        now: @escaping () -> Date = { Date() },
+        /// Nil for the Mac's own sleep, lock and user-switch state.
+        isScreenUnavailable: (() -> Bool)? = nil,
+        sleep: @escaping (TimeInterval) async -> Void = { seconds in
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
         }
     ) {
         self.companionEventBus = companionEventBus
         self.elementReader = elementReader
         self.privacyEnvironment = privacyEnvironment
-        self.sleepBetweenPolls = sleepBetweenPolls
+        self.now = now
+        self.isScreenUnavailable = isScreenUnavailable ?? { ScreenMarkAnchorPollSchedule.isScreenUnavailableNow() }
+        self.sleep = sleep
         self.markIdentifiersOnScreen = markIdentifiersOnScreen
+    }
+
+    /// How long until the next read (`ScreenMarkAnchorPollSchedule`).
+    var currentPollInterval: TimeInterval {
+        ScreenMarkAnchorPollSchedule.interval(
+            secondsSinceLastMovement: now().timeIntervalSince(lastMovementDate),
+            isScreenUnavailable: isScreenUnavailable()
+        )
     }
 
     func start() {
@@ -493,6 +533,9 @@ final class ScreenMarkAnchorTracker {
             anchoredMarkIdentifiers.removeAll { $0 == resolvedMark.markIdentifier }
             anchoredMarkIdentifiers.append(resolvedMark.markIdentifier)
         }
+        if !resolvedMarks.isEmpty {
+            lastMovementDate = now()
+        }
         startPollingIfNeeded()
     }
 
@@ -507,6 +550,9 @@ final class ScreenMarkAnchorTracker {
             stopPolling()
             return
         }
+        // Asleep, locked or another user's session: nothing is read until
+        // the screen is back; the anchors stay.
+        guard !isScreenUnavailable() else { return }
         // Secure Event Input came on (a password field) or a private app is
         // in front: stop following; the marks stay where they are.
         guard ScreenMarkAnchorPrivacy.mayLookForAnElement(in: privacyEnvironment) else {
@@ -526,6 +572,7 @@ final class ScreenMarkAnchorTracker {
 
         var followedPlacements: [String: ScreenMarkAnchorPlacement] = [:]
         var marksThatLeftTheirPage: [String] = []
+        var aMarkMoved = false
         for markIdentifier in anchoredMarkIdentifiers {
             guard var anchoredMark = anchoredMarks[markIdentifier],
                   let reading = readingsByElement[ObjectIdentifier(anchoredMark.elementHandle)] else { continue }
@@ -533,6 +580,10 @@ final class ScreenMarkAnchorTracker {
             anchoredMarks[markIdentifier] = anchoredMark
             switch ScreenMarkAnchorMath.outcome(of: anchoredMark.anchor, reading: reading) {
             case let .follow(placement):
+                // Moved: a different offset than last time (none before the first read).
+                if placement.offset != (lastSentPlacements[markIdentifier]?.offset ?? .zero) {
+                    aMarkMoved = true
+                }
                 if lastSentPlacements[markIdentifier] != placement {
                     followedPlacements[markIdentifier] = placement
                     lastSentPlacements[markIdentifier] = placement
@@ -542,6 +593,9 @@ final class ScreenMarkAnchorTracker {
             case .unchanged:
                 break
             }
+        }
+        if aMarkMoved {
+            lastMovementDate = now()
         }
         if !followedPlacements.isEmpty {
             companionEventBus.emit(.screenMarksFollowedTheirElements(placements: followedPlacements))
@@ -554,9 +608,10 @@ final class ScreenMarkAnchorTracker {
 
     private func startPollingIfNeeded() {
         guard pollingTask == nil, !anchoredMarkIdentifiers.isEmpty else { return }
-        pollingTask = Task { [weak self, sleepBetweenPolls] in
+        pollingTask = Task { [weak self, sleep] in
             while !Task.isCancelled {
-                await sleepBetweenPolls()
+                guard let pollInterval = self?.currentPollInterval else { return }
+                await sleep(pollInterval)
                 guard !Task.isCancelled, let self else { return }
                 await self.pollOnce()
             }
