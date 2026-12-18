@@ -978,7 +978,8 @@
   is pasted material); an addition's fact shares a word with that message, ignoring everyday words such as "is" and "this" (words of four or
   more characters match when one starts the other; removals are exempt); and neither the fact nor the quote holds a key, token, password or
   PIN with its value, card, health or insurance number, any other run of seven or more digits (dates and year ranges aside), email or phone
-  number, date of birth ("birthday is May 4"; a bare year or a party's date aside) or street address ("1 Main St") (the same
+  number, date of birth ("birthday is May 4"; a bare year or a party's date aside) or street address ("1 Main St": a number, one to four
+  capitalised words, then a street word; way, close, place and drive don't count alone) (the same
   validator, stricter than an error report). An unreadable reply changes nothing and the chat counts as folded.
   `MainElfMemoryEditor` only adds lines — `- fact <!-- from “Chat title”, yyyy-MM-dd -->`, about you at the end of its section, talked about
   first — and removes only a line the keeper wrote that nobody has changed since: it records each line it writes by SHA-256 in
@@ -1454,7 +1455,9 @@
   checkpoint): messages joined to their chat and sender handle, reactions and non-text items left out, newest
   first, text from `text` or, when that is empty, from `attributedBody` (`MessagesAttributedBodyDecoder`: the typedstream's one
   string read by its layout, bounds-checked, never unarchived; others counted as "couldn't be read"). The query runs off the main
-  thread (`MessagesDatabaseDataSource` is nonisolated) and stops after 5 s (`sqlite3_progress_handler`; the result says it stopped);
+  thread (`MessagesDatabaseDataSource` is nonisolated) and stops after 5 s or at Stop (`sqlite3_progress_handler` reads the query's
+  deadline and its stop flag, which the turn's cancellation sets; the result says it stopped); find_messages re-checks the Settings
+  switch and, in a background run, the task's tick at every call (`ContactsAndMessagesTools.messagesRefusal`);
   SQL narrows only by dates and conversation, and the words are matched in Swift, case and accents aside, on `text` and
   `attributedBody` alike. Messages that look like
   one-time codes are dropped whole and counted (`MessagesOneTimeCodeFilter`: a 4–8 digit, "123 456", "G-123456" or mixed 6–8
@@ -1477,9 +1480,10 @@
   tests read a database they make in a temporary folder.
 - **Connectors (Reach R6)** (`ConnectorProtocol.swift`, `ConnectorTransport.swift`, `ConnectorClient.swift`, `ConnectorStore.swift`,
   `ConnectorTools.swift`, `ConnectorSettingsViews.swift`): remote MCP servers the user adds in Settings › Tools and capabilities ›
-  Connectors (name, address, optional token; `ConnectorSettingsSection`). `ConnectorServices.addServer` checks the address
-  (`ConnectorAddressRule`: https, http only for localhost/127.0.0.1/::1, no credentials, query or fragment), lists the tools with
-  `ConnectorClient.listTools` and only then stores the server (`ConnectorStore`, Application Support/elfhub/Connectors.json; the token
+  Connectors (name, address, optional token; `ConnectorSettingsSection`). `ConnectorServices.previewServer` checks the name
+  (`ConnectorStore.validatedName`) and the address (`ConnectorAddressRule`: https, http only for localhost/127.0.0.1/::1, no
+  credentials, query or fragment) before asking, lists the tools with `ConnectorClient.listTools` for the add card
+  (`ConnectorPreviewCard`, the tools and descriptions as plain text), and only Add there (`ConnectorServices.add`) stores the server (`ConnectorStore`, Application Support/elfhub/Connectors.json; the token
   in the Keychain under `connector-token-<id>` through `ServiceAccountSecretStorage`); the row opens to show every tool and its
   description as plain text, the tools left out and why, Refresh and Remove (which deletes the token). `ConnectorClient` tries the
   2026-07-28 request first (`_meta` with the version, empty client capabilities and client info; headers `MCP-Protocol-Version`,
@@ -1489,14 +1493,29 @@
   object schema, a schema over 16 KB, an outside `$ref`, a property name providers reject, a bad `x-mcp-header` or a duplicate name.
   `ConnectorHTTPTransport` posts JSON-RPC, reads a JSON or event-stream answer (other messages skipped), maps 401 to `needsSignIn`
   (with `resource_metadata` kept for R8) and 403 to `accessRefused`, never follows a redirect (`ConnectorURLSessionExchanger`), and
-  stops at 8 MB and its deadline (30 s to list, 120 s to call). `ConnectorTools.tools` makes one `ConnectorToolCallTool` per listed tool
-  (group `connectors`, offered while the Elf's `connectorsEnabled` is on: nil = on, imported Elfs off; Elf page "Can use your
-  connectors"), named `<server>__<tool>` (`ConnectorToolNaming`: `[A-Za-z0-9_-]`, ≤ 64, a letter first, `_2`… on a clash), its own
-  description and full schema inside `UntrustedContentFence`, the provider's schema from `ConnectorSchemaForModel.sanitized`. A call
-  becomes a `ConnectorToolCallEffect` card (server, address, tool, pretty-printed sorted arguments; Always allow = that server's
-  tool); `ConnectorToolCallPerformer` checks the Elf's switch, the server and the tool are still there, calls with the server's own
-  token, and returns the answer fenced (text; structured content when there's no text; images, audio and binary files named only;
-  20,000 characters at most) with influence `.connector`; a 401 marks the server "needs sign-in". Connector tools aren't in
+  stops at 8 MB and its deadline (30 s to list, 120 s to call); a 2025-11-25 call stream that closes after an event id is resumed
+  with a GET and `Last-Event-ID` (at most 3 times, `retry:` up to 5 s, within the deadline), a ping on the stream is answered with an
+  empty result and any other server request (elicitation, sampling, roots) with an error; `endSession` sends DELETE with the legacy
+  `Mcp-Session-Id` after an add card's listing, on Remove and when a cached client is replaced. The exchanger is nonisolated (the
+  bytes and the redirect delegate stay off the main actor). `ConnectorTools.tools(services:gate:elf:)` makes one `ConnectorToolCallTool` per listed tool
+  of each server whose address passes the rule (`ConnectorServer.addressProblem`), for an Elf whose switch is on
+  (`isConnectorsEnabled(isMainElf:)`: nil = on for the main Elf only; side Elfs start off, imported Elfs off; Elf page "Can use your
+  connectors"), in server order within 24,000 characters a turn (`toolsWithinTheBudget`; the last tool kept says "N more tools from
+  <server> left out"), named `<server>__<tool>` (`ConnectorToolNaming`: `[A-Za-z0-9_-]`, ≤ 64, a letter first, a clash suffixed with
+  `shortHash` of the server's id, then of the id and tool name), its name, title and description (≤ 1,000 characters) inside
+  `UntrustedContentFence`, and only the provider's schema from `ConnectorSchemaForModel.sanitized` (an enum kept only with ≤ 20 values
+  of ≤ 40 characters from `[A-Za-z0-9 _.-]`, or numbers). A call
+  becomes a `ConnectorToolCallEffect` card (server, address, tool, pretty-printed sorted arguments; the payload carries the tool's
+  `fingerprint`, a SHA-256 of its name, description and schema; Always allow = that server's tool with that fingerprint, and a Refresh
+  that finds it changed revokes it in every Elf (`alwaysAllowStoresProvider`) and marks the row "Changed since you allowed it");
+  `ConnectorToolCallPerformer` checks the Elf's switch, the server (its address still passing), the tool and its fingerprint, calls
+  with the server's own token, and returns the answer fenced (text; structured content when there's no text; images, audio and binary
+  files named only; 20,000 characters at most) with influence `.connector`; a server's error message is fenced too, and every
+  `ConnectorError` but 401/403 marks `.connector`; a timeout, Stop, cut-off or unreadable answer or dropped connection returns
+  `mayHaveHappened` ("may have happened — check before trying again", action log `.mayHaveHappened`); a 401 marks the server "needs
+  sign-in". `ConnectorStore` copies a Connectors.json that doesn't decode aside as `Connectors.unreadable-<date>.json`, saves nothing
+  until the user picks Start over or Read again (`loadProblem`, shown in Settings), and a loaded server whose address fails the rule is
+  turned off. Connector tools aren't in
   `ElfToolsThatOnlyRead`. The unit-test host gets a temporary file, in-memory secrets and `ConnectorRefusingExchanger`.
 - **Point · Annotate · Act**: An Elf embeds `[POINT:...]` and annotation (`[HIGHLIGHT|CIRCLE|ARROW|UNDERLINE|NOTE:...]`) tags, or calls
   `point_at` / `annotate`. `TagGuidanceDecoder` turns them into `ScreenGuidanceCommand`s; `ScreenGuidanceCoordinateNormalizer` converts

@@ -303,6 +303,13 @@ http only on this Mac (localhost, 127.0.0.1, ::1): a plain-http server elsewhere
 network. A 401 reads "needs sign-in" (browser sign-in is R8's), and an imported Elf arrives with connectors off. Limits: 20 servers, 50
 tools each (20 pages), 16 KB a schema, 2,000 characters a description, 32 KB of arguments, 20,000 characters of answer (cut with a
 note), 8 MB read, 30 s to list and 120 s to call. A local command (R7) is meant to be a second `ConnectorTransport`.
+The R6 review tightened this: only the sanitized schema reaches the model (the raw one carried the server's words twice), enum values
+pass only when few, short and plain, descriptions stop at 1,000 characters and all connector tools share 24,000 characters a turn (so
+connectors can't crowd out the Elf's own tools); connectors are on by default for the main Elf only. Any words a server sends back —
+an error's too — are fenced and mark the turn, and a call that went out without a full answer is reported as "may have happened",
+since the server may have acted. Always allow is pinned to a hash of the tool as listed, so a server can't keep an allowance while
+changing what the tool does. A server's tools are offered only after the user pressed Add on the card that lists them, and an
+unreadable Connectors.json is never written over (the user's connectors aren't silently lost).
 **Dictation**: the Dictate key (`FocusedFieldDictationController`, `FocusedFieldTextInserter`) is, with kit commands (below), one of the
 two ways elfhub types into another app outside the consent gate, and it can be, because the words are the user's own, typed where the user
 already is, on the user's own key: no Elf chooses what or where. So the gate's question ("did the user ask elfhub to do this?") is

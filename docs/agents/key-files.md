@@ -764,20 +764,23 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ContactsAndMessagesSources.swift`** (~585 lines) — `ContactsDataSource` / `MessagesDataSource`, `MacContact`, `MacMessage`, the
   in-memory stand-ins, `MessagesSearchMatching`, `MessagesOneTimeCodeFilter`, `MessagesAttributedBodyDecoder`, and
   `MessagesDatabaseDataSource` (chat.db read-only through SQLite, Full Disk Access check).
-- **`ConnectorProtocol.swift`** (~480 lines) — MCP versions, `ConnectorProtocolEra`, `ConnectorError`, header value encoding,
+- **`ConnectorProtocol.swift`** (~545 lines) — MCP versions, `ConnectorProtocolEra`, `ConnectorError`, header value encoding,
   `x-mcp-header` checks, `ConnectorToolDescription` / `ConnectorToolListing`, `ConnectorToolCatalog` (caps, exclusions),
   `ConnectorSchemaForModel` (provider schema), `ConnectorToolCallResult` (reading and cutting an answer).
-- **`ConnectorTransport.swift`** (~400 lines) — `ConnectorTransport` protocol, `ConnectorHTTPTransport` (Streamable HTTP: headers,
-  token, session id, JSON or SSE answer, 401/403, size and deadline), `ConnectorAddressRule`, `ConnectorURLSessionExchanger` (no
+- **`ConnectorTransport.swift`** (~555 lines) — `ConnectorTransport` protocol, `ConnectorHTTPTransport` (Streamable HTTP: headers,
+  token, session id, JSON or SSE answer, a closed legacy stream resumed, its ping and requests answered, DELETE at session end,
+  401/403, size and deadline), `ConnectorAddressRule`, `ConnectorURLSessionExchanger` (no
   redirects, own line splitter), `ConnectorRefusingExchanger` for the unit-test host.
 - **`ConnectorClient.swift`** (~190 lines) — `ConnectorClient`: tools/list with paging, tools/call, the 2026-07-28 request and the
   initialize fallback for older servers.
-- **`ConnectorStore.swift`** (~215 lines) — `ConnectorServer`, `ConnectorStore` (Connectors.json, tokens in the Keychain),
-  `ConnectorServices` (add, refresh, remove, a client per server).
-- **`ConnectorTools.swift`** (~240 lines) — `ConnectorToolNaming`, `ConnectorToolCallTool`, `ConnectorToolCallEffect` (the card and
+- **`ConnectorStore.swift`** (~375 lines) — `ConnectorServer`, `ConnectorStore` (Connectors.json, tokens in the Keychain),
+  `ConnectorServices` (preview for the add card, add, refresh dropping changed tools' Always allow, remove, a client per server);
+  an unreadable file kept aside and never written over; `ConnectorServer.addressProblem`.
+- **`ConnectorTools.swift`** (~320 lines) — `ConnectorToolNaming`, `ConnectorToolCallTool`, `ConnectorToolCallEffect` (the card and
   its Always allow), `ConnectorToolCallPerformer`.
-- **`ConnectorSettingsViews.swift`** (~205 lines) — Settings › Tools and capabilities › Connectors: add form, server rows with their
-  tools as plain text, Refresh and Remove.
+- **`ConnectorSettingsViews.swift`** (~290 lines) — Settings › Tools and capabilities › Connectors: add form, the add card
+  (`ConnectorPreviewCard`) with the tools before Add, server rows with their tools as plain text, Refresh and Remove, an unreadable
+  Connectors.json's Read again / Start over.
 - **`ContactsFrameworkDataSource.swift`** (~115 lines) — the real Contacts: access request, lookup by name fetching only the asked-for keys.
 - **`ContactsAndMessagesTools.swift`** (~295 lines) — `ContactsAndMessagesTools` (limits, the tools' offer, `messagesToolNames`) and the
   `look_up_contact` and `find_messages` tools.

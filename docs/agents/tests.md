@@ -495,19 +495,28 @@ One entry per test file, with what it covers.
   with its session and version header, a version error naming older versions, a version elfhub doesn't speak, a lost session renewed
   once, cursor paging, the 50-tool and 20-page caps, tools left out and why, long descriptions cut, tools/call's `Mcp-Name` and
   `Mcp-Param-*` headers and base64 values, structured content and isError, images/audio/files named only, an event-stream answer,
-  input_required declined, a long answer cut, 401 = needs sign-in, the call deadline, the token only to its own server, no redirects,
+  input_required declined, a long answer cut, 401 = needs sign-in, the call deadline, the token only to its own server, a redirect
+  never followed on a real URLSession with a redirecting URLProtocol stub, a closed 2025-11-25 stream resumed with Last-Event-ID (its
+  ping and elicitation answered, at most 3 resumes), a legacy session ended with DELETE (after an add's listing and on Remove),
   https or this Mac's http only, the unit-test host's refusing exchanger).
 - `ConnectorToolsTests` (adding lists the tools and keeps the token only in the in-memory Keychain, never in the file; removing deletes
   it; a 401 or an http address isn't added; namespaced names and clashes; the server's description and schema fenced, none in the
   provider's schema; every call on the card with its exact arguments, Don't allow calls nothing, a background call parks; Always allow
   for one tool on one server only; after web or connector content the card comes back; each server gets only its own token; a 401 on a
-  call marks needs sign-in; imported Elfs off and a switched-off Elf's approved call doesn't run; non-object arguments refused).
+  call marks needs sign-in; imported Elfs off and a switched-off Elf's approved call doesn't run; non-object arguments refused; the
+  R6 review fixes: a server's error words fenced and marking the turn, version lists cut to five safe names, a timed-out or stopped
+  call "may have happened" and logged uncertain, enum values kept only when few short and plain, descriptions cut at 1,000, the
+  24,000-character budget and its left-out note, side Elfs off by default, Always allow pinned to the tool's fingerprint and dropped
+  at a Refresh that changed it, an unreadable Connectors.json kept aside and never written over, a loaded http address turned off, the
+  name checked before asking, tools offered only after Add, clash suffixes from the server's id).
 - `ContactsAndMessagesToolsTests` (Contacts through the stand-in: only the asked-for fields for at most 5 people, never a listing,
   offered only with switch, Elf and access, emails and phones refused by memory; Messages through a chat.db the test makes in a
   temporary folder: words and conversation search, attributedBody decoded, reactions left out, unreadable counted, one-time codes left
   out by the rule, personal numbers hidden, the file unchanged; Full Disk Access missing vs. no database; a background run has
   find_messages only with the tick, assign_task, continue_task and the schedule tool can't set it, an Elf's continue clears it; the
-  tick never travels in an export, an import or a copied schedule file, and an older file reads it off).
+  tick never travels in an export, an import or a copied schedule file, and an older file reads it off; find_messages re-checks the
+  switch and the task's tick at each call; a stopped read ends with a cancellation; street addresses need a capitalised street name,
+  so "the 3 of us usually drive" and "I only know 1 way" stay allowed).
 - `ElfEffectApprovalGateTests` (end to end through `ElfAgentLoop` with a test-only tool: a foreground card runs exactly the shown payload
   once allowed with one action-log entry without it, Don't allow runs nothing and says so, typed Always allow sticks for the next clean
   turn, model text can't answer it, Stop drops it, a tainted turn or marked chat asks again; the pill's events and phase; a background task
