@@ -810,8 +810,12 @@ final class ScreenActionCoordinator: ObservableObject {
             // already shows what to say ("yes, send it").
             playNeedsConfirmationChime()
         } else {
-            let spokenYesPhrase = pendingConsent.spokenYesPhrase ?? "yes, do it"
-            speakWhileConsentIsPending("just to be sure, say \"\(spokenYesPhrase)\" and i'll do it, or say no.", consentIdentifier: pendingConsent.id)
+            // A step that asks in every mode: its own verb ("yes, lock");
+            // else the effect's ("send it").
+            let everyModeVerb = pendingConsent.resolvedActions.lazy.compactMap(\.everyModeConfirmationVerbKeywords.first).first
+            let phraseToSay = everyModeVerb.map { "yes, \($0)" }
+                ?? "\(pendingConsent.confirmationEffects.first?.spokenVerb ?? "do") it"
+            speakWhileConsentIsPending("just to be sure, say \"\(phraseToSay)\" and i'll do it, or say no.", consentIdentifier: pendingConsent.id)
         }
         startPendingConsentTimeout(for: pendingConsent.id)
     }
