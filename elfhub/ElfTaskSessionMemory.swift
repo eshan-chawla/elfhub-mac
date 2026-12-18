@@ -28,7 +28,7 @@ enum ElfTaskSessionMemory {
     // one side keeps its newest 3, and the exchanges are kept newest first
     // while they fit in 24,000 characters (the newest one always). In the
     // first message: what the main Elf passed along is cut to 8,000
-    // characters, the newest 10 answers to 1,000 each, the newest 3 waiting
+    // characters, the newest 10 answers to 1,000 each (fenced when marked), the newest 3 waiting
     // requests to 4,000 each, the newest 20 notes to 500 each, the summary to
     // 4,000, and the newest 30 files to 300 characters a path. The scheduled
     // run's note and the brief are never cut: both hold fences, and each is
@@ -58,7 +58,7 @@ enum ElfTaskSessionMemory {
     static let maximumUserTextCharactersBesidesTheScheduledRunNote: Int = {
         let fixedWords = 2_000
         let context = maximumContextCharacters + fenceOverheadCharacters
-        let answers = maximumAnswersListed * (maximumCharactersPerAnswer + 4)
+        let answers = maximumAnswersListed * (maximumCharactersPerAnswer + fenceOverheadCharacters + 4)
         let waitingRequests = maximumWaitingRequestsListed * (maximumCharactersPerMessage + fenceOverheadCharacters + 4)
         let whereThingsStand = maximumNotesListed * (maximumCharactersPerNote + 4) + maximumSummaryCharacters
             + maximumFilesListed * (maximumCharactersPerFilePath + 2) + fenceOverheadCharacters
@@ -91,11 +91,14 @@ enum ElfTaskSessionMemory {
             ))
         }
         // Answers already in the history (before the Elf's last word) aren't listed again: only the ones this run acts on.
-        // When earlier exchanges were left out, some answers are no longer there, so all are listed.
-        let answersInTheHistoryCount = leftOutExchangeCount > 0 ? 0 : answeredMessages.filter { $0.kind == .answer }.count
-        let answersNotInTheHistory = Array(elfTask.answers.dropFirst(min(answersInTheHistoryCount, elfTask.answers.count)))
+        // When earlier exchanges were left out, some answers are no longer there, so all are listed. Each is the
+        // session's own message, with its mark: one passed on after outside content was read is fenced.
+        let firstIndexNotInTheHistory = leftOutExchangeCount > 0 ? 0 : (lastElfMessageIndex.map { $0 + 1 } ?? 0)
+        let answersNotInTheHistory = allMessages.indices
+            .filter { $0 >= firstIndexNotInTheHistory && allMessages[$0].kind == .answer }
+            .map { questionAndAnswer(atIndex: $0, in: allMessages) }
         if !answersNotInTheHistory.isEmpty {
-            var answerLines = answersNotInTheHistory.suffix(maximumAnswersListed).map { "- " + cut($0, to: maximumCharactersPerAnswer) }
+            var answerLines = answersNotInTheHistory.suffix(maximumAnswersListed).map { "- " + rendered($0, cutTo: maximumCharactersPerAnswer) }
             if answersNotInTheHistory.count > maximumAnswersListed {
                 answerLines.insert("- … \(answersNotInTheHistory.count - maximumAnswersListed) earlier answers", at: 0)
             }
@@ -167,8 +170,8 @@ enum ElfTaskSessionMemory {
 
     /// One message as the model reads it: cut, then fenced when it came
     /// after outside content.
-    private static func rendered(_ message: ElfTaskSessionMessage) -> String {
-        var messageText = cut(message.text, to: maximumCharactersPerMessage)
+    private static func rendered(_ message: ElfTaskSessionMessage, cutTo maximumCharacters: Int = maximumCharactersPerMessage) -> String {
+        var messageText = cut(message.text, to: maximumCharacters)
         if message.kind == .couldNotFinish {
             messageText = "I couldn't finish: " + messageText
         }
@@ -177,6 +180,21 @@ enum ElfTaskSessionMemory {
             ? "words passed on after outside content was read"
             : "what you wrote after reading outside content"
         return UntrustedContentFence.fenced(messageText, describedAs: sourceDescription)
+    }
+
+    /// An answer as listed in the first message: "question → answer" when
+    /// the Elf's question is the message just before it (a file from before
+    /// sessions has the pair in the answer already), marked when either was.
+    private static func questionAndAnswer(atIndex answerIndex: Int, in messages: [ElfTaskSessionMessage]) -> ElfTaskSessionMessage {
+        let answerMessage = messages[answerIndex]
+        guard answerIndex > 0, messages[answerIndex - 1].kind == .question else { return answerMessage }
+        let questionMessage = messages[answerIndex - 1]
+        return ElfTaskSessionMessage(
+            kind: .answer,
+            text: questionMessage.text + " → " + answerMessage.text,
+            date: answerMessage.date,
+            influencedBy: questionMessage.influencedBy.union(answerMessage.influencedBy)
+        )
     }
 
     // MARK: Where things stand

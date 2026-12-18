@@ -440,6 +440,8 @@ final class ElfTaskScheduler: ObservableObject {
         answeredTask.pendingQuestion = nil
         answeredTask.isWaitingForTheScreen = false
         answeredTask.appendSessionMessage(.answer, text: answer, influencedBy: influencedBy)
+        // The run it starts counts what the passing turn and its chat read, as after a follow-up.
+        answeredTask.influencedBy.formUnion(influencedBy)
         store(answeredTask)
         startTasksThatHaveRoom()
     }

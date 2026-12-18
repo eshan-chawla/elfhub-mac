@@ -151,6 +151,8 @@ struct ElfTaskToolTests {
         #expect(!answerOutcome.isFailure)
         let answeredTask = try #require(fixture.scheduler.task(withIdentifier: waitingTask.id))
         #expect(answeredTask.sessionMessages.last { $0.kind == .answer }?.influencedBy == [.web])
+        // The run it starts counts the mark too, as after a follow-up.
+        #expect(answeredTask.influencedBy == [.web])
         await fixture.scheduler.waitUntilIdle()
     }
 
