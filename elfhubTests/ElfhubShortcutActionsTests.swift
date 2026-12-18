@@ -71,11 +71,12 @@ private struct ContextRecordingTool: ElfTool {
             secondsBetweenAnswerChecks: 0.01
         )
 
-        init(scriptedResponses: [LanguageModelResponse] = []) throws {
+        init(scriptedResponses: [LanguageModelResponse] = [], modelResponseDelayInSeconds: Double = 0) throws {
             elfsDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("elfs-\(UUID().uuidString)", isDirectory: true)
             elfManager = ElfManager(elfsDirectory: elfsDirectory, deletedFolderDisposal: .removePermanently)
             try elfManager.createElf(identity: .init(name: "Juniper"))
             let provider = ScriptedLanguageModelProvider(scriptedResponses: scriptedResponses)
+            provider.responseDelayInSeconds = modelResponseDelayInSeconds
             let recordingTool = ContextRecordingTool(recorder: recorder)
             elfTaskScheduler = ElfTaskScheduler(
                 elfManager: elfManager,
@@ -416,6 +417,28 @@ private struct ContextRecordingTool: ElfTool {
         #expect(await fixture.shortcutActions.runScheduleNow(scheduleIdentifier: notesSchedule.id) == "“Notes summary” is paused.")
         #expect(fixture.scheduleFiring.firedScheduleIdentifiers.isEmpty)
         #expect(fixture.shortcutActions.scheduleChoices().isEmpty)
+    }
+
+    @Test func askAnElfStopsWaitingAtOnceWhenTheShortcutIsCancelled() async throws {
+        let fixture = try Fixture(modelResponseDelayInSeconds: 30)
+        defer { fixture.cleanUp() }
+        let askingTask = Task { await fixture.shortcutActions.askElf(elfIdentifier: "juniper", text: "a slow question") }
+        try await Task.sleep(for: .milliseconds(100))
+        let cancelledAt = Date()
+        askingTask.cancel()
+        let returnedText = await askingTask.value
+        #expect(Date().timeIntervalSince(cancelledAt) < 2)
+        #expect(returnedText == "Juniper is still working on it. The answer will appear in its chat in elfhub.")
+        for runningTask in fixture.elfTaskScheduler.tasks {
+            fixture.elfTaskScheduler.cancel(taskIdentifier: runningTask.id)
+        }
+        await fixture.elfTaskScheduler.waitUntilIdle()
+    }
+
+    @Test func askAnElfWaitsLessThanTheSystemGivesAnAction() {
+        // Apple's IntentCancellationReason.timeout: "around 30 seconds" on
+        // iOS, iPadOS, tvOS, visionOS and watchOS; Siri may stop sooner.
+        #expect(ElfhubShortcutActions.defaultMaximumSecondsToWaitForAnAnswer <= 20)
     }
 
     @Test func theShortcutMarkIsSavedAndOlderTasksReadWithoutIt() throws {

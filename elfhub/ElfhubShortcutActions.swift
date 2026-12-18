@@ -54,8 +54,11 @@ final class ElfhubShortcutActions {
     /// Shortcut meant to send is lost without a word.
     nonisolated static let maximumShortcutTextCharacters = 8_000
     /// How long Ask an Elf waits for the answer before it says where the
-    /// answer will appear instead.
-    nonisolated static let defaultMaximumSecondsToWaitForAnAnswer: TimeInterval = 100
+    /// answer will appear instead. Below what the system gives an action:
+    /// Apple's `IntentCancellationReason.timeout` documents "a default timeout
+    /// of around 30 seconds" on iOS, iPadOS, tvOS, visionOS and watchOS (macOS
+    /// isn't named), and Siri may stop waiting sooner, so it answers in time.
+    nonisolated static let defaultMaximumSecondsToWaitForAnAnswer: TimeInterval = 20
     nonisolated static let titlePrefix = "Shortcut: "
 
     private let elfManager: ElfManager
@@ -146,7 +149,13 @@ final class ElfhubShortcutActions {
                let answer = Self.answer(for: latestTask, elfName: elfName) {
                 return answer
             }
-            try? await Task.sleep(for: .seconds(secondsBetweenAnswerChecks))
+            // Cancelled (the Shortcut was stopped or timed out): stop
+            // waiting; the task goes on and reports in its chat.
+            do {
+                try await Task.sleep(for: .seconds(secondsBetweenAnswerChecks))
+            } catch {
+                break
+            }
         }
         return "\(elfName) is still working on it. The answer will appear in its chat in elfhub."
     }
