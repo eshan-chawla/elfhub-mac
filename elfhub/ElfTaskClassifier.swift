@@ -199,20 +199,6 @@ enum ElfTaskClassifier {
         return nil
     }
 
-    /// Shortcuts first, else one small model call with a short time limit.
-    static func classify(
-        requestText: String,
-        languageModelProvider: LanguageModelProvider,
-        modelAnswerTimeoutInSeconds: Double = defaultModelAnswerTimeoutInSeconds
-    ) async -> ElfTaskKind {
-        await classifyConsideringARecentSession(
-            requestText: requestText,
-            languageModelProvider: languageModelProvider,
-            recentSessionTitle: nil,
-            modelAnswerTimeoutInSeconds: modelAnswerTimeoutInSeconds
-        ).kind
-    }
-
     /// A shortcut decides alone, with no model call, when there's no session
     /// to follow or when the work isn't long; nil when the model must be asked.
     /// The side-Elf route checks it before it even makes the classifier's model.
@@ -221,8 +207,9 @@ enum ElfTaskClassifier {
         return ElfTaskClassification(kind: shortcutKind, continuesRecentSession: false)
     }
 
-    /// As `classify`, and with a recent session's title, whether long work
-    /// continues it. A shortcut's kind stands; with a recent session the
+    /// Shortcuts first, else one small model call with a short time limit;
+    /// with a recent session's title, also whether long work continues it.
+    /// A shortcut's kind stands; with a recent session the
     /// model is still asked whether a long request follows on (one call,
     /// both answers). Only long work continues; a timeout, an error or an
     /// unclear answer means a new session.

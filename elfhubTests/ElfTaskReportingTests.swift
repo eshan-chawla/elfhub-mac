@@ -447,7 +447,9 @@ struct ElfTaskReportingTests {
         let slowProvider = ScriptedLanguageModelProvider(scriptedResponses: [ScriptedLanguageModelProvider.reply(#"{"kind":"long"}"#)])
         slowProvider.responseDelayInSeconds = 30
         let startDate = Date()
-        let requestKind = await ElfTaskClassifier.classify(requestText: "how tall is the Eiffel tower", languageModelProvider: slowProvider)
+        let requestKind = await ElfTaskClassifier.classifyConsideringARecentSession(
+            requestText: "how tall is the Eiffel tower", languageModelProvider: slowProvider, recentSessionTitle: nil
+        ).kind
         // Well before the model's 30 seconds, even with a busy main thread. That it is .quick at all shows the time limit won,
         // since the model would have said long.
         #expect(requestKind == .quick)
@@ -458,7 +460,9 @@ struct ElfTaskReportingTests {
     @Test func aClassifierAnswerInTimeIsUsed() async {
         let provider = ScriptedLanguageModelProvider(scriptedResponses: [ScriptedLanguageModelProvider.reply(#"{"kind":"long"}"#)])
         // A busy test machine can hold the main thread past the usual limit.
-        #expect(await ElfTaskClassifier.classify(requestText: "how tall is the Eiffel tower", languageModelProvider: provider, modelAnswerTimeoutInSeconds: 10) == .long)
+        #expect(await ElfTaskClassifier.classifyConsideringARecentSession(
+            requestText: "how tall is the Eiffel tower", languageModelProvider: provider, recentSessionTitle: nil, modelAnswerTimeoutInSeconds: 10
+        ).kind == .long)
     }
 
     @Test func theReportSaysWhoFinishedWhat() {
