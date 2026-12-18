@@ -13,7 +13,9 @@
 //      rule sees, are switched off in WebKit's preferences and taken away
 //      again before the page's own script runs, in every frame;
 //    - no stored data: a non-persistent website data store, so nothing it
-//      keeps (cookies, local storage, caches) outlives its window;
+//      keeps (cookies, local storage, caches) outlives its window; its
+//      connections go to a dead proxy on this Mac, so nothing that slips
+//      past even looks a name up;
 //    - no way back into elfhub: no script message handler, no script the
 //      app runs in it, no new windows, no file pickers, no camera or
 //      microphone; the one scheme handler only answers with files;
@@ -27,6 +29,7 @@
 
 import AppKit
 import CryptoKit
+import Network
 import SwiftUI
 import WebKit
 
@@ -75,6 +78,21 @@ enum ElfPageSandbox {
         return true
     }
 
+    /// The page's every connection is sent to a proxy on this Mac at a port
+    /// nothing listens on (9, "discard", not served by macOS), so anything
+    /// that slipped past the other layers (a preconnect, a DNS prefetch)
+    /// fails on the spot, with no name looked up outside. It is no new
+    /// endpoint: nothing ever reaches it, and nothing ever leaves the Mac.
+    nonisolated static let deadLoopbackProxyHost = "127.0.0.1"
+    nonisolated static let deadLoopbackProxyPort: UInt16 = 9
+
+    private static func makeDeadLoopbackProxyConfiguration() -> ProxyConfiguration {
+        ProxyConfiguration(httpCONNECTProxy: NWEndpoint.hostPort(
+            host: NWEndpoint.Host(deadLoopbackProxyHost),
+            port: NWEndpoint.Port(rawValue: deadLoopbackProxyPort) ?? 9
+        ))
+    }
+
     /// Where compiled rule lists are kept: the temporary folder, never the
     /// app's own data, since the list is rebuilt whenever it's missing.
     nonisolated static var defaultRuleListStoreFolderURL: URL {
@@ -113,7 +131,9 @@ enum ElfPageSandbox {
     /// the only scheme handler is the page's own file server.
     static func makeConfiguration(contentRuleList: WKContentRuleList, pageSchemeHandler: ElfPageSchemeHandler) -> WKWebViewConfiguration {
         let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = .nonPersistent()
+        let pageDataStore = WKWebsiteDataStore.nonPersistent()
+        pageDataStore.proxyConfigurations = [makeDeadLoopbackProxyConfiguration()]
+        configuration.websiteDataStore = pageDataStore
         configuration.setURLSchemeHandler(pageSchemeHandler, forURLScheme: ElfPageAddress.scheme)
         let userContentController = WKUserContentController()
         userContentController.add(contentRuleList)

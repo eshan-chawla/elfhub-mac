@@ -443,6 +443,18 @@ struct ElfPageSandboxConfigurationTests {
         #expect(userScripts.first?.injectionTime == .atDocumentStart)
     }
 
+    /// A connection that slipped past every other layer (a preconnect, a
+    /// DNS prefetch) goes to a proxy on this Mac where nothing listens, so
+    /// not even a name is looked up outside. Nothing is ever sent to it.
+    @Test func everyConnectionGoesToADeadProxyOnThisMac() async throws {
+        let (ruleList, cleanUp) = try await compiledRuleList()
+        defer { cleanUp() }
+        let configuration = ElfPageSandbox.makeConfiguration(contentRuleList: ruleList, pageSchemeHandler: sampleSchemeHandler())
+        #expect(configuration.websiteDataStore.proxyConfigurations.count == 1)
+        #expect(ElfPageSandbox.deadLoopbackProxyHost == "127.0.0.1")
+        #expect(ElfPageSandbox.deadLoopbackProxyPort == 9)
+    }
+
     /// WebKit's private switch for peer connections, set off when this
     /// WebKit has it (the page test above holds either way).
     @Test func peerConnectionsAreOffWhereWebKitOffersTheSwitch() async throws {
