@@ -1840,7 +1840,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             return
         }
         // Right before the click: what Accessibility finds at that point.
-        let hitElements = await lane.accessibilityElementsAtPoint(clickPoint)
+        let hitElements = await lane.accessibilityElementsAtPoint(clickPoint, inBrowserOf: outline)
         switch BrowserStepRules.hitTestVerdict(
             hitElements: hitElements,
             locatedFrame: accessibilityFrame,
@@ -1886,7 +1886,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
                         freshLocation: freshLocation,
                         freshWebAreaFrame: freshWebArea.frameInCoreGraphicsGlobalCoordinates
                       ) else { return BrowserStepRules.pageChangedWhileTheUserDecidedReason }
-                let freshHitElements = await lane.accessibilityElementsAtPoint(clickPoint)
+                let freshHitElements = await lane.accessibilityElementsAtPoint(clickPoint, inBrowserOf: outline)
                 guard BrowserStepRules.hitTestVerdict(
                     hitElements: freshHitElements,
                     locatedFrame: approvedFrame,

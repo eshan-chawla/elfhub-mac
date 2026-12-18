@@ -97,7 +97,7 @@ final class FakeBrowserStepLane: BrowserStepLane {
 
     func pageWebArea(of outline: BrowserLaneNumberedOutline) async -> ExtensionPageWebArea? { webAreaToReturn }
 
-    func accessibilityElementsAtPoint(_ coreGraphicsGlobalPoint: CGPoint) async -> [AccessibilityElementFacts] {
+    func accessibilityElementsAtPoint(_ coreGraphicsGlobalPoint: CGPoint, inBrowserOf outline: BrowserLaneNumberedOutline) async -> [AccessibilityElementFacts] {
         hitTestPoints.append(coreGraphicsGlobalPoint)
         return hitElementsToReturn
     }
@@ -474,6 +474,39 @@ struct ScreenAgentBrowserStepTests {
         let consentPerformance = await consentTask.value
         #expect(consentPerformance.outcome == .notPerformed(reason: BrowserStepRules.pageChangedWhileTheUserDecidedReason))
         #expect(consentRechecks.count == 1)
+    }
+
+    /// elfhub's own click-through overlay (the pill, marks, a card) over the
+    /// element: the hit test is made inside the browser's own app instead,
+    /// but only when the browser's window is the topmost other window there.
+    @Test func elfhubsOwnOverlayOverTheElementIsLookedThrough() {
+        let elfhub: pid_t = 10
+        let browser: pid_t = 20
+        let notes: pid_t = 30
+        let point = CGPoint(x: 140, y: 360)
+        typealias Window = WindowOwnerAtPoint.WindowListEntry
+        let overlay = Window(ownerProcessIdentifier: elfhub, bounds: CGRect(x: 0, y: 0, width: 1440, height: 900), alpha: 1, layer: 25)
+        let browserWindow = Window(ownerProcessIdentifier: browser, bounds: CGRect(x: 0, y: 25, width: 1200, height: 775), alpha: 1)
+        let notesWindow = Window(ownerProcessIdentifier: notes, bounds: CGRect(x: 100, y: 300, width: 300, height: 200), alpha: 1)
+        func source(systemHitOwner: pid_t?, windows: [Window]) -> BrowserStepRules.HitTestSource {
+            BrowserStepRules.hitTestSource(
+                systemHitOwner: systemHitOwner,
+                ownProcessIdentifier: elfhub,
+                browserProcessIdentifier: browser,
+                topmostOtherWindowOwner: WindowOwnerAtPoint.owningProcess(at: point, in: windows, ownProcessIdentifier: elfhub)
+            )
+        }
+        // The system's hit test found the browser itself: it stands.
+        #expect(source(systemHitOwner: browser, windows: [overlay, browserWindow]) == .systemWide)
+        #expect(source(systemHitOwner: notes, windows: [overlay, notesWindow, browserWindow]) == .systemWide)
+        // It found elfhub's overlay: the browser's own hit test, when its window is the topmost other one.
+        #expect(source(systemHitOwner: elfhub, windows: [overlay, browserWindow]) == .browserApplication)
+        // Another app's window is above the browser there: nothing usable.
+        #expect(source(systemHitOwner: elfhub, windows: [overlay, notesWindow, browserWindow]) == .nothingUsable)
+        // No window of the browser there at all.
+        #expect(source(systemHitOwner: elfhub, windows: [overlay]) == .nothingUsable)
+        #expect(BrowserStepRules.hitTestSource(systemHitOwner: elfhub, ownProcessIdentifier: elfhub, browserProcessIdentifier: nil, topmostOtherWindowOwner: browser)
+            == .nothingUsable)
     }
 
     @Test func aClickWhoseHitTestLandsOutsideThePageIsRefused() async {

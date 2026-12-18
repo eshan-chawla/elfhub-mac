@@ -141,8 +141,10 @@ protocol BrowserStepLane: AnyObject {
     /// that browser is in front.
     func pageWebArea(of outline: BrowserLaneNumberedOutline) async -> ExtensionPageWebArea?
     /// Accessibility's hit test at a point: the element there, then its
-    /// nearest parents (deepest first).
-    func accessibilityElementsAtPoint(_ coreGraphicsGlobalPoint: CGPoint) async -> [AccessibilityElementFacts]
+    /// nearest parents (deepest first). Where elfhub's own click-through
+    /// overlay is on top, the outline's browser's own hit test, when its
+    /// window is the topmost other window there (`hitTestSource`).
+    func accessibilityElementsAtPoint(_ coreGraphicsGlobalPoint: CGPoint, inBrowserOf outline: BrowserLaneNumberedOutline) async -> [AccessibilityElementFacts]
     /// The outline's browser.
     func browserBundleIdentifier(of outline: BrowserLaneNumberedOutline) -> String?
 }
@@ -423,6 +425,30 @@ nonisolated enum BrowserStepRules {
 
     /// The same frame, give or take rounding: each edge within 4 points or
     /// a sixth of the frame's size, whichever is larger.
+    /// Where a click's hit test is read from.
+    enum HitTestSource: Equatable {
+        /// The system's own hit test (what is really on top).
+        case systemWide
+        /// The browser's own: the system's landed on elfhub's click-through
+        /// overlay (the pill, marks, a card), and the browser's window is
+        /// the topmost other window at the point.
+        case browserApplication
+        /// elfhub's overlay is on top and the browser's window isn't the
+        /// next one there: nothing to click through to.
+        case nothingUsable
+    }
+
+    static func hitTestSource(
+        systemHitOwner: pid_t?,
+        ownProcessIdentifier: pid_t,
+        browserProcessIdentifier: pid_t?,
+        topmostOtherWindowOwner: pid_t?
+    ) -> HitTestSource {
+        guard systemHitOwner == ownProcessIdentifier else { return .systemWide }
+        guard let browserProcessIdentifier, topmostOtherWindowOwner == browserProcessIdentifier else { return .nothingUsable }
+        return .browserApplication
+    }
+
     static func framesMatch(_ firstFrame: CGRect, _ secondFrame: CGRect) -> Bool {
         let horizontalTolerance = max(4, secondFrame.width / 6)
         let verticalTolerance = max(4, secondFrame.height / 6)
@@ -699,21 +725,60 @@ final class LiveBrowserStepLane: BrowserStepLane {
         connectionInfo(of: outline)?.browserBundleIdentifier
     }
 
-    func accessibilityElementsAtPoint(_ coreGraphicsGlobalPoint: CGPoint) async -> [AccessibilityElementFacts] {
-        await Task.detached(priority: .userInitiated) {
-            Self.elementsAtPointSynchronously(coreGraphicsGlobalPoint)
+    func accessibilityElementsAtPoint(_ coreGraphicsGlobalPoint: CGPoint, inBrowserOf outline: BrowserLaneNumberedOutline) async -> [AccessibilityElementFacts] {
+        let browserProcessIdentifier = connectionInfo(of: outline)?.browserProcessIdentifier
+        // Read now, on the main actor: the window list's order at the point.
+        let windowsFrontToBack = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]])
+            .map(WindowOwnerAtPoint.entries(fromWindowInfo:)) ?? []
+        let ownProcessIdentifier = ProcessInfo.processInfo.processIdentifier
+        return await Task.detached(priority: .userInitiated) {
+            Self.elementsAtPointSynchronously(
+                coreGraphicsGlobalPoint,
+                browserProcessIdentifier: browserProcessIdentifier,
+                windowsFrontToBack: windowsFrontToBack,
+                ownProcessIdentifier: ownProcessIdentifier
+            )
         }.value
     }
 
     /// AXUIElementCopyElementAtPosition at the point, then the hit element's
-    /// parents (elfhub's own overlay never counts: its facts are nil).
-    nonisolated private static func elementsAtPointSynchronously(_ coreGraphicsGlobalPoint: CGPoint) -> [AccessibilityElementFacts] {
+    /// parents. When the system's hit lands on elfhub's own click-through
+    /// overlay, the browser's application element is asked instead, if the
+    /// browser's window is the topmost other window there; else nothing.
+    nonisolated private static func elementsAtPointSynchronously(
+        _ coreGraphicsGlobalPoint: CGPoint,
+        browserProcessIdentifier: pid_t?,
+        windowsFrontToBack: [WindowOwnerAtPoint.WindowListEntry],
+        ownProcessIdentifier: pid_t
+    ) -> [AccessibilityElementFacts] {
         guard AXIsProcessTrusted() else { return [] }
         let systemWideElement = AXUIElementCreateSystemWide()
         AXUIElementSetMessagingTimeout(systemWideElement, AccessibilityElementLocator.messagingTimeoutInSeconds)
         var hitElement: AXUIElement?
         guard AXUIElementCopyElementAtPosition(systemWideElement, Float(coreGraphicsGlobalPoint.x), Float(coreGraphicsGlobalPoint.y), &hitElement) == .success,
               var currentElement = hitElement else { return [] }
+        var systemHitOwner: pid_t = 0
+        let systemHitOwnerIsKnown = AXUIElementGetPid(currentElement, &systemHitOwner) == .success
+        switch BrowserStepRules.hitTestSource(
+            systemHitOwner: systemHitOwnerIsKnown ? systemHitOwner : nil,
+            ownProcessIdentifier: ownProcessIdentifier,
+            browserProcessIdentifier: browserProcessIdentifier,
+            topmostOtherWindowOwner: WindowOwnerAtPoint.owningProcess(at: coreGraphicsGlobalPoint, in: windowsFrontToBack, ownProcessIdentifier: ownProcessIdentifier)
+        ) {
+        case .systemWide:
+            break
+        case .nothingUsable:
+            return []
+        case .browserApplication:
+            guard let browserProcessIdentifier else { return [] }
+            let browserApplicationElement = AXUIElementCreateApplication(browserProcessIdentifier)
+            AXUIElementSetMessagingTimeout(browserApplicationElement, AccessibilityElementLocator.messagingTimeoutInSeconds)
+            var browserHitElement: AXUIElement?
+            guard AXUIElementCopyElementAtPosition(
+                browserApplicationElement, Float(coreGraphicsGlobalPoint.x), Float(coreGraphicsGlobalPoint.y), &browserHitElement
+            ) == .success, let browserHitElement else { return [] }
+            currentElement = browserHitElement
+        }
         var elementsDeepestFirst: [AccessibilityElementFacts] = []
         for _ in 0...BrowserStepRules.parentsSearchedInHitTest {
             guard let facts = AccessibilityElementLocator.elementFactsSynchronously(of: currentElement) else { break }
