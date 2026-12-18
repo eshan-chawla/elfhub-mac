@@ -999,6 +999,22 @@ struct ScreenAgentBrowserStepTests {
         #expect(!BrowserStepRules.saysToGoOn("just type my password, it's hunter2"))
     }
 
+    /// The user's turn is their time, like an approval card's: it never uses up the run's time on the screen.
+    @Test func theUsersTurnCountsAsWaitingForTheUserNotAsTheRunsWork() async {
+        let screen = FakeComputerUseScreen()
+        screen.usersTurnContinuedAfterChecks = 5
+        let lane = Self.makeLane()
+        let session = await sessionThatReadTheOutline(screen: screen, lane: lane)
+        let approvalWaitBefore = session.requestBudget.approvalWaitSeconds
+        let activeSecondsBefore = session.requestBudget.activeSecondsUsed
+        let stepResult = await session.runStep([fillCall(number: 3, text: "x")])
+        #expect(stepResult.ending == nil)
+        // Four half-second looks after the first.
+        #expect(session.requestBudget.approvalWaitSeconds - approvalWaitBefore == 2)
+        #expect(session.requestBudget.approvalsAsked == 0)
+        #expect(session.requestBudget.activeSecondsUsed - activeSecondsBefore < 1)
+    }
+
     /// Ten minutes with no change: the run pauses (kept like other paused work), nothing typed.
     @Test func tenMinutesWithoutTheUsersTurnLeavesTheRunPaused() async {
         let screen = FakeComputerUseScreen()

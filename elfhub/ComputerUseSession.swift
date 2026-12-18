@@ -495,6 +495,9 @@ final class ComputerUseSession: ComputerUseStepExecutor {
     }
 
     private var roundInProgress: RoundInProgress?
+    /// The current call's waits for the user's turn at a secret field: the
+    /// user's time, like an approval card's, so not the run's active time.
+    private var usersTurnSecondsInCurrentCall: TimeInterval = 0
 
     func beginRound() {
         roundInProgress = RoundInProgress(
@@ -520,10 +523,12 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         // Recording's own captures aren't the run's time either, so a run
         // recorded spends its budget as one that isn't.
         var traceCaptureSecondsInThisCall: TimeInterval = 0
+        usersTurnSecondsInCurrentCall = 0
         defer {
             roundInProgress = round
             let elapsedSeconds = Date().timeIntervalSince(callStartedAt)
-            requestBudget.recordActiveTime(seconds: elapsedSeconds - secondsWaitedInThisCall - approvalWaitSecondsInThisCall - traceCaptureSecondsInThisCall)
+            requestBudget.recordActiveTime(seconds: elapsedSeconds - secondsWaitedInThisCall - approvalWaitSecondsInThisCall
+                - traceCaptureSecondsInThisCall - usersTurnSecondsInCurrentCall)
         }
         if round.runWasOverAtStart {
             round.results.append((toolCall, Self.notExecutedAfterRunEndedText, nil, true))
@@ -1311,6 +1316,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
                 let focusWatch = UsersTurnFocusWatch(startFocus: startFocus)
                 let usersTurnEnding = await waitForTheUsersTurn(
                     text: BrowserStepRules.usersTurnText(kindWords: "password", site: startFocus.webPageHost ?? startFocus.applicationName ?? "this app"),
+                    round: &round,
                     check: { [screen] in
                         guard let focusNow = await screen.usersTurnFocus() else { return .stillWaiting }
                         return focusWatch.hasMovedOn(focusNow: focusNow) ? .movedOn : .stillWaiting
@@ -1589,7 +1595,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             typedText: typedText
         )
         let usersTurnState = BrowserUsersTurnWatch()
-        let usersTurnEnding = await waitForTheUsersTurn(text: usersTurnText, check: {
+        let usersTurnEnding = await waitForTheUsersTurn(text: usersTurnText, round: &round, check: {
             do {
                 let stateNow = try await lane.usersTurnState(elementNumber: element.number, in: outline)
                 return usersTurnState.hasMovedOn(stateNow: stateNow) ? .movedOn : .stillWaiting
@@ -1649,10 +1655,20 @@ final class ComputerUseSession: ComputerUseStepExecutor {
     /// and looks every half second until `check` says the page moved on,
     /// the user pressed Continue or said "go on", the run was stopped, or
     /// ten minutes passed. The first look is right away.
-    private func waitForTheUsersTurn(text usersTurnText: String, check: @MainActor () async -> UsersTurnCheck) async -> UsersTurnEnding {
+    private func waitForTheUsersTurn(
+        text usersTurnText: String,
+        round: inout RoundInProgress,
+        check: @MainActor () async -> UsersTurnCheck
+    ) async -> UsersTurnEnding {
         onUsersTurn(usersTurnText)
         let turnIdentifier = screen.beginUsersTurn(text: usersTurnText)
+        let usersTurnStartedAt = screen.now
         let usersTurnEnding = await lookUntilTheUsersTurnEnds(turnIdentifier, check: check)
+        // The user's time, as an approval card's is: never the run's work.
+        let usersTurnSeconds = max(0, screen.now.timeIntervalSince(usersTurnStartedAt))
+        requestBudget.recordApprovalWait(seconds: usersTurnSeconds, askedForApproval: false)
+        round.approvalWaitSeconds += usersTurnSeconds
+        usersTurnSecondsInCurrentCall += usersTurnSeconds
         // Picked up: what the user typed and clicked in their turn is theirs.
         let resumesTheRun = usersTurnEnding == .movedOn || usersTurnEnding == .saidToGoOn
         screen.endUsersTurn(turnIdentifier, resumesTheRun: resumesTheRun)
