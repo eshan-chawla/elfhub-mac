@@ -64,13 +64,19 @@ enum SavedLessonReplayTimeline {
         reduceMotion: Bool
     ) -> [Double] {
         let markIdentifiers = lesson.marks.indices.map { "lesson-mark-\($0)" }
+        let normalizedSentences = lesson.sentences.map { ScreenMarkSpokenCue.normalizedWords($0.text) }
         var screenMarkTimeline = ScreenMarkTimeline()
         screenMarkTimeline.replySpeechOpened()
         // Every mark waits for its words from the start, so each is drawn as
-        // its sentence is said — even one the live reply placed late.
+        // its sentence is said — even one the live reply placed late. A mark
+        // whose words no kept sentence holds would wait for ever: it's whole
+        // from the start instead.
         screenMarkTimeline.marksPlaced(
             zip(markIdentifiers, lesson.marks).map { markIdentifier, savedLessonMark in
-                (markIdentifier: markIdentifier, spokenCue: savedLessonMark.spokenCue)
+                let spokenCueThatIsSaid = savedLessonMark.spokenCue.flatMap { spokenCue in
+                    normalizedSentences.contains { ScreenMarkSpokenCue.sentence($0, contains: spokenCue) } ? spokenCue : nil
+                }
+                return (markIdentifier: markIdentifier, spokenCue: spokenCueThatIsSaid)
             },
             reduceMotion: reduceMotion
         )
@@ -81,7 +87,12 @@ enum SavedLessonReplayTimeline {
             } else {
                 spokenFraction = sentence.durationSeconds > 0 ? secondsIntoSentence / sentence.durationSeconds : 1
             }
-            screenMarkTimeline.sentenceSpoken(sentence.text, spokenFraction: spokenFraction, reduceMotion: reduceMotion)
+            screenMarkTimeline.sentenceSpoken(
+                sentence.text,
+                spokenFraction: spokenFraction,
+                reduceMotion: reduceMotion,
+                startsNewSentence: true
+            )
         }
         return markIdentifiers.map { screenMarkTimeline.drawProgress(ofMarkIdentifier: $0) }
     }
@@ -255,6 +266,14 @@ final class SavedLessonReplayPlayer: ObservableObject {
     static let tickIntervalNanoseconds: UInt64 = 33_000_000
     /// A clip that never says it finished doesn't hold the replay forever.
     static let maximumSecondsToWaitForAClip: Double = 5
+    /// The most one tick moves the clock: after a stall (a busy main thread,
+    /// a sleeping Mac) the replay picks up where it was rather than jumping
+    /// ahead through sentences, starting and stopping their clips.
+    static let maximumSecondsPerTick: Double = 0.25
+
+    static func clampedTickSeconds(_ elapsedSeconds: Double) -> Double {
+        min(elapsedSeconds, maximumSecondsPerTick)
+    }
 
     init(
         lessonFiles: SavedLessonFiles,
@@ -430,7 +449,7 @@ final class SavedLessonReplayPlayer: ObservableObject {
                 lastTickInstant = tickInstant
                 let elapsedSeconds = Double(elapsedDuration.components.seconds)
                     + Double(elapsedDuration.components.attoseconds) / 1e18
-                self.advance(bySeconds: elapsedSeconds)
+                self.advance(bySeconds: Self.clampedTickSeconds(elapsedSeconds))
                 if self.playbackState != .playing { return }
             }
         }

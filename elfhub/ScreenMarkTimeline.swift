@@ -181,10 +181,14 @@ struct ScreenMarkTimeline: Equatable {
     }
 
     /// The voice is saying `sentence`, `spokenFraction` of the way through.
-    mutating func sentenceSpoken(_ sentence: String, spokenFraction: Double, reduceMotion: Bool) {
+    /// Live speech reports each sentence many times as it plays, so the same
+    /// words again are the same sentence; a lesson's replay knows where each
+    /// sentence starts and says so (`startsNewSentence`), so a sentence said
+    /// twice in a row is two sentences there.
+    mutating func sentenceSpoken(_ sentence: String, spokenFraction: Double, reduceMotion: Bool, startsNewSentence: Bool = false) {
         guard isReplySpeechOpen, !isPaused else { return }
         let normalizedSentence = ScreenMarkSpokenCue.normalizedWords(sentence)
-        if spokenSentences.last != normalizedSentence {
+        if startsNewSentence || spokenSentences.last != normalizedSentence {
             // A new sentence: the previous one's marks are finished, and
             // waiting marks whose words it holds start now, in order.
             for markIdentifier in timedMarkOrder where timedMarks[markIdentifier]?.sentenceIndex != nil {

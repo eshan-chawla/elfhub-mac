@@ -871,6 +871,71 @@ struct SavedLessonTests {
         #expect(audioOutput.startedFileTypeHints == ["public.aac-audio", "public.mp3"])
     }
 
+    @Test func aMarkWhoseWordsWerentSaidIsWholeFromTheStart() {
+        var lesson = makeReplayLesson(withAudio: false)
+        lesson = SavedLesson(
+            id: lesson.id,
+            createdAt: lesson.createdAt,
+            displaySizeInPoints: lesson.displaySizeInPoints,
+            screenshotFileName: lesson.screenshotFileName,
+            pointer: nil,
+            marks: lesson.marks + [
+                SavedLessonMark(shape: .circle(center: CGPoint(x: 5, y: 5), radius: 3), label: nil, emphasis: .normal, spokenCue: "words never said"),
+            ],
+            sentences: lesson.sentences,
+            sizeInBytes: lesson.sizeInBytes
+        )
+        let replayPlayer = makeReplayPlayer(lesson: lesson, audioOutput: RecordingLessonReplayAudioOutput())
+        replayPlayer.play()
+        #expect(replayPlayer.markDrawProgress(reduceMotion: false) == [0, 0, 1, 1], "it doesn't wait for words that never come")
+    }
+
+    @Test func aRepeatedSentenceIsItsOwnSentenceInTheReplay() {
+        let lesson = SavedLesson(
+            id: UUID(),
+            createdAt: Date(),
+            displaySizeInPoints: CGSize(width: 1440, height: 900),
+            screenshotFileName: "screenshot.jpg",
+            pointer: nil,
+            marks: [
+                SavedLessonMark(shape: .circle(center: CGPoint(x: 5, y: 5), radius: 3), label: nil, emphasis: .normal, spokenCue: "click save"),
+                SavedLessonMark(shape: .circle(center: CGPoint(x: 9, y: 9), radius: 3), label: nil, emphasis: .normal, spokenCue: "then cancel"),
+            ],
+            sentences: [
+                SavedLessonSentence(text: "Click Save.", audioFileName: nil, durationSeconds: 2),
+                SavedLessonSentence(text: "Click Save.", audioFileName: nil, durationSeconds: 2),
+                SavedLessonSentence(text: "Then Cancel.", audioFileName: nil, durationSeconds: 2),
+            ],
+            sizeInBytes: 10
+        )
+        // Halfway through the repeat: the first mark was finished as the repeat began.
+        #expect(SavedLessonReplayTimeline.markDrawProgress(lesson: lesson, sentenceIndex: 1, secondsIntoSentence: 1, reduceMotion: false) == [1, 0])
+        #expect(SavedLessonReplayTimeline.markDrawProgress(lesson: lesson, sentenceIndex: 2, secondsIntoSentence: 1, reduceMotion: false) == [1, 0.5])
+    }
+
+    @Test func liveSpeechStillTreatsARepeatedSentenceAsTheSameOne() {
+        var screenMarkTimeline = ScreenMarkTimeline()
+        screenMarkTimeline.replySpeechOpened()
+        screenMarkTimeline.sentenceSpoken("Click Save.", spokenFraction: 0.2, reduceMotion: false)
+        screenMarkTimeline.marksPlaced([(markIdentifier: "save", spokenCue: "click save")], reduceMotion: false)
+        screenMarkTimeline.sentenceSpoken("Click Save.", spokenFraction: 0.4, reduceMotion: false)
+        #expect(screenMarkTimeline.drawProgress(ofMarkIdentifier: "save") == 0.4, "the voice's progress through the same sentence")
+
+        var replayTimeline = ScreenMarkTimeline()
+        replayTimeline.replySpeechOpened()
+        replayTimeline.sentenceSpoken("Click Save.", spokenFraction: 0.2, reduceMotion: false, startsNewSentence: true)
+        replayTimeline.marksPlaced([(markIdentifier: "save", spokenCue: "click save")], reduceMotion: false)
+        replayTimeline.sentenceSpoken("Click Save.", spokenFraction: 0, reduceMotion: false, startsNewSentence: true)
+        #expect(replayTimeline.drawProgress(ofMarkIdentifier: "save") == 1, "a new sentence finishes the one before")
+    }
+
+    @Test func aLongPauseInTheClockIsTakenAsOneShortStep() {
+        #expect(SavedLessonReplayPlayer.clampedTickSeconds(0.033) == 0.033)
+        #expect(SavedLessonReplayPlayer.clampedTickSeconds(10) == SavedLessonReplayPlayer.maximumSecondsPerTick,
+                "a stalled clock doesn't skip sentences, starting and stopping their clips")
+        #expect(SavedLessonReplayPlayer.maximumSecondsPerTick <= 0.25)
+    }
+
     // MARK: - One replay at a time
 
     @Test func startingOneReplayStopsAnother() {
