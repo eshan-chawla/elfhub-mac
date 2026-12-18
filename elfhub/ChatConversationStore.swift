@@ -839,6 +839,7 @@ final class ChatConversationStore: ObservableObject {
     @discardableResult
     func saveLessonFiles(_ keptLessonFiles: SavedLessonKeeper.KeptLessonFiles, conversationIdentifier: UUID) -> Bool {
         let lessonIdentifier = keptLessonFiles.lesson.id
+        guard keptLessonFiles.fileDataByName.keys.allSatisfy(SavedLessonFileNames.isAcceptable) else { return false }
         guard isSavingChatsEnabled else {
             for (fileName, fileData) in keptLessonFiles.fileDataByName {
                 lessonFileDataKeptInMemory[lessonFileRelativePath(
@@ -865,6 +866,8 @@ final class ChatConversationStore: ObservableObject {
 
     /// One of a lesson's files, from memory or disk; nil when it's gone.
     func lessonFileData(named fileName: String, lessonIdentifier: UUID, conversationIdentifier: UUID) -> Data? {
+        // No path is made from a name that isn't a lesson's own.
+        guard SavedLessonFileNames.isAcceptable(fileName) else { return nil }
         let relativePath = lessonFileRelativePath(
             fileName: fileName,
             lessonIdentifier: lessonIdentifier,

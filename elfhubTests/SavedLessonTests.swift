@@ -564,6 +564,42 @@ struct SavedLessonTests {
         #expect(decodedMessage.keptLesson == nil)
     }
 
+    @Test func onlyTheLessonsOwnFileNamesAreReadFromAChatFile() throws {
+        let lesson = makeReplayLesson(withAudio: true)
+        let lessonJSON = try #require(String(data: JSONEncoder().encode(lesson), encoding: .utf8))
+        #expect(try JSONDecoder().decode(SavedLesson.self, from: Data(lessonJSON.utf8)) == lesson)
+
+        let lessonWithAStrayScreenshotJSON = lessonJSON.replacingOccurrences(of: #""screenshot.jpg""#, with: #""../../Keychains/login.jpg""#)
+        #expect(throws: (any Error).self, "a lesson pointing outside its folder isn't read (and is dropped from its reply)") {
+            try JSONDecoder().decode(SavedLesson.self, from: Data(lessonWithAStrayScreenshotJSON.utf8))
+        }
+
+        let lessonWithAStrayClipJSON = lessonJSON.replacingOccurrences(of: #""sentence-2.m4a""#, with: #""../sentence-2.m4a""#)
+        let lessonWithAStrayClip = try JSONDecoder().decode(SavedLesson.self, from: Data(lessonWithAStrayClipJSON.utf8))
+        #expect(lessonWithAStrayClip.sentences.map(\.audioFileName) == ["sentence-1.m4a", nil], "that sentence replays silently")
+
+        #expect(SavedLessonFileNames.isAcceptable("screenshot.jpg"))
+        #expect(SavedLessonFileNames.isAcceptable("sentence-12.aac"))
+        for strayFileName in ["../screenshot.jpg", "sentence-1.aac/../../x", "sentence-.aac", "sentence-1", "Sentence-1.aac", "notes.txt", ""] {
+            #expect(!SavedLessonFileNames.isAcceptable(strayFileName), "\(strayFileName)")
+        }
+    }
+
+    @Test func theStoreReadsNoFileButALessonsOwn() async throws {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        let chatConversationStore = isolatedChatStorage.makeStore()
+        let keptLessonFiles = try await makeKeptLesson().get()
+        let conversation = makeConversationWithKeptLesson(keptLessonFiles.lesson)
+        chatConversationStore.save(conversation)
+        _ = chatConversationStore.saveLessonFiles(keptLessonFiles, conversationIdentifier: conversation.id)
+        #expect(chatConversationStore.lessonFileData(
+            named: "../../\(conversation.id.uuidString).json",
+            lessonIdentifier: keptLessonFiles.lesson.id,
+            conversationIdentifier: conversation.id
+        ) == nil, "the chat's own file, reached by climbing out of the lesson folder")
+    }
+
     // MARK: - Never exported
 
     @Test func anElfExportLeavesLessonsOut() async throws {

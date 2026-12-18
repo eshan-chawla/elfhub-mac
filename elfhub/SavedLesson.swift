@@ -42,6 +42,39 @@ struct SavedLessonMark: Codable, Equatable {
     let spokenCue: String?
 }
 
+/// The only file names a lesson's folder holds: `screenshot.jpg` and
+/// `sentence-N.<ext>`. Names read back from a chat file are checked against
+/// these before any path is made from them, so a damaged or hand-edited chat
+/// can't point a lesson at another file.
+nonisolated enum SavedLessonFileNames {
+    static let screenshot = "screenshot.jpg"
+    private static let sentenceAudioPrefix = "sentence-"
+
+    static func sentenceAudio(sentenceNumber: Int, fileExtension: String) -> String {
+        "\(sentenceAudioPrefix)\(sentenceNumber).\(fileExtension)"
+    }
+
+    static func isAcceptable(_ fileName: String) -> Bool {
+        fileName == screenshot || isAcceptableSentenceAudio(fileName)
+    }
+
+    /// "sentence-", a number from 1 (no leading zero, at most 5 digits), a
+    /// dot, and an extension of 1 to 5 lowercase letters or digits.
+    static func isAcceptableSentenceAudio(_ fileName: String) -> Bool {
+        guard fileName.hasPrefix(sentenceAudioPrefix) else { return false }
+        let nameParts = fileName.dropFirst(sentenceAudioPrefix.count).split(separator: ".", omittingEmptySubsequences: false)
+        guard nameParts.count == 2 else { return false }
+        let sentenceNumberText = nameParts[0]
+        let fileExtension = nameParts[1]
+        let isSentenceNumber = (1...5).contains(sentenceNumberText.count)
+            && sentenceNumberText.allSatisfy { $0.isASCII && $0.isNumber }
+            && sentenceNumberText.first != "0"
+        let isFileExtension = (1...5).contains(fileExtension.count)
+            && fileExtension.allSatisfy { $0.isASCII && ($0.isLowercase || $0.isNumber) }
+        return isSentenceNumber && isFileExtension
+    }
+}
+
 /// One sentence of the reply as it was said.
 struct SavedLessonSentence: Codable, Equatable {
     let text: String
@@ -50,6 +83,22 @@ struct SavedLessonSentence: Codable, Equatable {
     let audioFileName: String?
     /// How long it takes: the audio's length, or its words' reading time.
     let durationSeconds: Double
+
+    enum CodingKeys: String, CodingKey {
+        case text, audioFileName, durationSeconds
+    }
+}
+
+extension SavedLessonSentence {
+    /// A clip name that isn't a lesson's own is dropped: that sentence
+    /// replays silently, by its words' timing.
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        text = try container.decode(String.self, forKey: .text)
+        let storedAudioFileName = try container.decodeIfPresent(String.self, forKey: .audioFileName)
+        audioFileName = storedAudioFileName.flatMap { SavedLessonFileNames.isAcceptableSentenceAudio($0) ? $0 : nil }
+        durationSeconds = try container.decode(Double.self, forKey: .durationSeconds)
+    }
 }
 
 /// A kept explanation, saved on its reply (`StoredChatMessage.keptLesson`);
@@ -65,6 +114,10 @@ struct SavedLesson: Codable, Equatable, Identifiable {
     let sentences: [SavedLessonSentence]
     /// Every file of the lesson together.
     let sizeInBytes: Int64
+
+    enum CodingKeys: String, CodingKey {
+        case id, createdAt, displaySizeInPoints, screenshotFileName, pointer, marks, sentences, sizeInBytes
+    }
 
     var hasSound: Bool {
         sentences.contains { $0.audioFileName != nil }
@@ -100,6 +153,30 @@ struct SavedLesson: Codable, Equatable, Identifiable {
 
     var localScreenFrame: CGRect {
         CGRect(origin: .zero, size: displaySizeInPoints)
+    }
+}
+
+extension SavedLesson {
+    /// A lesson whose screenshot isn't its own `screenshot.jpg` isn't read
+    /// (its reply then simply has no lesson).
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let storedScreenshotFileName = try container.decode(String.self, forKey: .screenshotFileName)
+        guard storedScreenshotFileName == SavedLessonFileNames.screenshot else {
+            throw DecodingError.dataCorruptedError(
+                forKey: .screenshotFileName,
+                in: container,
+                debugDescription: "A lesson's screenshot is always its own screenshot.jpg."
+            )
+        }
+        id = try container.decode(UUID.self, forKey: .id)
+        createdAt = try container.decode(Date.self, forKey: .createdAt)
+        displaySizeInPoints = try container.decode(CGSize.self, forKey: .displaySizeInPoints)
+        screenshotFileName = storedScreenshotFileName
+        pointer = try container.decodeIfPresent(SavedScreenGuidance.SavedPointer.self, forKey: .pointer)
+        marks = try container.decode([SavedLessonMark].self, forKey: .marks)
+        sentences = try container.decode([SavedLessonSentence].self, forKey: .sentences)
+        sizeInBytes = try container.decode(Int64.self, forKey: .sizeInBytes)
     }
 }
 
@@ -306,7 +383,7 @@ enum SavedLessonKeeper {
         }
     }
 
-    static let screenshotFileName = "screenshot.jpg"
+    static let screenshotFileName = SavedLessonFileNames.screenshot
 
     /// The personal-number masker every screenshot passes before leaving
     /// the Mac, run again on the stored copy (it follows the user's switch).
@@ -340,7 +417,10 @@ enum SavedLessonKeeper {
                 compactAudio = nil
             }
             if let compactAudio, compactAudio.durationSeconds > 0 {
-                let audioFileName = "sentence-\(sentenceIndex + 1).\(compactAudio.fileExtension)"
+                let audioFileName = SavedLessonFileNames.sentenceAudio(
+                    sentenceNumber: sentenceIndex + 1,
+                    fileExtension: compactAudio.fileExtension
+                )
                 fileDataByName[audioFileName] = compactAudio.data
                 savedSentences.append(SavedLessonSentence(
                     text: sentence.text,
