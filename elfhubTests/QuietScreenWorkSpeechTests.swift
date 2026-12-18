@@ -190,7 +190,7 @@ struct QuietScreenWorkSpeechTests {
         let recordedCoordinator = await letARunsApprovalCardTimeOut(speaksUpdatesWhileActing: false)
         // The card's prompt and the takeover go unsaid; the user didn't
         // cause the timeout, so it's still said.
-        #expect(recordedCoordinator.spokenLines == ["i didn't hear a yes, so i stopped there."])
+        #expect(recordedCoordinator.spokenLines == ["i didn't hear a yes, so i paused there. say continue to carry on."])
         #expect(recordedCoordinator.chimeCount == 1)
 
         // Outside screen work, lines are said as always.
@@ -200,7 +200,7 @@ struct QuietScreenWorkSpeechTests {
 
     @Test func withUpdatesOnTheTakeoverAndTimeoutLinesAreSpoken() async {
         let recordedCoordinator = await letARunsApprovalCardTimeOut(speaksUpdatesWhileActing: true)
-        #expect(recordedCoordinator.spokenLines.contains("i didn't hear a yes, so i stopped there."))
+        #expect(recordedCoordinator.spokenLines.contains("i didn't hear a yes, so i paused there. say continue to carry on."))
         #expect(recordedCoordinator.spokenLines.contains("okay, you've got it."))
         #expect(recordedCoordinator.chimeCount == 0)
     }

@@ -107,10 +107,15 @@ enum ComputerUseActionOutcome: Equatable {
     /// Not carried out, for a reason the model can work around (a key it
     /// couldn't press, the screen changed while waiting for the user).
     case notPerformed(reason: String)
-    /// The user said no, or didn't answer in time: the run ends.
+    /// The user said no: the run ends.
     case declinedByUser
-    /// Esc, the user grabbing the mouse or keyboard, or a newer turn: the run ends.
+    /// The approval card went unanswered: the run pauses (it isn't a no).
+    case approvalTimedOut
+    /// Esc or a newer turn: the run ends.
     case stoppedByUser
+    /// The user took the mouse or keyboard before the step fired: the run
+    /// pauses, and "continue" carries it on.
+    case userTookOver
     /// The same stop, but it came while the step was already being done (or
     /// right after): the click may have landed or the text be half typed.
     case stoppedWhileFiring
@@ -121,7 +126,7 @@ enum ComputerUseActionOutcome: Equatable {
     var endsTheRun: Bool {
         switch self {
         case .performed, .notPerformed: return false
-        case .declinedByUser, .stoppedByUser, .stoppedWhileFiring, .handedToUser: return true
+        case .declinedByUser, .approvalTimedOut, .stoppedByUser, .userTookOver, .stoppedWhileFiring, .handedToUser: return true
         }
     }
 }
@@ -422,6 +427,12 @@ final class ScreenActionCoordinator: ObservableObject {
     /// Auto-cancels a consent card the user never answers, so a stale prompt
     /// doesn't fire much later against a screen that has since changed.
     private var pendingConsentTimeoutTask: Task<Void, Never>?
+    /// Set when the run's approval card went unanswered (not a no), read
+    /// once by the step that was waiting on it.
+    private var lastRunApprovalTimedOut = false
+    /// Set when the stop came from the user taking the mouse or keyboard
+    /// (not Esc), so a step that hadn't fired pauses the run.
+    private var stopRequestedBecauseUserTookControl = false
     /// Set while a multi-step run waits on the consent card: confirming or
     /// cancelling answers the run.
     private var pendingRunApprovalContinuation: CheckedContinuation<ScreenActionApprovalProvenance?, Never>?
@@ -583,11 +594,12 @@ final class ScreenActionCoordinator: ObservableObject {
             // Only cancel if it's still the SAME pending card (the user didn't
             // already confirm/cancel or arm a newer one).
             guard pendingConsent?.id == consentID else { return }
-            // A run waiting on this card stops; say so rather than go quiet.
+            // A run waiting on this card pauses; say so rather than go quiet.
             // Said even with spoken updates off: the user didn't cause this
             // ending, and nothing else would tell them the work stopped.
             if pendingRunApprovalContinuation != nil {
-                speak?("i didn't hear a yes, so i stopped there.")
+                lastRunApprovalTimedOut = true
+                speak?("i didn't hear a yes, so i paused there. say continue to carry on.")
             }
             cancelPendingActions(speakDenial: false)
         }
@@ -1059,7 +1071,7 @@ final class ScreenActionCoordinator: ObservableObject {
         // means they've taken over, just like during a step.
         if userTookOverSinceLastComputerUseStep() {
             speakUnlessScreenWorkIsQuiet("okay, you've got it.")
-            return performance(.stoppedByUser)
+            return performance(.userTookOver)
         }
 
         let screenCaptures = [screenCapture]
@@ -1106,7 +1118,11 @@ final class ScreenActionCoordinator: ObservableObject {
             if let screenUnavailability {
                 return refusalForUnavailableScreen(screenUnavailability, resolvedAction: resolvedAction)
             }
-            guard let approvalProvenance else { return performance(.declinedByUser) }
+            guard let approvalProvenance else {
+                let approvalTimedOut = lastRunApprovalTimedOut
+                lastRunApprovalTimedOut = false
+                return performance(approvalTimedOut ? .approvalTimedOut : .declinedByUser)
+            }
             guard turnToken == currentTurnToken, !Task.isCancelled else { return performance(.stoppedByUser) }
             runApproval.recordApproval(approvalProvenance, applicationBundleIdentifier: targetApplicationBundleIdentifier)
             runApproval.recordApproval(approvalProvenance, applicationBundleIdentifier: dropApplicationBundleIdentifier)
@@ -1218,6 +1234,7 @@ final class ScreenActionCoordinator: ObservableObject {
         isBackgroundTaskFirstStep: Bool
     ) async -> ScreenActionApprovalProvenance? {
         guard !Task.isCancelled else { return nil }
+        lastRunApprovalTimedOut = false
         // An older card (a run can't have two) is dropped first.
         cancelPendingActions(speakDenial: false)
         defer {
@@ -1255,6 +1272,7 @@ final class ScreenActionCoordinator: ObservableObject {
         // A newer turn may have started during the Accessibility lookups.
         guard turnToken == currentTurnToken, !Task.isCancelled else { return (.stoppedByUser, nil) }
         isStopRequested = false
+        stopRequestedBecauseUserTookControl = false
         isRunningActions = true
         isFiringComputerUseRunStep = true
         emitCompanionEvent?(.actionsStarted(summary: stepDescription))
@@ -1262,7 +1280,9 @@ final class ScreenActionCoordinator: ObservableObject {
             self?.handleEscapeWhileActing()
         }
         userInterruptionMonitor.onUserTookControl = { [weak self] in
-            self?.stopRunningActions(spokenReason: "okay, you've got it.")
+            guard let self, self.isRunningActions, !self.isStopRequested else { return }
+            self.stopRequestedBecauseUserTookControl = true
+            self.stopRunningActions(spokenReason: "okay, you've got it.")
         }
         userInterruptionMonitor.start(mode: .stopActionsOnEscapeOrUserInput)
         defer {
@@ -1285,7 +1305,9 @@ final class ScreenActionCoordinator: ObservableObject {
         }
         if isStopRequested || Task.isCancelled || turnToken != currentTurnToken {
             recordAuditEntry(for: resolvedAction, approvalProvenance: approvalProvenance, outcome: .stoppedByUser)
-            return (.stoppedByUser, nil)
+            // Nothing fired: a takeover pauses the run; Esc or a newer turn stops it.
+            let tookOverBeforeFiring = stopRequestedBecauseUserTookControl && !Task.isCancelled && turnToken == currentTurnToken
+            return (tookOverBeforeFiring ? .userTookOver : .stoppedByUser, nil)
         }
 
         let delivery = await perform(resolvedAction)

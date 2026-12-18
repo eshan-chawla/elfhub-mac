@@ -59,6 +59,7 @@ struct ElfTaskRequeueTests {
         scheduler.busyServiceRequeueDelayInSeconds = 0.2
         var finishedTasks: [ElfTask] = []
         scheduler.onTaskFinished = { finishedTasks.append($0) }
+        let enqueuedAt = Date()
         let elfTask = try scheduler.enqueue(elfIdentifier: "juniper", instruction: "find flights")
         await scheduler.waitUntilIdle()
 
@@ -66,10 +67,12 @@ struct ElfTaskRequeueTests {
         #expect(requeuedTask.status == .queued)
         #expect(requeuedTask.transientFailureRetryCount == 1)
         let notBefore = try #require(requeuedTask.notBefore)
-        #expect(notBefore > Date())
+        // Measured from when it failed, not from now: a loaded machine may
+        // take longer than the delay to get here.
+        #expect(notBefore >= enqueuedAt.addingTimeInterval(0.2))
         #expect(finishedTasks.isEmpty)
         // Held back until then, even with room to run.
-        #expect(ElfTaskScheduler.tasksToStart(queuedTasks: [requeuedTask], runningTasks: [], maximumConcurrentTasks: 3, now: Date()).isEmpty)
+        #expect(ElfTaskScheduler.tasksToStart(queuedTasks: [requeuedTask], runningTasks: [], maximumConcurrentTasks: 3, now: notBefore.addingTimeInterval(-0.05)).isEmpty)
         #expect(ElfTaskScheduler.tasksToStart(queuedTasks: [requeuedTask], runningTasks: [], maximumConcurrentTasks: 3, now: notBefore).count == 1)
         // The journal says why the run ended and that it will be tried again.
         let juniperHome = try #require(elfManager.elf(withIdentifier: "juniper")).home

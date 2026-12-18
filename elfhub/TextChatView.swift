@@ -800,6 +800,16 @@ final class TextChatViewModel: ObservableObject {
         sendDraft()
     }
 
+    /// The screen agent card's Resume: sends "continue", as the user would,
+    /// keeping whatever they were typing.
+    func resumePausedScreenWork() {
+        guard !isResponding else { return }
+        let draftTheUserWasTyping = draft
+        draft = ScreenAgentRunWording.resumeMessageText
+        sendDraft()
+        draft = draftTheUserWasTyping
+    }
+
     /// Where a failed reply's "Model settings" button leads.
     func openModelSettings() {
         companionManager.openProviderSettings()
@@ -1176,7 +1186,11 @@ struct TextChatView: View {
                     // reply stopped is still said below it.
                     ScreenAgentRunCard(
                         run: screenAgentRun,
-                        isLive: viewModel.replyIdentifierWithLiveScreenWork == message.id
+                        isLive: viewModel.replyIdentifierWithLiveScreenWork == message.id,
+                        onResume: !viewModel.isResponding && ScreenAgentRunWording.showsResumeButton(
+                            for: screenAgentRun,
+                            isLatestReply: viewModel.messages.last?.id == message.id
+                        ) ? { viewModel.resumePausedScreenWork() } : nil
                     )
                     if message.wasStoppedByUser {
                         ReplyScreenStepsAndStopView(screenSteps: [], wasStoppedByUser: true)

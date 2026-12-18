@@ -107,6 +107,10 @@ struct ElfAgentLoopResult {
     /// acted): guidance from before it was dropped, and what's left refers
     /// to the newest screenshot a tool sent back.
     var guidanceWasInvalidated = false
+    /// The run's whole conversation as it ended: every request's messages,
+    /// then — when a step's stop ended it — the last round's reply and its
+    /// results, so a paused screen run can carry on by appending to it.
+    var conversation: [LanguageModelMessage] = []
 }
 
 @MainActor
@@ -234,6 +238,8 @@ enum ElfAgentLoop {
         onToolFinished: @MainActor (_ toolName: String, _ toolOutcome: ElfToolOutcome) -> Void = { _, _ in }
     ) async throws -> ElfAgentLoopResult {
         var messages = initialRequest.messages
+        // The last round's reply and results when the run ended on them.
+        var endingRoundMessages: [LanguageModelMessage] = []
         var roundReplyTexts: [String] = []
         var guidanceToolCalls: [LanguageModelToolCall] = []
         var toolOutcomes: [ElfToolOutcome] = []
@@ -684,7 +690,16 @@ enum ElfAgentLoop {
             // Calls in the last round still run (a file the model says it
             // saved is saved); there's just no round after it. A tool that
             // ends the run (finishing a task, asking the user) ends it here.
-            guard needsAnotherRound, roundNumber < lastRoundNumber, !aToolEndedTheRun else { break }
+            guard needsAnotherRound, roundNumber < lastRoundNumber, !aToolEndedTheRun else {
+                // Kept with the result (never sent from here): a run paused
+                // on the screen resumes after these.
+                endingRoundMessages = []
+                appendAssistantContent(roundResponse.assistantContent, to: &endingRoundMessages)
+                if !toolResultBlocks.isEmpty {
+                    endingRoundMessages.append(LanguageModelMessage(role: .user, content: toolResultBlocks))
+                }
+                break
+            }
             appendAssistantContent(roundResponse.assistantContent, to: &messages)
             messages.append(LanguageModelMessage(role: .user, content: toolResultBlocks))
         }
@@ -697,7 +712,8 @@ enum ElfAgentLoop {
             outputTokensUsed: outputTokensUsed,
             screenCallsNotCarriedOut: screenCallsNotCarriedOut,
             screenStepFailedInEndingRound: screenStepFailedInEndingRound,
-            guidanceWasInvalidated: guidanceWasInvalidated
+            guidanceWasInvalidated: guidanceWasInvalidated,
+            conversation: messages + endingRoundMessages
         )
     }
 }

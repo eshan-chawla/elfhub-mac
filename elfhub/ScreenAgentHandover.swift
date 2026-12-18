@@ -129,7 +129,21 @@ final class ScreenWorkForTurn {
         var firstCapture: CompanionScreenCapture
         /// The screen agent's model as the user knows it, for the record.
         var modelName: String = ""
+        /// The model's id and the configuration it's reached through, so a
+        /// paused run resumes by appending only on the very same model.
+        var modelIdentifier: String = ""
+        var providerIdentifier: String = ""
     }
+
+    /// Told to the Elf when a sub-task was paused rather than ended.
+    static let pausedRunNote = "the sub-task is paused, not ended: when the user says to continue, call hand_to_screen_agent with resume: true and it carries on where it stopped."
+
+    /// Where a sub-task that stopped without failing is kept for "continue";
+    /// nil keeps none (a background task).
+    var pausedRunStore: PausedScreenAgentRunStore?
+    /// Whether this request's newest sub-task was kept paused, for the
+    /// history line that tells the next turn's Elf it can resume.
+    private(set) var newestSubtaskWasPaused = false
 
     /// "Claude · claude-opus-5-5": the name the user gave the model and,
     /// when that doesn't already say it, which model it is.
@@ -286,9 +300,29 @@ final class ScreenWorkForTurn {
         self.elfCoordinateConvention = elfCoordinateConvention
     }
 
+    /// The chat a turn's tools run for; nil for background work and
+    /// replies that aren't saved, which keep no paused run.
+    static func chatIdentifier(of toolContext: ElfToolContext) -> UUID? {
+        guard case let .turn(conversationIdentifier) = toolContext.origin else { return nil }
+        return conversationIdentifier
+    }
+
+    /// "continue": carries on the chat's paused sub-task with this
+    /// request's budget, or says there's none.
+    func resumePausedRun(toolContext: ElfToolContext) async throws -> ElfToolOutcome {
+        guard let pausedRunStore, let chatIdentifier = Self.chatIdentifier(of: toolContext),
+              let pausedRun = pausedRunStore.latest(forChat: chatIdentifier) else {
+            return .failure(HandToScreenAgentTool.nothingPausedReason)
+        }
+        // Taken out as it resumes; kept again only if it pauses again.
+        pausedRunStore.remove(pausedRun.id)
+        return try await handOver(pausedRun.subtask, toolContext: toolContext, resuming: pausedRun)
+    }
+
     /// Runs one sub-task, or says why it can't. Throws only on cancellation.
-    func handOver(_ subtask: ScreenAgentSubtask, toolContext: ElfToolContext) async throws -> ElfToolOutcome {
+    func handOver(_ subtask: ScreenAgentSubtask, toolContext: ElfToolContext, resuming pausedRun: PausedScreenAgentRun? = nil) async throws -> ElfToolOutcome {
         lastFinishedSubtaskRecording = nil
+        newestSubtaskWasPaused = false
         // Refusals come before anything is prepared or counted, so a
         // refused hand-over costs nothing.
         if isClosedForThisTurn {
@@ -333,8 +367,13 @@ final class ScreenWorkForTurn {
         }
 
         handoverCount += 1
+        // New work replaces whatever was paused in this chat, so a later
+        // "continue" can't pick up a sub-task the Elf has moved on from.
+        if pausedRun == nil, let chatIdentifier = Self.chatIdentifier(of: toolContext) {
+            pausedRunStore?.removeAll(forChat: chatIdentifier)
+        }
         let budgetAtHandoverStart = RequestBudgetReading(requestBudget)
-        var runResult = try await runSubtaskUnderItsOwnRecord(subtask, screenAgentSetup: screenAgentSetup, toolContext: toolContext)
+        var runResult = try await runSubtaskUnderItsOwnRecord(subtask, screenAgentSetup: screenAgentSetup, toolContext: toolContext, resuming: pausedRun)
 
         // The model failing (a 429, an outage, the ChatGPT plan's limit or
         // sign-in, a refused key) is the model's problem, not the
@@ -352,7 +391,7 @@ final class ScreenWorkForTurn {
             if nextSetupUsesAnotherModel, failedRunLeftTheScreenAlone,
                let fallbackSetup = try await screenAgentSetupForRunningTheSubtaskAgain() {
                 screenAgentSetup = fallbackSetup
-                runResult = try await runSubtaskUnderItsOwnRecord(subtask, screenAgentSetup: fallbackSetup, toolContext: toolContext)
+                runResult = try await runSubtaskUnderItsOwnRecord(subtask, screenAgentSetup: fallbackSetup, toolContext: toolContext, resuming: pausedRun)
             }
         }
 
@@ -386,8 +425,11 @@ final class ScreenWorkForTurn {
         // theirs to do; only the user stopping it ends the Elf's turn — and
         // the Mac going to sleep, since that round's request would be cut
         // off by the sleep (the turn ends with a fixed reply instead).
-        let endsTheElfsRun = report.ending == .stoppedByUser || stoppedBecauseTheMacWentToSleep
+        let endsTheElfsRun = report.ending == .stoppedByUser || report.ending == .approvalTimedOut || stoppedBecauseTheMacWentToSleep
         var outcome = ElfToolOutcome(resultText: report.textForElf, endsTheRun: endsTheElfsRun)
+        if newestSubtaskWasPaused {
+            outcome.resultText += "\n\n" + Self.pausedRunNote
+        }
         // A sub-task that only looked can't have changed the screen through
         // its own doing. One that waited may have: whatever it waited for
         // (a page loading, a download) happened meanwhile.
@@ -447,7 +489,8 @@ final class ScreenWorkForTurn {
     private func runSubtaskUnderItsOwnRecord(
         _ subtask: ScreenAgentSubtask,
         screenAgentSetup: ScreenAgentSetup,
-        toolContext: ElfToolContext
+        toolContext: ElfToolContext,
+        resuming pausedRun: PausedScreenAgentRun?
     ) async throws -> ScreenAgentRunResult {
         let budgetAtSubtaskStart = RequestBudgetReading(requestBudget)
         let subtaskRecordIdentifier = beginSubtaskRecord(for: subtask, modelName: screenAgentSetup.modelName)
@@ -487,7 +530,12 @@ final class ScreenWorkForTurn {
                         subtaskRecordIdentifier: subtaskRecordIdentifier,
                         budgetAtSubtaskStart: budgetAtSubtaskStart
                     )
-                }
+                },
+                resumingFrom: pausedRun,
+                resumesByAppending: pausedRun?.mayResumeByAppending(
+                    modelIdentifier: screenAgentSetup.modelIdentifier,
+                    providerIdentifier: screenAgentSetup.providerIdentifier
+                ) ?? false
             )
         } catch {
             // Esc throws before the run's result exists. A sub-task that
@@ -507,14 +555,52 @@ final class ScreenWorkForTurn {
             throw error
         }
 
+        let wasKeptPaused = keepPausedIfItCanBeCarriedOn(runResult, subtask: subtask, screenAgentSetup: screenAgentSetup, toolContext: toolContext, resumedRun: pausedRun)
+        newestSubtaskWasPaused = wasKeptPaused
         let subtaskHasTrace = runTraceStore.containsTrace(withIdentifier: subtaskRecordIdentifier)
         updateSubtaskRecord(withIdentifier: subtaskRecordIdentifier, budgetAtSubtaskStart: budgetAtSubtaskStart) { subtaskRecord in
             Self.fill(subtaskRecord: &subtaskRecord, from: runResult.report)
+            if wasKeptPaused {
+                subtaskRecord.ending = .paused
+            }
             subtaskRecord.steps = runResult.performedStepRecordLines
             subtaskRecord.finishedAt = Date()
             subtaskRecord.hasTrace = subtaskHasTrace
         }
         return runResult
+    }
+
+    /// Keeps a run that stopped without failing as the chat's paused run, in
+    /// memory, so "continue" carries it on. Never for background work or an
+    /// unsaved reply (no chat), and never after Esc (that throws before here).
+    private func keepPausedIfItCanBeCarriedOn(
+        _ runResult: ScreenAgentRunResult,
+        subtask: ScreenAgentSubtask,
+        screenAgentSetup: ScreenAgentSetup,
+        toolContext: ElfToolContext,
+        resumedRun: PausedScreenAgentRun?
+    ) -> Bool {
+        guard let pauseReason = runResult.pauseReason, let pausedRunStore,
+              let chatIdentifier = Self.chatIdentifier(of: toolContext) else { return false }
+        // A run resumed on another model started a new conversation; only
+        // that one can be appended to from here.
+        let performedStepDescriptions = (resumedRun?.performedStepDescriptions ?? []) + runResult.report.performedStepDescriptions
+        pausedRunStore.keep(PausedScreenAgentRun(
+            id: UUID(),
+            subtask: subtask,
+            conversation: runResult.conversation,
+            systemPrompt: runResult.systemPrompt,
+            tools: runResult.tools,
+            usesAnthropicComputerToolset: runResult.usesAnthropicComputerToolset,
+            modelIdentifier: screenAgentSetup.modelIdentifier,
+            providerIdentifier: screenAgentSetup.providerIdentifier,
+            pauseReason: pauseReason,
+            pausedAt: Date(),
+            stepsTaken: performedStepDescriptions.count,
+            performedStepDescriptions: performedStepDescriptions,
+            workingNotes: runResult.workingNotes
+        ), forChat: chatIdentifier)
+        return true
     }
 
     /// The setup for running a sub-task again after its model failed (the
@@ -653,6 +739,7 @@ final class ScreenWorkForTurn {
 struct HandToScreenAgentTool: ElfTool {
     static let toolName = "hand_to_screen_agent"
     static let missingTaskReason = "say what to do in task."
+    static let nothingPausedReason = "there's no paused sub-task in this chat to resume (it may have been over an hour): hand over the sub-task afresh with task."
 
     static let toolDefinition = LanguageModelToolDefinition(
         name: toolName,
@@ -664,6 +751,7 @@ struct HandToScreenAgentTool: ElfTool {
                 "context": ["type": "string", "description": "what you already know that helps: what the user wants, where things are, values to type"],
                 "done_when": ["type": "string", "description": "how it will know the sub-task is finished"],
                 "save_as": KitSaveRequest.saveAsSchema,
+                "resume": ["type": "boolean", "description": "true to carry on the sub-task paused in this chat (the user took over, didn't answer an approval, or steps or time ran out), when the user says continue; task is then just continue"],
             ],
             "required": ["task"],
         ]
@@ -688,6 +776,10 @@ struct HandToScreenAgentTool: ElfTool {
     func isAvailable(for role: ElfPromptRole, configuration: ElfConfiguration) -> Bool { true }
 
     func run(argumentsJSON: String, context: ElfToolContext) async throws -> ElfToolOutcome {
+        let parsedArgumentsForResume = (try? JSONSerialization.jsonObject(with: Data(argumentsJSON.utf8))) as? [String: Any]
+        if parsedArgumentsForResume?["resume"] as? Bool == true {
+            return try await screenWork.resumePausedRun(toolContext: context)
+        }
         guard let subtask = ScreenAgentSubtask(argumentsJSON: argumentsJSON) else {
             return .failure(Self.missingTaskReason)
         }
@@ -827,6 +919,10 @@ nonisolated struct SavedScreenAgentSubtask: Codable, Equatable, Sendable, Identi
         case modelFailed
         /// The reply or task ended (an error, elfhub quitting) before it said how.
         case interrupted
+        /// It stopped without failing (the user took over, an approval card
+        /// went unanswered, the request ran out of steps or time) and is
+        /// kept for an hour, so "continue" carries it on.
+        case paused
 
         /// How a report's ending is kept (the record and the run trace),
         /// with its reason when it has one.
@@ -836,6 +932,7 @@ nonisolated struct SavedScreenAgentSubtask: Codable, Equatable, Sendable, Identi
             case .didNotReport: return (.didNotReport, nil)
             case let .outOfSteps(reason): return (.outOfSteps, reason)
             case .stoppedByUser: return (.stoppedByUser, nil)
+            case .approvalTimedOut: return (.stoppedByUser, "the approval card went unanswered")
             case let .usersStep(reason): return (.usersStep, reason)
             case let .modelFailed(reason): return (.modelFailed, reason)
             }

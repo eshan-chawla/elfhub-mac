@@ -87,6 +87,8 @@ final class CompanionTurnPipeline {
     }
 
     private var conversationHistory = MainConversationHistory()
+    /// Screen sub-tasks paused in each chat, in memory, for "continue".
+    let pausedScreenAgentRunStore = PausedScreenAgentRunStore()
 
     /// How many model rounds the main elf gets per turn to use its tools
     /// (usually one is enough).
@@ -798,6 +800,8 @@ final class CompanionTurnPipeline {
                 screenLook: screenLook
             )
             screenWork?.showsMarksWhileActing = showsMarksWhileActingForThisTurn
+            // Only a chat's turn keeps a paused run (background tasks don't).
+            screenWork?.pausedRunStore = pausedScreenAgentRunStore
         }
         // Known before the first round, so not one sentence is said before
         // the reply's speech knows whether to wait for the round's end.
@@ -1128,7 +1132,8 @@ final class CompanionTurnPipeline {
             screenWorkStoppedBecause: screenWork?.screenUnavailabilityThatStoppedTheWork,
             placedPointer: placedGuidance.pointer,
             placedAnnotations: placedGuidance.annotations,
-            screenAgentFindings: screenWork?.savedRun?.subtasks.map(\.findings) ?? []
+            screenAgentFindings: screenWork?.savedRun?.subtasks.map(\.findings) ?? [],
+            screenAgentRunWasPaused: screenWork?.newestSubtaskWasPaused ?? false
         )
         if let elfToolContextForTurn, !turnFileChanges.isEmpty {
             // Keeps the change list within its limits (500 changes, 30 days,
@@ -1255,7 +1260,9 @@ final class CompanionTurnPipeline {
                         runApproval: runApproval
                     ),
                     firstCapture: firstCapture,
-                    modelName: ScreenWorkForTurn.screenAgentModelName(for: screenAgentConfiguration)
+                    modelName: ScreenWorkForTurn.screenAgentModelName(for: screenAgentConfiguration),
+                    modelIdentifier: screenAgentConfiguration.model,
+                    providerIdentifier: screenAgentConfiguration.id.uuidString
                 ))
             },
             // Each step and each change to the record is reported as it's
@@ -1324,7 +1331,9 @@ final class CompanionTurnPipeline {
         placedAnnotations: [PlacedAnnotation] = [],
         /// Each screen sub-task's findings (what the screen agent read), so
         /// "and the date?" next turn can build on them without looking again.
-        screenAgentFindings: [String] = []
+        screenAgentFindings: [String] = [],
+        /// The turn's newest sub-task was kept paused for "continue".
+        screenAgentRunWasPaused: Bool = false
     ) -> String {
         // A turn that pointed or drew without a word says so: an empty reply
         // would be an empty text block in every later request, which Claude
@@ -1370,10 +1379,17 @@ final class CompanionTurnPipeline {
             assistantTextForHistory += "\n\n(the user stopped you while you were doing: " + screenStepStoppedWhileFiring
                 + " — it may have happened; look before doing it again)"
         }
+        // A paused sub-task carries on in its own conversation; for up to an
+        // hour, "continue" resumes it rather than starting over.
+        if screenAgentRunWasPaused {
+            assistantTextForHistory += "\n\n(" + Self.pausedScreenAgentRunHistoryNote + ")"
+        }
         // Without words, a note would start with the blank lines meant to
         // set it apart from them.
         return assistantTextForHistory.trimmingCharacters(in: .whitespacesAndNewlines)
     }
+
+    static let pausedScreenAgentRunHistoryNote = "the screen agent's sub-task is paused for up to an hour: if the user says to continue, call hand_to_screen_agent with resume: true"
 
     /// How much of one sub-task's findings a later turn keeps.
     static let maximumScreenAgentFindingsCharactersInHistory = 600

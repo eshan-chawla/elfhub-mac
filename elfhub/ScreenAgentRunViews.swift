@@ -16,6 +16,16 @@ import SwiftUI
 
 /// The words the card uses, apart from the view so they're tested.
 enum ScreenAgentRunWording {
+    /// What the card's Resume button sends: the same word the user would
+    /// say, so the Elf resumes the paused sub-task as it would for them.
+    static let resumeMessageText = "continue"
+
+    /// Resume shows under the newest reply whose last sub-task was paused
+    /// (the Elf finds out itself if it has expired).
+    static func showsResumeButton(for run: SavedScreenAgentRun, isLatestReply: Bool) -> Bool {
+        isLatestReply && run.subtasks.last?.ending == .paused
+    }
+
     /// "Screen agent · 2 sub-tasks · 7 of 15 steps · 21 s active · waited 1 min 5 s · asked 1 time".
     static func headerText(for run: SavedScreenAgentRun) -> String {
         var parts = [
@@ -117,6 +127,7 @@ enum ScreenAgentRunWording {
         case .usersStep: return "The next step was yours"
         case .modelFailed: return "Its model failed"
         case .interrupted: return "Interrupted"
+        case .paused: return "Paused"
         }
     }
 
@@ -124,7 +135,7 @@ enum ScreenAgentRunWording {
         switch subtask.ending {
         case nil: return isLive ? .info : .neutral
         case .stoppedByUser, .interrupted: return .neutral
-        case .usersStep, .outOfSteps, .didNotReport: return .warning
+        case .usersStep, .outOfSteps, .didNotReport, .paused: return .warning
         case .modelFailed: return .danger
         case .reported:
             switch subtask.status {
@@ -145,6 +156,8 @@ struct ScreenAgentRunCard: View {
 
     /// Where the sub-tasks' run traces are kept, for "Replay".
     let runTraceStore: ComputerUseRunTraceStore
+    /// Sends "continue" for a paused sub-task; nil shows no Resume button.
+    let onResume: (() -> Void)?
 
     @State private var isExpanded: Bool
     @State private var isHeaderHovered = false
@@ -154,10 +167,11 @@ struct ScreenAgentRunCard: View {
     @State private var replayedTrace: ComputerUseRunTrace?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(run: SavedScreenAgentRun, isLive: Bool, startsExpanded: Bool = false, runTraceStore: ComputerUseRunTraceStore = .shared) {
+    init(run: SavedScreenAgentRun, isLive: Bool, startsExpanded: Bool = false, runTraceStore: ComputerUseRunTraceStore = .shared, onResume: (() -> Void)? = nil) {
         self.run = run
         self.isLive = isLive
         self.runTraceStore = runTraceStore
+        self.onResume = onResume
         self._isExpanded = State(initialValue: startsExpanded)
     }
 
@@ -217,6 +231,13 @@ struct ScreenAgentRunCard: View {
             .help(isExpanded ? "Hide what the screen agent did" : "Show what the screen agent did")
             .onHover { isHeaderHovered = $0 }
             .pointerCursor()
+
+            if let onResume {
+                Button("Resume", action: onResume)
+                    .buttonStyle(DSButtonStyle(kind: .secondary, size: .small))
+                    .help("Carry on the paused screen work where it stopped")
+                    .pointerCursor()
+            }
 
             if isExpanded {
                 VStack(alignment: .leading, spacing: 12) {

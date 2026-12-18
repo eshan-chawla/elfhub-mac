@@ -795,7 +795,7 @@ final class ElfTaskScheduler: ObservableObject {
     /// stopping it, or at a step only the user may take; nil otherwise.
     static func questionAfterScreenWorkStopped(screenAgentEnding: ScreenAgentReport.Ending?) -> String? {
         switch screenAgentEnding {
-        case .stoppedByUser:
+        case .stoppedByUser, .approvalTimedOut:
             return stoppedOnTheScreenQuestion
         case let .usersStep(reason):
             // The reason is the screen's own words ("that's a password field"), so its first letter gets the capital.

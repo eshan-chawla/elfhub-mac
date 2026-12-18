@@ -174,6 +174,9 @@ final class ComputerUseSession: ComputerUseStepExecutor {
     /// keep-alive). Only waits count: steps take seconds, inside the margin
     /// 270 s leaves under the cache's 5 minutes.
     private var secondsWaitedSinceCacheLastUsed: Double = 0
+    /// Why the run stopped without failing, so it can be carried on later
+    /// (the user took over, an approval went unanswered); nil otherwise.
+    private(set) var pauseReason: ScreenAgentPauseReason?
     /// Whether the last finished round had a step that failed.
     private(set) var lastRoundHadFailure = false
     /// The page read_page read last, for a later step that names one of its
@@ -759,7 +762,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             round.needsFreshScreenshot = true
             round.results.append((toolCall, partlyRepeatedNote + "Error: " + reason, nil, true))
             recordActionStep(recordLine: recordLineWithoutTypedText, outcome: .failed, outcomeReason: reason)
-        case .declinedByUser:
+        case .declinedByUser, .approvalTimedOut:
             // Remembered for the history: a later "continue" then knows
             // which step was waiting for the user's okay.
             // Typed text only as its length, as for performed steps.
@@ -769,8 +772,21 @@ final class ComputerUseSession: ComputerUseStepExecutor {
                 stepLeftWaitingForApproval = action.humanReadableDescription
             }
             round.ending = .stopNow(spokenReason: nil)
-            round.results.append((toolCall, partlyRepeatedNote + "Not executed: the user stopped this.", nil, true))
+            if lastOutcome == .approvalTimedOut {
+                // Not a no: the run pauses at this step.
+                pauseReason = .approvalTimedOut
+                round.results.append((toolCall, partlyRepeatedNote + "Not executed: the user didn't answer the approval card in time.", nil, true))
+            } else {
+                round.results.append((toolCall, partlyRepeatedNote + "Not executed: the user stopped this.", nil, true))
+            }
             recordActionStep(recordLine: recordLineWithoutTypedText, outcome: .declined, outcomeReason: ComputerUseRunTraceStep.declinedReason)
+        case .userTookOver:
+            // Nothing fired: the user has the mouse or keyboard, and the
+            // run pauses here for "continue".
+            pauseReason = .userTookOver
+            round.ending = .stopNow(spokenReason: nil)
+            round.results.append((toolCall, partlyRepeatedNote + "Not executed: the user took over the mouse or keyboard.", nil, true))
+            recordActionStep(recordLine: recordLineWithoutTypedText, outcome: .stoppedByUser)
         case .stoppedByUser:
             round.ending = .stopNow(spokenReason: nil)
             round.results.append((toolCall, partlyRepeatedNote + "Not executed: the user stopped this.", nil, true))

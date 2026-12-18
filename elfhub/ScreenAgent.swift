@@ -55,6 +55,9 @@ nonisolated struct ScreenAgentReport: Equatable, Sendable {
         case didNotReport
         case outOfSteps(reason: String)
         case stoppedByUser
+        /// The approval card went unanswered: not a no, so in a chat the
+        /// sub-task is paused for "continue".
+        case approvalTimedOut
         case usersStep(reason: String)
         case modelFailed(reason: String)
     }
@@ -98,7 +101,7 @@ nonisolated struct ScreenAgentReport: Equatable, Sendable {
     /// The user stopped it, or the next step is theirs: no more hand-overs this turn.
     var closesScreenWorkForThisTurn: Bool {
         switch ending {
-        case .stoppedByUser, .usersStep: return true
+        case .stoppedByUser, .approvalTimedOut, .usersStep: return true
         case .reported, .didNotReport, .outOfSteps, .modelFailed: return false
         }
     }
@@ -184,6 +187,7 @@ nonisolated struct ScreenAgentReport: Equatable, Sendable {
         case .didNotReport: return "it stopped without reporting."
         case .outOfSteps(let reason): return "\(endingReasonCutShort(reason))."
         case .stoppedByUser: return "the user stopped it. don't hand over anything else this turn."
+        case .approvalTimedOut: return "the user didn't answer the approval card in time. don't hand over anything else this turn."
         case .usersStep(let reason):
             return "the next step is the user's: \(Self.reasonAsSentence(endingReasonCutShort(reason))) don't hand over anything else this turn; tell them."
         case .modelFailed(let reason): return "its model failed: \(endingReasonCutShort(reason))"
@@ -281,6 +285,24 @@ enum ScreenAgentPrompt {
     /// The agent's notes for a long sub-task: neither is a step.
     static let workingNotesRule = "for a long sub-task: remember keeps a fact you read (a name, a number, a row) for later and for your report; update_plan writes down your plan. neither is a step or touches the screen; use them only when the sub-task has many parts."
 
+    /// The one message a resumed run gets on the same model: why it
+    /// stopped, the new budget and the screen now (the screenshot goes with it).
+    static func resumeText(
+        pauseReason: ScreenAgentPauseReason,
+        interfaceDescription: String?,
+        limits: ComputerUseRunLimits,
+        requestBudget: ComputerUseRequestBudget
+    ) -> String {
+        let activeTimeLeft = ComputerUseRequestBudget.durationDescription(seconds: requestBudget.activeSecondsLeft)
+        let waitingLeft = ComputerUseRequestBudget.durationDescription(seconds: requestBudget.waitingSecondsLeft)
+        var resumeText = "you were paused because \(pauseReason.explanation). the user said to carry on: here's the screen now, which may have changed, so look before you act."
+        resumeText += "\nbudget: you have up to \(limits.maximumSteps) steps. this request has about \(activeTimeLeft) of work on the screen left (your thinking doesn't count) and can still wait \(waitingLeft) in all."
+        if let interfaceDescription, !interfaceDescription.isEmpty {
+            resumeText += "\n\n" + interfaceDescription
+        }
+        return resumeText
+    }
+
     /// Sent when the agent replies with words only: nobody reads them, so
     /// it's reminded that only a report gets back to the Elf.
     static let reportReminder = "nobody reads what you write here; only report_back reaches the Elf. take the next step, or call report_back now if the sub-task is done or you can't go on."
@@ -308,6 +330,17 @@ struct ScreenAgentRunResult {
     /// model on the fallback list; nil otherwise (a refusal, a bad request,
     /// a stop, and a spend limit, which is the user's step).
     var fallbackReasonOfModelFailure: LanguageModelFallbackReason? = nil
+    /// Why the run stopped without failing, so it can be kept and carried
+    /// on (the user took over, an approval card went unanswered, the
+    /// request ran out of steps or time before it was done); nil otherwise.
+    var pauseReason: ScreenAgentPauseReason? = nil
+    /// The whole conversation as the run left it and the request it was
+    /// sent with, for a pause to keep.
+    var conversation: [LanguageModelMessage] = []
+    var systemPrompt = ""
+    var tools: [LanguageModelToolDefinition] = []
+    var usesAnthropicComputerToolset = false
+    var workingNotes = ScreenAgentWorkingNotes()
 }
 
 @MainActor
@@ -348,7 +381,12 @@ enum ScreenAgentRunner {
         /// The sub-task's tokens, cost and dropped reasoning so far, after
         /// each of its model's rounds.
         onUsageTotalsChanged: @escaping @MainActor (ScreenAgentUsageTotals) -> Void = { _ in },
-        onStoppedBeforeReporting: @escaping @MainActor (ScreenAgentRunResult) -> Void = { _ in }
+        onStoppedBeforeReporting: @escaping @MainActor (ScreenAgentRunResult) -> Void = { _ in },
+        /// A paused run this one carries on; nil for a new sub-task.
+        resumingFrom pausedRun: PausedScreenAgentRun? = nil,
+        /// Carries the paused run on by appending to its conversation (the
+        /// same model and provider); otherwise it starts fresh from its notes.
+        resumesByAppending: Bool = false
     ) async throws -> ScreenAgentRunResult {
         let coordinateConvention = languageModelProvider.capabilities.visionProfile.coordinateConvention
         // With recording off there's no recorder at all: nothing extra is
@@ -389,6 +427,10 @@ enum ScreenAgentRunner {
             return (ScreenAgentDoneCheck.checkText(for: subtask), freshLook.image, freshLook.interfaceDescription)
         }
         let workingNotesRecord = ScreenAgentWorkingNotesRecord()
+        // A resumed run keeps the facts and plan it had.
+        if let pausedRun {
+            workingNotesRecord.notes = pausedRun.workingNotes
+        }
 
         let usesAnthropicComputerToolset = languageModelProvider.supportsAnthropicComputerToolset
         let firstScreenshot = LanguageModelImage(
@@ -403,19 +445,48 @@ enum ScreenAgentRunner {
             + [GuidanceToolDefinitions.openAppOrWebsiteToolDefinition, GuidanceToolDefinitions.readPageToolDefinition, GuidanceToolDefinitions.clickElementToolDefinition,
                GuidanceToolDefinitions.waitUntilToolDefinition, ReportBackTool.toolDefinition,
                ScreenAgentRememberTool.toolDefinition, ScreenAgentUpdatePlanTool.toolDefinition]
-        var initialRequest = LanguageModelRequest(
-            systemPrompt: ScreenAgentPrompt.systemPrompt(coordinateConvention: coordinateConvention),
-            userText: ScreenAgentPrompt.firstUserText(
+        var initialRequest: LanguageModelRequest
+        if let pausedRun, resumesByAppending {
+            // The same model and provider: the conversation goes on exactly
+            // as it was sent (never changed, only added to), with the same
+            // system prompt and tools, and one new message saying why it
+            // stopped, what the screen is now and the new budget.
+            let resumeText = ScreenAgentPrompt.resumeText(
+                pauseReason: pausedRun.pauseReason,
+                interfaceDescription: interfaceDescription,
+                limits: limits,
+                requestBudget: requestBudget
+            )
+            initialRequest = LanguageModelRequest(
+                systemPrompt: pausedRun.systemPrompt,
+                messages: pausedRun.conversation + [
+                    LanguageModelMessage(role: .user, content: [.image(firstScreenshot), .text(resumeText)]),
+                ],
+                tools: pausedRun.tools,
+                reasoningEffort: .medium
+            )
+            initialRequest.usesAnthropicComputerToolset = pausedRun.usesAnthropicComputerToolset
+        } else {
+            var firstUserText = ScreenAgentPrompt.firstUserText(
                 subtask: subtask,
                 interfaceDescription: interfaceDescription,
                 limits: limits,
                 requestBudget: requestBudget
-            ),
-            images: [firstScreenshot],
-            tools: screenToolDefinitions,
-            reasoningEffort: .medium
-        )
-        initialRequest.usesAnthropicComputerToolset = usesAnthropicComputerToolset
+            )
+            // Another model can't read the paused conversation's thinking:
+            // it starts fresh, told what was already done and kept.
+            if let pausedRun {
+                firstUserText += "\n\n" + pausedRun.notesForAFreshStart
+            }
+            initialRequest = LanguageModelRequest(
+                systemPrompt: ScreenAgentPrompt.systemPrompt(coordinateConvention: coordinateConvention),
+                userText: firstUserText,
+                images: [firstScreenshot],
+                tools: screenToolDefinitions,
+                reasoningEffort: .medium
+            )
+            initialRequest.usesAnthropicComputerToolset = usesAnthropicComputerToolset
+        }
         initialRequest.usageCategory = .screenWork
 
         /// The trace ends as the record does (Task 2's sleep or lock is the
@@ -433,7 +504,11 @@ enum ScreenAgentRunner {
                 stepLeftWaitingForApproval: computerUseSession.stepLeftWaitingForApproval,
                 stepStoppedWhileFiring: computerUseSession.stepStoppedWhileFiring,
                 didTryToAct: computerUseSession.didTryToAct,
-                screenUnavailabilityThatEndedTheRun: computerUseSession.screenUnavailabilityThatEndedTheRun
+                screenUnavailabilityThatEndedTheRun: computerUseSession.screenUnavailabilityThatEndedTheRun,
+                systemPrompt: initialRequest.systemPrompt,
+                tools: initialRequest.tools,
+                usesAnthropicComputerToolset: initialRequest.usesAnthropicComputerToolset,
+                workingNotes: workingNotesRecord.notes
             )
         }
         let stepsLeftForRequest = { requestBudget.stepsLeft }
@@ -552,7 +627,8 @@ enum ScreenAgentRunner {
                 update: loopResult.replyText,
                 findings: workingNotesRecord.notes.findingsAddingFacts(to: ""),
                 performedStepDescriptions: computerUseSession.performedStepDescriptions,
-                ending: spokenReason.map { ScreenAgentReport.Ending.usersStep(reason: $0) } ?? .stoppedByUser,
+                ending: spokenReason.map { ScreenAgentReport.Ending.usersStep(reason: $0) }
+                    ?? (computerUseSession.pauseReason == .approvalTimedOut ? .approvalTimedOut : .stoppedByUser),
                 stepsLeftForRequest: stepsLeftForRequest()
             )
             report.stepStoppedWhileFiring = computerUseSession.stepStoppedWhileFiring
@@ -599,7 +675,36 @@ enum ScreenAgentRunner {
             )
         }
         await finishRunTrace(with: report)
-        return runResult(with: report)
+        var finishedResult = runResult(with: report)
+        finishedResult.pauseReason = Self.pauseReason(
+            sessionPauseReason: computerUseSession.pauseReason,
+            report: report,
+            subtaskRanOutOfSteps: computerUseSession.stepsTaken >= limits.maximumSteps,
+            requestBudget: requestBudget
+        )
+        finishedResult.conversation = loopResult.conversation
+        return finishedResult
+    }
+
+    /// Whether a finished run can be carried on: the user taking over or
+    /// not answering an approval card, or steps or time running out before
+    /// it was done. Never a no, Esc, a failure or the user's step.
+    static func pauseReason(
+        sessionPauseReason: ScreenAgentPauseReason?,
+        report: ScreenAgentReport,
+        subtaskRanOutOfSteps: Bool,
+        requestBudget: ComputerUseRequestBudget
+    ) -> ScreenAgentPauseReason? {
+        if let sessionPauseReason { return sessionPauseReason }
+        guard case .outOfSteps = report.ending, report.status != .done else { return nil }
+        if requestBudget.hasRunOutOfActiveTime || requestBudget.isPastDeadline(now: Date()) {
+            return .outOfTime
+        }
+        if subtaskRanOutOfSteps || requestBudget.stepsLeft == 0 {
+            return .outOfSteps
+        }
+        // Waits used up or failures in a row: carrying on wouldn't help.
+        return nil
     }
 }
 

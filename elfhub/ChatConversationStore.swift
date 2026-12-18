@@ -511,7 +511,8 @@ struct ChatConversation: Codable, Identifiable, Equatable {
                     fileChanges: [],
                     screenStepDescriptions: message.screenSteps,
                     // As saved with the reply, so a reopened chat reads the same.
-                    screenAgentFindings: message.screenAgentRun?.subtasks.map(\.findings) ?? []
+                    screenAgentFindings: message.screenAgentRun?.subtasks.map(\.findings) ?? [],
+                    screenAgentRunWasPaused: message.screenAgentRun?.subtasks.last?.ending == .paused
                 )
                 if let historyTurn = CompanionTurnPipeline.historyTurnToRecord(
                     userText: userText,
