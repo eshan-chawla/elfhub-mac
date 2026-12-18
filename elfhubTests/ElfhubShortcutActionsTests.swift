@@ -474,6 +474,26 @@ private struct ContextRecordingTool: ElfTool {
         }
     }
 
+    @Test func elfhubsOwnLaunchTimeIsUsedWhenTheSystemGivesNone() {
+        // Launched from a debugger, NSRunningApplication's launchDate can be nil.
+        let recordedLaunchDate = Date(timeIntervalSince1970: 2_000_000)
+        let launchDate = ShortcutReadiness.launchDate(recordedAtLaunch: recordedLaunchDate, processLaunchDate: nil)
+        #expect(launchDate == recordedLaunchDate)
+        #expect(ShortcutReadiness.refusalMessage(
+            appLaunchDate: launchDate, now: recordedLaunchDate.addingTimeInterval(60), hasFinishedStarting: true, hasCompletedOnboarding: true
+        ) == nil)
+        #expect(ShortcutReadiness.refusalMessage(
+            appLaunchDate: launchDate, now: recordedLaunchDate.addingTimeInterval(3), hasFinishedStarting: true, hasCompletedOnboarding: true
+        ) == ShortcutReadiness.openElfhubFirstMessage)
+        // The time elfhub recorded itself wins over the system's.
+        #expect(ShortcutReadiness.launchDate(
+            recordedAtLaunch: recordedLaunchDate, processLaunchDate: recordedLaunchDate.addingTimeInterval(-5)
+        ) == recordedLaunchDate)
+        #expect(ShortcutReadiness.launchDate(recordedAtLaunch: nil, processLaunchDate: nil) == nil)
+        // The app records its own launch time as it starts.
+        #expect(ElfhubLaunchTime.recordedLaunchDate != nil)
+    }
+
     @Test func theShortcutMarkIsSavedAndOlderTasksReadWithoutIt() throws {
         let shortcutTask = ElfTask(elfIdentifier: "juniper", instruction: "x", instructionCameFromAShortcut: true)
         let encodedTask = try JSONEncoder().encode(shortcutTask)

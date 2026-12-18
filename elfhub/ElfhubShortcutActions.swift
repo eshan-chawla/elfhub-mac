@@ -21,9 +21,27 @@
 import AppKit
 import Foundation
 
+/// When this elfhub process started, recorded by elfhub itself first thing
+/// in `ElfhubEntryPoint.main` (the system's `launchDate` can be nil, e.g. when
+/// launched from a debugger).
+enum ElfhubLaunchTime {
+    private(set) static var recordedLaunchDate: Date?
+
+    static func recordLaunch(at launchDate: Date = Date()) {
+        guard recordedLaunchDate == nil else { return }
+        recordedLaunchDate = launchDate
+    }
+}
+
 /// Whether a Shortcut action may run now: never while elfhub is only being
 /// started by that Shortcut, nor before setup is done.
 nonisolated enum ShortcutReadiness {
+    /// elfhub's own record of its launch, else the system's; nil (refused)
+    /// only when neither is known.
+    static func launchDate(recordedAtLaunch: Date?, processLaunchDate: Date?) -> Date? {
+        recordedAtLaunch ?? processLaunchDate
+    }
+
     /// A run this soon after elfhub started counts as the run that started
     /// it. The system gives an action no way to tell, so this is the
     /// conservative reading: the user who just opened elfhub runs it again.

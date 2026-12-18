@@ -23,6 +23,9 @@ enum ElfhubEntryPoint {
                 environment: ProcessInfo.processInfo.environment
             ))
         }
+        // Before anything else, so a Shortcut run that launched elfhub is
+        // told to run again (ShortcutReadiness).
+        ElfhubLaunchTime.recordLaunch()
         elfhubApp.main()
     }
 }

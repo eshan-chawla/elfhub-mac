@@ -1039,7 +1039,10 @@ final class CompanionManager: ObservableObject {
             // The process's own launch time: a run within seconds of it is
             // taken to be the run that started elfhub.
             return ShortcutReadiness.refusalMessage(
-                appLaunchDate: NSRunningApplication.current.launchDate,
+                appLaunchDate: ShortcutReadiness.launchDate(
+                    recordedAtLaunch: ElfhubLaunchTime.recordedLaunchDate,
+                    processLaunchDate: NSRunningApplication.current.launchDate
+                ),
                 now: Date(),
                 hasFinishedStarting: self.isReadyForElfImports,
                 hasCompletedOnboarding: self.hasCompletedOnboarding
