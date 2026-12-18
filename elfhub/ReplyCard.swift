@@ -563,6 +563,34 @@ nonisolated enum ReplyCardParser {
         return segments
     }
 
+    /// The reply with each card block (closed or still open, whether or not
+    /// its JSON parses) replaced by its spoken mention, so a card's JSON
+    /// never goes where only the words matter (the chat-title request).
+    static func textWithCardsAsMentions(fromReplyMarkdown replyMarkdown: String, cardPlace: ReplyCardPlace = .chat) -> String {
+        var keptLines: [String] = []
+        var isInsideOrdinaryCodeBlock = false
+        var isInsideCard = false
+        for replyLine in replyMarkdown.components(separatedBy: "\n") {
+            if isInsideCard {
+                if isFenceLine(replyLine) { isInsideCard = false }
+                continue
+            }
+            if isInsideOrdinaryCodeBlock {
+                keptLines.append(replyLine)
+                if isFenceLine(replyLine) { isInsideOrdinaryCodeBlock = false }
+                continue
+            }
+            if let cardKind = ReplyCardKind.kind(fromFenceOpeningLine: replyLine) {
+                keptLines.append(cardKind.spokenMention(shownIn: cardPlace))
+                isInsideCard = true
+                continue
+            }
+            if isFenceLine(replyLine) { isInsideOrdinaryCodeBlock = true }
+            keptLines.append(replyLine)
+        }
+        return keptLines.joined(separator: "\n")
+    }
+
     /// The card from the JSON between its fences, or nil when the JSON is
     /// malformed, the wrong shape, empty or over a limit.
     static func card(ofKind cardKind: ReplyCardKind, fromBody cardBody: String) -> ReplyCard? {

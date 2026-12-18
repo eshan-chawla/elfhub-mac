@@ -268,6 +268,38 @@ struct ReplyCardSpeechTests {
 }
 
 @MainActor
+struct ReplyCardTitleRequestTests {
+
+    /// The chat-title request gets the reply's words, with each card (whole,
+    /// broken or unclosed) as its mention, never its JSON.
+    @Test func theTitleRequestCarriesACardsMentionNotItsJSON() {
+        let firstReplyText = """
+        Here's the comparison.
+        ```elfhub-table
+        {"columns": ["Plan", "Price"], "rows": [["Basic", 4]]}
+        ```
+        ```swift
+        let kept = true
+        ```
+        And a broken one:
+        ```elfhub-chart
+        {"labels": ["a"
+        """
+        let titleRequest = ChatTitleGenerator.titleRequest(firstUserText: "compare plans", firstReplyText: firstReplyText)
+        let sentText = titleRequest.messages.flatMap(\.content).compactMap { contentBlock -> String? in
+            if case let .text(text) = contentBlock { return text }
+            return nil
+        }.joined(separator: "\n")
+        #expect(!sentText.contains("{"))
+        #expect(!sentText.contains("Basic"))
+        #expect(sentText.contains(ReplyCardKind.table.spokenMention(shownIn: .chat)))
+        #expect(sentText.contains(ReplyCardKind.chart.spokenMention(shownIn: .chat)))
+        #expect(sentText.contains("let kept = true"))
+        #expect(sentText.contains("And a broken one:"))
+    }
+}
+
+@MainActor
 struct ReplyCardHistoryTests {
 
     @Test func aSavedChatKeepsTheRawMarkdownSoCardsDrawAgain() throws {
