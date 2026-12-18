@@ -348,9 +348,14 @@ enum ConsentPolicy {
             return .requiresExplicitConfirmation(reason: systemCommand.confirmationReason)
         }
 
-        // Return in Spotlight or Alfred runs what was typed there, which can
-        // be anything ("Log Out", a shell command): asked in every mode.
-        if runsWhatIsTypedInALauncher(context.action, targetApplicationBundleIdentifier: context.targetElementFacts?.owningApplicationBundleIdentifier ?? context.frontmostApplicationBundleIdentifier) {
+        // Return in a launcher (Spotlight, Alfred, Raycast, LaunchBar), or a
+        // click on one of its results, runs what's there, which can be
+        // anything ("Log Out", a shell command): asked in every mode.
+        if runsWhatIsTypedInALauncher(
+            context.action,
+            targetApplicationBundleIdentifier: context.targetElementFacts?.owningApplicationBundleIdentifier ?? context.frontmostApplicationBundleIdentifier,
+            targetElementOwnerBundleIdentifier: context.targetElementFacts?.owningApplicationBundleIdentifier
+        ) {
             return .requiresExplicitConfirmation(reason: launcherReturnConfirmationReason)
         }
 
@@ -637,24 +642,46 @@ enum ConsentPolicy {
 
     // MARK: - Launchers
 
-    /// Spotlight and Alfred: Return there opens or runs whatever was typed.
+    /// Spotlight, Alfred, Raycast and LaunchBar: Return there, or a click
+    /// on a result, opens or runs whatever was typed (lowercased).
     static let launcherBundleIdentifiers: Set<String> = [
         "com.apple.spotlight", "com.runningwithcrayons.alfred", "com.runningwithcrayons.alfred-preferences",
+        "com.raycast.macos", "at.obdev.launchbar",
     ]
+
+    static func isLauncher(_ bundleIdentifier: String?) -> Bool {
+        guard let bundleIdentifier else { return false }
+        return launcherBundleIdentifiers.contains(bundleIdentifier.lowercased())
+    }
 
     static let launcherReturnConfirmationReason = "this would run what's typed in a launcher"
     /// What a spoken yes says for it ("yes, run it").
     static let launcherReturnConfirmationVerbKeywords = ["run"]
 
-    /// Return pressed (or typed as a new line) in Spotlight or Alfred.
-    static func runsWhatIsTypedInALauncher(_ action: CompanionScreenAction, targetApplicationBundleIdentifier: String?) -> Bool {
-        guard let targetApplicationBundleIdentifier,
-              launcherBundleIdentifiers.contains(targetApplicationBundleIdentifier.lowercased()) else { return false }
+    /// Return pressed with any keys held (⌘, ⌥, ⌃ and ⇧ run a result
+    /// another way) or typed as a new line in a launcher, which the keys go
+    /// to; or a click (of any kind, keys held or not) or a pressed control
+    /// on an element the launcher owns, whatever app is in front.
+    static func runsWhatIsTypedInALauncher(
+        _ action: CompanionScreenAction,
+        targetApplicationBundleIdentifier: String?,
+        targetElementOwnerBundleIdentifier: String? = nil
+    ) -> Bool {
         switch action {
         case let .key(comboString):
-            return canonicalKeyCombo(comboString) == "return"
+            guard isLauncher(targetApplicationBundleIdentifier) else { return false }
+            return canonicalKeyCombo(comboString).split(separator: "+").last == "return"
         case let .type(text):
+            guard isLauncher(targetApplicationBundleIdentifier) else { return false }
             return text.contains("\n") || text.contains("\r")
+        case .click, .doubleClick, .tripleClick, .rightClick, .pressElement:
+            return isLauncher(targetElementOwnerBundleIdentifier)
+        case let .withModifierKeys(_, innerAction):
+            return runsWhatIsTypedInALauncher(
+                innerAction,
+                targetApplicationBundleIdentifier: targetApplicationBundleIdentifier,
+                targetElementOwnerBundleIdentifier: targetElementOwnerBundleIdentifier
+            )
         default:
             return false
         }

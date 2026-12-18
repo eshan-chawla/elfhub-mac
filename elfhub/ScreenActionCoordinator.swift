@@ -373,11 +373,13 @@ struct ResolvedScreenAction {
         requiresExplicitConfirmation && (systemCommand != nil || runsWhatIsTypedInALauncher)
     }
 
-    /// Return in Spotlight or Alfred (ConsentPolicy.runsWhatIsTypedInALauncher).
+    /// Return or a click that runs something in a launcher
+    /// (ConsentPolicy.runsWhatIsTypedInALauncher).
     var runsWhatIsTypedInALauncher: Bool {
         ConsentPolicy.runsWhatIsTypedInALauncher(
             action,
-            targetApplicationBundleIdentifier: targetElementFacts?.owningApplicationBundleIdentifier ?? frontmostApplicationBundleIdentifier
+            targetApplicationBundleIdentifier: targetElementFacts?.owningApplicationBundleIdentifier ?? frontmostApplicationBundleIdentifier,
+            targetElementOwnerBundleIdentifier: targetElementFacts?.owningApplicationBundleIdentifier
         )
     }
 

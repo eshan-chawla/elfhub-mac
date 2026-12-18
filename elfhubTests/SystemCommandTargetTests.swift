@@ -286,4 +286,38 @@ struct SystemCommandTargetTests {
         }
         #expect(!Self.resolved(.key(comboString: "return"), frontmost: "com.apple.Notes").asksInEveryMode)
     }
+
+    /// Any Return combo, and any click or pressed control on a launcher's
+    /// own element, runs what's in it: asked on the card in every mode, in
+    /// Spotlight, Alfred, Raycast and LaunchBar.
+    @Test func everyWayOfRunningSomethingInALauncherAsksInEveryMode() {
+        let launchers = ["com.apple.Spotlight", "com.runningwithcrayons.Alfred", "com.raycast.macos", "at.obdev.LaunchBar"]
+        for launcher in launchers {
+            for combo in ["return", "cmd+return", "opt+return", "ctrl+return", "shift+return", "cmd+shift+enter", "keypad_enter"] {
+                let pressReturn = Self.resolved(.key(comboString: combo), frontmost: launcher, userUtterance: "log out", applicationName: "Launcher")
+                #expect(pressReturn.asksInEveryMode, "\(launcher) \(combo)")
+                #expect(Self.asksWithEverythingAllowed(pressReturn), "\(launcher) \(combo)")
+            }
+            let result = Self.button("Log Out", in: launcher)
+            let pointerAndElementSteps: [CompanionScreenAction] = [
+                Self.click,
+                .doubleClick(screenshotPixel: Self.point, label: nil, screenNumber: nil),
+                .tripleClick(screenshotPixel: Self.point, label: nil, screenNumber: nil),
+                .rightClick(screenshotPixel: Self.point, label: nil, screenNumber: nil),
+                .pressElement(identifier: "c1", title: "Log Out"),
+                .withModifierKeys(["cmd"], Self.click),
+            ]
+            for step in pointerAndElementSteps {
+                // The launcher's element, even with another app in front.
+                let clickInTheLauncher = Self.resolved(step, target: result, frontmost: "com.apple.Notes", userUtterance: "log out", applicationName: "Launcher")
+                #expect(clickInTheLauncher.asksInEveryMode, "\(launcher) \(step)")
+                #expect(Self.asksWithEverythingAllowed(clickInTheLauncher), "\(launcher) \(step)")
+            }
+            // Typing alone runs nothing.
+            #expect(!Self.resolved(.type(text: "Notes"), frontmost: launcher).asksInEveryMode, "\(launcher)")
+        }
+        // A click on another app's element while a launcher is in front isn't the launcher's.
+        #expect(!Self.resolved(Self.click, target: Self.button("Bold", in: "com.apple.Notes"), frontmost: "com.raycast.macos").asksInEveryMode)
+        #expect(!Self.resolved(.key(comboString: "cmd+return"), frontmost: "com.apple.Notes").asksInEveryMode)
+    }
 }
