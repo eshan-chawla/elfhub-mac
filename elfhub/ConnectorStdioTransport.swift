@@ -34,6 +34,8 @@ nonisolated final class ConnectorChildProcess: @unchecked Sendable {
     private let registry: ConnectorLocalProcessRegistry
     private let lock = NSLock()
     private var inputFileDescriptor: Int32
+    /// The input's descriptor number as it was at launch (tests check it stays open while a write uses it).
+    let inputFileDescriptorAtLaunch: Int32
     private let outputFileDescriptor: Int32
     private let errorFileDescriptor: Int32
     private var reapedExitStatus: Int32?
@@ -48,6 +50,7 @@ nonisolated final class ConnectorChildProcess: @unchecked Sendable {
         self.startTimeSeconds = ConnectorProcessInformation.startTimeSeconds(of: processIdentifier)
         self.registry = registry
         self.inputFileDescriptor = inputFileDescriptor
+        self.inputFileDescriptorAtLaunch = inputFileDescriptor
         self.outputFileDescriptor = outputFileDescriptor
         self.errorFileDescriptor = errorFileDescriptor
     }
@@ -166,12 +169,19 @@ nonisolated final class ConnectorChildProcess: @unchecked Sendable {
         }
     }
 
-    fileprivate func closeInputNow() {
+    /// No new write starts once this returns; the descriptor itself is closed on the input queue, after any write
+    /// already using it (a write blocked on a command that stopped reading ends when the signals that follow end
+    /// the command). Closing it here could close it under a write, and the number could then be reused by
+    /// another file, which the write would go on writing to.
+    func closeInputNow() {
         lock.lock()
         let fileDescriptor = inputFileDescriptor
         inputFileDescriptor = -1
         lock.unlock()
-        if fileDescriptor >= 0 { close(fileDescriptor) }
+        guard fileDescriptor >= 0 else { return }
+        inputWritingQueue.async {
+            close(fileDescriptor)
+        }
     }
 
     // MARK: Output

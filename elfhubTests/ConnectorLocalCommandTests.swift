@@ -691,3 +691,32 @@ struct ConnectorLocalCommandTests {
     }
 }
 
+/// The command's input: a close asked for while a write is under way waits for that write.
+@Suite(.serialized)
+struct ConnectorChildProcessInputTests {
+    @Test func closingTheInputDuringABlockedWriteLeavesTheDescriptorToTheWrite() async throws {
+        let registry = ConnectorLocalProcessRegistry(recordFileURL: nil)
+        // sleep never reads its input, so a large write fills the pipe and blocks.
+        let childProcess = try ConnectorChildProcess.launch(
+            executablePath: "/bin/sleep", arguments: ["30"], environment: [:], workingDirectoryPath: NSTemporaryDirectory(), registry: registry
+        )
+        let inputDescriptor = childProcess.inputFileDescriptorAtLaunch
+        let writeFinished = ConnectorStandardErrorTail(maximumBytes: 64)
+        childProcess.write(Data(repeating: 0x61, count: 1_024 * 1_024)) { writeError in
+            writeFinished.append(Data((writeError == nil ? "ok" : "failed").utf8))
+        }
+        try await Task.sleep(nanoseconds: 200_000_000)
+        #expect(writeFinished.byteCount == 0, "the write is blocked on a full pipe")
+
+        // Stop is asked for from another thread while the write still uses the descriptor.
+        await Task.detached { childProcess.closeInputNow() }.value
+        #expect(fcntl(inputDescriptor, F_GETFD) != -1, "the descriptor isn't closed under the write")
+
+        childProcess.signalProcessGroup(SIGKILL)
+        let deadline = Date().addingTimeInterval(3)
+        while writeFinished.byteCount == 0 && Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
+        #expect(writeFinished.text == "failed", "the write ends with an error once the command is gone")
+        while !childProcess.hasExited() && Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
+        registry.pruneEndedGroups()
+    }
+}
