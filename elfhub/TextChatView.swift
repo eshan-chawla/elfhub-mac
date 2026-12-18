@@ -41,6 +41,18 @@ final class TextChatViewModel: ObservableObject {
     @Published private(set) var pendingAttachments: [PendingChatAttachment] = []
     /// What the composer couldn't take, and why ("“x.mov” can't be read here…").
     @Published private(set) var attachmentIntakeNotice: String?
+    /// Files left waiting in the composer of chats not on screen: each chat
+    /// keeps its own, so a file meant for one never goes with another's
+    /// message. Memory only, like the composer's.
+    private var pendingAttachmentsWaitingByChat: [ComposerChatKey: [PendingChatAttachment]] = [:]
+
+    /// Which chat a composer's waiting files belong to: a side Elf's one chat,
+    /// the new (empty) main chat, or a saved chat.
+    private enum ComposerChatKey: Hashable {
+        case elfThread(String)
+        case newMainChat
+        case conversation(UUID)
+    }
     /// The elf picked for the next message, if any (else: by name, or main).
     @Published var composerElfSelection = ChatComposerElfSelection()
     /// Shown above the chat whose turn moved to a fallback model (or back),
@@ -164,7 +176,9 @@ final class TextChatViewModel: ObservableObject {
     /// Starts a fresh conversation; the model forgets the previous one.
     func startNewConversation() {
         guard !isResponding else { return }
+        let previousConversation = activeConversation
         activeConversation = ChatConversation()
+        movePendingAttachments(from: previousConversation, to: activeConversation)
         lastMainConversationIdentifier = nil
         conversationReopenedByUserIdentifier = nil
         companionManager.companionTurnPipeline.clearConversationHistory()
@@ -178,8 +192,10 @@ final class TextChatViewModel: ObservableObject {
         if activeConversation.elfIdentifier == nil, !activeConversation.messages.isEmpty {
             lastMainConversationIdentifier = activeConversation.id
         }
+        let previousConversation = activeConversation
         activeConversation = chatConversationStore.elfThread(forElfIdentifier: elfIdentifier)
             ?? ChatConversation.elfThread(elfIdentifier: elfIdentifier, title: elfName(forIdentifier: elfIdentifier))
+        movePendingAttachments(from: previousConversation, to: activeConversation)
         composerElfSelection = ChatComposerElfSelection()
     }
 
@@ -200,8 +216,10 @@ final class TextChatViewModel: ObservableObject {
         guard isShowingElfThread else { return }
         // The main elf's history wasn't touched while the elf's chat was
         // on screen, so it still matches this chat.
+        let previousConversation = activeConversation
         activeConversation = lastMainConversationIdentifier.flatMap { chatConversationStore.conversation(withIdentifier: $0) }
             ?? ChatConversation()
+        movePendingAttachments(from: previousConversation, to: activeConversation)
     }
 
     /// Clicking the main Elf: the chat you had with it most recently. The
@@ -234,7 +252,9 @@ final class TextChatViewModel: ObservableObject {
             openElfThread(forElfIdentifier: elfIdentifier)
             return
         }
+        let previousConversation = activeConversation
         activeConversation = savedConversation
+        movePendingAttachments(from: previousConversation, to: activeConversation)
         lastMainConversationIdentifier = savedConversation.id
         conversationReopenedByUserIdentifier = isChosenByUser ? savedConversation.id : nil
         companionManager.companionTurnPipeline.replaceConversationHistory(
@@ -250,6 +270,7 @@ final class TextChatViewModel: ObservableObject {
     func deleteConversation(withIdentifier conversationIdentifier: UUID) {
         guard !(isResponding && activeConversation.id == conversationIdentifier) else { return }
         chatConversationStore.deleteConversation(withIdentifier: conversationIdentifier)
+        pendingAttachmentsWaitingByChat[.conversation(conversationIdentifier)] = nil
         if activeConversation.id == conversationIdentifier {
             startNewConversation()
         }
@@ -293,10 +314,26 @@ final class TextChatViewModel: ObservableObject {
         }
     }
 
-    private func addAttachmentCandidates(_ candidates: [Result<PendingChatAttachment, ChatAttachmentIntake.Rejection>]) {
+    func addAttachmentCandidates(_ candidates: [Result<PendingChatAttachment, ChatAttachmentIntake.Rejection>]) {
         let intakeResult = ChatAttachmentIntake.adding(candidates, to: pendingAttachments)
         pendingAttachments = intakeResult.attachments
         attachmentIntakeNotice = ChatAttachmentIntake.noticeText(for: intakeResult.rejections)
+    }
+
+    /// The user moved to another chat: the composer's files wait with the
+    /// chat they were added in, and that chat's own come back.
+    private func movePendingAttachments(from previousConversation: ChatConversation, to nextConversation: ChatConversation) {
+        let previousChatKey = Self.composerChatKey(for: previousConversation)
+        let nextChatKey = Self.composerChatKey(for: nextConversation)
+        guard previousChatKey != nextChatKey else { return }
+        pendingAttachmentsWaitingByChat[previousChatKey] = pendingAttachments.isEmpty ? nil : pendingAttachments
+        pendingAttachments = pendingAttachmentsWaitingByChat.removeValue(forKey: nextChatKey) ?? []
+        attachmentIntakeNotice = nil
+    }
+
+    private static func composerChatKey(for conversation: ChatConversation) -> ComposerChatKey {
+        if let elfIdentifier = conversation.elfIdentifier { return .elfThread(elfIdentifier) }
+        return conversation.messages.isEmpty ? .newMainChat : .conversation(conversation.id)
     }
 
     func removePendingAttachment(withIdentifier attachmentIdentifier: UUID) {

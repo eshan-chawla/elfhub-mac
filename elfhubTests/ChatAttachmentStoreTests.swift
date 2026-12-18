@@ -407,4 +407,35 @@ struct ChatAttachmentStoreTests {
         #expect(longLineRows.joined() == longLine)
         #expect(longLineRows.allSatisfy { $0.count <= ChatAttachmentPlainTextPreview.maximumCharactersPerRow })
     }
+
+    // MARK: - The composer's files belong to their chat
+
+    @Test func filesWaitingInTheComposerStayWithTheirChat() throws {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        let chatConversationStore = isolatedChatStorage.makeStore()
+        chatConversationStore.setSavingChatsEnabled(true)
+        var firstConversation = ChatConversation()
+        firstConversation.appendExchange(userText: "first", inputSource: .typed)
+        chatConversationStore.save(firstConversation)
+        var secondConversation = ChatConversation()
+        secondConversation.appendExchange(userText: "second", inputSource: .typed)
+        chatConversationStore.save(secondConversation)
+        let textChatViewModel = TextChatViewModel(companionManager: CompanionManager.shared, chatConversationStore: chatConversationStore)
+        let fileForTheFirstChat = makePendingTextAttachment(named: "for-first.txt")
+        let fileForANewChat = makePendingTextAttachment(named: "for-new.txt")
+
+        textChatViewModel.openConversation(withIdentifier: firstConversation.id)
+        textChatViewModel.addAttachmentCandidates([.success(fileForTheFirstChat)])
+        textChatViewModel.openConversation(withIdentifier: secondConversation.id)
+        #expect(textChatViewModel.pendingAttachments.isEmpty, "a file meant for one chat never goes with another's message")
+
+        textChatViewModel.startNewConversation()
+        textChatViewModel.addAttachmentCandidates([.success(fileForANewChat)])
+        textChatViewModel.openConversation(withIdentifier: firstConversation.id)
+        #expect(textChatViewModel.pendingAttachments == [fileForTheFirstChat])
+
+        textChatViewModel.startNewConversation()
+        #expect(textChatViewModel.pendingAttachments == [fileForANewChat])
+    }
 }
