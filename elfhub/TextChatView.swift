@@ -1202,6 +1202,12 @@ struct TextChatView: View {
                     }
                 }
 
+                // A scheduled run's report shows its schedule's page, which every run edits in place.
+                if !isFromUser, message.kind == .taskReport, let reportedTaskIdentifier = message.taskIdentifier,
+                   viewModel.elfTaskScheduler.task(withIdentifier: reportedTaskIdentifier)?.scheduleIdentifier != nil {
+                    ChatTaskResultPageCard(taskIdentifier: reportedTaskIdentifier, elfTaskScheduler: viewModel.elfTaskScheduler)
+                }
+
                 if !isFromUser {
                     ForEach(message.fileChanges, id: \.changeEntryIdentifier) { savedFileChange in
                         ChatFileChangeRow(viewModel: viewModel, savedFileChange: savedFileChange)

@@ -857,7 +857,7 @@ struct ElfTaskRow: View {
             // its question is answered above, in the row. A kit repair has none.
             if elfTask.kitRepairCommand == nil, elfTask.budgetUsage.startedAt != nil, let home = elfTaskScheduler.home(forTask: elfTask) {
                 DisclosureGroup(isExpanded: $isShowingResultPage) {
-                    ElfResultPageView(home: home, taskIdentifier: elfTask.id)
+                    ElfResultPageView(home: home, pagePath: ElfHome.resultPagePath(for: elfTask))
                         .padding(.top, 4)
                 } label: {
                     Text("Page")

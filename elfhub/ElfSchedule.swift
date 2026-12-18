@@ -315,6 +315,8 @@ nonisolated struct ElfScheduleStore {
         try? FileManager.default.removeItem(at: runLogURL(scheduleIdentifier: scheduleIdentifier))
         try? FileManager.default.removeItem(at: watchStateURL(scheduleIdentifier: scheduleIdentifier))
         clearUndeliveredNotice(scheduleIdentifier: scheduleIdentifier)
+        // The page its runs shared, with its whole history: nothing left to undo.
+        home.deleteResultPage(atPath: ElfHome.schedulePagePath(scheduleIdentifier: scheduleIdentifier))
     }
 
     func appendRunRecord(_ runRecord: ElfScheduleRunRecord, scheduleIdentifier: UUID) throws {

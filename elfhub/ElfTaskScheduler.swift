@@ -240,6 +240,8 @@ final class ElfTaskScheduler: ObservableObject {
         continuedTask.screenGrantedAt = nil
         continuedTask.reportedToUser = false
         continuedTask.outputTokensAtLastContinuation = continuedTask.budgetUsage.outputTokens
+        continuedTask.resultPageAtRunStart = nil
+        continuedTask.resultPageChanges = nil
         // New context replaces the old: earlier runs already worked from it, and their words are in the session.
         let trimmedContext = contextFromMain.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedContext.isEmpty {
@@ -616,16 +618,28 @@ final class ElfTaskScheduler: ObservableObject {
     /// already has and the ids of their plan steps and checklist items (all
     /// its own, letters and digits only), so a continued session replaces and
     /// ticks rather than starting over.
+    nonisolated static func resultPageNote(for page: ElfResultPage?, belongsToSchedule: Bool) -> String {
+        guard belongsToSchedule else { return resultPageNote(for: page) }
+        let namedSections = page?.sections.filter { !$0.identifier.isEmpty } ?? []
+        guard !namedSections.isEmpty else {
+            return "your schedule's page is empty. start it with update_result_page: the answer in sections with short ids. every run of this schedule updates the same page in place."
+        }
+        return "your schedule's page has these sections from earlier runs: \(sectionDescriptions(of: namedSections)). update it in place with update_result_page (replace what changed, remove what's out of date, add what's new) rather than starting over; the user is told only what changed on it."
+    }
+
+    private nonisolated static func sectionDescriptions(of namedSections: [ElfResultPageSection]) -> String {
+        namedSections.map { section in
+            let itemIdentifiers = ElfResultPageEditor.itemIdentifiers(inSectionMarkdown: section.markdown)
+            return itemIdentifiers.isEmpty ? section.identifier : "\(section.identifier) (items: \(itemIdentifiers.joined(separator: ", ")))"
+        }.joined(separator: ", ")
+    }
+
     nonisolated static func resultPageNote(for page: ElfResultPage?) -> String {
         let namedSections = page?.sections.filter { !$0.identifier.isEmpty } ?? []
         guard !namedSections.isEmpty else {
             return "your result page is empty. start it with update_result_page: a plan card whose steps have ids, then the answer as you find it."
         }
-        let sectionDescriptions = namedSections.map { section in
-            let itemIdentifiers = ElfResultPageEditor.itemIdentifiers(inSectionMarkdown: section.markdown)
-            return itemIdentifiers.isEmpty ? section.identifier : "\(section.identifier) (items: \(itemIdentifiers.joined(separator: ", ")))"
-        }
-        return "your result page has these sections: \(sectionDescriptions.joined(separator: ", ")). update them with update_result_page (replace, tick) rather than starting over."
+        return "your result page has these sections: \(sectionDescriptions(of: namedSections)). update them with update_result_page (replace, tick) rather than starting over."
     }
 
     /// Added to a worker's last allowed round (to that round's newest
@@ -786,6 +800,9 @@ final class ElfTaskScheduler: ObservableObject {
             turnEffectLedger: turnEffectLedger
         )
         toolContext.usedResources = runningTask.usedResources
+        // A scheduled run edits its schedule's page, shared by all its runs.
+        let resultPagePath = ElfHome.resultPagePath(for: runningTask)
+        toolContext.resultPagePath = resultPagePath
         // A hand-over marks the run screen-influenced once a report comes
         // back: what the screen agent read can steer what it writes after.
         // Whatever happens, the next run (and the hub) know what this one used.
@@ -803,7 +820,13 @@ final class ElfTaskScheduler: ObservableObject {
         let sessionMemory = ElfTaskSessionMemory.make(task: runningTask, earlierRunEntries: earlierRunEntries)
         var workerUserText = sessionMemory.userText
         if runningTask.kitRepairCommand == nil {
-            workerUserText += "\n\n" + Self.resultPageNote(for: workingElf.home.readResultPage(taskIdentifier: taskIdentifier))
+            let pageAsTheRunBegins = workingElf.home.readResultPage(atPath: resultPagePath)
+            // A scheduled run's report says only what changed on its schedule's page from here.
+            if runningTask.scheduleIdentifier != nil, runningTask.resultPageAtRunStart == nil {
+                runningTask.resultPageAtRunStart = (pageAsTheRunBegins ?? ElfResultPage(sections: [])).sectionFingerprints
+                store(runningTask)
+            }
+            workerUserText += "\n\n" + Self.resultPageNote(for: pageAsTheRunBegins, belongsToSchedule: runningTask.scheduleIdentifier != nil)
         }
         if screenAccess != nil {
             workerUserText += "\n\n" + Self.screenGrantedNote
@@ -1044,6 +1067,12 @@ final class ElfTaskScheduler: ObservableObject {
         }
         guard (try? finishedTask.move(to: finalStatus)) != nil else { return }
         finishedTask.failureReason = failureReason
+        finishedTask.resultPageChanges = nil
+        if finalStatus == .done, let pageAtRunStart = finishedTask.resultPageAtRunStart, !pageAtRunStart.isEmpty,
+           let home = home(forTask: finishedTask) {
+            let pageNow = home.readResultPage(atPath: ElfHome.resultPagePath(for: finishedTask)) ?? ElfResultPage(sections: [])
+            finishedTask.resultPageChanges = ElfResultPageChanges.between(earlier: pageAtRunStart, later: pageNow)
+        }
         if finalStatus == .done, let finishedResult = finishedTask.result {
             finishedTask.appendSessionMessage(.result, text: finishedResult.summary, influencedBy: finishedTask.influencedBy)
         } else {
@@ -1077,6 +1106,11 @@ final class ElfTaskScheduler: ObservableObject {
     /// when the Elf is gone.
     func home(forTask elfTask: ElfTask) -> ElfHome? {
         elfManager.elf(withIdentifier: elfTask.elfIdentifier)?.home
+    }
+
+    /// The folder of an Elf by id (a schedule's page is there); nil when the Elf is gone.
+    func home(forElfIdentifier elfIdentifier: String) -> ElfHome? {
+        elfManager.elf(withIdentifier: elfIdentifier)?.home
     }
 
     /// A file a task lists, found only inside its Elf's folder (nil when the

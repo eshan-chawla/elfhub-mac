@@ -142,7 +142,8 @@ struct ChatTaskResultPageCard: View {
                     elfTaskScheduler: elfTaskScheduler,
                     fileLocator: ReplyCardFileLocator(elfHome: home, attachmentsFolderURL: nil)
                 )
-                ElfResultPageView(home: home, taskIdentifier: elfTask.id)
+                // A scheduled run shows its schedule's page, shared by all its runs.
+                ElfResultPageView(home: home, pagePath: ElfHome.resultPagePath(for: elfTask))
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)

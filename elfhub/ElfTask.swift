@@ -287,6 +287,15 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
     }
 
     /// The schedule that queued this task, when one did.
+    /// A scheduled run's page (its schedule's) as this run began: what its
+    /// report is told against. Nil until the run starts; cleared when the
+    /// session is continued, so the next run starts from the page as it is then.
+    var resultPageAtRunStart: [ElfResultPageSectionFingerprint]?
+    /// What the run changed on its schedule's page, worked out by code when
+    /// it finished done. Nil when the page was empty as the run began (its
+    /// report is then its summary) and for every other task.
+    var resultPageChanges: ElfResultPageChanges?
+
     var scheduleIdentifier: UUID? {
         if case .schedule(let identifier, _) = origin { return identifier }
         return nil

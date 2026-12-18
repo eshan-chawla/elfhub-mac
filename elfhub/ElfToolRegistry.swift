@@ -82,6 +82,9 @@ final class ElfToolContext {
     /// this conversation (it comes with the first outline only; a turn
     /// restarted on the fallback model starts a new context and is told again).
     var wasToldHowToWritePageCommands = false
+    /// The page `update_result_page` writes, set by the scheduler for each
+    /// run: a scheduled run's is its schedule's. Nil means the task's own.
+    var resultPagePath: String?
 
     /// `addressHostsTheUserGave` is a scheduled run's: its `userUtterance` is
     /// an instruction the model wrote, so only its addresses on these hosts,

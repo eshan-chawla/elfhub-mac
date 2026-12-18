@@ -409,6 +409,7 @@ struct ElfScheduleRow: View {
     @State private var isShowingEditSheet = false
     @State private var isConfirmingDelete = false
     @State private var isShowingLastTask = false
+    @State private var isShowingSchedulePage = false
     @State private var errorMessage: String?
 
     private var isRunning: Bool {
@@ -492,6 +493,18 @@ struct ElfScheduleRow: View {
                     .font(DS.Typography.interface(size: 11))
                     .foregroundColor(DS.Colors.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+            // The page every run of this schedule edits in place (read only when opened). A reminder has none.
+            if !isReminder, lastRunRecord != nil, let home = elfTaskScheduler.home(forElfIdentifier: schedule.elfIdentifier) {
+                DisclosureGroup(isExpanded: $isShowingSchedulePage) {
+                    ElfResultPageView(home: home, pagePath: ElfHome.schedulePagePath(scheduleIdentifier: schedule.id))
+                        .padding(.top, 4)
+                } label: {
+                    Text("Page")
+                        .font(DS.Typography.interface(size: 11))
+                        .foregroundColor(DS.Colors.textTertiary)
+                }
+                .pointerCursor()
             }
             if let lastRunTask {
                 DisclosureGroup("Last run's task", isExpanded: $isShowingLastTask) {

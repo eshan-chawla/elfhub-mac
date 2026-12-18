@@ -27,6 +27,7 @@
 //
 
 import Combine
+import CryptoKit
 import Foundation
 
 // MARK: - The page
@@ -213,7 +214,7 @@ nonisolated enum ElfResultPageEditError: LocalizedError, Equatable {
         case .sectionTooLong:
             return "that section is longer than \(ElfResultPageLimits.maximumSectionCharacters) characters. split it into several sections, or write the long part to a file under files/ and list it in a files card."
         case .pageOwnerGone:
-            return "this task was deleted, so its page is gone. stop here."
+            return "this page's task or schedule was deleted, so the page is gone. stop here."
         case .pageTooLarge:
             return "that would make your page larger than \(ElfResultPageLimits.maximumPageBytes / 1_000) KB. shorten it, or write the long parts to files under files/ and list them in a files card."
         }
@@ -423,6 +424,72 @@ nonisolated enum ElfResultPageEditor {
     }
 }
 
+// MARK: - What changed on a page
+
+/// One section as it stood, for telling later what changed: its id and a
+/// digest of its words (read marks aside: a mark that changed alone is not news).
+nonisolated struct ElfResultPageSectionFingerprint: Codable, Equatable, Sendable {
+    let identifier: String
+    let markdownDigest: String
+}
+
+extension ElfResultPage {
+    /// Every named section's fingerprint, in page order.
+    nonisolated var sectionFingerprints: [ElfResultPageSectionFingerprint] {
+        sections.filter { !$0.identifier.isEmpty }.map { section in
+            ElfResultPageSectionFingerprint(
+                identifier: section.identifier,
+                markdownDigest: SHA256.hash(data: Data(section.markdown.utf8)).map { String(format: "%02x", $0) }.joined()
+            )
+        }
+    }
+}
+
+/// What a run changed on its page, section by section, worked out by code
+/// from the page as the run began and as it ended — never by the model.
+nonisolated struct ElfResultPageChanges: Codable, Equatable, Sendable {
+    var added: [String]
+    var changed: [String]
+    var removed: [String]
+
+    var isEmpty: Bool { added.isEmpty && changed.isEmpty && removed.isEmpty }
+
+    static func between(earlier earlierFingerprints: [ElfResultPageSectionFingerprint], later laterPage: ElfResultPage) -> ElfResultPageChanges {
+        let laterFingerprints = laterPage.sectionFingerprints
+        let earlierDigestsByIdentifier = Dictionary(earlierFingerprints.map { ($0.identifier, $0.markdownDigest) }, uniquingKeysWith: { first, _ in first })
+        let laterIdentifiers = Set(laterFingerprints.map(\.identifier))
+        var changes = ElfResultPageChanges(added: [], changed: [], removed: [])
+        for laterFingerprint in laterFingerprints {
+            guard let earlierDigest = earlierDigestsByIdentifier[laterFingerprint.identifier] else {
+                if !changes.added.contains(laterFingerprint.identifier) { changes.added.append(laterFingerprint.identifier) }
+                continue
+            }
+            if earlierDigest != laterFingerprint.markdownDigest, !changes.changed.contains(laterFingerprint.identifier) {
+                changes.changed.append(laterFingerprint.identifier)
+            }
+        }
+        for earlierFingerprint in earlierFingerprints
+        where !laterIdentifiers.contains(earlierFingerprint.identifier) && !changes.removed.contains(earlierFingerprint.identifier) {
+            changes.removed.append(earlierFingerprint.identifier)
+        }
+        return changes
+    }
+
+    /// "added news; changed hotel prices; removed plan" — section ids read as words.
+    var spokenText: String {
+        func readable(_ sectionIdentifiers: [String]) -> String {
+            sectionIdentifiers
+                .map { $0.replacingOccurrences(of: "-", with: " ").replacingOccurrences(of: "_", with: " ") }
+                .joined(separator: ", ")
+        }
+        var parts: [String] = []
+        if !added.isEmpty { parts.append("added \(readable(added))") }
+        if !changed.isEmpty { parts.append("changed \(readable(changed))") }
+        if !removed.isEmpty { parts.append("removed \(readable(removed))") }
+        return parts.joined(separator: "; ")
+    }
+}
+
 // MARK: - A page's history
 
 /// The earlier versions of one page, kept in a folder beside it
@@ -606,7 +673,7 @@ struct UpdateResultPageTool: ElfTool {
         do {
             try ElfResultPageWriter(home: context.elf.home).apply(
                 pageEdit,
-                taskIdentifier: taskIdentifier,
+                pagePath: context.resultPagePath ?? ElfHome.resultPagePath(taskIdentifier: taskIdentifier),
                 influencedBy: context.influencedBy
             )
             return ElfToolOutcome(resultText: Self.resultText(for: pageEdit))

@@ -476,11 +476,41 @@ nonisolated struct ElfHome: Equatable, Sendable {
         return ElfResultPage(fileText: pageText)
     }
 
+    /// Where a schedule's page is, from the home: beside the schedule's
+    /// record, shared by all its runs, never exported.
+    static func schedulePagePath(scheduleIdentifier: UUID) -> String {
+        "\(appDataFolderName)/schedules/\(scheduleIdentifier.uuidString)\(resultPageFileSuffix)"
+    }
+
+    /// The page a task's runs edit: a scheduled run's is its schedule's
+    /// (one page for all its runs), any other task's its own.
+    static func resultPagePath(for elfTask: ElfTask) -> String {
+        if let scheduleIdentifier = elfTask.scheduleIdentifier {
+            return schedulePagePath(scheduleIdentifier: scheduleIdentifier)
+        }
+        return resultPagePath(taskIdentifier: elfTask.id)
+    }
+
+    /// The schedule a page path belongs to; nil for a task's own page or any other path.
+    static func scheduleIdentifierOfPage(atPath pagePath: String) -> UUID? {
+        let schedulePageFolderPrefix = "\(appDataFolderName)/schedules/"
+        guard pagePath.hasPrefix(schedulePageFolderPrefix), pagePath.hasSuffix(resultPageFileSuffix) else { return nil }
+        let pageFileName = String(pagePath.dropFirst(schedulePageFolderPrefix.count).dropLast(resultPageFileSuffix.count))
+        guard !pageFileName.contains("/"), let scheduleIdentifier = UUID(uuidString: pageFileName),
+              pageFileName == scheduleIdentifier.uuidString else { return nil }
+        return scheduleIdentifier
+    }
+
     /// Whether what a page belongs to is still there: a task's page needs
-    /// the task's record beside it. Nothing writes a page (or puts back an
-    /// earlier version) for a task that was deleted, so no orphan page
-    /// comes back. Any other path belongs to nothing.
+    /// the task's record beside it, a schedule's page the schedule's.
+    /// Nothing writes a page (or puts back an earlier version) for a task or
+    /// schedule that was deleted, so no orphan page comes back. Any other
+    /// path belongs to nothing.
     func resultPageOwnerExists(pagePath: String) -> Bool {
+        if let scheduleIdentifier = Self.scheduleIdentifierOfPage(atPath: pagePath) {
+            let scheduleRecordURL = appDataDirectory.appendingPathComponent("schedules/\(scheduleIdentifier.uuidString).json")
+            return FileManager.default.fileExists(atPath: scheduleRecordURL.path)
+        }
         let taskPageFolderPrefix = "\(Self.appDataFolderName)/tasks/"
         guard pagePath.hasPrefix(taskPageFolderPrefix), pagePath.hasSuffix(Self.resultPageFileSuffix) else { return false }
         let pageFileName = pagePath.dropFirst(taskPageFolderPrefix.count).dropLast(Self.resultPageFileSuffix.count)

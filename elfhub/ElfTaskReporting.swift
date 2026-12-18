@@ -31,6 +31,11 @@ nonisolated enum ElfTaskReportText {
         let quotedInstruction = "“\(elfTask.displayTitle)”"
         switch elfTask.status {
         case .done:
+            // A scheduled run says only what changed on its schedule's page since the run began.
+            if let resultPageChanges = elfTask.resultPageChanges {
+                guard !resultPageChanges.isEmpty else { return "\(elfName) finished \(quotedInstruction): nothing on its page changed." }
+                return "\(elfName) finished \(quotedInstruction). On its page: \(resultPageChanges.spokenText)."
+            }
             return "\(elfName) finished \(quotedInstruction): \(elfTask.result?.summary ?? "done.")"
         case .failed:
             let failureReason = (elfTask.failureReason ?? "it stopped").trimmingCharacters(in: CharacterSet(charactersIn: ". "))
