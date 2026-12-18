@@ -549,9 +549,12 @@ private struct ContinueTaskTool: MainElfOnlyTool {
                 let sessionNameInTheNote = ElfStatusBlock.titleShown(for: continuedTask, inConversation: originConversationIdentifier) == .hidden
                     ? "task \(ElfStatusBlock.shortTaskIdentifier(reopenedTask.id))"
                     : "\"\(reopenedTask.displayTitle)\""
+                // A continued run of a schedule waits while another of its runs is unfinished.
+                let waitingNote = scheduler.isWaitingForItsSchedulesCurrentRun(reopenedTask)
+                    ? ", \(ElfTaskScheduler.waitingForTheSchedulesCurrentRunText)" : ""
                 return ElfToolOutcome(
-                    resultText: "continued task \(ElfStatusBlock.shortTaskIdentifier(reopenedTask.id)) with \(workerName).",
-                    chatNotes: ["\(workerName) carries on with \(sessionNameInTheNote)"],
+                    resultText: "continued task \(ElfStatusBlock.shortTaskIdentifier(reopenedTask.id)) with \(workerName)\(waitingNote).",
+                    chatNotes: ["\(workerName) carries on with \(sessionNameInTheNote)\(waitingNote)"],
                     createdTaskIdentifiers: [reopenedTask.id]
                 )
             }

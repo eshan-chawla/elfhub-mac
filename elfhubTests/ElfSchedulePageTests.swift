@@ -207,6 +207,90 @@ struct ElfSchedulePageTests {
         #expect(reloadedRun.resultPageAtRunStart == resumedRun.resultPageAtRunStart)
     }
 
+    // MARK: One run of a schedule at a time
+
+    private static let askAQuestion = ScriptedLanguageModelProvider.toolCalls([
+        ScriptedLanguageModelProvider.toolCall("ask_user", ["question": "which month?"]),
+    ])
+
+    /// A saved schedule of Juniper's and a scheduler whose workers answer from `provider`.
+    private func makeScheduleAndScheduler(
+        _ elfManager: ElfManager, provider: ScriptedLanguageModelProvider
+    ) throws -> (scheduler: ElfTaskScheduler, schedule: ElfSchedule) {
+        let juniperHome = try #require(elfManager.elf(withIdentifier: "juniper")).home
+        let schedule = makeSchedule()
+        try ElfScheduleStore(home: juniperHome).save(schedule)
+        let scheduler = ElfTaskScheduler(elfManager: elfManager, languageModelProviderForWorker: { _ in provider })
+        return (scheduler, schedule)
+    }
+
+    @Test func aContinuedRunWaitsQueuedWhileAnotherRunOfItsScheduleIsUnfinished() async throws {
+        let (elfManager, cleanUp) = try makeElfManager()
+        defer { cleanUp() }
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            finishCall("first run."), Self.askAQuestion, finishCall("second run."), finishCall("first run continued."),
+        ])
+        let (scheduler, schedule) = try makeScheduleAndScheduler(elfManager, provider: provider)
+        let scheduledOrigin = ElfTaskOrigin.schedule(identifier: schedule.id, revision: schedule.revision)
+        let firstRun = try scheduler.enqueue(elfIdentifier: "juniper", instruction: schedule.instruction, origin: scheduledOrigin)
+        await scheduler.waitUntilIdle()
+        let secondRun = try scheduler.enqueue(elfIdentifier: "juniper", instruction: schedule.instruction, origin: scheduledOrigin)
+        await scheduler.waitUntilIdle()
+        #expect(scheduler.task(withIdentifier: secondRun.id)?.status == .needsInput)
+
+        // Continued while the second run waits on its question: it's kept queued, and says why.
+        try scheduler.continueTaskFromTheWorkTab(taskIdentifier: firstRun.id, typedFollowUp: "add two sources")
+        await scheduler.waitUntilIdle()
+        let waitingRun = try #require(scheduler.task(withIdentifier: firstRun.id))
+        #expect(waitingRun.status == .queued)
+        #expect(scheduler.isWaitingForItsSchedulesCurrentRun(waitingRun))
+        #expect(provider.receivedRequests.count == 2)
+
+        // The second run, answered, goes first; the continued one runs once it has finished.
+        try scheduler.answer(taskIdentifier: secondRun.id, answer: "May")
+        await scheduler.waitUntilIdle()
+        #expect(scheduler.task(withIdentifier: secondRun.id)?.status == .done)
+        let continuedRun = try #require(scheduler.task(withIdentifier: firstRun.id))
+        #expect(continuedRun.status == .done)
+        #expect(continuedRun.result?.summary == "first run continued.")
+        #expect(!scheduler.isWaitingForItsSchedulesCurrentRun(continuedRun))
+    }
+
+    @Test func continueTaskSaysAContinuedRunWaitsForItsSchedulesCurrentRun() async throws {
+        let (elfManager, cleanUp) = try makeElfManager()
+        defer { cleanUp() }
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [finishCall("first run."), Self.askAQuestion])
+        let (scheduler, schedule) = try makeScheduleAndScheduler(elfManager, provider: provider)
+        let scheduledOrigin = ElfTaskOrigin.schedule(identifier: schedule.id, revision: schedule.revision)
+        let firstRun = try scheduler.enqueue(elfIdentifier: "juniper", instruction: schedule.instruction, origin: scheduledOrigin)
+        await scheduler.waitUntilIdle()
+        _ = try scheduler.enqueue(elfIdentifier: "juniper", instruction: schedule.instruction, origin: scheduledOrigin)
+        await scheduler.waitUntilIdle()
+
+        let toolRegistry = ElfToolRegistry(tools: ElfTaskTools.tools(elfManager: elfManager, scheduler: scheduler, savedConversationsProvider: { [] }))
+        let continueTool = try #require(toolRegistry.tool(named: "continue_task"))
+        let arguments: [String: Any] = ["id": ElfStatusBlock.shortTaskIdentifier(firstRun.id), "instruction": "add two sources"]
+        let turnContext = ElfToolContext(
+            elf: elfManager.mainElf,
+            changeLog: ElfChangeLog(home: elfManager.mainElf.home),
+            origin: .turn(conversationIdentifier: nil),
+            userUtterance: "have Juniper add two sources to the morning prices",
+            turnEffectLedger: ElfTurnEffectLedger()
+        )
+        let continueOutcome = try await continueTool.run(
+            argumentsJSON: String(decoding: try JSONSerialization.data(withJSONObject: arguments), as: UTF8.self),
+            context: turnContext
+        )
+        #expect(!continueOutcome.isFailure)
+        #expect(continueOutcome.resultText.contains("waiting for this schedule's current run to finish"))
+        #expect(continueOutcome.chatNotes.contains { $0.contains("waiting for this schedule's current run to finish") })
+        #expect(scheduler.task(withIdentifier: firstRun.id)?.status == .queued)
+        for elfTask in scheduler.tasks where !elfTask.status.isFinished {
+            scheduler.cancel(taskIdentifier: elfTask.id)
+        }
+        await scheduler.waitUntilIdle()
+    }
+
     // MARK: Deleting and exporting
 
     @Test func deletingAScheduleDeletesItsPageAndItsWholeHistory() throws {

@@ -803,6 +803,11 @@ struct ElfTaskRow: View {
                         .help("Stop this task")
                 }
             }
+            if elfTask.status == .queued, elfTaskScheduler.isWaitingForItsSchedulesCurrentRun(elfTask) {
+                Text("Waiting for this schedule's current run to finish")
+                    .font(DS.Typography.interface(size: 11))
+                    .foregroundColor(DS.Colors.textTertiary)
+            }
             if rowActions.contains(.tell) {
                 ElfTaskTellControl(elfTask: elfTask, elfTaskScheduler: elfTaskScheduler)
             }

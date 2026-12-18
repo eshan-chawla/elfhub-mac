@@ -208,8 +208,10 @@ final class ElfTaskScheduler: ObservableObject {
     /// next report; without one the report goes where it went before.
     /// Where the session came from (a chat, a schedule, the main Elf) never
     /// changes, and a schedule's continued run is the user's, so it starts
-    /// even when that schedule was paused since. Kit repairs are app-made
-    /// and never continued.
+    /// even when that schedule was paused since; while another run of that
+    /// schedule is unfinished, it stays queued until that one has finished
+    /// (`waitsForItsSchedulesCurrentRun`). Kit repairs are app-made and
+    /// never continued.
     @discardableResult
     func continueTask(
         taskIdentifier: UUID,
@@ -603,6 +605,30 @@ final class ElfTaskScheduler: ObservableObject {
         return Array(oldestQueuedTasksFirst.prefix(roomForMoreTasks))
     }
 
+    /// A queued run of a schedule waits while another run of that schedule
+    /// is running or waiting on the user, or queued and newer (the
+    /// schedule's current run goes first): a continued run then starts once
+    /// the other has finished.
+    nonisolated static func waitsForItsSchedulesCurrentRun(_ queuedTask: ElfTask, among allTasks: [ElfTask]) -> Bool {
+        guard queuedTask.status == .queued, let scheduleIdentifier = queuedTask.scheduleIdentifier else { return false }
+        return allTasks.contains { otherTask in
+            guard otherTask.id != queuedTask.id, otherTask.scheduleIdentifier == scheduleIdentifier else { return false }
+            switch otherTask.status {
+            case .running, .needsInput: return true
+            case .queued: return (otherTask.createdAt, otherTask.id.uuidString) > (queuedTask.createdAt, queuedTask.id.uuidString)
+            case .done, .failed, .cancelled: return false
+            }
+        }
+    }
+
+    /// The task is queued behind another run of its schedule ("waiting for
+    /// this schedule's current run to finish").
+    func isWaitingForItsSchedulesCurrentRun(_ elfTask: ElfTask) -> Bool {
+        Self.waitsForItsSchedulesCurrentRun(task(withIdentifier: elfTask.id) ?? elfTask, among: tasks)
+    }
+
+    static let waitingForTheSchedulesCurrentRunText = "waiting for this schedule's current run to finish"
+
     /// The one task an Elf's roster row shows, now that an Elf may have
     /// several: one waiting on the user's answer first (the newest such),
     /// else its newest unfinished task.
@@ -622,7 +648,8 @@ final class ElfTaskScheduler: ObservableObject {
             cancel(taskIdentifier: refusedTask.id)
         }
         let startableTasks = Self.tasksToStart(
-            queuedTasks: tasks.filter { $0.status == .queued },
+            // One run of a schedule at a time, so two never edit its page or diff it against each other.
+            queuedTasks: tasks.filter { $0.status == .queued && !Self.waitsForItsSchedulesCurrentRun($0, among: tasks) },
             runningTasks: tasks.filter { $0.status == .running },
             maximumConcurrentTasks: Self.maximumConcurrentTasks
         )
