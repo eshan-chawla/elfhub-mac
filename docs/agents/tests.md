@@ -499,10 +499,18 @@ One entry per test file, with what it covers.
 - `ElfScheduleViewTextTests` (the Scheduled card's timing, next, last-run and lateness lines in en_GB with the Toronto zone, and the
   edit draft keeping a schedule's identity and allowed hosts, replanning, and refusing a once in the past; a watch's timing line,
   "Checked … no change" lines and the notify choice keeping the watch)
+- `ElfhubLinkRouterTests` (every valid `elfhub://` form and every Settings slug maps to its page; case and one trailing slash
+  ignored; a query or fragment, extra or empty path parts, malformed links, other schemes, unknown pages and very long links are no
+  destination; opening only navigates, a missing chat or Elf and any link before setup only bring the window forward)
+- `AskElfhubServiceTests` (a selection becomes `> ` lines in the composer with nothing sent or saved; blank lines and line endings; a
+  blank selection changes nothing; cut at 8,000 characters with the note; typed text kept above; an emptied composer forgets the quote;
+  a sent message's own words leave quoted lines out; such a turn's context has `.file` and only the user's words; memory leaves quoted
+  lines out in a chat that read outside content; the service reads the pasteboard's text; Info.plist declares the scheme and service)
 - `ElfScheduleToolTests` (a reminder made from the user's words, none from other words or outside a turn, never a worker's tool, times
   resolved across the clock change, past times refused, weekly and weekday handling, the main Elf scheduling for another Elf and side
   Elfs only for themselves, pause/resume/delete/run now and their verbs, a fallback restart making it once, keys and card numbers
-  refused, phone numbers and emails allowed; after outside content: `pageTextCannotCreateASchedule` (a page's "I need it for Monday"
+  refused, phone numbers and emails allowed; a Services quote's "remind me daily" makes none, the same words typed do; after outside
+  content: `pageTextCannotCreateASchedule` (a page's "I need it for Monday"
   makes nothing, "every day at 3" does), `onAndBackNoLongerResumeAfterOutsideContent` (with the code-written pill notices), the
   verb-and-name rows in `eachActionHasItsOwnVerbs`; `aCleanTurnInGermanCanCreateAReminder` (any words in a clean turn, its "Scheduled:"
   notice and row mark); `anAddressTheUserDidNotGiveIsRefused` (host rows: www., a final dot, case and http/https allowed; docs.,

@@ -965,6 +965,60 @@ final class CompanionManager: ObservableObject {
         }
     }
 
+    // MARK: - Links and Services
+
+    /// An `elfhub://` link that arrived before elfhub finished starting.
+    private var queuedElfhubLinkURL: URL?
+
+    /// An `elfhub://` link from any page or app: shows a chat, an Elf's page
+    /// or a Settings page, and does nothing else (ElfhubLinkRouter.swift).
+    /// Anything it can't read only brings the main window forward.
+    func openElfhubLink(_ linkURL: URL) {
+        guard isReadyForElfImports else {
+            queuedElfhubLinkURL = linkURL
+            return
+        }
+        let linkOpening = ElfhubLinkRouter.opening(
+            for: ElfhubLinkRouter.destination(for: linkURL),
+            hasCompletedOnboarding: hasCompletedOnboarding,
+            linkedChat: { [chatConversationStore, elfManager] conversationIdentifier in
+                guard let linkedConversation = chatConversationStore.conversation(withIdentifier: conversationIdentifier) else {
+                    return .missing
+                }
+                if let elfIdentifier = linkedConversation.elfIdentifier, elfManager.elf(withIdentifier: elfIdentifier) != nil {
+                    return .sideElfChat(elfIdentifier: elfIdentifier)
+                }
+                return .mainElfChat
+            },
+            elfExists: { [elfManager] elfIdentifier in elfManager.elf(withIdentifier: elfIdentifier) != nil }
+        )
+        switch linkOpening {
+        case .bringMainWindowForward:
+            showMainWindow()
+        case .showSection(let mainAppSection):
+            showMainWindow(section: mainAppSection)
+        case .startNewChat:
+            // Like the sidebar's New chat: nothing is saved until a message is sent.
+            textChatViewModel.startNewConversation()
+            showMainWindow(section: .chat)
+        case .openChat(let conversationIdentifier):
+            textChatViewModel.openConversation(withIdentifier: conversationIdentifier)
+            showMainWindow(section: .chat)
+        }
+    }
+
+    /// Services › Ask elfhub: the selection goes into the main window's
+    /// composer as a quote, unsent (AskElfhubService.swift). Before setup is
+    /// complete there is no chat to put it in, so only the window comes forward.
+    func askElfhubAboutSelectedText(_ selectedText: String) {
+        guard hasCompletedOnboarding else {
+            showMainWindow()
+            return
+        }
+        textChatViewModel.placeServicesQuoteInComposer(selectedText: selectedText)
+        showMainWindow(section: .chat)
+    }
+
     /// The current setup, as an exported elf remembers it. Never includes keys.
     func preferredModelsForElfExport() -> ElfConfiguration.PreferredModels {
         let activeLanguageModelConfiguration = providerConfigurationStore.activeConfiguration
@@ -2012,6 +2066,11 @@ final class CompanionManager: ObservableObject {
         isReadyForElfImports = true
         showNextElfImportIfReady()
         showNextKitImportIfReady()
+        // …and an elfhub:// link that launched it.
+        if let queuedElfhubLinkURL {
+            self.queuedElfhubLinkURL = nil
+            openElfhubLink(queuedElfhubLinkURL)
+        }
         notepadPanelManager.startListening(to: companionEventBus)
         errorReportPresenter.currentSetupDescription = { [weak self] in
             guard let self else { return (nil, nil) }
@@ -3014,6 +3073,9 @@ final class CompanionManager: ObservableObject {
         _ userText: String,
         chosenElfIdentifier: String? = nil,
         conversationIdentifier: UUID? = nil,
+        /// The message carries a quote from Services › Ask elfhub: the turn
+        /// has read outside content, and only the rest is the user's words.
+        quotesOutsideText: Bool = false,
         onTextChunk: @escaping @MainActor @Sendable (String) -> Void,
         onElfFileChanged: @escaping @MainActor (_ fileChange: ElfChangeLogEntry, _ elfIdentifier: String) -> Void = { _, _ in },
         onScreenAgentProgress: @escaping @MainActor (ScreenAgentProgress) -> Void = { _ in },
@@ -3050,7 +3112,10 @@ final class CompanionManager: ObservableObject {
         var holdsSpeechForScreenWork = false
         do {
             let turnResult: CompanionTurnPipeline.TurnResult
-            if let backgroundTaskTurnResult = try await turnResultIfHandedToBackgroundTask(
+            // A message quoting another app's text is answered in the turn,
+            // never handed to a background task, whose request would carry
+            // the quote as if the user had asked for it.
+            if !quotesOutsideText, let backgroundTaskTurnResult = try await turnResultIfHandedToBackgroundTask(
                 speakingElf: speakingElf,
                 userText: userText,
                 originConversationIdentifier: conversationIdentifier ?? textChatViewModel.activeConversation.id
@@ -3064,6 +3129,7 @@ final class CompanionManager: ObservableObject {
                 pendingHeldScreenCapture: nil,
                 speakingElf: speakingElf,
                 conversationIdentifier: conversationIdentifier,
+                quotesOutsideText: quotesOutsideText,
                 onReplyTextDelta: { [turnLatencyTimeline] replyTextDelta in
                     turnLatencyTimeline.mark(.firstReplyText)
                     streamingReplyPresenter.receive(replyTextDelta: replyTextDelta)

@@ -34,7 +34,21 @@ final class TextChatViewModel: ObservableObject {
 
     /// The composer can send while idle, or to answer a waiting action.
     var canSendDraft: Bool { !isResponding || isScreenActionWaitingForAnswer }
-    @Published var draft: String = ""
+    @Published var draft: String = "" {
+        didSet {
+            // Emptied by hand (or sent): the Services quote is gone with it.
+            if draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                composerHoldsServicesQuote = false
+            }
+        }
+    }
+    /// Services › Ask elfhub put a quote in the composer, and the composer
+    /// hasn't been emptied since: the next message sent counts as one that
+    /// read outside content (see AskElfhubService.swift).
+    @Published private(set) var composerHoldsServicesQuote = false
+    /// Raised when the composer should take the keyboard (a Services quote
+    /// just arrived); TextChatView focuses its field.
+    @Published private(set) var composerFocusRequestCount = 0
     /// The elf picked for the next message, if any (else: by name, or main).
     @Published var composerElfSelection = ChatComposerElfSelection()
     /// Shown above the chat whose turn moved to a fallback model (or back),
@@ -249,13 +263,54 @@ final class TextChatViewModel: ObservableObject {
         }
     }
 
+    // MARK: Services › Ask elfhub
+
+    /// Puts text selected in another app into the composer as a quote,
+    /// unsent. With nothing typed yet it starts a new chat with the main Elf
+    /// (an empty main chat already open is used as it is); while a reply is
+    /// on its way, or when the user had started typing, it stays in the chat
+    /// that's open and goes under what they typed.
+    func placeServicesQuoteInComposer(selectedText: String) {
+        guard let composerText = ServicesQuote.composerText(forSelectedText: selectedText) else { return }
+        let typedDraft = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        if typedDraft.isEmpty {
+            if !isResponding, isShowingElfThread || !activeConversation.messages.isEmpty {
+                startNewConversation()
+            }
+            draft = composerText.text
+        } else {
+            draft = typedDraft + "\n\n" + composerText.text
+        }
+        composerHoldsServicesQuote = true
+        composerFocusRequestCount += 1
+    }
+
+    /// A message as it is sent: the whole text goes to the model and into
+    /// the chat; only `usersOwnWords` count as what the user said.
+    struct OutgoingChatMessage: Equatable {
+        let text: String
+        /// It still carries a Services quote: the turn has read outside content.
+        let quotesOutsideText: Bool
+        /// The text without its quoted lines when it quotes outside text.
+        let usersOwnWords: String
+
+        init(text: String, composerHoldsServicesQuote: Bool) {
+            self.text = text
+            self.quotesOutsideText = composerHoldsServicesQuote
+            self.usersOwnWords = composerHoldsServicesQuote ? ServicesQuote.usersOwnWords(in: text) : text
+        }
+    }
+
     // MARK: Sending
 
     func sendDraft() {
         let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        // "yes", "no" or "yes, send it" answers an action that's waiting.
-        if isScreenActionWaitingForAnswer, companionManager.answerPendingScreenActionConfirmation(typedText: trimmed) {
+        let outgoingChatMessage = OutgoingChatMessage(text: trimmed, composerHoldsServicesQuote: composerHoldsServicesQuote)
+        // "yes", "no" or "yes, send it" answers an action that's waiting —
+        // never a message carrying a quote from another app.
+        if isScreenActionWaitingForAnswer, !outgoingChatMessage.quotesOutsideText,
+           companionManager.answerPendingScreenActionConfirmation(typedText: trimmed) {
             draft = ""
             return
         }
@@ -263,14 +318,21 @@ final class TextChatViewModel: ObservableObject {
         draft = ""
 
         // Who answers is decided now, so the reply is theirs from the start.
-        // In an elf's own chat, that elf answers.
+        // In an elf's own chat, that elf answers. A quoted name ("> Tom, …")
+        // never picks an Elf: only the user's own words do.
         let pickedElfIdentifier = composerElfSelection.takeElfIdentifierForSending()
         let speakingElf = companionManager.addressedElf(
-            for: trimmed,
+            for: outgoingChatMessage.usersOwnWords,
             chosenElfIdentifier: activeConversation.elfIdentifier ?? pickedElfIdentifier
         )
         let chosenElfIdentifier = speakingElf?.id ?? ElfManager.mainElfIdentifier
         var recordedExchange = beginExchange(userText: trimmed, inputSource: .typed, speakingElfIdentifier: speakingElf?.id)
+        if outgoingChatMessage.quotesOutsideText {
+            // Marked now, not only when the turn ends: the quote is in the
+            // chat's history even if the turn never reaches the model (a
+            // spend limit, no model), so every later turn counts it.
+            chatConversationStore.markReadOutsideContent(conversationIdentifier: recordedExchange.conversationIdentifier)
+        }
         isResponding = true
         // Typed in main's chat to a side elf: show its chat, where the
         // question and the reply now are.
@@ -287,6 +349,7 @@ final class TextChatViewModel: ObservableObject {
                     trimmed,
                     chosenElfIdentifier: chosenElfIdentifier,
                     conversationIdentifier: recordedExchange.conversationIdentifier,
+                    quotesOutsideText: outgoingChatMessage.quotesOutsideText,
                     onTextChunk: { chunk in
                         rawReplyText += chunk
                         self.showStreamingReply(rawReplyText: rawReplyText, for: recordedExchange)
@@ -1258,6 +1321,10 @@ struct TextChatView: View {
                 .lineLimit(1...8)
                 .focused($isComposerFocused)
                 .onSubmit { viewModel.sendDraft() }
+                // A Services quote just arrived: the user types their question under it.
+                .onReceive(viewModel.$composerFocusRequestCount.dropFirst()) { _ in
+                    isComposerFocused = true
+                }
 
             HStack(spacing: 8) {
                 // In an elf's own chat, that elf answers: no picker.

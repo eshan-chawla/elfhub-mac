@@ -20,6 +20,13 @@ when the user presses Browse, Add or Update in Settings › Kits). "Get a key" /
 fetches them. Scheduled tasks the user made send their work to that same model in the background; reminders never call a language model
 (a reminder's text goes only to the voice the user chose, which may be a cloud voice).
 
+**Links and Services only show, never act**: any web page, document or app can open an `elfhub://` link without the user
+choosing to, so a link may only show what's already there (a chat, an Elf's page, a Settings page). A link that could send a message,
+prefill one, change a setting or start a task would let any page drive elfhub, so the grammar is fixed and small, no query is read, and
+`ElfhubLinkDestination` has no case that carries text. Services › Ask elfhub is the user's own choice, but the text is someone else's:
+it only fills the composer, unsent, and counts as outside content, and its quoted lines are kept apart from the user's own words so a
+selection that says "remind me daily" or "click Delete" can't be taken as the user asking (the same reason a page an Elf reads can't).
+
 **Schedules run inside the app, not in launchd**: they run only while elfhub is open and the Mac awake (the Scheduled card says so and
 links to Open at login). A launch agent would mean a second process holding keys and Elf data. After downtime there is one late run,
 not a catch-up of every missed time.

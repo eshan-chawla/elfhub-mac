@@ -5,16 +5,24 @@
 
 One entry per source file: **file** (approximate line count) — purpose. The unit tests are listed in [tests.md](tests.md).
 
-- **`elfhubApp.swift`** (~210 lines) — The app, started by `ElfhubEntryPoint`; `application(_:open:)` hands double-clicked `.elf` files
-  (type `com.elfhub.elf`, declared in Info.plist) to `CompanionManager.requestElfImport` and `.kit` files (type `com.elfhub.kit`) to
-  `CompanionManager.requestKitImport`. `MainWindowPresenter` owns the AppKit main window hosting `MainAppView`
+- **`elfhubApp.swift`** (~235 lines) — The app, started by `ElfhubEntryPoint`; `application(_:open:)` hands double-clicked `.elf` files
+  (type `com.elfhub.elf`, declared in Info.plist) to `CompanionManager.requestElfImport`, `.kit` files (type `com.elfhub.kit`) to
+  `CompanionManager.requestKitImport` and `elfhub://` links to `CompanionManager.openElfhubLink`; at launch it sets the Services
+  provider (`AskElfhubServiceProvider` → `CompanionManager.askElfhubAboutSelectedText`). `MainWindowPresenter` owns the AppKit main window hosting `MainAppView`
   (shown at launch and on Dock clicks; closing hides it); the only SwiftUI scene is an empty `Settings`, which carries the app menu's
   About elfhub (`AboutWindowPresenter.show()`, replacing the system's About panel), Settings… (⌘,, `OpenSettingsMenuItem`: opens the
   main window on Settings › Models, or just the window during onboarding) and Check for updates… (`CheckForUpdatesMenuItem`, published
   app only); `@NSApplicationDelegateAdaptor` with `CompanionAppDelegate` creates
   `MenuBarPanelManager` and starts `CompanionManager`. `MainWindowPresenter` brings the main window forward from AppKit.
   `LaunchAtLoginSetting` handles opt-in launch at login (`SMAppService`).
-- **`CompanionManager.swift`** (~3115 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
+- **`ElfhubLinkRouter.swift`** (~180 lines) — `elfhub://` links: `ElfhubLinkDestination` (current chat, new chat, a chat, an Elf, a
+  Settings page; identifiers only, never text), the strict parser (`destination(for:)`: fixed grammar, no query, fragment, user, port or
+  percent escape, one path part, ≤ 512 characters), `settingsPageSlug(for:)` and `opening(for:…)` → `ElfhubLinkOpening` (bring the
+  window forward, show a section, start a new chat, open a chat). It never sends, runs or changes anything.
+- **`AskElfhubService.swift`** (~100 lines) — Services › Ask elfhub: `ServicesQuote` (the composer text a selection becomes, `> ` lines
+  cut at 8,000 characters with its note; `usersOwnWords(in:)`, a message without its quoted lines) and `AskElfhubServiceProvider` (the
+  `askElfhub` NSServices message: reads the pasteboard's text and hands it on, never writes back).
+- **`CompanionManager.swift`** (~3210 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
   mounting, the event bus, the model store, chat store + shared `TextChatViewModel`, `OnDeviceModelAssistant`, `GuidedTutorialController`,
   speech output (`StreamingSpeechPlayer`), the speech-recognition choice, and onboarding completion; delegates each turn to
   `CompanionTurnPipeline`; sets up a background task's screen work (`screenAccessForBackgroundTask`: the worker hands it to the screen
@@ -485,7 +493,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   spot note in model coordinates).
 - **`SavedScreenGuidance.swift`** (~160 lines) — A reply's pointer and marks (`SavedScreenGuidance`) and the user's own drawing
   (`SavedUserInk`) saved as display-local vector data — never a second image — and rebuilt for the overlay's views.
-- **`TextChatView.swift`** (~2265 lines) — `TextChatViewModel` (active conversation, exchange recording for typed and voice turns,
+- **`TextChatView.swift`** (~2335 lines) — `TextChatViewModel` (active conversation, exchange recording for typed and voice turns,
+  a Services quote placed in the composer, unsent, and a message sent with it marked as outside content (`OutgoingChatMessage`),
   open/new/delete via `ChatConversationStore`, the spend-limit notice and when it's replaced or taken down, the model switch notice and
   its button), the chat UI (recent-chats menu in the compact window, model-setup banner in the main window,
   `LanguageModelSwitchNoticeBanner` above the chat whose turn switched, `SpendLimitNoticeBanner` above any open chat),

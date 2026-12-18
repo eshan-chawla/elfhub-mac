@@ -986,7 +986,7 @@
   user's words, so any words do, in any language. A turn has read outside content when its `influencedBy` isn't empty: a page
   (`fetch_page`, `web_search`, the model's own search, a kit command's output, a kit's listing or failed check, an `inspect_page`
   outline: `.web`), an Elf's words or a file (`list_tasks`, `check_task`, `search_chats`, the status block's reports, preloaded notes,
-  the file tools: `.file`), the screen (`.screen`) — or when an earlier turn of the same chat did:
+  the file tools, a Services quote in the message: `.file`), the screen (`.screen`) — or when an earlier turn of the same chat did:
   `ChatConversation.hasReadOutsideContent` (saved with the chat, `decodeIfPresent`, never cleared; `ChatConversationStore.save` keeps
   it when the chat window saves an older copy; an imported Elf's merged chat starts with it, `mergedElfThread`) is set when a turn ends
   (stopped or failed too) with anything in `influencedBy`, through `CompanionTurnPipeline`'s `onConversationReadOutsideContent`, and
@@ -1052,6 +1052,33 @@
   `URLError` "the internet connection dropped" and an `ElfAgentLoopError` its own `localizedDescription`, takes `wordingForAnElf` only for
   `ChatGPTPlanUsageError`, and says "something went wrong while it worked" for anything else, a sign-in error included. Kit tool results and
   other tool results keep "elfhub".
+- **Links and Services** (`ElfhubLinkRouter.swift`, `AskElfhubService.swift`): **`elfhub://` links** (`CFBundleURLTypes` in Info.plist;
+  `CompanionAppDelegate.application(_:open:)` → `CompanionManager.openElfhubLink`, queued until `start()` like an `.elf`) only show a
+  page, since any web page or app can open one: `elfhub://chat` (the chat as it is), `elfhub://chat/new` (a new main-Elf chat, saved
+  only once a message is sent, like New chat), `elfhub://chat/<chat UUID>` (that chat; a side Elf's opens its page),
+  `elfhub://elf/<elf identifier>` (that Elf's page), `elfhub://settings` (General) and `elfhub://settings/<page>` (`general`, `models`,
+  `providers-and-keys`, `usage-and-limits`, `tools-and-capabilities`, `kits`, `controls`, `privacy-and-permissions`:
+  `ElfhubLinkRouter.settingsPageSlug`, a switch over `SettingsCategory`). The scheme and names ignore case and one trailing slash is
+  allowed; a query or fragment (even an empty one), a user, a port, a percent escape, an extra or empty path part, another scheme, an
+  unknown page, an Elf identifier that isn't letters, digits, `-`, `_` or `.` (not first, ≤ 128) or a link over 512 characters is no
+  destination, and a chat or Elf that doesn't exist, or any link before setup is complete, only brings the main window forward
+  (`ElfhubLinkRouter.opening` → `ElfhubLinkOpening`) — never an error dialog. `ElfhubLinkDestination`'s cases carry only identifiers,
+  never text, so a link can't carry a message or a value. **Services › "Ask elfhub"** (`NSServices` in Info.plist: message
+  `askElfhub`, text in, nothing returned; `AskElfhubServiceProvider`, set as `NSApp.servicesProvider` at launch) hands the selection to
+  `CompanionManager.askElfhubAboutSelectedText`: before setup only the window comes forward; after it,
+  `TextChatViewModel.placeServicesQuoteInComposer` puts it in the composer as Markdown `> ` lines (`ServicesQuote.composerText`: line
+  endings evened, leading and trailing blanks dropped, cut at 8,000 characters with "(Only the first 8,000 characters of the selection
+  are quoted.)" under it) and focuses the field (`composerFocusRequestCount`), unsent. With nothing typed it starts a new main-Elf chat
+  (an empty main chat already open is used); while a reply streams, or under text the user had typed, it stays in the open chat. The
+  composer keeps `composerHoldsServicesQuote` until it's emptied or sent; a message sent with it (`OutgoingChatMessage`) is marked: its
+  chat's `hasReadOutsideContent` is set at once (`markReadOutsideContent`, so a turn that never reaches a model still counts),
+  `respondToChatMessage(quotesOutsideText:)` never hands it to a background task, and the pipeline's `runTurn(quotesOutsideText:)`
+  gives the model the whole message but judges only the user's own words (`ServicesQuote.usersOwnWords`: every line starting with
+  `>` left out) — the screen agent's consent words, the kit offer, skill saving and the tools' `userUtterance`
+  (`turnToolContext(userMessageQuotesOutsideText:)`, whose `influencedBy` gets `.file`); the Elf addressed is found from those words
+  too, and a waiting action is never answered by such a message. The memory keeper leaves quoted lines out of the user's messages in a
+  chat that read outside content (`MainElfMemoryPlanner.usersOwnMessages`). Addresses in the quote aren't ones the user gave, so
+  fetch_page doesn't open them unless the user writes them.
 - **Chat history**: `ChatConversationStore` saves each conversation as JSON in `~/Library/Application Support/elfhub/Conversations` —
   typed messages and push-to-talk turns alike (`StoredChatMessage.inputSource`); a question to main after 30 quiet minutes starts a new
   conversation (`ChatConversation.startsNewConversation(forQuestionAt:inputSource:wasReopenedByUser:)`): spoken always, typed unless
