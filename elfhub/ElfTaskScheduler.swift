@@ -427,6 +427,10 @@ final class ElfTaskScheduler: ObservableObject {
         ElfToolRegistry(tools: ElfFileTools.allTools + ElfWorkerTools.tools(session: session, mayRequestScreen: mayRequestScreen) + outsideTools)
     }
 
+    /// Added to a worker's last allowed round (to that round's newest
+    /// message only, which no round follows, so nothing sent before changes).
+    static let lastRoundInstructionForWorkers = "this is your last round: call finish_task, or report_progress with what's done and what's left."
+
     /// Said to a worker that answered with words only.
     static let finishNudge = "you haven't finished the task yet. keep working with your tools, call ask_user if you need the user, or call finish_task with a short summary when you're done."
 
@@ -586,7 +590,9 @@ final class ElfTaskScheduler: ObservableObject {
                 try? ElfChangeLog(home: workingElf.home).prune(now: Date())
             }
         }
-        var workerUserText = Self.workerUserText(for: runningTask, earlierRunEntries: earlierRunEntries)
+        // The chat it came from, its own conversation with the user (text only) and where things stand.
+        let sessionMemory = ElfTaskSessionMemory.make(task: runningTask, earlierRunEntries: earlierRunEntries)
+        var workerUserText = sessionMemory.userText
         if screenAccess != nil {
             workerUserText += "\n\n" + Self.screenGrantedNote
         } else if let screenUnavailableReason {
@@ -594,7 +600,7 @@ final class ElfTaskScheduler: ObservableObject {
         }
         var initialRequest = LanguageModelRequest(
             systemPrompt: systemPrompt,
-            history: runningTask.conversationExcerpt.map { LanguageModelHistoryTurn(userText: $0.userText, assistantText: $0.assistantText) },
+            history: sessionMemory.history,
             userText: workerUserText,
             images: [],
             tools: workerToolRegistry.toolDefinitions(
@@ -623,6 +629,8 @@ final class ElfTaskScheduler: ObservableObject {
                 ),
                 textOnlyRoundNudge: Self.finishNudge,
                 computerUseExecutor: nil,
+                // So a run that uses every round still leaves where things stand for the next one.
+                lastRoundInstruction: Self.lastRoundInstructionForWorkers,
                 onReplyTextDelta: { _ in },
                 onModelRoundEnded: { _ in },
                 onModelRoundUsage: { roundUsage, roundPricing in
@@ -811,29 +819,6 @@ final class ElfTaskScheduler: ObservableObject {
             }
         }
         return keptFilePaths
-    }
-
-    /// What the worker is told when its run starts (or resumes).
-    static func workerUserText(for elfTask: ElfTask, earlierRunEntries: [ElfTaskJournalEntry] = []) -> String {
-        // The task itself is in the system prompt (the worker's identity).
-        var userTextParts = ["work on your task now."]
-        if let scheduledRunNote = elfTask.scheduledRunNote, !scheduledRunNote.isEmpty {
-            userTextParts.append(scheduledRunNote)
-        }
-        let trimmedContext = elfTask.contextFromMain.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmedContext.isEmpty {
-            userTextParts.append("what the main Elf passed along: " + trimmedContext)
-        }
-        if !elfTask.progressNotes.isEmpty {
-            userTextParts.append("your notes so far (you're picking this up again):\n" + elfTask.progressNotes.map { "- " + $0 }.joined(separator: "\n"))
-        }
-        if !elfTask.answers.isEmpty {
-            userTextParts.append("the user's answers to your questions:\n" + elfTask.answers.map { "- " + $0 }.joined(separator: "\n"))
-        }
-        if let resumeBrief = ElfTaskResumeBrief.make(from: earlierRunEntries) {
-            userTextParts.append(resumeBrief)
-        }
-        return userTextParts.joined(separator: "\n\n")
     }
 
     private func finish(_ finishedTask: inout ElfTask, as finalStatus: ElfTaskStatus, failureReason: String?) {

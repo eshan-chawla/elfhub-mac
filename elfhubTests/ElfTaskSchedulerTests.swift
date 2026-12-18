@@ -845,6 +845,76 @@ struct ElfTaskSchedulerTests {
         #expect(scheduler.task(withIdentifier: waitingTask.id)?.sessionMessages.map(\.kind) == [.instruction, .question, .couldNotFinish])
     }
 
+    @Test func aResumedRunsRequestCarriesTheSessionMemoryAsTextOnly() async throws {
+        let (scheduler, provider, _, cleanUp) = try makeScheduler(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("report_progress", ["note": "checked TAP"])]),
+            ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("ask_user", ["question": "which month?"])]),
+            ScriptedLanguageModelProvider.toolCalls([finishCall("May works.")]),
+        ])
+        defer { cleanUp() }
+        let elfTask = try scheduler.enqueue(
+            elfIdentifier: "juniper",
+            instruction: "find flights",
+            conversationExcerpt: [ElfTaskConversationTurn(userText: "i'm going to Lisbon", assistantText: "nice!")]
+        )
+        await scheduler.waitUntilIdle()
+        try scheduler.answer(taskIdentifier: elfTask.id, answer: "May")
+        await scheduler.waitUntilIdle()
+        let resumedTask = try #require(scheduler.task(withIdentifier: elfTask.id))
+        // The run after the answer: its first request is the memory made from the task as it stood then.
+        let resumedRequest = provider.receivedRequests[2]
+        var taskAsItStoodWhenResumed = resumedTask
+        taskAsItStoodWhenResumed.sessionMessages.removeLast()
+        let expectedMemory = ElfTaskSessionMemory.make(task: taskAsItStoodWhenResumed, earlierRunEntries: [])
+        let requestTexts = resumedRequest.messages.map { message in
+            message.content.compactMap { contentBlock -> String? in
+                if case let .text(text) = contentBlock { return text }
+                return nil
+            }.joined()
+        }
+        #expect(requestTexts.dropLast() == expectedMemory.history.flatMap { [$0.userText, $0.assistantText] }[...])
+        #expect(requestTexts.dropLast() == ["i'm going to Lisbon", "nice!", "find flights", "which month?"])
+        #expect(requestTexts.last?.contains("where things stand: checked TAP") == true)
+        #expect(requestTexts.last?.contains("- which month? → May") == true)
+        #expect(requestTexts.last?.contains("Earlier runs:") == true)
+        let everyBlockIsText = resumedRequest.messages.flatMap(\.content).allSatisfy { contentBlock in
+            if case .text = contentBlock { return true }
+            return false
+        }
+        #expect(everyBlockIsText)
+    }
+
+    @Test func aWorkersLastRoundIsToldToFinishOrSayWhatsLeftWithoutChangingWhatWasSent() async throws {
+        let progressRounds = (1...ElfTaskScheduler.maximumWorkerRounds).map { roundNumber in
+            ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("report_progress", ["note": "step \(roundNumber)"])])
+        }
+        let (scheduler, provider, _, cleanUp) = try makeScheduler(scriptedResponses: progressRounds)
+        defer { cleanUp() }
+        let elfTask = try scheduler.enqueue(elfIdentifier: "juniper", instruction: "find flights")
+        await scheduler.waitUntilIdle()
+        #expect(provider.receivedRequests.count == ElfTaskScheduler.maximumWorkerRounds)
+        let lastRequest = try #require(provider.receivedRequests.last)
+        let lastMessageTexts = lastRequest.messages.last?.content.compactMap { contentBlock -> String? in
+            if case let .text(text) = contentBlock { return text }
+            return nil
+        } ?? []
+        #expect(lastMessageTexts.last == ElfTaskScheduler.lastRoundInstructionForWorkers)
+        #expect(lastMessageTexts.last == "this is your last round: call finish_task, or report_progress with what's done and what's left.")
+        // No earlier request was told, and none of them changed: each is the start of the next.
+        let earlierRequests = provider.receivedRequests.dropLast()
+        #expect(earlierRequests.allSatisfy { request in
+            !String(describing: request.messages).contains("this is your last round")
+        })
+        let secondToLastMessageCount = try #require(earlierRequests.last).messages.count
+        #expect(String(describing: lastRequest.messages.prefix(secondToLastMessageCount))
+            == String(describing: try #require(earlierRequests.last).messages))
+        // Its last note is where things stand next time.
+        let stoppedTask = try #require(scheduler.task(withIdentifier: elfTask.id))
+        #expect(stoppedTask.progressNotes.last == "step \(ElfTaskScheduler.maximumWorkerRounds)")
+        #expect(ElfTaskSessionMemory.make(task: stoppedTask, earlierRunEntries: []).userText
+            .contains("where things stand: step \(ElfTaskScheduler.maximumWorkerRounds)"))
+    }
+
     @Test func aTaskParkedAtLaunchTellsTheUser() async throws {
         let (scheduler, provider, elfManager, cleanUp) = try makeScheduler(scriptedResponses: [])
         defer { cleanUp() }
