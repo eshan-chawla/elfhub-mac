@@ -200,6 +200,11 @@ final class FakeComputerUseScreen: ComputerUseScreen {
         menuPathRefusalCallCount += 1
         return menuPathRefusalToReturn
     }
+    private(set) var highImpactContexts: [ComputerUseHighImpactContext] = []
+    func perform(_ action: CompanionScreenAction, on capture: CompanionScreenCapture, stepDescription: String, highImpactContext: ComputerUseHighImpactContext) async -> ComputerUseStepPerformance {
+        highImpactContexts.append(highImpactContext)
+        return await perform(action, on: capture, stepDescription: stepDescription)
+    }
     var clipboardReadRefusalToReturn: String?
     func clipboardReadRefusal() -> String? { clipboardReadRefusalToReturn }
 

@@ -837,7 +837,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   different voice per side Elf) and `ElevenLabsVoicePicker`.
 - **`ElevenLabsVoicePresets.json`** (~45 lines) — The Recommended ElevenLabs voices, the main Elf's default and the side-Elf rotation — edit
   to change the defaults (source and date in its `_about`).
-- **`ScreenActionCoordinator.swift`** (~1840 lines) — Owns screen-action preferences and the newest-turn token (`beginTurn`); resolves
+- **`ScreenActionCoordinator.swift`** (~2230 lines) — Owns screen-action preferences and the newest-turn token (`beginTurn`); resolves
   actions against real UI (`ResolvedScreenAction`), hands back a step on elfhub's own window or keys while elfhub has the keyboard
   (`usersStepReasonForOwnWindow`), applies `ConsentPolicy`, re-resolves each action right before it fires (approval bound
   to the shown target, fresh approval when riskier), previews then fires (AX first, then events) with stop support, restores the pointer,
@@ -869,6 +869,12 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   unless the user works alongside, never elfhub or a private app; browsers get no ids), `AccessibilityActionableElement` (press, set
   text, current facts; `AccessibilityLiveActionableElement` for real apps, fakes in tests) and `AccessibilityElementRegistry`, which
   gives each listed control an id (`[c12]`) that stays while it is the same element and stops resolving once it leaves the newest list.
+- **`MouseHandOffCard.swift`** (~150 lines) — The mouse card: `MouseHandOffCardManager` shows a non-activating floating panel while
+  `ScreenActionCoordinator.pendingMouseHandOff` is set ("The Elf needs your mouse and keyboard for a moment", Go ahead / Not now),
+  answered only by a click, armed after 0.6 s, never taking the keyboard.
+- **`HighImpactStepCheck.swift`** (~85 lines) — Holding a high-impact step once for the screen agent to check: `shouldHold` (fire,
+  hold, ask the user after 3 holds), `isSameStep` (same id, or within 12 px, and the same text), the held result's words, and
+  `ComputerUseHighImpactContext` passed with each step.
 - **`AccessibilityTreeWalker.swift`** (~300 lines) — The order and limits of the controls walk, generic over the node type with the
   node reader and clock injected (fake tree in tests). Browser: finds the page's web area (largest, breadth first, depth ≤10, ≤300
   nodes, 0.1 s cap; none in time → the plain walk with a fresh deadline), then the page first (depth 30 from the web area, 0.3 s,
@@ -1083,7 +1089,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   personal numbers hidden when asked — in the page's text also a value judged with the piece before it as its label, then cut) and
   `AccessibilityBrowserPageSource` (`@MainActor`: refusals, the walk off the main thread, the
   latest map's `AXUIElement`s by number — `elementNode(number:inMapWithIdentifier:)`, for a later step to find element N again).
-- **`ComputerUseSession.swift`** (~1,750 lines) — One multi-step run on the screen (a screen agent's sub-task, foreground or
+- **`ComputerUseSession.swift`** (~1,830 lines) — One multi-step run on the screen (a screen agent's sub-task, foreground or
   background): `ComputerUseSession` runs each model round's screen calls in order (`stepsTaken` counts the rounds that acted or looked,
   waits apart; a round counts the moment its first action is performed, so a round that Esc, a declined card or the user's own step
   ends partway still counts beside the action it listed — steps are rounds, while the numbered step lines are actions) (a key repeat
@@ -1171,7 +1177,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   disk), the `ComputerUseRunReplayView` sheet (steps list, frame with `BeforeAfterPicker` and marker in `DS.Colors.textPrimary`, placeholder
   for a missing frame, controls with ← / → / space / Esc) and `ComputerUseRunTraceListSheet` (Settings' "Replays…": newest first, Replay and
   Delete… with a confirmation).
-- **`ComputerUseToolCallTranslator.swift`** (~545 lines) — Pure: Claude's computer toolset members (a click, drag or scroll's `text` = keys
+- **`ComputerUseToolCallTranslator.swift`** (~610 lines) — Pure: Claude's computer toolset members (a click, drag or scroll's `text` = keys
   held) and the extended `perform_screen_action` (`modifiers`) (`computerUseStepToolDefinition`, in the model's coordinate convention) →
   `ComputerUseStepCommand` (act ×repeat, screenshot, zoom, wait, cursor position, read page, click element N, refuse with a reason);
   `read_page`, `click_element` (a whole number ≥ 1, else refused) and `open_app_or_website` count as screen calls (`isComputerUseCall`).

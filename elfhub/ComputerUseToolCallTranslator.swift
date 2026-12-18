@@ -44,6 +44,9 @@ enum ComputerUseStepCommand: Equatable {
     /// Click element `number` of the latest read_page list (click_element):
     /// found again on the page, then an ordinary click.
     case clickElement(number: Int)
+    /// mark_high_impact: the next acting step is held once for a check
+    /// (HighImpactStepCheck); not a step.
+    case markHighImpact(reason: String)
     /// Not carried out; the reason goes back to the model as an error.
     case refuse(reason: String)
 }
@@ -75,6 +78,7 @@ enum ComputerUseToolCallTranslator {
             || toolCall.toolName == GuidanceToolDefinitions.chooseMenuItemToolName
             || toolCall.toolName == GuidanceToolDefinitions.pressControlToolName
             || toolCall.toolName == GuidanceToolDefinitions.setTextToolName
+            || toolCall.toolName == GuidanceToolDefinitions.markHighImpactToolName
     }
 
     static func command(
@@ -126,6 +130,9 @@ enum ComputerUseToolCallTranslator {
                 return .refuse(reason: "write_clipboard needs text, up to \(ComputerUseClipboardRules.maximumWrittenCharacters) characters.")
             }
             return .act(.writeClipboard(text: clipboardText), repeatCount: 1)
+        }
+        if toolCall.toolName == GuidanceToolDefinitions.markHighImpactToolName {
+            return .markHighImpact(reason: stepReader.string(named: "reason") ?? "")
         }
         if toolCall.toolName == GuidanceToolDefinitions.pressControlToolName {
             guard let identifier = stepReader.string(named: "id").map(AccessibilityElementRegistry.normalizedIdentifier), !identifier.isEmpty else {
@@ -551,6 +558,20 @@ extension GuidanceToolDefinitions {
                 "text": ["type": "string", "description": "the text to put on the clipboard"],
             ],
             "required": ["text"],
+        ]
+    )
+
+    static let markHighImpactToolName = "mark_high_impact"
+
+    static let markHighImpactToolDefinition = LanguageModelToolDefinition(
+        name: markHighImpactToolName,
+        description: "Say that your next acting step is hard to undo (it sends, deletes, pays, publishes or changes something important) when its button doesn't say so. That step is then held once so you can check its target on a fresh screenshot before it runs. Not a step.",
+        inputSchema: [
+            "type": "object",
+            "properties": [
+                "reason": ["type": "string", "description": "what the next step would do, in a few words"],
+            ],
+            "required": ["reason"],
         ]
     )
 

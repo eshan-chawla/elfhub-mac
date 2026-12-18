@@ -168,10 +168,13 @@ enum ComputerUseActionOutcome: Equatable {
     /// and they said "Not now" or didn't answer the card: the run pauses,
     /// and "continue" carries it on.
     case waitingForTheMouse
+    /// A high-impact step the user didn't approve on a card, held once for
+    /// the screen agent to check (HighImpactStepCheck): nothing fired.
+    case heldForCheck(effect: ConsentSensitiveEffect?)
 
     var endsTheRun: Bool {
         switch self {
-        case .performed, .notPerformed: return false
+        case .performed, .notPerformed, .heldForCheck: return false
         case .declinedByUser, .approvalTimedOut, .stoppedByUser, .userTookOver, .stoppedWhileFiring, .handedToUser, .waitingForTheMouse:
             return true
         }
@@ -1172,7 +1175,8 @@ final class ScreenActionCoordinator: ObservableObject {
         turnToken: ScreenActionTurnToken,
         runApproval: ComputerUseRunApproval,
         stepDescription: String,
-        registeredElement: AccessibilityRegisteredElement? = nil
+        registeredElement: AccessibilityRegisteredElement? = nil,
+        highImpactContext: ComputerUseHighImpactContext? = nil
     ) async -> ComputerUseStepPerformance {
         // How long the card waited for the user, returned with every
         // outcome (the run's time budget leaves it out).
@@ -1283,12 +1287,29 @@ final class ScreenActionCoordinator: ObservableObject {
         let dropApplicationBundleIdentifier = resolvedAction.dragDropTargetElementFacts?.owningApplicationBundleIdentifier
         let stepLeavesApprovedApplications = runApproval.isApproved
             && (!runApproval.coversApplication(targetApplicationBundleIdentifier) || !runApproval.coversApplication(dropApplicationBundleIdentifier))
-        let needsApproval = executionMode.stepNeedsApproval(
+        var needsApproval = executionMode.stepNeedsApproval(
             requiresExplicitConfirmation: resolvedAction.requiresExplicitConfirmation,
             isRunApproved: runApproval.isApproved,
             asksBeforeFirstStep: runApproval.asksBeforeFirstStep,
             stepLeavesApprovedApplications: stepLeavesApprovedApplications
         )
+        // A high-impact step that won't be shown on a card is held once for
+        // the screen agent to check; past three holds the user is asked.
+        if !needsApproval, let highImpactContext, !highImpactContext.isReissueOfHeldStep {
+            switch HighImpactStepCheck.shouldHold(
+                consequentialEffect: resolvedAction.consequentialEffect,
+                agentFlaggedHighImpact: highImpactContext.agentFlaggedHighImpact,
+                userApprovedThisStepOnACard: false,
+                holdsSoFarThisSubtask: highImpactContext.holdsSoFarThisSubtask
+            ) {
+            case .fire:
+                break
+            case .hold:
+                return performance(.heldForCheck(effect: resolvedAction.consequentialEffect))
+            case .askTheUser:
+                needsApproval = true
+            }
+        }
         let isBackgroundTaskFirstStep = !runApproval.isApproved && runApproval.asksBeforeFirstStep
         let provenanceWithoutAsking: ScreenActionApprovalProvenance = executionMode == .allowEverythingWithoutAsking
             ? .allowedEverythingWithoutAsking

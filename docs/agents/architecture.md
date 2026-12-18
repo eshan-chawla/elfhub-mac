@@ -1452,6 +1452,21 @@
   the reply restarted on another model" (`ScreenWorkForTurn.stopStartedSubtask(reason:)`, kept with that hand-over's number so a later
   one never wipes it; Esc mid-reply leaves no reason, so it reads as the user's stop); a stopped one is always awaited before the
   round's tools run, so two never overlap.
+- **Background lane and high-impact check** (phase 3 of the computer-use plan): the controls list reads the run's own app window, in
+  front or not (`AccessibilityElementRegistry.swift`; the run's app follows the app in front unless the user works alongside; never
+  elfhub or a private app; browsers get no ids), and gives native controls ids (`[c12]`, stable while the same element, gone after
+  the next list). `press_control` / `set_text` (`CompanionScreenAction.pressElement` / `.setElementText`) act by AXPress / AXValue
+  only, through the consent gate, judged in the element's own app (press like a click, set_text like typing); refused in web content
+  and browsers (click_element), for a changed or gone control, and set_text on a non-text control; a password field, Secure Event
+  Input, a private app or site stay the user's step; set_text re-checks at delivery. Element steps run with the tap watching only Esc
+  (`ScreenActionCoordinator.interruptionMonitorMode`), so the user's input never stops them; input before an element step, or a
+  pointer step right after one, marks the user as working alongside (`ComputerUseRunInputState`) instead of taking over. Then a
+  pointer, key, typing, menu or open step asks for the mouse first (`MouseHandOffDecision`, `MouseHandOffCard.swift`: a
+  non-activating card answered only by a click, armed after 0.6 s; "Go ahead" covers steps up to the next element step, whose pill
+  says "back to you"; "Not now" or 60 s pauses the run with `.waitingForTheMouse`). A step with a consequential effect (or flagged by
+  the agent's `mark_high_impact`) that won't be shown on a card is held once (`HighImpactStepCheck.swift`,
+  `ComputerUseActionOutcome.heldForCheck`): nothing fires, its result says what it would do and a fresh screenshot follows; the same
+  step sent again (same id, or within 12 px, same text) fires; after 3 holds per sub-task the card asks the user.
 - **Awake during a run, safe when it sleeps anyway** (`ComputerUseWakeGuard.swift`): `beginComputerUseRun` holds one IOKit assertion
   (`kIOPMAssertionTypePreventUserIdleDisplaySleep`, "elfhub is working on your screen" — no display or idle system sleep) for the whole
   run, foreground or background — steps, waits, approval cards, the model's thinking — and `finishComputerUseRun` releases it (a newer

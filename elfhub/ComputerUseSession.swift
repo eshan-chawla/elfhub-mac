@@ -92,6 +92,9 @@ protocol ComputerUseScreen: AnyObject {
     /// Carries out one step: its outcome, its receipt when it fired, and how
     /// long an approval card waited for the user (for every outcome).
     func perform(_ action: CompanionScreenAction, on capture: CompanionScreenCapture, stepDescription: String) async -> ComputerUseStepPerformance
+    /// The same, with what the high-impact check needs (a screen that
+    /// doesn't hold steps forwards to `perform`).
+    func perform(_ action: CompanionScreenAction, on capture: CompanionScreenCapture, stepDescription: String, highImpactContext: ComputerUseHighImpactContext) async -> ComputerUseStepPerformance
     func pointerLocationInScreenshotPixels(on capture: CompanionScreenCapture) -> CGPoint?
     func wait(seconds: Double) async throws
     /// The window in front's controls, as text to send beside this
@@ -154,6 +157,9 @@ extension ComputerUseScreen {
     var currentDisplayIdentifier: CGDirectDisplayID? { nil }
     func registeredElement(for identifier: String) -> AccessibilityRegisteredElement? { nil }
     func clipboardReadRefusal() -> String? { nil }
+    func perform(_ action: CompanionScreenAction, on capture: CompanionScreenCapture, stepDescription: String, highImpactContext: ComputerUseHighImpactContext) async -> ComputerUseStepPerformance {
+        await perform(action, on: capture, stepDescription: stepDescription)
+    }
 }
 
 @MainActor
@@ -211,6 +217,13 @@ final class ComputerUseSession: ComputerUseStepExecutor {
     /// Why the run stopped without failing, so it can be carried on later
     /// (the user took over, an approval went unanswered); nil otherwise.
     private(set) var pauseReason: ScreenAgentPauseReason?
+    /// The high-impact check's state for this sub-task (HighImpactStepCheck).
+    struct HighImpactCheckState {
+        var holdsSoFar = 0
+        var heldAction: CompanionScreenAction?
+        var agentFlaggedNextStep = false
+    }
+    private(set) var highImpactCheck = HighImpactCheckState()
     /// Whether the last finished round had a step that failed.
     private(set) var lastRoundHadFailure = false
     /// The page read_page read last, for a later step that names one of its
@@ -397,7 +410,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             sentImageSize: latestCapture.sentImageSize
         )
         switch stepCommand {
-        case .wait, .waitUntil, .readPage, .findControl, .readWindowText, .readClipboard:
+        case .wait, .waitUntil, .readPage, .findControl, .readWindowText, .readClipboard, .markHighImpact:
             break
         default:
             round.didSomethingOtherThanWait = true
@@ -672,6 +685,10 @@ final class ComputerUseSession: ComputerUseStepExecutor {
                 )
             }
 
+        case .markHighImpact:
+            highImpactCheck.agentFlaggedNextStep = true
+            round.results.append((toolCall, HighImpactStepCheck.markedResultText, nil, false))
+
         case .cursorPosition:
             let pointerText = screen.pointerLocationInScreenshotPixels(on: latestCapture).map { pointerPixel in
                 let modelPoint = ScreenshotGeometry.modelCoordinate(
@@ -858,7 +875,16 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         // kind (an app's own Copy button changes it too).
         let clipboardChangeCountBeforeStep = clipboardKeeper?.prepareForStep(action)
         for _ in 0..<repeatCount {
-            let stepPerformance = await screen.perform(action, on: capture, stepDescription: stepDescription)
+            let stepPerformance = await screen.perform(
+                action,
+                on: capture,
+                stepDescription: stepDescription,
+                highImpactContext: ComputerUseHighImpactContext(
+                    agentFlaggedHighImpact: highImpactCheck.agentFlaggedNextStep,
+                    holdsSoFarThisSubtask: highImpactCheck.holdsSoFar,
+                    isReissueOfHeldStep: highImpactCheck.heldAction.map { HighImpactStepCheck.isSameStep($0, action) } ?? false
+                )
+            )
             requestBudget.recordApprovalWait(seconds: stepPerformance.approvalWaitSeconds, askedForApproval: stepPerformance.askedForApproval)
             approvalWaitSecondsInThisCall += stepPerformance.approvalWaitSeconds
             round.approvalWaitSeconds += stepPerformance.approvalWaitSeconds
@@ -869,6 +895,11 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             guard lastOutcome == .performed else { break }
             lastPerformedReceipt = stepPerformance.receipt
             performedRepetitionCount += 1
+        }
+        // A step that ran ends the hold and the agent's flag.
+        if performedRepetitionCount > 0 {
+            highImpactCheck.heldAction = nil
+            highImpactCheck.agentFlaggedNextStep = false
         }
         if performedRepetitionCount > 0, let clipboardChangeCountBeforeStep {
             await clipboardKeeper?.recordChange(after: action, changeCountBeforeStep: clipboardChangeCountBeforeStep)
@@ -936,6 +967,17 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             round.needsFreshScreenshot = true
             round.results.append((toolCall, partlyRepeatedNote + "Error: " + reason, nil, true))
             recordActionStep(recordLine: recordLineWithoutTypedText, outcome: .failed, outcomeReason: reason)
+        case let .heldForCheck(effect):
+            // Nothing fired. The agent checks the target on the fresh
+            // screenshot and sends the same step again to do it; the
+            // round's later calls wait (they may depend on this one).
+            highImpactCheck.holdsSoFar += 1
+            highImpactCheck.heldAction = action
+            highImpactCheck.agentFlaggedNextStep = false
+            round.aStepFailed = true
+            round.needsFreshScreenshot = true
+            round.results.append((toolCall, partlyRepeatedNote + HighImpactStepCheck.heldResultText(effect: effect), nil, false))
+            recordActionStep(recordLine: recordLineWithoutTypedText, outcome: .declined, outcomeReason: "held for a check")
         case .declinedByUser, .approvalTimedOut:
             // Remembered for the history: a later "continue" then knows
             // which step was waiting for the user's okay.
@@ -1611,6 +1653,10 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
     }
 
     func perform(_ action: CompanionScreenAction, on capture: CompanionScreenCapture, stepDescription: String) async -> ComputerUseStepPerformance {
+        await perform(action, on: capture, stepDescription: stepDescription, highImpactContext: ComputerUseHighImpactContext())
+    }
+
+    func perform(_ action: CompanionScreenAction, on capture: CompanionScreenCapture, stepDescription: String, highImpactContext: ComputerUseHighImpactContext) async -> ComputerUseStepPerformance {
         await screenActionCoordinator.performActionInComputerUseRun(
             action,
             screenCapture: capture,
@@ -1618,7 +1664,8 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
             turnToken: turnToken,
             runApproval: runApproval,
             stepDescription: stepDescription,
-            registeredElement: action.elementIdentifier.flatMap { elementRegistry.element(for: $0) }
+            registeredElement: action.elementIdentifier.flatMap { elementRegistry.element(for: $0) },
+            highImpactContext: highImpactContext
         )
     }
 

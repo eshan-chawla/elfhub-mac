@@ -574,6 +574,16 @@ One entry per test file, with what it covers.
   text never in the trace; reading uses no step and marks the turn; a declined, timed-out or stopped write keeps only its length; a
   click or a Copy menu item that copies is put back too; a late ⌘C is still the run's, but never over the user's newer copy; a paste
   at the end gets a second to land; only types already on the clipboard are saved; reading refused where window text is)
+- `ElementActionTests` (press_control and set_text use only the fake element, no pointer or keys; refused in web content and browsers
+  with a pointer to click_element, for a changed or gone control, and an unlisted id never reaches the gate; a password field, Secure
+  Event Input and a private app are the user's step; consent judged in the element's app)
+- `BackgroundLaneInterruptionTests` (typing during an element step doesn't stop it; input between element steps marks the user as
+  working alongside; a pointer step still stops on input; Esc stops both)
+- `MouseHandOffTests` (a key step while the user works alongside waits on the card with nothing fired; an idle user isn't asked; Not
+  now and an unanswered minute pause the run with waitingForTheMouse; Go ahead covers steps until the next element step)
+- `HighImpactStepCheckTests` (a send step is held once and not fired; the same step sent again fires; a card's yes is never held;
+  mark_high_impact holds a step the rules miss and isn't a step; after 3 holds the user is asked; a hold only appends; ordinary steps
+  fire)
 - `AccessibilityElementRegistryTests` (the run's app window is read while another app is in front, with ids even off the screen; the run
   keeps its app while the user works alongside; ids stay for the same element and stop resolving after the next list; elfhub and
   private apps are never the run's app)
