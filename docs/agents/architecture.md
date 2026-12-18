@@ -1789,12 +1789,22 @@
       through `performScreenAction` → `screen.performBrowserClick` on that capture: consent, the mouse card, app levels (Click), the
       action log, the trace's click; after any card (the mouse card's "Go ahead", the consent card's yes) the gate runs the
       session's recheck — the address, `locate` and the hit test again, the same role, name and frame as approved
-      (`elementIsAsApproved`) — else "the page changed while the user decided", nothing clicked. The click's label is the element's
-      name and, for a button, its form's name (the outline's `formContext`: the form's label, legend or first heading;
-      `BrowserStepRules.clickLabel`), so a "Continue" in a "Pay with card" form is a payment: a pay, buy, place order, subscribe,
-      donate, send or transfer click on a web page (`WebCommitmentConsent`, several languages) asks on the card in every mode, Allow
-      everything included, unless the user's own request named that action (words said to the agent since never do, they can only
-      take it back); when named it is still a high-impact step, held once for the check.
+      (`elementIsAsApproved`), and a link's address (`locate`'s `href`) still on the approved link's site — else "the page changed
+      while the user decided", nothing clicked. The click's label is the element's name and, for a submit button only
+      (`submitButton`), its part of the form (the outline's `formContext`: the form's label or title, else the nearest fieldset
+      legend, else the nearest heading before it in its own section, so a page-wide form names each part by its own heading;
+      `BrowserStepRules.clickLabel`), so a "Continue" in a "Pay with card" form is a payment: a pay, buy, place order, book,
+      subscribe, donate, send or transfer click on a web page (`WebCommitmentConsent`, several languages incl. Korean, Russian,
+      Polish and Arabic; a bare "Order" only as a button; "Subscribe" and "Transfer" only with a price next to them (`priceNearby`)
+      or a card, bank or payment form on the page, the cautious count when no outline is known; "Confirm" only in a checkout or
+      payment part of a form; never "Send code", an order's history or status; an unaccented word never matches an accented one)
+      asks on the card in every mode, Allow everything included, unless the user's own request named that action as a command
+      (`WebCommitmentRequestReading`: not after an article or possessive, not before "status"-like nouns, not in a question, not
+      negated before or after in English, German, French, Spanish, Portuguese, Italian, Dutch, Russian, Polish, Hindi and Arabic;
+      Chinese, Japanese and Korean stems only in a command form and never negated — 不要/别/不用, しないで/やめて, 하지 마; words said
+      to the agent since never do, they can only take it back); when named it is still a high-impact step, held once for the check.
+      Return or Space on a focused button or link is judged as that click, and Return (or a typed new line) in a field of a form
+      as pressing the button Return presses there (the outline's `formSubmitName`, else its `formContext`; not a text area).
     - browser_fill(number, text) and browser_scroll_to(number): `CompanionScreenAction.fillBrowserField` /
       `.scrollBrowserElementIntoView` go through `ScreenActionCoordinator.performActionInComputerUseRun` with a
       `BrowserElementStepTarget` (the outline's element as `AccessibilityElementFacts`: a text field in the browser's web content on
@@ -1805,13 +1815,23 @@
       entry (handed to the user), then the pill and the chat (`onUsersTurn` → the progress note) and a card with Continue
       (`ScreenActionCoordinator.pendingUsersTurn`, `UsersTurnCardView` beside the mouse card) say "Your turn: enter the <kind> in
       <site> — I'll pick up when the page moves on" (`usersTurnText`, no value); the run reads the extension's `usersTurnState`
-      every 0.5 s (address, document, and only true or false for the field being there, holding something, focused) and picks up
-      when `usersTurnHasMovedOn` (another address or document, the field gone, or filled and left after the user was in it), on
-      Continue, or on "go on" said to the run (`saysToGoOn`); a private website ends it as the user's step; after 10 minutes it
-      pauses (`ScreenAgentPauseReason.waitingForTheUsersTurn`, kept an hour). Picked up, the outline is dropped and the round's
-      later calls wait for a fresh look; nothing is ever typed instead. A pointer step the gate hands over for a password field
-      (secure text field or Secure Event Input) waits the same way while `usersTurnFocus` can tell the focused app (the same app on
-      another page, or a secure field entered and left, picks up; another app in front keeps waiting), else it ends as before. A fill takes the
+      every 0.5 s (address, document, and only true or false for the field being there, holding something, focused), pinned to the
+      outline's tab (the outline and the ping carry `tabId`; another tab in front is asked nothing and keeps it waiting), and picks
+      up when `usersTurnHasMovedOn` (a new document, or the field filled and left after the user was in it; a page's own address
+      change or a redrawn field doesn't), on Continue, or on "go on" said to the run (`saysToGoOn`); a private website ends it as
+      the user's step; the screen locking or sleeping pauses the run like a step it refused ("paused: … — I'll pick up when you're
+      back"); after 10 minutes it pauses (`ScreenAgentPauseReason.waitingForTheUsersTurn`, kept an hour). The wait is recorded as
+      waiting for the user (`ComputerUseRequestBudget.recordApprovalWait`), not the run's work time, and a resume (moved on,
+      Continue, "go on") forgives the user's own input of their turn (`endUsersTurn(_:resumesTheRun:)` →
+      `forgiveTheUsersInputSoFar`), so it isn't a takeover. Picked up, the outline is dropped and the round's later calls wait for
+      a fresh look; nothing is ever typed instead. Each outline's controls are also kept, placed on screen, for the gate of every
+      step until the next outline (`WebPageControlFacts` → `ScreenActionCoordinator.webPageControlFactsForPointerSteps`, matched to
+      Accessibility's element by site and frame, a secret field also by name): typing at a screen point into a field it called
+      secret is the user's step, and a pointer click gets a submit button's part of the form. A pointer step the gate hands over
+      for a password field (secure text field or Secure Event Input) or such a secret field waits the same way while
+      `usersTurnFocus` can tell the focused app (the same app on another page, or a secure field entered and left, picks up;
+      another app in front, an unreadable focus or a focus outside the page — the address bar, an extension's popup — keeps
+      waiting), else it ends as before. A fill takes the
       page's keyboard focus, so it counts as typing for the mouse card (it asks while the user works alongside) and for taking over;
       after it the extension puts back the element and selection the user had focused (or lets go of the focus when nothing was).
       A scroll-to moves neither the pointer nor a key. A secret field — the outline's `sensitiveField`, a payment processor's frame, or the extension's
@@ -1820,10 +1840,11 @@
       "fill … with N characters" (`ResolvedScreenAction.descriptionWithoutTypedText`), and a fill that never ran still keeps its text
       out of the trace's words.
     - Every browser step: one action-log entry (through the gate, or `recordBrowserStepInActionLog` for one decided before it); the
-      address before the step (a private website → the user's step; another site → the run stops to report); after a step that went
-      through, the tab is read every 0.2 s for up to 2 s (`BrowserStepRules.afterStepVerdict`): the address it is loading counts
-      first; an empty, about:blank or unreadable tab is read again, never taken as unchanged; the outline's site counts once two
-      readings in a row agree (a navigation that starts a moment after the click is still seen). A private website → the user's
+      address before the step (a tab still loading or with a navigation pending is read again for up to 2 s first, and one on its
+      way to another site stops the run; a private website → the user's step; another site → the run stops to report); after a
+      step that went through, the tab is read every 0.2 s for up to 2 s (`BrowserStepRules.afterStepVerdict`): the address it is
+      loading counts first; an empty, about:blank, still loading or unreadable tab is read again, never taken as unchanged; the
+      outline's site counts once two readings in a row agree (a navigation that starts a moment after the click is still seen). A private website → the user's
       step; another site, or a tab that never settled → the run stops to report (`.summarize`, with the run-ended words). A new tab
       the click opened in front is the active tab and is read the same way.
   - The bridge: Chrome starts the native messaging host `com.elfhub.browser_bridge`, a script that `exec`s

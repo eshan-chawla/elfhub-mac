@@ -216,11 +216,22 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   noun-aware authorization, typed newline = Return, sensitive apps and web pages (`isSensitiveWebPage`), Secure Event Input,
   `requiresFreshApproval`, `consequentialEffect`; `SystemCommand` (quit, force quit, lock, log out, switch apps, the Apple menu's
   Shut Down, Restart and Sleep: `systemCommand(of:)`, `userUtteranceNamesSystemCommand`); `UtteranceWords` tokenizer.
-- **`WebCommitmentConsent.swift`** (~185 lines) — Payments and sends on a web page (`WebCommitmentAction`: transfer, donate, subscribe,
-  place order, pay, buy, send), known by a clicked button's or link's own title or the step's label (browser_click's carries a
-  button's form, `BrowserStepRules.clickLabel`), in several languages; `userRequestNames` (only the user's own request names one,
-  affirmed; steering words can only take it back). `ConsentPolicy` asks for an unnamed one on the card in every mode
+- **`WebCommitmentConsent.swift`** (~370 lines) — Payments and sends on a web page (`WebCommitmentAction`: transfer, donate, subscribe,
+  book, place order, pay, buy, send), known by a clicked button's or link's own title or the step's label (browser_click's carries a
+  submit button's form, `BrowserStepRules.clickLabel`), a submit button's part of the form from the outline, or Return/Space on it
+  (Return in a form's field: the button it presses), in several languages; money-only words with money around, "Confirm" only in a
+  checkout or payment form, ordinary phrases (codes, histories) taken out, accents kept for unaccented words; `userRequestNames`
+  (`WebCommitmentRequestReading`; steering words can only take it back). `ConsentPolicy` asks for an unnamed one on the card in every mode
   (`ResolvedScreenAction.asksInEveryMode`, answered by its own verb) and gives a named one its effect, so it is held once for the check.
+- **`WebCommitmentRequestReading.swift`** (~220 lines) — whether the user's own request names a web commitment as a command:
+  multilingual words (folded, marks kept, French elisions split), clauses, negation before (3 words) and after (2: nicht, pas, मत),
+  noun markers before and noun followers after, question clauses, "check out" only before now/with/the cart; Chinese, Japanese and
+  Korean stems only in a command form (帮我购买, 購入して, 결제해 줘), never a noun (购买记录) or negated (不要, しないで, 하지 마);
+  `takesBack` for steering words.
+- **`WebPageControlFacts.swift`** (~110 lines) — the latest browser outline's controls kept for every step's gate (host, each
+  control's frame on screen from the page's web area, role, name, secret-field kind, part of the form, submit button, the button
+  Return presses, price nearby; payment context on the page); `control(matching:)` by site and frame (a secret field also by name)
+  and `enriched(_:)` into `AccessibilityElementFacts.webControlFromTheOutline` / `webPageHasPaymentContext`.
 - **`AppAccessLevels.swift`** (~555 lines) — App levels: `AppAccessLevel` (look only, click, full; full by default),
   `AppAccessLevelPolicy` (the level each step kind and kit step needs, the apps a resolved step is judged in, the refusal's words, the
   screen agent's line), `AppAccessLevelStore` (per Mac, UserDefaults, by bundle id; never exported) and `AppAccessLevelEditor`
@@ -854,7 +865,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   different voice per side Elf) and `ElevenLabsVoicePicker`.
 - **`ElevenLabsVoicePresets.json`** (~45 lines) — The Recommended ElevenLabs voices, the main Elf's default and the side-Elf rotation — edit
   to change the defaults (source and date in its `_about`).
-- **`ScreenActionCoordinator.swift`** (~2945 lines) — Owns screen-action preferences and the newest-turn token (`beginTurn`); resolves
+- **`ScreenActionCoordinator.swift`** (~3010 lines) — Owns screen-action preferences and the newest-turn token (`beginTurn`); resolves
   actions against real UI (`ResolvedScreenAction`), hands back a step on elfhub's own window or keys while elfhub has the keyboard
   (`usersStepReasonForOwnWindow`), applies `ConsentPolicy`, re-resolves each action right before it fires (approval bound
   to the shown target, fresh approval when riskier), previews then fires (AX first, then events) with stop support, restores the pointer,
@@ -914,7 +925,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   (the latest map's node only, the browser still in front, the front window's web area host and frame, the element still inside that
   web area, its role and name read as read_page reads them, a hit test at its centre — itself, inside it or its 2 nearest parents —,
   `AXScrollToVisible`, off the main thread).
-- **`BrowserExtensionFiles.swift`** (~2845 lines) — `BrowserExtensionFiles`: `extensionIdentifier` (derived from the manifest's "key") and
+- **`BrowserExtensionFiles.swift`** (~2935 lines) — `BrowserExtensionFiles`: `extensionIdentifier` (derived from the manifest's "key") and
   the exact text of each file of the browser extension (`kit-tab-visibility-helper.js`, `manifest.json`, `page_map.js`, `service_worker.js`) for Setup to write to disk.
   Written by `swift scripts/extension/embed-browser-extension.swift` (`--check` writes nothing and exits 1 when it would change);
   never edited by hand; `BrowserExtensionFilesTests` fails when the two differ.
@@ -1088,7 +1099,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `toggleState(fromAccessibilityValue:)`, `pageChain` (every web area among a node's own parents up to the application, within 256
   nodes), `readablePageAddress(fromAccessibilityValue:)` (an AXURL that tells the page, else nil).
 - **`ElfhubEntryPoint.swift`** (~30 lines) — `@main`: `elfhub act …` runs `KitActCommandLine` and exits; otherwise `elfhubApp.main()`.
-- **`BrowserExtensionBrowserLane.swift`** (~715 lines) — the browser lane's requests to the extension (1.13.0), for the screen agent's
+- **`BrowserExtensionBrowserLane.swift`** (~815 lines) — the browser lane's requests to the extension (1.13.0), for the screen agent's
   browser steps: typed results (`BrowserLaneNumberedOutline` / `BrowserLaneNumberedElement`, never a value, a frame with its `frameOrigin`;
   `BrowserLaneLocation` with its screen frame and centre; `BrowserLaneFillResult`, never the field's text),
   `BrowserLaneSensitiveField` (password, one-time code, card, identity number, bank account), `BrowserLaneFieldRefusal` (those, and
@@ -1153,7 +1164,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   personal numbers hidden when asked — in the page's text also a value judged with the piece before it as its label, then cut) and
   `AccessibilityBrowserPageSource` (`@MainActor`: refusals, the walk off the main thread, the
   latest map's `AXUIElement`s by number — `elementNode(number:inMapWithIdentifier:)`, for a later step to find element N again).
-- **`ComputerUseSession.swift`** (~3,140 lines) — One multi-step run on the screen (a screen agent's sub-task, foreground or
+- **`ComputerUseSession.swift`** (~3,250 lines) — One multi-step run on the screen (a screen agent's sub-task, foreground or
   background): `ComputerUseSession` runs each model round's screen calls in order (`stepsTaken` counts the rounds that acted or looked,
   waits apart; a round counts the moment its first action is performed, so a round that Esc, a declined card or the user's own step
   ends partway still counts beside the action it listed — steps are rounds, while the numbered step lines are actions) (a key repeat

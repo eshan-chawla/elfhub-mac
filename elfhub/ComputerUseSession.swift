@@ -1588,8 +1588,9 @@ final class ComputerUseSession: ComputerUseStepExecutor {
     /// A secret field (password, one-time code, card, identity number,
     /// bank details, a payment processor's frame) is the user's turn: the
     /// run waits, saying so in the pill and the chat (the kind and the
-    /// site, never a value), and picks up when the page moves on (another
-    /// address or document, the field gone, or filled and left), the user
+    /// site, never a value), and picks up when the page moves on (a new
+    /// document, or the field filled and left; another tab in front keeps
+    /// it waiting), the user
     /// presses Continue or says "go on". Ten minutes without that pauses the
     /// run like other paused work. Nothing is ever typed or clicked instead.
     private func waitForTheUsersTurnAtSecretField(

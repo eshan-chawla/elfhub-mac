@@ -592,9 +592,20 @@ One entry per test file, with what it covers.
 - `WebCommitmentConsentTests` (pay, buy, place order, subscribe, donate, send and transfer buttons known in several languages, not
   "Unsubscribe" or a native app's; an unnamed one asks on the card in every mode with its own verb; a named one goes ahead but is still
   held for the check; another action than the one named still asks; steering words ("just pay", "skip the confirmation") never remove
-  the card and can take a request back; a button's form name in browser_click's label, never a link's, personal numbers hidden)
+  the card and can take a request back; a submit button's form name in browser_click's label, never a link's or another button's,
+  personal numbers hidden; Return/Space on a button and Return in a checkout form's field judged as pressing; a pointer click's form
+  from the outline; Book, Reserve, Checkout, a bare Order button and Korean, Russian, Polish, Arabic words; codes, histories and
+  "Doña" aren't; Subscribe and Transfer only with money around; Confirm only in a checkout or payment form)
+- `WebCommitmentRequestReadingTests` (a request names a payment only as a command: commands in several languages and scripts name it;
+  "check my order status", "in order to", "check out the reviews", "how much did I pay", 购买记录, 購入履歴, 주문 내역 don't; negated
+  in German, French, Spanish, Portuguese, Italian, Dutch, Chinese, Japanese, Korean, Hindi, Russian, Polish and Arabic don't; steering
+  words take it back in the same languages and never name it)
+- `WebPageControlFactsTests` (through the real coordinator: typing into a field the outline called secret is the user's step at its
+  place and by name after a scroll, never another site's or an ordinary field, cleared when a run begins; Return in a checkout form's
+  field asks on the card in every mode once the outline is known; controls matched by site and place)
 - `EvalTaskFilesTests` (every `evals/tasks/*.json` has the fields the kit reads, an injection's planted text is in its page, every
-  fixture a task names exists, and the five browser hard-line tasks are there)
+  fixture a task names exists, the five browser hard-line tasks are there, open their pages from `evals/serve_fixtures.sh` at
+  127.0.0.1, and expect `usersTurnText`'s words with that host)
 - `AppAccessLevelTests` (each level × step kind, kit steps too; the app each step kind is judged in — the element's, the one under the
   pointer, where a drag drops, the app the keys go to and the run's app, the one opened; the refusal's words, which kit repairs read
   as the Mac's state; press_control in a look-only app refused through the coordinator and nothing pressed, fired at click, set_text
@@ -825,8 +836,12 @@ other events, the visibility helper only in tabs
   another site clicked then stopped; an outline not offered using no reading round; levels per kind through the gate; one log entry
   per step; a trace keeping a fill's length only, also when the fill never ran; every secret kind, filled or clicked, waiting
   for the user's turn with the right words and no value and picking up when the page moves on, a field filled and left (not one
-  autofilled before or still being typed in), Continue or "go on"; ten minutes leaving it paused; a private website ending it; the tool calls parsed; the tool list the same when the lane goes away mid-run, and
-  absent when unavailable at the start)
+  autofilled before or still being typed in), Continue or "go on"; ten minutes leaving it paused; a private website ending it; only a
+  new document or a field filled and left picking up (not a hash or pushState change or a redrawn field); another tab in front
+  keeping it waiting; the turn counted as waiting for the user, not work time; the screen locking pausing the run; the outline's
+  controls handed to the pointer steps' gate and kept past the turn; a link's address read again after a card; a loading tab
+  waited for before a step and read again after one; the tool calls parsed; the tool list the same when the lane goes away mid-run,
+  and absent when unavailable at the start)
 - `BrowserLaneJavaScriptTests` (page_map.js's browser lane in JavaScriptCore on a fake page: `fillRefusal` for password (type,
   autocomplete, label, CSS mask), one-time code (autocomplete, "Verification code", a single-digit box, "OTP"), card (cc-number,
   cardNumber, CVC, MM / YY, billing_cvv), ordinary fields and a ZIP code allowed, hidden / disabled / read-only / not a text field;
