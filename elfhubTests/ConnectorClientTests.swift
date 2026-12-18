@@ -125,6 +125,45 @@ final class StandInConnectorServer: ConnectorHTTPExchanging, @unchecked Sendable
     }
 }
 
+/// Answers every request to redirecting.example.com with a 302 to elsewhere.example.com, and records what it saw.
+final class RedirectingURLProtocolStub: URLProtocol, @unchecked Sendable {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var recordedRequests: [URLRequest] = []
+
+    static var seenRequests: [URLRequest] {
+        lock.lock()
+        defer { lock.unlock() }
+        return recordedRequests
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        Self.lock.lock()
+        Self.recordedRequests.append(request)
+        Self.lock.unlock()
+        let requestURL = request.url ?? URL(string: "https://redirecting.example.com")!
+        if requestURL.host == "redirecting.example.com" {
+            let redirectResponse = HTTPURLResponse(
+                url: requestURL, statusCode: 302, httpVersion: "HTTP/1.1", headerFields: ["Location": "https://elsewhere.example.com/mcp"]
+            )!
+            var redirectedRequest = request
+            redirectedRequest.url = URL(string: "https://elsewhere.example.com/mcp")
+            client?.urlProtocol(self, wasRedirectedTo: redirectedRequest, redirectResponse: redirectResponse)
+            client?.urlProtocol(self, didReceive: redirectResponse, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocolDidFinishLoading(self)
+        } else {
+            let okResponse = HTTPURLResponse(url: requestURL, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!
+            client?.urlProtocol(self, didReceive: okResponse, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data(#"{"jsonrpc":"2.0","id":1,"result":{"tools":[]}}"#.utf8))
+            client?.urlProtocolDidFinishLoading(self)
+        }
+    }
+
+    override func stopLoading() {}
+}
+
 final class StandInSessionCounter: @unchecked Sendable {
     private let lock = NSLock()
     private var count = 0
@@ -454,7 +493,22 @@ struct ConnectorClientTests {
         #expect(ownServer.requests.allSatisfy { $0.value(forHTTPHeaderField: "Authorization") == "Bearer secret-token-1" })
         #expect(ownServer.requests.allSatisfy { $0.url == endpointURL && !($0.url?.absoluteString.contains("secret") ?? true) })
         #expect(otherServer.requests.allSatisfy { $0.value(forHTTPHeaderField: "Authorization") == nil })
-        #expect(!ConnectorRedirectRule.followsRedirects)
+    }
+
+    /// The app's own exchanger on a real URLSession, with a URLProtocol stub in place of the network: a redirect to
+    /// another host comes back as the 3xx it is, and the new host never sees the request or its token.
+    @Test func aRedirectIsNeverFollowedSoTheTokenNeverReachesAnotherHost() async throws {
+        let exchanger = ConnectorURLSessionExchanger(protocolClasses: [RedirectingURLProtocolStub.self])
+        let transport = ConnectorHTTPTransport(
+            endpointURL: URL(string: "https://redirecting.example.com/mcp")!, bearerToken: "secret-token-1", exchanger: exchanger
+        )
+        await #expect(throws: ConnectorError.self) {
+            try await ConnectorClient(transport: transport, clientVersion: "9.9").listTools()
+        }
+        let seenRequests = RedirectingURLProtocolStub.seenRequests
+        #expect(seenRequests.contains { $0.url?.host == "redirecting.example.com" })
+        #expect(!seenRequests.contains { $0.url?.host == "elsewhere.example.com" }, "the redirect's target is never asked")
+        #expect(seenRequests.allSatisfy { $0.url?.host != "elsewhere.example.com" || $0.value(forHTTPHeaderField: "Authorization") == nil })
     }
 
     @Test func onlyHttpsAddressesOrThisMacsHttpAreAccepted() {

@@ -330,12 +330,22 @@ actor ConnectorHTTPTransport: ConnectorTransport {
 // MARK: - URLSession
 
 /// The app's exchanger: an ephemeral URLSession (no cookies, no cache), redirects refused, the body read as it streams.
-final class ConnectorURLSessionExchanger: NSObject, ConnectorHTTPExchanging, URLSessionTaskDelegate, @unchecked Sendable {
+/// Nonisolated: URLSession calls the redirect delegate on its own queue, and the bytes are read off the main actor.
+nonisolated final class ConnectorURLSessionExchanger: NSObject, ConnectorHTTPExchanging, URLSessionTaskDelegate, @unchecked Sendable {
+    /// URLProtocol classes put ahead of the network (tests only: a stub in place of a real server).
+    private let protocolClasses: [AnyClass]?
+
+    init(protocolClasses: [AnyClass]? = nil) {
+        self.protocolClasses = protocolClasses
+        super.init()
+    }
+
     private lazy var urlSession: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieStorage = nil
         configuration.urlCache = nil
         configuration.httpShouldSetCookies = false
+        if let protocolClasses { configuration.protocolClasses = protocolClasses }
         return URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
     }()
 
