@@ -734,7 +734,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   effect on its approval card parks the task (`parkOnApprovalCard`, with a notification) and `answerEffectApproval` carries out exactly
   the parked request when the user answers on the card, saving the task first with the card gone and `effectBeingCarriedOut` set (a
   relaunch that finds it asks the user to check, since it may have happened; a stop meanwhile says so, then records the outcome).
-- **`ElfEffectApproval.swift`** (~530 lines) — The approval card's pure parts: `ElfEffectKind`, `ElfEffectKindDefinition` (a feature's
+- **`ElfEffectApproval.swift`** (~580 lines) — The approval card's pure parts: `ElfEffectKind`, `ElfEffectKindDefinition` (a feature's
   Codable payload, its payload-free plain words, the card's text rendered from the payload, `runsCommands`, its Always allow pattern and
   matcher), `ElfEffectStructuredPayload`, `ElfEffectAlwaysAllowProposal` / `ElfEffectAlwaysAllowOffer` (an encoded pattern and its label),
   `ElfEffectRequestRefusal`, `ElfEffectPayloadText` (hidden characters shown as ⟨U+XXXX⟩, found in every string of a payload),
@@ -761,11 +761,11 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`MacDataSettingsViews.swift`** (~330 lines) — `MacDataServices` (the stores, access and change log CompanionManager owns) and
   Settings › Tools and capabilities' "Your Mac's data" section (a switch per group, access problem with Allow access or Open System
   Settings, recent changes with Undo), and `IncludeMessagesCheckbox` (the per-task and per-schedule tick).
-- **`ContactsAndMessagesSources.swift`** (~485 lines) — `ContactsDataSource` / `MessagesDataSource`, `MacContact`, `MacMessage`, the
+- **`ContactsAndMessagesSources.swift`** (~585 lines) — `ContactsDataSource` / `MessagesDataSource`, `MacContact`, `MacMessage`, the
   in-memory stand-ins, `MessagesSearchMatching`, `MessagesOneTimeCodeFilter`, `MessagesAttributedBodyDecoder`, and
   `MessagesDatabaseDataSource` (chat.db read-only through SQLite, Full Disk Access check).
 - **`ContactsFrameworkDataSource.swift`** (~90 lines) — the real Contacts: access request, lookup by name fetching only the asked-for keys.
-- **`ContactsAndMessagesTools.swift`** (~235 lines) — `ContactsAndMessagesTools` (limits, the tools' offer, `messagesToolNames`) and the
+- **`ContactsAndMessagesTools.swift`** (~295 lines) — `ContactsAndMessagesTools` (limits, the tools' offer, `messagesToolNames`) and the
   `look_up_contact` and `find_messages` tools.
 - **`ElfEffectApprovalCardView.swift`** (~150 lines) — `ElfEffectApprovalCardView` (the card in the chat and on a parked task's row: plain
   words, the payload with hidden characters shown, Allow / Always allow with what it covers / Don't allow) and the Elf page's
