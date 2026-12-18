@@ -57,20 +57,47 @@ enum SavedLessonReplayTimeline {
 
 /// Plays a kept sentence's audio on this Mac.
 protocol LessonReplayAudioOutput: AnyObject {
-    func startClip(_ audioData: Data)
+    /// Told when the clip that's playing reaches its end on its own (never
+    /// after `stopClip`), so the replay moves on only once its last words
+    /// were heard.
+    var onClipFinished: (() -> Void)? { get set }
+    /// Readies a clip ahead of its sentence, so starting it at the sentence
+    /// switch doesn't hold the pen up.
+    func prepareClip(_ audioData: Data)
+    /// Starts a clip; false when it can't play (the replay then doesn't wait
+    /// for it).
+    func startClip(_ audioData: Data) -> Bool
     func pauseClip()
     func resumeClip()
     func stopClip()
 }
 
-/// The real output: the kept bytes through `AVAudioPlayer`.
-final class AudioPlayerLessonReplayAudioOutput: LessonReplayAudioOutput {
+/// The real output: the kept bytes through `AVAudioPlayer`, the next clip
+/// decoded and prepared while the one before it plays.
+final class AudioPlayerLessonReplayAudioOutput: NSObject, LessonReplayAudioOutput, AVAudioPlayerDelegate {
+    var onClipFinished: (() -> Void)?
     private var audioPlayer: AVAudioPlayer?
+    private var preparedAudioPlayer: AVAudioPlayer?
+    private var preparedAudioData: Data?
 
-    func startClip(_ audioData: Data) {
+    func prepareClip(_ audioData: Data) {
+        preparedAudioPlayer = makePreparedAudioPlayer(audioData)
+        preparedAudioData = audioData
+    }
+
+    func startClip(_ audioData: Data) -> Bool {
         audioPlayer?.stop()
-        audioPlayer = try? AVAudioPlayer(data: audioData)
-        audioPlayer?.play()
+        let startingAudioPlayer = preparedAudioData == audioData
+            ? preparedAudioPlayer
+            : makePreparedAudioPlayer(audioData)
+        preparedAudioPlayer = nil
+        preparedAudioData = nil
+        guard let startingAudioPlayer, startingAudioPlayer.play() else {
+            audioPlayer = nil
+            return false
+        }
+        audioPlayer = startingAudioPlayer
+        return true
     }
 
     func pauseClip() {
@@ -85,13 +112,39 @@ final class AudioPlayerLessonReplayAudioOutput: LessonReplayAudioOutput {
         audioPlayer?.stop()
         audioPlayer = nil
     }
+
+    private func makePreparedAudioPlayer(_ audioData: Data) -> AVAudioPlayer? {
+        guard let preparedAudioPlayer = try? AVAudioPlayer(data: audioData) else { return nil }
+        preparedAudioPlayer.delegate = self
+        preparedAudioPlayer.prepareToPlay()
+        return preparedAudioPlayer
+    }
+
+    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        let finishedAudioPlayerIdentifier = ObjectIdentifier(player)
+        Task { @MainActor in self.clipEnded(audioPlayerIdentifier: finishedAudioPlayerIdentifier) }
+    }
+
+    nonisolated func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: (any Error)?) {
+        let failedAudioPlayerIdentifier = ObjectIdentifier(player)
+        Task { @MainActor in self.clipEnded(audioPlayerIdentifier: failedAudioPlayerIdentifier) }
+    }
+
+    /// Only the clip playing now counts: one stopped or replaced since says nothing.
+    private func clipEnded(audioPlayerIdentifier: ObjectIdentifier) {
+        guard let audioPlayer, ObjectIdentifier(audioPlayer) == audioPlayerIdentifier else { return }
+        self.audioPlayer = nil
+        onClipFinished?()
+    }
 }
 
 // MARK: - Player
 
 /// Where a replay is, and what it shows. The clock is the sentences' stored
-/// durations; each sentence's clip starts as its sentence does, so sound and
-/// pen meet again at every sentence.
+/// durations, and the clip decides when a sentence ends: the replay moves on
+/// once the sentence's stored time has passed and its clip has finished, so
+/// a clip running a little longer than measured isn't cut off. Each clip
+/// starts as its sentence does, so sound and pen meet again every sentence.
 final class SavedLessonReplayPlayer: ObservableObject {
     enum PlaybackState: Equatable {
         /// Not played yet, or stopped: the finished picture shows.
@@ -113,8 +166,16 @@ final class SavedLessonReplayPlayer: ObservableObject {
     private let ticksAutomatically: Bool
     private var tickingTask: Task<Void, Never>?
 
+    /// The clip of the sentence being said is still sounding.
+    private var isCurrentClipSounding = false
+    /// How long the clock has waited, past the sentence's stored time, for
+    /// its clip to finish.
+    private var secondsWaitedForClip: Double = 0
+
     /// About 30 updates a second: smooth enough for a pen stroke.
     static let tickIntervalNanoseconds: UInt64 = 33_000_000
+    /// A clip that never says it finished doesn't hold the replay forever.
+    static let maximumSecondsToWaitForAClip: Double = 5
 
     init(
         lesson: SavedLesson,
@@ -126,6 +187,9 @@ final class SavedLessonReplayPlayer: ObservableObject {
         self.sentenceAudioData = sentenceAudioData
         self.audioOutput = audioOutput
         self.ticksAutomatically = ticksAutomatically
+        audioOutput.onClipFinished = { [weak self] in
+            self?.currentClipFinished()
+        }
     }
 
     var currentSentenceText: String? {
@@ -160,6 +224,7 @@ final class SavedLessonReplayPlayer: ObservableObject {
         case .notStarted, .finished:
             currentSentenceIndex = 0
             secondsIntoSentence = 0
+            secondsWaitedForClip = 0
             guard !lesson.sentences.isEmpty else {
                 playbackState = .finished
                 return
@@ -181,12 +246,15 @@ final class SavedLessonReplayPlayer: ObservableObject {
     func stop() {
         stopTicking()
         audioOutput.stopClip()
+        isCurrentClipSounding = false
+        secondsWaitedForClip = 0
         playbackState = .notStarted
         currentSentenceIndex = 0
         secondsIntoSentence = 0
     }
 
-    /// Moves the replay's clock on; nothing moves unless it's playing.
+    /// Moves the replay's clock on; nothing moves unless it's playing. At a
+    /// sentence's end the clock holds while its clip still sounds.
     func advance(bySeconds elapsedSeconds: Double) {
         guard playbackState == .playing, elapsedSeconds > 0 else { return }
         var secondsLeftToAdvance = elapsedSeconds
@@ -195,18 +263,42 @@ final class SavedLessonReplayPlayer: ObservableObject {
             let secondsLeftInSentence = currentSentenceDuration - secondsIntoSentence
             if secondsLeftToAdvance < secondsLeftInSentence {
                 secondsIntoSentence += secondsLeftToAdvance
-                secondsLeftToAdvance = 0
-            } else {
-                secondsLeftToAdvance -= max(0, secondsLeftInSentence)
-                moveToNextSentence()
+                return
             }
+            secondsLeftToAdvance -= max(0, secondsLeftInSentence)
+            secondsIntoSentence = max(secondsIntoSentence, currentSentenceDuration)
+            guard isCurrentClipSounding else {
+                moveToNextSentence()
+                continue
+            }
+            // The sentence's time is up but its clip isn't: wait for it.
+            let secondsLeftToWait = Self.maximumSecondsToWaitForAClip - secondsWaitedForClip
+            if secondsLeftToAdvance < secondsLeftToWait {
+                secondsWaitedForClip += secondsLeftToAdvance
+                return
+            }
+            secondsLeftToAdvance -= secondsLeftToWait
+            isCurrentClipSounding = false
+            moveToNextSentence()
         }
+    }
+
+    /// The sentence's clip reached its end: on to the next sentence if its
+    /// stored time has passed too (else the clock gets there).
+    private func currentClipFinished() {
+        isCurrentClipSounding = false
+        guard playbackState == .playing,
+              lesson.sentences.indices.contains(currentSentenceIndex),
+              secondsIntoSentence >= lesson.sentences[currentSentenceIndex].durationSeconds else { return }
+        moveToNextSentence()
     }
 
     private func moveToNextSentence() {
         let nextSentenceIndex = currentSentenceIndex + 1
+        secondsWaitedForClip = 0
         guard lesson.sentences.indices.contains(nextSentenceIndex) else {
             audioOutput.stopClip()
+            isCurrentClipSounding = false
             stopTicking()
             secondsIntoSentence = 0
             playbackState = .finished
@@ -217,14 +309,24 @@ final class SavedLessonReplayPlayer: ObservableObject {
         startClipOfCurrentSentence()
     }
 
+    private func audioData(ofSentenceAt sentenceIndex: Int) -> Data? {
+        guard lesson.sentences.indices.contains(sentenceIndex) else { return nil }
+        let sentence = lesson.sentences[sentenceIndex]
+        guard sentence.audioFileName != nil else { return nil }
+        return sentenceAudioData(sentence)
+    }
+
     private func startClipOfCurrentSentence() {
-        let currentSentence = lesson.sentences[currentSentenceIndex]
-        guard currentSentence.audioFileName != nil, let audioData = sentenceAudioData(currentSentence) else {
+        guard let currentSentenceAudioData = audioData(ofSentenceAt: currentSentenceIndex) else {
             // No audio kept: this sentence passes silently.
             audioOutput.stopClip()
+            isCurrentClipSounding = false
             return
         }
-        audioOutput.startClip(audioData)
+        isCurrentClipSounding = audioOutput.startClip(currentSentenceAudioData)
+        if let nextSentenceAudioData = audioData(ofSentenceAt: currentSentenceIndex + 1) {
+            audioOutput.prepareClip(nextSentenceAudioData)
+        }
     }
 
     private func startTicking() {

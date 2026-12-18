@@ -33,18 +33,31 @@ private final class AudioBytesSpeechSynthesisProvider: SpeechSynthesisProvider {
     func stopPlayback() {}
 }
 
-/// Records what the replay asked to play; never makes a sound.
+/// Records what the replay asked to play; never makes a sound. The test says
+/// when the clip that's playing finishes (`finishClip`), as `AVAudioPlayer`'s
+/// delegate would.
 @MainActor
 private final class RecordingLessonReplayAudioOutput: LessonReplayAudioOutput {
+    var onClipFinished: (() -> Void)?
     private(set) var startedClips: [Data] = []
+    private(set) var preparedClips: [Data] = []
     private(set) var pauseCount = 0
     private(set) var resumeCount = 0
     private(set) var stopCount = 0
+    /// False: every clip fails to start, as undecodable bytes would.
+    var clipsStart = true
 
-    func startClip(_ audioData: Data) { startedClips.append(audioData) }
+    func prepareClip(_ audioData: Data) { preparedClips.append(audioData) }
+    func startClip(_ audioData: Data) -> Bool {
+        startedClips.append(audioData)
+        return clipsStart
+    }
     func pauseClip() { pauseCount += 1 }
     func resumeClip() { resumeCount += 1 }
     func stopClip() { stopCount += 1 }
+
+    /// The clip playing now reached its end.
+    func finishClip() { onClipFinished?() }
 }
 
 @MainActor
@@ -498,12 +511,15 @@ struct SavedLessonTests {
         replayPlayer.advance(bySeconds: 1)
         #expect(replayPlayer.markDrawProgress(reduceMotion: false) == [0.5, 0, 1])
 
-        replayPlayer.advance(bySeconds: 2)
+        replayPlayer.advance(bySeconds: 1)
+        audioOutput.finishClip()
+        replayPlayer.advance(bySeconds: 1)
         #expect(replayPlayer.currentSentenceIndex == 1)
         #expect(audioOutput.startedClips == [Data("sentence-1.m4a".utf8), Data("sentence-2.m4a".utf8)])
         #expect(replayPlayer.markDrawProgress(reduceMotion: false) == [1, 0.25, 1])
 
-        replayPlayer.advance(bySeconds: 10)
+        replayPlayer.advance(bySeconds: 3)
+        audioOutput.finishClip()
         #expect(replayPlayer.playbackState == .finished)
         #expect(replayPlayer.markDrawProgress(reduceMotion: false) == [1, 1, 1])
     }
@@ -545,11 +561,66 @@ struct SavedLessonTests {
     }
 
     @Test func reduceMotionShowsEachMarkWholeAsItsSentenceStarts() {
-        let replayPlayer = makeReplayPlayer(lesson: makeReplayLesson(withAudio: true), audioOutput: RecordingLessonReplayAudioOutput())
+        let audioOutput = RecordingLessonReplayAudioOutput()
+        let replayPlayer = makeReplayPlayer(lesson: makeReplayLesson(withAudio: true), audioOutput: audioOutput)
         replayPlayer.play()
         #expect(replayPlayer.markDrawProgress(reduceMotion: true) == [1, 0, 1])
-        replayPlayer.advance(bySeconds: 2.5)
+        replayPlayer.advance(bySeconds: 2)
+        audioOutput.finishClip()
+        replayPlayer.advance(bySeconds: 0.5)
         #expect(replayPlayer.markDrawProgress(reduceMotion: true) == [1, 1, 1])
+    }
+
+    @Test func theNextSentenceWaitsForItsClipToFinish() {
+        let audioOutput = RecordingLessonReplayAudioOutput()
+        let replayPlayer = makeReplayPlayer(lesson: makeReplayLesson(withAudio: true), audioOutput: audioOutput)
+        replayPlayer.play()
+        // The clip runs longer than the stored two seconds: its last words aren't cut off.
+        replayPlayer.advance(bySeconds: 2.6)
+        #expect(replayPlayer.currentSentenceIndex == 0, "the sentence holds while its clip still sounds")
+        #expect(audioOutput.startedClips.count == 1)
+        #expect(replayPlayer.markDrawProgress(reduceMotion: false) == [1, 0, 1], "the pen has finished its mark meanwhile")
+        audioOutput.finishClip()
+        #expect(replayPlayer.currentSentenceIndex == 1, "the clip's end moves the replay on at once")
+        #expect(audioOutput.startedClips == [Data("sentence-1.m4a".utf8), Data("sentence-2.m4a".utf8)])
+        #expect(replayPlayer.secondsIntoSentence == 0)
+    }
+
+    @Test func aClipThatEndsEarlyStillWaitsForItsSentencesTime() {
+        let audioOutput = RecordingLessonReplayAudioOutput()
+        let replayPlayer = makeReplayPlayer(lesson: makeReplayLesson(withAudio: true), audioOutput: audioOutput)
+        replayPlayer.play()
+        replayPlayer.advance(bySeconds: 1.5)
+        audioOutput.finishClip()
+        #expect(replayPlayer.currentSentenceIndex == 0)
+        replayPlayer.advance(bySeconds: 0.5)
+        #expect(replayPlayer.currentSentenceIndex == 1)
+    }
+
+    @Test func aClipThatCantStartDoesntHoldTheReplay() {
+        let audioOutput = RecordingLessonReplayAudioOutput()
+        audioOutput.clipsStart = false
+        let replayPlayer = makeReplayPlayer(lesson: makeReplayLesson(withAudio: true), audioOutput: audioOutput)
+        replayPlayer.play()
+        replayPlayer.advance(bySeconds: 2)
+        #expect(replayPlayer.currentSentenceIndex == 1)
+    }
+
+    @Test func aClipThatNeverSaysItFinishedIsLetGoAfterAWhile() {
+        let audioOutput = RecordingLessonReplayAudioOutput()
+        let replayPlayer = makeReplayPlayer(lesson: makeReplayLesson(withAudio: true), audioOutput: audioOutput)
+        replayPlayer.play()
+        replayPlayer.advance(bySeconds: 2 + SavedLessonReplayPlayer.maximumSecondsToWaitForAClip - 0.1)
+        #expect(replayPlayer.currentSentenceIndex == 0)
+        replayPlayer.advance(bySeconds: 0.2)
+        #expect(replayPlayer.currentSentenceIndex == 1)
+    }
+
+    @Test func theNextSentencesClipIsPreparedWhileThisOnePlays() {
+        let audioOutput = RecordingLessonReplayAudioOutput()
+        let replayPlayer = makeReplayPlayer(lesson: makeReplayLesson(withAudio: true), audioOutput: audioOutput)
+        replayPlayer.play()
+        #expect(audioOutput.preparedClips == [Data("sentence-2.m4a".utf8)], "ready before its sentence comes, not at the switch")
     }
 
     /// Replay is built only from what was stored: no model, voice or network

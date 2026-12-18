@@ -403,20 +403,33 @@ nonisolated enum SavedLessonAudioCompressor {
             let sourceFormatIdentifier = (sourceAudioFile.fileFormat.settings[AVFormatIDKey] as? NSNumber)?.uint32Value
             guard sourceFormatIdentifier == kAudioFormatLinearPCM else {
                 // Already compressed: kept exactly as the voice made it.
-                return CompactLessonAudio(data: audioData, fileExtension: sourceFileExtension, durationSeconds: durationSeconds)
+                return CompactLessonAudio(
+                    data: audioData,
+                    fileExtension: sourceFileExtension,
+                    durationSeconds: playedDurationSeconds(of: audioData) ?? durationSeconds
+                )
             }
             // A raw AAC stream (ADTS, by its extension): an .m4a's header
             // alone is about 32 KB, more than a sentence's sound.
             let compactFileURL = workFolderURL.appendingPathComponent("compact.aac")
             try transcodeToAAC(sourceAudioFile: sourceAudioFile, destinationFileURL: compactFileURL)
+            let compactAudioData = try Data(contentsOf: compactFileURL)
             return CompactLessonAudio(
-                data: try Data(contentsOf: compactFileURL),
+                data: compactAudioData,
                 fileExtension: "aac",
-                durationSeconds: durationSeconds
+                durationSeconds: playedDurationSeconds(of: compactAudioData) ?? durationSeconds
             )
         } catch {
             return nil
         }
+    }
+
+    /// How long the stored bytes play for, measured the way replay plays
+    /// them (an encoder's padding included), so the replay's clock matches
+    /// the clip.
+    static func playedDurationSeconds(of audioData: Data) -> Double? {
+        guard let audioPlayer = try? AVAudioPlayer(data: audioData), audioPlayer.duration > 0 else { return nil }
+        return audioPlayer.duration
     }
 
     /// Writes the whole file as AAC; the destination closes when this returns.
