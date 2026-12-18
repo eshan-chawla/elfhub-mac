@@ -178,7 +178,9 @@ struct LanguageModelProviderTests {
         var accumulator = AnthropicStreamAccumulator()
         _ = accumulator.consume(sseLine: #"data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}"#)
         _ = accumulator.consume(sseLine: #"data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"partial"}}"#)
-        _ = accumulator.consume(sseLine: #"data: {"type":"content_block_start","index":1,"content_block":{"type":"fallback"}}"#)
+        let fallbackOutcome = accumulator.consume(sseLine: #"data: {"type":"content_block_start","index":1,"content_block":{"type":"fallback"}}"#)
+        // Said, so a hand-over that started from the declined part stops.
+        #expect(fallbackOutcome == .replyRestartedOnFallbackModel)
         _ = accumulator.consume(sseLine: #"data: {"type":"content_block_start","index":2,"content_block":{"type":"text","text":""}}"#)
         _ = accumulator.consume(sseLine: #"data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"fresh answer"}}"#)
         #expect(accumulator.accumulatedText == "fresh answer")

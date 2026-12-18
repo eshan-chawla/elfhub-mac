@@ -736,6 +736,8 @@ final class UsageRecordingLanguageModelProvider: LanguageModelProvider {
                     latestReportedUsage.providerWebSearchCount = providerWebSearchCount
                 case .textDelta, .toolCallCompleted, .progressNote:
                     latestReportedUsage.didForwardOutput = true
+                case .replyRestartedOnFallbackModel:
+                    break
                 case .cutOffRoundUsage:
                     // Only this wrapper sends it, after the stream; a nested
                     // one's is passed on as it came.

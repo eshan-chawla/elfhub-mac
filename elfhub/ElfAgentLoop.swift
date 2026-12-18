@@ -130,6 +130,11 @@ enum ElfAgentLoop {
     static let skippedFinalStepsNote = "(i ran out of steps before doing the last part.)"
 
     /// What a hand-over asked for in the last round gets back instead of a report.
+    /// Why a hand-over started while the reply streamed was stopped.
+    static let handOverStoppedForFallbackReason = "the reply restarted on another model"
+    static let handOverStoppedForRefusalReason = "the reply was declined"
+    static let handOverStoppedForFailedReplyReason = "the reply broke off"
+
     static let handoverSkippedOnFinalRoundReason = "no room left to read a report this turn; tell the user what's left."
 
     /// What a guidance call "returns" to the model.
@@ -238,7 +243,16 @@ enum ElfAgentLoop {
         /// report sent alone from one sent with steps.
         onRoundToolsStarting: @MainActor (_ screenCallCount: Int, _ isFinalRound: Bool) -> Void = { _, _ in },
         /// Told each tool result recorded in a round, by tool name.
-        onToolFinished: @MainActor (_ toolName: String, _ toolOutcome: ElfToolOutcome) -> Void = { _, _ in }
+        onToolFinished: @MainActor (_ toolName: String, _ toolOutcome: ElfToolOutcome) -> Void = { _, _ in },
+        /// The Elf's turn: a hand_to_screen_agent call that is the reply's
+        /// first tool call starts as soon as it has fully arrived, while the
+        /// rest of the reply streams (never on the last round, never in a
+        /// screen run). Its outcome is used once the round ends.
+        startsHandOverWhileStreaming: Bool = false,
+        /// Stops a hand-over started that way whose call no longer counts
+        /// (the reply restarted on a fallback model, was declined or failed),
+        /// with why; then its task is cancelled.
+        stopHandOverStartedWhileStreaming: @escaping @MainActor (_ reason: String) -> Void = { _ in }
     ) async throws -> ElfAgentLoopResult {
         var messages = initialRequest.messages
         // The last round's reply and results when the run ended on them.
@@ -324,6 +338,9 @@ enum ElfAgentLoop {
             let mayStartStepsWhileStreaming = computerUseExecutor.map { !$0.hasEnded } == true && roundNumber < lastRoundNumber
             var roundResponseAndItsSteps: (response: LanguageModelResponse, streamedRound: StreamedComputerUseRound)?
             var midStreamRetriesUsed = 0
+            let mayStartHandOverWhileStreaming = startsHandOverWhileStreaming && computerUseExecutor == nil
+                && roundNumber < lastRoundNumber && toolContext != nil
+            let handOverStartedWhileStreaming = HandOverStartedWhileStreaming()
             while roundResponseAndItsSteps == nil {
                 let streamedRound = StreamedComputerUseRound()
                 let cutOffRoundUsage = CutOffRoundUsageBox()
@@ -359,7 +376,30 @@ enum ElfAgentLoop {
                                 cutOffRoundUsage.pricing = pricing
                             case let .progressNote(noteText):
                                 onProgressNote(noteText)
+                            case .replyRestartedOnFallbackModel:
+                                // The call that started it no longer exists
+                                // (the fallback model writes its own reply).
+                                handOverStartedWhileStreaming.stop(
+                                    reason: Self.handOverStoppedForFallbackReason,
+                                    stopHandOver: stopHandOverStartedWhileStreaming
+                                )
                             case let .toolCallCompleted(completedToolCall):
+                                handOverStartedWhileStreaming.completedCallCount += 1
+                                if mayStartHandOverWhileStreaming,
+                                   handOverStartedWhileStreaming.completedCallCount == 1,
+                                   completedToolCall.toolName == HandToScreenAgentTool.toolName,
+                                   let handOverTool = toolRegistry.tool(named: completedToolCall.toolName),
+                                   let toolContext {
+                                    // Counted before it runs, so the turn never
+                                    // starts over on another model after it.
+                                    toolContext.turnEffectLedger.recordToolCallStarting(
+                                        toolName: completedToolCall.toolName,
+                                        argumentsJSON: completedToolCall.argumentsJSON
+                                    )
+                                    toolContext.turnEffectLedger.didActOnScreen = true
+                                    handOverStartedWhileStreaming.start(completedToolCall, tool: handOverTool, context: toolContext)
+                                    return
+                                }
                                 // The run ends with this call (report_back): a
                                 // step after it would act once the report is
                                 // written, unseen by anyone.
@@ -375,12 +415,17 @@ enum ElfAgentLoop {
                         }
                     } onCancel: {
                         streamedRound.cancelFromAnyThread()
+                        handOverStartedWhileStreaming.cancelFromAnyThread()
                     }
                     roundResponseAndItsSteps = (attemptResponse, streamedRound)
                 } catch {
                     // Esc or a failed reply: steps already started stop before
                     // their next event, and nothing more starts.
                     await streamedRound.stopStartedSteps()
+                    await handOverStartedWhileStreaming.stopAndWait(
+                        reason: Self.handOverStoppedForFailedReplyReason,
+                        stopHandOver: stopHandOverStartedWhileStreaming
+                    )
                     // A round cut off after the provider reported usage was
                     // billed all the same: counted once, here, as the ledger did.
                     if let usage = cutOffRoundUsage.usage {
@@ -411,17 +456,29 @@ enum ElfAgentLoop {
             if roundResponse.droppedThinkingBlocks.contains(where: \.isFromChangedHistory) {
                 dropsThinkingThatNoLongerMatchesItsHistory = true
             }
+            // A hand-over started from a call the finished reply doesn't
+            // hold (declined, or replaced by a fallback model's reply) stops.
+            if handOverStartedWhileStreaming.isRunning,
+               roundResponse.stopReason == .refusal
+                || !roundResponse.toolCalls.contains(where: { $0.toolCallIdentifier == handOverStartedWhileStreaming.toolCallIdentifier }) {
+                await handOverStartedWhileStreaming.stopAndWait(
+                    reason: roundResponse.stopReason == .refusal ? Self.handOverStoppedForRefusalReason : Self.handOverStoppedForFallbackReason,
+                    stopHandOver: stopHandOverStartedWhileStreaming
+                )
+            }
             // From here on, any way out of the round first stops the steps
             // that started while the reply arrived (they run in their own
             // tasks, which the turn's cancellation doesn't reach by itself).
             if Task.isCancelled {
                 await streamedRound.stopStartedSteps()
+                await handOverStartedWhileStreaming.stopAndWait(reason: nil, stopHandOver: stopHandOverStartedWhileStreaming)
                 throw CancellationError()
             }
             roundsUsed = roundNumber
             outputTokensUsed += roundResponse.usage?.outputTokens ?? 0
             if let budget, outputTokensUsed > budget.maximumOutputTokens {
                 await streamedRound.stopStartedSteps()
+                await handOverStartedWhileStreaming.stopAndWait(reason: nil, stopHandOver: stopHandOverStartedWhileStreaming)
                 throw ElfAgentLoopError.budgetExceeded
             }
             onModelRoundEnded(roundResponse.toolCalls.map(\.toolName))
@@ -534,6 +591,15 @@ enum ElfAgentLoop {
                     // Nobody would see the screenshot, so it isn't taken (and
                     // isn't saved as something the Elf saw).
                     toolOutcome = .failure(lookSkippedOnFinalRoundReason)
+                } else if handOverStartedWhileStreaming.isRunning,
+                          handOverStartedWhileStreaming.toolCallIdentifier == toolCall.toolCallIdentifier {
+                    // Started while the reply streamed: its outcome, once.
+                    // Stopping the turn while waiting stops it too.
+                    toolOutcome = try await withTaskCancellationHandler {
+                        try await handOverStartedWhileStreaming.outcome()
+                    } onCancel: {
+                        handOverStartedWhileStreaming.cancelFromAnyThread()
+                    }
                 } else if let calledTool, let toolContext {
                     do {
                         toolOutcome = try await calledTool.run(argumentsJSON: toolCall.argumentsJSON, context: toolContext)
@@ -722,6 +788,87 @@ enum ElfAgentLoop {
             guidanceWasInvalidated: guidanceWasInvalidated,
             conversation: messages + endingRoundMessages
         )
+    }
+}
+
+/// A hand_to_screen_agent call started while the Elf's reply streamed: its
+/// task, stopped when the call no longer counts, its outcome used once.
+@MainActor
+final class HandOverStartedWhileStreaming {
+    private(set) var toolCallIdentifier: String?
+    private(set) var wasStopped = false
+    private var outcomeWasTaken = false
+    /// Tool calls completed so far in the reply (only the first may start).
+    var completedCallCount = 0
+    nonisolated private let taskBox = CancellableHandOverTaskBox()
+
+    /// Started and neither stopped nor used yet.
+    var isRunning: Bool { toolCallIdentifier != nil && !wasStopped && !outcomeWasTaken }
+
+    func start(_ toolCall: LanguageModelToolCall, tool: any ElfTool, context: ElfToolContext) {
+        guard toolCallIdentifier == nil else { return }
+        toolCallIdentifier = toolCall.toolCallIdentifier
+        let argumentsJSON = toolCall.argumentsJSON
+        taskBox.set(Task { @MainActor in
+            do {
+                return .success(try await tool.run(argumentsJSON: argumentsJSON, context: context))
+            } catch {
+                return .failure(error)
+            }
+        })
+    }
+
+    /// Stops it without waiting (from the stream's handler); the reason
+    /// goes on its record.
+    func stop(reason: String?, stopHandOver: (String) -> Void) {
+        guard isRunning else { return }
+        wasStopped = true
+        if let reason { stopHandOver(reason) }
+        taskBox.cancel()
+    }
+
+    /// Stops it and waits until its task has finished (nothing acts after).
+    func stopAndWait(reason: String?, stopHandOver: (String) -> Void) async {
+        stop(reason: reason, stopHandOver: stopHandOver)
+        guard wasStopped else { return }
+        _ = await taskBox.task?.value
+    }
+
+    nonisolated func cancelFromAnyThread() {
+        taskBox.cancel()
+    }
+
+    func outcome() async throws -> ElfToolOutcome {
+        outcomeWasTaken = true
+        guard let task = taskBox.task else { throw CancellationError() }
+        return try await task.value.get()
+    }
+}
+
+final class CancellableHandOverTaskBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storedTask: Task<Result<ElfToolOutcome, Error>, Never>?
+    private var wasCancelled = false
+
+    var task: Task<Result<ElfToolOutcome, Error>, Never>? {
+        lock.lock(); defer { lock.unlock() }
+        return storedTask
+    }
+
+    func set(_ task: Task<Result<ElfToolOutcome, Error>, Never>) {
+        lock.lock()
+        storedTask = task
+        let shouldCancel = wasCancelled
+        lock.unlock()
+        if shouldCancel { task.cancel() }
+    }
+
+    func cancel() {
+        lock.lock()
+        wasCancelled = true
+        let taskToCancel = storedTask
+        lock.unlock()
+        taskToCancel?.cancel()
     }
 }
 

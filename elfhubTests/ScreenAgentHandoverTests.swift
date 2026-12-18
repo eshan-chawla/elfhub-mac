@@ -379,6 +379,31 @@ struct ScreenAgentHandoverTests {
         #expect(screenWork.savedRun?.subtasks.last?.ending == .stoppedByUser)
     }
 
+    /// A hand-over started while the Elf's reply streamed, whose call then
+    /// no longer counted (the reply restarted on another model), ends with
+    /// that reason on its record, not as stopped by the user.
+    @Test func aStoppedEarlyHandOverSaysWhyOnItsRecord() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let slowProvider = ScriptedLanguageModelProvider(scriptedResponses: clickRounds(3) + [reportBack()])
+        slowProvider.responseDelayInSeconds = 5
+        let setupRecorder = ScreenAgentSetupRecorder(providersToHandOut: [slowProvider])
+        let screenWork = makeScreenWork(setupRecorder: setupRecorder)
+        let handOverTask = Task { @MainActor in
+            try await handOver(#"{"task":"click Save"}"#, screenWork: screenWork, toolContext: toolContext)
+        }
+        for _ in 0..<400 where slowProvider.receivedRequests.isEmpty {
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        screenWork.stopStartedSubtask(reason: ElfAgentLoop.handOverStoppedForFallbackReason)
+        handOverTask.cancel()
+        _ = await handOverTask.result
+
+        let subtaskRecord = try #require(screenWork.savedRun?.subtasks.last)
+        #expect(subtaskRecord.ending == .interrupted)
+        #expect(subtaskRecord.endingReason == "stopped: the reply restarted on another model")
+    }
+
     @Test func afterTheUserStopsNothingMoreIsHandedOver() async throws {
         let (toolContext, home) = try makeToolContext()
         defer { try? FileManager.default.removeItem(at: home.directory) }

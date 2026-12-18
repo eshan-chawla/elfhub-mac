@@ -271,6 +271,9 @@ enum LanguageModelStreamEvent: Equatable {
     /// doing (Claude's thinking `display: "updates"`), for the user to see.
     /// Not part of the reply's text; the block itself stays in the response.
     case progressNote(String)
+    /// Claude declined partway and a fallback model restarts the reply
+    /// (a `fallback` block): every tool call before it no longer exists.
+    case replyRestartedOnFallbackModel
 }
 
 /// Decides when a provider's stream loop should send `.usageReported`: only

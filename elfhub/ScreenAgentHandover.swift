@@ -217,6 +217,17 @@ final class ScreenWorkForTurn {
     /// before any, and again when the screen changed and couldn't be captured.
     private(set) var captureShownToElf: CompanionScreenCapture?
 
+    /// Why the sub-task started while the Elf's reply streamed was stopped
+    /// (its call no longer exists), for its record; nil otherwise.
+    private var stopReasonForStartedSubtask: String?
+
+    /// The Elf's hand-over call that started this sub-task early no longer
+    /// counts (the reply restarted on another model, or was declined): the
+    /// record says so; the loop then cancels the sub-task.
+    func stopStartedSubtask(reason: String) {
+        stopReasonForStartedSubtask = reason
+    }
+
     /// The request's audit record: every sub-task handed over, kept current
     /// as each one runs. Nil until the first sub-task starts.
     private(set) var savedRun: SavedScreenAgentRun?
@@ -340,6 +351,7 @@ final class ScreenWorkForTurn {
     func handOver(_ subtask: ScreenAgentSubtask, toolContext: ElfToolContext, resuming pausedRun: PausedScreenAgentRun? = nil) async throws -> ElfToolOutcome {
         lastFinishedSubtaskRecording = nil
         newestSubtaskWasPaused = false
+        stopReasonForStartedSubtask = nil
         // Refusals come before anything is prepared or counted, so a
         // refused hand-over costs nothing.
         if isClosedForThisTurn {
@@ -566,10 +578,15 @@ final class ScreenWorkForTurn {
             didTryToAct = true
             // The record says where it stopped before the error goes on,
             // so the reply saved as stopped carries it.
-            let wasStoppedByUser = error is CancellationError || Task.isCancelled
+            let stopReason = stopReasonForStartedSubtask
+            stopReasonForStartedSubtask = nil
+            let wasStoppedByUser = stopReason == nil && (error is CancellationError || Task.isCancelled)
             let subtaskHasTrace = runTraceStore.containsTrace(withIdentifier: subtaskRecordIdentifier)
             updateSubtaskRecord(withIdentifier: subtaskRecordIdentifier, budgetAtSubtaskStart: budgetAtSubtaskStart) { subtaskRecord in
                 subtaskRecord.ending = wasStoppedByUser ? .stoppedByUser : .interrupted
+                if let stopReason {
+                    subtaskRecord.endingReason = "stopped: " + stopReason
+                }
                 subtaskRecord.finishedAt = Date()
                 subtaskRecord.hasTrace = subtaskHasTrace
             }

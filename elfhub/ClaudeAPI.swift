@@ -411,6 +411,8 @@ final class ClaudeAPI {
                 onStreamEvent(.toolCallCompleted(completedToolCall))
             case let .progressNote(noteText):
                 onStreamEvent(.progressNote(noteText))
+            case .replyRestartedOnFallbackModel:
+                onStreamEvent(.replyRestartedOnFallbackModel)
             case .streamEnded:
                 break streamLoop
             }
@@ -738,6 +740,8 @@ struct AnthropicStreamAccumulator {
         /// A thinking block closed with text: with `display: "updates"`,
         /// that's a progress note (reasoning blocks come back empty).
         case progressNote(String)
+        /// A `fallback` block: the reply restarts on a fallback model.
+        case replyRestartedOnFallbackModel
         case streamEnded
     }
 
@@ -779,7 +783,7 @@ struct AnthropicStreamAccumulator {
             // the declined model's partial output rather than splicing the two.
             if contentBlock["type"] as? String == "fallback" {
                 resetForFallback()
-                return .none
+                return .replyRestartedOnFallbackModel
             }
             // Its own tool calls and the searches it runs on the server both
             // stream their input as JSON pieces.

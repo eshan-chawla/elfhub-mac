@@ -25,6 +25,11 @@ final class ScriptedLanguageModelProvider: LanguageModelProvider {
     /// announced calls can be seen).
     var announcesComputerCallsWhileStreaming = false
     var afterAnnouncingCalls: (@MainActor (_ requestNumber: Int) async throws -> Void)?
+    /// Calls announced instead of the response's own on this request (like
+    /// a reply that restarted on a fallback model after them).
+    var callsAnnouncedInsteadOnRequestNumber: [Int: [LanguageModelToolCall]] = [:]
+    /// Sent after the announced calls on this request.
+    var streamEventsAfterAnnouncedCallsOnRequestNumber: [Int: [LanguageModelStreamEvent]] = [:]
     var streamingTimeAfterAnnouncedCallsInSeconds: Double = 0
     /// How many screen steps had been done when each reply ended.
     var onReplyEnded: (() -> Void)?
@@ -102,8 +107,11 @@ final class ScriptedLanguageModelProvider: LanguageModelProvider {
             onStreamEvent(.textDelta(scriptedResponse.text))
         }
         if announcesComputerCallsWhileStreaming {
-            for toolCall in scriptedResponse.toolCalls {
+            for toolCall in callsAnnouncedInsteadOnRequestNumber[receivedRequests.count] ?? scriptedResponse.toolCalls {
                 onStreamEvent(.toolCallCompleted(toolCall))
+            }
+            for streamEvent in streamEventsAfterAnnouncedCallsOnRequestNumber[receivedRequests.count] ?? [] {
+                onStreamEvent(streamEvent)
             }
             try await afterAnnouncingCalls?(receivedRequests.count)
             if streamingTimeAfterAnnouncedCallsInSeconds > 0 {

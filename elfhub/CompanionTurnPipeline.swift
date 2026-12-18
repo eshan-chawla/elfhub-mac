@@ -1012,7 +1012,11 @@ final class CompanionTurnPipeline {
                     )
                 },
                 onReplyTextDelta: onReplyTextDelta,
-                onModelRoundEnded: onModelRoundEnded
+                onModelRoundEnded: onModelRoundEnded,
+                // Screen work starts as soon as the hand-over call is
+                // complete; it's stopped if the reply restarts or is declined.
+                startsHandOverWhileStreaming: screenWork != nil,
+                stopHandOverStartedWhileStreaming: { reason in screenWork?.stopStartedSubtask(reason: reason) }
             )
             try Task.checkCancellation()
         } catch {
