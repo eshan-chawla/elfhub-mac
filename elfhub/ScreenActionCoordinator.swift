@@ -1270,7 +1270,11 @@ final class ScreenActionCoordinator: ObservableObject {
         // While the user works alongside, a step that needs the pointer or
         // the keyboard asks for them first; nothing is posted before "Go ahead".
         if MouseHandOffDecision.needsToAsk(step: action, inputState: computerUseRunInputState) {
+            // The card waits on the user, like the approval card: its time
+            // isn't the run's own, so the time limit leaves it out.
+            let mouseHandOffRequestedAt = Date()
             let answer = await requestMouseHandOff(stepDescription: stepDescription)
+            approvalWaitSeconds += Date().timeIntervalSince(mouseHandOffRequestedAt)
             guard turnToken == currentTurnToken, !Task.isCancelled else { return performance(.stoppedByUser) }
             guard answer == .goAhead else { return performance(.waitingForTheMouse) }
             computerUseRunInputState.userHandedOverTheMouse = true
@@ -1376,7 +1380,7 @@ final class ScreenActionCoordinator: ObservableObject {
                 spokenIntroduction: stepLeavesApprovedApplications ? "this next step is in another app. " : nil,
                 isBackgroundTaskFirstStep: isBackgroundTaskFirstStep
             )
-            approvalWaitSeconds = Date().timeIntervalSince(approvalRequestedAt)
+            approvalWaitSeconds += Date().timeIntervalSince(approvalRequestedAt)
             // The card was dropped because the Mac slept or locked.
             if let screenUnavailability {
                 return refusalForUnavailableScreen(screenUnavailability, resolvedAction: resolvedAction)

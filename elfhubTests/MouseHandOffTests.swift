@@ -195,6 +195,25 @@ struct MouseHandOffTests {
         #expect(!screenActionCoordinator.isRunningActions)
     }
 
+    /// The card's wait is the user's time, not the run's: it is reported
+    /// like the approval card's, so the time limit leaves it out.
+    @Test func theMouseCardsWaitIsLeftOutOfTheRunsTime() async {
+        let (screenActionCoordinator, turnToken, runIdentifier) = makeCoordinatorWithUserAlongside(minuteWait: { _ in
+            try await Task.sleep(for: .milliseconds(300))
+        })
+        defer { screenActionCoordinator.finishComputerUseRun(runIdentifier) }
+        let performance = await screenActionCoordinator.performActionInComputerUseRun(
+            .key(comboString: "cmd+s"),
+            screenCapture: capture,
+            userUtterance: "save it",
+            turnToken: turnToken,
+            runApproval: ComputerUseRunApproval(),
+            stepDescription: "press cmd+s"
+        )
+        #expect(performance.outcome == .waitingForTheMouse)
+        #expect(performance.approvalWaitSeconds >= 0.25)
+    }
+
     @Test func goAheadCoversTheWholePointerStretch() async {
         let screenActionCoordinator = ScreenActionCoordinator.withThrowawayPreferences()
         screenActionCoordinator.mouseHandOffWait = { _ in try await Task.sleep(for: .seconds(30)) }
