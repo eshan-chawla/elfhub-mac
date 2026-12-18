@@ -127,6 +127,10 @@ struct ElfTaskReportingTests {
         #expect(ElfTaskClassifier.shortcutKind(for: "find out the shortcut for this in Excel") != .long)
         #expect(ElfTaskClassifier.shortcutKind(for: "how do I look up a formula?") == nil)
         #expect(ElfTaskClassifier.shortcutKind(for: "look up the formula in Numbers") == nil)
+        #expect(ElfTaskClassifier.shortcutKind(for: "look up the formula using Airtable") == nil)
+        // A place or a person after "in" or "with" isn't an app: the web words still count.
+        #expect(ElfTaskClassifier.shortcutKind(for: "please find out which cafés in Lisbon open early") == .long)
+        #expect(ElfTaskClassifier.shortcutKind(for: "can you look up a gift idea with Alex in mind") == .long)
     }
 
     @Test func theStatusBlockEscapesQuotesInATasksTitle() {

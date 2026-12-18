@@ -41,8 +41,18 @@ enum ElfTaskClassifier {
     /// web is used only in background tasks. Bare "search" and "latest" are
     /// left to the model: "search my mail", "what's my latest task?".
     private static let webWorkPhrases = ["look up", "find out", "research", "latest news"]
-    /// Words before an app's name: "in Excel", "using Numbers".
-    private static let wordsBeforeAnAppName: Set<String> = ["in", "inside", "using", "with"]
+    /// Words before an app's name: "inside Xcode", "using Numbers". Any
+    /// capitalised word after these counts as an app.
+    private static let wordsBeforeAnAppName: Set<String> = ["inside", "using"]
+    /// "in" and "with" are followed by places and people as often ("in
+    /// Paris", "with Alex"), so after them only a well-known app's name counts.
+    private static let wordsBeforeAKnownAppName: Set<String> = ["in", "with"]
+    private static let wellKnownAppNames: Set<String> = [
+        "excel", "numbers", "pages", "keynote", "word", "powerpoint", "outlook", "safari", "chrome", "firefox", "finder", "mail",
+        "notes", "reminders", "calendar", "messages", "photos", "preview", "music", "xcode", "terminal", "figma", "slack",
+        "notion", "obsidian", "photoshop", "illustrator", "lightroom", "sheets", "docs", "slides", "gmail", "teams", "zoom",
+        "spotify", "vscode", "discord", "trello", "jira", "airtable", "canva", "elfhub",
+    ]
     private static let quickQuestionPhrases = [
         "what's this", "what is this", "what's that", "what is that", "explain", "what does", "where is", "where's",
     ]
@@ -76,8 +86,8 @@ enum ElfTaskClassifier {
         return nil
     }
 
-    /// "my …" (their mail, their notes), an app named after "in" or "using"
-    /// with a capital letter ("in Excel"), or a "how do I …" question: the
+    /// "my …" (their mail, their notes), an app ("in Excel", "using
+    /// Numbers"), or a "how do I …" question: the
     /// web words then aren't a sign of the web.
     private static func isAboutTheUsersThingsAnAppOrHowTo(_ requestText: String, requestWords: [String]) -> Bool {
         if requestWords.contains("my") { return true }
@@ -86,6 +96,8 @@ enum ElfTaskClassifier {
         for (wordIndex, typedWord) in typedWords.enumerated().dropFirst() {
             let previousWord = typedWords[wordIndex - 1].lowercased()
             if wordsBeforeAnAppName.contains(previousWord), typedWord.first?.isUppercase == true { return true }
+            let bareWord = typedWord.lowercased().trimmingCharacters(in: .punctuationCharacters)
+            if wordsBeforeAKnownAppName.contains(previousWord), wellKnownAppNames.contains(bareWord) { return true }
         }
         return false
     }
