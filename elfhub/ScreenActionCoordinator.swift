@@ -1147,6 +1147,7 @@ final class ScreenActionCoordinator: ObservableObject {
     func beginComputerUseRun(watchesForTakeoverFromStart: Bool = false, keepsRunPausedWhenApprovalTimesOut: Bool = false) -> UUID {
         let runIdentifier = UUID()
         currentComputerUseRunIdentifier = runIdentifier
+        webPageControlFactsForPointerSteps = nil
         computerUseRunKeepsPausedRunOnApprovalTimeout = keepsRunPausedWhenApprovalTimesOut
         pointerLocationBeforeComputerUseRun = ScreenActionSynthesizer.currentPointerLocation()
         // Moving the mouse after asking, before elfhub has acted, is normal;
@@ -2168,6 +2169,12 @@ final class ScreenActionCoordinator: ObservableObject {
             // that's the element consent judges (password field, web page, app).
             targetElementFacts = await readElementFacts(nil)
         }
+        // What the latest browser outline said about the same control (a
+        // secret field, a submit button's form): the pointer path keeps the
+        // browser path's hard lines.
+        if let webPageControlFactsForPointerSteps {
+            targetElementFacts = targetElementFacts.map(webPageControlFactsForPointerSteps.enriched)
+        }
 
         // Opening an app or a website works in that app (or the browser).
         var openedApplicationBundleIdentifier: String?
@@ -2255,6 +2262,12 @@ final class ScreenActionCoordinator: ObservableObject {
     nonisolated static let ownWindowHasKeyboardReason = "my own window has the keyboard, so what i type would go into elfhub. click where it should go and say continue."
 
     /// Whether Secure Event Input is on now, as a step is judged. Replaced in tests.
+    /// The latest browser outline's controls (WebPageControlFacts), set by
+    /// the screen agent each time it reads one and kept after the user's
+    /// turn: every step's target is matched against them. Cleared when a
+    /// run begins.
+    var webPageControlFactsForPointerSteps: WebPageControlFacts?
+
     var isSecureEventInputActive: () -> Bool = {
         IsSecureEventInputEnabled()
     }

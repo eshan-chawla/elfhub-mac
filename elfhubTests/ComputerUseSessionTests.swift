@@ -301,6 +301,10 @@ final class FakeComputerUseScreen: ComputerUseScreen {
         usersTurnChecks += 1
         return usersTurnContinuedAfterChecks.map { usersTurnChecks >= $0 } ?? false
     }
+    private(set) var notedWebPageControlFacts: [WebPageControlFacts] = []
+    func noteWebPageControlFacts(_ webPageControlFacts: WebPageControlFacts) {
+        notedWebPageControlFacts.append(webPageControlFacts)
+    }
     private(set) var usersTurnResumes: [Bool] = []
     func endUsersTurn(_ turnIdentifier: UUID, resumesTheRun: Bool) {
         usersTurnEndedCount += 1
@@ -928,6 +932,25 @@ struct ComputerUseSessionTests {
         }.joined()
         #expect(resultText.contains("the user said to go on"))
         #expect(screen.usersTurnFocusReadCount == 6)
+    }
+
+    /// A pointer step into a field the browser outline called secret (here a card field) is the user's turn, as a
+    /// password field is: the run waits for them, saying which kind and where.
+    @Test func aPointerStepIntoAnOutlinesSecretFieldBecomesTheUsersTurn() async {
+        let checkoutPage = ComputerUseUsersTurnFocus(applicationBundleIdentifier: "com.google.Chrome", applicationName: "Chrome", webPageHost: "shop.example", focusedFieldIsSecure: false)
+        let screen = FakeComputerUseScreen()
+        screen.scriptedOutcomes = [.handedToUser(reason: BrowserStepRules.sensitiveFieldUsersStepReason(.card))]
+        screen.usersTurnFocusStates = [checkoutPage]
+        screen.usersTurnContinuedAfterChecks = 2
+        var usersTurnTexts: [String] = []
+        let session = makeSession(screen: screen)
+        session.onUsersTurn = { usersTurnTexts.append($0) }
+        let stepResult = await session.runStep([toolsetCall("a", "type", #"{"text":"4242"}"#)])
+        #expect(stepResult.ending == nil)
+        #expect(usersTurnTexts == [BrowserStepRules.usersTurnText(kindWords: "card details", site: "shop.example")])
+        #expect(screen.usersTurnResumes == [true])
+        #expect(ComputerUseUsersTurnRules.secretFieldKindWords(forUsersStepReason: BrowserStepRules.sensitiveFieldUsersStepReason(.oneTimeCode)) == "one-time code")
+        #expect(ComputerUseUsersTurnRules.secretFieldKindWords(forUsersStepReason: "that's in an app i keep private, so you'll need to do that part yourself.") == nil)
     }
 
     /// Push-to-talk during a step stops only that step: the run goes on,

@@ -323,6 +323,13 @@ enum ConsentPolicy {
         if context.targetElementFacts?.isSecureTextField == true {
             return .usersStep(reason: "that's a password field, so please fill it in yourself.")
         }
+        // A field the browser outline called secret (a one-time code, card,
+        // identity number or bank details, not only a password): typing into
+        // it at a screen point is the user's step, as filling it by number is.
+        if Self.isTypingLike(context.action.withoutModifierKeys),
+           let sensitiveField = context.targetElementFacts?.webControlFromTheOutline?.sensitiveField {
+            return .usersStep(reason: BrowserStepRules.sensitiveFieldUsersStepReason(sensitiveField))
+        }
         if Self.isTypingLike(context.action.withoutModifierKeys), context.isSecureEventInputActive {
             return .usersStep(reason: "secure keyboard entry is on right now, usually because a password field is active, so please type that part yourself.")
         }

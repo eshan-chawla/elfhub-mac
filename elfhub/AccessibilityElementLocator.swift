@@ -69,6 +69,13 @@ struct AccessibilityElementFacts: Equatable, Sendable {
     /// For an item in a Dock icon's menu: that icon's title, the app the
     /// menu belongs to (its Quit quits that app).
     var dockItemTitle: String? = nil
+    /// What the latest browser outline said about this control (a secret
+    /// field, a submit button and its part of the form, the button Return
+    /// presses), when it is one of the outline's (WebPageControlFacts).
+    var webControlFromTheOutline: WebPageControlFacts.Control? = nil
+    /// Whether the outline's page shows money (a card field, a payment
+    /// form); nil when no outline of this page is known.
+    var webPageHasPaymentContext: Bool? = nil
 }
 
 // MARK: - Locator

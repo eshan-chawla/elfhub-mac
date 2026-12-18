@@ -73,6 +73,18 @@ enum ComputerUseUsersTurnRules {
         reason.hasPrefix("that's a password field") || reason.hasPrefix("secure keyboard entry is on right now")
     }
 
+    /// What the user's turn asks them to enter, when a pointer step's
+    /// hand-over is a secret field's: a password field, or one the browser
+    /// outline called secret (a one-time code, card, identity number, bank
+    /// details). Nil for any other hand-over (the run ends there).
+    static func secretFieldKindWords(forUsersStepReason reason: String) -> String? {
+        if isAPasswordFieldsUsersStep(reason: reason) { return "password" }
+        let outlinesSecretField = [BrowserLaneSensitiveField.oneTimeCode, .card, .identityNumber, .bankAccount].first { sensitiveField in
+            reason == BrowserStepRules.sensitiveFieldUsersStepReason(sensitiveField)
+        }
+        return outlinesSecretField.map(BrowserStepRules.usersTurnKindWords)
+    }
+
     /// Moved on: in the same app, another web page, or the user went into
     /// a secure field and has left it. Another app in front (a password
     /// manager) is still the user's turn, and so is a focus that tells
@@ -207,6 +219,9 @@ protocol ComputerUseScreen: AnyObject {
     /// The focused element's app, page and whether it's a secure field, for
     /// a pointer step's user's turn; nil when it can't be told.
     func usersTurnFocus() async -> ComputerUseUsersTurnFocus?
+    /// The latest browser outline's controls, for the pointer steps' gate
+    /// (WebPageControlFacts): kept until the next outline, past the user's turn.
+    func noteWebPageControlFacts(_ webPageControlFacts: WebPageControlFacts)
     /// browser_click's pointer click through the gate, which runs
     /// `recheckAfterAsking` (the element found and hit-tested again) after
     /// any card it showed, and fires only when that returns nil.
@@ -260,6 +275,7 @@ extension ComputerUseScreen {
         try await wait(seconds: seconds)
     }
     func usersTurnFocus() async -> ComputerUseUsersTurnFocus? { nil }
+    func noteWebPageControlFacts(_ webPageControlFacts: WebPageControlFacts) {}
     func performBrowserClick(
         _ action: CompanionScreenAction,
         on capture: CompanionScreenCapture,
@@ -1318,19 +1334,19 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             }
             // A password field the user's turn, when what has the keyboard
             // can be told: the run waits for them instead of ending.
-            if lastScreenUnavailability == nil, ComputerUseUsersTurnRules.isAPasswordFieldsUsersStep(reason: reason),
+            if lastScreenUnavailability == nil, let kindWords = ComputerUseUsersTurnRules.secretFieldKindWords(forUsersStepReason: reason),
                let startFocus = await screen.usersTurnFocus() {
-                recordActionStep(recordLine: recordLineWithoutTypedText, outcome: .usersStep, outcomeReason: "the user's turn to enter the password")
+                recordActionStep(recordLine: recordLineWithoutTypedText, outcome: .usersStep, outcomeReason: "the user's turn to enter the " + kindWords)
                 let focusWatch = UsersTurnFocusWatch(startFocus: startFocus)
                 let usersTurnEnding = await waitForTheUsersTurn(
-                    text: BrowserStepRules.usersTurnText(kindWords: "password", site: startFocus.webPageHost ?? startFocus.applicationName ?? "this app"),
+                    text: BrowserStepRules.usersTurnText(kindWords: kindWords, site: startFocus.webPageHost ?? startFocus.applicationName ?? "this app"),
                     round: &round,
                     check: { [screen] in
                         guard let focusNow = await screen.usersTurnFocus() else { return .stillWaiting }
                         return focusWatch.hasMovedOn(focusNow: focusNow) ? .movedOn : .stillWaiting
                     }
                 )
-                finishUsersTurn(usersTurnEnding, kindWords: "password", recordLine: recordLineWithoutTypedText, resultPrefix: partlyRepeatedNote,
+                finishUsersTurn(usersTurnEnding, kindWords: kindWords, recordLine: recordLineWithoutTypedText, resultPrefix: partlyRepeatedNote,
                                 for: toolCall, round: &round)
                 return lastOutcome
             }
@@ -1989,6 +2005,14 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         do {
             let outline = try await lane.numberedOutline()
             latestBrowserOutline = outline
+            // Kept for pointer steps (a secret field stays the user's to type
+            // into, after their turn too), placed on screen when it can be.
+            let webArea = await lane.pageWebArea(of: outline)
+            let webAreaShowsThisPage = webArea?.pageHost.map { BrowserLaneHosts.areTheSame($0, outline.pageHost) } ?? true
+            screen.noteWebPageControlFacts(WebPageControlFacts(
+                outline: outline,
+                webAreaFrameInCoreGraphicsGlobalCoordinates: webAreaShowsThisPage ? webArea?.frameInCoreGraphicsGlobalCoordinates : nil
+            ))
             let outlineText = BrowserStepRules.outlinePromptText(
                 for: outline,
                 fenceMarker: AccessibilitySnapshotFormatter.makeFenceMarker(),
@@ -2959,6 +2983,10 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
 
     func endUsersTurn(_ turnIdentifier: UUID, resumesTheRun: Bool) {
         screenActionCoordinator.endUsersTurn(turnIdentifier, resumesTheRun: resumesTheRun)
+    }
+
+    func noteWebPageControlFacts(_ webPageControlFacts: WebPageControlFacts) {
+        screenActionCoordinator.webPageControlFactsForPointerSteps = webPageControlFacts
     }
 
     func waitDuringTheUsersTurn(seconds: Double) async throws {

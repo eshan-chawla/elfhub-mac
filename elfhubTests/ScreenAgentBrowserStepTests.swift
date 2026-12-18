@@ -1054,6 +1054,26 @@ struct ScreenAgentBrowserStepTests {
         #expect(ScreenAgentPauseReason.waitingForTheUsersTurn.explanation == "it was the user's turn to enter something secret, and they hadn't yet")
     }
 
+    /// Reading the outline hands its controls, placed on screen, to the pointer steps' gate; the user's turn and
+    /// its resume keep them (only the next outline replaces them).
+    @Test func theOutlinesSecretFieldsReachThePointerStepsAndOutliveTheUsersTurn() async {
+        let screen = FakeComputerUseScreen()
+        screen.usersTurnContinuedAfterChecks = 2
+        let lane = Self.makeLane()
+        lane.usersTurnStatesToReturn = [.success(FakeBrowserStepLane.turnState())]
+        let session = await sessionThatReadTheOutline(screen: screen, lane: lane)
+        #expect(screen.notedWebPageControlFacts.count == 1)
+        let pageFacts = screen.notedWebPageControlFacts.first
+        #expect(pageFacts?.pageHost == Self.shopHost)
+        #expect(pageFacts?.pageHasPaymentContext == true)
+        let cardControl = pageFacts?.controls.first { $0.name == "Card number" }
+        #expect(cardControl?.sensitiveField == .card)
+        #expect(cardControl?.frameInCoreGraphicsGlobalCoordinates == CGRect(x: 100, y: 320, width: 200, height: 20))
+        _ = await session.runStep([fillCall(number: 4, text: "4242")])
+        #expect(screen.usersTurnResumes == [true])
+        #expect(screen.notedWebPageControlFacts.count == 1)
+    }
+
     /// Another tab in front (the user checking their mail for the code) is still the user's turn: its address
     /// never reads as the page moving on.
     @Test func anotherTabInFrontKeepsTheUsersTurnWaiting() async {
