@@ -127,6 +127,23 @@ struct BrowserLaneJavaScriptTests {
         });
         Object.assign(window, { innerWidth: 1200, innerHeight: 700, screenX: 50, screenY: 30, outerWidth: 1200, outerHeight: 787, devicePixelRatio: 2 });
         document.baseURI = "https://shop.example.com/";
+        // JavaScriptCore has no URL: enough of one for absolute and root-relative addresses.
+        globalThis.URL = class {
+          constructor(address, baseAddress) {
+            let absoluteAddress = String(address);
+            if (!/^[a-z][a-z0-9+.-]*:/i.test(absoluteAddress)) {
+              const baseOrigin = /^[a-z]+:\\/\\/[^/]+/i.exec(baseAddress)[0];
+              absoluteAddress = baseOrigin + (absoluteAddress.startsWith("/") ? "" : "/") + absoluteAddress;
+            }
+            const addressParts = /^([a-z][a-z0-9+.-]*:)(?:\\/\\/([^/?#]*))?([^?#]*)/i.exec(absoluteAddress);
+            this.protocol = addressParts[1].toLowerCase();
+            this.host = (addressParts[2] || "").toLowerCase();
+            this.hostname = this.host.replace(/:\\d+$/, "");
+            this.origin = this.host ? this.protocol + "//" + this.host : "null";
+            this.pathname = addressParts[3] || "/";
+            this.href = absoluteAddress;
+          }
+        };
         """
 
     private func harness(fieldsJavaScript: String) throws -> ExtensionJavaScriptHarness {
@@ -450,6 +467,40 @@ struct BrowserLaneJavaScriptTests {
         let serviceWorkerHarness = try ExtensionJavaScriptHarness()
         let changed = try serviceWorkerHarness.callServiceWorkerFunction("browserLaneAnswer", argumentsJSON: #"["fill", { "changed": true }]"#)
         #expect(changed.failureMessage == "element changed, ask for the outline again")
+    }
+
+    // MARK: Frames
+
+    @Test func framesAreListedOpaqueWithTheirOriginAndAPaymentProcessorsFrameIsACardField() throws {
+        let harness = try harness(fieldsJavaScript: """
+            [
+              makeField("INPUT", { type: "email", "aria-label": "Email" }),
+              makeField("IFRAME", { src: "https://js.stripe.com/v3/elements-inner-card.html", title: "Secure card number input frame" }),
+              makeField("IFRAME", { src: "https://checkoutshopper-live.adyen.com/checkoutshopper/securedfields/card.html" }),
+              makeField("IFRAME", { src: "https://www.youtube.com/embed/abc", title: "Video" }),
+              makeField("IFRAME", { src: "https://assets.braintreegateway.com/web/hosted-fields-frame.html" }),
+              makeField("IFRAME", { src: "/help-widget.html", title: "Help" }),
+              makeField("IFRAME", { src: "https://evil-stripe.com/card" }),
+            ]
+            """)
+        try harness.runScript("""
+            globalThis.WeakRef = class { constructor(target) { this.target = target; } deref() { return this.target; } };
+            globalThis.outline = elfhubReadNumberedOutline('shop.example.com');
+            globalThis.cardFrameFill = elfhubFillNumberedElement(2, outline.outlineToken, '4242', 'shop.example.com');
+            globalThis.videoFrameFill = elfhubFillNumberedElement(4, outline.outlineToken, 'hello', 'shop.example.com');
+            """)
+        let outline = try #require(try json(harness, "outline") as? [String: Any])
+        let elements = try #require(outline["elements"] as? [[String: Any]])
+        #expect(elements.map { $0["role"] as? String } == ["textbox", "frame", "frame", "frame", "frame", "frame", "frame"])
+        #expect(elements.map { $0["frameOrigin"] as? String } == [
+            nil, "https://js.stripe.com", "https://checkoutshopper-live.adyen.com", "https://www.youtube.com",
+            "https://assets.braintreegateway.com", "https://shop.example.com", "https://evil-stripe.com",
+        ])
+        #expect(elements.map { $0["sensitiveField"] as? String } == [nil, "card", "card", nil, "card", nil, nil])
+        #expect(elements.dropFirst().allSatisfy { $0["fillable"] == nil })
+        #expect(try json(harness, "cardFrameFill") as? [String: String] == ["refused": "card"])
+        #expect(try json(harness, "videoFrameFill") as? [String: String] == ["refused": "not a text field"])
+        #expect(try json(harness, "elfhubPaymentProcessorFrameHosts") as? [String] == BrowserLanePaymentFrames.hostPatterns)
     }
 
     // MARK: Fill

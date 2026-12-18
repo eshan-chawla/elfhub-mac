@@ -383,6 +383,34 @@ struct BrowserExtensionBrowserLaneTests {
         #expect(shownOutline.elements[0].name == "Pay with 4111 1111 1111 1111")
     }
 
+    // MARK: Frames
+
+    @Test func aPaymentProcessorsFrameIsACardFieldEvenWhenTheExtensionDidntSaySo() async throws {
+        let channel = readyChannel()
+        var payload = Self.outlinePayload
+        payload["elements"] = [
+            ["number": 1, "role": "frame", "name": "Secure card number input frame", "tagName": "iframe",
+             "frameOrigin": "https://js.stripe.com", "rect": ["x": 10, "y": 20, "width": 300, "height": 30]],
+            ["number": 2, "role": "frame", "name": "Video", "tagName": "iframe",
+             "frameOrigin": "https://www.youtube.com", "rect": ["x": 10, "y": 60, "width": 300, "height": 200]],
+        ]
+        channel.answersByType["numberedOutline"] = .success(payload)
+        let outline = try await Self.client(channel).numberedOutline(on: FakeBrowserLaneChannel.connectionIdentifier)
+        #expect(outline.elements.map(\.frameOrigin) == ["https://js.stripe.com", "https://www.youtube.com"])
+        #expect(outline.elements.map(\.sensitiveField) == [.card, nil])
+        await #expect(throws: BrowserLaneError.fieldRefused(.card)) {
+            _ = try await Self.client(channel).fill(elementNumber: 1, in: outline, text: "4242")
+        }
+        #expect(!channel.sentTypes.contains("fill"))
+        for paymentOrigin in ["https://js.stripe.com", "https://checkoutshopper-live.adyen.com", "https://assets.braintreegateway.com",
+                              "https://www.paypal.com", "https://web.squarecdn.com", "https://js.checkout.com"] {
+            #expect(BrowserLanePaymentFrames.isPaymentProcessorOrigin(paymentOrigin), "\(paymentOrigin)")
+        }
+        for otherOrigin in ["https://evil-stripe.com", "https://stripe.com.example.org", "https://www.youtube.com", "null"] {
+            #expect(!BrowserLanePaymentFrames.isPaymentProcessorOrigin(otherOrigin), "\(otherOrigin)")
+        }
+    }
+
     // MARK: Locate and the screen
 
     @Test func locateGivesTheElementsPointOnScreen() async throws {

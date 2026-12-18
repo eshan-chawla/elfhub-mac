@@ -829,6 +829,56 @@
     return null;
   }
 
+  // A frame's content is another document, which this extension doesn't read (the main frame only): the numbered outline
+  // lists each frame as one opaque entry with its origin. Card fields a payment processor puts in a frame of its own are
+  // the user's step like any card field, so a frame from one of these hosts ("*." also takes any subdomain) is listed as a
+  // card field. The list names js.stripe.com, *.braintreegateway.com, *.adyen.com (checkoutshopper-*.adyen.com among
+  // them), *.paypal.com, *.squareup.com and *.checkout.com, and a few more processors' card frames. elfhub's
+  // BrowserLanePaymentFrames has the same list; change both together.
+  const PAYMENT_PROCESSOR_FRAME_HOSTS = [
+    "js.stripe.com", "*.stripe.com", "*.braintreegateway.com", "*.braintree-api.com", "*.adyen.com", "*.paypal.com",
+    "*.squareup.com", "*.squarecdn.com", "*.checkout.com", "*.authorize.net", "*.cybersource.com", "*.recurly.com",
+    "*.spreedly.com", "*.mollie.com", "*.worldpay.com", "*.chargebee.com", "*.razorpay.com", "*.shopifycs.com",
+    "*.shopifyinc.com",
+  ];
+  const FRAME_TAGS = ["iframe", "frame"];
+
+  function isFrame(element) {
+    return FRAME_TAGS.includes(element.tagName.toLowerCase());
+  }
+
+  // The origin of the document a frame shows: its address's, or the page's own for a frame with none (about:blank,
+  // srcdoc), which takes the page's origin.
+  function frameOrigin(frame) {
+    const source = (frame.getAttribute("src") || "").trim();
+    if (source === "" || /^about:/i.test(source)) return location.origin;
+    try {
+      return new URL(source, document.baseURI).origin;
+    } catch (error) {
+      return "null";
+    }
+  }
+
+  // A control's role in the numbered outline: a frame's is "frame", anything else's as in the page map.
+  function numberedOutlineRole(element) {
+    return isFrame(element) ? "frame" : roleOf(element);
+  }
+
+  function isPaymentProcessorOrigin(origin) {
+    let host;
+    try {
+      host = /^https?:\/\//i.test(origin) ? new URL(origin).hostname.toLowerCase() : "";
+    } catch (error) {
+      return false;
+    }
+    if (!host) return false;
+    return PAYMENT_PROCESSOR_FRAME_HOSTS.some((hostPattern) => {
+      if (!hostPattern.startsWith("*.")) return host === hostPattern;
+      const baseHost = hostPattern.slice(2);
+      return host === baseHost || host.endsWith("." + baseHost);
+    });
+  }
+
   function isDisabledField(element) {
     if (element.disabled === true || element.getAttribute("aria-disabled") === "true") return true;
     try {
@@ -845,6 +895,8 @@
   // Why this field may not be filled, or null when it may: "not a text field", "password", "one-time code", "card",
   // "identity number", "bank account", "hidden", "disabled" or "read-only".
   function fillRefusal(element) {
+    // A frame is never filled from here; a payment processor's is refused as the card field it is.
+    if (isFrame(element)) return isPaymentProcessorOrigin(frameOrigin(element)) ? "card" : "not a text field";
     // A password input isn't a field filling sets, but it is refused as what it is, so elfhub knows it's the user's step.
     const isPasswordInput = element.tagName.toLowerCase() === "input" && inputTypeOf(element) === "password";
     if (!isTextField(element) && !isPasswordInput) return "not a text field";
@@ -919,10 +971,10 @@
     const numberedElementIdentities = new Map();
     const elements = [];
     let truncated = false;
-    for (const element of elementsMatchingInDocumentOrder(document, INTERACTIVE_SELECTOR)) {
+    for (const element of elementsMatchingInDocumentOrder(document, INTERACTIVE_SELECTOR + ", " + FRAME_TAGS.join(", "))) {
       if (!isVisible(element)) continue;
       const name = numberedOutlineName(element);
-      if (!qualifiesAsInteractive(element, name)) continue;
+      if (!isFrame(element) && !qualifiesAsInteractive(element, name)) continue;
       if (elements.length >= NUMBERED_OUTLINE_MAXIMUM_ELEMENTS) {
         truncated = true;
         break;
@@ -930,8 +982,14 @@
       const number = elements.length + 1;
       numberedElements.set(number, new WeakRef(element));
       const tagName = element.tagName.toLowerCase();
-      const description = { number, role: roleOf(element), name, tagName, rect: rectangleOf(element) };
+      const description = { number, role: numberedOutlineRole(element), name, tagName, rect: rectangleOf(element) };
       numberedElementIdentities.set(number, { role: description.role, name });
+      if (isFrame(element)) {
+        description.frameOrigin = frameOrigin(element);
+        if (isPaymentProcessorOrigin(description.frameOrigin)) description.sensitiveField = "card";
+        elements.push(description);
+        continue;
+      }
       if (tagName === "input") description.fieldType = inputTypeOf(element);
       const address = tagName === "a" ? absoluteWebAddress(element) : undefined;
       if (address) description.href = address;
@@ -989,7 +1047,7 @@
   // Whether the element's role or name is no longer what its number named in the outline, or not what elfhub expects
   // (`expectedRole` and `expectedName`, the outline's as elfhub holds them; either may be left out).
   function elementChangedSinceTheOutline(number, element, expectedRole, expectedName) {
-    const role = roleOf(element);
+    const role = numberedOutlineRole(element);
     const name = numberedOutlineName(element);
     const identities = globalThis.elfhubNumberedElementIdentities;
     const listedIdentity = identities ? identities.get(Number(number)) : undefined;
@@ -1014,7 +1072,7 @@
       rect: rectangle,
       isInViewport,
       isCovered: isInViewport && !isOnTopAtItsCentre(element, rectangle),
-      role: roleOf(element),
+      role: numberedOutlineRole(element),
       name: numberedOutlineName(element),
       viewport: { width: window.innerWidth, height: window.innerHeight },
       window: { screenX: window.screenX, screenY: window.screenY, outerWidth: window.outerWidth, outerHeight: window.outerHeight },
@@ -1071,7 +1129,7 @@
     return {
       filled: true,
       holdsTheText,
-      role: roleOf(element),
+      role: numberedOutlineRole(element),
       name: numberedOutlineName(element),
       url: location.href.slice(0, MAXIMUM_ADDRESS_LENGTH),
       documentToken: documentToken(),
@@ -1084,6 +1142,7 @@
   globalThis.elfhubFillNumberedElement = fillNumberedElement;
   globalThis.elfhubFillRefusal = fillRefusal;
   globalThis.elfhubSensitiveFieldKind = sensitiveFieldKind;
+  globalThis.elfhubPaymentProcessorFrameHosts = PAYMENT_PROCESSOR_FRAME_HOSTS;
   // For elfhub's tests: the patterns its own classifier must match source for source.
   globalThis.elfhubSensitiveFieldPatterns = {
     password: PASSWORD_WORDS_PATTERN.source, card: CARD_WORDS_PATTERN.source, oneTimeCode: ONE_TIME_CODE_WORDS_PATTERN.source,

@@ -49,6 +49,10 @@ nonisolated struct BrowserLaneNumberedElement: Equatable, Sendable {
     let isDisabled: Bool
     /// In the page's viewport, CSS pixels, when the outline was read.
     let viewportRect: CGRect
+    /// A frame's origin (role "frame"): the frame is one opaque entry, its
+    /// content never read or numbered. A payment processor's frame
+    /// (`BrowserLanePaymentFrames`) is a card field: never typed into.
+    var frameOrigin: String? = nil
     /// Its name had a personal number elfhub hid, so it isn't sent back as the name to expect.
     var nameHadPersonalNumbers = false
 }
@@ -253,7 +257,7 @@ nonisolated enum BrowserLaneRules {
     /// A numbered outline from the extension's answer, or nil when the answer
     /// isn't one. Anything but the listed fields (a value, say) is never read.
     /// Every text it carries (names, headings, title, address, link
-    /// addresses) has its personal numbers hidden when
+    /// addresses, frame origins) has its personal numbers hidden when
     /// `hidesPersonalNumbers`.
     static func numberedOutline(
         fromPayload payload: [String: Any], connectionIdentifier: UUID, pageHost: String, hidesPersonalNumbers: Bool
@@ -277,7 +281,12 @@ nonisolated enum BrowserLaneRules {
             let fieldType = (fields["fieldType"] as? String)?.lowercased()
             // elfhub classifies a field again from its name and type, so a field the extension missed (or an older
             // extension's answer) is still the user's step.
+            let frameOrigin = role == "frame" ? fields["frameOrigin"] as? String : nil
+            // A payment processor's frame holds card fields elfhub can't see into: a card field, whatever the extension said.
+            let paymentFrameField: BrowserLaneSensitiveField? = frameOrigin.map(BrowserLanePaymentFrames.isPaymentProcessorOrigin) == true
+                ? .card : nil
             let sensitiveField = (fields["sensitiveField"] as? String).flatMap(BrowserLaneSensitiveField.init(rawValue:))
+                ?? paymentFrameField
                 ?? sensitiveFieldFromItsName(role: role, tagName: tagName, fieldType: fieldType, name: nameAsThePageGaveIt)
             elements.append(BrowserLaneNumberedElement(
                 number: number,
@@ -293,6 +302,7 @@ nonisolated enum BrowserLaneRules {
                 isChecked: fields["checked"] as? Bool,
                 isDisabled: fields["disabled"] as? Bool == true,
                 viewportRect: viewportRect,
+                frameOrigin: shownText(frameOrigin, hidesPersonalNumbers: hidesPersonalNumbers),
                 nameHadPersonalNumbers: name != nameAsThePageGaveIt
             ))
         }

@@ -129,3 +129,30 @@ nonisolated enum BrowserLaneSensitiveFieldClassifier {
         allPatterns.filter { compiledExpressions[$0] == nil }
     }
 }
+
+/// Card fields a payment processor puts in a frame of its own, which neither
+/// the page nor the extension can read: a frame from one of these hosts ("*."
+/// also takes any subdomain) is a card field, the user's step. The list names
+/// js.stripe.com, *.braintreegateway.com, *.adyen.com (checkoutshopper-*.adyen.com
+/// among them), *.paypal.com, *.squareup.com and *.checkout.com, and a few more
+/// processors' card frames. page_map.js has the same list (a test checks);
+/// change both together.
+nonisolated enum BrowserLanePaymentFrames {
+    static let hostPatterns: [String] = [
+        "js.stripe.com", "*.stripe.com", "*.braintreegateway.com", "*.braintree-api.com", "*.adyen.com", "*.paypal.com",
+        "*.squareup.com", "*.squarecdn.com", "*.checkout.com", "*.authorize.net", "*.cybersource.com", "*.recurly.com",
+        "*.spreedly.com", "*.mollie.com", "*.worldpay.com", "*.chargebee.com", "*.razorpay.com", "*.shopifycs.com",
+        "*.shopifyinc.com",
+    ]
+
+    /// Whether a frame's origin ("https://js.stripe.com") is a payment processor's.
+    static func isPaymentProcessorOrigin(_ origin: String) -> Bool {
+        guard let url = URL(string: origin), let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
+              let host = url.host?.lowercased(), !host.isEmpty else { return false }
+        return hostPatterns.contains { hostPattern in
+            guard hostPattern.hasPrefix("*.") else { return host == hostPattern }
+            let baseHost = String(hostPattern.dropFirst(2))
+            return host == baseHost || host.hasSuffix("." + baseHost)
+        }
+    }
+}
