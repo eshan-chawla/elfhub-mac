@@ -414,14 +414,16 @@ final class StreamingReplyPresenter {
     /// Pass nil as the speech provider for caption-only (voice off).
     /// `replyCardFileLocator` is where a picture card on screen may find its
     /// file (the speaking Elf's folder); `screenCardsCanOpen` whether a card
-    /// would open on screen now.
+    /// would open on screen now; `replyIdentifier` the turn's reply, the same
+    /// for a fallback model's answer, so a card already shown isn't again.
     init(
         companionEventBus: CompanionEventBus,
         streamingSpeechPlayer: StreamingSpeechPlayer,
         speechProvider: SpeechSynthesisProvider?,
         replyCardPlace: ReplyCardPlace = .chat,
         replyCardFileLocator: ReplyCardFileLocator = .none,
-        screenCardsCanOpen: @escaping () -> Bool = { true }
+        screenCardsCanOpen: @escaping () -> Bool = { true },
+        replyIdentifier: UUID = UUID()
     ) {
         self.companionEventBus = companionEventBus
         self.streamingSpeechPlayer = streamingSpeechPlayer
@@ -430,7 +432,11 @@ final class StreamingReplyPresenter {
         self.replyCardPlace = replyCardPlace
         self.speakableMarkdownFilter = SpeakableMarkdownFilter(replyCardPlace: replyCardPlace)
         self.replyCardScreenRevealer = replyCardPlace == .screen
-            ? ReplyCardScreenRevealer(companionEventBus: companionEventBus, replyCardFileLocator: replyCardFileLocator)
+            ? ReplyCardScreenRevealer(
+                companionEventBus: companionEventBus,
+                replyCardFileLocator: replyCardFileLocator,
+                replyIdentifier: replyIdentifier
+            )
             : nil
         self.screenCardsCanOpen = screenCardsCanOpen
         if let speechProvider {
@@ -578,7 +584,10 @@ final class StreamingReplyPresenter {
         var decidedPlace = ReplyCardPlace.chat
         if let closedCard, !replyCardScreenRevealer.hasStopped, screenCardsCanOpen() {
             decidedPlace = .screen
-            screenReplyCardsAwaitingTheirMention[cardIndexInReply] = replyCardScreenRevealer.screenReplyCard(for: closedCard)
+            screenReplyCardsAwaitingTheirMention[cardIndexInReply] = replyCardScreenRevealer.screenReplyCard(
+                for: closedCard,
+                cardIndexInReply: cardIndexInReply
+            )
         }
         decidedReplyCardPlaces[cardIndexInReply] = decidedPlace
         return decidedPlace

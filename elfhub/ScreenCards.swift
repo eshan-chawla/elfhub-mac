@@ -23,13 +23,43 @@ import Combine
 import CoreGraphics
 import Foundation
 
-/// A card on its way to the screen: the card, a name of its own, and where
-/// its files may be found (the speaking Elf's folder; the chat's attachments
-/// once chats keep them), for a picture card.
+/// A card on its way to the screen: the card, a name of its own, where its
+/// files may be found (the speaking Elf's folder; the chat's attachments
+/// once chats keep them), for a picture card, and which card of which reply
+/// it is, so a reply started over (a fallback model) never shows it twice.
 nonisolated struct ScreenReplyCard: Equatable, Sendable, Identifiable {
     let id: UUID
-    let replyCard: ReplyCard
+    /// As shown now: a checklist carries the user's own ticks.
+    var replyCard: ReplyCard
     let fileLocator: ReplyCardFileLocator
+    /// The turn's reply (the same for a fallback model's answer to it).
+    let replyIdentifier: UUID
+    /// Its place among the reply's cards: 0 for the first card block.
+    let cardIndexInReply: Int
+
+    init(
+        id: UUID,
+        replyCard: ReplyCard,
+        fileLocator: ReplyCardFileLocator,
+        replyIdentifier: UUID = UUID(),
+        cardIndexInReply: Int = 0
+    ) {
+        self.id = id
+        self.replyCard = replyCard
+        self.fileLocator = fileLocator
+        self.replyIdentifier = replyIdentifier
+        self.cardIndexInReply = cardIndexInReply
+    }
+
+    /// Which card of which reply this is.
+    var cardOfReply: ScreenReplyCardOfReply {
+        ScreenReplyCardOfReply(replyIdentifier: replyIdentifier, cardIndexInReply: cardIndexInReply)
+    }
+}
+
+nonisolated struct ScreenReplyCardOfReply: Hashable, Sendable {
+    let replyIdentifier: UUID
+    let cardIndexInReply: Int
 }
 
 // MARK: - Handing cards out
@@ -42,16 +72,24 @@ nonisolated struct ScreenReplyCard: Equatable, Sendable, Identifiable {
 final class ReplyCardScreenRevealer {
     private let companionEventBus: CompanionEventBus
     private let replyCardFileLocator: ReplyCardFileLocator
+    private let replyIdentifier: UUID
     private(set) var hasStopped = false
 
-    init(companionEventBus: CompanionEventBus, replyCardFileLocator: ReplyCardFileLocator) {
+    init(companionEventBus: CompanionEventBus, replyCardFileLocator: ReplyCardFileLocator, replyIdentifier: UUID) {
         self.companionEventBus = companionEventBus
         self.replyCardFileLocator = replyCardFileLocator
+        self.replyIdentifier = replyIdentifier
     }
 
     /// A card of this reply, ready to be shown on screen.
-    func screenReplyCard(for replyCard: ReplyCard) -> ScreenReplyCard {
-        ScreenReplyCard(id: UUID(), replyCard: replyCard, fileLocator: replyCardFileLocator)
+    func screenReplyCard(for replyCard: ReplyCard, cardIndexInReply: Int) -> ScreenReplyCard {
+        ScreenReplyCard(
+            id: UUID(),
+            replyCard: replyCard,
+            fileLocator: replyCardFileLocator,
+            replyIdentifier: replyIdentifier,
+            cardIndexInReply: cardIndexInReply
+        )
     }
 
     func reveal(_ screenReplyCards: [ScreenReplyCard]) {
@@ -154,12 +192,7 @@ nonisolated struct ScreenCardStack: Equatable {
     mutating func toggleChecklistItem(atIndex itemIndex: Int, inCardWithIdentifier cardIdentifier: UUID) {
         guard let cardIndex = openCards.firstIndex(where: { $0.id == cardIdentifier }),
               case let .checklist(checklist) = openCards[cardIndex].screenReplyCard.replyCard else { return }
-        let shownCard = openCards[cardIndex].screenReplyCard
-        openCards[cardIndex].screenReplyCard = ScreenReplyCard(
-            id: shownCard.id,
-            replyCard: .checklist(checklist.togglingItem(atIndex: itemIndex)),
-            fileLocator: shownCard.fileLocator
-        )
+        openCards[cardIndex].screenReplyCard.replyCard = .checklist(checklist.togglingItem(atIndex: itemIndex))
     }
 
     mutating func closeCard(withIdentifier cardIdentifier: UUID) {
@@ -272,6 +305,9 @@ final class ScreenCardsController: ObservableObject {
     /// its content's height, growing from its top edge.
     private let estimatedWindowSize: (ScreenReplyCard) -> CGSize
     private var eventSubscription: AnyCancellable?
+    /// Every card of a reply that has opened: a reply started over by a
+    /// fallback model hands the same cards out again, and they don't reopen.
+    private var openedCardsOfReplies: Set<ScreenReplyCardOfReply> = []
 
     init(
         placementEnvironment: @escaping () -> ScreenCardPlacementEnvironment?,
@@ -306,14 +342,19 @@ final class ScreenCardsController: ObservableObject {
 
     private func openCard(_ screenReplyCard: ScreenReplyCard) {
         guard cardStack.openCard(withIdentifier: screenReplyCard.id) == nil,
+              !openedCardsOfReplies.contains(screenReplyCard.cardOfReply),
               let placementEnvironment = placementEnvironment() else { return }
+        openedCardsOfReplies.insert(screenReplyCard.cardOfReply)
         let visibleScreenFrame = placementEnvironment.visibleScreenFrame
         let maximumWindowHeight = visibleScreenFrame.height * ScreenCardPlacement.maximumShareOfScreenHeight
         let estimatedSize = estimatedWindowSize(screenReplyCard)
+        // With the stack full, the oldest card closes for this one: its
+        // place is free.
+        let cardsStayingOpen = cardStack.openCards.suffix(ScreenCardStack.maximumOpenCards - 1)
         let windowFrame = ScreenCardPlacement.initialWindowFrame(
             windowSize: CGSize(width: estimatedSize.width, height: min(estimatedSize.height, maximumWindowHeight)),
             visibleScreenFrame: visibleScreenFrame,
-            occupiedWindowFrames: placementEnvironment.otherOccupiedWindowFrames + cardStack.openCards.map(\.windowFrame),
+            occupiedWindowFrames: placementEnvironment.otherOccupiedWindowFrames + cardsStayingOpen.map(\.windowFrame),
             screenEdgeInset: ScreenCardPlacement.screenEdgeInset
         )
         cardStack.open(screenReplyCard, windowFrame: windowFrame, maximumWindowHeight: maximumWindowHeight)

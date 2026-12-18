@@ -259,6 +259,49 @@ struct ScreenCardsControllerTests {
         #expect(controller.cardStack.openCards.map(\.id) == shownCards.suffix(ScreenCardStack.maximumOpenCards).map(\.id))
     }
 
+    /// A fallback model starting the reply over hands its cards out again:
+    /// a card of that reply already shown (by its place in the reply) never
+    /// opens a second time, even after the user closed it.
+    @Test func aCardOfTheSameReplyAlreadyShownNeverOpensAgain() {
+        let (controller, companionEventBus) = makeController()
+        let replyIdentifier = UUID()
+        func cardOfTheReply(atIndex cardIndexInReply: Int) -> ScreenReplyCard {
+            ScreenReplyCard(
+                id: UUID(),
+                replyCard: ScreenCardSamples.checklistCard,
+                fileLocator: .none,
+                replyIdentifier: replyIdentifier,
+                cardIndexInReply: cardIndexInReply
+            )
+        }
+        let firstShowing = cardOfTheReply(atIndex: 0)
+        companionEventBus.emit(.replyCardShownOnScreen(firstShowing))
+        companionEventBus.emit(.replyCardShownOnScreen(cardOfTheReply(atIndex: 0)))
+        #expect(controller.cardStack.openCards.map(\.id) == [firstShowing.id])
+
+        controller.closeCard(withIdentifier: firstShowing.id)
+        companionEventBus.emit(.replyCardShownOnScreen(cardOfTheReply(atIndex: 0)))
+        #expect(controller.cardStack.openCards.isEmpty)
+
+        let nextCardOfTheReply = cardOfTheReply(atIndex: 1)
+        companionEventBus.emit(.replyCardShownOnScreen(nextCardOfTheReply))
+        #expect(controller.cardStack.openCards.map(\.id) == [nextCardOfTheReply.id])
+    }
+
+    /// With the stack full, the oldest card closes for the new one, so the
+    /// new one may open where the oldest was.
+    @Test func aNewCardMayTakeThePlaceOfTheCardItCloses() throws {
+        let (controller, companionEventBus) = makeController()
+        let shownCards = (0..<(ScreenCardStack.maximumOpenCards + 1)).map { _ in ScreenCardSamples.screenReplyCard() }
+        for shownCard in shownCards.prefix(ScreenCardStack.maximumOpenCards) {
+            companionEventBus.emit(.replyCardShownOnScreen(shownCard))
+        }
+        let oldestCardFrame = try #require(controller.cardStack.openCard(withIdentifier: shownCards[0].id)).windowFrame
+        companionEventBus.emit(.replyCardShownOnScreen(shownCards[ScreenCardStack.maximumOpenCards]))
+        let newestCardFrame = try #require(controller.cardStack.openCard(withIdentifier: shownCards[ScreenCardStack.maximumOpenCards].id)).windowFrame
+        #expect(newestCardFrame == oldestCardFrame)
+    }
+
     @Test func theSameCardShownTwiceOpensOnce() {
         let (controller, companionEventBus) = makeController()
         let shownCard = ScreenCardSamples.screenReplyCard()
@@ -549,6 +592,29 @@ struct ScreenCardPresenterTests {
         #expect(presented.sentencesSaidBeforeEachCardOpened == [["Here's your list."]])
         #expect(speechProvider.playedSentences == ["Here's your list.", "(the checklist is on screen)\nHave a good trip."])
         #expect(!speechProvider.playedSentences.joined().contains("Passport"))
+    }
+
+    @Test func eachCardCarriesItsReplyAndItsPlaceInIt() async {
+        let companionEventBus = CompanionEventBus()
+        var shownCards: [ScreenReplyCard] = []
+        let eventSubscription = companionEventBus.events.sink { companionEvent in
+            if case let .replyCardShownOnScreen(screenReplyCard) = companionEvent { shownCards.append(screenReplyCard) }
+        }
+        defer { eventSubscription.cancel() }
+        let replyIdentifier = UUID()
+        let streamingReplyPresenter = StreamingReplyPresenter(
+            companionEventBus: companionEventBus,
+            streamingSpeechPlayer: StreamingSpeechPlayer(onDeviceFallbackProvider: SilentSpeechSynthesisProvider()),
+            speechProvider: nil,
+            replyCardPlace: .screen,
+            replyCardFileLocator: .none,
+            replyIdentifier: replyIdentifier
+        )
+        streamingReplyPresenter.receive(replyTextDelta: "```elfhub-plan\n{\"steps\": [\"Pack\"]}\n```\n" + Self.replyWithChecklist)
+        streamingReplyPresenter.finish(finalSpokenText: "")
+        #expect(shownCards.map(\.replyIdentifier) == [replyIdentifier])
+        // The plan (chat only) is the reply's first card, the checklist its second.
+        #expect(shownCards.map(\.cardIndexInReply) == [1])
     }
 
     @Test func aTypedTurnsCardStaysInTheChat() async {
@@ -1062,9 +1128,12 @@ struct ScreenCardMotionTests {
     /// changes in place too: Reduce Motion or not, nothing animates.
     @Test func cardViewsNeverAnimate() throws {
         let repositoryRootURL = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        let sourceText = try String(contentsOf: repositoryRootURL.appendingPathComponent("elfhub/ScreenCardPanelManager.swift"), encoding: .utf8)
-        for animatingCall in ["withAnimation", ".animation(", ".transition("] {
-            #expect(!sourceText.contains(animatingCall), "ScreenCardPanelManager.swift uses \(animatingCall)")
+        // The card's own views are drawn on screen too (ReplyCardContentView).
+        for sourceFileName in ["ScreenCardPanelManager.swift", "ReplyCardViews.swift"] {
+            let sourceText = try String(contentsOf: repositoryRootURL.appendingPathComponent("elfhub/\(sourceFileName)"), encoding: .utf8)
+            for animatingCall in ["withAnimation", ".animation(", ".transition("] {
+                #expect(!sourceText.contains(animatingCall), "\(sourceFileName) uses \(animatingCall)")
+            }
         }
     }
 }

@@ -2947,7 +2947,8 @@ final class CompanionManager: ObservableObject {
                 speechProvider: speechProviderForTurn(answeredBy: speakingElf),
                 replyCardPlace: .screen,
                 replyCardFileLocator: screenCardFileLocator,
-                screenCardsCanOpen: screenCardsCanOpen
+                screenCardsCanOpen: screenCardsCanOpen,
+                replyIdentifier: responseIdentifier
             )
             // Kept for the presenter a fallback model's answer gets.
             var holdsSpeechForScreenWork = false
@@ -3020,7 +3021,9 @@ final class CompanionManager: ObservableObject {
                             speechProvider: self.speechProviderForTurn(answeredBy: speakingElf),
                             replyCardPlace: .screen,
                             replyCardFileLocator: screenCardFileLocator,
-                            screenCardsCanOpen: screenCardsCanOpen
+                            screenCardsCanOpen: screenCardsCanOpen,
+                            // The same reply: its cards already shown stay as they are.
+                            replyIdentifier: responseIdentifier
                         )
                         streamingReplyPresenter.holdsSpeechForScreenWork = holdsSpeechForScreenWork
                     }
