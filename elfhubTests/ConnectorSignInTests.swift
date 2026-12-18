@@ -28,6 +28,9 @@ final class StandInSignInService: @unchecked Sendable {
     var tokenType = "Bearer"
     var expiresInSeconds = 3_600
     var refusesRefresh = false
+    /// Set: a refresh's answer (its new tokens already issued) waits until the test releases it.
+    var refreshHold: StandInHold?
+    private var issuedRefreshTokens: [String] = []
     var acceptedTokens: Set<String> { lock.lock(); defer { lock.unlock() }; return Set(issuedAccessTokens.suffix(1)) }
 
     init(serverAddress: String = "https://mcp.example.com/mcp", issuer: String = "https://auth.example.com") {
@@ -36,6 +39,16 @@ final class StandInSignInService: @unchecked Sendable {
     }
 
     var refreshesMade: Int { lock.lock(); defer { lock.unlock() }; return refreshCount }
+    var lastIssuedAccessToken: String? { lock.lock(); defer { lock.unlock() }; return issuedAccessTokens.last }
+    var lastIssuedRefreshToken: String? { lock.lock(); defer { lock.unlock() }; return issuedRefreshTokens.last }
+
+    private func issueRefreshToken() -> String {
+        lock.lock()
+        defer { lock.unlock() }
+        let refreshToken = "refresh-" + UUID().uuidString
+        issuedRefreshTokens.append(refreshToken)
+        return refreshToken
+    }
 
     private func issueToken() -> String {
         lock.lock()
@@ -102,13 +115,16 @@ final class StandInSignInService: @unchecked Sendable {
         }
         if address == issuer + "/token" {
             let pairs = Self.formPairs(of: request)
-            if pairs["grant_type"] == "refresh_token" {
+            let isRefresh = pairs["grant_type"] == "refresh_token"
+            if isRefresh {
                 countRefresh()
                 if refusesRefresh { return StandInConnectorServer.json(["error": "invalid_grant"], statusCode: 400) }
             }
-            return StandInConnectorServer.json([
-                "access_token": issueToken(), "token_type": tokenType, "expires_in": expiresInSeconds, "refresh_token": "refresh-" + UUID().uuidString,
+            var tokenReply = StandInConnectorServer.json([
+                "access_token": issueToken(), "token_type": tokenType, "expires_in": expiresInSeconds, "refresh_token": issueRefreshToken(),
             ])
+            if isRefresh { tokenReply.holdUntilReleased = refreshHold }
+            return tokenReply
         }
         if address == issuer + "/revoke" {
             return StandInConnectorServer.Reply(statusCode: 200, headerFields: [:], bodyLines: [])
@@ -438,6 +454,42 @@ struct ConnectorSignInTests {
         #expect(revokedTokens.contains(kept.accessToken))
         #expect(revokedTokens.contains(kept.refreshToken ?? "-"))
         #expect(fixture.services.store.server(withIdentifier: addedServer.id)?.needsSignIn == true)
+    }
+
+    /// Sign out (or Remove) while a renewal waits on the token endpoint: the late answer is never kept, and the
+    /// tokens it brought are revoked.
+    @Test func signingOutOrRemovingDuringARenewalNeverBringsTheTokensBack() async throws {
+        for endsWithRemove in [false, true] {
+            let service = StandInSignInService()
+            let fixture = try ConnectorSignInFixture(service: service)
+            defer { fixture.cleanUp() }
+            let addedServer = try await fixture.addSignedInServer()
+            let credentialsAccount = ConnectorSignInService.credentialsKeychainAccount(forServerIdentifier: addedServer.id)
+            var kept = try #require(fixture.services.signInService.credentials(forServerIdentifier: addedServer.id))
+            kept.expiresAt = Date().addingTimeInterval(5)
+            fixture.secretStorage.setSecret(String(decoding: try JSONEncoder().encode(kept), as: UTF8.self), forKeychainAccount: credentialsAccount)
+
+            let refreshHold = StandInHold()
+            service.refreshHold = refreshHold
+            let signInService = fixture.services.signInService
+            let renewal = Task { try await signInService.currentAccessToken(forServerIdentifier: addedServer.id) }
+            for _ in 0..<250 where service.refreshesMade == 0 { try await Task.sleep(nanoseconds: 20_000_000) }
+            #expect(service.refreshesMade == 1, "the renewal is waiting on the token endpoint")
+
+            if endsWithRemove {
+                await fixture.services.removeServer(serverIdentifier: addedServer.id)
+            } else {
+                await fixture.services.signOut(serverIdentifier: addedServer.id)
+            }
+            refreshHold.release()
+            await #expect(throws: (any Error).self) { _ = try await renewal.value }
+
+            #expect(fixture.secretStorage.secret(forKeychainAccount: credentialsAccount) == nil, "removeServer: \(endsWithRemove)")
+            #expect(!signInService.isSignedIn(serverIdentifier: addedServer.id))
+            let revokedTokens = fixture.requests.filter { $0.url?.path == "/revoke" }.compactMap { StandInSignInService.formPairs(of: $0)["token"] }
+            #expect(revokedTokens.contains(try #require(service.lastIssuedAccessToken)), "the late access token is revoked")
+            #expect(revokedTokens.contains(try #require(service.lastIssuedRefreshToken)), "the late refresh token is revoked")
+        }
     }
 
     @Test func aCancelledAddCardsSignInIsRevokedAndNeverKept() async throws {

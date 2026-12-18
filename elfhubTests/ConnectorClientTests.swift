@@ -21,6 +21,8 @@ final class StandInConnectorServer: ConnectorHTTPExchanging, @unchecked Sendable
         var bodyLines: [String] = []
         /// Seconds to wait before answering (for deadlines).
         var delaySeconds: Double = 0
+        /// Waited for before answering (a test holds an endpoint until it lets it go).
+        var holdUntilReleased: StandInHold?
     }
 
     private let lock = NSLock()
@@ -52,6 +54,9 @@ final class StandInConnectorServer: ConnectorHTTPExchanging, @unchecked Sendable
         let reply = respond(request, Self.body(of: request))
         if reply.delaySeconds > 0 {
             try await Task.sleep(nanoseconds: UInt64(reply.delaySeconds * 1_000_000_000))
+        }
+        if let holdUntilReleased = reply.holdUntilReleased {
+            await holdUntilReleased.waitUntilReleased()
         }
         let bodyLines = AsyncThrowingStream<String, Error> { continuation in
             for line in reply.bodyLines { continuation.yield(line) }
@@ -122,6 +127,35 @@ final class StandInConnectorServer: ConnectorHTTPExchanging, @unchecked Sendable
             default: return error(code: -32601, message: "Method not found", answering: body)
             }
         }
+    }
+}
+
+/// Holds an answer until the test releases it (a request "in flight" for as long as a test needs).
+final class StandInHold: @unchecked Sendable {
+    private let lock = NSLock()
+    private var isReleased = false
+    private var waitingContinuations: [CheckedContinuation<Void, Never>] = []
+
+    func waitUntilReleased() async {
+        await withCheckedContinuation { continuation in
+            lock.lock()
+            if isReleased {
+                lock.unlock()
+                continuation.resume()
+                return
+            }
+            waitingContinuations.append(continuation)
+            lock.unlock()
+        }
+    }
+
+    func release() {
+        lock.lock()
+        isReleased = true
+        let continuationsToResume = waitingContinuations
+        waitingContinuations = []
+        lock.unlock()
+        continuationsToResume.forEach { $0.resume() }
     }
 }
 

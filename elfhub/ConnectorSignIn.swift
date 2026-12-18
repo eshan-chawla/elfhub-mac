@@ -556,6 +556,8 @@ final class ConnectorSignInService {
     private var pendingCredentialsByServerIdentifier: [UUID: ConnectorSignInCredentials] = [:]
     /// One renewal at a time per connector.
     private var renewalTasksByServerIdentifier: [UUID: Task<ConnectorSignInCredentials, Error>] = [:]
+    /// Bumped by every sign-in kept, sign out and forget: a renewal that started before one of them keeps nothing.
+    private var signInGenerationByServerIdentifier: [UUID: Int] = [:]
 
     init(
         secretStorage: ServiceAccountSecretStorage,
@@ -662,21 +664,37 @@ final class ConnectorSignInService {
         if let runningRenewal = renewalTasksByServerIdentifier[serverIdentifier] { return try await runningRenewal.value }
         let renewalTask = Task { @MainActor in try await self.performRenewal(serverIdentifier: serverIdentifier) }
         renewalTasksByServerIdentifier[serverIdentifier] = renewalTask
-        defer { renewalTasksByServerIdentifier[serverIdentifier] = nil }
+        defer {
+            // A sign out may have let go of it already, and a newer renewal may have taken its place.
+            if renewalTasksByServerIdentifier[serverIdentifier] == renewalTask { renewalTasksByServerIdentifier[serverIdentifier] = nil }
+        }
         return try await renewalTask.value
+    }
+
+    private func signInGeneration(ofServerIdentifier serverIdentifier: UUID) -> Int {
+        signInGenerationByServerIdentifier[serverIdentifier] ?? 0
+    }
+
+    /// A sign-in was kept, or the user signed out or removed the connector: any renewal under way is now stale.
+    private func startNewSignInGeneration(forServerIdentifier serverIdentifier: UUID) {
+        signInGenerationByServerIdentifier[serverIdentifier] = signInGeneration(ofServerIdentifier: serverIdentifier) + 1
+        renewalTasksByServerIdentifier[serverIdentifier] = nil
     }
 
     private func performRenewal(serverIdentifier: UUID) async throws -> ConnectorSignInCredentials {
         guard var keptCredentials = credentials(forServerIdentifier: serverIdentifier), let refreshToken = keptCredentials.refreshToken else {
             throw ConnectorError.needsSignIn(resourceMetadataAddress: nil)
         }
+        let generationAtStart = signInGeneration(ofServerIdentifier: serverIdentifier)
         let refreshRequest = ConnectorTokenRequest.make(
             endpoint: keptCredentials.tokenEndpoint,
             pairs: ConnectorTokenRequest.refreshPairs(refreshToken: refreshToken, resource: keptCredentials.resource),
             registration: keptCredentials.registration
         )
         let (statusCode, answerObject) = try await jsonExchange(refreshRequest, failure: { ConnectorSignInError.renewalFailed($0) })
+        let isStillTheSameSignIn = signInGeneration(ofServerIdentifier: serverIdentifier) == generationAtStart
         guard (200..<300).contains(statusCode) else {
+            guard isStillTheSameSignIn else { throw ConnectorError.needsSignIn(resourceMetadataAddress: nil) }
             if ConnectorTokenRequest.isTerminalRefreshError(answerObject["error"] as? String) {
                 // The service won't renew it again: forget it, so the connector shows "needs sign-in".
                 forgetCredentials(forServerIdentifier: serverIdentifier)
@@ -686,6 +704,12 @@ final class ConnectorSignInService {
         }
         let tokenAnswer = try ConnectorTokenAnswer.validated(from: answerObject).get()
         keptCredentials.apply(tokenAnswer)
+        guard isStillTheSameSignIn else {
+            // The user signed out, removed the connector or signed in again while this answer was on its way: the
+            // tokens it brought are never kept, and the service is asked to revoke them.
+            await revoke(keptCredentials)
+            throw ConnectorError.needsSignIn(resourceMetadataAddress: nil)
+        }
         keep(keptCredentials, forServerIdentifier: serverIdentifier)
         return keptCredentials
     }
@@ -698,6 +722,7 @@ final class ConnectorSignInService {
     /// Sign out: the service is asked to revoke the tokens (when it offers that), then they're deleted. A client ID
     /// the user pasted stays until the connector is removed; one elfhub registered goes with the tokens.
     func signOut(serverIdentifier: UUID) async {
+        startNewSignInGeneration(forServerIdentifier: serverIdentifier)
         guard let keptCredentials = credentials(forServerIdentifier: serverIdentifier) else { return }
         forgetCredentials(forServerIdentifier: serverIdentifier)
         await revoke(keptCredentials)
@@ -705,12 +730,14 @@ final class ConnectorSignInService {
 
     /// The connector was removed: tokens revoked and deleted, a pasted client ID too.
     func forgetEverything(serverIdentifier: UUID) async {
-        await signOut(serverIdentifier: serverIdentifier)
+        startNewSignInGeneration(forServerIdentifier: serverIdentifier)
         secretStorage.setSecret(nil, forKeychainAccount: Self.pastedClientKeychainAccount(forServerIdentifier: serverIdentifier))
+        await signOut(serverIdentifier: serverIdentifier)
     }
 
     /// An add card was cancelled after its sign-in: nothing was kept, and the tokens are revoked.
     func discardPendingSignIn(forServerIdentifier serverIdentifier: UUID) async {
+        startNewSignInGeneration(forServerIdentifier: serverIdentifier)
         guard let pendingCredentials = pendingCredentialsByServerIdentifier.removeValue(forKey: serverIdentifier) else { return }
         await revoke(pendingCredentials)
     }
@@ -815,6 +842,7 @@ final class ConnectorSignInService {
             refreshToken: nil, expiresAt: nil, grantedScope: scope
         )
         signedInCredentials.apply(tokenAnswer)
+        startNewSignInGeneration(forServerIdentifier: serverIdentifier)
         if keepsUntilAdd {
             pendingCredentialsByServerIdentifier[serverIdentifier] = signedInCredentials
         } else {
