@@ -78,32 +78,55 @@ nonisolated enum WebCommitmentAction: String, CaseIterable, Sendable {
         }
     }
 
-    /// Words in the user's own request that name this action. Buying,
-    /// ordering and paying are one purchase: "buy the shoes" names the
-    /// "Place order" and "Pay now" that finish it.
+    /// Words in the user's own request that name this action, in scripts
+    /// written with spaces (WebCommitmentRequestReading reads them only as
+    /// commands, never negated). Buying, ordering and paying are one
+    /// purchase: "buy the shoes" names the "Place order" and "Pay now" that
+    /// finish it.
     var requestWords: [String] {
         switch self {
         case .transfer:
             return ["transfer", "wire", "send money", "send the money", "überweise", "überweisen", "virement", "transferir", "transferencia",
-                    "bonifico", "overmaken", "振込", "送金", "转账"]
+                    "bonifico", "overmaken", "переведи", "перевести", "przelej", "ट्रांसफर करो", "حوّل", "حول"]
         case .donate:
-            return ["donate", "make a donation", "give money", "spende", "spenden", "faire un don", "donar", "doneren", "寄付", "捐款"]
+            return ["donate", "make a donation", "give money", "spende", "spenden", "faire un don", "donar", "doneren",
+                    "пожертвуй", "przekaż darowiznę", "दान करो", "تبرع"]
         case .book:
             return ["book", "reserve", "make a reservation", "make a booking", "buchen", "buche", "reservieren", "reserviere",
-                    "réserver", "reservar", "prenota", "prenotare", "boeken", "boek", "reserveren", "予約", "预订", "預訂", "预定",
-                    "बुक", "예약", "забронировать", "zarezerwuj", "احجز"]
+                    "réserver", "reservar", "prenota", "prenotare", "boeken", "boek", "reserveren", "забронируй", "забронировать",
+                    "zarezerwuj", "बुक करो", "बुक करें", "احجز"]
         case .subscribe:
             return ["subscribe", "sign up for", "abonniere", "abonnieren", "abonner", "suscribir", "suscribirme", "abonneren",
-                    "订阅", "登録"]
+                    "подпишись", "подписаться", "zasubskrybuj", "सदस्यता लो", "اشترك"]
         case .placeOrder, .pay, .buy:
-            return ["buy", "purchase", "order", "pay", "check out", "checkout",
-                    "kaufen", "kaufe", "bestellen", "bestelle", "bezahlen", "bezahle", "acheter", "commander", "payer",
-                    "comprar", "compra", "pedir", "pagar", "acquista", "ordina", "kopen", "bestel", "betalen",
-                    "購入", "注文", "支払", "购买", "下单", "支付", "खरीद"]
+            return ["buy", "purchase", "order", "pay", "check out", "checkout", "place the order", "place an order", "place my order",
+                    "complete the purchase", "complete my purchase", "make the payment", "make a payment",
+                    "kaufen", "kaufe", "bestellen", "bestelle", "bezahlen", "bezahle", "acheter", "achète", "achete", "commander",
+                    "payer", "paie", "payez", "comprar", "compra", "compre", "pedir", "pagar", "paga", "pague", "acquista", "ordina",
+                    "kopen", "koop", "bestel", "betalen", "betaal", "купи", "купить", "купите", "оплати", "оплатить", "оплатите",
+                    "закажи", "заказать", "закажите", "kup", "kupić", "kupcie", "zapłać", "zamów", "zamówić", "खरीदो", "खरीदें",
+                    "खरीद लो", "खरीदिए", "भुगतान करो", "भुगतान करें", "ऑर्डर करो", "ऑर्डर करें", "اشتر", "اشتري", "ادفع", "اطلب"]
         case .send:
             // Only sending itself: "write a reply" asks for the words, not the Send.
             return ["send", "schicke", "schick", "senden", "sende", "envoyer", "envoie", "enviar", "envía", "invia",
-                    "stuur", "verstuur", "送信", "发送"]
+                    "stuur", "verstuur", "отправь", "отправить", "wyślij", "भेजो", "भेजें", "أرسل"]
+        }
+    }
+
+    /// The same, for Chinese, Japanese and Korean, written without spaces:
+    /// the stem, which names the action only in a command form
+    /// (WebCommitmentRequestReading: 帮我购买, 購入して, 결제해 줘; never
+    /// 购买记录, 購入履歴, 주문 내역, nor 不要购买, 購入しないで).
+    var requestStemsWrittenWithoutSpaces: [String] {
+        switch self {
+        case .transfer: return ["转账", "轉帳", "汇款", "送金", "振込", "振り込", "송금", "이체"]
+        case .donate: return ["捐款", "捐赠", "捐贈", "寄付", "기부"]
+        case .book: return ["预订", "預訂", "预定", "予約", "예약"]
+        case .subscribe: return ["订阅", "訂閱", "定期購入", "登録", "구독"]
+        case .placeOrder, .pay, .buy:
+            return ["购买", "購買", "买", "買", "下单", "下單", "支付", "付款", "结账", "結帳", "購入", "注文", "支払", "払", "決済",
+                    "구매", "결제", "주문"]
+        case .send: return ["发送", "發送", "送信", "전송", "보내"]
         }
     }
 
@@ -301,21 +324,13 @@ nonisolated enum WebCommitmentConsent {
         return remainingText
     }
 
-    /// Whether the user's own request named this action, affirmed (not
-    /// "don't pay"), and no word said to the agent since took it back.
-    /// Steering words never name it: "just pay" doesn't remove the card.
+    /// Whether the user's own request named this action as a command (not
+    /// "don't pay", not "my order status"), and no word said to the agent
+    /// since took it back (WebCommitmentRequestReading). Steering words
+    /// never name it: "just pay" doesn't remove the card.
     static func userRequestNames(_ commitment: WebCommitmentAction, userUtterance: String, steeringWords: [String]) -> Bool {
-        let foldedRequest = folded(userUtterance)
-        let isNamed = commitment.requestWords.contains { word in
-            let foldedWord = folded(word)
-            if isWrittenWithoutSpaces(foldedWord) { return foldedRequest.contains(foldedWord) }
-            return ConsentPolicy.containsAffirmedPhrase(foldedWord, in: foldedRequest)
-        }
-        guard isNamed else { return false }
-        let isTakenBack = steeringWords.contains { steeringText in
-            let foldedSteering = folded(steeringText)
-            return commitment.requestWords.contains { word in ConsentPolicy.containsNegatedPhrase(folded(word), in: foldedSteering) }
-        }
+        guard WebCommitmentRequestReading.namesAsACommand(commitment, in: userUtterance) else { return false }
+        let isTakenBack = steeringWords.contains { steeringText in WebCommitmentRequestReading.takesBack(commitment, in: steeringText) }
         return !isTakenBack
     }
 
