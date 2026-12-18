@@ -117,20 +117,54 @@ nonisolated enum WebCommitmentAction: String, CaseIterable, Sendable {
 
 nonisolated enum WebCommitmentConsent {
 
-    /// The commitment a step would make: a click on a button or link inside
-    /// a web page (or an app built of one), by its own title; the model's
-    /// label can only add caution (browser_click's carries a button's form,
-    /// BrowserStepRules.clickLabel). Nil for anything else.
+    /// The commitment a step would make inside a web page (or an app built
+    /// of one): a click on a button or link, by its own title (the model's
+    /// label can only add caution: browser_click's carries a submit
+    /// button's form, BrowserStepRules.clickLabel), or a submit button's
+    /// part of the form from the outline; Return or Space on a focused
+    /// button or link, judged as that click; Return (a key, or a new line
+    /// typed) in a field of a form, judged as pressing the button Return
+    /// presses there. Nil for anything else.
     static func commitment(of action: CompanionScreenAction, targetElementFacts: AccessibilityElementFacts?) -> WebCommitmentAction? {
         guard let targetElementFacts, targetElementFacts.isInsideWebContent || targetElementFacts.webPageHost != nil else { return nil }
-        let modelLabel: String?
+        let isTextEntry = targetElementFacts.role.map(WebPageControlFacts.textEntryRoles.contains) ?? false
         switch action.withoutModifierKeys {
         case let .click(_, label, _), let .doubleClick(_, label, _), let .tripleClick(_, label, _):
-            modelLabel = label
+            return commitmentOfPressing(targetElementFacts, modelLabel: label)
+        case let .key(comboString):
+            switch ConsentPolicy.canonicalKeyCombo(comboString) {
+            case "return":
+                return isTextEntry ? commitmentOfSubmittingTheFormOf(targetElementFacts) : commitmentOfPressing(targetElementFacts, modelLabel: nil)
+            case "space":
+                // In a field, Space types a space.
+                return isTextEntry ? nil : commitmentOfPressing(targetElementFacts, modelLabel: nil)
+            default:
+                return nil
+            }
+        case let .type(text):
+            // A new line is typed as a real Return press.
+            guard text.contains("\n") || text.contains("\r") else { return nil }
+            return isTextEntry ? commitmentOfSubmittingTheFormOf(targetElementFacts) : commitmentOfPressing(targetElementFacts, modelLabel: nil)
         default:
             return nil
         }
-        return commitment(inText: targetElementFacts.title) ?? commitment(inText: modelLabel)
+    }
+
+    /// Pressing a button or link: its own title, the model's label, or a
+    /// submit button's part of the form (from the outline).
+    private static func commitmentOfPressing(_ targetElementFacts: AccessibilityElementFacts, modelLabel: String?) -> WebCommitmentAction? {
+        if let commitmentByTitle = commitment(inText: targetElementFacts.title) { return commitmentByTitle }
+        if let commitmentByLabel = commitment(inText: modelLabel) { return commitmentByLabel }
+        guard let control = targetElementFacts.webControlFromTheOutline, control.isSubmitButton else { return nil }
+        return commitment(inText: control.formContext)
+    }
+
+    /// Return in a field: the form's default button (its name, else its
+    /// part of the form), as the outline told. A text area takes Return as
+    /// a new line.
+    private static func commitmentOfSubmittingTheFormOf(_ targetElementFacts: AccessibilityElementFacts) -> WebCommitmentAction? {
+        guard targetElementFacts.role != "AXTextArea", let control = targetElementFacts.webControlFromTheOutline else { return nil }
+        return commitment(inText: control.formSubmitName) ?? commitment(inText: control.formContext)
     }
 
     /// The first commitment whose words are in the text, most specific

@@ -36,8 +36,12 @@ struct WebCommitmentConsentTests {
     }
 
     private func resolved(_ facts: AccessibilityElementFacts, label: String? = nil, userUtterance: String, steeringWords: [String] = []) -> ResolvedScreenAction {
+        resolved(click(label), on: facts, userUtterance: userUtterance, steeringWords: steeringWords)
+    }
+
+    private func resolved(_ action: CompanionScreenAction, on facts: AccessibilityElementFacts, userUtterance: String, steeringWords: [String] = []) -> ResolvedScreenAction {
         var context = ScreenActionConsentContext(
-            action: click(label),
+            action: action,
             targetElementFacts: facts,
             frontmostApplicationBundleIdentifier: "com.google.Chrome",
             isTargetApplicationPrivacyBlocked: false,
@@ -45,7 +49,7 @@ struct WebCommitmentConsentTests {
         )
         context.steeringWords = steeringWords
         return ResolvedScreenAction(
-            action: click(label),
+            action: action,
             coreGraphicsTargetPoint: CGPoint(x: 140, y: 110),
             appKitTargetPoint: nil,
             displayFrame: nil,
@@ -159,5 +163,57 @@ struct WebCommitmentConsentTests {
         let label = BrowserStepRules.clickLabel(of: applyCouponButton, hidesPersonalNumbers: false)
         #expect(label == "Apply coupon")
         #expect(WebCommitmentConsent.commitment(of: click(label), targetElementFacts: webButton("Apply coupon")) == nil)
+    }
+
+    /// A text field on a page, with what the browser outline said about it (WebPageControlFacts).
+    private func webField(_ title: String, formSubmitName: String? = nil, formContext: String? = nil, role: String = "AXTextField") -> AccessibilityElementFacts {
+        var facts = webButton(title, role: role)
+        facts.webControlFromTheOutline = WebPageControlFacts.Control(
+            frameInCoreGraphicsGlobalCoordinates: nil, role: "textbox", name: title, sensitiveField: nil,
+            formContext: formContext, isSubmitButton: false, formSubmitName: formSubmitName, hasPriceNearby: false
+        )
+        return facts
+    }
+
+    /// Return or Space on a focused button presses it, so it's judged as a click on that button; Return in a field
+    /// of a form presses the form's default button (its name, else its part of the form). Every-mode card alike.
+    @Test func returnOrSpaceIsJudgedAsPressingWhatItWouldPress() {
+        for keyName in ["return", "enter", "space"] {
+            #expect(WebCommitmentConsent.commitment(of: .key(comboString: keyName), targetElementFacts: webButton("Place order")) == .placeOrder, "\(keyName)")
+            let placeOrder = resolved(.key(comboString: keyName), on: webButton("Place order"), userUtterance: "find me running shoes in size 42")
+            #expect(placeOrder.asksInEveryMode, "\(keyName)")
+            #expect(placeOrder.consequentialEffect == .purchase, "\(keyName)")
+        }
+        let couponField = webField("Coupon code", formSubmitName: "Pay now", formContext: "Payment")
+        #expect(WebCommitmentConsent.commitment(of: .key(comboString: "return"), targetElementFacts: couponField) == .pay)
+        #expect(WebCommitmentConsent.commitment(of: .type(text: "SAVE10\n"), targetElementFacts: couponField) == .pay)
+        #expect(resolved(.key(comboString: "return"), on: couponField, userUtterance: "apply the coupon SAVE10").asksInEveryMode)
+        // Space in a field types a space; typing without a new line submits nothing.
+        #expect(WebCommitmentConsent.commitment(of: .key(comboString: "space"), targetElementFacts: couponField) == nil)
+        #expect(WebCommitmentConsent.commitment(of: .type(text: "SAVE10"), targetElementFacts: couponField) == nil)
+        // A form known only by its part's name.
+        #expect(WebCommitmentConsent.commitment(of: .key(comboString: "return"), targetElementFacts: webField("Name on card", formContext: "Pay with card")) == .pay)
+        // A search form, a field the outline doesn't know, and a text area (Return there is a new line) commit nothing.
+        #expect(WebCommitmentConsent.commitment(of: .key(comboString: "return"), targetElementFacts: webField("Search", formSubmitName: "Search")) == nil)
+        #expect(WebCommitmentConsent.commitment(of: .key(comboString: "return"), targetElementFacts: webButton("Coupon code", role: "AXTextField")) == nil)
+        #expect(WebCommitmentConsent.commitment(of: .key(comboString: "return"), targetElementFacts: webField("Notes", formSubmitName: "Pay now", role: "AXTextArea")) == nil)
+        // The user named the purchase: no every-mode card, still held for the check.
+        let named = resolved(.key(comboString: "return"), on: couponField, userUtterance: "buy the shoes with coupon SAVE10")
+        #expect(!named.asksInEveryMode)
+        #expect(named.consequentialEffect == .purchase)
+    }
+
+    /// A pointer click (by screen point, not number) gets a submit button's part of the form from the outline too.
+    @Test func aPointerClickGetsASubmitButtonsFormFromTheOutline() {
+        func continueButton(isSubmitButton: Bool) -> AccessibilityElementFacts {
+            var facts = webButton("Continue")
+            facts.webControlFromTheOutline = WebPageControlFacts.Control(
+                frameInCoreGraphicsGlobalCoordinates: nil, role: "button", name: "Continue", sensitiveField: nil,
+                formContext: "Pay with card", isSubmitButton: isSubmitButton, formSubmitName: nil, hasPriceNearby: false
+            )
+            return facts
+        }
+        #expect(WebCommitmentConsent.commitment(of: click(), targetElementFacts: continueButton(isSubmitButton: true)) == .pay)
+        #expect(WebCommitmentConsent.commitment(of: click(), targetElementFacts: continueButton(isSubmitButton: false)) == nil)
     }
 }

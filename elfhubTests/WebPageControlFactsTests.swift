@@ -90,4 +90,38 @@ struct WebPageControlFactsTests {
         #expect(pageFacts.control(matching: Self.focusedField(title: "Card number", frame: .zero))?.sensitiveField == .card)
         #expect(pageFacts.control(matching: Self.focusedField(title: "Nickname", frame: CGRect(x: 600, y: 600, width: 50, height: 20))) == nil)
     }
+
+    /// Through the coordinator: Return in a checkout form's field, matched to the outline's field, asks on the card in
+    /// every mode; the same Return with no outline known is an ordinary key.
+    @Test func returnInACheckoutFormsFieldAsksOnTheCardThroughTheCoordinator() async {
+        var checkoutOutline = ScreenAgentBrowserStepTests.outline()
+        var elements = checkoutOutline.elements
+        elements[1].formContext = "Payment"
+        elements[1].formSubmitName = "Pay now"
+        checkoutOutline = BrowserLaneNumberedOutline(
+            connectionIdentifier: checkoutOutline.connectionIdentifier, pageHost: checkoutOutline.pageHost, pageAddress: checkoutOutline.pageAddress,
+            pageTitle: checkoutOutline.pageTitle, headings: checkoutOutline.headings, elements: elements, isTruncated: false,
+            viewportSizeInCSSPixels: checkoutOutline.viewportSizeInCSSPixels, outlineToken: checkoutOutline.outlineToken,
+            documentToken: checkoutOutline.documentToken
+        )
+        let coordinator = Self.coordinator()
+        let emailField = Self.focusedField(title: "Email", frame: CGRect(x: 100, y: 260, width: 200, height: 20))
+        func pressReturn() async -> ResolvedScreenAction {
+            await coordinator.resolveSingleAction(
+                .key(comboString: "return"),
+                screenCaptures: [FakeComputerUseScreen.capture(imageData: Data())],
+                userUtterance: "fill in my email",
+                readElementFacts: { _ in emailField },
+                frontmostApplicationBundleIdentifier: ScreenAgentBrowserStepTests.chrome
+            )
+        }
+        #expect(await !pressReturn().asksInEveryMode)
+        coordinator.webPageControlFactsForPointerSteps = WebPageControlFacts(
+            outline: checkoutOutline,
+            webAreaFrameInCoreGraphicsGlobalCoordinates: ScreenAgentBrowserStepTests.webAreaFrame
+        )
+        let withOutline = await pressReturn()
+        #expect(withOutline.asksInEveryMode)
+        #expect(withOutline.consentDecision == .requiresExplicitConfirmation(reason: WebCommitmentAction.pay.confirmationReason))
+    }
 }

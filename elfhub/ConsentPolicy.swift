@@ -432,6 +432,11 @@ enum ConsentPolicy {
             return sensitiveEffect(forTargetText: context.targetElementFacts?.title)
                 ?? sensitiveEffect(forTargetText: modelLabel)
         case let .key(comboString):
+            // Return or Space pressing a payment or send on a web page (a
+            // focused button, or Return in a checkout form's field).
+            if let webCommitment = WebCommitmentConsent.commitment(of: context.action, targetElementFacts: context.targetElementFacts) {
+                return webCommitment.effect
+            }
             let canonicalCombo = canonicalKeyCombo(comboString)
             if let effect = sensitiveKeyCombosByEffect[canonicalCombo] {
                 return effect
@@ -442,6 +447,9 @@ enum ConsentPolicy {
             }
             return nil
         case let .type(text):
+            if let webCommitment = WebCommitmentConsent.commitment(of: context.action, targetElementFacts: context.targetElementFacts) {
+                return webCommitment.effect
+            }
             // A newline is typed as a real Return press, so it has the same
             // effect as [KEY:return] — in a chat or mail app, that sends.
             let containsReturnPress = text.contains("\n") || text.contains("\r")
