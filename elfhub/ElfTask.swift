@@ -270,7 +270,13 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         // A missing or unreadable origin is a chat's, never a reason to drop the task.
         origin = (try? container.decodeIfPresent(ElfTaskOrigin.self, forKey: .origin)) ?? .chat
         scheduledRunNote = try container.decodeIfPresent(String.self, forKey: .scheduledRunNote)
-        instructionCameFromAShortcut = (try? container.decodeIfPresent(Bool.self, forKey: .instructionCameFromAShortcut)) ?? false
+        // Missing (an older task): not from a Shortcut. Unreadable: treated as
+        // from one, so a damaged file can't make outside text the user's.
+        do {
+            instructionCameFromAShortcut = try container.decodeIfPresent(Bool.self, forKey: .instructionCameFromAShortcut) ?? false
+        } catch {
+            instructionCameFromAShortcut = true
+        }
     }
 }
 

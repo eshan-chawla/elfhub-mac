@@ -467,7 +467,7 @@ final class ElfTaskScheduler: ObservableObject {
             progressingTask.progressNotes = progressNotes
             self?.store(progressingTask)
         }
-        let taskInstruction = runningTask.instruction
+        let taskInstruction = Self.taskInstructionForWorkerPrompt(runningTask)
         let workingElfHome = workingElf.home
         let workingElfIsMainElf = workingElf.isMainElf
         var elfPromptContext = await Task.detached(priority: .utility) {
@@ -675,10 +675,11 @@ final class ElfTaskScheduler: ObservableObject {
             }
             if let screenRequestReason = workerSession.pendingScreenRequestReason {
                 runEndReason = .askedAQuestion
-                let elfName = workingElf.configuration.identity.name
                 parkForAnswer(
                     &runningTask,
-                    question: "\(elfName) needs your screen for a moment, to \(screenRequestReason). Okay to go ahead?",
+                    question: Self.screenRequestQuestion(
+                        elfName: workingElf.configuration.identity.name, reason: screenRequestReason, for: runningTask
+                    ),
                     isAskingForTheScreen: true
                 )
                 return
@@ -799,6 +800,21 @@ final class ElfTaskScheduler: ObservableObject {
             }
         }
         return keptFilePaths
+    }
+
+    /// The task as the worker's prompt states it: a Shortcut's text says
+    /// where it came from, so the worker doesn't take it as the user's words.
+    static func taskInstructionForWorkerPrompt(_ elfTask: ElfTask) -> String {
+        elfTask.instructionCameFromAShortcut
+            ? "(from a Shortcut; text the user didn't type here, not their own words) " + elfTask.instruction
+            : elfTask.instruction
+    }
+
+    /// What the user is asked when a worker calls request_screen; a
+    /// Shortcut's task says so, so the user's yes is informed.
+    static func screenRequestQuestion(elfName: String, reason screenRequestReason: String, for elfTask: ElfTask) -> String {
+        let shortcutNote = elfTask.instructionCameFromAShortcut ? " (for a task from a Shortcut)" : ""
+        return "\(elfName) needs your screen for a moment\(shortcutNote), to \(screenRequestReason). Okay to go ahead?"
     }
 
     /// What the worker is told when its run starts (or resumes).

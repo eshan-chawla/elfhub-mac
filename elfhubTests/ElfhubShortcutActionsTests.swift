@@ -502,5 +502,22 @@ private struct ContextRecordingTool: ElfTool {
         olderTaskObject.removeValue(forKey: "instructionCameFromAShortcut")
         let olderTaskData = try JSONSerialization.data(withJSONObject: olderTaskObject)
         #expect(try !JSONDecoder().decode(ElfTask.self, from: olderTaskData).instructionCameFromAShortcut)
+        // A damaged mark reads as from a Shortcut: it fails closed.
+        var damagedTaskObject = olderTaskObject
+        damagedTaskObject["instructionCameFromAShortcut"] = "maybe"
+        let damagedTaskData = try JSONSerialization.data(withJSONObject: damagedTaskObject)
+        #expect(try JSONDecoder().decode(ElfTask.self, from: damagedTaskData).instructionCameFromAShortcut)
+    }
+
+    @Test func theWorkerAndTheUsersScreenQuestionSayTheTaskCameFromAShortcut() {
+        let shortcutTask = ElfTask(elfIdentifier: "juniper", instruction: "tidy my desktop", instructionCameFromAShortcut: true)
+        let typedTask = ElfTask(elfIdentifier: "juniper", instruction: "tidy my desktop")
+        #expect(ElfTaskScheduler.taskInstructionForWorkerPrompt(shortcutTask).hasPrefix("(from a Shortcut"))
+        #expect(ElfTaskScheduler.taskInstructionForWorkerPrompt(shortcutTask).hasSuffix("tidy my desktop"))
+        #expect(ElfTaskScheduler.taskInstructionForWorkerPrompt(typedTask) == "tidy my desktop")
+        #expect(ElfTaskScheduler.screenRequestQuestion(elfName: "Juniper", reason: "move files", for: shortcutTask)
+            == "Juniper needs your screen for a moment (for a task from a Shortcut), to move files. Okay to go ahead?")
+        #expect(ElfTaskScheduler.screenRequestQuestion(elfName: "Juniper", reason: "move files", for: typedTask)
+            == "Juniper needs your screen for a moment, to move files. Okay to go ahead?")
     }
 }
