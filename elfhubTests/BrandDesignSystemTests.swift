@@ -598,11 +598,12 @@ struct BrandDesignSystemTests {
         Int((CGFloat(bitmap.pixelsWide) / bitmap.size.width).rounded())
     }
 
-    /// The notepad window has no shadow of its own; the card draws one, in the clear room the window leaves around
-    /// it. With the window exactly the size the view asks for once it has laid out its lines (as the real window is
-    /// sized), nothing may be left of that shadow at the window's edge, or the window would cut it off in a straight
-    /// line. (Dark is where the shadow is strongest.)
-    @Test func theNotepadsShadowHasFadedOutBeforeTheEdgeOfItsWindow() async throws {
+    /// The notepad's window is exactly its card, and macOS draws the shadow outside the window. A shadow drawn inside
+    /// the window would need a margin of faint pixels around the card, and the window server gives every click on a
+    /// pixel that isn't fully clear to the window: clicks meant for the app underneath would land on the notepad (or
+    /// drag it). So the card must reach every edge of the view the window is sized to: the middle of each edge is
+    /// solid card, not clear room. (Dark is where a drawn shadow was strongest.)
+    @Test func theNotepadsCardFillsItsWindowSoNoClearMarginTakesClicks() async throws {
         let notepadPanelModel = NotepadPanelModel(secondsBetweenLines: 0)
         notepadPanelModel.open(title: "Steps")
         notepadPanelModel.append(markdownLine: "1. Select the files")
@@ -634,50 +635,27 @@ struct BrandDesignSystemTests {
         hostingView.frame = NSRect(origin: .zero, size: settledWindowSize)
         try await Task.sleep(for: .milliseconds(300))
         hostingView.layoutSubtreeIfNeeded()
-        #expect(settledWindowSize.height > FloatingNotepadView.headerHeight + 1 + NotepadWindowPlacement.shadowRoom * 2, "a line was laid out")
+        #expect(settledWindowSize.width == FloatingNotepadView.width, "the window is the card's width, with no margin")
+        #expect(settledWindowSize.height > FloatingNotepadView.headerHeight + 1, "a line was laid out")
 
         for pixelsPerPoint in Self.checkedPixelsPerPoint {
             let windowBitmap = try drawnBitmap(of: hostingView, pixelsPerPoint: pixelsPerPoint)
             #expect(self.pixelsPerPoint(of: windowBitmap) == pixelsPerPoint)
-
-            var strongestEdgeAlpha: CGFloat = 0
-            for column in 0..<windowBitmap.pixelsWide {
-                strongestEdgeAlpha = max(
-                    strongestEdgeAlpha,
-                    windowBitmap.colorAt(x: column, y: 0)?.alphaComponent ?? 0,
-                    windowBitmap.colorAt(x: column, y: windowBitmap.pixelsHigh - 1)?.alphaComponent ?? 0
-                )
-            }
-            for row in 0..<windowBitmap.pixelsHigh {
-                strongestEdgeAlpha = max(
-                    strongestEdgeAlpha,
-                    windowBitmap.colorAt(x: 0, y: row)?.alphaComponent ?? 0,
-                    windowBitmap.colorAt(x: windowBitmap.pixelsWide - 1, y: row)?.alphaComponent ?? 0
-                )
-            }
-            #expect(
-                strongestEdgeAlpha < 0.01,
-                "the shadow still has an alpha of \(strongestEdgeAlpha) at the window's edge at \(pixelsPerPoint)×"
-            )
-
-            // And the shadow is really there to be cut: 2 pt outside the card, above or below it (the offscreen
-            // render can draw the shadow's drop upside down), it is clearly visible. The card is fully opaque, so
-            // first make sure the rows read are where it starts and ends, not inside it, or the check would pass on
-            // the card itself.
-            let shadowRoomInPixels = Int(NotepadWindowPlacement.shadowRoom) * pixelsPerPoint
-            let cardTopRow = shadowRoomInPixels
-            let cardBottomRow = windowBitmap.pixelsHigh - 1 - shadowRoomInPixels
             let middleColumn = windowBitmap.pixelsWide / 2
-            func alpha(atRow row: Int) -> CGFloat { windowBitmap.colorAt(x: middleColumn, y: row)?.alphaComponent ?? 0 }
-            #expect(alpha(atRow: cardTopRow + pixelsPerPoint) > 0.99, "the card starts where its room ends at \(pixelsPerPoint)×")
-            #expect(alpha(atRow: cardBottomRow - pixelsPerPoint) > 0.99, "the card ends where its room starts at \(pixelsPerPoint)×")
-            let justAboveTheCardAlpha = alpha(atRow: cardTopRow - 2 * pixelsPerPoint)
-            let justBelowTheCardAlpha = alpha(atRow: cardBottomRow + 2 * pixelsPerPoint)
-            #expect(justAboveTheCardAlpha < 0.99 && justBelowTheCardAlpha < 0.99, "the rows read are outside the card at \(pixelsPerPoint)×")
-            #expect(
-                max(justAboveTheCardAlpha, justBelowTheCardAlpha) > 0.1,
-                "the shadow beside the card is too faint to see at \(pixelsPerPoint)×"
-            )
+            let middleRow = windowBitmap.pixelsHigh / 2
+            let edgeMiddles: [(name: String, column: Int, row: Int)] = [
+                ("top", middleColumn, 0),
+                ("bottom", middleColumn, windowBitmap.pixelsHigh - 1),
+                ("left", 0, middleRow),
+                ("right", windowBitmap.pixelsWide - 1, middleRow),
+            ]
+            for edgeMiddle in edgeMiddles {
+                let edgeAlpha = windowBitmap.colorAt(x: edgeMiddle.column, y: edgeMiddle.row)?.alphaComponent ?? 0
+                #expect(
+                    edgeAlpha > 0.99,
+                    "the middle of the window's \(edgeMiddle.name) edge has an alpha of \(edgeAlpha) at \(pixelsPerPoint)×, not solid card"
+                )
+            }
         }
     }
 

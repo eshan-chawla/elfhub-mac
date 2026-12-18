@@ -226,16 +226,14 @@ struct NotepadCopyButton: View {
 
 /// The notepad window on the screen: close at the top left, title, copy at
 /// the top right, then the lines — scrolling once they outgrow the screen.
-/// The card floats on its own shadow, which SwiftUI draws (the window has
-/// none), so the view is the card plus `NotepadWindowPlacement.shadowRoom`
-/// of clear space on every side for that shadow to fall in.
+/// The view is exactly the card: the window is the same size and macOS
+/// draws the shadow around it (see `NotepadPanelManager`).
 struct FloatingNotepadView: View {
     @ObservedObject var notepadPanelModel: NotepadPanelModel
     /// Tallest the lines may get before they scroll (from the screen's size).
     let maximumContentHeight: CGFloat
     let onClose: () -> Void
-    /// The card's height follows its content; reported here (the card's, not
-    /// the window's: the window adds the room around it for the shadow).
+    /// The window's height follows its content; reported here.
     let onPreferredHeightChange: (CGFloat) -> Void
     /// The header is the handle for moving the window. Called on every
     /// mouse movement of a header drag with how far the mouse has moved
@@ -275,8 +273,6 @@ struct FloatingNotepadView: View {
                 .strokeBorder(DS.Colors.borderSubtle, lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: DS.CornerRadius.dialog, style: .continuous))
-        .dsShadow(.large)
-        .padding(NotepadWindowPlacement.shadowRoom)
         .onChange(of: visibleContentHeight) { _, newVisibleContentHeight in
             onPreferredHeightChange(Self.headerHeight + 1 + newVisibleContentHeight)
         }

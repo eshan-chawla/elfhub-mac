@@ -1136,11 +1136,11 @@
   timers don't touch it; a new notepad replaces it), with selectable text and a copy button (plain text; "Copy as Markdown" in its menu);
   its header is a drag handle (a SwiftUI `DragGesture` that moves the panel by the mouse's screen location, `NotepadWindowDragStart`; the
   hosting view accepts the first click, since the panel never activates elfhub), and `NotepadPanelModel` paces lines that arrive together so
-  they still appear one at a time. The card draws its own shadow (`dsShadow(.large)`, as the approval card does) and the panel has none
-  (`hasShadow = false`): the window is the card grown by `NotepadWindowPlacement.shadowRoom` (32 pt) on every side, so the shadow is
-  never cut at the window's edge. Where the card opens (top right, `screenEdgeInset` in), how it grows (its top edge stays) and the height
-  `FloatingNotepadView` reports are all the card's, worked out in `NotepadWindowPlacement` with the room added last; a header drag moves
-  window and card alike, and nothing about the notepad's place is saved or restored. In the notepad's own text style
+  they still appear one at a time. The window is exactly the card and macOS draws its shadow (`hasShadow = true`, `invalidateShadow()`
+  after each resize). A shadow drawn by SwiftUI would need a margin of faint pixels inside the window, and the window server gives a
+  click on any pixel that isn't fully clear to the window: clicks beside the card would land on the notepad, or drag it, instead of
+  reaching the app underneath. Where the window opens (top right, `screenEdgeInset` in) and how it grows (its top edge stays) are worked
+  out in `NotepadWindowPlacement`; nothing about the notepad's place is saved or restored. In the notepad's own text style
   (`NotepadContentView.TextStyle.drawsNumbersInCircles`; the saved copy in chat too) a numbered step shows its number in a 20 pt circle
   outlined 1 pt in border strong (10 pt semibold, tertiary text, no fill and no tick: the notepad has no done step); a chat reply
   (`.chatReply`) keeps "1." as text.
@@ -2119,7 +2119,7 @@
     pointer or on an annotation is white 12 pt semibold on `elfPenLabel` (`#C2410C`, 5.2 to 1, where white on the pen's own orange reaches
     3.56), and `ScreenNoteCard` is white (`overlayNoteSurface` and `overlayNoteText`, the same in both appearances) with a 3 pt orange left
     edge. The notepad (`NotepadPanelManager`, `NotepadViews.swift`) is a floating card on `surface1` with a hairline, 16 pt corners and
-    `dsShadow(.large)` drawn by SwiftUI inside a ring of clear window (`NotepadWindowPlacement.shadowRoom`, 32 pt), with no orange inside;
+    the system's window shadow (not `dsShadow`: a drawn shadow's margin would take clicks beside the card), with no orange inside;
     its steps are numbered circles outlined in `borderStrong` (`TextStyle.notepad` only: a chat reply's numbered list keeps "1." as text),
     with no done tick, since a notepad has no notion of a finished step.
   - **What guards it**: `BrandSourceLintTests` reads every `elfhub/*.swift` outside `DesignSystem.swift` (comment lines skipped) and fails,

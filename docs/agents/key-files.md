@@ -476,11 +476,10 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   (plain-text and markdown copies, history text), `NotepadBlock` (markdown lines → headings, lists, quotes, code, rules).
 - **`NotepadViews.swift`** (~430 lines) — `NotepadContentView` (rendered, selectable lines; numbered steps as outlined circles in the
   notepad's own style, "1." text in the `.chatReply` style that draws chat replies; links open only http(s)/mailto), `NotepadCopyButton`
-  (Copy / Copy as Markdown), `FloatingNotepadView` (the window's content: the card — close, title, copy, scrolling lines — with its own
-  shadow and the room around it for that shadow), `SavedNotepadCard` (the notepad in chat).
-- **`NotepadPanelManager.swift`** (~320 lines) — The floating notepad `NSPanel` (no system shadow) driven by `.notepadOpened` /
-  `.notepadLineWritten`; closing and the header drag; `NotepadWindowPlacement` (pure: the card's frame and the window around it, opening
-  place and growth).
+  (Copy / Copy as Markdown), `FloatingNotepadView` (the window's content: exactly the card — close, title, copy, scrolling lines),
+  `SavedNotepadCard` (the notepad in chat).
+- **`NotepadPanelManager.swift`** (~305 lines) — The floating notepad `NSPanel` (exactly the card, with the system's shadow) driven by
+  `.notepadOpened` / `.notepadLineWritten`; closing and the header drag; `NotepadWindowPlacement` (pure: opening place and growth).
 - **`UserScreenInk.swift`** (~350 lines) — Drawing on screen while holding push-to-talk: `UserInkStroke`, `UserScreenInkRecorder` (active
   mouse tap while the keys are held), `UserInkScreenshotRenderer` (burns ink into the sent screenshot), `UserInkDescriber` (circle / line /
   spot note in model coordinates).
