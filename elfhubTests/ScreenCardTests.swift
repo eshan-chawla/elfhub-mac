@@ -12,6 +12,7 @@
 import AppKit
 import Combine
 import Foundation
+import ImageIO
 import Testing
 @testable import elfhub
 
@@ -739,7 +740,23 @@ struct ReplyCardImageTests {
         )
         #expect(reachableImage.origin == .elfFolder)
         #expect(reachableImage.imageData == (try Self.pngData()))
-        #expect(reachableImage.sourceLine(forCardPath: "files/photo.png") == "From this Elf's folder · files/photo.png")
+        #expect(reachableImage.originDescription == "From this Elf's folder")
+        #expect(reachableImage.displayPath == "files/photo.png")
+    }
+
+    /// The path under the picture is where the file really is in the
+    /// folder, worked out by elfhub, never the text the Elf wrote.
+    @Test func thePathShownIsTheFilesRealPathNotTheElfsText() throws {
+        let (home, testFolderURL) = try makeHomeWithPictures()
+        defer { try? FileManager.default.removeItem(at: testFolderURL) }
+        try FileManager.default.createSymbolicLink(
+            at: home.directory.appendingPathComponent("files/nickname.png"),
+            withDestinationURL: home.directory.appendingPathComponent("files/photo.png")
+        )
+        let fileLocator = ReplyCardFileLocator(elfHome: home, attachmentsFolderURL: nil)
+        for cardPath in ["./files/photo.png", "files//photo.png", "files/nickname.png", "  files/photo.png  "] {
+            #expect(fileLocator.reachableImage(forCardPath: cardPath)?.displayPath == "files/photo.png", "\(cardPath)")
+        }
     }
 
     @Test func aPictureAmongTheChatsAttachmentsSaysSo() throws {
@@ -752,7 +769,122 @@ struct ReplyCardImageTests {
             ReplyCardFileLocator(elfHome: nil, attachmentsFolderURL: attachmentsFolderURL).reachableImage(forCardPath: "scan.png")
         )
         #expect(reachableImage.origin == .chatAttachments)
-        #expect(reachableImage.sourceLine(forCardPath: "scan.png") == "From this chat's attachments · scan.png")
+        #expect(reachableImage.originDescription == "From this chat's attachments")
+        #expect(reachableImage.displayPath == "scan.png")
+    }
+
+    /// A real PNG of 10,001 × 10,001 blank pixels (just over 100 MP),
+    /// whose pixels compress to about 12 KB: small on disk, and hundreds of
+    /// megabytes once decoded.
+    private static func hugeBlankPNGData() throws -> Data {
+        func bigEndianBytes(_ value: UInt32) -> [UInt8] {
+            [UInt8(value >> 24 & 0xFF), UInt8(value >> 16 & 0xFF), UInt8(value >> 8 & 0xFF), UInt8(value & 0xFF)]
+        }
+        func crc32(_ bytes: [UInt8]) -> UInt32 {
+            var crc: UInt32 = 0xFFFF_FFFF
+            for byte in bytes {
+                crc ^= UInt32(byte)
+                for _ in 0..<8 {
+                    crc = (crc & 1) == 1 ? (crc >> 1) ^ 0xEDB8_8320 : crc >> 1
+                }
+            }
+            return crc ^ 0xFFFF_FFFF
+        }
+        func chunk(_ type: String, _ body: [UInt8]) -> [UInt8] {
+            let typeAndBody = Array(type.utf8) + body
+            return bigEndianBytes(UInt32(body.count)) + typeAndBody + bigEndianBytes(crc32(typeAndBody))
+        }
+        let sideInPixels: UInt32 = 10_001
+        // One bit per pixel, each row led by its filter byte; all zero.
+        let uncompressedRowsByteCount = ((Int(sideInPixels) + 7) / 8 + 1) * Int(sideInPixels)
+        let deflatedRows = try (Data(count: uncompressedRowsByteCount) as NSData).compressed(using: .zlib) as Data
+        // A zlib stream: its header, the deflated rows, and the Adler-32 of
+        // all-zero bytes (1 in the low half, the byte count in the high).
+        let adlerChecksum = UInt32(uncompressedRowsByteCount % 65_521) << 16 | 1
+        let compressedPixels: [UInt8] = [0x78, 0x01] + Array(deflatedRows) + bigEndianBytes(adlerChecksum)
+        let pngSignature: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+        let imageHeader = bigEndianBytes(sideInPixels) + bigEndianBytes(sideInPixels) + [1, 0, 0, 0, 0]
+        return Data(pngSignature + chunk("IHDR", imageHeader) + chunk("IDAT", compressedPixels) + chunk("IEND", []))
+    }
+
+    private static func pdfData() throws -> Data {
+        let pdfData = NSMutableData()
+        var mediaBox = CGRect(x: 0, y: 0, width: 20, height: 20)
+        let dataConsumer = try #require(CGDataConsumer(data: pdfData as CFMutableData))
+        let pdfContext = try #require(CGContext(consumer: dataConsumer, mediaBox: &mediaBox, nil))
+        pdfContext.beginPDFPage(nil)
+        pdfContext.fill(CGRect(x: 0, y: 0, width: 10, height: 10))
+        pdfContext.endPDFPage()
+        pdfContext.closePDF()
+        return pdfData as Data
+    }
+
+    @Test func aPictureOfTooManyPixelsIsRefusedBeforeItIsDecoded() throws {
+        let hugePNGData = try Self.hugeBlankPNGData()
+        #expect(hugePNGData.count < 64 * 1024)
+        // ImageIO reads the size without decoding…
+        let imageSource = try #require(CGImageSourceCreateWithData(hugePNGData as CFData, nil))
+        let imageProperties = try #require(CGImageSourceCopyPropertiesAtIndex(imageSource, 0, nil) as? [CFString: Any])
+        #expect(imageProperties[kCGImagePropertyPixelWidth] as? Int == 10_001)
+        // …so the card refuses it without decoding a pixel.
+        #expect(ReplyCardPictureDecoder.thumbnail(fromImageData: hugePNGData, maximumPixelSize: 1200) == nil)
+
+        let (home, testFolderURL) = try makeHomeWithPictures()
+        defer { try? FileManager.default.removeItem(at: testFolderURL) }
+        try hugePNGData.write(to: home.directory.appendingPathComponent("files/huge.png"))
+        #expect(ReplyCardFileLocator(elfHome: home, attachmentsFolderURL: nil).reachableImage(forCardPath: "files/huge.png") == nil)
+    }
+
+    @Test func aPDFNamedAsAPictureIsRefused() throws {
+        let pdfData = try Self.pdfData()
+        #expect(ReplyCardPictureDecoder.thumbnail(fromImageData: pdfData, maximumPixelSize: 1200) == nil)
+        let (home, testFolderURL) = try makeHomeWithPictures()
+        defer { try? FileManager.default.removeItem(at: testFolderURL) }
+        try pdfData.write(to: home.directory.appendingPathComponent("files/drawing.png"))
+        #expect(ReplyCardFileLocator(elfHome: home, attachmentsFolderURL: nil).reachableImage(forCardPath: "files/drawing.png") == nil)
+    }
+
+    @Test func aRealPictureStillGivesAThumbnailNoLargerThanAsked() throws {
+        let thumbnail = try #require(ReplyCardPictureDecoder.thumbnail(fromImageData: try Self.pngData(), maximumPixelSize: 1200))
+        #expect(thumbnail.width == 2 && thumbnail.height == 2)
+    }
+
+    /// The file is read through the descriptor that was checked: a link
+    /// swapped in after the check, or something that isn't a plain file
+    /// (a pipe that would never finish reading), is never read.
+    @Test func onlyAPlainFileIsReadNeverALinkOrAPipeSwappedIn() throws {
+        let (home, testFolderURL) = try makeHomeWithPictures()
+        defer { try? FileManager.default.removeItem(at: testFolderURL) }
+        let linkURL = home.directory.appendingPathComponent("files/swapped.png")
+        try FileManager.default.createSymbolicLink(at: linkURL, withDestinationURL: home.directory.appendingPathComponent("files/photo.png"))
+        #expect(ElfHome.replyCardImage(of: ElfHomeReplyCardFile(fileURL: linkURL, opensWithDefaultApp: true)) == nil)
+
+        let pipeURL = home.directory.appendingPathComponent("files/pipe.png")
+        #expect(mkfifo(pipeURL.path, 0o600) == 0)
+        #expect(ElfHome.replyCardImage(of: ElfHomeReplyCardFile(fileURL: pipeURL, opensWithDefaultApp: true)) == nil)
+
+        let realFileURL = URL(fileURLWithPath: ElfHome.resolvedPath(of: home.directory.appendingPathComponent("files/photo.png")))
+        #expect(ElfHome.replyCardImage(of: ElfHomeReplyCardFile(fileURL: realFileURL, opensWithDefaultApp: true))?.imageData == (try Self.pngData()))
+    }
+
+    /// A picture is decoded once per version of its file: shown again, the
+    /// same thumbnail is drawn; changed on disk, it is decoded afresh.
+    @Test func theThumbnailIsKeptForTheFileUntilTheFileChanges() throws {
+        let (home, testFolderURL) = try makeHomeWithPictures()
+        defer { try? FileManager.default.removeItem(at: testFolderURL) }
+        let fileLocator = ReplyCardFileLocator(elfHome: home, attachmentsFolderURL: nil)
+        let firstReachableImage = try #require(fileLocator.reachableImage(forCardPath: "files/photo.png"))
+        let firstThumbnail = try #require(ReplyCardPictureDecoder.thumbnail(for: firstReachableImage, maximumPixelSize: 1200))
+        let againReachableImage = try #require(fileLocator.reachableImage(forCardPath: "files/photo.png"))
+        let againThumbnail = try #require(ReplyCardPictureDecoder.thumbnail(for: againReachableImage, maximumPixelSize: 1200))
+        #expect(firstThumbnail === againThumbnail)
+
+        let photoURL = home.directory.appendingPathComponent("files/photo.png")
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -3600)], ofItemAtPath: photoURL.path)
+        let changedReachableImage = try #require(fileLocator.reachableImage(forCardPath: "files/photo.png"))
+        #expect(changedReachableImage.fileVersion != firstReachableImage.fileVersion)
+        let changedThumbnail = try #require(ReplyCardPictureDecoder.thumbnail(for: changedReachableImage, maximumPixelSize: 1200))
+        #expect(changedThumbnail !== firstThumbnail)
     }
 
     @Test(arguments: [

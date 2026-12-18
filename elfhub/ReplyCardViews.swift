@@ -481,19 +481,15 @@ private struct ReplyCardFileRow: View {
 /// A picture from a file the card may reach (`ReplyCardFileLocator`, which
 /// asks `ElfHome`): the Elf's folder or the chat's attachments. Read when
 /// the card appears, off the main thread, and drawn from a thumbnail no
-/// larger than the card needs; never loaded from an address. Under it, where
-/// it came from, worked out from where the file really is. A path that can't
-/// be shown stays as text.
+/// larger than the card needs (kept per version of the file, so it is
+/// decoded once); never loaded from an address. Under it, where it came
+/// from and its path, both worked out by elfhub from where the file really
+/// is. A path that can't be shown stays as text.
 private struct ReplyCardImageView: View {
     let image: ReplyCardImage
     let fileLocator: ReplyCardFileLocator
 
-    private struct LoadedPicture {
-        let thumbnail: CGImage
-        let sourceLine: String
-    }
-
-    @State private var loadedPicture: LoadedPicture?
+    @State private var loadedPicture: ReplyCardLoadedPicture?
     @State private var hasLookedForThePicture = false
 
     /// The tallest a picture is drawn; the box keeps this height while it
@@ -513,11 +509,17 @@ private struct ReplyCardImageView: View {
                     .scaledToFit()
                     .frame(maxWidth: .infinity, maxHeight: Self.pictureHeight)
                     .clipShape(RoundedRectangle(cornerRadius: DS.CornerRadius.medium, style: .continuous))
-                Text(verbatim: loadedPicture.sourceLine)
-                    .font(DS.Typography.micro)
-                    .foregroundColor(DS.Colors.textTertiary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                // Where it came from, said by elfhub, always whole; then the
+                // file's real path, shortened in the middle if it must be.
+                HStack(spacing: 0) {
+                    Text(verbatim: loadedPicture.originDescription + " · ")
+                        .fixedSize()
+                    Text(verbatim: loadedPicture.displayPath)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                .font(DS.Typography.micro)
+                .foregroundColor(DS.Colors.textTertiary)
             } else if hasLookedForThePicture {
                 ReplyCardText(text: image.path, font: DS.Typography.small, color: DS.Colors.textSecondary)
                     .help("Only pictures in this Elf's folder are shown here")
@@ -532,26 +534,35 @@ private struct ReplyCardImageView: View {
         .task(id: image.path) {
             let cardPath = image.path
             let fileLocator = self.fileLocator
-            let pictureThumbnail = await Task.detached(priority: .userInitiated) { () -> (CGImage, String)? in
+            let maximumPixelSize = Self.thumbnailMaximumPixelSize
+            let pictureLoading = Task.detached(priority: .userInitiated) { () -> ReplyCardLoadedPicture? in
                 guard let reachableImage = fileLocator.reachableImage(forCardPath: cardPath),
-                      let thumbnail = Self.thumbnail(fromImageData: reachableImage.imageData) else { return nil }
-                return (thumbnail, reachableImage.sourceLine(forCardPath: cardPath))
-            }.value
-            loadedPicture = pictureThumbnail.map { LoadedPicture(thumbnail: $0.0, sourceLine: $0.1) }
+                      !Task.isCancelled,
+                      let thumbnail = ReplyCardPictureDecoder.thumbnail(for: reachableImage, maximumPixelSize: maximumPixelSize) else { return nil }
+                return ReplyCardLoadedPicture(
+                    thumbnail: thumbnail,
+                    originDescription: reachableImage.originDescription,
+                    displayPath: reachableImage.displayPath
+                )
+            }
+            // The card went away (closed, scrolled off): the load stops too.
+            let loadedPicture = await withTaskCancellationHandler {
+                await pictureLoading.value
+            } onCancel: {
+                pictureLoading.cancel()
+            }
+            guard !Task.isCancelled else { return }
+            self.loadedPicture = loadedPicture
             hasLookedForThePicture = true
         }
     }
+}
 
-    /// A thumbnail decoded from the file's bytes (never from a URL).
-    nonisolated private static func thumbnail(fromImageData imageData: Data) -> CGImage? {
-        guard let imageSource = CGImageSourceCreateWithData(imageData as CFData, nil) else { return nil }
-        let thumbnailOptions: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: thumbnailMaximumPixelSize,
-        ]
-        return CGImageSourceCreateThumbnailAtIndex(imageSource, 0, thumbnailOptions as CFDictionary)
-    }
+/// A picture card's thumbnail and what is said under it.
+nonisolated private struct ReplyCardLoadedPicture: Sendable {
+    let thumbnail: CGImage
+    let originDescription: String
+    let displayPath: String
 }
 
 // MARK: - Question

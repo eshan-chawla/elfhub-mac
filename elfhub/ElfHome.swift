@@ -62,6 +62,21 @@ nonisolated struct ElfHomeReplyCardFile: Equatable, Sendable {
     let opensWithDefaultApp: Bool
 }
 
+/// One version of a picture card's file: where it is, when it last changed
+/// and its size, so a picture decoded once is drawn again until the file
+/// changes.
+nonisolated struct ReplyCardImageFileVersion: Hashable, Sendable {
+    let filePath: String
+    let modificationDate: Date
+    let byteCount: Int
+}
+
+/// A picture card's file, read: its bytes and which version of it they are.
+nonisolated struct ElfHomeReplyCardImage: Equatable, Sendable {
+    let imageData: Data
+    let fileVersion: ReplyCardImageFileVersion
+}
+
 nonisolated struct ElfHome: Equatable, Sendable {
     let directory: URL
 
@@ -583,18 +598,49 @@ nonisolated struct ElfHome: Equatable, Sendable {
     static let maximumReplyCardImageByteCount = 25 * 1024 * 1024
 
     /// The bytes of a picture card's file, already judged reachable by
-    /// `replyCardFile(forCardPath:)`: only a local, regular file with a
-    /// picture's extension, within the size limit. Read here because only
-    /// `ElfHome` touches an Elf's folder.
-    static func replyCardImageData(of replyCardFile: ElfHomeReplyCardFile) -> Data? {
+    /// `replyCardFile(forCardPath:)`: only a local, plain file with a
+    /// picture's extension, within the size limit, holding a picture
+    /// `ReplyCardPictureDecoder` may decode (an allowed raster type within
+    /// its pixel limit, judged from the header). Read here because only
+    /// `ElfHome` touches an Elf's folder; call it off the main thread.
+    static func replyCardImage(of replyCardFile: ElfHomeReplyCardFile) -> ElfHomeReplyCardImage? {
         let fileURL = replyCardFile.fileURL
         guard fileURL.isFileURL,
-              replyCardImageFileExtensions.contains(fileURL.pathExtension.lowercased()),
-              let fileAttributes = try? FileManager.default.attributesOfItem(atPath: fileURL.path),
-              fileAttributes[.type] as? FileAttributeType == .typeRegular,
-              let fileByteCount = fileAttributes[.size] as? Int,
-              fileByteCount <= maximumReplyCardImageByteCount else { return nil }
-        return try? Data(contentsOf: fileURL)
+              replyCardImageFileExtensions.contains(fileURL.pathExtension.lowercased()) else { return nil }
+        // Opened without following a link at its last step and without
+        // waiting on a pipe; everything after is judged on this one open
+        // file, so nothing can be swapped in between the check and the read.
+        let fileDescriptor = open(fileURL.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard fileDescriptor >= 0 else { return nil }
+        let fileHandle = FileHandle(fileDescriptor: fileDescriptor, closeOnDealloc: true)
+        var fileStatus = stat()
+        guard fstat(fileDescriptor, &fileStatus) == 0,
+              fileStatus.st_mode & S_IFMT == S_IFREG,
+              fileStatus.st_size > 0,
+              fileStatus.st_size <= off_t(maximumReplyCardImageByteCount),
+              let imageData = try? fileHandle.read(upToCount: maximumReplyCardImageByteCount + 1),
+              imageData.count <= maximumReplyCardImageByteCount,
+              ReplyCardPictureDecoder.isPictureItMayDecode(imageData) else { return nil }
+        let modificationTimestamp = TimeInterval(fileStatus.st_mtimespec.tv_sec)
+            + TimeInterval(fileStatus.st_mtimespec.tv_nsec) / 1_000_000_000
+        return ElfHomeReplyCardImage(
+            imageData: imageData,
+            fileVersion: ReplyCardImageFileVersion(
+                filePath: fileURL.path,
+                modificationDate: Date(timeIntervalSince1970: modificationTimestamp),
+                byteCount: imageData.count
+            )
+        )
+    }
+
+    /// Where a card's file really is inside `folderURL` ("files/chart.png"),
+    /// from its resolved path: shown under a picture instead of the text the
+    /// Elf wrote. Nil when it isn't inside.
+    static func replyCardDisplayPath(of replyCardFile: ElfHomeReplyCardFile, insideFolder folderURL: URL) -> String? {
+        let resolvedFolderPath = resolvedPath(of: folderURL)
+        let resolvedFilePath = resolvedPath(of: replyCardFile.fileURL)
+        guard resolvedFilePath.hasPrefix(resolvedFolderPath + "/") else { return nil }
+        return String(resolvedFilePath.dropFirst(resolvedFolderPath.count + 1))
     }
 
     /// Kinds that run something or open somewhere else when opened (a

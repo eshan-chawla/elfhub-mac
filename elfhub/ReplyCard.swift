@@ -15,6 +15,7 @@
 //
 
 import Foundation
+import ImageIO
 
 // MARK: - Kinds
 
@@ -1094,8 +1095,15 @@ nonisolated struct ReplyCardFileLocator: Equatable, Sendable {
     /// one. Only ever a file: an address is a path that doesn't exist.
     func reachableImage(forCardPath cardPath: String) -> ReplyCardReachableImage? {
         guard let (reachableFile, origin) = reachableFileAndOrigin(forCardPath: cardPath),
-              let imageData = ElfHome.replyCardImageData(of: reachableFile) else { return nil }
-        return ReplyCardReachableImage(imageData: imageData, origin: origin)
+              let readImage = ElfHome.replyCardImage(of: reachableFile),
+              let folderURL = origin == .elfFolder ? elfHome?.directory : attachmentsFolderURL,
+              let displayPath = ElfHome.replyCardDisplayPath(of: reachableFile, insideFolder: folderURL) else { return nil }
+        return ReplyCardReachableImage(
+            imageData: readImage.imageData,
+            fileVersion: readImage.fileVersion,
+            origin: origin,
+            displayPath: displayPath
+        )
     }
 
     private func reachableFileAndOrigin(forCardPath cardPath: String) -> (file: ElfHomeReplyCardFile, origin: ReplyCardImageOrigin)? {
@@ -1120,15 +1128,109 @@ nonisolated enum ReplyCardImageOrigin: Equatable, Sendable {
 /// A picture card's file, read and ready to draw.
 nonisolated struct ReplyCardReachableImage: Equatable, Sendable {
     let imageData: Data
+    let fileVersion: ReplyCardImageFileVersion
     let origin: ReplyCardImageOrigin
+    /// Where the file really is in its folder ("files/chart.png"), worked
+    /// out from its resolved path, never the text the Elf wrote.
+    let displayPath: String
 
-    /// "From this Elf's folder · files/chart.png".
-    func sourceLine(forCardPath cardPath: String) -> String {
-        let trimmedPath = cardPath.trimmingCharacters(in: .whitespacesAndNewlines)
+    /// Said under the picture, beside `displayPath`.
+    var originDescription: String {
         switch origin {
-        case .elfFolder: return "From this Elf's folder · " + trimmedPath
-        case .chatAttachments: return "From this chat's attachments · " + trimmedPath
+        case .elfFolder: return "From this Elf's folder"
+        case .chatAttachments: return "From this chat's attachments"
         }
+    }
+}
+
+/// Turns a picture card's bytes into a small image to draw, with ImageIO,
+/// only for a plain raster picture (never a PDF, or anything else ImageIO
+/// reads) whose size, read from its header before a pixel is decoded, is
+/// within `maximumPixelCount`. Nothing is cached by ImageIO itself; the
+/// thumbnail drawn is kept per version of the file instead.
+nonisolated enum ReplyCardPictureDecoder {
+
+    /// More pixels than any picture worth a glance: past this, a small file
+    /// could still take gigabytes to decode.
+    static let maximumPixelCount = 100_000_000
+
+    /// The picture types a card draws, by ImageIO's type identifier: PNG,
+    /// JPEG, HEIC/HEIF, GIF, TIFF, WebP and BMP.
+    static let allowedImageTypeIdentifiers: Set<String> = [
+        "public.png", "public.jpeg", "public.heic", "public.heif", "com.compuserve.gif",
+        "public.tiff", "org.webmproject.webp", "com.microsoft.bmp",
+    ]
+
+    /// How many thumbnails are kept: a few cards' worth.
+    private static let keptThumbnailCount = 32
+
+    private static var imageSourceOptions: CFDictionary {
+        [kCGImageSourceShouldCache: false] as CFDictionary
+    }
+
+    /// The picture's source when it may be decoded: an allowed raster type
+    /// whose pixel count, read from its header, is within the limit.
+    private static func imageSourceItMayDecode(from imageData: Data) -> CGImageSource? {
+        guard let imageSource = CGImageSourceCreateWithData(imageData as CFData, imageSourceOptions),
+              let imageTypeIdentifier = CGImageSourceGetType(imageSource) as String?,
+              allowedImageTypeIdentifiers.contains(imageTypeIdentifier),
+              CGImageSourceGetCount(imageSource) > 0,
+              let imageProperties = CGImageSourceCopyPropertiesAtIndex(imageSource, 0, imageSourceOptions) as? [CFString: Any],
+              let pixelWidth = imageProperties[kCGImagePropertyPixelWidth] as? Int,
+              let pixelHeight = imageProperties[kCGImagePropertyPixelHeight] as? Int,
+              pixelWidth > 0, pixelHeight > 0 else { return nil }
+        let (pixelCount, pixelCountOverflowed) = pixelWidth.multipliedReportingOverflow(by: pixelHeight)
+        guard !pixelCountOverflowed, pixelCount <= maximumPixelCount else { return nil }
+        return imageSource
+    }
+
+    /// Whether `imageData` is a picture a card may decode (nothing decoded).
+    static func isPictureItMayDecode(_ imageData: Data) -> Bool {
+        imageSourceItMayDecode(from: imageData) != nil
+    }
+
+    /// A thumbnail at most `maximumPixelSize` on its long side, turned
+    /// upright, decoded straight to that size (the whole picture never is).
+    static func thumbnail(fromImageData imageData: Data, maximumPixelSize: Int) -> CGImage? {
+        guard let imageSource = imageSourceItMayDecode(from: imageData) else { return nil }
+        let thumbnailOptions: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maximumPixelSize,
+            kCGImageSourceShouldCache: false,
+            kCGImageSourceShouldCacheImmediately: false,
+        ]
+        return CGImageSourceCreateThumbnailAtIndex(imageSource, 0, thumbnailOptions as CFDictionary)
+    }
+
+    /// The thumbnail of a picture card's file, decoded once per version of
+    /// the file (its path, modification date and size): a card drawn again
+    /// draws the same one until the file changes.
+    static func thumbnail(for reachableImage: ReplyCardReachableImage, maximumPixelSize: Int) -> CGImage? {
+        let fileVersion = reachableImage.fileVersion
+        let cacheKey = "\(maximumPixelSize)|\(fileVersion.byteCount)|\(fileVersion.modificationDate.timeIntervalSince1970)|\(fileVersion.filePath)" as NSString
+        if let keptThumbnail = keptThumbnails.object(forKey: cacheKey) {
+            return keptThumbnail.thumbnail
+        }
+        guard let thumbnail = thumbnail(fromImageData: reachableImage.imageData, maximumPixelSize: maximumPixelSize) else { return nil }
+        keptThumbnails.setObject(KeptReplyCardThumbnail(thumbnail: thumbnail), forKey: cacheKey)
+        return thumbnail
+    }
+
+    /// NSCache is safe to use from any thread; pictures are decoded off the
+    /// main thread.
+    nonisolated(unsafe) private static let keptThumbnails: NSCache<NSString, KeptReplyCardThumbnail> = {
+        let thumbnailCache = NSCache<NSString, KeptReplyCardThumbnail>()
+        thumbnailCache.countLimit = keptThumbnailCount
+        return thumbnailCache
+    }()
+}
+
+nonisolated private final class KeptReplyCardThumbnail {
+    let thumbnail: CGImage
+
+    init(thumbnail: CGImage) {
+        self.thumbnail = thumbnail
     }
 }
 
