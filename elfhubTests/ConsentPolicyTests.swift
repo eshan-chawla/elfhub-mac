@@ -382,4 +382,23 @@ struct ConsentPolicyTests {
         #expect(ScreenActionCoordinator.pasteRefusal(isSecureEventInputActive: false, focusedElementFacts: elementFacts(role: "AXTextField", isSecureTextField: true)) != nil)
         #expect(ScreenActionCoordinator.pasteRefusal(isSecureEventInputActive: false, focusedElementFacts: elementFacts(role: "AXTextField")) == nil)
     }
+
+    /// Review nit: menu commands that end the session or throw away work ask.
+    @Test func shutDownRestartSleepLogOutForceQuitAndRevertAsk() {
+        for title in ["Shut Down…", "Restart…", "Sleep", "Log Out Sam…", "Force Quit…"] {
+            #expect(ConsentPolicy.sensitiveEffect(forTargetText: title) == .closeOrQuit, "\(title)")
+        }
+        #expect(ConsentPolicy.sensitiveEffect(forTargetText: "Revert To") == .delete)
+        let decision = ConsentPolicy.evaluate(ScreenActionConsentContext(
+            action: .chooseMenuItem(path: ["Apple", "Restart…"]),
+            targetElementFacts: nil,
+            frontmostApplicationBundleIdentifier: "com.apple.finder",
+            isTargetApplicationPrivacyBlocked: false,
+            userUtterance: "tidy up my desktop"
+        ))
+        guard case .requiresExplicitConfirmation = decision else {
+            Issue.record("Restart… should ask, got \(decision)")
+            return
+        }
+    }
 }

@@ -323,15 +323,32 @@ final class SystemComputerUsePasteboard: ComputerUsePasteboard {
         pasteboard.setString(text, forType: .string)
     }
 
+    /// Types copying apps write up front: asking for them doesn't make
+    /// another app produce data it only promised.
+    static let typesSavedWhenPresent: [String] = [
+        "public.utf8-plain-text", "public.utf16-plain-text", "public.plain-text", "NSStringPboardType",
+        "public.rtf", "com.apple.flat-rtfd", "public.html", "public.url", "public.file-url",
+        "public.png", "public.tiff", "public.jpeg", "com.adobe.pdf",
+    ]
+
+    /// The item's types worth saving: those on the list above, in the
+    /// item's order. A limit: macOS doesn't say whether another app's data
+    /// is already on the clipboard or only promised (asking makes that app
+    /// produce it, a file promise even writes the file), so only these are
+    /// saved; file promises and other types (an app's own) aren't put back.
+    static func typesToSave(from itemTypes: [String]) -> [String] {
+        itemTypes.filter { typesSavedWhenPresent.contains($0) }
+    }
+
     func copyOfItems() -> [[String: Data]] {
-        (pasteboard.pasteboardItems ?? []).map { pasteboardItem in
+        (pasteboard.pasteboardItems ?? []).compactMap { pasteboardItem in
             var dataByType: [String: Data] = [:]
-            for itemType in pasteboardItem.types {
-                if let itemData = pasteboardItem.data(forType: itemType) {
-                    dataByType[itemType.rawValue] = itemData
+            for typeName in Self.typesToSave(from: pasteboardItem.types.map(\.rawValue)) {
+                if let itemData = pasteboardItem.data(forType: NSPasteboard.PasteboardType(typeName)) {
+                    dataByType[typeName] = itemData
                 }
             }
-            return dataByType
+            return dataByType.isEmpty ? nil : dataByType
         }
     }
 

@@ -168,4 +168,38 @@ struct MenuBarPathResolverTests {
         _ = await session.runStep([LanguageModelToolCall(toolCallIdentifier: "n", toolName: GuidanceToolDefinitions.chooseMenuItemToolName, argumentsJSON: #"{"path":"File > Export To > PDF…"}"#)])
         #expect(screen.performedActions == [.chooseMenuItem(path: ["File", "Export To", "PDF…"])])
     }
+
+    // MARK: Review nits
+
+    /// While the screen is locked, asleep or another user's, the menu bar's
+    /// titles aren't read for a refusal: the step goes to the gate, which
+    /// hands it to the user.
+    @Test func aLockedScreensMenuTitlesAreNeverRead() async {
+        let screen = FakeComputerUseScreen()
+        screen.menuPathRefusalToReturn = ("there's no “Export As” there", true)
+        screen.screenUnavailabilityToReturn = .screenLocked
+        let session = ComputerUseSession(
+            screen: screen,
+            firstCapture: FakeComputerUseScreen.capture(imageData: FakeComputerUseScreen.jpegData(withBoxAt: nil)),
+            coordinateConvention: .imagePixels,
+            limits: .standard
+        )
+        var readCount = 0
+        session.onReadScreenText = { readCount += 1 }
+        _ = await session.runStep([LanguageModelToolCall(toolCallIdentifier: "m", toolName: GuidanceToolDefinitions.chooseMenuItemToolName, argumentsJSON: #"{"path":"File > Export As"}"#)])
+        #expect(readCount == 0)
+        #expect(screen.menuPathRefusalCallCount == 0)
+    }
+
+    /// In a browser, History and Bookmarks open sites: refused, with a
+    /// pointer to open_website (which asks for an address the user didn't name).
+    @Test func browserMenusThatOpenSitesAreRefused() {
+        #expect(MenuBarPathResolver.browserMenuRefusal(for: ["History", "Example Bank"], isBrowser: true) != nil)
+        #expect(MenuBarPathResolver.browserMenuRefusal(for: ["Bookmarks", "Favourites", "News"], isBrowser: true) != nil)
+        #expect(MenuBarPathResolver.browserMenuRefusal(for: ["Favorites", "Mail"], isBrowser: true) != nil)
+        #expect(MenuBarPathResolver.browserMenuRefusal(for: ["File", "Reopen Closed Tab"], isBrowser: true) != nil)
+        #expect(MenuBarPathResolver.browserMenuRefusal(for: ["History", "Example Bank"], isBrowser: true)?.contains("open_website") == true)
+        #expect(MenuBarPathResolver.browserMenuRefusal(for: ["File", "New Tab"], isBrowser: true) == nil)
+        #expect(MenuBarPathResolver.browserMenuRefusal(for: ["History", "Show All History"], isBrowser: false) == nil)
+    }
 }

@@ -77,19 +77,19 @@ enum ConsentPolicy {
     /// Words that, on a button/menu title, mean the action has that effect.
     static let targetTitleKeywordsByEffect: [ConsentSensitiveEffect: [String]] = [
         .send: ["send", "post", "publish", "reply", "tweet", "share", "message"],
-        .delete: ["delete", "remove", "trash", "erase", "discard", "clear all", "empty trash", "uninstall"],
+        .delete: ["delete", "remove", "trash", "erase", "discard", "clear all", "empty trash", "uninstall", "revert", "revert to"],
         .purchase: ["buy", "purchase", "pay", "checkout", "check out", "place order", "subscribe", "order now"],
         .submit: ["submit", "confirm", "sign up", "register", "apply", "accept", "agree"],
-        .closeOrQuit: ["quit", "close", "log out", "sign out"]
+        .closeOrQuit: ["quit", "close", "log out", "sign out", "shut down", "restart", "sleep", "force quit"]
     ]
 
     /// Words in the user's request that authorize that effect.
     static let utteranceKeywordsByEffect: [ConsentSensitiveEffect: [String]] = [
         .send: ["send", "post", "publish", "reply", "tweet", "share", "message"],
-        .delete: ["delete", "remove", "trash", "erase", "discard", "clear", "empty", "uninstall", "get rid of"],
+        .delete: ["delete", "remove", "trash", "erase", "discard", "clear", "empty", "uninstall", "get rid of", "revert"],
         .purchase: ["buy", "purchase", "pay", "checkout", "check out", "order", "subscribe"],
         .submit: ["submit", "confirm", "sign up", "register", "apply", "accept", "agree", "finish", "complete"],
-        .closeOrQuit: ["quit", "close", "log out", "sign out", "exit"]
+        .closeOrQuit: ["quit", "close", "log out", "sign out", "exit", "shut down", "restart", "sleep", "force quit"]
     ]
 
     /// Words that, shortly before a request word in the same clause, turn

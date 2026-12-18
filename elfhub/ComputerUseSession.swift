@@ -133,6 +133,9 @@ protocol ComputerUseScreen: AnyObject {
     /// The control an id names in the latest controls list (press_control,
     /// set_text), or nil when it isn't in that list.
     func registeredElement(for identifier: String) -> AccessibilityRegisteredElement?
+    /// Why read_clipboard is refused right now (a browser, elfhub's window,
+    /// a private app, Secure Event Input), or nil.
+    func clipboardReadRefusal() -> String?
 }
 
 extension ComputerUseScreen {
@@ -150,6 +153,7 @@ extension ComputerUseScreen {
     func menuPathRefusal(for path: [String]) async -> (text: String, listsScreenText: Bool)? { nil }
     var currentDisplayIdentifier: CGDirectDisplayID? { nil }
     func registeredElement(for identifier: String) -> AccessibilityRegisteredElement? { nil }
+    func clipboardReadRefusal() -> String? { nil }
 }
 
 @MainActor
@@ -629,8 +633,14 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             if case let .findControl(searchedText) = stepCommand {
                 reading = await screen.findControls(matching: searchedText, on: latestCapture)
             } else if stepCommand == .readClipboard {
-                reading = clipboardKeeper?.read(hidesPersonalNumbers: ScreenshotSensitiveContentMasker.isEnabled)
-                    ?? .notRead(reason: ComputerUseClipboardRules.notTheRunsReason)
+                // Never in a browser, elfhub's window, a private app or
+                // under Secure Event Input, like the window's text.
+                if let clipboardReadRefusal = screen.clipboardReadRefusal() {
+                    reading = .notRead(reason: clipboardReadRefusal)
+                } else {
+                    reading = clipboardKeeper?.read(hidesPersonalNumbers: ScreenshotSensitiveContentMasker.isEnabled)
+                        ?? .notRead(reason: ComputerUseClipboardRules.notTheRunsReason)
+                }
             } else {
                 reading = await screen.readWindowText()
             }
@@ -676,7 +686,10 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         case let .act(action, repeatCount):
             // A menu path that isn't there (or is greyed out) is answered
             // without a step, with what is there.
+            // Never while the screen is locked, asleep or another user's:
+            // its menu titles aren't read then (the gate hands it over).
             if case let .chooseMenuItem(path) = action,
+               screen.currentScreenUnavailability() == nil,
                let menuRefusal = await screen.menuPathRefusal(for: path) {
                 round.aStepFailed = true
                 round.results.append((toolCall, "Error: " + menuRefusal.text, nil, true))
@@ -1631,7 +1644,19 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
         ))
     }
 
+    func clipboardReadRefusal() -> String? {
+        AccessibilitySnapshotter.frontmostApplicationForReading().refusalReason
+    }
+
     func menuPathRefusal(for path: [String]) async -> (text: String, listsScreenText: Bool)? {
+        // Nothing is read while the screen is locked, asleep or another user's.
+        guard screenActionCoordinator.currentScreenUnavailability() == nil else { return nil }
+        if let browserMenuRefusal = MenuBarPathResolver.browserMenuRefusal(
+            for: path,
+            isBrowser: AccessibilityElementLocator.isBrowser(bundleIdentifier: NSWorkspace.shared.frontmostApplication?.bundleIdentifier)
+        ) {
+            return (browserMenuRefusal, false)
+        }
         guard let resolved = await MenuBarCommandPerformer.resolveInFrontmostApplication(path: path) else { return nil }
         let listsAvailableTitles = !resolved.isBrowser
         guard let refusalText = MenuBarPathResolver.refusalText(

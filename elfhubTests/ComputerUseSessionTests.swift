@@ -195,7 +195,13 @@ final class FakeComputerUseScreen: ComputerUseScreen {
     func readWindowText() async -> ComputerUseScreenTextReading { windowTextReadingToReturn }
     /// What choose_menu_item's check before its step finds.
     var menuPathRefusalToReturn: (text: String, listsScreenText: Bool)?
-    func menuPathRefusal(for path: [String]) async -> (text: String, listsScreenText: Bool)? { menuPathRefusalToReturn }
+    private(set) var menuPathRefusalCallCount = 0
+    func menuPathRefusal(for path: [String]) async -> (text: String, listsScreenText: Bool)? {
+        menuPathRefusalCallCount += 1
+        return menuPathRefusalToReturn
+    }
+    var clipboardReadRefusalToReturn: String?
+    func clipboardReadRefusal() -> String? { clipboardReadRefusalToReturn }
 
     /// What read_page finds; a pretend screen isn't a browser.
     var browserPageReadingToReturn = BrowserPageReading.notRead(reason: BrowserPageReadingRules.notABrowserReason)

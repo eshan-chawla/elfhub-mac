@@ -342,4 +342,40 @@ struct ComputerUseClipboardTests {
         // Nothing pasted lately: no wait.
         #expect(keeper.secondsToWaitForLastPaste() == 0)
     }
+
+    /// Only data already on the clipboard is saved: file promises and types
+    /// another app would have to make on demand are skipped.
+    @Test func onlyTypesAlreadyOnTheClipboardAreSaved() {
+        let savedTypes = SystemComputerUsePasteboard.typesToSave(from: [
+            "public.utf8-plain-text", "public.rtf", "public.html", "public.png",
+            "com.apple.pasteboard.promised-file-url", "com.apple.NSFilePromiseItemMetaData",
+            "com.apple.pasteboard.promised-file-content-type", "dyn.ah62d4rv4gu8y63n2nuuhg5pbsm4ca6dbsr4gnkduqf31k3pcr7u1e3basv61a3k",
+            "com.example.app-private-type",
+        ])
+        #expect(savedTypes == ["public.utf8-plain-text", "public.rtf", "public.html", "public.png"])
+    }
+
+    @Test func readingTheClipboardIsRefusedWhereScreenTextIsNeverRead() async throws {
+        let screen = FakeComputerUseScreen()
+        screen.clipboardReadRefusalToReturn = "secure keyboard entry is on."
+        let session = ComputerUseSession(
+            screen: screen,
+            firstCapture: FakeComputerUseScreen.capture(imageData: FakeComputerUseScreen.jpegData(withBoxAt: nil)),
+            coordinateConvention: .imagePixels,
+            limits: .standard
+        )
+        let pasteboard = InMemoryComputerUsePasteboard()
+        let keeper = makeKeeper(pasteboard)
+        session.clipboardKeeper = keeper
+        await runWrites("the run's text", keeper: keeper, pasteboard: pasteboard)
+        let readCall = LanguageModelToolCall(toolCallIdentifier: "r", toolName: GuidanceToolDefinitions.readClipboardToolName, argumentsJSON: "{}")
+        let stepResult = await session.runStep([readCall])
+        let result = try #require(stepResult.resultBlocks.compactMap { resultBlock -> LanguageModelComputerToolResult? in
+            if case let .computerToolResult(toolResult) = resultBlock { return toolResult }
+            return nil
+        }.first)
+        #expect(result.isError)
+        #expect(!result.resultText.contains("the run's text"))
+        #expect(result.resultText.contains("secure keyboard entry"))
+    }
 }

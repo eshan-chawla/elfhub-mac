@@ -110,6 +110,19 @@ nonisolated enum MenuBarPathResolver {
 
 @MainActor
 extension MenuBarPathResolver {
+    /// In a browser, menus that open sites (History, Bookmarks or
+    /// Favorites, and reopening a closed tab or window) are refused: a site
+    /// the user didn't name is opened only through open_website, which asks.
+    static func browserMenuRefusal(for path: [String], isBrowser: Bool) -> String? {
+        guard isBrowser, let topMenuTitle = path.first else { return nil }
+        let normalizedTopMenuTitle = ComputerUseClipboardRules.normalizedMenuTitle(topMenuTitle)
+        let normalizedItemTitle = path.last.map(ComputerUseClipboardRules.normalizedMenuTitle) ?? ""
+        let opensSites = ["history", "bookmarks", "favorites", "favourites"].contains(normalizedTopMenuTitle)
+            || normalizedItemTitle.hasPrefix("reopen")
+        guard opensSites else { return nil }
+        return "in a browser, that menu opens websites, so it isn't used. to go to a site, call open_website with its address (it asks the user first when they didn't name it)."
+    }
+
     // MARK: What the model is told before a step
 
     /// Why the path can't be chosen, for the model, or nil when it can.
