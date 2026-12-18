@@ -526,6 +526,59 @@ struct SavedLessonTests {
         #expect(!FileManager.default.fileExists(atPath: isolatedChatStorage.storageDirectoryURL.appendingPathComponent("Lessons").path))
     }
 
+    @Test func lessonFoldersLeftWithoutTheirChatOrLessonAreRemovedAtLaunch() async throws {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        let chatConversationStore = isolatedChatStorage.makeStore()
+        let keptLessonFiles = try await makeKeptLesson().get()
+        let conversation = makeConversationWithKeptLesson(keptLessonFiles.lesson)
+        chatConversationStore.save(conversation)
+        _ = chatConversationStore.saveLessonFiles(keptLessonFiles, conversationIdentifier: conversation.id)
+
+        let lessonsRootURL = isolatedChatStorage.storageDirectoryURL.appendingPathComponent("Lessons", isDirectory: true)
+        let keptLessonFolderURL = lessonsRootURL
+            .appendingPathComponent(conversation.id.uuidString)
+            .appendingPathComponent(keptLessonFiles.lesson.id.uuidString)
+        let folderOfAChatThatIsGoneURL = lessonsRootURL
+            .appendingPathComponent(UUID().uuidString)
+            .appendingPathComponent(UUID().uuidString)
+        let folderOfALessonThatIsGoneURL = lessonsRootURL
+            .appendingPathComponent(conversation.id.uuidString)
+            .appendingPathComponent(UUID().uuidString)
+        let folderThatIsntOursURL = lessonsRootURL.appendingPathComponent("Notes")
+        for folderURL in [folderOfAChatThatIsGoneURL, folderOfALessonThatIsGoneURL, folderThatIsntOursURL] {
+            try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
+            try Data([0x01]).write(to: folderURL.appendingPathComponent("screenshot.jpg"))
+        }
+
+        isolatedChatStorage.makeStore().removeOrphanedLessonFolders()
+
+        #expect(!FileManager.default.fileExists(atPath: folderOfAChatThatIsGoneURL.deletingLastPathComponent().path))
+        #expect(!FileManager.default.fileExists(atPath: folderOfALessonThatIsGoneURL.path))
+        #expect(FileManager.default.fileExists(atPath: keptLessonFolderURL.path), "a kept lesson stays")
+        #expect(FileManager.default.fileExists(atPath: folderThatIsntOursURL.path), "only our own folders are touched")
+    }
+
+    @Test func withSaveChatsOffTheLessonsOfChatsOnDiskStay() async throws {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        let chatConversationStore = isolatedChatStorage.makeStore()
+        let keptLessonFiles = try await makeKeptLesson().get()
+        let conversation = makeConversationWithKeptLesson(keptLessonFiles.lesson)
+        chatConversationStore.save(conversation)
+        _ = chatConversationStore.saveLessonFiles(keptLessonFiles, conversationIdentifier: conversation.id)
+        chatConversationStore.setSavingChatsEnabled(false)
+
+        // Chats aren't loaded with Save chats off, but their files stay until the user deletes them.
+        isolatedChatStorage.makeStore().removeOrphanedLessonFolders()
+
+        #expect(isolatedChatStorage.makeStore().lessonFileData(
+            named: keptLessonFiles.lesson.screenshotFileName,
+            lessonIdentifier: keptLessonFiles.lesson.id,
+            conversationIdentifier: conversation.id
+        ) == maskedScreenshotJPEGData)
+    }
+
     @Test func removingALessonLeavesTheChat() async throws {
         let isolatedChatStorage = IsolatedChatStorage()
         defer { isolatedChatStorage.removeEverything() }

@@ -899,6 +899,39 @@ final class ChatConversationStore: ObservableObject {
         return totalSizeInBytes
     }
 
+    /// At launch: lesson folders whose chat is gone (no `<id>.json` beside
+    /// them), and — while chats are saved, so they're loaded — lesson folders
+    /// no reply of their chat keeps (a quit between storing the files and
+    /// saving the chat). Only our own folders, named by a UUID, under the
+    /// Lessons folder; anything else there is left alone.
+    func removeOrphanedLessonFolders() {
+        for conversationFolderURL in uuidNamedSubfolderURLs(of: lessonsRootDirectoryURL) {
+            guard let conversationIdentifier = UUID(uuidString: conversationFolderURL.lastPathComponent) else { continue }
+            guard FileManager.default.fileExists(atPath: fileURL(forConversationIdentifier: conversationIdentifier).path) else {
+                try? FileManager.default.removeItem(at: conversationFolderURL)
+                continue
+            }
+            guard isSavingChatsEnabled, let conversation = conversation(withIdentifier: conversationIdentifier) else { continue }
+            let keptLessonIdentifiers = Set(conversation.messages.compactMap { $0.keptLesson?.id })
+            for lessonFolderURL in uuidNamedSubfolderURLs(of: conversationFolderURL) {
+                guard let lessonIdentifier = UUID(uuidString: lessonFolderURL.lastPathComponent),
+                      !keptLessonIdentifiers.contains(lessonIdentifier) else { continue }
+                try? FileManager.default.removeItem(at: lessonFolderURL)
+            }
+        }
+    }
+
+    private func uuidNamedSubfolderURLs(of folderURL: URL) -> [URL] {
+        let itemURLs = (try? FileManager.default.contentsOfDirectory(
+            at: folderURL,
+            includingPropertiesForKeys: [.isDirectoryKey]
+        )) ?? []
+        return itemURLs.filter { itemURL in
+            UUID(uuidString: itemURL.lastPathComponent) != nil
+                && (try? itemURL.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+        }
+    }
+
     private func deleteLessons(ofConversationWithIdentifier conversationIdentifier: UUID) {
         let relativeFolderPath = "Lessons/\(conversationIdentifier.uuidString)/"
         lessonFileDataKeptInMemory = lessonFileDataKeptInMemory.filter { !$0.key.hasPrefix(relativeFolderPath) }
