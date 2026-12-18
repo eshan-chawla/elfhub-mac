@@ -67,7 +67,7 @@ nonisolated struct ElfConfiguration: Codable, Equatable, Sendable {
         var contactsEnabled: Bool?
         var messagesEnabled: Bool?
         /// The tools of the connector servers the user added (ConnectorTools). nil: on for
-        /// every Elf the user makes; an imported Elf arrives with false.
+        /// the main Elf only (other Elfs start with it off); an imported Elf arrives with false.
         var connectorsEnabled: Bool?
 
         init(
@@ -119,8 +119,8 @@ nonisolated struct ElfConfiguration: Codable, Equatable, Sendable {
             messagesEnabled ?? true
         }
 
-        var isConnectorsEnabled: Bool {
-            connectorsEnabled ?? true
+        func isConnectorsEnabled(isMainElf: Bool) -> Bool {
+            connectorsEnabled ?? isMainElf
         }
     }
 

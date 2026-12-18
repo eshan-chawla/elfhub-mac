@@ -1709,7 +1709,7 @@ private struct ElfBehaviourSection: View {
                 title: "Can use your connectors",
                 detail: "Asks before every call. Add connectors in Settings.",
                 isOn: Binding(
-                    get: { elfEditor.elf.configuration.capabilities.isConnectorsEnabled },
+                    get: { elfEditor.elf.configuration.capabilities.isConnectorsEnabled(isMainElf: elfEditor.elf.id == ElfManager.mainElfIdentifier) },
                     set: { isConnectorsEnabled in try? elfEditor.updateCapabilities { $0.connectorsEnabled = isConnectorsEnabled } }
                 )
             )

@@ -529,7 +529,7 @@ final class CompanionManager: ObservableObject {
         )
         // Connector tools, for every server the user added (each tool checks the Elf's own switch);
         // every call asks on the approval card, and a background run parks on it.
-        let connectorTools = ConnectorTools.tools(services: connectorServices, gate: effectApprovalGate)
+        let connectorTools = ConnectorTools.tools(services: connectorServices, gate: effectApprovalGate, elf: elf)
         return webAndFolderTools + macDataTools + connectorTools
     }
 

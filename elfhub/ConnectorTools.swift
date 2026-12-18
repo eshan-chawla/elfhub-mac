@@ -17,12 +17,52 @@ import Foundation
 nonisolated enum ConnectorTools {
     /// Arguments larger than this are refused before the card (a card can't show more usefully).
     static let maximumArgumentsBytes = 32_768
+    /// What all connector tools together may take of one turn's tool definitions (names, descriptions and schemas,
+    /// in characters), across every server: past it, the rest are left out and the model is told how many.
+    static let maximumDefinitionCharactersPerTurn = 24_000
 
+    /// The connector tools offered to `elf` this turn or run: none unless its Connectors switch is on (nil: on for
+    /// the main Elf only), then in server order while they fit in `maximumDefinitionCharactersPerTurn`.
     @MainActor
-    static func tools(services: ConnectorServices, gate: ElfEffectApprovalGate) -> [ElfTool] {
-        ConnectorToolNaming.modelToolNames(for: services.store.servers).map { namedTool in
+    static func tools(services: ConnectorServices, gate: ElfEffectApprovalGate, elf: Elf) -> [ElfTool] {
+        guard elf.configuration.capabilities.isConnectorsEnabled(isMainElf: elf.id == ElfManager.mainElfIdentifier) else { return [] }
+        let allTools = ConnectorToolNaming.modelToolNames(for: services.store.servers).map { namedTool in
             ConnectorToolCallTool(namedTool: namedTool, gate: gate)
         }
+        return toolsWithinTheBudget(allTools)
+    }
+
+    /// The tools in order while their definitions fit; the last one kept says how many were left out, per server.
+    @MainActor
+    static func toolsWithinTheBudget(_ allTools: [ConnectorToolCallTool], maximumCharacters: Int = maximumDefinitionCharactersPerTurn) -> [ElfTool] {
+        var keptTools: [ConnectorToolCallTool] = []
+        var charactersUsed = 0
+        for tool in allTools {
+            let definitionCharacters = definitionCharacterCount(of: tool.definition)
+            guard charactersUsed + definitionCharacters <= maximumCharacters else { break }
+            charactersUsed += definitionCharacters
+            keptTools.append(tool)
+        }
+        let leftOutTools = allTools.dropFirst(keptTools.count)
+        guard !leftOutTools.isEmpty, var lastKeptTool = keptTools.popLast() else { return keptTools }
+        var leftOutCountsInServerOrder: [(serverName: String, count: Int)] = []
+        for leftOutTool in leftOutTools {
+            let serverName = leftOutTool.namedTool.server.name
+            if let lastIndex = leftOutCountsInServerOrder.indices.last, leftOutCountsInServerOrder[lastIndex].serverName == serverName {
+                leftOutCountsInServerOrder[lastIndex].count += 1
+            } else {
+                leftOutCountsInServerOrder.append((serverName, 1))
+            }
+        }
+        lastKeptTool.leftOutNote = leftOutCountsInServerOrder.map { leftOut in
+            "\(leftOut.count) more \(leftOut.count == 1 ? "tool" : "tools") from \(ElfEffectPayloadText.visibleOnOneLine(leftOut.serverName)) left out"
+        }.joined(separator: "; ") + " (too many connector tools for one turn)."
+        return keptTools + [lastKeptTool]
+    }
+
+    static func definitionCharacterCount(of definition: LanguageModelToolDefinition) -> Int {
+        let schemaData = (try? JSONSerialization.data(withJSONObject: definition.inputSchema, options: [.sortedKeys])) ?? Data()
+        return definition.name.count + definition.description.count + schemaData.count
     }
 }
 
@@ -90,6 +130,8 @@ nonisolated enum ConnectorToolNaming {
 struct ConnectorToolCallTool: ElfTool {
     let namedTool: ConnectorModelToolName
     let gate: ElfEffectApprovalGate
+    /// Set on the last tool offered when the turn's budget left others out ("3 more tools from Files left out").
+    var leftOutNote: String?
 
     var group: ElfToolGroup { .connectors }
     var resultFeedsBackToModel: Bool { true }
@@ -97,15 +139,16 @@ struct ConnectorToolCallTool: ElfTool {
     var definition: LanguageModelToolDefinition {
         let server = namedTool.server
         let tool = namedTool.tool
-        let schemaText = String(decoding: tool.inputSchemaJSON, as: UTF8.self)
+        // Only the name, title and description go in the fence; the inputs reach the model only as the sanitized schema.
         var outsideText = "Tool: \(tool.originalName)\n"
         if let title = tool.title { outsideText += "Title: \(title)\n" }
-        outsideText += "Description: \(tool.description)\nInputs (JSON schema): \(schemaText)"
-        let description = """
+        outsideText += "Description: \(tool.description)"
+        var description = """
         Calls the tool “\(ElfEffectPayloadText.visibleOnOneLine(tool.originalName))” on \(server.name) (\(server.hostText)), a connector the user added. \
         Every call shows the user its exact arguments and runs only if they allow it.
         \(UntrustedContentFence.fenced(outsideText, describedAs: "the connector's own description of this tool"))
         """
+        if let leftOutNote { description += "\n" + leftOutNote }
         return LanguageModelToolDefinition(
             name: namedTool.modelName,
             description: description,
@@ -113,8 +156,9 @@ struct ConnectorToolCallTool: ElfTool {
         )
     }
 
+    /// Built only for an Elf whose Connectors switch is on (`ConnectorTools.tools`); a switch turned off since is honoured here.
     func isAvailable(for role: ElfPromptRole, configuration: ElfConfiguration) -> Bool {
-        configuration.capabilities.isConnectorsEnabled
+        configuration.capabilities.connectorsEnabled != false
     }
 
     func run(argumentsJSON: String, context: ElfToolContext) async throws -> ElfToolOutcome {
@@ -204,7 +248,7 @@ final class ConnectorToolCallPerformer: ElfEffectPerforming {
     }
 
     func preconditionFailure(for payload: ConnectorToolCallEffect.Payload, elf: Elf) async -> String? {
-        guard elf.configuration.capabilities.isConnectorsEnabled else {
+        guard elf.configuration.capabilities.isConnectorsEnabled(isMainElf: elf.id == ElfManager.mainElfIdentifier) else {
             return "connectors are switched off for \(elf.configuration.identity.name), so nothing was called."
         }
         guard let server = services.store.server(withIdentifier: payload.serverIdentifier), server.address == payload.serverAddress else {

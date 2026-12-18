@@ -220,7 +220,7 @@ nonisolated struct ConnectorToolListing: Codable, Equatable, Sendable {
 /// The checks and caps every listed tool passes before an Elf can see it.
 nonisolated enum ConnectorToolCatalog {
     static let maximumToolsPerServer = 50
-    static let maximumDescriptionCharacters = 2_000
+    static let maximumDescriptionCharacters = 1_000
     static let maximumSchemaBytes = 16_384
     static let maximumSchemaDepth = 12
     static let maximumToolNameCharacters = 128
