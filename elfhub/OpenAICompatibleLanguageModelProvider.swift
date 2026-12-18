@@ -149,7 +149,7 @@ final class OpenAICompatibleLanguageModelProvider: LanguageModelProvider {
     ) -> [String: Any] {
         var messages: [[String: Any]] = [["role": "system", "content": request.systemPrompt]]
 
-        for message in request.messages {
+        for message in request.messagesWithoutEffortChanges {
             switch message.role {
             case .user:
                 messages.append(contentsOf: userMessagesJSON(message, includeImages: includeImages))

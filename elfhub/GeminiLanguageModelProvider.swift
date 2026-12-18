@@ -154,7 +154,7 @@ final class GeminiLanguageModelProvider: LanguageModelProvider {
     // MARK: - Pure helpers (unit-tested)
 
     static func buildRequestBody(request: LanguageModelRequest, includeImages: Bool) -> [String: Any] {
-        let contents: [[String: Any]] = request.messages.compactMap { message in
+        let contents: [[String: Any]] = request.messagesWithoutEffortChanges.compactMap { message in
             let parts = partsJSON(for: message, includeImages: includeImages)
             guard !parts.isEmpty else { return nil }
             return ["role": message.role == .user ? "user" : "model", "parts": parts]

@@ -90,6 +90,34 @@ final class ClaudeAPI {
     /// "preserved thinking" prefix check). Left unset, a failed check is a
     /// 400 on some of these models and, on others, stale reasoning the model
     /// reads and is billed for; so these models always get the setting.
+    static let perMessageEffortBetaHeaderValue = "mid-conversation-output-config-2026-07-01"
+
+    /// The models that take a per-message effort change (Claude's
+    /// "Per-message effort" page); any other model 400s on one.
+    static func supportsPerMessageEffort(model modelIdentifier: String) -> Bool {
+        let lowercasedModel = modelIdentifier.lowercased()
+        let perMessageEffortModelPrefixes = [
+            "claude-fable-5-2", "claude-mythos-5-2", "claude-fable-5-1", "claude-mythos-5-1",
+            "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5", "claude-haiku-5-5",
+        ]
+        // The model itself or a dated snapshot of it ("-20261001"), never a
+        // later model that starts the same ("claude-opus-5" isn't Opus 5.1).
+        return perMessageEffortModelPrefixes.contains { modelIdentifierInList in
+            guard lowercasedModel.hasPrefix(modelIdentifierInList) else { return false }
+            let rest = lowercasedModel.dropFirst(modelIdentifierInList.count)
+            if rest.isEmpty { return true }
+            guard rest.first == "-" else { return false }
+            let snapshotSuffix = rest.dropFirst()
+            return snapshotSuffix.count >= 8 && snapshotSuffix.allSatisfy(\.isNumber)
+        }
+    }
+
+    /// Whether this request's effort messages are sent: on Claude's own API,
+    /// to a model that takes them, when it has any.
+    static func sendsEffortMessages(model: String, request: LanguageModelRequest, isDirectToAnthropic: Bool) -> Bool {
+        isDirectToAnthropic && supportsPerMessageEffort(model: model) && request.messages.contains { $0.effortChange != nil }
+    }
+
     static func modelChecksEditedThinkingHistory(_ modelIdentifier: String) -> Bool {
         let lowercasedModel = modelIdentifier.lowercased()
         let historyCheckingModelPrefixes = [
@@ -102,8 +130,11 @@ final class ClaudeAPI {
     /// Every beta one request needs. The history-check controls go only to
     /// Claude's own API (another Anthropic-compatible endpoint may reject
     /// the setting) and only for the models that run the check.
-    static func betaNames(model: String, isDirectToAnthropic: Bool, requestsServerSideFallback: Bool) -> [String] {
+    static func betaNames(model: String, isDirectToAnthropic: Bool, requestsServerSideFallback: Bool, sendsEffortMessages: Bool = false) -> [String] {
         var betaNames: [String] = []
+        if sendsEffortMessages {
+            betaNames.append(perMessageEffortBetaHeaderValue)
+        }
         if requestsServerSideFallback {
             betaNames.append(serverSideFallbackBetaHeaderValue)
         }
@@ -302,7 +333,8 @@ final class ClaudeAPI {
         let betaNames = Self.betaNames(
             model: model,
             isDirectToAnthropic: isDirectToAnthropic,
-            requestsServerSideFallback: requestsServerSideFallback
+            requestsServerSideFallback: requestsServerSideFallback,
+            sendsEffortMessages: Self.sendsEffortMessages(model: model, request: languageModelRequest, isDirectToAnthropic: isDirectToAnthropic)
         )
         var request = makeAPIRequest(betaNames: betaNames)
         var body = Self.buildRequestBody(
@@ -431,7 +463,10 @@ final class ClaudeAPI {
         guard isDirectToAnthropic else { return nil }
         // The same betas as the round's own request; no server-side
         // fallback, since nothing is generated to fall back from.
-        let betaNames = Self.betaNames(model: model, isDirectToAnthropic: true, requestsServerSideFallback: false)
+        let betaNames = Self.betaNames(
+            model: model, isDirectToAnthropic: true, requestsServerSideFallback: false,
+            sendsEffortMessages: Self.sendsEffortMessages(model: model, request: languageModelRequest, isDirectToAnthropic: true)
+        )
         var request = makeAPIRequest(betaNames: betaNames)
         request.httpBody = try LanguageModelWireFormatSupport.requestBodyData(
             for: Self.keepAliveRequestBody(model: model, request: languageModelRequest)
@@ -453,7 +488,16 @@ final class ClaudeAPI {
         // A message left with no content isn't sent (Claude refuses an empty
         // content array); its neighbours then read as one turn. It's left
         // out the same way every round, so what was sent never changes.
-        var messagesJSON = request.messages.compactMap(messageJSON)
+        // Effort messages only where they're taken (else left out, as on
+        // every other provider).
+        let sendsEffortMessages = sendsEffortMessages(model: model, request: request, isDirectToAnthropic: isDirectToAnthropic)
+        var messagesJSON = request.messages.compactMap { message -> [String: Any]? in
+            if let effortChange = message.effortChange {
+                guard sendsEffortMessages else { return nil }
+                return ["role": "system", "content": [] as [Any], "output_config": ["effort": effortChange.rawValue]]
+            }
+            return messageJSON(message)
+        }
         var body: [String: Any] = [
             "model": model,
             "max_tokens": request.maxOutputTokens,

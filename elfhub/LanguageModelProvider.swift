@@ -138,6 +138,19 @@ struct LanguageModelMessage {
 
     let role: Role
     let content: [LanguageModelContentBlock]
+    /// Set only on an effort message (`effortChange(_:)`): no content, a new
+    /// effort level from the next reply on. Claude renders it as a system
+    /// message on the models that take one; every other provider, and
+    /// other Claude models, leave it out.
+    var effortChange: LanguageModelReasoningEffort? = nil
+
+    /// Claude's per-message effort ("Per-message effort"): placed directly
+    /// after a user turn with new input, the reply to it and every later one
+    /// use `effort`, while the top-level value, and the cached prefix,
+    /// stay as they were. Appended, never edited or moved.
+    static func effortChange(_ effort: LanguageModelReasoningEffort) -> LanguageModelMessage {
+        LanguageModelMessage(role: .user, content: [], effortChange: effort)
+    }
 }
 
 /// How hard a reasoning model should think before answering. Lower is
@@ -181,6 +194,12 @@ struct LanguageModelRequest {
     /// drop, and kept for the rest of it; otherwise a changed history fails
     /// loudly ("error"), as Claude's docs advise. Only Claude reads it.
     var dropsThinkingThatNoLongerMatchesItsHistory = false
+
+    /// The conversation without effort messages: what providers that don't
+    /// take them send.
+    var messagesWithoutEffortChanges: [LanguageModelMessage] {
+        messages.filter { $0.effortChange == nil }
+    }
 
     init(
         systemPrompt: String,

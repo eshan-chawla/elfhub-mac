@@ -288,7 +288,8 @@ enum ElfAgentLoop {
             var roundMessages = messages
             let finalRoundInstruction = isLastAllowedRound && !isComputerUseSummaryRound ? instructionForLastRound : nil
             if let finalRoundInstruction, let lastMessage = roundMessages.last {
-                if lastMessage.role == .user {
+                // An effort message is never edited: the instruction follows it.
+                if lastMessage.role == .user, lastMessage.effortChange == nil {
                     roundMessages[roundMessages.count - 1] = LanguageModelMessage(
                         role: .user,
                         content: lastMessage.content + [.text(finalRoundInstruction)]

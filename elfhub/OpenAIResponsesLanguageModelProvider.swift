@@ -270,7 +270,7 @@ final class OpenAIResponsesLanguageModelProvider: LanguageModelProvider {
         var body: [String: Any] = [
             "model": model,
             "instructions": request.systemPrompt,
-            "input": request.messages.flatMap { inputItems(for: $0, includeImages: includeImages) },
+            "input": request.messagesWithoutEffortChanges.flatMap { inputItems(for: $0, includeImages: includeImages) },
             "store": false,
             "stream": true,
             // Nothing is stored on OpenAI's side, so reasoning comes back

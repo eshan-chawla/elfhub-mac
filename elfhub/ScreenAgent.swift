@@ -490,7 +490,7 @@ enum ScreenAgentRunner {
                     LanguageModelMessage(role: .user, content: [.image(firstScreenshot), .text(resumeText)]),
                 ],
                 tools: pausedRun.tools,
-                reasoningEffort: .medium
+                reasoningEffort: ScreenAgentEffortPolicy.topLevelEffort
             )
             initialRequest.usesAnthropicComputerToolset = pausedRun.usesAnthropicComputerToolset
         } else {
@@ -507,12 +507,17 @@ enum ScreenAgentRunner {
             if let pausedRun {
                 firstUserText += "\n\n" + pausedRun.notesForAFreshStart
             }
+            // Effort is chosen for the sub-task now, once: the top level
+            // stays medium (the cached prefix matches every sub-task's) and
+            // a harder sub-task gets an effort message after its first turn.
             initialRequest = LanguageModelRequest(
                 systemPrompt: ScreenAgentPrompt.systemPrompt(coordinateConvention: coordinateConvention),
-                userText: firstUserText,
-                images: [firstScreenshot],
+                messages: ScreenAgentEffortPolicy.openingMessages(
+                    firstUserMessage: LanguageModelMessage(role: .user, content: [.image(firstScreenshot), .text(firstUserText)]),
+                    subtaskEffort: ScreenAgentEffortPolicy.effort(for: subtask)
+                ),
                 tools: screenToolDefinitions,
-                reasoningEffort: .medium
+                reasoningEffort: ScreenAgentEffortPolicy.topLevelEffort
             )
             initialRequest.usesAnthropicComputerToolset = usesAnthropicComputerToolset
         }
