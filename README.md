@@ -106,7 +106,7 @@ Setup takes eight short steps — name your Elf, pick a model, choose how it hea
 
 | Permission | Why |
 |---|---|
-| **Microphone** | Push-to-talk (not needed if you only type) |
+| **Microphone** | Push-to-talk, and hands-free while you switch it on (not needed if you only type) |
 | **Speech Recognition** | Apple's on-device speech-to-text, and saying "stop" during screen actions |
 | **Accessibility** | The global shortcut, reading on-screen controls, acting for you, and typing what you dictate |
 | **Screen Recording** | Screenshots when your Elf looks or does a screen task (takes effect after a restart; setup has a Quit and reopen button) |

@@ -67,6 +67,18 @@ target, annotations, status pill). It's non-activating, joins all Spaces, is hid
 whenever the app is ready (onboarded + required permissions) so pointing works from voice and text chat alike. It draws nothing when there
 is no guidance. Windows rebuild on display changes.
 
+**Hands-free: listening on the Mac, sending only speech, never unshown**: hands-free keeps the microphone open, which breaks the
+promise that it is open only while a key is held, so it is the one named exception and is built so it can't drift. Speech is detected
+on this Mac (`SpeechActivityDetector`, energy and zero-crossing rate, no model and no network) rather than by the speech service's
+own turn detection, because streaming the whole time would send everything the room says; only a detected sentence (and 0.8 s
+before it, held in memory) goes out, checked against the spend limit first. The indicator is tied to the state itself (the didSet
+emits the event the pill and the glyph follow; the pill can't hide while the mode is on) instead of each caller remembering to show
+it. Echo: the system's voice processing is asked for, with ducking at its minimum (the Elf's voice is "other audio" to it); whether
+it keeps a reply on the speakers from interrupting itself is acoustic and decided by the in-app check, so `HandsFreeEchoHandling` can
+require headphones instead, and without voice processing the mode already asks for them. A hands-free sentence never answers a
+consent card: a stray "yes" from the room mustn't approve a screen step. It can't start from an Elf, a link or a Shortcut, and is
+off at every launch.
+
 **Global Push-To-Talk Shortcut**: Background push-to-talk uses a listen-only `CGEvent` tap instead of an AppKit global monitor so
 modifier-based shortcuts like `Control + Option` are detected more reliably while the app is running in the background. The chosen shortcut
 is cached in memory (`BuddyPushToTalkShortcut.currentShortcutOption`) because the tap reads it on every key event.

@@ -224,6 +224,22 @@ One entry per test file, with what it covers.
   language setting and Apple's locale for it, audio in chunks of at least 100 ms, the committing chunk ending in silence, advisory
   warnings, reading answers, the missing-key message; v3 Live by default and v2 as a choice, a long take committed at a pause after 20 s
   or at 30 s, `previous_text` cut to the end of what came before and sent only when given)
+- `SpeechActivityDetectorTests` (synthetic buffers, never the microphone: silence and a quiet room start nothing, a cough or a short
+  "mm" starts nothing, a voice starts an utterance within half a second, a 0.9 s pause ends it and a breath doesn't, the 30 s cap,
+  speech over a playing reply must be clearer, reset; the pre-roll keeps only the newest audio)
+- `HandsFreeSessionTests` (fake microphone, counting speech-to-text sink, hand-driven clock and lock watcher: the indicator on before
+  the microphone opens and off after it closes, through every path; off until started; refused in text-only mode, without the overlay,
+  while locked, at a spend limit (saying which), when the microphone won't open; asks for headphones without echo cancelling on
+  speakers, starts on headphones, the headphones-only setting; silence and a cough send nothing, a sentence sends only its pre-roll,
+  speech and closing pause; no sentence while another take, a run or a card holds it, or while the service is busy; speaking over a
+  reply stops it, its faint echo doesn't; two quiet minutes end it, speech or the Elf speaking restart the clock, never mid-sentence;
+  lock and sleep end it (a sentence under way is thrown away); a spend limit at a sentence's start ends it unsent; pause and resume)
+- `HandsFreeIndicatorTests` (the pill shows the mode whenever nothing else is shown, Esc never hides it, exactly one orange dot in
+  every phase while on and none while off; the menu bar glyph's dot, tooltip and VoiceOver label; a session drives the overlay
+  through the bus)
+- `HandsFreeTakeTests` (a hands-free sentence through push-to-talk's take with a fake speech service: set up at once so early audio
+  waits, exactly the audio handed in reaches the service, the words are submitted; cancelled sentences submit nothing and one cancelled
+  before connecting never connects; nothing after the take is sent)
 - `SpeechCaptureTests` (audio heard while connecting goes in first, in order, as copies, at most 30 s, a buffer that can't wait
   reported; sessions that ignore the text before speech; the resampler's tail at the end of a take; a silent take never uploaded; M4A
   for OpenAI and WAV for other servers, both built without a file; the WAV header)
