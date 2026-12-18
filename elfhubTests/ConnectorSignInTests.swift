@@ -666,16 +666,22 @@ struct ConnectorSignInTests {
 
     @Test func anExpiringTokenIsRenewedBeforeItsUsedAndA401IsRetriedOnceWithARenewedOne() async throws {
         let service = StandInSignInService()
-        service.expiresInSeconds = 30
         let fixture = try ConnectorSignInFixture(service: service)
         defer { fixture.cleanUp() }
         let addedServer = try await fixture.addSignedInServer()
+        #expect(service.refreshesMade == 0)
+        var expiring = try #require(fixture.services.signInService.credentials(forServerIdentifier: addedServer.id))
+        expiring.expiresAt = fixture.clock.now.addingTimeInterval(30)
+        fixture.secretStorage.setSecret(
+            String(decoding: try JSONEncoder().encode(expiring), as: UTF8.self),
+            forKeychainAccount: ConnectorSignInService.credentialsKeychainAccount(forServerIdentifier: addedServer.id)
+        )
+        _ = try await fixture.services.client(for: addedServer).listTools()
         let refreshesAfterAdd = service.refreshesMade
-        #expect(refreshesAfterAdd >= 1, "the 30 s token was renewed before the listing used it")
+        #expect(refreshesAfterAdd == 1, "a token 30 s from its expiry was renewed before the listing used it")
 
         // A token the server no longer accepts: one 401, one renewal, one retry (a minute after the last renewal).
         fixture.clock.advance(bySeconds: 61)
-        service.expiresInSeconds = 3_600
         var kept = try #require(fixture.services.signInService.credentials(forServerIdentifier: addedServer.id))
         kept.accessToken = "revoked-by-the-server"
         kept.expiresAt = Date().addingTimeInterval(3_600)
@@ -690,32 +696,39 @@ struct ConnectorSignInTests {
         #expect(refreshPairs["resource"] == "https://mcp.example.com/mcp")
     }
 
-    @Test func aShortLivedTokenCountsAsAMinuteAndIsRenewedAtMostOnceAMinute() async throws {
-        let service = StandInSignInService()
-        service.expiresInSeconds = 5
-        let fixture = try ConnectorSignInFixture(service: service)
-        defer { fixture.cleanUp() }
-        let addedServer = try await fixture.addSignedInServer()
-        let kept = try #require(fixture.services.signInService.credentials(forServerIdentifier: addedServer.id))
-        #expect(try #require(kept.expiresAt).timeIntervalSince(fixture.clock.now) > 55, "5 seconds counts as a minute")
-        let refreshesAfterAdd = service.refreshesMade
-        #expect(refreshesAfterAdd == 1)
+    @Test func aShortLivedTokenIsntRenewedAtOnceAndIsRenewedAtMostOnceAMinute() async throws {
+        for saidLifetimeSeconds in [5, 60] {
+            let service = StandInSignInService()
+            service.expiresInSeconds = saidLifetimeSeconds
+            let fixture = try ConnectorSignInFixture(service: service)
+            defer { fixture.cleanUp() }
+            let addedServer = try await fixture.addSignedInServer()
+            let kept = try #require(fixture.services.signInService.credentials(forServerIdentifier: addedServer.id))
+            #expect(try #require(kept.expiresAt).timeIntervalSince(fixture.clock.now) > ConnectorSignInConstants.refreshMarginSeconds + 55,
+                    "a token said to last \(saidLifetimeSeconds) s lasts a minute past the renewal margin")
+            #expect(service.refreshesMade == 0, "a fresh \(saidLifetimeSeconds) s token isn't renewed at once")
 
-        for _ in 0..<3 { _ = try await fixture.services.client(for: addedServer).listTools() }
-        #expect(service.refreshesMade == refreshesAfterAdd, "not renewed again within the minute")
-        // A 401 within the minute isn't a reason to renew again either: the call fails for now.
-        var refusedCredentials = kept
-        refusedCredentials.accessToken = "refused-by-the-server"
-        fixture.secretStorage.setSecret(
-            String(decoding: try JSONEncoder().encode(refusedCredentials), as: UTF8.self),
-            forKeychainAccount: ConnectorSignInService.credentialsKeychainAccount(forServerIdentifier: addedServer.id)
-        )
-        await #expect(throws: ConnectorSignInError.self) { _ = try await fixture.services.client(for: addedServer).listTools() }
-        #expect(service.refreshesMade == refreshesAfterAdd)
+            for _ in 0..<3 { _ = try await fixture.services.client(for: addedServer).listTools() }
+            #expect(service.refreshesMade == 0, "not renewed within its first minute")
 
-        fixture.clock.advance(bySeconds: 61)
-        _ = try await fixture.services.client(for: addedServer).listTools()
-        #expect(service.refreshesMade == refreshesAfterAdd + 1)
+            fixture.clock.advance(bySeconds: 61)
+            _ = try await fixture.services.client(for: addedServer).listTools()
+            #expect(service.refreshesMade == 1, "renewed once its minute is over")
+
+            // A 401 within the minute after a renewal isn't a reason to renew again: the call fails for now.
+            var refusedCredentials = try #require(fixture.services.signInService.credentials(forServerIdentifier: addedServer.id))
+            refusedCredentials.accessToken = "refused-by-the-server"
+            fixture.secretStorage.setSecret(
+                String(decoding: try JSONEncoder().encode(refusedCredentials), as: UTF8.self),
+                forKeychainAccount: ConnectorSignInService.credentialsKeychainAccount(forServerIdentifier: addedServer.id)
+            )
+            await #expect(throws: ConnectorSignInError.self) { _ = try await fixture.services.client(for: addedServer).listTools() }
+            #expect(service.refreshesMade == 1)
+
+            fixture.clock.advance(bySeconds: 61)
+            _ = try await fixture.services.client(for: addedServer).listTools()
+            #expect(service.refreshesMade == 2)
+        }
     }
 
     @Test func aRefusedRenewalMeansSignInAgain() async throws {

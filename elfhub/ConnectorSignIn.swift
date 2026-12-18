@@ -37,9 +37,10 @@ nonisolated enum ConnectorSignInConstants {
     static var fixedRedirectURI: String { "http://127.0.0.1:\(callbackPort)\(callbackPath)" }
     /// Renew this long before the access token's expiry.
     static let refreshMarginSeconds: TimeInterval = 60
-    /// A token said to last a minute or less is taken to last a minute, and a connector's tokens are renewed at most
-    /// once a minute, so a service can't have elfhub ask its token endpoint before every request.
-    static let shortestTokenLifetimeSeconds: TimeInterval = 60
+    /// A token said to last less is taken to last a minute past the renewal margin (so a fresh one isn't renewed at
+    /// once), and a connector's tokens are renewed at most once a minute, so a service can't have elfhub ask its token
+    /// endpoint before every request.
+    static let shortestTokenLifetimeSeconds: TimeInterval = refreshMarginSeconds + 60
     static let minimumSecondsBetweenRenewals: TimeInterval = 60
     /// The longest metadata, registration or token answer read.
     static let maximumAnswerBytes = 1_024 * 1_024
