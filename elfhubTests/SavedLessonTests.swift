@@ -1,0 +1,700 @@
+//
+//  SavedLessonTests.swift
+//  elfhubTests
+//
+//  Lessons (Show S5): a reply that drew on the screen can be kept, with the
+//  masked screenshot the marks were drawn over, the marks and their cues, and
+//  the voice audio made at the time; it replays inside the chat with nothing
+//  sent. Only the masker's output is stored; "Save chats" off keeps it in
+//  memory only; deleting the chat deletes it; `.elf` exports leave it out;
+//  each lesson and all of them together have a size cap; Reduce Motion shows
+//  marks whole as each sentence starts.
+//
+
+import AVFoundation
+import CoreGraphics
+import Foundation
+import Testing
+@testable import elfhub
+
+/// A voice that hands back audio bytes for each sentence, like ElevenLabs.
+@MainActor
+private final class AudioBytesSpeechSynthesisProvider: SpeechSynthesisProvider {
+    var isPlaying: Bool { false }
+    func prepareSpeech(for sentence: String) async throws -> PreparedSpeech {
+        .audioData(Data("audio of \(sentence)".utf8))
+    }
+    func playPreparedSpeech(
+        _ preparedSpeech: PreparedSpeech,
+        onPlaybackProgress: @escaping @MainActor (SpeechPlaybackProgress) -> Void
+    ) async {
+        onPlaybackProgress(.playedFraction(1))
+    }
+    func stopPlayback() {}
+}
+
+/// Records what the replay asked to play; never makes a sound.
+@MainActor
+private final class RecordingLessonReplayAudioOutput: LessonReplayAudioOutput {
+    private(set) var startedClips: [Data] = []
+    private(set) var pauseCount = 0
+    private(set) var resumeCount = 0
+    private(set) var stopCount = 0
+
+    func startClip(_ audioData: Data) { startedClips.append(audioData) }
+    func pauseClip() { pauseCount += 1 }
+    func resumeClip() { resumeCount += 1 }
+    func stopClip() { stopCount += 1 }
+}
+
+@MainActor
+struct SavedLessonTests {
+
+    @MainActor private struct IsolatedChatStorage {
+        let storageDirectoryURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("elfhub-lesson-tests-\(UUID().uuidString)", isDirectory: true)
+        let userDefaultsSuiteName = "elfhub-lesson-tests-\(UUID().uuidString)"
+
+        var userDefaults: UserDefaults { UserDefaults(suiteName: userDefaultsSuiteName)! }
+
+        func makeStore() -> ChatConversationStore {
+            ChatConversationStore(storageDirectoryURL: storageDirectoryURL, userDefaults: userDefaults)
+        }
+
+        func removeEverything() {
+            try? FileManager.default.removeItem(at: storageDirectoryURL)
+            userDefaults.removePersistentDomain(forName: userDefaultsSuiteName)
+        }
+    }
+
+    private let unmaskedScreenshotJPEGData = Data([0xFF, 0xD8, 0x01, 0x02, 0x03, 0xFF, 0xD9])
+    private let maskedScreenshotJPEGData = Data([0xFF, 0xD8, 0x00, 0x00, 0x00, 0xFF, 0xD9])
+
+    private func makeLessonScreen(screenshotJPEGData: Data?) -> ReplyLessonScreen {
+        ReplyLessonScreen(
+            screenshotJPEGData: screenshotJPEGData,
+            displaySizeInPoints: CGSize(width: 1440, height: 900),
+            pointer: nil,
+            marks: [
+                SavedLessonMark(
+                    shape: .circle(center: CGPoint(x: 100, y: 100), radius: 30),
+                    label: "save",
+                    emphasis: .normal,
+                    spokenCue: "click save"
+                ),
+                SavedLessonMark(
+                    shape: .arrow(tail: CGPoint(x: 400, y: 400), head: CGPoint(x: 300, y: 300)),
+                    label: nil,
+                    emphasis: .bold,
+                    spokenCue: "then press cancel"
+                ),
+            ]
+        )
+    }
+
+    private let twoSentencesWithAudio = [
+        LessonSentenceMaterial(text: "First, click Save.", audioData: Data("first clip".utf8)),
+        LessonSentenceMaterial(text: "If it asks, then press Cancel.", audioData: Data("second clip".utf8)),
+    ]
+
+    /// Stands in for AVFoundation: keeps the bytes, two seconds each.
+    private static let twoSecondAudioCompressor: @Sendable (Data) async -> CompactLessonAudio? = { audioData in
+        CompactLessonAudio(data: audioData, fileExtension: "m4a", durationSeconds: 2)
+    }
+
+    private func makeKeptLesson(
+        screenshotJPEGData: Data? = nil,
+        sentences: [LessonSentenceMaterial]? = nil,
+        maximumLessonSizeInBytes: Int64 = SavedLessonLimits.maximumLessonSizeInBytes
+    ) async -> Result<SavedLessonKeeper.KeptLessonFiles, SavedLessonKeeper.KeepFailure> {
+        let maskedScreenshotJPEGData = self.maskedScreenshotJPEGData
+        return await SavedLessonKeeper.makeLesson(
+            screen: makeLessonScreen(screenshotJPEGData: screenshotJPEGData ?? unmaskedScreenshotJPEGData),
+            sentences: sentences ?? twoSentencesWithAudio,
+            screenshotMasker: { _ in maskedScreenshotJPEGData },
+            audioCompressor: Self.twoSecondAudioCompressor,
+            maximumLessonSizeInBytes: maximumLessonSizeInBytes
+        )
+    }
+
+    // MARK: - Keeping
+
+    @Test func onlyTheMaskersOutputIsStored() async throws {
+        let keptLessonFiles = try await makeKeptLesson().get()
+        let storedScreenshot = try #require(keptLessonFiles.fileDataByName[keptLessonFiles.lesson.screenshotFileName])
+        #expect(storedScreenshot == maskedScreenshotJPEGData)
+        #expect(!keptLessonFiles.fileDataByName.values.contains(unmaskedScreenshotJPEGData),
+                "the capture as it came in is never kept")
+    }
+
+    @Test func aReplyWithoutAScreenshotCantBeKept() async {
+        let keepResult = await SavedLessonKeeper.makeLesson(
+            screen: makeLessonScreen(screenshotJPEGData: nil),
+            sentences: twoSentencesWithAudio,
+            screenshotMasker: { $0 },
+            audioCompressor: Self.twoSecondAudioCompressor,
+            maximumLessonSizeInBytes: SavedLessonLimits.maximumLessonSizeInBytes
+        )
+        #expect(throws: SavedLessonKeeper.KeepFailure.noScreenshot) { try keepResult.get() }
+        #expect(SavedLessonKeeper.KeepFailure.noScreenshot.explanation.contains("can't be kept"))
+    }
+
+    @Test func theMarksCuesAndAudioAreKept() async throws {
+        let keptLessonFiles = try await makeKeptLesson().get()
+        let lesson = keptLessonFiles.lesson
+        #expect(lesson.marks.map(\.spokenCue) == ["click save", "then press cancel"])
+        #expect(lesson.marks.map(\.emphasis) == [.normal, .bold])
+        #expect(lesson.sentences.map(\.text) == ["First, click Save.", "If it asks, then press Cancel."])
+        #expect(lesson.sentences.map(\.durationSeconds) == [2, 2])
+        let firstAudioFileName = try #require(lesson.sentences[0].audioFileName)
+        #expect(keptLessonFiles.fileDataByName[firstAudioFileName] == Data("first clip".utf8))
+        #expect(lesson.hasSound)
+        #expect(lesson.sizeInBytes == Int64(keptLessonFiles.fileDataByName.values.reduce(0) { $0 + $1.count }))
+    }
+
+    @Test func sentencesWithoutAudioReplayByTheirTextsTiming() async throws {
+        let silentSentences = [
+            LessonSentenceMaterial(text: "First, click Save.", audioData: nil),
+            LessonSentenceMaterial(text: "If it asks, then press Cancel and wait a moment.", audioData: nil),
+        ]
+        let lesson = try await makeKeptLesson(sentences: silentSentences).get().lesson
+        #expect(!lesson.hasSound)
+        #expect(lesson.sentences.allSatisfy { $0.audioFileName == nil })
+        #expect(lesson.sentences[0].durationSeconds == SavedLessonTextTiming.estimatedSpeechSeconds(for: "First, click Save."))
+        #expect(lesson.sentences[1].durationSeconds > lesson.sentences[0].durationSeconds, "longer sentences take longer")
+    }
+
+    @Test func aVoiceOffReplysSentencesComeFromItsText() {
+        let sentenceMaterials = LessonSentenceMaterial.sentences(
+            spokenText: "First, **click** the Save button. Then press Cancel to close it.",
+            speechRecording: nil
+        )
+        #expect(sentenceMaterials.map(\.text) == ["First, click the Save button.", "Then press Cancel to close it."])
+        #expect(sentenceMaterials.allSatisfy { $0.audioData == nil })
+    }
+
+    @Test func aLessonOverItsCapIsRefused() async {
+        let keepResult = await makeKeptLesson(maximumLessonSizeInBytes: 8)
+        #expect(throws: SavedLessonKeeper.KeepFailure.tooLarge(maximumSizeInBytes: 8)) { try keepResult.get() }
+    }
+
+    @Test func theCapsAreTheStatedOnes() {
+        #expect(SavedLessonLimits.maximumLessonSizeInBytes == 12 * 1024 * 1024)
+        #expect(SavedLessonLimits.maximumTotalSizeInBytes == 200 * 1024 * 1024)
+    }
+
+    // MARK: - The voice's audio, recorded as it played
+
+    @Test func aSpokenReplyKeepsTheAudioMadeForEachSentence() async throws {
+        let audioProvider = AudioBytesSpeechSynthesisProvider()
+        let streamingSpeechPlayer = StreamingSpeechPlayer(onDeviceFallbackProvider: audioProvider)
+        let streamingReplyPresenter = StreamingReplyPresenter(
+            companionEventBus: CompanionEventBus(),
+            streamingSpeechPlayer: streamingSpeechPlayer,
+            speechProvider: audioProvider
+        )
+        let speechRecording = try #require(streamingReplyPresenter.speechRecording)
+        streamingReplyPresenter.receive(replyTextDelta: "First, click the Save button. Then press Cancel to close it.")
+        streamingReplyPresenter.finish(finalSpokenText: "First, click the Save button. Then press Cancel to close it.")
+        for _ in 0..<400 where !speechRecording.isFinished {
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        #expect(speechRecording.isFinished)
+        let sentenceMaterials = LessonSentenceMaterial.sentences(spokenText: "ignored", speechRecording: speechRecording)
+        #expect(sentenceMaterials.map(\.text) == ["First, click the Save button.", "Then press Cancel to close it."])
+        #expect(sentenceMaterials.map(\.audioData) == [
+            Data("audio of First, click the Save button.".utf8),
+            Data("audio of Then press Cancel to close it.".utf8),
+        ])
+    }
+
+    @Test func aVoiceOffReplyHasNoRecording() {
+        let streamingReplyPresenter = StreamingReplyPresenter(
+            companionEventBus: CompanionEventBus(),
+            streamingSpeechPlayer: StreamingSpeechPlayer(onDeviceFallbackProvider: AudioBytesSpeechSynthesisProvider()),
+            speechProvider: nil
+        )
+        #expect(streamingReplyPresenter.speechRecording == nil)
+    }
+
+    @Test func aStoppedReplyKeepsItsWordsButOnlyTheAudioThatPlayed() {
+        let speechRecording = ReplySpeechRecording()
+        let firstIndex = speechRecording.sentenceQueued("First, click Save.")
+        _ = speechRecording.sentenceQueued("Then press Cancel.")
+        speechRecording.sentencePlayed(atIndex: firstIndex, preparedSpeech: .audioData(Data("clip".utf8)))
+        speechRecording.finish()
+        let sentenceMaterials = LessonSentenceMaterial.sentences(spokenText: "", speechRecording: speechRecording)
+        #expect(sentenceMaterials.map(\.audioData) == [Data("clip".utf8), nil])
+    }
+
+    @Test func theAppleVoiceLeavesNoAudio() {
+        let speechRecording = ReplySpeechRecording()
+        let sentenceIndex = speechRecording.sentenceQueued("First, click Save.")
+        speechRecording.sentencePlayed(atIndex: sentenceIndex, preparedSpeech: .onDeviceVoiceText("First, click Save."))
+        speechRecording.finish()
+        #expect(LessonSentenceMaterial.sentences(spokenText: "", speechRecording: speechRecording).map(\.audioData) == [nil])
+    }
+
+    // MARK: - Compact audio
+
+    @Test func uncompressedAudioIsKeptAsAAC() async throws {
+        let waveData = try Self.makeOneSecondToneWAVData()
+        let compactAudio = try #require(await SavedLessonAudioCompressor.compactAudio(from: waveData))
+        #expect(compactAudio.fileExtension == "aac")
+        #expect(compactAudio.data.count < waveData.count / 3, "AAC is much smaller than the WAV it came from")
+        #expect(abs(compactAudio.durationSeconds - 1) < 0.1)
+    }
+
+    @Test func audioThatIsntAudioIsLeftOut() async {
+        #expect(await SavedLessonAudioCompressor.compactAudio(from: Data("not audio".utf8)) == nil)
+    }
+
+    /// A 24 kHz mono 440 Hz tone, the shape of an on-device voice's WAV.
+    private static func makeOneSecondToneWAVData() throws -> Data {
+        let waveFileURL = FileManager.default.temporaryDirectory.appendingPathComponent("elfhub-lesson-tone-\(UUID().uuidString).wav")
+        defer { try? FileManager.default.removeItem(at: waveFileURL) }
+        let sampleRate = 24_000.0
+        let audioFormat = try #require(AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1))
+        do {
+            let waveFile = try AVAudioFile(
+                forWriting: waveFileURL,
+                settings: [
+                    AVFormatIDKey: kAudioFormatLinearPCM,
+                    AVSampleRateKey: sampleRate,
+                    AVNumberOfChannelsKey: 1,
+                    AVLinearPCMBitDepthKey: 16,
+                    AVLinearPCMIsFloatKey: false,
+                ]
+            )
+            let frameCount = AVAudioFrameCount(sampleRate)
+            let toneBuffer = try #require(AVAudioPCMBuffer(pcmFormat: audioFormat, frameCapacity: frameCount))
+            toneBuffer.frameLength = frameCount
+            let samples = try #require(toneBuffer.floatChannelData?[0])
+            for frameIndex in 0..<Int(frameCount) {
+                samples[frameIndex] = Float(sin(2 * Double.pi * 440 * Double(frameIndex) / sampleRate) * 0.3)
+            }
+            try waveFile.write(from: toneBuffer)
+        }
+        return try Data(contentsOf: waveFileURL)
+    }
+
+    // MARK: - Storage beside the chat
+
+    private func makeConversationWithKeptLesson(_ lesson: SavedLesson) -> ChatConversation {
+        var conversation = ChatConversation()
+        let exchangeIdentifiers = conversation.appendExchange(userText: "where do i save?", inputSource: .spoken)
+        conversation.setText("First, click Save.", ofMessageWithIdentifier: exchangeIdentifiers.assistantMessageIdentifier)
+        conversation.recordKeptLesson(lesson, assistantMessageIdentifier: exchangeIdentifiers.assistantMessageIdentifier)
+        return conversation
+    }
+
+    @Test func aLessonIsStoredInAFolderBesideItsChat() async throws {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        let chatConversationStore = isolatedChatStorage.makeStore()
+        let keptLessonFiles = try await makeKeptLesson().get()
+        let conversation = makeConversationWithKeptLesson(keptLessonFiles.lesson)
+        chatConversationStore.save(conversation)
+        #expect(chatConversationStore.saveLessonFiles(keptLessonFiles, conversationIdentifier: conversation.id))
+
+        let lessonFolderURL = isolatedChatStorage.storageDirectoryURL
+            .appendingPathComponent("Lessons", isDirectory: true)
+            .appendingPathComponent(conversation.id.uuidString, isDirectory: true)
+            .appendingPathComponent(keptLessonFiles.lesson.id.uuidString, isDirectory: true)
+        let storedScreenshotURL = lessonFolderURL.appendingPathComponent(keptLessonFiles.lesson.screenshotFileName)
+        #expect(try Data(contentsOf: storedScreenshotURL) == maskedScreenshotJPEGData)
+
+        let reloadedStore = isolatedChatStorage.makeStore()
+        let reloadedLesson = try #require(reloadedStore.conversation(withIdentifier: conversation.id)?.messages.last?.keptLesson)
+        // Dates come back to the millisecond.
+        #expect(reloadedLesson.id == keptLessonFiles.lesson.id)
+        #expect(reloadedLesson.marks == keptLessonFiles.lesson.marks)
+        #expect(reloadedLesson.sentences == keptLessonFiles.lesson.sentences)
+        #expect(reloadedLesson.sizeInBytes == keptLessonFiles.lesson.sizeInBytes)
+        #expect(reloadedStore.lessonFileData(
+            named: reloadedLesson.screenshotFileName,
+            lessonIdentifier: reloadedLesson.id,
+            conversationIdentifier: conversation.id
+        ) == maskedScreenshotJPEGData)
+    }
+
+    @Test func withSaveChatsOffNothingIsWritten() async throws {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        let chatConversationStore = isolatedChatStorage.makeStore()
+        chatConversationStore.setSavingChatsEnabled(false)
+        let keptLessonFiles = try await makeKeptLesson().get()
+        let conversation = makeConversationWithKeptLesson(keptLessonFiles.lesson)
+        chatConversationStore.save(conversation)
+        #expect(chatConversationStore.saveLessonFiles(keptLessonFiles, conversationIdentifier: conversation.id))
+
+        #expect(!FileManager.default.fileExists(atPath: isolatedChatStorage.storageDirectoryURL.path),
+                "neither the chat nor its lesson reaches the disk")
+        #expect(chatConversationStore.lessonFileData(
+            named: keptLessonFiles.lesson.screenshotFileName,
+            lessonIdentifier: keptLessonFiles.lesson.id,
+            conversationIdentifier: conversation.id
+        ) == maskedScreenshotJPEGData, "it replays for the rest of the session")
+        #expect(chatConversationStore.lessonStorageSizeInBytes() == keptLessonFiles.lesson.sizeInBytes)
+    }
+
+    @Test func turningSaveChatsOnWritesTheSessionsLessons() async throws {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        let chatConversationStore = isolatedChatStorage.makeStore()
+        chatConversationStore.setSavingChatsEnabled(false)
+        let keptLessonFiles = try await makeKeptLesson().get()
+        let conversation = makeConversationWithKeptLesson(keptLessonFiles.lesson)
+        chatConversationStore.save(conversation)
+        _ = chatConversationStore.saveLessonFiles(keptLessonFiles, conversationIdentifier: conversation.id)
+
+        chatConversationStore.setSavingChatsEnabled(true)
+        let reloadedStore = isolatedChatStorage.makeStore()
+        #expect(reloadedStore.lessonFileData(
+            named: keptLessonFiles.lesson.screenshotFileName,
+            lessonIdentifier: keptLessonFiles.lesson.id,
+            conversationIdentifier: conversation.id
+        ) == maskedScreenshotJPEGData)
+    }
+
+    @Test func deletingTheChatDeletesItsLessons() async throws {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        let chatConversationStore = isolatedChatStorage.makeStore()
+        let keptLessonFiles = try await makeKeptLesson().get()
+        let conversation = makeConversationWithKeptLesson(keptLessonFiles.lesson)
+        chatConversationStore.save(conversation)
+        _ = chatConversationStore.saveLessonFiles(keptLessonFiles, conversationIdentifier: conversation.id)
+
+        chatConversationStore.deleteConversation(withIdentifier: conversation.id)
+
+        let lessonsOfThisChatURL = isolatedChatStorage.storageDirectoryURL
+            .appendingPathComponent("Lessons", isDirectory: true)
+            .appendingPathComponent(conversation.id.uuidString, isDirectory: true)
+        #expect(!FileManager.default.fileExists(atPath: lessonsOfThisChatURL.path))
+        #expect(chatConversationStore.lessonStorageSizeInBytes() == 0)
+    }
+
+    @Test func deletingAChatKeptOnlyInMemoryForgetsItsLessons() async throws {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        let chatConversationStore = isolatedChatStorage.makeStore()
+        chatConversationStore.setSavingChatsEnabled(false)
+        let keptLessonFiles = try await makeKeptLesson().get()
+        let conversation = makeConversationWithKeptLesson(keptLessonFiles.lesson)
+        chatConversationStore.save(conversation)
+        _ = chatConversationStore.saveLessonFiles(keptLessonFiles, conversationIdentifier: conversation.id)
+
+        chatConversationStore.deleteConversation(withIdentifier: conversation.id)
+        #expect(chatConversationStore.lessonFileData(
+            named: keptLessonFiles.lesson.screenshotFileName,
+            lessonIdentifier: keptLessonFiles.lesson.id,
+            conversationIdentifier: conversation.id
+        ) == nil)
+    }
+
+    @Test func deletingAllChatsDeletesEveryLesson() async throws {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        let chatConversationStore = isolatedChatStorage.makeStore()
+        let keptLessonFiles = try await makeKeptLesson().get()
+        let conversation = makeConversationWithKeptLesson(keptLessonFiles.lesson)
+        chatConversationStore.save(conversation)
+        _ = chatConversationStore.saveLessonFiles(keptLessonFiles, conversationIdentifier: conversation.id)
+
+        chatConversationStore.deleteAllConversations()
+        #expect(!FileManager.default.fileExists(atPath: isolatedChatStorage.storageDirectoryURL.appendingPathComponent("Lessons").path))
+    }
+
+    @Test func removingALessonLeavesTheChat() async throws {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        let chatConversationStore = isolatedChatStorage.makeStore()
+        let keptLessonFiles = try await makeKeptLesson().get()
+        var conversation = makeConversationWithKeptLesson(keptLessonFiles.lesson)
+        chatConversationStore.save(conversation)
+        _ = chatConversationStore.saveLessonFiles(keptLessonFiles, conversationIdentifier: conversation.id)
+
+        chatConversationStore.deleteLessonFiles(lessonIdentifier: keptLessonFiles.lesson.id, conversationIdentifier: conversation.id)
+        conversation.recordKeptLesson(nil, assistantMessageIdentifier: conversation.messages[1].id)
+        chatConversationStore.save(conversation)
+
+        #expect(chatConversationStore.lessonStorageSizeInBytes() == 0)
+        #expect(chatConversationStore.conversation(withIdentifier: conversation.id)?.messages.count == 2)
+    }
+
+    @Test func theTotalCapIsCheckedBeforeKeeping() async throws {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        let chatConversationStore = isolatedChatStorage.makeStore()
+        let keptLessonFiles = try await makeKeptLesson().get()
+        let conversation = makeConversationWithKeptLesson(keptLessonFiles.lesson)
+        chatConversationStore.save(conversation)
+        _ = chatConversationStore.saveLessonFiles(keptLessonFiles, conversationIdentifier: conversation.id)
+
+        let storedSize = chatConversationStore.lessonStorageSizeInBytes()
+        #expect(storedSize == keptLessonFiles.lesson.sizeInBytes)
+        #expect(SavedLessonLimits.fitsInTotal(newLessonSizeInBytes: 10, storedLessonsSizeInBytes: storedSize, maximumTotalSizeInBytes: storedSize + 10))
+        #expect(!SavedLessonLimits.fitsInTotal(newLessonSizeInBytes: 11, storedLessonsSizeInBytes: storedSize, maximumTotalSizeInBytes: storedSize + 10))
+    }
+
+    @Test func aChatSavedBeforeLessonsStillReads() throws {
+        let olderMessageJSON = #"{"id":"6F1C1E8A-55D4-4C59-9E6B-0B8C0F8E6A11","role":"assistant","text":"hi","createdAt":"2026-12-01T10:00:00.000Z"}"#
+        let decodedMessage = try ChatConversationStore.makeJSONDecoder().decode(StoredChatMessage.self, from: Data(olderMessageJSON.utf8))
+        #expect(decodedMessage.keptLesson == nil)
+    }
+
+    // MARK: - Never exported
+
+    @Test func anElfExportLeavesLessonsOut() async throws {
+        let keptLessonFiles = try await makeKeptLesson().get()
+        let conversation = makeConversationWithKeptLesson(keptLessonFiles.lesson)
+        let exportedConversation = try #require(ElfExporter.conversationWithOnlyExchanges(of: ElfManager.mainElfIdentifier, from: conversation))
+        #expect(exportedConversation.messages.allSatisfy { $0.keptLesson == nil })
+    }
+
+    // MARK: - Replay
+
+    private func makeReplayLesson(withAudio: Bool) -> SavedLesson {
+        SavedLesson(
+            id: UUID(),
+            createdAt: Date(),
+            displaySizeInPoints: CGSize(width: 1440, height: 900),
+            screenshotFileName: "screenshot.jpg",
+            pointer: nil,
+            marks: makeLessonScreen(screenshotJPEGData: nil).marks + [
+                SavedLessonMark(shape: .underline(start: .zero, end: CGPoint(x: 10, y: 0)), label: nil, emphasis: .normal, spokenCue: nil),
+            ],
+            sentences: [
+                SavedLessonSentence(text: "First, click Save.", audioFileName: withAudio ? "sentence-1.m4a" : nil, durationSeconds: 2),
+                SavedLessonSentence(text: "If it asks, then press Cancel.", audioFileName: withAudio ? "sentence-2.m4a" : nil, durationSeconds: 4),
+            ],
+            sizeInBytes: 100
+        )
+    }
+
+    private func makeReplayPlayer(lesson: SavedLesson, audioOutput: LessonReplayAudioOutput) -> SavedLessonReplayPlayer {
+        SavedLessonReplayPlayer(
+            lesson: lesson,
+            sentenceAudioData: { sentence in sentence.audioFileName.map { Data($0.utf8) } },
+            audioOutput: audioOutput,
+            ticksAutomatically: false
+        )
+    }
+
+    @Test func beforePlayingTheLessonShowsEveryMarkWhole() {
+        let replayPlayer = makeReplayPlayer(lesson: makeReplayLesson(withAudio: true), audioOutput: RecordingLessonReplayAudioOutput())
+        #expect(replayPlayer.markDrawProgress(reduceMotion: false) == [1, 1, 1])
+    }
+
+    @Test func marksAreDrawnAsTheirSentencesAreSaid() {
+        let audioOutput = RecordingLessonReplayAudioOutput()
+        let replayPlayer = makeReplayPlayer(lesson: makeReplayLesson(withAudio: true), audioOutput: audioOutput)
+        replayPlayer.play()
+        #expect(replayPlayer.playbackState == .playing)
+        #expect(audioOutput.startedClips == [Data("sentence-1.m4a".utf8)], "the first sentence's kept audio plays")
+        #expect(replayPlayer.markDrawProgress(reduceMotion: false) == [0, 0, 1], "a mark without a cue is whole from the start")
+
+        replayPlayer.advance(bySeconds: 1)
+        #expect(replayPlayer.markDrawProgress(reduceMotion: false) == [0.5, 0, 1])
+
+        replayPlayer.advance(bySeconds: 2)
+        #expect(replayPlayer.currentSentenceIndex == 1)
+        #expect(audioOutput.startedClips == [Data("sentence-1.m4a".utf8), Data("sentence-2.m4a".utf8)])
+        #expect(replayPlayer.markDrawProgress(reduceMotion: false) == [1, 0.25, 1])
+
+        replayPlayer.advance(bySeconds: 10)
+        #expect(replayPlayer.playbackState == .finished)
+        #expect(replayPlayer.markDrawProgress(reduceMotion: false) == [1, 1, 1])
+    }
+
+    @Test func pausingHoldsThePenAndTheSound() {
+        let audioOutput = RecordingLessonReplayAudioOutput()
+        let replayPlayer = makeReplayPlayer(lesson: makeReplayLesson(withAudio: true), audioOutput: audioOutput)
+        replayPlayer.play()
+        replayPlayer.advance(bySeconds: 1)
+        replayPlayer.pause()
+        #expect(replayPlayer.playbackState == .paused)
+        #expect(audioOutput.pauseCount == 1)
+        replayPlayer.advance(bySeconds: 5)
+        #expect(replayPlayer.markDrawProgress(reduceMotion: false) == [0.5, 0, 1], "nothing moves while paused")
+        replayPlayer.play()
+        #expect(audioOutput.resumeCount == 1)
+        #expect(audioOutput.startedClips.count == 1, "the clip carries on, it isn't started again")
+    }
+
+    @Test func stoppingGoesBackToTheStart() {
+        let audioOutput = RecordingLessonReplayAudioOutput()
+        let replayPlayer = makeReplayPlayer(lesson: makeReplayLesson(withAudio: true), audioOutput: audioOutput)
+        replayPlayer.play()
+        replayPlayer.advance(bySeconds: 3)
+        replayPlayer.stop()
+        #expect(replayPlayer.playbackState == .notStarted)
+        #expect(replayPlayer.currentSentenceIndex == 0)
+        #expect(audioOutput.stopCount >= 1)
+    }
+
+    @Test func withoutKeptAudioItReplaysSilentlyByTheSentencesTiming() {
+        let audioOutput = RecordingLessonReplayAudioOutput()
+        let replayPlayer = makeReplayPlayer(lesson: makeReplayLesson(withAudio: false), audioOutput: audioOutput)
+        replayPlayer.play()
+        replayPlayer.advance(bySeconds: 3)
+        #expect(audioOutput.startedClips.isEmpty)
+        #expect(replayPlayer.currentSentenceIndex == 1)
+        #expect(replayPlayer.markDrawProgress(reduceMotion: false) == [1, 0.25, 1])
+    }
+
+    @Test func reduceMotionShowsEachMarkWholeAsItsSentenceStarts() {
+        let replayPlayer = makeReplayPlayer(lesson: makeReplayLesson(withAudio: true), audioOutput: RecordingLessonReplayAudioOutput())
+        replayPlayer.play()
+        #expect(replayPlayer.markDrawProgress(reduceMotion: true) == [1, 0, 1])
+        replayPlayer.advance(bySeconds: 2.5)
+        #expect(replayPlayer.markDrawProgress(reduceMotion: true) == [1, 1, 1])
+    }
+
+    /// Replay is built only from what was stored: no model, voice or network
+    /// is reachable from its code at all.
+    @Test func replayCodeReachesNoModelVoiceOrNetwork() throws {
+        let repositoryRootURL = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let forbiddenNames = [
+            "URLSession", "URLRequest", "LanguageModelProvider", "SpeechSynthesisProvider", "prepareSpeech",
+            "CompanionManager", "ProviderConfigurationStore", "StreamingSpeechPlayer", "AVSpeechSynthesizer",
+        ]
+        for replaySourceFileName in ["SavedLessonReplay.swift", "SavedLessonViews.swift"] {
+            let sourceText = try String(
+                contentsOf: repositoryRootURL.appendingPathComponent("elfhub").appendingPathComponent(replaySourceFileName),
+                encoding: .utf8
+            )
+            for forbiddenName in forbiddenNames {
+                #expect(!sourceText.contains(forbiddenName), "\(replaySourceFileName) mentions \(forbiddenName)")
+            }
+        }
+    }
+
+    // MARK: - From the turn
+
+    @Test func theLessonScreenIsTheGuidanceScreenshotWithDisplayLocalMarks() {
+        let displayFrame = CGRect(x: 1440, y: 0, width: 1440, height: 900)
+        var placedAnnotation = PlacedAnnotation(
+            shape: .circle(center: CGPoint(x: 1540, y: 100), radius: 20),
+            label: "save",
+            displayFrame: displayFrame
+        )
+        placedAnnotation.spokenCue = "click save"
+        placedAnnotation.emphasis = .dashed
+        let otherDisplayAnnotation = PlacedAnnotation(
+            shape: .circle(center: CGPoint(x: 10, y: 10), radius: 20),
+            label: nil,
+            displayFrame: CGRect(x: 0, y: 0, width: 1440, height: 900)
+        )
+        let lessonScreen = ReplyLessonScreen.make(
+            placedPointer: nil,
+            placedAnnotations: [placedAnnotation, otherDisplayAnnotation],
+            guidanceScreenshotJPEGData: maskedScreenshotJPEGData,
+            guidanceDisplayFrame: displayFrame
+        )
+        #expect(lessonScreen?.screenshotJPEGData == maskedScreenshotJPEGData)
+        #expect(lessonScreen?.marks == [
+            SavedLessonMark(shape: .circle(center: CGPoint(x: 100, y: 100), radius: 20), label: "save", emphasis: .dashed, spokenCue: "click save"),
+        ])
+        #expect(ReplyLessonScreen.make(placedPointer: nil, placedAnnotations: [], guidanceScreenshotJPEGData: maskedScreenshotJPEGData, guidanceDisplayFrame: displayFrame) == nil,
+                "a reply that drew nothing has no lesson")
+    }
+
+    // MARK: - Keep as lesson, from the chat
+
+    private func completeReplyThatDrew(
+        in textChatViewModel: TextChatViewModel,
+        screenshotJPEGData: Data?,
+        speechRecording: ReplySpeechRecording? = nil,
+        drewMarks: Bool = true
+    ) -> TextChatViewModel.RecordedExchange {
+        let recordedExchange = textChatViewModel.beginExchange(userText: "where do i save?", inputSource: .typed)
+        var turnResult = CompanionTurnPipeline.TurnResult(
+            spokenText: "First, click the Save button. If it asks, then press Cancel.",
+            consentCardIsPending: false,
+            originalScreenshotJPEGData: nil,
+            shownUserInk: nil,
+            shownScreenGuidance: nil,
+            shownNotepad: nil
+        )
+        turnResult.lessonScreen = drewMarks ? makeLessonScreen(screenshotJPEGData: screenshotJPEGData) : nil
+        turnResult.replySpeechRecording = speechRecording
+        textChatViewModel.completeExchange(recordedExchange, with: turnResult)
+        return recordedExchange
+    }
+
+    @Test func aReplyThatDrewCanBeKeptAsALessonAndRemoved() async throws {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        let chatConversationStore = isolatedChatStorage.makeStore()
+        let textChatViewModel = TextChatViewModel(companionManager: CompanionManager.shared, chatConversationStore: chatConversationStore)
+        let recordedExchange = completeReplyThatDrew(in: textChatViewModel, screenshotJPEGData: unmaskedScreenshotJPEGData)
+        let replyIdentifier = recordedExchange.assistantMessageIdentifier
+        #expect(textChatViewModel.lessonOffer(forReplyWithIdentifier: replyIdentifier) == .available)
+
+        let maskedScreenshotJPEGData = self.maskedScreenshotJPEGData
+        await textChatViewModel.keepLesson(
+            forReplyWithIdentifier: replyIdentifier,
+            screenshotMasker: { _ in maskedScreenshotJPEGData },
+            audioCompressor: Self.twoSecondAudioCompressor
+        )
+        let keptLesson = try #require(textChatViewModel.activeConversation.messages.last?.keptLesson)
+        #expect(keptLesson.sentences.map(\.text) == ["First, click the Save button.", "If it asks, then press Cancel."])
+        #expect(textChatViewModel.lessonFileData(named: keptLesson.screenshotFileName, of: keptLesson) == maskedScreenshotJPEGData)
+        #expect(chatConversationStore.conversation(withIdentifier: recordedExchange.conversationIdentifier)?.messages.last?.keptLesson == keptLesson,
+                "the chat is saved with its lesson")
+        #expect(textChatViewModel.lessonOffer(forReplyWithIdentifier: replyIdentifier) == .none, "kept once")
+
+        textChatViewModel.removeLesson(forReplyWithIdentifier: replyIdentifier)
+        #expect(textChatViewModel.activeConversation.messages.last?.keptLesson == nil)
+        #expect(chatConversationStore.lessonStorageSizeInBytes() == 0)
+    }
+
+    @Test func aReplyStillSpeakingIsKeptOnceItFinishes() async {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        let textChatViewModel = TextChatViewModel(companionManager: CompanionManager.shared, chatConversationStore: isolatedChatStorage.makeStore())
+        let speechRecording = ReplySpeechRecording()
+        _ = speechRecording.sentenceQueued("First, click Save.")
+        let recordedExchange = completeReplyThatDrew(
+            in: textChatViewModel,
+            screenshotJPEGData: unmaskedScreenshotJPEGData,
+            speechRecording: speechRecording
+        )
+        #expect(textChatViewModel.lessonOffer(forReplyWithIdentifier: recordedExchange.assistantMessageIdentifier) == .waitingForSpeech)
+        speechRecording.finish()
+        #expect(textChatViewModel.lessonOffer(forReplyWithIdentifier: recordedExchange.assistantMessageIdentifier) == .available)
+    }
+
+    @Test func aReplyThatDrewNothingOffersNoLesson() {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        let textChatViewModel = TextChatViewModel(companionManager: CompanionManager.shared, chatConversationStore: isolatedChatStorage.makeStore())
+        let recordedExchange = completeReplyThatDrew(in: textChatViewModel, screenshotJPEGData: unmaskedScreenshotJPEGData, drewMarks: false)
+        #expect(textChatViewModel.lessonOffer(forReplyWithIdentifier: recordedExchange.assistantMessageIdentifier) == .none)
+    }
+
+    @Test func marksWithoutAScreenshotSayALessonCantBeKept() async {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        let textChatViewModel = TextChatViewModel(companionManager: CompanionManager.shared, chatConversationStore: isolatedChatStorage.makeStore())
+        let recordedExchange = completeReplyThatDrew(in: textChatViewModel, screenshotJPEGData: nil)
+        let replyIdentifier = recordedExchange.assistantMessageIdentifier
+        await textChatViewModel.keepLesson(forReplyWithIdentifier: replyIdentifier, screenshotMasker: { $0 }, audioCompressor: Self.twoSecondAudioCompressor)
+        #expect(textChatViewModel.activeConversation.messages.last?.keptLesson == nil)
+        #expect(textChatViewModel.lessonNotice(forReplyWithIdentifier: replyIdentifier) == SavedLessonKeeper.KeepFailure.noScreenshot.explanation)
+    }
+
+    @Test func onlyTheLastFewRepliesHoldTheirMaterial() {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        let textChatViewModel = TextChatViewModel(companionManager: CompanionManager.shared, chatConversationStore: isolatedChatStorage.makeStore())
+        let recordedExchanges = (0...TextChatViewModel.maximumRepliesHoldingLessonMaterial).map { _ in
+            completeReplyThatDrew(in: textChatViewModel, screenshotJPEGData: unmaskedScreenshotJPEGData)
+        }
+        #expect(textChatViewModel.lessonOffer(forReplyWithIdentifier: recordedExchanges[0].assistantMessageIdentifier) == .none,
+                "the oldest reply's screenshot and audio were let go")
+        #expect(textChatViewModel.lessonOffer(forReplyWithIdentifier: recordedExchanges.last!.assistantMessageIdentifier) == .available)
+    }
+}

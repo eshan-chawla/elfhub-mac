@@ -103,6 +103,19 @@ final class TextChatViewModel: ObservableObject {
     private let companionManager: CompanionManager
     private var currentTask: Task<Void, Never>?
 
+    // Lessons (TextChatViewModel+Lessons.swift).
+    /// What the last few replies that drew could be kept with, newest last:
+    /// in memory only, let go when a newer reply takes its place or its chat
+    /// is deleted.
+    var lessonMaterialByReplyIdentifier: [UUID: ReplyLessonMaterial] = [:] {
+        willSet { objectWillChange.send() }
+    }
+    var replyIdentifiersHoldingLessonMaterial: [UUID] = []
+    /// Replies whose lesson is being kept right now.
+    @Published var replyIdentifiersKeepingLesson: Set<UUID> = []
+    /// Why a reply's lesson wasn't kept, shown under it.
+    @Published var lessonNoticeByReplyIdentifier: [UUID: String] = [:]
+
     init(companionManager: CompanionManager, chatConversationStore: ChatConversationStore) {
         self.companionManager = companionManager
         self.chatConversationStore = chatConversationStore
@@ -244,6 +257,7 @@ final class TextChatViewModel: ObservableObject {
     func deleteConversation(withIdentifier conversationIdentifier: UUID) {
         guard !(isResponding && activeConversation.id == conversationIdentifier) else { return }
         chatConversationStore.deleteConversation(withIdentifier: conversationIdentifier)
+        dropLessonMaterial(ofConversationWithIdentifier: conversationIdentifier)
         if activeConversation.id == conversationIdentifier {
             startNewConversation()
         }
@@ -495,6 +509,7 @@ final class TextChatViewModel: ObservableObject {
             )
         }
         endLiveScreenWork(for: recordedExchange)
+        holdLessonMaterial(of: turnResult, for: recordedExchange)
         generateTitleIfNeeded(forConversationWithIdentifier: recordedExchange.conversationIdentifier)
     }
 
@@ -841,7 +856,7 @@ final class TextChatViewModel: ObservableObject {
 
     /// Applies a change to the conversation on screen, or — if the user has
     /// since opened another chat — to its saved copy.
-    private func updateConversation(
+    func updateConversation(
         withIdentifier conversationIdentifier: UUID,
         savingToDisk: Bool,
         change: (inout ChatConversation) -> Void
@@ -1205,12 +1220,42 @@ struct TextChatView: View {
                         }
                     )
                 }
+
+                if !isFromUser {
+                    lessonSection(for: message)
+                }
             }
 
             if isFromUser {
                 PersonAvatar(size: 28)
             } else {
                 Spacer(minLength: 40)
+            }
+        }
+    }
+
+    /// A kept lesson's replay card, or "Keep as lesson" while the reply's
+    /// screenshot and voice are still held (Show S5).
+    @ViewBuilder
+    private func lessonSection(for message: StoredChatMessage) -> some View {
+        if let keptLesson = message.keptLesson {
+            SavedLessonReplayCard(
+                keptLesson: keptLesson,
+                lessonFileData: { fileName in viewModel.lessonFileData(named: fileName, of: keptLesson) },
+                onRemove: { viewModel.removeLesson(forReplyWithIdentifier: message.id) }
+            )
+            .id(keptLesson.id)
+        } else {
+            let lessonOffer = viewModel.lessonOffer(forReplyWithIdentifier: message.id)
+            let lessonNotice = viewModel.lessonNotice(forReplyWithIdentifier: message.id)
+            if lessonOffer != .none || lessonNotice != nil {
+                KeepLessonRow(
+                    lessonOffer: lessonOffer,
+                    lessonNotice: lessonNotice,
+                    onKeep: {
+                        Task { await viewModel.keepLesson(forReplyWithIdentifier: message.id) }
+                    }
+                )
             }
         }
     }
@@ -1430,7 +1475,7 @@ struct ChatConversationSidebarList: View {
                 conversationPendingDeletion = nil
             }
         } message: { conversationToDelete in
-            Text("“\(conversationToDelete.title)” and its saved screenshots are removed from this Mac. It can't be undone.")
+            Text("“\(conversationToDelete.title)”, its saved screenshots and its lessons are removed from this Mac. It can't be undone.")
         }
     }
 

@@ -504,7 +504,7 @@ struct ChatHistorySettingsSection: View {
                 chatConversationStore.deleteAllConversations()
             }
         } message: {
-            Text("This removes every chat and saved screenshot from this Mac. It can't be undone.")
+            Text("This removes every chat, saved screenshot and lesson from this Mac. It can't be undone.")
         }
         .confirmationDialog(
             "Delete saved screenshots?",

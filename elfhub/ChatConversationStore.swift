@@ -6,8 +6,11 @@
 //  one JSON file in ~/Library/Application Support/elfhub/Conversations,
 //  holding what the user typed or said and the replies. Only when the user
 //  turns it on, the screenshot each turn sent to the model is kept too, as a
-//  JPEG under Conversations/Screenshots/<conversation id>/. The user can turn
-//  saving off, reveal the folder, or delete everything in Settings.
+//  JPEG under Conversations/Screenshots/<conversation id>/. A reply the user
+//  kept as a lesson has its masked screenshot and voice audio under
+//  Conversations/Lessons/<conversation id>/<lesson id>/ (in memory only while
+//  saving is off). The user can turn saving off, reveal the folder, or delete
+//  everything in Settings.
 //
 
 import AppKit
@@ -67,6 +70,10 @@ struct StoredChatMessage: Codable, Identifiable, Equatable {
     /// inspected), saved as each happened. Shown in chat, never sent to a
     /// model, never exported.
     var kitActivities: [SavedKitActivity]
+    /// On a reply: the drawn explanation the user kept as a lesson (Show
+    /// S5). Its screenshot and audio are in the chat's lesson folder. Shown
+    /// in chat, never sent to a model, never exported.
+    var keptLesson: SavedLesson?
 
     enum Kind: String, Codable {
         /// A question or its reply.
@@ -96,6 +103,7 @@ struct StoredChatMessage: Codable, Identifiable, Equatable {
         wasStoppedByUser: Bool = false,
         screenAgentRun: SavedScreenAgentRun? = nil,
         kitActivities: [SavedKitActivity] = [],
+        keptLesson: SavedLesson? = nil,
         kind: Kind = .exchange,
         taskIdentifier: UUID? = nil
     ) {
@@ -115,12 +123,13 @@ struct StoredChatMessage: Codable, Identifiable, Equatable {
         self.wasStoppedByUser = wasStoppedByUser
         self.screenAgentRun = screenAgentRun
         self.kitActivities = kitActivities
+        self.keptLesson = keptLesson
         self.kind = kind
         self.taskIdentifier = taskIdentifier
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, role, text, createdAt, isError, inputSource, screenshotFileName, screenGuidance, userInk, notepad, fileChanges, speakingElfIdentifier, screenSteps, wasStoppedByUser, screenAgentRun, kitActivities, kind, taskIdentifier
+        case id, role, text, createdAt, isError, inputSource, screenshotFileName, screenGuidance, userInk, notepad, fileChanges, speakingElfIdentifier, screenSteps, wasStoppedByUser, screenAgentRun, kitActivities, keptLesson, kind, taskIdentifier
     }
 
     init(from decoder: Decoder) throws {
@@ -146,6 +155,8 @@ struct StoredChatMessage: Codable, Identifiable, Equatable {
         screenAgentRun = (try? container.decodeIfPresent(SavedScreenAgentRun.self, forKey: .screenAgentRun)) ?? nil
         // Replies saved before kit activities were kept; an unreadable list is dropped, never the chat.
         kitActivities = (try? container.decodeIfPresent([SavedKitActivity].self, forKey: .kitActivities)) ?? []
+        // Replies saved before lessons; an unreadable lesson is dropped, never the chat.
+        keptLesson = (try? container.decodeIfPresent(SavedLesson.self, forKey: .keptLesson)) ?? nil
         kind = (try? container.decodeIfPresent(Kind.self, forKey: .kind)) ?? .exchange
         taskIdentifier = try container.decodeIfPresent(UUID.self, forKey: .taskIdentifier)
     }
@@ -413,6 +424,12 @@ struct ChatConversation: Codable, Identifiable, Equatable {
             messages[assistantMessageIndex].kitActivities[activityIndex].status = wasStoppedByUser ? .stopped : .interrupted
             messages[assistantMessageIndex].kitActivities[activityIndex].finishedAt = finishedAt
         }
+    }
+
+    /// Keeps (or, with nil, removes) the lesson kept from a reply.
+    mutating func recordKeptLesson(_ keptLesson: SavedLesson?, assistantMessageIdentifier: UUID) {
+        guard let assistantMessageIndex = messages.firstIndex(where: { $0.id == assistantMessageIdentifier }) else { return }
+        messages[assistantMessageIndex].keptLesson = keptLesson
     }
 
     mutating func markStoppedByUser(assistantMessageIdentifier: UUID) {
@@ -694,6 +711,7 @@ final class ChatConversationStore: ObservableObject {
         try? FileManager.default.removeItem(at: fileURL(forConversationIdentifier: conversationIdentifier))
         try? FileManager.default.removeItem(at: screenshotDirectoryURL(forConversationIdentifier: conversationIdentifier))
         screenshotFileExistsByPath.removeAll()
+        deleteLessons(ofConversationWithIdentifier: conversationIdentifier)
     }
 
     /// Removes every saved chat from memory and disk.
@@ -707,6 +725,7 @@ final class ChatConversationStore: ObservableObject {
             try? FileManager.default.removeItem(at: savedConversationFileURL)
         }
         deleteAllScreenshots()
+        deleteAllLessons()
     }
 
     /// Turning saving on writes the chats from this session to disk; turning
@@ -718,6 +737,7 @@ final class ChatConversationStore: ObservableObject {
             for conversation in conversations {
                 writeConversationToDisk(conversation)
             }
+            writeLessonFilesKeptInMemoryToDisk()
         }
     }
 
@@ -805,6 +825,115 @@ final class ChatConversationStore: ObservableObject {
 
     private func screenshotDirectoryURL(forConversationIdentifier conversationIdentifier: UUID) -> URL {
         screenshotsRootDirectoryURL.appendingPathComponent(conversationIdentifier.uuidString, isDirectory: true)
+    }
+
+    // MARK: - Lessons
+
+    /// Lesson files kept only for this session while "Save chats" is off, by
+    /// their path relative to the conversations folder.
+    private var lessonFileDataKeptInMemory: [String: Data] = [:]
+
+    /// Stores a kept lesson's files beside its chat — in
+    /// `Lessons/<conversation id>/<lesson id>/` while chats are saved, in
+    /// memory for this session otherwise. False when the write failed.
+    @discardableResult
+    func saveLessonFiles(_ keptLessonFiles: SavedLessonKeeper.KeptLessonFiles, conversationIdentifier: UUID) -> Bool {
+        let lessonIdentifier = keptLessonFiles.lesson.id
+        guard isSavingChatsEnabled else {
+            for (fileName, fileData) in keptLessonFiles.fileDataByName {
+                lessonFileDataKeptInMemory[lessonFileRelativePath(
+                    fileName: fileName,
+                    lessonIdentifier: lessonIdentifier,
+                    conversationIdentifier: conversationIdentifier
+                )] = fileData
+            }
+            return true
+        }
+        let lessonDirectoryURL = lessonDirectoryURL(lessonIdentifier: lessonIdentifier, conversationIdentifier: conversationIdentifier)
+        do {
+            try FileManager.default.createDirectory(at: lessonDirectoryURL, withIntermediateDirectories: true)
+            for (fileName, fileData) in keptLessonFiles.fileDataByName {
+                try fileData.write(to: lessonDirectoryURL.appendingPathComponent(fileName), options: .atomic)
+            }
+            return true
+        } catch {
+            try? FileManager.default.removeItem(at: lessonDirectoryURL)
+            print("⚠️ Chat history: couldn't save a lesson: \(error.localizedDescription)")
+            return false
+        }
+    }
+
+    /// One of a lesson's files, from memory or disk; nil when it's gone.
+    func lessonFileData(named fileName: String, lessonIdentifier: UUID, conversationIdentifier: UUID) -> Data? {
+        let relativePath = lessonFileRelativePath(
+            fileName: fileName,
+            lessonIdentifier: lessonIdentifier,
+            conversationIdentifier: conversationIdentifier
+        )
+        if let fileDataKeptInMemory = lessonFileDataKeptInMemory[relativePath] {
+            return fileDataKeptInMemory
+        }
+        return try? Data(contentsOf: storageDirectoryURL.appendingPathComponent(relativePath))
+    }
+
+    /// Removes one lesson's files (its chat stays).
+    func deleteLessonFiles(lessonIdentifier: UUID, conversationIdentifier: UUID) {
+        let relativeFolderPath = lessonFileRelativePath(fileName: "", lessonIdentifier: lessonIdentifier, conversationIdentifier: conversationIdentifier)
+        lessonFileDataKeptInMemory = lessonFileDataKeptInMemory.filter { !$0.key.hasPrefix(relativeFolderPath) }
+        try? FileManager.default.removeItem(at: lessonDirectoryURL(lessonIdentifier: lessonIdentifier, conversationIdentifier: conversationIdentifier))
+    }
+
+    /// Space every lesson takes, on disk and in memory, for the total cap.
+    func lessonStorageSizeInBytes() -> Int64 {
+        var totalSizeInBytes = lessonFileDataKeptInMemory.values.reduce(Int64(0)) { $0 + Int64($1.count) }
+        guard let lessonFileEnumerator = FileManager.default.enumerator(
+            at: lessonsRootDirectoryURL,
+            includingPropertiesForKeys: [.fileSizeKey]
+        ) else { return totalSizeInBytes }
+        for case let lessonFileURL as URL in lessonFileEnumerator {
+            totalSizeInBytes += Int64((try? lessonFileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+        }
+        return totalSizeInBytes
+    }
+
+    private func deleteLessons(ofConversationWithIdentifier conversationIdentifier: UUID) {
+        let relativeFolderPath = "Lessons/\(conversationIdentifier.uuidString)/"
+        lessonFileDataKeptInMemory = lessonFileDataKeptInMemory.filter { !$0.key.hasPrefix(relativeFolderPath) }
+        try? FileManager.default.removeItem(at: lessonsRootDirectoryURL.appendingPathComponent(conversationIdentifier.uuidString, isDirectory: true))
+    }
+
+    private func deleteAllLessons() {
+        lessonFileDataKeptInMemory.removeAll()
+        try? FileManager.default.removeItem(at: lessonsRootDirectoryURL)
+    }
+
+    /// "Save chats" turned on: this session's lessons go to disk with their chats.
+    private func writeLessonFilesKeptInMemoryToDisk() {
+        for (relativePath, fileData) in lessonFileDataKeptInMemory {
+            let lessonFileURL = storageDirectoryURL.appendingPathComponent(relativePath)
+            do {
+                try FileManager.default.createDirectory(at: lessonFileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try fileData.write(to: lessonFileURL, options: .atomic)
+            } catch {
+                print("⚠️ Chat history: couldn't save a lesson: \(error.localizedDescription)")
+                return
+            }
+        }
+        lessonFileDataKeptInMemory.removeAll()
+    }
+
+    private var lessonsRootDirectoryURL: URL {
+        storageDirectoryURL.appendingPathComponent("Lessons", isDirectory: true)
+    }
+
+    private func lessonDirectoryURL(lessonIdentifier: UUID, conversationIdentifier: UUID) -> URL {
+        lessonsRootDirectoryURL
+            .appendingPathComponent(conversationIdentifier.uuidString, isDirectory: true)
+            .appendingPathComponent(lessonIdentifier.uuidString, isDirectory: true)
+    }
+
+    private func lessonFileRelativePath(fileName: String, lessonIdentifier: UUID, conversationIdentifier: UUID) -> String {
+        "Lessons/\(conversationIdentifier.uuidString)/\(lessonIdentifier.uuidString)/\(fileName)"
     }
 
     func revealStorageFolderInFinder() {

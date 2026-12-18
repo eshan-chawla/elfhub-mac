@@ -43,6 +43,9 @@ final class StreamingSpeechPlayer {
         /// Asked right before the sentence plays; false skips it (a consent
         /// prompt for a card the user already answered).
         var isStillWanted: (@MainActor () -> Bool)? = nil
+        /// Told the speech it plays with as it starts (nil: skipped), so a
+        /// reply can keep the audio its voice made (lessons).
+        var onPlayed: ((PreparedSpeech?) -> Void)? = nil
     }
 
     /// A line said in the middle of a reply (a consent prompt during a
@@ -62,6 +65,8 @@ final class StreamingSpeechPlayer {
     /// Identifies the current utterance so a stopped one finishing late can't
     /// clear the state of the utterance that replaced it.
     private var currentUtteranceIdentifier: UUID?
+    /// Run once when the current utterance ends, said through or stopped.
+    private var currentUtteranceEndedAction: (() -> Void)?
     /// Lines to say after the current utterance ends (e.g. a consent prompt
     /// that arrives while the reply is still being spoken).
     private var followUpUtterances: [(text: String, speechProvider: SpeechSynthesisProvider, isStillWanted: (@MainActor () -> Bool)?)] = []
@@ -83,8 +88,10 @@ final class StreamingSpeechPlayer {
 
     /// Starts a new utterance spoken by `speechProvider`. Sentences are added
     /// with enqueue(sentence:) and the utterance is closed with finishUtterance().
-    func startUtterance(using speechProvider: SpeechSynthesisProvider) {
+    /// `onUtteranceEnded` runs once when it ends, said through or stopped.
+    func startUtterance(using speechProvider: SpeechSynthesisProvider, onUtteranceEnded: (() -> Void)? = nil) {
         stopCurrentUtterance()
+        currentUtteranceEndedAction = onUtteranceEnded
 
         let (sentenceStream, sentenceContinuation) = AsyncStream<QueuedSentence>.makeStream()
         self.sentenceContinuation = sentenceContinuation
@@ -102,8 +109,13 @@ final class StreamingSpeechPlayer {
     }
 
     /// Queues a sentence. `onSentenceStarted` runs right before it plays —
-    /// or when speech is stopped first.
-    func enqueue(sentence: String, onSentenceStarted: (() -> Void)? = nil) {
+    /// or when speech is stopped first. `onSentencePlayed` gets the speech it
+    /// plays with, only if it plays.
+    func enqueue(
+        sentence: String,
+        onSentenceStarted: (() -> Void)? = nil,
+        onSentencePlayed: ((PreparedSpeech?) -> Void)? = nil
+    ) {
         let trimmedSentence = sentence.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedSentence.isEmpty || onSentenceStarted != nil else { return }
         guard let sentenceContinuation else {
@@ -111,7 +123,7 @@ final class StreamingSpeechPlayer {
             onSentenceStarted?()
             return
         }
-        let queuedSentence = QueuedSentence(text: trimmedSentence)
+        let queuedSentence = QueuedSentence(text: trimmedSentence, onPlayed: onSentencePlayed)
         if let onSentenceStarted {
             pendingSentenceStartActions.append((queuedSentence.identifier, onSentenceStarted))
         }
@@ -217,6 +229,13 @@ final class StreamingSpeechPlayer {
         activeSpeechProvider = nil
         currentUtteranceIdentifier = nil
         runPendingSentenceStartActions()
+        runUtteranceEndedAction()
+    }
+
+    private func runUtteranceEndedAction() {
+        let utteranceEndedAction = currentUtteranceEndedAction
+        currentUtteranceEndedAction = nil
+        utteranceEndedAction?()
     }
 
     private func runSentenceStartAction(ofSentenceWithIdentifier sentenceIdentifier: UUID) {
@@ -276,6 +295,7 @@ final class StreamingSpeechPlayer {
             if let isStillWanted = currentSentence.isStillWanted, !isStillWanted() {
                 preparedSpeech = nil
             }
+            currentSentence.onPlayed?(preparedSpeech)
 
             runSentenceStartAction(ofSentenceWithIdentifier: currentSentence.identifier)
             if preparedSpeech != nil, !hasAnnouncedSpeechStart {
@@ -345,6 +365,7 @@ final class StreamingSpeechPlayer {
         playbackTask = nil
         activeSpeechProvider = nil
         currentUtteranceIdentifier = nil
+        runUtteranceEndedAction()
     }
 }
 
@@ -382,6 +403,9 @@ final class StreamingReplyPresenter {
     private var sentencesHeldFromLastEndedRound: [SpokenSentenceSegment] = []
     /// Whether a round of this reply already handed screen work over.
     private var hasHandedOverScreenWork = false
+    /// A spoken reply's sentences and the audio its voice made for each, so
+    /// the user can keep the reply as a lesson; nil when it isn't spoken.
+    let speechRecording: ReplySpeechRecording?
 
     /// Pass nil as the speech provider for caption-only (voice off).
     init(
@@ -393,8 +417,10 @@ final class StreamingReplyPresenter {
         self.streamingSpeechPlayer = streamingSpeechPlayer
         self.speaksReply = speechProvider != nil
         self.notepadItemRevealer = NotepadItemRevealer(companionEventBus: companionEventBus)
+        let speechRecording = speechProvider == nil ? nil : ReplySpeechRecording()
+        self.speechRecording = speechRecording
         if let speechProvider {
-            streamingSpeechPlayer.startUtterance(using: speechProvider)
+            streamingSpeechPlayer.startUtterance(using: speechProvider, onUtteranceEnded: { speechRecording?.finish() })
             // The reply's marks will wait for their sentences.
             companionEventBus.emit(.replySpeechOpened)
         }
@@ -490,14 +516,31 @@ final class StreamingReplyPresenter {
     }
 
     private func speak(_ sentencesToSpeak: [SpokenSentenceSegment]) {
-        let notepadItemRevealer = self.notepadItemRevealer
         for spokenSentenceSegment in sentencesToSpeak {
-            let notepadItems = spokenSentenceSegment.notepadItemsToShowFirst
-            streamingSpeechPlayer.enqueue(
-                sentence: spokenSentenceSegment.text,
-                onSentenceStarted: notepadItems.isEmpty ? nil : { notepadItemRevealer.reveal(notepadItems) }
-            )
+            enqueueForSpeech(spokenSentenceSegment)
         }
+    }
+
+    /// Queues one sentence to be said, its notepad lines shown as it starts
+    /// and its audio kept in the reply's recording as it plays. Captures the
+    /// revealer and recording, not this presenter: the player may run these
+    /// after the turn (and this presenter) is done.
+    private func enqueueForSpeech(_ spokenSentenceSegment: SpokenSentenceSegment) {
+        let notepadItemRevealer = self.notepadItemRevealer
+        let notepadItems = spokenSentenceSegment.notepadItemsToShowFirst
+        let trimmedSentence = spokenSentenceSegment.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        var onSentencePlayed: ((PreparedSpeech?) -> Void)?
+        if let speechRecording, !trimmedSentence.isEmpty {
+            let recordedSentenceIndex = speechRecording.sentenceQueued(trimmedSentence)
+            onSentencePlayed = { preparedSpeech in
+                speechRecording.sentencePlayed(atIndex: recordedSentenceIndex, preparedSpeech: preparedSpeech)
+            }
+        }
+        streamingSpeechPlayer.enqueue(
+            sentence: spokenSentenceSegment.text,
+            onSentenceStarted: notepadItems.isEmpty ? nil : { notepadItemRevealer.reveal(notepadItems) },
+            onSentencePlayed: onSentencePlayed
+        )
     }
 
     private func leaveUnsaid(_ unsaidSentences: [SpokenSentenceSegment]) {
@@ -526,13 +569,7 @@ final class StreamingReplyPresenter {
             if speaksReply && holdsSpeechForScreenWork {
                 heldSpokenSentenceSegments.append(spokenSentenceSegment)
             } else if speaksReply {
-                // Captures the revealer, not this presenter: the player may
-                // run it after the turn (and this presenter) is done.
-                let notepadItemRevealer = self.notepadItemRevealer
-                streamingSpeechPlayer.enqueue(
-                    sentence: spokenSentenceSegment.text,
-                    onSentenceStarted: notepadItems.isEmpty ? nil : { notepadItemRevealer.reveal(notepadItems) }
-                )
+                enqueueForSpeech(spokenSentenceSegment)
             } else {
                 notepadItemRevealer.reveal(notepadItems)
             }

@@ -7,7 +7,7 @@
 //  skills/ and its whole files/ folder; for the main Elf, user.md (the
 //  notes about the user every Elf shares) unless switched off — a side
 //  Elf's export never has it; and, when switched on, the chats with that
-//  elf — its exchanges only, without screenshots. Never: keys, this Mac's
+//  elf — its exchanges only, without screenshots or kept lessons. Never: keys, this Mac's
 //  folder grants (access.json), its change history and backups, tasks or
 //  per-Mac settings (.elfhub/), links, or hidden files.
 //
@@ -146,6 +146,9 @@ enum ElfExporter {
                     // this Mac's, like the action log.
                     cleanedMessage.screenAgentRun = nil
                     cleanedMessage.screenSteps = []
+                    // A kept lesson holds a screenshot and this Mac's voice
+                    // audio: it stays with the chat on this Mac.
+                    cleanedMessage.keptLesson = nil
                     keptMessages.append(cleanedMessage)
                 }
                 pendingQuestion = nil

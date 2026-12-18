@@ -58,6 +58,14 @@ final class CompanionTurnPipeline {
         /// screen agent changed the screen. Nil otherwise, and when nothing
         /// was drawn.
         var guidanceScreenshotJPEGData: Data? = nil
+        /// What the user may keep as a lesson: the masked screenshot the
+        /// marks were placed on and the marks with their cues. Held in memory
+        /// only (whatever "Save screenshots with chats" says) until the user
+        /// keeps it. Nil when nothing was drawn.
+        var lessonScreen: ReplyLessonScreen? = nil
+        /// The reply's sentences and its voice's audio, set by whoever spoke
+        /// it (`StreamingReplyPresenter.speechRecording`); nil when unspoken.
+        var replySpeechRecording: ReplySpeechRecording? = nil
     }
 
     private let providerConfigurationStore: ProviderConfigurationStore
@@ -1179,7 +1187,15 @@ final class CompanionTurnPipeline {
             shownNotepad: shownNotepad,
             elfFileChanges: turnFileChanges,
             elfIdentifier: elfToolContextForTurn?.id,
-            guidanceScreenshotJPEGData: savedTurnScreenshots.replyScreenshotJPEGData
+            guidanceScreenshotJPEGData: savedTurnScreenshots.replyScreenshotJPEGData,
+            lessonScreen: capabilities.supportsVision
+                ? ReplyLessonScreen.make(
+                    placedPointer: placedGuidance.pointer,
+                    placedAnnotations: placedGuidance.annotations,
+                    guidanceScreenshotJPEGData: guidanceCaptures.first?.imageData,
+                    guidanceDisplayFrame: guidanceCaptures.first?.displayFrame
+                )
+                : nil
         )
     }
 

@@ -59,26 +59,36 @@ struct SavedScreenGuidance: Codable, Equatable {
         let savedAnnotations = placedAnnotations
             .filter { $0.displayFrame == displayFrame }
             .map { placedAnnotation -> SavedAnnotation in
-                let displayLocalShape: PlacedAnnotationShape
-                switch placedAnnotation.shape {
-                case let .highlight(frame):
-                    displayLocalShape = .highlight(frame: displayLocalRect(frame))
-                case let .circle(center, radius):
-                    displayLocalShape = .circle(center: displayLocalPoint(center), radius: radius)
-                case let .arrow(tail, head):
-                    displayLocalShape = .arrow(tail: displayLocalPoint(tail), head: displayLocalPoint(head))
-                case let .underline(start, end):
-                    displayLocalShape = .underline(start: displayLocalPoint(start), end: displayLocalPoint(end))
-                case let .note(anchor, text):
-                    displayLocalShape = .note(anchor: displayLocalPoint(anchor), text: text)
-                }
-                return SavedAnnotation(shape: displayLocalShape, label: placedAnnotation.label)
+                SavedAnnotation(
+                    shape: Self.displayLocalShape(placedAnnotation.shape, displayOrigin: displayOrigin),
+                    label: placedAnnotation.label
+                )
             }
 
         guard savedPointer != nil || !savedAnnotations.isEmpty else { return nil }
         self.displaySizeInPoints = displayFrame.size
         self.pointer = savedPointer
         self.annotations = savedAnnotations
+    }
+
+    /// A placed mark's shape (AppKit global) made relative to its display's
+    /// origin. Lessons keep their marks in the same space.
+    static func displayLocalShape(_ appKitGlobalShape: PlacedAnnotationShape, displayOrigin: CGPoint) -> PlacedAnnotationShape {
+        func displayLocalPoint(_ appKitGlobalPoint: CGPoint) -> CGPoint {
+            CGPoint(x: appKitGlobalPoint.x - displayOrigin.x, y: appKitGlobalPoint.y - displayOrigin.y)
+        }
+        switch appKitGlobalShape {
+        case let .highlight(frame):
+            return .highlight(frame: CGRect(origin: displayLocalPoint(frame.origin), size: frame.size))
+        case let .circle(center, radius):
+            return .circle(center: displayLocalPoint(center), radius: radius)
+        case let .arrow(tail, head):
+            return .arrow(tail: displayLocalPoint(tail), head: displayLocalPoint(head))
+        case let .underline(start, end):
+            return .underline(start: displayLocalPoint(start), end: displayLocalPoint(end))
+        case let .note(anchor, text):
+            return .note(anchor: displayLocalPoint(anchor), text: text)
+        }
     }
 
     // MARK: - Rebuilt for drawing

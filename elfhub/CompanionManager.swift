@@ -2904,7 +2904,7 @@ final class CompanionManager: ObservableObject {
             do {
                 // A long request to a side elf becomes a background task:
                 // the elf says it's on it, and the turn ends there.
-                let turnResult: CompanionTurnPipeline.TurnResult
+                var turnResult: CompanionTurnPipeline.TurnResult
                 if let backgroundTaskTurnResult = try await turnResultIfHandedToBackgroundTask(
                     speakingElf: speakingElf,
                     userText: transcript,
@@ -2986,6 +2986,8 @@ final class CompanionManager: ObservableObject {
                         showTaskReportHintWhenIdle(voiceSkippedPillText)
                     }
                 }
+                // The voice's audio goes with the reply, for "Keep as lesson".
+                turnResult.replySpeechRecording = streamingReplyPresenter.speechRecording
                 textChatViewModel.completeExchange(recordedVoiceExchange, with: turnResult, wasStoppedByUser: wasStoppedByUser)
                 if turnResult.consentCardIsPending && !wasStoppedByUser {
                     // Not twice for one card: with spoken updates off it
@@ -3076,7 +3078,7 @@ final class CompanionManager: ObservableObject {
         // Kept for the presenter a fallback model's answer gets.
         var holdsSpeechForScreenWork = false
         do {
-            let turnResult: CompanionTurnPipeline.TurnResult
+            var turnResult: CompanionTurnPipeline.TurnResult
             if let backgroundTaskTurnResult = try await turnResultIfHandedToBackgroundTask(
                 speakingElf: speakingElf,
                 userText: userText,
@@ -3126,6 +3128,8 @@ final class CompanionManager: ObservableObject {
             if turnResult.consentCardIsPending {
                 screenActionCoordinator.playNeedsConfirmationChimeOncePerCard()
             }
+            // The voice's audio goes with the reply, for "Keep as lesson".
+            turnResult.replySpeechRecording = streamingReplyPresenter.speechRecording
             return turnResult
         } catch {
             streamingReplyPresenter.abandon()
