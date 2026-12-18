@@ -306,6 +306,85 @@ struct ScreenCardsControllerTests {
         #expect(controller.cardStack.openCards.isEmpty)
     }
 
+    /// Esc closes the cards, except a checklist the user is working
+    /// through (they ticked an item on it): that one stays until its X.
+    @Test func escLeavesAChecklistTheUserIsTickingAndClosesTheRest() {
+        let (controller, companionEventBus) = makeController()
+        let tickedChecklist = ScreenCardSamples.screenReplyCard()
+        let untouchedChecklist = ScreenCardSamples.screenReplyCard()
+        let tableCard = ScreenCardSamples.screenReplyCard(ScreenCardSamples.tableCard)
+        for shownCard in [tickedChecklist, untouchedChecklist, tableCard] {
+            companionEventBus.emit(.replyCardShownOnScreen(shownCard))
+        }
+        controller.toggleChecklistItem(atIndex: 1, inCardWithIdentifier: tickedChecklist.id)
+        #expect(controller.cardStack.hasCardsEscapeCloses)
+
+        companionEventBus.emit(.allGuidanceDismissed)
+        #expect(controller.cardStack.openCards.map(\.id) == [tickedChecklist.id])
+        // Nothing left for Esc to close: Esc isn't watched for it.
+        #expect(!controller.cardStack.hasCardsEscapeCloses)
+
+        // Esc when only cards were on screen does the same.
+        let laterTable = ScreenCardSamples.screenReplyCard(ScreenCardSamples.tableCard)
+        companionEventBus.emit(.replyCardShownOnScreen(laterTable))
+        companionEventBus.emit(.screenCardsDismissedOnEscape)
+        #expect(controller.cardStack.openCards.map(\.id) == [tickedChecklist.id])
+
+        controller.closeCard(withIdentifier: tickedChecklist.id)
+        #expect(controller.cardStack.openCards.isEmpty)
+    }
+
+    /// A tick the checklist came with, or one the user took back, isn't
+    /// the user working through it.
+    @Test func onlyTheUsersOwnTicksKeepAChecklistThroughEsc() {
+        let (controller, companionEventBus) = makeController()
+        let checklistCard = ScreenCardSamples.screenReplyCard()
+        companionEventBus.emit(.replyCardShownOnScreen(checklistCard))
+        // "Passport" came ticked; the user unticks it and ticks it again.
+        controller.toggleChecklistItem(atIndex: 0, inCardWithIdentifier: checklistCard.id)
+        controller.toggleChecklistItem(atIndex: 0, inCardWithIdentifier: checklistCard.id)
+        // "Charger" is ticked and unticked.
+        controller.toggleChecklistItem(atIndex: 1, inCardWithIdentifier: checklistCard.id)
+        controller.toggleChecklistItem(atIndex: 1, inCardWithIdentifier: checklistCard.id)
+        companionEventBus.emit(.allGuidanceDismissed)
+        #expect(controller.cardStack.openCards.isEmpty)
+    }
+
+    /// When cards are the only reason Esc is watched, Esc closes just the
+    /// cards; with anything else going on it stops everything, as always.
+    @Test func escWithOnlyCardsOnScreenClosesOnlyTheCards() {
+        #expect(CompanionManager.escapeResponse(
+            hasVisibleGuidance: false,
+            voiceState: .idle,
+            isChatReplyStreaming: false,
+            hasScreenCardsEscapeCloses: true
+        ) == .closeScreenCardsOnly)
+        #expect(CompanionManager.escapeResponse(
+            hasVisibleGuidance: false,
+            voiceState: .responding,
+            isChatReplyStreaming: false,
+            hasScreenCardsEscapeCloses: true
+        ) == .stopEverything)
+        #expect(CompanionManager.escapeResponse(
+            hasVisibleGuidance: true,
+            voiceState: .idle,
+            isChatReplyStreaming: false,
+            hasScreenCardsEscapeCloses: false
+        ) == .stopEverything)
+        #expect(CompanionManager.escapeResponse(
+            hasVisibleGuidance: false,
+            voiceState: .idle,
+            isChatReplyStreaming: true,
+            hasScreenCardsEscapeCloses: true
+        ) == .stopEverything)
+        #expect(CompanionManager.escapeResponse(
+            hasVisibleGuidance: false,
+            voiceState: .idle,
+            isChatReplyStreaming: false,
+            hasScreenCardsEscapeCloses: false
+        ) == .nothing)
+    }
+
     @Test func escIsWatchedWhileACardIsOnScreen() {
         #expect(CompanionManager.shouldListenForEscape(
             hasVisibleGuidance: false,

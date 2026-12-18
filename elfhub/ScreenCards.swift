@@ -83,8 +83,27 @@ nonisolated struct ScreenCardStack: Equatable {
         var windowFrame: CGRect
         /// Past this the card's content scrolls (a share of its screen).
         let maximumWindowHeight: CGFloat
+        /// The card as it came with the reply, before any tick of the user's.
+        let arrivedReplyCard: ReplyCard
+
+        init(screenReplyCard: ScreenReplyCard, windowFrame: CGRect, maximumWindowHeight: CGFloat) {
+            self.screenReplyCard = screenReplyCard
+            self.windowFrame = windowFrame
+            self.maximumWindowHeight = maximumWindowHeight
+            self.arrivedReplyCard = screenReplyCard.replyCard
+        }
 
         var id: UUID { screenReplyCard.id }
+
+        /// A checklist the user is working through: an item is ticked now
+        /// that wasn't when the card came. Esc leaves it; only its X closes it.
+        var isChecklistTheUserIsWorkingThrough: Bool {
+            guard case let .checklist(checklistNow) = screenReplyCard.replyCard,
+                  case let .checklist(arrivedChecklist) = arrivedReplyCard else { return false }
+            return zip(checklistNow.items, arrivedChecklist.items).contains { itemNow, arrivedItem in
+                itemNow.isDone && !arrivedItem.isDone
+            }
+        }
     }
 
     private(set) var openCards: [OpenCard] = []
@@ -149,6 +168,18 @@ nonisolated struct ScreenCardStack: Equatable {
 
     mutating func closeAllCards() {
         openCards.removeAll()
+    }
+
+    /// Esc closes every card except a checklist the user is working
+    /// through (`isChecklistTheUserIsWorkingThrough`), which stays until its X.
+    mutating func closeCardsOnEscape() {
+        openCards.removeAll { !$0.isChecklistTheUserIsWorkingThrough }
+    }
+
+    /// Whether Esc would close any card now: only then is Esc watched for
+    /// the cards' sake.
+    var hasCardsEscapeCloses: Bool {
+        openCards.contains { !$0.isChecklistTheUserIsWorkingThrough }
     }
 }
 
@@ -219,7 +250,9 @@ nonisolated enum ScreenCardPlacement {
 // MARK: - Driven by events
 
 /// Applies CompanionEventBus events to the cards on screen: a card shown on
-/// screen opens; Esc (`.allGuidanceDismissed`) closes every card; while
+/// screen opens; Esc (`.allGuidanceDismissed`, or
+/// `.screenCardsDismissedOnEscape` when cards were all it had to stop)
+/// closes every card but a checklist the user is ticking; while
 /// the screen agent runs (`.computerUseRunStarted` to
 /// `.computerUseRunFinished`) the cards are hidden, kept as they are, so
 /// they're never in its way. Nothing else closes or moves a card except the
@@ -259,8 +292,8 @@ final class ScreenCardsController: ObservableObject {
             switch companionEvent {
             case let .replyCardShownOnScreen(screenReplyCard):
                 self?.openCard(screenReplyCard)
-            case .allGuidanceDismissed:
-                self?.closeAllCards()
+            case .allGuidanceDismissed, .screenCardsDismissedOnEscape:
+                self?.closeCardsOnEscape()
             case .computerUseRunStarted:
                 self?.areCardsHiddenForScreenWork = true
             case .computerUseRunFinished:
@@ -304,5 +337,9 @@ final class ScreenCardsController: ObservableObject {
 
     func closeAllCards() {
         cardStack.closeAllCards()
+    }
+
+    func closeCardsOnEscape() {
+        cardStack.closeCardsOnEscape()
     }
 }

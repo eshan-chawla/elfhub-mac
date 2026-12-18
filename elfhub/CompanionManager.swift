@@ -2147,7 +2147,7 @@ final class CompanionManager: ObservableObject {
 
     /// Whether Esc should be watched: only while there is something to stop —
     /// guidance on screen, a voice turn listening / thinking / talking, a
-    /// typed reply streaming, or a card on screen (Esc closes them all).
+    /// typed reply streaming, or a card on screen that Esc would close.
     /// When idle, no tap runs at all.
     static func shouldListenForEscape(
         hasVisibleGuidance: Bool,
@@ -2161,13 +2161,68 @@ final class CompanionManager: ObservableObject {
             || hasScreenCards
     }
 
+    /// What Esc does now.
+    enum EscapeResponse: Equatable {
+        /// Something is going on: Esc stops it all (`stopEverythingOnEscape`).
+        case stopEverything
+        /// Cards on screen are the only reason Esc is watched: Esc closes
+        /// them (but a checklist the user is ticking) and nothing else.
+        case closeScreenCardsOnly
+        case nothing
+    }
+
+    /// `hasScreenCardsEscapeCloses`: a card on screen that Esc would close.
+    static func escapeResponse(
+        hasVisibleGuidance: Bool,
+        voiceState: CompanionVoiceState,
+        isChatReplyStreaming: Bool,
+        isComputerUseRunActive: Bool = false,
+        isDictationTakeActive: Bool = false,
+        hasScreenCardsEscapeCloses: Bool
+    ) -> EscapeResponse {
+        let hasSomethingElseToStop = shouldListenForEscape(
+            hasVisibleGuidance: hasVisibleGuidance,
+            voiceState: voiceState,
+            isChatReplyStreaming: isChatReplyStreaming,
+            isComputerUseRunActive: isComputerUseRunActive,
+            isDictationTakeActive: isDictationTakeActive,
+            hasScreenCards: false
+        )
+        if hasSomethingElseToStop { return .stopEverything }
+        return hasScreenCardsEscapeCloses ? .closeScreenCardsOnly : .nothing
+    }
+
+    /// The listen-only Esc tap fired: stop everything, or, when cards on
+    /// screen were all there was, close just the cards.
+    private func respondToEscapePress() {
+        let hasVisibleGuidance = screenGuidanceOverlayModel.activePointer != nil
+            || !screenGuidanceOverlayModel.activeAnnotations.isEmpty
+            || !screenGuidanceOverlayModel.activeUserInkStrokes.isEmpty
+        let escapeResponse = Self.escapeResponse(
+            hasVisibleGuidance: hasVisibleGuidance,
+            voiceState: voiceState,
+            isChatReplyStreaming: textChatViewModel.isResponding,
+            isComputerUseRunActive: screenActionCoordinator.isComputerUseRunActive,
+            isDictationTakeActive: focusedFieldDictationController.isTakeActive,
+            hasScreenCardsEscapeCloses: screenCardPanelManager.screenCardsController.cardStack.hasCardsEscapeCloses
+        )
+        switch escapeResponse {
+        case .stopEverything:
+            stopEverythingOnEscape()
+        case .closeScreenCardsOnly:
+            companionEventBus.emit(.screenCardsDismissedOnEscape)
+        case .nothing:
+            break
+        }
+    }
+
     /// While elfhub is busy or showing guidance, Esc stops everything (see
     /// `stopEverythingOnEscape`). The tap is listen-only here, so the user's
     /// app still receives the Esc as well. While elfhub is acting,
     /// `ScreenActionCoordinator` runs its own tap that swallows Esc.
     private func bindEscapeStop() {
         escapeStopMonitor.onEscapePressed = { [weak self] in
-            self?.stopEverythingOnEscape()
+            self?.respondToEscapePress()
         }
         screenActionCoordinator.onEscapePressedWhileActing = { [weak self] in
             self?.stopEverythingOnEscape()
@@ -2206,7 +2261,7 @@ final class CompanionManager: ObservableObject {
             .map { activePointer, activeAnnotations, activeUserInkStrokes in
                 activePointer != nil || !activeAnnotations.isEmpty || !activeUserInkStrokes.isEmpty
             }
-            .combineLatest(screenCardPanelManager.screenCardsController.$cardStack.map { !$0.openCards.isEmpty })
+            .combineLatest(screenCardPanelManager.screenCardsController.$cardStack.map(\.hasCardsEscapeCloses))
         // A multi-step run keeps Esc watched between steps too, while the
         // model thinks and nothing is speaking or pointing.
         escapeStopActivationCancellable = hasVisibleGuidancePublisher
