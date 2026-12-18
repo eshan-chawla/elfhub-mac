@@ -111,6 +111,8 @@ nonisolated enum ElfScheduleRowText {
             return "\(whenText) · skipped: the Mac was asleep or elfhub was closed"
         case .skipped(.previousRunStillGoing):
             return "\(whenText) · skipped: the last run was still going"
+        case .skipped(.previousRunWaitsForYourAnswer(let sentence)):
+            return "\(whenText) · skipped: \(sentence)"
         case .skipped(.scheduleChangedBeforeStart):
             return "\(whenText) · not started: the schedule changed"
         case .skipped(.pausedBeforeStart):

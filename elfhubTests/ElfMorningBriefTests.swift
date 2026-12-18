@@ -355,6 +355,60 @@ struct ElfMorningBriefTests {
         #expect(!openTasksTool.isAvailable(for: .mainForeground, configuration: elfManager.mainElf.configuration))
     }
 
+    // MARK: A brief left waiting
+
+    /// A brief whose last run waits for the user's answer (a card or a
+    /// question) skips the next one: the record and a notification say why.
+    @Test func aBriefSkippedBehindOneWaitingForAnAnswerSaysSo() async throws {
+        for (waitingRunDaysEarlier, expectedSentence) in [
+            (1, "Yesterday's brief is waiting for your answer"),
+            (3, "The last brief is waiting for your answer"),
+        ] {
+            let (elfManager, cleanUp) = try makeElfManager()
+            defer { cleanUp() }
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = Self.losAngeles
+            let tuesdayAtSix = calendar.date(byAdding: .day, value: 1, to: Self.mondayMorning)!
+            let tuesdayBriefTime = calendar.date(bySettingHour: 7, minute: 30, second: 0, of: tuesdayAtSix)!
+            var currentDate = tuesdayAtSix
+            let notificationPoster = RecordingNotificationPoster()
+            let scheduler = ElfTaskScheduler(elfManager: elfManager, languageModelProviderForWorker: { _ in nil })
+            let firing = NeverCalledScheduleFiring()
+            let runner = ElfScheduleRunner(
+                elfManager: elfManager, elfTaskScheduler: scheduler, firing: firing, notificationPoster: notificationPoster,
+                now: { currentDate }, sleeper: { _ in }, workspaceNotificationCenter: NotificationCenter()
+            )
+            var briefDraft = makeDraft()
+            briefDraft.now = tuesdayAtSix
+            briefDraft.repeatChoice = .daily
+            let brief = try briefDraft.validated().get()
+            try runner.add(brief)
+
+            // An earlier run still waits for the user's answer.
+            var waitingRun = ElfTask(
+                elfIdentifier: ElfManager.mainElfIdentifier, instruction: brief.instruction, title: brief.title,
+                origin: .schedule(identifier: brief.id, revision: brief.revision), scheduleTemplate: .morningBrief,
+                createdAt: calendar.date(byAdding: .day, value: -waitingRunDaysEarlier, to: tuesdayBriefTime)!
+            )
+            waitingRun.status = .needsInput
+            waitingRun.pendingQuestion = "May I call work__list_events?"
+            try ElfTaskStore(home: elfManager.mainElf.home).save(waitingRun)
+            scheduler.loadTasksAndResumeInterruptedOnes()
+
+            currentDate = tuesdayBriefTime.addingTimeInterval(60)
+            await runner.lookNow()
+
+            #expect(firing.firedScheduleIdentifiers.isEmpty)
+            let runRecords = ElfScheduleStore(home: elfManager.mainElf.home).runRecords(scheduleIdentifier: brief.id)
+            #expect(runRecords.map(\.outcome) == [.skipped(.previousRunWaitsForYourAnswer(sentence: expectedSentence))])
+            let lastRunLine = ElfScheduleRowText.lastRunLine(for: try #require(runRecords.first), timeZone: Self.losAngeles, locale: Locale(identifier: "en_US"))
+            #expect(lastRunLine.hasSuffix("skipped: \(expectedSentence)"))
+            #expect(notificationPoster.attemptedNotifications.count == 1)
+            #expect(notificationPoster.attemptedNotifications.first?.body.hasPrefix(expectedSentence) == true)
+            #expect(notificationPoster.attemptedNotifications.first?.route == .elfWork(elfIdentifier: ElfManager.mainElfIdentifier))
+        }
+    }
+
     // MARK: Like any schedule
 
     @Test func aBriefIsPausedEditedAndDeletedLikeAnySchedule() async throws {

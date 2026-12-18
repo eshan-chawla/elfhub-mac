@@ -183,6 +183,9 @@ nonisolated enum ElfSchedulePlanner {
 nonisolated enum ElfScheduleSkipReason: Codable, Equatable, Sendable {
     case missed
     case previousRunStillGoing
+    /// A Morning brief's last run still waits for the user's answer (on its
+    /// card or to its question): the sentence the record and notification say.
+    case previousRunWaitsForYourAnswer(sentence: String)
     case scheduleChangedBeforeStart
     case pausedBeforeStart
     case couldNotStart(reason: String)
