@@ -376,6 +376,7 @@ struct ElfTaskScreenTests {
         let screenWorkDeadline = try #require(recorder.screenWorkDeadlineReceived)
         let expectedSecondsFromAnswer = ElfTaskScheduler.maximumDurationPerRunInSeconds
             + ComputerUseRunLimits.current().maximumWholeRunDurationInSeconds
+            + Double(ComputerUseRunLimits.current().maximumSteps) * ComputerUseRequestBudget.modelSecondsAllowedPerStep
             - ElfTaskScheduler.workerTimeAfterScreenWorkInSeconds
         #expect(abs(screenWorkDeadline.timeIntervalSince(answeredAt) - expectedSecondsFromAnswer) < 30)
     }

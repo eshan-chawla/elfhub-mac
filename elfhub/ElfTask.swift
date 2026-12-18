@@ -148,6 +148,11 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
     /// What a schedule adds to its run, such as a watch's old and new text (already fenced as content). Kept apart
     /// from `instruction`, which counts as the user's own words: links in it unlock fetch_page and it can match skills.
     var scheduledRunNote: String?
+    /// Runs queued again after the service was busy or the connection
+    /// dropped (at most one); 0 in files from before it was kept.
+    var transientFailureRetryCount: Int
+    /// A queued task doesn't start before this (the requeue's two minutes).
+    var notBefore: Date?
 
     /// The schedule that queued this task, when one did.
     var scheduleIdentifier: UUID? {
@@ -206,6 +211,8 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         self.title = title
         self.origin = origin
         self.scheduledRunNote = scheduledRunNote
+        self.transientFailureRetryCount = 0
+        self.notBefore = nil
     }
 
     /// Moves the task to a new status, or throws when that move isn't allowed.
@@ -230,6 +237,7 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         case id, elfIdentifier, instruction, contextFromMain, conversationExcerpt, originConversationIdentifier, status
         case progressNotes, pendingQuestion, isWaitingForTheScreen, screenGrantedAt, answers, result, failureReason, budgetUsage
         case reportedToUser, createdAt, usedResources, influencedBy, wasAssignedByMainElf, screenAgentRuns, kitRepairCommand, title, origin, scheduledRunNote
+        case transientFailureRetryCount, notBefore
     }
 
     /// Fields missing from older files get their defaults.
@@ -262,6 +270,8 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         // A missing or unreadable origin is a chat's, never a reason to drop the task.
         origin = (try? container.decodeIfPresent(ElfTaskOrigin.self, forKey: .origin)) ?? .chat
         scheduledRunNote = try container.decodeIfPresent(String.self, forKey: .scheduledRunNote)
+        transientFailureRetryCount = (try? container.decodeIfPresent(Int.self, forKey: .transientFailureRetryCount)) ?? 0
+        notBefore = try? container.decodeIfPresent(Date.self, forKey: .notBefore)
     }
 }
 

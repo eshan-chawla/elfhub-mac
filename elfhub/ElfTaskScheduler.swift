@@ -10,12 +10,15 @@
 //  the user let use the screen hands that work to the screen agent and
 //  reads its reports. Each run has 25
 //  model rounds and 15 minutes, and a task 80,000 output tokens in all; out
-//  of budget, it stops as failed with its notes kept. Those tokens and that
-//  deadline cover the worker only: the screen agent's tokens aren't counted
-//  and a sub-task isn't cut off at the deadline (it's checked between the
-//  worker's rounds) — the screen agent's work is bounded by its steps and
-//  hand-overs. A task that asks the
-//  user waits until answered. Esc never cancels background work — only the
+//  of budget, it stops as failed with its notes kept. A run with the screen
+//  also gets the time its screen work may take (the steps' and waits' time,
+//  and 20 s a step for the screen agent's thinking, as in the foreground);
+//  that screen work has its own deadline, a little before the run's, which
+//  stops it within a sub-task too, so the worker can read the last report.
+//  The tokens cover the worker only: the screen agent's go to the usage
+//  ledger and its card. A run that fails because the service was busy or
+//  the connection dropped is queued again once, two minutes later. A task
+//  that asks the user waits until answered. Esc never cancels background work — only the
 //  user's "cancel" (by voice, through the main elf, or in the hub) does.
 //  macOS is told work is under way so App Nap doesn't stall it.
 //
@@ -54,6 +57,34 @@ final class ElfTaskScheduler: ObservableObject {
     static func screenWorkDeadline(runDeadline: Date) -> Date {
         runDeadline.addingTimeInterval(-workerTimeAfterScreenWorkInSeconds)
     }
+
+    /// A run's deadline: 15 minutes for the worker, and with the screen the
+    /// time its screen work may take — every step's active time and every
+    /// wait, plus the model's thinking for each step, which isn't active time
+    /// (the foreground deadline's `ComputerUseRequestBudget.modelSecondsAllowedPerStep`).
+    static func runDeadline(startingAt runStartedAt: Date, withScreen: Bool, limits: ComputerUseRunLimits) -> Date {
+        let runDeadlineWithoutScreen = runStartedAt.addingTimeInterval(maximumDurationPerRunInSeconds)
+        guard withScreen else { return runDeadlineWithoutScreen }
+        return runDeadlineWithoutScreen.addingTimeInterval(
+            limits.maximumWholeRunDurationInSeconds
+                + Double(limits.maximumSteps) * ComputerUseRequestBudget.modelSecondsAllowedPerStep
+        )
+    }
+
+    /// The service busy or failing for a moment, or the connection dropped:
+    /// worth one more run a little later. Never a rejected request, a rate
+    /// limit (the fallback list handles those), a refusal, a stop or the budget.
+    static func isBusyServiceFailure(_ error: Error) -> Bool {
+        if LanguageModelRetryPolicy.isTransientStreamFailure(error) { return true }
+        if case let LanguageModelProviderError.httpError(statusCode, _) = error {
+            return statusCode >= 500
+        }
+        return false
+    }
+
+    static let maximumBusyServiceRequeues = 1
+    /// How long a task queued again after a busy service waits; shortened in tests.
+    var busyServiceRequeueDelayInSeconds: TimeInterval = 2 * 60
 
     /// Every elf's tasks, oldest first.
     @Published private(set) var tasks: [ElfTask] = []
@@ -347,12 +378,14 @@ final class ElfTaskScheduler: ObservableObject {
 
     /// Which queued tasks may start now: oldest first, one per elf, and no
     /// more than `maximumConcurrentTasks` running in all.
-    nonisolated static func tasksToStart(queuedTasks: [ElfTask], runningTasks: [ElfTask], maximumConcurrentTasks: Int) -> [ElfTask] {
+    nonisolated static func tasksToStart(queuedTasks: [ElfTask], runningTasks: [ElfTask], maximumConcurrentTasks: Int, now: Date = Date()) -> [ElfTask] {
         var busyElfIdentifiers = Set(runningTasks.map(\.elfIdentifier))
         var runningCount = runningTasks.count
         var startableTasks: [ElfTask] = []
         for queuedTask in queuedTasks.sorted(by: { $0.createdAt < $1.createdAt }) {
             guard runningCount < maximumConcurrentTasks else { break }
+            // Queued again after a busy service: not before its time.
+            if let notBefore = queuedTask.notBefore, notBefore > now { continue }
             guard !busyElfIdentifiers.contains(queuedTask.elfIdentifier) else { continue }
             startableTasks.append(queuedTask)
             busyElfIdentifiers.insert(queuedTask.elfIdentifier)
@@ -378,6 +411,7 @@ final class ElfTaskScheduler: ObservableObject {
         )
         for var startingTask in startableTasks {
             try? startingTask.move(to: .running)
+            startingTask.notBefore = nil
             if startingTask.budgetUsage.startedAt == nil {
                 startingTask.budgetUsage.startedAt = Date()
             }
@@ -468,8 +502,8 @@ final class ElfTaskScheduler: ObservableObject {
         // Settings › Tools and capabilities; its screen work ends a little
         // before the run, so the worker can still read the last report.
         let runStartedAt = Date()
-        let runDeadlineWithoutScreen = runStartedAt.addingTimeInterval(Self.maximumDurationPerRunInSeconds)
-        let runDeadlineWithScreen = runDeadlineWithoutScreen.addingTimeInterval(ComputerUseRunLimits.current().maximumWholeRunDurationInSeconds)
+        let runDeadlineWithoutScreen = Self.runDeadline(startingAt: runStartedAt, withScreen: false, limits: ComputerUseRunLimits.current())
+        let runDeadlineWithScreen = Self.runDeadline(startingAt: runStartedAt, withScreen: true, limits: ComputerUseRunLimits.current())
         // The user said yes to this task using their screen: this run gets it.
         var subtasksWithJournalledScreenWork: Set<UUID> = []
         var screenAccess: ElfWorkerScreenAccess?
@@ -724,6 +758,11 @@ final class ElfTaskScheduler: ObservableObject {
                     runningTask.screenGrantedAt = screenGrantedAtWhenThisRunStarted
                 }
                 parkForAnswer(&runningTask, question: Self.questionAtSpendLimit(spendLimitReachedError), isAskingForTheScreen: false)
+            } else if Self.isBusyServiceFailure(error), runningTask.transientFailureRetryCount < Self.maximumBusyServiceRequeues {
+                // A blip, not the task: queued once more, two minutes later.
+                // The screen yes this run used isn't kept: the next run asks again.
+                runEndReason = .failed(Self.spokenFailureReason(for: error) + " — trying again in 2 minutes")
+                requeueAfterBusyService(&runningTask)
             } else {
                 if let agentLoopError = error as? ElfAgentLoopError, agentLoopError == .budgetExceeded {
                     runEndReason = .outOfBudget
@@ -765,6 +804,24 @@ final class ElfTaskScheduler: ObservableObject {
             return reasonStartingWithACapital + " Should I carry on another way, or leave it there?"
         default:
             return nil
+        }
+    }
+
+    private func requeueAfterBusyService(_ requeuedTask: inout ElfTask) {
+        // Straight back to the queue, as a run cut off by a quit is: the
+        // status moves only allow a running task to end or ask, so no
+        // other path can put a run back by mistake.
+        guard requeuedTask.status == .running else { return }
+        requeuedTask.status = .queued
+        requeuedTask.transientFailureRetryCount += 1
+        let delayInSeconds = busyServiceRequeueDelayInSeconds
+        requeuedTask.notBefore = Date().addingTimeInterval(delayInSeconds)
+        store(requeuedTask)
+        // Nothing else may start it before then (it's held back), so it's
+        // looked at again once the time has passed.
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(delayInSeconds * 1_000_000_000))
+            self?.startTasksThatHaveRoom()
         }
     }
 
