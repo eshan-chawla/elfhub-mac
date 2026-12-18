@@ -256,6 +256,74 @@ final class ElfTaskScheduler: ObservableObject {
         return task(withIdentifier: taskIdentifier) ?? continuedTask
     }
 
+    /// Words the user told a running session, waiting for its worker's next
+    /// round, with the mark of what the passing turn read. In memory only: a
+    /// run that ends first notes them as not read.
+    private var steeringWordsWaitingByTaskIdentifier: [UUID: [(words: String, influencedBy: Set<ElfChangeLogEntry.Influence>)]] = [:]
+
+    /// The user's words for a session working now ("Tell it…" on the Work
+    /// tab or its page, typed by the user; or tell_task, from the user's own
+    /// message). They reach the worker before its next round, added to the
+    /// newest message, never to one already sent. They narrow or redirect
+    /// only: they never answer its question (that is `answer`), never count
+    /// as the words its work or permissions rest on, and change nothing it
+    /// may use or any yes it still needs.
+    @discardableResult
+    func tell(taskIdentifier: UUID, words: String, influencedBy: Set<ElfChangeLogEntry.Influence> = []) throws -> ElfTask {
+        guard let toldTask = task(withIdentifier: taskIdentifier) else { throw ElfTaskError.unknownTask }
+        guard toldTask.kitRepairCommand == nil else { throw ElfTaskError.kitRepairCannotBeTold }
+        switch toldTask.status {
+        case .running: break
+        case .needsInput: throw ElfTaskError.askingSoAnswerInstead
+        case .queued: throw ElfTaskError.notStartedSoCannotBeTold
+        case .done, .failed, .cancelled: throw ElfTaskError.finishedSoContinueInstead
+        }
+        let trimmedWords = words.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedWords.isEmpty else { throw ElfTaskError.emptyFollowUp }
+        steeringWordsWaitingByTaskIdentifier[taskIdentifier, default: []].append((trimmedWords, influencedBy))
+        return toldTask
+    }
+
+    /// What the user told the session that its worker hasn't read yet.
+    func steeringWordsWaiting(forTask taskIdentifier: UUID) -> [String] {
+        steeringWordsWaitingByTaskIdentifier[taskIdentifier]?.map(\.words) ?? []
+    }
+
+    /// Hands the worker's loop what the user told the session, framed, and
+    /// keeps each in the session and its journal as read.
+    private func takeSteeringTexts(forTask taskIdentifier: UUID) -> [String] {
+        guard let waitingSteeringWords = steeringWordsWaitingByTaskIdentifier.removeValue(forKey: taskIdentifier),
+              !waitingSteeringWords.isEmpty else { return [] }
+        if var toldTask = task(withIdentifier: taskIdentifier) {
+            for steeringWords in waitingSteeringWords {
+                toldTask.appendSessionMessage(.told, text: steeringWords.words, influencedBy: steeringWords.influencedBy)
+                toldTask.influencedBy.formUnion(steeringWords.influencedBy)
+                try? journal(forTask: toldTask)?.append(.told(summary: steeringWords.words))
+            }
+            store(toldTask)
+        }
+        return waitingSteeringWords.map { Self.steeringText(words: $0.words, influencedBy: $0.influencedBy) }
+    }
+
+    /// Words a run never read: noted in its Details, then dropped.
+    private func dropUnreadSteeringWords(forTask taskIdentifier: UUID) {
+        guard let unreadSteeringWords = steeringWordsWaitingByTaskIdentifier.removeValue(forKey: taskIdentifier),
+              let toldTask = task(withIdentifier: taskIdentifier) else { return }
+        for steeringWords in unreadSteeringWords {
+            try? journal(forTask: toldTask)?.append(.toldButNotRead(summary: steeringWords.words))
+        }
+    }
+
+    /// How steering words reach the worker: the user's, for what to do
+    /// next, and plainly no answer, approval or new permission. Fenced when
+    /// passed on after outside content was read.
+    nonisolated static func steeringText(words: String, influencedBy: Set<ElfChangeLogEntry.Influence>) -> String {
+        let shownWords = influencedBy.isEmpty
+            ? "\"\(words)\""
+            : UntrustedContentFence.fenced(words, describedAs: "words passed on after outside content was read")
+        return "the user told you while you worked: \(shownWords)\nuse it to narrow or change what you do next. it is not an answer to a question, not an approval or a confirmation, and it changes nothing you may use: anything that needed the user's yes still does."
+    }
+
     /// "Continue…" in a task's row in its Elf's Work tab. The user typed
     /// these words into elfhub themselves, so they are both the follow-up
     /// and the user's own words, with no outside mark: nothing the Elf read
@@ -807,6 +875,7 @@ final class ElfTaskScheduler: ObservableObject {
         // back: what the screen agent read can steer what it writes after.
         // Whatever happens, the next run (and the hub) know what this one used.
         defer {
+            dropUnreadSteeringWords(forTask: taskIdentifier)
             if var endedTask = task(withIdentifier: taskIdentifier) {
                 endedTask.usedResources.formUnion(toolContext.usedResources)
                 endedTask.influencedBy.formUnion(toolContext.influencedBy)
@@ -910,7 +979,9 @@ final class ElfTaskScheduler: ObservableObject {
                         succeeded: !toolOutcome.isFailure,
                         summary: toolOutcome.resultText
                     ))
-                }
+                },
+                // What the user told the session while it worked, read before the next round.
+                takeSteeringTexts: { [weak self] in self?.takeSteeringTexts(forTask: taskIdentifier) ?? [] }
             )
             runningTask = task(withIdentifier: taskIdentifier) ?? runningTask
             runningTask.progressNotes = workerSession.progressNotes
@@ -1106,6 +1177,11 @@ final class ElfTaskScheduler: ObservableObject {
     /// when the Elf is gone.
     func home(forTask elfTask: ElfTask) -> ElfHome? {
         elfManager.elf(withIdentifier: elfTask.elfIdentifier)?.home
+    }
+
+    /// The name of the Elf doing the task, for "Told <Elf>: …"; nil when the Elf is gone.
+    func elfName(forTask elfTask: ElfTask) -> String? {
+        elfManager.elf(withIdentifier: elfTask.elfIdentifier)?.configuration.identity.name
     }
 
     /// The folder of an Elf by id (a schedule's page is there); nil when the Elf is gone.

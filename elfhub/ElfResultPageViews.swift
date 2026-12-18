@@ -116,6 +116,87 @@ struct ElfResultPageQuestionView: View {
 
 /// Under the chat reply that started a task: the task's name and state, its
 /// question when it waits on one, and its page, updating as it works.
+/// "Tell it…" for a session working now: a field for the user's own words,
+/// which reach the worker before its next round (`ElfTaskScheduler.tell`).
+/// They narrow or redirect; a question is answered in its own field.
+struct ElfTaskTellControl: View {
+    let elfTask: ElfTask
+    @ObservedObject var elfTaskScheduler: ElfTaskScheduler
+
+    @State private var isWritingSteeringWords = false
+    @State private var steeringDraft = ""
+    @State private var toldNote: String?
+    @State private var tellErrorMessage: String?
+    @FocusState private var isSteeringFieldFocused: Bool
+
+    private var isSteeringDraftEmpty: Bool {
+        steeringDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if isWritingSteeringWords {
+                HStack(spacing: 8) {
+                    TextField("What to tell it", text: $steeringDraft, prompt: DS.fieldPrompt("Only hotels near the river"))
+                        .dsFieldChrome()
+                        .focused($isSteeringFieldFocused)
+                        .onSubmit { sendSteeringWords() }
+                        .onExitCommand { stopWritingSteeringWords() }
+                        .onAppear { isSteeringFieldFocused = true }
+                    Button("Tell") { sendSteeringWords() }
+                        .dsSecondaryButtonStyle(size: .small)
+                        .disabled(isSteeringDraftEmpty)
+                        .help("The Elf reads this before its next step")
+                    Button("Cancel") { stopWritingSteeringWords() }
+                        .dsGhostButtonStyle(size: .small)
+                }
+            } else {
+                Button("Tell it…") {
+                    steeringDraft = ""
+                    tellErrorMessage = nil
+                    isWritingSteeringWords = true
+                }
+                .dsGhostButtonStyle(size: .small)
+                .help("Narrow or redirect this task while it works")
+            }
+            if let toldNote {
+                Text(toldNote)
+                    .font(DS.Typography.interface(size: 11))
+                    .foregroundColor(DS.Colors.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let tellErrorMessage {
+                Text(tellErrorMessage)
+                    .font(DS.Typography.interface(size: 11))
+                    .foregroundColor(DS.Colors.destructiveText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func stopWritingSteeringWords() {
+        steeringDraft = ""
+        tellErrorMessage = nil
+        isWritingSteeringWords = false
+    }
+
+    /// The typed words are the user's own; a refusal keeps what was typed.
+    private func sendSteeringWords() {
+        guard !isSteeringDraftEmpty else {
+            stopWritingSteeringWords()
+            return
+        }
+        let trimmedWords = steeringDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        do {
+            try elfTaskScheduler.tell(taskIdentifier: elfTask.id, words: trimmedWords)
+            toldNote = "Told \(elfTaskScheduler.elfName(forTask: elfTask) ?? "the Elf"): \(trimmedWords)"
+            stopWritingSteeringWords()
+        } catch {
+            tellErrorMessage = error.localizedDescription
+        }
+    }
+}
+
 struct ChatTaskResultPageCard: View {
     let taskIdentifier: UUID
     @ObservedObject var elfTaskScheduler: ElfTaskScheduler
@@ -142,6 +223,9 @@ struct ChatTaskResultPageCard: View {
                     elfTaskScheduler: elfTaskScheduler,
                     fileLocator: ReplyCardFileLocator(elfHome: home, attachmentsFolderURL: nil)
                 )
+                if ElfTaskRowActions.available(for: elfTask).contains(.tell) {
+                    ElfTaskTellControl(elfTask: elfTask, elfTaskScheduler: elfTaskScheduler)
+                }
                 // A scheduled run shows its schedule's page, shared by all its runs.
                 ElfResultPageView(home: home, pagePath: ElfHome.resultPagePath(for: elfTask))
             }

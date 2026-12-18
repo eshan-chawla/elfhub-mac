@@ -138,6 +138,10 @@ nonisolated enum ElfTaskRunSummary {
                 runLines.append("  · \(summary)")
             case let .followUpAdded(summary):
                 runLines.append("Follow-up: \(summary)")
+            case let .told(summary):
+                runLines.append("Told: \(summary)")
+            case let .toldButNotRead(summary):
+                runLines.append("Told, but the run ended before reading it: \(summary)")
             default:
                 break
             }
@@ -152,6 +156,8 @@ nonisolated enum ElfTaskRowAction: Equatable, Sendable {
     case stop
     /// Answer the question it asked.
     case answer
+    /// "Tell it…": the user's words reach a working session before its next round.
+    case tell
     /// "Continue…": the user's own follow-up reopens a finished session.
     case continueSession
     /// "Delete…": removes a finished session and its journal.
@@ -168,6 +174,10 @@ nonisolated enum ElfTaskRowActions {
         guard elfTask.status.isFinished else {
             if elfTask.status == .needsInput, elfTask.pendingQuestion != nil {
                 return [.stop, .answer]
+            }
+            // Only a session working now can be told something; a kit repair is the app's own.
+            if elfTask.status == .running, elfTask.kitRepairCommand == nil {
+                return [.stop, .tell]
             }
             return [.stop]
         }

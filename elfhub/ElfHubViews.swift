@@ -803,6 +803,9 @@ struct ElfTaskRow: View {
                         .help("Stop this task")
                 }
             }
+            if rowActions.contains(.tell) {
+                ElfTaskTellControl(elfTask: elfTask, elfTaskScheduler: elfTaskScheduler)
+            }
             if let resultSummary = elfTask.result?.summary {
                 Text(resultSummary)
                     .font(DS.Typography.interface(size: 12))

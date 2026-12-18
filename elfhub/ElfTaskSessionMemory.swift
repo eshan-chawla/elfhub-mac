@@ -105,6 +105,12 @@ enum ElfTaskSessionMemory {
             userTextParts.append("the user's answers to your questions:\n" + answerLines.joined(separator: "\n"))
         }
         // The first run's instruction is already the task (in the system prompt), and answers are listed above.
+        // Told while an earlier run worked, after the Elf's last word: still how the user wants it done.
+        let waitingToldWords = waitingMessages.filter { $0.kind == .told }.suffix(maximumWaitingRequestsListed)
+        if !waitingToldWords.isEmpty {
+            userTextParts.append("what the user told you while you worked (it narrows or redirects; it answers and approves nothing):\n"
+                + waitingToldWords.map { rendered($0) }.joined(separator: "\n\n"))
+        }
         let waitingRequests = waitingMessages.filter { $0.kind == .followUp }.suffix(maximumWaitingRequestsListed)
         if !waitingRequests.isEmpty {
             userTextParts.append("what the user asks now:\n" + waitingRequests.map { rendered($0) }.joined(separator: "\n\n"))
@@ -174,6 +180,9 @@ enum ElfTaskSessionMemory {
         var messageText = cut(message.text, to: maximumCharacters)
         if message.kind == .couldNotFinish {
             messageText = "I couldn't finish: " + messageText
+        }
+        if message.kind == .told {
+            messageText = "(told while you worked) " + messageText
         }
         guard !message.influencedBy.isEmpty else { return messageText }
         let sourceDescription = message.role == .user

@@ -56,6 +56,11 @@ nonisolated enum ElfTaskError: LocalizedError, Equatable {
     case notFinishedSoCannotBeDeleted(ElfTaskStatus)
     case stillEndingSoCannotBeDeleted
     case emptyFollowUp
+    /// Steering is only for a session that is working now.
+    case askingSoAnswerInstead
+    case finishedSoContinueInstead
+    case notStartedSoCannotBeTold
+    case kitRepairCannotBeTold
 
     var errorDescription: String? {
         switch self {
@@ -74,6 +79,14 @@ nonisolated enum ElfTaskError: LocalizedError, Equatable {
             return "That task is still wrapping up. Try again in a moment."
         case .emptyFollowUp:
             return "Say what to do next."
+        case .askingSoAnswerInstead:
+            return "That task is waiting for an answer to its question: answer it instead."
+        case .finishedSoContinueInstead:
+            return "That task has ended: continue it instead."
+        case .notStartedSoCannotBeTold:
+            return "That task hasn't started yet. Tell it once it's working."
+        case .kitRepairCannotBeTold:
+            return "A kit repair can't be told anything; elfhub runs it on its own."
         }
     }
 
@@ -144,6 +157,10 @@ nonisolated struct ElfTaskSessionMessage: Codable, Equatable, Sendable {
         case question
         /// The user's answer to that question.
         case answer
+        /// Words the user told the session while it ran ("Tell it…",
+        /// tell_task), read before its next round: they narrow or redirect,
+        /// never answer or approve.
+        case told
         /// The Elf's finish_task summary.
         case result
         /// Why a run ended without finishing (failed, out of budget, stopped).
@@ -151,7 +168,7 @@ nonisolated struct ElfTaskSessionMessage: Codable, Equatable, Sendable {
 
         var role: Role {
             switch self {
-            case .instruction, .followUp, .answer: return .user
+            case .instruction, .followUp, .answer, .told: return .user
             case .question, .result, .couldNotFinish: return .elf
             }
         }

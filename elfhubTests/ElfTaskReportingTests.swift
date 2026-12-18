@@ -615,9 +615,10 @@ struct ElfTaskReportingTests {
         return elfTask
     }
 
-    @Test func anUnfinishedSessionCanOnlyBeStoppedOrAnswered() {
+    @Test func anUnfinishedSessionCanOnlyBeStoppedToldOrAnswered() {
         #expect(ElfTaskRowActions.available(for: task(withStatus: .queued)) == [.stop])
-        #expect(ElfTaskRowActions.available(for: task(withStatus: .running)) == [.stop])
+        // Only a session working now can be told something ("Tell it…").
+        #expect(ElfTaskRowActions.available(for: task(withStatus: .running)) == [.stop, .tell])
         #expect(ElfTaskRowActions.available(for: task(withStatus: .needsInput, pendingQuestion: "which month?")) == [.stop, .answer])
         // A wait for the screen has no question to answer here.
         #expect(ElfTaskRowActions.available(for: task(withStatus: .needsInput)) == [.stop])

@@ -220,7 +220,12 @@ enum ElfAgentLoop {
         /// background task's journal can keep it round by round.
         onModelRoundUsage: @MainActor (_ usage: LanguageModelUsage?, _ pricing: LanguageModelRequestPricing?) -> Void = { _, _ in },
         /// Told each tool result recorded in a round, by tool name.
-        onToolFinished: @MainActor (_ toolName: String, _ toolOutcome: ElfToolOutcome) -> Void = { _, _ in }
+        onToolFinished: @MainActor (_ toolName: String, _ toolOutcome: ElfToolOutcome) -> Void = { _, _ in },
+        /// Asked before each round for words the user told a background
+        /// task while it worked (each already framed for the model). They go
+        /// at the end of the newest message, which hasn't been sent yet, so
+        /// no message already sent ever changes.
+        takeSteeringTexts: @MainActor () -> [String] = { [] }
     ) async throws -> ElfAgentLoopResult {
         var messages = initialRequest.messages
         var roundReplyTexts: [String] = []
@@ -260,6 +265,17 @@ enum ElfAgentLoop {
             // Files read in the round before: the model has seen them now
             // (read before replace).
             if isOutermostLoopOnTheLedger { toolContext?.turnEffectLedger.promotePendingReads() }
+            // The newest message is the user's and unsent (the task, or the last round's results): steering
+            // words join it. After a turn the server paused the newest is the model's, so they wait a round.
+            if let newestMessage = messages.last, newestMessage.role == .user {
+                let steeringTexts = takeSteeringTexts()
+                if !steeringTexts.isEmpty {
+                    messages[messages.count - 1] = LanguageModelMessage(
+                        role: .user,
+                        content: newestMessage.content + steeringTexts.map { LanguageModelContentBlock.text($0) }
+                    )
+                }
+            }
             // The tools stay defined on the last round (providers refuse a
             // conversation with tool calls but no tools); the model is told
             // to answer instead.

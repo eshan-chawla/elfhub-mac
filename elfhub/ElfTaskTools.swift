@@ -36,6 +36,11 @@ enum ElfTaskTools {
                 conversationHandOffProvider: conversationHandOffProvider,
                 backgroundWorkRefusal: backgroundWorkRefusal
             ),
+            TellTaskTool(
+                elfManager: elfManager,
+                scheduler: scheduler,
+                conversationHandOffProvider: conversationHandOffProvider
+            ),
             ListTasksTool(elfManager: elfManager, scheduler: scheduler),
             CheckTaskTool(elfManager: elfManager, scheduler: scheduler),
             CancelTaskTool(elfManager: elfManager, scheduler: scheduler),
@@ -555,6 +560,95 @@ private struct ContinueTaskTool: MainElfOnlyTool {
         } catch {
             return .failure("couldn't continue it: \(error.localizedDescription)")
         }
+    }
+}
+
+/// Passes the user's own words to a session working now, read before its
+/// worker's next round (`ElfTaskScheduler.tell`). Gated as continue_task is:
+/// the words must come from the user's current message (a content word of
+/// theirs, no address they didn't write), and after outside content the
+/// same ruling applies. It never answers a question (answer_task) or
+/// reopens a finished session (continue_task); what it passes approves
+/// nothing and changes nothing the task may use.
+private struct TellTaskTool: MainElfOnlyTool {
+    let elfManager: ElfManager
+    let scheduler: ElfTaskScheduler
+    let conversationHandOffProvider: (UUID?) -> ElfTaskConversationHandOff
+    let group = ElfToolGroup.tasks
+    let resultFeedsBackToModel = false
+    let definition = LanguageModelToolDefinition(
+        name: "tell_task",
+        description: "Pass the user's own words from this message to a background task that is working now, by its id from [elfhub status] or list_tasks: it reads them before its next step, to narrow or redirect what it does (\"only hotels near the river\"). Not for its question (use answer_task) or a finished task (use continue_task). It can't approve anything, skip a confirmation or change what the task may use.",
+        inputSchema: [
+            "type": "object",
+            "properties": [
+                "id": ["type": "string", "description": "the task id"],
+                "words": ["type": "string", "description": "what the user wants it told, in their words"],
+            ],
+            "required": ["id", "words"],
+        ]
+    )
+
+    static let wordsMustBeTheUsersRefusal = "only the user's own words from this message can be passed on to a running task. ask them what to tell it."
+
+    func run(argumentsJSON: String, context: ElfToolContext) async throws -> ElfToolOutcome {
+        let arguments = ElfToolArguments(argumentsJSON: argumentsJSON)
+        guard let shortIdentifier = arguments.string("id"),
+              let words = arguments.string("words")?.trimmingCharacters(in: .whitespacesAndNewlines), !words.isEmpty else {
+            return .failure("give the task id and what to tell it.")
+        }
+        guard let toldTask = scheduler.task(withShortIdentifier: shortIdentifier) else {
+            return .failure("there's no task with that id. use list_tasks.")
+        }
+        guard let workingElf = elfManager.elf(withIdentifier: toldTask.elfIdentifier) else {
+            return .failure("the Elf for that task is gone.")
+        }
+        // Why it can't be told is said first, so the model learns the right path.
+        if toldTask.kitRepairCommand != nil {
+            return .failure(ElfTaskError.kitRepairCannotBeTold.localizedDescription)
+        }
+        switch toldTask.status {
+        case .running: break
+        case .needsInput:
+            return .failure("that task is waiting for an answer to its question: use answer_task with the user's answer.")
+        case .queued:
+            return .failure("that task hasn't started yet: tell it once it's working, or use continue_task when it's done.")
+        case .done, .failed, .cancelled:
+            return .failure("that task has ended: use continue_task to give it more to do.")
+        }
+        let userUtterance = context.userUtterance
+        guard !TaskRequest.instructionAddsAnAddress(words, userUtterance: userUtterance) else {
+            return .failure(ElfTaskTools.instructionAddsAnAddressRefusal)
+        }
+        guard TaskRequest.sharesAContentWord(userUtterance: userUtterance, instruction: words) else {
+            return .failure(Self.wordsMustBeTheUsersRefusal)
+        }
+        let (conversationHandOff, _) = ElfTaskTools.conversationHandOffOfTheTurnsChat(
+            context: context, conversationHandOffProvider: conversationHandOffProvider
+        )
+        if let refusal = ElfTaskTools.refusalUnlessTheUserAskedForBackgroundWork(
+            assignedElf: workingElf,
+            instruction: words,
+            continuingTaskIdentifier: toldTask.id,
+            context: context,
+            chatHasReadOutsideContent: conversationHandOff.chatHasReadOutsideContent
+        ) {
+            return .failure(refusal)
+        }
+        do {
+            try scheduler.tell(
+                taskIdentifier: toldTask.id,
+                words: words,
+                influencedBy: conversationHandOff.taskInfluence(addingTurnInfluence: context.influencedBy)
+            )
+        } catch let taskError as ElfTaskError {
+            return .failure(taskError.localizedDescription)
+        }
+        let workerName = ElfTaskTools.assigneeName(workingElf)
+        return ElfToolOutcome(
+            resultText: "told task \(ElfStatusBlock.shortTaskIdentifier(toldTask.id)); \(workerName) reads it before its next step.",
+            chatNotes: ["Told \(workingElf.configuration.identity.name): \(words)"]
+        )
     }
 }
 
