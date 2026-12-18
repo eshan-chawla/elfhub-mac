@@ -642,7 +642,7 @@ final class CompanionManager: ObservableObject {
                 }
             ) ?? []
         },
-        mainElfStatusProvider: { [weak self] in self?.mainElfStatusUpdate() },
+        mainElfStatusProvider: { [weak self] conversationIdentifier in self?.mainElfStatusUpdate(conversationIdentifier: conversationIdentifier) },
         onMainElfStatusDelivered: { [weak self] reportedTaskIdentifiers in
             self?.elfTaskScheduler.markReported(taskIdentifiers: reportedTaskIdentifiers)
         },
@@ -986,7 +986,9 @@ final class CompanionManager: ObservableObject {
 
     /// What the main elf should hear about background work before the
     /// user's next message: results not yet told, work under way, questions.
-    private func mainElfStatusUpdate() -> ElfMainStatusUpdate? {
+    /// `conversationIdentifier` is the chat the turn is in: a recent session's
+    /// title from outside content is shown only there (ElfStatusBlock).
+    private func mainElfStatusUpdate(conversationIdentifier: UUID?) -> ElfMainStatusUpdate? {
         let allTasks = elfTaskScheduler.tasks
         let unreportedFinishedTasks = allTasks.filter { ($0.status == .done || $0.status == .failed) && !$0.reportedToUser }
         return ElfStatusBlock.update(
@@ -995,6 +997,7 @@ final class CompanionManager: ObservableObject {
             tasksWaitingForAnswers: allTasks.filter { $0.status == .needsInput },
             // So a follow-up can continue the session it follows (continue_task).
             recentlyEndedTasks: ElfStatusBlock.recentlyEndedSessions(among: allTasks, now: Date()),
+            currentConversationIdentifier: conversationIdentifier,
             elfNameForIdentifier: { [elfManager] elfIdentifier in
                 elfIdentifier == ElfManager.mainElfIdentifier
                     ? "a background copy of you"

@@ -180,7 +180,8 @@ final class CompanionTurnPipeline {
     private let sideElfThreadHistoryProvider: (Elf) -> [LanguageModelHistoryTurn]
     /// What the main elf should hear about background work before the
     /// user's newest message, if anything (see ElfStatusBlock).
-    private let mainElfStatusProvider: () -> ElfMainStatusUpdate?
+    /// Given the chat the turn is in (nil for none).
+    private let mainElfStatusProvider: (UUID?) -> ElfMainStatusUpdate?
     /// Told which tasks a delivered status block reported.
     private let onMainElfStatusDelivered: ([UUID]) -> Void
     /// Whether the user wants the pointer and marks shown while screen work
@@ -219,7 +220,7 @@ final class CompanionTurnPipeline {
         sideElfHandOffToolsProvider: @escaping () -> [ElfTool] = { [] },
         foregroundOnlyToolsProvider: @escaping (Elf) -> [ElfTool] = { _ in [] },
         sideElfThreadHistoryProvider: @escaping (Elf) -> [LanguageModelHistoryTurn] = { _ in [] },
-        mainElfStatusProvider: @escaping () -> ElfMainStatusUpdate? = { nil },
+        mainElfStatusProvider: @escaping (UUID?) -> ElfMainStatusUpdate? = { _ in nil },
         onMainElfStatusDelivered: @escaping ([UUID]) -> Void = { _ in },
         showsMarksWhileActing: @escaping () -> Bool = { ComputerUseFeedbackSettings.showsMarksWhileActing() },
         speaksUpdatesWhileActing: @escaping () -> Bool = { ComputerUseFeedbackSettings.speaksUpdatesWhileActing() },
@@ -887,7 +888,7 @@ final class CompanionTurnPipeline {
         var userTextForModel = userText
         // News about background work reaches the main elf in front of the
         // user's message (not the system prompt, so the prompt cache holds).
-        let mainElfStatusUpdate = elfTurnSetup.role == .mainForeground ? mainElfStatusProvider() : nil
+        let mainElfStatusUpdate = elfTurnSetup.role == .mainForeground ? mainElfStatusProvider(conversationIdentifier) : nil
         if let mainElfStatusUpdate {
             userTextForModel = mainElfStatusUpdate.text + "\n\n" + userTextForModel
         }
