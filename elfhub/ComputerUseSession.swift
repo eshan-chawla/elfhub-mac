@@ -1023,6 +1023,8 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             // Nothing fired: the user works alongside and kept the mouse and
             // keyboard; the run pauses here for "continue".
             pauseReason = .waitingForTheMouse
+            // Typed or clipboard text only as its length: "continue" names it.
+            stepLeftWaitingForApproval = ComputerUseRunTraceStep.recordLineWithoutTypedText(of: action)
             round.ending = .stopNow(spokenReason: nil)
             round.results.append((toolCall, partlyRepeatedNote + "Not executed: this step needs the mouse or keyboard, and the user is using them.", nil, true))
             recordActionStep(recordLine: recordLineWithoutTypedText, outcome: .stoppedByUser)

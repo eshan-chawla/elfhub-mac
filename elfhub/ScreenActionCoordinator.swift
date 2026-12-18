@@ -1049,6 +1049,11 @@ final class ScreenActionCoordinator: ObservableObject {
             clearPending()
             pendingRunApprovalContinuation.resume(returning: nil)
         }
+        // The mouse card goes too: its step pauses the run as waiting for
+        // the mouse, and "continue" asks again once the screen is back.
+        if let pendingMouseHandOff {
+            finishMouseHandOff(pendingMouseHandOff.id, answer: .notNow)
+        }
         if isFiringComputerUseRunStep {
             stopRunningActions(spokenReason: nil)
         }
@@ -1610,7 +1615,6 @@ final class ScreenActionCoordinator: ObservableObject {
             isRunningActions = false
             isFiringComputerUseRunStep = false
             computerUseRunLastStepEndedAt = isElementStep ? elementStepStartedAt : Date()
-            computerUseRunInputState.noteStepFired(isElementStep: isElementStep)
         }
 
         await previewTargetBeforeFiring(of: resolvedAction)
@@ -1632,6 +1636,12 @@ final class ScreenActionCoordinator: ObservableObject {
         }
 
         let delivery = await perform(resolvedAction)
+        // Only a step that really went through changes how the user's input
+        // stands (an element step gives the mouse back); one stopped before
+        // its events or refused at delivery leaves it as it was.
+        if delivery == .performed {
+            computerUseRunInputState.noteStepFired(isElementStep: isElementStep)
+        }
         // Stopped partway because the Mac slept or locked.
         if isStopRequested, let screenUnavailability {
             recordAuditEntryForUnavailableScreen(

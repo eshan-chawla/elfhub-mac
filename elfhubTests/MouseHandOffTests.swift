@@ -133,6 +133,84 @@ struct MouseHandOffTests {
         _ = await session.runStep([LanguageModelToolCall(toolCallIdentifier: "m", toolName: GuidanceToolDefinitions.chooseMenuItemToolName, argumentsJSON: #"{"path":"File > Save"}"#)])
         #expect(session.pauseReason == .waitingForTheMouse)
         #expect(session.hasEnded)
+        // "continue" can name the step that waited for the mouse.
+        #expect(session.stepLeftWaitingForApproval?.contains("Save") == true)
+    }
+
+    /// The screen locking while the card is up closes it, and the run
+    /// pauses as waiting for the mouse.
+    @Test func theCardClosesWhenTheScreenLocks() async {
+        let wakeGuard = FakeComputerUseWakeGuard()
+        let screenActionCoordinator = ScreenActionCoordinator.withThrowawayPreferences(wakeGuard: wakeGuard)
+        screenActionCoordinator.setActionModeEnabled(true)
+        screenActionCoordinator.hasAccessibilityPermission = { true }
+        screenActionCoordinator.mouseHandOffWait = { _ in try await Task.sleep(for: .seconds(30)) }
+        let turnToken = screenActionCoordinator.beginTurn()
+        let runIdentifier = screenActionCoordinator.beginComputerUseRun()
+        defer { screenActionCoordinator.finishComputerUseRun(runIdentifier, didTryToAct: false) }
+        screenActionCoordinator.computerUseRunInputState = ComputerUseRunInputState(userIsWorkingAlongside: true, userHandedOverTheMouse: false, lastStepWasElementStep: true)
+        let stepTask = Task { @MainActor in
+            await screenActionCoordinator.performActionInComputerUseRun(
+                .key(comboString: "cmd+s"),
+                screenCapture: capture,
+                userUtterance: "save it",
+                turnToken: turnToken,
+                runApproval: ComputerUseRunApproval(),
+                stepDescription: "press cmd+s"
+            )
+        }
+        for _ in 0..<200 where screenActionCoordinator.pendingMouseHandOff == nil {
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        #expect(screenActionCoordinator.pendingMouseHandOff != nil)
+        wakeGuard.simulate(.screenLocked)
+        #expect(screenActionCoordinator.pendingMouseHandOff == nil)
+        let performance = await stepTask.value
+        #expect(performance.outcome == .waitingForTheMouse)
+    }
+
+    /// The input state changes only for a step that really fired: a press
+    /// the app didn't take leaves the mouse handed over.
+    @Test func onlyAStepThatFiredEndsTheHandOver() async {
+        let (screenActionCoordinator, turnToken, runIdentifier) = makeCoordinatorWithUserAlongside(minuteWait: { _ in
+            try await Task.sleep(for: .seconds(30))
+        })
+        defer { screenActionCoordinator.finishComputerUseRun(runIdentifier, didTryToAct: false) }
+        screenActionCoordinator.computerUseRunInputState = ComputerUseRunInputState(userIsWorkingAlongside: true, userHandedOverTheMouse: true, lastStepWasElementStep: false)
+        let notes = ComputerUseRunApplication(processIdentifier: 502, bundleIdentifier: "com.apple.Notes", name: "Notes")
+        let handle = FakeActionableElement(facts: FakeActionableElement.facts(role: "AXButton", title: "Bold", bundleIdentifier: "com.apple.Notes"))
+        handle.pressSucceeds = false
+        let boldButton = AccessibilityRegisteredElement(
+            element: AccessibilitySnapshotElement(
+                role: "AXButton",
+                title: "Bold",
+                value: nil,
+                frameInCoreGraphicsGlobalCoordinates: CGRect(x: 100, y: 100, width: 60, height: 20),
+                isEnabled: true,
+                isSecureTextField: false
+            ),
+            application: notes,
+            isInWebContent: false,
+            handle: handle
+        )
+        let runApproval = ComputerUseRunApproval()
+        runApproval.recordApproval(.userClickedConfirm, applicationBundleIdentifier: "com.apple.Notes")
+        let performance = await screenActionCoordinator.performActionInComputerUseRun(
+            .pressElement(identifier: "c2", title: "Bold"),
+            screenCapture: capture,
+            userUtterance: "make the title bold",
+            turnToken: turnToken,
+            runApproval: runApproval,
+            stepDescription: "press “Bold”",
+            registeredElement: boldButton
+        )
+        #expect(handle.pressCount == 1)
+        guard case .notPerformed = performance.outcome else {
+            Issue.record("a press the app didn't take should be not performed, not \(performance.outcome)")
+            return
+        }
+        #expect(screenActionCoordinator.computerUseRunInputState.userHandedOverTheMouse)
+        #expect(!screenActionCoordinator.computerUseRunInputState.lastStepWasElementStep)
     }
 
     @Test func anUnansweredCardPausesAfterSixtySeconds() async {
