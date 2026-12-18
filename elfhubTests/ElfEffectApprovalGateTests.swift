@@ -511,6 +511,138 @@ struct ElfEffectApprovalGateTests {
         #expect(fixture.performer.performedPayloads.isEmpty)
     }
 
+    // MARK: Carrying out a parked effect
+
+    private func parkTask(fixture: EffectApprovalFixture, scheduler: ElfTaskScheduler) async throws -> (task: ElfTask, request: ElfEffectApprovalRequest) {
+        let parkedTask = try scheduler.enqueue(elfIdentifier: "juniper", instruction: "post the weekly report to the test log")
+        await scheduler.waitUntilIdle()
+        let parkedRequest = try #require(scheduler.task(withIdentifier: parkedTask.id)?.pendingEffectApproval)
+        return (parkedTask, parkedRequest)
+    }
+
+    /// Before the performer is awaited, the task is saved as "approved, being
+    /// carried out": its card is gone, so nothing can offer or answer it again.
+    @Test func anApprovedParkedEffectIsSavedAsBeingCarriedOutBeforeItRuns() async throws {
+        let fixture = try EffectApprovalFixture()
+        defer { fixture.cleanUp() }
+        let (scheduler, _) = makeScheduler(fixture: fixture, scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([postCall("the weekly report")]),
+            ScriptedLanguageModelProvider.toolCalls([finishCall("Posted.")]),
+        ])
+        let (parkedTask, parkedRequest) = try await parkTask(fixture: fixture, scheduler: scheduler)
+        fixture.performer.holdsEachPerformUntilReleased = true
+        let answering = Task { @MainActor in
+            try await scheduler.answerEffectApproval(taskIdentifier: parkedTask.id, requestIdentifier: parkedRequest.id, answer: .allowOnce, source: .click)
+        }
+        try await fixture.performer.waitForHeldPerform()
+
+        let savedTask = try #require(ElfTaskStore(home: fixture.juniper.home).tasks().first { $0.id == parkedTask.id })
+        #expect(savedTask.pendingEffectApproval == nil)
+        #expect(savedTask.effectBeingCarriedOut?.requestIdentifier == parkedRequest.id)
+        #expect(ElfEffectApprovalCard.parkedCard(for: try #require(scheduler.task(withIdentifier: parkedTask.id))) == nil)
+        // Nothing passed on can answer it meanwhile.
+        #expect(throws: ElfTaskError.self) {
+            try scheduler.answer(taskIdentifier: parkedTask.id, answer: "yes", usersOwnWords: "yes")
+        }
+
+        fixture.performer.releaseHeldPerforms()
+        try await answering.value
+        await scheduler.waitUntilIdle()
+        #expect(scheduler.task(withIdentifier: parkedTask.id)?.effectBeingCarriedOut == nil)
+        #expect(scheduler.task(withIdentifier: parkedTask.id)?.status == .done)
+        #expect(fixture.performer.performedPayloads == ["the weekly report"])
+    }
+
+    /// A relaunch that finds an effect marked as being carried out says it
+    /// may have happened, asks the user to check, and never offers the card again.
+    @Test func aRelaunchDuringAnEffectSaysItMayHaveHappenedInsteadOfOfferingTheCardAgain() async throws {
+        let fixture = try EffectApprovalFixture()
+        defer { fixture.cleanUp() }
+        let (scheduler, _) = makeScheduler(fixture: fixture, scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([postCall("the weekly report")]),
+        ])
+        let (parkedTask, parkedRequest) = try await parkTask(fixture: fixture, scheduler: scheduler)
+        fixture.performer.holdsEachPerformUntilReleased = true
+        let answering = Task { @MainActor in
+            try await scheduler.answerEffectApproval(taskIdentifier: parkedTask.id, requestIdentifier: parkedRequest.id, answer: .allowOnce, source: .click)
+        }
+        try await fixture.performer.waitForHeldPerform()
+
+        let (relaunchedScheduler, relaunchedProvider) = makeScheduler(fixture: fixture, scriptedResponses: [])
+        relaunchedScheduler.loadTasksAndResumeInterruptedOnes()
+        await relaunchedScheduler.waitUntilIdle()
+        let reloadedTask = try #require(relaunchedScheduler.task(withIdentifier: parkedTask.id))
+        #expect(reloadedTask.status == .needsInput)
+        #expect(reloadedTask.pendingEffectApproval == nil)
+        #expect(reloadedTask.effectBeingCarriedOut == nil)
+        #expect(ElfEffectApprovalCard.parkedCard(for: reloadedTask) == nil)
+        #expect(reloadedTask.pendingQuestion?.contains("may have happened") == true)
+        #expect(reloadedTask.effectsNotCarriedOut.contains { $0.contains("may have happened") })
+        #expect(relaunchedProvider.receivedRequests.isEmpty)
+
+        fixture.performer.releaseHeldPerforms()
+        try? await answering.value
+        #expect(fixture.performer.performedPayloads == ["the weekly report"])
+    }
+
+    /// Stopped while its effect was being carried out: the task says the
+    /// effect may have happened, then what came of it — and it ran once.
+    @Test func stoppingATaskWhileItsEffectRunsSaysSoAndRecordsTheOutcome() async throws {
+        let fixture = try EffectApprovalFixture()
+        defer { fixture.cleanUp() }
+        let (scheduler, provider) = makeScheduler(fixture: fixture, scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([postCall("the weekly report")]),
+            ScriptedLanguageModelProvider.toolCalls([finishCall("Posted.")]),
+        ])
+        let (parkedTask, parkedRequest) = try await parkTask(fixture: fixture, scheduler: scheduler)
+        fixture.performer.holdsEachPerformUntilReleased = true
+        let answering = Task { @MainActor in
+            try await scheduler.answerEffectApproval(taskIdentifier: parkedTask.id, requestIdentifier: parkedRequest.id, answer: .allowOnce, source: .click)
+        }
+        try await fixture.performer.waitForHeldPerform()
+
+        scheduler.cancel(taskIdentifier: parkedTask.id)
+        let stoppedTask = try #require(scheduler.task(withIdentifier: parkedTask.id))
+        #expect(stoppedTask.status == .cancelled)
+        #expect(stoppedTask.failureReason?.contains("may have happened") == true)
+
+        fixture.performer.releaseHeldPerforms()
+        try await answering.value
+        await scheduler.waitUntilIdle()
+        let finishedTask = try #require(scheduler.task(withIdentifier: parkedTask.id))
+        #expect(finishedTask.status == .cancelled)
+        #expect(finishedTask.effectBeingCarriedOut == nil)
+        #expect(finishedTask.failureReason?.contains("was done after you stopped the task") == true)
+        #expect(fixture.performer.performedPayloads == ["the weekly report"])
+        #expect(provider.receivedRequests.count == 1)
+    }
+
+    /// Two answers at once (a double click, the chat and the Work tab) run the effect once.
+    @Test func concurrentAnswersOnAParkedCardRunTheEffectOnce() async throws {
+        let fixture = try EffectApprovalFixture()
+        defer { fixture.cleanUp() }
+        let (scheduler, _) = makeScheduler(fixture: fixture, scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([postCall("the weekly report")]),
+            ScriptedLanguageModelProvider.toolCalls([finishCall("Posted.")]),
+        ])
+        let (parkedTask, parkedRequest) = try await parkTask(fixture: fixture, scheduler: scheduler)
+        let firstAnswer = Task { @MainActor in
+            try await scheduler.answerEffectApproval(taskIdentifier: parkedTask.id, requestIdentifier: parkedRequest.id, answer: .allowOnce, source: .click)
+        }
+        let secondAnswer = Task { @MainActor in
+            try await scheduler.answerEffectApproval(taskIdentifier: parkedTask.id, requestIdentifier: parkedRequest.id, answer: .allowOnce, source: .click)
+        }
+        let answerResults = [await firstAnswer.result, await secondAnswer.result]
+        #expect(answerResults.filter { (try? $0.get()) != nil }.count == 1)
+        await scheduler.waitUntilIdle()
+        // And once more after it's done.
+        await #expect(throws: ElfTaskError.self) {
+            try await scheduler.answerEffectApproval(taskIdentifier: parkedTask.id, requestIdentifier: parkedRequest.id, answer: .allowOnce, source: .click)
+        }
+        #expect(fixture.performer.performedPayloads == ["the weekly report"])
+        #expect(fixture.actionLog.loadEntries().count == 1)
+    }
+
     @Test func theMainElfCannotPassAnAnswerToACardThroughAnswerTask() async throws {
         let fixture = try EffectApprovalFixture()
         defer { fixture.cleanUp() }

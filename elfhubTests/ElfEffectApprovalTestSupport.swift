@@ -125,10 +125,33 @@ final class RecordingEffectPerformer: ElfEffectPerforming {
         preconditionFailureToReturn
     }
 
+    /// When true, each perform waits (after it's counted) until `releaseHeldPerforms()`,
+    /// so a test can stop the task or relaunch while an effect is being carried out.
+    var holdsEachPerformUntilReleased = false
+    private var heldPerformContinuations: [CheckedContinuation<Void, Never>] = []
+    var hasHeldPerform: Bool { !heldPerformContinuations.isEmpty }
+
     func perform(_ payload: TestLogEffect.Payload, approvedRequest: ElfEffectApprovalRequest, elf: Elf) async -> ElfEffectPerformanceResult {
         performedPayloads.append(payload.message)
         performedStructuredPayloads.append(payload)
+        if holdsEachPerformUntilReleased {
+            await withCheckedContinuation { continuation in heldPerformContinuations.append(continuation) }
+        }
         return resultToReturn
+    }
+
+    func releaseHeldPerforms() {
+        let continuations = heldPerformContinuations
+        heldPerformContinuations = []
+        for continuation in continuations { continuation.resume() }
+    }
+
+    /// Waits up to two seconds for a perform to be held.
+    func waitForHeldPerform() async throws {
+        for _ in 0..<200 where heldPerformContinuations.isEmpty {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        if heldPerformContinuations.isEmpty { throw EffectApprovalFixtureError.noCardAppeared }
     }
 }
 

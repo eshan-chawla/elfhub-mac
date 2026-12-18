@@ -223,6 +223,14 @@ nonisolated enum ElfTaskOrigin: Codable, Equatable, Hashable, Sendable {
     case schedule(identifier: UUID, revision: Int)
 }
 
+/// An approved effect of a parked task while it's being carried out: what it
+/// was, in plain words, and which card it came from.
+nonisolated struct ElfEffectBeingCarriedOut: Codable, Equatable, Sendable {
+    let requestIdentifier: UUID
+    let plainWords: String
+    let startedAt: Date
+}
+
 nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
     let id: UUID
     /// The elf doing the work ("main" for a background copy of the main elf).
@@ -244,6 +252,10 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
     /// last report: said in the next report whatever the Elf writes, so a
     /// task never reports done over an effect that didn't happen.
     var effectsNotCarriedOut: [String]
+    /// Set (and saved) the moment the user allowed its parked effect, before
+    /// the effect is carried out, and cleared once it's done: a relaunch that
+    /// finds it set says the effect may have happened, never offers the card again.
+    var effectBeingCarriedOut: ElfEffectBeingCarriedOut?
     /// True when the question is the elf asking for the screen.
     var isWaitingForTheScreen: Bool
     /// When the user said yes to the elf using their screen: its next run
@@ -342,6 +354,7 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         self.pendingQuestion = nil
         self.pendingEffectApproval = nil
         self.effectsNotCarriedOut = []
+        self.effectBeingCarriedOut = nil
         self.isWaitingForTheScreen = false
         self.screenGrantedAt = nil
         self.answers = []
@@ -445,7 +458,7 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         case progressNotes, pendingQuestion, isWaitingForTheScreen, screenGrantedAt, answers, result, failureReason, budgetUsage
         case reportedToUser, createdAt, usedResources, influencedBy, wasAssignedByMainElf, screenAgentRuns, kitRepairCommand, title, origin, scheduledRunNote
         case sessionMessages, lastActivityAt, outputTokensAtLastContinuation
-        case pendingEffectApproval, effectsNotCarriedOut
+        case pendingEffectApproval, effectsNotCarriedOut, effectBeingCarriedOut
     }
 
     /// Fields missing from older files get their defaults.
@@ -463,6 +476,7 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         // A parked request that can't be read is dropped with its question kept, so the task still waits for the user.
         pendingEffectApproval = try? container.decodeIfPresent(ElfEffectApprovalRequest.self, forKey: .pendingEffectApproval)
         effectsNotCarriedOut = (try? container.decodeIfPresent([String].self, forKey: .effectsNotCarriedOut)) ?? []
+        effectBeingCarriedOut = try? container.decodeIfPresent(ElfEffectBeingCarriedOut.self, forKey: .effectBeingCarriedOut)
         isWaitingForTheScreen = try container.decodeIfPresent(Bool.self, forKey: .isWaitingForTheScreen) ?? false
         screenGrantedAt = try container.decodeIfPresent(Date.self, forKey: .screenGrantedAt)
         answers = try container.decodeIfPresent([String].self, forKey: .answers) ?? []
