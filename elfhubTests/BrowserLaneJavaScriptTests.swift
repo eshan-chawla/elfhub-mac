@@ -373,6 +373,30 @@ struct BrowserLaneJavaScriptTests {
         #expect(try json(harness, "wrongHostOutline") as? [String: Bool] == ["wrongHost": true])
     }
 
+    /// A button's form is named in the outline (its label, legend or first heading), so a "Continue" in a "Pay with card"
+    /// form is known as a payment; a link's isn't, nor a field's, and a form with no name says nothing.
+    @Test func aButtonsFormNameIsInTheOutline() throws {
+        let harness = try harness(fieldsJavaScript: """
+            (() => {
+              const paymentForm = makeField("form", { "aria-label": "Pay with card" });
+              const shippingForm = makeField("form", {});
+              shippingForm.descendants = [makeField("legend", {}, { textContent: "  Shipping   address " })];
+              const unnamedForm = makeField("form", {});
+              const continueButton = makeField("button", {}, { textContent: "Continue", parentElement: paymentForm });
+              const nextButton = makeField("button", {}, { textContent: "Next", parentElement: shippingForm });
+              const goButton = makeField("button", {}, { textContent: "Go", parentElement: unnamedForm });
+              const helpLink = makeField("a", { href: "/help" }, { textContent: "Help", parentElement: paymentForm });
+              const nameField = makeField("input", { "aria-label": "Name on card" }, { parentElement: paymentForm });
+              return [continueButton, nextButton, goButton, helpLink, nameField];
+            })()
+            """)
+        try harness.runScript("globalThis.outline = elfhubReadNumberedOutline('shop.example.com');")
+        let outline = try #require(try json(harness, "outline") as? [String: Any])
+        let elements = try #require(outline["elements"] as? [[String: Any]])
+        #expect(elements.map { $0["name"] as? String } == ["Continue", "Next", "Go", "Help", "Name on card"])
+        #expect(elements.map { $0["formContext"] as? String } == ["Pay with card", "Shipping address", nil, nil, nil])
+    }
+
     @Test func aTextRoleOrAnElementHoldingAnEditorIsNeverNamedByItsText() throws {
         let harness = try harness(fieldsJavaScript: """
             [

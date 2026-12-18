@@ -56,6 +56,9 @@ nonisolated struct BrowserLaneNumberedElement: Equatable, Sendable {
     var frameOrigin: String? = nil
     /// Its name had a personal number elfhub hid, so it isn't sent back as the name to expect.
     var nameHadPersonalNumbers = false
+    /// The name of the form a button is in (its label, legend or first
+    /// heading), so a "Continue" in a "Pay with card" form is known as a payment.
+    var formContext: String? = nil
 }
 
 nonisolated enum BrowserLaneSensitiveField: String, Equatable, Sendable {
@@ -292,7 +295,7 @@ nonisolated enum BrowserLaneRules {
             let sensitiveField = (fields["sensitiveField"] as? String).flatMap(BrowserLaneSensitiveField.init(rawValue:))
                 ?? paymentFrameField
                 ?? sensitiveFieldFromItsName(role: role, tagName: tagName, fieldType: fieldType, name: nameAsThePageGaveIt)
-            elements.append(BrowserLaneNumberedElement(
+            var numberedElement = BrowserLaneNumberedElement(
                 number: number,
                 role: role,
                 name: name,
@@ -308,7 +311,14 @@ nonisolated enum BrowserLaneRules {
                 viewportRect: viewportRect,
                 frameOrigin: shownText(frameOrigin, hidesPersonalNumbers: hidesPersonalNumbers),
                 nameHadPersonalNumbers: name != nameAsThePageGaveIt
-            ))
+            )
+            if role == "button" {
+                numberedElement.formContext = shownText(
+                    ExtensionPageMapBuilder.shortText(fields["formContext"] as? String),
+                    hidesPersonalNumbers: hidesPersonalNumbers
+                )
+            }
+            elements.append(numberedElement)
         }
         let headings = ((payload["headings"] as? [Any]) ?? []).compactMap {
             shownText(ExtensionPageMapBuilder.shortText($0 as? String), hidesPersonalNumbers: hidesPersonalNumbers)

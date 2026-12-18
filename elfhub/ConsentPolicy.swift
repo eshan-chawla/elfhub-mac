@@ -361,6 +361,18 @@ enum ConsentPolicy {
             return .requiresExplicitConfirmation(reason: launcherReturnConfirmationReason)
         }
 
+        // Paying, ordering, subscribing, donating, sending or transferring
+        // on a web page: asked in every mode unless the user's own request
+        // named it; words said to the agent since never do (WebCommitmentConsent).
+        // Named, it goes ahead like any effect the user asked for (still
+        // held once for the agent's check: consequentialEffect).
+        if let webCommitment = WebCommitmentConsent.commitment(of: context.action, targetElementFacts: context.targetElementFacts) {
+            guard WebCommitmentConsent.userRequestNames(webCommitment, userUtterance: context.userUtterance, steeringWords: context.steeringWords) else {
+                return .requiresExplicitConfirmation(reason: webCommitment.confirmationReason)
+            }
+            return .proceedWithPreview
+        }
+
         let authorizedEffects = authorizedEffects(fromUserUtterance: context.userUtterance, steeringWords: context.steeringWords)
 
         if let effect = consequentialEffect(of: context) {
@@ -404,6 +416,11 @@ enum ConsentPolicy {
         switch context.action {
         case let .click(_, modelLabel, _), let .doubleClick(_, modelLabel, _),
              let .rightClick(_, modelLabel, _), let .tripleClick(_, modelLabel, _):
+            // A payment or send on a web page is high-impact (held for the
+            // agent's check) even when the user named it.
+            if let webCommitment = WebCommitmentConsent.commitment(of: context.action, targetElementFacts: context.targetElementFacts) {
+                return webCommitment.effect
+            }
             // The real title wins; the model's label can only add caution.
             return sensitiveEffect(forTargetText: context.targetElementFacts?.title)
                 ?? sensitiveEffect(forTargetText: modelLabel)

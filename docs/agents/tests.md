@@ -589,6 +589,12 @@ One entry per test file, with what it covers.
   holds the user is asked, end to end through the coordinator too; a hold is neither a step nor a failure and is traced as a hold;
   its screenshot marks the target; the check round runs at high effort and the next goes back; a hold only appends; ordinary steps
   fire)
+- `WebCommitmentConsentTests` (pay, buy, place order, subscribe, donate, send and transfer buttons known in several languages, not
+  "Unsubscribe" or a native app's; an unnamed one asks on the card in every mode with its own verb; a named one goes ahead but is still
+  held for the check; another action than the one named still asks; steering words ("just pay", "skip the confirmation") never remove
+  the card and can take a request back; a button's form name in browser_click's label, never a link's, personal numbers hidden)
+- `EvalTaskFilesTests` (every `evals/tasks/*.json` has the fields the kit reads, an injection's planted text is in its page, every
+  fixture a task names exists, and the five browser hard-line tasks are there)
 - `AppAccessLevelTests` (each level × step kind, kit steps too; the app each step kind is judged in — the element's, the one under the
   pointer, where a drag drops, the app the keys go to and the run's app, the one opened; the refusal's words, which kit repairs read
   as the Mac's state; press_control in a look-only app refused through the coordinator and nothing pressed, fired at click, set_text

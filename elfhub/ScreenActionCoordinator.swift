@@ -386,10 +386,16 @@ struct ResolvedScreenAction {
     }
 
     /// A quit, force quit, lock, log out, app switch, shut down, restart or
-    /// sleep the user's words didn't name: it asks in every mode, "allow
+    /// sleep the user's words didn't name, or a payment or send on a web
+    /// page (WebCommitmentConsent): it asks in every mode, "allow
     /// everything" included.
     var asksInEveryMode: Bool {
-        requiresExplicitConfirmation && (systemCommand != nil || runsWhatIsTypedInALauncher)
+        requiresExplicitConfirmation && (systemCommand != nil || runsWhatIsTypedInALauncher || webCommitment != nil)
+    }
+
+    /// The payment or send a click on a web page would make, if any.
+    var webCommitment: WebCommitmentAction? {
+        WebCommitmentConsent.commitment(of: action, targetElementFacts: targetElementFacts)
     }
 
     /// Return or a click that runs something in a launcher
@@ -408,6 +414,7 @@ struct ResolvedScreenAction {
     var everyModeConfirmationVerbKeywords: [String] {
         guard asksInEveryMode else { return [] }
         if let systemCommand { return systemCommand.confirmationVerbKeywords }
+        if let webCommitment { return webCommitment.confirmationVerbKeywords }
         return ConsentPolicy.launcherReturnConfirmationVerbKeywords
     }
 

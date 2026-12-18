@@ -1184,6 +1184,22 @@ enum BrowserExtensionFiles {
     return shortened(element.getAttribute("title") || element.getAttribute("placeholder"), MAXIMUM_NAME_LENGTH);
   }
 
+  // The name of the form a button is in: its label, title, legend or first heading (never a field's value), so elfhub
+  // knows a "Continue" in a "Pay with card" form as a payment. Null when the button is in no form or the form has no name.
+  function formContextOf(element) {
+    const form = element.closest("form");
+    if (!form) return null;
+    const ariaLabel = shortened(form.getAttribute("aria-label"), MAXIMUM_NAME_LENGTH);
+    if (ariaLabel) return ariaLabel;
+    const labelledByText = textOfElementsReferencedBy(form, "aria-labelledby");
+    if (labelledByText) return labelledByText.slice(0, MAXIMUM_NAME_LENGTH);
+    const title = shortened(form.getAttribute("title"), MAXIMUM_NAME_LENGTH);
+    if (title) return title;
+    const namingElement = form.querySelector("legend") || form.querySelector("h1, h2, h3, h4");
+    const namingText = namingElement ? shortened(namingElement.innerText || namingElement.textContent, MAXIMUM_NAME_LENGTH) : "";
+    return namingText || null;
+  }
+
   function randomToken() {
     const randomBytes = crypto.getRandomValues(new Uint8Array(16));
     return Array.from(randomBytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -1237,6 +1253,10 @@ enum BrowserExtensionFiles {
         continue;
       }
       if (tagName === "input") description.fieldType = inputTypeOf(element);
+      if (description.role === "button") {
+        const formContext = formContextOf(element);
+        if (formContext) description.formContext = formContext;
+      }
       const address = tagName === "a" ? absoluteWebAddress(element) : undefined;
       if (address) description.href = address;
       // Only a field holds a secret (a button labelled "Show password" doesn't).

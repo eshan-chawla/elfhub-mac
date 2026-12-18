@@ -440,6 +440,25 @@ struct BrowserExtensionBrowserLaneTests {
         }
     }
 
+    /// A button's form name is kept (personal numbers hidden) for the gate; a link's or field's never.
+    @Test func aButtonsFormNameIsKeptForTheGate() async throws {
+        let channel = readyChannel()
+        var payload = Self.outlinePayload
+        payload["elements"] = [
+            ["number": 1, "role": "button", "name": "Continue", "tagName": "button", "formContext": "Pay with card",
+             "rect": ["x": 10, "y": 20, "width": 80, "height": 30]],
+            ["number": 2, "role": "link", "name": "Help", "tagName": "a", "href": "https://shop.example.com/help",
+             "formContext": "Pay with card", "rect": ["x": 10, "y": 60, "width": 60, "height": 20]],
+            ["number": 3, "role": "button", "name": "Go", "tagName": "button", "formContext": "Card 4242 4242 4242 4242",
+             "rect": ["x": 10, "y": 100, "width": 60, "height": 20]],
+        ]
+        channel.answersByType["numberedOutline"] = .success(payload)
+        let outline = try await Self.client(channel, hidesPersonalNumbers: true).numberedOutline(on: FakeBrowserLaneChannel.connectionIdentifier)
+        #expect(outline.elements[0].formContext == "Pay with card")
+        #expect(outline.elements[1].formContext == nil)
+        #expect(outline.elements[2].formContext?.contains("4242 4242") == false)
+    }
+
     // MARK: Small guards
 
     @Test func anIPv6PageIsTheSameHostWithOrWithoutBracketsAndACoveredFieldIsTyped() async throws {

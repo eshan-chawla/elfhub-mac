@@ -1789,7 +1789,12 @@
       through `performScreenAction` → `screen.performBrowserClick` on that capture: consent, the mouse card, app levels (Click), the
       action log, the trace's click; after any card (the mouse card's "Go ahead", the consent card's yes) the gate runs the
       session's recheck — the address, `locate` and the hit test again, the same role, name and frame as approved
-      (`elementIsAsApproved`) — else "the page changed while the user decided", nothing clicked.
+      (`elementIsAsApproved`) — else "the page changed while the user decided", nothing clicked. The click's label is the element's
+      name and, for a button, its form's name (the outline's `formContext`: the form's label, legend or first heading;
+      `BrowserStepRules.clickLabel`), so a "Continue" in a "Pay with card" form is a payment: a pay, buy, place order, subscribe,
+      donate, send or transfer click on a web page (`WebCommitmentConsent`, several languages) asks on the card in every mode, Allow
+      everything included, unless the user's own request named that action (words said to the agent since never do, they can only
+      take it back); when named it is still a high-impact step, held once for the check.
     - browser_fill(number, text) and browser_scroll_to(number): `CompanionScreenAction.fillBrowserField` /
       `.scrollBrowserElementIntoView` go through `ScreenActionCoordinator.performActionInComputerUseRun` with a
       `BrowserElementStepTarget` (the outline's element as `AccessibilityElementFacts`: a text field in the browser's web content on

@@ -1912,7 +1912,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         let hidesPersonalNumbers = ScreenshotSensitiveContentMasker.isEnabled
         let elementWords = BrowserStepRules.elementWords(element, hidesPersonalNumbers: hidesPersonalNumbers)
         let outcome = await performScreenAction(
-            .click(screenshotPixel: targetPixel, label: element.name.map { AccessibilitySnapshotFormatter.cleanedScreenText($0, hidesPersonalNumbers: hidesPersonalNumbers) }, screenNumber: nil),
+            .click(screenshotPixel: targetPixel, label: BrowserStepRules.clickLabel(of: element, hidesPersonalNumbers: hidesPersonalNumbers), screenNumber: nil),
             repeatCount: 1,
             on: captureForClick,
             actionDescription: "click " + elementWords,

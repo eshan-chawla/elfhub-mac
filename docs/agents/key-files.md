@@ -212,10 +212,15 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   given), `fieldText` for the corrections watch (length checked first), pure
   `AccessibilitySnapping` rules, `AccessibilityElementActions` (`AXPress` for
   native buttons, verified text insertion for long plain text), CG↔AppKit global conversion.
-- **`ConsentPolicy.swift`** (~925 lines) — Pure consent decision per action (proceed / explicit confirmation / user's step): negation- and
+- **`ConsentPolicy.swift`** (~980 lines) — Pure consent decision per action (proceed / explicit confirmation / user's step): negation- and
   noun-aware authorization, typed newline = Return, sensitive apps and web pages (`isSensitiveWebPage`), Secure Event Input,
   `requiresFreshApproval`, `consequentialEffect`; `SystemCommand` (quit, force quit, lock, log out, switch apps, the Apple menu's
   Shut Down, Restart and Sleep: `systemCommand(of:)`, `userUtteranceNamesSystemCommand`); `UtteranceWords` tokenizer.
+- **`WebCommitmentConsent.swift`** (~185 lines) — Payments and sends on a web page (`WebCommitmentAction`: transfer, donate, subscribe,
+  place order, pay, buy, send), known by a clicked button's or link's own title or the step's label (browser_click's carries a
+  button's form, `BrowserStepRules.clickLabel`), in several languages; `userRequestNames` (only the user's own request names one,
+  affirmed; steering words can only take it back). `ConsentPolicy` asks for an unnamed one on the card in every mode
+  (`ResolvedScreenAction.asksInEveryMode`, answered by its own verb) and gives a named one its effect, so it is held once for the check.
 - **`AppAccessLevels.swift`** (~555 lines) — App levels: `AppAccessLevel` (look only, click, full; full by default),
   `AppAccessLevelPolicy` (the level each step kind and kit step needs, the apps a resolved step is judged in, the refusal's words, the
   screen agent's line), `AppAccessLevelStore` (per Mac, UserDefaults, by bundle id; never exported) and `AppAccessLevelEditor`
@@ -849,7 +854,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   different voice per side Elf) and `ElevenLabsVoicePicker`.
 - **`ElevenLabsVoicePresets.json`** (~45 lines) — The Recommended ElevenLabs voices, the main Elf's default and the side-Elf rotation — edit
   to change the defaults (source and date in its `_about`).
-- **`ScreenActionCoordinator.swift`** (~2890 lines) — Owns screen-action preferences and the newest-turn token (`beginTurn`); resolves
+- **`ScreenActionCoordinator.swift`** (~2945 lines) — Owns screen-action preferences and the newest-turn token (`beginTurn`); resolves
   actions against real UI (`ResolvedScreenAction`), hands back a step on elfhub's own window or keys while elfhub has the keyboard
   (`usersStepReasonForOwnWindow`), applies `ConsentPolicy`, re-resolves each action right before it fires (approval bound
   to the shown target, fresh approval when riskier), previews then fires (AX first, then events) with stop support, restores the pointer,
