@@ -1710,7 +1710,7 @@
     every document, so a same-template page or a reload on the same host would match — is "page changed"; not on top after scrolling →
     couldn't be scrolled into view). The frame then goes through the same click path as Accessibility's (`ScreenActionCoordinator`);
     the extension never clicks a control for the Elf (its only presses are a page's own Show more buttons while loading).
-  - The browser lane (`BrowserExtensionBrowserLane.swift`, extension 1.13.0; for A5's browser steps, not yet wired to a tool):
+  - The browser lane (`BrowserExtensionBrowserLane.swift`, extension 1.13.0; the screen agent's browser steps, below):
     `BrowserLaneClient` (also `BrowserExtensionBridge.numberedOutline(on:)` / `locate(elementNumber:in:)` /
     `fill(elementNumber:in:text:)`, with the user's private websites and the real displays) refuses a connection whose hello version
     is older than 1.13.0 (or unknown) before asking anything (`extensionNeedsReload`, "Reload it in Settings › Tools and capabilities
@@ -1757,7 +1757,41 @@
     locate and fill (another host → `tabMovedToAnotherSite`), checks every answer's address against the private websites and the
     outline's host, and locate's document token, and hides personal numbers (`SensitiveIdentifierDetector`, while "hide personal
     numbers" is on, as in screenshots) in every text it returns: names, headings, the title, the page address, link addresses and
-    frame origins, and locate's and fill's names and addresses.
+    frame origins, and locate's and fill's names and addresses. `activeTabHost(on:)` is the same ping on its own (the browser steps'
+    address check before and after each step).
+  - The screen agent's browser steps (`ScreenAgentBrowserSteps.swift`, sequenced in `ComputerUseSession`): `ScreenAgentRunner`
+    asks the screen's `BrowserStepLane` (`LiveBrowserStepLane`; nil in the unit-test host) once at a sub-task's start whether they can
+    be taken — the app in front a Chromium browser that isn't privacy-blocked, exactly one connection for it (several profiles can't be
+    told apart: not offered), its extension 1.13.0 on, the active tab a web page that isn't private — and only then appends the four
+    tools after the others (a resumed conversation keeps the tools it had). The list never changes mid-run (the prompt cache); a step
+    whose lane went away answers "browser steps unavailable now: …", and a step in a sub-task that didn't offer them is refused.
+    - browser_outline: `numberedOutline` fenced (`<page-outline-…>`), marked as the page's own content, personal numbers hidden, each
+      field by its type and label and a secret one (or a payment processor's frame) as "the user's to fill", never a value; reads
+      only (no gate: Look only is enough), shares read_page's 30 read-only rounds, counts as outside content (`onReadScreenText`), one
+      action-log entry, the trace keeps the count; a private website is the user's step.
+    - browser_click(number): a secret field is the user's step (as a click on a password field is); the address is checked
+      (`activeTabHost`); `locate` (covered or not in view → refused; gone or changed → the outline is dropped, never retried); a
+      fresh capture; the point is placed from the window's page web area (`frontWindowPageWebArea`, its host the outline's,
+      `ExtensionPageGeometry.globalFrame`), the extension's own placing only a cross-check (more than 32 points apart, the left edge
+      only when it is certain → refused); the point must be inside the web area; then `AXUIElementCopyElementAtPosition` there (the
+      hit element and its 2 nearest parents) must find an element of this browser's web content with the located frame (each edge
+      within 4 points or a sixth of its size), whose role doesn't contradict the outline's (a text field for a non-field or the other
+      way, a link, checkbox or radio as something else, a button seen as a link) and whose name matches either way (not compared when
+      elfhub hid a personal number in it) — else "element changed", the outline dropped. Then it is `.click` through
+      `performScreenAction` on that capture: consent, the mouse card, app levels (Click), the action log, the trace's click.
+    - browser_fill(number, text) and browser_scroll_to(number): `CompanionScreenAction.fillBrowserField` /
+      `.scrollBrowserElementIntoView` go through `ScreenActionCoordinator.performActionInComputerUseRun` with a
+      `BrowserElementStepTarget` (the outline's element as `AccessibilityElementFacts`: a text field in the browser's web content on
+      the outline's host, a password field as secure; `resolveBrowserElementStep`, pure) and its delivery (`lane.fill` / `lane.locate`),
+      run only once allowed. A fill is judged exactly as typing its text (`ConsentPolicy.isTypingLike`; its effect is typing's, so a
+      new line on a mail or chat page is a send: the card, or a high-impact hold); Full level, scroll-to Click; neither moves the
+      pointer, so no mouse card. A secret field — the outline's `sensitiveField`, a payment processor's frame, or the extension's
+      refusal as one — is the user's step, never typed instead; other refusals fail the step in their own words; "doesn't hold the
+      text" is told to the model. The card, receipt, history, action log and trace say "fill … with N characters", never the text.
+    - Every browser step: one action-log entry (through the gate, or `recordBrowserStepInActionLog` for one decided before it); the
+      address before the step (a private website → the user's step; another site → the run stops to report); after a step that went
+      through, a private website → the user's step, another site → the run stops to report (`.summarize`), a tab that can't be read
+      then is left to the next step's check.
   - The bridge: Chrome starts the native messaging host `com.elfhub.browser_bridge`, a script that `exec`s
     `/usr/bin/nc -U` on ~/Library/Application Support/elfhub/browser-bridge.sock; nc relays native messaging (4-byte little-endian
     length + JSON; elfhub reads at most 8 MB of one) to `BrowserExtensionBridge`, which listens there (0600) from launch to quit,

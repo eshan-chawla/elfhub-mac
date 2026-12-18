@@ -849,7 +849,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   different voice per side Elf) and `ElevenLabsVoicePicker`.
 - **`ElevenLabsVoicePresets.json`** (~45 lines) — The Recommended ElevenLabs voices, the main Elf's default and the side-Elf rotation — edit
   to change the defaults (source and date in its `_about`).
-- **`ScreenActionCoordinator.swift`** (~2785 lines) — Owns screen-action preferences and the newest-turn token (`beginTurn`); resolves
+- **`ScreenActionCoordinator.swift`** (~2890 lines) — Owns screen-action preferences and the newest-turn token (`beginTurn`); resolves
   actions against real UI (`ResolvedScreenAction`), hands back a step on elfhub's own window or keys while elfhub has the keyboard
   (`usersStepReasonForOwnWindow`), applies `ConsentPolicy`, re-resolves each action right before it fires (approval bound
   to the shown target, fresh approval when riskier), previews then fires (AX first, then events) with stop support, restores the pointer,
@@ -1083,8 +1083,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `toggleState(fromAccessibilityValue:)`, `pageChain` (every web area among a node's own parents up to the application, within 256
   nodes), `readablePageAddress(fromAccessibilityValue:)` (an AXURL that tells the page, else nil).
 - **`ElfhubEntryPoint.swift`** (~30 lines) — `@main`: `elfhub act …` runs `KitActCommandLine` and exits; otherwise `elfhubApp.main()`.
-- **`BrowserExtensionBrowserLane.swift`** (~640 lines) — the browser lane's requests to the extension (1.13.0), for A5's browser
-  steps: typed results (`BrowserLaneNumberedOutline` / `BrowserLaneNumberedElement`, never a value, a frame with its `frameOrigin`;
+- **`BrowserExtensionBrowserLane.swift`** (~650 lines) — the browser lane's requests to the extension (1.13.0), for the screen agent's
+  browser steps: typed results (`BrowserLaneNumberedOutline` / `BrowserLaneNumberedElement`, never a value, a frame with its `frameOrigin`;
   `BrowserLaneLocation` with its screen frame and centre; `BrowserLaneFillResult`, never the field's text),
   `BrowserLaneSensitiveField` (password, one-time code, card, identity number, bank account), `BrowserLaneFieldRefusal` (those, and
   hidden, disabled, read-only, covered, not a text field, too long), `BrowserLaneError` (`explanation`; `elementGone`,
@@ -1094,7 +1094,14 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   viewport placed on screen from window metrics, device pixel ratio and the display's scale), `BrowserLaneExtensionChannel` (the
   bridge, faked in tests), `BrowserLaneClient` (version gate, ping, private-website refusal before asking and on the answer, host
   re-checks, the outline's role and name sent with locate and fill, personal numbers hidden while that's on) and
-  `BrowserExtensionBridge.numberedOutline` / `locate` / `fill`.
+  `BrowserExtensionBridge.numberedOutline` / `locate` / `fill`; `activeTabHost(on:)` for the steps' address checks.
+- **`ScreenAgentBrowserSteps.swift`** (~640 lines) — the screen agent's browser steps: the four tool definitions (browser_outline,
+  browser_click, browser_fill, browser_scroll_to; added only when offered at a sub-task's start), `BrowserElementStepTarget` /
+  `BrowserElementStepDelivery` (a fill's or scroll-to's element as the gate judges it, and the extension's part once allowed), the
+  `BrowserStepLane` seam (extension and Accessibility, faked in tests), `BrowserStepRules` (pure: the outline's fenced text, the
+  click's placing from the web area and cross-check, the hit-test verdict with role and name, secret fields, lane errors' meaning,
+  the words and action-log entries) and `LiveBrowserStepLane` (the one connection of the browser in front, the web area, the
+  system-wide hit test with 2 parents). `ComputerUseSession` sequences the steps.
 - **`BrowserLaneSensitiveFields.swift`** (~160 lines) — `BrowserLaneSensitiveFieldClassifier`: page_map.js's `sensitiveFieldKind`
   mirrored (its word patterns source for source, JavaScript's ASCII `\b` rewritten for ICU; words folded the same way: camelCase
   split, lowercased, separators made spaces, accents off), so elfhub classifies a field again from its name and type (and A6 can
@@ -1141,7 +1148,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   personal numbers hidden when asked — in the page's text also a value judged with the piece before it as its label, then cut) and
   `AccessibilityBrowserPageSource` (`@MainActor`: refusals, the walk off the main thread, the
   latest map's `AXUIElement`s by number — `elementNode(number:inMapWithIdentifier:)`, for a later step to find element N again).
-- **`ComputerUseSession.swift`** (~2,000 lines) — One multi-step run on the screen (a screen agent's sub-task, foreground or
+- **`ComputerUseSession.swift`** (~2,685 lines) — One multi-step run on the screen (a screen agent's sub-task, foreground or
   background): `ComputerUseSession` runs each model round's screen calls in order (`stepsTaken` counts the rounds that acted or looked,
   waits apart; a round counts the moment its first action is performed, so a round that Esc, a declined card or the user's own step
   ends partway still counts beside the action it listed — steps are rounds, while the numbered step lines are actions) (a key repeat

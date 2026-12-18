@@ -313,7 +313,15 @@ must name, so a number from an older outline or another page can never reach a n
 elfhub (`BrowserLaneClient` pings and refuses before asking, and drops an answer whose address is private); every request also
 names the host elfhub checked and the page checks it before acting. Placing the element on screen uses the window's position
 and size with the device pixel ratio over the display's backing scale for the zoom; a side panel makes the left edge uncertain
-(`isHorizontalPlacementCertain`), and then A5 places the click with the page's web area from Accessibility instead.
+(`isHorizontalPlacementCertain`), so the screen agent's browser_click always places the click with the page's web area from
+Accessibility and uses the extension's placing only as a cross-check (refused when they disagree by more than 32 points): the web
+area is what the pointer really lands in, and DevTools docked below or a bar the window metrics can't see would shift the extension's
+own placing. Right before the click, Accessibility's hit test at that point must find the located element (inside the page, the same
+role and name), so a banner that slid over it or another window is never clicked; the click itself stays a real pointer click
+through the gate, with the mouse card and every rule a pixel click has. browser_fill is judged as typing its text, because what it
+puts in the field is the same as typing would, though the extension presses no key; a secret field stays the user's step and is
+never typed instead, since a typing fallback would reach exactly the field the extension refused. The tool list is decided once at a
+sub-task's start: changing it mid-run would throw away the prompt cache, so a lane that goes away answers with an error instead.
 
 **Page commands (kit code inside a web page)**: a kit's page command is JavaScript (`run.js`) that does a job on one site from inside
 the page — reading a list, pressing the site's own buttons — which is faster and steadier than screen steps for sites the user works in
