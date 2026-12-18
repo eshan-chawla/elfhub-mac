@@ -305,6 +305,12 @@ struct VisualSnapshotTests {
                 appearanceName: appearanceName
             )
             try await writeSnapshot(
+                of: AboutView(),
+                named: "about",
+                size: NSSize(width: 360, height: 210),
+                appearanceName: appearanceName
+            )
+            try await writeSnapshot(
                 of: FloatingNotepadView(
                     notepadPanelModel: notepadPanelModel,
                     maximumContentHeight: 400,

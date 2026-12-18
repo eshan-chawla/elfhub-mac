@@ -2028,7 +2028,10 @@
   Elf picker and an ink send button, and an empty chat headed by
   a Fraunces question in the Elf's name; the notepad is a solid surface panel; the action consent card is an approval card with an amber
   left edge ("Go ahead" primary, Cancel secondary); task states use `DSStatusBadge` with `ElfTaskStatus.statusTone`. Emoji no longer appear
-  in the interface (the field stays in elf.json and `.elf` files for compatibility).
+  in the interface (the field stays in elf.json and `.elf` files for compatibility). The app menu's "About elfhub" opens elfhub's own
+  About window (`AboutWindowPresenter`, an AppKit window of its own, never the main window) instead of the system's panel: the brand's
+  horizontal lockup (`BrandLockup`: the `BrandMark` tile, a gap of a quarter of it, the wordmark set at half of it), the version and build,
+  one line on what elfhub is and the licence.
 - **Build configuration**: `Config/Shared.xcconfig` (committed) includes optional gitignored `Config/Local.xcconfig` for signing team and
   bundle id. **Apple silicon only** (`ARCHS = arm64`). Two third-party Swift packages: Sparkle 2.10.1 (exact version, for updates) and
   [mlx-audio-swift](https://github.com/Neywa-Labs/mlx-audio-swift) (MIT, pinned to a commit — it uses `unsafeFlags`, which SwiftPM only

@@ -23,12 +23,17 @@ struct elfhubApp: App {
         // The main window and the menu bar panel are both managed from the
         // AppDelegate (see MainWindowPresenter); this empty Settings scene
         // satisfies SwiftUI's requirement for at least one scene, and carries
-        // the app menu's "Check for Updates…".
+        // the app menu's "About elfhub" and "Check for Updates…".
         Settings {
             EmptyView()
         }
         .commands {
-            CommandGroup(after: .appInfo) {
+            // Replaces the system's About panel with elfhub's own window,
+            // which has the brand's logo on it (AboutWindowPresenter).
+            CommandGroup(replacing: .appInfo) {
+                Button("About elfhub") {
+                    AboutWindowPresenter.show()
+                }
                 CheckForUpdatesMenuItem(appUpdateController: CompanionManager.shared.appUpdateController)
             }
             // The empty Settings scene above would otherwise own "Settings…"

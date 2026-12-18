@@ -9,8 +9,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   (type `com.elfhub.elf`, declared in Info.plist) to `CompanionManager.requestElfImport` and `.kit` files (type `com.elfhub.kit`) to
   `CompanionManager.requestKitImport`. `MainWindowPresenter` owns the AppKit main window hosting `MainAppView`
   (shown at launch and on Dock clicks; closing hides it); the only SwiftUI scene is an empty `Settings`, which carries the app menu's
-  Settings… (⌘,, `OpenSettingsMenuItem`: opens the main window on Settings › Models, or just the window during onboarding) and Check for
-  Updates… (`CheckForUpdatesMenuItem`, published app only); `@NSApplicationDelegateAdaptor` with `CompanionAppDelegate` creates
+  About elfhub (`AboutWindowPresenter.show()`, replacing the system's About panel), Settings… (⌘,, `OpenSettingsMenuItem`: opens the
+  main window on Settings › Models, or just the window during onboarding) and Check for Updates… (`CheckForUpdatesMenuItem`, published
+  app only); `@NSApplicationDelegateAdaptor` with `CompanionAppDelegate` creates
   `MenuBarPanelManager` and starts `CompanionManager`. `MainWindowPresenter` brings the main window forward from AppKit.
   `LaunchAtLoginSetting` handles opt-in launch at login (`SMAppService`).
 - **`CompanionManager.swift`** (~3115 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
@@ -24,6 +25,11 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`MenuBarPanelManager.swift`** (~233 lines) — NSStatusItem + custom NSPanel lifecycle. Creates the menu bar icon (igloo template image
   from the `MenuBarIcon` asset), hosts `CompanionPanelView` via `NSHostingView`, manages the floating panel (show/hide/position), installs
   click-outside-to-dismiss monitor.
+- **`AboutWindow.swift`** (~140 lines) — The app's own About window: `AboutWindowPresenter` (one titled, closable, fixed-size AppKit window
+  titled "About elfhub", 360 pt wide and as tall as its content, centred, kept and reused; opened from the app menu, never counted as the
+  main window), `AboutView` (the logo, `versionLine(shortVersion:buildNumber:)` read from the bundle, one line on what elfhub is, the
+  licence; no buttons) and `BrandLockup` (the `BrandMark` tile at `tileSize`, a gap of a quarter of it, `BrandWordmark` set at half of it;
+  one VoiceOver element, "elfhub").
 - **`MainWindowChrome.swift`** (~60 lines) — The main window's title bar as content: `MainWindowChrome` (band height, room for the window
   buttons) and `WindowDragArea` (drag to move, double-click per System Settings).
 - **`MainAppView.swift`** (~835 lines) — Chat-first main-window shell: `MainAppSection` (chat, tutorial, elf(id), settings(category)) and

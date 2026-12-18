@@ -94,13 +94,14 @@ One entry per test file, with what it covers.
 - `OnDeviceTranscriptionGuardTests` (`[BLANK_AUDIO]` is no words, a short take whole, long takes cut inside their pauses or at the limit,
   a silent take never decoded, an empty answer tried once more and a second believed)
 - `AppUpdateTests` (which builds update, feed override, shipped Sparkle settings)
-- `AppBrandingTests` (igloo menu bar template icon)
+- `AppBrandingTests` (igloo menu bar template icon, the About window's version line with and without a build number or a version)
 - `OnboardingV2Tests` (suggested names pass the rules and route without a pause, Suggest another, the natural voice offer and switch rules)
 - `UserInterruptionMonitorTapDrainTests` (two consecutive quiet polls with an injected clock, events reset the quiet count, capped
   draining, tap reuse, pass-through without callbacks, and mode switches)
 - `VisualSnapshotTests` (renders screens offscreen to PNGs — the Elf's pen on white, dark and orange backgrounds, every onboarding step, the
   main Elf's page, a side Elf's Work view, the Elf settings sheet, the main window's pages (`MainAppView(…,
-  showsPagesBeforeSetupForSnapshots:)`), the menu bar panel, the notepad and the status pill, the "Screen agent" card folded and open
+  showsPagesBeforeSetupForSnapshots:)`), the menu bar panel, the About window's content (`about`), the notepad and the status pill,
+  the "Screen agent" card folded and open
   (with Replay), a run trace's replay on a click step and a drag step and Settings' list of replays (`computerUseRunReplay`, from a
   throwaway store with drawn screens), Usage & limits with sample usage and the chart's hover readout (`usage-and-cost`,
   `usage-chart-readout`), every shared control on the page, night and blue (`shared-controls`) and the Scheduled card's rows from a
