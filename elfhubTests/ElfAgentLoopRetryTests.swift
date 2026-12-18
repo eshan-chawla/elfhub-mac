@@ -120,8 +120,9 @@ struct ElfAgentLoopRetryTests {
         #expect(subtasks.count == 1)
         #expect(subtasks.first?.ending == .reported)
         #expect(subtasks.first?.status == "done")
-        // The failed request, its unchanged copy, then the report's round.
-        #expect(provider.receivedRequests.count == 3)
+        // The failed request, its unchanged copy, the report's round, then
+        // the check before "done" answered with the same report.
+        #expect(provider.receivedRequests.count == 4)
         #expect(try requestBytes(provider.receivedRequests[0]) == requestBytes(provider.receivedRequests[1]))
     }
 

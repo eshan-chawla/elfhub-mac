@@ -40,6 +40,10 @@ final class ScriptedLanguageModelProvider: LanguageModelProvider {
     /// (without consuming a scripted response).
     var errorToThrowOnRequestNumbers: Set<Int> = []
     var errorToThrowOnEveryListedRequest: Error?
+    /// Like an agent whose screen really shows the work done: the screen
+    /// agent's check before "done" is answered by sending the same report
+    /// again, without using a scripted reply. Tests of the check switch it off.
+    var confirmsDoneChecksByRepeatingTheReport = true
 
     /// Whether it can search the web itself (like Claude with its web
     /// search tool).
@@ -70,6 +74,10 @@ final class ScriptedLanguageModelProvider: LanguageModelProvider {
             }
             throw errorToThrowOnRequestNumber.error
         }
+        if confirmsDoneChecksByRepeatingTheReport, let repeatedReport = Self.reportRepeatedForDoneCheck(in: request) {
+            onReplyEnded?()
+            return Self.toolCalls([repeatedReport])
+        }
         if responseDelayInSeconds > 0 {
             try await Task.sleep(nanoseconds: UInt64(responseDelayInSeconds * 1_000_000_000))
         }
@@ -94,6 +102,27 @@ final class ScriptedLanguageModelProvider: LanguageModelProvider {
         }
         onReplyEnded?()
         return scriptedResponse
+    }
+
+    /// The report_back call the request's newest message checks, sent again.
+    private static func reportRepeatedForDoneCheck(in request: LanguageModelRequest) -> LanguageModelToolCall? {
+        guard let newestMessage = request.messages.last else { return nil }
+        for block in newestMessage.content {
+            guard case let .computerToolResult(toolResult) = block,
+                  toolResult.resultText.hasPrefix(ScreenAgentDoneCheck.checkInstructionPrefix) else { continue }
+            for message in request.messages.reversed() {
+                for earlierBlock in message.content {
+                    if case let .toolCall(earlierCall) = earlierBlock, earlierCall.toolCallIdentifier == toolResult.toolCallIdentifier {
+                        return LanguageModelToolCall(
+                            toolCallIdentifier: earlierCall.toolCallIdentifier + "-again",
+                            toolName: earlierCall.toolName,
+                            argumentsJSON: earlierCall.argumentsJSON
+                        )
+                    }
+                }
+            }
+        }
+        return nil
     }
 
     /// A plain text reply.

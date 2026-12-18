@@ -226,6 +226,10 @@ enum ElfAgentLoop {
             _ pricing: LanguageModelRequestPricing?,
             _ droppedThinkingBlocks: [LanguageModelDroppedThinkingBlock]
         ) -> Void = { _, _, _ in },
+        /// Told, before a round's own tools run, how many screen calls the
+        /// round has and whether it is the run's last, so a tool can tell a
+        /// report sent alone from one sent with steps.
+        onRoundToolsStarting: @MainActor (_ screenCallCount: Int, _ isFinalRound: Bool) -> Void = { _, _ in },
         /// Told each tool result recorded in a round, by tool name.
         onToolFinished: @MainActor (_ toolName: String, _ toolOutcome: ElfToolOutcome) -> Void = { _, _ in }
     ) async throws -> ElfAgentLoopResult {
@@ -455,6 +459,7 @@ enum ElfAgentLoop {
             var skippedFinalHandoverWasSaid = false
             var roundChangedTheScreen = false
             var roundToolResults: [ElfToolFailureStreak.ToolResult] = []
+            onRoundToolsStarting(computerUseToolCalls.count, isFinalRound)
             for toolCall in roundResponse.toolCalls where !computerUseToolCallIdentifiers.contains(toolCall.toolCallIdentifier) {
                 if guidanceToolNames.contains(toolCall.toolName) {
                     // Pointing made blind isn't drawn; the Elf gets a round

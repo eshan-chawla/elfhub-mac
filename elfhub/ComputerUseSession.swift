@@ -984,6 +984,16 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         )
     }
 
+    /// A fresh look at the screen outside any step (the screen agent's check
+    /// before "done"): the privacy-checked capture at the model's size, with
+    /// the window's controls; nil when the screen can't be looked at now.
+    func freshLookOutsideAStep() async -> (image: LanguageModelImage, interfaceDescription: String?)? {
+        guard !hasEnded, screen.currentScreenUnavailability() == nil else { return nil }
+        guard let freshCapture = try? await screen.captureScreen() else { return nil }
+        latestCapture = freshCapture
+        return (screenshotImage(of: freshCapture), await screen.describeInterface(on: freshCapture))
+    }
+
     /// The round's settled look is the last step's after. With none (the
     /// run ended, or the report round, which looks no more), a plain
     /// capture — only while recording, and never once the user stopped it or

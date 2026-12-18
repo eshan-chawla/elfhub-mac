@@ -372,6 +372,22 @@ enum ScreenAgentRunner {
         )
         computerUseSession.onStepPerformed = onStepPerformed
         let reportBackRecord = ReportBackRecord()
+        // The check before "done": only for a report sent alone, with a round
+        // after it to read the look, while the session can still take steps.
+        let doneCheckLook: @MainActor (ScreenAgentReport.Status) async -> (text: String, image: LanguageModelImage, interfaceDescription: String?)? = { reportedStatus in
+            let stepsLeftForSubtask = min(computerUseSession.limits.maximumSteps - computerUseSession.stepsTaken, requestBudget.stepsLeft)
+            guard reportBackRecord.screenCallsInReportRound == 0, !reportBackRecord.reportRoundIsFinal, !computerUseSession.hasEnded,
+                  ScreenAgentDoneCheck.needsCheck(
+                    status: reportedStatus,
+                    didTryToAct: computerUseSession.didTryToAct,
+                    alreadyChecked: reportBackRecord.doneWasChecked,
+                    stepsLeft: stepsLeftForSubtask
+                  ) else { return nil }
+            // A screen that can't be looked at now: the report stands.
+            guard let freshLook = await computerUseSession.freshLookOutsideAStep() else { return nil }
+            reportBackRecord.doneWasChecked = true
+            return (ScreenAgentDoneCheck.checkText(for: subtask), freshLook.image, freshLook.interfaceDescription)
+        }
         let workingNotesRecord = ScreenAgentWorkingNotesRecord()
 
         let usesAnthropicComputerToolset = languageModelProvider.supportsAnthropicComputerToolset
@@ -438,7 +454,7 @@ enum ScreenAgentRunner {
                 initialRequest: initialRequest,
                 languageModelProvider: languageModelProvider,
                 toolRegistry: ElfToolRegistry(tools: [
-                    ReportBackTool(record: reportBackRecord),
+                    ReportBackTool(record: reportBackRecord, doneCheckLook: doneCheckLook),
                     ScreenAgentRememberTool(record: workingNotesRecord),
                     ScreenAgentUpdatePlanTool(record: workingNotesRecord),
                 ]),
@@ -467,6 +483,10 @@ enum ScreenAgentRunner {
                     }
                     runTraceRecorder?.recordUsageTotals(usageTotals)
                     onUsageTotalsChanged(usageTotals)
+                },
+                onRoundToolsStarting: { screenCallCount, isFinalRound in
+                    reportBackRecord.screenCallsInReportRound = screenCallCount
+                    reportBackRecord.reportRoundIsFinal = isFinalRound
                 }
             )
         } catch {
@@ -589,6 +609,30 @@ private final class ReportBackRecord {
     var status: ScreenAgentReport.Status?
     var update = ""
     var findings = ""
+    /// Whether the agent was already asked to check before "done".
+    var doneWasChecked = false
+    /// The round report_back came in: its screen calls and whether it is the last.
+    var screenCallsInReportRound = 0
+    var reportRoundIsFinal = false
+}
+
+/// The one look the screen agent takes before a sub-task that acted counts
+/// as done: its first "done" is answered with a fresh screenshot and what
+/// to check, so a dialog still open or a save that didn't happen is seen
+/// before the Elf is told it worked.
+enum ScreenAgentDoneCheck {
+    static let checkInstructionPrefix = "before this counts as done, look at the screen now and check:"
+
+    static func needsCheck(status: ScreenAgentReport.Status, didTryToAct: Bool, alreadyChecked: Bool, stepsLeft: Int) -> Bool {
+        status == .done && didTryToAct && !alreadyChecked && stepsLeft > 0
+    }
+
+    /// What the check says: done_when, or the task when there is none.
+    static func checkText(for subtask: ScreenAgentSubtask) -> String {
+        let whatToCheck = subtask.doneWhen.isEmpty ? subtask.task : subtask.doneWhen
+        return checkInstructionPrefix + " " + whatToCheck
+            + "\nif it is done, call report_back again with status done. if not, carry on, or report partly_done or could_not."
+    }
 }
 
 /// The screen agent's one tool of its own: it ends the sub-task with what
@@ -609,8 +653,11 @@ private struct ReportBackTool: ElfTool {
     )
 
     let record: ReportBackRecord
+    /// The check before "done", or nil when the report stands as sent.
+    let doneCheckLook: @MainActor (ScreenAgentReport.Status) async -> (text: String, image: LanguageModelImage, interfaceDescription: String?)?
     let group = ElfToolGroup.screen
-    let resultFeedsBackToModel = false
+    // A report ends the run; only the check's look goes back to the model.
+    let resultFeedsBackToModel = true
     var definition: LanguageModelToolDefinition { Self.toolDefinition }
 
     func isAvailable(for role: ElfPromptRole, configuration: ElfConfiguration) -> Bool { true }
@@ -619,7 +666,17 @@ private struct ReportBackTool: ElfTool {
         let toolArguments = ElfToolArguments(argumentsJSON: argumentsJSON)
         let statusText = (toolArguments.string("status") ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         // A status it made up still ends the sub-task, as the cautious one.
-        record.status = ScreenAgentReport.Status(rawValue: statusText) ?? .partlyDone
+        let reportedStatus = ScreenAgentReport.Status(rawValue: statusText) ?? .partlyDone
+        if let doneCheck = await doneCheckLook(reportedStatus) {
+            // Not ended yet: the look goes back with what to check, and the
+            // next report is the one that stands.
+            var checkText = doneCheck.text + " here's the screen now."
+            if let interfaceDescription = doneCheck.interfaceDescription {
+                checkText += "\n\n" + interfaceDescription
+            }
+            return ElfToolOutcome(resultText: checkText, image: doneCheck.image)
+        }
+        record.status = reportedStatus
         record.update = (toolArguments.string("update") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         record.findings = (toolArguments.string("findings") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         return ElfToolOutcome(resultText: "reported.", endsTheRun: true)

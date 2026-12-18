@@ -215,8 +215,9 @@ struct ComputerUseRunTraceTests {
         let runResult = try await runSubtask(provider: provider, screen: screen, store: store, traceIdentifier: traceIdentifier,
                                              recordsRunTraces: false, toolContext: toolContext)
         #expect(runResult.report.ending == .reported)
-        // Only the round's own settled look: no capture between the steps.
-        #expect(screen.captureCount == 1)
+        // Only the round's own settled look and the check before "done": no
+        // capture between the steps.
+        #expect(screen.captureCount == 2)
         #expect(!FileManager.default.fileExists(atPath: store.rootFolderURL.path))
         #expect(!store.containsTrace(withIdentifier: traceIdentifier))
         #expect(store.totalSizeInBytes() == 0)
