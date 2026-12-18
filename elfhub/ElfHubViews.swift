@@ -1049,7 +1049,9 @@ struct ElfTaskRow: View {
                 )
                 answerErrorMessage = nil
             } catch {
-                answerErrorMessage = ElfEffectApprovalAnswerProblemText.plainSentence(for: error)
+                let problemText = ElfEffectApprovalAnswerProblemText.plainSentence(for: error)
+                answeredApprovalCards.answerDidNotReach(cardWithIdentifier: approvalCard.id, problemText: problemText)
+                answerErrorMessage = problemText
             }
         }
     }

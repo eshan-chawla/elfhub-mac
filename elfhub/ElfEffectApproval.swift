@@ -139,6 +139,16 @@ nonisolated struct ElfEffectApprovalAnsweredCards: Equatable, Sendable {
     mutating func isFirstAnswer(toCardWithIdentifier cardIdentifier: UUID) -> Bool {
         answeredCardIdentifiers.insert(cardIdentifier).inserted
     }
+
+    /// The answer didn't reach its card. Unless that's because the card was answered
+    /// already (or its turn is gone), the user may answer it again: a lost answer
+    /// mustn't leave a card that ignores every click.
+    mutating func answerDidNotReach(cardWithIdentifier cardIdentifier: UUID, problemText: String) {
+        let cardIsAnsweredOrGone = problemText == ElfEffectApprovalAnswerProblemText.alreadyAnsweredText
+            || problemText == ElfEffectApprovalGate.cardIsGoneText
+        guard !cardIsAnsweredOrGone else { return }
+        answeredCardIdentifiers.remove(cardIdentifier)
+    }
 }
 
 /// What a person reads when their answer on a parked task's card didn't reach it.

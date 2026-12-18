@@ -765,4 +765,27 @@ struct ElfEffectApprovalGateTests {
         #expect(ElfEffectApprovalAnswerProblemText.plainSentence(for: URLError(.cancelled))
             == ElfEffectApprovalAnswerProblemText.didNotReachText)
     }
+
+    /// An answer that failed for any reason but "answered already" can be given again: only a card
+    /// that really was answered keeps ignoring clicks.
+    @Test func aFailedAnswerCanBeRetriedUnlessTheCardWasAnsweredAlready() {
+        var answeredCards = ElfEffectApprovalAnsweredCards()
+        let retriedCardIdentifier = UUID()
+        _ = answeredCards.isFirstAnswer(toCardWithIdentifier: retriedCardIdentifier)
+        answeredCards.answerDidNotReach(cardWithIdentifier: retriedCardIdentifier, problemText: ElfEffectApprovalAnswerProblemText.didNotReachText)
+        let retryCounts = answeredCards.isFirstAnswer(toCardWithIdentifier: retriedCardIdentifier)
+        #expect(retryCounts)
+
+        let answeredCardIdentifier = UUID()
+        _ = answeredCards.isFirstAnswer(toCardWithIdentifier: answeredCardIdentifier)
+        answeredCards.answerDidNotReach(cardWithIdentifier: answeredCardIdentifier, problemText: ElfEffectApprovalAnswerProblemText.alreadyAnsweredText)
+        let secondClickOnAnsweredCardCounts = answeredCards.isFirstAnswer(toCardWithIdentifier: answeredCardIdentifier)
+        #expect(!secondClickOnAnsweredCardCounts)
+
+        let goneCardIdentifier = UUID()
+        _ = answeredCards.isFirstAnswer(toCardWithIdentifier: goneCardIdentifier)
+        answeredCards.answerDidNotReach(cardWithIdentifier: goneCardIdentifier, problemText: ElfEffectApprovalGate.cardIsGoneText)
+        let clickOnGoneCardCounts = answeredCards.isFirstAnswer(toCardWithIdentifier: goneCardIdentifier)
+        #expect(!clickOnGoneCardCounts)
+    }
 }
