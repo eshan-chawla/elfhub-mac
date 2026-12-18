@@ -328,3 +328,21 @@ struct ReplyCardViewSourceTests {
         #expect(selectionModifier.lowerBound < nextStructAfterTextView.lowerBound)
     }
 }
+
+struct ReplyCardChartColorTests {
+
+    /// Blue keeps its five meanings (main button, selection, link, focus or
+    /// a switched-on control, "working"), so a chart card never draws in it.
+    @Test func chartSeriesNeverUseBlue() {
+        let blueTokens = [DS.Colors.accent, DS.Colors.accentText, DS.Colors.accentTextHover, DS.Colors.igloo600, DS.Colors.chartSeries1]
+        for seriesCount in 1...ReplyCardLimits.maximumChartSeries {
+            let seriesColors = ReplyCardChartView.seriesColors(forSeriesCount: seriesCount)
+            #expect(seriesColors.count == seriesCount)
+            for seriesColor in seriesColors {
+                #expect(!blueTokens.contains(seriesColor))
+                #expect(seriesColor != DS.Colors.annotate)
+            }
+        }
+        #expect(ReplyCardChartView.seriesColors(forSeriesCount: 1) == [DS.Colors.replyChartSingleSeries])
+    }
+}

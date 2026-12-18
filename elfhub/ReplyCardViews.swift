@@ -268,14 +268,20 @@ private struct ReplyCardTableView: View {
 
 // MARK: - Chart
 
-private struct ReplyCardChartView: View {
+struct ReplyCardChartView: View {
     let chart: ReplyCardChart
 
-    /// The design system's chart colours, one per series in order. Never
-    /// orange (the Elf's pen) and never blue as a meaning.
-    private static let seriesColors: [Color] = [
-        DS.Colors.chartSeries1, DS.Colors.chartSeries2, DS.Colors.chartSeries3, DS.Colors.chartSeries4,
+    /// One series is drawn in a neutral ink; two or more take the reply
+    /// chart slots in order, with a legend. Never blue (it means a link, a
+    /// selection, "working"…) and never orange (the Elf's pen).
+    private static let multipleSeriesColors: [Color] = [
+        DS.Colors.replyChartSeries1, DS.Colors.replyChartSeries2, DS.Colors.replyChartSeries3, DS.Colors.replyChartSeries4,
     ]
+
+    static func seriesColors(forSeriesCount seriesCount: Int) -> [Color] {
+        if seriesCount <= 1 { return [DS.Colors.replyChartSingleSeries] }
+        return Array(multipleSeriesColors.prefix(seriesCount))
+    }
 
     private static let plotHeight: CGFloat = 200
 
@@ -298,7 +304,7 @@ private struct ReplyCardChartView: View {
             }
             .chartForegroundStyleScale(
                 domain: seriesDisplayNames,
-                range: Array(Self.seriesColors.prefix(seriesDisplayNames.count))
+                range: Self.seriesColors(forSeriesCount: seriesDisplayNames.count)
             )
             .chartLegend(.hidden)
             .chartXScale(domain: chart.labels)
@@ -354,7 +360,7 @@ private struct ReplyCardChartView: View {
             ForEach(seriesDisplayNames.indices, id: \.self) { seriesIndex in
                 HStack(spacing: 6) {
                     RoundedRectangle(cornerRadius: DS.CornerRadius.chartSwatch, style: .continuous)
-                        .fill(Self.seriesColors[seriesIndex])
+                        .fill(Self.seriesColors(forSeriesCount: seriesDisplayNames.count)[seriesIndex])
                         .frame(width: 8, height: 8)
                     ReplyCardText(text: seriesDisplayNames[seriesIndex], font: DS.Typography.micro, color: DS.Colors.textSecondary)
                         .lineLimit(1)

@@ -195,20 +195,35 @@ enum DS {
         static let violetSoft = Color(lightHex: "#F1EFFC", darkHex: "#221C3D")
 
         // ── Chart series ─────────────────────────────────────────────
-        // For the Usage and limits spend chart: one colour per provider, in this
+        // Only for the Usage and limits spend chart: one colour per provider, in this
         // fixed order (slot 1 is the biggest all-time spender), and a neutral
-        // "Other" for the rest. A reply's chart card (`ReplyCardViews`) uses
-        // slots 1 to 4 for its series, in order. Validated with the dataviz palette validator on the
+        // "Other" for the rest. Validated with the dataviz palette validator on the
         // card surfaces (#FFFFFF light, #161C24 dark): light has no fails (a
         // contrast warning for 2 and 4, so the chart has a legend, a hover readout
         // and the provider cards as its table), dark passes. Never for text,
-        // status or anything but those charts' marks and their keys.
+        // status or anything but that chart's marks and their keys.
 
         static let chartSeries1 = Color(lightHex: "#257DE0", darkHex: "#338CED")
         static let chartSeries2 = Color(lightHex: "#00B894", darkHex: "#00A888")
         static let chartSeries3 = Color(lightHex: "#6A4CE2", darkHex: "#9887EF")
         static let chartSeries4 = Color(lightHex: "#EE7FAC", darkHex: "#E24D8B")
         static let chartSeriesOther = Color(lightHex: "#94A3B8", darkHex: "#64748B")
+
+        // ── Reply chart cards ────────────────────────────────────────
+        // A chart an Elf draws in a reply (`ReplyCardViews`). Blue keeps its
+        // five meanings, so no series is blue (it would read as a link or a
+        // selection), and none is orange (the Elf's pen). One series is drawn
+        // in a neutral ink; two or more take these four slots in order, with
+        // a legend. Validated with the dataviz palette validator on #FFFFFF
+        // (light) and #161C24 (dark): every check passes in both. Never for
+        // text, status or anything but those charts' marks and their keys.
+
+        /// A chart with one series: its marks in a quiet slate ink.
+        static let replyChartSingleSeries = Color(lightHex: "#475569", darkHex: "#94A3B8")
+        static let replyChartSeries1 = Color(lightHex: "#00A88A", darkHex: "#00A888")
+        static let replyChartSeries2 = Color(lightHex: "#6A4CE2", darkHex: "#9887EF")
+        static let replyChartSeries3 = Color(lightHex: "#E0609A", darkHex: "#E24D8B")
+        static let replyChartSeries4 = Color(lightHex: "#A08A1A", darkHex: "#B09E2A")
 
         // ── The Elf's pen ────────────────────────────────────────────
 
