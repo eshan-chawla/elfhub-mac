@@ -276,6 +276,7 @@ final class ElfTaskScheduler: ObservableObject {
         continuedTask.outputTokensAtLastContinuation = continuedTask.budgetUsage.outputTokens
         continuedTask.resultPageAtRunStart = nil
         continuedTask.resultPageChanges = nil
+        continuedTask.notCarriedOutNote = nil
         // Ticked again by the user for each continue (the Work tab); any other continue reads no Messages.
         continuedTask.includesMessages = includesMessages
         // New context replaces the old: earlier runs already worked from it, and their words are in the session.
@@ -1415,9 +1416,12 @@ final class ElfTaskScheduler: ObservableObject {
         }
         guard (try? finishedTask.move(to: finalStatus)) != nil else { return }
         finishedTask.failureReason = failureReason
+        finishedTask.notCarriedOutNote = nil
         // Effects that didn't happen are said in the report, whatever the Elf wrote.
         if !finishedTask.effectsNotCarriedOut.isEmpty {
             let notCarriedOutText = finishedTask.effectsNotCarriedOut.joined(separator: " ")
+            // Kept on its own too: a scheduled run's report is its page's changes, not the summary.
+            finishedTask.notCarriedOutNote = notCarriedOutText
             if finalStatus == .done, var finishedResult = finishedTask.result {
                 finishedResult.summary += " " + notCarriedOutText
                 finishedTask.result = finishedResult

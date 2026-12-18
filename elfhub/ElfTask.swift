@@ -276,6 +276,10 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
     /// the effect is carried out, and cleared once it's done: a relaunch that
     /// finds it set says the effect may have happened, never offers the card again.
     var effectBeingCarriedOut: ElfEffectBeingCarriedOut?
+    /// What the last run's `effectsNotCarriedOut` said when it ended, kept on its
+    /// own so a report that isn't the summary (a scheduled run's page changes)
+    /// still says it. Cleared when the session is continued.
+    var notCarriedOutNote: String?
     /// True when the question is the elf asking for the screen.
     var isWaitingForTheScreen: Bool
     /// When the user said yes to the elf using their screen: its next run
@@ -394,6 +398,7 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         self.pendingQuestion = nil
         self.pendingEffectApproval = nil
         self.effectsNotCarriedOut = []
+        self.notCarriedOutNote = nil
         self.effectBeingCarriedOut = nil
         self.isWaitingForTheScreen = false
         self.screenGrantedAt = nil
@@ -514,7 +519,7 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         case reportedToUser, createdAt, usedResources, influencedBy, wasAssignedByMainElf, screenAgentRuns, kitRepairCommand, title, origin, scheduledRunNote
         case sessionMessages, lastActivityAt, outputTokensAtLastContinuation, includesMessages, scheduleTemplate
         case resultPageAtRunStart, resultPageChanges
-        case pendingEffectApproval, effectsNotCarriedOut, effectBeingCarriedOut
+        case pendingEffectApproval, effectsNotCarriedOut, effectBeingCarriedOut, notCarriedOutNote
     }
 
     /// Fields missing from older files get their defaults.
@@ -533,6 +538,7 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         pendingEffectApproval = try? container.decodeIfPresent(ElfEffectApprovalRequest.self, forKey: .pendingEffectApproval)
         effectsNotCarriedOut = (try? container.decodeIfPresent([String].self, forKey: .effectsNotCarriedOut)) ?? []
         effectBeingCarriedOut = try? container.decodeIfPresent(ElfEffectBeingCarriedOut.self, forKey: .effectBeingCarriedOut)
+        notCarriedOutNote = (try? container.decodeIfPresent(String.self, forKey: .notCarriedOutNote)) ?? nil
         isWaitingForTheScreen = try container.decodeIfPresent(Bool.self, forKey: .isWaitingForTheScreen) ?? false
         screenGrantedAt = try container.decodeIfPresent(Date.self, forKey: .screenGrantedAt)
         answers = try container.decodeIfPresent([String].self, forKey: .answers) ?? []

@@ -488,6 +488,56 @@ struct ElfEffectApprovalGateTests {
         #expect(requestText(provider.receivedRequests[1]).contains("didn't allow"))
     }
 
+    /// A scheduled run's report is its page's changes, not its summary: the
+    /// effect it didn't carry out is still said, after the page's wording.
+    @Test func aScheduledRunThatEditedItsPageStillSaysWhatWasNotDone() async throws {
+        let fixture = try EffectApprovalFixture()
+        defer { fixture.cleanUp() }
+        let juniperHome = fixture.juniper.home
+        let schedule = ElfSchedule(
+            elfIdentifier: "juniper", title: "Morning prices", instruction: "post the weekly report to the test log",
+            kind: .task, timing: .daily(hour: 8, minute: 0), timeZoneIdentifier: "America/Toronto"
+        )
+        try ElfScheduleStore(home: juniperHome).save(schedule)
+        let schedulePagePath = ElfHome.schedulePagePath(scheduleIdentifier: schedule.id)
+        // An earlier run left the page with one section.
+        try ElfResultPageWriter(home: juniperHome).apply(.add(sectionIdentifier: "prices", markdown: "120"), pagePath: schedulePagePath, influencedBy: [])
+        let pageCall = ScriptedLanguageModelProvider.toolCall(
+            UpdateResultPageTool.toolName, ["action": "replace", "section": "prices", "markdown": "110"]
+        )
+        let (scheduler, _) = makeScheduler(fixture: fixture, scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([pageCall, postCall("the weekly report")]),
+            ScriptedLanguageModelProvider.toolCalls([finishCall("Prices are 110.")]),
+            // A second run changes nothing on the page and is refused again.
+            ScriptedLanguageModelProvider.toolCalls([postCall("the weekly report")]),
+            ScriptedLanguageModelProvider.toolCalls([finishCall("All the same.")]),
+        ])
+        let scheduledOrigin = ElfTaskOrigin.schedule(identifier: schedule.id, revision: schedule.revision)
+
+        let firstRun = try scheduler.enqueue(elfIdentifier: "juniper", instruction: schedule.instruction, title: schedule.title, origin: scheduledOrigin)
+        await scheduler.waitUntilIdle()
+        let firstRequest = try #require(scheduler.task(withIdentifier: firstRun.id)?.pendingEffectApproval)
+        try await scheduler.answerEffectApproval(taskIdentifier: firstRun.id, requestIdentifier: firstRequest.id, answer: .dontAllow, source: .click)
+        await scheduler.waitUntilIdle()
+        let finishedFirstRun = try #require(scheduler.task(withIdentifier: firstRun.id))
+        #expect(finishedFirstRun.status == .done)
+        #expect(finishedFirstRun.resultPageChanges == ElfResultPageChanges(added: [], changed: ["prices"], removed: []))
+        #expect(ElfTaskReportText.report(for: finishedFirstRun, elfName: "Juniper")
+            == "Juniper finished “Morning prices”. On its page: changed prices. Not done, as you chose: Post a message to the test log.")
+
+        let secondRun = try scheduler.enqueue(elfIdentifier: "juniper", instruction: schedule.instruction, title: schedule.title, origin: scheduledOrigin)
+        await scheduler.waitUntilIdle()
+        let secondRequest = try #require(scheduler.task(withIdentifier: secondRun.id)?.pendingEffectApproval)
+        try await scheduler.answerEffectApproval(taskIdentifier: secondRun.id, requestIdentifier: secondRequest.id, answer: .dontAllow, source: .click)
+        await scheduler.waitUntilIdle()
+        let finishedSecondRun = try #require(scheduler.task(withIdentifier: secondRun.id))
+        #expect(ElfTaskReportText.report(for: finishedSecondRun, elfName: "Juniper")
+            == "Juniper finished “Morning prices”: nothing on its page changed. Not done, as you chose: Post a message to the test log.")
+        // Kept with the task, so a relaunch's report still says it.
+        let reloadedSecondRun = try #require(ElfTaskStore(home: juniperHome).tasks().first { $0.id == secondRun.id })
+        #expect(ElfTaskReportText.report(for: reloadedSecondRun, elfName: "Juniper") == ElfTaskReportText.report(for: finishedSecondRun, elfName: "Juniper"))
+    }
+
     /// Review focus 2: no answer, no run. However long it waits, across a
     /// relaunch, whatever the model passes on — it stays parked, the effect
     /// waits, and it never reports done.

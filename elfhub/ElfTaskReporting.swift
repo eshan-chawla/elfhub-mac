@@ -32,9 +32,13 @@ nonisolated enum ElfTaskReportText {
         switch elfTask.status {
         case .done:
             // A scheduled run says only what changed on its schedule's page since the run began.
+            // What it didn't carry out is said after the page's wording (the summary already holds it).
             if let resultPageChanges = elfTask.resultPageChanges {
-                guard !resultPageChanges.isEmpty else { return "\(elfName) finished \(quotedInstruction): nothing on its page changed." }
-                return "\(elfName) finished \(quotedInstruction). On its page: \(resultPageChanges.spokenText)."
+                let notCarriedOutText = elfTask.notCarriedOutNote.map { " " + $0 } ?? ""
+                guard !resultPageChanges.isEmpty else {
+                    return "\(elfName) finished \(quotedInstruction): nothing on its page changed.\(notCarriedOutText)"
+                }
+                return "\(elfName) finished \(quotedInstruction). On its page: \(resultPageChanges.spokenText).\(notCarriedOutText)"
             }
             return "\(elfName) finished \(quotedInstruction): \(elfTask.result?.summary ?? "done.")"
         case .failed:
