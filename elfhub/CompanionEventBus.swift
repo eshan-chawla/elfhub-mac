@@ -639,6 +639,9 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
             if let markIdentifier = mark.markIdentifier, let placement = markPlacements[markIdentifier] {
                 markAsDrawn.shape = ScreenMarkAnchorMath.translated(mark.shape, by: placement.offset)
                 markAsDrawn.clipFrame = placement.clipFrame
+                if let followedDisplayFrame = placement.displayFrame {
+                    markAsDrawn.displayFrame = followedDisplayFrame
+                }
             }
             return markAsDrawn
         }

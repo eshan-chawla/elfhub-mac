@@ -197,7 +197,7 @@ struct PlacedAnnotation: Identifiable, Equatable {
     let id = UUID()
     var shape: PlacedAnnotationShape
     let label: String?
-    let displayFrame: CGRect
+    var displayFrame: CGRect
     /// The mark's name on the board (`ScreenMarkBoard`).
     var markIdentifier: String? = nil
     var emphasis: ScreenMarkEmphasis = .normal

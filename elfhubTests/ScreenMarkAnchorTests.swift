@@ -232,7 +232,8 @@ struct ScreenMarkAnchorTests {
         reader: FakeScreenMarkElementReader,
         environment: ScreenMarkAnchorPrivacyEnvironment,
         now: @escaping () -> Date = { Date(timeIntervalSince1970: 0) },
-        isScreenUnavailable: @escaping () -> Bool = { false }
+        isScreenUnavailable: @escaping () -> Bool = { false },
+        displayFrameContaining: @escaping (CGPoint) -> CGRect? = { _ in nil }
     ) -> (CompanionEventBus, ScreenMarkAnchorTracker, EventRecorder, AnyCancellable) {
         let companionEventBus = CompanionEventBus()
         let eventRecorder = EventRecorder()
@@ -249,6 +250,7 @@ struct ScreenMarkAnchorTests {
             privacyEnvironment: environment,
             now: now,
             isScreenUnavailable: isScreenUnavailable,
+            displayFrameContaining: displayFrameContaining,
             // Tests poll by hand.
             sleep: { _ in try? await Task.sleep(nanoseconds: 3_600_000_000_000) }
         )
@@ -338,6 +340,44 @@ struct ScreenMarkAnchorTests {
         #expect(tracker.currentPollInterval == 1)
         // Still anchored: following picks up again when the screen is back.
         #expect(tracker.anchoredMarkIdentifiers == ["para"])
+    }
+
+    @Test func aMarkWhoseWindowMovesToAnotherDisplayIsShownThere() async {
+        let secondDisplayFrame = CGRect(x: 1440, y: 0, width: 1920, height: 1080)
+        let reader = FakeScreenMarkElementReader()
+        let elementHandle = ScreenMarkElementHandle(element: NSObject())
+        reader.defaultCandidate = ScreenMarkElementCandidate(handle: elementHandle, ownerBundleIdentifier: "com.apple.Safari")
+        reader.factsByHandle[ObjectIdentifier(elementHandle)] = facts()
+        let (companionEventBus, tracker, eventRecorder, subscription) = makeTracker(
+            reader: reader,
+            environment: privacyEnvironment(),
+            displayFrameContaining: { point in point.x >= 1440 ? secondDisplayFrame : self.displayFrame }
+        )
+        defer { subscription.cancel(); tracker.stop() }
+        companionEventBus.emit(.guidancePlaced(pointer: nil, annotations: [
+            mark("para", shape: .highlight(frame: CGRect(x: 190, y: 395, width: 140, height: 40))),
+        ], markEdits: .none))
+        await letEventsArrive()
+        await tracker.waitForAnchorResolution()
+        let movedWindowFrame = CGRect(x: 1600, y: 100, width: 1000, height: 700)
+        reader.readingsByHandle[ObjectIdentifier(elementHandle)] = .found(
+            elementFrame: CGRect(x: 1700, y: 400, width: 120, height: 30), visibleFrame: movedWindowFrame, pageIdentity: .windowTitle("Docs")
+        )
+        await tracker.pollOnce()
+        #expect(eventRecorder.followedPlacements.last?["para"]?.displayFrame == secondDisplayFrame)
+
+        // The overlay draws it on that display.
+        let overlayBus = CompanionEventBus()
+        let overlayModel = ScreenGuidanceOverlayModel(
+            eventBus: overlayBus,
+            audioPowerLevelPublisher: Just(CGFloat(0)).eraseToAnyPublisher(),
+            scheduleDelayedAction: { _, _ in Task {} },
+            isReduceMotionEnabled: { false }
+        )
+        overlayBus.emit(.guidancePlaced(pointer: nil, annotations: [mark("para", shape: .circle(center: CGPoint(x: 260, y: 415), radius: 3))], markEdits: .none))
+        overlayBus.emit(.screenMarksFollowedTheirElements(placements: eventRecorder.followedPlacements.last ?? [:]))
+        await letEventsArrive()
+        #expect(overlayModel.activeAnnotations.first?.displayFrame == secondDisplayFrame)
     }
 
     @Test func underSecureEventInputNothingIsReadAndMarksStayWhereDrawn() async {

@@ -99,6 +99,9 @@ struct ScreenMarkAnchorPlacement: Equatable {
     let offset: CGVector
     /// AppKit global coordinates.
     let clipFrame: CGRect
+    /// The display the element is on now, when its window moved to another
+    /// one; nil keeps the display it was drawn on.
+    var displayFrame: CGRect? = nil
 }
 
 /// One read of an anchored element.
@@ -401,6 +404,7 @@ final class ScreenMarkAnchorTracker {
     private let now: () -> Date
     private let isScreenUnavailable: () -> Bool
     private let sleep: (TimeInterval) async -> Void
+    private let displayFrameContaining: (CGPoint) -> CGRect?
     /// When a mark last moved (or was anchored): the poll is fast near it.
     private var lastMovementDate = Date.distantPast
     /// The names of the marks still on screen (the overlay's board), so a
@@ -426,6 +430,8 @@ final class ScreenMarkAnchorTracker {
         now: @escaping () -> Date = { Date() },
         /// Nil for the Mac's own sleep, lock and user-switch state.
         isScreenUnavailable: (() -> Bool)? = nil,
+        /// Nil for the Mac's displays (AppKit global frames).
+        displayFrameContaining: ((CGPoint) -> CGRect?)? = nil,
         sleep: @escaping (TimeInterval) async -> Void = { seconds in
             try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
         }
@@ -436,6 +442,9 @@ final class ScreenMarkAnchorTracker {
         self.now = now
         self.isScreenUnavailable = isScreenUnavailable ?? { ScreenMarkAnchorPollSchedule.isScreenUnavailableNow() }
         self.sleep = sleep
+        self.displayFrameContaining = displayFrameContaining ?? { appKitPoint in
+            NSScreen.screens.first { $0.frame.contains(appKitPoint) }?.frame
+        }
         self.markIdentifiersOnScreen = markIdentifiersOnScreen
     }
 
@@ -579,7 +588,11 @@ final class ScreenMarkAnchorTracker {
             anchoredMark.anchor = ScreenMarkAnchorMath.anchor(anchoredMark.anchor, adoptingPageIdentityFrom: reading)
             anchoredMarks[markIdentifier] = anchoredMark
             switch ScreenMarkAnchorMath.outcome(of: anchoredMark.anchor, reading: reading) {
-            case let .follow(placement):
+            case .follow(var placement):
+                // A window moved to another display takes its marks there.
+                if case let .found(elementFrame, _, _) = reading {
+                    placement.displayFrame = displayFrameContaining(CGPoint(x: elementFrame.midX, y: elementFrame.midY))
+                }
                 // Moved: a different offset than last time (none before the first read).
                 if placement.offset != (lastSentPlacements[markIdentifier]?.offset ?? .zero) {
                     aMarkMoved = true
