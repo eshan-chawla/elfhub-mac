@@ -63,7 +63,7 @@ nonisolated struct ShortcutScheduleEntity: AppEntity {
 nonisolated struct ShortcutScheduleQuery: EntityQuery {
     func entities(for identifiers: [ShortcutScheduleEntity.ID]) async throws -> [ShortcutScheduleEntity] {
         await MainActor.run {
-            CompanionManager.shared.shortcutActions.scheduleChoices()
+            CompanionManager.shared.shortcutActions.scheduleChoices(includingPaused: true)
                 .filter { identifiers.contains($0.identifier) }
                 .map { ShortcutScheduleEntity(id: $0.identifier, title: $0.title, elfName: $0.elfName) }
         }

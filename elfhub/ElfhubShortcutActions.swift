@@ -118,11 +118,13 @@ final class ElfhubShortcutActions {
             + sideElfs.map { ($0.id, $0.configuration.identity.name) }
     }
 
-    /// Every schedule, with its Elf's name.
-    func scheduleChoices() -> [(identifier: UUID, title: String, elfName: String)] {
-        elfScheduleRunner.schedules.map { schedule in
-            (schedule.id, schedule.title, elfName(forIdentifier: schedule.elfIdentifier))
-        }
+    /// The schedules a Shortcut can pick, with their Elf's name: paused ones
+    /// are left out (a Shortcut already set to one is told it's paused, so
+    /// it is still found by its identifier).
+    func scheduleChoices(includingPaused: Bool = false) -> [(identifier: UUID, title: String, elfName: String)] {
+        elfScheduleRunner.schedules
+            .filter { includingPaused || !$0.isPaused }
+            .map { schedule in (schedule.id, schedule.title, elfName(forIdentifier: schedule.elfIdentifier)) }
     }
 
     // MARK: Actions
@@ -167,6 +169,9 @@ final class ElfhubShortcutActions {
         guard let schedule = elfScheduleRunner.schedule(withIdentifier: scheduleIdentifier) else {
             return "That schedule is gone."
         }
+        // Paused by the user: a Shortcut doesn't run it behind their back.
+        // Run now in elfhub itself still can.
+        guard !schedule.isPaused else { return "“\(schedule.title)” is paused." }
         // A reminder calls no language model; a task or a watch does.
         if !schedule.kind.isReminder {
             guard let scheduleElf = elfManager.elf(withIdentifier: schedule.elfIdentifier) else {

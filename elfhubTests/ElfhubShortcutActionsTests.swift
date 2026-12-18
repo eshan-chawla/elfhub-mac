@@ -391,6 +391,33 @@ private struct ContextRecordingTool: ElfTool {
         #expect(chatConversationStore.conversation(withIdentifier: deletedChatIdentifier)?.messages.count == 2)
     }
 
+    @Test func aPausedScheduleIsntRunNowAndIsntOffered() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        let scheduleTool = ScheduleTool(
+            scheduleRunner: fixture.elfScheduleRunner, elfManager: fixture.elfManager, isForMainElf: true,
+            companionEventBus: CompanionEventBus(), now: { Date() }, timeZone: { .current }
+        )
+        let creatingContext = ElfToolContext(
+            elf: fixture.elfManager.mainElf, changeLog: ElfChangeLog(home: fixture.elfManager.mainElf.home),
+            origin: .turn(conversationIdentifier: UUID()), userUtterance: "every day at 9, have a look at my notes folder and sum it up",
+            turnEffectLedger: ElfTurnEffectLedger()
+        )
+        let creatingArguments: [String: Any] = [
+            "action": "create", "kind": "task", "title": "Notes summary", "instruction": "sum up my notes folder",
+            "repeat": "daily", "time": "09:00",
+        ]
+        let argumentsJSON = String(decoding: try JSONSerialization.data(withJSONObject: creatingArguments), as: UTF8.self)
+        #expect(try await !scheduleTool.run(argumentsJSON: argumentsJSON, context: creatingContext).isFailure)
+        let notesSchedule = try #require(fixture.elfScheduleRunner.schedules.first)
+        #expect(fixture.shortcutActions.scheduleChoices().map(\.identifier) == [notesSchedule.id])
+
+        try fixture.elfScheduleRunner.setPaused(true, scheduleIdentifier: notesSchedule.id)
+        #expect(await fixture.shortcutActions.runScheduleNow(scheduleIdentifier: notesSchedule.id) == "“Notes summary” is paused.")
+        #expect(fixture.scheduleFiring.firedScheduleIdentifiers.isEmpty)
+        #expect(fixture.shortcutActions.scheduleChoices().isEmpty)
+    }
+
     @Test func theShortcutMarkIsSavedAndOlderTasksReadWithoutIt() throws {
         let shortcutTask = ElfTask(elfIdentifier: "juniper", instruction: "x", instructionCameFromAShortcut: true)
         let encodedTask = try JSONEncoder().encode(shortcutTask)
