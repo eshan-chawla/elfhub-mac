@@ -230,10 +230,17 @@ struct ConnectorSignInTests {
         ])
     }
 
-    @Test func pkceUsesS256() {
+    @Test func pkceUsesS256() throws {
         #expect(ConnectorPKCE.challenge(forVerifier: "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk") == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
-        #expect(ConnectorPKCE.makeVerifier().count >= 43)
-        #expect(ConnectorPKCE.makeVerifier() != ConnectorPKCE.makeVerifier())
+        #expect(try ConnectorPKCE.makeVerifier().count >= 43)
+        #expect(try ConnectorPKCE.makeVerifier() != ConnectorPKCE.makeVerifier())
+    }
+
+    @Test func aSignInStopsWhenTheMacCantMakeRandomValues() {
+        #expect(throws: ConnectorSignInError.randomUnavailable) {
+            try ConnectorRandomValue.urlSafe(byteCount: 32, randomBytesSource: { _, _ in errSecAllocate })
+        }
+        #expect((try? ConnectorRandomValue.urlSafe(byteCount: 32))?.count == 43)
     }
 
     @Test func theBrowsersReturnIsCheckedForStateAndIssuerBeforeAnything() throws {

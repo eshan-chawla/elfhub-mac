@@ -61,6 +61,7 @@ nonisolated enum ConnectorSignInError: Error, LocalizedError, Equatable {
     case notABearerToken
     case timedOut
     case cancelled
+    case randomUnavailable
     case renewalFailed(String)
     case unreachable(String)
 
@@ -100,6 +101,8 @@ nonisolated enum ConnectorSignInError: Error, LocalizedError, Equatable {
             return "the sign-in wasn't finished in the browser within 5 minutes."
         case .cancelled:
             return "the sign-in was cancelled."
+        case .randomUnavailable:
+            return "this Mac couldn't make the random values a safe sign-in needs, so nothing was sent."
         case let .renewalFailed(detail):
             return "the sign-in couldn't be renewed just now (\(detail)); try again in a moment."
         case let .unreachable(detail):
@@ -365,7 +368,7 @@ nonisolated enum ConnectorClientRegistrationRequest {
 // MARK: - PKCE, state and forms
 
 nonisolated enum ConnectorPKCE {
-    static func makeVerifier() -> String { ConnectorRandomValue.urlSafe(byteCount: 32) }
+    static func makeVerifier() throws -> String { try ConnectorRandomValue.urlSafe(byteCount: 32) }
 
     static func challenge(forVerifier verifier: String) -> String {
         ConnectorBase64URL.encoded(Data(SHA256.hash(data: Data(verifier.utf8))))
@@ -373,9 +376,19 @@ nonisolated enum ConnectorPKCE {
 }
 
 nonisolated enum ConnectorRandomValue {
-    static func urlSafe(byteCount: Int) -> String {
+    /// Fills the bytes and returns its status (SecRandomCopyBytes; a failing stand-in in tests).
+    typealias RandomBytesSource = (_ byteCount: Int, _ bytes: UnsafeMutableRawPointer) -> OSStatus
+
+    /// Random bytes, base64url: a sign-in whose randomness couldn't be made stops rather than use zeros.
+    static func urlSafe(
+        byteCount: Int, randomBytesSource: RandomBytesSource = { SecRandomCopyBytes(kSecRandomDefault, $0, $1) }
+    ) throws -> String {
         var randomBytes = [UInt8](repeating: 0, count: byteCount)
-        _ = SecRandomCopyBytes(kSecRandomDefault, byteCount, &randomBytes)
+        let status = randomBytes.withUnsafeMutableBytes { rawBuffer -> OSStatus in
+            guard let baseAddress = rawBuffer.baseAddress else { return errSecAllocate }
+            return randomBytesSource(byteCount, baseAddress)
+        }
+        guard status == errSecSuccess else { throw ConnectorSignInError.randomUnavailable }
         return ConnectorBase64URL.encoded(Data(randomBytes))
     }
 }
@@ -818,10 +831,13 @@ final class ConnectorSignInService {
             throw ConnectorSignInError.issuerNotSentBack(host: Self.hostText(ofIssuer: serverMetadata.issuer))
         }
 
+        // The state exists before anything listens, so the listener refuses every return until it's this one.
+        let state = try ConnectorRandomValue.urlSafe(byteCount: 24)
+        let codeVerifier = try ConnectorPKCE.makeVerifier()
         let callbackListener: LoopbackOAuthCallbackListener
         do {
             callbackListener = try await LoopbackOAuthCallbackListener.start(
-                preferredPort: ConnectorSignInConstants.callbackPort, callbackPath: ConnectorSignInConstants.callbackPath
+                preferredPort: ConnectorSignInConstants.callbackPort, callbackPath: ConnectorSignInConstants.callbackPath, expectedState: state
             )
         } catch {
             throw ConnectorSignInError.callbackPortTaken
@@ -840,9 +856,8 @@ final class ConnectorSignInService {
 
         let authorizationRequest = ConnectorAuthorizationRequest(
             metadata: serverMetadata, registration: registration, resource: resourceMetadata.resource, scope: scope,
-            state: ConnectorRandomValue.urlSafe(byteCount: 24), codeVerifier: ConnectorPKCE.makeVerifier()
+            state: state, codeVerifier: codeVerifier
         )
-        callbackListener.expectedState = authorizationRequest.state
         openURLInBrowser(authorizationRequest.authorizationURL)
         let callbackQueryItems: [URLQueryItem]
         do {
