@@ -69,8 +69,9 @@ final class ElfTaskScheduler: ObservableObject {
     private let elfManager: ElfManager
     private let languageModelProviderForWorker: (Elf) -> LanguageModelProvider?
     private let maximumOutputTokensPerTask: Int
-    /// The web and the user's folders, for elfs that may use them.
-    private let outsideToolsForElf: (Elf) -> [ElfTool]
+    /// The web and the user's folders, for elfs that may use them, given
+    /// the worker's role (the web only goes to a background worker).
+    private let outsideToolsForElf: (Elf, ElfPromptRole) -> [ElfTool]
     private var runningTaskHandles: [UUID: Task<Void, Never>] = [:]
     private var taskIdentifiersBeingCancelled: Set<UUID> = []
     /// Tasks of a deleted elf: stopped, never saved or reported again.
@@ -94,7 +95,7 @@ final class ElfTaskScheduler: ObservableObject {
         elfManager: ElfManager,
         languageModelProviderForWorker: @escaping (Elf) -> LanguageModelProvider?,
         maximumOutputTokensPerTask: Int = ElfTaskScheduler.maximumOutputTokensPerTask,
-        outsideToolsForElf: @escaping (Elf) -> [ElfTool] = { _ in [] },
+        outsideToolsForElf: @escaping (Elf, ElfPromptRole) -> [ElfTool] = { _, _ in [] },
         screenAccessForWorker: @escaping (Elf, ElfTask, LanguageModelProvider, Date) async -> ElfWorkerScreenAccessOutcome = { _, _, _, _ in
             .unavailable(reason: "the screen isn't available to background work here.")
         },
@@ -520,7 +521,7 @@ final class ElfTaskScheduler: ObservableObject {
         // and reads its reports.
         let workerToolRegistry = Self.workerToolRegistry(
             session: workerSession,
-            outsideTools: outsideToolsForElf(workingElf)
+            outsideTools: outsideToolsForElf(workingElf, .backgroundWorker(taskInstruction: taskInstruction))
                 + CompanionTurnPipeline.handToScreenAgentTools(
                     screenWork: screenAccess?.screenWork, kitsForTurn: kitsForTurn, offer: kitToolOffer, reportKitActivity: nil
                 )

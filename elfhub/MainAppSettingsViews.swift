@@ -752,7 +752,7 @@ private struct ElfsReachSettingsSection: View {
     }
 
     /// The two paragraphs that used to be shown in full, word for word.
-    private static let webReachExplanation = "Elfs with the web switched on (your other Elfs by default; your main Elf only if you turn it on) send their search words to the web search you picked above (DuckDuckGo unless you change it; with “the model's own search”, to your model's company inside the model call), and open web pages they were led to — search results and their links, or addresses you give them. Pages are fetched by this app straight from those sites over https, never through an elfhub server, and addresses on your own Mac or home network are refused."
+    private static let webReachExplanation = "Elfs with the web switched on (every Elf by default, your main Elf included) use it only in background tasks: they send their search words to the web search you picked above (DuckDuckGo unless you change it; with “the model's own search”, to your model's company inside the model call), and open web pages they were led to — search results and their links, or addresses you give them. Pages are fetched by this app straight from those sites over https, never through an elfhub server, and addresses on your own Mac or home network are refused."
 
     private static let folderReachExplanation = "Elfs read and change only folders you grant them on their page (read only unless you allow changes), and every change they make is kept so you can undo it. What they read goes to your language model like the rest of the conversation."
 }

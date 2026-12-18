@@ -210,8 +210,7 @@ struct ElfScheduleWatchReader {
     }
 
     private func readPage(at pageURL: URL, elf: Elf) async -> Result<ElfScheduleWatchReading, ElfScheduleWatchProblem> {
-        let isMainElf = elf.id == ElfManager.mainElfIdentifier
-        guard elf.home.readConfiguration().capabilities.isWebEnabled(isMainElf: isMainElf) else { return .failure(.webIsOff) }
+        guard elf.home.readConfiguration().capabilities.isWebEnabled else { return .failure(.webIsOff) }
         guard let host = pageURL.host, !FetchPageURLPolicy.isPrivateNetworkHost(host) else { return .failure(.privateAddress) }
         do {
             let readPage = try await ElfWebPageReader.readText(at: pageURL, using: pageFetcher)

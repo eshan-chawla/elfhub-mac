@@ -150,7 +150,8 @@ enum ElfAgentLoop {
     /// Searches the model may run itself within one request.
     static let providerWebSearchesPerRequest = 5
 
-    /// The model's own web search for this run, or nil. Only when the user
+    /// The model's own web search for this run, or nil. Only in a background
+    /// session (a task's run; a foreground turn never searches), when the user
     /// picked it in Settings › Tools and capabilities, the elf has the web on (its web tools
     /// are in the registry and the switch is still on), the model can
     /// search, and the run can't also reach the user's folders — unless the
@@ -162,6 +163,7 @@ enum ElfAgentLoop {
         languageModelProvider: LanguageModelProvider
     ) -> LanguageModelProviderWebSearch? {
         guard let toolContext,
+              ElfWebTools.isBackgroundSession(toolContext),
               languageModelProvider.supportsProviderWebSearch,
               toolRegistry.prefersModelsOwnWebSearch,
               ElfWebTools.isWebStillOn(for: toolContext) else { return nil }

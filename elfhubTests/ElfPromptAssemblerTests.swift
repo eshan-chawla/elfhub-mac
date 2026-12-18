@@ -73,6 +73,21 @@ struct ElfPromptAssemblerTests {
         #expect(!promptText(role: .mainForeground).contains("your elfs"))
     }
 
+    @Test func foregroundElfsAreToldTheWebIsForBackgroundTasks() {
+        let mainPromptText = promptText(role: .mainForeground)
+        #expect(mainPromptText.contains(ElfPromptAssembler.foregroundWebRuleForMainElf))
+        #expect(ElfPromptAssembler.foregroundWebRuleForMainElf.contains("assign_task"))
+        // With other Elfs too, the rule is there.
+        #expect(promptText(role: .mainForeground, roster: [researcherRosterEntry]).contains(ElfPromptAssembler.foregroundWebRuleForMainElf))
+        let sidePromptText = promptText(role: .sideElfForeground)
+        #expect(sidePromptText.contains(ElfPromptAssembler.foregroundWebRuleForSideElf))
+        #expect(!sidePromptText.contains(ElfPromptAssembler.foregroundWebRuleForMainElf))
+        // A background session has the web, so it isn't told otherwise.
+        let workerPromptText = promptText(role: .backgroundWorker(taskInstruction: "find flights"))
+        #expect(!workerPromptText.contains(ElfPromptAssembler.foregroundWebRuleForMainElf))
+        #expect(!workerPromptText.contains(ElfPromptAssembler.foregroundWebRuleForSideElf))
+    }
+
     @Test func writingRulesAreAlwaysPresent() {
         #expect(promptText(role: .mainForeground).contains(ElfPromptContext.writingRules))
         #expect(promptText(role: .sideElfForeground).contains(ElfPromptContext.writingRules))

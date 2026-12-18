@@ -157,9 +157,9 @@ struct ElfScheduleWatchTests {
         let pageURL = try #require(URL(string: "https://example.com/price"))
         let reading = try await reader.read(.page(url: pageURL), elf: fixture.elf).get()
 
-        // The same HTML through the real fetch_page tool.
+        // The same HTML through the real fetch_page tool, in a background session (the only place it runs).
         let toolContext = ElfToolContext(
-            elf: fixture.elf, changeLog: ElfChangeLog(home: fixture.elfHome), origin: .turn(conversationIdentifier: nil),
+            elf: fixture.elf, changeLog: ElfChangeLog(home: fixture.elfHome), origin: .task(taskIdentifier: UUID()),
             userUtterance: "read https://example.com/price", turnEffectLedger: ElfTurnEffectLedger()
         )
         let fetchPageTool = try #require(ElfWebTools.tools(pageFetcher: fetcher, webSearchProvider: nil).first { $0.definition.name == "fetch_page" })

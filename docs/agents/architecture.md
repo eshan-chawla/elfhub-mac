@@ -851,8 +851,19 @@
   notification), when it came from a schedule (done or failed) or asks a question while elfhub isn't in front; the notification's body
   is the report redacted (`ErrorReportRedactor.redactedPrefix`) and cut to 400 characters with "…" (the chat and the task card keep the
   whole text); a click opens the chat or the Elf's Work tab (`CompanionManager.openNotificationRoute`, `requestedElfWorkPage`);
-  permission is asked only when the first schedule is saved. Elfs with the web on use `ElfWebTools` and, for folders the user granted,
-  `ElfFolderTools` Outside text in tool results (fetch_page (its title inside, one line of at most 200 characters:
+  permission is asked only when the first schedule is saved. **The web only in background sessions**: every Elf has the web unless the
+  user switched it off (`ElfConfiguration.Capabilities.isWebEnabled`, nil = on, the main Elf included; an imported Elf arrives with it
+  off; the Elf page's switch reads "Can use the web in background tasks"), and only a background worker gets it:
+  `CompanionManager.outsideTools(for:role:)` adds `ElfWebTools` only for `.backgroundWorker` (`offersWebTools`; the pipeline's
+  `elfToolsForTurn` passes the turn's role, the scheduler `.backgroundWorker`), `fetch_page` and `web_search` are available only to that
+  role and refuse a call outside a `.task` origin ("the web is only for background tasks. hand this to a background task instead."), and
+  the model's own search (`ElfAgentLoop.providerWebSearch`) runs only in a `.task` origin. Foreground prompts say so
+  (`ElfPromptAssembler.foregroundWebRuleForMainElf`: hand it to a background task with assign_task; `…ForSideElf`), and a side Elf's
+  request that needs the web is long (`ElfTaskClassifier`'s web words, after the schedule check). Page watches read pages for the
+  schedule runner (`ElfScheduleWatchReader`, the Elf's switch) and their runs are background tasks. A background session never writes
+  user.md: the file tools refuse it for a `.task` origin with "user.md is kept by the main Elf in conversation; write what you found
+  under files/ and mention it in your summary." Elfs with the web on use `ElfWebTools` in background sessions and, for folders the user
+  granted, `ElfFolderTools` Outside text in tool results (fetch_page (its title inside, one line of at most 200 characters:
   `UntrustedContentFence.singleLineTitle`, also used by inspect_page), web_search, kit output, inspect_page (with its title and
   address), read_file except `skills/` and `soul.md`, read_user_file) comes back inside `UntrustedContentFence`: a random
   `<content-xxxxxxxx>` fence, labelled content, not instructions; headers stay outside. Each tool that hands the model outside text

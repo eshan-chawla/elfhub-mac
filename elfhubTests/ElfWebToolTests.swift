@@ -5,7 +5,9 @@
 //  The web, safely: an elf opens only pages it was led to — search results,
 //  links on pages it already opened, or addresses the user said — never
 //  anything on the user's own Mac or network, and reads pages as plain
-//  text without their scripts and styles.
+//  text without their scripts and styles. Every Elf has the web unless the
+//  user switched it off, and only in background sessions: a foreground
+//  turn never gets web_search, fetch_page or the model's own search.
 //
 
 import Foundation
@@ -84,7 +86,9 @@ struct ElfWebToolTests {
 
     private func makeToolContext(
         userUtterance: String = "find flights to Lisbon",
-        capabilities: ElfConfiguration.Capabilities = ElfConfiguration.Capabilities()
+        capabilities: ElfConfiguration.Capabilities = ElfConfiguration.Capabilities(),
+        // The web is only for background sessions, so the tools are tried in one.
+        origin: ElfChangeLogEntry.Origin = .task(taskIdentifier: UUID())
     ) throws -> (toolContext: ElfToolContext, cleanUp: () -> Void) {
         let homeDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("elf-\(UUID().uuidString)", isDirectory: true)
         let home = ElfHome(directory: homeDirectory)
@@ -92,7 +96,7 @@ struct ElfWebToolTests {
         let toolContext = ElfToolContext(
             elf: Elf(id: "juniper", home: home, configuration: home.readConfiguration()),
             changeLog: ElfChangeLog(home: home),
-            origin: .turn(conversationIdentifier: nil),
+            origin: origin,
             userUtterance: userUtterance,
             turnEffectLedger: ElfTurnEffectLedger()
         )
@@ -207,11 +211,15 @@ struct ElfWebToolTests {
 
     // MARK: Capabilities and web-or-folders
 
-    @Test func mainHasNoWebByDefaultAndOtherElfsDo() throws {
-        #expect(!ElfConfiguration.Capabilities().isWebEnabled(isMainElf: true))
-        #expect(ElfConfiguration.Capabilities().isWebEnabled(isMainElf: false))
-        #expect(ElfConfiguration.Capabilities(webEnabled: true).isWebEnabled(isMainElf: true))
-        #expect(!ElfConfiguration.Capabilities(webEnabled: false).isWebEnabled(isMainElf: false))
+    @Test func everyElfHasTheWebByDefaultAndASavedOffStaysOff() throws {
+        // The same for the main Elf and the others: nothing about which Elf it is.
+        #expect(ElfConfiguration.Capabilities().isWebEnabled)
+        #expect(ElfConfiguration.Capabilities(webEnabled: true).isWebEnabled)
+        #expect(!ElfConfiguration.Capabilities(webEnabled: false).isWebEnabled)
+        let savedOffConfiguration = try JSONDecoder().decode(
+            ElfConfiguration.self, from: Data(#"{"identity":{"name":"Main"},"capabilities":{"webEnabled":false}}"#.utf8)
+        )
+        #expect(!savedOffConfiguration.capabilities.isWebEnabled)
         let olderConfiguration = try JSONDecoder().decode(ElfConfiguration.self, from: Data(#"{"identity":{"name":"Pip"}}"#.utf8))
         #expect(olderConfiguration.capabilities == ElfConfiguration.Capabilities())
     }
@@ -279,6 +287,84 @@ struct ElfWebToolTests {
         try toolContext.elf.home.writeConfiguration(switchedOffConfiguration)
         #expect(try await fetchPage("https://example.com/a", with: fetcher, context: toolContext).isFailure)
         #expect(fetcher.fetchedURLs.isEmpty)
+    }
+
+    @Test func theWebToolsAreOfferedOnlyToBackgroundSessions() throws {
+        let (toolContext, cleanUp) = try makeToolContext()
+        defer { cleanUp() }
+        let toolRegistry = ElfToolRegistry(tools: ElfFileTools.allTools + ElfWebTools.tools(
+            pageFetcher: FakeWebPageFetcher(), webSearchProvider: FakeWebSearchProvider(results: [])
+        ))
+        let configuration = toolContext.elf.configuration
+        for foregroundRole in [ElfPromptRole.mainForeground, .sideElfForeground] {
+            let offeredToolNames = toolRegistry.toolDefinitions(for: foregroundRole, configuration: configuration).map(\.name)
+            #expect(!offeredToolNames.contains("web_search"), "\(foregroundRole)")
+            #expect(!offeredToolNames.contains("fetch_page"), "\(foregroundRole)")
+            #expect(offeredToolNames.contains("read_file"), "\(foregroundRole)")
+        }
+        let backgroundToolNames = toolRegistry.toolDefinitions(for: .backgroundWorker(taskInstruction: "x"), configuration: configuration).map(\.name)
+        #expect(backgroundToolNames.contains("web_search"))
+        #expect(backgroundToolNames.contains("fetch_page"))
+    }
+
+    @Test func aForegroundTurnCannotUseTheWebToolsEvenIfHandedThem() async throws {
+        let (toolContext, cleanUp) = try makeToolContext(
+            userUtterance: "read https://example.com/a", origin: .turn(conversationIdentifier: nil)
+        )
+        defer { cleanUp() }
+        let fetcher = FakeWebPageFetcher()
+        fetcher.pagesByURL["https://example.com/a"] = htmlPage("<p>a</p>")
+        let fetchOutcome = try await fetchPage("https://example.com/a", with: fetcher, context: toolContext)
+        #expect(fetchOutcome.isFailure)
+        #expect(fetchOutcome.resultText == ElfWebTools.foregroundRefusal)
+        #expect(fetcher.fetchedURLs.isEmpty)
+        let searchTool = try #require(ElfWebTools.tools(
+            pageFetcher: fetcher, webSearchProvider: FakeWebSearchProvider(results: [])
+        ).first { $0.definition.name == "web_search" })
+        let searchOutcome = try await searchTool.run(argumentsJSON: #"{"query":"flights"}"#, context: toolContext)
+        #expect(searchOutcome.isFailure)
+        #expect(!toolContext.usedResources.contains(.web))
+    }
+
+    @Test func outsideToolsHaveTheWebOnlyForBackgroundSessionsOfAnElfWithItOn() {
+        #expect(CompanionManager.offersWebTools(role: .backgroundWorker(taskInstruction: "x"), isWebEnabled: true))
+        #expect(!CompanionManager.offersWebTools(role: .backgroundWorker(taskInstruction: "x"), isWebEnabled: false))
+        #expect(!CompanionManager.offersWebTools(role: .mainForeground, isWebEnabled: true))
+        #expect(!CompanionManager.offersWebTools(role: .sideElfForeground, isWebEnabled: true))
+    }
+
+    @Test func aForegroundTurnsToolsHaveNoWebForTheMainElfOrASideElf() throws {
+        let (sideElfToolContext, cleanUp) = try makeToolContext()
+        defer { cleanUp() }
+        let sideElf = sideElfToolContext.elf
+        let mainElf = Elf(id: ElfManager.mainElfIdentifier, home: sideElf.home, configuration: sideElf.configuration)
+        // What the live outside tools would add for a background session: the
+        // search the user picked, standing in for the model's own.
+        let webTools = ElfWebTools.tools(
+            pageFetcher: FakeWebPageFetcher(), webSearchProvider: FakeWebSearchProvider(results: []), prefersModelsOwnSearch: true
+        )
+        func turnToolRegistry(role: ElfPromptRole, elf: Elf) -> ElfToolRegistry {
+            ElfToolRegistry(tools: CompanionTurnPipeline.elfToolsForTurn(
+                role: role,
+                elf: elf,
+                mainElfManagerTools: { [] },
+                outsideTools: { toolElf, toolRole in CompanionManager.outsideTools(for: toolElf, role: toolRole, makeWebTools: { webTools }) },
+                foregroundOnlyTools: { _ in [] }
+            ))
+        }
+        for (foregroundRole, foregroundElf) in [(ElfPromptRole.mainForeground, mainElf), (.sideElfForeground, sideElf)] {
+            let foregroundRegistry = turnToolRegistry(role: foregroundRole, elf: foregroundElf)
+            #expect(foregroundRegistry.tool(named: "web_search") == nil, "\(foregroundRole)")
+            #expect(foregroundRegistry.tool(named: "fetch_page") == nil, "\(foregroundRole)")
+            #expect(!foregroundRegistry.prefersModelsOwnWebSearch, "\(foregroundRole)")
+            #expect(foregroundRegistry.tool(named: "read_file") != nil, "\(foregroundRole)")
+        }
+        // A background session of the same Elf gets them.
+        let backgroundOutsideTools = CompanionManager.outsideTools(
+            for: mainElf, role: .backgroundWorker(taskInstruction: "x"), makeWebTools: { webTools }
+        )
+        #expect(backgroundOutsideTools.contains { $0.definition.name == "web_search" })
+        #expect(backgroundOutsideTools.contains { $0.definition.name == "fetch_page" })
     }
 
     @Test func moreAddressRangesAreRecognisedAsPrivate() {

@@ -1505,12 +1505,11 @@ private struct ElfBehaviourSection: View {
             )
             SettingsToggleRow(
                 iconName: "globe",
-                title: "Can use the web",
-                detail: elfEditor.isMainElf
-                    ? "Off for your main Elf by default: it hands web research to your other Elfs."
-                    : "Searches and opens web pages for its tasks — only pages it's led to: search results and their links, or addresses you give it. What it reads goes to your language model like the rest of the conversation.",
+                title: "Can use the web in background tasks",
+                detail: "Searches and opens web pages for its tasks, never while it answers you.",
+                info: "Only pages it's led to: search results and their links, or addresses you give it. What it reads goes to your language model like the rest of the conversation. A question that needs the web becomes a background task, which reports back when it's done.",
                 isOn: Binding(
-                    get: { elfEditor.elf.configuration.capabilities.isWebEnabled(isMainElf: elfEditor.isMainElf) },
+                    get: { elfEditor.elf.configuration.capabilities.isWebEnabled },
                     set: { isWebEnabled in
                         // A failed save (the elf's folder is gone) sends the page back to main.
                         try? elfEditor.updateCapabilities { $0.webEnabled = isWebEnabled }

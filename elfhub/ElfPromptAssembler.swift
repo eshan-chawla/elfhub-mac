@@ -53,9 +53,29 @@ nonisolated enum ElfPromptAssembler {
         if role == .mainForeground, let rosterSection = rosterSection(roster: roster) {
             elfSections.append(rosterSection)
         }
+        if let foregroundWebRule = foregroundWebRule(role: role) {
+            elfSections.append(foregroundWebRule)
+        }
         elfSections.append(ElfPromptContext.writingRules)
         elfSections.append(ElfPromptContext.screenContentSafetyRule)
         return elfSections
+    }
+
+    /// The web is used only in background sessions: the main elf hands work
+    /// that needs it to a task itself.
+    static let foregroundWebRuleForMainElf = "you don't use the web while you talk with the user. when something needs it (looking things up, the latest news, prices), hand it to a background task with assign_task — yourself, or an Elf whose skills fit — and say in a few words who's on it."
+    /// A side elf's long requests already go to a background task by
+    /// themselves (`ElfTaskClassifier`).
+    static let foregroundWebRuleForSideElf = "you don't use the web while you talk with the user. work that needs it is done as a background task, which reports back when it's done."
+
+    /// What a foreground elf is told about the web; nil for a background
+    /// worker, which has it.
+    private static func foregroundWebRule(role: ElfPromptRole) -> String? {
+        switch role {
+        case .mainForeground: return foregroundWebRuleForMainElf
+        case .sideElfForeground: return foregroundWebRuleForSideElf
+        case .backgroundWorker: return nil
+        }
     }
 
     private static func identitySection(role: ElfPromptRole, elfName: String, looksAtScreenOnRequest: Bool) -> String {

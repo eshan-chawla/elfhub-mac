@@ -424,11 +424,13 @@ One entry per test file, with what it covers.
 - `ScreenAgentSettingsTests` (nothing chosen means the Elf's model, a ready chosen model wins, a not-ready or tool-less one is ignored, no
   model that can act means no screen agent, the settings line says when acting is unavailable, the choice is remembered)
 - `ProviderWebSearchTests` (Claude's web search tool in the body, stream blocks and citations kept for replay, when the model's own search
-  is offered, a search counts as web use, paused turns continued)
+  is offered, never to a foreground turn, a search counts as web use, paused turns continued)
 - `ElfChatThreadTests` (old chats are main's, one chat per side elf kept out of main's list, where an exchange goes, each elf's history,
   deleted Elfs' chats, imported chats merged and marked as having read outside content)
-- `ElfWebToolTests` (fetch policy, private addresses, page text, fetch_page only where led, non-text and redirects refused, web defaults per
-  elf, web-or-folders; `pageOutlineIsFencedWithItsTitleAndAddressAndItsNotesStayOutside`: the page's title and address inside the fence,
+- `ElfWebToolTests` (fetch policy, private addresses, page text, fetch_page only where led, non-text and redirects refused, the web on by
+  default for every Elf and a saved off kept, web tools offered only to background workers and refused in a foreground turn, a foreground
+  turn's tools for the main and a side Elf without web_search or fetch_page (`elfToolsForTurn` with `CompanionManager.outsideTools`),
+  web-or-folders; `pageOutlineIsFencedWithItsTitleAndAddressAndItsNotesStayOutside`: the page's title and address inside the fence,
   elfhub's header and cut note outside)
 - `ElfTaskJournalTests` (events read back in order, a damaged line skipped, summaries redacted and cut to 200, journal deleted with its
   task, a partial line kept apart from the next entry, a cut-off run's last effect, relaunch
@@ -438,8 +440,8 @@ One entry per test file, with what it covers.
   search chats, only main has them, task tags, roster; `inAChatThatReadOutsideContentEarlierTheUsersYesStillAssigns`: the chat's mark
   leaves the turn's own reading empty, so "yes, send it to Juniper" assigns)
 - `ElfTaskReportingTests` (when to report, budget line, run lines, status block, chat search, classifier shortcuts (including schedule
-  requests staying in the foreground) and lenient reading)
-- `ElfImporterTests` (export then import, unique names, switches reset, model matching, chats under new ids and marked as imported,
+  requests staying in the foreground and requests needing the web going to the background) and lenient reading)
+- `ElfImporterTests` (export then import, unique names, switches reset (the web arrives off), model matching, chats under new ids and marked as imported,
   preview writes nothing)
 - `ElfPackageTests` (manifest, every refusal, notes about this Mac's apps left out of exports)
 - `ElfArchiveTests` (CRC, listing, round trips with macOS's ditto, damaged data)
@@ -511,7 +513,7 @@ One entry per test file, with what it covers.
   the finder can't read whole ("https://example.com@evil.net") and %40 refused, for an instruction and a watch's url);
   `theFiftyFirstScheduleIsRefused` (the 50th made, the 51st refused); `aTaskReportReadInTheTurnCountsAsOutsideContent` (check_task or
   list_tasks, then plain words neither create nor delete); `aSideElfsCleanTurnStillNeedsOutrightWords`;
-  `aPageReadEarlierInTheChatStillCounts` (a page read in one turn, the chat's mark kept across a save of an older copy and a relaunch,
+  `outsideTextReadEarlierInTheChatStillCounts` (a saved page read in one turn, the chat's mark kept across a save of an older copy and a relaunch,
   the next turn's own reading empty but its "ok" makes nothing); `theNoticeShowsTheTitleOnOneShortLine` (one line, cut with "…" to 80);
   the day-word rows (afternoon, everyday, nightly, "mondays"))
 - `ElfScheduleFiringTests` (a reminder spoken and notified with no model call, late suffix, a task queued as its Elf's background task,
@@ -578,10 +580,11 @@ One entry per test file, with what it covers.
 - `ElfToolTests` (writes through the change log, read-only soul, reserved paths, skills only via save_skill when asked, user.md read-only to
   the file tools (`userNotesAreReadOnlyForTheFileTools`), paging, influence, size caps, same-content no-op; read before replace: a
   session refused over a file it hasn't read or that changed since, with the exact words, allowed after reading any page, creating a new
-  file or replacing its own write, a second session's unread overwrite refused, delete and rename alike, foreground turns unchanged)
+  file or replacing its own write, a second session's unread overwrite refused, delete and rename alike, foreground turns unchanged; a background session refused user.md with "user.md is kept by the main Elf in conversation…")
 - `ElfChangeLogTests` (undo of create / modify / delete / rename, refused when changed, force, undo of undo, pruning, backups once per
   content)
-- `ElfPromptAssemblerTests` (prompt order and content per role, notes index, roster only for main)
+- `ElfPromptAssemblerTests` (prompt order and content per role, notes index, roster only for main, the foreground web rule for main and
+  side Elfs and not for workers)
 - `ElfTests` (elf.json, skills, home and path safety, size caps, the elf's prompt, exports, the roster, the per-elf editor, aliases, starter
   Elfs, naming the main elf)
 - `GuidanceToolAndSpeechTests` (Elfs offered only pointing and annotating, the prompt hands over instead of acting and mentions no acting

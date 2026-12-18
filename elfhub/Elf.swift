@@ -50,8 +50,9 @@ nonisolated struct ElfConfiguration: Codable, Equatable, Sendable {
     var capabilities: Capabilities
 
     nonisolated struct Capabilities: Codable, Equatable, Sendable {
-        /// Web search and opening pages. nil: on for side elfs, off for
-        /// the main elf.
+        /// Web search and opening pages, in background tasks only (a
+        /// foreground turn never gets the web). nil: on, for every elf,
+        /// the main one included; a saved false stays off.
         var webEnabled: Bool?
         /// A task may use both the web and the user's folders. Off by
         /// default, so a page can't steer an elf into the user's files.
@@ -68,8 +69,8 @@ nonisolated struct ElfConfiguration: Codable, Equatable, Sendable {
             allowsWebAndUserFoldersTogether = try container.decodeIfPresent(Bool.self, forKey: .allowsWebAndUserFoldersTogether) ?? false
         }
 
-        func isWebEnabled(isMainElf: Bool) -> Bool {
-            webEnabled ?? !isMainElf
+        var isWebEnabled: Bool {
+            webEnabled ?? true
         }
     }
 

@@ -167,9 +167,9 @@ final class CompanionTurnPipeline {
     /// The main elf's extra tools as manager (assigning and checking
     /// tasks, searching chats), added to its turns only.
     private let mainElfManagerToolsProvider: () -> [ElfTool]
-    /// The web and the user's folders, for the elf answering — when it may
-    /// use them.
-    private let outsideToolsProvider: (Elf) -> [ElfTool]
+    /// The user's folders (and, for a background worker only, the web), for
+    /// the elf answering, given the turn's role — when it may use them.
+    private let outsideToolsProvider: (Elf, ElfPromptRole) -> [ElfTool]
     /// Tools only the Elf answering the user gets (the schedule tool), never
     /// a background worker, which shares `outsideToolsProvider`.
     private let foregroundOnlyToolsProvider: (Elf) -> [ElfTool]
@@ -213,7 +213,7 @@ final class CompanionTurnPipeline {
         elfPromptContextProvider: @escaping () async -> ElfPromptContext = { .starter },
         elfForToolsProvider: @escaping () -> Elf? = { nil },
         mainElfManagerToolsProvider: @escaping () -> [ElfTool] = { [] },
-        outsideToolsProvider: @escaping (Elf) -> [ElfTool] = { _ in [] },
+        outsideToolsProvider: @escaping (Elf, ElfPromptRole) -> [ElfTool] = { _, _ in [] },
         foregroundOnlyToolsProvider: @escaping (Elf) -> [ElfTool] = { _ in [] },
         sideElfThreadHistoryProvider: @escaping (Elf) -> [LanguageModelHistoryTurn] = { _ in [] },
         mainElfStatusProvider: @escaping () -> ElfMainStatusUpdate? = { nil },
@@ -816,12 +816,14 @@ final class CompanionTurnPipeline {
         let reportKitActivity: (SavedKitActivity) -> Void = { kitActivity in
             onScreenAgentProgress(.kitActivityChanged(kitActivity))
         }
-        // The main elf also manages its elfs (tasks) and searches chats.
         let elfToolRegistry = ElfToolRegistry(
-            tools: ElfFileTools.allTools
-                + (elfTurnSetup.role == .mainForeground ? mainElfManagerToolsProvider() : [])
-                + (elfToolContextForTurn.map(outsideToolsProvider) ?? [])
-                + (elfToolContextForTurn.map(foregroundOnlyToolsProvider) ?? [])
+            tools: Self.elfToolsForTurn(
+                role: elfTurnSetup.role,
+                elf: elfToolContextForTurn,
+                mainElfManagerTools: mainElfManagerToolsProvider,
+                outsideTools: outsideToolsProvider,
+                foregroundOnlyTools: foregroundOnlyToolsProvider
+            )
                 + (offersLookAtScreen ? screenLook.map { [LookAtScreenTool(screenLook: $0)] } ?? [] : [])
                 + Self.handToScreenAgentTools(
                     screenWork: screenWork, kitsForTurn: kitsForTurn, offer: kitToolOffer, reportKitActivity: reportKitActivity
@@ -1536,6 +1538,30 @@ final class CompanionTurnPipeline {
             try await CompanionScreenCaptureUtility.captureCursorScreenAsJPEG(visionProfile: visionProfile)
         }
         return (heldCaptures, nil)
+    }
+
+    /// The elf's own tools for a turn, before the screen and kit tools: its
+    /// file and skill tools, the main elf's manager tools (tasks, chats),
+    /// its outside tools for this role (folders; never the web in the
+    /// foreground) and the tools only the elf answering the user gets.
+    /// `elf` is nil when the turn's model gets no elf tools beyond the files.
+    static func elfToolsForTurn(
+        role: ElfPromptRole,
+        elf: Elf?,
+        mainElfManagerTools: () -> [ElfTool],
+        outsideTools: (Elf, ElfPromptRole) -> [ElfTool],
+        foregroundOnlyTools: (Elf) -> [ElfTool]
+    ) -> [ElfTool] {
+        var turnTools = ElfFileTools.allTools
+        // The main elf also manages its elfs (tasks) and searches chats.
+        if role == .mainForeground {
+            turnTools += mainElfManagerTools()
+        }
+        if let elf {
+            turnTools += outsideTools(elf, role)
+            turnTools += foregroundOnlyTools(elf)
+        }
+        return turnTools
     }
 
     /// hand_to_screen_agent for a turn or a background run with screen work.

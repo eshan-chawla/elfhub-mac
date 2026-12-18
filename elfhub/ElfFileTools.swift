@@ -31,6 +31,9 @@ enum ElfFileTools {
             : "user.md is the main Elf's notes about the user, shared with every Elf: you can read them but not change them. keep your own notes under files/."
     }
 
+    /// What a background session is told when a path lands on user.md.
+    static let userNotesRefusalForBackgroundSessions = "user.md is kept by the main Elf in conversation; write what you found under files/ and mention it in your summary."
+
     /// The path from the home an elf may write to, or why not: only files
     /// under files/.
     static func writablePath(_ proposedPath: String, context: ElfToolContext) -> Result<String, ElfToolPathRefusal> {
@@ -38,6 +41,11 @@ enum ElfFileTools {
         // "./USER.md" included), so every spelling gets the user.md answer.
         if let landedPath = try? context.elf.home.homeRelativePathForElfTool(proposedPath, access: .read),
            ElfHome.foldedAsTheDiskCompares(landedPath) == ElfHome.userNotesFileName {
+            // Several background sessions run at once, and one that read the
+            // web shouldn't change what every Elf knows about the user.
+            if case .task = context.origin {
+                return .failure(ElfToolPathRefusal(reason: userNotesRefusalForBackgroundSessions))
+            }
             return .failure(ElfToolPathRefusal(reason: userNotesWriteRefusal(isMainElf: context.elf.isMainElf)))
         }
         let homeRelativePath: String

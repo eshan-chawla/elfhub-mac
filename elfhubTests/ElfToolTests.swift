@@ -95,6 +95,18 @@ struct ElfToolTests {
         #expect(text(at: "user.md", in: home) == ElfHome.starterUserNotes)
     }
 
+    @Test func aBackgroundSessionIsToldUserNotesAreKeptInConversation() async throws {
+        let (_, home, cleanUp) = try makeToolContext()
+        defer { cleanUp() }
+        let sessionToolContext = makeSessionToolContext(home: home)
+        _ = try await runTool("read_file", ["path": "user.md"], in: sessionToolContext)
+        let writeOutcome = try await runTool("write_file", ["path": "user.md", "content": "# user\n\n- metric"], in: sessionToolContext)
+        #expect(writeOutcome.isFailure)
+        #expect(writeOutcome.resultText == "user.md is kept by the main Elf in conversation; write what you found under files/ and mention it in your summary.")
+        #expect(text(at: "user.md", in: home) == ElfHome.starterUserNotes)
+        #expect(try await runTool("delete_file", ["path": "./USER.md"], in: sessionToolContext).resultText.hasPrefix("user.md is kept by the main Elf"))
+    }
+
     @Test func saveSkillOnlyWhenTheUserAsked() {
         #expect(SkillSaveRequest.userAskedToSaveSkill(userUtterance: "save that as a skill"))
         #expect(SkillSaveRequest.userAskedToSaveSkill(userUtterance: "Remember how to do this as a skill, please"))

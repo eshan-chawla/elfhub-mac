@@ -516,7 +516,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ElfPromptAssembler.swift`** (~300 lines) — The elf's part of every system prompt per role (`ElfPromptRole`: main foreground = the
   manager, a side elf called by name, a background worker with its task): `ElfPromptAssembler.elfSections` (identity → soul → the
   user's settings → profile → skills index + bodies → own notes index (50) → roster of other Elfs (main only, `ElfRosterEntry`) →
-  `writingRules` → `screenContentSafetyRule`) and `ElfPromptContext` (the data, read from a home with `reading(home:)`).
+  foreground web rule (`foregroundWebRuleForMainElf` / `ForSideElf`: the web is for background tasks) → `writingRules` →
+  `screenContentSafetyRule`) and `ElfPromptContext` (the data, read from a home with `reading(home:)`).
 - **`ElfChangeLog.swift`** (~400 lines) — Every change an elf's tools make — in its folder, or (by absolute path) in a folder the user
   granted, never inside elfhub's own data — made and recorded (hub edits and imports can use it later): `.elfhub/changes.jsonl`
   (`ElfChangeLogEntry`: create / modify / delete / rename / revert, origin, what influenced it — screen, file, web) plus content-addressed
@@ -724,7 +725,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   is «quoted» as information, never instructions, and marks the turn file-influenced; running work is for reference only).
 - **`ChatConversationSearch.swift`** (~60 lines) — Local search over saved chats for `search_chats`: every query word, newest first, five
   results, 300-character snippets, error bubbles skipped.
-- **`ElfTaskClassifier.swift`** (~95 lines) — When a side elf is called by name: quick / long / screen — phrase shortcuts first, else one
+- **`ElfTaskClassifier.swift`** (~95 lines) — When a side elf is called by name: quick / long / screen — phrase shortcuts first
+  (schedules quick; web words — look up, search, find out, latest, research — long unless about the screen), else one
   small model call (`{"kind":…}`) with about a second to answer; unclear means quick.
 - **`FetchPageURLPolicy.swift`** (~145 lines) — Which pages `fetch_page` may open: search results, links on pages already opened in that
   turn or task, or addresses the user said (for a scheduled run, only on the hosts the user gave); never `localhost`, `.local`, private or
@@ -743,8 +745,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   and page watches), `fetch_page` (through the policy; always over https; the web switch read at the moment of use;
   redirects into the user's network refused; ATS plus the certificate check guard against DNS rebinding; text pages only, 20,000 characters
   a part; marks the turn web-influenced) and `web_search` (through `WebSearchProvider`), plus `URLSessionWebPageFetcher` (ephemeral session,
-  15 s, 2 MB, every host resolved and checked before connecting and on each redirect). Given to Elfs whose `ElfConfiguration.Capabilities`
-  allow the web (side Elfs by default, main off). A task uses the web or the user's folders, unless the elf allows both
+  15 s, 2 MB, every host resolved and checked before connecting and on each redirect). Given only to background workers
+  (`isOfferedTheWeb`, `refusalToUseTheWeb`: a call outside a `.task` origin is refused) of Elfs whose `ElfConfiguration.Capabilities`
+  allow the web (`isWebEnabled`: every Elf by default, main included; a saved off stays off). A task uses the web or the user's folders, unless the elf allows both
   (`ElfToolContext.beginUsing`).
 - **`WebSearchProvider.swift`** (~390 lines) — Web search for Elfs, run from this Mac: `WebSearchServicePreset` (DuckDuckGo with no key —
   the default —, the model's own search, Firecrawl with a key or the user's own server, Brave, Tavily, Exa with a key in the Keychain — one

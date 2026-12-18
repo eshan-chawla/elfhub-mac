@@ -36,8 +36,8 @@ struct ElfScheduleAddSheet: View {
     }
 
     /// Read from the Elf's own settings each time, as the schedule tool does, so a change made since the sheet opened counts.
-    private static func isWebOn(of elfHome: ElfHome, elfIdentifier: String) -> Bool {
-        elfHome.readConfiguration().capabilities.isWebEnabled(isMainElf: elfIdentifier == ElfManager.mainElfIdentifier)
+    private static func isWebOn(of elfHome: ElfHome) -> Bool {
+        elfHome.readConfiguration().capabilities.isWebEnabled
     }
 
     private var weekdayNames: [String] {
@@ -196,7 +196,7 @@ struct ElfScheduleAddSheet: View {
         // The moment and the Elf's schedule count are read when Add is pressed, not when the sheet opened.
         var draftToValidate = draft
         draftToValidate.now = Date()
-        draftToValidate.isWebOn = Self.isWebOn(of: elfHome, elfIdentifier: elfIdentifier)
+        draftToValidate.isWebOn = Self.isWebOn(of: elfHome)
         draftToValidate.existingScheduleCount = elfScheduleRunner.schedules.filter { $0.elfIdentifier == elfIdentifier }.count
         switch draftToValidate.validated() {
         case .failure(let problem):

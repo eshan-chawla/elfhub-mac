@@ -77,7 +77,7 @@ import Testing
         let elfTaskScheduler = ElfTaskScheduler(
             elfManager: elfManager,
             languageModelProviderForWorker: { _ in provider },
-            outsideToolsForElf: { _ in pageFetcher.map { ElfWebTools.tools(pageFetcher: $0, webSearchProvider: nil) } ?? [] },
+            outsideToolsForElf: { _, _ in pageFetcher.map { ElfWebTools.tools(pageFetcher: $0, webSearchProvider: nil) } ?? [] },
             screenAccessForWorker: { _, _, _, _ in
                 screenAccessCounter.requestCount += 1
                 return .unavailable(reason: "no screen in tests")

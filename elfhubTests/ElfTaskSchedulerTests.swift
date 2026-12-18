@@ -29,7 +29,7 @@ struct ElfTaskSchedulerTests {
             elfManager: elfManager,
             languageModelProviderForWorker: { _ in provider },
             maximumOutputTokensPerTask: maximumOutputTokens,
-            outsideToolsForElf: { _ in outsideTools }
+            outsideToolsForElf: { _, _ in outsideTools }
         )
         return (scheduler, provider, elfManager, { try? FileManager.default.removeItem(at: elfsDirectory) })
     }
@@ -458,7 +458,7 @@ struct ElfTaskSchedulerTests {
         let scheduler = ElfTaskScheduler(
             elfManager: elfManager,
             languageModelProviderForWorker: { _ in provider },
-            outsideToolsForElf: { elf in
+            outsideToolsForElf: { elf, _ in
                 ElfWebTools.tools(pageFetcher: OnePageFetcher(), webSearchProvider: nil) + ElfFolderTools.tools(grants: elf.home.readFolderGrants())
             }
         )

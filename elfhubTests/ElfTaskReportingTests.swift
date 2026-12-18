@@ -103,6 +103,19 @@ struct ElfTaskReportingTests {
         #expect(ElfTaskClassifier.shortcutKind(for: "how tall is the Eiffel tower") == nil)
     }
 
+    @Test func requestsThatNeedTheWebGoToTheBackground() {
+        #expect(ElfTaskClassifier.shortcutKind(for: "what's the latest on Swift 6.2?") == .long)
+        #expect(ElfTaskClassifier.shortcutKind(for: "can you look up the train times to Porto") == .long)
+        #expect(ElfTaskClassifier.shortcutKind(for: "search for cheap flights to Lisbon") == .long)
+        #expect(ElfTaskClassifier.shortcutKind(for: "I want you to find out when the museum opens") == .long)
+        #expect(ElfTaskClassifier.shortcutKind(for: "do some research on standing desks") == .long)
+        // Something on the screen is no web search.
+        #expect(ElfTaskClassifier.shortcutKind(for: "search this page for the total") != .long)
+        // A reminder about it is still made in the foreground, by the schedule tool.
+        #expect(ElfTaskClassifier.shortcutKind(for: "remind me tomorrow to look up the train times") == .quick)
+        #expect(ElfTaskClassifier.classificationInstruction.contains("needs the web"))
+    }
+
     @Test func scheduleRequestsToASideElfStayInTheForeground() {
         #expect(ElfTaskClassifier.shortcutKind(for: "every weekday at 8 summarise my notes") == .quick)
         #expect(ElfTaskClassifier.shortcutKind(for: "remind me tomorrow to call Sam") == .quick)

@@ -35,6 +35,10 @@ enum ElfTaskClassifier {
     private static let screenWorkPhrases = [
         "do it", "click", "go to", "fill in", "fill out", "on my screen", "open the", "type it", "press",
     ]
+    /// Work that needs the web, anywhere in the request (a question too:
+    /// "what's the latest on …?"), unless it's about something on screen.
+    /// The web is used only in background tasks.
+    private static let webWorkPhrases = ["look up", "search", "find out", "latest", "research"]
     private static let quickQuestionPhrases = [
         "what's this", "what is this", "what's that", "what is that", "explain", "what does", "where is", "where's",
     ]
@@ -43,9 +47,9 @@ enum ElfTaskClassifier {
     private static let screenPointingWords: Set<String> = ["this", "that", "these", "those", "here"]
 
     /// The kind decided by clear phrases alone, or nil when a model should
-    /// decide. Quick questions come first; long work only when the request
-    /// starts with it (or says "in the background") and isn't about
-    /// something on screen.
+    /// decide. Quick questions and schedules come first; long work only when
+    /// the request starts with it, says "in the background" or needs the web,
+    /// and isn't about something on screen.
     static func shortcutKind(for requestText: String) -> ElfTaskKind? {
         let requestWords = UtteranceWords.words(in: requestText)
         func containsPhrase(_ phrase: String) -> Bool {
@@ -59,7 +63,9 @@ enum ElfTaskClassifier {
         let pointsAtTheScreen = requestWords.contains { screenPointingWords.contains($0) }
         let isAQuestion = requestText.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("?")
         if !pointsAtTheScreen, !isAQuestion, startsWithLongWork(requestWords) { return .long }
-        if screenWorkPhrases.contains(where: containsPhrase) { return .screen }
+        let asksForScreenWork = screenWorkPhrases.contains(where: containsPhrase)
+        if !pointsAtTheScreen, !asksForScreenWork, webWorkPhrases.contains(where: containsPhrase) { return .long }
+        if asksForScreenWork { return .screen }
         return nil
     }
 
@@ -92,7 +98,7 @@ enum ElfTaskClassifier {
     }
 
     static let classificationInstruction = """
-    you sort requests for an assistant. reply with only json: {"kind": "quick"} if it can be answered right away in a sentence or two (a question, an explanation, pointing at something), {"kind": "long"} if it needs research, writing or several steps that take a while, or {"kind": "screen"} if the user wants something done on their screen (clicking, typing, filling in).
+    you sort requests for an assistant. reply with only json: {"kind": "quick"} if it can be answered right away in a sentence or two (a question, an explanation, pointing at something), {"kind": "long"} if it needs research, writing or several steps that take a while, or needs the web (looking something up, the latest news, prices, anything it may not know), or {"kind": "screen"} if the user wants something done on their screen (clicking, typing, filling in).
     """
 
     /// Finishes (with no answer) when the classifier's time is up.

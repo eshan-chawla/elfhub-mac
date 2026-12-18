@@ -449,7 +449,7 @@ final class CompanionManager: ObservableObject {
         languageModelProviderForWorker: { [weak self] workingElf in
             self?.languageModelProviderForBackgroundWork(of: workingElf)
         },
-        outsideToolsForElf: { [weak self] workingElf in self?.outsideTools(for: workingElf) ?? [] },
+        outsideToolsForElf: { [weak self] workingElf, workerRole in self?.outsideTools(for: workingElf, role: workerRole) ?? [] },
         screenAccessForWorker: { [weak self] workingElf, elfTask, _, screenWorkDeadline in
             guard let self else { return .unavailable(reason: "elfhub is closing.") }
             return await self.screenAccessForBackgroundTask(workingElf: workingElf, elfTask: elfTask, screenWorkDeadline: screenWorkDeadline)
@@ -493,19 +493,33 @@ final class CompanionManager: ObservableObject {
     /// Fetches web pages for elfs (one shared ephemeral session).
     private let webPageFetcher = URLSessionWebPageFetcher()
 
-    /// The web (when the elf may use it) and the folders the user granted
-    /// it, for this elf's turns and tasks.
-    func outsideTools(for elf: Elf) -> [ElfTool] {
-        var outsideTools = ElfFolderTools.tools(grants: elf.home.readFolderGrants())
-        if elf.configuration.capabilities.isWebEnabled(isMainElf: elf.id == ElfManager.mainElfIdentifier) {
+    /// The folders the user granted this elf, and the web when it may use
+    /// it: only in a background session (`role` is `.backgroundWorker`), so
+    /// a foreground turn never has it.
+    func outsideTools(for elf: Elf, role: ElfPromptRole) -> [ElfTool] {
+        Self.outsideTools(for: elf, role: role, makeWebTools: { [webPageFetcher] in
             let webSearchSetup = WebSearchSettings.currentSetup()
-            outsideTools += ElfWebTools.tools(
+            return ElfWebTools.tools(
                 pageFetcher: webPageFetcher,
                 webSearchProvider: webSearchSetup.provider,
                 prefersModelsOwnSearch: webSearchSetup.prefersModelsOwnSearch
             )
+        })
+    }
+
+    /// `outsideTools(for:role:)` with the web tools made by `makeWebTools`
+    /// (called only when they're offered), so tests can check the rule.
+    static func outsideTools(for elf: Elf, role: ElfPromptRole, makeWebTools: () -> [ElfTool]) -> [ElfTool] {
+        var outsideTools = ElfFolderTools.tools(grants: elf.home.readFolderGrants())
+        if offersWebTools(role: role, isWebEnabled: elf.configuration.capabilities.isWebEnabled) {
+            outsideTools += makeWebTools()
         }
         return outsideTools
+    }
+
+    /// The web goes only to a background session of an elf whose web is on.
+    static func offersWebTools(role: ElfPromptRole, isWebEnabled: Bool) -> Bool {
+        isWebEnabled && ElfWebTools.isOfferedTheWeb(role: role)
     }
 
     /// Whether an elf can work in the background: it (or the main elf) has
@@ -582,7 +596,7 @@ final class CompanionManager: ObservableObject {
                 }
             )
         },
-        outsideToolsProvider: { [weak self] elf in self?.outsideTools(for: elf) ?? [] },
+        outsideToolsProvider: { [weak self] elf, turnRole in self?.outsideTools(for: elf, role: turnRole) ?? [] },
         foregroundOnlyToolsProvider: { [weak self] elf in
             guard let self else { return [] }
             return [ScheduleTool(
