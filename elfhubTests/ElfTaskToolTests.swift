@@ -292,8 +292,23 @@ struct ElfTaskToolTests {
         #expect(refusedLine == ElfToolTags.lineWhenAHandOffIsRefused(ElfTaskTools.backgroundWorkNeedsTheUsersOwnAskRefusal))
         #expect(refusedLine == "I didn't start that in the background: after reading your notes or other text, I start background work only when you say what to do in your own words, such as \"research hotels in Porto\".")
         #expect(fixture.scheduler.tasks.isEmpty)
-        // Another reason is said as it is.
-        #expect(ElfToolTags.lineWhenAHandOffIsRefused("there's no Elf called Gandalf.") == "I didn't start that in the background: there's no Elf called Gandalf.")
+        // Other reasons are said to the user plainly, without what the model was told to do.
+        let unknownElfLine = try await CompanionTurnPipeline.runElfTags(
+            replyText: "Gandalf's on it. [ASSIGN_TASK:Gandalf:research the latest news on Swift]",
+            userText: "have Gandalf research the latest news on Swift",
+            toolRegistry: fixture.toolRegistry,
+            context: tagTurnContext(userText: "have Gandalf research the latest news on Swift")
+        )
+        #expect(unknownElfLine == "I didn't start that in the background: there's no Elf called Gandalf.")
+        #expect(ElfToolTags.lineWhenAHandOffIsRefused(ElfTaskTools.instructionAddsAnAddressRefusal)
+            == "I didn't start that in the background: I pass on a web address or email only when you write it yourself.")
+        #expect(ElfToolTags.lineWhenAHandOffIsRefused("Juniper already has this turn's task; put both in one instruction.")
+            == "I didn't start that in the background: Juniper already has a task from this message. Ask for both together.")
+        #expect(ElfToolTags.lineWhenAHandOffIsRefused("give the Elf's name and the instruction.")
+            == "I didn't start that in the background: I couldn't tell who should do it or what to do.")
+        // A reason already written for the user is said as it is.
+        #expect(ElfToolTags.lineWhenAHandOffIsRefused(ElfTaskTools.noModelForBackgroundWorkReason)
+            == "I didn't start that in the background: " + ElfTaskTools.noModelForBackgroundWorkReason)
         // Asked outright, the tag starts it and the reply says nothing more.
         let acceptedLine = try await CompanionTurnPipeline.runElfTags(
             replyText: "on it. [ASSIGN_TASK:yourself:research the latest news on Swift]",

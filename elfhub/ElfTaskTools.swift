@@ -215,8 +215,14 @@ enum ElfTaskTools {
     static func thisTurnsTaskAlreadyStartedRefusal(for assignedElf: Elf, context: ElfToolContext) -> String {
         let elfName = assignedElf.id == context.elf.id ? "you" : assignedElf.configuration.identity.name
         let verb = assignedElf.id == context.elf.id ? "have" : "has"
-        return "\(elfName) already \(verb) this turn's task; put both in one instruction."
+        return "\(elfName) already \(verb) " + thisTurnsTaskAlreadyStartedRefusalEnd
     }
+
+    static let thisTurnsTaskAlreadyStartedRefusalEnd = "this turn's task; put both in one instruction."
+    static let missingElfOrInstructionRefusal = "give the Elf's name and the instruction."
+    /// How assign_task's refusal for a name it doesn't know starts; the
+    /// rest names the Elfs there are, for the model.
+    static let unknownElfRefusalStart = "there's no Elf called "
 
     nonisolated static let backgroundWorkNeedsTheUsersOwnAskRefusal = "only the user can start that, in their own words: ask them to say what to do, such as \"research hotels in Porto\"."
 
@@ -337,12 +343,12 @@ private struct AssignTaskTool: MainElfOnlyTool {
         let arguments = ElfToolArguments(argumentsJSON: argumentsJSON)
         guard let requestedElfName = arguments.string("elf"),
               let instruction = arguments.string("instruction")?.trimmingCharacters(in: .whitespacesAndNewlines), !instruction.isEmpty else {
-            return .failure("give the Elf's name and the instruction.")
+            return .failure(ElfTaskTools.missingElfOrInstructionRefusal)
         }
         guard let assignedElf = ElfTaskTools.elf(named: requestedElfName, in: elfManager) else {
             let otherElfNames = elfManager.elfs.filter { $0.id != ElfManager.mainElfIdentifier }.map(\.configuration.identity.name)
             let knownNamesText = otherElfNames.isEmpty ? "you have no other Elfs yet; use \"yourself\"." : "your Elfs are " + otherElfNames.joined(separator: ", ") + ", or \"yourself\"."
-            return .failure("there's no Elf called \(requestedElfName). " + knownNamesText)
+            return .failure(ElfTaskTools.unknownElfRefusalStart + "\(requestedElfName). " + knownNamesText)
         }
         do {
             let handOffOutcome = try ElfTaskTools.handOff(
