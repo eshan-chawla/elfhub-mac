@@ -298,22 +298,17 @@ struct ReplyCardHistoryTests {
 @MainActor
 struct ReplyCardPromptTests {
 
-    @Test func theCardsAreExplainedOnlyWhenTheReplyIsReadInTheChat() {
-        let typedTurnPrompt = CompanionPromptBuilder.systemPrompt(
+    /// Spoken and typed turns get the same prompt (so switching keeps the
+    /// prompt cache), and it always explains the cards: speech only ever
+    /// says a card's mention.
+    @Test func theCardsAreExplainedOnEveryTurn() {
+        let systemPrompt = CompanionPromptBuilder.systemPrompt(
             coordinateConvention: .imagePixels,
             guidanceEncoding: .nativeTools,
-            handsScreenWorkToScreenAgent: false,
-            showsReplyCards: true
-        )
-        let spokenTurnPrompt = CompanionPromptBuilder.systemPrompt(
-            coordinateConvention: .imagePixels,
-            guidanceEncoding: .nativeTools,
-            handsScreenWorkToScreenAgent: false,
-            showsReplyCards: false
+            handsScreenWorkToScreenAgent: false
         )
         for cardKind in ReplyCardKind.allCases {
-            #expect(typedTurnPrompt.contains("```\(cardKind.fenceName)"))
-            #expect(!spokenTurnPrompt.contains(cardKind.fenceName))
+            #expect(systemPrompt.contains("```\(cardKind.fenceName)"))
         }
     }
 

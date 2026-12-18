@@ -926,8 +926,7 @@ final class CompanionTurnPipeline {
             looksAtScreenOnRequest: offersLookAtScreen,
             showsMarksWhileActing: showsMarksWhileActingForThisTurn,
             speaksUpdatesWhileActing: speaksUpdatesWhileActingForThisTurn,
-            answeringWithoutTheScreenOnAFallback: answeringWithoutTheScreenOnAFallback,
-            showsReplyCards: !isSpokenTurn
+            answeringWithoutTheScreenOnAFallback: answeringWithoutTheScreenOnAFallback
         )
 
         let initialRequest = LanguageModelRequest(
@@ -1795,10 +1794,7 @@ enum CompanionPromptBuilder {
         speaksUpdatesWhileActing: Bool = true,
         /// A fallback that can't see answers for the user's model that can:
         /// the Elf is told so, so it doesn't answer about the screen blind.
-        answeringWithoutTheScreenOnAFallback: Bool = false,
-        /// On when the reply is read in the chat (a typed turn): the Elf is
-        /// told about reply cards. Off for spoken turns, whose reply is heard.
-        showsReplyCards: Bool = false
+        answeringWithoutTheScreenOnAFallback: Bool = false
     ) -> String {
         // Who the elf is (its name, soul.md, settings, user.md, skills)
         // comes first; the mechanics below are the app's and stay fixed.
@@ -1831,9 +1827,9 @@ enum CompanionPromptBuilder {
             }
         }
         promptSections.append(notepadInstructions)
-        if showsReplyCards {
-            promptSections.append(replyCardInstructions)
-        }
+        // Told on every turn, spoken or typed, so the prompt stays the same
+        // (and cached) when the user switches; speech says a card's mention.
+        promptSections.append(replyCardInstructions)
         if answeringWithoutTheScreenOnAFallback {
             promptSections.append(answeringWithoutTheScreenOnAFallbackInstruction)
         }
@@ -1907,11 +1903,11 @@ enum CompanionPromptBuilder {
     example: "sure, here's how to set up a virtual environment. [NOTEPAD:python venv] first you create it inside your project folder. [NOTEPAD_LINE:1. create it: `python3 -m venv .venv`] then you turn it on, and your prompt will show its name. [NOTEPAD_LINE:2. turn it on: `source .venv/bin/activate`] anything you install from now on stays inside that project. [NOTEPAD_LINE:3. install into it: `pip install requests`]"
     """
 
-    /// Reply cards (`ReplyCardParser`), told only when the reply is read in
-    /// the chat. Every example here is a valid card (tested), so a model that
-    /// copies one gets a card. A model that ignores this writes markdown.
+    /// Reply cards (`ReplyCardParser`), told on every turn. Every example
+    /// here is a valid card (tested), so a model that copies one gets a card.
+    /// A model that ignores this writes markdown.
     static let replyCardInstructions = """
-    cards: this reply is read in the chat, so besides markdown you can add a card when it shows something better than sentences: a plan with ticked steps, a checklist, a table, a chart, the files you made, a question with options, or the sources you used. most replies need none; never use one for a single fact. if you aren't sure how, write plain markdown instead.
+    cards: your reply shows in the chat, so besides markdown you can add a card when it shows something better than sentences: a plan with ticked steps, a checklist, a table, a chart, the files you made, a question with options, or the sources you used. most replies need none; never use one for a single fact. when your reply is spoken, a card is only mentioned, never read out, so say what matters in words too. if you aren't sure how, write plain markdown instead.
 
     how: a card is a fenced block named for its kind, holding one JSON object, with each fence on its own line. write your words around it as usual, never inside a notepad line. the kinds, each with an example:
     ```elfhub-plan
