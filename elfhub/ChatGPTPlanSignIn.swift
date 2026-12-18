@@ -84,6 +84,30 @@ enum ChatGPTPlanSignInError: LocalizedError, Equatable {
         case .signInRequired: return "Sign in with ChatGPT again in Settings, under Models."
         }
     }
+
+    /// What an Elf is told (`LanguageModelFailureWordingForElfs`): renewing the sign-in runs inside every plan request, so
+    /// these reach a screen agent's report or a kit check's reason. The earlier words, without the person's next steps.
+    nonisolated var wordingForAnElf: String {
+        switch self {
+        case .stateMismatch: return "The sign-in reply didn't match this sign-in attempt. Please try again."
+        case .accessDenied: return "ChatGPT sign-in was cancelled."
+        case let .authorizationFailed(detail): return "ChatGPT sign-in failed: \(detail)"
+        case .missingAuthorizationCode: return "ChatGPT sign-in didn't return a code. Please try again."
+        case .missingIssuedClientIdentifier: return "ChatGPT didn't finish registering elfhub. Please try again."
+        case .unexpectedClientIdentifier: return "ChatGPT returned a different app registration than expected. Please try again."
+        case let .invalidIDToken(detail): return "ChatGPT's sign-in token couldn't be verified (\(detail))."
+        case .differentAccount: return "That's a different ChatGPT account. Sign out first to switch accounts."
+        case let .tokenRequestFailed(statusCode): return "ChatGPT sign-in failed (HTTP \(statusCode))."
+        case let .codeExchangeRejected(statusCode, openAIReason):
+            guard let openAIReason else { return "ChatGPT sign-in failed (HTTP \(statusCode))." }
+            return "ChatGPT sign-in failed (HTTP \(statusCode): \(openAIReason))."
+        case .invalidTokenResponse: return "ChatGPT sent an unreadable sign-in response."
+        case .discoveryFailed: return "Couldn't reach ChatGPT's sign-in service."
+        case .callbackListenerFailed: return "elfhub couldn't listen for the sign-in reply on this Mac."
+        case .signInTimedOut: return "ChatGPT sign-in took too long. Please try again."
+        case .signInRequired: return "Sign in with ChatGPT again in Settings, under Models."
+        }
+    }
 }
 
 // MARK: - Encoding helpers

@@ -1047,8 +1047,12 @@
   only after 0.6 s; Esc or Not now closes it; Copy copies it. Filing happens only when the user presses Submit on GitHub.
 - **Error wording**: what the person reads says "we" for elfhub's own failures, names the other side when the failure is theirs, and ends
   with what to do next where something can be done. A model failure passed on to an Elf (a screen agent's report, a kit check's reason,
-  a task's failure) is worded by `LanguageModelFailureWordingForElfs` (each error's `wordingForAnElf`): the older words, with no "we"
-  and no next step, since a model told "we couldn't…" wouldn't know who "we" is. Kit tool results and other tool results keep "elfhub".
+  a task's failure) is worded by `LanguageModelFailureWordingForElfs`, from `wordingForAnElf` on `LanguageModelProviderError`,
+  `ClaudeAPIError`, `ChatGPTPlanUsageError` and `ChatGPTPlanSignInError` (renewing the sign-in runs inside every plan request): the words
+  each had before the person's wording changed, never "we", since a model told "we couldn't…" wouldn't know who "we" is. They leave out
+  the next steps added for the person, but keep the ones they always had (the ChatGPT plan's "Try signing in again in Settings, under
+  Models", "Please try again"). A task's stored failure reason is read by the main Elf too, so its card shows those words. Kit tool
+  results and other tool results keep "elfhub".
 - **Chat history**: `ChatConversationStore` saves each conversation as JSON in `~/Library/Application Support/elfhub/Conversations` —
   typed messages and push-to-talk turns alike (`StoredChatMessage.inputSource`); a question to main after 30 quiet minutes starts a new
   conversation (`ChatConversation.startsNewConversation(forQuestionAt:inputSource:wasReopenedByUser:)`): spoken always, typed unless

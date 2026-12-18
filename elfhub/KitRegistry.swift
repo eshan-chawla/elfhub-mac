@@ -57,6 +57,8 @@ nonisolated struct KitRegistryIndex: Codable, Equatable, Sendable {
 /// in words for the user.
 nonisolated enum KitRegistryProblem: LocalizedError, Equatable {
     case unreachable(String)
+    /// An address that isn't HTTPS: nothing is fetched from it, now or later.
+    case notAnHTTPSAddress
     case notAnIndex
     case madeByANewerElfhub
     case tooLarge
@@ -64,11 +66,15 @@ nonisolated enum KitRegistryProblem: LocalizedError, Equatable {
     case packageDoesNotMatchItsEntry
     case namesABuiltInKit
     case unreadablePackage(String)
+    /// The entry's file can't be found from it at all (no valid path).
+    case entryHasNoKitAddress
 
     var errorDescription: String? {
         switch self {
         case let .unreachable(reason):
             return "Couldn't reach the official registry on GitHub: \(reason) Try again later."
+        case .notAnHTTPSAddress:
+            return "Couldn't reach the official registry on GitHub: it isn't an HTTPS address."
         case .notAnIndex:
             return "The official registry's list isn't one elfhub can read. Try again later."
         case .madeByANewerElfhub:
@@ -83,6 +89,8 @@ nonisolated enum KitRegistryProblem: LocalizedError, Equatable {
             return "That kit has the name of a kit that comes with elfhub, which changes only with elfhub's own updates, so it wasn't added."
         case let .unreadablePackage(reason):
             return "That kit couldn't be read: \(reason)"
+        case .entryHasNoKitAddress:
+            return "That kit's entry in the registry doesn't point at a kit file, so it wasn't added."
         }
     }
 }
@@ -143,7 +151,7 @@ nonisolated struct LiveKitRegistryDownloader: KitRegistryDownloading {
     }()
 
     func download(_ fileURL: URL, maximumBytes: Int) async throws -> Data {
-        guard fileURL.scheme == "https" else { throw KitRegistryProblem.unreachable("it isn't an HTTPS address.") }
+        guard fileURL.scheme == "https" else { throw KitRegistryProblem.notAnHTTPSAddress }
         var request = URLRequest(url: fileURL)
         request.httpMethod = "GET"
         let (responseBytes, response) = try await Self.session.bytes(for: request)
@@ -229,7 +237,7 @@ nonisolated struct KitRegistryClient: Sendable {
     /// its size, its SHA-256, every check a .kit file gets, and that it
     /// names the same kit and version.
     func downloadVerifiedPackage(for registryEntry: KitRegistryEntry) async throws -> KitVerifiedRegistryPackage {
-        guard let packageURL = location.packageURL(for: registryEntry) else { throw KitRegistryProblem.packageDoesNotMatchItsEntry }
+        guard let packageURL = location.packageURL(for: registryEntry) else { throw KitRegistryProblem.entryHasNoKitAddress }
         let packageData: Data
         do {
             packageData = try await downloader.download(packageURL, maximumBytes: KitPackage.maximumPackageBytes)

@@ -109,7 +109,7 @@ struct ComputerUseRunTraceTests {
 
     @Test func anEmptyListOfRunsSaysHowRunsGetThere() {
         #expect(ComputerUseRunTraceSettings.noRunsRecordedText(isRecordingRuns: false)
-            == "No runs recorded. Turn on Record screen agent runs in Tools and capabilities to keep them.")
+            == "No runs recorded. Turn on Record screen agent runs under Tools and capabilities › More.")
         // Already recording: there is nothing to turn on.
         #expect(ComputerUseRunTraceSettings.noRunsRecordedText(isRecordingRuns: true)
             == "No runs recorded yet. The screen agent's next runs are kept here.")

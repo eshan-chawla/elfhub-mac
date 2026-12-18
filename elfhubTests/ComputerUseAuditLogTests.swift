@@ -44,6 +44,14 @@ struct ComputerUseAuditLogTests {
         )
     }
 
+    @Test func anEmptyLogSaysWhatGoesThereOrHowToStartIt() {
+        #expect(ComputerUseAuditLog.noActionsLoggedText(isLoggingEnabled: true)
+            == "No actions logged yet. Clicks and typing elfhub does for you are listed here.")
+        // Off: nothing would ever be listed, so it says which switch starts the log.
+        #expect(ComputerUseAuditLog.noActionsLoggedText(isLoggingEnabled: false)
+            == "No actions logged. Turn on Keep a log of actions to list them here.")
+    }
+
     @Test func entriesRoundTripWithDecisionProvenanceAndOutcome() {
         let auditLog = makeTemporaryAuditLog()
         defer { auditLog.deleteLog() }

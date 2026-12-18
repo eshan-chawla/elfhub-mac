@@ -340,13 +340,34 @@ final class CompanionManager: ObservableObject {
         }
     }
 
-    /// The alert's words for a .elf or .kit that couldn't be read: what was wrong with the file, then what to do. A file
-    /// made by a newer elfhub already says what to do (update), so nothing is added to it.
+    /// The alert's words for a .elf or .kit that couldn't be read: what was wrong with the file, then what to do. Only a
+    /// wrong, damaged or changed file is helped by checking it; a refusal about what the file is (made by another build,
+    /// too large, too many files) says what happened and stops — a newer elfhub's already says to update.
     nonisolated static func unreadableImportFileAlertText(fileName: String, error: Error) -> String {
         let whatWasWrong = "\(fileName): \(error.localizedDescription)"
-        let alreadySaysToUpdateElfhub = (error as? ElfImportRejection) == .madeByANewerElfhub
-            || (error as? KitImportProblem) == .madeByANewerElfhub
-        return alreadySaysToUpdateElfhub ? whatWasWrong : whatWasWrong + " Check the file and try again."
+        return checkingTheFileCanHelp(with: error) ? whatWasWrong + " Check the file and try again." : whatWasWrong
+    }
+
+    nonisolated private static func checkingTheFileCanHelp(with error: Error) -> Bool {
+        if let elfRejection = error as? ElfImportRejection {
+            switch elfRejection {
+            case .madeByAnEarlyTestBuild, .madeByANewerElfhub, .tooManyEntries, .tooLarge:
+                return false
+            case .notAnElfFile, .missingOrDamagedManifest, .unsupportedEntry, .unsafePath, .unexpectedEntry, .duplicateEntry,
+                 .checksumMismatch:
+                return true
+            }
+        }
+        if let kitProblem = error as? KitImportProblem {
+            let refusalsAboutWhatTheFileIs: [KitImportProblem] = [
+                .madeByANewerElfhub,
+                .tooLargeToRead,
+                KitPackage.kitProblem(for: .tooManyEntries),
+                KitPackage.kitProblem(for: .tooLarge),
+            ]
+            return !refusalsAboutWhatTheFileIs.contains(kitProblem)
+        }
+        return true
     }
 
     func cancelPendingKitImport() {

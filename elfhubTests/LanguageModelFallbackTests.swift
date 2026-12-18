@@ -988,6 +988,33 @@ struct LanguageModelFallbackSwitchTests {
             == "ChatGPT couldn't check your plan's usage right now. Please try again in a moment.")
     }
 
+    /// Renewing the ChatGPT sign-in runs inside every plan request, so its failures reach an Elf too, in their earlier words.
+    @Test func anElfIsToldOfAFailedSignInRenewalInItsOwnWords() {
+        let wordingsForAnElf: [(ChatGPTPlanSignInError, String)] = [
+            (.tokenRequestFailed(statusCode: 503), "ChatGPT sign-in failed (HTTP 503)."),
+            (.codeExchangeRejected(statusCode: 400, openAIReason: nil), "ChatGPT sign-in failed (HTTP 400)."),
+            (.codeExchangeRejected(statusCode: 400, openAIReason: "invalid_grant"), "ChatGPT sign-in failed (HTTP 400: invalid_grant)."),
+            (.invalidTokenResponse, "ChatGPT sent an unreadable sign-in response."),
+            (.discoveryFailed, "Couldn't reach ChatGPT's sign-in service."),
+            (.stateMismatch, "The sign-in reply didn't match this sign-in attempt. Please try again."),
+            (.accessDenied, "ChatGPT sign-in was cancelled."),
+            (.authorizationFailed("denied"), "ChatGPT sign-in failed: denied"),
+            (.missingAuthorizationCode, "ChatGPT sign-in didn't return a code. Please try again."),
+            (.missingIssuedClientIdentifier, "ChatGPT didn't finish registering elfhub. Please try again."),
+            (.unexpectedClientIdentifier, "ChatGPT returned a different app registration than expected. Please try again."),
+            (.invalidIDToken("expired"), "ChatGPT's sign-in token couldn't be verified (expired)."),
+            (.callbackListenerFailed, "elfhub couldn't listen for the sign-in reply on this Mac."),
+            (.signInTimedOut, "ChatGPT sign-in took too long. Please try again."),
+            (.differentAccount, "That's a different ChatGPT account. Sign out first to switch accounts."),
+            (.signInRequired, "Sign in with ChatGPT again in Settings, under Models."),
+        ]
+        for (signInError, wordingForAnElf) in wordingsForAnElf {
+            #expect(LanguageModelFailureWordingForElfs.description(of: signInError) == wordingForAnElf)
+        }
+        // The person reads the next step.
+        #expect(ChatGPTPlanSignInError.tokenRequestFailed(statusCode: 503).errorDescription == "ChatGPT sign-in failed (HTTP 503). Try again.")
+    }
+
     // MARK: - Switch notices
 
     @Test @MainActor func planNoticesKeepTodaysWords() {

@@ -547,7 +547,7 @@ struct ComputerUseAuditLogSettingsSection: View {
                     .pointerCursor()
                 Text(logFileSizeInBytes > 0
                      ? "Log uses \(ByteCountFormatter.string(fromByteCount: logFileSizeInBytes, countStyle: .file))"
-                     : "No actions logged yet. Clicks and typing elfhub does for you are logged here.")
+                     : ComputerUseAuditLog.noActionsLoggedText(isLoggingEnabled: computerUseAuditLog.isLoggingEnabled))
                     .font(DS.Typography.interface(size: 12))
                     .foregroundColor(DS.Colors.textSecondary)
                 Spacer()

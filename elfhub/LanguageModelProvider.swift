@@ -470,6 +470,9 @@ nonisolated enum LanguageModelFailureWordingForElfs {
         if let planUsageError = error as? ChatGPTPlanUsageError {
             return planUsageError.wordingForAnElf
         }
+        if let signInError = error as? ChatGPTPlanSignInError {
+            return signInError.wordingForAnElf
+        }
         return error.localizedDescription
     }
 }

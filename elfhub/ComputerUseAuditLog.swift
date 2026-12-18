@@ -118,6 +118,13 @@ final class ComputerUseAuditLog: ObservableObject {
 
     static let shared = ComputerUseAuditLog()
 
+    /// What the empty log's row says: what goes there, or — with the log off, when nothing ever would — which switch starts it.
+    nonisolated static func noActionsLoggedText(isLoggingEnabled: Bool) -> String {
+        isLoggingEnabled
+            ? "No actions logged yet. Clicks and typing elfhub does for you are listed here."
+            : "No actions logged. Turn on Keep a log of actions to list them here."
+    }
+
     /// On by default: it's local, and it's how the user can check what elfhub did.
     @Published private(set) var isLoggingEnabled: Bool
     /// Bumped on every write or delete so settings views refresh the size.

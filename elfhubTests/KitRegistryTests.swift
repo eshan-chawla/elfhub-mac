@@ -163,8 +163,14 @@ struct KitRegistryTests {
             == "Couldn't reach the official registry on GitHub: GitHub didn't answer. Try again later.")
         #expect(KitRegistryProblem.packageChanged.errorDescription
             == "That kit's file isn't the one the registry lists. It may have been changed, so it wasn't added. Try again later.")
+        #expect(KitRegistryProblem.packageDoesNotMatchItsEntry.errorDescription
+            == "That kit's file names a different kit or version than the registry lists, so it wasn't added. Try again later.")
         // Nothing later would change these, so they only say what happened.
         #expect(KitRegistryProblem.tooLarge.errorDescription == "That kit is larger than elfhub accepts.")
+        #expect(KitRegistryProblem.notAnHTTPSAddress.errorDescription
+            == "Couldn't reach the official registry on GitHub: it isn't an HTTPS address.")
+        #expect(KitRegistryProblem.entryHasNoKitAddress.errorDescription
+            == "That kit's entry in the registry doesn't point at a kit file, so it wasn't added.")
     }
 
     @Test func theIndexKeepsOnlyKitsElfhubCouldAdd() throws {

@@ -40,7 +40,7 @@ nonisolated enum ComputerUseRunTraceSettings {
     static func noRunsRecordedText(isRecordingRuns: Bool) -> String {
         isRecordingRuns
             ? "No runs recorded yet. The screen agent's next runs are kept here."
-            : "No runs recorded. Turn on Record screen agent runs in Tools and capabilities to keep them."
+            : "No runs recorded. Turn on Record screen agent runs under Tools and capabilities › More."
     }
 }
 
