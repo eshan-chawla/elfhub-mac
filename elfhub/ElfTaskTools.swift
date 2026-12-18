@@ -39,8 +39,9 @@ enum ElfTaskTools {
         HandOffToABackgroundCopyTool(scheduler: scheduler, conversationHandOffProvider: conversationHandOffProvider)
     }
 
-    /// Queues a task handed off in a foreground turn, once per turn for the
-    /// same elf and instruction (a turn restarted on the fallback model
+    /// Queues a task handed off in a foreground turn, once per turn for each
+    /// elf whatever the words (a round that only called the tool, followed by
+    /// the same hand-off reworded, or a turn restarted on the fallback model,
     /// returns the task it made), with the excerpt and mark of the chat it
     /// came from. Returns the queued task, or the identifier of the one
     /// this turn already made.
@@ -53,7 +54,7 @@ enum ElfTaskTools {
         conversationHandOffProvider: (UUID?) -> ElfTaskConversationHandOff,
         context: ElfToolContext
     ) throws -> (task: ElfTask?, alreadyAssignedTaskIdentifier: UUID?) {
-        let assignmentKey = assignedElf.id + "|" + instruction.lowercased()
+        let assignmentKey = assignedElf.id
         if let alreadyAssignedTaskIdentifier = context.turnEffectLedger.assignedTaskIdentifier(forKey: assignmentKey) {
             return (nil, alreadyAssignedTaskIdentifier)
         }

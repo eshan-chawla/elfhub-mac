@@ -406,6 +406,55 @@ struct ElfTaskToolTests {
         await fixture.scheduler.waitUntilIdle()
     }
 
+    @Test func aToolOnlyRoundThenTheSameHandOffInOtherWordsMakesOneTask() async throws {
+        let fixture = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.elfsDirectory) }
+        // The hand-off alone (no words) leaves the round open, and the model hands it off again in other words.
+        let (provider, _) = try await runForegroundTurn(
+            role: .mainForeground,
+            elf: fixture.elfManager.mainElf,
+            userText: "research standing desks under 500 dollars",
+            scriptedResponses: [
+                ScriptedLanguageModelProvider.toolCalls(
+                    [ScriptedLanguageModelProvider.toolCall("assign_task", ["elf": "Juniper", "instruction": "research standing desks under 500 dollars"])]
+                ),
+                ScriptedLanguageModelProvider.toolCalls(
+                    [ScriptedLanguageModelProvider.toolCall("assign_task", ["elf": "June", "instruction": "find standing desks that cost less than $500"])],
+                    text: "Juniper's on it."
+                ),
+            ],
+            fixture: fixture
+        )
+        #expect(provider.receivedRequests.count == 2)
+        #expect(fixture.scheduler.tasks.count == 1)
+        #expect(fixture.scheduler.tasks.first?.instruction == "research standing desks under 500 dollars")
+        await fixture.scheduler.waitUntilIdle()
+    }
+
+    @Test func oneHandOffPerElfPerTurnWhateverTheWords() async throws {
+        let fixture = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.elfsDirectory) }
+        let turnEffectLedger = ElfTurnEffectLedger()
+        let firstOutcome = try await run("assign_task", ["elf": "Juniper", "instruction": "find flights"], fixture, context: toolContext(fixture, turnEffectLedger: turnEffectLedger))
+        let secondOutcome = try await run("assign_task", ["elf": "June", "instruction": "look for flights to Lisbon"], fixture, context: toolContext(fixture, turnEffectLedger: turnEffectLedger))
+        #expect(fixture.scheduler.tasks.count == 1)
+        #expect(secondOutcome.createdTaskIdentifiers == firstOutcome.createdTaskIdentifiers)
+        // Another Elf in the same turn is its own hand-off.
+        _ = try await run("assign_task", ["elf": "yourself", "instruction": "tidy my notes"], fixture, context: toolContext(fixture, turnEffectLedger: turnEffectLedger))
+        #expect(fixture.scheduler.tasks.map(\.elfIdentifier) == ["juniper", "main"])
+        // A side Elf's own hand-off too.
+        let juniper = try #require(fixture.elfManager.elf(withIdentifier: "juniper"))
+        let juniperContext = ElfToolContext(
+            elf: juniper, changeLog: ElfChangeLog(home: juniper.home), origin: .turn(conversationIdentifier: UUID()),
+            userUtterance: "Juniper, research standing desks", turnEffectLedger: ElfTurnEffectLedger()
+        )
+        let startedOutcome = try await run("start_background_task", ["instruction": "research standing desks"], fixture, context: juniperContext)
+        let againOutcome = try await run("start_background_task", ["instruction": "look into desks you can stand at"], fixture, context: juniperContext)
+        #expect(againOutcome.createdTaskIdentifiers == startedOutcome.createdTaskIdentifiers)
+        #expect(fixture.scheduler.tasks.count == 3)
+        await fixture.scheduler.waitUntilIdle()
+    }
+
     @Test func aResearchRequestToASideElfStartsItsOwnTaskInOneRound() async throws {
         let fixture = try makeFixture()
         defer { try? FileManager.default.removeItem(at: fixture.elfsDirectory) }
