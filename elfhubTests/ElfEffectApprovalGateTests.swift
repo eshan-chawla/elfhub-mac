@@ -360,6 +360,27 @@ struct ElfEffectApprovalGateTests {
         #expect(overlayModel.statusPillPhase == .thinking)
     }
 
+    /// Another turn starting (a side Elf, a typed message elsewhere) doesn't
+    /// let the pill hide while a card still waits.
+    @Test func aTurnStartingWhileACardWaitsDoesNotHideThePill() async {
+        let companionEventBus = CompanionEventBus()
+        var scheduledActions: [@MainActor () -> Void] = []
+        let overlayModel = ScreenGuidanceOverlayModel(
+            eventBus: companionEventBus,
+            audioPowerLevelPublisher: Just(CGFloat(0)).eraseToAnyPublisher(),
+            scheduleDelayedAction: { _, action in
+                scheduledActions.append(action)
+                return Task {}
+            }
+        )
+        companionEventBus.emit(.effectApprovalWaiting(summary: "Juniper needs your OK: Post a message. Answer in elfhub."))
+        companionEventBus.emit(.turnStarted(primaryFocusScreenFrame: nil))
+        companionEventBus.emit(.speechFinished)
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        for scheduledAction in scheduledActions { scheduledAction() }
+        #expect(overlayModel.statusPillPhase == .waitingForApproval("Juniper needs your OK: Post a message. Answer in elfhub."))
+    }
+
     // MARK: Background
 
     private func makeScheduler(
@@ -412,6 +433,8 @@ struct ElfEffectApprovalGateTests {
         }
         #expect(fixture.notificationPoster.attemptedNotifications.count == 1)
         #expect(fixture.notificationPoster.attemptedNotifications.first?.body.contains("the weekly report") == false)
+        // Never the plain words or the payload: only who needs an OK, and where to answer.
+        #expect(fixture.notificationPoster.attemptedNotifications.first?.body == ElfNotificationPolicy.approvalCardNotificationBody)
         #expect(fixture.notificationPoster.attemptedNotifications.first?.title.contains("Juniper") == true)
         // The card shows for the task.
         let card = try #require(ElfEffectApprovalCard.parkedCard(for: waitingTask))

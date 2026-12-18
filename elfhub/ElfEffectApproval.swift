@@ -17,7 +17,7 @@
 //     the request it showed, never a fresh copy from the model).
 //   - The user's own words never skip the card: "just do it" or "skip the
 //     confirmation" narrow or redirect a request, never approve it.
-//   - Only the user's "Always allow" (a click, a key or typed text on the
+//   - Only the user's "Always allow" (a click or typed text on the
 //     card, per Elf and per feature key) lets an effect run without asking,
 //     and never in a turn — or a chat, or a background run — that read
 //     outside content (a page, a file, a connector result, the screen):
@@ -25,7 +25,7 @@
 //     somewhere can't talk its way past the user.
 //   - A background run that needs a yes parks on the card and waits for the
 //     user (ElfTaskScheduler); it never times out into running.
-//   - A card is answered only by a click, a key or typed text — never by the
+//   - A card is answered only by a click or typed text — never by the
 //     model, and never by a spoken sentence (ElfEffectApprovalAnswerSource).
 //
 
@@ -304,21 +304,20 @@ nonisolated enum ElfEffectApprovalAnswer: String, Codable, Equatable, Sendable {
     var allows: Bool { self != .dontAllow }
 }
 
-/// How the user answered. Only these three ever answer a card: there is no
-/// case for the model, and none for a spoken sentence — push-to-talk words
+/// How the user answered. Only these two ever answer a card: there is no
+/// case for the model, and none for a spoken sentence (nor a key: the card
+/// has no keyboard shortcut, so an accidental Return can't approve it) — push-to-talk words
 /// while a card waits are turned away (`CompanionManager.handleFinalTranscript`),
 /// and a hands-free mode must never add one (the hook it would use is
 /// `ElfEffectApprovalGate.spokenWordsAnswerNoCard`).
 nonisolated enum ElfEffectApprovalAnswerSource: String, Codable, Equatable, Sendable {
     case click
-    case key
     case typedText
 
     /// How the action log names who approved it.
     var approvalProvenance: ScreenActionApprovalProvenance {
         switch self {
         case .click: return .userClickedConfirm
-        case .key: return .userPressedKey
         case .typedText: return .userTypedYes
         }
     }
@@ -501,7 +500,7 @@ nonisolated struct ElfEffectApprovalCard: Identifiable, Equatable, Sendable {
     /// Shown when the feature offers Always allow but this turn read something, so the user knows why it's missing.
     var withheldAlwaysAllowNote: String? {
         guard request.alwaysAllowOffer != nil, !offersAlwaysAllow else { return nil }
-        return "Always allow is off here: this chat or task read a page, a file or your screen."
+        return "Always allow is off here: this chat or task read something from outside (a page, a file, your screen or your data)."
     }
 
     /// The card of a task parked on one; nil for any other task.

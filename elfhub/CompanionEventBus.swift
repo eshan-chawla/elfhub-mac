@@ -277,7 +277,8 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
             liveCaptionTranscript = nil
             isSpeaking = false
             isActing = false
-            isWaitingForApproval = false
+            // A card still waiting keeps the pill: only its answer (or its turn
+            // stopping) ends that, never another turn starting.
             statusPillScreenFrame = primaryFocusScreenFrame ?? Self.screenFrameContainingMouse()
 
         case .listeningStarted:

@@ -98,11 +98,14 @@ struct ElfAlwaysAllowedSection: View {
     }
 
     var body: some View {
-        Group {
+        // Always there (empty when nothing is allowed), so it reloads when the
+        // page appears, when elfhub comes to the front, and when a card adds
+        // or takes one back — even if it started with an empty list.
+        VStack(alignment: .leading, spacing: 0) {
             if !alwaysAllowedEntries.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     LayerFieldLabel(text: "Always allowed")
-                    Text("Done without asking unless it read a page, a file or your screen.")
+                    Text("Done without asking unless it read something from outside.")
                         .font(DS.Typography.interface(size: 11))
                         .foregroundColor(DS.Colors.textTertiary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -125,9 +128,11 @@ struct ElfAlwaysAllowedSection: View {
                     }
                 }
                 .mainAppCard()
-                .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in reload() }
             }
         }
+        .onAppear { reload() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in reload() }
+        .onReceive(NotificationCenter.default.publisher(for: ElfEffectAlwaysAllowStore.didChangeNotification)) { _ in reload() }
     }
 
     private func reload() {

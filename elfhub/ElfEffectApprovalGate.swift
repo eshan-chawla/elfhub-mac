@@ -8,7 +8,7 @@
 //  ElfEffectApprovalPolicy, then:
 //   - runs it at once when the user's own "Always allow" covers it;
 //   - in a foreground turn, shows the card (in the chat, and on the status
-//     pill) and waits for the user's click, key or typed answer — Esc or a
+//     pill) and waits for the user's click or typed answer — Esc or a
 //     stopped turn drops it, never runs it;
 //   - in a background run, parks it on the tool context for ElfTaskScheduler
 //     to park the task on the card (`parkForAnswer`) and notify.
@@ -41,7 +41,7 @@ final class ElfEffectApprovalGate: ObservableObject {
     static let cardIsGoneText = "That card is gone: it was answered already, or its turn stopped. Nothing was done."
 
     /// The hook for any spoken answer (push-to-talk now, a hands-free mode
-    /// later): always false. A card is answered only by a click, a key or
+    /// later): always false. A card is answered only by a click or
     /// typed text, so a sentence overheard by the microphone — or said by
     /// a reply on the speakers — can't approve anything.
     static let spokenWordsAnswerNoCard = true
