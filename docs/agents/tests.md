@@ -601,6 +601,15 @@ One entry per test file, with what it covers.
   from the turn's chat, spoken ones always; the inbox takes words only while a sub-task runs, each once to the model; the hold before a
   step while the user speaks or types, and its end; words said mid-round hold the round's later calls and are appended after its
   results with the history only growing; a round that only gave way is neither a step nor a failure)
+- `SystemCommandTargetTests` (A1 review: with "allow everything" on, a click, double or triple click, press_control or click with
+  keys held on the Apple menu's Shut Down…, Log Out…, Force Quit…, Lock Screen, an app's Quit, the Dock's Quit and loginwindow's
+  buttons asks; German titles and shortcuts (⌘Q, ⌃⌘Q, ⇧⌘Q, ⌥⇧⌘Q, ⌥⌘⎋) are known, a menu path's read item too; the shortcut read
+  from AX attributes; "log me out of gmail", "reboot the router", "lock screen settings", "switch app icons", "switch to dark mode"
+  name nothing; a bare "Quit" adds no phrase; the spoken yes is the action's own verb, ⌘Tab answerable by voice; Return in
+  Spotlight or Alfred asks in every mode)
+- `AppAccessLevelTargetTests` (A1 review: a click or press on a menu item needs its menu's level, Reload Page and Clean Up need
+  Full; a pointer step with no element read is judged by the window at its point, refused while an app is lowered when none is
+  found; the window list's frontmost visible window, elfhub's own skipped; web apps take their browser's level unless set)
 - `SystemCommandConsentTests` (⌘Q, ⌥⌘⎋, ⌃⌘Q, ⇧⌘Q, ⌘Tab and their menu items, the Apple menu's Shut Down, Restart and Sleep are
   recognised and ask even with a quit or close word in the request and with "allow everything" on; "quit Notes" lets ⌘Q in Notes
   through but not in Mail or negated, "log out of gmail" isn't the Mac's log out; a spoken yes must name the action)

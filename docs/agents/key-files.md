@@ -204,7 +204,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   conversion.
 - **`ScreenGuidancePlacement.swift`** (~116 lines) — Places pointer/annotations on real screens with Accessibility refinement (element ring,
   highlight snapping).
-- **`AccessibilityElementLocator.swift`** (~950 lines) — AX hit-test/focused-element facts (off main thread, 50 ms timeout; web page host
+- **`AccessibilityElementLocator.swift`** (~1,050 lines) — AX hit-test/focused-element facts (off main thread, 50 ms timeout; web page host
   and web-content flag from the enclosing `AXWebArea`), `focusedTextFieldContext` for dictation (role, whether the caret can be set, ≤ 50
   characters before it, never from a secure field; 250 ms timeout), Type as I speak's field reading and one-step replace
   (`liveTypingFieldReading`, `replaceText(inRange:of:with:)` → `TextSpanReplacementResult`: after a failure it collapses a selection
@@ -212,11 +212,11 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   given), `fieldText` for the corrections watch (length checked first), pure
   `AccessibilitySnapping` rules, `AccessibilityElementActions` (`AXPress` for
   native buttons, verified text insertion for long plain text), CG↔AppKit global conversion.
-- **`ConsentPolicy.swift`** (~750 lines) — Pure consent decision per action (proceed / explicit confirmation / user's step): negation- and
+- **`ConsentPolicy.swift`** (~925 lines) — Pure consent decision per action (proceed / explicit confirmation / user's step): negation- and
   noun-aware authorization, typed newline = Return, sensitive apps and web pages (`isSensitiveWebPage`), Secure Event Input,
   `requiresFreshApproval`, `consequentialEffect`; `SystemCommand` (quit, force quit, lock, log out, switch apps, the Apple menu's
   Shut Down, Restart and Sleep: `systemCommand(of:)`, `userUtteranceNamesSystemCommand`); `UtteranceWords` tokenizer.
-- **`AppAccessLevels.swift`** (~395 lines) — App levels: `AppAccessLevel` (look only, click, full; full by default),
+- **`AppAccessLevels.swift`** (~555 lines) — App levels: `AppAccessLevel` (look only, click, full; full by default),
   `AppAccessLevelPolicy` (the level each step kind and kit step needs, the apps a resolved step is judged in, the refusal's words, the
   screen agent's line), `AppAccessLevelStore` (per Mac, UserDefaults, by bundle id; never exported) and `AppAccessLevelEditor`
   (Settings › Privacy and permissions › Acting in apps).
@@ -847,7 +847,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   different voice per side Elf) and `ElevenLabsVoicePicker`.
 - **`ElevenLabsVoicePresets.json`** (~45 lines) — The Recommended ElevenLabs voices, the main Elf's default and the side-Elf rotation — edit
   to change the defaults (source and date in its `_about`).
-- **`ScreenActionCoordinator.swift`** (~2550 lines) — Owns screen-action preferences and the newest-turn token (`beginTurn`); resolves
+- **`ScreenActionCoordinator.swift`** (~2655 lines) — Owns screen-action preferences and the newest-turn token (`beginTurn`); resolves
   actions against real UI (`ResolvedScreenAction`), hands back a step on elfhub's own window or keys while elfhub has the keyboard
   (`usersStepReasonForOwnWindow`), applies `ConsentPolicy`, re-resolves each action right before it fires (approval bound
   to the shown target, fresh approval when riskier), previews then fires (AX first, then events) with stop support, restores the pointer,
@@ -1048,7 +1048,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   it has ended, progress, failure, acting steps that worked, pointer to put back), `KitActSessionRegistering`, `KitActPeerRules`
   (only elfhub's own binary as this user; the wrapper script's text), `KitActServer` (the socket via `BrowserExtensionSocketServer`,
   the KitRuntime/elfhub-act wrapper, sessions, steps to the executor).
-- **`KitScreenActionExecutor.swift`** (~1,130 lines) — performs each step with the hard lines checked first: `KitScreenControlling`
+- **`KitScreenActionExecutor.swift`** (~1,210 lines) — performs each step with the hard lines checked first: `KitScreenControlling`
   (the seam), `KitFoundElement` (with every page it's in), `KitScreenActionExecutor` (open, wait, state, click — real pointer
   clicks on web content after scrolling and an on-top check, AXPress on native controls —, keys, type, checks, progress; the
   private-website line on the tab's page, the focus's pages and each element's or drop point's pages, and in a browser a page that
@@ -1101,7 +1101,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   personal numbers hidden when asked — in the page's text also a value judged with the piece before it as its label, then cut) and
   `AccessibilityBrowserPageSource` (`@MainActor`: refusals, the walk off the main thread, the
   latest map's `AXUIElement`s by number — `elementNode(number:inMapWithIdentifier:)`, for a later step to find element N again).
-- **`ComputerUseSession.swift`** (~1,940 lines) — One multi-step run on the screen (a screen agent's sub-task, foreground or
+- **`ComputerUseSession.swift`** (~2,000 lines) — One multi-step run on the screen (a screen agent's sub-task, foreground or
   background): `ComputerUseSession` runs each model round's screen calls in order (`stepsTaken` counts the rounds that acted or looked,
   waits apart; a round counts the moment its first action is performed, so a round that Esc, a declined card or the user's own step
   ends partway still counts beside the action it listed — steps are rounds, while the numbered step lines are actions) (a key repeat
@@ -1154,7 +1154,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   never concealed or transient ones; records the change count after every step, a late copy alone included; `read_clipboard` returns
   only what the run's copy steps put there; puts the user's clipboard back at the end of each sub-task, a second after a last paste,
   only while it holds what the run put there).
-- **`MenuBarPathResolver.swift`** (~245 lines) — `choose_menu_item`: a menu path ("File > Export > PDF", 2–6 levels, `>` or `›`) matched
+- **`MenuBarPathResolver.swift`** (~310 lines) — `choose_menu_item`: a menu path ("File > Export > PDF", 2–6 levels, `>` or `›`) matched
   case- and accent-insensitively against the front app's menu bar (`MenuBarNode`, `AccessibilityMenuBarNode`); found, disabled, not found
   (with that level's titles, fenced; none listed in browsers) or ending at a submenu; only the leaf item is pressed (no menu opened);
   `MenuBarCommandPerformer` refuses elfhub itself, privacy-blocked apps and without Accessibility.

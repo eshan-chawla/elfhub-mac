@@ -1527,6 +1527,31 @@
   (`userUtteranceNamesSystemCommand`: "quit <the app's name>" — `ScreenActionConsentContext.targetApplicationName` — or the item's own
   title, "force quit", "lock my screen", "log out" but not "log out of …" a site, "switch apps", "restart my mac"); a spoken yes must
   name it ("yes, lock it", `SystemCommand.confirmationVerbKeywords`). Kit key steps are not asked about (kits are the named exception).
+  Review fixes (A1): a click, double or triple click, press_control or a click with keys held on a menu item (an app's, the Apple
+  menu's, the Dock's) or a loginwindow button (its shut down and log out dialogs, the Force Quit window) is named too
+  (`systemCommand(of:targetElementFacts:chosenMenuItemFacts:)`, `ResolvedScreenAction.systemCommand`): a menu item by its shortcut
+  in any language (`AccessibilityElementFacts.menuItemShortcut` from AXMenuItemCmdChar/Modifiers/Glyph, `MenuItemShortcut`; ⌘Q,
+  ⌃⌘Q, ⇧⌘Q, ⌥⇧⌘Q, ⌥⌘⎋), else by its title (English and German), Shut Down, Restart and Sleep only in the Apple menu, which is the
+  menu bar's first menu whatever its title (`isInTheAppleMenu`; a menu path's item is read from the front app's menu bar,
+  `MenuBarCommandPerformer.chosenMenuItemFactsInFrontmostApplication`). "Lock Screen" is a close-or-quit title. The user's words
+  must name the Mac itself: "log me out of …" and "sign out of …" don't, reboot and restart need "my Mac" or "the computer", "lock"
+  is the verb and not "lock screen settings" or "… wallpaper", ⌘Tab needs "switch apps" or "switch to <an open app>"
+  (`ScreenActionConsentContext.runningApplicationNames`), and a bare "Quit" title adds no phrase. A card with a step that asks in
+  every mode is answered only by that step's own verb (`ResolvedScreenAction.everyModeConfirmationVerbKeywords`; the card and voice
+  say `PendingScreenActionConsent.spokenYesPhrase`: "yes, lock", "yes, log out", "yes, switch"). Return (or a typed new line) in
+  Spotlight or Alfred asks in every mode (`ConsentPolicy.runsWhatIsTypedInALauncher`, "yes, run"). A click or press on a menu item
+  needs what choosing it needs (`AppAccessLevelPolicy.minimumLevel(for: ResolvedScreenAction)`; Reload… and Clean Up… are not
+  view-only). A pointer step with no element read is judged in the app whose window is at the point
+  (`WindowOwnerAtPoint`, CGWindowList front to back, elfhub's own overlay skipped; `windowOwnerBundleIdentifierAtTargetPoint`), and
+  refused while any app is below Full when none is found (`unknownApplicationRefusalText`). Web apps (`….app.…`,
+  `com.apple.Safari.WebApp.…`) take their browser's level unless set themselves. A kit page command that presses or changes its page
+  (`KitPageCodeRules.pageCodeMayChangeThePage`) is refused before it starts unless the browser it would use is at Full
+  (`KitCommandRunner`, `KitPageCodeRunner.browserItWouldUse`); one that only reads runs at any level. A kit that is neither built-in
+  nor official (`KitActSession.kitMayLeaveTheSession`, from `KitCommandRunner.kitMayLeaveTheSession(trust:)`) may not press ⇧⌘Q,
+  ⌥⇧⌘Q or ⌃⌘Q or click Shut Down, Restart or Log Out (`KitScreenActionExecutor.thirdPartyKitLeavesTheSessionRefusal`; a kit's
+  click doesn't say its menu, so any menu item so titled counts). Known gaps: a Terminal command (`osascript`, `shutdown`) is the
+  A2 terminal card's (after Reach merges); a title in a language other than English or German with no shortcut (Shut Down, Restart,
+  Sleep, the Dock's Quit) isn't recognised.
 - **Awake during a run, safe when it sleeps anyway** (`ComputerUseWakeGuard.swift`): `beginComputerUseRun` holds one IOKit assertion
   (`kIOPMAssertionTypePreventUserIdleDisplaySleep`, "elfhub is working on your screen" — no display or idle system sleep) for the whole
   run, foreground or background — steps, waits, approval cards, the model's thinking — and `finishComputerUseRun` releases it (a newer
