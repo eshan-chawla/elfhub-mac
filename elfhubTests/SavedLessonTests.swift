@@ -814,6 +814,44 @@ struct SavedLessonTests {
         #expect(textChatViewModel.lessonNotice(forReplyWithIdentifier: replyIdentifier) == SavedLessonKeeper.KeepFailure.noScreenshot.explanation)
     }
 
+    @Test func deletingAllChatsLetsGoOfHeldLessonsAndStartsANewChat() {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        let chatConversationStore = isolatedChatStorage.makeStore()
+        let textChatViewModel = TextChatViewModel(companionManager: CompanionManager.shared, chatConversationStore: chatConversationStore)
+        let recordedExchange = completeReplyThatDrew(in: textChatViewModel, screenshotJPEGData: unmaskedScreenshotJPEGData)
+
+        textChatViewModel.deleteAllConversations()
+
+        #expect(chatConversationStore.conversations.isEmpty)
+        #expect(textChatViewModel.lessonOffer(forReplyWithIdentifier: recordedExchange.assistantMessageIdentifier) == .none)
+        #expect(textChatViewModel.activeConversation.id != recordedExchange.conversationIdentifier, "the deleted chat isn't left on screen")
+        #expect(textChatViewModel.activeConversation.messages.isEmpty)
+    }
+
+    @Test func keepingALessonOfADeletedChatDoesNothingAndSaysSo() async {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        let chatConversationStore = isolatedChatStorage.makeStore()
+        let textChatViewModel = TextChatViewModel(companionManager: CompanionManager.shared, chatConversationStore: chatConversationStore)
+        let recordedExchange = completeReplyThatDrew(in: textChatViewModel, screenshotJPEGData: unmaskedScreenshotJPEGData)
+        let replyIdentifier = recordedExchange.assistantMessageIdentifier
+        // Deleted behind the chat's back, while its reply is still on screen.
+        chatConversationStore.deleteAllConversations()
+
+        await textChatViewModel.keepLesson(
+            forReplyWithIdentifier: replyIdentifier,
+            screenshotMasker: { $0 },
+            audioCompressor: Self.twoSecondAudioCompressor
+        )
+
+        #expect(chatConversationStore.conversations.isEmpty, "the deleted chat doesn't come back")
+        #expect(chatConversationStore.lessonStorageSizeInBytes() == 0)
+        #expect(!FileManager.default.fileExists(atPath: isolatedChatStorage.storageDirectoryURL.appendingPathComponent("Lessons").path))
+        #expect(textChatViewModel.lessonNotice(forReplyWithIdentifier: replyIdentifier) == SavedLessonKeeper.KeepFailure.chatDeleted.explanation)
+        #expect(textChatViewModel.lessonOffer(forReplyWithIdentifier: replyIdentifier) == .none)
+    }
+
     @Test func onlyTheLastFewRepliesHoldTheirMaterial() {
         let isolatedChatStorage = IsolatedChatStorage()
         defer { isolatedChatStorage.removeEverything() }

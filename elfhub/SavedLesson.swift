@@ -283,6 +283,8 @@ enum SavedLessonKeeper {
         case tooLarge(maximumSizeInBytes: Int64)
         case noRoomLeft(maximumTotalSizeInBytes: Int64)
         case couldntSave
+        /// Its chat was deleted (Delete all chats included) before the press.
+        case chatDeleted
 
         var explanation: String {
             switch self {
@@ -294,6 +296,8 @@ enum SavedLessonKeeper {
                 return "Lessons are using all their space (\(Self.sizeText(maximumTotalSizeInBytes))). Remove a lesson or a chat to keep this one."
             case .couldntSave:
                 return "The lesson couldn't be saved on this Mac."
+            case .chatDeleted:
+                return "This chat was deleted, so its lesson wasn't kept."
             }
         }
 

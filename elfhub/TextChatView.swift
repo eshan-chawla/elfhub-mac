@@ -263,6 +263,25 @@ final class TextChatViewModel: ObservableObject {
         }
     }
 
+    /// Settings › Delete all chats: every chat goes, the held lesson
+    /// material with them, and the chat on screen starts afresh, so nothing
+    /// from a deleted chat can save it back.
+    func deleteAllConversations() {
+        chatConversationStore.deleteAllConversations()
+        dropAllLessonMaterial()
+        // Also while a reply is streaming: its writes then go to a chat that
+        // no longer exists, and are dropped (`updateConversation`).
+        if let elfIdentifier = activeConversation.elfIdentifier {
+            activeConversation = ChatConversation.elfThread(elfIdentifier: elfIdentifier, title: elfName(forIdentifier: elfIdentifier))
+        } else {
+            activeConversation = ChatConversation()
+        }
+        lastMainConversationIdentifier = nil
+        conversationReopenedByUserIdentifier = nil
+        quietChatRestartNotice = nil
+        companionManager.companionTurnPipeline.clearConversationHistory()
+    }
+
     // MARK: Sending
 
     func sendDraft() {

@@ -67,11 +67,15 @@ extension TextChatViewModel {
             keptLessonFiles = madeLessonFiles
         }
 
-        // The chat may have been deleted while the lesson was made.
+        // The chat may have been deleted (alone, or with Delete all chats)
+        // before the press or while the lesson was made. Every chat with a
+        // reply is in the store, Save chats on or off, so a chat that isn't
+        // there is gone: keeping it would save it back.
         let conversationIdentifier = lessonMaterial.conversationIdentifier
-        guard activeConversation.id == conversationIdentifier
-                || chatConversationStore.conversation(withIdentifier: conversationIdentifier) != nil else {
+        guard chatConversationStore.conversation(withIdentifier: conversationIdentifier)?
+                .messages.contains(where: { $0.id == replyIdentifier }) == true else {
             forgetLessonMaterial(ofReplyWithIdentifier: replyIdentifier)
+            lessonNoticeByReplyIdentifier[replyIdentifier] = SavedLessonKeeper.KeepFailure.chatDeleted.explanation
             return
         }
         guard SavedLessonLimits.fitsInTotal(
@@ -147,6 +151,12 @@ extension TextChatViewModel {
         for droppedReplyIdentifier in droppedReplyIdentifiers {
             forgetLessonMaterial(ofReplyWithIdentifier: droppedReplyIdentifier)
         }
+    }
+
+    /// Every chat was deleted: nothing held is kept for any of them.
+    func dropAllLessonMaterial() {
+        lessonMaterialByReplyIdentifier = [:]
+        replyIdentifiersHoldingLessonMaterial = []
     }
 
     private func forgetLessonMaterial(ofReplyWithIdentifier replyIdentifier: UUID) {
