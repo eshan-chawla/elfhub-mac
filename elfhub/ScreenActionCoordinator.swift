@@ -343,10 +343,18 @@ struct ResolvedScreenAction {
     }
 
     /// True when the element under the target is still the one that was
-    /// shown to the user: same role, title and app. Keystroke actions have
-    /// no target point, so they always match here (they're re-judged by the
-    /// focused element instead).
+    /// shown to the user: same role, title and app. An element step
+    /// (press_control, set_text) must name the same control, with the same
+    /// role and title as shown, an empty title included. Keystroke actions
+    /// have no target point, so they always match here (they're re-judged
+    /// by the focused element instead).
     func targetsSameElement(as shownResolvedAction: ResolvedScreenAction) -> Bool {
+        if elementHandle != nil || shownResolvedAction.elementHandle != nil {
+            guard let elementHandle, let shownElementHandle = shownResolvedAction.elementHandle,
+                  elementHandle.isSameElement(as: shownElementHandle) else { return false }
+            return targetElementFacts?.role == shownResolvedAction.targetElementFacts?.role
+                && Self.comparableTitle(targetElementFacts?.title) == Self.comparableTitle(shownResolvedAction.targetElementFacts?.title)
+        }
         guard appKitTargetPoint != nil || shownResolvedAction.appKitTargetPoint != nil else { return true }
         let currentFacts = targetElementFacts
         let shownFacts = shownResolvedAction.targetElementFacts
@@ -355,6 +363,11 @@ struct ResolvedScreenAction {
         return currentFacts.role == shownFacts.role
             && currentFacts.title == shownFacts.title
             && currentFacts.owningApplicationBundleIdentifier == shownFacts.owningApplicationBundleIdentifier
+    }
+
+    /// A title as compared: no title and an empty one are the same.
+    private static func comparableTitle(_ title: String?) -> String {
+        (title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
 

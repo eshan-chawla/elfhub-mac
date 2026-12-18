@@ -214,6 +214,65 @@ struct ElementActionTests {
         #expect(savePress.consequentialEffect == nil)
     }
 
+    /// Approval is bound to the control shown on the card: the same
+    /// element, role and title (an empty title too) when it fires.
+    @Test func aControlThatChangedWhileTheCardWaitedIsNotPressed() async throws {
+        let (untitledButton, handle) = registered(title: nil, application: Self.mail)
+        handle.facts = FakeActionableElement.facts(role: "AXButton", title: nil, bundleIdentifier: "com.apple.mail")
+        guard case let .resolved(shownOnTheCard) = resolve(.pressElement(identifier: "c4", title: nil), untitledButton) else {
+            Issue.record("an untitled button should resolve")
+            return
+        }
+        #expect(shownOnTheCard.targetsSameElement(as: shownOnTheCard))
+        // The same control now says "Delete": not what was shown.
+        handle.facts = FakeActionableElement.facts(role: "AXButton", title: "Delete", bundleIdentifier: "com.apple.mail")
+        guard case let .resolved(nowRetitled) = resolve(.pressElement(identifier: "c4", title: nil), untitledButton) else {
+            Issue.record("a listed control without a title isn't refused as changed")
+            return
+        }
+        #expect(!nowRetitled.targetsSameElement(as: shownOnTheCard))
+        // Another control with the same (empty) title and role isn't it either.
+        let (otherButton, _) = registered(title: nil, application: Self.mail, liveTitle: .some(nil))
+        guard case let .resolved(otherControl) = resolve(.pressElement(identifier: "c5", title: nil), otherButton) else {
+            Issue.record("another untitled button should resolve")
+            return
+        }
+        #expect(!otherControl.targetsSameElement(as: shownOnTheCard))
+
+        // Through the card: the control changes while it waits, and nothing is pressed.
+        handle.facts = FakeActionableElement.facts(role: "AXButton", title: nil, bundleIdentifier: "com.apple.mail")
+        let screenActionCoordinator = ScreenActionCoordinator.withThrowawayPreferences()
+        screenActionCoordinator.setActionModeEnabled(true)
+        screenActionCoordinator.hasAccessibilityPermission = { true }
+        let turnToken = screenActionCoordinator.beginTurn()
+        let runIdentifier = screenActionCoordinator.beginComputerUseRun()
+        defer { screenActionCoordinator.finishComputerUseRun(runIdentifier, didTryToAct: false) }
+        let stepTask = Task { @MainActor in
+            await screenActionCoordinator.performActionInComputerUseRun(
+                .pressElement(identifier: "c4", title: nil),
+                screenCapture: FakeComputerUseScreen.capture(imageData: Data()),
+                userUtterance: "tidy up my inbox",
+                turnToken: turnToken,
+                runApproval: ComputerUseRunApproval(),
+                stepDescription: "press the control",
+                registeredElement: untitledButton
+            )
+        }
+        for _ in 0..<200 where screenActionCoordinator.pendingConsent == nil {
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        #expect(screenActionCoordinator.pendingConsent != nil)
+        handle.facts = FakeActionableElement.facts(role: "AXButton", title: "Delete", bundleIdentifier: "com.apple.mail")
+        screenActionCoordinator.confirmPendingActions()
+        let performance = await stepTask.value
+        guard case let .notPerformed(reason) = performance.outcome else {
+            Issue.record("a control that changed under the card should not be pressed, not \(performance.outcome)")
+            return
+        }
+        #expect(reason.contains("changed"))
+        #expect(handle.pressCount == 0)
+    }
+
     @Test func aStaleElementIsRefused() async {
         // Listed as "Save", now "Delete": nothing is done.
         let (changedButton, handle) = registered(title: "Save", liveTitle: "Delete")
