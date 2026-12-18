@@ -275,4 +275,13 @@ struct BrowserExtensionFilesTests {
         #expect(mainWorldCalls.count == 1)
         #expect(mainWorldCalls.allSatisfy { $0.hasPrefix(",\n      injectImmediately: true,\n      js: [{ file: KIT_TAB_VISIBILITY_HELPER_FILE }],") })
     }
+
+    @Test func aSmallWindowOfItsOwnSaysWhereItWentSoElfhubCanLiftItWhenCovered() throws {
+        let serviceWorker = try #require(BrowserExtensionFiles.files["service_worker.js"])
+        // Read once the page loaded (the system may have moved it), and only for a tab shown apart.
+        #expect(serviceWorker.contains("const shownApartWindow = isShownApart && ownWindowId !== null ? await chrome.windows.get(ownWindowId).catch(() => null) : null;"))
+        #expect(serviceWorker.contains("windowBounds: { left: shownApartWindow.left, top: shownApartWindow.top, width: shownApartWindow.width, height: shownApartWindow.height }"))
+        // Nothing in the extension moves or raises a window itself.
+        #expect(!serviceWorker.contains("chrome.windows.update("))
+    }
 }

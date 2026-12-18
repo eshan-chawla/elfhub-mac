@@ -10,6 +10,7 @@
 //  browser, the socket or Launch Services.
 //
 
+import CoreGraphics
 import Foundation
 import Testing
 @testable import elfhub
@@ -120,11 +121,15 @@ private final class FakeKitPageCodeChannel: KitPageCodeChannel {
             nextTabIdentifier += 1
             let reachedAddress = addressReachedByOpenedTab ?? (fields["address"] as? String ?? "")
             openedTabAddresses[nextTabIdentifier] = reachedAddress
-            return [
+            var openTabAnswer: [String: Any] = [
                 "tabId": nextTabIdentifier,
                 "url": reachedAddress,
                 "userScriptsAllowed": userScriptsAllowed,
             ]
+            if fields["shownApart"] as? Bool == true, let shownApartWindowBounds {
+                openTabAnswer["windowBounds"] = shownApartWindowBounds
+            }
+            return openTabAnswer
         }
         if requestType == "closeTab" {
             closedTabIdentifiers.append(fields["tabId"] as? Int ?? -1)
@@ -173,6 +178,18 @@ private final class FakeKitPageCodeChannel: KitPageCodeChannel {
         guard let heldOpenTabContinuation else { return }
         self.heldOpenTabContinuation = nil
         heldOpenTabContinuation.resume(with: result)
+    }
+
+    /// Where the extension says a small window of its own went (nil: it doesn't say, as before 1.12.0).
+    var shownApartWindowBounds: [String: Any]?
+    /// Whether that window was covered, so asking to lift it lifts it.
+    var shownApartWindowIsCovered = true
+    /// Each ask to lift a small window of its own: the browser and the window's frame.
+    private(set) var raiseRequests: [(browser: KitPageBrowser, windowFrame: CGRect)] = []
+
+    func raiseShownApartWindowIfCovered(of browser: KitPageBrowser, windowFrame: CGRect) async -> Bool {
+        raiseRequests.append((browser, windowFrame))
+        return shownApartWindowIsCovered
     }
 
     func isPrivacyBlockedApplication(_ bundleIdentifier: String) -> Bool { blockedBundleIdentifiers.contains(bundleIdentifier) }
@@ -1813,6 +1830,72 @@ struct KitPageCodeRunnerTests {
             "resultJSON": "{\"count\":\(count)}", "loadedMore": true, "loadedWhileHidden": true,
             "lists": [["count": count, "complete": false, "reason": "it stopped growing while the page was out of sight", "shownCount": 31]],
         ])
+    }
+
+    /// A list that stopped out of sight, from a tab that had the extension's visibility helper.
+    private static func unfinishedListAnswerWithTheHelper(count: Int, shownCount: Int? = 31) -> Result<[String: Any], Error> {
+        var listOutcome: [String: Any] = ["count": count, "complete": false, "reason": "it stopped growing while the page was out of sight"]
+        if let shownCount { listOutcome["shownCount"] = shownCount }
+        return .success([
+            "resultJSON": "{\"count\":\(count)}", "loadedMore": true, "loadedWhileHidden": true, "visibilityHelper": true,
+            "lists": [listOutcome],
+        ])
+    }
+
+    private static let smallWindowBounds: [String: Any] = ["left": 1000, "top": 400, "width": 480, "height": 640]
+
+    @Test func raiseIsTriedOnlyAfterTheHelperFellShort() async {
+        let clock = PageTestClock()
+        let channel = FakeKitPageCodeChannel(clock: clock)
+        channel.shownApartWindowBounds = Self.smallWindowBounds
+        let runner = KitPageCodeRunner(channel: channel, currentDate: { clock.now })
+        var progressLines: [String] = []
+        func runInvitations(code: String = "return 1;") async -> KitCommandResult {
+            await runner.run(
+                code: code, of: Self.pageCommand(pageAddress: Self.invitationsAddress), in: Self.linkedInKit,
+                reference: Self.reference, inputs: [:], stopSignal: KitRunStopSignal(), onProgress: { progressLines.append($0) }
+            )
+        }
+
+        // With the helper, the list still stopped out of sight: the shown-apart run gets its window lifted when covered,
+        // before its code runs.
+        channel.queuedAnswers = [Self.unfinishedListAnswerWithTheHelper(count: 20), Self.hiddenListAnswer(count: 31, loadedWhileHidden: false)]
+        let helperFellShort = await runInvitations()
+        #expect(helperFellShort.standardOutput == "{\"count\":31}")
+        #expect(channel.raiseRequests.count == 1)
+        #expect(channel.raiseRequests.first?.browser == FakeKitPageCodeChannel.chrome)
+        #expect(channel.raiseRequests.first?.windowFrame == CGRect(x: 1000, y: 400, width: 480, height: 640))
+        #expect(channel.sentRequestTypes == ["openTab", "runPageCode", "closeTab", "openTab", "runPageCode", "closeTab"])
+        #expect(progressLines.contains("its small window was behind other windows, so it was lifted above them, without bringing the browser forward"))
+
+        // Not covered: asked, nothing said.
+        channel.shownApartWindowIsCovered = false
+        progressLines = []
+        channel.queuedAnswers = [Self.unfinishedListAnswerWithTheHelper(count: 20), Self.hiddenListAnswer(count: 31, loadedWhileHidden: false)]
+        _ = await runInvitations()
+        #expect(channel.raiseRequests.count == 2)
+        #expect(!progressLines.contains { $0.contains("lifted above them") })
+        channel.shownApartWindowIsCovered = true
+
+        // Without the helper (an older extension), the same shortfall gets the shown-apart run but no lift.
+        channel.queuedAnswers = [Self.unfinishedHiddenListAnswer(count: 20), Self.hiddenListAnswer(count: 31, loadedWhileHidden: false)]
+        _ = await runInvitations()
+        #expect(channel.raiseRequests.count == 2)
+
+        // A list the helper loaded to its end isn't short: no lift (whatever the comparison run does).
+        channel.queuedAnswers = [
+            .success(["resultJSON": "{\"count\":31}", "loadedMore": true, "loadedWhileHidden": true, "visibilityHelper": true,
+                      "lists": [["count": 31, "complete": true]]]),
+            Self.hiddenListAnswer(count: 31, loadedWhileHidden: false),
+        ]
+        _ = await runInvitations()
+        #expect(channel.raiseRequests.count == 2)
+
+        // An extension that doesn't say where its window went: nothing to lift.
+        channel.shownApartWindowBounds = nil
+        channel.queuedAnswers = [Self.unfinishedListAnswerWithTheHelper(count: 20), Self.hiddenListAnswer(count: 31, loadedWhileHidden: false)]
+        _ = await runInvitations()
+        #expect(channel.raiseRequests.count == 2)
     }
 
     @Test func aShownRunThatGotLessLeavesTheBackgroundsResult() async {

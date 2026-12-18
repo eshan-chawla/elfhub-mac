@@ -1899,6 +1899,10 @@
     `injectImmediately`, after any record of the tab still being saved; `addVisibilityHelperAtCommit`): the page reads as visible, and
     while the tab is really hidden its IntersectionObservers hear that what they watch is in view (on observe and every 500 ms). The
     kit's code still sees the real visibility; a run in such a tab answers `visibilityHelper: true` (`KitCommandResult.ranWithVisibilityHelper`).
+    When a run with the helper still stopped short (`KitPageCodeRules.helperFellShort`), the shown-apart run that follows asks, before
+    its code runs, for its small window (where openTab's `windowBounds` says it went) to be lifted when other ordinary windows cover
+    more than half of it (`KitPageWindowRaiser`: CGWindowList, then AXRaise on that one window of the browser, never activating it;
+    the card says "its small window was behind other windows, so it was lifted above them, without bringing the browser forward").
     Placement (`KitPagePlacement`, from `KitLibrary.pagePlacement`): a run in the background that loaded a list there
     (`loadedWhileHidden`), failed by its own code, or left a list unfinished runs once more shown apart (only code that presses,
     submits and types nothing, whatever it declares: `mayRunPageCodeAgainAutomatically`; `elfhub.loadAll`'s own presses don't count),

@@ -867,7 +867,13 @@ One entry per test file, with what it covers.
   repaired and the Elf told why, `show_page` (one run in the small window in front with the browser, the user's app brought back
   after, nothing learnt; only a real true; an extension older than 1.9.0 told to reload with nothing opened), a save checked out of
   sight refused as unknowable, an earlier "needsFront" read as nothing with the run counts kept, the completeness check and
-  inspect_page's load_all shown apart, an inspected address in a background tab)
+  inspect_page's load_all shown apart, an inspected address in a background tab; `raiseIsTriedOnlyAfterTheHelperFellShort`: the
+  shown-apart run's small window lifted only after a background run with the visibility helper stopped short, before its code runs
+  and only when the extension said where the window went)
+- `KitPageWindowRaiserTests` (`aHalfCoveredWindowCountsAsCovered`: more than half by the union of the windows in front, overlaps
+  counted once; `onlyOrdinaryWindowsInFrontOfTheSmallWindowCountAsAboveIt`: menus and panels left out, the browser's window matched by
+  its frame within a few points; `raisingNeverActivatesTheBrowser`: AXRaise on that one window only when covered, nothing raised when
+  in sight or off screen, and no activating call in the source)
 - `KitToolOfferTests` (`aPlainTurnOffersOnlyTheseTools`: learning on, action mode off, no extension → kit, save_command, fix_command,
   schedule, remember, forget, look_at_screen; `toolDefinitionsForAPlainTurnFitTheirBudget`: half the 83d3d6c sizes; one test per
   gate row: kit with a kit in use, inspect_page with action mode and the extension, saving tools with learning on or the user's own

@@ -374,10 +374,16 @@ async function openKitTab(request) {
       if (loadingTab.status === "complete" && isReadableWebAddress(loadingTab.url)) break;
       await new Promise((resolve) => setTimeout(resolve, 250));
     }
+    // Where a small window of its own ended up (the system may have moved it), so elfhub can tell when other windows
+    // cover it and lift it above them; the extension itself never moves or raises a window.
+    const shownApartWindow = isShownApart && ownWindowId !== null ? await chrome.windows.get(ownWindowId).catch(() => null) : null;
     return {
       tabId: openedTab.id,
       url: loadingTab.url || loadingTab.pendingUrl || "",
       userScriptsAllowed: areUserScriptsAllowed(),
+      ...(shownApartWindow ? {
+        windowBounds: { left: shownApartWindow.left, top: shownApartWindow.top, width: shownApartWindow.width, height: shownApartWindow.height },
+      } : {}),
     };
   } catch (error) {
     await closeOpenedTab(openedTab.id);

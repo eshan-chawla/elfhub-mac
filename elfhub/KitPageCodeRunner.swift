@@ -70,6 +70,10 @@ nonisolated struct KitPageTab: Equatable, Sendable {
     var tabIdentifier: Int? = nil
     /// That tab was opened in the background, out of the user's way.
     var isInBackground = false
+    /// Where the extension says that tab's small window of its own went
+    /// (global screen points, top-left origin), for a tab shown apart by
+    /// an extension of 1.12.0 or later; nil otherwise.
+    var shownApartWindowFrame: CGRect? = nil
 }
 
 /// One connection of elfhub's extension from a browser (one per profile).
@@ -140,6 +144,10 @@ protocol KitPageCodeChannel: AnyObject {
     /// Makes the app the user was in the one in front again, after a page
     /// was shown in front for a run.
     func bringBack(processIdentifier: pid_t) async
+    /// Lifts the browser's small window of its own at `windowFrame` above
+    /// the windows when they cover more than half of it — AXRaise on that
+    /// window, never activating the browser; true when it was lifted.
+    func raiseShownApartWindowIfCovered(of browser: KitPageBrowser, windowFrame: CGRect) async -> Bool
 }
 
 // MARK: - Rules
@@ -328,6 +336,16 @@ nonisolated enum KitPageCodeRules {
         if backgroundResult.outcome == .failed && backgroundResult.isTheCodesFault { return true }
         if backgroundResult.listLoadingProblem != nil { return true }
         return placement == .background && backgroundResult.loadedWhileHidden
+    }
+
+    /// Whether a background run whose page had the extension's visibility
+    /// helper still came back short: a list it loaded stopped before its
+    /// end. Only then is the shown-apart run's small window lifted above
+    /// others when they cover it (`KitPageWindowRaiser`). A failed run says
+    /// nothing about the helper, so it isn't counted.
+    static func helperFellShort(_ backgroundResult: KitCommandResult) -> Bool {
+        guard backgroundResult.ranInBackgroundTab, backgroundResult.ranWithVisibilityHelper, backgroundResult.outcome == .done else { return false }
+        return backgroundResult.listLoadingProblem != nil
     }
 
     /// Any assignment operator (`=`, `+=`, `||=`, `??=`, `**=`, `>>>=` …),
@@ -675,6 +693,7 @@ final class KitPageCodeRunner {
         let shownResult = await runOnce(
             code: code, of: command, in: kit, reference: commandReference, inputs: inputs,
             opening: pageToOpen, as: .shownApart, loadsWholePageFirst: false,
+            raisesWindowWhenCovered: KitPageCodeRules.helperFellShort(firstResult),
             stopSignal: stopSignal, onProgress: onProgress
         )
         if isStopped(stopSignal) { return shownResult }
@@ -687,7 +706,10 @@ final class KitPageCodeRunner {
 
     /// One run: the tab prepared (opened in the background when asked and
     /// the extension can), the code run there, and a tab the extension
-    /// opened for it closed again, however the run ended.
+    /// opened for it closed again, however the run ended. With
+    /// `raisesWindowWhenCovered` (a shown-apart run after the visibility
+    /// helper fell short), a small window of its own that other windows
+    /// cover more than half of is lifted above them before the code runs.
     private func runOnce(
         code: String,
         of command: KitCommand,
@@ -697,6 +719,7 @@ final class KitPageCodeRunner {
         opening pageToOpen: URL?,
         as pageOpening: KitPageOpening,
         loadsWholePageFirst: Bool,
+        raisesWindowWhenCovered: Bool = false,
         stopSignal: KitRunStopSignal,
         onProgress: @escaping (String) -> Void
     ) async -> KitCommandResult {
@@ -711,6 +734,10 @@ final class KitPageCodeRunner {
             return Self.failed(reason)
         case .stopped:
             return Self.stopped
+        }
+        if raisesWindowWhenCovered, pageOpening == .shownApart, let shownApartWindowFrame = tab.shownApartWindowFrame, !isStopped(stopSignal),
+           await channel.raiseShownApartWindowIfCovered(of: browser, windowFrame: shownApartWindowFrame) {
+            onProgress("its small window was behind other windows, so it was lifted above them, without bringing the browser forward")
         }
         var result = await runCode(
             code, of: command, in: kit, reference: commandReference, inputs: inputs,
@@ -812,7 +839,7 @@ final class KitPageCodeRunner {
         let listLoadingProblem = KitPageCodeRules.listLoadingProblem(fromListOutcomes: answer["lists"] as? [[String: Any]] ?? [])
         // Only a run that asked for the load hears how it ended; an extension too old to say leaves it nil.
         let wholePageLoad = loadsWholePageFirst ? (answer["wholePageLoad"] as? [String: Any]).map(KitWholePageLoad.init(extensionAnswer:)) : nil
-        return KitCommandResult(
+        var result = KitCommandResult(
             outcome: .done,
             summary: String(resultText.prefix(KitCommandResult.maximumSummaryCharacters)),
             standardOutput: resultText,
@@ -826,6 +853,9 @@ final class KitPageCodeRunner {
             loadedWhileHidden: answer["loadedWhileHidden"] as? Bool == true,
             wholePageLoad: wholePageLoad
         )
+        // The extension (1.12.0 on) says when the page held its visibility helper (a tab it opened hidden).
+        result.ranWithVisibilityHelper = answer["visibilityHelper"] as? Bool == true
+        return result
     }
 
     /// A page's structure as an outline (the extension's "pageOutline",
@@ -1088,7 +1118,8 @@ final class KitPageCodeRunner {
             userScriptsAllowed: answer["userScriptsAllowed"] as? Bool == true,
             extensionVersion: connection.extensionVersion,
             tabIdentifier: tabIdentifier,
-            isInBackground: pageOpening == .inBackground
+            isInBackground: pageOpening == .inBackground,
+            shownApartWindowFrame: pageOpening == .inBackground ? nil : Self.windowFrame(fromExtensionBounds: answer["windowBounds"])
         )
         if isStopped(stopSignal) {
             await closeKitTab(openedTab)
@@ -1107,6 +1138,18 @@ final class KitPageCodeRunner {
             _ = await channel.bringToFront(browser)
         }
         return .ready(browser, openedTab)
+    }
+
+    /// The frame of the small window the extension says it opened
+    /// (`windowBounds`: left, top, width and height in screen points, as
+    /// the browser has them); nil when it didn't say, or said something
+    /// that isn't a window.
+    static func windowFrame(fromExtensionBounds extensionBounds: Any?) -> CGRect? {
+        guard let bounds = extensionBounds as? [String: Any],
+              let left = (bounds["left"] as? NSNumber)?.doubleValue, let top = (bounds["top"] as? NSNumber)?.doubleValue,
+              let width = (bounds["width"] as? NSNumber)?.doubleValue, let height = (bounds["height"] as? NSNumber)?.doubleValue,
+              width > 0, height > 0 else { return nil }
+        return CGRect(x: left, y: top, width: width, height: height)
     }
 
     /// Sends "openTab" and never cancels it: a cancelled request drops the
@@ -1382,5 +1425,10 @@ final class LiveKitPageCodeChannel: KitPageCodeChannel {
 
     func pause(seconds: Double) async {
         try? await Task.sleep(nanoseconds: UInt64(max(seconds, 0) * 1_000_000_000))
+    }
+
+    func raiseShownApartWindowIfCovered(of browser: KitPageBrowser, windowFrame: CGRect) async -> Bool {
+        KitPageWindowRaiser(windowSystem: LiveKitPageWindowSystem())
+            .raiseIfCovered(browserProcessIdentifier: browser.processIdentifier, windowFrame: windowFrame)
     }
 }
