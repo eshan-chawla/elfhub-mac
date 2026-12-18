@@ -1081,13 +1081,16 @@ struct ScreenAgentBrowserStepTests {
         #expect(lane.filledTexts.isEmpty)
     }
 
-    /// The moved-on rule, pure.
-    @Test func theMovedOnRuleReadsOnlyTheAddressTheDocumentAndTheFieldsFlags() {
+    /// The moved-on rule, pure: only a new document, or the field filled and left. A page's own address change
+    /// (pushState, a hash) or the field re-drawn by the page isn't the user's turn done.
+    @Test func theMovedOnRuleReadsOnlyTheDocumentAndTheFieldsFlags() {
         let start = FakeBrowserStepLane.turnState()
         #expect(!BrowserStepRules.usersTurnHasMovedOn(start: start, now: start, fieldWasFocusedDuringTheTurn: false))
-        #expect(BrowserStepRules.usersTurnHasMovedOn(start: start, now: FakeBrowserStepLane.turnState("https://shop.example/checkout#done"), fieldWasFocusedDuringTheTurn: false))
+        #expect(!BrowserStepRules.usersTurnHasMovedOn(start: start, now: FakeBrowserStepLane.turnState("https://shop.example/checkout#done"), fieldWasFocusedDuringTheTurn: false))
+        #expect(!BrowserStepRules.usersTurnHasMovedOn(start: start, now: FakeBrowserStepLane.turnState("https://shop.example/checkout/step-2"), fieldWasFocusedDuringTheTurn: true))
         #expect(BrowserStepRules.usersTurnHasMovedOn(start: start, now: FakeBrowserStepLane.turnState(document: "document-2"), fieldWasFocusedDuringTheTurn: false))
-        #expect(BrowserStepRules.usersTurnHasMovedOn(start: start, now: FakeBrowserStepLane.turnState(present: false), fieldWasFocusedDuringTheTurn: false))
+        #expect(!BrowserStepRules.usersTurnHasMovedOn(start: start, now: FakeBrowserStepLane.turnState(present: false), fieldWasFocusedDuringTheTurn: false))
+        #expect(!BrowserStepRules.usersTurnHasMovedOn(start: start, now: FakeBrowserStepLane.turnState(present: false), fieldWasFocusedDuringTheTurn: true))
         #expect(!BrowserStepRules.usersTurnHasMovedOn(start: start, now: FakeBrowserStepLane.turnState(value: true), fieldWasFocusedDuringTheTurn: false))
         #expect(!BrowserStepRules.usersTurnHasMovedOn(start: start, now: FakeBrowserStepLane.turnState(value: true, focus: true), fieldWasFocusedDuringTheTurn: true))
         #expect(BrowserStepRules.usersTurnHasMovedOn(start: start, now: FakeBrowserStepLane.turnState(value: true), fieldWasFocusedDuringTheTurn: true))

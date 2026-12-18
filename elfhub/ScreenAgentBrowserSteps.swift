@@ -326,14 +326,16 @@ nonisolated enum BrowserStepRules {
         return "paused: \(reasonWithoutFullStop) — I'll pick up when you're back"
     }
 
-    /// Whether the page moved on since the user's turn began: another
-    /// address or document, the field gone, or the field filled and left
+    /// Whether the page moved on since the user's turn began: a new
+    /// document (the page loaded another one), or the field filled and left
     /// after the user was in it (a value there before they went in, or one
-    /// still being typed, isn't). Reads only flags, never the field's text.
+    /// still being typed, isn't). A page changing its own address (a hash,
+    /// pushState) or drawing the field again isn't: a page can do either
+    /// while the field still waits, and only Continue or "go on" picks up
+    /// then. Reads only flags, never the field's text.
     static func usersTurnHasMovedOn(start: BrowserLaneUsersTurnState, now: BrowserLaneUsersTurnState, fieldWasFocusedDuringTheTurn: Bool) -> Bool {
-        if now.address != start.address || now.documentToken != start.documentToken { return true }
-        if start.fieldIsPresent && !now.fieldIsPresent { return true }
-        return fieldWasFocusedDuringTheTurn && now.fieldHasValue && !now.fieldHasFocus
+        if now.documentToken != start.documentToken { return true }
+        return fieldWasFocusedDuringTheTurn && now.fieldIsPresent && now.fieldHasValue && !now.fieldHasFocus
     }
 
     /// Words said to the run that pick up the user's turn ("go on", "done").
