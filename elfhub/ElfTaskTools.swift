@@ -681,6 +681,12 @@ enum TaskRequest {
         "yes", "yeah", "yep", "ok", "okay", "sure", "fine", "go", "ahead", "more", "same", "thanks", "thank",
         "now", "then", "too", "again", "all", "some", "any", "one", "thing", "things", "stuff", "tell", "let",
         "get", "make", "want", "like", "need", "see", "know", "sounds", "good", "great", "right", "if", "up", "out",
+        // Asking after work already under way ("how's the task going?", "why did the page say that?") names
+        // the work, the Elfs, the screen or a page, not what to do: an injected instruction is full of them.
+        "task", "tasks", "work", "working", "worked", "background", "job", "jobs", "elf", "elfs", "elves",
+        "status", "update", "updates", "updated", "result", "results", "done", "finished", "progress",
+        "page", "pages", "file", "files", "screen", "say", "says", "said", "saying",
+        "why", "where", "when", "what", "how", "going", "doing", "yet", "show", "still", "happening",
     ]
 
     /// The user's message names the elf by its name or an alias, as words.
