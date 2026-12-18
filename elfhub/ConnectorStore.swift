@@ -141,13 +141,20 @@ final class ConnectorServices: ObservableObject {
     let store: ConnectorStore
     private let exchanger: ConnectorHTTPExchanging
     private let clientVersion: String
+    private let callDeadlineSeconds: Double
     /// One client per server for the app's life (a legacy server's session lives in it); dropped when the server changes.
     private var clientsByServerIdentifier: [UUID: (address: String, client: ConnectorClient)] = [:]
 
-    init(store: ConnectorStore, exchanger: ConnectorHTTPExchanging, clientVersion: String) {
+    init(
+        store: ConnectorStore,
+        exchanger: ConnectorHTTPExchanging,
+        clientVersion: String,
+        callDeadlineSeconds: Double = ConnectorClient.callDeadlineSeconds
+    ) {
         self.store = store
         self.exchanger = exchanger
         self.clientVersion = clientVersion
+        self.callDeadlineSeconds = callDeadlineSeconds
     }
 
     static func makeForThisProcess() -> ConnectorServices {
@@ -209,7 +216,8 @@ final class ConnectorServices: ObservableObject {
     private func makeClient(endpointURL: URL, token: String?) -> ConnectorClient {
         ConnectorClient(
             transport: ConnectorHTTPTransport(endpointURL: endpointURL, bearerToken: token, exchanger: exchanger),
-            clientVersion: clientVersion
+            clientVersion: clientVersion,
+            callDeadlineSeconds: callDeadlineSeconds
         )
     }
 }

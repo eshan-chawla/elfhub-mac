@@ -229,7 +229,8 @@ final class ElfEffectApprovalGate: ObservableObject {
             for: approvedRequest,
             approvalProvenance: approvalProvenance,
             consentDecision: consentDecision,
-            happened: performanceResult.happened
+            happened: performanceResult.happened,
+            mayHaveHappened: performanceResult.mayHaveHappened
         ))
         return performanceResult
     }
@@ -241,8 +242,16 @@ final class ElfEffectApprovalGate: ObservableObject {
         approvalProvenance: ScreenActionApprovalProvenance,
         consentDecision: String,
         happened: Bool,
+        mayHaveHappened: Bool = false,
         date: Date = Date()
     ) -> ComputerUseAuditEntry {
+        let outcome: ComputerUseAuditOutcome
+        if happened {
+            outcome = .performed
+        } else {
+            outcome = mayHaveHappened ? .mayHaveHappened : .notPerformed
+        }
+        return
         ComputerUseAuditEntry(
             date: date,
             actionKind: "effect",
@@ -254,7 +263,7 @@ final class ElfEffectApprovalGate: ObservableObject {
             frontmostApplicationBundleIdentifier: nil,
             consentDecision: consentDecision,
             approvalProvenance: approvalProvenance,
-            outcome: happened ? .performed : .notPerformed
+            outcome: outcome
         )
     }
 
@@ -265,6 +274,9 @@ final class ElfEffectApprovalGate: ObservableObject {
     }
 
     static func outcome(after performanceResult: ElfEffectPerformanceResult) -> ElfToolOutcome {
+        if !performanceResult.happened && performanceResult.mayHaveHappened {
+            return ElfToolOutcome(resultText: "the user allowed it, and it may have happened — check before trying again: \(performanceResult.resultText)", isFailure: true)
+        }
         guard performanceResult.happened else {
             return ElfToolOutcome(resultText: "the user allowed it, but it couldn't be done: \(performanceResult.resultText)", isFailure: true)
         }

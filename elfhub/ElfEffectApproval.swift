@@ -475,6 +475,9 @@ nonisolated struct ElfEffectPerformanceResult: Equatable, Sendable {
     var resultText: String
     /// What the result carries in from outside (a connector's answer), which marks the turn.
     var influencedBy: Set<ElfChangeLogEntry.Influence> = []
+    /// Sent, but no full answer came back (a timeout, a stop, an answer cut off): it may have happened, so the
+    /// Elf is told to check before trying again and the action log says so. Only meaningful when `happened` is false.
+    var mayHaveHappened = false
 }
 
 /// Carries out one kind of effect from its approved request, exactly as

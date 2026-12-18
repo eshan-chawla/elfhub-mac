@@ -111,6 +111,17 @@ nonisolated enum ConnectorError: LocalizedError, Equatable, Sendable {
         }
     }
 
+    /// The call went out but no full answer came back (it ran out of time, the answer broke off, couldn't be read or was
+    /// too large, or the connection dropped): the server may have carried it out.
+    var leavesTheCallUncertain: Bool {
+        switch self {
+        case .timedOut, .answerTooLarge, .notAnMCPAnswer, .unreachable:
+            return true
+        default:
+            return false
+        }
+    }
+
     /// Whether a server error marks a modern server (spec-reserved codes, or "method not found" on a 404).
     static func isRecognizedModernError(code: Int) -> Bool {
         [-32020, -32021, -32022].contains(code)

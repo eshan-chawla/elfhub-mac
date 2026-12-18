@@ -1065,6 +1065,9 @@ final class ElfTaskScheduler: ObservableObject {
             answerInfluence = performanceResult.influencedBy
             if performanceResult.happened {
                 answerText = "the user allowed it on the card (\(parkedRequest.plainWords)), and it's done: \(performanceResult.resultText)"
+            } else if performanceResult.mayHaveHappened {
+                answerText = "the user allowed it on the card (\(parkedRequest.plainWords)), and it may have happened — check before trying again: \(performanceResult.resultText)"
+                effectNotCarriedOutNote = "May have happened: \(parkedRequest.plainWords). Check it."
             } else {
                 answerText = "the user allowed it on the card (\(parkedRequest.plainWords)), but it couldn't be done: \(performanceResult.resultText)"
                 effectNotCarriedOutNote = "Couldn't do: \(parkedRequest.plainWords) (\(performanceResult.resultText))"
@@ -1073,9 +1076,14 @@ final class ElfTaskScheduler: ObservableObject {
             carriedOutTask.effectBeingCarriedOut = nil
             if carriedOutTask.status == .cancelled {
                 // Stopped meanwhile: it stays stopped, and says what came of the effect.
-                let outcomeText = performanceResult.happened
-                    ? "\(parkedRequest.plainWords) was done after you stopped the task."
-                    : "\(parkedRequest.plainWords) wasn't done (\(performanceResult.resultText))."
+                let outcomeText: String
+                if performanceResult.happened {
+                    outcomeText = "\(parkedRequest.plainWords) was done after you stopped the task."
+                } else if performanceResult.mayHaveHappened {
+                    outcomeText = "\(parkedRequest.plainWords) may have happened after you stopped the task. Check it."
+                } else {
+                    outcomeText = "\(parkedRequest.plainWords) wasn't done (\(performanceResult.resultText))."
+                }
                 carriedOutTask.failureReason = outcomeText
                 carriedOutTask.appendSessionMessage(.couldNotFinish, text: outcomeText, influencedBy: carriedOutTask.influencedBy)
                 store(carriedOutTask)

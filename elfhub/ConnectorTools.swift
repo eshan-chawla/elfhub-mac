@@ -239,7 +239,13 @@ final class ConnectorToolCallPerformer: ElfEffectPerforming {
             return ElfEffectPerformanceResult(
                 happened: false,
                 resultText: connectorError.localizedDescription,
-                influencedBy: connectorError.mayCarryTheServersWords ? [.connector] : []
+                influencedBy: connectorError.mayCarryTheServersWords ? [.connector] : [],
+                mayHaveHappened: connectorError.leavesTheCallUncertain
+            )
+        } catch is CancellationError {
+            // Stopped after the call went out: the server may have carried it out.
+            return ElfEffectPerformanceResult(
+                happened: false, resultText: "it was stopped before the connector answered.", influencedBy: [.connector], mayHaveHappened: true
             )
         } catch {
             return ElfEffectPerformanceResult(happened: false, resultText: "the call failed: \(error.localizedDescription)")

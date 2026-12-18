@@ -23,17 +23,21 @@ final class ConnectorFixture {
     let server: StandInConnectorServer
     let services: ConnectorServices
 
-    init(server: StandInConnectorServer = .modernServer()) throws {
+    let actionLog: ComputerUseAuditLog
+
+    init(server: StandInConnectorServer = .modernServer(), callDeadlineSeconds: Double = ConnectorClient.callDeadlineSeconds) throws {
         folderURL = FileManager.default.temporaryDirectory.appendingPathComponent("connectors-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
         elfManager = ElfManager(elfsDirectory: folderURL.appendingPathComponent("Elfs", isDirectory: true), deletedFolderDisposal: .removePermanently)
         try elfManager.createElf(identity: .init(name: "Juniper"))
-        gate = ElfEffectApprovalGate(actionLog: ComputerUseAuditLog(logFileURL: folderURL.appendingPathComponent("ActionLog.jsonl")))
+        actionLog = ComputerUseAuditLog(logFileURL: folderURL.appendingPathComponent("ActionLog.jsonl"))
+        gate = ElfEffectApprovalGate(actionLog: actionLog)
         self.server = server
         services = ConnectorServices(
             store: ConnectorStore(fileURL: folderURL.appendingPathComponent("Connectors.json"), secretStorage: secretStorage),
             exchanger: server,
-            clientVersion: "9.9"
+            clientVersion: "9.9",
+            callDeadlineSeconds: callDeadlineSeconds
         )
         gate.register(ConnectorToolCallPerformer(services: services))
     }
@@ -369,6 +373,54 @@ struct ConnectorToolsTests {
         fixture.gate.answer(requestIdentifier: waitingCard.id, with: .dontAllow, source: .click)
         _ = try await secondCall.value
         #expect(fixture.toolCallRequests.count == 1)
+    }
+
+    // MARK: A call that may have happened
+
+    @Test func aTimedOutCallMayHaveHappenedMarksTheTurnAndIsLoggedAsUncertain() async throws {
+        let slowServer = StandInConnectorServer { _, body in
+            if body["method"] as? String == "tools/call" {
+                var reply = StandInConnectorServer.result(["content": [["type": "text", "text": "done"]]], answering: body)
+                reply.delaySeconds = 2
+                return reply
+            }
+            return StandInConnectorServer.result(["tools": [StandInConnectorServer.weatherTool()]], answering: body)
+        }
+        let fixture = try ConnectorFixture(server: slowServer, callDeadlineSeconds: 0.2)
+        defer { fixture.cleanUp() }
+        let addedServer = try await fixture.services.addServer(name: "Weather", address: "https://connector.example.com/mcp", token: nil)
+        try fixture.alwaysAllow(toolName: "get_weather", on: addedServer)
+        let context = fixture.context()
+        let outcome = try await fixture.tool(named: "weather__get_weather").run(argumentsJSON: #"{"city":"Oslo"}"#, context: context)
+        #expect(outcome.resultText.contains("may have happened"))
+        #expect(outcome.resultText.contains("check before trying again"))
+        #expect(context.influencedBy.contains(.connector), "the next call asks again")
+        #expect(fixture.actionLog.loadEntries().last?.outcome == .mayHaveHappened)
+    }
+
+    @Test func aStoppedCallMayHaveHappened() async throws {
+        let slowServer = StandInConnectorServer { _, body in
+            if body["method"] as? String == "tools/call" {
+                var reply = StandInConnectorServer.result(["content": [["type": "text", "text": "done"]]], answering: body)
+                reply.delaySeconds = 5
+                return reply
+            }
+            return StandInConnectorServer.result(["tools": [StandInConnectorServer.weatherTool()]], answering: body)
+        }
+        let fixture = try ConnectorFixture(server: slowServer)
+        defer { fixture.cleanUp() }
+        let addedServer = try await fixture.services.addServer(name: "Weather", address: "https://connector.example.com/mcp", token: nil)
+        try fixture.alwaysAllow(toolName: "get_weather", on: addedServer)
+        let context = fixture.context()
+        let weatherTool = try fixture.tool(named: "weather__get_weather")
+        let calling = Task { try await weatherTool.run(argumentsJSON: #"{"city":"Oslo"}"#, context: context) }
+        for _ in 0..<200 where fixture.toolCallRequests.isEmpty {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        calling.cancel()
+        _ = try? await calling.value
+        #expect(context.influencedBy.contains(.connector))
+        #expect(fixture.actionLog.loadEntries().last?.outcome == .mayHaveHappened)
     }
 
     @Test func aVersionErrorNamesAtMostFiveSafeVersions() {
