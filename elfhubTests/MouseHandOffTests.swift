@@ -154,6 +154,47 @@ struct MouseHandOffTests {
         #expect(screenActionCoordinator.pendingMouseHandOff == nil)
     }
 
+    /// After "Go ahead" the step goes to the run's app: it is brought to the
+    /// front first, and a step whose app can't be brought there is refused
+    /// with nothing posted.
+    @Test func goAheadBringsTheRunsAppToTheFrontFirst() async {
+        let notes = ComputerUseRunApplication(processIdentifier: 502, bundleIdentifier: "com.apple.Notes", name: "Notes")
+        let pages = ComputerUseRunApplication(processIdentifier: 503, bundleIdentifier: "com.apple.iWork.Pages", name: "Pages")
+        let (screenActionCoordinator, turnToken, runIdentifier) = makeCoordinatorWithUserAlongside(minuteWait: { _ in
+            try await Task.sleep(for: .seconds(30))
+        })
+        defer { screenActionCoordinator.finishComputerUseRun(runIdentifier) }
+        var applicationsBroughtToFront: [ComputerUseRunApplication] = []
+        screenActionCoordinator.frontmostRunApplication = { pages }
+        screenActionCoordinator.bringApplicationToFront = { application in
+            applicationsBroughtToFront.append(application)
+            return false
+        }
+        let stepTask = Task { @MainActor in
+            await screenActionCoordinator.performActionInComputerUseRun(
+                .key(comboString: "cmd+b"),
+                screenCapture: capture,
+                userUtterance: "make the title bold",
+                turnToken: turnToken,
+                runApproval: ComputerUseRunApproval(),
+                stepDescription: "press cmd+b",
+                runApplication: notes
+            )
+        }
+        for _ in 0..<200 where screenActionCoordinator.pendingMouseHandOff == nil {
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        screenActionCoordinator.answerMouseHandOff(goAhead: true)
+        let performance = await stepTask.value
+        #expect(applicationsBroughtToFront == [notes])
+        guard case let .notPerformed(reason) = performance.outcome else {
+            Issue.record("a step whose app can't come to the front should be refused, not \(performance.outcome)")
+            return
+        }
+        #expect(reason.contains("open the app first"))
+        #expect(!screenActionCoordinator.isRunningActions)
+    }
+
     @Test func goAheadCoversTheWholePointerStretch() async {
         let screenActionCoordinator = ScreenActionCoordinator.withThrowawayPreferences()
         screenActionCoordinator.mouseHandOffWait = { _ in try await Task.sleep(for: .seconds(30)) }

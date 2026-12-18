@@ -1718,7 +1718,8 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
             runApproval: runApproval,
             stepDescription: stepDescription,
             registeredElement: action.elementIdentifier.flatMap { elementRegistry.element(for: $0) },
-            highImpactContext: highImpactContext
+            highImpactContext: highImpactContext,
+            runApplication: runApplication
         )
         noteRunsOwnStep(action, performance: stepPerformance)
         return stepPerformance

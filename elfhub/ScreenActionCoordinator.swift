@@ -529,6 +529,15 @@ final class ScreenActionCoordinator: ObservableObject {
         try await Task.sleep(for: .seconds(seconds))
     }
     static let mouseHandOffTimeoutSeconds: TimeInterval = 60
+    /// The app in front, as the run sees it (tests set their own).
+    var frontmostRunApplication: @MainActor () -> ComputerUseRunApplication? = {
+        AccessibilitySnapshotter.frontmostRunApplication()
+    }
+    /// Brings an app to the front and says whether it got there (tests set
+    /// their own, so no real app is ever activated).
+    var bringApplicationToFront: @MainActor (ComputerUseRunApplication) async -> Bool = { application in
+        await ScreenActionCoordinator.activateAndWaitUntilInFront(application)
+    }
 
     /// True from the start of a multi-step run to its end, including while
     /// the model thinks between steps — so Esc is watched the whole time.
@@ -1189,7 +1198,10 @@ final class ScreenActionCoordinator: ObservableObject {
         runApproval: ComputerUseRunApproval,
         stepDescription: String,
         registeredElement: AccessibilityRegisteredElement? = nil,
-        highImpactContext: ComputerUseHighImpactContext? = nil
+        highImpactContext: ComputerUseHighImpactContext? = nil,
+        /// The app the run works in (ComputerUseLiveScreen), or nil when
+        /// it isn't known: after "Go ahead" its steps go to it.
+        runApplication: ComputerUseRunApplication? = nil
     ) async -> ComputerUseStepPerformance {
         // How long the card waited for the user, returned with every
         // outcome (the run's time budget leaves it out).
@@ -1267,12 +1279,38 @@ final class ScreenActionCoordinator: ObservableObject {
                 computerUseRunLastStepEndedAt = Date()
             }
         }
+        // While the user has handed over the mouse, a pointer, key or menu
+        // step goes to the app in front, so the run's app is brought there
+        // first (the user's app may still be in front); one that can't be
+        // is refused before anything is posted. Opening an app or a site
+        // brings its own app up.
+        var consentApplicationBundleIdentifier: String?
+        if computerUseRunInputState.userHandedOverTheMouse, let runApplication,
+           Self.stepGoesToTheApplicationInFront(action) {
+            if frontmostRunApplication()?.processIdentifier != runApplication.processIdentifier {
+                let broughtToFront = await bringApplicationToFront(runApplication)
+                guard turnToken == currentTurnToken, !Task.isCancelled else { return performance(.stoppedByUser) }
+                guard broughtToFront, frontmostRunApplication()?.processIdentifier == runApplication.processIdentifier else {
+                    return performance(.notPerformed(reason: Self.runApplicationNotInFrontReason(runApplication)))
+                }
+            }
+            consentApplicationBundleIdentifier = runApplication.bundleIdentifier
+        }
 
         let screenCaptures = [screenCapture]
         // press_control / set_text: judged by the element itself, in its
         // own app, read again now (it may have changed or gone).
         func resolveForThisRun() async -> ElementActionResolution {
             guard action.isElementAction else {
+                if let consentApplicationBundleIdentifier {
+                    // Judged in the run's app, which was just brought to the front.
+                    return .resolved(await resolveSingleAction(
+                        action,
+                        screenCaptures: screenCaptures,
+                        userUtterance: userUtterance,
+                        frontmostApplicationBundleIdentifier: consentApplicationBundleIdentifier
+                    ))
+                }
                 return .resolved(await resolveSingleAction(action, screenCaptures: screenCaptures, userUtterance: userUtterance))
             }
             return await resolveElementActionNow(action, registeredElement: registeredElement, userUtterance: userUtterance)
@@ -2224,6 +2262,34 @@ extension ScreenActionCoordinator {
                 self?.finishMouseHandOff(handOff.id, answer: .notNow)
             }
         }
+    }
+
+    /// Steps that land in whichever app is in front: a pointer step, a key,
+    /// typing, a menu command or a paste. Opening an app or a site, element
+    /// steps and putting text on the clipboard don't.
+    static func stepGoesToTheApplicationInFront(_ action: CompanionScreenAction) -> Bool {
+        switch action {
+        case .openApplication, .openWebsite, .pressElement, .setElementText, .writeClipboard:
+            return false
+        default:
+            return true
+        }
+    }
+
+    static func runApplicationNotInFrontReason(_ runApplication: ComputerUseRunApplication) -> String {
+        "\(runApplication.name ?? "the app you work in") couldn't be brought to the front, so nothing was done. open the app first (open_application), then try the step again."
+    }
+
+    /// Activates the app, then waits up to a second for it to be in front.
+    static func activateAndWaitUntilInFront(_ application: ComputerUseRunApplication) async -> Bool {
+        guard let runningApplication = NSRunningApplication(processIdentifier: application.processIdentifier),
+              !runningApplication.isTerminated else { return false }
+        runningApplication.activate()
+        for _ in 0..<20 {
+            if NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier { return true }
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        return NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier
     }
 
     /// The card's buttons.
