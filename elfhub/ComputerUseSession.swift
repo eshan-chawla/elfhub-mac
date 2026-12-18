@@ -958,6 +958,13 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             round.ending = .stopNow(spokenReason: nil)
             round.results.append((toolCall, partlyRepeatedNote + "Not executed: the user took over the mouse or keyboard.", nil, true))
             recordActionStep(recordLine: recordLineWithoutTypedText, outcome: .stoppedByUser)
+        case .waitingForTheMouse:
+            // Nothing fired: the user works alongside and kept the mouse and
+            // keyboard; the run pauses here for "continue".
+            pauseReason = .waitingForTheMouse
+            round.ending = .stopNow(spokenReason: nil)
+            round.results.append((toolCall, partlyRepeatedNote + "Not executed: this step needs the mouse or keyboard, and the user is using them.", nil, true))
+            recordActionStep(recordLine: recordLineWithoutTypedText, outcome: .stoppedByUser)
         case .stoppedByUser:
             round.ending = .stopNow(spokenReason: nil)
             round.results.append((toolCall, partlyRepeatedNote + "Not executed: the user stopped this.", nil, true))

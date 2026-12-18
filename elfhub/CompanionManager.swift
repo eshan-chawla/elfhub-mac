@@ -84,6 +84,9 @@ final class CompanionManager: ObservableObject {
     let errorReportPresenter = ErrorReportPresenter()
     /// The popup that asks for the user's okay before an Elf acts on the
     /// screen (Return to go ahead, Esc to cancel).
+    /// The card that asks for the mouse and keyboard while the user works
+    /// alongside the screen agent (answered only by a click).
+    private lazy var mouseHandOffCardManager = MouseHandOffCardManager(screenActionCoordinator: screenActionCoordinator)
     private lazy var screenActionApprovalPanelManager = ScreenActionApprovalPanelManager(
         screenActionCoordinator: screenActionCoordinator,
         askingElf: { [unowned self] in
@@ -2034,6 +2037,7 @@ final class CompanionManager: ObservableObject {
         // The test host never puts windows over the user's screen.
         if !Self.isRunningUnitTests {
             screenActionApprovalPanelManager.startShowingApprovals()
+            mouseHandOffCardManager.startShowingCards()
         }
         bindProviderConfigurationStore()
         // OpenAI retires its older transcription models on 26 Feb 2027: a

@@ -164,11 +164,16 @@ enum ComputerUseActionOutcome: Equatable {
     /// The user's own step (a password, a private app), or acting isn't
     /// possible right now: the run ends and the reason is said.
     case handedToUser(reason: String)
+    /// The step needs the mouse or keyboard while the user works alongside,
+    /// and they said "Not now" or didn't answer the card: the run pauses,
+    /// and "continue" carries it on.
+    case waitingForTheMouse
 
     var endsTheRun: Bool {
         switch self {
         case .performed, .notPerformed: return false
-        case .declinedByUser, .approvalTimedOut, .stoppedByUser, .userTookOver, .stoppedWhileFiring, .handedToUser: return true
+        case .declinedByUser, .approvalTimedOut, .stoppedByUser, .userTookOver, .stoppedWhileFiring, .handedToUser, .waitingForTheMouse:
+            return true
         }
     }
 }
@@ -506,7 +511,18 @@ final class ScreenActionCoordinator: ObservableObject {
 
     /// Whether the user is using their mouse and keyboard alongside the
     /// run's steps; the run's controls list then keeps reading its own app.
-    private(set) var computerUseRunInputState = ComputerUseRunInputState()
+    /// Internal (not private) so tests can set the user working alongside.
+    var computerUseRunInputState = ComputerUseRunInputState()
+
+    /// The mouse card on screen, while a step waits for the user's mouse
+    /// and keyboard (MouseHandOffCard.swift); nil otherwise.
+    @Published private(set) var pendingMouseHandOff: PendingMouseHandOff?
+    private var mouseHandOffContinuation: (handOffIdentifier: UUID, continuation: CheckedContinuation<MouseHandOffAnswer, Never>)?
+    /// How the card's minute is waited (tests answer at once).
+    var mouseHandOffWait: @MainActor (TimeInterval) async throws -> Void = { seconds in
+        try await Task.sleep(for: .seconds(seconds))
+    }
+    static let mouseHandOffTimeoutSeconds: TimeInterval = 60
 
     /// True from the start of a multi-step run to its end, including while
     /// the model thinks between steps — so Esc is watched the whole time.
@@ -731,6 +747,10 @@ final class ScreenActionCoordinator: ObservableObject {
     /// Halts a running action chain before its next event. Called on Esc,
     /// when the user grabs the mouse/keyboard, or when a new turn starts.
     func stopRunningActions(spokenReason: String?) {
+        // A mouse card still up goes with the stop.
+        if let pendingMouseHandOff {
+            finishMouseHandOff(pendingMouseHandOff.id, answer: .notNow)
+        }
         guard isRunningActions, !isStopRequested else { return }
         isStopRequested = true
         if let spokenReason {
@@ -1218,6 +1238,18 @@ final class ScreenActionCoordinator: ObservableObject {
             speakUnlessScreenWorkIsQuiet("okay, you've got it.")
             return performance(.userTookOver)
         }
+        // While the user works alongside, a step that needs the pointer or
+        // the keyboard asks for them first; nothing is posted before "Go ahead".
+        if MouseHandOffDecision.needsToAsk(step: action, inputState: computerUseRunInputState) {
+            let answer = await requestMouseHandOff(stepDescription: stepDescription)
+            guard turnToken == currentTurnToken, !Task.isCancelled else { return performance(.stoppedByUser) }
+            guard answer == .goAhead else { return performance(.waitingForTheMouse) }
+            computerUseRunInputState.userHandedOverTheMouse = true
+            // Clicking "Go ahead" isn't taking over.
+            if computerUseRunLastStepEndedAt != nil {
+                computerUseRunLastStepEndedAt = Date()
+            }
+        }
 
         let screenCaptures = [screenCapture]
         // press_control / set_text: judged by the element itself, in its
@@ -1455,6 +1487,11 @@ final class ScreenActionCoordinator: ObservableObject {
         // input doesn't stop it (Esc still does); it's noticed at the next
         // step instead, as working alongside.
         let isElementStep = resolvedAction.action.isElementAction
+        // The first element step after the user handed over the mouse: it's
+        // theirs again, and the pill says so.
+        if isElementStep && computerUseRunInputState.userHandedOverTheMouse {
+            emitCompanionEvent?(.actionsStarted(summary: "back to you · " + stepDescription))
+        }
         let elementStepStartedAt = Date()
         userInterruptionMonitor.start(mode: Self.interruptionMonitorMode(forElementStep: isElementStep))
         defer {
@@ -2083,6 +2120,89 @@ extension ScreenActionCoordinator {
 
     private static func acceptsText(role: String?) -> Bool {
         ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"].contains(role ?? "")
+    }
+}
+
+// MARK: - Asking for the mouse (the background lane)
+
+/// The mouse card's question, while a step waits for the user's mouse and
+/// keyboard.
+struct PendingMouseHandOff: Identifiable, Equatable {
+    let id = UUID()
+    /// The step that needs them ("click “Save”"), for the card.
+    let stepDescription: String
+}
+
+enum MouseHandOffAnswer: Equatable {
+    case goAhead
+    case notNow
+    case timedOut
+}
+
+enum MouseHandOffDecision {
+    /// True for a step that needs the pointer or the keyboard (a click,
+    /// drag, scroll, key, typing, a menu command, or opening an app or a
+    /// site, which takes the front) while the user works alongside and
+    /// hasn't handed them over. Element steps and putting text on the
+    /// clipboard never need them.
+    static func needsToAsk(step: CompanionScreenAction, inputState: ComputerUseRunInputState) -> Bool {
+        guard inputState.userIsWorkingAlongside, !inputState.userHandedOverTheMouse else { return false }
+        switch step {
+        case .pressElement, .setElementText, .writeClipboard:
+            return false
+        default:
+            return true
+        }
+    }
+}
+
+extension ScreenActionCoordinator {
+    /// Shows the mouse card and waits for "Go ahead", "Not now" or its
+    /// minute to pass (answered only by a click, never by a model or a
+    /// spoken sentence). A cancelled turn answers "Not now".
+    func requestMouseHandOff(stepDescription: String) async -> MouseHandOffAnswer {
+        if let earlierHandOff = pendingMouseHandOff {
+            finishMouseHandOff(earlierHandOff.id, answer: .notNow)
+        }
+        let handOff = PendingMouseHandOff(stepDescription: stepDescription)
+        pendingMouseHandOff = handOff
+        let timeoutTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                try await self.mouseHandOffWait(Self.mouseHandOffTimeoutSeconds)
+            } catch {
+                return
+            }
+            self.finishMouseHandOff(handOff.id, answer: .timedOut)
+        }
+        defer { timeoutTask.cancel() }
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                if Task.isCancelled {
+                    pendingMouseHandOff = nil
+                    continuation.resume(returning: .notNow)
+                    return
+                }
+                mouseHandOffContinuation = (handOff.id, continuation)
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                self?.finishMouseHandOff(handOff.id, answer: .notNow)
+            }
+        }
+    }
+
+    /// The card's buttons.
+    func answerMouseHandOff(goAhead: Bool) {
+        guard let pendingMouseHandOff else { return }
+        finishMouseHandOff(pendingMouseHandOff.id, answer: goAhead ? .goAhead : .notNow)
+    }
+
+    private func finishMouseHandOff(_ handOffIdentifier: UUID, answer: MouseHandOffAnswer) {
+        guard let waitingHandOff = mouseHandOffContinuation, waitingHandOff.handOffIdentifier == handOffIdentifier else { return }
+        mouseHandOffContinuation = nil
+        pendingMouseHandOff = nil
+        waitingHandOff.continuation.resume(returning: answer)
     }
 }
 

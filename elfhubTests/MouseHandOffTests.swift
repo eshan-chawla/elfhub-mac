@@ -1,0 +1,158 @@
+//
+//  MouseHandOffTests.swift
+//  elfhubTests
+//
+//  Asking for the mouse: while the user works alongside the run, a step
+//  that needs the pointer or the keyboard waits on the card; "Not now" or
+//  a minute without an answer pauses the run; "Go ahead" covers the steps
+//  up to the next element step. No event is posted here: the tests stop at
+//  the card, or check the decision.
+//
+
+import CoreGraphics
+import Foundation
+import Testing
+@testable import elfhub
+
+@MainActor
+struct MouseHandOffTests {
+
+    private let capture = CompanionScreenCapture(
+        imageData: Data(),
+        label: "user's screen",
+        isCursorScreen: true,
+        displayWidthInPoints: 1440,
+        displayHeightInPoints: 900,
+        displayFrame: CGRect(x: 0, y: 0, width: 1440, height: 900),
+        screenshotWidthInPixels: 1280,
+        screenshotHeightInPixels: 800,
+        displayID: CGMainDisplayID()
+    )
+
+    /// A coordinator in a run, with the user working alongside; the card's
+    /// minute is `minuteWait`.
+    private func makeCoordinatorWithUserAlongside(minuteWait: @escaping @MainActor (TimeInterval) async throws -> Void) -> (ScreenActionCoordinator, ScreenActionTurnToken, UUID) {
+        let screenActionCoordinator = ScreenActionCoordinator(wakeGuard: FakeComputerUseWakeGuard())
+        screenActionCoordinator.setActionModeEnabled(true)
+        screenActionCoordinator.hasAccessibilityPermission = { true }
+        screenActionCoordinator.mouseHandOffWait = minuteWait
+        let turnToken = screenActionCoordinator.beginTurn()
+        let runIdentifier = screenActionCoordinator.beginComputerUseRun()
+        screenActionCoordinator.computerUseRunInputState = ComputerUseRunInputState(userIsWorkingAlongside: true, userHandedOverTheMouse: false, lastStepWasElementStep: true)
+        return (screenActionCoordinator, turnToken, runIdentifier)
+    }
+
+    @Test func aKeyStepWhileTheUserWorksAlongsideAsksForTheMouseFirst() async {
+        #expect(MouseHandOffDecision.needsToAsk(step: .key(comboString: "cmd+s"), inputState: ComputerUseRunInputState(userIsWorkingAlongside: true)))
+        #expect(MouseHandOffDecision.needsToAsk(step: .type(text: "hi"), inputState: ComputerUseRunInputState(userIsWorkingAlongside: true)))
+        #expect(MouseHandOffDecision.needsToAsk(step: .chooseMenuItem(path: ["File", "Save"]), inputState: ComputerUseRunInputState(userIsWorkingAlongside: true)))
+        #expect(!MouseHandOffDecision.needsToAsk(step: .pressElement(identifier: "c1", title: "Save"), inputState: ComputerUseRunInputState(userIsWorkingAlongside: true)))
+
+        let (screenActionCoordinator, turnToken, runIdentifier) = makeCoordinatorWithUserAlongside(minuteWait: { _ in
+            try await Task.sleep(for: .seconds(30))
+        })
+        defer { screenActionCoordinator.finishComputerUseRun(runIdentifier) }
+        let stepTask = Task { @MainActor in
+            await screenActionCoordinator.performActionInComputerUseRun(
+                .key(comboString: "cmd+s"),
+                screenCapture: capture,
+                userUtterance: "save it",
+                turnToken: turnToken,
+                runApproval: ComputerUseRunApproval(),
+                stepDescription: "press cmd+s"
+            )
+        }
+        for _ in 0..<200 where screenActionCoordinator.pendingMouseHandOff == nil {
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        // The card is up and nothing has fired: the step waits on it.
+        #expect(screenActionCoordinator.pendingMouseHandOff?.stepDescription == "press cmd+s")
+        #expect(!screenActionCoordinator.isRunningActions)
+        screenActionCoordinator.answerMouseHandOff(goAhead: false)
+        _ = await stepTask.value
+    }
+
+    @Test func aUserWhoIsntTouchingAnythingIsNotAsked() {
+        let idleState = ComputerUseRunInputState()
+        #expect(!MouseHandOffDecision.needsToAsk(step: .key(comboString: "cmd+s"), inputState: idleState))
+        #expect(!MouseHandOffDecision.needsToAsk(step: .click(screenshotPixel: CGPoint(x: 5, y: 5), label: nil, screenNumber: nil), inputState: idleState))
+    }
+
+    @Test func notNowPausesTheRun() async {
+        let (screenActionCoordinator, turnToken, runIdentifier) = makeCoordinatorWithUserAlongside(minuteWait: { _ in
+            try await Task.sleep(for: .seconds(30))
+        })
+        defer { screenActionCoordinator.finishComputerUseRun(runIdentifier) }
+        let stepTask = Task { @MainActor in
+            await screenActionCoordinator.performActionInComputerUseRun(
+                .click(screenshotPixel: CGPoint(x: 10, y: 10), label: "Save", screenNumber: nil),
+                screenCapture: capture,
+                userUtterance: "save it",
+                turnToken: turnToken,
+                runApproval: ComputerUseRunApproval(),
+                stepDescription: "click Save"
+            )
+        }
+        for _ in 0..<200 where screenActionCoordinator.pendingMouseHandOff == nil {
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        screenActionCoordinator.answerMouseHandOff(goAhead: false)
+        let performance = await stepTask.value
+        #expect(performance.outcome == .waitingForTheMouse)
+        #expect(screenActionCoordinator.pendingMouseHandOff == nil)
+        // The session pauses for "continue", with that reason.
+        let screen = FakeComputerUseScreen()
+        screen.scriptedOutcomes = [.waitingForTheMouse]
+        let session = ComputerUseSession(
+            screen: screen,
+            firstCapture: FakeComputerUseScreen.capture(imageData: FakeComputerUseScreen.jpegData(withBoxAt: nil)),
+            coordinateConvention: .imagePixels,
+            limits: .standard
+        )
+        _ = await session.runStep([LanguageModelToolCall(toolCallIdentifier: "m", toolName: GuidanceToolDefinitions.chooseMenuItemToolName, argumentsJSON: #"{"path":"File > Save"}"#)])
+        #expect(session.pauseReason == .waitingForTheMouse)
+        #expect(session.hasEnded)
+    }
+
+    @Test func anUnansweredCardPausesAfterSixtySeconds() async {
+        var waitedSeconds: [TimeInterval] = []
+        let (screenActionCoordinator, turnToken, runIdentifier) = makeCoordinatorWithUserAlongside(minuteWait: { seconds in
+            waitedSeconds.append(seconds)
+        })
+        defer { screenActionCoordinator.finishComputerUseRun(runIdentifier) }
+        let performance = await screenActionCoordinator.performActionInComputerUseRun(
+            .type(text: "hello"),
+            screenCapture: capture,
+            userUtterance: "write hello",
+            turnToken: turnToken,
+            runApproval: ComputerUseRunApproval(),
+            stepDescription: "type 5 characters"
+        )
+        #expect(waitedSeconds == [60])
+        #expect(performance.outcome == .waitingForTheMouse)
+        #expect(screenActionCoordinator.pendingMouseHandOff == nil)
+    }
+
+    @Test func goAheadCoversTheWholePointerStretch() async {
+        let screenActionCoordinator = ScreenActionCoordinator(wakeGuard: FakeComputerUseWakeGuard())
+        screenActionCoordinator.mouseHandOffWait = { _ in try await Task.sleep(for: .seconds(30)) }
+        let answerTask = Task { @MainActor in
+            await screenActionCoordinator.requestMouseHandOff(stepDescription: "click Save")
+        }
+        for _ in 0..<200 where screenActionCoordinator.pendingMouseHandOff == nil {
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        screenActionCoordinator.answerMouseHandOff(goAhead: true)
+        #expect(await answerTask.value == .goAhead)
+
+        // After "Go ahead": pointer and key steps don't ask again…
+        var inputState = ComputerUseRunInputState(userIsWorkingAlongside: true, userHandedOverTheMouse: true, lastStepWasElementStep: false)
+        #expect(!MouseHandOffDecision.needsToAsk(step: .click(screenshotPixel: CGPoint(x: 5, y: 5), label: nil, screenNumber: nil), inputState: inputState))
+        inputState.noteStepFired(isElementStep: false)
+        #expect(!MouseHandOffDecision.needsToAsk(step: .key(comboString: "return"), inputState: inputState))
+        // …until the next element step gives them back.
+        inputState.noteStepFired(isElementStep: true)
+        #expect(!inputState.userHandedOverTheMouse)
+        #expect(MouseHandOffDecision.needsToAsk(step: .key(comboString: "return"), inputState: inputState))
+    }
+}
