@@ -42,17 +42,34 @@ nonisolated enum ReplyCardKind: String, CaseIterable, Equatable, Sendable, Codab
         return ReplyCardKind(rawValue: String(fenceInfo.dropFirst(fenceNamePrefix.count)))
     }
 
-    /// What the voice and the captions say in place of a card: its JSON is
-    /// never read aloud.
-    var spokenMention: String {
+    /// What the voice and the captions say in place of a card, naming where
+    /// it is shown: its JSON is never read aloud.
+    func spokenMention(shownIn cardPlace: ReplyCardPlace) -> String {
+        let placePhrase = cardPlace.spokenPhrase
         switch self {
-        case .plan: return "(the plan is in the chat)"
-        case .checklist: return "(the checklist is in the chat)"
-        case .table: return "(the table is in the chat)"
-        case .chart: return "(the chart is in the chat)"
-        case .files: return "(the files are listed in the chat)"
-        case .question: return "(the question is in the chat)"
-        case .source: return "(the sources are in the chat)"
+        case .plan: return "(the plan is \(placePhrase))"
+        case .checklist: return "(the checklist is \(placePhrase))"
+        case .table: return "(the table is \(placePhrase))"
+        case .chart: return "(the chart is \(placePhrase))"
+        case .files: return "(the files are listed \(placePhrase))"
+        case .question: return "(the question is \(placePhrase))"
+        case .source: return "(the sources are \(placePhrase))"
+        }
+    }
+}
+
+/// Where a card is shown: a chat reply, a task's result page (W2), or a
+/// card on the user's screen (S4).
+nonisolated enum ReplyCardPlace: Equatable, Sendable {
+    case chat
+    case resultPage
+    case screen
+
+    var spokenPhrase: String {
+        switch self {
+        case .chat: return "in the chat"
+        case .resultPage: return "on the page"
+        case .screen: return "on screen"
         }
     }
 }

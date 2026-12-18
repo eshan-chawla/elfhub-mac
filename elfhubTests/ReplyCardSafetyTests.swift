@@ -183,18 +183,23 @@ struct ReplyCardSpeechTests {
         ```
         Pick whichever suits you.
         """)
-        #expect(spokenText == "Here's the comparison.\n\(ReplyCardKind.table.spokenMention)\nPick whichever suits you.")
+        #expect(spokenText == "Here's the comparison.\n\(ReplyCardKind.table.spokenMention(shownIn: .chat))\nPick whichever suits you.")
         #expect(!spokenText.contains("{"))
         #expect(!spokenText.contains("Basic"))
     }
 
-    @Test func eachCardKindHasAShortMention() {
-        for cardKind in ReplyCardKind.allCases {
-            #expect(!cardKind.spokenMention.isEmpty)
-            #expect(cardKind.spokenMention.count < 40)
-            var speakableFilter = SpeakableMarkdownFilter()
-            #expect(speakableFilter.speakableText(fromMarkdown: "```\(cardKind.fenceName)") == cardKind.spokenMention)
+    @Test func eachCardKindHasAShortMentionOfWhereItIsShown() {
+        for cardPlace in [ReplyCardPlace.chat, .resultPage, .screen] {
+            for cardKind in ReplyCardKind.allCases {
+                let spokenMention = cardKind.spokenMention(shownIn: cardPlace)
+                #expect(spokenMention.hasSuffix(cardPlace.spokenPhrase + ")"))
+                #expect(spokenMention.count < 40)
+                var speakableFilter = SpeakableMarkdownFilter(replyCardPlace: cardPlace)
+                #expect(speakableFilter.speakableText(fromMarkdown: "```\(cardKind.fenceName)") == spokenMention)
+            }
         }
+        #expect(ReplyCardKind.table.spokenMention(shownIn: .screen) == "(the table is on screen)")
+        #expect(SpeakableMarkdownFilter.captionText(fromMarkdown: "```elfhub-plan\n{}\n```", replyCardPlace: .resultPage) == "(the plan is on the page)")
     }
 
     @Test func aCardSplitAcrossSentencesStaysSilentUntilItsFenceCloses() {
@@ -203,7 +208,7 @@ struct ReplyCardSpeechTests {
             "Here you go.\n```elfhub-chart\n{\"title\": \"Sales. By month.",
             "\", \"labels\": [\"Jan\"], \"series\": [{\"values\": [1]}]}\n```\nThat's the trend.",
         ].map { speakableFilter.speakableText(fromMarkdown: $0) }
-        #expect(spokenPieces[0] == "Here you go.\n\(ReplyCardKind.chart.spokenMention)")
+        #expect(spokenPieces[0] == "Here you go.\n\(ReplyCardKind.chart.spokenMention(shownIn: .chat))")
         #expect(spokenPieces[1] == "That's the trend.")
     }
 
@@ -231,7 +236,7 @@ struct ReplyCardSpeechTests {
         #expect(!spokenText.contains("Step"))
         #expect(!spokenText.contains("first"))
         #expect(!spokenText.contains("{"))
-        #expect(spokenText.contains(ReplyCardKind.table.spokenMention))
+        #expect(spokenText.contains(ReplyCardKind.table.spokenMention(shownIn: .chat)))
         #expect(spokenText.hasSuffix("That's all for now, thanks for asking."))
     }
 
@@ -244,13 +249,13 @@ struct ReplyCardSpeechTests {
         ```
         After the card.
         """)
-        #expect(spokenText == "\(ReplyCardKind.checklist.spokenMention)\nAfter the card.")
+        #expect(spokenText == "\(ReplyCardKind.checklist.spokenMention(shownIn: .chat))\nAfter the card.")
     }
 
     @Test func aPieceCutMidLineNeverOpensAFence() {
         var speakableFilter = SpeakableMarkdownFilter()
         let spokenPiece = speakableFilter.speakableText(fromMarkdown: "```elfhub-table is how cards start.", startsAtLineStart: false)
-        #expect(!spokenPiece.contains(ReplyCardKind.table.spokenMention))
+        #expect(!spokenPiece.contains(ReplyCardKind.table.spokenMention(shownIn: .chat)))
         #expect(speakableFilter.speakableText(fromMarkdown: "The next sentence is spoken.") == "The next sentence is spoken.")
     }
 
@@ -258,7 +263,7 @@ struct ReplyCardSpeechTests {
         let captionText = SpeakableMarkdownFilter.captionText(
             fromMarkdown: "Done.\n```elfhub-question\n{\"question\": \"Which?\"}\n```"
         )
-        #expect(captionText == "Done.\n\(ReplyCardKind.question.spokenMention)")
+        #expect(captionText == "Done.\n\(ReplyCardKind.question.spokenMention(shownIn: .chat))")
     }
 }
 

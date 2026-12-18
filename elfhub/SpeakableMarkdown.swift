@@ -12,16 +12,23 @@ import Foundation
 /// Removes markdown marks from one reply, one sentence at a time. It is
 /// stateful because a fenced code block can span many sentences: make a new
 /// filter for each reply so an unclosed fence never carries over. A reply
-/// card's block is skipped like code and said as a short mention instead
-/// ("(the table is in the chat)").
+/// card's block is skipped like code and said as a short mention of where it
+/// is shown instead ("(the table is in the chat)", "… on screen").
 struct SpeakableMarkdownFilter {
 
     static let codeBlockAnnouncement = "(the code is in the chat)"
 
+    /// Where the reply's cards are shown, for the mention said in their place.
+    private let replyCardPlace: ReplyCardPlace
+
+    init(replyCardPlace: ReplyCardPlace = .chat) {
+        self.replyCardPlace = replyCardPlace
+    }
+
     /// Caption text for a whole text at once: a filter of its own (so no fence
     /// state is shared), trimmed. Used where captions are shown as written.
-    static func captionText(fromMarkdown text: String) -> String {
-        var captionFilter = SpeakableMarkdownFilter()
+    static func captionText(fromMarkdown text: String, replyCardPlace: ReplyCardPlace = .chat) -> String {
+        var captionFilter = SpeakableMarkdownFilter(replyCardPlace: replyCardPlace)
         return captionFilter.speakableText(fromMarkdown: text)
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -82,7 +89,7 @@ struct SpeakableMarkdownFilter {
             // A card (```elfhub-table) is JSON: never read out, only mentioned.
             if let replyCardKind = ReplyCardKind.kind(fromFenceOpeningLine: trimmedLine) {
                 isInsideReplyCard = true
-                return replyCardKind.spokenMention
+                return replyCardKind.spokenMention(shownIn: replyCardPlace)
             }
             return Self.codeBlockAnnouncement
         }
