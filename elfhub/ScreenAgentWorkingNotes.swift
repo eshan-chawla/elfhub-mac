@@ -167,6 +167,10 @@ struct ScreenAgentUpdatePlanTool: ElfTool {
             return ScreenAgentPlanStep(text: stepText, status: stepStatus)
         }
         record.notes.replacePlan(with: newPlan)
-        return ElfToolOutcome(resultText: record.notes.planText)
+        // Its steps may quote text read from the screen: echoed fenced.
+        return ElfToolOutcome(resultText: UntrustedContentFence.fenced(
+            record.notes.planText,
+            describedAs: "your plan, as you wrote it from what you read on the screen"
+        ))
     }
 }

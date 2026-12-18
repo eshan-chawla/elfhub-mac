@@ -70,11 +70,19 @@ struct PausedScreenAgentRun {
         if !performedStepDescriptions.isEmpty {
             noteLines.append("steps already taken: " + performedStepDescriptions.suffix(ScreenAgentReport.maximumStepsListed).joined(separator: "; "))
         }
+        // Its facts and plan may hold text read from the screen: fenced.
+        var keptLines: [String] = []
         if !workingNotes.facts.isEmpty {
-            noteLines.append("facts it kept:\n" + workingNotes.facts.map { "- " + $0 }.joined(separator: "\n"))
+            keptLines.append("facts it kept:\n" + workingNotes.facts.map { "- " + $0 }.joined(separator: "\n"))
         }
         if !workingNotes.plan.isEmpty {
-            noteLines.append(workingNotes.planText)
+            keptLines.append(workingNotes.planText)
+        }
+        if !keptLines.isEmpty {
+            noteLines.append(UntrustedContentFence.fenced(
+                keptLines.joined(separator: "\n"),
+                describedAs: "what it kept, partly read from the screen"
+            ))
         }
         return noteLines.joined(separator: "\n")
     }

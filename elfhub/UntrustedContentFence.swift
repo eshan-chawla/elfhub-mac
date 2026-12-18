@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// The one fence for text that comes from outside the user (web pages, search
@@ -9,6 +10,15 @@ nonisolated enum UntrustedContentFence {
     /// A marker no outside text can know in advance.
     static func makeMarker() -> String {
         String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(8)).lowercased()
+    }
+
+    /// The same marker every time for the same text (from its SHA-256), for
+    /// a fence that must read back identically — a chat's saved history,
+    /// rebuilt when the chat is reopened. Text can't hold the marker of a
+    /// fence around itself, so it still can't close the fence early.
+    static func stableMarker(for outsideText: String) -> String {
+        let digest = SHA256.hash(data: Data(outsideText.utf8))
+        return String(digest.map { String(format: "%02x", $0) }.joined().prefix(8))
     }
 
     static func fenced(_ outsideText: String, describedAs sourceDescription: String, marker: String = makeMarker()) -> String {

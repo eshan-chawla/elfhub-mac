@@ -34,14 +34,18 @@ struct ScreenAgentHistoryTests {
             screenAgentFindings: ["the total is 42 «EUR»", "", longFindings]
         )
         #expect(historyText.hasPrefix("the invoice total is 42."))
-        // Quoted, with the agent's own quote marks swapped out so it can't close the quote.
-        #expect(historyText.contains("(the screen agent found: «the total is 42 \"EUR\"»)"))
+        // Read from the screen, so fenced like any outside text.
+        let firstFindings = "the total is 42 \"EUR\""
+        #expect(historyText.contains(UntrustedContentFence.fenced(
+            firstFindings,
+            describedAs: CompanionTurnPipeline.screenAgentFindingsHistoryDescription,
+            marker: UntrustedContentFence.stableMarker(for: firstFindings)
+        )))
         // An empty finding adds nothing; a long one is cut to 600 characters.
-        #expect(historyText.components(separatedBy: "(the screen agent found:").count == 3)
-        let lastFootnote = try #require(historyText.components(separatedBy: "(the screen agent found: «").last)
-        let quotedFindings = lastFootnote.components(separatedBy: "»)").first ?? ""
-        #expect(quotedFindings.count <= CompanionTurnPipeline.maximumScreenAgentFindingsCharactersInHistory)
-        #expect(quotedFindings.hasSuffix("…"))
+        #expect(historyText.components(separatedBy: CompanionTurnPipeline.screenAgentFindingsHistoryDescription).count == 3)
+        let lastFencedText = try #require(historyText.components(separatedBy: "\n").dropLast().last)
+        #expect(lastFencedText.count <= CompanionTurnPipeline.maximumScreenAgentFindingsCharactersInHistory)
+        #expect(lastFencedText.hasSuffix("…"))
         // Nothing found, no footnote.
         #expect(CompanionTurnPipeline.assistantTextForHistory(spokenText: "done.", notepad: nil, fileChanges: [], screenAgentFindings: []) == "done.")
     }
@@ -52,7 +56,7 @@ struct ScreenAgentHistoryTests {
             StoredChatMessage(role: .assistant, text: "it's 42.", screenAgentRun: savedRun(findingsPerSubtask: ["the total is 42"])),
         ])
         let historyAfterFirstTurn = conversation.historyTurns(maximumTurnCount: 10)
-        #expect(historyAfterFirstTurn.first?.assistantText.contains("(the screen agent found: «the total is 42»)") == true)
+        #expect(historyAfterFirstTurn.first?.assistantText.contains("<content-" + UntrustedContentFence.stableMarker(for: "the total is 42") + ">\nthe total is 42\n") == true)
 
         conversation.messages.append(StoredChatMessage(role: .user, text: "and the date?"))
         conversation.messages.append(StoredChatMessage(role: .assistant, text: "march 3.", screenAgentRun: savedRun(findingsPerSubtask: ["dated 3 march"])))

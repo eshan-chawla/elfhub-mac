@@ -1367,7 +1367,14 @@ final class CompanionTurnPipeline {
         for findings in screenAgentFindings {
             let trimmedFindings = findings.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmedFindings.isEmpty else { continue }
-            assistantTextForHistory += "\n\n(the screen agent found: «" + Self.findingsCutShortForHistory(trimmedFindings) + "»)"
+            // Read from the screen: fenced, with a marker that is the same
+            // when the chat is reopened, so the history reads back unchanged.
+            let findingsForHistory = Self.findingsCutShortForHistory(trimmedFindings)
+            assistantTextForHistory += "\n\n" + UntrustedContentFence.fenced(
+                findingsForHistory,
+                describedAs: screenAgentFindingsHistoryDescription,
+                marker: UntrustedContentFence.stableMarker(for: findingsForHistory)
+            )
         }
         // Where a run paused for the user's okay and stopped, so "continue"
         // or "okay, go on" next turn picks up there instead of starting over.
@@ -1406,6 +1413,9 @@ final class CompanionTurnPipeline {
     static let maximumScreenAgentFindingsCharactersInHistory = 600
 
     // Read off the screen: on one line, without the marks that frame it, and short.
+    /// The line above the fenced findings in a reply's history.
+    nonisolated static let screenAgentFindingsHistoryDescription = "the screen agent found, reading the screen"
+
     private static func findingsCutShortForHistory(_ findings: String) -> String {
         let quotableFindings = findings
             .replacingOccurrences(of: "«", with: "\"")

@@ -218,6 +218,9 @@ struct PausedScreenAgentRunTests {
         #expect(firstMessageText.contains("this sub-task was started before and paused"))
         #expect(firstMessageText.contains("the form has 5 pages"))
         #expect(firstMessageText.contains("click"))
+        // The facts it kept were read from the screen: fenced.
+        let fenceOpening = try #require(firstMessageText.range(of: "<content-"))
+        #expect(firstMessageText.range(of: "the form has 5 pages")!.lowerBound > fenceOpening.lowerBound)
     }
 
     @Test func aResumedRunGetsANewRequestBudget() async throws {
