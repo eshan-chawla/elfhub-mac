@@ -78,7 +78,7 @@ struct ElfScheduleAddSheet: View {
             VStack(alignment: .leading, spacing: 6) {
                 LayerFieldLabel(text: "Name")
                 TextField("Name", text: $draft.title)
-                    .textFieldStyle(.roundedBorder)
+                    .dsFieldChrome()
             }
             if draft.kind == .watch {
                 watchFields
@@ -86,14 +86,14 @@ struct ElfScheduleAddSheet: View {
                     LayerFieldLabel(text: "What to do when it changes (optional)")
                     TextField("What to do when it changes", text: $draft.watchInstruction, axis: .vertical)
                         .lineLimit(2...5)
-                        .textFieldStyle(.roundedBorder)
+                        .dsFieldChrome(isMultiline: true)
                 }
             } else {
                 VStack(alignment: .leading, spacing: 6) {
                     LayerFieldLabel(text: draft.kind == .reminder ? "Reminder" : "What to do")
                     TextField(draft.kind == .reminder ? "Reminder" : "What to do", text: $draft.text, axis: .vertical)
                         .lineLimit(2...5)
-                        .textFieldStyle(.roundedBorder)
+                        .dsFieldChrome(isMultiline: true)
                 }
             }
             whenFields
@@ -134,10 +134,10 @@ struct ElfScheduleAddSheet: View {
             .pointerCursor()
             if draft.watchTargetChoice == .page {
                 TextField("Web address, like example.com/news", text: $draft.watchPageAddress)
-                    .textFieldStyle(.roundedBorder)
+                    .dsFieldChrome()
             } else {
                 TextField("Path of a text file in a folder you shared with \(elfName)", text: $draft.watchFilePath)
-                    .textFieldStyle(.roundedBorder)
+                    .dsFieldChrome()
             }
         }
         VStack(alignment: .leading, spacing: 6) {

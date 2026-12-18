@@ -226,6 +226,59 @@ struct BrandDesignSystemTests {
         }
     }
 
+    /// A field with its own focus state, as `ElfCommittingTextField` and the add-model search box have.
+    private struct FieldWithItsOwnFocusState: View {
+        @FocusState private var isFocused: Bool
+
+        var body: some View {
+            TextField("", text: .constant(""))
+                .dsFieldChrome(focusState: $isFocused)
+        }
+    }
+
+    @Test func aSingleLineFieldKeepsItsHeightWithOrWithoutAFocusStateOfItsOwn() {
+        let fieldWidth: CGFloat = 300
+        let plainFieldHeight = NSHostingView(
+            rootView: TextField("", text: .constant("")).dsFieldChrome().frame(width: fieldWidth)
+        ).fittingSize.height
+        let prominentFieldHeight = NSHostingView(
+            rootView: TextField("", text: .constant("")).dsFieldChrome(isProminent: true).frame(width: fieldWidth)
+        ).fittingSize.height
+        let fieldWithOwnFocusStateHeight = NSHostingView(
+            rootView: FieldWithItsOwnFocusState().frame(width: fieldWidth)
+        ).fittingSize.height
+        #expect(plainFieldHeight == 32)
+        #expect(prominentFieldHeight == 38)
+        #expect(fieldWithOwnFocusStateHeight == 32)
+    }
+
+    /// A text field that wraps over several lines (`axis: .vertical`) must show them, not be cut to one line's height.
+    @Test func aMultilineFieldIsAtLeastThirtyTwoPointsTallAndGrowsWithItsLines() {
+        let fieldWidth: CGFloat = 300
+        func heightOfMultilineField(reservingLines lineCount: Int) -> CGFloat {
+            NSHostingView(
+                rootView: TextField("", text: .constant(""), axis: .vertical)
+                    .lineLimit(lineCount, reservesSpace: true)
+                    .dsFieldChrome(isMultiline: true)
+                    .frame(width: fieldWidth)
+            ).fittingSize.height
+        }
+        let oneLineHeight = heightOfMultilineField(reservingLines: 1)
+        let twoLinesHeight = heightOfMultilineField(reservingLines: 2)
+        let fiveLinesHeight = heightOfMultilineField(reservingLines: 5)
+        #expect(oneLineHeight >= 32)
+        #expect(twoLinesHeight > oneLineHeight)
+        #expect(fiveLinesHeight > twoLinesHeight + 30, "five reserved lines are far taller than two")
+    }
+
+    @Test func aLabelSitsSixPointsAboveItsField() {
+        let labelHeight = NSHostingView(rootView: DSFieldLabel("Name").fixedSize()).fittingSize.height
+        let labelledFieldHeight = NSHostingView(
+            rootView: DSLabelledField(label: "Name") { Color.clear.frame(height: 32) }.frame(width: 300)
+        ).fittingSize.height
+        #expect(abs(labelledFieldHeight - (labelHeight + 6 + 32)) < 0.5)
+    }
+
     /// The neutral badge's fill is the quiet panel's own, so it is the only tone that needs an edge.
     @Test func onlyTheNeutralBadgeHasAnEdge() {
         #expect(DSStatusTone.neutral.edgeColor == DS.Colors.borderSubtle)
@@ -271,6 +324,14 @@ struct BrandDesignSystemTests {
         let oneRowSize = NSHostingView(rootView: DSFactList(facts: [facts[0]]).fixedSize()).fittingSize
         // Three rows and two 6 pt gaps.
         #expect(abs(threeRowsSize.height - (oneRowSize.height * 3 + 12)) < 1.5)
+    }
+
+    /// Two facts that read the same are still two rows, each its own, not one row shown twice.
+    @Test func aFactListGivesFactsThatReadTheSameARowEach() {
+        let repeatedFacts = ["Stays on this Mac", "Stays on this Mac", "Stays on this Mac"]
+        let threeRepeatedRowsSize = NSHostingView(rootView: DSFactList(facts: repeatedFacts).fixedSize()).fittingSize
+        let oneRowSize = NSHostingView(rootView: DSFactList(facts: [repeatedFacts[0]]).fixedSize()).fittingSize
+        #expect(abs(threeRepeatedRowsSize.height - (oneRowSize.height * 3 + 12)) < 1.5)
     }
 
     /// The system's blue focus ring is kept on every button, so keyboard focus can never go missing; the app adds

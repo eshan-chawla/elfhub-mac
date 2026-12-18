@@ -235,6 +235,12 @@ private struct UsagePriceField: View {
         return UsageAmountText.previewText(for: enteredDollars)
     }
 
+    /// Something is typed, and it isn't an amount: the hint under the field says how to type one.
+    private var isTextNotAnAmount: Bool {
+        guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { return false }
+        return UsageAmountText.dollars(from: text) == nil
+    }
+
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
             Text(title)
@@ -243,7 +249,7 @@ private struct UsagePriceField: View {
             Spacer()
             VStack(alignment: .trailing, spacing: 3) {
                 TextField(placeholder, text: $text)
-                    .textFieldStyle(.roundedBorder)
+                    .dsFieldChrome(hasError: isTextNotAnAmount)
                     .frame(width: 120)
                     .multilineTextAlignment(.trailing)
                 if let underFieldText {

@@ -685,20 +685,24 @@ private struct WebSearchSettingsCard: View {
             }
 
             if selectedPreset == .firecrawl {
-                TextField("Firecrawl address", text: $firecrawlBaseURLDraft)
-                    .textFieldStyle(.roundedBorder)
-                    .onChange(of: firecrawlBaseURLDraft) { _, newAddress in
-                        WebSearchSettings.firecrawlBaseURL = newAddress
-                        savedKeyRevision += 1
-                    }
+                DSLabelledField(label: "Firecrawl address") {
+                    TextField("Firecrawl address", text: $firecrawlBaseURLDraft)
+                        .dsFieldChrome()
+                        .onChange(of: firecrawlBaseURLDraft) { _, newAddress in
+                            WebSearchSettings.firecrawlBaseURL = newAddress
+                            savedKeyRevision += 1
+                        }
+                }
             }
             if let selectedPreset, selectedPreset == .firecrawl || selectedPreset.needsKey(firecrawlBaseURL: URL(string: firecrawlBaseURLDraft)) {
                 keyRow(for: selectedPreset)
             }
             if selectedPreset == .searxng {
-                TextField("SearXNG address", text: $searxngBaseURLDraft)
-                    .textFieldStyle(.roundedBorder)
-                    .onChange(of: searxngBaseURLDraft) { _, newAddress in WebSearchSettings.searxngBaseURL = newAddress }
+                DSLabelledField(label: "SearXNG address") {
+                    TextField("SearXNG address", text: $searxngBaseURLDraft)
+                        .dsFieldChrome()
+                        .onChange(of: searxngBaseURLDraft) { _, newAddress in WebSearchSettings.searxngBaseURL = newAddress }
+                }
                 Text("Its JSON output must be switched on (search.formats: json in its settings).")
                     .font(DS.Typography.interface(size: 11))
                     .foregroundColor(DS.Colors.textTertiary)

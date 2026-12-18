@@ -546,15 +546,15 @@ struct ProvidersAndKeysSettingsContent: View {
             onCancel: { cancelEditing() }
         ) {
             VStack(alignment: .leading, spacing: 10) {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 6) {
                     LayerFieldLabel(text: "Name")
                     TextField(kind.displayName, text: $nameInput)
-                        .textFieldStyle(.roundedBorder)
+                        .dsFieldChrome()
                 }
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 6) {
                     LayerFieldLabel(text: isAdding ? "Key" : "Replace the key")
                     SecureField(isAdding ? "paste your key" : "\(account.map(serviceAccountStore.keyEnding(for:)) ?? "") saved · paste a new one to replace it", text: $keyInput)
-                        .textFieldStyle(.roundedBorder)
+                        .dsFieldChrome()
                 }
                 if ServiceAccountKeyCheck.canCheck(kind) {
                     HStack(spacing: 8) {

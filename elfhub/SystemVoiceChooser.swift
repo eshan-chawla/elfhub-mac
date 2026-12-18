@@ -390,7 +390,7 @@ struct SystemVoiceChooserSheet: View {
     private var filterControls: some View {
         HStack(spacing: 12) {
             TextField("Search voices or regions", text: $searchText)
-                .textFieldStyle(.roundedBorder)
+                .dsFieldChrome()
             Toggle("Show novelty voices", isOn: $showsNoveltyVoices)
                 .toggleStyle(.checkbox)
                 .font(DS.Typography.interface(size: 12))

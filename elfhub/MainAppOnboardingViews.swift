@@ -273,7 +273,6 @@ struct OnboardingPane: View {
                                 mainElfNameDraft = ElfNameSuggestions.suggestion(after: mainElfNameDraft, otherElfNames: otherElfNames)
                             }
                             .dsGhostButtonStyle()
-                            .padding(.bottom, 1)
                         }
                         if let nameProblem = mainElfNameProblems.first {
                             Text(nameProblem.message)

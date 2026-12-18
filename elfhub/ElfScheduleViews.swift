@@ -609,13 +609,13 @@ struct ElfScheduleEditSheet: View {
             VStack(alignment: .leading, spacing: 6) {
                 LayerFieldLabel(text: "Name")
                 TextField("Name", text: $draft.title)
-                    .textFieldStyle(.roundedBorder)
+                    .dsFieldChrome()
             }
             VStack(alignment: .leading, spacing: 6) {
                 LayerFieldLabel(text: wordsFieldLabel)
                 TextField(wordsFieldLabel, text: $draft.text, axis: .vertical)
                     .lineLimit(2...5)
-                    .textFieldStyle(.roundedBorder)
+                    .dsFieldChrome(isMultiline: true)
             }
             if draft.isWatch {
                 VStack(alignment: .leading, spacing: 6) {

@@ -252,17 +252,16 @@ struct ErrorReportView: View {
                 Spacer(minLength: 0)
             }
 
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 6) {
                 Text("Title")
                     .font(DS.Typography.smallMedium)
                     .foregroundColor(DS.Colors.textSecondary)
                 TextField("Title", text: $titleText)
-                    .textFieldStyle(.roundedBorder)
-                    .font(DS.Typography.body)
+                    .dsFieldChrome()
                     .onSubmit(openOnGitHubIfReady)
             }
 
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 6) {
                 Text("Issue")
                     .font(DS.Typography.smallMedium)
                     .foregroundColor(DS.Colors.textSecondary)

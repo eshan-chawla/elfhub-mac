@@ -878,6 +878,8 @@ struct TextChatView: View {
     @State private var screenshotViewerRequest: ScreenshotViewerRequest?
     /// Whether the end of the chat is on screen (see the bottom anchor).
     @State private var isChatBottomVisible = true
+    /// Whether the composer's field has the keyboard; its box shows it with a blue border.
+    @FocusState private var isComposerFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(
@@ -1254,6 +1256,7 @@ struct TextChatView: View {
                 .font(DS.Typography.interface(size: 14))
                 .foregroundColor(DS.Colors.textPrimary)
                 .lineLimit(1...8)
+                .focused($isComposerFocused)
                 .onSubmit { viewModel.sendDraft() }
 
             HStack(spacing: 8) {
@@ -1307,7 +1310,8 @@ struct TextChatView: View {
         )
         .overlay(
             RoundedRectangle(cornerRadius: DS.CornerRadius.dialog, style: .continuous)
-                .strokeBorder(DS.Colors.borderStrong, lineWidth: 1)
+                .strokeBorder(DSFieldChrome.borderColor(isFocused: isComposerFocused, hasError: false), lineWidth: 1)
+                .animation(DS.Motion.animation(DS.Motion.fast, reduceMotion: reduceMotion), value: isComposerFocused)
         )
         .frame(maxWidth: Self.readingColumnWidth)
         .frame(maxWidth: .infinity)
@@ -1634,7 +1638,11 @@ private struct ChatListSearchField: View {
         .padding(.vertical, 5)
         .background(
             RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
-                .fill(DS.Colors.sidebarHover)
+                .fill(DS.Colors.surface1)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
+                .strokeBorder(DS.Colors.borderSubtle, lineWidth: 1)
         )
     }
 }

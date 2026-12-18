@@ -67,27 +67,36 @@ struct AccountKeyPicker: View {
 
     private func newKeyFields(hasOtherAccounts: Bool) -> some View {
         let trimmedKeyInput = keyInputBinding.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        return VStack(alignment: .leading, spacing: 6) {
-            if hasOtherAccounts {
-                TextField("Name, e.g. \(kind.displayName) · Work", text: $newAccountNameInput)
-                    .textFieldStyle(.roundedBorder)
-            }
-            HStack(spacing: 6) {
-                SecureField("paste your \(kind.displayName) key", text: keyInputBinding)
-                    .textFieldStyle(.roundedBorder)
-                    .onSubmit(saveNewKey)
-                Button("Save", action: saveNewKey)
-                    .disabled(trimmedKeyInput.isEmpty)
-                    .pointerCursor(isEnabled: !trimmedKeyInput.isEmpty)
-                if isAddingAnotherKey {
-                    Button("Cancel") {
-                        isAddingAnotherKey = false
-                        keyInputBinding.wrappedValue = ""
-                        newAccountNameInput = ""
-                        keychainErrorMessage = nil
-                    }
-                    .pointerCursor()
+        let keyFieldRow = HStack(spacing: 6) {
+            SecureField("paste your \(kind.displayName) key", text: keyInputBinding)
+                .dsFieldChrome()
+                .onSubmit(saveNewKey)
+            Button("Save", action: saveNewKey)
+                .disabled(trimmedKeyInput.isEmpty)
+                .pointerCursor(isEnabled: !trimmedKeyInput.isEmpty)
+            if isAddingAnotherKey {
+                Button("Cancel") {
+                    isAddingAnotherKey = false
+                    keyInputBinding.wrappedValue = ""
+                    newAccountNameInput = ""
+                    keychainErrorMessage = nil
                 }
+                .pointerCursor()
+            }
+        }
+        return VStack(alignment: .leading, spacing: 6) {
+            // With a name field above it, the key field needs its own label: the
+            // "… key" heading is no longer directly above it.
+            if hasOtherAccounts {
+                DSLabelledField(label: "Name") {
+                    TextField("Name, e.g. \(kind.displayName) · Work", text: $newAccountNameInput)
+                        .dsFieldChrome()
+                }
+                DSLabelledField(label: "Key") {
+                    keyFieldRow
+                }
+            } else {
+                keyFieldRow
             }
             if let keychainErrorMessage {
                 Text(keychainErrorMessage)

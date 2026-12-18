@@ -267,14 +267,15 @@ struct OnDeviceVoiceModelSection: View {
 
     private var otherModelField: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                TextField("Another Hugging Face model, like mlx-community/…", text: $pastedRepositoryText)
-                    .textFieldStyle(.roundedBorder)
-                    .font(DS.Typography.interface(size: 12))
-                    .onSubmit(checkPastedRepository)
-                Button(isCheckingRepository ? "Checking…" : "Check", action: checkPastedRepository)
-                    .disabled(isCheckingRepository || pastedRepositoryText.trimmingCharacters(in: .whitespaces).isEmpty)
-                    .pointerCursor()
+            DSLabelledField(label: "Another Hugging Face model") {
+                HStack(spacing: 8) {
+                    TextField("Another Hugging Face model, like mlx-community/…", text: $pastedRepositoryText)
+                        .dsFieldChrome()
+                        .onSubmit(checkPastedRepository)
+                    Button(isCheckingRepository ? "Checking…" : "Check", action: checkPastedRepository)
+                        .disabled(isCheckingRepository || pastedRepositoryText.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .pointerCursor()
+                }
             }
             if let repositoryCheck {
                 HStack {

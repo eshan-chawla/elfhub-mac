@@ -1983,7 +1983,10 @@
   `invertedOutline` (on blue or night) add a white 2 pt ring of their own, `DSButtonKind.drawsOwnFocusRing`), `DSIconButtonStyle` (a
   tooltip is also its accessibility label), `DSTooltipLabel` (night, 13 pt, at most 240 pt wide), `DSStatusBadge` (`DSStatusTone`: a dot
   and a 13 pt word; neutral has a 1 pt edge), `DSKeycap` (keys, JetBrains Mono, text as given), `DSFactList`, `DSTextField` /
-  `dsFieldChrome()` (32 pt, 38 prominent), `dsCard()`;
+  `dsFieldChrome()` (32 pt, 38 prominent, `isMultiline:` for a `TextField(axis: .vertical)`: 32 pt at least, growing with its lines;
+  `focusState:` in place of `.focused(…)` for a field whose caller reads or sets its focus; every text field in the app wears it, never
+  `.roundedBorder`), `DSFieldLabel` / `DSLabelledField` (13 pt medium, muted, 6 pt above its field; a field is labelled by visible
+  text, never by its placeholder alone), `dsCard()`;
   `DSButtonKind.destructiveSecondary` (secondary with a red label: the first click toward something destructive, which then confirms with
   `.danger`); `InUseBadge` (`ModelLayerComponents.swift`: the one "In use" marker on the Models page — on the provider row in use in each
   layer (`ModelProviderRow`, with a blue edge) and on the on-device model in use). The interface is quiet and neutral, in the spirit of
@@ -2006,7 +2009,8 @@
   bubbles, with your messages in a grey bubble (exactly as typed) and the Elf's reply on the page rendered as markdown — headings,
   lists, quotes, code and inline styles through `NotepadContentView(textStyle: .chatReply)`; links open only web pages or email,
   errors and placeholders stay plain text (`TextChatView.rendersAsMarkdown`) — in one centered reading column
-  (`TextChatView.readingColumnWidth`), the composer one rounded box with the Elf picker and an ink send button, and an empty chat headed by
+  (`TextChatView.readingColumnWidth`), the composer one rounded box (a 1 pt strong border, blue while its field has the keyboard) with the
+  Elf picker and an ink send button, and an empty chat headed by
   a Fraunces question in the Elf's name; the notepad is a solid surface panel; the action consent card is an approval card with an amber
   left edge ("Go ahead" primary, Cancel secondary); task states use `DSStatusBadge` with `ElfTaskStatus.statusTone`. Emoji no longer appear
   in the interface (the field stays in elf.json and `.elf` files for compatibility).

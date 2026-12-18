@@ -104,7 +104,9 @@ One entry per test file, with what it covers.
   (with Replay), a run trace's replay on a click step and a drag step and Settings' list of replays (`computerUseRunReplay`, from a
   throwaway store with drawn screens), Usage & limits with sample usage and the chart's hover readout (`usage-and-cost`,
   `usage-chart-readout`), every shared control on the page, night and blue (`shared-controls`) and the Scheduled card's rows from a
-  throwaway roster (`scheduled-rows`), in light and dark — only when `TEST_RUNNER_ELFHUB_SNAPSHOT_DIR` is set)
+  throwaway roster (`scheduled-rows`), the sheets and rows that hold text fields — the add-model sheet at each step, the add-a-schedule
+  form, the new-Elf sheet, the voice chooser, the private-websites editor and the sidebar's full chat list (`sheetsWithTextFields`) —
+  in light and dark — only when `TEST_RUNNER_ELFHUB_SNAPSHOT_DIR` is set)
 - `MainElfMemoryTests` (only quiet, unfolded main chats, oldest first; an imported Elf's chat never
   folded, even after the Elf is deleted; transcript keeps text and notepads, drops errors; a quoted
   addition folded once through the change log with its source comment and undoable; a fact quoted only from the Elf never written; user.md
@@ -153,10 +155,11 @@ One entry per test file, with what it covers.
 - `BrandDesignSystemTests` (palette roles in light and dark, the interface in the system font and Inter no longer bundled, bundled fonts
   load, Fraunces axes and display sizes, the literal mono's ligatures off, avatar initials and fills, older elf.json without an avatar color,
   the usage chart's validated colours, a press scaling only when motion is allowed, the white focus ring only on blue or night buttons,
-  field height and border and ring colours, the neutral badge's edge, a tooltip's 240 pt limit, keycaps and fact lists)
-- `BrandSourceLintTests` (no colour, system font, off-scale text size, corner radius, shadow or animation timing written outside
-  `DesignSystem.swift`, each allowed exception named with its reason, each form of them (`.cornerRadius(8)`, `.easeOut`, `Color(white:)`,
-  `? .white`) caught by its pattern; the ink burned into screenshots is the overlay's `#1F74E3`)
+  field height and border and ring colours, a multi-line field growing with its lines and a one-line one staying 32 pt, a label 6 pt above
+  its field, the neutral badge's edge, a tooltip's 240 pt limit, keycaps and fact lists (identical facts keep a row each))
+- `BrandSourceLintTests` (no colour, system font, off-scale text size, corner radius, shadow, animation timing or `.roundedBorder` text
+  field written outside `DesignSystem.swift`, each allowed exception named with its reason, each form of them (`.cornerRadius(8)`,
+  `.easeOut`, `Color(white:)`, `? .white`) caught by its pattern; the ink burned into screenshots is the overlay's `#1F74E3`)
 - `ElfAvatarPictureTests` (the main Elf always on Igloo Blue even with a saved color, side Elfs keep theirs, any picture becomes a small
   square without blowing small ones up, non-pictures refused, saved in `.elfhub/` out of the tools' reach, shown at once and removable, main
   can have one, a deleted Elf's folder never comes back)

@@ -1270,7 +1270,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `DS.Typography` (SF Pro for the interface via `interface(size:weight:)`) + `BrandFonts` (bundled Fraunces / JetBrains Mono,
   registered on first use), `DS.Spacing`, `DS.CornerRadius`, `DS.ShadowLevel`, `DS.Motion`, `DSButtonStyle` kinds (the system focus ring on
   all, plus a white one on `inverted` and `invertedOutline`), `DSIconButtonStyle`, `DSTooltipLabel`, `DSStatusBadge`, `DSKeycap`,
-  `DSFactList`, `DSTextField` and `dsFieldChrome()`, `dsCard()`, `dsLabelStyle()`, cursor and tooltip bridges. All UI references these
+  `DSFactList`, `DSTextField` and `dsFieldChrome()` with `DSFieldLabel` and `DSLabelledField`, `dsCard()`, `dsLabelStyle()`, cursor and
+  tooltip bridges. All UI references these
   tokens.
 - **`ElfAvatar.swift`** (~370 lines) — `ElfAvatarAppearance` (pure: the main Elf always on Igloo Blue, six side-Elf fills, stable fill from
   the Elf's id, up to two initials), `ElfAvatarPicture` (any image → upright middle square, 512 px PNG, ≤50 MB source),

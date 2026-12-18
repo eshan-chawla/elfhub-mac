@@ -400,7 +400,7 @@ private struct AddSpeechEndpointConnectStepFields: View {
 
             AddLanguageModelLabeledField(label: "Address") {
                 TextField(addressPlaceholder, text: addressInputBinding)
-                    .textFieldStyle(.roundedBorder)
+                    .dsFieldChrome()
                     .autocorrectionDisabled()
             }
 
@@ -457,7 +457,7 @@ private struct AddSpeechEndpointConnectStepFields: View {
         } else {
             AddLanguageModelLabeledField(label: "API key") {
                 SecureField("API key", text: $draft.keyInput)
-                    .textFieldStyle(.roundedBorder)
+                    .dsFieldChrome()
             }
         }
     }
@@ -480,9 +480,11 @@ private struct AddSpeechEndpointPickModelStepFields: View {
             connectionSummaryRow
 
             if draft.detectedModelIdentifiers.count > Self.modelCountThatShowsFilter {
-                TextField("Filter models", text: $modelFilterText)
-                    .textFieldStyle(.roundedBorder)
-                    .autocorrectionDisabled()
+                DSLabelledField(label: "Filter") {
+                    TextField("Filter models", text: $modelFilterText)
+                        .dsFieldChrome()
+                        .autocorrectionDisabled()
+                }
             }
 
             if !draft.detectedModelIdentifiers.isEmpty {
@@ -494,7 +496,7 @@ private struct AddSpeechEndpointPickModelStepFields: View {
             if draft.layer == .voice {
                 AddLanguageModelLabeledField(label: "Voice") {
                     TextField("alloy", text: $draft.voiceName)
-                        .textFieldStyle(.roundedBorder)
+                        .dsFieldChrome()
                         .autocorrectionDisabled()
                 }
             }
@@ -564,7 +566,7 @@ private struct AddSpeechEndpointPickModelStepFields: View {
         if draft.detectedModelIdentifiers.isEmpty || draft.isTypingModelIdentifier {
             AddLanguageModelLabeledField(label: "Model ID") {
                 TextField("model id", text: $draft.modelIdentifier)
-                    .textFieldStyle(.roundedBorder)
+                    .dsFieldChrome()
                     .autocorrectionDisabled()
             }
         } else {

@@ -333,15 +333,17 @@ struct ElevenLabsVoicePicker: View {
             }
 
             if isPastingVoiceIdentifier {
-                HStack(spacing: 6) {
-                    TextField("Voice ID from ElevenLabs › My Voices › Copy voice ID", text: $pastedVoiceIdentifierInput)
-                        .textFieldStyle(.roundedBorder)
-                        .onSubmit(usePastedVoiceIdentifier)
-                    Button("Use", action: usePastedVoiceIdentifier)
-                        .disabled(pastedVoiceIdentifierInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        .pointerCursor()
-                    Button("Cancel") { isPastingVoiceIdentifier = false }
-                        .pointerCursor()
+                DSLabelledField(label: "Voice ID") {
+                    HStack(spacing: 6) {
+                        TextField("Voice ID from ElevenLabs › My Voices › Copy voice ID", text: $pastedVoiceIdentifierInput)
+                            .dsFieldChrome()
+                            .onSubmit(usePastedVoiceIdentifier)
+                        Button("Use", action: usePastedVoiceIdentifier)
+                            .disabled(pastedVoiceIdentifierInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            .pointerCursor()
+                        Button("Cancel") { isPastingVoiceIdentifier = false }
+                            .pointerCursor()
+                    }
                 }
             }
 

@@ -93,6 +93,13 @@ struct BrandSourceLintTests {
             ]
         ),
         SourceLintRule(
+            ruleName: "Native text field border",
+            // The brand field is `dsFieldChrome()`; the system's rounded border is a second look for the same thing.
+            patterns: [
+                #"\.textFieldStyle\(\.roundedBorder\)"#,
+            ]
+        ),
+        SourceLintRule(
             ruleName: "Raw timing",
             patterns: [
                 // With or without arguments (`.easeOut`, `.spring(response: 0.3)`), except the progress bar's `.progressViewStyle(.linear)`.
@@ -180,6 +187,7 @@ struct BrandSourceLintTests {
             ("Raw timing", "withAnimation(.bouncy) {"),
             ("Raw timing", ".animation(.interactiveSpring(response: 0.3), value: isOn)"),
             ("Raw timing", "withAnimation(.timingCurve(0.2, 0.8, 0.2, 1)) {"),
+            ("Native text field border", ".textFieldStyle(.roundedBorder)"),
             ("Raw colour", "Color(white: 0.5)"),
             ("Raw colour", "NSColor(white: 0.5, alpha: 1)"),
             ("Named colour", "NSColor.white"),
@@ -207,6 +215,7 @@ struct BrandSourceLintTests {
             ".cornerRadius(DS.CornerRadius.control)",
             "RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)",
             ".progressViewStyle(.linear)",
+            ".textFieldStyle(.plain)",
             "LinearGradient(colors: [DS.Colors.accent], startPoint: .top, endPoint: .bottom)",
             ".foregroundStyle(DS.Colors.textPrimary)",
             ".fill(DS.Colors.surface1)",

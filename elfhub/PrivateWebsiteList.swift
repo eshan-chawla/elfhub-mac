@@ -230,14 +230,15 @@ struct PrivateWebsiteListEditor: View {
                 .padding(.vertical, 2)
             }
 
-            HStack(spacing: 8) {
-                TextField("Add a website, like mybank.com", text: $newWebsiteEntry)
-                    .textFieldStyle(.roundedBorder)
-                    .font(DS.Typography.interface(size: 12))
-                    .onSubmit(addEnteredWebsite)
-                Button("Add", action: addEnteredWebsite)
-                    .pointerCursor()
-                    .disabled(PrivateWebsiteList.domain(fromUserEntry: newWebsiteEntry) == nil)
+            DSLabelledField(label: "Add a website") {
+                HStack(spacing: 8) {
+                    TextField("Add a website, like mybank.com", text: $newWebsiteEntry)
+                        .dsFieldChrome()
+                        .onSubmit(addEnteredWebsite)
+                    Button("Add", action: addEnteredWebsite)
+                        .pointerCursor()
+                        .disabled(PrivateWebsiteList.domain(fromUserEntry: newWebsiteEntry) == nil)
+                }
             }
 
             HStack(spacing: 12) {

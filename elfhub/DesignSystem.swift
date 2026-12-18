@@ -1155,28 +1155,54 @@ enum DSFieldChrome {
         let borderColor = borderColor(isFocused: isFocused, hasError: hasError)
         return borderColor.opacity(0.25)
     }
+
+    /// A one-line field has its text centred in its fixed height. A field that
+    /// wraps over several lines takes the same room above and below them
+    /// instead, so one line of it is as tall as a one-line field.
+    static func verticalPadding(isMultiline: Bool) -> CGFloat {
+        isMultiline ? 7 : 0
+    }
 }
 
 /// The brand field's look, for a `TextField` or `SecureField`: plain style,
 /// body type, 10 pt side padding, 32 pt tall (38 when prominent), surface
 /// fill, 1 pt strong border, 8 pt corners. Focused, the border turns blue and
-/// a 3 pt soft ring surrounds it; with an error the border is red.
+/// a 3 pt soft ring surrounds it; with an error the border is red. A field
+/// that wraps over several lines is 32 pt at least and grows with them.
+///
+/// The modifier binds the field's focus itself, to the caller's own focus
+/// state when one is given (so a caller that reads or sets the field's focus
+/// keeps doing so) and to its own otherwise. A caller must not also apply
+/// `.focused(...)` to the same field: two bindings on one view is not
+/// something SwiftUI settles.
 private struct DSFieldChromeModifier: ViewModifier {
     let isProminent: Bool
     let hasError: Bool
+    let isMultiline: Bool
+    let callersFocusState: FocusState<Bool>.Binding?
 
-    @FocusState private var isFocused: Bool
+    @FocusState private var ownFocusState: Bool
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private var focusStateBinding: FocusState<Bool>.Binding {
+        callersFocusState ?? $ownFocusState
+    }
+
+    private var isFocused: Bool {
+        focusStateBinding.wrappedValue
+    }
+
     func body(content: Content) -> some View {
-        content
+        let fieldHeight = DSFieldChrome.height(isProminent: isProminent)
+        return content
             .textFieldStyle(.plain)
             .font(DS.Typography.body)
             .foregroundColor(isEnabled ? DS.Colors.textPrimary : DS.Colors.textTertiary)
-            .focused($isFocused)
+            .focused(focusStateBinding)
             .padding(.horizontal, 10)
-            .frame(height: DSFieldChrome.height(isProminent: isProminent))
+            .padding(.vertical, DSFieldChrome.verticalPadding(isMultiline: isMultiline))
+            .frame(minHeight: fieldHeight, maxHeight: isMultiline ? nil : fieldHeight)
             .background(
                 RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
                     .fill(isEnabled ? DS.Colors.surface1 : DS.Colors.surface2)
@@ -1203,9 +1229,49 @@ private struct DSFieldChromeModifier: ViewModifier {
 extension View {
     /// The brand field's chrome for a `TextField` or `SecureField`. Use it on
     /// a field that needs more than `DSTextField` gives (no label above it, a
-    /// secure field, its own submit handling).
-    func dsFieldChrome(isProminent: Bool = false, hasError: Bool = false) -> some View {
-        modifier(DSFieldChromeModifier(isProminent: isProminent, hasError: hasError))
+    /// secure field, its own submit handling). Pass `focusState` when the
+    /// caller reads or sets the field's focus, in place of `.focused(...)`.
+    /// Pass `isMultiline` for a `TextField(axis: .vertical)`.
+    func dsFieldChrome(
+        isProminent: Bool = false,
+        hasError: Bool = false,
+        isMultiline: Bool = false,
+        focusState: FocusState<Bool>.Binding? = nil
+    ) -> some View {
+        modifier(DSFieldChromeModifier(
+            isProminent: isProminent,
+            hasError: hasError,
+            isMultiline: isMultiline,
+            callersFocusState: focusState
+        ))
+    }
+}
+
+/// A field's label (chapter 07): 13 pt medium in the muted text colour.
+struct DSFieldLabel: View {
+    let text: String
+
+    init(_ text: String) {
+        self.text = text
+    }
+
+    var body: some View {
+        Text(text)
+            .font(DS.Typography.smallMedium)
+            .foregroundColor(DS.Colors.textSecondary)
+    }
+}
+
+/// A field, or a row that starts with one, under its label 6 pt away.
+struct DSLabelledField<FieldContent: View>: View {
+    let label: String
+    @ViewBuilder let field: () -> FieldContent
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            DSFieldLabel(label)
+            field()
+        }
     }
 }
 
@@ -1240,9 +1306,7 @@ struct DSTextField: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let label {
-                Text(label)
-                    .font(DS.Typography.smallMedium)
-                    .foregroundColor(DS.Colors.textSecondary)
+                DSFieldLabel(label)
             }
             TextField(placeholder, text: $text)
                 .onSubmit(onSubmit)
@@ -1381,7 +1445,8 @@ struct DSFactList: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            ForEach(facts, id: \.self) { fact in
+            // By position, so two facts that read the same stay two rows.
+            ForEach(Array(facts.enumerated()), id: \.offset) { _, fact in
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Image(systemName: "checkmark")
                         .font(DS.Typography.interface(size: 11, weight: .semibold))

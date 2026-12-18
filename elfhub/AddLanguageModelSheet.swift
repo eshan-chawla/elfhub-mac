@@ -539,9 +539,8 @@ private struct AddLanguageModelChooseStep: View {
         let searchOutcome = LanguageModelAddSearch.outcome(forSearchText: searchText)
         VStack(alignment: .leading, spacing: 10) {
             TextField("Search, or paste a URL or key", text: $searchText)
-                .textFieldStyle(.roundedBorder)
+                .dsFieldChrome(focusState: $isSearchFieldFocused)
                 .autocorrectionDisabled()
-                .focused($isSearchFieldFocused)
                 .onSubmit { chooseFirstSearchResult(in: searchOutcome) }
                 .onAppear { isSearchFieldFocused = true }
 
@@ -703,9 +702,11 @@ private struct AddLanguageModelPickModelStepFields: View {
             }
 
             if draft.detectedModelIdentifiers.count > Self.modelCountThatShowsFilter {
-                TextField("Filter models", text: $modelFilterText)
-                    .textFieldStyle(.roundedBorder)
-                    .autocorrectionDisabled()
+                DSLabelledField(label: "Filter") {
+                    TextField("Filter models", text: $modelFilterText)
+                        .dsFieldChrome()
+                        .autocorrectionDisabled()
+                }
             }
 
             if !draft.detectedModelIdentifiers.isEmpty {
@@ -791,7 +792,7 @@ private struct AddLanguageModelPickModelStepFields: View {
         if draft.detectedModelIdentifiers.isEmpty || isShowingModelIdentifierField {
             AddLanguageModelLabeledField(label: "Model ID") {
                 TextField("model id", text: modelIdentifierBinding)
-                    .textFieldStyle(.roundedBorder)
+                    .dsFieldChrome()
                     .autocorrectionDisabled()
             }
         } else {
@@ -848,7 +849,7 @@ private struct AddLanguageModelPickModelStepFields: View {
         VStack(alignment: .leading, spacing: 12) {
             AddLanguageModelLabeledField(label: "Name") {
                 TextField("Name", text: displayNameBinding)
-                    .textFieldStyle(.roundedBorder)
+                    .dsFieldChrome()
             }
 
             HStack(spacing: 20) {
@@ -949,7 +950,7 @@ private struct AddLanguageModelAddressField: View {
 
     var body: some View {
         TextField("https://api.example.com/v1", text: addressInputBinding)
-            .textFieldStyle(.roundedBorder)
+            .dsFieldChrome()
             .autocorrectionDisabled()
     }
 
@@ -994,7 +995,7 @@ private struct AddLanguageModelKeyField: View {
                 // under; what's typed here moves into the key picker once it does.
                 AddLanguageModelLabeledField(label: "API key") {
                     SecureField("API key", text: keyInput)
-                        .textFieldStyle(.roundedBorder)
+                        .dsFieldChrome()
                 }
             }
 

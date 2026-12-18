@@ -460,6 +460,103 @@ struct VisualSnapshotTests {
         }
     }
 
+    /// The sheets and rows that hold text fields: the add-model sheet at each step, the add-a-schedule form (its
+    /// multi-line field), the new-Elf sheet, the voice chooser and the private-websites editor. A throwaway
+    /// roster, throwaway defaults and a runner that never starts, so nothing real is touched.
+    @Test(.enabled(if: VisualSnapshotTests.snapshotDirectory != nil))
+    func sheetsWithTextFields() async throws {
+        let elfsDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("snapshot-elfs-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: elfsDirectory) }
+        let elfManager = ElfManager(elfsDirectory: elfsDirectory, deletedFolderDisposal: .removePermanently)
+        let juniper = try elfManager.createElf(identity: .init(name: "Juniper"))
+        let elfTaskScheduler = ElfTaskScheduler(elfManager: elfManager, languageModelProviderForWorker: { _ in nil })
+        let notificationPoster = SilentNotificationPoster()
+        let elfScheduleRunner = ElfScheduleRunner(
+            elfManager: elfManager,
+            elfTaskScheduler: elfTaskScheduler,
+            firing: LiveElfScheduleFiring(
+                elfManager: elfManager,
+                elfTaskScheduler: elfTaskScheduler,
+                notificationPoster: notificationPoster,
+                presentReminder: { _ in }
+            ),
+            notificationPoster: notificationPoster,
+            sleeper: { _ in },
+            workspaceNotificationCenter: NotificationCenter()
+        )
+        let privateWebsitesSuiteName = "snapshot-private-websites-\(UUID().uuidString)"
+        let privateWebsitesDefaults = UserDefaults(suiteName: privateWebsitesSuiteName)!
+        defer { privateWebsitesDefaults.removePersistentDomain(forName: privateWebsitesSuiteName) }
+        let privateWebsiteList = PrivateWebsiteList(userDefaults: privateWebsitesDefaults)
+        privateWebsiteList.addPrivateWebsite("mybank.com")
+
+        let providerConfigurationStore = ProviderConfigurationStore()
+        func addModelSheet(_ initialDraft: AddLanguageModelDraft) -> some View {
+            AddLanguageModelSheet(
+                store: providerConfigurationStore,
+                initialDraft: initialDraft,
+                onChooseChatGPTPlan: {},
+                onChooseOllamaDownloads: {},
+                onClose: {}
+            )
+        }
+        var pickModelDraft = AddLanguageModelDraft.addingCustomAddress(typedAddress: "http://localhost:1234/v1")
+        pickModelDraft.applyDetectedModels(
+            ["gemma-3-12b", "gemma-3-27b", "llama-3.3-70b", "llama-3.2-3b", "mistral-small-24b", "qwen-3-32b", "qwen-3-8b", "phi-4", "deepseek-r1-14b"],
+            workingBaseURL: "http://localhost:1234/v1"
+        )
+
+        for appearanceName in [NSAppearance.Name.aqua, .darkAqua] {
+            try await writeSnapshot(
+                of: addModelSheet(.choosing()), named: "sheet-add-model-choose",
+                size: NSSize(width: 560, height: 560), appearanceName: appearanceName
+            )
+            try await writeSnapshot(
+                of: addModelSheet(.addingCustomAddress()), named: "sheet-add-model-connect",
+                size: NSSize(width: 560, height: 320), appearanceName: appearanceName
+            )
+            try await writeSnapshot(
+                of: addModelSheet(pickModelDraft), named: "sheet-add-model-pick",
+                size: NSSize(width: 560, height: 560), appearanceName: appearanceName
+            )
+            try await writeSnapshot(
+                of: ElfScheduleAddSheet(
+                    elfIdentifier: juniper.id, elfName: "Juniper", elfHome: juniper.home, elfScheduleRunner: elfScheduleRunner
+                ),
+                named: "sheet-add-schedule", size: NSSize(width: 460, height: 560), appearanceName: appearanceName
+            )
+            try await writeSnapshot(
+                of: NewElfSheet(elfManager: elfManager, onCreated: { _ in }), named: "sheet-new-elf",
+                size: NSSize(width: 460, height: 300), appearanceName: appearanceName
+            )
+            try await writeSnapshot(
+                of: SystemVoiceChooserSheet(selectedVoiceIdentifier: .constant(""), elfName: "Juniper"), named: "sheet-voice-chooser",
+                size: NSSize(width: 520, height: 580), appearanceName: appearanceName
+            )
+            try await writeSnapshot(
+                of: PrivateWebsiteListEditor(privateWebsiteList: privateWebsiteList, hasAccessibilityPermission: true)
+                    .padding(24)
+                    .background(DS.Colors.background),
+                named: "private-websites-editor", size: NSSize(width: 640, height: 360), appearanceName: appearanceName
+            )
+            // The sidebar's full chat list, which has the search field above it.
+            try await writeSnapshot(
+                of: ChatConversationSidebarList(
+                    viewModel: CompanionManager.shared.textChatViewModel,
+                    isExpanded: .constant(true),
+                    isChatShowing: true,
+                    isShowingAllChats: true,
+                    onShowAllChats: {},
+                    onShowFewerChats: {},
+                    onShowChat: {}
+                )
+                .frame(width: 240)
+                .background(DS.Colors.sidebar),
+                named: "sidebar-all-chats", size: NSSize(width: 240, height: 200), appearanceName: appearanceName
+            )
+        }
+    }
+
     /// The Scheduled card with a reminder, a task and a paused task: each row carries a kind badge
     /// (and "Paused"), so this is where badges sit beside a title and a switch. A throwaway roster
     /// and a runner that never starts, so nothing real is touched and nothing fires.
