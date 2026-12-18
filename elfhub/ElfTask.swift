@@ -305,6 +305,11 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
     /// continue gets a fresh `maximumOutputTokensPerTask` from here, while
     /// `budgetUsage` keeps the lifetime totals for Details. 0 until continued.
     var outputTokensAtLastContinuation: Int
+    /// The user's "Include Messages" tick for this one task: only then does a
+    /// run have find_messages. Set only by the user's own hand (the Scheduled
+    /// card's form, or the Work tab's Continue); an Elf's assign_task or
+    /// continue_task can't set it, and a continue that isn't the user's clears it.
+    var includesMessages: Bool
 
     /// Output tokens used since the session was made or last continued.
     var outputTokensSinceLastContinuation: Int {
@@ -341,6 +346,7 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         title: String? = nil,
         origin: ElfTaskOrigin = .chat,
         scheduledRunNote: String? = nil,
+        includesMessages: Bool = false,
         createdAt: Date = Date()
     ) {
         self.id = id
@@ -374,6 +380,7 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         self.sessionMessages = []
         self.lastActivityAt = createdAt
         self.outputTokensAtLastContinuation = 0
+        self.includesMessages = includesMessages
     }
 
     /// Adds a message to the session's conversation (a blank one says
@@ -457,7 +464,7 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         case id, elfIdentifier, instruction, contextFromMain, conversationExcerpt, originConversationIdentifier, status
         case progressNotes, pendingQuestion, isWaitingForTheScreen, screenGrantedAt, answers, result, failureReason, budgetUsage
         case reportedToUser, createdAt, usedResources, influencedBy, wasAssignedByMainElf, screenAgentRuns, kitRepairCommand, title, origin, scheduledRunNote
-        case sessionMessages, lastActivityAt, outputTokensAtLastContinuation
+        case sessionMessages, lastActivityAt, outputTokensAtLastContinuation, includesMessages
         case pendingEffectApproval, effectsNotCarriedOut, effectBeingCarriedOut
     }
 
@@ -509,6 +516,7 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         sessionMessages = decodedSessionMessages
         lastActivityAt = (try? container.decodeIfPresent(Date.self, forKey: .lastActivityAt)) ?? createdAt
         outputTokensAtLastContinuation = (try? container.decodeIfPresent(Int.self, forKey: .outputTokensAtLastContinuation)) ?? 0
+        includesMessages = (try? container.decodeIfPresent(Bool.self, forKey: .includesMessages)) ?? false
     }
 
     /// Reads past one element of a list without keeping it.

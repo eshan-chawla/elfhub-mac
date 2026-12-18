@@ -63,17 +63,24 @@ nonisolated struct ElfConfiguration: Codable, Equatable, Sendable {
         /// every Elf the user makes; an imported Elf arrives with false.
         var calendarEnabled: Bool?
         var remindersEnabled: Bool?
+        /// The Contacts and Messages tool groups (ContactsAndMessagesTools), the same way.
+        var contactsEnabled: Bool?
+        var messagesEnabled: Bool?
 
         init(
             webEnabled: Bool? = nil,
             allowsWebAndUserFoldersTogether: Bool = false,
             calendarEnabled: Bool? = nil,
-            remindersEnabled: Bool? = nil
+            remindersEnabled: Bool? = nil,
+            contactsEnabled: Bool? = nil,
+            messagesEnabled: Bool? = nil
         ) {
             self.webEnabled = webEnabled
             self.allowsWebAndUserFoldersTogether = allowsWebAndUserFoldersTogether
             self.calendarEnabled = calendarEnabled
             self.remindersEnabled = remindersEnabled
+            self.contactsEnabled = contactsEnabled
+            self.messagesEnabled = messagesEnabled
         }
 
         init(from decoder: Decoder) throws {
@@ -82,6 +89,8 @@ nonisolated struct ElfConfiguration: Codable, Equatable, Sendable {
             allowsWebAndUserFoldersTogether = try container.decodeIfPresent(Bool.self, forKey: .allowsWebAndUserFoldersTogether) ?? false
             calendarEnabled = try? container.decodeIfPresent(Bool.self, forKey: .calendarEnabled)
             remindersEnabled = try? container.decodeIfPresent(Bool.self, forKey: .remindersEnabled)
+            contactsEnabled = try? container.decodeIfPresent(Bool.self, forKey: .contactsEnabled)
+            messagesEnabled = try? container.decodeIfPresent(Bool.self, forKey: .messagesEnabled)
         }
 
         var isWebEnabled: Bool {
@@ -94,6 +103,14 @@ nonisolated struct ElfConfiguration: Codable, Equatable, Sendable {
 
         var isRemindersEnabled: Bool {
             remindersEnabled ?? true
+        }
+
+        var isContactsEnabled: Bool {
+            contactsEnabled ?? true
+        }
+
+        var isMessagesEnabled: Bool {
+            messagesEnabled ?? true
         }
     }
 

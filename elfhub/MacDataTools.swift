@@ -15,16 +15,20 @@
 
 import Foundation
 
-/// The user's Mac data an Elf can reach through a tool group. Contacts and
-/// Messages (R5) join this list.
+/// The user's Mac data an Elf can reach through a tool group (Contacts and
+/// Messages in ContactsAndMessagesTools).
 nonisolated enum MacDataToolGroup: String, CaseIterable, Sendable {
     case calendar
     case reminders
+    case contacts
+    case messages
 
     var displayName: String {
         switch self {
         case .calendar: return "Calendar"
         case .reminders: return "Reminders"
+        case .contacts: return "Contacts"
+        case .messages: return "Messages"
         }
     }
 }
@@ -33,21 +37,29 @@ nonisolated enum MacDataToolGroup: String, CaseIterable, Sendable {
 nonisolated struct MacDataToolSwitches: Equatable, Sendable {
     var isCalendarOn: Bool
     var isRemindersOn: Bool
+    var isContactsOn: Bool = false
+    var isMessagesOn: Bool = false
 
     static let calendarKey = "macDataCalendarToolsEnabled"
     static let remindersKey = "macDataRemindersToolsEnabled"
+    static let contactsKey = "macDataContactsToolsEnabled"
+    static let messagesKey = "macDataMessagesToolsEnabled"
 
     static func key(for group: MacDataToolGroup) -> String {
         switch group {
         case .calendar: return calendarKey
         case .reminders: return remindersKey
+        case .contacts: return contactsKey
+        case .messages: return messagesKey
         }
     }
 
     static func current(userDefaults: UserDefaults = .standard) -> MacDataToolSwitches {
         MacDataToolSwitches(
             isCalendarOn: userDefaults.bool(forKey: calendarKey),
-            isRemindersOn: userDefaults.bool(forKey: remindersKey)
+            isRemindersOn: userDefaults.bool(forKey: remindersKey),
+            isContactsOn: userDefaults.bool(forKey: contactsKey),
+            isMessagesOn: userDefaults.bool(forKey: messagesKey)
         )
     }
 
@@ -55,6 +67,8 @@ nonisolated struct MacDataToolSwitches: Equatable, Sendable {
         switch group {
         case .calendar: return isCalendarOn
         case .reminders: return isRemindersOn
+        case .contacts: return isContactsOn
+        case .messages: return isMessagesOn
         }
     }
 }
@@ -75,8 +89,13 @@ nonisolated enum MacDataAccessText {
         case .notDetermined:
             // After `tccutil reset`, or a switch turned on before a reset: asked only when the user presses the button.
             return "elfhub hasn't been allowed to use \(group.displayName) yet."
+        case .denied where group == .messages:
+            // Messages has no access of its own: reading it takes Full Disk Access, which can't be asked for.
+            return "elfhub doesn't have Full Disk Access. Turn it on in System Settings, then reopen elfhub."
         case .denied, .writeOnly:
             return "\(group.displayName) access is off for elfhub. Turn on Full Access in System Settings."
+        case .unavailable:
+            return "There are no \(group.displayName) on this Mac to read."
         case .restricted:
             return "\(group.displayName) access is blocked on this Mac by a profile or Screen Time."
         }
@@ -87,6 +106,7 @@ nonisolated enum MacDataAccessText {
         case .granted: return nil
         case .notDetermined: return .allowAccess
         case .denied, .writeOnly, .restricted: return .openSystemSettings
+        case .unavailable: return nil
         }
     }
 
@@ -94,6 +114,8 @@ nonisolated enum MacDataAccessText {
         switch group {
         case .calendar: return URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars")!
         case .reminders: return URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Reminders")!
+        case .contacts: return URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Contacts")!
+        case .messages: return URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!
         }
     }
 }
@@ -118,6 +140,8 @@ enum MacDataTools {
         calendarDataSource: CalendarDataSource,
         remindersDataSource: RemindersDataSource,
         gate: ElfEffectApprovalGate,
+        contactsDataSource: ContactsDataSource? = nil,
+        messagesDataSource: MessagesDataSource? = nil,
         timeZone: TimeZone = .current,
         now: @escaping () -> Date = { Date() },
         hidesPersonalNumbers: Bool = ScreenshotSensitiveContentMasker.isEnabled
@@ -133,6 +157,9 @@ enum MacDataTools {
             offeredTools.append(FindRemindersTool(dataSource: remindersDataSource, dateFormats: dateFormats, resultText: resultText, now: now))
             offeredTools.append(ChangeReminderTool(dataSource: remindersDataSource, gate: gate, dateFormats: dateFormats, now: now))
         }
+        offeredTools += ContactsAndMessagesTools.tools(
+            switches: switches, contactsDataSource: contactsDataSource, messagesDataSource: messagesDataSource, timeZone: timeZone, now: now
+        )
         return offeredTools
     }
 

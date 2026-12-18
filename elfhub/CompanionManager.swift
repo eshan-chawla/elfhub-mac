@@ -98,7 +98,7 @@ final class CompanionManager: ObservableObject {
     /// change, a connector call, a command): features register how their
     /// effect runs, tools ask through it, background tasks park on it.
     let effectApprovalGate = ElfEffectApprovalGate()
-    /// Calendar and Reminders: the stores (EventKit in the app, memory in the
+    /// Calendar, Reminders, Contacts and Messages: the stores (EventKit, Contacts and the Messages database in the app, memory in the
     /// unit-test host), their access and the change log with Undo.
     let macDataServices = MacDataServices.makeForThisProcess()
 
@@ -514,13 +514,16 @@ final class CompanionManager: ObservableObject {
                 prefersModelsOwnSearch: webSearchSetup.prefersModelsOwnSearch
             )
         })
-        // Calendar and Reminders, for groups the user switched on (each tool
-        // also checks the Elf's own switch), in the foreground and background alike.
+        // Calendar, Reminders, Contacts and Messages, for groups the user switched on (each tool
+        // also checks the Elf's own switch), in the foreground and background alike — except
+        // Messages, which a background run keeps only with the user's tick (ElfTaskScheduler).
         let macDataTools = MacDataTools.tools(
             switches: MacDataToolSwitches.current(),
             calendarDataSource: macDataServices.calendarDataSource,
             remindersDataSource: macDataServices.remindersDataSource,
-            gate: effectApprovalGate
+            gate: effectApprovalGate,
+            contactsDataSource: macDataServices.contactsDataSource,
+            messagesDataSource: macDataServices.messagesDataSource
         )
         return webAndFolderTools + macDataTools
     }

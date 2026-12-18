@@ -20,19 +20,35 @@ import SwiftUI
 final class MacDataServices: ObservableObject {
     let calendarDataSource: CalendarDataSource
     let remindersDataSource: RemindersDataSource
+    let contactsDataSource: ContactsDataSource
+    let messagesDataSource: MessagesDataSource
     let changeLog: MacDataChangeLog
     @Published private(set) var calendarAccessStatus: MacDataAccessStatus
     @Published private(set) var remindersAccessStatus: MacDataAccessStatus
+    @Published private(set) var contactsAccessStatus: MacDataAccessStatus
+    @Published private(set) var messagesAccessStatus: MacDataAccessStatus
     /// The change log as last read: read once per change, never on every view update.
     @Published private(set) var changeRecords: [MacDataChangeRecord] = []
     private var changeLogRevisionCancellable: AnyCancellable?
 
-    init(calendarDataSource: CalendarDataSource, remindersDataSource: RemindersDataSource, changeLog: MacDataChangeLog) {
+    init(
+        calendarDataSource: CalendarDataSource,
+        remindersDataSource: RemindersDataSource,
+        contactsDataSource: ContactsDataSource? = nil,
+        messagesDataSource: MessagesDataSource? = nil,
+        changeLog: MacDataChangeLog
+    ) {
         self.calendarDataSource = calendarDataSource
         self.remindersDataSource = remindersDataSource
+        let contactsDataSource = contactsDataSource ?? InMemoryContactsDataSource()
+        let messagesDataSource = messagesDataSource ?? InMemoryMessagesDataSource()
+        self.contactsDataSource = contactsDataSource
+        self.messagesDataSource = messagesDataSource
         self.changeLog = changeLog
         calendarAccessStatus = calendarDataSource.accessStatus
         remindersAccessStatus = remindersDataSource.accessStatus
+        contactsAccessStatus = contactsDataSource.accessStatus
+        messagesAccessStatus = messagesDataSource.accessStatus
         // Settings lists the changes, so it hears of each one.
         changeRecords = changeLog.records()
         changeLogRevisionCancellable = changeLog.$revision.dropFirst().sink { [weak self] _ in
@@ -41,7 +57,8 @@ final class MacDataServices: ObservableObject {
         }
     }
 
-    /// The real stores in the app; in-memory stand-ins in the unit-test host, which never touches the real Calendar.
+    /// The real stores in the app; in-memory stand-ins in the unit-test host, which never touches the real
+    /// Calendar, Reminders, Contacts or Messages.
     static func makeForThisProcess() -> MacDataServices {
         if CompanionManager.isRunningUnitTests {
             return MacDataServices(
@@ -54,6 +71,8 @@ final class MacDataServices: ObservableObject {
         return MacDataServices(
             calendarDataSource: eventKitDataSource,
             remindersDataSource: EventKitRemindersDataSource(eventKitDataSource: eventKitDataSource),
+            contactsDataSource: ContactsFrameworkDataSource(),
+            messagesDataSource: MessagesDatabaseDataSource(),
             changeLog: MacDataChangeLog()
         )
     }
@@ -62,12 +81,16 @@ final class MacDataServices: ObservableObject {
         switch group {
         case .calendar: return calendarAccessStatus
         case .reminders: return remindersAccessStatus
+        case .contacts: return contactsAccessStatus
+        case .messages: return messagesAccessStatus
         }
     }
 
     func refreshAccessStatuses() {
         calendarAccessStatus = calendarDataSource.accessStatus
         remindersAccessStatus = remindersDataSource.accessStatus
+        contactsAccessStatus = contactsDataSource.accessStatus
+        messagesAccessStatus = messagesDataSource.accessStatus
     }
 
     /// Called when the user turns a group's switch on: asks macOS once, if it never asked.
@@ -77,6 +100,11 @@ final class MacDataServices: ObservableObject {
             if calendarDataSource.accessStatus == .notDetermined { _ = await calendarDataSource.requestFullAccess() }
         case .reminders:
             if remindersDataSource.accessStatus == .notDetermined { _ = await remindersDataSource.requestFullAccess() }
+        case .contacts:
+            if contactsDataSource.accessStatus == .notDetermined { _ = await contactsDataSource.requestFullAccess() }
+        case .messages:
+            // Full Disk Access can't be asked for: the switch's line says how to turn it on.
+            break
         }
         refreshAccessStatuses()
     }
@@ -102,6 +130,9 @@ struct MacDataSettingsSection: View {
     /// How many recent changes the section lists.
     private static let listedChangeCount = 5
 
+    static let contactsInfo = "When this is on, Elfs whose own Contacts switch is on (every Elf you make; imported Elfs start with it off) can look up a person by name and read only what you asked about: a phone number, email, birthday or address, for at most five people. They can't list your contacts or change them. What they read goes to your language model like the rest of the conversation, and is never kept in memory."
+    static let messagesInfo = "Reading Messages needs Full Disk Access, which lets elfhub read far more than Messages: almost every file on this Mac. Turn it on only if you're comfortable with that. When this is on, Elfs whose own Messages switch is on (every Elf you make; imported Elfs start with it off) can search and read your messages in chats; a background task or schedule reads them only when you tick Include Messages for it. They never send a message. The text of the messages they read goes to your language model. Messages that look like one-time codes are left out, and card and ID numbers are hidden."
+
     var body: some View {
         MacDataGroupSwitchRow(
             group: .calendar,
@@ -116,6 +147,22 @@ struct MacDataSettingsSection: View {
             iconName: "checklist",
             detail: "Elfs find reminders, and ask before adding, completing, changing or deleting one.",
             info: "When this is on, Elfs whose own Reminders switch is on (every Elf you make; imported Elfs start with it off) can find your reminders, in chats and in background tasks. Before an Elf adds, completes, changes or deletes a reminder, you see exactly what will change and allow it or not. What Elfs read goes to your language model like the rest of the conversation.",
+            macDataServices: macDataServices
+        )
+        SettingsRowDivider()
+        MacDataGroupSwitchRow(
+            group: .contacts,
+            iconName: "person.crop.circle",
+            detail: "Elfs look people up by name. They never change or list your contacts.",
+            info: Self.contactsInfo,
+            macDataServices: macDataServices
+        )
+        SettingsRowDivider()
+        MacDataGroupSwitchRow(
+            group: .messages,
+            iconName: "message",
+            detail: "Elfs search and read your messages. They never send one.",
+            info: Self.messagesInfo,
             macDataServices: macDataServices
         )
         let recentChanges = Array(macDataServices.changeRecords.suffix(Self.listedChangeCount).reversed())
@@ -251,6 +298,28 @@ private struct MacDataRecentChangesList: View {
             } catch {
                 undoProblem = error.localizedDescription
             }
+        }
+    }
+}
+
+/// The "Include Messages" tick on a schedule's form and beside a task's
+/// Continue: only the user's click sets it, and it shows only while Messages
+/// is on in Settings.
+struct IncludeMessagesCheckbox: View {
+    @Binding var isOn: Bool
+    @AppStorage(MacDataToolSwitches.messagesKey) private var isMessagesSwitchOn = false
+
+    var body: some View {
+        if isMessagesSwitchOn {
+            Toggle(isOn: $isOn) {
+                Text("Include Messages (this run may search and read your messages)")
+                    .font(DS.Typography.interface(size: 11))
+                    .foregroundColor(DS.Colors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .toggleStyle(.checkbox)
+            .pointerCursor()
+            .help("Only this task or schedule reads Messages, and only while this is ticked")
         }
     }
 }

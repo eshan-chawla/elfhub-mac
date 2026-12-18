@@ -262,8 +262,8 @@ private struct ToolsAndCapabilitiesSettingsContent: View {
         }
 
         SettingsSection(
-            title: "Calendar and Reminders",
-            caption: "Off until you switch them on. Every change asks you first."
+            title: "Your Mac's data",
+            caption: "Off until you switch them on. Changes ask first; Messages is read only."
         ) {
             MacDataSettingsSection(macDataServices: companionManager.macDataServices)
         }

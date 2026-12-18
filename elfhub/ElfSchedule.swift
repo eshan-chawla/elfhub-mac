@@ -50,6 +50,10 @@ nonisolated struct ElfSchedule: Codable, Equatable, Identifiable, Sendable {
     let createdAt: Date
     var nextDueAt: Date?
     var originConversationIdentifier: UUID?
+    /// The user's "Include Messages" tick: a task or watch run has find_messages
+    /// only with it. Set only on the Scheduled card's form (never by an Elf);
+    /// schedules are never exported, so it never travels.
+    var includesMessages: Bool
 
     var timeZone: TimeZone { TimeZone(identifier: timeZoneIdentifier) ?? .current }
 
@@ -66,7 +70,8 @@ nonisolated struct ElfSchedule: Codable, Equatable, Identifiable, Sendable {
         allowedAddressHosts: [String] = [],
         createdAt: Date = Date(),
         nextDueAt: Date? = nil,
-        originConversationIdentifier: UUID? = nil
+        originConversationIdentifier: UUID? = nil,
+        includesMessages: Bool = false
     ) {
         self.id = id
         self.elfIdentifier = elfIdentifier
@@ -81,6 +86,7 @@ nonisolated struct ElfSchedule: Codable, Equatable, Identifiable, Sendable {
         self.createdAt = createdAt
         self.nextDueAt = nextDueAt
         self.originConversationIdentifier = originConversationIdentifier
+        self.includesMessages = includesMessages
     }
 
     // Files from older builds lack the newer fields; they get their defaults.
@@ -101,6 +107,7 @@ nonisolated struct ElfSchedule: Codable, Equatable, Identifiable, Sendable {
         createdAt = try container.decode(Date.self, forKey: .createdAt)
         nextDueAt = try container.decodeIfPresent(Date.self, forKey: .nextDueAt)
         originConversationIdentifier = try container.decodeIfPresent(UUID.self, forKey: .originConversationIdentifier)
+        includesMessages = (try? container.decodeIfPresent(Bool.self, forKey: .includesMessages)) ?? false
     }
 }
 

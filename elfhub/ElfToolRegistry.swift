@@ -32,7 +32,7 @@ nonisolated enum ElfToolGroup: String, Codable, CaseIterable, Sendable {
     case kits
     /// Reminders and schedules, made only by the Elf the user is talking to.
     case schedules
-    /// The user's Calendar and Reminders (MacDataTools), each group switched on by the user.
+    /// The user's Calendar, Reminders, Contacts and Messages (MacDataTools, ContactsAndMessagesTools), each group switched on by the user.
     case macData
 }
 
@@ -180,6 +180,8 @@ enum ElfToolsThatOnlyRead {
         InspectPageTool.toolName,
         MacDataTools.findEventsToolName,
         MacDataTools.findRemindersToolName,
+        ContactsAndMessagesTools.lookUpContactToolName,
+        ContactsAndMessagesTools.findMessagesToolName,
     ]
 
     /// Whether calling `toolName` with `argumentsJSON` may change something
@@ -409,6 +411,15 @@ nonisolated struct ElfToolArguments {
     func string(_ argumentName: String) -> String? {
         guard let stringValue = argumentValues[argumentName] as? String else { return nil }
         return stringValue
+    }
+
+    /// A list of words, given as a JSON array of strings or as one comma-separated string.
+    func stringList(_ argumentName: String) -> [String]? {
+        if let stringValues = argumentValues[argumentName] as? [Any] { return stringValues.compactMap { $0 as? String } }
+        if let stringValue = argumentValues[argumentName] as? String {
+            return stringValue.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        }
+        return nil
     }
 
     func boolean(_ argumentName: String) -> Bool? {

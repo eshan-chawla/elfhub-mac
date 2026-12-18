@@ -22,6 +22,8 @@ nonisolated enum MacDataAccessStatus: Equatable, Sendable {
     case restricted
     /// Add-only access (granted to another app's request), which can't read.
     case writeOnly
+    /// Nothing to read on this Mac (Messages was never set up here).
+    case unavailable
 }
 
 /// A calendar or a reminders list.

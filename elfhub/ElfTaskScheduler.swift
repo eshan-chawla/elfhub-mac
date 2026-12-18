@@ -200,7 +200,8 @@ final class ElfTaskScheduler: ObservableObject {
         origin: ElfTaskOrigin = .chat,
         scheduledRunNote: String? = nil,
         usedResources: Set<ElfOutsideResource> = [],
-        influencedBy: Set<ElfChangeLogEntry.Influence> = []
+        influencedBy: Set<ElfChangeLogEntry.Influence> = [],
+        includesMessages: Bool = false
     ) throws -> ElfTask {
         guard elfManager.elf(withIdentifier: elfIdentifier) != nil else { throw ElfManagerError.unknownElf(elfIdentifier) }
         var newTask = ElfTask(
@@ -213,7 +214,8 @@ final class ElfTaskScheduler: ObservableObject {
             kitRepairCommand: kitRepairCommand,
             title: title,
             origin: origin,
-            scheduledRunNote: scheduledRunNote
+            scheduledRunNote: scheduledRunNote,
+            includesMessages: includesMessages
         )
         newTask.usedResources = usedResources
         newTask.influencedBy = influencedBy
@@ -244,7 +246,8 @@ final class ElfTaskScheduler: ObservableObject {
         contextFromMain: String = "",
         usersOwnWords: String?,
         originConversationIdentifier: UUID? = nil,
-        influencedBy: Set<ElfChangeLogEntry.Influence> = []
+        influencedBy: Set<ElfChangeLogEntry.Influence> = [],
+        includesMessages: Bool = false
     ) throws -> ElfTask {
         guard var continuedTask = task(withIdentifier: taskIdentifier) else { throw ElfTaskError.unknownTask }
         guard continuedTask.kitRepairCommand == nil else { throw ElfTaskError.kitRepairCannotBeContinued }
@@ -266,6 +269,8 @@ final class ElfTaskScheduler: ObservableObject {
         continuedTask.screenGrantedAt = nil
         continuedTask.reportedToUser = false
         continuedTask.outputTokensAtLastContinuation = continuedTask.budgetUsage.outputTokens
+        // Ticked again by the user for each continue (the Work tab); any other continue reads no Messages.
+        continuedTask.includesMessages = includesMessages
         // New context replaces the old: earlier runs already worked from it, and their words are in the session.
         let trimmedContext = contextFromMain.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedContext.isEmpty {
@@ -286,14 +291,22 @@ final class ElfTaskScheduler: ObservableObject {
     /// stands between the user and the field. The report goes where the
     /// session's reports went before.
     @discardableResult
-    func continueTaskFromTheWorkTab(taskIdentifier: UUID, typedFollowUp: String) throws -> ElfTask {
+    func continueTaskFromTheWorkTab(taskIdentifier: UUID, typedFollowUp: String, includesMessages: Bool = false) throws -> ElfTask {
         let trimmedTypedFollowUp = typedFollowUp.trimmingCharacters(in: .whitespacesAndNewlines)
         return try continueTask(
             taskIdentifier: taskIdentifier,
             followUp: trimmedTypedFollowUp,
             usersOwnWords: trimmedTypedFollowUp,
-            influencedBy: []
+            influencedBy: [],
+            // The user's own tick beside the field.
+            includesMessages: includesMessages
         )
+    }
+
+    /// The outside tools a run gets: Messages only when the user ticked "Include Messages" for this task.
+    static func outsideToolsForRun(_ outsideTools: [ElfTool], includesMessages: Bool) -> [ElfTool] {
+        guard !includesMessages else { return outsideTools }
+        return outsideTools.filter { !ContactsAndMessagesTools.messagesToolNames.contains($0.definition.name) }
     }
 
     /// More work for a task the same turn handed off that hasn't started yet
@@ -717,7 +730,10 @@ final class ElfTaskScheduler: ObservableObject {
         // and reads its reports.
         let workerToolRegistry = Self.workerToolRegistry(
             session: workerSession,
-            outsideTools: outsideToolsForElf(workingElf, .backgroundWorker(taskInstruction: taskInstruction))
+            outsideTools: Self.outsideToolsForRun(
+                outsideToolsForElf(workingElf, .backgroundWorker(taskInstruction: taskInstruction)),
+                includesMessages: runningTask.includesMessages
+            )
                 + CompanionTurnPipeline.handToScreenAgentTools(
                     screenWork: screenAccess?.screenWork, kitsForTurn: kitsForTurn, offer: kitToolOffer, reportKitActivity: nil
                 )

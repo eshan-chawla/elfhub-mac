@@ -40,12 +40,14 @@ enum ElfImporter {
     static let maximumDescriptionCharacters = 300
 
     /// What an imported Elf may reach on arrival: nothing beyond its own folder
-    /// (no web, no folders, no Calendar or Reminders) until the user switches it on.
+    /// (no web, no folders, no Calendar, Reminders, Contacts or Messages) until the user switches it on.
     static let capabilitiesForImportedElf = ElfConfiguration.Capabilities(
         webEnabled: false,
         allowsWebAndUserFoldersTogether: false,
         calendarEnabled: false,
-        remindersEnabled: false
+        remindersEnabled: false,
+        contactsEnabled: false,
+        messagesEnabled: false
     )
 
     static func preview(packageURL: URL, elfManager: ElfManager, configurations: [ProviderConfiguration]) throws -> ElfImportPreview {
@@ -194,7 +196,7 @@ enum ElfImporter {
                 .prefix(ElfNameRules.maximumAliasCount)
         )
         // Whoever made the file decides nothing about this Mac: the web, folders,
-        // Calendar and Reminders start off, until the user switches them on.
+        // Calendar, Reminders, Contacts and Messages start off, until the user switches them on.
         importedConfiguration.capabilities = Self.capabilitiesForImportedElf
         try stagingHome.writeConfiguration(importedConfiguration)
         try stagingHome.createIfNeeded(configuration: importedConfiguration, createsUserNotes: false)

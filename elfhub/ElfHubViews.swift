@@ -771,6 +771,8 @@ struct ElfTaskRow: View {
     /// follow-up into.
     @State private var isWritingFollowUp = false
     @State private var followUpDraft = ""
+    /// The user's "Include Messages" tick for this continue; off each time the field opens.
+    @State private var followUpIncludesMessages = false
     @State private var continueErrorMessage: String?
     @FocusState private var isFollowUpFieldFocused: Bool
     @State private var isConfirmingDelete = false
@@ -950,6 +952,7 @@ struct ElfTaskRow: View {
                 Button("Cancel") { stopWritingFollowUp() }
                     .dsGhostButtonStyle(size: .small)
             }
+            IncludeMessagesCheckbox(isOn: $followUpIncludesMessages)
         } else {
             HStack(spacing: 8) {
                 if rowActions.contains(.continueSession) {
@@ -980,6 +983,7 @@ struct ElfTaskRow: View {
 
     private func startWritingFollowUp() {
         followUpDraft = ""
+        followUpIncludesMessages = false
         continueErrorMessage = nil
         isWritingFollowUp = true
     }
@@ -998,7 +1002,9 @@ struct ElfTaskRow: View {
             return
         }
         do {
-            try elfTaskScheduler.continueTaskFromTheWorkTab(taskIdentifier: elfTask.id, typedFollowUp: followUpDraft)
+            try elfTaskScheduler.continueTaskFromTheWorkTab(
+                taskIdentifier: elfTask.id, typedFollowUp: followUpDraft, includesMessages: followUpIncludesMessages
+            )
             continueErrorMessage = nil
             stopWritingFollowUp()
         } catch {
@@ -1676,6 +1682,24 @@ private struct ElfBehaviourSection: View {
                 isOn: Binding(
                     get: { elfEditor.elf.configuration.capabilities.isRemindersEnabled },
                     set: { isRemindersEnabled in try? elfEditor.updateCapabilities { $0.remindersEnabled = isRemindersEnabled } }
+                )
+            )
+            SettingsToggleRow(
+                iconName: "person.crop.circle",
+                title: "Can look up your contacts",
+                detail: "By name, only what you ask about. Needs Contacts on in Settings.",
+                isOn: Binding(
+                    get: { elfEditor.elf.configuration.capabilities.isContactsEnabled },
+                    set: { isContactsEnabled in try? elfEditor.updateCapabilities { $0.contactsEnabled = isContactsEnabled } }
+                )
+            )
+            SettingsToggleRow(
+                iconName: "message",
+                title: "Can read your messages",
+                detail: "Searches and reads, never sends. Needs Messages on in Settings.",
+                isOn: Binding(
+                    get: { elfEditor.elf.configuration.capabilities.isMessagesEnabled },
+                    set: { isMessagesEnabled in try? elfEditor.updateCapabilities { $0.messagesEnabled = isMessagesEnabled } }
                 )
             )
             SettingsToggleRow(

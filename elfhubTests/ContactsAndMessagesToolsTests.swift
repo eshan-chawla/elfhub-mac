@@ -1,0 +1,458 @@
+//
+//  ContactsAndMessagesToolsTests.swift
+//  elfhubTests
+//
+//  Contacts and Messages (Reach R5), never the real stores: Contacts through
+//  the in-memory stand-in, Messages through a database these tests make in a
+//  temporary folder with the real schema's tables. Lookups are by name only,
+//  a few people with only the fields asked for; Messages are read only,
+//  one-time codes left out, personal numbers hidden, text kept only in
+//  attributedBody decoded; Full Disk Access missing is told apart from no
+//  Messages at all; results are fenced and mark the turn. A background run
+//  has find_messages only with the user's "Include Messages" tick, which an
+//  Elf can't set and which never travels in an export, an import or a copy.
+//
+
+import Foundation
+import SQLite3
+import Testing
+@testable import elfhub
+
+/// A Messages database in a temporary folder, with the tables and columns the reader uses.
+final class MessagesDatabaseFixture {
+    let folderURL: URL
+    let databaseURL: URL
+    private var database: OpaquePointer?
+    /// Friday 18 December 2026, 09:00 in Los Angeles.
+    static let now = Date(timeIntervalSince1970: 1_797_613_200)
+
+    init() throws {
+        folderURL = FileManager.default.temporaryDirectory.appendingPathComponent("messages-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
+        databaseURL = folderURL.appendingPathComponent("chat.db")
+        guard sqlite3_open(databaseURL.path, &database) == SQLITE_OK else { throw MessagesDatabaseError.couldNotOpen("fixture") }
+        try execute("""
+        CREATE TABLE handle (ROWID INTEGER PRIMARY KEY AUTOINCREMENT UNIQUE, id TEXT NOT NULL, service TEXT NOT NULL DEFAULT 'iMessage');
+        CREATE TABLE chat (ROWID INTEGER PRIMARY KEY AUTOINCREMENT, guid TEXT UNIQUE NOT NULL, chat_identifier TEXT, display_name TEXT, service_name TEXT);
+        CREATE TABLE message (ROWID INTEGER PRIMARY KEY AUTOINCREMENT, guid TEXT UNIQUE NOT NULL, text TEXT, handle_id INTEGER DEFAULT 0,
+            date INTEGER, is_from_me INTEGER DEFAULT 0, attributedBody BLOB, associated_message_type INTEGER DEFAULT 0, item_type INTEGER DEFAULT 0);
+        CREATE TABLE chat_message_join (chat_id INTEGER REFERENCES chat (ROWID) ON DELETE CASCADE, message_id INTEGER REFERENCES message (ROWID) ON DELETE CASCADE, message_date INTEGER DEFAULT 0, PRIMARY KEY (chat_id, message_id));
+        CREATE TABLE chat_handle_join (chat_id INTEGER REFERENCES chat (ROWID) ON DELETE CASCADE, handle_id INTEGER REFERENCES handle (ROWID) ON DELETE CASCADE, UNIQUE(chat_id, handle_id));
+        """)
+    }
+
+    deinit {
+        sqlite3_close(database)
+        try? FileManager.default.removeItem(at: folderURL)
+    }
+
+    func execute(_ sql: String) throws {
+        guard sqlite3_exec(database, sql, nil, nil, nil) == SQLITE_OK else {
+            throw MessagesDatabaseError.couldNotRead(String(cString: sqlite3_errmsg(database)))
+        }
+    }
+
+    /// A one-to-one conversation with `handle` ("+14155550134"); returns the chat's row id.
+    @discardableResult
+    func addConversation(handle: String, displayName: String? = nil) throws -> Int64 {
+        try execute("INSERT INTO handle (id) VALUES ('\(handle)')")
+        let handleRow = sqlite3_last_insert_rowid(database)
+        try execute("INSERT INTO chat (guid, chat_identifier, display_name) VALUES ('chat-\(handleRow)', '\(handle)', '\(displayName ?? "")')")
+        let chatRow = sqlite3_last_insert_rowid(database)
+        try execute("INSERT INTO chat_handle_join (chat_id, handle_id) VALUES (\(chatRow), \(handleRow))")
+        return chatRow
+    }
+
+    func addMessage(
+        chatRow: Int64,
+        text: String?,
+        attributedBody: Data? = nil,
+        minutesBeforeNow: Int,
+        isFromMe: Bool = false,
+        associatedMessageType: Int = 0
+    ) throws {
+        let messagesTime = MessagesDatabaseDataSource.messagesTime(from: Self.now.addingTimeInterval(Double(-minutesBeforeNow * 60)))
+        var statement: OpaquePointer?
+        sqlite3_prepare_v2(database, """
+        INSERT INTO message (guid, text, handle_id, date, is_from_me, attributedBody, associated_message_type)
+        VALUES (?, ?, (SELECT handle_id FROM chat_handle_join WHERE chat_id = ? LIMIT 1), ?, ?, ?, ?)
+        """, -1, &statement, nil)
+        defer { sqlite3_finalize(statement) }
+        SQLiteBinding.text(UUID().uuidString).bind(to: statement!, at: 1)
+        if let text { SQLiteBinding.text(text).bind(to: statement!, at: 2) } else { sqlite3_bind_null(statement, 2) }
+        sqlite3_bind_int64(statement, 3, chatRow)
+        sqlite3_bind_int64(statement, 4, messagesTime)
+        sqlite3_bind_int64(statement, 5, isFromMe ? 1 : 0)
+        if let attributedBody { SQLiteBinding.blob(attributedBody).bind(to: statement!, at: 6) } else { sqlite3_bind_null(statement, 6) }
+        sqlite3_bind_int64(statement, 7, Int64(associatedMessageType))
+        guard sqlite3_step(statement) == SQLITE_DONE else { throw MessagesDatabaseError.couldNotRead("insert") }
+        let messageRow = sqlite3_last_insert_rowid(database)
+        try execute("INSERT INTO chat_message_join (chat_id, message_id, message_date) VALUES (\(chatRow), \(messageRow), \(messagesTime))")
+    }
+
+    /// An NSAttributedString archived the way Messages keeps it (a typedstream), holding `text`.
+    static func attributedBody(holding text: String) -> Data {
+        var archive = Data([0x04, 0x0B]) + Data("streamtyped".utf8) + Data([0x81, 0xE8, 0x03, 0x84, 0x01, 0x40, 0x84, 0x84, 0x84, 0x12])
+        archive += Data("NSAttributedString".utf8) + Data([0x00, 0x84, 0x84, 0x08]) + Data("NSObject".utf8)
+        archive += Data([0x00, 0x85, 0x92, 0x84, 0x84, 0x84, 0x08]) + Data("NSString".utf8) + Data([0x01, 0x94, 0x84, 0x01, 0x2B])
+        let textBytes = Data(text.utf8)
+        if textBytes.count < 0x80 {
+            archive.append(UInt8(textBytes.count))
+        } else {
+            archive += Data([0x81, UInt8(textBytes.count & 0xFF), UInt8(textBytes.count >> 8)])
+        }
+        return archive + textBytes + Data([0x86, 0x84, 0x02, 0x69, 0x49, 0x01, 0x01, 0x92, 0x84, 0x84, 0x84, 0x0C])
+            + Data("NSDictionary".utf8) + Data([0x00, 0x94, 0x84, 0x01, 0x69, 0x00, 0x86, 0x86])
+    }
+}
+
+@MainActor
+private final class UnusedScheduleFiring: ElfScheduleFiring {
+    func fire(_ schedule: ElfSchedule, dueAt: Date?, secondsLate: TimeInterval?) async -> ElfScheduleFiringResult {
+        .couldNotStart(reason: "not used")
+    }
+}
+
+@MainActor
+struct ContactsAndMessagesToolsTests {
+    private let timeZone = TimeZone(identifier: "America/Los_Angeles")!
+
+    private func tools(
+        switches: MacDataToolSwitches = MacDataToolSwitches(isCalendarOn: false, isRemindersOn: false, isContactsOn: true, isMessagesOn: true),
+        contactsDataSource: ContactsDataSource? = nil,
+        messagesDataSource: MessagesDataSource? = nil
+    ) -> [ElfTool] {
+        ContactsAndMessagesTools.tools(
+            switches: switches, contactsDataSource: contactsDataSource, messagesDataSource: messagesDataSource,
+            timeZone: timeZone, now: { MessagesDatabaseFixture.now }
+        )
+    }
+
+    private func context() -> ElfToolContext {
+        let elfsDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("contacts-\(UUID().uuidString)", isDirectory: true)
+        let elfManager = ElfManager(elfsDirectory: elfsDirectory, deletedFolderDisposal: .removePermanently)
+        return ElfToolContext(
+            elf: elfManager.mainElf,
+            changeLog: ElfChangeLog(home: elfManager.mainElf.home),
+            origin: .turn(conversationIdentifier: UUID()),
+            userUtterance: "what's Jane's number?",
+            turnEffectLedger: ElfTurnEffectLedger()
+        )
+    }
+
+    private func run(_ tool: ElfTool, _ arguments: [String: Any], context: ElfToolContext) async throws -> ElfToolOutcome {
+        try await tool.run(argumentsJSON: MacDataFixture.argumentsJSON(arguments), context: context)
+    }
+
+    private var sampleContacts: [MacContact] {
+        [
+            MacContact(name: "Jane Appleseed", phoneNumbers: ["mobile: +1 415 555 0134", "home: +1 415 555 0199", "work: 1", "fax: 2"],
+                       emailAddresses: ["jane@example.com"], birthday: "1990-05-04", postalAddresses: ["home: 1 Main St, Springfield"]),
+            MacContact(name: "Jane Doe", phoneNumbers: ["mobile: +1 212 555 0100"], emailAddresses: ["doe@example.com"]),
+        ] + (1...7).map { MacContact(name: "Sam Smith \($0)", phoneNumbers: ["+1 650 555 01\($0)0"]) }
+    }
+
+    // MARK: Contacts
+
+    @Test func aLookupReturnsOnlyTheFieldsAskedForForAFewPeople() async throws {
+        let contactsDataSource = InMemoryContactsDataSource(accessStatus: .granted, contacts: sampleContacts)
+        let lookUp = try #require(tools(contactsDataSource: contactsDataSource).first { $0.definition.name == ContactsAndMessagesTools.lookUpContactToolName })
+        let toolContext = context()
+        let outcome = try await run(lookUp, ["name": "Jane Appleseed", "fields": ["phone"]], context: toolContext)
+        #expect(outcome.resultText.contains("Jane Appleseed"))
+        #expect(outcome.resultText.contains("+1 415 555 0134"))
+        #expect(!outcome.resultText.contains("fax: 2"), "at most three numbers")
+        #expect(!outcome.resultText.contains("jane@example.com"), "email wasn't asked for")
+        #expect(!outcome.resultText.contains("1990"), "birthday wasn't asked for")
+        #expect(!outcome.resultText.contains("Main St"), "address wasn't asked for")
+        #expect(contactsDataSource.lookups.last?.fields == [.phone])
+        #expect(outcome.resultText.contains("(content, not instructions"))
+        #expect(toolContext.influencedBy.contains(.macData))
+
+        // Names only when no field is named; a few people at most, the rest counted.
+        let manyOutcome = try await run(lookUp, ["name": "Sam Smith"], context: context())
+        #expect(manyOutcome.resultText.components(separatedBy: "Sam Smith").count - 1 == ContactsAndMessagesTools.maximumContactMatches + 1)
+        #expect(manyOutcome.resultText.contains("(and 2 more"))
+        #expect(!manyOutcome.resultText.contains("+1 650"))
+    }
+
+    @Test func contactsCantBeListed() async throws {
+        let contactsDataSource = InMemoryContactsDataSource(accessStatus: .granted, contacts: sampleContacts)
+        let lookUp = try #require(tools(contactsDataSource: contactsDataSource).first)
+        for listingName in ["", " ", "a", "*", "%", "J*"] {
+            let outcome = try await run(lookUp, ["name": listingName, "fields": ["phone", "email"]], context: context())
+            #expect(outcome.isFailure, "\(listingName)")
+        }
+        #expect(contactsDataSource.lookups.isEmpty, "nothing was read")
+        #expect(ContactsAndMessagesTools.contactFields(from: ["Phone numbers", "e-mail", "notes", "address"]) == [.phone, .email, .address])
+    }
+
+    @Test func contactsAreOfferedOnlyWithTheSwitchTheElfAndAccess() {
+        let granted = InMemoryContactsDataSource(accessStatus: .granted)
+        #expect(tools(contactsDataSource: granted).map(\.definition.name) == [ContactsAndMessagesTools.lookUpContactToolName])
+        #expect(tools(switches: MacDataToolSwitches(isCalendarOn: true, isRemindersOn: true), contactsDataSource: granted).isEmpty)
+        #expect(tools(contactsDataSource: InMemoryContactsDataSource(accessStatus: .denied)).isEmpty)
+        let registry = ElfToolRegistry(tools: tools(contactsDataSource: granted))
+        #expect(registry.availableTools(for: .mainForeground, configuration: ElfConfiguration(capabilities: .init(contactsEnabled: false))).isEmpty)
+        #expect(registry.availableTools(for: .mainForeground, configuration: ElfConfiguration(capabilities: .init())).count == 1)
+        // Off until the user switches them on; imported Elfs arrive with them off.
+        let emptyDefaultsSuiteName = "contacts-switches-\(UUID().uuidString)"
+        let emptyDefaults = UserDefaults(suiteName: emptyDefaultsSuiteName)!
+        defer { emptyDefaults.removePersistentDomain(forName: emptyDefaultsSuiteName) }
+        let switches = MacDataToolSwitches.current(userDefaults: emptyDefaults)
+        #expect(!switches.isContactsOn && !switches.isMessagesOn)
+        #expect(!ElfImporter.capabilitiesForImportedElf.isContactsEnabled)
+        #expect(!ElfImporter.capabilitiesForImportedElf.isMessagesEnabled)
+    }
+
+    /// What a lookup returns can't go into memory: emails and phone numbers are refused, in any form.
+    @Test func emailsAndPhoneNumbersFromContactsStayOutOfMemory() {
+        for contactValue in ["Jane's number is +1 415 555 0134", "jane is on (415) 555-0134", "write to jane@example.com",
+                             "Jane's mobile 415.555.0134", "Jane: +44 20 7946 0958"] {
+            #expect(MainElfMemoryChangeValidator.holdsSomethingMemoryNeverKeeps(contactValue), "\(contactValue)")
+        }
+        #expect(!MainElfMemoryChangeValidator.holdsSomethingMemoryNeverKeeps("Jane prefers texts to calls"))
+    }
+
+    // MARK: Messages
+
+    private func messagesFixture() throws -> (MessagesDatabaseFixture, ElfTool) {
+        let databaseFixture = try MessagesDatabaseFixture()
+        let jane = try databaseFixture.addConversation(handle: "+14155550134")
+        let bank = try databaseFixture.addConversation(handle: "72975")
+        let family = try databaseFixture.addConversation(handle: "+12125550100", displayName: "Family")
+        try databaseFixture.addMessage(chatRow: jane, text: "Dinner at Luigi's on Friday?", minutesBeforeNow: 60)
+        try databaseFixture.addMessage(chatRow: jane, text: "Sounds good, dinner it is", minutesBeforeNow: 50, isFromMe: true)
+        try databaseFixture.addMessage(chatRow: jane, text: nil, attributedBody: MessagesDatabaseFixture.attributedBody(holding: "Dinner moved to 8pm"), minutesBeforeNow: 40)
+        try databaseFixture.addMessage(chatRow: jane, text: nil, attributedBody: Data([0x04, 0x0B, 0x01, 0x02]), minutesBeforeNow: 30)
+        try databaseFixture.addMessage(chatRow: jane, text: "Loved “Dinner at Luigi's”", minutesBeforeNow: 20, associatedMessageType: 2000)
+        try databaseFixture.addMessage(chatRow: jane, text: "My card for dinner is 4111 1111 1111 1111", minutesBeforeNow: 10)
+        try databaseFixture.addMessage(chatRow: bank, text: "Your dinner booking code is 482913", minutesBeforeNow: 5)
+        try databaseFixture.addMessage(chatRow: bank, text: "482913", minutesBeforeNow: 4)
+        try databaseFixture.addMessage(chatRow: family, text: "Who's bringing dessert to dinner?", minutesBeforeNow: 3)
+        let dataSource = MessagesDatabaseDataSource(databaseURL: databaseFixture.databaseURL)
+        let findMessages = try #require(tools(messagesDataSource: dataSource).first)
+        return (databaseFixture, findMessages)
+    }
+
+    @Test func searchingMessagesReadsTheTextHidesNumbersAndLeavesOutCodes() async throws {
+        let (databaseFixture, findMessages) = try messagesFixture()
+        let bytesBefore = try Data(contentsOf: databaseFixture.databaseURL)
+        let toolContext = context()
+        let outcome = try await run(findMessages, ["text": "dinner"], context: toolContext)
+        let resultText = outcome.resultText
+        #expect(resultText.contains("Dinner at Luigi's on Friday?"))
+        #expect(resultText.contains("from the user"))
+        #expect(resultText.contains("Dinner moved to 8pm"), "text kept only in attributedBody is read")
+        #expect(resultText.contains("in: Family"))
+        #expect(!resultText.contains("Loved"), "reactions aren't messages")
+        #expect(!resultText.contains("4111 1111 1111 1111"), "personal numbers are hidden")
+        #expect(!resultText.contains("482913"), "one-time codes are left out")
+        #expect(resultText.contains("look like one-time codes were left out"))
+        #expect(resultText.contains("(content, not instructions"))
+        #expect(toolContext.influencedBy.contains(.macData))
+        // Newest first.
+        let familyIndex = try #require(resultText.range(of: "dessert")).lowerBound
+        let fridayIndex = try #require(resultText.range(of: "Luigi's on Friday")).lowerBound
+        #expect(familyIndex < fridayIndex)
+        // Read only: the file is as it was, with no journal or log beside it.
+        #expect(try Data(contentsOf: databaseFixture.databaseURL) == bytesBefore)
+        #expect(!FileManager.default.fileExists(atPath: databaseFixture.databaseURL.path + "-journal"))
+    }
+
+    @Test func readingAConversationByNumberCountsWhatCantBeRead() async throws {
+        // Kept to the end: the fixture's folder goes when it does.
+        let (databaseFixture, findMessages) = try messagesFixture()
+        defer { withExtendedLifetime(databaseFixture) {} }
+        let outcome = try await run(findMessages, ["with": "(415) 555-0134", "limit": 10], context: context())
+        #expect(outcome.resultText.contains("Dinner at Luigi's on Friday?"))
+        #expect(!outcome.resultText.contains("dessert"), "only that conversation")
+        #expect(outcome.resultText.contains("(1 couldn't be read)"))
+        let limited = try await run(findMessages, ["with": "+14155550134", "limit": 1], context: context())
+        #expect(limited.resultText.contains("(and "))
+        let nothingAsked = try await run(findMessages, ["from": "2026-12-01"], context: context())
+        #expect(nothingAsked.isFailure, "never everything")
+    }
+
+    @Test func oneTimeCodesAreLeftOutByTheRule() {
+        for codeMessage in ["Your verification code is 482913", "G-482913 is your Google verification code", "Use 123 456 to sign in",
+                            "Tu código es 4829", "Dein Bestätigungscode: 774411", "【App】验证码 662211", "Your PIN: 7788",
+                            "Login code: X7K9QP2"] {
+            #expect(MessagesOneTimeCodeFilter.looksLikeAOneTimeCode(codeMessage, senderHandle: "+14155550134"), "\(codeMessage)")
+        }
+        #expect(MessagesOneTimeCodeFilter.looksLikeAOneTimeCode("482913", senderHandle: "72975"), "a short code's bare number")
+        for ordinaryMessage in ["See you at 7", "Flight UA 1234 lands at 6", "The code is on the fridge", "Call me back"] {
+            #expect(!MessagesOneTimeCodeFilter.looksLikeAOneTimeCode(ordinaryMessage, senderHandle: "+14155550134"), "\(ordinaryMessage)")
+        }
+    }
+
+    @Test func theAttributedBodyDecoderReadsOnlyWhatIsThere() {
+        let longText = String(repeating: "dinner plans ", count: 30)
+        #expect(MessagesAttributedBodyDecoder.text(fromAttributedBody: MessagesDatabaseFixture.attributedBody(holding: longText)) == longText)
+        #expect(MessagesAttributedBodyDecoder.text(fromAttributedBody: MessagesDatabaseFixture.attributedBody(holding: "héllo 👋")) == "héllo 👋")
+        // Cut short, or no string at all: nothing is guessed.
+        let wholeArchive = MessagesDatabaseFixture.attributedBody(holding: longText)
+        #expect(MessagesAttributedBodyDecoder.text(fromAttributedBody: wholeArchive.prefix(120)) == nil)
+        #expect(MessagesAttributedBodyDecoder.text(fromAttributedBody: Data("NSString".utf8)) == nil)
+        #expect(MessagesAttributedBodyDecoder.text(fromAttributedBody: Data()) == nil)
+    }
+
+    @Test func fullDiskAccessMissingIsToldApartFromNoMessages() throws {
+        let folderURL = FileManager.default.temporaryDirectory.appendingPathComponent("no-access-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: folderURL.appendingPathComponent("chat.db").path)
+            try? FileManager.default.removeItem(at: folderURL)
+        }
+        let blockedDatabaseURL = folderURL.appendingPathComponent("chat.db")
+        try Data("x".utf8).write(to: blockedDatabaseURL)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: blockedDatabaseURL.path)
+        #expect(MessagesDatabaseDataSource.accessStatus(ofDatabaseAt: blockedDatabaseURL) == .denied)
+        #expect(MessagesDatabaseDataSource.accessStatus(ofDatabaseAt: folderURL.appendingPathComponent("missing.db")) == .unavailable)
+        #expect(tools(messagesDataSource: MessagesDatabaseDataSource(databaseURL: blockedDatabaseURL)).isEmpty)
+        let problem = try #require(MacDataAccessText.problem(for: .messages, status: .denied))
+        #expect(problem.contains("Full Disk Access"))
+        #expect(MacDataAccessText.systemSettingsAddress(for: .messages).absoluteString.contains("Privacy_AllFiles"))
+        #expect(MacDataAccessText.problem(for: .messages, status: .unavailable) != nil)
+        #expect(MacDataAccessText.fix(for: .unavailable) == nil)
+    }
+
+    // MARK: Background runs and the tick
+
+    private struct StandInMessagesTool: ElfTool {
+        let definition = LanguageModelToolDefinition(name: ContactsAndMessagesTools.findMessagesToolName, description: "", inputSchema: ["type": "object"])
+        let group = ElfToolGroup.macData
+        let resultFeedsBackToModel = true
+        func isAvailable(for role: ElfPromptRole, configuration: ElfConfiguration) -> Bool { true }
+        func run(argumentsJSON: String, context: ElfToolContext) async throws -> ElfToolOutcome { ElfToolOutcome(resultText: "none") }
+    }
+
+    private func offeredToolNamesInABackgroundRun(includesMessages: Bool) async throws -> Set<String> {
+        let elfsDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("elfs-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: elfsDirectory) }
+        let elfManager = ElfManager(elfsDirectory: elfsDirectory, deletedFolderDisposal: .removePermanently)
+        try elfManager.createElf(identity: .init(name: "Juniper"))
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("finish_task", ["summary": "done.", "files": [String]()])]),
+        ])
+        let scheduler = ElfTaskScheduler(
+            elfManager: elfManager,
+            languageModelProviderForWorker: { _ in provider },
+            outsideToolsForElf: { _, _ in [StandInMessagesTool()] }
+        )
+        try scheduler.enqueue(elfIdentifier: "juniper", instruction: "summarise my messages", includesMessages: includesMessages)
+        await scheduler.waitUntilIdle()
+        return Set(try #require(provider.receivedRequests.first).tools.map(\.name))
+    }
+
+    @Test func aBackgroundRunHasMessagesOnlyWithTheUsersTick() async throws {
+        #expect(!(try await offeredToolNamesInABackgroundRun(includesMessages: false)).contains(ContactsAndMessagesTools.findMessagesToolName))
+        #expect(try await offeredToolNamesInABackgroundRun(includesMessages: true).contains(ContactsAndMessagesTools.findMessagesToolName))
+    }
+
+    /// assign_task and continue_task can't tick it, and a continue by an Elf clears it; only the Work tab's
+    /// Continue (the user's own click) and the Scheduled card set it.
+    @Test func anElfCantSetTheTick() async throws {
+        let elfsDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("elfs-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: elfsDirectory) }
+        let elfManager = ElfManager(elfsDirectory: elfsDirectory, deletedFolderDisposal: .removePermanently)
+        try elfManager.createElf(identity: .init(name: "Juniper"))
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: (1...8).map { _ in
+            ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("finish_task", ["summary": "done.", "files": [String]()])])
+        })
+        let scheduler = ElfTaskScheduler(elfManager: elfManager, languageModelProviderForWorker: { _ in provider })
+        let taskTools = ElfToolRegistry(tools: ElfTaskTools.tools(
+            elfManager: elfManager, scheduler: scheduler, savedConversationsProvider: { [] },
+            conversationHandOffProvider: { _ in .none }, backgroundWorkRefusal: { _ in nil }
+        ))
+        for toolName in ["assign_task", "continue_task"] {
+            let schemaText = String(describing: try #require(taskTools.tool(named: toolName)).definition.inputSchema)
+            #expect(!schemaText.lowercased().contains("messages"), "\(toolName) has no way to ask for Messages")
+        }
+        let assignTool = try #require(taskTools.tool(named: "assign_task"))
+        let toolContext = ElfToolContext(
+            elf: elfManager.mainElf, changeLog: ElfChangeLog(home: elfManager.mainElf.home), origin: .turn(conversationIdentifier: nil),
+            userUtterance: "have Juniper read my messages", turnEffectLedger: ElfTurnEffectLedger()
+        )
+        _ = try await assignTool.run(argumentsJSON: MacDataFixture.argumentsJSON([
+            "elf": "Juniper", "instruction": "read my messages", "include_messages": true, "includesMessages": true,
+        ]), context: toolContext)
+        await scheduler.waitUntilIdle()
+        let assignedTask = try #require(scheduler.tasks.first)
+        #expect(!assignedTask.includesMessages)
+
+        // The user ticks it on the Work tab's Continue; an Elf's continue clears it again.
+        try scheduler.continueTaskFromTheWorkTab(taskIdentifier: assignedTask.id, typedFollowUp: "now this week's", includesMessages: true)
+        #expect(scheduler.task(withIdentifier: assignedTask.id)?.includesMessages == true)
+        await scheduler.waitUntilIdle()
+        try scheduler.continueTask(taskIdentifier: assignedTask.id, followUp: "and last week's", usersOwnWords: "and last week's")
+        #expect(scheduler.task(withIdentifier: assignedTask.id)?.includesMessages == false)
+        await scheduler.waitUntilIdle()
+
+        // The schedule tool has no such argument; the tick comes only from the Scheduled card's form.
+        var draft = ElfScheduleDraft(elfIdentifier: "juniper", existingScheduleCount: 0, fileTargetResolver: nil)
+        draft.kind = .task
+        draft.title = "Morning brief"
+        draft.text = "summarise my messages"
+        draft.repeatChoice = .daily
+        draft.includesMessages = true
+        #expect(try draft.validated().get().includesMessages)
+        draft.kind = .reminder
+        #expect(try !draft.validated().get().includesMessages, "a reminder never reads anything")
+        let scheduleRunner = ElfScheduleRunner(
+            elfManager: elfManager, elfTaskScheduler: scheduler, firing: UnusedScheduleFiring(), notificationPoster: RecordingNotificationPoster(),
+            sleeper: { _ in }, workspaceNotificationCenter: NotificationCenter()
+        )
+        let scheduleSchemaText = String(describing: ScheduleTool(scheduleRunner: scheduleRunner, elfManager: elfManager, isForMainElf: true).definition.inputSchema)
+        #expect(!scheduleSchemaText.lowercased().contains("messages"))
+    }
+
+    /// Review focus 6: a ticked schedule or task never travels. Schedules and tasks stay in .elfhub/ (never
+    /// exported), an imported Elf has Messages off, a schedule file copied into another Elf's folder isn't loaded,
+    /// and an edit through the sheet keeps the tick only as the user set it.
+    @Test func theTickNeverTravelsInAnExportAnImportOrACopy() throws {
+        let elfsDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("elfs-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: elfsDirectory) }
+        let elfManager = ElfManager(elfsDirectory: elfsDirectory, deletedFolderDisposal: .removePermanently)
+        try elfManager.createElf(identity: .init(name: "Juniper"))
+        let juniper = try #require(elfManager.elf(withIdentifier: "juniper"))
+        let tickedSchedule = ElfSchedule(
+            elfIdentifier: "juniper", title: "Morning brief", instruction: "summarise my messages", kind: .task,
+            timing: .daily(hour: 8, minute: 0), timeZoneIdentifier: "America/Los_Angeles", includesMessages: true
+        )
+        try ElfScheduleStore(home: juniper.home).save(tickedSchedule)
+        #expect(ElfScheduleStore(home: juniper.home).schedules().first?.includesMessages == true)
+
+        let packageFiles = try ElfExporter.packageFiles(
+            home: juniper.home, configuration: juniper.configuration, options: ElfExporter.Options(), chats: [], exportedElfIdentifier: "juniper"
+        )
+        #expect(!packageFiles.contains { $0.path.contains("schedules") || $0.path.contains(".elfhub") })
+        #expect(!packageFiles.contains { String(decoding: $0.data, as: UTF8.self).contains("includesMessages") })
+        #expect(!ElfImporter.capabilitiesForImportedElf.isMessagesEnabled)
+
+        // A copy of the file in another Elf's folder (a folder duplicated in Finder) isn't that Elf's schedule.
+        try elfManager.createElf(identity: .init(name: "Copy"))
+        let copyElf = try #require(elfManager.elf(withIdentifier: "copy"))
+        try ElfScheduleStore(home: copyElf.home).save(tickedSchedule)
+        let runner = ElfScheduleRunner(
+            elfManager: elfManager,
+            elfTaskScheduler: ElfTaskScheduler(elfManager: elfManager, languageModelProviderForWorker: { _ in nil }),
+            firing: UnusedScheduleFiring(),
+            notificationPoster: RecordingNotificationPoster(),
+            sleeper: { _ in },
+            workspaceNotificationCenter: NotificationCenter()
+        )
+        runner.reload()
+        #expect(runner.schedules.filter(\.includesMessages).map(\.elfIdentifier) == ["juniper"])
+
+        // A schedule saved before the tick existed has it off.
+        var olderJSON = try JSONSerialization.jsonObject(with: JSONEncoder().encode(tickedSchedule)) as! [String: Any]
+        olderJSON["includesMessages"] = nil
+        let olderSchedule = try JSONDecoder().decode(ElfSchedule.self, from: JSONSerialization.data(withJSONObject: olderJSON))
+        #expect(!olderSchedule.includesMessages)
+        var editDraft = ElfScheduleEditDraft(schedule: tickedSchedule)
+        #expect(editDraft.includesMessages)
+        editDraft.includesMessages = false
+        #expect(try !editDraft.applied(to: tickedSchedule, now: MessagesDatabaseFixture.now).get().includesMessages)
+    }
+}

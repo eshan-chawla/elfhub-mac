@@ -94,6 +94,9 @@ struct ElfScheduleAddSheet: View {
                 }
             }
             whenFields
+            if draft.kind != .reminder {
+                IncludeMessagesCheckbox(isOn: $draft.includesMessages)
+            }
 
             if let errorMessage {
                 Text(errorMessage)

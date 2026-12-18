@@ -70,6 +70,8 @@
 	</array>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>elfhub lets your Elfs find your events, and add, change or delete one only after you allow exactly that change. It asks only when you turn on Calendar in Settings.</string>
+	<key>NSContactsUsageDescription</key>
+	<string>elfhub lets your Elfs look up a person by name and read only what you ask about, such as a phone number. It asks only when you turn on Contacts in Settings.</string>
 	<key>NSRemindersFullAccessUsageDescription</key>
 	<string>elfhub lets your Elfs find your reminders, and add, complete, change or delete one only after you allow exactly that change. It asks only when you turn on Reminders in Settings.</string>
 	<key>NSScreenCaptureUsageDescription</key>
