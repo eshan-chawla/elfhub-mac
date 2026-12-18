@@ -14,8 +14,10 @@
 //     own text, so its line is never trusted: it's always the user's step.
 //   - The line is the caret's line of the focused element's text. When it
 //     can't be read reliably (no text, no caret, an empty caret line, text
-//     after the caret (a shell's suggestion), a line continued from the one
-//     before, text after it) nothing is pressed: it's the user's step.
+//     after the caret (a shell's suggestion), text after the line, a
+//     command over several lines: a line continued with "\", a continuation
+//     prompt on the caret line or the one above, an open quote or a
+//     heredoc) nothing is pressed: it's the user's step.
 //   - The card shows the exact line with hidden characters made visible,
 //     the app and the working folder when the window says it. It never
 //     offers "Always allow": a screen step has always seen the screen, so
@@ -196,8 +198,9 @@ nonisolated enum TerminalCommandRules {
     /// The caret's whole line, or nil when it can't be told for sure what a
     /// Return would run: a caret outside the text, an empty caret line,
     /// text after the caret on its line (a shell's grey suggestion, which
-    /// Return may run too), more text after the caret's line (a full-screen program, or the caret
-    /// isn't at the prompt), or a line the one before continues (ending in "\").
+    /// Return may run too), more text after the caret's line (a full-screen
+    /// program, or the caret isn't at the prompt), or a command over several
+    /// lines (`isPartOfACommandOverSeveralLines`).
     static func promptLine(in value: String, caretLocationInUTF16: Int) -> String? {
         let utf16View = value.utf16
         guard caretLocationInUTF16 >= 0, caretLocationInUTF16 <= utf16View.count else { return nil }
@@ -230,8 +233,59 @@ nonisolated enum TerminalCommandRules {
             .map(String.init) ?? ""
         let caretLine = String(unicodeScalars[lineStart..<lineEnd])
         guard !caretLine.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
-        if lineBefore.trimmingCharacters(in: .whitespaces).hasSuffix("\\") { return nil }
+        if isPartOfACommandOverSeveralLines(caretLine: caretLine, lineBefore: lineBefore) { return nil }
         return caretLine
+    }
+
+    /// A Return here may only add a line to a command still being written,
+    /// so the caret's line isn't what runs: the line before ends in "\", the
+    /// caret's line or the one before starts with a shell's continuation
+    /// prompt (bash's "> ", zsh's "dquote> ", "quote> ", "heredoc> ",
+    /// "cmdsubst> ", "pipe> ", "then> "…), or the caret's line leaves a
+    /// quote open or starts a heredoc.
+    static func isPartOfACommandOverSeveralLines(caretLine: String, lineBefore: String) -> Bool {
+        if lineBefore.trimmingCharacters(in: .whitespaces).hasSuffix("\\") { return true }
+        if startsWithAContinuationPrompt(caretLine) || startsWithAContinuationPrompt(lineBefore) { return true }
+        return leavesAQuoteOpen(caretLine) || startsAHeredoc(caretLine)
+    }
+
+    /// bash's PS2 ("> ") or zsh's ("%_> ": the open constructs' names, such
+    /// as "dquote> ", "for dquote> ", "cmdsubst> ").
+    static func startsWithAContinuationPrompt(_ line: String) -> Bool {
+        line.range(of: #"^\s*([a-z]+ )*([a-z]+)?> "#, options: .regularExpression) != nil
+            || line.trimmingCharacters(in: .whitespaces) == ">"
+            || line.range(of: #"^\s*([a-z]+ )*[a-z]+>$"#, options: .regularExpression) != nil
+    }
+
+    /// Whether a quote is still open at the end of the line, as a shell reads
+    /// it: a backslash escapes the next character outside single quotes.
+    static func leavesAQuoteOpen(_ line: String) -> Bool {
+        var openQuote: Character?
+        var nextCharacterIsEscaped = false
+        for character in line {
+            if nextCharacterIsEscaped {
+                nextCharacterIsEscaped = false
+                continue
+            }
+            switch openQuote {
+            case "'":
+                if character == "'" { openQuote = nil }
+            case "\"":
+                if character == "\\" { nextCharacterIsEscaped = true } else if character == "\"" { openQuote = nil }
+            default:
+                if character == "\\" {
+                    nextCharacterIsEscaped = true
+                } else if character == "'" || character == "\"" {
+                    openQuote = character
+                }
+            }
+        }
+        return openQuote != nil
+    }
+
+    /// "<<" or "<<-" (a heredoc, whose lines follow), not "<<<" (a here-string, on this line).
+    static func startsAHeredoc(_ line: String) -> Bool {
+        line.range(of: #"(^|[^<])<<(?!<)"#, options: .regularExpression) != nil
     }
 }
 

@@ -224,6 +224,43 @@ struct TerminalCommandApprovalTests {
         )))
     }
 
+    /// A command written over several lines runs only at its last Return, so its caret line alone isn't what runs:
+    /// a continuation prompt on the caret line or the one above, an open quote or a heredoc make it unreadable.
+    @Test func aCommandOverSeveralLinesIsUnreadable() {
+        func reading(_ value: String) -> TerminalLineReading {
+            TerminalCommandRules.reading(
+                applicationBundleIdentifier: "com.apple.Terminal",
+                applicationName: "Terminal",
+                focusedElement: TerminalFocusedElement(role: "AXTextArea", value: value, caretLocationInUTF16: value.utf16.count)
+            )
+        }
+        let unreadable = TerminalLineReading.unreadable(applicationName: "Terminal")
+        for continuedValue in [
+            "$ echo \"one\ndquote> two\"",
+            "$ echo 'one\nquote> two'",
+            "$ cat <<EOF\nheredoc> rm -rf ~",
+            "$ echo $(date\ncmdsubst> )",
+            "bash-5.2$ for x in a b\n> do echo $x",
+            "$ if true\nthen> ",
+            "$ ls |\npipe> wc -l",
+            "$ echo \"still open",
+            "$ echo 'still open",
+            "$ cat <<EOF",
+            "$ cat << 'END'",
+        ] {
+            #expect(reading(continuedValue) == unreadable, "\(continuedValue)")
+        }
+        // The line before a continuation prompt is its own command's start.
+        #expect(reading("dquote> two\"\n$ ls") == unreadable)
+        // Closed quotes, a here-string and a plain prompt line read as they are.
+        for readableValue in ["$ echo \"one two\"", "$ echo 'one'", "$ cat <<< word", "~ % git commit -m \"fix: \\\"quoted\\\" words\""] {
+            guard case .line = reading(readableValue) else {
+                Issue.record("\(readableValue) should read as a line")
+                continue
+            }
+        }
+    }
+
     // MARK: - The moment of pressing
 
     @Test func aLineChangedByTheMomentOfPressingDoesntRun() async {
