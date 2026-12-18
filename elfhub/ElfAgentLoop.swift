@@ -432,8 +432,11 @@ enum ElfAgentLoop {
                     // Esc or a failed reply: steps already started stop before
                     // their next event, and nothing more starts.
                     await streamedRound.stopStartedSteps()
+                    // Esc is the user's stop, not a broken reply: no reason
+                    // goes on the record, which then says the user stopped it.
+                    let wasStoppedByUser = Task.isCancelled || error is CancellationError
                     await handOverStartedWhileStreaming.stopAndWait(
-                        reason: Self.handOverStoppedForFailedReplyReason,
+                        reason: wasStoppedByUser ? nil : Self.handOverStoppedForFailedReplyReason,
                         stopHandOver: stopHandOverStartedWhileStreaming
                     )
                     // A round cut off after the provider reported usage was

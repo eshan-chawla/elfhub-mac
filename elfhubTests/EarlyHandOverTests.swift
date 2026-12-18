@@ -211,4 +211,32 @@ struct EarlyHandOverTests {
         #expect(tool.finishedCount == 0)
         #expect(stopReasons == [ElfAgentLoop.handOverStoppedForRefusalReason])
     }
+
+    /// Review fix: Esc while the Elf's reply streams stops the early
+    /// hand-over as the user's stop, not as "the reply broke off".
+    @Test func escDuringTheReplyIsTheUsersStopNotABrokenReply() async throws {
+        let toolContext = try makeToolContext()
+        let tool = PretendHandOverTool()
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([handOverCall()]),
+        ])
+        provider.announcesComputerCallsWhileStreaming = true
+        provider.afterAnnouncingCalls = { _ in throw CancellationError() }
+        var stopReasons: [String] = []
+
+        _ = try? await runLoop(provider: provider, tool: tool, toolContext: toolContext) { stopReasons.append($0) }
+
+        #expect(tool.finishedCount == 0)
+        #expect(stopReasons.isEmpty)
+        // A real failure still says so.
+        let failingTool = PretendHandOverTool()
+        let failingProvider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([handOverCall()]),
+        ])
+        failingProvider.announcesComputerCallsWhileStreaming = true
+        failingProvider.afterAnnouncingCalls = { _ in throw URLError(.networkConnectionLost) }
+        var failureStopReasons: [String] = []
+        _ = try? await runLoop(provider: failingProvider, tool: failingTool, toolContext: try makeToolContext()) { failureStopReasons.append($0) }
+        #expect(failureStopReasons == [ElfAgentLoop.handOverStoppedForFailedReplyReason])
+    }
 }
