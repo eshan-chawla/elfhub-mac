@@ -169,6 +169,11 @@ private struct ConnectorServerRow: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: tool.originalName)
                         .font(DS.Typography.interface(size: 12))
+                    if server.toolsChangedSinceAllowed.contains(tool.originalName) {
+                        Text("Changed since you allowed it")
+                            .font(DS.Typography.interface(size: 11))
+                            .foregroundColor(DS.Colors.destructiveText)
+                    }
                     if !tool.description.isEmpty {
                         Text(verbatim: tool.description)
                             .font(DS.Typography.interface(size: 11))

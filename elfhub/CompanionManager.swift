@@ -101,8 +101,11 @@ final class CompanionManager: ObservableObject {
     /// Calendar, Reminders, Contacts and Messages: the stores (EventKit, Contacts and the Messages database in the app, memory in the
     /// unit-test host), their access and the change log with Undo.
     let macDataServices = MacDataServices.makeForThisProcess()
-    /// The connector servers the user added (Settings › Tools and capabilities › Connectors).
-    let connectorServices = ConnectorServices.makeForThisProcess()
+    /// The connector servers the user added (Settings › Tools and capabilities › Connectors). Lazy, so a Refresh can
+    /// reach every Elf's Always allow list (a tool that changed loses its Always allow).
+    lazy var connectorServices = ConnectorServices.makeForThisProcess(alwaysAllowStoresProvider: { [weak self] in
+        self?.elfManager.elfs.map { ElfEffectAlwaysAllowStore(home: $0.home) } ?? []
+    })
 
     /// Which model the next turn uses: one of the user's own providers (a
     /// cloud API with their key, or a model on this Mac). Exposed so the

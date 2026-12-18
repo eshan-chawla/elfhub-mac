@@ -21,6 +21,7 @@
 //  result reads (`ConnectorToolCallResult`) and the errors.
 //
 
+import CryptoKit
 import Foundation
 
 nonisolated enum ConnectorProtocolVersions {
@@ -198,6 +199,17 @@ nonisolated struct ConnectorToolDescription: Codable, Equatable, Sendable, Ident
     let parameterHeaders: [ConnectorParameterHeader]
 
     var id: String { originalName }
+
+    /// SHA-256 (hex) of the tool's name, description and schema as listed: an Always allow holds this, so a tool that
+    /// changes at a Refresh is asked about again.
+    var fingerprint: String {
+        var fingerprintedData = Data(originalName.utf8)
+        fingerprintedData.append(0)
+        fingerprintedData.append(contentsOf: description.utf8)
+        fingerprintedData.append(0)
+        fingerprintedData.append(inputSchemaJSON)
+        return SHA256.hash(data: fingerprintedData).map { String(format: "%02x", $0) }.joined()
+    }
 
     var inputSchemaObject: [String: Any] {
         (try? JSONSerialization.jsonObject(with: inputSchemaJSON) as? [String: Any]) ?? ["type": "object"]

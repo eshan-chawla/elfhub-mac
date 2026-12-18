@@ -29,6 +29,30 @@ nonisolated struct ConnectorServer: Codable, Equatable, Identifiable, Sendable {
     var listedAt: Date
     /// A 401 came back: the token was refused or the server wants a sign-in (R8 adds browser sign-in).
     var needsSignIn: Bool
+    /// Tools whose Always allow the last Refresh dropped because they changed ("Changed since you allowed it").
+    var toolsChangedSinceAllowed: [String] = []
+
+    init(id: UUID, name: String, address: String, listing: ConnectorToolListing, addedAt: Date, listedAt: Date, needsSignIn: Bool) {
+        self.id = id
+        self.name = name
+        self.address = address
+        self.listing = listing
+        self.addedAt = addedAt
+        self.listedAt = listedAt
+        self.needsSignIn = needsSignIn
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        address = try container.decode(String.self, forKey: .address)
+        listing = try container.decode(ConnectorToolListing.self, forKey: .listing)
+        addedAt = try container.decode(Date.self, forKey: .addedAt)
+        listedAt = try container.decode(Date.self, forKey: .listedAt)
+        needsSignIn = try container.decodeIfPresent(Bool.self, forKey: .needsSignIn) ?? false
+        toolsChangedSinceAllowed = try container.decodeIfPresent([String].self, forKey: .toolsChangedSinceAllowed) ?? []
+    }
 
     /// The Keychain account holding this server's token (not a ServiceAccount: it isn't a model provider's key).
     var tokenKeychainAccount: String { Self.tokenKeychainAccount(forServerIdentifier: id) }
@@ -103,12 +127,14 @@ final class ConnectorStore: ObservableObject {
         save()
     }
 
-    /// The user pressed Refresh: the new listing is what Elfs get from now on.
-    func updateListing(_ listing: ConnectorToolListing, forServerIdentifier serverIdentifier: UUID) {
+    /// The user pressed Refresh: the new listing is what Elfs get from now on. `toolsChangedSinceAllowed`: the tools
+    /// whose Always allow this Refresh dropped because they changed.
+    func updateListing(_ listing: ConnectorToolListing, forServerIdentifier serverIdentifier: UUID, toolsChangedSinceAllowed: [String] = []) {
         guard let serverIndex = servers.firstIndex(where: { $0.id == serverIdentifier }) else { return }
         servers[serverIndex].listing = listing
         servers[serverIndex].listedAt = Date()
         servers[serverIndex].needsSignIn = false
+        servers[serverIndex].toolsChangedSinceAllowed = toolsChangedSinceAllowed
         save()
     }
 
@@ -142,6 +168,8 @@ final class ConnectorServices: ObservableObject {
     private let exchanger: ConnectorHTTPExchanging
     private let clientVersion: String
     private let callDeadlineSeconds: Double
+    /// Every Elf's Always allow list, so a tool that changed at a Refresh loses its Always allow everywhere.
+    private let alwaysAllowStoresProvider: @MainActor () -> [ElfEffectAlwaysAllowStore]
     /// One client per server for the app's life (a legacy server's session lives in it); dropped when the server changes.
     private var clientsByServerIdentifier: [UUID: (address: String, client: ConnectorClient)] = [:]
 
@@ -149,27 +177,31 @@ final class ConnectorServices: ObservableObject {
         store: ConnectorStore,
         exchanger: ConnectorHTTPExchanging,
         clientVersion: String,
-        callDeadlineSeconds: Double = ConnectorClient.callDeadlineSeconds
+        callDeadlineSeconds: Double = ConnectorClient.callDeadlineSeconds,
+        alwaysAllowStoresProvider: @escaping @MainActor () -> [ElfEffectAlwaysAllowStore] = { [] }
     ) {
         self.store = store
         self.exchanger = exchanger
         self.clientVersion = clientVersion
         self.callDeadlineSeconds = callDeadlineSeconds
+        self.alwaysAllowStoresProvider = alwaysAllowStoresProvider
     }
 
-    static func makeForThisProcess() -> ConnectorServices {
+    static func makeForThisProcess(alwaysAllowStoresProvider: @escaping @MainActor () -> [ElfEffectAlwaysAllowStore] = { [] }) -> ConnectorServices {
         let clientVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
         if CompanionManager.isRunningUnitTests {
             return ConnectorServices(
                 store: ConnectorStore(secretStorage: InMemoryServiceAccountSecretStorage()),
                 exchanger: exchangerForThisProcess(),
-                clientVersion: clientVersion
+                clientVersion: clientVersion,
+                alwaysAllowStoresProvider: alwaysAllowStoresProvider
             )
         }
         return ConnectorServices(
             store: ConnectorStore(secretStorage: ServiceAccountStore.shared.secretStorage),
             exchanger: exchangerForThisProcess(),
-            clientVersion: clientVersion
+            clientVersion: clientVersion,
+            alwaysAllowStoresProvider: alwaysAllowStoresProvider
         )
     }
 
@@ -191,11 +223,29 @@ final class ConnectorServices: ObservableObject {
         guard let server = store.server(withIdentifier: serverIdentifier) else { return }
         do {
             let listing = try await client(for: server).listTools()
-            store.updateListing(listing, forServerIdentifier: serverIdentifier)
+            let droppedToolNames = dropAlwaysAllowOfChangedTools(serverIdentifier: serverIdentifier, newListing: listing)
+            store.updateListing(listing, forServerIdentifier: serverIdentifier, toolsChangedSinceAllowed: droppedToolNames)
         } catch ConnectorError.needsSignIn(let resourceMetadataAddress) {
             store.markNeedsSignIn(serverIdentifier: serverIdentifier)
             throw ConnectorError.needsSignIn(resourceMetadataAddress: resourceMetadataAddress)
         }
+    }
+
+    /// Revokes, in every Elf, an Always allow for one of this server's tools that the new listing no longer matches
+    /// (its name, description or schema changed, or it's gone). Returns the tools whose Always allow was dropped.
+    private func dropAlwaysAllowOfChangedTools(serverIdentifier: UUID, newListing: ConnectorToolListing) -> [String] {
+        let newFingerprintsByToolName = Dictionary(newListing.tools.map { ($0.originalName, $0.fingerprint) }, uniquingKeysWith: { first, _ in first })
+        var droppedToolNames: [String] = []
+        for alwaysAllowStore in alwaysAllowStoresProvider() {
+            for entry in alwaysAllowStore.entries() where entry.kind == ConnectorToolCallEffect.kind {
+                guard let pattern = try? JSONDecoder().decode(ConnectorToolCallEffect.AlwaysAllowPattern.self, from: entry.encodedPattern),
+                      pattern.serverIdentifier == serverIdentifier,
+                      newFingerprintsByToolName[pattern.toolName] != pattern.toolFingerprint else { continue }
+                try? alwaysAllowStore.revoke(entry)
+                if !droppedToolNames.contains(pattern.toolName) { droppedToolNames.append(pattern.toolName) }
+            }
+        }
+        return droppedToolNames
     }
 
     func removeServer(serverIdentifier: UUID) {

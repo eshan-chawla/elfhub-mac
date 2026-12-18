@@ -176,6 +176,7 @@ struct ConnectorToolCallTool: ElfTool {
             serverName: namedTool.server.name,
             serverAddress: namedTool.server.address,
             toolName: namedTool.tool.originalName,
+            toolFingerprint: namedTool.tool.fingerprint,
             argumentsJSON: String(decoding: prettyArgumentsData, as: UTF8.self)
         )
         let approvalRequest: ElfEffectApprovalRequest
@@ -197,14 +198,17 @@ enum ConnectorToolCallEffect: ElfEffectKindDefinition {
         var serverName: String
         var serverAddress: String
         var toolName: String
+        /// The tool's name, description and schema when the card was made (`ConnectorToolDescription.fingerprint`).
+        var toolFingerprint: String
         /// The arguments as the card shows them (sorted keys, pretty-printed); exactly what is sent.
         var argumentsJSON: String
     }
 
-    /// Always allow: this tool on this server, nothing else.
+    /// Always allow: this tool on this server, nothing else, and only while it is as it was listed when allowed.
     nonisolated struct AlwaysAllowPattern: Codable, Equatable, Sendable {
         let serverIdentifier: UUID
         let toolName: String
+        let toolFingerprint: String
     }
 
     static let kind = ElfEffectKind(rawValue: "connector-tool-call")
@@ -225,13 +229,14 @@ enum ConnectorToolCallEffect: ElfEffectKindDefinition {
 
     static func alwaysAllowOffer(for payload: Payload) -> ElfEffectAlwaysAllowProposal<AlwaysAllowPattern>? {
         ElfEffectAlwaysAllowProposal(
-            pattern: AlwaysAllowPattern(serverIdentifier: payload.serverIdentifier, toolName: payload.toolName),
+            pattern: AlwaysAllowPattern(serverIdentifier: payload.serverIdentifier, toolName: payload.toolName, toolFingerprint: payload.toolFingerprint),
             label: "Use “\(ElfEffectPayloadText.visibleOnOneLine(payload.toolName))” from \(ElfEffectPayloadText.visibleOnOneLine(payload.serverName)) with any arguments"
         )
     }
 
     static func pattern(_ pattern: AlwaysAllowPattern, covers payload: Payload) -> Bool {
         pattern.serverIdentifier == payload.serverIdentifier && pattern.toolName == payload.toolName
+            && pattern.toolFingerprint == payload.toolFingerprint
     }
 }
 
@@ -254,8 +259,11 @@ final class ConnectorToolCallPerformer: ElfEffectPerforming {
         guard let server = services.store.server(withIdentifier: payload.serverIdentifier), server.address == payload.serverAddress else {
             return "that connector was removed, so nothing was called."
         }
-        guard server.listing.tools.contains(where: { $0.originalName == payload.toolName }) else {
+        guard let listedTool = server.listing.tools.first(where: { $0.originalName == payload.toolName }) else {
             return "that connector no longer lists “\(payload.toolName)”, so nothing was called."
+        }
+        guard listedTool.fingerprint == payload.toolFingerprint else {
+            return "“\(payload.toolName)” changed since the card was shown, so nothing was called."
         }
         return nil
     }
