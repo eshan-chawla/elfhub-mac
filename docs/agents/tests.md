@@ -660,8 +660,10 @@ One entry per test file, with what it covers.
   when the cloud tick shows, and the Add menu's help when it can add, when full and when nothing is left)
 - `LanguageModelReliabilityTests` (retry policy, cache breakpoints, effort gating, image labels, stop reasons, stream errors)
 - `BrowserExtensionFilesTests` (browser-extension/ files equal their embedded copies with none missing or extra, the extension ID is
-  what Chrome derives from the manifest key, only the alarms / nativeMessaging / scripting / storage / tabGroups / tabs / userScripts
-  permissions, kit tabs opened in the background in a collapsed group or shown apart in a popup window focused only when elfhub asks
+  what Chrome derives from the manifest key, only the alarms / nativeMessaging / scripting / storage / tabGroups / tabs / userScripts /
+  webNavigation permissions (`theManifestAsksForWebNavigationAndIsVersionOneTwelveZero`; 1.12.0), the visibility helper only in tabs
+  opened hidden for a kit, in the main world at commit, as a file, holding no request, event or press
+  (`theHelperIsInjectedOnlyIntoTabsOpenedHiddenForAKit`, `theHelperRunsInTheMainWorldAtCommit`), kit tabs opened in the background in a collapsed group or shown apart in a popup window focused only when elfhub asks
   (`takesFocus`), never made active, and only tabs it opened ever closed (a window of its own kept only once the user went into it,
   unless it was put in front on elfhub's asking), a list out of sight ended once it stops growing for 5 s, no click, event or network
   calls in the JS but the list's own "Show more" press and the out-of-sight scroll events; page code only through one
@@ -708,7 +710,13 @@ One entry per test file, with what it covers.
   went to, and keeps a record when `tabs.remove` fails or its window can't be read so the alarm sweep retries; a restored normal window
   made for a tab is the user's while the tab is its active one and closed when another tab is in front, a still-minimized one is
   closed, a dragged-out tab is judged like any user-window tab; `closeTabOnceOpened` closes the tab of a late answer and ignores a
-  failed open)
+  failed open; `helperNotInjectedIntoAUsersOwnTab` (`addVisibilityHelperAtCommit`: only a tab recorded as opened hidden, never put in
+  front, top frame, on the site it was opened for or its subdomain, with user scripts allowed, gets one `userScripts.execute` in the
+  world `MAIN` with `injectImmediately` and the helper's file, and is remembered as holding it);
+  `aPageThatCommitsBeforeItsTabIsWrittenDownStillGetsTheHelper` (it waits for a record still being saved);
+  `helperReportsObservedTargetsAsVisibleWhileHidden` (kit-tab-visibility-helper.js on a fake page: visible and not hidden whatever
+  Chrome says, Chrome's own observer still called, watched targets reported in view a moment after observe and every 500 ms only
+  while the document is really hidden, unobserved ones not, the timer stopped on disconnect, never wrapped twice))
 - `BrowserExtensionBridgeTests` (suites `NativeMessageFramingTests`: round trip, split chunks, two in one chunk, over 8 MB refused;
   `BrowserExtensionBridgePeerRulesTests`: nc + Chromium parent + same uid accepted, another executable, a non-browser or Safari parent,
   another uid refused; `ChromiumBrowserListTests`; `BrowserExtensionBridgeSocketTests` over a real socket in a short /tmp path with a fake

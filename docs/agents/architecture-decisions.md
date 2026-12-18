@@ -334,6 +334,20 @@ on the page itself, rather than taking over the screen. The old front path remai
 (no page, an extension older than 1.8.0, several profiles), and the card says why; a connection that just opened gets 2 s to say its
 version first, since right after elfhub starts that gap sent a run to the front.
 
+**A visibility helper in the hidden tab first (1.12.0)**: the shown-apart window still pops up on the user's screen, and it can end up
+behind their windows anyway. Asked how to fix lists that don't load in a hidden tab, the user chose "both, helper first": the
+extension runs one fixed script of its own, `kit-tab-visibility-helper.js`, in the page's own world (`chrome.userScripts.execute`,
+world `MAIN`, `injectImmediately`, at `webNavigation.onCommitted` of each top-frame page load), only in a tab it opened hidden for a kit
+command and only while that page is on the site the tab was opened for. The page then reads as visible, and while the tab is really
+hidden its own IntersectionObservers hear that what they watch is in view (when they start watching and every 500 ms), which is what
+most lists that load as you scroll wait for. It must be the main world, because those are the page's own `document` and
+`IntersectionObserver`; it is a shipped file, not a code string, so no kit code and nothing from elfhub ever runs there, and it makes
+no request. The kit's own code and page_map.js stay in their worlds and still see the real visibility, so `loadedWhileHidden` stays
+true. A run in such a tab says so (`visibilityHelper`); when its lists reached the count the page shows, the command is learnt as working
+in the background with no window shown; when it still fell short, the shown-apart run follows, and its small window is lifted above
+others (AXRaise on that one window, never activating the browser; `KitPageWindowRaiser`) only when more than half covered. Lessons
+learnt before the helper ("needsShowing") are tried once more in the background with it.
+
 **When the page is out of sight anyway (1.9.0)**: testing 1.8.0, LinkedIn's list got 10 of 31 in the background and the same in the
 small window, which had gone behind the active app's windows (an unfocused window of a Chrome that isn't the active app does), and each
 pass waited out its whole time because the list's "Show more" button kept the loader from calling it done. The list likely loads through

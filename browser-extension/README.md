@@ -75,6 +75,16 @@ ends there ("it stopped growing while the page was out of sight") instead of wai
 loaded a list while out of sight (`loadedWhileHidden`), and elfhub runs it once more shown apart to compare.
 This needs the `storage` and `tabGroups` permissions.
 
+Visibility helper (1.12.0): the one script it runs in a page's own world is its fixed `kit-tab-visibility-helper.js`, and only in
+tabs it opened hidden for a kit command (in the background, or in a minimized window of its own when no window was open) —
+never a tab of yours, never a page shown in a small window of its own or put in front. At the commit of each page load in that
+tab's top frame (`webNavigation.onCommitted`, which needs the `webNavigation` permission), while the page is on the site the tab
+was opened for, it goes in through `chrome.userScripts.execute` (world `MAIN`, `injectImmediately`). It holds no kit code and
+makes no request: the page reads as visible (`document.visibilityState` "visible", `document.hidden` false), and while the tab
+is really out of sight, the elements the page's own IntersectionObservers watch are reported to them as in view, when they start
+watching and every 500 ms, so lists that load as they're seen load in the background too. A run in such a tab says so
+(`visibilityHelper`), and elfhub skips the shown-apart comparison when the list reached the count the page shows.
+
 Limits in this version: the main frame only (password fields are checked in every frame); same-origin iframes are a later
 addition, and open shadow roots are included.
 

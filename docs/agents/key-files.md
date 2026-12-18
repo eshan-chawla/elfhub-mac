@@ -862,11 +862,11 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   (the latest map's node only, the browser still in front, the front window's web area host and frame, the element still inside that
   web area, its role and name read as read_page reads them, a hit test at its centre — itself, inside it or its 2 nearest parents —,
   `AXScrollToVisible`, off the main thread).
-- **`BrowserExtensionFiles.swift`** (~1770 lines) — `BrowserExtensionFiles`: `extensionIdentifier` (derived from the manifest's "key") and
-  the exact text of each file of the browser extension (`manifest.json`, `page_map.js`, `service_worker.js`) for Setup to write to disk.
+- **`BrowserExtensionFiles.swift`** (~1990 lines) — `BrowserExtensionFiles`: `extensionIdentifier` (derived from the manifest's "key") and
+  the exact text of each file of the browser extension (`kit-tab-visibility-helper.js`, `manifest.json`, `page_map.js`, `service_worker.js`) for Setup to write to disk.
   Written by `swift scripts/extension/embed-browser-extension.swift` (`--check` writes nothing and exits 1 when it would change);
   never edited by hand; `BrowserExtensionFilesTests` fails when the two differ.
-- **`browser-extension/`** (outside the app target; ~1,720 lines of plain JS) — the Manifest V3 Chromium extension (1.11.0):
+- **`browser-extension/`** (outside the app target; ~1,950 lines of plain JS) — the Manifest V3 Chromium extension (1.12.0):
   `service_worker.js` (native messaging to `com.elfhub.browser_bridge`, ping / pageMap / scrollIntoView / runPageCode, 5 s per request
   but page code's own time, pageMap, scrollIntoView and runPageCode only while its window is focused, except runPageCode / pageOutline
   in a tab it opened for a kit command; openTab (background in a collapsed "elfhub" group, or shown apart in a small unfocused popup
@@ -879,7 +879,10 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   30 s alarm, focus/tab reconnects at most once per 10 s), `page_map.js` (read-only DOM walk in document order, each open shadow root
   where its host sits; writes only `data-elfhub-id`; never a password value; each element's `tagName`; a random `documentToken` per
   document in both answers; scrollIntoView finds only a unique id, scrolls only an element not already in view and on top and answers
-  rect, isOnTop, wasScrolled, role, name and viewport), `README.md`.
+  rect, isOnTop, wasScrolled, role, name and viewport), `kit-tab-visibility-helper.js` (the fixed visibility helper run in the page's
+  own world in a tab it opened hidden for a kit command: the page reads as visible, and its IntersectionObservers hear that what they
+  watch is in view while the tab is really hidden; no kit code, no request; added at each top-frame commit by service_worker.js's
+  `addVisibilityHelperAtCommit`, which a run's `visibilityHelper` answer reports), `README.md`.
 - **`BrowserExtensionReloader.swift`** (~75 lines) — `BrowserExtensionReloader`: Settings' Reload button (writes the files first; ask
   the extension to reload itself from 1.6.0, else the Chrome kit's reload-extension, then wait for the shipped version to connect).
 - **`BrowserExtensionSetup.swift`** (~400 lines) — `BrowserExtensionSetup` (injectable home folder and socket path): `extensionFolder`,

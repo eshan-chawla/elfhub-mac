@@ -1546,7 +1546,7 @@
     already set up (a refresh that works clears an earlier failure); showing the list tries to start the bridge when it isn't
     listening, and in place of the steps says "Another elfhub is using the browser extension." (`socketInUseByAnotherApp`) or that
     elfhub couldn't open the extension's connection (`BrowserExtensionSetupStatus.bridgeProblemText`); the row's state and actions are
-    `BrowserExtensionSettingsRowState` (tested). A connected extension whose hello version isn't the embedded manifest's (1.11.0) gets
+    `BrowserExtensionSettingsRowState` (tested). A connected extension whose hello version isn't the embedded manifest's (1.12.0) gets
     "Reload the extension in your browser to update it." The files on disk are refreshed at every launch (and before a reload), so a
     reload always loads the embedded version. Nothing is downloaded; a browser is opened only by Install or Manage.
 - **Kits** (`Kit.swift`, `KitLibrary.swift`, `KitTool.swift`, `KitCommandRunner.swift`, `KitAudit.swift`, `KitPackage.swift`,
@@ -1893,6 +1893,12 @@
     to — the active tab of their window, or a window of its own they went into — out of the group, and closes ones older than 10
     minutes). Out of sight, Chrome doesn't send a page its scroll events, so `elfhub.loadAll` (and `scrollToEnd`) send "scroll" to the
     scrolling boxes around the list's last item and to the page while the tab is hidden, which lets many lists load in the background.
+    From 1.12.0 a tab the extension opened hidden (in the background, or in a minimized window of its own; never shown apart or in
+    front) also gets its fixed visibility helper (`kit-tab-visibility-helper.js`) in the page's own world at the commit of each top-frame
+    page load on the site it was opened for (`webNavigation.onCommitted`, `userScripts.execute` with world `MAIN` and
+    `injectImmediately`, after any record of the tab still being saved; `addVisibilityHelperAtCommit`): the page reads as visible, and
+    while the tab is really hidden its IntersectionObservers hear that what they watch is in view (on observe and every 500 ms). The
+    kit's code still sees the real visibility; a run in such a tab answers `visibilityHelper: true` (`KitCommandResult.ranWithVisibilityHelper`).
     Placement (`KitPagePlacement`, from `KitLibrary.pagePlacement`): a run in the background that loaded a list there
     (`loadedWhileHidden`), failed by its own code, or left a list unfinished runs once more shown apart (only code that presses,
     submits and types nothing, whatever it declares: `mayRunPageCodeAgainAutomatically`; `elfhub.loadAll`'s own presses don't count),

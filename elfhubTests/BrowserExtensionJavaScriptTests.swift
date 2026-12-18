@@ -918,6 +918,192 @@ struct BrowserExtensionJavaScriptTests {
         #expect(try harness.readJSON("closeSettled") == "\"resolved\"")
         #expect(try harness.readJSON("removedTabIdentifiers") == "[41]")
     }
+
+    // MARK: - The visibility helper of a kit's hidden tab
+
+    /// What `addVisibilityHelperAtCommit` did for one top-frame commit: whether it said it added the helper, and the
+    /// userScripts.execute calls it made, as JSON.
+    private func visibilityHelperCommit(
+        storedRecordsJSON: String, detailsJSON: String, userScriptsAllowed: Bool = true
+    ) throws -> (added: Bool, executeCalls: String, tabsWithTheHelper: String) {
+        let harness = try ExtensionJavaScriptHarness()
+        try harness.loadServiceWorkerFunctions(["addVisibilityHelperAtCommit"])
+        try harness.runScript("""
+        globalThis.URL = class { constructor(address) { this.hostname = /^https?:\\/\\/([^/?#]+)/i.exec(address)[1]; } };
+        globalThis.sessionStore = { elfhubOpenedTabs: \(storedRecordsJSON) };
+        globalThis.executeCalls = [];
+        globalThis.chrome = {
+          storage: { session: { get: async (key) => ({ [key]: JSON.parse(JSON.stringify(sessionStore[key] ?? {})) }) } },
+          userScripts: \(userScriptsAllowed ? """
+            { getScripts: async () => [], execute: async (injection) => { executeCalls.push(injection); return [{ frameId: 0 }]; } }
+            """ : "undefined"),
+        };
+        """)
+        let result = try harness.callAsyncFunction("addVisibilityHelperAtCommit", argumentsJSON: "[\(detailsJSON)]")
+        return (
+            try result.get() as? Bool == true,
+            try harness.readJSON("executeCalls"),
+            try harness.readJSON("Array.from(TABS_GIVEN_THE_VISIBILITY_HELPER)")
+        )
+    }
+
+    private static let hiddenKitTabRecordJSON = """
+        { "41": { "openedAt": 1, "tookFocus": false, "ownWindowId": null, "opensHidden": true, "openedHost": "www.linkedin.com" } }
+        """
+    private static let invitationsCommitJSON = """
+        { "tabId": 41, "frameId": 0, "url": "https://www.linkedin.com/mynetwork/invitation-manager/" }
+        """
+
+    @Test func helperNotInjectedIntoAUsersOwnTab() throws {
+        // A tab the extension opened hidden for a kit command gets it, in the page's own world, as early as Chrome allows.
+        let hiddenKitTab = try visibilityHelperCommit(storedRecordsJSON: Self.hiddenKitTabRecordJSON, detailsJSON: Self.invitationsCommitJSON)
+        #expect(hiddenKitTab.added)
+        #expect(hiddenKitTab.executeCalls
+            == #"[{"target":{"tabId":41},"world":"MAIN","injectImmediately":true,"js":[{"file":"kit-tab-visibility-helper.js"}]}]"#)
+        #expect(hiddenKitTab.tabsWithTheHelper == "[41]")
+
+        // The user's own tab: the extension never opened it.
+        let usersOwnTab = try visibilityHelperCommit(
+            storedRecordsJSON: Self.hiddenKitTabRecordJSON,
+            detailsJSON: #"{ "tabId": 7, "frameId": 0, "url": "https://www.linkedin.com/feed/" }"#)
+        #expect(!usersOwnTab.added)
+        #expect(usersOwnTab.executeCalls == "[]")
+
+        // A kit tab shown in a small window of its own, or put in front because the user said yes to seeing it, and a
+        // record from before the extension kept how a tab was opened.
+        for recordJSON in [
+            #"{ "41": { "openedAt": 1, "tookFocus": false, "ownWindowId": 7, "opensHidden": false, "openedHost": "www.linkedin.com" } }"#,
+            #"{ "41": { "openedAt": 1, "tookFocus": true, "ownWindowId": 7, "opensHidden": true, "openedHost": "www.linkedin.com" } }"#,
+            #"{ "41": { "openedAt": 1, "tookFocus": false, "ownWindowId": null } }"#,
+            #"{ "41": 1 }"#,
+        ] {
+            let outcome = try visibilityHelperCommit(storedRecordsJSON: recordJSON, detailsJSON: Self.invitationsCommitJSON)
+            #expect(!outcome.added, "\(recordJSON)")
+            #expect(outcome.executeCalls == "[]", "\(recordJSON)")
+        }
+
+        // A subframe's page load, a page that went to another site (a sign-in page), a page that isn't a web page, and a
+        // browser that doesn't let the extension run user scripts.
+        for detailsJSON in [
+            #"{ "tabId": 41, "frameId": 3, "url": "https://www.linkedin.com/frame" }"#,
+            #"{ "tabId": 41, "frameId": 0, "url": "https://accounts.example.com/sign-in" }"#,
+            #"{ "tabId": 41, "frameId": 0, "url": "https://notlinkedin.com/" }"#,
+            #"{ "tabId": 41, "frameId": 0, "url": "about:blank" }"#,
+        ] {
+            let outcome = try visibilityHelperCommit(storedRecordsJSON: Self.hiddenKitTabRecordJSON, detailsJSON: detailsJSON)
+            #expect(!outcome.added, "\(detailsJSON)")
+            #expect(outcome.executeCalls == "[]", "\(detailsJSON)")
+            #expect(outcome.tabsWithTheHelper == "[]", "\(detailsJSON)")
+        }
+        let withoutUserScripts = try visibilityHelperCommit(
+            storedRecordsJSON: Self.hiddenKitTabRecordJSON, detailsJSON: Self.invitationsCommitJSON, userScriptsAllowed: false)
+        #expect(!withoutUserScripts.added)
+        #expect(withoutUserScripts.tabsWithTheHelper == "[]")
+
+        // The site's own subdomain, or the address without "www.", is still the site it was opened for.
+        let sameSite = try visibilityHelperCommit(
+            storedRecordsJSON: Self.hiddenKitTabRecordJSON,
+            detailsJSON: #"{ "tabId": 41, "frameId": 0, "url": "https://linkedin.com/mynetwork/" }"#)
+        #expect(sameSite.added)
+    }
+
+    @Test func aPageThatCommitsBeforeItsTabIsWrittenDownStillGetsTheHelper() throws {
+        let harness = try ExtensionJavaScriptHarness()
+        try harness.loadServiceWorkerFunctions(["addVisibilityHelperAtCommit"])
+        try harness.runScript("""
+        globalThis.URL = class { constructor(address) { this.hostname = /^https?:\\/\\/([^/?#]+)/i.exec(address)[1]; } };
+        globalThis.sessionStore = { elfhubOpenedTabs: {} };
+        globalThis.executeCalls = [];
+        globalThis.chrome = {
+          storage: { session: { get: async (key) => ({ [key]: JSON.parse(JSON.stringify(sessionStore[key] ?? {})) }) } },
+          userScripts: { getScripts: async () => [], execute: async (injection) => { executeCalls.push(injection); return []; } },
+        };
+        // openKitTab is still saving the tab's record when its page commits.
+        let recordSaved;
+        KIT_TAB_RECORDS_BEING_SAVED.add(new Promise((resolve) => { recordSaved = resolve; }));
+        globalThis.commitOutcome = "pending";
+        addVisibilityHelperAtCommit(\(Self.invitationsCommitJSON)).then((added) => { globalThis.commitOutcome = added; });
+        """)
+        try harness.runScript("")
+        #expect(try harness.readJSON("commitOutcome") == "\"pending\"")
+        try harness.runScript("""
+        sessionStore.elfhubOpenedTabs = \(Self.hiddenKitTabRecordJSON);
+        recordSaved();
+        """)
+        try harness.runScript("")
+        #expect(try harness.readJSON("commitOutcome") == "true")
+        #expect(try harness.readJSON("executeCalls.length") == "1")
+    }
+
+    /// A fake page for the visibility helper: Chrome's own visibility getters on `Document.prototype` (reading
+    /// `reallyHidden`), an IntersectionObserver that never reports by itself, and timers a test runs by hand.
+    private static let fakePageForTheVisibilityHelper = """
+        globalThis.reallyHidden = true;
+        globalThis.Document = function Document() {};
+        Object.defineProperty(Document.prototype, "visibilityState", { configurable: true, get() { return reallyHidden ? "hidden" : "visible"; } });
+        Object.defineProperty(Document.prototype, "hidden", { configurable: true, get() { return reallyHidden; } });
+        globalThis.document = Object.create(Document.prototype);
+        globalThis.pendingTimeouts = [];
+        globalThis.intervals = new Map();
+        let nextTimerIdentifier = 1;
+        globalThis.setTimeout = (callback) => { pendingTimeouts.push(callback); return nextTimerIdentifier++; };
+        globalThis.setInterval = (callback, milliseconds) => { const identifier = nextTimerIdentifier++; intervals.set(identifier, { callback, milliseconds }); return identifier; };
+        globalThis.clearInterval = (identifier) => { intervals.delete(identifier); };
+        globalThis.runTimeouts = () => { pendingTimeouts.splice(0).forEach((callback) => callback()); };
+        globalThis.tickIntervals = () => { Array.from(intervals.values()).forEach(({ callback }) => callback()); };
+        globalThis.targetsWatchedByChrome = [];
+        globalThis.IntersectionObserver = class {
+          constructor(callback, options) { this.options = options; }
+          observe(target) { targetsWatchedByChrome.push(target.name); }
+          unobserve() {}
+          disconnect() {}
+        };
+        const fakeElement = (name) => ({ name, getBoundingClientRect: () => ({ top: 900, height: 40 }) });
+        globalThis.lastItem = fakeElement("last item");
+        globalThis.otherItem = fakeElement("other item");
+        globalThis.reports = [];
+        """
+
+    @Test func helperReportsObservedTargetsAsVisibleWhileHidden() throws {
+        let harness = try ExtensionJavaScriptHarness()
+        try harness.loadVisibilityHelper(fakePageJavaScript: Self.fakePageForTheVisibilityHelper)
+        // The page reads as visible, whatever Chrome says.
+        #expect(try harness.readJSON("[document.visibilityState, document.hidden]") == #"["visible",false]"#)
+        #expect(try harness.readJSON("IntersectionObserver.name") == "\"IntersectionObserver\"")
+
+        try harness.runScript("""
+        globalThis.pageObserver = new IntersectionObserver((entries, observer) => {
+          reports.push(entries.map((entry) => [entry.target.name, entry.isIntersecting, entry.intersectionRatio, observer === pageObserver]));
+        }, { rootMargin: "200px" });
+        pageObserver.observe(lastItem);
+        """)
+        // Chrome's own observer still watches it, and the first report comes a moment later, as a real observer's does.
+        #expect(try harness.readJSON("targetsWatchedByChrome") == #"["last item"]"#)
+        #expect(try harness.readJSON("reports") == "[]")
+        try harness.runScript("runTimeouts();")
+        #expect(try harness.readJSON("reports") == #"[[["last item",true,1,true]]]"#)
+        // Then every 500 ms, for everything it watches.
+        #expect(try harness.readJSON("Array.from(intervals.values()).map((interval) => interval.milliseconds)") == "[500]")
+        try harness.runScript("pageObserver.observe(otherItem); runTimeouts(); reports = []; tickIntervals();")
+        #expect(try harness.readJSON("reports") == #"[[["last item",true,1,true],["other item",true,1,true]]]"#)
+
+        // While the tab is really on screen, Chrome's own observer reports, and the helper adds nothing.
+        try harness.runScript("reallyHidden = false; reports = []; tickIntervals(); pageObserver.observe(lastItem); runTimeouts();")
+        #expect(try harness.readJSON("reports") == "[]")
+        #expect(try harness.readJSON("[document.visibilityState, document.hidden]") == #"["visible",false]"#)
+
+        // Out of sight again: what it stopped watching isn't reported, and once it watches nothing the timer stops.
+        try harness.runScript("reallyHidden = true; reports = []; pageObserver.unobserve(lastItem); tickIntervals();")
+        #expect(try harness.readJSON("reports") == #"[[["other item",true,1,true]]]"#)
+        try harness.runScript("pageObserver.disconnect(); reports = []; tickIntervals(); runTimeouts();")
+        #expect(try harness.readJSON("reports") == "[]")
+        #expect(try harness.readJSON("intervals.size") == "0")
+
+        // Run again at the next commit of the same document, it doesn't wrap the observer twice.
+        try harness.runScript("globalThis.wrappedObserver = IntersectionObserver;")
+        try harness.loadVisibilityHelper(fakePageJavaScript: "")
+        #expect(try harness.readJSON("IntersectionObserver === wrappedObserver") == "true")
+    }
 }
 
 struct ExtensionJavaScriptThrow: Error, Equatable {
@@ -1082,6 +1268,15 @@ final class ExtensionJavaScriptHarness {
             throw ExtensionJavaScriptThrow(message: "page_map.js is not embedded")
         }
         try evaluate(pageMapSource)
+    }
+
+    /// Evaluates `fakePageJavaScript` (which sets up the fake page), then the visibility helper.
+    func loadVisibilityHelper(fakePageJavaScript: String) throws {
+        try evaluate(fakePageJavaScript)
+        guard let helperSource = BrowserExtensionFiles.files["kit-tab-visibility-helper.js"] else {
+            throw ExtensionJavaScriptThrow(message: "kit-tab-visibility-helper.js is not embedded")
+        }
+        try evaluate(helperSource)
     }
 
     // MARK: - Loading the extension's source
