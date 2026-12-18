@@ -389,8 +389,9 @@ struct SystemVoiceChooserSheet: View {
 
     private var filterControls: some View {
         HStack(spacing: 12) {
-            TextField("Search voices or regions", text: $searchText)
-                .textFieldStyle(.roundedBorder)
+            TextField("Search voices or regions", text: $searchText, prompt: DS.fieldPrompt("Search voices or regions"))
+                .accessibilityLabel("Search voices or regions")
+                .dsFieldChrome(hasSearchGlyph: true)
             Toggle("Show novelty voices", isOn: $showsNoveltyVoices)
                 .toggleStyle(.checkbox)
                 .font(DS.Typography.interface(size: 12))
@@ -415,8 +416,8 @@ struct SystemVoiceChooserSheet: View {
             }
 
             ForEach(voiceSections) { voiceSection in
-                Text(voiceSection.title.uppercased())
-                    .font(DS.Typography.interface(size: 10, weight: .semibold))
+                Text(voiceSection.title)
+                    .dsLabelStyle()
                     .foregroundColor(DS.Colors.textTertiary)
                     .padding(.top, 12)
                     .padding(.bottom, 2)
@@ -434,7 +435,7 @@ struct SystemVoiceChooserSheet: View {
             }
 
             if voiceSections.isEmpty && !searchText.isEmpty {
-                Text("No voices match \"\(searchText)\".")
+                Text("No voices match “\(searchText)”.")
                     .font(DS.Typography.interface(size: 12))
                     .foregroundColor(DS.Colors.textTertiary)
                     .padding(.top, 12)
@@ -466,6 +467,9 @@ struct SystemVoiceChooserSheet: View {
 }
 
 /// One voice in the chooser: click the row to pick it, the play button to hear it.
+/// The picked row is soft blue with soft-blue text and a hovered one takes the
+/// hover wash, both at the control radius; its tick or circle is its own. The
+/// region line is never the tertiary text color on a row that has a fill.
 private struct SystemVoiceChooserRow: View {
     let title: String
     let subtitle: String
@@ -477,19 +481,33 @@ private struct SystemVoiceChooserRow: View {
 
     @State private var isHovered = false
 
+    private var rowFillColor: Color {
+        if isSelected { return DS.Colors.accentSubtle }
+        return isHovered ? DS.Colors.hoverWash : Color.clear
+    }
+
+    private var rowHasFill: Bool {
+        isSelected || isHovered
+    }
+
+    /// What the preview button does right now: its tooltip, and its name for VoiceOver.
+    private var previewButtonName: String {
+        isPreviewing ? "Stop" : "Hear this voice"
+    }
+
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                 .font(DS.Typography.interface(size: 14))
-                .foregroundColor(isSelected ? DS.Colors.accent : DS.Colors.textTertiary)
+                .foregroundColor(isSelected ? DS.Colors.accentText : DS.Colors.textTertiary)
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(title)
                     .font(DS.Typography.interface(size: 13, weight: .medium))
-                    .foregroundColor(DS.Colors.textPrimary)
+                    .foregroundColor(isSelected ? DS.Colors.accentSubtleText : DS.Colors.textPrimary)
                 Text(subtitle)
                     .font(DS.Typography.interface(size: 11))
-                    .foregroundColor(DS.Colors.textTertiary)
+                    .foregroundColor(rowHasFill ? DS.Colors.textSecondary : DS.Colors.textTertiary)
             }
 
             Spacer(minLength: 8)
@@ -505,18 +523,19 @@ private struct SystemVoiceChooserRow: View {
 
             Button(action: onTogglePreview) {
                 Image(systemName: isPreviewing ? "stop.circle.fill" : "play.circle")
-                    .font(DS.Typography.interface(size: 16))
+                    .font(DS.Typography.icon(.regular))
                     .foregroundColor(isPreviewing ? DS.Colors.accentText : DS.Colors.textSecondary)
             }
             .buttonStyle(.plain)
-            .help(isPreviewing ? "Stop" : "Hear this voice")
+            .help(previewButtonName)
+            .accessibilityLabel(previewButtonName)
             .pointerCursor()
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
         .background(
-            RoundedRectangle(cornerRadius: DS.CornerRadius.medium, style: .continuous)
-                .fill(isSelected ? DS.Colors.accentSubtle : (isHovered ? DS.Colors.surface2 : Color.clear))
+            RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
+                .fill(rowFillColor)
         )
         .contentShape(Rectangle())
         .onTapGesture(perform: onSelect)

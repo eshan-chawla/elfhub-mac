@@ -289,7 +289,7 @@ nonisolated enum KitPageCodeRules {
     }
 
     static func outdatedExtensionReason(browserName: String, version: String?) -> String {
-        "elfhub's extension in \(browserName) is an older version (\(version ?? "unknown")): reload it — run chrome/reload-extension, or the user can press Reload in Settings › Tools & capabilities › Browser extension — then try again."
+        "elfhub's extension in \(browserName) is an older version (\(version ?? "unknown")): reload it — run chrome/reload-extension, or the user can press Reload in Settings › Tools and capabilities › Browser extension — then try again."
     }
 
     /// The extension that opens a command's page in a tab of its own (in
@@ -316,7 +316,7 @@ nonisolated enum KitPageCodeRules {
             return "in the front: elfhub's extension is connected from \(connections.count) \(browserName) profiles, and only the window in front tells which one to use"
         }
         let versionText = connections.first?.extensionVersion.map { "is version \($0)" } ?? "hasn't said which version it is"
-        return "in the front: elfhub's extension in \(browserName) \(versionText) and can't open pages out of the way (from \(minimumExtensionVersionForKitTabs)); Reload it in Settings › Tools & capabilities › Browser extension"
+        return "in the front: elfhub's extension in \(browserName) \(versionText) and can't open pages out of the way (from \(minimumExtensionVersionForKitTabs)); Reload it in Settings › Tools and capabilities › Browser extension"
     }
 
     /// Whether a run in a background tab may have got less than the page
@@ -970,7 +970,7 @@ final class KitPageCodeRunner {
             frontmostProcessIdentifier: channel.frontmostProcessIdentifier,
             defaultBrowserBundleIdentifier: channel.defaultBrowserBundleIdentifier()
         ) else {
-            return .failed("pages are reached through elfhub's browser extension, and it isn't connected in any browser (Settings › Tools & capabilities › Browser extension).")
+            return .failed("pages are reached through elfhub's browser extension, and it isn't connected in any browser (Settings › Tools and capabilities › Browser extension).")
         }
         if channel.isPrivacyBlockedApplication(browser.bundleIdentifier) {
             return .failed("\(browser.name) is on the private apps list: that's the user's step.")

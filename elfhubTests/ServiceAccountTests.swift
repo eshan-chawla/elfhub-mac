@@ -2,7 +2,7 @@
 //  ServiceAccountTests.swift
 //  elfhubTests
 //
-//  Settings › Providers & keys: a key is saved once per service and every layer
+//  Settings › Providers and keys: a key is saved once per service and every layer
 //  that service powers uses it; keys older builds saved in several places
 //  become one account; removing an account removes the key everywhere.
 //  Every store here keeps keys in memory, so the user's Keychain is never
@@ -233,6 +233,16 @@ struct ServiceAccountTests {
         #expect(ServiceAccountResolver.keyEnding("short") == "…")
     }
 
+    /// The key editor's "Replace the key" field is empty (a secret's field shows nothing), so the caption under it
+    /// says a key is saved, by the same ending the list shows and never more of the key.
+    @Test func theKeyEditorSaysWhichKeyIsSavedByItsEndingOnly() throws {
+        let (store, _) = makeIsolatedStore()
+        let account = try store.addAccount(kind: openAIKind, key: "sk-proj-abcdefgh1234")
+        let savedKeyCaption = ProvidersAndKeysSettingsContent.savedKeyCaption(savedKeyEnding: store.keyEnding(for: account))
+        #expect(savedKeyCaption == "…1234 saved · paste a new one to replace it")
+        #expect(!savedKeyCaption.contains("abcdefgh"))
+    }
+
     // MARK: - Removing a key that's in use
 
     @Test func speechRecognitionAndTheVoiceGoBackToApplesWhenTheirKeyIsRemoved() throws {
@@ -274,7 +284,7 @@ struct ServiceAccountTests {
 
         providerConfigurationStore.delete(id: mistralModel.id)
         let mistralAccount = ServiceAccountStore.shared.accounts.first { ServiceAccountStore.shared.key(for: $0) == keyForThisTest }
-        #expect(mistralAccount != nil, "the key stays in Providers & keys for other models")
+        #expect(mistralAccount != nil, "the key stays in Providers and keys for other models")
         if let mistralAccount {
             try ServiceAccountStore.shared.removeAccount(withIdentifier: mistralAccount.id)
         }

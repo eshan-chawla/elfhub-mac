@@ -43,12 +43,12 @@ enum SettingsCategory: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .general: return "General"
         case .models: return "Models"
-        case .providersAndKeys: return "Providers & keys"
-        case .usageAndLimits: return "Usage & limits"
-        case .tools: return "Tools & capabilities"
+        case .providersAndKeys: return "Providers and keys"
+        case .usageAndLimits: return "Usage and limits"
+        case .tools: return "Tools and capabilities"
         case .kits: return "Kits"
         case .controls: return "Controls"
-        case .privacy: return "Privacy & permissions"
+        case .privacy: return "Privacy and permissions"
         }
     }
 
@@ -94,7 +94,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable, Hashable {
     var subtitleInfo: String? {
         switch self {
         case .models:
-            return "Speech-to-text, the language model and the voice. Requests go straight from this app to the services you pick — or stay on this Mac with local models. Keys are saved once, under Providers & keys."
+            return "Speech-to-text, the language model and the voice. Requests go straight from this app to the services you pick — or stay on this Mac with local models. Keys are saved once, under Providers and keys."
         case .providersAndKeys:
             return "Your keys and sign-ins. Each key is saved once and used wherever its service can help: models, speech recognition, voices and web search."
         case .tools:
@@ -197,7 +197,7 @@ private struct GeneralSettingsContent: View {
     }
 }
 
-// MARK: - Usage & limits
+// MARK: - Usage and limits
 
 /// What each provider cost and the monthly spend limits (`UsageAndLimitsViews.swift`). A "Raise limit" button
 /// elsewhere opens a limit's editor here through `requestedSpendLimitScopeToEdit`.
@@ -209,7 +209,7 @@ private struct UsageAndLimitsSettingsContent: View {
     }
 }
 
-// MARK: - Tools & capabilities
+// MARK: - Tools and capabilities
 
 /// What Elfs can do beyond the model: act on the screen (computer use) with
 /// its consent gate and limits, search the web, and what they reach.
@@ -311,7 +311,7 @@ private struct ControlsSettingsContent: View {
     }
 }
 
-// MARK: - Privacy & permissions
+// MARK: - Privacy and permissions
 
 private struct PrivacySettingsContent: View {
     @ObservedObject var companionManager: CompanionManager
@@ -520,7 +520,7 @@ struct ChatHistorySettingsSection: View {
     }
 }
 
-/// Settings › Privacy & permissions: the local log of actions elfhub took on screen.
+/// Settings › Privacy and permissions: the local log of actions elfhub took on screen.
 struct ComputerUseAuditLogSettingsSection: View {
     @ObservedObject var computerUseAuditLog: ComputerUseAuditLog
     @State private var isConfirmingDeleteLog = false
@@ -547,7 +547,7 @@ struct ComputerUseAuditLogSettingsSection: View {
                     .pointerCursor()
                 Text(logFileSizeInBytes > 0
                      ? "Log uses \(ByteCountFormatter.string(fromByteCount: logFileSizeInBytes, countStyle: .file))"
-                     : "No actions logged")
+                     : ComputerUseAuditLog.noActionsLoggedText(isLoggingEnabled: computerUseAuditLog.isLoggingEnabled))
                     .font(DS.Typography.interface(size: 12))
                     .foregroundColor(DS.Colors.textSecondary)
                 Spacer()
@@ -571,10 +571,11 @@ struct ComputerUseAuditLogSettingsSection: View {
     }
 }
 
-/// Settings › Privacy & permissions: the screen agent runs kept for replay
+/// Settings › Privacy and permissions: the screen agent runs kept for replay
 /// (recorded only while "Record screen agent runs" is on).
 struct RunTraceStorageSettingsSection: View {
     let runTraceStore: ComputerUseRunTraceStore
+    @AppStorage(ComputerUseRunTraceSettings.recordsRunTracesKey) private var recordsRunTraces = false
     @State private var traceStorageSizeInBytes: Int64 = 0
     @State private var isConfirmingDeleteAllTraces = false
     @State private var isShowingReplays = false
@@ -597,7 +598,7 @@ struct RunTraceStorageSettingsSection: View {
                 .pointerCursor()
             Text(traceStorageSizeInBytes > 0
                  ? "Traces use \(ByteCountFormatter.string(fromByteCount: traceStorageSizeInBytes, countStyle: .file))"
-                 : "No runs recorded")
+                 : ComputerUseRunTraceSettings.noRunsRecordedText(isRecordingRuns: recordsRunTraces))
                 .font(DS.Typography.interface(size: 12))
                 .foregroundColor(DS.Colors.textSecondary)
             Spacer()
@@ -637,12 +638,12 @@ struct RunTraceStorageSettingsSection: View {
 
 // MARK: - Web search
 
-/// How elfs search the web (Settings › Tools & capabilities): DuckDuckGo with no key by
+/// How elfs search the web (Settings › Tools and capabilities): DuckDuckGo with no key by
 /// default, the model's own search, Firecrawl, Brave, Tavily or Exa with
 /// the user's key, their own SearXNG or Firecrawl server — or off.
 private struct WebSearchSettingsCard: View {
     @State private var selectedPreset = WebSearchSettings.selectedPreset
-    /// The key is a saved account (Settings › Providers & keys).
+    /// The key is a saved account (Settings › Providers and keys).
     @ObservedObject private var serviceAccountStore: ServiceAccountStore = .shared
     @State private var savedKeyRevision = 0
     @State private var searxngBaseURLDraft = WebSearchSettings.searxngBaseURL
@@ -685,20 +686,24 @@ private struct WebSearchSettingsCard: View {
             }
 
             if selectedPreset == .firecrawl {
-                TextField("Firecrawl address", text: $firecrawlBaseURLDraft)
-                    .textFieldStyle(.roundedBorder)
-                    .onChange(of: firecrawlBaseURLDraft) { _, newAddress in
-                        WebSearchSettings.firecrawlBaseURL = newAddress
-                        savedKeyRevision += 1
-                    }
+                DSLabelledField(label: "Firecrawl address") {
+                    TextField("Firecrawl address", text: $firecrawlBaseURLDraft, prompt: DS.fieldPrompt("https://firecrawl.example.com"))
+                        .dsFieldChrome()
+                        .onChange(of: firecrawlBaseURLDraft) { _, newAddress in
+                            WebSearchSettings.firecrawlBaseURL = newAddress
+                            savedKeyRevision += 1
+                        }
+                }
             }
             if let selectedPreset, selectedPreset == .firecrawl || selectedPreset.needsKey(firecrawlBaseURL: URL(string: firecrawlBaseURLDraft)) {
                 keyRow(for: selectedPreset)
             }
             if selectedPreset == .searxng {
-                TextField("SearXNG address", text: $searxngBaseURLDraft)
-                    .textFieldStyle(.roundedBorder)
-                    .onChange(of: searxngBaseURLDraft) { _, newAddress in WebSearchSettings.searxngBaseURL = newAddress }
+                DSLabelledField(label: "SearXNG address") {
+                    TextField("SearXNG address", text: $searxngBaseURLDraft, prompt: DS.fieldPrompt("https://search.example.com"))
+                        .dsFieldChrome()
+                        .onChange(of: searxngBaseURLDraft) { _, newAddress in WebSearchSettings.searxngBaseURL = newAddress }
+                }
                 Text("Its JSON output must be switched on (search.formats: json in its settings).")
                     .font(DS.Typography.interface(size: 11))
                     .foregroundColor(DS.Colors.textTertiary)
@@ -733,7 +738,7 @@ private struct WebSearchSettingsCard: View {
 
 // MARK: - What elfs reach
 
-/// Settings › Tools & capabilities: what leaves this Mac when elfs work — plain words, so nobody is
+/// Settings › Tools and capabilities: what leaves this Mac when elfs work — plain words, so nobody is
 /// surprised that an elf on a web task contacts the web.
 private struct ElfsReachSettingsSection: View {
     var body: some View {
@@ -752,7 +757,7 @@ private struct ElfsReachSettingsSection: View {
     private static let folderReachExplanation = "Elfs read and change only folders you grant them on their page (read only unless you allow changes), and every change they make is kept so you can undo it. What they read goes to your language model like the rest of the conversation."
 }
 
-/// Settings › Privacy & permissions: black out personal numbers in screenshots (on by default).
+/// Settings › Privacy and permissions: black out personal numbers in screenshots (on by default).
 struct PersonalNumberMaskingSettingsSection: View {
     @AppStorage(ScreenshotSensitiveContentMasker.isEnabledKey) private var hidesPersonalNumbersInScreenshots = true
 
@@ -767,7 +772,7 @@ struct PersonalNumberMaskingSettingsSection: View {
     }
 }
 
-/// Settings › Tools & capabilities: saying "stop" while elfhub acts, without push-to-talk.
+/// Settings › Tools and capabilities: saying "stop" while elfhub acts, without push-to-talk.
 struct SpokenStopSettingsRow: View {
     @AppStorage(SpokenStopListener.isEnabledKey) private var listensForSpokenStopWhileActing = false
     /// Why it can't listen on this Mac, shown under the switch while it's on.
@@ -807,7 +812,7 @@ struct SpokenStopSettingsRow: View {
     }
 }
 
-/// Settings › Tools & capabilities: whether the Elf speaks updates while it works on the screen (on by default).
+/// Settings › Tools and capabilities: whether the Elf speaks updates while it works on the screen (on by default).
 struct SpeakUpdatesWhileActingSettingsRow: View {
     @AppStorage(ComputerUseFeedbackSettings.speaksUpdatesWhileActingKey) private var speaksUpdatesWhileActing = true
 
@@ -824,7 +829,7 @@ struct SpeakUpdatesWhileActingSettingsRow: View {
     }
 }
 
-/// Settings › Tools & capabilities: whether the pointer and marks are drawn while the Elf works on the screen (on by default).
+/// Settings › Tools and capabilities: whether the pointer and marks are drawn while the Elf works on the screen (on by default).
 struct ShowMarksWhileActingSettingsRow: View {
     @AppStorage(ComputerUseFeedbackSettings.showsMarksWhileActingKey) private var showsMarksWhileActing = true
 
@@ -841,7 +846,7 @@ struct ShowMarksWhileActingSettingsRow: View {
     }
 }
 
-/// Settings › Tools & capabilities: keeping screen agent runs for replay (off by default).
+/// Settings › Tools and capabilities: keeping screen agent runs for replay (off by default).
 struct RunTraceRecordingSettingsRow: View {
     @AppStorage(ComputerUseRunTraceSettings.recordsRunTracesKey) private var recordsRunTraces = false
 
@@ -1008,7 +1013,7 @@ struct LiveCaptionsSettingsRow: View {
 // MARK: - Memory
 
 /// "Build a memory from your chats": on by default. Shown in onboarding's
-/// last step and Settings › Privacy & permissions, since it sends past chat
+/// last step and Settings › Privacy and permissions, since it sends past chat
 /// text to the model again.
 struct MainElfMemorySettingsRow: View {
     @ObservedObject var chatConversationStore: ChatConversationStore

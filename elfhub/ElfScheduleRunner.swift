@@ -725,7 +725,7 @@ final class ElfScheduleRunner: ObservableObject {
 
     /// What the first failed check says. A one-time watch has no next check, so it must not promise one.
     nonisolated static func watchCheckFailedBody(for schedule: ElfSchedule) -> String {
-        let whatHappened = "elfhub couldn't read what this watch looks at."
+        let whatHappened = "We couldn't read what this watch looks at."
         if case .once = schedule.timing {
             return whatHappened + " It was a one-time watch, so it won't check again."
         }

@@ -2,7 +2,7 @@
 //  UsageAndLimitsViews.swift
 //  elfhub
 //
-//  Settings › Usage & limits: what each provider cost, by day and by model,
+//  Settings › Usage and limits: what each provider cost, by day and by model,
 //  against the monthly spend limits. From the top: this month against the
 //  total limit (or Set total limit…, the page's one primary action); a note
 //  when usage isn't being saved and a banner when some of this month's usage
@@ -73,7 +73,7 @@ private struct UsageLimitMeterBar: View {
         GeometryReader { geometry in
             ZStack(alignment: .leading) {
                 Capsule()
-                    .fill(isWarning ? DS.Colors.warningSoft : DS.Colors.surface3)
+                    .fill(isWarning ? DS.Colors.warningSoft : DS.Colors.borderSubtle)
                 Capsule()
                     .fill(isWarning ? DS.Colors.warning : DS.Colors.accent)
                     .frame(width: max(fractionUsed > 0 ? 6 : 0, geometry.size.width * fractionUsed))
@@ -726,7 +726,7 @@ private struct UsageUnreadableBanner: View {
         )
         .overlay(
             RoundedRectangle(cornerRadius: DS.CornerRadius.card, style: .continuous)
-                .strokeBorder(DS.Colors.borderSubtle, lineWidth: 1)
+                .strokeBorder(DS.Colors.warningBorder, lineWidth: 1)
         )
     }
 }
@@ -1376,7 +1376,9 @@ struct UsageProviderCardView: View {
                 }
                 if let balanceCheck {
                     if balanceCheck.couldNotReadAnyKey {
-                        balanceFailureLine(balanceCheck.savedKeyCount > 1 ? "Couldn't read these keys." : "Couldn't read this key.")
+                        balanceFailureLine(balanceCheck.savedKeyCount > 1
+                            ? "Couldn't read these keys from your Keychain. Unlock it, or add the keys again in Providers and keys."
+                            : "Couldn't read this key from your Keychain. Unlock it, or add the key again in Providers and keys.")
                     }
                     ForEach(Array(balanceCheck.results.enumerated()), id: \.offset) { _, result in
                         balanceResultLine(result, showsAccountName: balanceCheck.showsAccountNames)
@@ -1538,7 +1540,7 @@ struct SpendLimitEditorSheet: View {
             VStack(alignment: .leading, spacing: 4) {
                 DSTextField(
                     label: "US dollars a month",
-                    placeholder: "20",
+                    example: "20",
                     text: $limitText,
                     errorMessage: Self.limitErrorText(forText: limitText),
                     onSubmit: save

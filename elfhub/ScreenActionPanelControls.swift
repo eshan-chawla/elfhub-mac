@@ -137,7 +137,7 @@ struct ScreenActionModeControls: View {
                     if usesSettingsListStyle {
                         Text(isAccessibilityGranted
                              ? "Let your Elfs click, type and scroll for you, step by step."
-                             : "Needs the Accessibility permission (Privacy & permissions).")
+                             : "Needs the Accessibility permission (Privacy and permissions).")
                             .font(SettingsRowMetrics.detailFont(usesSettingsListStyle: true))
                             .foregroundColor(SettingsRowMetrics.detailColor(usesSettingsListStyle: true))
                     } else {
@@ -180,11 +180,11 @@ struct ScreenActionModeControls: View {
                 }
             }
             .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                RoundedRectangle(cornerRadius: DS.CornerRadius.small, style: .continuous)
                     .fill(DS.Colors.contrastTint.opacity(0.06))
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                RoundedRectangle(cornerRadius: DS.CornerRadius.small, style: .continuous)
                     .stroke(DS.Colors.borderSubtle, lineWidth: 0.5)
             )
         }
@@ -208,7 +208,7 @@ struct ScreenActionModeControls: View {
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
                 .background(
-                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    RoundedRectangle(cornerRadius: DS.CornerRadius.small, style: .continuous)
                         .fill(isSelected ? DS.Colors.contrastTint.opacity(0.1) : Color.clear)
                 )
         }

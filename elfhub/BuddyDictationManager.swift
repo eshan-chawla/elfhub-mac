@@ -28,41 +28,44 @@ enum BuddyPushToTalkShortcut {
 
         var id: String { rawValue }
 
+        /// The keys written out the way the brand writes them ("Control + Option"). Shown in the interface and
+        /// put into hints and tutorial lines; never stored (the saved choice is the case's raw value).
         var displayText: String {
             switch self {
             case .function:
-                return "fn"
+                return "Fn"
             case .rightOption:
-                return "right option"
+                return "Right Option"
             case .shiftFunction:
-                return "shift + fn"
+                return "Shift + Fn"
             case .controlOption:
-                return "ctrl + option"
+                return "Control + Option"
             case .shiftControl:
-                return "shift + control"
+                return "Shift + Control"
             case .controlOptionSpace:
-                return "ctrl + option + space"
+                return "Control + Option + Space"
             case .shiftControlSpace:
-                return "shift + control + space"
+                return "Shift + Control + Space"
             }
         }
 
+        /// `displayText`, one keycap to a key.
         var keyCapsuleLabels: [String] {
             switch self {
             case .function:
-                return ["fn"]
+                return ["Fn"]
             case .rightOption:
-                return ["right option"]
+                return ["Right Option"]
             case .shiftFunction:
-                return ["shift", "fn"]
+                return ["Shift", "Fn"]
             case .controlOption:
-                return ["ctrl", "option"]
+                return ["Control", "Option"]
             case .shiftControl:
-                return ["shift", "control"]
+                return ["Shift", "Control"]
             case .controlOptionSpace:
-                return ["ctrl", "option", "space"]
+                return ["Control", "Option", "Space"]
             case .shiftControlSpace:
-                return ["shift", "control", "space"]
+                return ["Shift", "Control", "Space"]
             }
         }
 
@@ -1004,10 +1007,15 @@ final class BuddyDictationManager: NSObject, ObservableObject {
         }
     }
 
+    /// What the pill says when push-to-talk can't start for a missing permission. Only the pill (and a Dictate take's result)
+    /// reads `lastErrorMessage`, so these are written as sentences.
+    static let microphonePermissionRequiredMessage = "Microphone permission is required for push to talk."
+    static let speechRecognitionPermissionRequiredMessage = "Speech recognition permission is required for push to talk."
+
     private func requestMicrophoneAndSpeechPermissionsIfNeeded() async -> Bool {
         let hasMicrophonePermission = await requestMicrophonePermissionIfNeeded()
         guard hasMicrophonePermission else {
-            lastErrorMessage = "microphone permission is required for push to talk."
+            lastErrorMessage = Self.microphonePermissionRequiredMessage
             return false
         }
 
@@ -1017,7 +1025,7 @@ final class BuddyDictationManager: NSObject, ObservableObject {
 
         let hasSpeechRecognitionPermission = await requestSpeechRecognitionPermissionIfNeeded()
         guard hasSpeechRecognitionPermission else {
-            lastErrorMessage = "speech recognition permission is required for push to talk."
+            lastErrorMessage = Self.speechRecognitionPermissionRequiredMessage
             return false
         }
 

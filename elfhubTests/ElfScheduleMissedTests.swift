@@ -463,12 +463,12 @@ private final class FakeClock {
 
     @Test func aWatchFailureNoticeSaysItWillTryAgainOnlyWhenThereIsANextCheck() {
         let repeatingBody = ElfScheduleRunner.watchCheckFailedBody(for: Self.makeWatch())
-        #expect(repeatingBody == "elfhub couldn't read what this watch looks at. It will try again at the next check.")
+        #expect(repeatingBody == "We couldn't read what this watch looks at. It will try again at the next check.")
 
         var oneTimeWatch = Self.makeWatch()
         oneTimeWatch.timing = .once(Self.dueTime)
         let oneTimeBody = ElfScheduleRunner.watchCheckFailedBody(for: oneTimeWatch)
-        #expect(oneTimeBody == "elfhub couldn't read what this watch looks at. It was a one-time watch, so it won't check again.")
+        #expect(oneTimeBody == "We couldn't read what this watch looks at. It was a one-time watch, so it won't check again.")
     }
 
     @Test func aFailedFirstCheckPostsTheBodyThatFitsItsTiming() async throws {

@@ -108,9 +108,9 @@ final class NotepadPanelManager {
     /// began (screen coordinates); nil when no drag is in progress.
     private var notepadDragStart: NotepadWindowDragStart?
 
-    /// Space between the window and the screen's edges (and the menu bar).
+    /// Space between the card and the screen's edges (and the menu bar).
     private static let screenEdgeInset: CGFloat = 24
-    /// The lines scroll once the window would cover more than this much of
+    /// The lines scroll once the card would cover more than this much of
     /// the screen's height.
     private static let maximumShareOfScreenHeight: CGFloat = 0.7
 
@@ -144,16 +144,17 @@ final class NotepadPanelManager {
 
         let targetScreen = screenUnderMouse() ?? NSScreen.main
         guard let visibleScreenFrame = targetScreen?.visibleFrame else { return }
-        let maximumWindowHeight = visibleScreenFrame.height * Self.maximumShareOfScreenHeight
-        let maximumContentHeight = maximumWindowHeight - FloatingNotepadView.headerHeight - 1
+        let maximumCardHeight = visibleScreenFrame.height * Self.maximumShareOfScreenHeight
+        let maximumContentHeight = maximumCardHeight - FloatingNotepadView.headerHeight - 1
 
-        let initialWindowHeight = FloatingNotepadView.headerHeight + 1
-        let initialWindowFrame = NSRect(
-            x: visibleScreenFrame.maxX - FloatingNotepadView.width - Self.screenEdgeInset,
-            y: visibleScreenFrame.maxY - Self.screenEdgeInset - initialWindowHeight,
-            width: FloatingNotepadView.width,
-            height: initialWindowHeight
+        // Where the card goes is worked out first; the window is that card
+        // with room around it for its shadow.
+        let initialCardFrame = NotepadWindowPlacement.initialCardFrame(
+            cardSize: CGSize(width: FloatingNotepadView.width, height: FloatingNotepadView.headerHeight + 1),
+            visibleScreenFrame: visibleScreenFrame,
+            screenEdgeInset: Self.screenEdgeInset
         )
+        let initialWindowFrame = NotepadWindowPlacement.windowFrame(aroundCardFrame: initialCardFrame)
 
         let notepadPanel = NotepadPanel(
             contentRect: initialWindowFrame,
@@ -165,7 +166,10 @@ final class NotepadPanelManager {
         notepadPanel.level = .floating
         notepadPanel.isOpaque = false
         notepadPanel.backgroundColor = .clear
-        notepadPanel.hasShadow = true
+        // The card draws its own shadow (`dsShadow(.large)`, in the room the
+        // window leaves around it), as the approval card does, so the
+        // system doesn't add a second one.
+        notepadPanel.hasShadow = false
         notepadPanel.hidesOnDeactivate = false
         notepadPanel.isExcludedFromWindowsMenu = true
         notepadPanel.isMovableByWindowBackground = true
@@ -177,8 +181,8 @@ final class NotepadPanelManager {
             onClose: { [weak self] in
                 self?.closeNotepad()
             },
-            onPreferredHeightChange: { [weak self] preferredWindowHeight in
-                self?.resizeNotepadPanel(toHeight: preferredWindowHeight)
+            onPreferredHeightChange: { [weak self] preferredCardHeight in
+                self?.resizeNotepadPanel(toCardHeight: preferredCardHeight)
             },
             onHeaderDragChanged: { [weak self] dragTranslation in
                 self?.moveNotepadPanel(followingHeaderDragTranslation: dragTranslation)
@@ -198,25 +202,22 @@ final class NotepadPanelManager {
         self.notepadPanel = notepadPanel
     }
 
-    /// Grows downward: the top edge stays where it is (or where the user
-    /// dragged it).
-    private func resizeNotepadPanel(toHeight preferredWindowHeight: CGFloat) {
+    /// Grows downward: the card's top edge stays where it is (or where the
+    /// user dragged it).
+    private func resizeNotepadPanel(toCardHeight preferredCardHeight: CGFloat) {
         guard let notepadPanel else { return }
-        let currentFrame = notepadPanel.frame
-        let resizedFrame = NSRect(
-            x: currentFrame.minX,
-            y: currentFrame.maxY - preferredWindowHeight,
-            width: currentFrame.width,
-            height: preferredWindowHeight
+        let resizedWindowFrame = NotepadWindowPlacement.windowFrame(
+            afterResizingCardTo: preferredCardHeight,
+            from: notepadPanel.frame
         )
-        notepadPanel.setFrame(resizedFrame, display: true)
-        notepadPanel.invalidateShadow()
+        notepadPanel.setFrame(resizedWindowFrame, display: true)
     }
 
     /// Moves the window with the mouse while its header is dragged. The
     /// window's position comes from the mouse's screen location, not from
     /// the gesture's own coordinates: those are relative to the window, which
-    /// is moving under them.
+    /// is moving under them. The card moves exactly as far as the window,
+    /// since the room around it is the same all the way round.
     private func moveNotepadPanel(followingHeaderDragTranslation dragTranslation: CGSize) {
         guard let notepadPanel else { return }
         let currentMouseLocation = NSEvent.mouseLocation
@@ -257,6 +258,52 @@ private final class NotepadPanel: NSPanel {
 /// on a second try.
 private final class FirstClickHostingView<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+/// Where the notepad's window goes. The card is what the person sees and
+/// moves, but its shadow is drawn by SwiftUI, so the window is the card with
+/// `shadowRoom` of clear space on every side (a window clips whatever is
+/// drawn outside it). Everything about where the notepad sits and how it
+/// grows is worked out for the card, and the room is added last, here.
+nonisolated enum NotepadWindowPlacement {
+    /// The large shadow is blurred 12 pt and dropped 8 pt, but its faint tail
+    /// reaches further than the 20 pt that suggests: in dark, where it is
+    /// strongest, it is still 3% black 24 pt out and gone by 32.
+    static let shadowRoom: CGFloat = 32
+
+    /// The window around a card: the card, grown by the room on every side.
+    static func windowFrame(aroundCardFrame cardFrame: CGRect) -> CGRect {
+        cardFrame.insetBy(dx: -shadowRoom, dy: -shadowRoom)
+    }
+
+    /// The card inside a window: the window, less the room on every side.
+    static func cardFrame(inWindowFrame windowFrame: CGRect) -> CGRect {
+        windowFrame.insetBy(dx: shadowRoom, dy: shadowRoom)
+    }
+
+    /// A new notepad's card: at the top right of the screen's usable area,
+    /// `screenEdgeInset` in from the right edge and down from the menu bar.
+    static func initialCardFrame(cardSize: CGSize, visibleScreenFrame: CGRect, screenEdgeInset: CGFloat) -> CGRect {
+        CGRect(
+            x: visibleScreenFrame.maxX - cardSize.width - screenEdgeInset,
+            y: visibleScreenFrame.maxY - screenEdgeInset - cardSize.height,
+            width: cardSize.width,
+            height: cardSize.height
+        )
+    }
+
+    /// The window once its card is `cardHeight` tall: the card's top edge and
+    /// sides stay where they are, so it grows downward.
+    static func windowFrame(afterResizingCardTo cardHeight: CGFloat, from currentWindowFrame: CGRect) -> CGRect {
+        let currentCardFrame = cardFrame(inWindowFrame: currentWindowFrame)
+        let resizedCardFrame = CGRect(
+            x: currentCardFrame.minX,
+            y: currentCardFrame.maxY - cardHeight,
+            width: currentCardFrame.width,
+            height: cardHeight
+        )
+        return windowFrame(aroundCardFrame: resizedCardFrame)
+    }
 }
 
 /// Where a header drag began: the window keeps the same offset from the

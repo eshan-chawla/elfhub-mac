@@ -322,7 +322,7 @@ nonisolated struct ElfTaskStore {
     }
 
     static let maximumInterruptedRunsInARow = 2
-    static let questionAfterRepeatedInterruptions = "elfhub closed twice while i was working on this, so i stopped. should i carry on?"
+    static let questionAfterRepeatedInterruptions = "elfhub closed twice while I was working on this, so I stopped. Should I carry on?"
 
     /// Tasks that were running when elfhub quit go back in the queue, notes
     /// kept, so they pick up where they were.

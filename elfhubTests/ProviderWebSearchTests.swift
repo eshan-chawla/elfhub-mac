@@ -3,8 +3,8 @@
 //  elfhubTests
 //
 //  Searching the web with the model's own search (Claude's web search tool,
-//  run by Anthropic) when the user picked it in Settings › Tools and the
-//  elf's model has it: asked for in the request, read from the stream and kept
+//  run by Anthropic) when the user picked it in Settings › Tools and
+//  capabilities and the elf's model has it: asked for in the request, read from the stream and kept
 //  verbatim for the next round, paused turns sent back to continue, and a
 //  search counting as using the web (so the user's folders stay off and its
 //  results may be opened with fetch_page).
@@ -129,7 +129,7 @@ struct ProviderWebSearchTests {
         return (toolContext, { try? FileManager.default.removeItem(at: homeDirectory) })
     }
 
-    /// The user picked "the model's own search" in Settings › Tools:
+    /// The user picked "the model's own search" in Settings › Tools and capabilities:
     /// DuckDuckGo stands in for models without one.
     private func webToolsPreferringTheModelsOwnSearch() -> [ElfTool] {
         ElfWebTools.tools(pageFetcher: UnusedWebPageFetcher(), webSearchProvider: UnusedSearchService(), prefersModelsOwnSearch: true)

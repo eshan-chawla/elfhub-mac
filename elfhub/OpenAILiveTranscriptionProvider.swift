@@ -3,7 +3,7 @@
 //  elfhub
 //
 //  Live speech recognition with OpenAI's gpt-live-transcribe, using the
-//  user's OpenAI key (Settings › Providers & keys). The socket is OpenAI's Realtime
+//  user's OpenAI key (Settings › Providers and keys). The socket is OpenAI's Realtime
 //  API in transcription mode (`wss://api.openai.com/v1/realtime?intent=
 //  transcription`, the key as a Bearer header). The first message asks for
 //  a transcription session: 24 kHz 16-bit PCM, the Elfs' names and the
@@ -132,9 +132,9 @@ enum OpenAILiveTranscriptionProtocol {
             case "input_audio_buffer_commit_empty":
                 return .emptyCommit
             case "invalid_api_key":
-                return .failure("OpenAI didn't accept the key for speech recognition.")
+                return .failure("OpenAI didn't accept the key for speech recognition. Check it in Settings › Providers and keys.")
             case "insufficient_quota":
-                return .failure("Your OpenAI account is out of credit.")
+                return .failure("Your OpenAI account is out of credit. Add credit on OpenAI, or choose another speech-to-text in Settings › Models.")
             default:
                 return .failure(fields.error?.message ?? "OpenAI live speech recognition returned an error.")
             }
@@ -277,7 +277,7 @@ final class OpenAILiveTranscriptionProvider: BuddyTranscriptionProvider {
     }
 
     var unavailableExplanation: String? {
-        isConfigured ? nil : "Add your OpenAI key in Settings › Providers & keys to use OpenAI live speech recognition."
+        isConfigured ? nil : "Add your OpenAI key in Settings › Providers and keys to use OpenAI live speech recognition."
     }
 
     /// One long-lived URLSession shared by every session (a session per

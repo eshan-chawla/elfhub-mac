@@ -133,7 +133,7 @@ struct KitsSettingsContent: View {
             )
         ) {
             if kitEntries.isEmpty {
-                Text("No kits yet.")
+                Text("No kits yet. Import a .kit file, or add an official kit below.")
                     .font(DS.Typography.interface(size: 12))
                     .foregroundColor(DS.Colors.textSecondary)
                     .padding(.vertical, 8)
@@ -190,7 +190,7 @@ struct KitsSettingsContent: View {
                 isPresented: Binding(get: { kitPendingPublishing != nil }, set: { if !$0 { kitPendingPublishing = nil } }),
                 titleVisibility: .visible
             ) {
-                Button("Save and Open GitHub") {
+                Button("Save and open GitHub") {
                     if let kitPendingPublishing { publish(kitPendingPublishing) }
                     kitPendingPublishing = nil
                 }
@@ -259,7 +259,7 @@ struct KitsSettingsContent: View {
     @discardableResult
     private func export(_ kit: Kit) -> URL? {
         let savePanel = NSSavePanel()
-        savePanel.title = "Export Kit"
+        savePanel.title = "Export kit"
         savePanel.nameFieldStringValue = KitPackage.fileName(forKitSlug: kit.slug)
         savePanel.allowedContentTypes = [UTType(filenameExtension: KitPackage.fileExtension) ?? .zip]
         savePanel.canCreateDirectories = true
@@ -297,7 +297,7 @@ struct KitsSettingsContent: View {
 
     private func chooseKitToImport() {
         let openPanel = NSOpenPanel()
-        openPanel.title = "Import a Kit"
+        openPanel.title = "Import a kit"
         openPanel.allowedContentTypes = [UTType(filenameExtension: KitPackage.fileExtension) ?? .zip]
         openPanel.allowsMultipleSelection = false
         guard openPanel.runModal() == .OK, let packageURL = openPanel.url else { return }
@@ -347,8 +347,12 @@ private struct KitSettingsRow: View {
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
+                // Settings tints its controls blue; this menu isn't a switch or
+                // a link, so it takes the quiet text color instead.
+                .tint(DS.Colors.textSecondary)
                 .fixedSize()
                 .help("More for \(kit.name)")
+                .accessibilityLabel("More for \(kit.name)")
                 .pointerCursor()
                 Toggle("", isOn: Binding(get: { kitEntry.isTurnedOn }, set: { onTurnedOnChanged($0) }))
                     .toggleStyle(.switch)
@@ -396,7 +400,7 @@ private struct KitSettingsRow: View {
                     .help(command.description)
                 }
                 if kit.commands.isEmpty {
-                    Text("No commands yet.")
+                    Text("No commands yet. Elfs save commands here as they work or when you ask.")
                         .font(DS.Typography.interface(size: 11))
                         .foregroundColor(DS.Colors.textTertiary)
                 }
@@ -456,7 +460,7 @@ struct KitImportPreviewSheet: View {
                 Button("Cancel") { onCancel() }
                     .keyboardShortcut(.cancelAction)
                     .pointerCursor()
-                Button("Add Kit") { onImport() }
+                Button("Add kit") { onImport() }
                     .keyboardShortcut(.defaultAction)
                     .pointerCursor()
             }

@@ -98,7 +98,7 @@ swift scripts/sparkle/make-appcast.swift --version 0.2.1 --build 4 \
     --notes-file <test>/release-notes.md --output <test>/appcast.xml
 (cd <test> && python3 -m http.server --bind 127.0.0.1 8000)
 defaults write com.elfhub.os ElfhubUpdateFeedURL http://127.0.0.1:8000/appcast.xml
-# …Check for Updates… in the installed app, then:
+# …Check for updates… in the installed app, then:
 defaults delete com.elfhub.os ElfhubUpdateFeedURL
 ```
 

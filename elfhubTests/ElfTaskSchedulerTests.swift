@@ -204,7 +204,7 @@ struct ElfTaskSchedulerTests {
         await scheduler.waitUntilIdle()
         let pausedTask = try #require(scheduler.tasks.first { $0.id == elfTask.id })
         #expect(pausedTask.status == .needsInput)
-        #expect(pausedTask.pendingQuestion == "OpenAI's monthly spend limit is reached, so i've paused. raise it in Settings › Usage & limits, then tell me to go on.")
+        #expect(pausedTask.pendingQuestion == "OpenAI's monthly spend limit is reached, so I've paused. Raise it in Settings › Usage and limits, then tell me to go on.")
         #expect(pausedTask.failureReason == nil)
         #expect(!pausedTask.isWaitingForTheScreen)
         #expect(failuresReported.isEmpty)
@@ -233,10 +233,17 @@ struct ElfTaskSchedulerTests {
         #expect(provider.receivedRequests.count == 2)
     }
 
+    @Test func aTotalLimitQuestionStartsWithACapital() {
+        let totalLimitReachedError = SpendLimitReachedError(stopReason: .limitReached(
+            SpendLimitStanding(scope: .total, spentDollars: 12, limitDollars: 10)))
+        #expect(ElfTaskScheduler.questionAtSpendLimit(totalLimitReachedError)
+            == "Your monthly spend limit is reached, so I've paused. Raise it in Settings › Usage and limits, then tell me to go on.")
+    }
+
     @Test func anUnreadableMonthAsksTheUserToChooseInUsageAndLimits() {
         let unknownMonthError = SpendLimitReachedError(stopReason: .monthSpendUnknown(scope: .provider(.service(.openAI))))
         #expect(ElfTaskScheduler.questionAtSpendLimit(unknownMonthError)
-            == "this month's usage couldn't all be read, so i've paused. open Usage & limits in Settings to choose, then tell me to go on.")
+            == "This month's usage couldn't all be read, so I've paused. Open Usage and limits in Settings to choose, then tell me to go on.")
     }
 
     @Test func aKitRepairTheUserAskedForPausesAtASpendLimit() async throws {
@@ -260,9 +267,19 @@ struct ElfTaskSchedulerTests {
     @Test func aScreenAgentStoppedAtASpendLimitAsksInWholeSentences() {
         // The screen agent's spend-limit ending carries the short reason, which has no full stop of its own.
         #expect(ElfTaskScheduler.questionAfterScreenWorkStopped(screenAgentEnding: .usersStep(reason: "OpenAI's monthly spend limit is reached"))
-            == "OpenAI's monthly spend limit is reached. should i carry on another way, or leave it there?")
+            == "OpenAI's monthly spend limit is reached. Should I carry on another way, or leave it there?")
         #expect(ElfTaskScheduler.questionAfterScreenWorkStopped(screenAgentEnding: .usersStep(reason: "the screen locked."))
-            == "the screen locked. should i carry on another way, or leave it there?")
+            == "The screen locked. Should I carry on another way, or leave it there?")
+    }
+
+    @Test func theQuestionsAboutTheScreenAreWrittenAsSentences() {
+        // Shown in the hub next to the spend-limit question, so they start with a capital and say "I" the same way.
+        #expect(ElfTaskScheduler.stoppedOnTheScreenQuestion
+            == "You stopped me while I was using your screen. Should I carry on another way, or leave it there?")
+        #expect(ElfTaskScheduler.questionAfterScreenWorkStopped(screenAgentEnding: .stoppedByUser)
+            == ElfTaskScheduler.stoppedOnTheScreenQuestion)
+        #expect(ElfTaskScheduler.questionAfterScreenWorkStopped(screenAgentEnding: .usersStep(reason: "that's a password field"))
+            == "That's a password field. Should I carry on another way, or leave it there?")
     }
 
     @Test func budgetsStopATaskAsFailedWithItsNotes() async throws {

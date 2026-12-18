@@ -63,7 +63,7 @@ struct TranscriptionStreamOpenTimeoutError: LocalizedError {
     let serviceName: String
 
     var errorDescription: String? {
-        "\(serviceName) didn't connect in time."
+        "\(serviceName) didn't connect in time. Check your connection and try again."
     }
 }
 

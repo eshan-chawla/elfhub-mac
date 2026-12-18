@@ -2,7 +2,7 @@
 //  ServiceAccountKeyCheckTests.swift
 //  elfhubTests
 //
-//  Settings › Providers & keys › Check key: what each service's answer is called.
+//  Settings › Providers and keys › Check key: what each service's answer is called.
 //  Every answer here is stubbed from the service's documented response; no
 //  request leaves the test host.
 //
@@ -57,7 +57,7 @@ struct ServiceAccountKeyCheckTests {
 
     @Test func openRouterRefusingTheKeyIsSaidSo() {
         let message = answer(for: openRouterKind, statusCode: 401, body: #"{"error":{"message":"User not found.","code":401}}"#)
-        #expect(message == "OpenRouter didn't accept the key.")
+        #expect(message == "OpenRouter didn't accept the key. Check it and try again.")
     }
 
     @Test func anOpenRouterAnswerWithoutTheKeyDataIsNeverCalledWorking() {
@@ -74,9 +74,9 @@ struct ServiceAccountKeyCheckTests {
 
     @Test func anElevenLabsKeyItRefusedIsNotCalledSpeechOnly() {
         let body = #"{"detail":{"status":"invalid_api_key","message":"Invalid API key"}}"#
-        #expect(answer(for: elevenLabsKind, statusCode: 401, body: body) == "ElevenLabs didn't accept the key.")
-        #expect(answer(for: elevenLabsKind, statusCode: 401, body: "") == "ElevenLabs didn't accept the key.")
-        #expect(answer(for: elevenLabsKind, statusCode: 401, body: #"{"detail":"nope"}"#) == "ElevenLabs didn't accept the key.")
+        #expect(answer(for: elevenLabsKind, statusCode: 401, body: body) == "ElevenLabs didn't accept the key. Check it and try again.")
+        #expect(answer(for: elevenLabsKind, statusCode: 401, body: "") == "ElevenLabs didn't accept the key. Check it and try again.")
+        #expect(answer(for: elevenLabsKind, statusCode: 401, body: #"{"detail":"nope"}"#) == "ElevenLabs didn't accept the key. Check it and try again.")
     }
 
     @Test func anElevenLabs403IsTheSamePermissionMessage() {
@@ -95,11 +95,19 @@ struct ServiceAccountKeyCheckTests {
         #expect(refusedExplanation == "ElevenLabs didn't accept the key.")
     }
 
+    @Test func aServiceInTroubleIsAskedAgainLaterOnlyForItsOwnErrors() {
+        #expect(ProviderAccountBalanceService.elevenLabs.explanation(forFailedStatusCode: 503, responseData: Data())
+            == "Couldn't check (ElevenLabs answered 503). Try again later.")
+        #expect(ProviderAccountBalanceService.elevenLabs.explanation(forFailedStatusCode: 404, responseData: Data())
+            == "Couldn't check (ElevenLabs answered 404).")
+        #expect(answer(for: openRouterKind, statusCode: 404, body: "") == "Couldn't check (OpenRouter answered 404).")
+    }
+
     // MARK: - AssemblyAI
 
     @Test func assemblyAIAnswersAreReadByStatus() {
         #expect(answer(for: assemblyAIKind, statusCode: 200, body: #"{"transcripts":[]}"#) == "The key works.")
-        #expect(answer(for: assemblyAIKind, statusCode: 401, body: #"{"error":"Authentication error"}"#) == "AssemblyAI didn't accept the key.")
+        #expect(answer(for: assemblyAIKind, statusCode: 401, body: #"{"error":"Authentication error"}"#) == "AssemblyAI didn't accept the key. Check it and try again.")
     }
 
     // MARK: - Unexpected answers never read as working
@@ -112,7 +120,7 @@ struct ServiceAccountKeyCheckTests {
     }
 
     @Test func anOtherStatusSaysWhatTheServiceAnswered() {
-        #expect(answer(for: openRouterKind, statusCode: 500, body: "") == "Couldn't check (OpenRouter answered 500).")
+        #expect(answer(for: openRouterKind, statusCode: 500, body: "") == "Couldn't check (OpenRouter answered 500). Try again later.")
     }
 
     // MARK: - Gemini and the model lists
@@ -124,7 +132,7 @@ struct ServiceAccountKeyCheckTests {
 
     @Test func geminiRefusingTheKeyWithA400IsSaidSo() {
         let failure = LanguageModelProviderError.httpError(statusCode: 400, body: geminiInvalidKeyBody)
-        #expect(ServiceAccountKeyCheck.message(forModelListFailure: failure, kind: geminiKind) == "Google Gemini didn't accept the key.")
+        #expect(ServiceAccountKeyCheck.message(forModelListFailure: failure, kind: geminiKind) == "Google Gemini didn't accept the key. Check it and try again.")
     }
 
     @Test func aGemini400ForAnotherReasonStaysACouldntCheck() {
@@ -136,7 +144,7 @@ struct ServiceAccountKeyCheckTests {
         let openAIKind = ServiceAccountKind(provider: .openAI)
         for statusCode in [401, 403] {
             let failure = LanguageModelProviderError.httpError(statusCode: statusCode, body: "")
-            #expect(ServiceAccountKeyCheck.message(forModelListFailure: failure, kind: openAIKind) == "OpenAI didn't accept the key.")
+            #expect(ServiceAccountKeyCheck.message(forModelListFailure: failure, kind: openAIKind) == "OpenAI didn't accept the key. Check it and try again.")
         }
     }
 
@@ -215,11 +223,11 @@ struct ServiceAccountModelListKeyCheckTests {
 
     @Test func aRefusedModelListStillNamesTheKeyBeingRefused() async {
         let answer = await stubbedCheck(kind: openAIKind, statusCode: 401, body: "")
-        #expect(answer.message == "OpenAI didn't accept the key.")
+        #expect(answer.message == "OpenAI didn't accept the key. Check it and try again.")
         let geminiAnswer = await stubbedCheck(
             kind: geminiKind, statusCode: 400,
             body: #"{"error":{"code":400,"details":[{"reason":"API_KEY_INVALID"}]}}"#
         )
-        #expect(geminiAnswer.message == "Google Gemini didn't accept the key.")
+        #expect(geminiAnswer.message == "Google Gemini didn't accept the key. Check it and try again.")
     }
 }

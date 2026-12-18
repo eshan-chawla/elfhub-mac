@@ -23,7 +23,7 @@ struct GuidedTutorialPane: View {
             HStack {
                 // A page title, like every other page's (MainAppPage).
                 Text("Tutorial")
-                    .font(DS.Typography.headingLarge)
+                    .dsDisplayHeading(size: DS.Typography.DisplaySize.mainViewTitle)
                     .foregroundColor(DS.Colors.textPrimary)
                 Spacer()
                 Button("End tutorial") { guidedTutorialController.endTutorial() }
@@ -74,12 +74,8 @@ struct GuidedTutorialPane: View {
     private func stepCard(_ tutorialStep: GuidedTutorialStep) -> some View {
         let isComplete = guidedTutorialController.isCurrentStepComplete
         return VStack(alignment: .leading, spacing: 14) {
-            Text("Step \(guidedTutorialController.currentStepIndex + 1) of \(guidedTutorialController.steps.count)")
-                .font(DS.Typography.interface(size: 11, weight: .medium))
-                .foregroundColor(DS.Colors.textTertiary)
-
             Text(tutorialStep.title)
-                .font(DS.Typography.interface(size: 17, weight: .semibold))
+                .font(DS.Typography.interface(size: 18, weight: .semibold))
                 .foregroundColor(DS.Colors.textPrimary)
 
             Text(tutorialStep.instruction(pushToTalkShortcutText: companionManager.pushToTalkShortcutOption.displayText))
@@ -87,10 +83,16 @@ struct GuidedTutorialPane: View {
                 .foregroundColor(DS.Colors.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
 
+            // Below the step's text, never above its title: nothing sits
+            // above a heading.
+            Text("Step \(guidedTutorialController.currentStepIndex + 1) of \(guidedTutorialController.steps.count)")
+                .font(DS.Typography.interface(size: 11, weight: .medium))
+                .foregroundColor(DS.Colors.textTertiary)
+
             if tutorialStep == .pushToTalk {
                 HStack(spacing: 4) {
                     ForEach(companionManager.pushToTalkShortcutOption.keyCapsuleLabels, id: \.self) { keyLabel in
-                        KeyCapsule(keyLabel: keyLabel)
+                        DSKeycap(keyLabel)
                     }
                 }
             }
@@ -116,7 +118,7 @@ struct GuidedTutorialPane: View {
                         .pointerCursor()
                 }
                 if tutorialStep == .screenActions {
-                    Button("Open Settings › Tools & capabilities") { onSelectSection(.settings(.tools)) }
+                    Button("Open Settings › Tools and capabilities") { onSelectSection(.settings(.tools)) }
                         .dsSecondaryButtonStyle()
                 }
                 Spacer()
@@ -140,7 +142,7 @@ struct GuidedTutorialPane: View {
     private var finishedCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("You're all set.")
-                .font(DS.Typography.interface(size: 17, weight: .semibold))
+                .font(DS.Typography.interface(size: 18, weight: .semibold))
                 .foregroundColor(DS.Colors.textPrimary)
             Text("Hold \(companionManager.pushToTalkShortcutOption.displayText) anytime to talk, or use Chat. You can replay this tutorial from Settings › General.")
                 .font(DS.Typography.interface(size: 13))

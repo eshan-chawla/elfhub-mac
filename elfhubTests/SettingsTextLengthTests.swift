@@ -95,14 +95,14 @@ struct SettingsTextLengthTests {
         "While a browser has one of these open (banks, patient portals, password vaults — and any site you add), its windows are left out of screenshots, elfhub doesn't read the page, and it won't click or type there. On by default.",
         // Texts the scanner cannot see: the old page subtitles (`subtitleInfo`), the Tools page's two paragraphs, the
         // "Steps per task" explanation, the browser-without-Accessibility note and the browser extension row.
-        "Speech-to-text, the language model and the voice. Requests go straight from this app to the services you pick — or stay on this Mac with local models. Keys are saved once, under Providers & keys.",
+        "Speech-to-text, the language model and the voice. Requests go straight from this app to the services you pick — or stay on this Mac with local models. Keys are saved once, under Providers and keys.",
         "Your keys and sign-ins. Each key is saved once and used wherever its service can help: models, speech recognition, voices and web search.",
         "What your Elfs can do beyond the model: act on your screen, search the web, and use the web and your folders. Whatever you pick, the pages they open are fetched by this Mac.",
         "Packaged commands every Elf can run on its own, like loading the extension into Chrome. A kit that doesn't come with elfhub is checked before its first use.",
         "Elfs with the web switched on (your other Elfs by default; your main Elf only if you turn it on) send their search words to the web search you picked above (DuckDuckGo unless you change it; with “the model's own search”, to your model's company inside the model call), and open web pages they were led to — search results and their links, or addresses you give them. Pages are fetched by this app straight from those sites over https, never through an elfhub server, and addresses on your own Mac or home network are refused.",
         "Elfs read and change only folders you grant them on their page (read only unless you allow changes), and every change they make is kept so you can undo it. What they read goes to your language model like the rest of the conversation.",
         "Up to \u{FFFC} steps and \u{FFFC} of work on the screen per request, shared by every part an Elf hands over, plus up to \u{FFFC} minutes of waiting for things to load or finish (waiting uses no steps, and the model's thinking isn't counted). Press Esc to stop at any time. More steps can mean more model usage.",
-        "Without Accessibility, elfhub can't tell which site a browser shows, so browser windows are left out of what Elfs see. Turn on Accessibility in System Settings to include them.",
+        "Without Accessibility, we can't tell which site a browser shows, so browser windows are left out of what Elfs see. Turn on Accessibility in System Settings to include them.",
         // Dictate and Kits: the full texts behind the ⓘ of rows whose line was shortened (Task 9).
         "Tap the key, talk as long as you like, tap again to type it. Holding it still works too.",
         "Your speech-to-text only finishes words when you let go, so it types then. Apple's on-device recognition (macOS 26), AssemblyAI, ElevenLabs Scribe and OpenAI live can type as you speak.",

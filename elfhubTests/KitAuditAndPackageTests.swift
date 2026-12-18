@@ -645,6 +645,24 @@ struct KitAuditTests {
         #expect(library.readAuditRecord(forKitSlug: "notes") == nil)
     }
 
+    /// The reason reaches an Elf (the kit tool's result), so a model failure keeps its earlier words there.
+    @Test func aKitCheckWhoseModelFailedGivesTheReasonInAnElfsWords() async throws {
+        let (library, cleanUp) = Self.makeLibrary()
+        defer { cleanUp() }
+        try Self.addKit(script: "echo saved\n", to: library)
+        let declinedAuditor = KitAuditor(library: library, modelReviewer: {
+            KitModelReviewer(modelName: "gpt-5.4") { _ in throw LanguageModelProviderError.declined(providerName: "OpenAI") }
+        })
+        #expect(await declinedAuditor.check(kitSlug: "notes")
+            == .couldNotCheck(reason: "the check couldn't reach gpt-5.4: OpenAI declined this request."))
+        let signInAuditor = KitAuditor(library: library, modelReviewer: {
+            KitModelReviewer(modelName: "gpt-5.4") { _ in throw ChatGPTPlanSignInError.tokenRequestFailed(statusCode: 503) }
+        })
+        #expect(await signInAuditor.check(kitSlug: "notes")
+            == .couldNotCheck(reason: "the check couldn't reach gpt-5.4: ChatGPT sign-in failed (HTTP 503)."))
+        #expect(library.readAuditRecord(forKitSlug: "notes") == nil)
+    }
+
     @Test(.timeLimit(.minutes(1))) func withoutAClearVerdictNothingIsSaved() async throws {
         let (library, cleanUp) = Self.makeLibrary()
         defer { cleanUp() }

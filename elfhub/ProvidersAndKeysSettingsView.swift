@@ -2,7 +2,7 @@
 //  ProvidersAndKeysSettingsView.swift
 //  elfhub
 //
-//  Settings › Providers & keys — one row per provider with its keys, what uses
+//  Settings › Providers and keys — one row per provider with its keys, what uses
 //  each, a balance check for that row only (on press) and Add another key;
 //  "Add a key" and "Add custom endpoint" sit at the foot. The key editor and the
 //  removal flow are the ones the page always had; `AccountKeyPicker`,
@@ -107,7 +107,7 @@ enum ProviderKeyRows {
     }
 }
 
-// MARK: - Settings › Providers & keys
+// MARK: - Settings › Providers and keys
 
 struct ProvidersAndKeysSettingsContent: View {
     @ObservedObject var companionManager: CompanionManager
@@ -364,12 +364,14 @@ struct ProvidersAndKeysSettingsContent: View {
             }
             .buttonStyle(.plain)
             .help("Rename, replace or check the key")
+            .accessibilityLabel("Rename, replace or check the key")
             .pointerCursor()
             Button(action: { accountPendingRemoval = account }) {
                 Image(systemName: "trash").foregroundColor(DS.Colors.textTertiary)
             }
             .buttonStyle(.plain)
             .help("Remove the key from your Keychain")
+            .accessibilityLabel("Remove the key from your Keychain")
             .pointerCursor()
         }
         .padding(.vertical, 4)
@@ -509,7 +511,7 @@ struct ProvidersAndKeysSettingsContent: View {
         return HStack(spacing: 8) {
             Image(systemName: "sparkles")
                 .foregroundColor(DS.Colors.textTertiary)
-            Text("Your \(account.kind.displayName) key is ready for \(otherLayerNames.joined(separator: ", ")). Its tiles under Models say \"key saved\".")
+            Text("Your \(account.kind.displayName) key is ready for \(otherLayerNames.joined(separator: ", ")). Its tiles under Models say “key saved”.")
                 .font(DS.Typography.interface(size: 11))
                 .foregroundColor(DS.Colors.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -522,12 +524,19 @@ struct ProvidersAndKeysSettingsContent: View {
             }
             .buttonStyle(.plain)
             .help("Dismiss")
+            .accessibilityLabel("Dismiss")
             .pointerCursor()
         }
         .padding(.horizontal, 10)
     }
 
     // MARK: Editor
+
+    /// The caption under "Replace the key" while a saved key is edited: its ending ("…a1b2", from
+    /// `ServiceAccountStore.keyEnding(for:)`, as the list shows it), never more of the key.
+    static func savedKeyCaption(savedKeyEnding: String) -> String {
+        "\(savedKeyEnding) saved · paste a new one to replace it"
+    }
 
     private func accountEditor(account: ServiceAccount?, kind: ServiceAccountKind) -> some View {
         let isAdding = account == nil
@@ -543,15 +552,20 @@ struct ProvidersAndKeysSettingsContent: View {
             onCancel: { cancelEditing() }
         ) {
             VStack(alignment: .leading, spacing: 10) {
-                VStack(alignment: .leading, spacing: 4) {
-                    LayerFieldLabel(text: "Name")
-                    TextField(kind.displayName, text: $nameInput)
-                        .textFieldStyle(.roundedBorder)
+                DSLabelledField(label: "Name") {
+                    TextField("Name", text: $nameInput, prompt: DS.fieldPrompt(kind.displayName))
+                        .dsFieldChrome()
                 }
-                VStack(alignment: .leading, spacing: 4) {
-                    LayerFieldLabel(text: isAdding ? "Key" : "Replace the key")
-                    SecureField(isAdding ? "paste your key" : "\(account.map(serviceAccountStore.keyEnding(for:)) ?? "") saved · paste a new one to replace it", text: $keyInput)
-                        .textFieldStyle(.roundedBorder)
+                DSLabelledField(label: isAdding ? "Key" : "Replace the key") {
+                    SecureField(isAdding ? "Key" : "Replace the key", text: $keyInput, prompt: DS.fieldPrompt(nil))
+                        .dsFieldChrome()
+                }
+                if let account {
+                    // The field is empty, so say which key is kept: its ending, as the list shows it.
+                    Text(Self.savedKeyCaption(savedKeyEnding: serviceAccountStore.keyEnding(for: account)))
+                        .font(DS.Typography.interface(size: 11))
+                        .foregroundColor(DS.Colors.textTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 if ServiceAccountKeyCheck.canCheck(kind) {
                     HStack(spacing: 8) {

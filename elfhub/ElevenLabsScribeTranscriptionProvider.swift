@@ -3,7 +3,7 @@
 //  elfhub
 //
 //  Streaming speech recognition with ElevenLabs Scribe (realtime), using the
-//  same ElevenLabs key as the voice (Settings › Providers & keys). While the
+//  same ElevenLabs key as the voice (Settings › Providers and keys). While the
 //  push-to-talk keys are held, microphone audio goes to Scribe as 16 kHz
 //  16-bit PCM in base64 chunks of at least 100 ms (ElevenLabs asks for
 //  0.1–1 s; one message per tap buffer was too many); partial transcripts
@@ -204,10 +204,10 @@ enum ElevenLabsScribeProtocol {
             return .advisory(messageType)
         case let messageType where errorMessageTypes.contains(messageType):
             if messageType == "auth_error" {
-                return .failure("ElevenLabs didn't accept the key for speech recognition.")
+                return .failure("ElevenLabs didn't accept the key for speech recognition. Check it in Settings › Providers and keys.")
             }
             if messageType == "quota_exceeded" {
-                return .failure("Your ElevenLabs quota is used up.")
+                return .failure("Your ElevenLabs quota is used up. Add credit on ElevenLabs, or choose another speech-to-text in Settings › Models.")
             }
             return .failure(fields.error ?? "ElevenLabs Scribe returned an error (\(messageType)).")
         default:
@@ -287,7 +287,7 @@ final class ElevenLabsScribeTranscriptionProvider: BuddyTranscriptionProvider {
     }
 
     var unavailableExplanation: String? {
-        isConfigured ? nil : "Add your ElevenLabs key in Settings › Providers & keys to use ElevenLabs Scribe."
+        isConfigured ? nil : "Add your ElevenLabs key in Settings › Providers and keys to use ElevenLabs Scribe."
     }
 
     /// One long-lived URLSession shared by every session (a session per

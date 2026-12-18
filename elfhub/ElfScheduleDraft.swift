@@ -56,11 +56,11 @@ nonisolated enum ElfScheduleDraftError: Error, Equatable {
     private static func wording(for problem: ElfScheduleWatchProblem) -> String {
         switch problem {
         case .notInAGrantedFolder: "That file isn't in a folder you've shared with this Elf."
-        case .notAReadableFile: "elfhub can't read that as a text file."
+        case .notAReadableFile: "We can't read that as a text file. Type the path of a text file."
         case .notGivenByTheUser: "Type a web address that starts with http or https."
         case .privateAddress: "That address is on your own Mac or network. An Elf can only watch pages on the internet."
         case .webIsOff: "The web is switched off for this Elf, so it can't watch a page."
-        case .fetchFailed, .offline: "elfhub couldn't reach that target. Check it and try again."
+        case .fetchFailed, .offline: "We couldn't reach that target. Check it and try again."
         }
     }
 }

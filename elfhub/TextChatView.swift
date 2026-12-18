@@ -878,6 +878,9 @@ struct TextChatView: View {
     @State private var screenshotViewerRequest: ScreenshotViewerRequest?
     /// Whether the end of the chat is on screen (see the bottom anchor).
     @State private var isChatBottomVisible = true
+    /// Whether the composer's field has the keyboard; its box shows it with a blue border.
+    @FocusState private var isComposerFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(
         viewModel: TextChatViewModel,
@@ -947,7 +950,7 @@ struct TextChatView: View {
             if showsRecentChatsMenu {
                 Menu {
                     if viewModel.mainConversations.isEmpty {
-                        Text("No saved chats yet")
+                        Text("No saved chats yet. Chats you type or speak are saved here.")
                     }
                     ForEach(viewModel.mainConversations.prefix(20)) { conversation in
                         Button(conversation.title) {
@@ -962,6 +965,7 @@ struct TextChatView: View {
                 .menuStyle(.borderlessButton)
                 .fixedSize()
                 .help("Recent chats")
+                .accessibilityLabel("Recent chats")
                 .pointerCursor()
 
                 Button(action: { viewModel.startNewConversation() }) {
@@ -971,6 +975,7 @@ struct TextChatView: View {
                 }
                 .buttonStyle(.plain)
                 .help("New chat")
+                .accessibilityLabel("New chat")
                 .pointerCursor(isEnabled: !viewModel.isResponding)
                 .disabled(viewModel.isResponding)
             }
@@ -995,8 +1000,7 @@ struct TextChatView: View {
                         // An empty chat: a serif question, then how to talk.
                         VStack(spacing: 12) {
                             Text(viewModel.emptyConversationHeading)
-                                .font(DS.Typography.fraunces(size: 32))
-                                .tracking(DS.Typography.frauncesTracking(size: 32))
+                                .dsDisplayHeading(size: DS.Typography.DisplaySize.emptyState)
                                 .foregroundColor(DS.Colors.textPrimary)
                                 .multilineTextAlignment(.center)
                             Text(viewModel.emptyConversationHint)
@@ -1028,7 +1032,7 @@ struct TextChatView: View {
             }
             .onChange(of: viewModel.messages.count) { _ in
                 if let lastID = viewModel.messages.last?.id {
-                    withAnimation { proxy.scrollTo(lastID, anchor: .bottom) }
+                    withAnimation(DS.Motion.animation(DS.Motion.base, reduceMotion: reduceMotion)) { proxy.scrollTo(lastID, anchor: .bottom) }
                 }
             }
             .onChange(of: viewModel.activeConversation.id) { _ in
@@ -1108,7 +1112,7 @@ struct TextChatView: View {
                     if !isFromUser && message.isError {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .font(DS.Typography.interface(size: 12, weight: .semibold))
-                            .foregroundColor(DS.Colors.destructive)
+                            .foregroundColor(DS.Colors.destructiveText)
                             .accessibilityLabel("Error")
                     }
                     if Self.rendersAsMarkdown(message) {
@@ -1233,7 +1237,7 @@ struct TextChatView: View {
     }
 
     static func bubbleTextColor(for message: StoredChatMessage) -> Color {
-        if message.role == .assistant && message.isError { return DS.Colors.destructive }
+        if message.role == .assistant && message.isError { return DS.Colors.destructiveText }
         if message.text.isEmpty && message.wasStoppedByUser { return DS.Colors.textTertiary }
         return DS.Colors.textPrimary
     }
@@ -1247,11 +1251,12 @@ struct TextChatView: View {
         // A typed answer to an action that's waiting still goes through Send.
         let showsStopButton = viewModel.isResponding && !canSend
         return VStack(alignment: .leading, spacing: 10) {
-            TextField(viewModel.composerPlaceholder, text: $viewModel.draft, axis: .vertical)
+            TextField("Message", text: $viewModel.draft, prompt: DS.fieldPrompt(viewModel.composerPlaceholder), axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(DS.Typography.interface(size: 14))
                 .foregroundColor(DS.Colors.textPrimary)
                 .lineLimit(1...8)
+                .focused($isComposerFocused)
                 .onSubmit { viewModel.sendDraft() }
 
             HStack(spacing: 8) {
@@ -1275,7 +1280,7 @@ struct TextChatView: View {
                     }
                     .buttonStyle(.plain)
                     .pointerCursor()
-                    .help("Stop the reply (esc)")
+                    .help("Stop the reply (Esc)")
                     .accessibilityLabel("Stop")
                 } else {
                     Button(action: { viewModel.sendDraft() }) {
@@ -1285,7 +1290,7 @@ struct TextChatView: View {
                             .frame(width: 30, height: 30)
                             .background(
                                 RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
-                                    .fill(canSend ? DS.Colors.accent : DS.Colors.surface3)
+                                    .fill(canSend ? DS.Colors.accent : DS.Colors.accent.opacity(DS.Colors.disabledOpacity))
                             )
                     }
                     .buttonStyle(.plain)
@@ -1305,9 +1310,9 @@ struct TextChatView: View {
         )
         .overlay(
             RoundedRectangle(cornerRadius: DS.CornerRadius.dialog, style: .continuous)
-                .strokeBorder(DS.Colors.borderStrong, lineWidth: 1)
+                .strokeBorder(DSFieldChrome.borderColor(isFocused: isComposerFocused, hasError: false), lineWidth: 1)
+                .animation(DS.Motion.animation(DS.Motion.fast, reduceMotion: reduceMotion), value: isComposerFocused)
         )
-        .dsShadow(.small)
         .frame(maxWidth: Self.readingColumnWidth)
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 16)
@@ -1339,6 +1344,7 @@ struct ChatConversationSidebarList: View {
     /// False: only the newest `recentChatCount` chats. True: every chat,
     /// searchable and grouped by day.
     var isShowingAllChats: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The search field takes the keyboard when the full list opens from
     /// the sidebar's "Search chats" row.
     var focusesSearchField: Bool
@@ -1433,7 +1439,7 @@ struct ChatConversationSidebarList: View {
     private var sectionHeader: some View {
         HStack(spacing: 6) {
             Button {
-                withAnimation(DS.Motion.fast) {
+                withAnimation(DS.Motion.animation(DS.Motion.fast, reduceMotion: reduceMotion)) {
                     if isExpanded && isShowingAllChats {
                         closeAllChats()
                     }
@@ -1442,7 +1448,7 @@ struct ChatConversationSidebarList: View {
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "chevron.right")
-                        .font(DS.Typography.interface(size: 9, weight: .semibold))
+                        .font(DS.Typography.interface(size: 10, weight: .semibold))
                         .rotationEffect(.degrees(isExpanded ? 90 : 0))
                         .frame(width: 10)
                     Text(isExpanded && isShowingAllChats ? "All chats" : "Chats")
@@ -1502,7 +1508,7 @@ struct ChatConversationSidebarList: View {
                     if mainConversations.isEmpty {
                         Text(chatConversationStore.isSavingChatsEnabled
                              ? "Your chats — typed or spoken — show up here."
-                             : "Saving chats is off (Settings › Privacy & permissions).")
+                             : "Saving chats is off (Settings › Privacy and permissions).")
                             .font(DS.Typography.interface(size: 11))
                             .foregroundColor(DS.Colors.sidebarTextMuted)
                             .fixedSize(horizontal: false, vertical: true)
@@ -1603,7 +1609,7 @@ private struct ChatListSearchField: View {
             Image(systemName: "magnifyingglass")
                 .font(DS.Typography.interface(size: 11, weight: .medium))
                 .foregroundColor(DS.Colors.sidebarTextMuted)
-            TextField("Search chats", text: $searchQuery)
+            TextField("Search chats", text: $searchQuery, prompt: DS.fieldPrompt("Search chats"))
                 .textFieldStyle(.plain)
                 .font(DS.Typography.interface(size: 12))
                 .foregroundColor(DS.Colors.sidebarText)
@@ -1624,6 +1630,7 @@ private struct ChatListSearchField: View {
                 }
                 .buttonStyle(.plain)
                 .help("Clear search")
+                .accessibilityLabel("Clear search")
                 .pointerCursor()
             }
         }
@@ -1631,8 +1638,26 @@ private struct ChatListSearchField: View {
         .padding(.vertical, 5)
         .background(
             RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
-                .fill(DS.Colors.sidebarHover)
+                .fill(DS.Colors.surface1)
         )
+        .overlay(
+            RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
+                .strokeBorder(DS.Colors.borderSubtle, lineWidth: 1)
+        )
+    }
+}
+
+// MARK: - Banner Edge
+
+private extension View {
+    /// The 1 pt line along a banner's bottom edge, which separates it from the
+    /// chat below without a shadow.
+    func bannerBottomEdgeLine(_ lineColor: Color) -> some View {
+        overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(lineColor)
+                .frame(height: 1)
+        }
     }
 }
 
@@ -1661,7 +1686,15 @@ private struct ModelSetupBanner: View {
             .foregroundColor(DS.Colors.warning)
             .padding(.horizontal, 16)
             .padding(.vertical, 9)
-            .background(DS.Colors.warning.opacity(isHovered ? 0.16 : 0.1))
+            .background(
+                // The pressed wash sits under the words so hovering darkens the
+                // banner without tinting its text.
+                ZStack {
+                    DS.Colors.warningSoft
+                    Rectangle().fill(isHovered ? DS.Colors.pressedWash : Color.clear)
+                }
+            )
+            .bannerBottomEdgeLine(DS.Colors.warningBorder)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1689,10 +1722,10 @@ private struct LanguageModelSwitchNoticeBanner: View {
     private static func buttonHelpText(for action: LanguageModelSwitchNoticeAction) -> String {
         switch action {
         case .manageChatGPTUsage: return "Open ChatGPT's usage settings in your browser"
-        case .fixKey: return "Open Settings › Providers & keys"
+        case .fixKey: return "Open Settings › Providers and keys"
         case .signInToChatGPT: return "Sign in to ChatGPT in Settings › Models"
-        case .spendLimit(.raiseLimit): return "Change this limit in Settings › Usage & limits"
-        case .spendLimit(.openUsageAndLimits): return "Open Settings › Usage & limits"
+        case .spendLimit(.raiseLimit): return "Change this limit in Settings › Usage and limits"
+        case .spendLimit(.openUsageAndLimits): return "Open Settings › Usage and limits"
         case .spendLimit(.switchModel), .spendLimit(.switchElfModel): return "Choose another model"
         case .openModelSettings: return "Allow a cloud fallback in Settings › Models"
         }
@@ -1730,27 +1763,29 @@ private struct LanguageModelSwitchNoticeBanner: View {
                     .font(DS.Typography.interface(size: 10, weight: .semibold))
                     .padding(4)
                     .background(
-                        RoundedRectangle(cornerRadius: 4)
+                        RoundedRectangle(cornerRadius: DS.CornerRadius.small)
                             .fill(DS.Colors.textSecondary.opacity(isCloseButtonHovered ? 0.15 : 0))
                     )
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help("Dismiss")
+            .accessibilityLabel("Dismiss")
             .onHover { isCloseButtonHovered = $0 }
             .pointerCursor()
         }
         .foregroundColor(DS.Colors.textSecondary)
         .padding(.horizontal, 16)
         .padding(.vertical, 9)
-        .background(DS.Colors.textSecondary.opacity(0.08))
+        .background(DS.Colors.surface2)
+        .bannerBottomEdgeLine(DS.Colors.borderSubtle)
     }
 }
 
 // MARK: - Spend Limit Notice
 
 /// A spend limit's notice, or the limit that stopped a turn: which limit, where spend stands, and the way out. The
-/// first action ("Raise limit", or "Open Usage & limits" when this month couldn't be read) is the banner's one
+/// first action ("Raise limit", or "Open Usage and limits" when this month couldn't be read) is the banner's one
 /// emphasized button; at a limit a plain "Switch model" follows (a side Elf's own model when it answered on one). The
 /// gauge is in the warning colour, and the words carry the meaning. Stays until closed, a button is pressed, or it no
 /// longer holds.
@@ -1776,16 +1811,16 @@ private struct SpendLimitNoticeBanner: View {
         switch action {
         case .raiseLimit: return "Raise limit"
         case .switchModel, .switchElfModel: return "Switch model"
-        case .openUsageAndLimits: return "Open Usage & limits"
+        case .openUsageAndLimits: return "Open Usage and limits"
         }
     }
 
     private static func buttonHelpText(for action: SpendLimitNotice.Action) -> String {
         switch action {
-        case .raiseLimit: return "Change this limit in Settings › Usage & limits"
+        case .raiseLimit: return "Change this limit in Settings › Usage and limits"
         case .switchModel: return "Choose another model in Settings › Models"
         case .switchElfModel: return "Choose another model in this Elf's settings"
-        case .openUsageAndLimits: return "Open Settings › Usage & limits"
+        case .openUsageAndLimits: return "Open Settings › Usage and limits"
         }
     }
 
@@ -1859,7 +1894,8 @@ private struct SpendLimitNoticeBanner: View {
         .foregroundColor(DS.Colors.textSecondary)
         .padding(.horizontal, DS.Spacing.lg)
         .padding(.vertical, 9)
-        .background(DS.Colors.textSecondary.opacity(0.08))
+        .background(DS.Colors.surface2)
+        .bannerBottomEdgeLine(DS.Colors.borderSubtle)
     }
 }
 
@@ -1888,7 +1924,7 @@ private struct QuietChatRestartNoticeBanner: View {
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
                     .background(
-                        RoundedRectangle(cornerRadius: 5)
+                        RoundedRectangle(cornerRadius: DS.CornerRadius.small)
                             .fill(DS.Colors.textSecondary.opacity(isReturnButtonHovered ? 0.25 : 0.15))
                     )
             }
@@ -1901,27 +1937,30 @@ private struct QuietChatRestartNoticeBanner: View {
                     .font(DS.Typography.interface(size: 10, weight: .semibold))
                     .padding(4)
                     .background(
-                        RoundedRectangle(cornerRadius: 4)
+                        RoundedRectangle(cornerRadius: DS.CornerRadius.small)
                             .fill(DS.Colors.textSecondary.opacity(isCloseButtonHovered ? 0.15 : 0))
                     )
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help("Dismiss")
+            .accessibilityLabel("Dismiss")
             .onHover { isCloseButtonHovered = $0 }
             .pointerCursor()
         }
         .foregroundColor(DS.Colors.textSecondary)
         .padding(.horizontal, 16)
         .padding(.vertical, 9)
-        .background(DS.Colors.textSecondary.opacity(0.08))
+        .background(DS.Colors.surface2)
+        .bannerBottomEdgeLine(DS.Colors.borderSubtle)
     }
 }
 
 // MARK: - Conversation Row
 
-/// One saved chat in the list: title and when it was last used. The delete
-/// button appears on hover so the list stays calm.
+/// One saved chat in the list: its title (when it was last used is in the
+/// tooltip), in the same three looks as the other sidebar rows
+/// (`SidebarRowState`). The delete button appears on hover so the list stays calm.
 private struct ConversationListRow: View {
     let conversation: ChatConversation
     let isSelected: Bool
@@ -1937,17 +1976,22 @@ private struct ConversationListRow: View {
     let onDelete: () -> Void
 
     @State private var isHovered = false
+    @State private var isDeleteButtonHovered = false
     @State private var titleDraft = ""
     @FocusState private var isTitleFieldFocused: Bool
     /// Return, Esc and losing focus can all end one rename (Esc also takes
     /// the focus away); only the first one counts.
     @State private var hasFinishedRenaming = false
 
+    private var rowState: SidebarRowState {
+        SidebarRowState(isSelected: isSelected, isHovered: isHovered)
+    }
+
     var body: some View {
         HStack(spacing: 6) {
             VStack(alignment: .leading, spacing: 2) {
                 if isRenaming {
-                    TextField("Chat title", text: $titleDraft)
+                    TextField("Chat title", text: $titleDraft, prompt: DS.fieldPrompt(nil))
                         .textFieldStyle(.plain)
                         .font(DS.Typography.interface(size: 12, weight: .medium))
                         .foregroundColor(DS.Colors.sidebarText)
@@ -1966,15 +2010,16 @@ private struct ConversationListRow: View {
                 } else {
                     Text(conversation.title)
                         .font(DS.Typography.interface(size: 13))
-                        .foregroundColor(isSelected || isHovered ? DS.Colors.sidebarText : DS.Colors.sidebarTextMuted)
+                        .foregroundColor(rowState.labelColor)
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
             }
             Spacer(minLength: 0)
             if isStreaming {
+                // Working is one of the things blue means, so the dot is blue in every state.
                 Circle()
-                    .fill(isSelected ? DS.Colors.sidebarText : DS.Colors.sidebarTextMuted)
+                    .fill(DS.Colors.accentText)
                     .frame(width: 6, height: 6)
                     .help("Replying…")
             }
@@ -1982,10 +2027,13 @@ private struct ConversationListRow: View {
                 Button(action: onDelete) {
                     Image(systemName: "trash")
                         .font(DS.Typography.interface(size: 10, weight: .medium))
-                        .foregroundColor(isSelected ? DS.Colors.sidebarText : DS.Colors.sidebarTextMuted)
+                        // A trailing action keeps its own text colors in every row state; a blue one would read as a link.
+                        .foregroundColor(isDeleteButtonHovered ? DS.Colors.sidebarText : DS.Colors.sidebarTextMuted)
                 }
                 .buttonStyle(.plain)
                 .help("Delete chat…")
+                .accessibilityLabel("Delete chat…")
+                .onHover { isDeleteButtonHovered = $0 }
                 .pointerCursor()
             }
         }
@@ -1994,7 +2042,7 @@ private struct ConversationListRow: View {
         .padding(.vertical, 6)
         .background(
             RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
-                .fill(isSelected ? DS.Colors.sidebarSelected : (isHovered ? DS.Colors.sidebarHover : Color.clear))
+                .fill(rowState.fillColor)
         )
         .contentShape(Rectangle())
         .help(conversation.updatedAt.formatted(.relative(presentation: .named)))
@@ -2005,7 +2053,11 @@ private struct ConversationListRow: View {
         .accessibilityAction { if !isRenaming { onSelect() } }
         .accessibilityAction(named: "Rename", onStartRenaming)
         .accessibilityAction(named: "Delete chat", onDelete)
-        .onHover { isHovered = $0 }
+        .onHover { isHoveringRow in
+            isHovered = isHoveringRow
+            // The delete button goes away with the pointer, which may not report leaving it first.
+            if !isHoveringRow { isDeleteButtonHovered = false }
+        }
         .pointerCursor()
         .contextMenu {
             Button("Rename…", action: onStartRenaming)
@@ -2045,7 +2097,7 @@ struct ReplyScreenStepsAndStopView: View {
                     Button(action: { isExpanded.toggle() }) {
                         HStack(spacing: 4) {
                             Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
-                                .font(DS.Typography.interface(size: 9, weight: .semibold))
+                                .font(DS.Typography.interface(size: 10, weight: .semibold))
                             Text("\(screenSteps.count) steps on screen")
                         }
                         .font(DS.Typography.interface(size: 11, weight: .medium))
@@ -2180,6 +2232,11 @@ private struct ChatComposerElfPicker: View {
         }
     }
 
+    /// Who the next message goes to, as the picker's tooltip and its name for VoiceOver.
+    private var pickerHelp: String {
+        chosenElf.map { "Sending to \($0.configuration.identity.name)" } ?? "Who answers: by name, or the main Elf"
+    }
+
     var body: some View {
         Menu {
             Button("By name (or the main Elf)") { viewModel.composerElfSelection.chosenElfIdentifier = nil }
@@ -2199,8 +2256,12 @@ private struct ChatComposerElfPicker: View {
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
+        // The detail pane tints its controls blue; this picker is neither a
+        // switch nor a link, so it takes the quiet text color instead.
+        .tint(DS.Colors.textSecondary)
         .fixedSize()
         .pointerCursor()
-        .help(chosenElf.map { "Sending to \($0.configuration.identity.name)" } ?? "Who answers: by name, or the main Elf")
+        .help(pickerHelp)
+        .accessibilityLabel(pickerHelp)
     }
 }

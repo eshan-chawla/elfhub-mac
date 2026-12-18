@@ -6,17 +6,17 @@
 **Desktop-first, no server**: Every request goes from the app straight to the user's chosen API (with their key from the Keychain, or their
 ChatGPT sign-in: `auth.openai.com` for sign-in, renewal, signing keys and sign-out, `api.openai.com` for models and replies) or to a server
 on their Mac. The ChatGPT sign-in's loopback listener binds only to `127.0.0.1` and runs only during a sign-in. Elfs with the web on (side
-Elfs by default, main only if switched on) also send their search words to the web search picked in Settings › Tools & capabilities
+Elfs by default, main only if switched on) also send their search words to the web search picked in Settings › Tools and capabilities
 (`WebSearchSettings`: DuckDuckGo with no key by default, Firecrawl, Brave, Tavily, Exa, the user's SearXNG or Firecrawl server, or off) —
 or, when the user picked "the model's own search" and the elf runs on Claude with the user's key, search inside the model call with Claude's
 web search tool (`web_search_20260209`, run by Anthropic, `ElfAgentLoop.providerWebSearch`; Elfs on other models use DuckDuckGo; the ChatGPT
 plan's and Gemini's own search aren't wired yet) — and fetch the pages they were led to (`FetchPageURLPolicy`; hosts resolved and checked so
 nothing on the user's network is reached). The main Elf's memory and chat titles send chat text to that same chosen model in the background
-(both switchable in Settings › Privacy & permissions). Nothing else is contacted — no account or analytics — except the update check below,
-the balance check the user presses in Settings › Providers & keys (OpenRouter, DeepSeek, ElevenLabs, with the key already saved for them),
-Hugging Face when the user presses Download on an on-device speech or voice model (anonymously: `OnDeviceVoiceModelStore` never sends a
-Hugging Face token), and the official kit registry on GitHub (once a day while "Keep official kits up to date" is on, the default, and when
-the user presses Browse, Add or Update in Settings › Kits). "Get a key" / "Get Ollama" links open in the user's browser; the app never
+(both switchable in Settings › Privacy and permissions). Nothing else is contacted — no account or analytics — except the update check
+below, the balance check the user presses in Settings › Providers and keys (OpenRouter, DeepSeek, ElevenLabs, with the key already saved for
+them), Hugging Face when the user presses Download on an on-device speech or voice model (anonymously: `OnDeviceVoiceModelStore` never sends
+a Hugging Face token), and the official kit registry on GitHub (once a day while "Keep official kits up to date" is on, the default, and
+when the user presses Browse, Add or Update in Settings › Kits). "Get a key" / "Get Ollama" links open in the user's browser; the app never
 fetches them. Scheduled tasks the user made send their work to that same model in the background; reminders never call a language model
 (a reminder's text goes only to the voice the user chose, which may be a cloud voice).
 
@@ -29,7 +29,7 @@ contributor builds never update (a release would replace them with a different a
 (`https://github.com/eshan-chawla/elfhub-mac/releases/latest/download/appcast.xml` — the newest release's asset), `SUPublicEDKey`, daily
 checks on without asking (`SUEnableAutomaticChecks`), automatic installs off (`SUAutomaticallyUpdate`; Sparkle's window shows the notes with
 Install / Remind me later / Skip) and `SUVerifyUpdateBeforeExtraction`. Every update must match the EdDSA key and the same Developer ID.
-`AppUpdateController` (owned by `CompanionManager`) wraps `SPUStandardUpdaterController` for the app menu's "Check for Updates…" and the
+`AppUpdateController` (owned by `CompanionManager`) wraps `SPUStandardUpdaterController` for the app menu's "Check for updates…" and the
 Updates card in Settings › General; the defaults key `ElfhubUpdateFeedURL` points it at a local test feed. `scripts/release.sh` signs the
 stapled DMG with `sign_update` (private key in the maintainer's login Keychain; it stops if that key doesn't match `SUPublicEDKey`), writes
 `appcast.xml` with `scripts/sparkle/make-appcast.swift` (one item, markdown notes from `release-notes/v<version>.md` or
@@ -53,8 +53,8 @@ whenever the app is ready (onboarded + required permissions) so pointing works f
 is no guidance. Windows rebuild on display changes.
 
 **Global Push-To-Talk Shortcut**: Background push-to-talk uses a listen-only `CGEvent` tap instead of an AppKit global monitor so
-modifier-based shortcuts like `ctrl + option` are detected more reliably while the app is running in the background. The chosen shortcut is
-cached in memory (`BuddyPushToTalkShortcut.currentShortcutOption`) because the tap reads it on every key event.
+modifier-based shortcuts like `Control + Option` are detected more reliably while the app is running in the background. The chosen shortcut
+is cached in memory (`BuddyPushToTalkShortcut.currentShortcutOption`) because the tap reads it on every key event.
 
 **Shared URLSession for AssemblyAI**: A single long-lived `URLSession` is shared across all AssemblyAI streaming sessions (owned by the
 provider, not the session). Creating and invalidating a URLSession per session corrupts the OS connection pool and causes "Socket is not
@@ -93,7 +93,7 @@ action needs its verb said back, "yes, send it"). Most precise channel first: na
 is inserted with Accessibility (`AccessibilityElementActions`, never in web content), else tagged synthetic events; key combos are strict
 (unknown keys refused), follow the current keyboard layout (`UCKeyTranslate`) and press real modifier keys; the pointer returns where the
 user left it if they didn't move it. Every decision and outcome goes to the local action log (`ComputerUseAuditLog`, `ActionLog.jsonl`,
-never typed text; Settings › Privacy & permissions). Typing clears modifier flags and yields between characters.
+never typed text; Settings › Privacy and permissions). Typing clears modifier flags and yields between characters.
 Accessibility omits elfhub's own windows, so a pointer step that would land on one is the user's step.
 Typing and key presses are also the user's step while elfhub has the keyboard.
 The overlay passes clicks through and cannot become the key window. Hit testing skips a click-through window if AppKit returns it.
@@ -105,11 +105,61 @@ within one round and elfhub still has focus, it waits out the first 250 ms after
 while it runs, and the detail pane the active chat; a banner in the chat links to Settings › Models while no model is ready; Support and
 Settings buttons at the bottom of the sidebar, Settings last; Settings — also ⌘, — swaps the sidebar to `SettingsCategory` pages with a
 "Back to …" row (and Esc / ⌘[) to the chat, Elf page or tutorial via `MainAppNavigation`; every page except the chat uses `MainAppPage`, one
-fixed reading column centered in the pane, so content never shifts; onboarding takes over the detail pane until setup completes), while the
-menu bar panel hosts compact `CompanionPanelView` via `NSHostingView`. Both share row-level components from
-`CompanionPanelComponents.swift`; the model-layer UI (`ModelLayerCard`, `SpeechToTextLayerSection`, `LanguageModelLayerSection`,
-`TextToSpeechLayerSection`, `OnDeviceLanguageModelAssistantView`, `PushToTalkShortcutPicker`) lives in `ModelLayerComponents.swift` and is
-shared by onboarding and the Models section. Other surfaces deep-link into the main window via `CompanionManager.showMainWindow(section:)`.
+fixed reading column centered in the pane, so content never shifts; before setup has begun the whole window is the blue welcome, then
+onboarding takes over the detail pane until setup completes), while the menu bar panel hosts compact `CompanionPanelView` via
+`NSHostingView`. Both share row-level components from `CompanionPanelComponents.swift`; the model-layer UI (`ModelLayerCard`,
+`SpeechToTextLayerSection`, `LanguageModelLayerSection`, `TextToSpeechLayerSection`, `OnDeviceLanguageModelAssistantView`,
+`PushToTalkShortcutPicker`) lives in `ModelLayerComponents.swift` and is shared by onboarding and the Models section. Other surfaces
+deep-link into the main window via `CompanionManager.showMainWindow(section:)`.
+
+**Blue means five things, and the few exceptions are listed**: Igloo Blue (`#0D66DA`) is the one accent, and it is the main button, the
+selected item, a link, the focus ring or a switched-on control, and "working" — and no second accent colour is added. Text-only actions such
+as "Undo" and "+ Add a model" count as links. The blue the code has outside those five meanings today is: the main Elf's avatar (and the
+deep blue among the six fills side Elfs choose from), the usage chart's first series and the limit meter's fill while it is under the limit,
+the user's own ink (`overlayUserInk`, `#1F74E3`, as it is burned into screenshots, and the status pill's dictating dot), the current step's
+bar in the tutorial, and on the Support sheet the soft-blue icon tiles on every row and the recommended row's blue edge and "Recommended"
+badge, which mark the preferred way to get help. A new blue use outside the five goes on this list. The person's words are told from the
+Elf's by surface, never by colour: your messages sit on a `surface2` bubble and never a blue one, because blue means "press this". Text
+takes the accent and solid fills take the accent fill (`DS.Colors.accentText` and `DS.Colors.accent`), which is why there are two tokens: in
+dark the accent text gets lighter (`#4C90EA`), but the fill must not, so white on it stays 5.34 to 1 in both appearances
+(`BrandContrastTests`).
+
+**The welcome is the one blue ground**: the brand guide allows a blue background in three places (decision 34) and the Mac app adds a
+fourth, the welcome screen (`WelcomeScreenView`), which echoes the first screen of elfhub.ai and is the app's one blue moment. Nowhere else
+is blue a ground: not a sidebar, toolbar, panel, card or chat bubble, and the steps after the welcome go back to the page tone.
+`MainAppView` shows the welcome in place of the sidebar and the pane, so the whole window is blue; it stays blue in dark mode
+(`welcomeGroundTop` and `welcomeGroundBottom` have one value for both appearances), its words are white and its buttons are white with a
+night label (`DSButtonKind.inverted`, or `invertedOutline` for a second choice) with a white focus ring, since the system's blue ring would
+vanish on blue. It also gets the app's one arrival, once per launch, on the website's own curve (`DS.Motion.arrival`); no other view fades
+or slides in by itself.
+
+**Selected rows are soft blue, not solid blue**, so that the main button stays the strongest blue in a view: a selected row is the
+`accentSubtle` fill with `accentSubtleText` and an `accentText` icon, at the buttons' 8 pt radius (`SidebarRowState.selected`). A sidebar
+has one selected row, the page or chat actually shown: the footer row of the area that is open (Settings or Support) is only marked in the
+strong text colour (`SidebarRowState.currentArea`), because the selected row is the page inside that area, and a trailing glyph (overview,
+delete) is never blue, because a blue one would read as a link.
+
+**Fraunces is for big moments only**: the soft serif is used only at 24 pt and up, in three places — the welcome's title (40), a main view's
+title (30) and an empty chat's heading (24), the `DS.Typography.DisplaySize` sizes — and never in sidebars, toolbars, buttons, labels,
+fields or dialogs; below 24 pt the soft serifs clog, so `DS.Typography.fraunces(size:)` falls back to SF Pro semibold. It is set the way
+version 3 of the guide says: weight 430, SOFT 100 (the app had 400 and SOFT 0 from version 2), WONK 0, tracking −0.03 em, and
+`dsDisplayHeading(size:)` is the one way to draw it, so the tracking always comes with it. Nothing sits above a heading — no eyebrow, number
+or small capitals — which is why onboarding's "Step n of 7" sits in the footer beside Back.
+
+**SF Pro stays the interface font**: decision 25 in the brand guide says the Mac app uses Inter, but SF Pro is the Mac's own font, it reads
+almost the same as Inter at 14 pt, and the website's own font list falls back to it. Nothing is bundled for it: Fraunces and JetBrains Mono
+are the only bundled typefaces. To use Inter strictly, bundle it and change `DS.Typography.interface(size:weight:)`.
+
+**Dates follow the Mac, and native sheets, menus and tooltips stay native**: dates elfhub formats through the system (`Date.formatted`, "Dec
+10, 2026" on a US Mac) keep the Mac's own format: the brand's "10 December 2026" is for text elfhub writes itself, and a native app that
+ignores the system's date format looks wrong. The brief keeps what makes the app look professional — the native window, sidebar, toolbar,
+menus and keyboard shortcuts — so sheets, menus, `.help()` tooltips, toggles and pickers stay the system's, tinted blue through the
+`AccentColor` asset and `DS.Colors.controlTint`; the night tooltip (`DSTooltipLabel`) stays only on icon buttons, where it already was.
+
+**The page is `#F7F8FB` in light, and side Elfs wear the brand's six colours**: the page is the web app's `#F7F8FB`, not the website's pure
+white, so that white cards and fields stand out in a dense window. Side Elfs' avatar fills move to the brand's six
+(`DS.Colors.elfAvatarFills`, which replace the graphite and the warm night), and an existing Elf keeps its slot (`avatarColorIndex`), so its
+colour changes; the main Elf is always Igloo Blue.
 
 **Provider Configuration**: `LanguageModelProvider` protocol decouples `CompanionManager` from any specific LLM. `ProviderConfiguration`
 models a user-editable endpoint (optionally tagged with its catalog `presetIdentifier`); its key is the service's account
@@ -121,7 +171,7 @@ re-publishes the account's changes). Saved choices from earlier builds keep load
 model request is recorded when its response or error returns, before the next request; the disk save comes later and doesn't matter),
 with no reservations. Reserving would need a reply's cost before it exists — output tokens, tool rounds and web searches are only known
 afterwards — so any reservation would be a guess that either stops requests the user could afford or still lets the limit be crossed.
-The cost is that a limit can be crossed by what was already admitted (the Usage & limits page says so: "A turn under way can go over a
+The cost is that a limit can be crossed by what was already admitted (the Usage and limits page says so: "A turn under way can go over a
 limit.", and its ⓘ says how each kind of request is checked): each running background task's current request, one screen-agent step, one
 memory request, and an admitted turn's remaining rounds. A turn's rounds are bounded the way `CompanionTurnPipeline` sets its
 `maximumRounds`: the Elf's own rounds (`CompanionTurnPipeline.mainElfMaximumModelRounds`, 3, or `sideElfMaximumModelRounds`, 4), plus
@@ -148,8 +198,8 @@ is never dropped), and reminders (which never call a model) fall back to the sys
 month per limit and limit value, so raising a limit re-arms them, in the chat and the pill, never as a macOS notification, which would need
 a new permission. A usage file this build can't read is never written over: unreadable entries are kept value for value, an unreadable file
 is copied aside first, and that month is unknown, which stops limited requests until the user counts what's readable or resets — a guess
-either way would be wrong. Providers & keys shows each provider's month spend beside its key (and "at least" while the month is unknown) so
-a limit is found where the key is, but the page that explains and edits limits is Usage & limits.
+either way would be wrong. Providers and keys shows each provider's month spend beside its key (and "at least" while the month is unknown)
+so a limit is found where the key is, but the page that explains and edits limits is Usage and limits.
 
 **Fallback models**: when a model can't answer, the turn (or background work) goes to the user's own list in Settings › Models, in its
 order (`LanguageModelFallbackChain`); a fallback is only ever a model the user already set up, making the requests it already makes.

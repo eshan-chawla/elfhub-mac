@@ -8,7 +8,7 @@
 //  Acting on a private website is the user's own step. A site
 //  matches with all its subdomains; patient portals that live on their
 //  hospital's domain (mychart.<hospital>.org) match by name. Editable in
-//  Settings › Privacy & permissions; kept in UserDefaults.
+//  Settings › Privacy and permissions; kept in UserDefaults.
 //
 
 import AppKit
@@ -41,7 +41,7 @@ final class PrivateWebsiteList: ObservableObject {
     private static let isGuardEnabledKey = "isPrivateWebsiteGuardEnabled"
 
     @Published private(set) var privateWebsiteDomains: [String]
-    /// The whole guard, on by default (Settings › Privacy & permissions). Off: browsers
+    /// The whole guard, on by default (Settings › Privacy and permissions). Off: browsers
     /// aren't left out of screenshots, pages are read, and acting on these
     /// sites isn't the user's step any more.
     @Published private(set) var isGuardEnabled: Bool
@@ -168,7 +168,7 @@ final class PrivateWebsiteList: ObservableObject {
 
 // MARK: - Settings UI
 
-/// Settings › Privacy & permissions editor for private websites.
+/// Settings › Privacy and permissions editor for private websites.
 struct PrivateWebsiteListEditor: View {
     @ObservedObject var privateWebsiteList: PrivateWebsiteList
     let hasAccessibilityPermission: Bool
@@ -195,7 +195,7 @@ struct PrivateWebsiteListEditor: View {
             )
 
             if privateWebsiteList.isGuardEnabled && !hasAccessibilityPermission {
-                Text("Without Accessibility, elfhub can't tell which site a browser shows, so browser windows are left out of what Elfs see. Turn on Accessibility in System Settings to include them.")
+                Text("Without Accessibility, we can't tell which site a browser shows, so browser windows are left out of what Elfs see. Turn on Accessibility in System Settings to include them.")
                     .font(DS.Typography.interface(size: 11))
                     .foregroundColor(DS.Colors.textSecondary)
                 Button(action: WindowPositionManager.openAccessibilitySettings) {
@@ -225,25 +225,27 @@ struct PrivateWebsiteListEditor: View {
                     .buttonStyle(.plain)
                     .pointerCursor()
                     .help("Let elfhub see this website")
+                    .accessibilityLabel("Let elfhub see this website")
                 }
                 .padding(.vertical, 2)
             }
 
-            HStack(spacing: 8) {
-                TextField("Add a website, like mybank.com", text: $newWebsiteEntry)
-                    .textFieldStyle(.roundedBorder)
-                    .font(DS.Typography.interface(size: 12))
-                    .onSubmit(addEnteredWebsite)
-                Button("Add", action: addEnteredWebsite)
-                    .pointerCursor()
-                    .disabled(PrivateWebsiteList.domain(fromUserEntry: newWebsiteEntry) == nil)
+            DSLabelledField(label: "Add a website") {
+                HStack(spacing: 8) {
+                    TextField("Add a website", text: $newWebsiteEntry, prompt: DS.fieldPrompt("mybank.com"))
+                        .dsFieldChrome()
+                        .onSubmit(addEnteredWebsite)
+                    Button("Add", action: addEnteredWebsite)
+                        .pointerCursor()
+                        .disabled(PrivateWebsiteList.domain(fromUserEntry: newWebsiteEntry) == nil)
+                }
             }
 
             HStack(spacing: 12) {
                 Button(action: { isShowingAllWebsites.toggle() }) {
                     Text(isShowingAllWebsites ? "Show only the ones I added" : "Show the built-in list (\(PrivateWebsiteList.defaultPrivateWebsiteDomains.count))")
                         .font(DS.Typography.interface(size: 12, weight: .medium))
-                        .foregroundColor(DS.Colors.accent)
+                        .foregroundColor(DS.Colors.accentText)
                 }
                 .buttonStyle(.plain)
                 .pointerCursor()

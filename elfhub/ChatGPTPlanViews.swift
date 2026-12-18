@@ -103,7 +103,7 @@ struct ChatGPTPlanEditor: View {
 
     private func planUseNotAllowedContent(email: String?) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Signed in\(email.map { " as \($0)" } ?? ""), but elfhub wasn't allowed to use your ChatGPT plan. Continue with ChatGPT again and allow it, or add another model.")
+            Text("Signed in\(email.map { " as \($0)" } ?? ""), but we weren't allowed to use your ChatGPT plan. Continue with ChatGPT again and allow it, or add another model.")
                 .font(DS.Typography.interface(size: 11))
                 .foregroundColor(DS.Colors.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -206,7 +206,7 @@ struct ChatGPTPlanEditor: View {
         }
         .padding(8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 6).fill(DS.Colors.warning.opacity(0.1)))
+        .background(RoundedRectangle(cornerRadius: DS.CornerRadius.small).fill(DS.Colors.warning.opacity(0.1)))
     }
 
     @ViewBuilder
@@ -275,7 +275,7 @@ struct ChatGPTPlanEditor: View {
             HStack(spacing: 3) {
                 Text(title)
                 Image(systemName: "arrow.up.right")
-                    .font(DS.Typography.interface(size: 9, weight: .semibold))
+                    .font(DS.Typography.interface(size: 10, weight: .semibold))
             }
             .font(DS.Typography.interface(size: 11, weight: .medium))
             .foregroundColor(DS.Colors.accentText)
@@ -387,11 +387,11 @@ struct ContinueWithChatGPTButton: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
             .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
                     .fill(Color.black.opacity(isHovered ? 0.8 : 1))
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
                     .stroke(Color.white.opacity(0.2), lineWidth: 0.5)
             )
         }
@@ -410,10 +410,10 @@ struct ChatGPTPlanWelcomeSheet: View {
     var body: some View {
         VStack(spacing: 14) {
             Image(systemName: "checkmark.seal.fill")
-                .font(DS.Typography.interface(size: 32))
+                .font(DS.Typography.icon(.hero))
                 .foregroundColor(DS.Colors.success)
             Text("You're using your ChatGPT plan")
-                .font(DS.Typography.interface(size: 16, weight: .semibold))
+                .font(DS.Typography.interface(size: 18, weight: .semibold))
                 .foregroundColor(DS.Colors.textPrimary)
             Text("elfhub's answers now use your ChatGPT plan instead of an API key. You can review and limit what elfhub uses in ChatGPT's settings, under Usage.")
                 .font(DS.Typography.interface(size: 12))

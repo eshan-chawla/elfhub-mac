@@ -3,7 +3,7 @@
 //  elfhub
 //
 //  How many tokens elfhub's model requests used, and about what they cost,
-//  for Settings › Usage & limits.
+//  for Settings › Usage and limits.
 //
 //  Every provider the app builds (`ProviderConfigurationStore.makeProvider`)
 //  is wrapped in `UsageRecordingLanguageModelProvider`, so chats, screen
@@ -136,7 +136,7 @@ enum LanguageModelPricing {
         return isHostOnThisMac(host)
     }
 
-    /// A host that is this Mac (loopback, or a `.local` name): what's sent there is counted as On this Mac. Providers &
+    /// A host that is this Mac (loopback, or a `.local` name): what's sent there is counted as On this Mac. Providers and
     /// keys asks this of a key's host, so the row's identity is the one its usage is counted under.
     static func isHostOnThisMac(_ host: String) -> Bool {
         let lowercasedHost = host.lowercased()
@@ -511,7 +511,7 @@ final class LanguageModelUsageLedger: ObservableObject {
         )
     }
 
-    /// `pricing` as Settings › Usage and cost shows it: a request with no
+    /// `pricing` as Settings › Usage and limits shows it: a request with no
     /// known price takes the price the user set for its model, when any.
     func requestPricing(
         of usage: LanguageModelUsage,

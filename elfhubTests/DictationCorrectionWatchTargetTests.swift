@@ -126,9 +126,10 @@ struct DictationCorrectionWatchTargetTests {
     /// A take typed as it was said, in the fake `fields.typedField`, ready to be delivered at key-up.
     private func controllerWithAFinishedLiveTake(
         fields: FakeFields,
-        correctionWatcher: DictationCorrectionWatcher
+        correctionWatcher: DictationCorrectionWatcher,
+        companionEventBus: CompanionEventBus? = nil
     ) -> FocusedFieldDictationController {
-        let controller = makeController(correctionWatcher: correctionWatcher)
+        let controller = makeController(correctionWatcher: correctionWatcher, companionEventBus: companionEventBus)
         var ledger = DictationTypingLedger()
         ledger.recordAppend(" zzqx", committedTextNowTyped: "zzqx", caretLocationBeforeAppend: 5)
         let target = notesTarget()
@@ -180,6 +181,68 @@ struct DictationCorrectionWatchTargetTests {
 
         #expect(!fields.textReads.isEmpty, "the typed element was read")
         #expect(fields.textReads.allSatisfy { $0 === fields.typedField })
+    }
+
+    @Test func aTypedTakeSaysTypingThenWhereItWentInASentence() async {
+        let fields = FakeFields()
+        let correctionWatcher = DictationCorrectionWatcher(fieldAccess: fields.access())
+        let companionEventBus = CompanionEventBus()
+        var pillWorkingLabels: [String] = []
+        var pillResultMessages: [String?] = []
+        let subscription = companionEventBus.events.sink { event in
+            switch event {
+            case let .dictationWorking(label): pillWorkingLabels.append(label)
+            case let .dictationFinished(resultMessage): pillResultMessages.append(resultMessage)
+            default: break
+            }
+        }
+        defer { subscription.cancel() }
+        let controller = controllerWithAFinishedLiveTake(
+            fields: fields,
+            correctionWatcher: correctionWatcher,
+            companionEventBus: companionEventBus
+        )
+
+        await controller.deliver("zzqx")
+
+        #expect(pillWorkingLabels == ["Typing…"])
+        #expect(pillResultMessages == ["Typed into Notes."])
+    }
+
+    @Test func aTakeWithCleanupSaysCleaningUpAndAFieldNotFoundInASentence() async {
+        let correctionWatcher = DictationCorrectionWatcher(fieldAccess: FakeFields().access())
+        let companionEventBus = CompanionEventBus()
+        var pillWorkingLabels: [String] = []
+        var pillResultMessages: [String?] = []
+        let subscription = companionEventBus.events.sink { event in
+            switch event {
+            case let .dictationWorking(label): pillWorkingLabels.append(label)
+            case let .dictationFinished(resultMessage): pillResultMessages.append(resultMessage)
+            default: break
+            }
+        }
+        defer { subscription.cancel() }
+        let controller = FocusedFieldDictationController(
+            buddyDictationManager: BuddyDictationManager(),
+            companionEventBus: companionEventBus,
+            initialKeyBehavior: .holdToTalk,
+            initialIsCleanupEnabled: true,
+            initialLearnsFromCorrections: false,
+            correctionWatcher: correctionWatcher
+        )
+        controller.recordActionLogEntry = { _ in }
+        controller.cleanUpTranscript = { rawTranscript, _ in
+            DictationCleanupResult(textToInsert: rawTranscript, noteForThePill: nil)
+        }
+
+        // No target was captured, so there is no field to type into.
+        await controller.deliver("zzqx")
+
+        #expect(pillWorkingLabels == ["Cleaning up…"])
+        // The saved Paste setting decides whether it suggests turning Paste on; either way it is one sentence.
+        let pillResultMessage = pillResultMessages.first ?? nil
+        #expect(pillResultMessage?.hasPrefix("Couldn't find a text field here. Copy it from the menu bar") == true)
+        #expect(pillResultMessage?.hasSuffix(".") == true)
     }
 
     @Test func noWatchStartsWhileAnElfIsUsingThePillOrARunIsActive() async {

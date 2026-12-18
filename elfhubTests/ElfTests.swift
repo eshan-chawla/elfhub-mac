@@ -55,6 +55,12 @@ struct ElfTests {
         #expect(ElfNameRules.problems(forName: "Juniper", otherElfNames: ["Pip"]) == [])
     }
 
+    @Test func nameMessagesQuoteTheNameWithCurlyQuotes() {
+        #expect(ElfNameProblem.reservedWord("main").message == "“main” means something else to elfhub. Pick another name.")
+        #expect(ElfManagerError.invalidAlias(alias: "june", problems: [.duplicateOf(elfName: "June")]).errorDescription
+            == "“june”: You already have an Elf called June.")
+    }
+
     @Test func aWholeWordPrefixIsOnlyAWarning() {
         let problems = ElfNameRules.problems(forName: "Will", otherElfNames: ["Will Smith"])
         #expect(problems == [.wholeWordPrefixOf(elfName: "Will Smith")])

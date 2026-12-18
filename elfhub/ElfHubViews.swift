@@ -37,19 +37,26 @@ struct MainElfSidebarRow: View {
         elfTaskScheduler.tasks.filter { $0.wasAssignedByMainElf && !$0.status.isFinished }.count
     }
 
+    /// The "Main" tag's tint: stronger on the selected row, so it holds its shape on the soft blue.
+    static func mainTagTint(isSelected: Bool) -> Color {
+        DS.Colors.contrastTint.opacity(isSelected ? 0.22 : 0.1)
+    }
+
     var body: some View {
-        SidebarRowButton(isSelected: isSelected, action: onOpenChat) { _ in
+        SidebarRowButton(isSelected: isSelected, action: onOpenChat) { rowState in
             HStack(spacing: 8) {
                 ElfAvatar(elf: elfManager.mainElf, size: 22)
                 Text(elfManager.mainElf.configuration.identity.name)
                     .font(DS.Typography.interface(size: 13, weight: .semibold))
                     .lineLimit(1)
+                // The tag follows the row's label color: the muted one drops
+                // under 4.5 to 1 on the tag's tint over the hovered or selected fill.
                 Text("Main")
                     .font(DS.Typography.interface(size: 10, weight: .medium))
-                    .foregroundColor(DS.Colors.sidebarTextMuted)
+                    .foregroundColor(rowState.labelColor)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 1)
-                    .background(Capsule().fill(DS.Colors.contrastTint.opacity(isSelected ? 0.22 : 0.1)))
+                    .background(Capsule().fill(Self.mainTagTint(isSelected: isSelected)))
                 Spacer()
                 if handedOutTaskCount > 0 {
                     SidebarTaskCountBadge(taskCount: handedOutTaskCount, isOnSelectedRow: isSelected)
@@ -62,7 +69,7 @@ struct MainElfSidebarRow: View {
             Button(action: onOpenOverview) {
                 Image(systemName: "square.grid.2x2")
                     .font(DS.Typography.interface(size: 11, weight: .medium))
-                    .foregroundColor(isOverviewButtonHovered || isSelected ? DS.Colors.sidebarText : DS.Colors.sidebarTextMuted)
+                    .foregroundColor(isOverviewButtonHovered ? DS.Colors.sidebarText : DS.Colors.sidebarTextMuted)
                     .frame(width: 24, height: 24)
                     .background(
                         RoundedRectangle(cornerRadius: DS.CornerRadius.small, style: .continuous)
@@ -74,6 +81,7 @@ struct MainElfSidebarRow: View {
             .onHover { isOverviewButtonHovered = $0 }
             .pointerCursor()
             .help("Overview: your Elfs, handed-out work, memory and files")
+            .accessibilityLabel("Overview: your Elfs, handed-out work, memory and files")
             .padding(.trailing, 6)
             .opacity(isHovered || isSelected ? 1 : 0)
         }
@@ -83,7 +91,8 @@ struct MainElfSidebarRow: View {
     }
 }
 
-/// How many tasks are going: blue for working, white on a selected (blue) row.
+/// How many tasks are going: the sidebar's text color on a faint tint of its own,
+/// a little stronger on the selected row so it holds its shape on the soft blue.
 struct SidebarTaskCountBadge: View {
     let taskCount: Int
     let isOnSelectedRow: Bool
@@ -122,6 +131,7 @@ struct ElfsSidebarSection: View {
     @State private var isShowingNewElfSheet = false
     @State private var addStarterElfErrorMessage: String?
     @State private var isSectionHeaderHovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let elfListMaximumHeight: CGFloat = 220
 
@@ -151,11 +161,11 @@ struct ElfsSidebarSection: View {
             // Your other Elfs, folded under their own header.
             HStack(spacing: 4) {
                 Button {
-                    withAnimation(DS.Motion.fast) { isExpanded.toggle() }
+                    withAnimation(DS.Motion.animation(DS.Motion.fast, reduceMotion: reduceMotion)) { isExpanded.toggle() }
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "chevron.right")
-                            .font(DS.Typography.interface(size: 9, weight: .semibold))
+                            .font(DS.Typography.interface(size: 10, weight: .semibold))
                             .rotationEffect(.degrees(isExpanded ? 90 : 0))
                             .frame(width: 10)
                         Text("Elfs")
@@ -200,6 +210,7 @@ struct ElfsSidebarSection: View {
                 .fixedSize()
                 .pointerCursor()
                 .help("Add an Elf")
+                .accessibilityLabel("Add an Elf")
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 4)
@@ -223,7 +234,7 @@ struct ElfsSidebarSection: View {
                 .frame(maxHeight: Self.elfListMaximumHeight)
                 .fixedSize(horizontal: false, vertical: true)
                 if sideElfs.isEmpty {
-                    Text("Add an Elf with + for longer work your main Elf can hand off.")
+                    Text("Elfs are AI agents. Add one with + for longer work your main Elf can hand off.")
                         .font(DS.Typography.interface(size: 11))
                         .foregroundColor(DS.Colors.sidebarTextMuted)
                         .fixedSize(horizontal: false, vertical: true)
@@ -325,27 +336,32 @@ struct NewElfSheet: View {
             Text("New Elf")
                 .font(DS.Typography.interface(size: 15, weight: .semibold))
                 .foregroundColor(DS.Colors.textPrimary)
-            Text("Give it a name you'd call it by. You can shape its soul, notes and skills on its page.")
+            Text("An Elf is an AI agent. Give it a name you'd call it by. You can shape its soul, notes and skills on its page.")
                 .font(DS.Typography.interface(size: 11))
                 .foregroundColor(DS.Colors.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 10) {
+            // The avatar lines up with the field itself, not with the label above it.
+            HStack(alignment: .bottom, spacing: 10) {
                 ElfAvatar(name: name, fillIndex: ElfAvatarAppearance.fillIndex(forElfIdentifier: name.lowercased(), avatarColorIndex: nil), size: 32)
-                TextField("Name", text: $name)
-                    .textFieldStyle(.roundedBorder)
-                    .onSubmit { if canCreate { create() } }
+                DSLabelledField(label: "Name") {
+                    TextField("Name", text: $name, prompt: DS.fieldPrompt("Juniper"))
+                        .dsFieldChrome(hasError: nameProblemMessage != nil)
+                        .onSubmit { if canCreate { create() } }
+                }
             }
             if let nameProblemMessage {
                 Text(nameProblemMessage)
                     .font(DS.Typography.interface(size: 11))
-                    .foregroundColor(DS.Colors.destructive)
+                    .foregroundColor(DS.Colors.destructiveText)
             }
-            TextField("What this Elf is for (optional)", text: $description)
-                .textFieldStyle(.roundedBorder)
+            DSLabelledField(label: "What this Elf is for (optional)") {
+                TextField("What this Elf is for (optional)", text: $description, prompt: DS.fieldPrompt("Helps me with my day at work"))
+                    .dsFieldChrome()
+            }
             if let createErrorMessage {
                 Text(createErrorMessage)
                     .font(DS.Typography.interface(size: 11))
-                    .foregroundColor(DS.Colors.destructive)
+                    .foregroundColor(DS.Colors.destructiveText)
             }
             HStack {
                 Spacer()
@@ -665,7 +681,7 @@ private struct ElfFolderGrantsSection: View {
             if let errorMessage {
                 Text(errorMessage)
                     .font(DS.Typography.interface(size: 11))
-                    .foregroundColor(DS.Colors.destructive)
+                    .foregroundColor(DS.Colors.destructiveText)
             }
         }
     }
@@ -805,15 +821,15 @@ struct ElfTaskRow: View {
             if let failureReason = elfTask.failureReason {
                 Text(failureReason)
                     .font(DS.Typography.interface(size: 11))
-                    .foregroundColor(DS.Colors.destructive)
+                    .foregroundColor(DS.Colors.destructiveText)
             }
             if elfTask.status == .needsInput, let pendingQuestion = elfTask.pendingQuestion {
                 Text(pendingQuestion)
                     .font(DS.Typography.interface(size: 12))
                     .foregroundColor(DS.Colors.textPrimary)
                 HStack(spacing: 8) {
-                    TextField("Your answer", text: $answerDraft)
-                        .textFieldStyle(.roundedBorder)
+                    TextField("Your answer", text: $answerDraft, prompt: DS.fieldPrompt(nil))
+                        .dsFieldChrome()
                         .onSubmit { sendAnswer() }
                     Button("Answer") { sendAnswer() }
                         .disabled(answerDraft.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -822,7 +838,7 @@ struct ElfTaskRow: View {
                 if let answerErrorMessage {
                     Text(answerErrorMessage)
                         .font(DS.Typography.interface(size: 11))
-                        .foregroundColor(DS.Colors.destructive)
+                        .foregroundColor(DS.Colors.destructiveText)
                 }
             }
             if elfTask.budgetUsage.startedAt != nil || !elfTask.progressNotes.isEmpty {
@@ -923,7 +939,7 @@ struct ElfChangesSection: View {
                 .foregroundColor(DS.Colors.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
             if changeLogEntries.isEmpty {
-                Text("No changes yet.")
+                Text("No changes yet. Files this Elf changes are listed here, each with Undo.")
                     .font(DS.Typography.interface(size: 12))
                     .foregroundColor(DS.Colors.textTertiary)
                     .padding(.vertical, 4)
@@ -937,7 +953,7 @@ struct ElfChangesSection: View {
             if let undoErrorMessage {
                 Text(undoErrorMessage)
                     .font(DS.Typography.interface(size: 11))
-                    .foregroundColor(DS.Colors.destructive)
+                    .foregroundColor(DS.Colors.destructiveText)
             }
         }
         .onAppear { reloadEntries() }
@@ -1057,7 +1073,7 @@ private struct ElfModelAndVoiceSummarySection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            LayerFieldLabel(text: "Model & voice")
+            LayerFieldLabel(text: "Model and voice")
             if elfEditor.isMainElf {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text("Uses your language model and voice from Settings › Models.")
@@ -1085,7 +1101,7 @@ private struct ElfModelAndVoiceSummarySection: View {
                 if let errorMessage {
                     Text(errorMessage)
                         .font(DS.Typography.interface(size: 11))
-                        .foregroundColor(DS.Colors.destructive)
+                        .foregroundColor(DS.Colors.destructiveText)
                 }
             }
         }
@@ -1188,7 +1204,8 @@ private struct ElfModelAndVoiceSummarySection: View {
                     .fixedSize(horizontal: false, vertical: true)
             case .openAICompatibleSpeech:
                 ElfCommittingTextField(
-                    placeholder: "Voice name (empty: the one in Settings)",
+                    fieldName: "Voice name (empty: the one in Settings)",
+                    example: "alloy",
                     savedText: elfEditor.localSettings.voice?.voiceIdentifier ?? "",
                     onCommit: { voiceIdentifierText in
                         let trimmedVoiceIdentifier = voiceIdentifierText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1282,7 +1299,7 @@ private struct ElfDeleteSection: View {
                 if let deleteErrorMessage {
                     Text(deleteErrorMessage)
                         .font(DS.Typography.interface(size: 11))
-                        .foregroundColor(DS.Colors.destructive)
+                        .foregroundColor(DS.Colors.destructiveText)
                 }
             }
         }
@@ -1323,7 +1340,9 @@ private struct ElfIdentitySection: View {
                 // follows a rename made elsewhere (elf.json edited in another
                 // app), so leaving the field never undoes that rename.
                 ElfCommittingTextField(
-                    placeholder: "Name",
+                    fieldName: "Name",
+                    isNameShownAbove: false,
+                    example: "Juniper",
                     savedText: elfEditor.elf.configuration.identity.name,
                     onCommit: { newName in
                         try elfEditor.rename(to: newName)
@@ -1353,26 +1372,23 @@ private struct ElfIdentitySection: View {
             }
             ElfAvatarPictureButtons(elfIdentifier: elfEditor.elf.id, elfManager: elfManager)
             ElfCommittingTextField(
-                placeholder: "What this Elf is for (optional)",
+                fieldName: "What this Elf is for (optional)",
+                example: "Helps me with my day at work",
                 savedText: elfEditor.elf.configuration.identity.description,
                 onCommit: { newDescription in
                     try elfEditor.updateDescription(newDescription)
                     return elfEditor.elf.configuration.identity.description
                 }
             )
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Other names it answers to, separated by commas (optional)")
-                    .font(DS.Typography.interface(size: 11))
-                    .foregroundColor(DS.Colors.textTertiary)
-                ElfCommittingTextField(
-                    placeholder: "For example \"June, Juni\"",
-                    savedText: elfEditor.elf.configuration.identity.aliases.joined(separator: ", "),
-                    onCommit: { aliasesText in
-                        try elfEditor.updateAliases(aliasesText.components(separatedBy: ","))
-                        return elfEditor.elf.configuration.identity.aliases.joined(separator: ", ")
-                    }
-                )
-            }
+            ElfCommittingTextField(
+                fieldName: "Other names it answers to, separated by commas (optional)",
+                example: "June, Juni",
+                savedText: elfEditor.elf.configuration.identity.aliases.joined(separator: ", "),
+                onCommit: { aliasesText in
+                    try elfEditor.updateAliases(aliasesText.components(separatedBy: ","))
+                    return elfEditor.elf.configuration.identity.aliases.joined(separator: ", ")
+                }
+            )
         }
     }
 }
@@ -1382,7 +1398,12 @@ private struct ElfIdentitySection: View {
 /// shows why a save failed underneath. It follows the saved value when
 /// that changes elsewhere (say, a reload) while the user isn't typing.
 struct ElfCommittingTextField: View {
-    let placeholder: String
+    /// The field's name: what VoiceOver calls it, and the label drawn above it
+    /// unless its row already names it (`isNameShownAbove: false`).
+    let fieldName: String
+    var isNameShownAbove = true
+    /// What the empty field shows: an example of what to type, never its name.
+    var example: String? = nil
     let savedText: String
     /// Saves the typed text and returns the text as saved, which may differ
     /// (trimmed, or only the first emoji kept).
@@ -1393,10 +1414,12 @@ struct ElfCommittingTextField: View {
     @FocusState private var isFocused: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            TextField(placeholder, text: $draftText)
-                .textFieldStyle(.roundedBorder)
-                .focused($isFocused)
+        VStack(alignment: .leading, spacing: 6) {
+            if isNameShownAbove {
+                DSFieldLabel(fieldName)
+            }
+            TextField(fieldName, text: $draftText, prompt: DS.fieldPrompt(example))
+                .dsFieldChrome(hasError: errorMessage != nil, focusState: $isFocused)
                 .onSubmit { commitDraft() }
                 .onChange(of: isFocused) { _, isNowFocused in
                     if !isNowFocused { commitDraft() }
@@ -1404,7 +1427,7 @@ struct ElfCommittingTextField: View {
             if let errorMessage {
                 Text(errorMessage)
                     .font(DS.Typography.interface(size: 11))
-                    .foregroundColor(DS.Colors.destructive)
+                    .foregroundColor(DS.Colors.destructiveText)
             }
         }
         .onAppear { draftText = savedText }
@@ -1454,7 +1477,8 @@ private struct ElfBehaviourSection: View {
                 .pointerCursor()
             }
             ElfCommittingTextField(
-                placeholder: "Tone, for example \"calm and encouraging\" (optional)",
+                fieldName: "Tone (optional)",
+                example: "Calm and encouraging",
                 savedText: elfEditor.elf.configuration.behaviour.tone,
                 onCommit: { newTone in
                     try elfEditor.updateBehaviour { $0.tone = newTone }
@@ -1462,7 +1486,8 @@ private struct ElfBehaviourSection: View {
                 }
             )
             ElfCommittingTextField(
-                placeholder: "Always reply in… (optional, for example \"British English\")",
+                fieldName: "Reply language (optional)",
+                example: "British English",
                 savedText: elfEditor.elf.configuration.behaviour.language,
                 onCommit: { newLanguage in
                     try elfEditor.updateBehaviour { $0.language = newLanguage }
@@ -1561,7 +1586,7 @@ private struct ElfMarkdownFileSection: View {
             if let errorMessage {
                 Text(errorMessage)
                     .font(DS.Typography.interface(size: 11))
-                    .foregroundColor(DS.Colors.destructive)
+                    .foregroundColor(DS.Colors.destructiveText)
             }
 
             HStack(spacing: 8) {
@@ -1633,7 +1658,7 @@ private struct ElfSkillsSection: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             if elfEditor.skills.isEmpty {
-                Text("No skills yet.")
+                Text("No skills yet. Press New skill to teach this Elf a task.")
                     .font(DS.Typography.interface(size: 12))
                     .foregroundColor(DS.Colors.textTertiary)
                     .padding(.vertical, 4)
@@ -1698,10 +1723,14 @@ private struct ElfSkillEditorSheet: View {
             Text(skillEditorRequest.isNew ? "New skill" : "Edit skill")
                 .font(DS.Typography.interface(size: 15, weight: .semibold))
                 .foregroundColor(DS.Colors.textPrimary)
-            TextField("Name, for example \"Deploying the web app\"", text: $name)
-                .textFieldStyle(.roundedBorder)
-            TextField("One line on what it covers", text: $description)
-                .textFieldStyle(.roundedBorder)
+            DSLabelledField(label: "Name") {
+                TextField("Name", text: $name, prompt: DS.fieldPrompt("Deploying the web app"))
+                    .dsFieldChrome()
+            }
+            DSLabelledField(label: "What it covers") {
+                TextField("What it covers", text: $description, prompt: DS.fieldPrompt("Steps to deploy the web app"))
+                    .dsFieldChrome()
+            }
             TextEditor(text: $bodyText)
                 .font(DS.Typography.mono(size: 12))
                 .scrollContentBackground(.hidden)
@@ -1887,14 +1916,14 @@ private struct ElfExportOptionsView: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Always included: its config, soul.md, skills and files")
                 .font(DS.Typography.interface(size: 11))
-                .foregroundColor(.secondary)
+                .foregroundColor(DS.Colors.textSecondary)
             if isMainElf {
                 Toggle("Include the notes about you (user.md)", isOn: $exportOptionsModel.options.includesProfile)
                     .toggleStyle(.checkbox)
             } else {
                 Text("Never included: the notes about you (your main Elf's user.md)")
                     .font(DS.Typography.interface(size: 11))
-                    .foregroundColor(.secondary)
+                    .foregroundColor(DS.Colors.textSecondary)
             }
             Toggle("Include chats with \(elfName)", isOn: $exportOptionsModel.options.includesChats)
                 .toggleStyle(.checkbox)

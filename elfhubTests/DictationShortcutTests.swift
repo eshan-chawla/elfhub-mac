@@ -26,8 +26,8 @@ struct DictationShortcutTests {
     private let bothOptionFlags = UInt64(NSEvent.ModifierFlags.option.rawValue) | 0x20 | 0x40
 
     @Test func rightOptionAloneIsAHeldKeyShortcut() {
-        #expect(ShortcutOption.rightOption.displayText == "right option")
-        #expect(ShortcutOption.rightOption.keyCapsuleLabels == ["right option"])
+        #expect(ShortcutOption.rightOption.displayText == "Right Option")
+        #expect(ShortcutOption.rightOption.keyCapsuleLabels == ["Right Option"])
         #expect(ShortcutOption.rightOption.isModifierOnly)
 
         let pressed = BuddyPushToTalkShortcut.shortcutTransition(
@@ -81,9 +81,28 @@ struct DictationShortcutTests {
         #expect(!BuddyPushToTalkShortcut.areShortcutModifiersHeld(modifierFlagsRawValue: leftOptionFlags))
     }
 
+    @Test func everyShortcutIsWrittenOutTheWayTheBrandWritesKeys() {
+        let expectedWordsByShortcut: [(shortcutOption: ShortcutOption, displayText: String, keyCapsuleLabels: [String])] = [
+            (.function, "Fn", ["Fn"]),
+            (.rightOption, "Right Option", ["Right Option"]),
+            (.shiftFunction, "Shift + Fn", ["Shift", "Fn"]),
+            (.controlOption, "Control + Option", ["Control", "Option"]),
+            (.shiftControl, "Shift + Control", ["Shift", "Control"]),
+            (.controlOptionSpace, "Control + Option + Space", ["Control", "Option", "Space"]),
+            (.shiftControlSpace, "Shift + Control + Space", ["Shift", "Control", "Space"]),
+        ]
+        #expect(expectedWordsByShortcut.count == ShortcutOption.allCases.count)
+        for expectedWords in expectedWordsByShortcut {
+            #expect(expectedWords.shortcutOption.displayText == expectedWords.displayText)
+            #expect(expectedWords.shortcutOption.keyCapsuleLabels == expectedWords.keyCapsuleLabels)
+            // One cap per key: the caps joined by " + " are the written-out name.
+            #expect(expectedWords.shortcutOption.keyCapsuleLabels.joined(separator: " + ") == expectedWords.shortcutOption.displayText)
+        }
+    }
+
     @Test func fnAloneIsAHeldKeyShortcut() {
-        #expect(ShortcutOption.function.displayText == "fn")
-        #expect(ShortcutOption.function.keyCapsuleLabels == ["fn"])
+        #expect(ShortcutOption.function.displayText == "Fn")
+        #expect(ShortcutOption.function.keyCapsuleLabels == ["Fn"])
         #expect(ShortcutOption.function.isModifierOnly)
         #expect(!ShortcutOption.controlOptionSpace.isModifierOnly)
 
@@ -174,6 +193,18 @@ struct DictationShortcutTests {
                 "no stored setting: the Mac's default may act")
         #expect(GlobeKeySystemSetting.warning(forDictationShortcutOption: .shiftControl, globeKeyAction: .showEmojiAndSymbols) == nil)
         #expect(GlobeKeySystemSetting.warning(forDictationShortcutOption: nil, globeKeyAction: .showEmojiAndSymbols) == nil)
+    }
+
+    @Test func theGlobeKeyWarningWritesTheKeyAndQuotesTheSettingTheBrandWay() {
+        let everyWarning = [Optional(GlobeKeySystemSetting.Action.changeInputSource), .showEmojiAndSymbols, .startDictation, nil].compactMap {
+            GlobeKeySystemSetting.warning(forDictationShortcutOption: .function, globeKeyAction: $0)
+        }
+        #expect(everyWarning.count == 4)
+        for warning in everyWarning {
+            #expect(warning.contains("Set “Press 🌐 key to” to Do Nothing in Keyboard settings."), "\(warning)")
+            #expect(!warning.contains("\""), "curly quotes only: \(warning)")
+            #expect(warning.contains(" Fn."), "the key is written Fn: \(warning)")
+        }
     }
 
     // MARK: Mouse and scroll events on the tap

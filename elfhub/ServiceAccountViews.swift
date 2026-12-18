@@ -3,7 +3,7 @@
 //  elfhub
 //
 //  `AccountKeyPicker`, the one key control every model, speech, voice and web
-//  search editor uses (Settings › Providers & keys is in
+//  search editor uses (Settings › Providers and keys is in
 //  ProvidersAndKeysSettingsView.swift): a key field when the service has no
 //  key yet, "Uses your OpenAI key (…a1b2)" when it has one, and a picker
 //  when it has several.
@@ -40,7 +40,7 @@ struct AccountKeyPicker: View {
         let matchingAccounts = serviceAccountStore.accounts(of: kind)
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                LayerFieldLabel(text: isKeyOptional ? "\(kind.displayName) key (optional)" : "\(kind.displayName) key")
+                DSFieldLabel(isKeyOptional ? "\(kind.displayName) key (optional)" : "\(kind.displayName) key")
                 Spacer()
                 if let keyPageURL = kind.provider.keyPageURL {
                     Button(action: { NSWorkspace.shared.open(keyPageURL) }) {
@@ -67,27 +67,36 @@ struct AccountKeyPicker: View {
 
     private func newKeyFields(hasOtherAccounts: Bool) -> some View {
         let trimmedKeyInput = keyInputBinding.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        return VStack(alignment: .leading, spacing: 6) {
-            if hasOtherAccounts {
-                TextField("Name, e.g. \(kind.displayName) · Work", text: $newAccountNameInput)
-                    .textFieldStyle(.roundedBorder)
-            }
-            HStack(spacing: 6) {
-                SecureField("paste your \(kind.displayName) key", text: keyInputBinding)
-                    .textFieldStyle(.roundedBorder)
-                    .onSubmit(saveNewKey)
-                Button("Save", action: saveNewKey)
-                    .disabled(trimmedKeyInput.isEmpty)
-                    .pointerCursor(isEnabled: !trimmedKeyInput.isEmpty)
-                if isAddingAnotherKey {
-                    Button("Cancel") {
-                        isAddingAnotherKey = false
-                        keyInputBinding.wrappedValue = ""
-                        newAccountNameInput = ""
-                        keychainErrorMessage = nil
-                    }
-                    .pointerCursor()
+        let keyFieldRow = HStack(spacing: 6) {
+            SecureField("\(kind.displayName) key", text: keyInputBinding, prompt: DS.fieldPrompt(nil))
+                .dsFieldChrome()
+                .onSubmit(saveNewKey)
+            Button("Save", action: saveNewKey)
+                .disabled(trimmedKeyInput.isEmpty)
+                .pointerCursor(isEnabled: !trimmedKeyInput.isEmpty)
+            if isAddingAnotherKey {
+                Button("Cancel") {
+                    isAddingAnotherKey = false
+                    keyInputBinding.wrappedValue = ""
+                    newAccountNameInput = ""
+                    keychainErrorMessage = nil
                 }
+                .pointerCursor()
+            }
+        }
+        return VStack(alignment: .leading, spacing: 6) {
+            // With a name field above it, the key field needs its own label: the
+            // "… key" heading is no longer directly above it.
+            if hasOtherAccounts {
+                DSLabelledField(label: "Name") {
+                    TextField("Name", text: $newAccountNameInput, prompt: DS.fieldPrompt("\(kind.displayName) · Work"))
+                        .dsFieldChrome()
+                }
+                DSLabelledField(label: "Key") {
+                    keyFieldRow
+                }
+            } else {
+                keyFieldRow
             }
             if let keychainErrorMessage {
                 Text(keychainErrorMessage)
@@ -96,8 +105,8 @@ struct AccountKeyPicker: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Text(kind.provider.capabilities.count > 1
-                 ? "Saved once in your Keychain (Settings › Providers & keys) and used for \(kind.provider.capabilitiesSummary)."
-                 : "Saved once in your Keychain (Settings › Providers & keys).")
+                 ? "Saved once in your Keychain (Settings › Providers and keys) and used for \(kind.provider.capabilitiesSummary)."
+                 : "Saved once in your Keychain (Settings › Providers and keys).")
                 .font(DS.Typography.interface(size: 10))
                 .foregroundColor(DS.Colors.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -132,7 +141,7 @@ struct AccountKeyPicker: View {
             Spacer(minLength: 4)
             Menu("Change") {
                 Button("Add another \(kind.displayName) key…") { isAddingAnotherKey = true }
-                Button("Manage keys in Providers & keys…") {
+                Button("Manage keys in Providers and keys…") {
                     CompanionManager.shared.showMainWindow(section: .settings(.providersAndKeys))
                 }
             }

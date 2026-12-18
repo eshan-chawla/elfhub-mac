@@ -16,8 +16,9 @@ One entry per test file, with what it covers.
 - `ConsentPolicyTests`
 - `EscapeStopTests` (when the Esc tap runs)
 - `DictationShortcutTests` (right Option by default and matched only by the right-hand key, the fn preset, matching an explicit shortcut,
-  which keys conflict (right Option not with ctrl + option), the Dictate key moving off push-to-talk's, held keys only with right Option
-  then fn first, whichever shortcut is pressed first winning, the fn-key warning)
+  which keys conflict (right Option not with Control + Option), the Dictate key moving off push-to-talk's, held keys only with right Option
+  then fn first, whichever shortcut is pressed first winning, the fn-key warning in curly quotes, every shortcut written the
+  brand's way ("Control + Option"), one keycap to a key)
 - `DictationKeyGestureTests` (hold to talk, slips, tap to start and stop, a long hold in tap mode, another key, a mouse press or a
   scroll while held, Esc, the 10-minute cap, a take ended elsewhere)
 - `DiscardedDictateTakeActionLogTests` (a Dictate take discarded after "As you speak" typed words logs one length-only entry, once; one that
@@ -94,16 +95,21 @@ One entry per test file, with what it covers.
 - `OnDeviceTranscriptionGuardTests` (`[BLANK_AUDIO]` is no words, a short take whole, long takes cut inside their pauses or at the limit,
   a silent take never decoded, an empty answer tried once more and a second believed)
 - `AppUpdateTests` (which builds update, feed override, shipped Sparkle settings)
-- `AppBrandingTests` (igloo menu bar template icon)
+- `AppBrandingTests` (igloo menu bar template icon, the About window's version line with and without a build number or a version)
 - `OnboardingV2Tests` (suggested names pass the rules and route without a pause, Suggest another, the natural voice offer and switch rules)
 - `UserInterruptionMonitorTapDrainTests` (two consecutive quiet polls with an injected clock, events reset the quiet count, capped
   draining, tap reuse, pass-through without callbacks, and mode switches)
-- `VisualSnapshotTests` (renders screens offscreen to PNGs — the Elf's pen on white, dark and orange backgrounds, every onboarding step, the
-  main Elf's page, a side Elf's Work view, the Elf settings sheet, the main window's pages (`MainAppView(…,
-  showsPagesBeforeSetupForSnapshots:)`), the menu bar panel, the notepad and the status pill, the "Screen agent" card folded and open
-  (with Replay), a run trace's replay on a click step and a drag step and Settings' list of replays (`computerUseRunReplay`, from a
-  throwaway store with drawn screens), Usage & limits with sample usage and the chart's hover readout (`usage-and-cost`,
-  `usage-chart-readout`), in light and dark — only when `TEST_RUNNER_ELFHUB_SNAPSHOT_DIR` is set)
+- `VisualSnapshotTests` (renders screens offscreen to PNGs — the Elf's pen on white, dark and orange backgrounds, every onboarding step (the
+  welcome on its blue, also at the window's smallest size), the main Elf's page, a side Elf's Work view, the Elf settings sheet, the main
+  window's pages (`MainAppView(…, showsPagesBeforeSetupForSnapshots:)`), the menu bar panel, the About window's content (`about`), the
+  notepad (a numbered note, and numbered steps beside a chat reply's) and the status pill (its states, and on white, blue, orange and dark
+  grounds), the "Screen agent" card folded and open (with Replay), a run trace's replay on a click step and a drag step and Settings' list
+  of replays (`computerUseRunReplay`, from a throwaway store with drawn screens), Usage and limits with sample usage and the chart's hover
+  readout (`usage-and-cost`, `usage-chart-readout`), every shared control on the page, night and blue (`shared-controls`) and the Scheduled
+  card's rows from a throwaway roster (`scheduled-rows`), the sheets and rows that hold text fields — the add-model sheet at each step, the
+  add-a-schedule form, the new-Elf sheet, the voice chooser, the private-websites editor (also without Accessibility), Privacy and
+  permissions' empty Action log and Run traces rows and the sidebar's full chat list (`sheetsWithTextFields`) — in light and dark — only
+  when `TEST_RUNNER_ELFHUB_SNAPSHOT_DIR` is set)
 - `MainElfMemoryTests` (only quiet, unfolded main chats, oldest first; an imported Elf's chat never
   folded, even after the Elf is deleted; transcript keeps text and notepads, drops errors; a quoted
   addition folded once through the change log with its source comment and undoable; a fact quoted only from the Elf never written; user.md
@@ -150,7 +156,39 @@ One entry per test file, with what it covers.
   rosters never move siblings; a side Elf's own user.md moved into its files once through the change log, an Undo staying undone, a
   starter-only one removed, an existing notes-about-you.md never overwritten, the main Elf's never moved)
 - `BrandDesignSystemTests` (palette roles in light and dark, the interface in the system font and Inter no longer bundled, bundled fonts
-  load, Fraunces axes, avatar initials and fills, older elf.json without an avatar color, the usage chart's validated colours)
+  load, Fraunces axes and display sizes, the literal mono's ligatures off, avatar initials and fills, older elf.json without an avatar
+  color, the usage chart's validated colours, a press scaling only when motion is allowed, the white focus ring only on blue or night
+  buttons, field height and border and ring colours, a multi-line field growing with its lines and a one-line one staying 32 pt, a label 6
+  pt above its field, a search field with its magnifier still 32 pt, a `DSTextField` named for VoiceOver by its label or by the name given
+  to `init(unlabelled:…)`, an empty field's example in the tertiary colour (checked in colour and by drawing the field offscreen: plainly
+  lighter than the same words typed, in light and dark), the neutral badge's edge, a tooltip's 240 pt limit, keycaps and fact lists
+  (identical facts keep a row each; VoiceOver reads each fact alone, never its tick — read from SwiftUI's Accessibility tree), the listening
+  dot's scale following the microphone and resting under Reduce Motion, the status pill and the caption panel solid night in both
+  appearances (drawn offscreen), the notepad's shadow faded out before its window's edge (drawn offscreen, and visible just outside the
+  card), numbered circles only in the notepad's own text style; every offscreen drawing is checked at 1× and at 2×, drawn afresh at each
+  scale so the display the tests run on doesn't matter; when the test host gets no Accessibility tree at all, as on a CI runner without
+  Accessibility, the fact list's VoiceOver check is a known issue there, not a failure)
+- `BrandContrastTests` (the brand's colour pairs are readable in light and dark, from the resolved colours themselves: the three text
+  colours reach 4.5 to 1 on the page, cards and quiet panels; labels reach it on the fills and tints they sit on — white on `accent`,
+  `accentHover`, `destructive`, night and `elfPenLabel`, `accentSubtleText` on `accentSubtle`, and the success, warning and destructive
+  text on their soft fills; a sidebar row's label reaches it and its icon 3 to 1 on every fill the row takes; text on a hovered list row
+  on each surface the list sits on; a model row's pills ("sees screen", "needs key", "not used yet") on the page, cards and quiet
+  panels; the quiet words on night, white on a keycap on night, night on white (the inverted button), white on both ends of the
+  welcome's blue, violet on its soft fill, and the "Main" tag on its tint over every fill its row takes; the focus ring reaches 3 to 1
+  on the page and quiet panels; white initials on every avatar fill)
+- `WelcomeScreenTests` (the welcome shows only before setup has begun — never mid-setup or once done, and for a saved step that is no
+  step —, its arrival stands still under Reduce Motion, keeps each part's beat and plays only the first time in a launch (a welcome that
+  finds it already claimed still comes to rest, without moving), the footer's "Step n of 7" counts the steps after the welcome)
+- `BrandSourceLintTests` (every file in `elfhub/` but `DesignSystem.swift`: no raw colour (`Color(hex:)`, `Color(white:)`), named colour
+  (`Color.white`, `.foregroundColor(.white)`, `? .white`), raw font (`.font(.system(`, `NSFont.systemFont`), text size off the scale,
+  corner radius, shadow or animation timing (`.easeOut`, `.spring`…), no `.roundedBorder` text field, no `TextField` without
+  `DS.fieldPrompt(` or `SecureField` without `DS.fieldPrompt(nil)`, and no key written in lowercase (`DSKeycap("esc")`, `(esc)`);
+  comment lines are skipped, each allowed exception is named with its reason, and each form of a rule (`.cornerRadius(8)`, `.easeOut`,
+  `Color(white:)`, `? .white`) is caught by its pattern; also the system's colours (`Color(nsColor:)`, `NSColor.system…`,
+  `NSColor(calibrated…)`), named colours in `strokeBorder`, `background`, `tint` and `border`, `interpolatingSpring`, a bare
+  `withAnimation {` and `.animation(.default`, mono sizes off the scale and display sizes other than 24, 30 and 40; a failure says to
+  use a `DS` token or add an allow-list entry with its reason; every outlined capsule has circular ends; the ink burned into screenshots
+  is the overlay's `#1F74E3`)
 - `ElfAvatarPictureTests` (the main Elf always on Igloo Blue even with a saved color, side Elfs keep theirs, any picture becomes a small
   square without blowing small ones up, non-pictures refused, saved in `.elfhub/` out of the tools' reach, shown at once and removable, main
   can have one, a deleted Elf's folder never comes back)
@@ -168,19 +206,20 @@ One entry per test file, with what it covers.
   size, read_page as its own command, click_element with its number and refused without a whole number ≥ 1)
 - `ServiceAccountTests` (one key used in several places becomes one account, numbered names for different keys, imports skip what's done
   and don't bring back a removed row, legacy items collected per service and custom host, replacing updates and removing deletes the old
-  copies, the same key reused, which account a use picks, a model using its service's key, usages (a web-search key only while its search
-  is selected), kinds, what each service powers, fallbacks to Apple's, older saved models, saving a model saves the account and removing
-  it keeps the key; a server on the user's network — 10.x, 172.16–31.x, 192.168.x, not 172.32.x or a public host — needs no key to be
-  ready but sends one saved for its host, one on this Mac takes none, Claude's format always needs one)
+  copies, the same key reused, which account a use picks, a model using its service's key, usages (a web-search key only while its
+  search is selected), kinds, what each service powers, the key editor's caption naming the saved key by its ending only, fallbacks to
+  Apple's, older saved models, saving a model saves the account and removing it keeps the key; a server on the user's network — 10.x,
+  172.16–31.x, 192.168.x, not 172.32.x or a public host — needs no key to be ready but sends one saved for its host, one on this Mac
+  takes none, Claude's format always needs one)
 - `ServiceAccountKeychainFailureTests` (in `ServiceAccountTests.swift`; a Keychain that refuses a key: adding, replacing and removing
   throw and change nothing, a refused replacement still tells the views, a removal refused part-way keeps the account and its key, a
   refused import is retried next launch, a refused model save saves no model, the messages name no key)
 - `ServiceAccountKeyCheckTests` (Check key: OpenRouter checked with its key request, the key only in a header, ElevenLabs 401
   `missing_permissions` named as speech-only, Gemini 400 `API_KEY_INVALID` as refused, an unreadable success never "works"; stubbed answers;
   `ServiceAccountModelListKeyCheckTests`, same file: model-list services through the one stubbed request, HTML or `{}` never "works")
-- `SharedUserNotesTests` (only the main Elf has user.md, side Elfs read it in their prompt and with read_file (any case), no Elf's file tools
-  or tag write it in any spelling or role (refusal text, rename onto it), tag models told the same per role, only the main Elf's export
-  carries it, imports leave it out)
+- `SharedUserNotesTests` (only the main Elf has user.md, side Elfs read it in their prompt and with read_file (any case), no Elf's file
+  tools or tag write it in any spelling or role (refusal text, rename onto it), tag models told the same per role, only the main Elf's
+  export carries it, imports leave it out)
 - `ElevenLabsScribeTests` (the realtime address and keyterms within the budget, the chosen language sent or left to detection, the
   language setting and Apple's locale for it, audio in chunks of at least 100 ms, the committing chunk ending in silence, advisory
   warnings, reading answers, the missing-key message; v3 Live by default and v2 as a choice, a long take committed at a pause after 20 s
@@ -203,9 +242,9 @@ One entry per test file, with what it covers.
   hits, an OpenAI preset at a proxy unpriced, an OpenAI-compatible setup at Google's address priced from Gemini's list, a stopped or
   refused request counted with the usage already reported, a stop before any usage recording nothing, a finished request counted once,
   every failed request reported to `onModelFailure` after its usage is counted and before it's rethrown)
-- `LanguageModelUsageMigrationTests` (each earlier usage entry goes to its provider, entries that meet are added together, user prices follow
-  their model and migrate once, the old usage file is left untouched and Reset removes both, a deleted custom endpoint's usage and price
-  stay together)
+- `LanguageModelUsageMigrationTests` (each earlier usage entry goes to its provider, entries that meet are added together, user prices
+  follow their model and migrate once, the old usage file is left untouched and Reset removes both, a deleted custom endpoint's usage and
+  price stay together)
 - `SpendLimitPolicyTests` (a provider or the total at its limit stops, 80% is the first approaching amount and 4.99 of 5 still allowed,
   the boundary within a rounding error ($2.40 of $3 approaching, a hair under $5 of $5 reached), a month's total the same in any order,
   the provider's limit reported before the total and a tie going to the provider, free and marked-free providers never limited, an
@@ -273,7 +312,7 @@ One entry per test file, with what it covers.
   list; Apple's recognition and downloaded models counted as free on this Mac, ending at the answer, an error or the cancel, and the
   wrapper passing the provider's properties through) — also holds `SettableClock`
 - `UsageProviderIdentityTests` (each model setup's provider — services, custom hosts, on this Mac, ChatGPT plan —, saved as one string
-  with unknown ones kept, lining up with Providers & keys rows, price list names and always-free providers, provider-scoped model keys,
+  with unknown ones kept, lining up with Providers and keys rows, price list names and always-free providers, provider-scoped model keys,
   Gemini behind a proxy has no list price)
 - `UsageLedgerFileStorageTests` (a model entry with a newer build's category or pricing source and a speech entry with a new layer
   written back value for value after a record and save, marking only their month; an undated one marking every month; entries that
@@ -419,8 +458,8 @@ One entry per test file, with what it covers.
 - `ElfTaskSchedulerTests` (one per elf and three overall, a full run with summary and files, a long summary kept whole, ask and answer,
   budgets, cancel, no screen/task tools for workers, non-tool elf on main's model; a run at a spend limit paused as needs-input with
   `questionAtSpendLimit`, never failed or reported as an error, journalled as asking, and done once answered; an unreadable month's
-  question naming Usage & limits; a repair the user asked for pausing at a limit like any task; a screen agent's spend-limit reason
-  asked about in whole sentences)
+  question naming Usage and limits; a repair the user asked for pausing at a limit like any task; a screen agent's spend-limit reason
+  asked about in whole sentences; the questions about the screen starting with a capital and saying "I" like the spend-limit one)
 - `ElfScheduleTests` (daily time kept across spring forward and fall back, skipped and repeated times, weekdays, once, weekly on a leap day,
   store round trip beside a run log and a stray file, run log kept to 100 with a damaged line skipped, delete, never exported, older files
   load; `aScheduleSavedBeforeThisChangeStillDecodes`: a file with the old `createdFromUserWords` loads with no allowed hosts and that
@@ -483,11 +522,11 @@ One entry per test file, with what it covers.
 - `ElfTaskTests` (status moves, store round trip, requeue at launch, never exported, older files load, new budget fields default, a
   task without an origin is from a chat)
 - `ScreenAgentHandoverTests` (a hand-over returns the report and marks the turn screen-influenced, steps shared across sub-tasks, a
-  hand-over refused once the request's time is used up or past its deadline, a sub-task past the deadline ending out of steps, hand-overs
-  counted with the cap's own refusal and hand-overs left in each report, Esc cleanup and the steps preserved when Esc lands between
-  rounds or while a step is firing, nothing more after the user stops it, the user's step lets the Elf speak but not act,
+  hand-over refused once the request's time is used up or past its deadline, a sub-task past the deadline ending out of steps,
+  hand-overs counted with the cap's own refusal and hand-overs left in each report, Esc cleanup and the steps preserved when Esc lands
+  between rounds or while a step is firing, nothing more after the user stops it, the user's step lets the Elf speak but not act,
   consent from the user's words never the sub-task (and the screen agent's first message never holds them), the screen agent's own
-  screenshot, an unavailable screen model said plainly, a
+  screenshot, an unavailable screen model said plainly, a screen model that can't be set up told to the Elf in a model's words, a
   hand-over without a task refused, a fresh screenshot after a sub-task that only waited, the no-screenshot note when none came (an Elf
   that can look told to look first), no capture once Esc lands, a locked screen refusing the hand-over before any capture (and working
   once unlocked), no screenshot for the Elf after a sub-task a lock ended, the Mac going to sleep ending the Elf's run with no further
@@ -495,10 +534,10 @@ One entry per test file, with what it covers.
   Elf's own pointer kept up after acting — and set again by the guidance rules when its hide came due while acting — while an action
   preview's goes, with hides fired by hand; a ChatGPT-plan limit, a 429 or a 5xx before any step moving the sub-task to the next model
   under a new record and a fresh conversation, a refusal never, nor a failure after a step (the switch still told, so the next sub-task
-  moves), without a fallback, a second time, or once the screen locked; the rerun's model only when allowed, able to act and not cooling,
-  so no second ChatGPT plan model after the plan's limit (`selectionForNextSubtaskAfterModelFailure`);
-  a spend limit mid-run ending at the user's step with the short reason, closing screen work, never asking for the fallback; a screen
-  agent at a spend limit refused before any capture with the reason as a sentence and not to hand over again,
+  moves), without a fallback, a second time, or once the screen locked; the rerun's model only when allowed, able to act and not
+  cooling, so no second ChatGPT plan model after the plan's limit (`selectionForNextSubtaskAfterModelFailure`); a spend limit mid-run
+  ending at the user's step with the short reason, closing screen work, never asking for the fallback; a screen agent at a spend limit
+  refused before any capture with the reason as a sentence and not to hand over again,
   `ScreenWorkForTurn.unavailableAtSpendLimit(screenAgentConfiguration:spendLimitCheck:)` on the setup's own configuration, the turn's
   run going on and a background task's ending on it)
 - `ScreenAgentTests` (a sub-task needs a task and long fields are cut, the report is short and quoted so it can't break out, step names and
@@ -535,8 +574,8 @@ One entry per test file, with what it covers.
   turn, the first look awaiting a key-up capture still being taken (a fresh one when it failed or doesn't fit), a turn whose Elf may
   never look not waiting for it, no look while the screen is locked, the voice screenshot taken at key-up and dropped when no turn
   takes it)
-- `ElfToolTests` (writes through the change log, read-only soul, reserved paths, skills only via save_skill when asked, user.md read-only to the
-  file tools (`userNotesAreReadOnlyForTheFileTools`), paging, influence, size caps, same-content no-op)
+- `ElfToolTests` (writes through the change log, read-only soul, reserved paths, skills only via save_skill when asked, user.md read-only to
+  the file tools (`userNotesAreReadOnlyForTheFileTools`), paging, influence, size caps, same-content no-op)
 - `ElfChangeLogTests` (undo of create / modify / delete / rename, refused when changed, force, undo of undo, pruning, backups once per
   content)
 - `ElfPromptAssemblerTests` (prompt order and content per role, notes index, roster only for main)
@@ -554,12 +593,14 @@ One entry per test file, with what it covers.
   `aChatThatReadOutsideContentKeepsSayingSoAcrossSavesAndRelaunches`: `hasReadOutsideContent` false for older files, kept when an
   older copy is saved again and across a relaunch, only on the chat marked)
 - `UserScreenInkTests` (stroke recording, ink into screenshot pixels and image, mark description, modifier safety net)
-- `MainAppNavigationTests` (Settings and Back, the eight pages in order, no text naming a page by its old name, the Back row naming where it
-  returns, elf pages and falling back to main when an elf is gone, page subtitles of at most 80 characters with their longer text behind
-  `subtitleInfo`)
+- `MainAppNavigationTests` (Settings and Back, the eight pages in order, no text naming a page by an old name, the "&" spellings of four
+  pages included, the Back row naming where it returns, elf pages and falling back to main when an elf is gone, page subtitles of at most
+  80 characters with their longer text behind `subtitleInfo`)
 - `ChatTitleTests` (when a chat gets a generated title, never over a renamed one, old chats load, the small request, cleaning answers,
   rename keeps the chat's place, date groups, search, which chats the sidebar lists: Recents, All chats, none when folded)
-- `NotepadTests` (notepad tags, blocks, copies, replies as markdown and safe links, lines in step with speech, prompt, chat history)
+- `NotepadTests` (notepad tags, blocks, copies, replies as markdown and safe links, lines in step with speech, prompt, chat history, the
+  header drag, the window as the card plus its shadow's room, the card opening at the screen's top right and growing downward, the view
+  asking for the card plus that room)
 - `SpokenConfirmationParserTests` (any no wins, verb restatement, a bare okay or continue is a yes)
 - `ScreenActionApprovalTests` (when a step asks in each mode, allow-everything asks only a background task's first step and is never saved,
   a minute to answer, where the popup sits)

@@ -241,7 +241,7 @@ struct ErrorReportView: View {
                     .font(DS.Typography.interface(size: 18, weight: .medium))
                     .foregroundColor(DS.Colors.warning)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Something went wrong")
+                    Text("elfhub hit an error")
                         .font(DS.Typography.headingMedium)
                         .foregroundColor(DS.Colors.textPrimary)
                     Text("Help fix it by opening a GitHub issue. Read and edit it first — nothing is sent until you press Submit on GitHub.")
@@ -252,24 +252,17 @@ struct ErrorReportView: View {
                 Spacer(minLength: 0)
             }
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Title")
-                    .font(DS.Typography.smallMedium)
-                    .foregroundColor(DS.Colors.textSecondary)
-                TextField("Title", text: $titleText)
-                    .textFieldStyle(.roundedBorder)
-                    .font(DS.Typography.body)
+            DSLabelledField(label: "Title") {
+                TextField("Title", text: $titleText, prompt: DS.fieldPrompt(nil))
+                    .dsFieldChrome()
                     .onSubmit(openOnGitHubIfReady)
             }
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Issue")
-                    .font(DS.Typography.smallMedium)
-                    .foregroundColor(DS.Colors.textSecondary)
-                // The system monospaced font: no ligatures, so "<!--" and
-                // "-->" look exactly as they'll be posted.
+            DSLabelledField(label: "Issue") {
+                // Literal characters: the issue is posted as written, so "<!--" and
+                // "-->" must not be drawn as arrows.
                 TextEditor(text: $bodyText)
-                    .font(.system(size: 12, design: .monospaced))
+                    .font(DS.Typography.literalMono(size: 12))
                     .scrollContentBackground(.hidden)
                     .padding(6)
                     .background(
@@ -305,9 +298,7 @@ struct ErrorReportView: View {
                 Button(action: onDismiss) {
                     HStack(spacing: 6) {
                         Text("Not now")
-                        Text("esc")
-                            .font(DS.Typography.interface(size: 10, weight: .semibold))
-                            .foregroundColor(DS.Colors.textTertiary)
+                        DSKeycap("Esc")
                     }
                 }
                 .dsSecondaryButtonStyle(size: .small)

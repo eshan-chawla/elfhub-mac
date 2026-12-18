@@ -1,0 +1,7 @@
+{
+  "images" : [
+    { "filename" : "igloo-alone-130pt.png", "idiom" : "universal", "scale" : "1x" },
+    { "filename" : "igloo-alone-130pt@2x.png", "idiom" : "universal", "scale" : "2x" }
+  ],
+  "info" : { "author" : "xcode", "version" : 1 }
+}

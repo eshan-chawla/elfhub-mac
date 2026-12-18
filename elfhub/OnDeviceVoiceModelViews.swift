@@ -140,7 +140,7 @@ struct OnDeviceVoiceModelSection: View {
                         if isBestPick {
                             Text("Recommended for this Mac")
                                 .font(DS.Typography.interface(size: 10, weight: .semibold))
-                                .foregroundColor(DS.Colors.accent)
+                                .foregroundColor(DS.Colors.textSecondary)
                         }
                     }
                     ForEach(detailLines, id: \.self) { detailLine in
@@ -165,7 +165,7 @@ struct OnDeviceVoiceModelSection: View {
             if let downloadErrorMessage = store.downloadErrorMessageByRepositoryIdentifier[repositoryIdentifier] {
                 Text(downloadErrorMessage)
                     .font(DS.Typography.interface(size: 11))
-                    .foregroundColor(DS.Colors.destructive)
+                    .foregroundColor(DS.Colors.destructiveText)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -173,7 +173,7 @@ struct OnDeviceVoiceModelSection: View {
         .padding(.vertical, 6)
         // The same wash as the active on-device language model's row.
         .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
                 .fill(isActive ? DS.Colors.contrastTint.opacity(0.08) : Color.clear)
         )
     }
@@ -199,8 +199,9 @@ struct OnDeviceVoiceModelSection: View {
                 .buttonStyle(.plain)
                 .pointerCursor()
                 .help("Delete this download")
+                .accessibilityLabel("Delete this download")
             } else {
-                Button(store.activeModelIdentifier(forKind: kind) == nil ? "Download & use" : "Download") {
+                Button(store.activeModelIdentifier(forKind: kind) == nil ? "Download and use" : "Download") {
                     let usesWhenDownloaded = store.activeModelIdentifier(forKind: kind) == nil
                     store.download(repositoryIdentifier: repositoryIdentifier, kind: kind, displayName: displayName) {
                         if usesWhenDownloaded { choose(repositoryIdentifier) }
@@ -266,14 +267,15 @@ struct OnDeviceVoiceModelSection: View {
 
     private var otherModelField: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                TextField("Another Hugging Face model, like mlx-community/…", text: $pastedRepositoryText)
-                    .textFieldStyle(.roundedBorder)
-                    .font(DS.Typography.interface(size: 12))
-                    .onSubmit(checkPastedRepository)
-                Button(isCheckingRepository ? "Checking…" : "Check", action: checkPastedRepository)
-                    .disabled(isCheckingRepository || pastedRepositoryText.trimmingCharacters(in: .whitespaces).isEmpty)
-                    .pointerCursor()
+            DSLabelledField(label: "Another Hugging Face model") {
+                HStack(spacing: 8) {
+                    TextField("Another Hugging Face model", text: $pastedRepositoryText, prompt: DS.fieldPrompt("mlx-community/Kokoro-82M-bf16"))
+                        .dsFieldChrome()
+                        .onSubmit(checkPastedRepository)
+                    Button(isCheckingRepository ? "Checking…" : "Check", action: checkPastedRepository)
+                        .disabled(isCheckingRepository || pastedRepositoryText.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .pointerCursor()
+                }
             }
             if let repositoryCheck {
                 HStack {

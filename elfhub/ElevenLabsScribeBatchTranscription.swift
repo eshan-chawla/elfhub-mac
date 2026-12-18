@@ -116,10 +116,10 @@ enum ElevenLabsScribeBatch {
             return .retryWithoutKeyterms
         }
         if statusCode == 401 {
-            return .failure("ElevenLabs didn't accept the key for speech recognition.")
+            return .failure("ElevenLabs didn't accept the key for speech recognition. Check it in Settings › Providers and keys.")
         }
         if status == "quota_exceeded" {
-            return .failure("Your ElevenLabs quota is used up.")
+            return .failure("Your ElevenLabs quota is used up. Add credit on ElevenLabs, or choose another speech-to-text in Settings › Models.")
         }
         let readableMessage = message ?? status ?? String(data: responseData, encoding: .utf8) ?? "HTTP \(statusCode)"
         return .failure("ElevenLabs Scribe couldn't transcribe the recording: \(readableMessage)")
@@ -231,7 +231,7 @@ final class ElevenLabsScribeBatchTranscriber: NSObject, URLSessionTaskDelegate {
 
         let (responseData, response) = try await sendRequest(request)
         guard let httpResponse = response as? HTTPURLResponse else {
-            throw ElevenLabsScribeBatchError(message: "ElevenLabs Scribe returned an invalid response.")
+            throw ElevenLabsScribeBatchError(message: "ElevenLabs Scribe returned an invalid response. Try again.")
         }
         // A send ElevenLabs accepted is billed, whatever its answer says.
         if (200...299).contains(httpResponse.statusCode) {

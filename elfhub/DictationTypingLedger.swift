@@ -98,11 +98,11 @@ enum LiveTypingStopReason: Equatable {
     var userFacingExplanation: String {
         switch self {
         case .movedAway:
-            return "you switched apps, so typing stopped. the rest is in the menu bar"
+            return "You switched apps, so typing stopped. The rest is in the menu bar."
         case .fieldChanged, .revisedEarlierWords, .insertFailed:
-            return "the field changed, so typing stopped. the rest is in the menu bar"
+            return "The field changed, so typing stopped. The rest is in the menu bar."
         case .caretUnknown:
-            return "couldn't follow the caret here. it's in the menu bar"
+            return "Couldn't follow the caret here. It's in the menu bar."
         case .secureInput:
             return DictationInsertionRefusal.secureEventInput.userFacingExplanation
         case .passwordField:
@@ -113,9 +113,9 @@ enum LiveTypingStopReason: Equatable {
             return DictationInsertionRefusal.privacyBlockedApplication.userFacingExplanation
         case .notATextField:
             // Never "turn on Paste": the live typer doesn't paste the rest.
-            return "that's not a text field, so typing stopped. the rest is in the menu bar"
+            return "That's not a text field, so typing stopped. The rest is in the menu bar."
         case .modifierKeysHeld:
-            return "a key is still held, so typing stopped. the rest is in the menu bar"
+            return "A key is still held, so typing stopped. The rest is in the menu bar."
         }
     }
 }

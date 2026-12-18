@@ -2,15 +2,17 @@
 //  DesignSystem.swift
 //  elfhub
 //
-//  The elfhub brand (brand guide v2, 14 November 2026) as code: the colors
+//  The elfhub brand (brand guide v3, 29 November 2026) as code: the colors
 //  in light and dark, the three typefaces and their scale, corner radii,
 //  shadows, motion, and the shared controls. Every value here comes from the
 //  brand guide's palette.json and chapters 03–07; screens use these tokens
 //  instead of their own values so the app stays one system.
 //
-//  The interface is quiet and neutral: warm greys, plain ink for the main
-//  action and the selected thing, no blue chrome. Color is kept for meaning —
-//  status (green, amber, red) and the Elf's orange pen on the user's screen.
+//  The interface is quiet and cool: slate neutrals with Igloo Blue as the
+//  one accent — the main button, the selected thing, links, the focus ring
+//  and switched-on controls — and night, a deep indigo, where a surface is
+//  dark on purpose. Color is kept for meaning: status (green, amber, red)
+//  and the Elf's orange pen on the user's screen.
 //
 //  Colors follow the system's appearance (brand decision 25): each token is a
 //  dynamic color with a light and a dark value, resolved by SwiftUI against
@@ -33,103 +35,140 @@ enum DS {
     enum Colors {
 
         // ── Page and surfaces ────────────────────────────────────────
-        // Warm neutral greys (no blue cast), light and dark.
+        // Cool slate neutrals, light and dark: a faint blue cast so the page
+        // belongs to Igloo Blue rather than sitting beside it.
 
         /// The page background behind everything.
-        static let background = Color(lightHex: "#FAF9F7", darkHex: "#1F1F1E")
+        static let background = Color(lightHex: "#F7F8FB", darkHex: "#0E131A")
 
         /// Cards, fields, popovers.
-        static let surface1 = Color(lightHex: "#FFFFFF", darkHex: "#262625")
+        static let surface1 = Color(lightHex: "#FFFFFF", darkHex: "#161C24")
 
-        /// Quiet panels, table headers, inline code, the user's chat bubbles.
-        static let surface2 = Color(lightHex: "#F3F2EE", darkHex: "#2D2D2B")
-
-        /// Hover fill on interactive rows and buttons — one step past the muted surface.
-        static let surface3 = Color(lightHex: "#ECEAE5", darkHex: "#343432")
-
-        /// Pressed fill on interactive rows and buttons.
-
-        /// The sidebar: a step off the page, following the appearance.
-        static let sidebar = Color(lightHex: "#F3F1EC", darkHex: "#262624")
-
-        /// Hover fill on sidebar rows.
-        static let sidebarHover = Color(lightHex: "#E9E6E0", darkHex: "#31312F")
-
-        /// The selected sidebar row: a plain grey pill, no color.
-        static let sidebarSelected = Color(lightHex: "#E2DED6", darkHex: "#3A3A37")
-
-        /// Sidebar labels when hovered or selected.
-        static let sidebarText = Color(lightHex: "#1F1E1D", darkHex: "#EEEDE9")
-
-        /// Sidebar labels at rest.
-        static let sidebarTextMuted = Color(lightHex: "#5E5D59", darkHex: "#A9A7A1")
+        /// Quiet panels, table headers, inline code, the user's chat bubbles, the sidebar.
+        static let surface2 = Color(lightHex: "#F1F4F9", darkHex: "#1C2430")
 
         // ── Borders ──────────────────────────────────────────────────
 
         /// Dividers and card outlines.
-        static let borderSubtle = Color(lightHex: "#E8E6E1", darkHex: "#363634")
+        static let borderSubtle = Color(lightHex: "#E2E8F0", darkHex: "#273140")
 
         /// Field outlines and secondary buttons.
-        static let borderStrong = Color(lightHex: "#D7D4CE", darkHex: "#474744")
+        static let borderStrong = Color(lightHex: "#CBD5E1", darkHex: "#34404F")
 
         // ── Text ─────────────────────────────────────────────────────
+        // Each reaches 4.5 to 1 on the page, cards and quiet panels in both
+        // appearances (`BrandContrastTests`).
 
         /// Primary text — body text, titles, headings.
-        static let textPrimary = Color(lightHex: "#1F1E1D", darkHex: "#EEEDE9")
+        static let textPrimary = Color(lightHex: "#0F172A", darkHex: "#E6EBF2")
 
         /// Secondary text — descriptions and supporting lines.
-        static let textSecondary = Color(lightHex: "#5E5D59", darkHex: "#B4B2AC")
+        static let textSecondary = Color(lightHex: "#4B5A6E", darkHex: "#A6B2C2")
 
         /// Captions, placeholders, small labels, timestamps.
-        static let textTertiary = Color(lightHex: "#77756F", darkHex: "#8F8D87")
+        static let textTertiary = Color(lightHex: "#5B6B80", darkHex: "#8593A6")
 
-        /// Text on the accent fill (ink in light, near-white in dark — so the
-        /// label is the page color) and on night or status fills.
-        static let textOnAccent = Color(lightHex: "#FFFFFF", darkHex: "#1F1F1E")
+        /// Text on the accent fill and on night or status fills: white in both
+        /// appearances, because the accent fill is the same blue in both.
+        static let textOnAccent = Color(lightHex: "#FFFFFF", darkHex: "#FFFFFF")
 
         // ── Igloo Blue ───────────────────────────────────────────────
         // The brand's blue (the full scale is in the brand guide's
-        // palette.json). The interface itself no longer uses it: only the
-        // main Elf's avatar does, in the app icon's blue.
+        // palette.json). Blue means one of five things: the one main button,
+        // the selected item, a link, the focus ring or a switched-on control,
+        // and "working". The blue outside those: the main Elf's avatar, the
+        // welcome ground, the usage chart's first series and the limit meter
+        // under its limit, the user's own ink, the tutorial's current-step
+        // bar, and the Support sheet's icon tiles and recommended row.
 
         static let igloo600 = Color(hex: "#0D66DA")
 
-        // ── Accent: plain ink ────────────────────────────────────────
-        // The main action and the selected thing are plain ink: near-black
-        // in light, near-white in dark. Still rationed — one per view.
+        // ── Accent ───────────────────────────────────────────────────
 
-        /// Solid fill for the primary button and the send button.
-        static let accent = Color(lightHex: "#1F1E1D", darkHex: "#EEEDE9")
+        /// Solid fill behind a white label: the primary button, the send
+        /// button, a switched-on control. The same blue in both appearances.
+        static let accent = Color(lightHex: "#0D66DA", darkHex: "#0D66DA")
 
         /// Hover and pressed fill for the primary button.
-        static let accentHover = Color(lightHex: "#3D3C39", darkHex: "#D6D4CE")
+        static let accentHover = Color(lightHex: "#0C53C9", darkHex: "#0C53C9")
 
-        /// Accent as text, icons and outlines: links, selected labels.
-        static let accentText = Color(lightHex: "#1F1E1D", darkHex: "#EEEDE9")
+        /// Blue as text, an icon or a 1 pt outline: links, selected labels.
+        /// Lighter in dark so it still reads on the dark surfaces.
+        static let accentText = Color(lightHex: "#0D66DA", darkHex: "#4C90EA")
 
         /// Accent text on hover.
-        static let accentTextHover = Color(lightHex: "#5E5D59", darkHex: "#B4B2AC")
+        static let accentTextHover = Color(lightHex: "#0C53C9", darkHex: "#84B4F3")
 
-        /// Selected rows, soft badges, quiet highlights.
-        static let accentSubtle = Color(lightHex: "#EEECE7", darkHex: "#353533")
+        /// The selected row and soft badges.
+        static let accentSubtle = Color(lightHex: "#EEF5FE", darkHex: "#0A1D45")
 
-        /// Text on the soft surface.
-        static let accentSubtleText = Color(lightHex: "#1F1E1D", darkHex: "#EEEDE9")
+        /// Text on the soft accent surface.
+        static let accentSubtleText = Color(lightHex: "#0A3F9A", darkHex: "#B5D2F9")
 
         /// Accents on a dark surface such as the status pill.
-        static let accentOnDark = Color(lightHex: "#D9D7D2", darkHex: "#D9D7D2")
+        static let accentOnDark = Color(lightHex: "#84B4F3", darkHex: "#84B4F3")
 
-        /// The one focus ring.
-        static let focusRing = Color(lightHex: "#8F8D87", darkHex: "#8F8D87")
+        /// The one focus ring, on the page and on cards.
+        static let focusRing = Color(lightHex: "#1F74E3", darkHex: "#84B4F3")
 
-        /// Native toggles, pickers and progress: a mid ink, so a switched-on
-        /// toggle's white knob still reads in both appearances.
-        static let controlTint = Color(lightHex: "#3D3C39", darkHex: "#8F8D87")
+        /// The focus ring on a filled control, where a blue ring would vanish
+        /// into the blue.
+        static let focusRingOnColor = Color(lightHex: "#FFFFFF", darkHex: "#FFFFFF")
 
-        // ── Night and ice ────────────────────────────────────────────
+        /// Native toggles, pickers and progress: the accent, so a switched-on
+        /// control is the brand's blue in both appearances.
+        static let controlTint = accent
 
-        /// Tooltips, a dark banner, code blocks, the status pill: warm near-black.
-        static let night = Color(hex: "#1F1E1D")
+        // ── Night ────────────────────────────────────────────────────
+        // Night is the igloo's doorway: a deep indigo for the few places that
+        // are dark on purpose, in both appearances.
+
+        /// Tooltips, a dark banner, code blocks, the status pill.
+        static let night = Color(hex: "#1F1E4A")
+
+        /// Text on night.
+        static let textOnNight = Color.white
+
+        /// Quieter text on night: captions and hints.
+        static let textOnNightMuted = Color.white.opacity(0.6)
+
+        /// A hairline on night: dividers inside the status pill and tooltips.
+        static let hairlineOnNight = Color.white.opacity(0.14)
+
+        /// The fill of a keycap that sits on night. It is a fill, not a border,
+        /// so it has its own name: `hairlineOnNight` is for lines, and the two
+        /// may part ways without moving the keys.
+        static let keycapFillOnNight = Color.white.opacity(0.14)
+
+        // ── Welcome screen ───────────────────────────────────────────
+        // The only place blue is a background: a gentle top-to-bottom
+        // gradient behind the welcome screen.
+
+        static let welcomeGroundTop = Color(lightHex: "#0D66DA", darkHex: "#0D66DA")
+        static let welcomeGroundBottom = Color(lightHex: "#0C53C9", darkHex: "#0C53C9")
+
+        // ── Tints over a surface ─────────────────────────────────────
+
+        /// The ink of the current appearance — dark ink in light, white in dark.
+        /// Used at low opacity for hover and selection washes that must work on
+        /// both light and dark surfaces.
+        static let contrastTint = Color(lightHex: "#0F172A", darkHex: "#FFFFFF")
+
+        /// Hover fill on interactive rows and buttons.
+        static let hoverWash = contrastTint.opacity(0.06)
+
+        /// Pressed fill on interactive rows and buttons.
+        static let pressedWash = contrastTint.opacity(0.10)
+
+        // ── Sidebar ──────────────────────────────────────────────────
+        // The sidebar has no colors of its own: it is the quiet panel with
+        // the selected and hover looks the rest of the app uses.
+
+        static let sidebar = surface2
+        static let sidebarSelected = accentSubtle
+        static let sidebarText = textPrimary
+        static let sidebarTextMuted = textSecondary
+        static let sidebarHover = hoverWash
 
         // ── Status ───────────────────────────────────────────────────
         // Green ended well · amber waits on a person · red ended badly ·
@@ -137,9 +176,11 @@ enum DS {
 
         static let success = Color(lightHex: "#15803D", darkHex: "#4ADE80")
         static let successSoft = Color(lightHex: "#ECFDF3", darkHex: "#0F2A1B")
+        static let successBorder = Color(lightHex: "#BBF7D0", darkHex: "#14532D")
 
         static let warning = Color(lightHex: "#B45309", darkHex: "#FBBF24")
         static let warningSoft = Color(lightHex: "#FFF7E6", darkHex: "#2E2208")
+        static let warningBorder = Color(lightHex: "#FDE68A", darkHex: "#713F12")
 
         /// Danger text and icons (brand role `danger`).
         static let destructiveText = Color(lightHex: "#B91C1C", darkHex: "#F87171")
@@ -147,16 +188,17 @@ enum DS {
         static let destructive = Color(lightHex: "#B91C1C", darkHex: "#B91C1C")
         static let destructiveHover = Color(lightHex: "#991B1B", darkHex: "#991B1B")
         static let destructiveSoft = Color(lightHex: "#FEF2F2", darkHex: "#2E1112")
+        static let destructiveBorder = Color(lightHex: "#FECACA", darkHex: "#7F1D1D")
 
         /// Category tags only (brand roles `violet` / `indigo`).
         static let violet = Color(lightHex: "#5B4BC4", darkHex: "#B4A9F0")
         static let violetSoft = Color(lightHex: "#F1EFFC", darkHex: "#221C3D")
 
         // ── Chart series ─────────────────────────────────────────────
-        // Only for the Usage & limits spend chart: one colour per provider, in this
+        // Only for the Usage and limits spend chart: one colour per provider, in this
         // fixed order (slot 1 is the biggest all-time spender), and a neutral
         // "Other" for the rest. Validated with the dataviz palette validator on the
-        // card surfaces (#FFFFFF light, #262625 dark): light has no fails (a
+        // card surfaces (#FFFFFF light, #161C24 dark): light has no fails (a
         // contrast warning for 2 and 4, so the chart has a legend, a hover readout
         // and the provider cards as its table), dark passes. Never for text,
         // status or anything but that chart's marks and their keys.
@@ -165,23 +207,33 @@ enum DS {
         static let chartSeries2 = Color(lightHex: "#00B894", darkHex: "#00A888")
         static let chartSeries3 = Color(lightHex: "#6A4CE2", darkHex: "#9887EF")
         static let chartSeries4 = Color(lightHex: "#EE7FAC", darkHex: "#E24D8B")
-        static let chartSeriesOther = Color(lightHex: "#A8A29E", darkHex: "#6B6964")
+        static let chartSeriesOther = Color(lightHex: "#94A3B8", darkHex: "#64748B")
 
         // ── The Elf's pen ────────────────────────────────────────────
 
         /// Annotation Orange: only what an Elf draws on the screen, and the
-        /// listening pulse. Never buttons, badges, warnings or decoration.
+        /// listening dot in the status pill, which follows the microphone.
+        /// Never buttons, badges, warnings or decoration.
         static let annotate = Color(lightHex: "#EA580C", darkHex: "#FB923C")
 
         // ── Overlay (on the user's screen) ───────────────────────────
 
         /// The Elf's pen: the pointer, circles, arrows, highlights, notes and
-        /// the listening bars on the user's screen. Annotation Orange — the
+        /// the listening dot on the user's screen. Annotation Orange — the
         /// one warm thing on screen, so the eye goes straight to it.
         static let elfPen = annotate
         /// The light outer edge every mark gets, so it reads on any
         /// background (orange content included).
         static let elfPenEdge = Color.white.opacity(0.9)
+        /// The Elf's pen as a fill behind a white label. Darker than
+        /// `annotate` so the white label reaches 5.2 to 1 (white on the pen's
+        /// own orange is only 3.56 to 1).
+        static let elfPenLabel = Color(lightHex: "#C2410C", darkHex: "#C2410C")
+        /// The surface of a note the Elf draws on the user's screen: white in
+        /// both appearances, because it sits over whatever is on the screen.
+        static let overlayNoteSurface = Color(lightHex: "#FFFFFF", darkHex: "#FFFFFF")
+        /// The text of that note.
+        static let overlayNoteText = Color(lightHex: "#0F172A", darkHex: "#0F172A")
         /// The user's own ink while drawing with push-to-talk held: Igloo
         /// Blue 500, so it's never mistaken for the Elf's orange pen. Matches
         /// UserInkAppearance.inkCGColor, which is burned into the screenshot.
@@ -196,23 +248,16 @@ enum DS {
         /// The six fills side Elfs choose from, each readable with white
         /// initials. Fills only, never text colors.
         static let elfAvatarFills: [Color] = [
-            Color(hex: "#4A4744"),  // Graphite
+            Color(hex: "#0A3F9A"),  // Deep blue
             Color(hex: "#0F766E"),  // Teal
-            Color(hex: "#6D5BD0"),  // Ice violet
+            Color(hex: "#6D5BD0"),  // Violet
             Color(hex: "#9A6B1F"),  // Amber
             Color(hex: "#B4505A"),  // Rose
-            Color(hex: "#2B2A28"),  // Night
+            Color(hex: "#1F1E4A"),  // Night
         ]
 
         /// The one fill for people's (circular) avatars.
-        static let personAvatarFill = Color(lightHex: "#5E5D59", darkHex: "#4A4744")
-
-        // ── Tints over a surface ─────────────────────────────────────
-
-        /// The ink of the current appearance — dark ink in light, white in dark.
-        /// Used at low opacity for hover and selection washes that must work on
-        /// both light and dark surfaces: `DS.Colors.contrastTint.opacity(0.06)`.
-        static let contrastTint = Color(lightHex: "#1F1E1D", darkHex: "#FFFFFF")
+        static let personAvatarFill = Color(lightHex: "#1E293B", darkHex: "#334155")
 
         // ── Disabled State ───────────────────────────────────────────
 
@@ -226,16 +271,22 @@ enum DS {
     /// font — for everything you read and press (it has optical sizes and
     /// tracking tuned for each point size, and matches the system's menus
     /// and controls), Fraunces for display headings of 24 pt and up, and
-    /// JetBrains Mono for small uppercase labels, keys and code. The Mac app
-    /// sits at the compact product density (14 pt body).
+    /// JetBrains Mono for keys and code. The Mac app sits at the compact
+    /// product density (14 pt body).
     enum Typography {
 
         // ── The scale ────────────────────────────────────────────────
 
-        /// Fraunces display headings — welcome and onboarding only.
+        /// The only three sizes Fraunces is set at.
+        enum DisplaySize {
+            /// The welcome screen's title.
+            static let welcome: CGFloat = 40
+            /// A main view's title: Settings pages, onboarding's steps.
+            static let mainViewTitle: CGFloat = 30
+            /// An empty chat's heading.
+            static let emptyState: CGFloat = 24
+        }
 
-        /// Window and page titles: the serif, like the display headings.
-        static var headingLarge: Font { fraunces(size: 30) }
         /// Card titles, dialog titles.
         static var headingMedium: Font { interface(size: 18, weight: .semibold) }
         /// Section headers, large button labels.
@@ -260,6 +311,12 @@ enum DS {
         /// Letter-spacing of the label style: none.
         static let labelTracking: CGFloat = 0
 
+        /// An SF Symbol set larger than text: the regular icon beside a
+        /// control, or the hero icon at the head of a sheet.
+        static func icon(_ iconSize: IconSize) -> Font {
+            interface(size: iconSize.rawValue, weight: .regular)
+        }
+
         // ── Families ─────────────────────────────────────────────────
 
         /// The interface font, SF Pro (the system font), at a fixed size and
@@ -274,7 +331,14 @@ enum DS {
             return Font.custom(BrandFonts.monoPostScriptName(for: weight), fixedSize: size)
         }
 
-        /// Fraunces at weight 400, crisp (SOFT 0), never wonky, its optical size
+        /// JetBrains Mono with ligatures and contextual alternates off, for text a
+        /// person edits or copies character for character, where "<!--" must not
+        /// be drawn as an arrow. Use `mono(size:)` everywhere else.
+        static func literalMono(size: CGFloat) -> Font {
+            Font(BrandFonts.literalMonoFont(size: size))
+        }
+
+        /// Fraunces at weight 430, soft (SOFT 100), never wonky, its optical size
         /// following the point size — the brand's display setting. Below 24 pt
         /// the soft serifs clog, so smaller sizes fall back to the interface
         /// font, semibold.
@@ -287,12 +351,18 @@ enum DS {
             return interface(size: size, weight: .semibold)
         }
 
-        /// Letter-spacing for a Fraunces heading: about -0.02em, tightening
-        /// toward -0.028em at the largest sizes.
+        /// Letter-spacing for a Fraunces heading: -0.03em at every size.
         static func frauncesTracking(size: CGFloat) -> CGFloat {
-            let emFraction: CGFloat = size >= 40 ? -0.028 : -0.02
-            return size * emFraction
+            size * -0.03
         }
+    }
+
+    // MARK: - Icon sizes
+
+    /// The two sizes an SF Symbol is set at when it is larger than text.
+    enum IconSize: CGFloat {
+        case regular = 16
+        case hero = 32
     }
 
     // MARK: - Spacing
@@ -327,7 +397,7 @@ enum DS {
         /// Pills, badges and people's avatars.
         static let pill: CGFloat = .infinity
 
-        /// The rounded top of a chart's bar (Usage & limits): smaller than `small`, as the bars are at most 24 pt wide.
+        /// The rounded top of a chart's bar (Usage and limits): smaller than `small`, as the bars are at most 24 pt wide.
         static let chartBarCap: CGFloat = 4
         /// A chart's colour key, the small square beside a series' name.
         static let chartSwatch: CGFloat = 2
@@ -387,10 +457,43 @@ enum DS {
         }
     }
 
+    /// Shadows for what elfhub draws on the person's screen. Black in both
+    /// appearances: the ground is whatever is on their screen, not elfhub's
+    /// page, so neither the night tint nor the appearance applies.
+    enum OverlayShadowLevel {
+        /// The Elf's marks: the pointer, its label, outlines and drawn shapes.
+        case mark
+        /// Floating panels on the screen: the status pill, captions, a note.
+        case panel
+
+        var opacity: Double {
+            switch self {
+            case .mark: return 0.25
+            case .panel: return 0.3
+            }
+        }
+
+        var radius: CGFloat {
+            switch self {
+            case .mark: return 3
+            case .panel: return 10
+            }
+        }
+
+        var verticalOffset: CGFloat {
+            switch self {
+            case .mark: return 1
+            case .panel: return 4
+            }
+        }
+    }
+
     // MARK: - Motion
 
-    /// One calm hand: one easing, three speeds, one entrance. Reduce Motion
-    /// is respected everywhere — when it's on, things appear at once.
+    /// One calm hand: one easing, three speeds, and the few fixed timings of
+    /// a spinner, the pointer's pulse and an audio meter. Nothing fades or
+    /// slides in by itself. Reduce Motion is respected everywhere — when it's
+    /// on, nothing moves; colour changes stay.
     enum Motion {
         /// Hover, focus, tooltips.
         static let fastDuration: Double = 0.12
@@ -409,13 +512,37 @@ enum DS {
         static var base: SwiftUI.Animation { easing(duration: baseDuration) }
         static var slow: SwiftUI.Animation { easing(duration: slowDuration) }
 
+        /// The welcome screen's one arrival (the only thing in the app that
+        /// moves in by itself): cubic-bezier(0.23, 1, 0.32, 1), a longer and
+        /// softer landing than the everyday easing, after `delay` seconds.
+        static func arrival(duration: Double, delay: Double) -> SwiftUI.Animation {
+            .timingCurve(0.23, 1, 0.32, 1, duration: duration).delay(delay)
+        }
+
+        /// A state spinner: one turn every 0.8 s, at an even speed, for as
+        /// long as the work goes on.
+        static var spinnerRotation: SwiftUI.Animation {
+            .linear(duration: 0.8).repeatForever(autoreverses: false)
+        }
+
+        /// The pointer's one pulse when it lands on what an Elf points at:
+        /// ease-out over 1 s, once.
+        static var pointerPulse: SwiftUI.Animation { .easeOut(duration: 1) }
+
+        /// A live audio level meter: an even 0.08 s, quick enough to follow
+        /// the voice without jitter.
+        static var audioLevel: SwiftUI.Animation { .linear(duration: 0.08) }
+
         /// The animation to use, or none when the user asked for reduced motion.
         static func animation(_ animation: SwiftUI.Animation, reduceMotion: Bool) -> SwiftUI.Animation? {
             reduceMotion ? nil : animation
         }
 
-        /// How far something rises as it fades in.
-        static let entranceRiseDistance: CGFloat = 6
+        /// How much a button shrinks while pressed: to 98%, or not at all
+        /// when the user asked for reduced motion.
+        static func pressScale(isPressed: Bool, reduceMotion: Bool) -> CGFloat {
+            isPressed && !reduceMotion ? 0.98 : 1
+        }
     }
 
 }
@@ -435,7 +562,10 @@ enum BrandFonts {
     private static let wonkyAxisIdentifier = 0x574F4E4B        // 'WONK'
 
     /// The brand's Fraunces weight.
-    static let frauncesDisplayWeight: CGFloat = 400
+    static let frauncesDisplayWeight: CGFloat = 430
+
+    /// The brand's Fraunces softness: the soft setting, with rounder serifs.
+    static let frauncesDisplaySoftness: CGFloat = 100
 
     /// Whether every bundled font file was found and registered.
     private(set) static var didRegisterAllBundledFonts = false
@@ -484,6 +614,34 @@ enum BrandFonts {
         }
     }
 
+    /// JetBrains Mono (regular) with contextual alternates switched off, so
+    /// every character is drawn as itself. For text a person edits or copies
+    /// character for character, where "<!--" must not be drawn as an arrow or
+    /// a comment mark. All of this font's ligatures are contextual alternates
+    /// (it has no separate ligature feature), so this one switch turns them
+    /// all off. The feature is set at runtime, so the bundled file stays the
+    /// unmodified upstream release. Falls back to the system's fixed-pitch
+    /// font when the bundled one isn't registered.
+    static func literalMonoFont(size: CGFloat) -> CTFont {
+        registerBundledFontsIfNeeded()
+        let featureSettings: [[CFString: Int]] = [
+            [kCTFontFeatureTypeIdentifierKey: kContextualAlternatesType, kCTFontFeatureSelectorIdentifierKey: kContextualAlternatesOffSelector],
+        ]
+        let attributes: [CFString: Any] = [
+            kCTFontNameAttribute: monoPostScriptName(for: .regular),
+            kCTFontFeatureSettingsAttribute: featureSettings,
+        ]
+        let descriptor = CTFontDescriptorCreateWithAttributes(attributes as CFDictionary)
+        let font = CTFontCreateWithFontDescriptor(descriptor, size, nil)
+        // CoreText falls back to another family when the name isn't
+        // registered; only return the font when it really is JetBrains Mono.
+        let isJetBrainsMono = (CTFontCopyFamilyName(font) as String) == "JetBrains Mono"
+        guard isJetBrainsMono else {
+            return CTFontCreateUIFontForLanguage(.userFixedPitch, size, nil) ?? font
+        }
+        return font
+    }
+
     /// Fraunces set the brand's way. The variation is applied at runtime
     /// rather than baked into a modified font file, so the bundled file stays
     /// the unmodified upstream release.
@@ -491,7 +649,7 @@ enum BrandFonts {
         let opticalSize = min(max(size, 9), 144)
         let variation: [Int: CGFloat] = [
             weightAxisIdentifier: frauncesDisplayWeight,
-            softnessAxisIdentifier: 0,
+            softnessAxisIdentifier: frauncesDisplaySoftness,
             wonkyAxisIdentifier: 0,
             opticalSizeAxisIdentifier: opticalSize,
         ]
@@ -534,10 +692,15 @@ extension View {
         modifier(DSShadowModifier(shadowLevel: shadowLevel))
     }
 
-    /// The brand's one entrance: fade in and rise slightly, at the slow speed.
-    /// Appears at once when Reduce Motion is on.
-    func dsEntrance() -> some View {
-        modifier(DSEntranceModifier())
+    /// A shadow for something drawn on the person's screen: black, the same
+    /// in light and dark.
+    func dsOverlayShadow(_ overlayShadowLevel: DS.OverlayShadowLevel) -> some View {
+        shadow(
+            color: Color.black.opacity(overlayShadowLevel.opacity),
+            radius: overlayShadowLevel.radius,
+            x: 0,
+            y: overlayShadowLevel.verticalOffset
+        )
     }
 
     /// The brand card: surface fill, 1 pt hairline border, 12 pt continuous
@@ -570,28 +733,16 @@ private struct DSShadowModifier: ViewModifier {
     }
 }
 
-private struct DSEntranceModifier: ViewModifier {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var hasAppeared = false
-
-    func body(content: Content) -> some View {
-        content
-            .opacity(hasAppeared || reduceMotion ? 1 : 0)
-            .offset(y: hasAppeared || reduceMotion ? 0 : DS.Motion.entranceRiseDistance)
-            .onAppear {
-                withAnimation(DS.Motion.animation(DS.Motion.slow, reduceMotion: reduceMotion)) {
-                    hasAppeared = true
-                }
-            }
-    }
-}
-
 // MARK: - Button Styles
 //
-// Flat, rounded, quiet (brand chapter 07). One blue button per view. Buttons
-// don't move on hover or press — only their color changes — and they never
-// take status colors: approve is primary, deny is secondary, and solid red is
-// only for confirming something destructive. The first click toward something
+// Flat, rounded, quiet (brand chapter 07). One blue button per view. A button
+// changes only its colour on hover; a press shrinks it to 98%, eased over the
+// brand's fast timing (not at all under Reduce Motion). Keyboard focus keeps
+// the system's own ring on every button, so focus can never go missing; the
+// two kinds that sit on blue or night add a white ring of their own, where
+// the system's blue would be hard to see. Buttons never take status
+// colors: approve is primary, deny is secondary, and solid red is only for
+// confirming something destructive. The first click toward something
 // destructive (a "Delete all…" that opens a confirmation) is a secondary
 // button with a red label, set apart from the neutral buttons beside it.
 
@@ -610,6 +761,31 @@ enum DSButtonKind {
     case destructiveSecondary
     /// White fill, night label — only on a night or blue background.
     case inverted
+    /// No fill, white label, a 1 pt white outline — the quieter button beside
+    /// an inverted one, on a night or blue background.
+    case invertedOutline
+
+    /// The colour a focus ring around a button of this kind must be: white on
+    /// the kinds that sit on blue or night, where a blue ring would vanish
+    /// into the ground, the brand's focus blue everywhere else.
+    var focusRingColor: Color {
+        switch self {
+        case .inverted, .invertedOutline: return DS.Colors.focusRingOnColor
+        case .primary, .secondary, .ghost, .danger, .destructiveSecondary: return DS.Colors.focusRing
+        }
+    }
+
+    /// Whether the button draws a focus ring of its own on top of the system's.
+    /// Only the kinds on blue or night do: the system ring is blue, which is
+    /// hard to see there, so they add `focusRingColor` (white). Every other
+    /// kind keeps the system ring alone, so keyboard focus is always visible
+    /// even if the app's own ring were ever to fail to draw.
+    var drawsOwnFocusRing: Bool {
+        switch self {
+        case .inverted, .invertedOutline: return true
+        case .primary, .secondary, .ghost, .danger, .destructiveSecondary: return false
+        }
+    }
 }
 
 /// The brand's button sizes: 32 pt tall by default, 28 pt small.
@@ -657,6 +833,10 @@ private struct DSButtonBody: View {
     let isFullWidth: Bool
 
     @Environment(\.isEnabled) private var isEnabled
+    /// Whether this button has keyboard focus, read inside the style's body
+    /// view (macOS 14 and later). Only used for the white ring of the kinds
+    /// on blue or night; every kind keeps the system's ring either way.
+    @Environment(\.isFocused) private var isFocused
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isHovered = false
 
@@ -677,9 +857,21 @@ private struct DSButtonBody: View {
                 RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
                     .strokeBorder(borderColor, lineWidth: hasBorder ? 1 : 0)
             )
+            // The system's focus ring stays on every button. On blue or night it
+            // is blue on blue, so those kinds add a white ring over it: 2 pt
+            // thick, 2 pt outside the button, its corners 2 pt rounder.
+            .overlay(
+                RoundedRectangle(cornerRadius: DS.CornerRadius.control + 2, style: .continuous)
+                    .strokeBorder(kind.focusRingColor, lineWidth: 2)
+                    .padding(-4)
+                    .opacity(kind.drawsOwnFocusRing && isFocused ? 1 : 0)
+                    .allowsHitTesting(false)
+            )
             .contentShape(RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous))
+            .scaleEffect(DS.Motion.pressScale(isPressed: configuration.isPressed, reduceMotion: reduceMotion))
             .opacity(isEnabled ? 1 : DS.Colors.disabledOpacity)
             .animation(DS.Motion.animation(DS.Motion.fast, reduceMotion: reduceMotion), value: isHighlighted)
+            .animation(DS.Motion.animation(DS.Motion.fast, reduceMotion: reduceMotion), value: configuration.isPressed)
             .onHover { hovering in isHovered = hovering }
             .pointerCursor(isEnabled: isEnabled)
     }
@@ -692,6 +884,8 @@ private struct DSButtonBody: View {
         case .ghost: return isHighlighted ? DS.Colors.surface2 : Color.clear
         case .danger: return isHighlighted ? DS.Colors.destructiveHover : DS.Colors.destructive
         case .inverted: return isHighlighted ? Color.white.opacity(0.9) : Color.white
+        // White at 8% behind the label while hovered or pressed, nothing at rest.
+        case .invertedOutline: return isHighlighted ? DS.Colors.textOnNight.opacity(0.08) : Color.clear
         }
     }
 
@@ -702,15 +896,21 @@ private struct DSButtonBody: View {
         case .destructiveSecondary: return DS.Colors.destructiveText
         case .ghost: return isHighlighted ? DS.Colors.textPrimary : DS.Colors.textSecondary
         case .inverted: return DS.Colors.night
+        case .invertedOutline: return DS.Colors.textOnNight
         }
     }
 
     private var hasBorder: Bool {
-        kind == .secondary || kind == .destructiveSecondary
+        kind == .secondary || kind == .destructiveSecondary || kind == .invertedOutline
     }
 
     private var borderColor: Color {
-        hasBorder ? DS.Colors.borderStrong : Color.clear
+        switch kind {
+        case .secondary, .destructiveSecondary: return DS.Colors.borderStrong
+        // The 1 pt outline: white at 40%.
+        case .invertedOutline: return DS.Colors.textOnNight.opacity(0.4)
+        case .primary, .ghost, .danger, .inverted: return Color.clear
+        }
     }
 }
 
@@ -760,10 +960,16 @@ private struct DSIconButtonBody: View {
             .background(
                 RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
                     .fill(backgroundColor(isHighlighted: isHighlighted))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
+                            .fill(pressedWashColor(isHighlighted: isHighlighted))
+                    )
             )
             .contentShape(RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous))
+            .scaleEffect(DS.Motion.pressScale(isPressed: configuration.isPressed, reduceMotion: reduceMotion))
             .opacity(isEnabled ? 1 : DS.Colors.disabledOpacity)
             .animation(DS.Motion.animation(DS.Motion.fast, reduceMotion: reduceMotion), value: isHighlighted)
+            .animation(DS.Motion.animation(DS.Motion.fast, reduceMotion: reduceMotion), value: configuration.isPressed)
             .pointerCursor(isEnabled: isEnabled)
             .onHover { hovering in
                 isHovered = hovering
@@ -808,26 +1014,62 @@ private struct DSIconButtonBody: View {
         if isDestructiveOnHover {
             return DS.Colors.destructiveSoft
         }
-        return configuration.isPressed ? DS.Colors.surface3 : DS.Colors.surface2
+        return DS.Colors.surface2
+    }
+
+    /// Pressing darkens the quiet panel's fill with the pressed wash drawn on
+    /// top of it, so the step past hover works on light and dark surfaces.
+    private func pressedWashColor(isHighlighted: Bool) -> Color {
+        guard isHighlighted, !isDestructiveOnHover, configuration.isPressed else { return Color.clear }
+        return DS.Colors.pressedWash
     }
 }
 
 /// The brand tooltip: night background, white text, 6 pt corners, no arrow,
-/// small type. The same in light and dark.
+/// 13 pt type, at most 240 pt wide (longer words wrap). The same in light and
+/// dark.
 struct DSTooltipLabel: View {
+    /// The widest a tooltip grows before its words wrap.
+    static let maximumWidth: CGFloat = 240
+
     let text: String
 
     var body: some View {
-        Text(text)
-            .font(DS.Typography.interface(size: 12, weight: .medium))
-            .foregroundColor(.white)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(
-                RoundedRectangle(cornerRadius: DS.CornerRadius.small, style: .continuous)
-                    .fill(DS.Colors.night)
-            )
-            .dsShadow(.medium)
+        DSWidthLimitedLayout(maximumWidth: Self.maximumWidth) {
+            Text(text)
+                .font(DS.Typography.small)
+                .foregroundColor(DS.Colors.textOnNight)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+        }
+        .background(
+            RoundedRectangle(cornerRadius: DS.CornerRadius.small, style: .continuous)
+                .fill(DS.Colors.night)
+        )
+        .dsShadow(.medium)
+    }
+}
+
+/// Offers its one child no more than `maximumWidth`, even when the parent
+/// offers no width at all. A tooltip sits in an overlay and is fitted to its
+/// content (`fixedSize()`), which offers none, so a plain `frame(maxWidth:)`
+/// would let a long line run on instead of wrapping at the limit.
+private struct DSWidthLimitedLayout: Layout {
+    let maximumWidth: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let onlySubview = subviews.first else { return .zero }
+        return onlySubview.sizeThatFits(limitedProposal(from: proposal))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let onlySubview = subviews.first else { return }
+        onlySubview.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
+    }
+
+    private func limitedProposal(from proposal: ProposedViewSize) -> ProposedViewSize {
+        ProposedViewSize(width: min(proposal.width ?? maximumWidth, maximumWidth), height: proposal.height)
     }
 }
 
@@ -865,11 +1107,26 @@ extension View {
         self.buttonStyle(DSButtonStyle(kind: .inverted, size: size))
     }
 
+    /// The quieter button beside an inverted one, on a night or blue
+    /// background: a white outline, no fill.
+    func dsInvertedOutlineButtonStyle(size: DSButtonSize = .regular) -> some View {
+        self.buttonStyle(DSButtonStyle(kind: .invertedOutline, size: size))
+    }
+
     /// The icon-only button. `tooltipAlignment` controls where the tooltip
     /// sits horizontally: `.leading` for left-edge buttons, `.trailing` for
     /// right-edge buttons, `.center` for the middle.
+    ///
+    /// A button with no words needs a name for VoiceOver, so when a tooltip is
+    /// given it is also the button's accessibility label.
+    @ViewBuilder
     func dsIconButtonStyle(size: CGFloat = 28, isDestructiveOnHover: Bool = false, tooltip: String? = nil, tooltipAlignment: Alignment = .center) -> some View {
-        self.buttonStyle(DSIconButtonStyle(size: size, isDestructiveOnHover: isDestructiveOnHover, tooltipText: tooltip, tooltipAlignment: tooltipAlignment))
+        let iconButton = self.buttonStyle(DSIconButtonStyle(size: size, isDestructiveOnHover: isDestructiveOnHover, tooltipText: tooltip, tooltipAlignment: tooltipAlignment))
+        if let tooltip, !tooltip.isEmpty {
+            iconButton.accessibilityLabel(tooltip)
+        } else {
+            iconButton
+        }
     }
 
     /// Attaches the shared pointing-hand cursor treatment used across interactive controls.
@@ -885,68 +1142,259 @@ extension View {
 
 // MARK: - Text field
 
-/// The brand field (chapter 07): a visible label above it in small muted
-/// text, surface fill, strong border, 8 pt corners, 34 pt tall, SF Pro 14.
-/// On focus the border turns Igloo Blue and the focus ring appears; an
-/// error turns the border red and says what to do underneath. The
-/// placeholder is an example, never the label.
-struct DSTextField: View {
-    let label: String?
-    let placeholder: String
-    @Binding var text: String
-    var errorMessage: String? = nil
-    var onSubmit: () -> Void = {}
+/// What a field looks like in each state, kept apart from the views so the
+/// choices can be checked on their own.
+enum DSFieldChrome {
+    /// A field is 32 pt tall, or 38 when it is the one the view is about.
+    static func height(isProminent: Bool) -> CGFloat {
+        isProminent ? 38 : 32
+    }
 
-    @FocusState private var isFocused: Bool
+    /// 1 pt: red with an error, blue while focused, otherwise the strong border.
+    static func borderColor(isFocused: Bool, hasError: Bool) -> Color {
+        if hasError { return DS.Colors.destructiveText }
+        if isFocused { return DS.Colors.accentText }
+        return DS.Colors.borderStrong
+    }
+
+    /// The 3 pt ring around a focused field, at 25%: the colour of its border,
+    /// so an error stays red while it is being typed into. None when the field
+    /// is not focused.
+    static func focusRingColor(isFocused: Bool, hasError: Bool) -> Color? {
+        guard isFocused else { return nil }
+        let borderColor = borderColor(isFocused: isFocused, hasError: hasError)
+        return borderColor.opacity(0.25)
+    }
+
+    /// What is typed in a field: the primary text colour, the quiet one while it is disabled.
+    static func typedTextColor(isEnabled: Bool) -> Color {
+        isEnabled ? DS.Colors.textPrimary : DS.Colors.textTertiary
+    }
+
+    /// The example drawn in an empty field: the tertiary text colour, plainly
+    /// lighter than what is typed.
+    static var promptColor: Color {
+        DS.Colors.textTertiary
+    }
+
+    /// A one-line field has its text centred in its fixed height. A field that
+    /// wraps over several lines takes the same room above and below them
+    /// instead, so one line of it is as tall as a one-line field.
+    static func verticalPadding(isMultiline: Bool) -> CGFloat {
+        isMultiline ? 7 : 0
+    }
+}
+
+/// The brand field's look, for a `TextField` or `SecureField`: plain style,
+/// body type, 10 pt side padding, 32 pt tall (38 when prominent), surface
+/// fill, 1 pt strong border, 8 pt corners. Focused, the border turns blue and
+/// a 3 pt soft ring surrounds it; with an error the border is red. A field
+/// that wraps over several lines is 32 pt at least and grows with them.
+///
+/// The modifier binds the field's focus itself, to the caller's own focus
+/// state when one is given (so a caller that reads or sets the field's focus
+/// keeps doing so) and to its own otherwise. A caller must not also apply
+/// `.focused(...)` to the same field: two bindings on one view is not
+/// something SwiftUI settles.
+private struct DSFieldChromeModifier: ViewModifier {
+    let isProminent: Bool
+    let hasError: Bool
+    let isMultiline: Bool
+    let hasSearchGlyph: Bool
+    let callersFocusState: FocusState<Bool>.Binding?
+
+    @FocusState private var ownFocusState: Bool
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private var focusStateBinding: FocusState<Bool>.Binding {
+        callersFocusState ?? $ownFocusState
+    }
+
+    private var isFocused: Bool {
+        focusStateBinding.wrappedValue
+    }
+
+    /// The field's text, with the magnifier before it when this is a search field.
+    @ViewBuilder
+    private func fieldWithItsGlyph(_ styledField: some View) -> some View {
+        if hasSearchGlyph {
+            HStack(spacing: 6) {
+                // Decorative: the field's own title names it for VoiceOver.
+                Image(systemName: "magnifyingglass")
+                    .font(DS.Typography.interface(size: 12, weight: .medium))
+                    .foregroundColor(DSFieldChrome.promptColor)
+                    .accessibilityHidden(true)
+                styledField
+            }
+        } else {
+            styledField
+        }
+    }
+
+    func body(content: Content) -> some View {
+        let fieldHeight = DSFieldChrome.height(isProminent: isProminent)
+        let styledField = content
+            .textFieldStyle(.plain)
+            .font(DS.Typography.body)
+            .foregroundColor(DSFieldChrome.typedTextColor(isEnabled: isEnabled))
+            .focused(focusStateBinding)
+        return fieldWithItsGlyph(styledField)
+            .padding(.horizontal, 10)
+            .padding(.vertical, DSFieldChrome.verticalPadding(isMultiline: isMultiline))
+            .frame(minHeight: fieldHeight, maxHeight: isMultiline ? nil : fieldHeight)
+            .background(
+                RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
+                    .fill(isEnabled ? DS.Colors.surface1 : DS.Colors.surface2)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
+                    .strokeBorder(DSFieldChrome.borderColor(isFocused: isFocused, hasError: hasError), lineWidth: 1)
+            )
+            // The ring sits just outside the border: 3 pt thick, its corners 3 pt rounder.
+            .overlay(
+                RoundedRectangle(cornerRadius: DS.CornerRadius.control + 3, style: .continuous)
+                    .strokeBorder(
+                        DSFieldChrome.focusRingColor(isFocused: isFocused, hasError: hasError) ?? Color.clear,
+                        lineWidth: 3
+                    )
+                    .padding(-3)
+                    .allowsHitTesting(false)
+            )
+            .overlay(IBeamCursorView())
+            .animation(DS.Motion.animation(DS.Motion.fast, reduceMotion: reduceMotion), value: isFocused)
+    }
+}
+
+extension View {
+    /// The brand field's chrome for a `TextField` or `SecureField`. Use it on
+    /// a field that needs more than `DSTextField` gives (no label above it, a
+    /// secure field, its own submit handling). Pass `focusState` when the
+    /// caller reads or sets the field's focus, in place of `.focused(...)`.
+    /// Pass `isMultiline` for a `TextField(axis: .vertical)`. Pass
+    /// `hasSearchGlyph` for a search field: it takes no label above it and is
+    /// named by a magnifier before its text and by its accessibility label.
+    func dsFieldChrome(
+        isProminent: Bool = false,
+        hasError: Bool = false,
+        isMultiline: Bool = false,
+        hasSearchGlyph: Bool = false,
+        focusState: FocusState<Bool>.Binding? = nil
+    ) -> some View {
+        modifier(DSFieldChromeModifier(
+            isProminent: isProminent,
+            hasError: hasError,
+            isMultiline: isMultiline,
+            hasSearchGlyph: hasSearchGlyph,
+            callersFocusState: focusState
+        ))
+    }
+}
+
+extension DS {
+    /// What a field shows while it is empty, for the `prompt:` of a `TextField`
+    /// or `SecureField` that wears `dsFieldChrome()`: an example of what to
+    /// type, in the tertiary colour so it never reads as typed text.
+    ///
+    /// The field's own text colour would colour the example too (an empty field
+    /// then looks filled in), so the example carries its colour itself. Shown
+    /// verbatim, an address stays plain text, never a link. The field's title
+    /// stays its name for VoiceOver, so the title is the label's words and
+    /// never repeated here. With no example, or for a secret, pass `nil`: the
+    /// field stays empty.
+    static func fieldPrompt(_ exampleText: String?) -> Text {
+        Text(verbatim: exampleText ?? "").foregroundColor(DSFieldChrome.promptColor)
+    }
+}
+
+/// A field's label (chapter 07): 13 pt medium in the muted text colour.
+struct DSFieldLabel: View {
+    let text: String
+
+    init(_ text: String) {
+        self.text = text
+    }
+
+    var body: some View {
+        Text(text)
+            .font(DS.Typography.smallMedium)
+            .foregroundColor(DS.Colors.textSecondary)
+    }
+}
+
+/// A field, or a row that starts with one, under its label 6 pt away.
+struct DSLabelledField<FieldContent: View>: View {
+    let label: String
+    @ViewBuilder let field: () -> FieldContent
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            DSFieldLabel(label)
+            field()
+        }
+    }
+}
+
+/// The brand field (chapter 07): a visible label above it in small muted
+/// text, then the field with `dsFieldChrome`. An error turns the border red
+/// and says what to do underneath. What the empty field shows is an example of
+/// what to type (`DS.fieldPrompt`), never the label.
+struct DSTextField: View {
+    /// Drawn above the field; nil only for a field made with `init(unlabelled:…)`.
+    let label: String?
+    /// What VoiceOver calls the field: its label, or the name its caller gave when it has none.
+    let voiceOverName: String
+    let example: String?
+    @Binding var text: String
+    var errorMessage: String? = nil
+    var isProminent: Bool = false
+    var onSubmit: () -> Void = {}
+
+    /// A field with its label above it; the label is also its name for VoiceOver.
     init(
-        label: String?,
-        placeholder: String,
+        label: String,
+        example: String?,
         text: Binding<String>,
         errorMessage: String? = nil,
+        isProminent: Bool = false,
         onSubmit: @escaping () -> Void = {}
     ) {
         self.label = label
-        self.placeholder = placeholder
+        self.voiceOverName = label
+        self.example = example
         self._text = text
         self.errorMessage = errorMessage
+        self.isProminent = isProminent
+        self.onSubmit = onSubmit
+    }
+
+    /// A field whose row or sentence already names it, so no label is drawn:
+    /// its name for VoiceOver is required, so a field no one can name cannot be written.
+    init(
+        unlabelled voiceOverName: String,
+        example: String?,
+        text: Binding<String>,
+        errorMessage: String? = nil,
+        isProminent: Bool = false,
+        onSubmit: @escaping () -> Void = {}
+    ) {
+        self.label = nil
+        self.voiceOverName = voiceOverName
+        self.example = example
+        self._text = text
+        self.errorMessage = errorMessage
+        self.isProminent = isProminent
         self.onSubmit = onSubmit
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let label {
-                Text(label)
-                    .font(DS.Typography.smallMedium)
-                    .foregroundColor(DS.Colors.textSecondary)
+                DSFieldLabel(label)
             }
-            TextField(placeholder, text: $text)
-                .textFieldStyle(.plain)
-                .font(DS.Typography.body)
-                .foregroundColor(isEnabled ? DS.Colors.textPrimary : DS.Colors.textTertiary)
-                .focused($isFocused)
+            TextField(voiceOverName, text: $text, prompt: DS.fieldPrompt(example))
                 .onSubmit(onSubmit)
-                .padding(.horizontal, 10)
-                .frame(height: 34)
-                .background(
-                    RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
-                        .fill(isEnabled ? DS.Colors.surface1 : DS.Colors.surface2)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
-                        .strokeBorder(borderColor, lineWidth: 1)
-                )
-                // The one focus ring: 2 pt, 2 pt outside the control.
-                .overlay(
-                    RoundedRectangle(cornerRadius: DS.CornerRadius.control + 2, style: .continuous)
-                        .strokeBorder(DS.Colors.focusRing, lineWidth: 2)
-                        .padding(-4)
-                        .opacity(isFocused ? 1 : 0)
-                )
-                .overlay(IBeamCursorView())
-                .animation(DS.Motion.animation(DS.Motion.fast, reduceMotion: reduceMotion), value: isFocused)
+                .dsFieldChrome(isProminent: isProminent, hasError: errorMessage != nil)
             if let errorMessage {
                 Text(errorMessage)
                     .font(DS.Typography.small)
@@ -954,12 +1402,6 @@ struct DSTextField: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-    }
-
-    private var borderColor: Color {
-        if errorMessage != nil { return DS.Colors.destructiveText }
-        if isFocused { return DS.Colors.accentText }
-        return DS.Colors.borderStrong
     }
 }
 
@@ -996,21 +1438,114 @@ enum DSStatusTone: Equatable {
         case .violet: return DS.Colors.violetSoft
         }
     }
+
+    /// A 1 pt edge around the badge, only where its fill would otherwise
+    /// vanish: the neutral tone's fill is the quiet panel's own, so on a row
+    /// of that panel it needs an edge to read as a pill.
+    var edgeColor: Color? {
+        switch self {
+        case .neutral: return DS.Colors.borderSubtle
+        case .info, .success, .warning, .danger, .violet: return nil
+        }
+    }
 }
 
-/// A short status or category word in a fully rounded pill, 20 pt tall.
+/// A short status or category word in a fully rounded pill: a 6 pt dot in
+/// the tone's colour, the word at 13 pt medium, on the tone's soft fill (and
+/// the neutral tone's 1 pt edge, `DSStatusTone.edgeColor`).
 struct DSStatusBadge: View {
     let text: String
     let tone: DSStatusTone
 
     var body: some View {
-        Text(text)
-            .font(DS.Typography.interface(size: 11, weight: .medium))
-            .foregroundColor(tone.textColor)
-            .lineLimit(1)
-            .padding(.horizontal, 8)
-            .frame(height: 20)
-            .background(Capsule().fill(tone.backgroundColor))
+        HStack(spacing: 8) {
+            Circle()
+                .fill(tone.textColor)
+                .frame(width: 6, height: 6)
+            Text(text)
+                .font(DS.Typography.smallMedium)
+                .foregroundColor(tone.textColor)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 4)
+        // Circular ends: a capsule's default (continuous) corners overshoot a
+        // pill's height, which shows as ticks at its ends once it is outlined.
+        .background(Capsule(style: .circular).fill(tone.backgroundColor))
+        .overlay {
+            if let edgeColor = tone.edgeColor {
+                Capsule(style: .circular).strokeBorder(edgeColor, lineWidth: 1)
+            }
+        }
+    }
+}
+
+// MARK: - Keycap
+
+/// A key as it is written in the interface: JetBrains Mono 11 medium, 6 pt
+/// corners, on a quiet fill with a hairline outline — or, on night, white
+/// text on a soft white fill. The text is drawn exactly as given: a caller
+/// who writes "Esc" gets "Esc", never "ESC".
+struct DSKeycap: View {
+    let keyName: String
+    let isOnNight: Bool
+
+    init(_ keyName: String, isOnNight: Bool = false) {
+        self.keyName = keyName
+        self.isOnNight = isOnNight
+    }
+
+    var body: some View {
+        Text(keyName)
+            .font(DS.Typography.mono(size: 11, weight: .medium))
+            .textCase(nil)
+            .foregroundColor(isOnNight ? DS.Colors.textOnNight : DS.Colors.textPrimary)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(
+                RoundedRectangle(cornerRadius: DS.CornerRadius.small, style: .continuous)
+                    .fill(isOnNight ? DS.Colors.keycapFillOnNight : DS.Colors.surface1)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: DS.CornerRadius.small, style: .continuous)
+                    .strokeBorder(DS.Colors.borderStrong, lineWidth: isOnNight ? 0 : 1)
+            )
+            .fixedSize()
+    }
+}
+
+// MARK: - Fact list
+
+/// Short facts, one to a row, each led by a check mark: 14 pt medium, 6 pt
+/// between rows. For what a step does or what stays private.
+struct DSFactList: View {
+    let facts: [String]
+    let textColor: Color
+
+    init(facts: [String], textColor: Color = DS.Colors.textPrimary) {
+        self.facts = facts
+        self.textColor = textColor
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            // By position, so two facts that read the same stay two rows.
+            ForEach(Array(facts.enumerated()), id: \.offset) { _, fact in
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    // Decoration: VoiceOver reads the fact alone, never
+                    // "Selected" or "checkmark" before it.
+                    Image(systemName: "checkmark")
+                        .font(DS.Typography.interface(size: 11, weight: .semibold))
+                        .foregroundColor(textColor)
+                        .accessibilityHidden(true)
+                    Text(fact)
+                        .font(DS.Typography.bodyMedium)
+                        .foregroundColor(textColor)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
     }
 }
 

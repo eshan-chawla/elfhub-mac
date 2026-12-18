@@ -8,8 +8,11 @@
 //  between steps.
 //
 //  Onboarding, one decision per step:
-//    1. Welcome — the stacked logo, the Mac line, and the sentence that
-//       says an Elf is an AI agent (brand chapter 08's first-use rule).
+//    1. Welcome — the whole window in blue (WelcomeScreenView, shown by
+//       MainAppView, not here): the igloo, the Mac line, and the sentence
+//       that says an Elf is an AI agent (brand chapter 08's first-use rule).
+//       Each later step starts with its heading; "Step n of 7" sits in its
+//       footer beside Back.
 //    2. Your Elf — a suggested name (ElfNameSuggestions) with "Suggest
 //       another", an optional picture (else initials on Igloo Blue), an optional description, and the
 //       optional Researcher and Writer starter Elfs (unchecked).
@@ -55,7 +58,8 @@ struct OnboardingPane: View {
         case browser
         case yourData
 
-        /// The marker's label; the welcome has no marker.
+        /// The step's name, read with its place in the footer ("Step 1 of
+        /// 7: Your Elf") and used in the snapshots' file names.
         var title: String {
             switch self {
             case .welcome: return "Welcome"
@@ -106,6 +110,15 @@ struct OnboardingPane: View {
     /// Screen Recording means quitting and reopening elfhub mid-setup.
     static let resumeStepDefaultsKey = "onboardingStepToResume"
 
+    /// The steps counted in the footer: every step after the welcome, which
+    /// is a screen of its own. All of them always show; none is skipped.
+    static let numberedStepCount = OnboardingStep.allCases.count - 1
+
+    /// What VoiceOver reads for the footer's "Step n of 7".
+    static func stepPositionAccessibilityLabel(for step: OnboardingStep) -> String {
+        "Step \(step.rawValue) of \(numberedStepCount): \(step.title)"
+    }
+
     /// `initialStep` is for the visual snapshot tests; the app starts where
     /// setup was left (the welcome the first time).
     init(companionManager: CompanionManager, initialStep: OnboardingStep? = nil) {
@@ -122,16 +135,11 @@ struct OnboardingPane: View {
                 revokedPermissionsContent
             } else {
                 VStack(alignment: .leading, spacing: 20) {
-                    if currentStep != .welcome {
-                        OnboardingStepMarker(
-                            stepNumber: currentStep.rawValue,
-                            stepCount: OnboardingStep.allCases.count - 1,
-                            title: currentStep.title
-                        )
-                    }
                     switch currentStep {
                     case .welcome:
-                        welcomeStep
+                        // MainAppView shows the whole-window welcome
+                        // (WelcomeScreenView) instead of this pane.
+                        EmptyView()
                     case .yourElf:
                         yourElfStep
                     case .model:
@@ -148,10 +156,9 @@ struct OnboardingPane: View {
                         yourDataStep
                     }
                 }
-                .dsEntrance()
             }
         }
-        // A fresh page per step, so the next step starts at the top and enters once.
+        // A fresh page per step, so the next step starts at the top.
         .id(currentStep)
     }
 
@@ -182,6 +189,13 @@ struct OnboardingPane: View {
                 Button("Back", action: goBack)
                     .dsSecondaryButtonStyle()
             }
+            // Where this step sits, beside Back rather than above the
+            // heading: nothing sits above a heading.
+            Text("Step \(currentStep.rawValue) of \(Self.numberedStepCount)")
+                .font(DS.Typography.small)
+                .foregroundColor(DS.Colors.textTertiary)
+                .monospacedDigit()
+                .accessibilityLabel(Self.stepPositionAccessibilityLabel(for: currentStep))
             if let secondaryActionTitle {
                 Button(secondaryActionTitle, action: secondaryAction)
                     .dsGhostButtonStyle()
@@ -199,42 +213,6 @@ struct OnboardingPane: View {
                 .disabled(!isPrimaryEnabled)
         }
         .padding(.top, 4)
-    }
-
-    // MARK: Step 1 — welcome
-
-    private var welcomeStep: some View {
-        VStack(spacing: 28) {
-            BrandStackedLockup(markSize: 80)
-                .padding(.top, 24)
-
-            VStack(spacing: 14) {
-                Text("The place for Elfs to live on your machine.")
-                    .dsDisplayHeading(size: 34)
-                    .foregroundColor(DS.Colors.textPrimary)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Text("An open-source menu-bar app. Ask your Elf, an AI agent, for help: it looks at your screen when you ask, points at what matters, and acts only when you say so.")
-                    .font(DS.Typography.interface(size: 15))
-                    .foregroundColor(DS.Colors.textSecondary)
-                    .multilineTextAlignment(.center)
-                    .lineSpacing(4)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Text("No elfhub account or server. You choose the model, and your chats stay on this Mac.")
-                    .font(DS.Typography.small)
-                    .foregroundColor(DS.Colors.textTertiary)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: 460)
-
-            Button("Get started", action: goForward)
-                .dsPrimaryButtonStyle()
-                .keyboardShortcut(.defaultAction)
-        }
-        .frame(maxWidth: .infinity)
     }
 
     // MARK: Step 2 — your Elf
@@ -266,7 +244,7 @@ struct OnboardingPane: View {
                         HStack(alignment: .bottom, spacing: 8) {
                             DSTextField(
                                 label: "Name",
-                                placeholder: "Juniper",
+                                example: "Juniper",
                                 text: $mainElfNameDraft,
                                 onSubmit: continueFromYourElfStep
                             )
@@ -274,7 +252,6 @@ struct OnboardingPane: View {
                                 mainElfNameDraft = ElfNameSuggestions.suggestion(after: mainElfNameDraft, otherElfNames: otherElfNames)
                             }
                             .dsGhostButtonStyle()
-                            .padding(.bottom, 1)
                         }
                         if let nameProblem = mainElfNameProblems.first {
                             Text(nameProblem.message)
@@ -285,16 +262,13 @@ struct OnboardingPane: View {
                     }
                 }
 
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Picture (optional)")
-                        .font(DS.Typography.smallMedium)
-                        .foregroundColor(DS.Colors.textSecondary)
+                DSLabelledField(label: "Picture (optional)") {
                     ElfAvatarPictureButtons(elfIdentifier: ElfManager.mainElfIdentifier, elfManager: companionManager.elfManager)
                 }
 
                 DSTextField(
                     label: "What it's for (optional)",
-                    placeholder: "Helps me with my day at work",
+                    example: "Helps me with my day at work",
                     text: $mainElfDescriptionDraft
                 )
 
@@ -783,8 +757,10 @@ struct OnboardingPane: View {
                 hintWhenDisabled: "Grant the permissions in the shortcut and permissions step to finish.",
                 primaryAction: {
                     addChosenStarterElfs()
-                    UserDefaults.standard.removeObject(forKey: Self.resumeStepDefaultsKey)
+                    // Done first, then the saved step cleared: a cleared step
+                    // with setup not yet done would bring back the welcome.
                     companionManager.completeOnboarding(startTutorial: shouldStartTutorial)
+                    UserDefaults.standard.removeObject(forKey: Self.resumeStepDefaultsKey)
                 }
             )
         }
@@ -841,11 +817,10 @@ struct NameYourElfCard: View {
                         .font(DS.Typography.interface(size: 11, weight: .semibold))
                 }
                 .dsIconButtonStyle(size: 24, tooltip: "Don't ask again", tooltipAlignment: .trailing)
-                .accessibilityLabel("Don't ask again")
             }
             HStack(alignment: .center, spacing: 10) {
                 ElfAvatar(elf: elfManager.mainElf, displayedName: nameDraft, size: 32)
-                DSTextField(label: nil, placeholder: "Juniper", text: $nameDraft, onSubmit: saveName)
+                DSTextField(unlabelled: "Name", example: "Juniper", text: $nameDraft, onSubmit: saveName)
                     .frame(maxWidth: 240)
                 Button("Suggest another") {
                     nameDraft = ElfNameSuggestions.suggestion(after: nameDraft, otherElfNames: otherElfNames)
@@ -897,7 +872,7 @@ struct NameYourElfCard: View {
 /// Onboarding's last step: what elfhub keeps on this Mac, shown before setup ends
 /// so nobody is saving chats without having seen the choice. The toggles show
 /// the stores' own defaults (chats on, screenshots off, action log on) and
-/// change the same settings as Settings › Privacy & permissions.
+/// change the same settings as Settings › Privacy and permissions.
 struct OnboardingDataOnThisMacCard: View {
     @ObservedObject var chatConversationStore: ChatConversationStore
     @ObservedObject var computerUseAuditLog: ComputerUseAuditLog
@@ -940,7 +915,7 @@ struct OnboardingDataOnThisMacCard: View {
                 )
             )
 
-            Text("Change these anytime in Settings › Privacy & permissions.")
+            Text("Change these anytime in Settings › Privacy and permissions.")
                 .font(DS.Typography.interface(size: 11))
                 .foregroundColor(DS.Colors.textTertiary)
         }

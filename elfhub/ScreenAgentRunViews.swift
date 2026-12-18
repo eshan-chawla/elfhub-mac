@@ -117,6 +117,7 @@ struct ScreenAgentRunCard: View {
     /// outlive a trace that "Delete all" or the 1 GB cap removed).
     @State private var subtaskIdentifiersWithReplay: Set<UUID> = []
     @State private var replayedTrace: ComputerUseRunTrace?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(run: SavedScreenAgentRun, isLive: Bool, startsExpanded: Bool = false, runTraceStore: ComputerUseRunTraceStore = .shared) {
         self.run = run
@@ -153,13 +154,13 @@ struct ScreenAgentRunCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Button(action: {
-                withAnimation(.easeOut(duration: 0.15)) {
+                withAnimation(DS.Motion.animation(DS.Motion.fast, reduceMotion: reduceMotion)) {
                     isExpanded.toggle()
                 }
             }) {
                 HStack(spacing: 5) {
                     Image(systemName: "chevron.right")
-                        .font(DS.Typography.interface(size: 9, weight: .semibold))
+                        .font(DS.Typography.interface(size: 10, weight: .semibold))
                         .rotationEffect(.degrees(isExpanded ? 90 : 0))
                     Image(systemName: "cursorarrow.click.2")
                         .font(DS.Typography.interface(size: 10, weight: .medium))

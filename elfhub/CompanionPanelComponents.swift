@@ -47,11 +47,11 @@ struct InputModePicker: View {
                 }
             }
             .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                RoundedRectangle(cornerRadius: DS.CornerRadius.small, style: .continuous)
                     .fill(DS.Colors.contrastTint.opacity(0.06))
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                RoundedRectangle(cornerRadius: DS.CornerRadius.small, style: .continuous)
                     .stroke(DS.Colors.borderSubtle, lineWidth: 0.5)
             )
         }
@@ -62,7 +62,7 @@ struct InputModePicker: View {
         switch companionManager.interactionInputMode {
         case .voice: return "Push-to-talk active"
         case .textOnly: return "Chat only — mic off"
-        case .both: return "Push-to-talk + chat"
+        case .both: return "Push-to-talk and chat"
         }
     }
 
@@ -75,7 +75,7 @@ struct InputModePicker: View {
                 .padding(.horizontal, 9)
                 .padding(.vertical, 5)
                 .background(
-                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    RoundedRectangle(cornerRadius: DS.CornerRadius.small, style: .continuous)
                         .fill(isSelected ? DS.Colors.contrastTint.opacity(0.1) : Color.clear)
                 )
         }
@@ -266,7 +266,7 @@ struct PermissionRow: View {
         }
         if let onQuitAndReopen {
             Button(action: onQuitAndReopen) {
-                PermissionPillLabel(title: "Quit & reopen")
+                PermissionPillLabel(title: "Quit and reopen")
             }
             .buttonStyle(.plain)
             .pointerCursor()
@@ -275,7 +275,7 @@ struct PermissionRow: View {
     }
 }
 
-/// The small outlined pill on a permission row (Grant, Find app, Quit &
+/// The small outlined pill on a permission row (Grant, Find app, Quit and
 /// reopen). Secondary on purpose: the step's own Continue stays the one
 /// primary action, however many permissions are missing. Darkens on hover.
 struct PermissionPillLabel: View {
@@ -288,9 +288,11 @@ struct PermissionPillLabel: View {
             .foregroundColor(isHovered ? DS.Colors.textPrimary : DS.Colors.textSecondary)
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
-            .background(Capsule().fill(isHovered ? DS.Colors.contrastTint.opacity(0.06) : Color.clear))
-            .overlay(Capsule().stroke(isHovered ? DS.Colors.borderStrong : DS.Colors.borderSubtle, lineWidth: 0.8))
-            .contentShape(Capsule())
+            // Circular ends, so the outline shows no ticks where it turns, and an
+            // edge drawn inside the pill, so its ends aren't cut off.
+            .background(Capsule(style: .circular).fill(isHovered ? DS.Colors.contrastTint.opacity(0.06) : Color.clear))
+            .overlay(Capsule(style: .circular).strokeBorder(isHovered ? DS.Colors.borderStrong : DS.Colors.borderSubtle, lineWidth: 0.8))
+            .contentShape(Capsule(style: .circular))
             .onHover { isHovered = $0 }
     }
 }

@@ -2,7 +2,7 @@
 //  ProviderKeyRowsTests.swift
 //  elfhubTests
 //
-//  Settings › Providers & keys: keys grouped into one row per provider, in a
+//  Settings › Providers and keys: keys grouped into one row per provider, in a
 //  stable order, and which rows can check a balance. Uses an isolated store so
 //  no real Keychain key is touched.
 //
@@ -129,7 +129,7 @@ struct ProviderKeyRowsTests {
             #expect(localRow.usageProviderIdentity == UsageProviderIdentity.forLanguageModel(localModelConfiguration), "\(hostOnThisMac)")
             #expect(localRow.usageProviderIdentity == UsageProviderIdentity.forSpeechEndpoint(baseURL: address), "\(hostOnThisMac)")
             // No "$0.00 this month · no limit · Set limit…" for a limit that could never apply, so none is stored under
-            // the host either (which would add a $0 card for it on Usage & limits).
+            // the host either (which would add a $0 card for it on Usage and limits).
             #expect(!ProviderMonthSpendLine.isShown(for: localRow.usageProviderIdentity, providerStorageKeysMarkedFree: []))
         }
         let networkRow = ProviderKeyRow(kind: ServiceAccountKind(provider: .customEndpoint, customHost: "192.168.1.20"), accounts: [])

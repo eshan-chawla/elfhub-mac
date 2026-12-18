@@ -61,11 +61,11 @@ struct ElfScheduleAddSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Add a schedule for \(elfName)")
-                .font(DS.Typography.interface(size: 16, weight: .semibold))
+                .font(DS.Typography.interface(size: 18, weight: .semibold))
                 .foregroundColor(DS.Colors.textPrimary)
 
             VStack(alignment: .leading, spacing: 6) {
-                LayerFieldLabel(text: "Kind")
+                DSFieldLabel("Kind")
                 Picker("Kind", selection: $draft.kind) {
                     ForEach(ElfScheduleDraftKind.allCases) { kind in
                         Text(kind.rawValue).tag(kind)
@@ -75,25 +75,22 @@ struct ElfScheduleAddSheet: View {
                 .labelsHidden()
                 .pointerCursor()
             }
-            VStack(alignment: .leading, spacing: 6) {
-                LayerFieldLabel(text: "Name")
-                TextField("Name", text: $draft.title)
-                    .textFieldStyle(.roundedBorder)
+            DSLabelledField(label: "Name") {
+                TextField("Name", text: $draft.title, prompt: DS.fieldPrompt(nil))
+                    .dsFieldChrome()
             }
             if draft.kind == .watch {
                 watchFields
-                VStack(alignment: .leading, spacing: 6) {
-                    LayerFieldLabel(text: "What to do when it changes (optional)")
-                    TextField("What to do when it changes", text: $draft.watchInstruction, axis: .vertical)
+                DSLabelledField(label: "What to do when it changes (optional)") {
+                    TextField("What to do when it changes (optional)", text: $draft.watchInstruction, prompt: DS.fieldPrompt(nil), axis: .vertical)
                         .lineLimit(2...5)
-                        .textFieldStyle(.roundedBorder)
+                        .dsFieldChrome(isMultiline: true)
                 }
             } else {
-                VStack(alignment: .leading, spacing: 6) {
-                    LayerFieldLabel(text: draft.kind == .reminder ? "Reminder" : "What to do")
-                    TextField(draft.kind == .reminder ? "Reminder" : "What to do", text: $draft.text, axis: .vertical)
+                DSLabelledField(label: draft.kind == .reminder ? "Reminder" : "What to do") {
+                    TextField(draft.kind == .reminder ? "Reminder" : "What to do", text: $draft.text, prompt: DS.fieldPrompt(nil), axis: .vertical)
                         .lineLimit(2...5)
-                        .textFieldStyle(.roundedBorder)
+                        .dsFieldChrome(isMultiline: true)
                 }
             }
             whenFields
@@ -123,7 +120,7 @@ struct ElfScheduleAddSheet: View {
     @ViewBuilder
     private var watchFields: some View {
         VStack(alignment: .leading, spacing: 6) {
-            LayerFieldLabel(text: "Watch")
+            DSFieldLabel("Watch")
             Picker("Watch", selection: $draft.watchTargetChoice) {
                 ForEach(ElfScheduleDraftWatchTargetChoice.allCases) { choice in
                     Text(choice.rawValue).tag(choice)
@@ -133,15 +130,19 @@ struct ElfScheduleAddSheet: View {
             .labelsHidden()
             .pointerCursor()
             if draft.watchTargetChoice == .page {
-                TextField("Web address, like example.com/news", text: $draft.watchPageAddress)
-                    .textFieldStyle(.roundedBorder)
+                DSLabelledField(label: "Web address") {
+                    TextField("Web address", text: $draft.watchPageAddress, prompt: DS.fieldPrompt("example.com/news"))
+                        .dsFieldChrome()
+                }
             } else {
-                TextField("Path of a text file in a folder you shared with \(elfName)", text: $draft.watchFilePath)
-                    .textFieldStyle(.roundedBorder)
+                DSLabelledField(label: "Path of a text file in a folder you shared with \(elfName)") {
+                    TextField("Path of a text file", text: $draft.watchFilePath, prompt: DS.fieldPrompt(nil))
+                        .dsFieldChrome()
+                }
             }
         }
         VStack(alignment: .leading, spacing: 6) {
-            LayerFieldLabel(text: "Notify me")
+            DSFieldLabel("Notify me")
             Picker("Notify me", selection: $draft.notifiesOnlyWhenChanged) {
                 Text("Only when it changes").tag(true)
                 Text("After every check").tag(false)
@@ -154,7 +155,7 @@ struct ElfScheduleAddSheet: View {
     @ViewBuilder
     private var whenFields: some View {
         VStack(alignment: .leading, spacing: 6) {
-            LayerFieldLabel(text: "When")
+            DSFieldLabel("When")
             Picker("When", selection: $draft.repeatChoice) {
                 ForEach(ElfScheduleRepeatChoice.allCases) { repeatChoice in
                     Text(repeatChoice.rawValue).tag(repeatChoice)
@@ -165,7 +166,7 @@ struct ElfScheduleAddSheet: View {
         }
         if draft.repeatChoice == .weekly {
             VStack(alignment: .leading, spacing: 6) {
-                LayerFieldLabel(text: "Day")
+                DSFieldLabel("Day")
                 Picker("Day", selection: $draft.weekday) {
                     ForEach(1...7, id: \.self) { weekdayNumber in
                         Text(weekdayNames[weekdayNumber - 1]).tag(weekdayNumber)
@@ -177,14 +178,14 @@ struct ElfScheduleAddSheet: View {
         }
         if draft.repeatChoice == .once {
             VStack(alignment: .leading, spacing: 6) {
-                LayerFieldLabel(text: "Day")
+                DSFieldLabel("Day")
                 DatePicker("Day", selection: $draft.onceDay, displayedComponents: .date)
                     .labelsHidden()
                     .pointerCursor()
             }
         }
         VStack(alignment: .leading, spacing: 6) {
-            LayerFieldLabel(text: "Time")
+            DSFieldLabel("Time")
             DatePicker("Time", selection: timeOfDayBinding, displayedComponents: .hourAndMinute)
                 .labelsHidden()
                 .pointerCursor()

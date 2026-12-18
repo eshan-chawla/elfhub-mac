@@ -21,12 +21,19 @@ struct NotepadContentView: View {
     enum TextStyle {
         case notepad
         case chatReply
+
+        /// The notepad's steps are numbered circles; a chat reply's numbered
+        /// list is a reply's own words, so it keeps "1." as plain text.
+        var drawsNumbersInCircles: Bool {
+            self == .notepad
+        }
     }
 
     let markdownLines: [String]
     /// The floating window fades each new line in as elfhub writes it.
     var animatesNewLines = false
     var textStyle: TextStyle = .notepad
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let notepadBlocks = NotepadBlock.blocks(fromMarkdownLines: markdownLines)
@@ -34,10 +41,10 @@ struct NotepadContentView: View {
             ForEach(notepadBlocks.indices, id: \.self) { blockIndex in
                 blockView(notepadBlocks[blockIndex])
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .transition(.opacity.combined(with: .offset(y: 6)))
+                    .transition(.opacity)
             }
         }
-        .animation(animatesNewLines ? .easeOut(duration: 0.3) : nil, value: notepadBlocks.count)
+        .animation(animatesNewLines ? DS.Motion.animation(DS.Motion.base, reduceMotion: reduceMotion) : nil, value: notepadBlocks.count)
         .textSelection(.enabled)
         // The text can carry words from web pages or the screen, so a link
         // only ever opens a web page or a new email in the user's own apps —
@@ -84,16 +91,26 @@ struct NotepadContentView: View {
             }
 
         case let .numbered(number):
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text("\(number).")
-                    .monospacedDigit()
-                    .foregroundColor(DS.Colors.textSecondary)
-                inlineText(notepadBlock.text)
+            if textStyle.drawsNumbersInCircles {
+                HStack(alignment: .top, spacing: 8) {
+                    numberCircle(number)
+                    inlineText(notepadBlock.text)
+                        // The first line of 13 pt text is about 16 pt tall:
+                        // 2 pt down puts its middle level with the circle's.
+                        .padding(.top, 2)
+                }
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("\(number).")
+                        .monospacedDigit()
+                        .foregroundColor(DS.Colors.textSecondary)
+                    inlineText(notepadBlock.text)
+                }
             }
 
         case .quote:
             HStack(alignment: .top, spacing: 8) {
-                RoundedRectangle(cornerRadius: 1)
+                Capsule()
                     .fill(DS.Colors.textTertiary)
                     .frame(width: 2)
                 inlineText(notepadBlock.text)
@@ -124,6 +141,19 @@ struct NotepadContentView: View {
         }
     }
 
+    /// A step's number: 10 pt semibold in a 20 pt circle outlined in border
+    /// strong. No fill and no tick: the notepad has no notion of a done step.
+    private func numberCircle(_ number: String) -> some View {
+        Text("\(number)")
+            .font(DS.Typography.interface(size: 10, weight: .semibold))
+            .monospacedDigit()
+            .foregroundColor(DS.Colors.textTertiary)
+            .frame(width: Self.numberCircleDiameter, height: Self.numberCircleDiameter)
+            .overlay(Circle().strokeBorder(DS.Colors.borderStrong, lineWidth: 1))
+    }
+
+    private static let numberCircleDiameter: CGFloat = 20
+
     private func inlineText(_ inlineMarkdown: String) -> some View {
         Text(NotepadBlock.attributedText(fromInlineMarkdown: inlineMarkdown))
             .font(textStyle == .chatReply ? DS.Typography.body : DS.Typography.interface(size: 13))
@@ -150,6 +180,7 @@ struct NotepadCopyButton: View {
 
     @State private var showsCopiedConfirmation = false
     @State private var isHovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Menu {
@@ -168,22 +199,23 @@ struct NotepadCopyButton: View {
         .padding(.horizontal, 6)
         .padding(.vertical, 3)
         .background(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
+            RoundedRectangle(cornerRadius: DS.CornerRadius.small, style: .continuous)
                 .fill(isHovered ? DS.Colors.surface2 : Color.clear)
         )
         .onHover { isHovered = $0 }
         .help("Copy the notepad as plain text — the arrow also has Copy as Markdown")
+        .accessibilityLabel("Copy the notepad")
         .pointerCursor()
     }
 
     private func copy(_ text: String) {
         NotepadClipboard.copy(text)
-        withAnimation(.easeOut(duration: 0.15)) {
+        withAnimation(DS.Motion.animation(DS.Motion.fast, reduceMotion: reduceMotion)) {
             showsCopiedConfirmation = true
         }
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(1.5))
-            withAnimation(.easeOut(duration: 0.15)) {
+            withAnimation(DS.Motion.animation(DS.Motion.fast, reduceMotion: reduceMotion)) {
                 showsCopiedConfirmation = false
             }
         }
@@ -194,12 +226,16 @@ struct NotepadCopyButton: View {
 
 /// The notepad window on the screen: close at the top left, title, copy at
 /// the top right, then the lines — scrolling once they outgrow the screen.
+/// The card floats on its own shadow, which SwiftUI draws (the window has
+/// none), so the view is the card plus `NotepadWindowPlacement.shadowRoom`
+/// of clear space on every side for that shadow to fall in.
 struct FloatingNotepadView: View {
     @ObservedObject var notepadPanelModel: NotepadPanelModel
     /// Tallest the lines may get before they scroll (from the screen's size).
     let maximumContentHeight: CGFloat
     let onClose: () -> Void
-    /// The window's height follows its content; reported here.
+    /// The card's height follows its content; reported here (the card's, not
+    /// the window's: the window adds the room around it for the shadow).
     let onPreferredHeightChange: (CGFloat) -> Void
     /// The header is the handle for moving the window. Called on every
     /// mouse movement of a header drag with how far the mouse has moved
@@ -213,6 +249,7 @@ struct FloatingNotepadView: View {
 
     @State private var measuredContentHeight: CGFloat = 0
     @State private var isCloseButtonHovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var visibleContentHeight: CGFloat {
         min(measuredContentHeight, maximumContentHeight)
@@ -238,6 +275,8 @@ struct FloatingNotepadView: View {
                 .strokeBorder(DS.Colors.borderSubtle, lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: DS.CornerRadius.dialog, style: .continuous))
+        .dsShadow(.large)
+        .padding(NotepadWindowPlacement.shadowRoom)
         .onChange(of: visibleContentHeight) { _, newVisibleContentHeight in
             onPreferredHeightChange(Self.headerHeight + 1 + newVisibleContentHeight)
         }
@@ -247,16 +286,19 @@ struct FloatingNotepadView: View {
         HStack(spacing: 8) {
             Button(action: onClose) {
                 Image(systemName: "xmark")
-                    .font(DS.Typography.interface(size: 9, weight: .bold))
+                    .font(DS.Typography.interface(size: 10, weight: .bold))
                     .foregroundColor(isCloseButtonHovered ? DS.Colors.textPrimary : DS.Colors.textSecondary)
                     .frame(width: 20, height: 20)
                     .background(
-                        Circle().fill(isCloseButtonHovered ? DS.Colors.surface3 : DS.Colors.surface2)
+                        Circle()
+                            .fill(DS.Colors.surface2)
+                            .overlay(Circle().fill(isCloseButtonHovered ? DS.Colors.pressedWash : Color.clear))
                     )
             }
             .buttonStyle(.plain)
             .onHover { isCloseButtonHovered = $0 }
             .help("Close the notepad (it stays saved in the chat)")
+            .accessibilityLabel("Close the notepad (it stays saved in the chat)")
             .pointerCursor()
 
             Image(systemName: "note.text")
@@ -313,7 +355,7 @@ struct FloatingNotepadView: View {
             }
             .onChange(of: notepadPanelModel.markdownLines.count) {
                 // Follow the writing, like a teacher's hand moving down the page.
-                withAnimation(.easeOut(duration: 0.3)) {
+                withAnimation(DS.Motion.animation(DS.Motion.base, reduceMotion: reduceMotion)) {
                     scrollViewProxy.scrollTo(Self.bottomOfLinesIdentifier, anchor: .bottom)
                 }
             }
@@ -377,11 +419,11 @@ struct SavedNotepadCard: View {
         .padding(12)
         .frame(maxWidth: 520, alignment: .leading)
         .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: DS.CornerRadius.card, style: .continuous)
                 .fill(DS.Colors.contrastTint.opacity(0.04))
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: DS.CornerRadius.card, style: .continuous)
                 .stroke(DS.Colors.borderSubtle, lineWidth: 1)
         )
     }

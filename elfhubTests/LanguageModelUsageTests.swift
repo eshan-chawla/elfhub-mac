@@ -2,7 +2,7 @@
 //  LanguageModelUsageTests.swift
 //  elfhubTests
 //
-//  Usage and cost: every provider's token counts read the same way (cached
+//  Usage and limits: every provider's token counts read the same way (cached
 //  input counted apart), the price list found and applied (cache rates,
 //  long prompts, web searches), free and plan models, unknown models with a
 //  price the user set, daily totals per model and kind of work, periods,

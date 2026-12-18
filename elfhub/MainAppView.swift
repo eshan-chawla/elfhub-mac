@@ -11,11 +11,13 @@
 //    sheet, SupportViews.swift), then Settings last. There is no Quit button and no separate
 //    home page.
 //  - Settings (the sidebar's Settings row, or ⌘, from the app menu) swaps
-//    the sidebar to its categories (General, Models, Providers & keys, Usage & limits, Tools & capabilities,
-//    Kits, Controls, Privacy & permissions) with a "Back to …" row naming where the user came
+//    the sidebar to its categories (General, Models, Providers and keys, Usage and limits, Tools and capabilities,
+//    Kits, Controls, Privacy and permissions) with a "Back to …" row naming where the user came
 //    from; Esc and ⌘[ go back too (see MainAppSettingsViews.swift).
-//  - Until setup is complete the detail pane shows onboarding exclusively
-//    (see MainAppOnboardingViews.swift, which also holds the tutorial).
+//  - Before setup has begun the whole window is the blue welcome
+//    (WelcomeScreenView.swift). After "Set up your Elf", until setup is
+//    complete, the detail pane shows onboarding exclusively (see
+//    MainAppOnboardingViews.swift, which also holds the tutorial).
 //
 //  Every page except the chat uses MainAppPage — one fixed reading column,
 //  always aligned to the same edge — so the window keeps its size and
@@ -126,6 +128,10 @@ struct MainAppView: View {
     /// Set when the one-time "Name your elf" card is answered in this run
     /// (the answer is also saved, see ElfNamingPrompt).
     @State private var namingCardWasAnswered = false
+    /// The onboarding step setup was left on (OnboardingPane keeps it). 0 —
+    /// the welcome — until "Set up your Elf"; "Back" from the first step and
+    /// "Redo onboarding" put it back to 0.
+    @AppStorage(OnboardingPane.resumeStepDefaultsKey) private var onboardingStepToResume = 0
 
     /// Wide enough for chat titles in the sidebar list.
     private static let sidebarWidth: CGFloat = 240
@@ -172,40 +178,39 @@ struct MainAppView: View {
             && companionManager.hasPermissionsRequiredForActiveModes
     }
 
-    var body: some View {
-        HStack(spacing: 0) {
-            // The sidebar follows the appearance: a step off the page, warm
-            // grey, with a plain grey pill for the selected row.
-            sidebar
-                .frame(width: Self.sidebarWidth)
-                .frame(maxHeight: .infinity)
-                .background(DS.Colors.sidebar)
-                .overlay(alignment: .trailing) {
-                    Rectangle()
-                        .fill(DS.Colors.borderSubtle)
-                        .frame(width: 1)
-                }
+    /// The whole-window welcome shows only before setup has begun: not to
+    /// someone who quit in the middle of setup (they go straight back to
+    /// their step), and never once setup is done (revoked permissions bring
+    /// back only the checklist). A saved step that names no step counts as
+    /// not begun, as it does for OnboardingPane, whose welcome draws nothing.
+    static func showsWelcomeScreen(hasCompletedOnboarding: Bool, onboardingStepToResume: Int) -> Bool {
+        guard !hasCompletedOnboarding else { return false }
+        let stepToResume = OnboardingPane.OnboardingStep(rawValue: onboardingStepToResume) ?? .welcome
+        return stepToResume == .welcome
+    }
 
-            // Always fills the window, whatever page is showing — the page's
-            // content never decides the window's size. The chat puts its
-            // title in the title bar band; every other page leaves it empty.
-            VStack(spacing: 0) {
-                if !isChatInDetailPane {
-                    WindowDragArea()
-                        .frame(height: MainWindowChrome.titleBarHeight)
-                }
-                detailPane
+    private var isShowingWelcomeScreen: Bool {
+        if showsPagesBeforeSetupForSnapshots { return false }
+        return Self.showsWelcomeScreen(
+            hasCompletedOnboarding: companionManager.hasCompletedOnboarding,
+            onboardingStepToResume: onboardingStepToResume
+        )
+    }
+
+    var body: some View {
+        Group {
+            if isShowingWelcomeScreen {
+                WelcomeScreenView(onContinue: {
+                    onboardingStepToResume = OnboardingPane.OnboardingStep.yourElf.rawValue
+                })
+            } else {
+                sidebarAndDetailPane
             }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                // Buttons that don't pick a style get the brand's secondary
-                // button; native toggles and progress take Igloo Blue.
-                .buttonStyle(DSButtonStyle(kind: .secondary, size: .small))
-                .tint(DS.Colors.controlTint)
         }
-        .background(DS.Colors.background)
-        // Up into the title bar: each column draws its own top band.
-        .ignoresSafeArea(.container, edges: .top)
         .frame(minWidth: 860, maxWidth: .infinity, minHeight: 600, maxHeight: .infinity)
+        // The requests, sheets and alerts below sit on the Group, not on the
+        // sidebar and pages, so an .elf or .kit opened over the welcome still
+        // shows its sheet.
         .onReceive(companionManager.$requestedMainAppSection) { requestedMainAppSection in
             guard let requestedMainAppSection else { return }
             mainAppNavigation.open(requestedMainAppSection)
@@ -300,6 +305,42 @@ struct MainAppView: View {
         }
     }
 
+    /// The window once setup has begun: the sidebar and the detail pane.
+    private var sidebarAndDetailPane: some View {
+        HStack(spacing: 0) {
+            // The sidebar follows the appearance: the quiet panel, a step off
+            // the page in cool slate, with a soft blue pill for the selected row.
+            sidebar
+                .frame(width: Self.sidebarWidth)
+                .frame(maxHeight: .infinity)
+                .background(DS.Colors.sidebar)
+                .overlay(alignment: .trailing) {
+                    Rectangle()
+                        .fill(DS.Colors.borderSubtle)
+                        .frame(width: 1)
+                }
+
+            // Always fills the window, whatever page is showing — the page's
+            // content never decides the window's size. The chat puts its
+            // title in the title bar band; every other page leaves it empty.
+            VStack(spacing: 0) {
+                if !isChatInDetailPane {
+                    WindowDragArea()
+                        .frame(height: MainWindowChrome.titleBarHeight)
+                }
+                detailPane
+            }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // Buttons that don't pick a style get the brand's secondary
+                // button; native toggles and progress take Igloo Blue.
+                .buttonStyle(DSButtonStyle(kind: .secondary, size: .small))
+                .tint(DS.Colors.controlTint)
+        }
+        .background(DS.Colors.background)
+        // Up into the title bar: each column draws its own top band.
+        .ignoresSafeArea(.container, edges: .top)
+    }
+
     // MARK: - Sidebar
 
     private var sidebar: some View {
@@ -339,11 +380,12 @@ struct MainAppView: View {
             isSearchingChats = false
             isShowingAllChats = false
             mainAppNavigation.open(.chat)
-        }) { _ in
+        }) { rowState in
             HStack(spacing: 8) {
                 Image(systemName: "square.and.pencil")
                     .font(DS.Typography.interface(size: 12, weight: .medium))
                     .frame(width: 16)
+                    .foregroundColor(rowState.iconColor)
                 Text("New chat")
                     .font(DS.Typography.interface(size: 13, weight: .medium))
                 Spacer()
@@ -357,11 +399,12 @@ struct MainAppView: View {
             isSearchingChats = true
             isShowingAllChats = true
             isChatsSidebarSectionExpanded = true
-        }) { _ in
+        }) { rowState in
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
                     .font(DS.Typography.interface(size: 12, weight: .medium))
                     .frame(width: 16)
+                    .foregroundColor(rowState.iconColor)
                 Text("Search chats")
                     .font(DS.Typography.interface(size: 13, weight: .medium))
                 Spacer()
@@ -428,7 +471,8 @@ struct MainAppView: View {
 
     /// The sidebar's part of the title bar: the window buttons on the left,
     /// then the flat glyph (the 3D igloo is never drawn under 28 pt) and the
-    /// wordmark — never typed — in white. Dragging it moves the window.
+    /// wordmark — never typed — in the sidebar's text colour. Dragging it
+    /// moves the window.
     private var sidebarTitleBarBand: some View {
         HStack(spacing: 7) {
             Spacer()
@@ -497,11 +541,12 @@ struct MainAppView: View {
         badgeColor: Color?,
         action: @escaping () -> Void
     ) -> some View {
-        SidebarRowButton(isSelected: isSelected, action: action) { isHighlighted in
+        SidebarRowButton(isSelected: isSelected, action: action) { rowState in
             HStack(spacing: 8) {
                 Image(systemName: iconName)
                     .font(DS.Typography.interface(size: 12, weight: .medium))
                     .frame(width: 16)
+                    .foregroundColor(rowState.iconColor)
                 Text(title)
                     .font(DS.Typography.interface(size: 13, weight: .medium))
                 Spacer()
@@ -627,7 +672,9 @@ private struct SidebarFooterButtons: View {
     }
 }
 
-/// One row in the bottom menu, highlighted on hover.
+/// One row in the bottom menu, in the same looks as the other sidebar rows
+/// (`SidebarRowState`). `isCurrent` means its area is open: it is shown as
+/// `currentArea`, never selected, because the selected row is the page inside it.
 private struct SidebarMenuRow: View {
     let iconName: String
     let title: String
@@ -636,23 +683,27 @@ private struct SidebarMenuRow: View {
 
     @State private var isHovered = false
 
+    private var rowState: SidebarRowState {
+        SidebarRowState(isSelected: false, isCurrentArea: isCurrent, isHovered: isHovered)
+    }
+
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
                 Image(systemName: iconName)
                     .font(DS.Typography.interface(size: 12, weight: .medium))
                     .frame(width: 16)
-                    .foregroundColor(isHovered || isCurrent ? DS.Colors.sidebarText : DS.Colors.sidebarTextMuted)
+                    .foregroundColor(rowState.iconColor)
                 Text(title)
                     .font(DS.Typography.interface(size: 13, weight: .medium))
-                    .foregroundColor(isHovered || isCurrent ? DS.Colors.sidebarText : DS.Colors.sidebarTextMuted)
+                    .foregroundColor(rowState.labelColor)
                 Spacer()
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 7)
             .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(isHovered ? DS.Colors.sidebarHover : Color.clear)
+                RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
+                    .fill(rowState.fillColor)
             )
             .contentShape(Rectangle())
         }
@@ -665,12 +716,18 @@ private struct SidebarMenuRow: View {
 /// "‹ Back to chat" at the top of the Settings sidebar: a full-width row
 /// like the others, naming where it returns to, with its keys on the right.
 /// Esc and ⌘[ do the same (hidden buttons, so the shortcuts only exist while
-/// Settings is showing).
+/// Settings is showing). It is never the selected row, so it has the resting
+/// and hovered looks of `SidebarRowState`; at rest it keeps a half-strength
+/// wash so it reads as a button.
 private struct SidebarBackButton: View {
     let title: String
     let action: () -> Void
 
     @State private var isHovered = false
+
+    private var rowState: SidebarRowState {
+        SidebarRowState(isSelected: false, isHovered: isHovered)
+    }
 
     var body: some View {
         Button(action: action) {
@@ -678,22 +735,21 @@ private struct SidebarBackButton: View {
                 Image(systemName: "chevron.left")
                     .font(DS.Typography.interface(size: 12, weight: .semibold))
                     .frame(width: 16)
+                    .foregroundColor(rowState.iconColor)
                 Text(title)
                     .font(DS.Typography.interface(size: 13, weight: .medium))
+                    .foregroundColor(rowState.labelColor)
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Spacer(minLength: 4)
-                Text("esc")
-                    .font(DS.Typography.interface(size: 10, weight: .semibold))
-                    .foregroundColor(DS.Colors.sidebarTextMuted)
+                DSKeycap("Esc")
                     .opacity(isHovered ? 1 : 0)
             }
-            .foregroundColor(isHovered ? DS.Colors.sidebarText : DS.Colors.sidebarTextMuted)
             .padding(.horizontal, 8)
             .padding(.vertical, 7)
             .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(isHovered ? DS.Colors.sidebarHover : DS.Colors.sidebarHover.opacity(0.5))
+                RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
+                    .fill(rowState == .resting ? DS.Colors.sidebarHover.opacity(0.5) : rowState.fillColor)
             )
             .contentShape(Rectangle())
         }
@@ -749,7 +805,7 @@ struct MainAppPage<Content: View>: View {
                     VStack(alignment: .leading, spacing: 6) {
                         if let title {
                             Text(title)
-                                .font(DS.Typography.headingLarge)
+                                .dsDisplayHeading(size: DS.Typography.DisplaySize.mainViewTitle)
                                 .foregroundColor(DS.Colors.textPrimary)
                         }
                         if let subtitle {
@@ -799,32 +855,93 @@ extension View {
 
 // MARK: - Sidebar row
 
-/// A row on the brand's dark sidebar: labels in the muted sidebar color at
-/// rest and white on hover; the selected row is a filled Igloo Blue pill
-/// with a white label (blue text is unreadable on the dark sidebar). The
-/// content gets whether the row is highlighted, for its own details.
+/// The looks of a sidebar row. A selected row wins over a hovered one, so the
+/// pointer passing over the open row doesn't change it. `currentArea` is for
+/// the footer row of the area that is open (Settings while Settings shows):
+/// it is marked in the strong text color without a fill or any blue, because
+/// the one selected row is the page inside that area.
+enum SidebarRowState {
+    case resting
+    case hovered
+    case selected
+    case currentArea
+
+    init(isSelected: Bool, isCurrentArea: Bool = false, isHovered: Bool) {
+        if isSelected {
+            self = .selected
+        } else if isHovered {
+            self = .hovered
+        } else if isCurrentArea {
+            self = .currentArea
+        } else {
+            self = .resting
+        }
+    }
+
+    /// The row's words. Never the tertiary text color: it falls under 4.5 to 1
+    /// on the hover wash, so any quiet line on a row that takes a fill is
+    /// drawn at least this strong while the row is hovered or selected.
+    var labelColor: Color {
+        switch self {
+        case .resting: return DS.Colors.sidebarTextMuted
+        case .hovered, .currentArea: return DS.Colors.sidebarText
+        case .selected: return DS.Colors.accentSubtleText
+        }
+    }
+
+    /// The row's leading SF Symbol, and only that: a trailing action glyph
+    /// (overview, delete) keeps its own text colors in every state, since a
+    /// blue one would read as a link. An Elf's avatar is not an icon and keeps
+    /// its own fill.
+    var iconColor: Color {
+        switch self {
+        case .resting: return DS.Colors.sidebarTextMuted
+        case .hovered, .currentArea: return DS.Colors.sidebarText
+        case .selected: return DS.Colors.accentText
+        }
+    }
+
+    var fillColor: Color {
+        switch self {
+        case .resting, .currentArea: return Color.clear
+        case .hovered: return DS.Colors.sidebarHover
+        case .selected: return DS.Colors.sidebarSelected
+        }
+    }
+}
+
+/// A row on the sidebar, which is the quiet panel, in one of three looks
+/// (`SidebarRowState`): resting is a muted label on nothing, hovered the
+/// primary label on a faint wash, and selected soft blue with soft-blue text
+/// and a blue icon, all at the control radius. The label closure gets the
+/// state so the row's own icon can take `iconColor` and any quiet detail can
+/// stay readable on the fill.
 struct SidebarRowButton<Label: View>: View {
     let isSelected: Bool
     let action: () -> Void
-    @ViewBuilder let label: (_ isHighlighted: Bool) -> Label
+    @ViewBuilder let label: (_ rowState: SidebarRowState) -> Label
 
     @State private var isHovered = false
 
-    init(isSelected: Bool, action: @escaping () -> Void, @ViewBuilder label: @escaping (_ isHighlighted: Bool) -> Label) {
+    init(isSelected: Bool, action: @escaping () -> Void, @ViewBuilder label: @escaping (_ rowState: SidebarRowState) -> Label) {
         self.isSelected = isSelected
         self.action = action
         self.label = label
     }
 
+    private var rowState: SidebarRowState {
+        SidebarRowState(isSelected: isSelected, isHovered: isHovered)
+    }
+
     var body: some View {
         Button(action: action) {
-            label(isSelected || isHovered)
-                .foregroundColor(isSelected || isHovered ? DS.Colors.sidebarText : DS.Colors.sidebarTextMuted)
+            label(rowState)
+                .foregroundColor(rowState.labelColor)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 7)
                 .background(
                     RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
-                        .fill(isSelected ? DS.Colors.sidebarSelected : (isHovered ? DS.Colors.sidebarHover : Color.clear))
+                        .fill(rowState.fillColor)
                 )
                 .contentShape(Rectangle())
         }

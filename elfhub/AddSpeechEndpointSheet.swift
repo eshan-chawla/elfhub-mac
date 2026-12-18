@@ -398,9 +398,9 @@ private struct AddSpeechEndpointConnectStepFields: View {
                 .foregroundColor(DS.Colors.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            AddLanguageModelLabeledField(label: "Address") {
-                TextField(addressPlaceholder, text: addressInputBinding)
-                    .textFieldStyle(.roundedBorder)
+            DSLabelledField(label: "Address") {
+                TextField("Address", text: addressInputBinding, prompt: DS.fieldPrompt(addressExample))
+                    .dsFieldChrome()
                     .autocorrectionDisabled()
             }
 
@@ -423,7 +423,7 @@ private struct AddSpeechEndpointConnectStepFields: View {
         }
     }
 
-    private var addressPlaceholder: String {
+    private var addressExample: String {
         switch draft.layer {
         case .speechToText: return "http://localhost:8000/v1"
         case .voice: return "http://localhost:8880/v1"
@@ -455,9 +455,9 @@ private struct AddSpeechEndpointConnectStepFields: View {
                 onChooseAccount: { chosenAccountIdentifier in draft.chosenAccountIdentifier = chosenAccountIdentifier }
             )
         } else {
-            AddLanguageModelLabeledField(label: "API key") {
-                SecureField("API key", text: $draft.keyInput)
-                    .textFieldStyle(.roundedBorder)
+            DSLabelledField(label: "API key") {
+                SecureField("API key", text: $draft.keyInput, prompt: DS.fieldPrompt(nil))
+                    .dsFieldChrome()
             }
         }
     }
@@ -480,9 +480,11 @@ private struct AddSpeechEndpointPickModelStepFields: View {
             connectionSummaryRow
 
             if draft.detectedModelIdentifiers.count > Self.modelCountThatShowsFilter {
-                TextField("Filter models", text: $modelFilterText)
-                    .textFieldStyle(.roundedBorder)
-                    .autocorrectionDisabled()
+                DSLabelledField(label: "Filter") {
+                    TextField("Filter", text: $modelFilterText, prompt: DS.fieldPrompt(nil))
+                        .dsFieldChrome()
+                        .autocorrectionDisabled()
+                }
             }
 
             if !draft.detectedModelIdentifiers.isEmpty {
@@ -492,9 +494,9 @@ private struct AddSpeechEndpointPickModelStepFields: View {
             modelIdentifierEntry
 
             if draft.layer == .voice {
-                AddLanguageModelLabeledField(label: "Voice") {
-                    TextField("alloy", text: $draft.voiceName)
-                        .textFieldStyle(.roundedBorder)
+                DSLabelledField(label: "Voice") {
+                    TextField("Voice", text: $draft.voiceName, prompt: DS.fieldPrompt("alloy"))
+                        .dsFieldChrome()
                         .autocorrectionDisabled()
                 }
             }
@@ -562,9 +564,9 @@ private struct AddSpeechEndpointPickModelStepFields: View {
     @ViewBuilder
     private var modelIdentifierEntry: some View {
         if draft.detectedModelIdentifiers.isEmpty || draft.isTypingModelIdentifier {
-            AddLanguageModelLabeledField(label: "Model ID") {
-                TextField("model id", text: $draft.modelIdentifier)
-                    .textFieldStyle(.roundedBorder)
+            DSLabelledField(label: "Model ID") {
+                TextField("Model ID", text: $draft.modelIdentifier, prompt: DS.fieldPrompt(nil))
+                    .dsFieldChrome()
                     .autocorrectionDisabled()
             }
         } else {

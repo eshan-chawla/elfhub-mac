@@ -86,7 +86,7 @@ final class ElfTaskScheduler: ObservableObject {
     private let scheduledTaskMayStart: (ElfTask) -> Bool
 
     /// What a task asks after the user stopped it on the screen.
-    static let stoppedOnTheScreenQuestion = "you stopped me while i was using your screen. should i carry on another way, or leave it there?"
+    static let stoppedOnTheScreenQuestion = "You stopped me while I was using your screen. Should I carry on another way, or leave it there?"
 
     /// `languageModelProviderForWorker` gives the model an elf works with in
     /// the background (one that can use tools), or nil when there's none.
@@ -252,7 +252,7 @@ final class ElfTaskScheduler: ObservableObject {
             return elfAgentLoopError.localizedDescription
         }
         if let chatGPTPlanUsageError = error as? ChatGPTPlanUsageError {
-            return chatGPTPlanUsageError.localizedDescription
+            return chatGPTPlanUsageError.wordingForAnElf
         }
         return "something went wrong while it worked"
     }
@@ -465,7 +465,7 @@ final class ElfTaskScheduler: ObservableObject {
             ElfPromptContext.reading(home: workingElfHome, role: .backgroundWorker(taskInstruction: taskInstruction), isMainElf: workingElfIsMainElf)
         }.value
         // A run with the screen gets time for every step and wait chosen in
-        // Settings › Tools & capabilities; its screen work ends a little
+        // Settings › Tools and capabilities; its screen work ends a little
         // before the run, so the worker can still read the last report.
         let runStartedAt = Date()
         let runDeadlineWithoutScreen = runStartedAt.addingTimeInterval(Self.maximumDurationPerRunInSeconds)
@@ -669,7 +669,7 @@ final class ElfTaskScheduler: ObservableObject {
                 let elfName = workingElf.configuration.identity.name
                 parkForAnswer(
                     &runningTask,
-                    question: "\(elfName) needs your screen for a moment, to \(screenRequestReason). okay to go ahead?",
+                    question: "\(elfName) needs your screen for a moment, to \(screenRequestReason). Okay to go ahead?",
                     isAskingForTheScreen: true
                 )
                 return
@@ -745,10 +745,10 @@ final class ElfTaskScheduler: ObservableObject {
     static func questionAtSpendLimit(_ spendLimitReachedError: SpendLimitReachedError) -> String {
         switch spendLimitReachedError.stopReason {
         case .limitReached:
-            return spendLimitReachedError.shortReason + ", so i've paused. raise it in Settings › Usage & limits, then tell me to go on."
+            return spendLimitReachedError.shortReasonStartingWithACapital + ", so I've paused. Raise it in Settings › Usage and limits, then tell me to go on."
         case .monthSpendUnknown:
             // The short reason already says "so spend limits can't be checked": the question names its own remedy.
-            return "this month's usage couldn't all be read, so i've paused. open Usage & limits in Settings to choose, then tell me to go on."
+            return "This month's usage couldn't all be read, so I've paused. Open Usage and limits in Settings to choose, then tell me to go on."
         }
     }
 
@@ -759,7 +759,10 @@ final class ElfTaskScheduler: ObservableObject {
         case .stoppedByUser:
             return stoppedOnTheScreenQuestion
         case let .usersStep(reason):
-            return ScreenAgentReport.reasonAsSentence(reason) + " should i carry on another way, or leave it there?"
+            // The reason is the screen's own words ("that's a password field"), so its first letter gets the capital.
+            let reasonAsSentence = ScreenAgentReport.reasonAsSentence(reason)
+            let reasonStartingWithACapital = reasonAsSentence.prefix(1).uppercased() + reasonAsSentence.dropFirst()
+            return reasonStartingWithACapital + " Should I carry on another way, or leave it there?"
         default:
             return nil
         }

@@ -4,7 +4,7 @@
 //
 //  Keeps a multi-step run on the user's screen from going on forever. Pure,
 //  so every rule is unit-tested:
-//   - budgets (ComputerUseRunLimits, Settings › Tools & capabilities): 15 steps by
+//   - budgets (ComputerUseRunLimits, Settings › Tools and capabilities): 15 steps by
 //     default — up to 250 — with 12 seconds of active time per step (3
 //     minutes at 15), pooled across every sub-task of one request
 //     (ComputerUseRequestBudget). Active time is the app's own time on the
@@ -36,7 +36,7 @@ enum ComputerUseGuardVerdict: Equatable {
 }
 
 /// How long one run on the screen may go. Pure; the step count comes from
-/// Settings › Tools & capabilities "Steps per task".
+/// Settings › Tools and capabilities "Steps per task".
 nonisolated struct ComputerUseRunLimits: Equatable, Sendable {
     static let maximumStepsKey = "computerUseMaximumSteps"
     static let defaultMaximumSteps = 15

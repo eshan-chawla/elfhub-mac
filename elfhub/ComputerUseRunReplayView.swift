@@ -7,7 +7,7 @@
 //  left, its screenshot before and after it on the right, with a marker on
 //  where it clicked, dragged or scrolled — and plays it like a slideshow.
 //  Opened from "Replay" on a sub-task in the "Screen agent" card (in chats
-//  and on task rows) and from Settings › Privacy & permissions › Run traces
+//  and on task rows) and from Settings › Privacy and permissions › Run traces
 //  › "Replays…", which lists every trace kept on this Mac.
 //
 //  Everything read from the screen or written by the model (receipts,
@@ -277,18 +277,19 @@ private struct ComputerUseRunReplayMarkerShape: Shape {
     }
 }
 
-/// The marker over a frame. Plain ink (`DS.Colors.accent`) on a contrasting
-/// edge, so it reads on light and dark screens — never Annotation Orange or
-/// the user's Igloo Blue ink, which mean marks drawn on the live screen.
+/// The marker over a frame. Plain ink (`DS.Colors.textPrimary`) on a
+/// contrasting edge (`DS.Colors.surface1`), so it reads on light and dark
+/// screens — never Annotation Orange or the user's Igloo Blue ink, which mean
+/// marks drawn on the live screen.
 private struct ComputerUseRunReplayMarkerView: View {
     let placedMarker: ComputerUseRunReplayMarker
 
     var body: some View {
         ZStack {
             ComputerUseRunReplayMarkerShape(placedMarker: placedMarker)
-                .stroke(DS.Colors.textOnAccent, style: StrokeStyle(lineWidth: 5.5, lineCap: .round, lineJoin: .round))
+                .stroke(DS.Colors.surface1, style: StrokeStyle(lineWidth: 5.5, lineCap: .round, lineJoin: .round))
             ComputerUseRunReplayMarkerShape(placedMarker: placedMarker)
-                .stroke(DS.Colors.accent, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+                .stroke(DS.Colors.textPrimary, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
         }
         .allowsHitTesting(false)
     }
@@ -525,6 +526,7 @@ struct ComputerUseRunReplayView: View {
     let runTraceStore: ComputerUseRunTraceStore
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var playback: ComputerUseRunReplayPlayback
     @State private var hoveredStepIndex: Int?
 
@@ -609,7 +611,7 @@ struct ComputerUseRunReplayView: View {
                 .padding(DS.Spacing.sm)
             }
             .onChange(of: playback.stepIndex) { _, newStepIndex in
-                withAnimation(DS.Motion.fast) {
+                withAnimation(DS.Motion.animation(DS.Motion.fast, reduceMotion: reduceMotion)) {
                     scrollViewProxy.scrollTo(newStepIndex, anchor: .center)
                 }
             }
@@ -620,17 +622,19 @@ struct ComputerUseRunReplayView: View {
     private func stepRow(stepIndex: Int, step: ComputerUseRunTraceStep) -> some View {
         let isSelected = stepIndex == playback.stepIndex
         let isHovered = stepIndex == hoveredStepIndex
+        let rowHasFill = isSelected || isHovered
         let screenUnavailability = ComputerUseRunReplayWording.screenUnavailability(endingStep: step)
         return Button(action: { playback.selectStep(at: stepIndex) }) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
+                // Never the tertiary text color on a row that has a fill.
                 Text(verbatim: "\(step.index).")
                     .font(DS.Typography.interface(size: 12, weight: .medium))
-                    .foregroundColor(DS.Colors.textTertiary)
+                    .foregroundColor(rowHasFill ? DS.Colors.textSecondary : DS.Colors.textTertiary)
                     .frame(minWidth: 22, alignment: .trailing)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(verbatim: ComputerUseRunReplayWording.stepLine(for: step))
                         .font(DS.Typography.interface(size: 12))
-                        .foregroundColor(DS.Colors.textPrimary)
+                        .foregroundColor(isSelected ? DS.Colors.accentSubtleText : DS.Colors.textPrimary)
                         .multilineTextAlignment(.leading)
                         .lineLimit(3)
                         .fixedSize(horizontal: false, vertical: true)
@@ -651,8 +655,8 @@ struct ComputerUseRunReplayView: View {
             .padding(.horizontal, DS.Spacing.sm)
             .padding(.vertical, 6)
             .background(
-                RoundedRectangle(cornerRadius: DS.CornerRadius.small, style: .continuous)
-                    .fill(isSelected ? DS.Colors.accentSubtle : DS.Colors.contrastTint.opacity(isHovered ? 0.05 : 0))
+                RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
+                    .fill(isSelected ? DS.Colors.accentSubtle : (isHovered ? DS.Colors.hoverWash : Color.clear))
             )
             .contentShape(Rectangle())
         }
@@ -818,6 +822,7 @@ struct ComputerUseRunTraceListSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var traceSummaries: [ComputerUseRunTraceSummary] = []
     @State private var hasLoadedTraces = false
+    @AppStorage(ComputerUseRunTraceSettings.recordsRunTracesKey) private var recordsRunTraces = false
     @State private var traceSummaryAwaitingDeleteConfirmation: ComputerUseRunTraceSummary?
     @State private var replayedTrace: ComputerUseRunTrace?
 
@@ -856,7 +861,7 @@ struct ComputerUseRunTraceListSheet: View {
                 VStack {
                     Spacer()
                     if hasLoadedTraces {
-                        Text("No runs recorded")
+                        Text(ComputerUseRunTraceSettings.noRunsRecordedText(isRecordingRuns: recordsRunTraces))
                             .font(DS.Typography.small)
                             .foregroundColor(DS.Colors.textTertiary)
                     }

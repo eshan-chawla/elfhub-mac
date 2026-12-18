@@ -15,7 +15,7 @@
 //   - A browser in front whose page host can't be read: nothing is read,
 //     as the page may be a private website.
 //  The two website lines hold only while "Keep private websites private"
-//  is on (Settings › Privacy & permissions); a privacy-blocked app always
+//  is on (Settings › Privacy and permissions); a privacy-blocked app always
 //  blocks.
 //
 

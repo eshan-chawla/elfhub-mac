@@ -8,7 +8,7 @@
 //  capitals fixed — the user's own words, nothing added. One request to the
 //  user's own chosen language model, or the model on this Mac they picked
 //  for it (DictationCleanupOnThisMac.swift), started by their key press; it
-//  counts in Usage and cost as "Dictation" and never runs in the unit-test
+//  counts in Usage and limits as "Dictation" and never runs in the unit-test
 //  host.
 //
 //  The design follows OpenWhispr's cleanup prompt (MIT; see NOTICE), in our
@@ -282,7 +282,7 @@ enum DictationTranscriptCleaner {
     }
 
     /// The pill's note when the words were typed as heard.
-    static let typedAsHeardNote = "cleanup didn't work. typed as heard"
+    static let typedAsHeardNote = "Cleanup didn't work. Typed as heard."
 
     /// The cleanup model is at a spend limit, so it isn't asked: the words are
     /// typed as heard, and the pill says which limit rather than that cleanup failed.

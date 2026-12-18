@@ -141,7 +141,7 @@ struct RecordingFallbackTranscriptionTests {
     }
 
     @Test func aTakeOverTheCapSaysItWasTooLong() async throws {
-        let tooLongMessage = "That take was too long to keep (over 10 minutes)."
+        let tooLongMessage = "That take was too long to keep (over 10 minutes). Try again in shorter takes."
 
         let recordingOnlyHarness = FallbackHarness(recordingTranscript: "never sent", startsStream: false, maximumRecordingSeconds: 1)
         let recordingOnlySession = await recordingOnlyHarness.start()
@@ -193,7 +193,7 @@ struct RecordingFallbackTranscriptionTests {
             reportedMessage = reportedErrors.first
             if reportedMessage == nil { try? await Task.sleep(nanoseconds: 10_000_000) }
         }
-        #expect(reportedMessage == "That take was too long to keep (over 10 minutes).")
+        #expect(reportedMessage == "That take was too long to keep (over 10 minutes). Try again in shorter takes.")
         uploadSession.cancel()
     }
 
@@ -235,7 +235,7 @@ struct RecordingFallbackTranscriptionTests {
         session.requestFinalTranscript()
         harness.innerSession.answer("")
         let outcome = await harness.waitForOutcome()
-        #expect(outcome == .error("That take was too long to keep (over 10 minutes)."), "not an empty transcript, as if nothing was said")
+        #expect(outcome == .error("That take was too long to keep (over 10 minutes). Try again in shorter takes."), "not an empty transcript, as if nothing was said")
         #expect(harness.recordingTranscriptionCount == 0)
 
         let answeredHarness = FallbackHarness(recordingTranscript: "never sent", maximumRecordingSeconds: 1)
@@ -442,7 +442,7 @@ struct RecordingFallbackTranscriptionTests {
         liveSession.handFiredOpenDeadline.passTheDeadline()
         let openOutcome = try #require(await liveSession.waitForTheOpenToEnd())
         #expect(openOutcome == .failed)
-        #expect(liveSession.firstReportedError == "\(liveSession.serviceName) didn't connect in time.")
+        #expect(liveSession.firstReportedError == "\(liveSession.serviceName) didn't connect in time. Check your connection and try again.")
         #expect(liveSession.fakeSocket.wasCancelled)
         try #require(await liveSession.waitUntilTheSocketsCloseHasBeenHandled())
         #expect(liveSession.reportedErrorCount == 1, "the socket's own close isn't a second failure")
@@ -480,7 +480,7 @@ struct RecordingFallbackTranscriptionTests {
         #expect(read(422, Data(#"{"detail":{"message":"Invalid keyterms"}}"#.utf8), false)
                 == Answer.failure("ElevenLabs Scribe couldn't transcribe the recording: Invalid keyterms"))
         #expect(read(401, Data(#"{"detail":{"status":"invalid_api_key"}}"#.utf8), false)
-                == Answer.failure("ElevenLabs didn't accept the key for speech recognition."))
+                == Answer.failure("ElevenLabs didn't accept the key for speech recognition. Check it in Settings › Providers and keys."))
     }
 
     @Test func onlyDictateTakesTypedAtTheEndUseTheBatchWhenAsked() {

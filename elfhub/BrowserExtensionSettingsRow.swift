@@ -2,7 +2,7 @@
 //  BrowserExtensionSettingsRow.swift
 //  elfhub
 //
-//  Settings › Tools & capabilities › Acting on your screen › "Browser
+//  Settings › Tools and capabilities › Acting on your screen › "Browser
 //  extension": whether elfhub's extension is connected, the installed
 //  Chromium browsers each with Install or Manage (BrowserExtensionBrowserList,
 //  the same list as onboarding's Browser step), and once set up Show folder

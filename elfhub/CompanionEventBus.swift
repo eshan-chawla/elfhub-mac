@@ -62,16 +62,16 @@ enum CompanionEvent {
     /// the sentence about it.
     case notepadLineWritten(String)
     /// Everything heard so far in this take (push-to-talk or Dictate), shown
-    /// under the pill's waveform as it's heard.
+    /// under the pill's words as it's heard.
     case heardTextUpdated(String)
-    /// The Dictate key is recording. `handsFreeStopHint` ("tap fn to stop")
+    /// The Dictate key is recording. `handsFreeStopHint` ("Tap Fn to stop.")
     /// once a quick tap made it hands-free; sent again when that happens.
     case dictationListening(handsFreeStopHint: String?)
-    /// The take is over and its words are on their way ("transcribing",
-    /// "cleaning up", "typing").
+    /// The take is over and its words are on their way ("Transcribing…",
+    /// "Cleaning up…", "Typing…").
     case dictationWorking(label: String)
-    /// The take is done. A message ("typed 42 characters", "that's a
-    /// password field…") stays briefly; nil hides the pill now.
+    /// The take is done. A message ("Typed into Notes.", "That's a
+    /// password field, so it wasn't typed.") stays briefly; nil hides the pill now.
     case dictationFinished(resultMessage: String?)
 }
 
@@ -107,7 +107,7 @@ enum CompanionStatusPillPhase: Equatable {
     case dictationWorking(String)
 }
 
-/// The heard text under the waveform: the newest words may still change as
+/// The heard text under the pill's label: the newest words may still change as
 /// more audio arrives, so they're shown dimmer. Pure, so it can be tested.
 enum HeardTextDisplay {
     static let unsettledWordCount = 6
@@ -152,7 +152,7 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
     @Published private(set) var activeAnnotations: [PlacedAnnotation] = []
     /// What the user drew while holding push-to-talk.
     @Published private(set) var activeUserInkStrokes: [UserInkStroke] = []
-    /// Live microphone level for the listening waveform.
+    /// Live microphone level for the listening dot.
     @Published private(set) var audioPowerLevel: CGFloat = 0
     /// What the caption panel shows; nil hides it. Shown on the pill's screen.
     @Published private(set) var liveCaptionTranscript: LiveCaptionTranscript?

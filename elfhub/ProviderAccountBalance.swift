@@ -10,7 +10,7 @@
 //  usage APIs need an admin key), and OpenRouter's account credits need a
 //  management key, so those aren't asked.
 //
-//  Checked only when the user presses Check in Settings › Providers & keys, never in
+//  Checked only when the user presses Check in Settings › Providers and keys, never in
 //  the background, and never from the unit-test host (keys live in the
 //  Keychain every build shares).
 //
@@ -126,6 +126,9 @@ enum ProviderAccountBalanceService: String, CaseIterable, Equatable {
             return "This key isn't allowed to read the balance."
         case 429:
             return "\(displayName) is busy. Try again in a minute."
+        case 500...599:
+            // The service's own trouble: asking again later is what helps.
+            return "Couldn't check (\(displayName) answered \(statusCode)). Try again later."
         default:
             return "Couldn't check (\(displayName) answered \(statusCode))."
         }
@@ -150,7 +153,7 @@ enum ProviderAccountBalanceError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .unreadableResponse(let serviceName):
-            return "\(serviceName)'s answer couldn't be read."
+            return "\(serviceName)'s answer couldn't be read. Check your connection and try again."
         }
     }
 }

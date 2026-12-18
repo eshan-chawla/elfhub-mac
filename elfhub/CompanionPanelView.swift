@@ -85,7 +85,7 @@ struct CompanionPanelView: View {
         .background(panelBackground)
     }
 
-    /// "Hold ctrl + option to talk. Hold fn to dictate."
+    /// "Hold Control + Option to talk. Hold Fn to dictate."
     private var voiceInstructionsText: String {
         let talkInstruction = "Hold \(companionManager.pushToTalkShortcutOption.displayText) to talk."
         guard let dictationShortcutOption = companionManager.focusedFieldDictationController.dictationShortcutOption else {
@@ -137,7 +137,7 @@ struct CompanionPanelView: View {
         if isSetupComplete {
             Text(companionManager.interactionInputMode.isVoiceInputEnabled
                  ? voiceInstructionsText
-                 : "Click Chat below and ask your Elf anything.")
+                 : "Click Chat below and ask your Elf, an AI agent, anything.")
                 .font(DS.Typography.interface(size: 12, weight: .medium))
                 .foregroundColor(DS.Colors.textSecondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -174,17 +174,8 @@ struct CompanionPanelView: View {
     private var finishSetupButton: some View {
         Button(action: { companionManager.showMainWindow() }) {
             Text(companionManager.hasCompletedOnboarding ? "Open elfhub" : "Finish setup")
-                .font(DS.Typography.interface(size: 14, weight: .semibold))
-                .foregroundColor(DS.Colors.textOnAccent)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 10)
-                .background(
-                    RoundedRectangle(cornerRadius: DS.CornerRadius.large, style: .continuous)
-                        .fill(DS.Colors.accent)
-                )
         }
-        .buttonStyle(.plain)
-        .pointerCursor()
+        .dsPrimaryButtonStyle(isFullWidth: true)
     }
 
     // MARK: - Footer
@@ -207,9 +198,15 @@ struct CompanionPanelView: View {
 
     // MARK: - Visual Helpers
 
+    /// The panel floats over other windows, so it gets a hairline edge as
+    /// well as its shadow.
     private var panelBackground: some View {
-        RoundedRectangle(cornerRadius: 12, style: .continuous)
+        RoundedRectangle(cornerRadius: DS.CornerRadius.dialog, style: .continuous)
             .fill(DS.Colors.background)
+            .overlay(
+                RoundedRectangle(cornerRadius: DS.CornerRadius.dialog, style: .continuous)
+                    .strokeBorder(DS.Colors.borderSubtle, lineWidth: 1)
+            )
             .dsShadow(.extraLarge)
     }
 }

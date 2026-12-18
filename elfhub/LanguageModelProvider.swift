@@ -415,15 +415,32 @@ enum LanguageModelProviderError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .invalidResponse:
-            return "The model returned an invalid response."
+            return "The model's answer couldn't be read. Try again, or choose another model in Settings."
         case let .httpError(statusCode, body):
             return "Model API error (\(statusCode)): \(body)"
         case let .missingConfiguration(detail):
             return "Model provider is not configured: \(detail)"
         case let .streamFailed(detail):
+            return "The model's reply was interrupted (\(detail)). Try again."
+        case let .declined(providerName):
+            return "\(providerName) declined this request. Ask in different words, or choose another model."
+        }
+    }
+
+    /// The words an Elf (a model) is given for this failure, when it is passed on to one: the wording it always
+    /// had. `errorDescription` speaks to the person and tells them what to do; an Elf only needs what happened.
+    nonisolated var wordingForAnElf: String {
+        switch self {
+        case .invalidResponse:
+            return "The model returned an invalid response."
+        case let .streamFailed(detail):
             return "The model's reply was interrupted: \(detail)"
         case let .declined(providerName):
             return "\(providerName) declined this request."
+        case let .httpError(statusCode, body):
+            return "Model API error (\(statusCode)): \(body)"
+        case let .missingConfiguration(detail):
+            return "Model provider is not configured: \(detail)"
         }
     }
 
@@ -436,6 +453,27 @@ enum LanguageModelProviderError: LocalizedError {
 
     static func isMissingAPIKeyDetail(_ detail: String) -> Bool {
         detail.hasPrefix("add your ") && detail.hasSuffix(" API key in Settings, under Models")
+    }
+}
+
+/// How a model failure is described when it reaches an Elf (a model) — a screen agent's report, a kit check, a task's
+/// failure — rather than the person. The person's words say "we" for elfhub and add what to do next; a model told
+/// "we couldn't…" wouldn't know who "we" is, so it keeps the wording it always had.
+nonisolated enum LanguageModelFailureWordingForElfs {
+    static func description(of error: Error) -> String {
+        if let providerError = error as? LanguageModelProviderError {
+            return providerError.wordingForAnElf
+        }
+        if let claudeError = error as? ClaudeAPIError {
+            return claudeError.wordingForAnElf
+        }
+        if let planUsageError = error as? ChatGPTPlanUsageError {
+            return planUsageError.wordingForAnElf
+        }
+        if let signInError = error as? ChatGPTPlanSignInError {
+            return signInError.wordingForAnElf
+        }
+        return error.localizedDescription
     }
 }
 

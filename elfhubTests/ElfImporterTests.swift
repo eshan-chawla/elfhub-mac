@@ -158,6 +158,32 @@ struct ElfImporterTests {
         }
     }
 
+    @Test func anUnreadableFilesAlertSaysToCheckItUnlessItNeedsANewerElfhub() {
+        #expect(CompanionManager.unreadableImportFileAlertText(fileName: "bad.elf", error: ElfImportRejection.notAnElfFile)
+            == "bad.elf: This isn't a .elf file elfhub can read. Check the file and try again.")
+        #expect(CompanionManager.unreadableImportFileAlertText(fileName: "bad.kit", error: KitImportProblem.noKitDescription)
+            == "bad.kit: This .kit has no KIT.md describing it. Check the file and try again.")
+        #expect(CompanionManager.unreadableImportFileAlertText(fileName: "new.elf", error: ElfImportRejection.madeByANewerElfhub)
+            == "new.elf: This .elf was made by a newer elfhub. Update elfhub to import it.")
+        #expect(CompanionManager.unreadableImportFileAlertText(fileName: "new.kit", error: KitImportProblem.madeByANewerElfhub)
+            == "new.kit: This .kit was made by a newer elfhub. Update elfhub to import it.")
+        #expect(CompanionManager.unreadableImportFileAlertText(fileName: "changed.elf", error: ElfImportRejection.checksumMismatch("soul.md"))
+            == "changed.elf: soul.md doesn't match the file's description — it may have been changed. Check the file and try again.")
+        // About what the file is, not a wrong or damaged file: checking it can't help, so nothing is added.
+        #expect(CompanionManager.unreadableImportFileAlertText(fileName: "old.elf", error: ElfImportRejection.madeByAnEarlyTestBuild)
+            == "old.elf: This .elf was made by an early test build and can't be imported.")
+        #expect(CompanionManager.unreadableImportFileAlertText(fileName: "big.elf", error: ElfImportRejection.tooLarge)
+            == "big.elf: This .elf is too large, or one of its files is.")
+        #expect(CompanionManager.unreadableImportFileAlertText(fileName: "many.elf", error: ElfImportRejection.tooManyEntries)
+            == "many.elf: This .elf has too many files.")
+        #expect(CompanionManager.unreadableImportFileAlertText(fileName: "big.kit", error: KitPackage.kitProblem(for: .tooLarge))
+            == "big.kit: This .kit is too large, or one of its files is.")
+        #expect(CompanionManager.unreadableImportFileAlertText(fileName: "many.kit", error: KitPackage.kitProblem(for: .tooManyEntries))
+            == "many.kit: This .kit has too many files.")
+        #expect(CompanionManager.unreadableImportFileAlertText(fileName: "huge.kit", error: KitImportProblem.tooLargeToRead)
+            == "huge.kit: This .kit is too large.")
+    }
+
     @Test func importedTextIsKeptWithinTheEditorsLimits() throws {
         let fixture = makeFixture()
         defer { try? FileManager.default.removeItem(at: fixture.rootDirectory) }

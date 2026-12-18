@@ -26,12 +26,22 @@ struct ElfPageHeader<Trailing: View>: View {
     var avatarSize: CGFloat = 32
     @ViewBuilder let trailing: () -> Trailing
 
+    /// The Elf's name: a main view's title beside a large avatar, a section heading beside a small one.
+    @ViewBuilder
+    private var elfNameHeading: some View {
+        let elfName = elf.configuration.identity.name
+        if avatarSize >= 48 {
+            Text(elfName).dsDisplayHeading(size: DS.Typography.DisplaySize.mainViewTitle)
+        } else {
+            Text(elfName).font(DS.Typography.headingSmall)
+        }
+    }
+
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
             ElfAvatar(elf: elf, size: avatarSize)
             VStack(alignment: .leading, spacing: 2) {
-                Text(elf.configuration.identity.name)
-                    .font(avatarSize >= 48 ? DS.Typography.headingLarge : DS.Typography.headingSmall)
+                elfNameHeading
                     .foregroundColor(DS.Colors.textPrimary)
                     .lineLimit(1)
                 Text(subtitle)
@@ -161,7 +171,7 @@ struct ElfFilesSection: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             if fileEntries.isEmpty {
-                Text("No files yet.")
+                Text("No files yet. Files this Elf writes show up here.")
                     .font(DS.Typography.small)
                     .foregroundColor(DS.Colors.textTertiary)
                     .padding(.vertical, 4)
@@ -188,7 +198,7 @@ struct ElfFilesSection: View {
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "chevron.right")
-                            .font(DS.Typography.interface(size: 9, weight: .semibold))
+                            .font(DS.Typography.interface(size: 10, weight: .semibold))
                             .rotationEffect(.degrees(isExpanded ? 90 : 0))
                             .frame(width: 10)
                         Image(systemName: "folder")
@@ -253,14 +263,15 @@ private struct ElfFileRow: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                 if let latestChangeDate {
-                    DSStatusBadge(text: "Changed by the Elf \(latestChangeDate.formatted(.relative(presentation: .named)))", tone: .info)
+                    DSStatusBadge(text: "Changed by the Elf \(latestChangeDate.formatted(.relative(presentation: .named)))", tone: .neutral)
                 }
                 Spacer(minLength: 8)
                 Text(fileEntry.modifiedAt.formatted(.relative(presentation: .named)))
                     .font(DS.Typography.small)
                     .foregroundColor(DS.Colors.textTertiary)
                 Text(ByteCountFormatter.string(fromByteCount: fileEntry.byteCount, countStyle: .file))
-                    .font(DS.Typography.mono(size: 12))
+                    .font(DS.Typography.small)
+                    .monospacedDigit()
                     .foregroundColor(DS.Colors.textTertiary)
                     .frame(minWidth: 64, alignment: .trailing)
             }
@@ -460,7 +471,7 @@ struct MainElfCaptainPage: View {
                 .foregroundColor(DS.Colors.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
             if handedOutTasks.isEmpty {
-                Text("Nothing handed out yet.")
+                Text("Nothing handed out yet. Work your main Elf gives to other Elfs shows up here.")
                     .font(DS.Typography.small)
                     .foregroundColor(DS.Colors.textTertiary)
                     .padding(.vertical, 2)

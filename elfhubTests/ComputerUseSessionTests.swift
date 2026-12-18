@@ -217,7 +217,7 @@ struct ComputerUseSessionTests {
             toolsetCall("c", "key", #"{"text":"return"}"#),
         ])
         #expect(screen.performedActions.count == 3)
-        #expect(screen.performedStepDescriptions.first?.hasPrefix("step 1 of \(ComputerUseRunLimits.standard.maximumSteps)") == true)
+        #expect(screen.performedStepDescriptions.first?.hasPrefix("Step 1 of \(ComputerUseRunLimits.standard.maximumSteps)") == true)
         let results = computerResults(stepResult)
         #expect(results.map(\.toolCallIdentifier) == ["a", "b", "c"])
         #expect(results.allSatisfy { $0.toolsetName == "computer" && !$0.isError })
@@ -378,7 +378,7 @@ struct ComputerUseSessionTests {
         #expect(screen.browserPageElementLookups.map(\.elementNumber) == [1])
         #expect(screen.browserPageElementLookups.map(\.mapIdentifier) == [pageMap.mapIdentifier])
         #expect(screen.performedActions == [.click(screenshotPixel: submitButtonScreenshotPixel, label: "Submit", screenNumber: nil)])
-        #expect(screen.performedStepDescriptions == ["step 1 of \(ComputerUseRunLimits.standard.maximumSteps) · click element 1 (button “Submit”)"])
+        #expect(screen.performedStepDescriptions == ["Step 1 of \(ComputerUseRunLimits.standard.maximumSteps) · click element 1 (button “Submit”)"])
         // Nothing scrolled: no capture before the click, which is made on the model's screenshot.
         #expect(capturesTakenBeforeTheClick == [0])
         #expect(capturePerformedOn?.imageData == FakeComputerUseScreen.jpegData(withBoxAt: nil))
@@ -903,7 +903,7 @@ struct ComputerUseSessionTests {
         let clickResult = await session.runStep([toolsetCall("a", "left_click", #"{"coordinate":[100,200]}"#)])
         #expect(clickResult.ending == nil)
         #expect(screen.performedActions.count == 1)
-        #expect(screen.performedStepDescriptions.first?.hasPrefix("step 1 of \(ComputerUseRunLimits.standard.maximumSteps)") == true,
+        #expect(screen.performedStepDescriptions.first?.hasPrefix("Step 1 of \(ComputerUseRunLimits.standard.maximumSteps)") == true,
                 "the click is still step 1")
     }
 
@@ -943,7 +943,7 @@ struct ComputerUseSessionTests {
             #expect(stepResult.ending == nil, "step \(stepNumber) of 50 didn't end the run")
         }
         #expect(screen.performedActions.count == 20)
-        #expect(screen.performedStepDescriptions.last?.hasPrefix("step 20 of 50") == true)
+        #expect(screen.performedStepDescriptions.last?.hasPrefix("Step 20 of 50") == true)
     }
 
     @Test func theWaitingPillSaysHowLong() {

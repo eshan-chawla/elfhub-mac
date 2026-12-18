@@ -5,7 +5,7 @@
 //  A run trace: one screen agent sub-task kept step by step, with the
 //  screenshot before and after each step, so the user can replay what the
 //  screen agent did and see where each click landed. Off by default
-//  (Settings › Tools & capabilities › "Record screen agent runs").
+//  (Settings › Tools and capabilities › "Record screen agent runs").
 //
 //  Privacy: traces stay in ~/Library/Application Support/elfhub/RunTraces,
 //  apart from chats and Elfs (an .elf export never holds them; deleting
@@ -34,6 +34,13 @@ nonisolated enum ComputerUseRunTraceSettings {
 
     static func recordsRunTraces(userDefaults: UserDefaults = .standard) -> Bool {
         userDefaults.bool(forKey: recordsRunTracesKey)
+    }
+
+    /// What an empty list of runs says: how runs get there. While recording is on, there is nothing to turn on.
+    static func noRunsRecordedText(isRecordingRuns: Bool) -> String {
+        isRecordingRuns
+            ? "No runs recorded yet. The screen agent's next runs are kept here."
+            : "No runs recorded. Turn on Record screen agent runs under Tools and capabilities › More."
     }
 }
 

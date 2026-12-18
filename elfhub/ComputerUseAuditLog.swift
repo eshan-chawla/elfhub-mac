@@ -10,7 +10,7 @@
 //  Privacy: the log stays in ~/Library/Application Support/elfhub and is
 //  never sent anywhere. Typed text is never written (only its length), and
 //  the file is trimmed so it can't grow without bound. It can be turned off,
-//  revealed and deleted in Settings › Privacy & permissions.
+//  revealed and deleted in Settings › Privacy and permissions.
 //
 
 import AppKit
@@ -117,6 +117,13 @@ extension ComputerUseAuditEntry {
 final class ComputerUseAuditLog: ObservableObject {
 
     static let shared = ComputerUseAuditLog()
+
+    /// What the empty log's row says: what goes there, or — with the log off, when nothing ever would — which switch starts it.
+    nonisolated static func noActionsLoggedText(isLoggingEnabled: Bool) -> String {
+        isLoggingEnabled
+            ? "No actions logged yet. Clicks and typing elfhub does for you are listed here."
+            : "No actions logged. Turn on Keep a log of actions to list them here."
+    }
 
     /// On by default: it's local, and it's how the user can check what elfhub did.
     @Published private(set) var isLoggingEnabled: Bool

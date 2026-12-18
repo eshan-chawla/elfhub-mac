@@ -190,7 +190,7 @@ struct DesktopFirstTests {
 
         BuddyPushToTalkShortcut.setCurrentShortcutOption(.shiftControl)
         #expect(BuddyPushToTalkShortcut.currentShortcutOption == .shiftControl)
-        #expect(BuddyPushToTalkShortcut.pushToTalkDisplayText == "shift + control")
+        #expect(BuddyPushToTalkShortcut.pushToTalkDisplayText == "Shift + Control")
         #expect(UserDefaults.standard.string(forKey: "pushToTalkShortcutOption") == "shiftControl")
     }
 
@@ -214,6 +214,22 @@ struct DesktopFirstTests {
         guidedTutorialController.endTutorial()
         #expect(!guidedTutorialController.isActive)
         #expect(guidedTutorialController.currentStep == nil)
+    }
+
+    @Test func tutorialWritesKeysAsTheBrandDoesAndQuotesCurly() {
+        func pillHint(of tutorialStep: GuidedTutorialStep) -> String? {
+            tutorialStep.statusPillHint(pushToTalkShortcutText: "Control + Option")
+        }
+        #expect(pillHint(of: .pushToTalk) == "Hold Control + Option and say hi.")
+        #expect(pillHint(of: .pointing) == "Ask where the Apple menu is.")
+        #expect(pillHint(of: .dismissWithEscape) == "Press Esc to clear the pointer.")
+        #expect(pillHint(of: .textChat) == nil)
+        #expect(pillHint(of: .screenActions) == nil)
+
+        #expect(GuidedTutorialStep.pushToTalk.instruction(pushToTalkShortcutText: "Fn")
+            == "Hold Fn, say “hi, what can you do?”, then let go. elfhub answers out loud and in the pill at the top of your screen.")
+        #expect(GuidedTutorialStep.pointing.instruction(pushToTalkShortcutText: "Fn")
+            == "Ask about something you can see, like “where's the Apple menu?” — a pointer appears right on it.")
     }
 
     @Test func escapeOnlyCountsAfterSomethingWasPointedAt() {

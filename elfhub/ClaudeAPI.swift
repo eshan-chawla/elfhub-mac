@@ -459,6 +459,14 @@ enum ClaudeAPIError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .refused:
+            return "Claude declined this request. Ask in different words, or choose another model."
+        }
+    }
+
+    /// What an Elf is told (`LanguageModelFailureWordingForElfs`): what happened, without the person's next step.
+    nonisolated var wordingForAnElf: String {
+        switch self {
+        case .refused:
             return "Claude declined this request."
         }
     }

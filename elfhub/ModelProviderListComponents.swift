@@ -25,11 +25,13 @@ struct ModelProviderRowBadge: Identifiable {
 
     var id: String { text }
 
-    var color: Color {
+    /// The status badge's tone whose colours the pill takes: the tone's words on its soft fill (and the neutral
+    /// tone's edge), the pairs `BrandContrastTests` pins at 4.5 to 1.
+    var statusTone: DSStatusTone {
         switch tone {
-        case .positive: return DS.Colors.success
-        case .neutral: return DS.Colors.textTertiary
-        case .warning: return DS.Colors.warning
+        case .positive: return .success
+        case .neutral: return .neutral
+        case .warning: return .warning
         }
     }
 }
@@ -53,7 +55,7 @@ struct ModelProviderRow: View {
         HStack(spacing: 10) {
             Image(systemName: isActive ? "largecircle.fill.circle" : "circle")
                 .font(DS.Typography.interface(size: 14))
-                .foregroundColor(isActive ? DS.Colors.accent : DS.Colors.textTertiary)
+                .foregroundColor(isActive ? DS.Colors.accentText : DS.Colors.textTertiary)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
@@ -85,6 +87,7 @@ struct ModelProviderRow: View {
                 }
                 .buttonStyle(.plain)
                 .help(editHelp)
+                .accessibilityLabel(editHelp)
                 .pointerCursor()
             }
 
@@ -94,19 +97,20 @@ struct ModelProviderRow: View {
                 }
                 .buttonStyle(.plain)
                 .help(removeHelp)
+                .accessibilityLabel(removeHelp)
                 .pointerCursor()
             }
         }
         .padding(10)
         .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
                 .fill(DS.Colors.contrastTint.opacity(isActive ? 0.08 : 0.03))
         )
         // The provider in use gets a blue edge, so it stands out from a
         // glance rather than only by its radio dot.
         .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(DS.Colors.accent, lineWidth: isActive ? 1 : 0)
+            RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
+                .strokeBorder(DS.Colors.accentText, lineWidth: isActive ? 1 : 0)
         )
         .contentShape(Rectangle())
         .onTapGesture(perform: onSelect)
@@ -122,11 +126,17 @@ struct ModelProviderBadgeView: View {
     var body: some View {
         Text(badge.text)
             .font(DS.Typography.interface(size: 10, weight: .medium))
-            .foregroundColor(badge.color)
+            .foregroundColor(badge.statusTone.textColor)
             .lineLimit(1)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
-            .background(Capsule().fill(badge.color.opacity(0.12)))
+            // Circular ends, so the neutral pill's edge shows no ticks where it turns.
+            .background(Capsule(style: .circular).fill(badge.statusTone.backgroundColor))
+            .overlay {
+                if let edgeColor = badge.statusTone.edgeColor {
+                    Capsule(style: .circular).strokeBorder(edgeColor, lineWidth: 1)
+                }
+            }
     }
 }
 
@@ -177,11 +187,11 @@ struct ModelProviderPresetTile: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
             .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
                     .fill(DS.Colors.contrastTint.opacity(0.05))
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
                     .stroke(DS.Colors.borderSubtle, lineWidth: 0.5)
             )
             .contentShape(Rectangle())
@@ -271,26 +281,14 @@ struct ModelProviderEditorPanel<Content: View>: View {
             HStack(spacing: 10) {
                 Button(action: onPrimary) {
                     Text(primaryTitle)
-                        .font(DS.Typography.interface(size: 13, weight: .semibold))
-                        .foregroundColor(DS.Colors.textOnAccent)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(DS.Colors.accent))
                 }
-                .buttonStyle(.plain)
-                .pointerCursor()
+                .dsPrimaryButtonStyle(isFullWidth: true)
 
                 if let onCancel {
                     Button(action: onCancel) {
                         Text("Cancel")
-                            .font(DS.Typography.interface(size: 13, weight: .medium))
-                            .foregroundColor(DS.Colors.textSecondary)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 8)
-                            .background(RoundedRectangle(cornerRadius: 8).fill(DS.Colors.contrastTint.opacity(0.06)))
                     }
-                    .buttonStyle(.plain)
-                    .pointerCursor()
+                    .dsSecondaryButtonStyle(isFullWidth: true)
                 }
             }
             .padding(.top, 4)

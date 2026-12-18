@@ -62,12 +62,14 @@ struct ModelLayerCard<Content: View>: View {
 
 // MARK: - Shared field helpers
 
-/// Small uppercase label above a field, matching the rest of settings.
+/// Section label above a field or a group of controls, matching the rest
+/// of settings.
 struct LayerFieldLabel: View {
     let text: String
 
     var body: some View {
-        // The brand's mono label: a section marker, uppercase and tracked.
+        // The label style: 12 pt semibold in the interface font, sentence
+        // case, no extra tracking.
         Text(text)
             .dsLabelStyle()
             .foregroundColor(DS.Colors.textTertiary)
@@ -224,7 +226,7 @@ struct ElevenLabsScribeModelPicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            LayerFieldLabel(text: "Model")
+            DSFieldLabel("Model")
             Picker("", selection: Binding(
                 get: { chosenModel },
                 set: { newModel in
@@ -300,7 +302,7 @@ struct SpeechToTextLayerSection: View {
     @ObservedObject var companionManager: CompanionManager
     @ObservedObject var onDeviceModelAssistant: OnDeviceModelAssistant
     @ObservedObject private var onDeviceVoiceModelStore = OnDeviceVoiceModelLayers.shared.store
-    /// Keys are saved once per service (Settings › Providers & keys).
+    /// Keys are saved once per service (Settings › Providers and keys).
     @ObservedObject private var serviceAccountStore: ServiceAccountStore = .shared
 
     /// The provider whose inline editor is open, or nil when just listing.
@@ -311,7 +313,7 @@ struct SpeechToTextLayerSection: View {
     /// one push-to-talk uses.
     @State private var isAddingNewChoice = false
     @State private var isShowingAddPicker = false
-    /// The provider waiting for "Remove" to be confirmed (its key stays in Providers & keys).
+    /// The provider waiting for "Remove" to be confirmed (its key stays in Providers and keys).
     @State private var choicePendingRemoval: TranscriptionProviderChoice?
 
     var body: some View {
@@ -363,8 +365,8 @@ struct SpeechToTextLayerSection: View {
             }
         } message: {
             Text(choicePendingRemoval == companionManager.transcriptionProviderChoice
-                 ? "Push-to-talk switches to Apple's speech recognition. Its key stays in Settings › Providers & keys."
-                 : "Its key stays in Settings › Providers & keys.")
+                 ? "Push-to-talk switches to Apple's speech recognition. Its key stays in Settings › Providers and keys."
+                 : "Its key stays in Settings › Providers and keys.")
         }
         .sheet(item: $speechEndpointSheetRequest) { openedSheetRequest in
             AddSpeechEndpointSheet(
@@ -586,7 +588,7 @@ struct SpeechToTextLayerSection: View {
         isAddingNewChoice = false
     }
 
-    /// Takes the row out of this layer; its key stays in Settings › Providers & keys.
+    /// Takes the row out of this layer; its key stays in Settings › Providers and keys.
     private func remove(_ transcriptionProviderChoice: TranscriptionProviderChoice) {
         switch transcriptionProviderChoice {
         case .assemblyAI:
@@ -776,6 +778,7 @@ struct OnDeviceLanguageModelAssistantView: View {
                 }
                 .buttonStyle(.plain)
                 .help("Refresh")
+                .accessibilityLabel("Refresh")
                 .pointerCursor()
             }
         }
@@ -819,11 +822,10 @@ struct OnDeviceLanguageModelAssistantView: View {
     }
 
     private var customModelRow: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            LayerFieldLabel(text: "Any other Ollama model")
+        DSLabelledField(label: "Any other Ollama model") {
             HStack(spacing: 6) {
-                TextField("model name, e.g. llava:7b", text: $customModelNameInput)
-                    .textFieldStyle(.roundedBorder)
+                TextField("Any other Ollama model", text: $customModelNameInput, prompt: DS.fieldPrompt("llava:7b"))
+                    .dsFieldChrome()
                 Button("Download") {
                     onDeviceModelAssistant.downloadLanguageModel(named: customModelNameInput)
                     customModelNameInput = ""
@@ -887,7 +889,7 @@ struct OnDeviceLanguageModelAssistantView: View {
                             .foregroundColor(DS.Colors.textPrimary)
                         if let seesScreen {
                             Text(seesScreen ? "sees screen" : "text only")
-                                .font(DS.Typography.interface(size: 9, weight: .medium))
+                                .font(DS.Typography.interface(size: 10, weight: .medium))
                                 .foregroundColor(seesScreen ? DS.Colors.success : DS.Colors.textTertiary)
                         }
                     }
@@ -928,6 +930,7 @@ struct OnDeviceLanguageModelAssistantView: View {
                     }
                     .buttonStyle(.plain)
                     .help("Delete from this Mac")
+                    .accessibilityLabel("Delete from this Mac")
                     .pointerCursor()
                 } else {
                     Button("Download") { onDeviceModelAssistant.downloadLanguageModel(named: modelName) }
@@ -952,7 +955,7 @@ struct OnDeviceLanguageModelAssistantView: View {
         }
         .padding(8)
         .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
                 .fill(DS.Colors.contrastTint.opacity(isActiveModel ? 0.08 : 0.03))
         )
     }
@@ -975,7 +978,7 @@ struct OnDeviceLanguageModelAssistantView: View {
 struct TextToSpeechLayerSection: View {
     @ObservedObject var companionManager: CompanionManager
     @ObservedObject private var onDeviceVoiceModelStore = OnDeviceVoiceModelLayers.shared.store
-    /// Keys are saved once per service (Settings › Providers & keys).
+    /// Keys are saved once per service (Settings › Providers and keys).
     @ObservedObject private var serviceAccountStore: ServiceAccountStore = .shared
 
     @State private var selectedSystemVoiceIdentifier = SystemVoiceSettings.selectedVoiceIdentifier ?? ""
@@ -988,7 +991,7 @@ struct TextToSpeechLayerSection: View {
     /// voice in use.
     @State private var isAddingNewMode = false
     @State private var isShowingAddPicker = false
-    /// The voice waiting for "Remove" to be confirmed (its key stays in Providers & keys).
+    /// The voice waiting for "Remove" to be confirmed (its key stays in Providers and keys).
     @State private var modePendingRemoval: SpeechOutputMode?
 
     var body: some View {
@@ -1048,8 +1051,8 @@ struct TextToSpeechLayerSection: View {
             }
         } message: {
             Text(modePendingRemoval == companionManager.speechOutputMode
-                 ? "Your Elf switches to Apple's voices. Its key stays in Settings › Providers & keys."
-                 : "Its key stays in Settings › Providers & keys.")
+                 ? "Your Elf switches to Apple's voices. Its key stays in Settings › Providers and keys."
+                 : "Its key stays in Settings › Providers and keys.")
         }
         .sheet(item: $speechEndpointSheetRequest) { openedSheetRequest in
             AddSpeechEndpointSheet(
@@ -1242,7 +1245,7 @@ struct TextToSpeechLayerSection: View {
         }
     }
 
-    /// Takes the voice out of this layer; its key stays in Settings › Providers & keys.
+    /// Takes the voice out of this layer; its key stays in Settings › Providers and keys.
     private func remove(_ speechOutputMode: SpeechOutputMode) {
         switch speechOutputMode {
         case .elevenLabs:
@@ -1265,7 +1268,7 @@ struct TextToSpeechLayerSection: View {
     /// voice chooser — a flat menu can't hold the dozens of installed voices.
     private var systemVoiceFields: some View {
         VStack(alignment: .leading, spacing: 6) {
-            LayerFieldLabel(text: "Voice")
+            DSFieldLabel("Voice")
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(selectedSystemVoiceTitle)
@@ -1339,14 +1342,15 @@ struct TextToSpeechLayerSection: View {
                     ElevenLabsVoiceDirectory.shared.loadAccountVoicesIfNeeded()
                 }
             )
-            LayerFieldLabel(text: "Voice")
-            ElevenLabsVoicePicker(
-                voiceDirectory: ElevenLabsVoiceDirectory.shared,
-                selectedVoiceIdentifier: companionManager.chosenElevenLabsVoiceIdentifier,
-                automaticVoiceIdentifier: ElevenLabsVoicePresetCatalog.bundled.mainElfVoice,
-                automaticExplanation: "a natural, helpful voice for \(companionManager.elfManager.mainElf.configuration.identity.name). Your other Elfs each get a different one",
-                onSelect: { companionManager.setElevenLabsVoiceIdentifier($0) }
-            )
+            DSLabelledField(label: "Voice") {
+                ElevenLabsVoicePicker(
+                    voiceDirectory: ElevenLabsVoiceDirectory.shared,
+                    selectedVoiceIdentifier: companionManager.chosenElevenLabsVoiceIdentifier,
+                    automaticVoiceIdentifier: ElevenLabsVoicePresetCatalog.bundled.mainElfVoice,
+                    automaticExplanation: "a natural, helpful voice for \(companionManager.elfManager.mainElf.configuration.identity.name). Your other Elfs each get a different one",
+                    onSelect: { companionManager.setElevenLabsVoiceIdentifier($0) }
+                )
+            }
         }
     }
 }
@@ -1369,7 +1373,7 @@ struct PushToTalkShortcutPicker: View {
                         .foregroundColor(SettingsRowMetrics.titleColor(usesSettingsListStyle: usesSettingsListStyle))
                     HStack(spacing: 4) {
                         ForEach(companionManager.pushToTalkShortcutOption.keyCapsuleLabels, id: \.self) { keyLabel in
-                            KeyCapsule(keyLabel: keyLabel)
+                            DSKeycap(keyLabel)
                         }
                         Text("hold, talk, release")
                             .font(usesSettingsListStyle
@@ -1424,7 +1428,7 @@ struct EscapeShortcutInfoRow: View {
                     .font(SettingsRowMetrics.titleFont(usesSettingsListStyle: usesSettingsListStyle))
                     .foregroundColor(SettingsRowMetrics.titleColor(usesSettingsListStyle: usesSettingsListStyle))
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    KeyCapsule(keyLabel: "esc")
+                    DSKeycap("Esc")
                     Text("stops elfhub — listening, thinking, talking or acting — and clears the pointer and marks.")
                         .font(usesSettingsListStyle
                               ? SettingsRowMetrics.detailFont(usesSettingsListStyle: true)
@@ -1449,38 +1453,7 @@ struct InUseBadge: View {
     var text: String = "In use"
 
     var body: some View {
-        HStack(spacing: 4) {
-            Image(systemName: "checkmark.circle.fill")
-                .font(DS.Typography.interface(size: 10, weight: .semibold))
-            Text(text)
-                .font(DS.Typography.interface(size: 11, weight: .medium))
-        }
-        .foregroundColor(DSStatusTone.info.textColor)
-        .lineLimit(1)
-        .padding(.horizontal, 8)
-        .frame(height: 20)
-        .background(Capsule().fill(DSStatusTone.info.backgroundColor))
-        .fixedSize()
-    }
-}
-
-struct KeyCapsule: View {
-    let keyLabel: String
-
-    var body: some View {
-        // Keys are set in JetBrains Mono (the brand's face for keys and code).
-        Text(keyLabel)
-            .font(DS.Typography.mono(size: 10, weight: .semibold))
-            .foregroundColor(DS.Colors.textSecondary)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(
-                RoundedRectangle(cornerRadius: 4, style: .continuous)
-                    .fill(DS.Colors.contrastTint.opacity(0.08))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 4, style: .continuous)
-                    .stroke(DS.Colors.borderSubtle, lineWidth: 0.5)
-            )
+        DSStatusBadge(text: text, tone: .info)
+            .fixedSize()
     }
 }

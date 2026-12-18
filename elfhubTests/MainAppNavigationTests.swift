@@ -68,8 +68,8 @@ struct MainAppNavigationTests {
     @Test func settingsPagesAreInTheirNewOrder() {
         #expect(SettingsCategory.allCases == [.general, .models, .providersAndKeys, .usageAndLimits, .tools, .kits, .controls, .privacy])
         #expect(SettingsCategory.allCases.map(\.displayTitle) == [
-            "General", "Models", "Providers & keys", "Usage & limits", "Tools & capabilities", "Kits", "Controls",
-            "Privacy & permissions",
+            "General", "Models", "Providers and keys", "Usage and limits", "Tools and capabilities", "Kits", "Controls",
+            "Privacy and permissions",
         ])
         #expect(SettingsCategory.usageAndLimits.systemImageName == "chart.bar")
     }
@@ -81,7 +81,8 @@ struct MainAppNavigationTests {
             .filter { ["swift", "json"].contains($0.pathExtension) }
         let documentURLs = ["CLAUDE.md", "README.md", "docs/agents/architecture.md", "docs/agents/architecture-decisions.md",
                             "docs/agents/key-files.md", "docs/agents/tests.md"].map { repositoryRootURL.appendingPathComponent($0) }
-        let oldPageNames = ["› Accounts", "in Accounts", "under Accounts", "Accounts page", "General › Usage", "General › Balance"]
+        let oldPageNames = ["› Accounts", "in Accounts", "under Accounts", "Accounts page", "General › Usage", "General › Balance",
+                            "Providers & keys", "Usage & limits", "Tools & capabilities", "Privacy & permissions"]
         for fileURL in appSourceFileURLs + documentURLs {
             let fileText = try String(contentsOf: fileURL, encoding: .utf8)
             for oldPageName in oldPageNames {
@@ -145,7 +146,7 @@ struct MainAppNavigationTests {
     @Test func shortenedSubtitlesKeepTheirWholeTextBehindTheInfoButton() {
         #expect(SettingsCategory.tools.subtitleInfo == "What your Elfs can do beyond the model: act on your screen, search the web, and use the web and your folders. Whatever you pick, the pages they open are fetched by this Mac.")
         #expect(SettingsCategory.providersAndKeys.subtitleInfo == "Your keys and sign-ins. Each key is saved once and used wherever its service can help: models, speech recognition, voices and web search.")
-        #expect(SettingsCategory.models.subtitleInfo?.hasSuffix("Keys are saved once, under Providers & keys.") == true)
+        #expect(SettingsCategory.models.subtitleInfo?.hasSuffix("Keys are saved once, under Providers and keys.") == true)
         #expect(SettingsCategory.kits.subtitleInfo?.hasPrefix("Packaged commands every Elf can run on its own") == true)
         #expect(SettingsCategory.general.subtitleInfo == nil)
     }

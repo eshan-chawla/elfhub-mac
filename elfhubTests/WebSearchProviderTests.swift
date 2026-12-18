@@ -135,7 +135,7 @@ struct WebSearchProviderTests {
         #expect(request.value(forHTTPHeaderField: "Authorization") == nil)
     }
 
-    // MARK: - The choice in Settings › Tools
+    // MARK: - The choice in Settings › Tools and capabilities
 
     @Test func duckDuckGoIsTheDefaultAndOffCanBeChosen() throws {
         let userDefaultsSuiteName = "web-search-settings-\(UUID().uuidString)"

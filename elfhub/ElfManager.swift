@@ -30,7 +30,7 @@ nonisolated enum ElfManagerError: LocalizedError, Equatable {
         case let .invalidName(nameProblems):
             return nameProblems.first?.message ?? "That name can't be used."
         case let .invalidAlias(alias, aliasProblems):
-            return "\"\(alias)\": " + (aliasProblems.first?.message ?? "That name can't be used.")
+            return "“\(alias)”: " + (aliasProblems.first?.message ?? "That name can't be used.")
         case let .tooManyAliases(limit):
             return "An Elf can have up to \(limit) other names."
         case .cannotDeleteMainElf:

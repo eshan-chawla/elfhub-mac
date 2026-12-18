@@ -169,7 +169,7 @@ struct ComputerUseWakeGuardTests {
             userUtterance: "export my budget",
             turnToken: turnToken,
             runApproval: ComputerUseRunApproval(),
-            stepDescription: "step 1 of 15 · click the Export"
+            stepDescription: "Step 1 of 15 · click the Export"
         )
         #expect(stepPerformance.outcome == .handedToUser(reason: "the screen locked."))
         #expect(stepPerformance.screenUnavailability == .screenLocked)
@@ -190,7 +190,7 @@ struct ComputerUseWakeGuardTests {
             userUtterance: "export my budget",
             turnToken: turnToken,
             runApproval: ComputerUseRunApproval(),
-            stepDescription: "step 1 of 15 · click the Export"
+            stepDescription: "Step 1 of 15 · click the Export"
         )
         #expect(switchedAwayPerformance.outcome == .handedToUser(reason: "you switched to another user."))
         screenActionCoordinator.finishComputerUseRun(nextRunIdentifier, didTryToAct: false)

@@ -169,7 +169,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
     /// when recording is off, and then nothing extra is captured.
     private let traceRecorder: ComputerUseRunTraceRecorder?
 
-    /// How long this run may go (Settings › Tools & capabilities when it started).
+    /// How long this run may go (Settings › Tools and capabilities when it started).
     var limits: ComputerUseRunLimits { loopGuard.limits }
     /// Steps taken so far (waits don't count), from the loop guard.
     var stepsTaken: Int { loopGuard.stepsTaken }
@@ -520,7 +520,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         traceCaptureSecondsInThisCall += await takeTraceFrameForEarlierStepIfNeeded()
         let traceStepStartedAt = Date()
         let captureBeforeStep = capture
-        let stepDescription = "step \(round.stepNumber) of \(loopGuard.limits.maximumSteps) · \(actionDescription)"
+        let stepDescription = "Step \(round.stepNumber) of \(loopGuard.limits.maximumSteps) · \(actionDescription)"
         var lastOutcome = ComputerUseActionOutcome.performed
         var lastReceipt: ComputerUseStepReceipt?
         // The last press that was really performed, and how many were: a

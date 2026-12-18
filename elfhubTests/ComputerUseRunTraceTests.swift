@@ -107,6 +107,14 @@ final class TraceRecordingFakeScreen: ComputerUseScreen {
 @MainActor
 struct ComputerUseRunTraceTests {
 
+    @Test func anEmptyListOfRunsSaysHowRunsGetThere() {
+        #expect(ComputerUseRunTraceSettings.noRunsRecordedText(isRecordingRuns: false)
+            == "No runs recorded. Turn on Record screen agent runs under Tools and capabilities › More.")
+        // Already recording: there is nothing to turn on.
+        #expect(ComputerUseRunTraceSettings.noRunsRecordedText(isRecordingRuns: true)
+            == "No runs recorded yet. The screen agent's next runs are kept here.")
+    }
+
     private func makeThrowawayStore(maximumTotalSizeInBytes: Int64 = ComputerUseRunTraceStore.defaultMaximumTotalSizeInBytes) -> ComputerUseRunTraceStore {
         ComputerUseRunTraceStore(
             rootFolderURL: FileManager.default.temporaryDirectory.appendingPathComponent("run-traces-\(UUID().uuidString)", isDirectory: true),

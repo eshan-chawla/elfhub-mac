@@ -135,7 +135,7 @@ struct ElevenLabsScribeTests {
         #expect(ElevenLabsScribeProtocol.serverMessage(from: #"{"message_type":"partial_transcript","text":"open the"}"#) == .partialTranscript("open the"))
         #expect(ElevenLabsScribeProtocol.serverMessage(from: #"{"message_type":"committed_transcript","text":"Open the settings."}"#) == .committedTranscript("Open the settings."))
         #expect(ElevenLabsScribeProtocol.serverMessage(from: #"{"message_type":"auth_error","error":"bad key"}"#)
-                == .failure("ElevenLabs didn't accept the key for speech recognition."))
+                == .failure("ElevenLabs didn't accept the key for speech recognition. Check it in Settings › Providers and keys."))
         #expect(ElevenLabsScribeProtocol.serverMessage(from: #"{"message_type":"rate_limited","error":"Slow down"}"#) == .failure("Slow down"))
         #expect(ElevenLabsScribeProtocol.serverMessage(from: #"{"message_type":"warning","warning":"x"}"#) == .other)
         #expect(ElevenLabsScribeProtocol.serverMessage(from: "not json") == .other)
@@ -144,7 +144,7 @@ struct ElevenLabsScribeTests {
     @Test @MainActor func withoutAnElevenLabsKeyScribeSaysWhereToAddOne() {
         let scribeProvider = ElevenLabsScribeTranscriptionProvider(apiKey: nil)
         #expect(!scribeProvider.isConfigured)
-        #expect(scribeProvider.unavailableExplanation?.contains("Settings › Providers & keys") == true)
+        #expect(scribeProvider.unavailableExplanation?.contains("Settings › Providers and keys") == true)
         #expect(ElevenLabsScribeTranscriptionProvider(apiKey: "xi-key").isConfigured)
     }
 

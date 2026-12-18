@@ -58,10 +58,27 @@ struct VisualSnapshotTests {
     @Test(.enabled(if: VisualSnapshotTests.snapshotDirectory != nil))
     func onboardingSteps() async throws {
         for onboardingStep in OnboardingPane.OnboardingStep.allCases {
+            let snapshotName = "onboarding-\(onboardingStep.rawValue)-\(onboardingStep.title.replacingOccurrences(of: " ", with: "-").lowercased())"
             for appearanceName in [NSAppearance.Name.aqua, .darkAqua] {
+                if onboardingStep == .welcome {
+                    // The welcome is the whole window (MainAppView shows it
+                    // instead of the pane), also at the window's smallest size.
+                    // At rest, as when it comes back later in a launch: an
+                    // offscreen window doesn't reliably run the arrival, which
+                    // would leave the fading parts unseen.
+                    let welcomeAtRest = WelcomeScreenView(onContinue: {}, arrivalRecord: WelcomeArrivalRecord(hasPlayed: true))
+                    try await writeSnapshot(of: welcomeAtRest, named: snapshotName, appearanceName: appearanceName)
+                    try await writeSnapshot(
+                        of: welcomeAtRest,
+                        named: "\(snapshotName)-smallest",
+                        size: NSSize(width: 860, height: 600),
+                        appearanceName: appearanceName
+                    )
+                    continue
+                }
                 try await writeSnapshot(
                     of: OnboardingPane(companionManager: CompanionManager.shared, initialStep: onboardingStep),
-                    named: "onboarding-\(onboardingStep.rawValue)-\(onboardingStep.title.replacingOccurrences(of: " ", with: "-").lowercased())",
+                    named: snapshotName,
                     appearanceName: appearanceName
                 )
             }
@@ -214,7 +231,7 @@ struct VisualSnapshotTests {
                 size: NSSize(width: 360, height: 470),
                 appearanceName: appearanceName
             )
-            // Settings › Tools & capabilities shows the chosen "Before acting" mode's short line.
+            // Settings › Tools and capabilities shows the chosen "Before acting" mode's short line.
             try await writeSnapshot(
                 of: VStack(alignment: .leading, spacing: 16) {
                     ScreenActionModeControls(
@@ -288,6 +305,12 @@ struct VisualSnapshotTests {
                 appearanceName: appearanceName
             )
             try await writeSnapshot(
+                of: AboutView(),
+                named: "about",
+                size: NSSize(width: 360, height: 210),
+                appearanceName: appearanceName
+            )
+            try await writeSnapshot(
                 of: FloatingNotepadView(
                     notepadPanelModel: notepadPanelModel,
                     maximumContentHeight: 400,
@@ -297,7 +320,38 @@ struct VisualSnapshotTests {
                     onHeaderDragEnded: {}
                 ),
                 named: "notepad",
-                size: NSSize(width: 420, height: 360),
+                size: NSSize(width: 460, height: 400),
+                appearanceName: appearanceName
+            )
+            // The same steps as the notepad draws them (numbered circles) and as a chat reply does ("1." as text).
+            let numberedStepLines = ["1. Select the files", "2. Right-click and choose **Rename…**", "10. Check the names"]
+            try await writeSnapshot(
+                of: HStack(alignment: .top, spacing: 24) {
+                    NotepadContentView(markdownLines: numberedStepLines, textStyle: .notepad)
+                        .frame(width: 240)
+                    NotepadContentView(markdownLines: numberedStepLines, textStyle: .chatReply)
+                        .frame(width: 240)
+                }
+                .padding(20)
+                .background(DS.Colors.surface1),
+                named: "notepad-numbered-steps",
+                size: NSSize(width: 560, height: 120),
+                appearanceName: appearanceName
+            )
+            // Every state of the pill's leading mark: the listening dot at rest and at its loudest, dictating in the
+            // user's blue, the spinner, the flat glyph of a hint, and an Elf acting with its Esc keycap.
+            try await writeSnapshot(
+                of: VStack(alignment: .leading, spacing: 14) {
+                    CompanionStatusPillView(statusPillPhase: .listening, audioPowerLevel: 0)
+                    CompanionStatusPillView(statusPillPhase: .listening, audioPowerLevel: 1, heardText: "open the share menu and copy the link for me")
+                    CompanionStatusPillView(statusPillPhase: .dictating(handsFreeStopHint: "Tap Fn to stop."), audioPowerLevel: 0.5, heardText: "see you at noon")
+                    CompanionStatusPillView(statusPillPhase: .transcribing, audioPowerLevel: 0)
+                    CompanionStatusPillView(statusPillPhase: .hint("Turn this one on, then you're done."), audioPowerLevel: 0)
+                    CompanionStatusPillView(statusPillPhase: .acting(summary: "Step 2 of 15 · clicking Share"), audioPowerLevel: 0)
+                }
+                .padding(30),
+                named: "status-pill-states",
+                size: NSSize(width: 520, height: 420),
                 appearanceName: appearanceName
             )
             try await writeSnapshot(
@@ -322,7 +376,7 @@ struct VisualSnapshotTests {
                         }
                         return transcript
                     }())
-                    CompanionStatusPillView(statusPillPhase: .acting(summary: "step 2 of 15 · clicking Share"), audioPowerLevel: 0)
+                    CompanionStatusPillView(statusPillPhase: .acting(summary: "Step 2 of 15 · clicking Share"), audioPowerLevel: 0)
                 }
                 .padding(30),
                 named: "status-pill",
@@ -364,6 +418,300 @@ struct VisualSnapshotTests {
                 named: "elf-pen-on-\(backgroundName)",
                 size: NSSize(width: 700, height: 420),
                 appearanceName: .aqua
+            )
+        }
+    }
+
+    /// The status pill and the captions over a white page, Igloo Blue, orange and a dark page: night must
+    /// read on all four, and nothing but the person's own ink may be blue on their screen.
+    @Test(.enabled(if: VisualSnapshotTests.snapshotDirectory != nil))
+    func statusPillOnDifferentBackgrounds() async throws {
+        var captionTranscript = LiveCaptionTranscript()
+        captionTranscript.advance(sentence: "Open the Share menu in the top right of the window.", revealedCharacterCount: 52)
+        let backgrounds: [(String, Color)] = [
+            ("white", .white), ("blue", Color(hex: "#0D66DA")), ("orange", Color(hex: "#F97316")), ("dark", Color(hex: "#111418")),
+        ]
+        for (backgroundName, backgroundColor) in backgrounds {
+            try await writeSnapshot(
+                of: VStack(spacing: 12) {
+                    CompanionStatusPillView(statusPillPhase: .listening, audioPowerLevel: 0.6, heardText: "open the share menu")
+                    CompanionStatusPillView(statusPillPhase: .hint("Turn this one on, then you're done."), audioPowerLevel: 0)
+                    CompanionStatusPillView(statusPillPhase: .acting(summary: "Step 2 of 15 · clicking Share"), audioPowerLevel: 0)
+                    LiveCaptionPanel(transcript: captionTranscript)
+                }
+                .padding(30)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(backgroundColor),
+                named: "status-pill-on-\(backgroundName)",
+                size: NSSize(width: 720, height: 400),
+                appearanceName: .aqua
+            )
+        }
+    }
+
+    /// Every shared control in one picture: the button kinds, fields, badges on the page and on a
+    /// quiet panel, keycaps, a fact list and tooltips, on the page, on night and on blue. (Keyboard
+    /// focus can't be shown offscreen, so no focus ring appears.)
+    @Test(.enabled(if: VisualSnapshotTests.snapshotDirectory != nil))
+    func sharedControls() async throws {
+        struct SharedControlsGallery: View {
+            @State private var fieldText = "Quiet"
+            @State private var emptyText = ""
+            @State private var secretText = "sk-sample"
+
+            var body: some View {
+                VStack(alignment: .leading, spacing: 0) {
+                    VStack(alignment: .leading, spacing: 16) {
+                        HStack(spacing: 8) {
+                            Button("Primary") {}.dsPrimaryButtonStyle()
+                            Button("Secondary") {}.dsSecondaryButtonStyle()
+                            Button("Ghost") {}.dsGhostButtonStyle()
+                            Button("Danger") {}.dsDangerButtonStyle()
+                            Button("Delete all…") {}.dsDestructiveSecondaryButtonStyle()
+                            Button("Disabled") {}.dsPrimaryButtonStyle().disabled(true)
+                            Button("Small") {}.dsSecondaryButtonStyle(size: .small)
+                            Button(action: {}) { Image(systemName: "xmark") }.dsIconButtonStyle(tooltip: "Close")
+                        }
+                        HStack(alignment: .top, spacing: 16) {
+                            DSTextField(label: "Name", example: "Juniper", text: $emptyText)
+                            DSTextField(label: "Prominent", example: "Search chats", text: $fieldText, isProminent: true)
+                            DSTextField(label: "With an error", example: "https://", text: $emptyText, errorMessage: "Use a full web address.")
+                            SecureField("Key", text: $secretText, prompt: DS.fieldPrompt(nil)).dsFieldChrome().frame(width: 180)
+                        }
+                        HStack(spacing: 8) {
+                            ForEach([("Waiting", DSStatusTone.neutral), ("Running", .info), ("Done", .success),
+                                     ("Needs you", .warning), ("Failed", .danger), ("Skill", .violet)], id: \.0) { word, tone in
+                                DSStatusBadge(text: word, tone: tone)
+                            }
+                        }
+                        HStack(spacing: 8) {
+                            Text("On a quiet panel").font(DS.Typography.body).foregroundColor(DS.Colors.textPrimary)
+                            DSStatusBadge(text: "Waiting", tone: .neutral)
+                            DSStatusBadge(text: "Running", tone: .info)
+                            Spacer()
+                        }
+                        .padding(12)
+                        .background(RoundedRectangle(cornerRadius: DS.CornerRadius.card, style: .continuous).fill(DS.Colors.surface2))
+                        HStack(spacing: 6) {
+                            DSKeycap("Control"); DSKeycap("Option"); DSKeycap("Esc"); DSKeycap("esc"); DSKeycap("⌘[")
+                        }
+                        DSFactList(facts: ["Runs on your Mac", "Your keys stay in the Keychain", "Nothing leaves unless you ask"])
+                        HStack(alignment: .top, spacing: 16) {
+                            DSTooltipLabel(text: "Close")
+                            DSTooltipLabel(text: "Stops the reply, clears the pointer and anything drawn, and returns the shortcut to listening")
+                        }
+                    }
+                    .padding(24)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(DS.Colors.background)
+
+                    VStack(alignment: .leading, spacing: 16) {
+                        HStack(spacing: 8) {
+                            Button("Inverted") {}.dsInvertedButtonStyle()
+                            Button("Inverted outline") {}.dsInvertedOutlineButtonStyle()
+                            DSKeycap("Esc", isOnNight: true)
+                            DSFactList(facts: ["On night"], textColor: DS.Colors.textOnNight)
+                        }
+                    }
+                    .padding(24)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(DS.Colors.night)
+
+                    VStack(alignment: .leading, spacing: 16) {
+                        HStack(spacing: 8) {
+                            Button("Inverted") {}.dsInvertedButtonStyle()
+                            Button("Inverted outline") {}.dsInvertedOutlineButtonStyle()
+                            Button("Disabled") {}.dsInvertedOutlineButtonStyle().disabled(true)
+                        }
+                    }
+                    .padding(24)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(DS.Colors.welcomeGroundTop)
+                }
+            }
+        }
+
+        for appearanceName in [NSAppearance.Name.aqua, .darkAqua] {
+            try await writeSnapshot(
+                of: SharedControlsGallery(),
+                named: "shared-controls",
+                size: NSSize(width: 1000, height: 640),
+                appearanceName: appearanceName
+            )
+        }
+    }
+
+    /// The sheets and rows that hold text fields: the add-model sheet at each step, the add-a-schedule form (its
+    /// multi-line field), the new-Elf sheet, the voice chooser and the private-websites editor. A throwaway
+    /// roster, throwaway defaults and a runner that never starts, so nothing real is touched.
+    @Test(.enabled(if: VisualSnapshotTests.snapshotDirectory != nil))
+    func sheetsWithTextFields() async throws {
+        let elfsDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("snapshot-elfs-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: elfsDirectory) }
+        let elfManager = ElfManager(elfsDirectory: elfsDirectory, deletedFolderDisposal: .removePermanently)
+        let juniper = try elfManager.createElf(identity: .init(name: "Juniper"))
+        let elfTaskScheduler = ElfTaskScheduler(elfManager: elfManager, languageModelProviderForWorker: { _ in nil })
+        let notificationPoster = SilentNotificationPoster()
+        let elfScheduleRunner = ElfScheduleRunner(
+            elfManager: elfManager,
+            elfTaskScheduler: elfTaskScheduler,
+            firing: LiveElfScheduleFiring(
+                elfManager: elfManager,
+                elfTaskScheduler: elfTaskScheduler,
+                notificationPoster: notificationPoster,
+                presentReminder: { _ in }
+            ),
+            notificationPoster: notificationPoster,
+            sleeper: { _ in },
+            workspaceNotificationCenter: NotificationCenter()
+        )
+        let privateWebsitesSuiteName = "snapshot-private-websites-\(UUID().uuidString)"
+        let privateWebsitesDefaults = UserDefaults(suiteName: privateWebsitesSuiteName)!
+        defer { privateWebsitesDefaults.removePersistentDomain(forName: privateWebsitesSuiteName) }
+        let privateWebsiteList = PrivateWebsiteList(userDefaults: privateWebsitesDefaults)
+        privateWebsiteList.addPrivateWebsite("mybank.com")
+
+        let providerConfigurationStore = ProviderConfigurationStore()
+        func addModelSheet(_ initialDraft: AddLanguageModelDraft) -> some View {
+            AddLanguageModelSheet(
+                store: providerConfigurationStore,
+                initialDraft: initialDraft,
+                onChooseChatGPTPlan: {},
+                onChooseOllamaDownloads: {},
+                onClose: {}
+            )
+        }
+        var pickModelDraft = AddLanguageModelDraft.addingCustomAddress(typedAddress: "http://localhost:1234/v1")
+        pickModelDraft.applyDetectedModels(
+            ["gemma-3-12b", "gemma-3-27b", "llama-3.3-70b", "llama-3.2-3b", "mistral-small-24b", "qwen-3-32b", "qwen-3-8b", "phi-4", "deepseek-r1-14b"],
+            workingBaseURL: "http://localhost:1234/v1"
+        )
+
+        for appearanceName in [NSAppearance.Name.aqua, .darkAqua] {
+            try await writeSnapshot(
+                of: addModelSheet(.choosing()), named: "sheet-add-model-choose",
+                size: NSSize(width: 560, height: 560), appearanceName: appearanceName
+            )
+            try await writeSnapshot(
+                of: addModelSheet(.addingCustomAddress()), named: "sheet-add-model-connect",
+                size: NSSize(width: 560, height: 320), appearanceName: appearanceName
+            )
+            try await writeSnapshot(
+                of: addModelSheet(pickModelDraft), named: "sheet-add-model-pick",
+                size: NSSize(width: 560, height: 560), appearanceName: appearanceName
+            )
+            try await writeSnapshot(
+                of: ElfScheduleAddSheet(
+                    elfIdentifier: juniper.id, elfName: "Juniper", elfHome: juniper.home, elfScheduleRunner: elfScheduleRunner
+                ),
+                named: "sheet-add-schedule", size: NSSize(width: 460, height: 560), appearanceName: appearanceName
+            )
+            try await writeSnapshot(
+                of: NewElfSheet(elfManager: elfManager, onCreated: { _ in }), named: "sheet-new-elf",
+                size: NSSize(width: 460, height: 300), appearanceName: appearanceName
+            )
+            try await writeSnapshot(
+                of: SystemVoiceChooserSheet(selectedVoiceIdentifier: .constant(""), elfName: "Juniper"), named: "sheet-voice-chooser",
+                size: NSSize(width: 520, height: 580), appearanceName: appearanceName
+            )
+            try await writeSnapshot(
+                of: PrivateWebsiteListEditor(privateWebsiteList: privateWebsiteList, hasAccessibilityPermission: true)
+                    .padding(24)
+                    .background(DS.Colors.background),
+                named: "private-websites-editor", size: NSSize(width: 640, height: 360), appearanceName: appearanceName
+            )
+            // Without Accessibility the guard can't read a browser's site, and says so under its switch.
+            try await writeSnapshot(
+                of: PrivateWebsiteListEditor(privateWebsiteList: privateWebsiteList, hasAccessibilityPermission: false)
+                    .padding(24)
+                    .background(DS.Colors.background),
+                named: "private-websites-editor-without-accessibility", size: NSSize(width: 640, height: 420),
+                appearanceName: appearanceName
+            )
+            // Privacy and permissions' last two sections, empty, at the page's column width: what each empty row says.
+            try await writeSnapshot(
+                of: VStack(alignment: .leading, spacing: 0) {
+                    SettingsSection(title: "Action log") {
+                        ComputerUseAuditLogSettingsSection(computerUseAuditLog: ComputerUseAuditLog.shared)
+                    }
+                    SettingsSection(title: "Run traces") {
+                        RunTraceStorageSettingsSection(runTraceStore: ComputerUseRunTraceStore.shared)
+                    }
+                }
+                .padding(24)
+                .background(DS.Colors.background),
+                named: "privacy-action-log-and-run-traces", size: NSSize(width: 712, height: 380), appearanceName: appearanceName
+            )
+            // The sidebar's full chat list, which has the search field above it.
+            try await writeSnapshot(
+                of: ChatConversationSidebarList(
+                    viewModel: CompanionManager.shared.textChatViewModel,
+                    isExpanded: .constant(true),
+                    isChatShowing: true,
+                    isShowingAllChats: true,
+                    onShowAllChats: {},
+                    onShowFewerChats: {},
+                    onShowChat: {}
+                )
+                .frame(width: 240)
+                .background(DS.Colors.sidebar),
+                named: "sidebar-all-chats", size: NSSize(width: 240, height: 200), appearanceName: appearanceName
+            )
+        }
+    }
+
+    /// The Scheduled card with a reminder, a task and a paused task: each row carries a kind badge
+    /// (and "Paused"), so this is where badges sit beside a title and a switch. A throwaway roster
+    /// and a runner that never starts, so nothing real is touched and nothing fires.
+    @Test(.enabled(if: VisualSnapshotTests.snapshotDirectory != nil))
+    func scheduledRows() async throws {
+        let elfsDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("snapshot-elfs-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: elfsDirectory) }
+        let elfManager = ElfManager(elfsDirectory: elfsDirectory, deletedFolderDisposal: .removePermanently)
+        let juniper = try elfManager.createElf(identity: .init(name: "Juniper"))
+        let elfTaskScheduler = ElfTaskScheduler(elfManager: elfManager, languageModelProviderForWorker: { _ in nil })
+        let notificationPoster = SilentNotificationPoster()
+        let elfScheduleRunner = ElfScheduleRunner(
+            elfManager: elfManager,
+            elfTaskScheduler: elfTaskScheduler,
+            firing: LiveElfScheduleFiring(
+                elfManager: elfManager,
+                elfTaskScheduler: elfTaskScheduler,
+                notificationPoster: notificationPoster,
+                presentReminder: { _ in }
+            ),
+            notificationPoster: notificationPoster,
+            sleeper: { _ in },
+            workspaceNotificationCenter: NotificationCenter()
+        )
+        let timeZoneIdentifier = TimeZone.current.identifier
+        try elfScheduleRunner.add(ElfSchedule(
+            elfIdentifier: juniper.id, title: "Stretch break", instruction: "Stand up and stretch",
+            kind: .reminder(text: "Stand up and stretch"), timing: .weekdays(hour: 15, minute: 0), timeZoneIdentifier: timeZoneIdentifier
+        ))
+        try elfScheduleRunner.add(ElfSchedule(
+            elfIdentifier: juniper.id, title: "Morning summary", instruction: "Summarise my unread email",
+            kind: .task, timing: .daily(hour: 8, minute: 30), timeZoneIdentifier: timeZoneIdentifier
+        ))
+        try elfScheduleRunner.add(ElfSchedule(
+            elfIdentifier: juniper.id, title: "Weekly review", instruction: "Write up the week",
+            kind: .task, timing: .weekly(weekday: 6, hour: 16, minute: 0), timeZoneIdentifier: timeZoneIdentifier, isPaused: true
+        ))
+        for appearanceName in [NSAppearance.Name.aqua, .darkAqua] {
+            try await writeSnapshot(
+                of: ElfSchedulesSection(
+                    elfIdentifier: juniper.id,
+                    elfName: "Juniper",
+                    elfHome: juniper.home,
+                    elfScheduleRunner: elfScheduleRunner,
+                    elfTaskScheduler: elfTaskScheduler,
+                    onOpenGeneralSettings: {}
+                )
+                .padding(24)
+                .background(DS.Colors.background),
+                named: "scheduled-rows",
+                size: NSSize(width: 640, height: 600),
+                appearanceName: appearanceName
             )
         }
     }
@@ -459,7 +807,7 @@ struct VisualSnapshotTests {
                 size: NSSize(width: 760, height: 680),
                 appearanceName: appearanceName
             )
-            // Settings › Usage & limits on made-up usage, in the Settings column's width and button style.
+            // Settings › Usage and limits on made-up usage, in the Settings column's width and button style.
             try await writeSnapshot(
                 of: Self.usagePageForSnapshot(
                     usageLedger: Self.sampleUsageLedger(),
@@ -768,8 +1116,8 @@ struct VisualSnapshotTests {
         Calendar.current.date(byAdding: .day, value: -daysAgo, to: Date()) ?? Date()
     }
 
-    /// A ledger with a few weeks of made-up usage, for the Usage & limits page.
-    /// Settings › Usage & limits in the Settings column's width and button style.
+    /// A ledger with a few weeks of made-up usage, for the Usage and limits page.
+    /// Settings › Usage and limits in the Settings column's width and button style.
     private static func usagePageForSnapshot(
         usageLedger: LanguageModelUsageLedger,
         speechUsageLedger: SpeechServiceUsageLedger,

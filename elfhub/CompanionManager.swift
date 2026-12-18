@@ -40,7 +40,7 @@ final class CompanionManager: ObservableObject {
         }
     }
     /// The microphone level while push-to-talk records, for the overlay's
-    /// waveform only. Not @Published: it changes many times a second, and
+    /// listening dot only. Not @Published: it changes many times a second, and
     /// publishing it redrew every view that watches the manager.
     private let audioPowerLevelSubject = CurrentValueSubject<CGFloat, Never>(0)
     @Published private(set) var hasAccessibilityPermission = false
@@ -64,7 +64,7 @@ final class CompanionManager: ObservableObject {
     /// action) into the local unified log.
     private let turnLatencyTimeline = CompanionTurnLatencyTimeline()
     private var escapeStopActivationCancellable: AnyCancellable?
-    /// "Stop" said out loud while a run acts (Settings › Tools & capabilities, off by default).
+    /// "Stop" said out loud while a run acts (Settings › Tools and capabilities, off by default).
     private let spokenStopListener = SpokenStopListener()
     private var spokenStopListeningCancellable: AnyCancellable?
 
@@ -100,7 +100,7 @@ final class CompanionManager: ObservableObject {
     /// Models UI can read/edit it.
     let providerConfigurationStore = ProviderConfigurationStore()
     private var providerConfigurationStoreCancellable: AnyCancellable?
-    /// Rebuilds speech recognition when a saved key changes (Settings › Providers & keys).
+    /// Rebuilds speech recognition when a saved key changes (Settings › Providers and keys).
     private var serviceAccountStoreCancellable: AnyCancellable?
 
     /// Text chats, saved only on this Mac.
@@ -335,9 +335,39 @@ final class CompanionManager: ObservableObject {
                     library: self.kitLibrary
                 ))
             } catch {
-                self.kitImportErrorMessage = "\(packageURL.lastPathComponent): \(error.localizedDescription)"
+                self.kitImportErrorMessage = Self.unreadableImportFileAlertText(fileName: packageURL.lastPathComponent, error: error)
             }
         }
+    }
+
+    /// The alert's words for a .elf or .kit that couldn't be read: what was wrong with the file, then what to do. Only a
+    /// wrong, damaged or changed file is helped by checking it; a refusal about what the file is (made by another build,
+    /// too large, too many files) says what happened and stops — a newer elfhub's already says to update.
+    nonisolated static func unreadableImportFileAlertText(fileName: String, error: Error) -> String {
+        let whatWasWrong = "\(fileName): \(error.localizedDescription)"
+        return checkingTheFileCanHelp(with: error) ? whatWasWrong + " Check the file and try again." : whatWasWrong
+    }
+
+    nonisolated private static func checkingTheFileCanHelp(with error: Error) -> Bool {
+        if let elfRejection = error as? ElfImportRejection {
+            switch elfRejection {
+            case .madeByAnEarlyTestBuild, .madeByANewerElfhub, .tooManyEntries, .tooLarge:
+                return false
+            case .notAnElfFile, .missingOrDamagedManifest, .unsupportedEntry, .unsafePath, .unexpectedEntry, .duplicateEntry,
+                 .checksumMismatch:
+                return true
+            }
+        }
+        if let kitProblem = error as? KitImportProblem {
+            let refusalsAboutWhatTheFileIs: [KitImportProblem] = [
+                .madeByANewerElfhub,
+                .tooLargeToRead,
+                KitPackage.kitProblem(for: .tooManyEntries),
+                KitPackage.kitProblem(for: .tooLarge),
+            ]
+            return !refusalsAboutWhatTheFileIs.contains(kitProblem)
+        }
+        return true
     }
 
     func cancelPendingKitImport() {
@@ -632,7 +662,7 @@ final class CompanionManager: ObservableObject {
                     configurations: self.providerConfigurationStore.configurations
                 ))
             } catch {
-                self.elfImportErrorMessage = "\(packageURL.lastPathComponent): \(error.localizedDescription)"
+                self.elfImportErrorMessage = Self.unreadableImportFileAlertText(fileName: packageURL.lastPathComponent, error: error)
             }
         }
     }
@@ -890,7 +920,7 @@ final class CompanionManager: ObservableObject {
     /// asked to show; MainAppView switches to it and clears the request.
     @Published var requestedMainAppSection: MainAppSection?
 
-    /// The spend limit a "Raise limit" button asked to change; the Usage &
+    /// The spend limit a "Raise limit" button asked to change; the Usage and
     /// limits page opens that limit's editor and clears the request.
     @Published var requestedSpendLimitScopeToEdit: SpendLimitScope?
 
@@ -974,7 +1004,7 @@ final class CompanionManager: ObservableObject {
     // MARK: - Spend Limits
 
     /// Takes down a notice about a limit whose value changed (raised,
-    /// lowered or removed in Settings › Usage & limits).
+    /// lowered or removed in Settings › Usage and limits).
     private var spendLimitsChangeSubscription: AnyCancellable?
 
     /// Spend-limit notices (close to a limit, at it, or a month that couldn't
@@ -1800,9 +1830,7 @@ final class CompanionManager: ObservableObject {
                 do {
                     screenAgentProvider = try providerConfigurationStore.makeProvider(for: screenAgentConfiguration)
                 } catch {
-                    return .failure(ScreenWorkUnavailable(
-                        reasonForElf: "the screen agent's model couldn't be set up (\(error.localizedDescription))."
-                    ))
+                    return .failure(ScreenWorkUnavailable.screenAgentModelCouldNotBeSetUp(error))
                 }
                 let isFirstHandover = backgroundScreenRun.computerUseRunIdentifier == nil
                 // Once the run has begun it is the one using the screen.
@@ -2105,8 +2133,8 @@ final class CompanionManager: ObservableObject {
 
     private func showGettingStartedHint() {
         let hintText = interactionInputMode.isVoiceInputEnabled
-            ? "hold \(BuddyPushToTalkShortcut.pushToTalkDisplayText) and ask me anything about your screen"
-            : "open chat from the menu bar and ask me anything about your screen"
+            ? "Hold \(BuddyPushToTalkShortcut.pushToTalkDisplayText) and ask me anything about your screen."
+            : "Open chat from the menu bar and ask me anything about your screen."
         companionEventBus.emit(.hintRequested(hintText))
     }
 
@@ -2489,7 +2517,7 @@ final class CompanionManager: ObservableObject {
         focusedFieldDictationController.reasonDictationCannotStart = { [weak self] in
             guard let self else { return nil }
             if self.screenActionCoordinator.isComputerUseRunActive {
-                return "an Elf is using the screen. dictate when it's done, or press esc"
+                return "An Elf is using the screen. Dictate when it's done, or press Esc."
             }
             // The same speech-to-text service push-to-talk uses (and, for Scribe v3, the same ElevenLabs account).
             return self.speechToTextSpendLimitCheckForKeyDown().speechToTextRefusalPillText
@@ -2518,7 +2546,7 @@ final class CompanionManager: ObservableObject {
             guard let self, !Self.isRunningUnitTests else {
                 return DictationCleanupResult(
                     textToInsert: rawTranscript,
-                    noteForThePill: "no language model to clean up with. typed as heard"
+                    noteForThePill: "No language model to clean up with. Typed as heard."
                 )
             }
             let runsOnThisMac = self.focusedFieldDictationController.cleanupModelChoice == .modelOnThisMac
@@ -2536,8 +2564,8 @@ final class CompanionManager: ObservableObject {
             let noCleanupModelResult = DictationCleanupResult(
                 textToInsert: rawTranscript,
                 noteForThePill: runsOnThisMac
-                    ? "no model on this Mac picked for cleanup. typed as heard"
-                    : "no language model to clean up with. typed as heard"
+                    ? "No model on this Mac picked for cleanup. Typed as heard."
+                    : "No language model to clean up with. Typed as heard."
             )
             guard let cleanupConfiguration else { return noCleanupModelResult }
             // Checked before the provider is made, so the pill names the limit
@@ -2733,7 +2761,7 @@ final class CompanionManager: ObservableObject {
                     submitDraftText: { [weak self] finalTranscript in
                         self?.handleFinalTranscript(finalTranscript)
                     },
-                    // What's heard so far shows under the pill's waveform.
+                    // What's heard so far shows under the pill's label.
                     onHeardTextUpdate: { [weak self] heardText in
                         self?.companionEventBus.emit(.heardTextUpdated(heardText))
                     }
@@ -2743,7 +2771,7 @@ final class CompanionManager: ObservableObject {
             // Cancel the pending start task in case the user released the shortcut
             // before the async startPushToTalk had a chance to begin recording.
             // Without this, a quick press-and-release drops the release event and
-            // leaves the waveform overlay stuck on screen indefinitely. Once the
+            // leaves the listening pill stuck on screen indefinitely. Once the
             // microphone is on, the start carries on instead: what it caught
             // while speech recognition connected is still transcribed.
             if !buddyDictationManager.hasMicrophoneStartedForCurrentTake {
@@ -2960,7 +2988,7 @@ final class CompanionManager: ObservableObject {
                 companionEventBus.emit(.turnFinished)
                 // Shown again once the reply is done: while it streamed, the
                 // caption took the pill's place. Not over actions, though:
-                // "esc to stop" matters more while elfhub is acting.
+                // "Esc to stop" matters more while elfhub is acting.
                 if let languageModelSwitchNotice,
                    Self.shouldShowLanguageModelSwitchHintAfterTurn(
                        isRunningScreenActions: screenActionCoordinator.isRunningActions
@@ -3092,15 +3120,15 @@ final class CompanionManager: ObservableObject {
         if case let LanguageModelProviderError.missingConfiguration(detail) = error {
             return "I can't answer yet: \(detail)."
         } else if error is ClaudeAPIError {
-            return "Sorry, the model declined that request."
+            return "The model declined that request."
         } else if let planUsageError = error as? ChatGPTPlanUsageError {
             // No fallback model answered, so say what to do about the plan.
-            return planUsageError.errorDescription ?? "Your ChatGPT plan couldn't answer."
+            return planUsageError.errorDescription ?? "Your ChatGPT plan didn't answer. Check your connection and try again."
         } else if let spendLimitReachedError = error as? SpendLimitReachedError {
             // Which limit stopped it; the chat banner says how to raise it.
             return spendLimitReachedError.spokenText
         } else {
-            return "Sorry, I couldn't get a response. Check your connection or model settings and try again."
+            return "I couldn't get a response. Check your connection or model settings and try again."
         }
     }
 

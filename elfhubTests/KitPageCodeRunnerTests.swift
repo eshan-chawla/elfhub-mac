@@ -329,9 +329,9 @@ struct KitPageCodeRunnerTests {
         let noBrowserChannel = FakeKitPageCodeChannel(clock: PageTestClock())
         noBrowserChannel.browsers = []
         #expect(await Self.run(noBrowserChannel).summary.contains("isn't connected in any browser"))
-        #expect(await Self.run(noBrowserChannel).summary.contains("(Settings › Tools & capabilities › Browser extension)"))
+        #expect(await Self.run(noBrowserChannel).summary.contains("(Settings › Tools and capabilities › Browser extension)"))
         #expect(KitPageCodeRules.outdatedExtensionReason(browserName: "Google Chrome", version: "1.5.0")
-            .contains("press Reload in Settings › Tools & capabilities › Browser extension"))
+            .contains("press Reload in Settings › Tools and capabilities › Browser extension"))
 
         let unseenWindowChannel = FakeKitPageCodeChannel(clock: PageTestClock())
         unseenWindowChannel.answersForFocusedWindow = false
@@ -1327,7 +1327,7 @@ struct KitPageCodeRunnerTests {
             let olderLines = await Self.progressLines(olderChannel, command: Self.pageCommand(pageAddress: Self.invitationsAddress))
             #expect(olderChannel.openTabRequests.isEmpty)
             #expect(olderChannel.openedAddresses.map(\.absoluteString) == [Self.invitationsAddress])
-            #expect(olderLines == ["in the front: elfhub's extension in Google Chrome is version \(olderVersion) and can't open pages out of the way (from 1.8.0); Reload it in Settings › Tools & capabilities › Browser extension"])
+            #expect(olderLines == ["in the front: elfhub's extension in Google Chrome is version \(olderVersion) and can't open pages out of the way (from 1.8.0); Reload it in Settings › Tools and capabilities › Browser extension"])
         }
 
         let profilesChannel = FakeKitPageCodeChannel(clock: PageTestClock())

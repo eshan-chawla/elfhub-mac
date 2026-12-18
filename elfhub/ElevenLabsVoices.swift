@@ -318,6 +318,7 @@ struct ElevenLabsVoicePicker: View {
                         Image(systemName: "play.circle")
                     }
                     .help("Hear this voice (uses a few ElevenLabs characters)")
+                    .accessibilityLabel("Hear this voice (uses a few ElevenLabs characters)")
                     .pointerCursor()
                 }
                 Button {
@@ -326,20 +327,23 @@ struct ElevenLabsVoicePicker: View {
                     Image(systemName: "arrow.clockwise")
                 }
                 .help("Load the voices on your ElevenLabs account again")
+                .accessibilityLabel("Load the voices on your ElevenLabs account again")
                 .disabled(voiceDirectory.loadState == .loading)
                 .pointerCursor()
             }
 
             if isPastingVoiceIdentifier {
-                HStack(spacing: 6) {
-                    TextField("Voice ID from ElevenLabs › My Voices › Copy voice ID", text: $pastedVoiceIdentifierInput)
-                        .textFieldStyle(.roundedBorder)
-                        .onSubmit(usePastedVoiceIdentifier)
-                    Button("Use", action: usePastedVoiceIdentifier)
-                        .disabled(pastedVoiceIdentifierInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        .pointerCursor()
-                    Button("Cancel") { isPastingVoiceIdentifier = false }
-                        .pointerCursor()
+                DSLabelledField(label: "Voice ID (ElevenLabs › My Voices › Copy voice ID)") {
+                    HStack(spacing: 6) {
+                        TextField("Voice ID", text: $pastedVoiceIdentifierInput, prompt: DS.fieldPrompt(nil))
+                            .dsFieldChrome()
+                            .onSubmit(usePastedVoiceIdentifier)
+                        Button("Use", action: usePastedVoiceIdentifier)
+                            .disabled(pastedVoiceIdentifierInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            .pointerCursor()
+                        Button("Cancel") { isPastingVoiceIdentifier = false }
+                            .pointerCursor()
+                    }
                 }
             }
 

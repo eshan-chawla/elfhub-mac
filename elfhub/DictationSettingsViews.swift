@@ -132,9 +132,9 @@ struct DictationSnippetsRow: View {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach($editedSnippets) { $editedSnippet in
                         HStack(alignment: .top, spacing: 8) {
-                            DSTextField(label: nil, placeholder: "When I say…", text: $editedSnippet.trigger)
+                            DSTextField(unlabelled: "When I say", example: "my email", text: $editedSnippet.trigger)
                                 .frame(width: 160)
-                            DSTextField(label: nil, placeholder: "Type this", text: $editedSnippet.expansion)
+                            DSTextField(unlabelled: "Type this", example: "name@example.com", text: $editedSnippet.expansion)
                             Button {
                                 editedSnippets.removeAll { $0.id == editedSnippet.id }
                             } label: {
@@ -142,6 +142,7 @@ struct DictationSnippetsRow: View {
                             }
                             .dsGhostButtonStyle(size: .small)
                             .help("Remove this snippet")
+                            .accessibilityLabel("Remove this snippet")
                             .pointerCursor()
                         }
                     }
@@ -216,7 +217,7 @@ struct DictationShortcutPicker: View {
                     HStack(spacing: 4) {
                         if let dictationShortcutOption = focusedFieldDictationController.dictationShortcutOption {
                             ForEach(dictationShortcutOption.keyCapsuleLabels, id: \.self) { keyLabel in
-                                KeyCapsule(keyLabel: keyLabel)
+                                DSKeycap(keyLabel)
                             }
                         }
                         Text(focusedFieldDictationController.dictationShortcutOption == nil
@@ -538,7 +539,7 @@ struct GlobeKeyWarningRow: View {
                             .font(DS.Typography.interface(size: 12))
                             .foregroundColor(DS.Colors.textPrimary)
                             .fixedSize(horizontal: false, vertical: true)
-                        Button("Open Keyboard Settings") {
+                        Button("Open Keyboard settings") {
                             NSWorkspace.shared.open(GlobeKeySystemSetting.keyboardSettingsURL)
                         }
                         .dsSecondaryButtonStyle(size: .small)

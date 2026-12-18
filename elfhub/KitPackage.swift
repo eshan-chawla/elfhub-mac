@@ -53,6 +53,9 @@ nonisolated enum KitImportProblem: LocalizedError, Equatable {
     case madeByANewerElfhub
     case refused(String)
 
+    /// A .kit over the size elfhub reads at all.
+    static let tooLargeToRead = KitImportProblem.refused("This .kit is too large.")
+
     var errorDescription: String? {
         switch self {
         case .notAKitFile: return "This isn't a .kit file elfhub can read."
@@ -130,7 +133,7 @@ nonisolated enum KitPackage {
         }) else { throw KitImportProblem.notAKitFile }
         guard packageSize <= maximumPackageBytes,
               let packageData = try? Data(contentsOf: resolvedPackageURL), packageData.count <= maximumPackageBytes else {
-            throw KitImportProblem.refused("This .kit is too large.")
+            throw KitImportProblem.tooLargeToRead
         }
         return try validate(packageData: packageData)
     }
