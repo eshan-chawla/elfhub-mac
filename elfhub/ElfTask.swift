@@ -10,8 +10,9 @@
 //  is queued again on the next launch, with its notes.
 //
 //    queued → running → done | failed | cancelled
-//               ⇅
-//           needsInput (waiting for the user's answer) → queued
+//               ⇅                       │
+//           needsInput → queued         └→ queued, only by a continue
+//    (waiting for the user's answer)       (ElfTaskScheduler.continueTask)
 //
 
 import Foundation
@@ -37,11 +38,23 @@ nonisolated enum ElfTaskStatusMachine {
     static func canMove(from currentStatus: ElfTaskStatus, to newStatus: ElfTaskStatus) -> Bool {
         allowedMoves[currentStatus]?.contains(newStatus) ?? false
     }
+
+    /// A finished session (done, failed or cancelled) may go back in the
+    /// queue, but only when the user continues it — never through an
+    /// ordinary move, so an answer passed to a finished task still fails.
+    static func canContinue(from currentStatus: ElfTaskStatus) -> Bool {
+        currentStatus.isFinished
+    }
 }
 
 nonisolated enum ElfTaskError: LocalizedError, Equatable {
     case statusMoveNotAllowed(from: ElfTaskStatus, to: ElfTaskStatus)
     case unknownTask
+    /// Kit repairs are app-made: the app starts a new one when it needs one.
+    case kitRepairCannotBeContinued
+    case notFinishedSoCannotBeContinued(ElfTaskStatus)
+    case notFinishedSoCannotBeDeleted(ElfTaskStatus)
+    case emptyFollowUp
 
     var errorDescription: String? {
         switch self {
@@ -49,6 +62,26 @@ nonisolated enum ElfTaskError: LocalizedError, Equatable {
             return "A task that's \(currentStatus.rawValue) can't become \(newStatus.rawValue)."
         case .unknownTask:
             return "That task isn't there any more."
+        case .kitRepairCannotBeContinued:
+            return "A kit repair can't be continued; elfhub starts a new one when a command needs it."
+        case let .notFinishedSoCannotBeContinued(currentStatus):
+            return "That task is \(Self.statusInWords(currentStatus)), so it can't be continued. "
+                + (currentStatus == .needsInput ? "Answer its question instead." : "Wait for it to finish, or cancel it.")
+        case let .notFinishedSoCannotBeDeleted(currentStatus):
+            return "That task is \(Self.statusInWords(currentStatus)), so it can't be deleted. Cancel it first."
+        case .emptyFollowUp:
+            return "Say what to do next."
+        }
+    }
+
+    private static func statusInWords(_ status: ElfTaskStatus) -> String {
+        switch status {
+        case .queued: return "waiting to start"
+        case .running: return "still running"
+        case .needsInput: return "waiting for an answer"
+        case .done: return "done"
+        case .failed: return "stopped without finishing"
+        case .cancelled: return "cancelled"
         }
     }
 }
@@ -129,18 +162,30 @@ nonisolated struct ElfTaskSessionMessage: Codable, Equatable, Sendable {
     /// words on, or by the session before the Elf wrote it. Marked text is
     /// never shown to a model as the user's own words.
     let influencedBy: Set<ElfChangeLogEntry.Influence>
+    /// For a follow-up: what the user actually said when someone else (the
+    /// main Elf) passed it on in its own words. Never shown to a model; like
+    /// the instruction, it is what counts as the user's own words in the
+    /// session's runs (addresses in it may be opened), never the passed-on text.
+    let usersOwnWords: String?
 
     var role: Role { kind.role }
 
-    init(kind: Kind, text: String, date: Date, influencedBy: Set<ElfChangeLogEntry.Influence> = []) {
+    init(
+        kind: Kind,
+        text: String,
+        date: Date,
+        influencedBy: Set<ElfChangeLogEntry.Influence> = [],
+        usersOwnWords: String? = nil
+    ) {
         self.kind = kind
         self.text = text
         self.date = date
         self.influencedBy = influencedBy
+        self.usersOwnWords = usersOwnWords
     }
 
     private enum CodingKeys: String, CodingKey {
-        case kind, text, date, influencedBy
+        case kind, text, date, influencedBy, usersOwnWords
     }
 
     /// A mark this build can't read still counts: an unknown kind of
@@ -158,6 +203,7 @@ nonisolated struct ElfTaskSessionMessage: Codable, Equatable, Sendable {
         } else {
             influencedBy = [.file]
         }
+        usersOwnWords = try? container.decodeIfPresent(String.self, forKey: .usersOwnWords)
     }
 }
 
@@ -227,6 +273,15 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
     /// When the session last changed hands: made, asked, answered, ended or
     /// continued. A file from before sessions counts from `createdAt`.
     var lastActivityAt: Date
+    /// `budgetUsage.outputTokens` when the session was last continued: each
+    /// continue gets a fresh `maximumOutputTokensPerTask` from here, while
+    /// `budgetUsage` keeps the lifetime totals for Details. 0 until continued.
+    var outputTokensAtLastContinuation: Int
+
+    /// Output tokens used since the session was made or last continued.
+    var outputTokensSinceLastContinuation: Int {
+        max(0, budgetUsage.outputTokens - outputTokensAtLastContinuation)
+    }
 
     /// The schedule that queued this task, when one did.
     var scheduleIdentifier: UUID? {
@@ -287,6 +342,7 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         self.scheduledRunNote = scheduledRunNote
         self.sessionMessages = []
         self.lastActivityAt = createdAt
+        self.outputTokensAtLastContinuation = 0
     }
 
     /// Adds a message to the session's conversation (a blank one says
@@ -295,12 +351,15 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         _ kind: ElfTaskSessionMessage.Kind,
         text: String,
         influencedBy: Set<ElfChangeLogEntry.Influence>,
+        usersOwnWords: String? = nil,
         at date: Date = Date()
     ) {
         lastActivityAt = date
         let trimmedText = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedText.isEmpty else { return }
-        sessionMessages.append(ElfTaskSessionMessage(kind: kind, text: trimmedText, date: date, influencedBy: influencedBy))
+        sessionMessages.append(ElfTaskSessionMessage(
+            kind: kind, text: trimmedText, date: date, influencedBy: influencedBy, usersOwnWords: usersOwnWords
+        ))
     }
 
     /// Moves the task to a new status, or throws when that move isn't allowed.
@@ -309,6 +368,15 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
             throw ElfTaskError.statusMoveNotAllowed(from: status, to: newStatus)
         }
         status = newStatus
+    }
+
+    /// Puts a finished session back in the queue for a continue, or throws
+    /// when it isn't finished. Only `ElfTaskScheduler.continueTask` calls it.
+    mutating func moveToQueuedToContinue() throws {
+        guard ElfTaskStatusMachine.canContinue(from: status) else {
+            throw ElfTaskError.notFinishedSoCannotBeContinued(status)
+        }
+        status = .queued
     }
 
     /// Saves a run's record: replaces the earlier copy of the same run,
@@ -325,7 +393,7 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         case id, elfIdentifier, instruction, contextFromMain, conversationExcerpt, originConversationIdentifier, status
         case progressNotes, pendingQuestion, isWaitingForTheScreen, screenGrantedAt, answers, result, failureReason, budgetUsage
         case reportedToUser, createdAt, usedResources, influencedBy, wasAssignedByMainElf, screenAgentRuns, kitRepairCommand, title, origin, scheduledRunNote
-        case sessionMessages, lastActivityAt
+        case sessionMessages, lastActivityAt, outputTokensAtLastContinuation
     }
 
     /// Fields missing from older files get their defaults.
@@ -371,6 +439,7 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         }
         sessionMessages = decodedSessionMessages
         lastActivityAt = (try? container.decodeIfPresent(Date.self, forKey: .lastActivityAt)) ?? createdAt
+        outputTokensAtLastContinuation = (try? container.decodeIfPresent(Int.self, forKey: .outputTokensAtLastContinuation)) ?? 0
     }
 
     /// Reads past one element of a list without keeping it.

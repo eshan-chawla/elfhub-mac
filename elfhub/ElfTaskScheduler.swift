@@ -9,7 +9,8 @@
 //  screen itself (pointing, acting) or the main elf's task tools — a run
 //  the user let use the screen hands that work to the screen agent and
 //  reads its reports. Each run has 25
-//  model rounds and 15 minutes, and a task 80,000 output tokens in all; out
+//  model rounds and 15 minutes, and a task 80,000 output tokens in all (a
+//  fresh 80,000 each time the user continues a finished session); out
 //  of budget, it stops as failed with its notes kept. Those tokens and that
 //  deadline cover the worker only: the screen agent's tokens aren't counted
 //  and a sub-task isn't cut off at the deadline (it's checked between the
@@ -196,6 +197,85 @@ final class ElfTaskScheduler: ObservableObject {
         return task(withIdentifier: newTask.id) ?? newTask
     }
 
+    /// The user's follow-up to a finished session (done, failed or
+    /// cancelled): it goes back in the queue and runs again from its own
+    /// memory (ElfTaskSessionMemory), with a fresh output-token allowance.
+    /// `followUp` is what to do next, as passed on (by the main Elf, or as
+    /// the user typed it); `usersOwnWords` is what the user actually said,
+    /// which alone counts as their own words in the next runs. `influencedBy`
+    /// is what the passing turn and its chat read, kept as the follow-up's
+    /// mark. A chat it came from (`originConversationIdentifier`) gets the
+    /// next report; without one the report goes where it went before.
+    /// Where the session came from (a chat, a schedule, the main Elf) never
+    /// changes, and a schedule's continued run is the user's, so it starts
+    /// even when that schedule was paused since. Kit repairs are app-made
+    /// and never continued.
+    @discardableResult
+    func continueTask(
+        taskIdentifier: UUID,
+        followUp: String,
+        contextFromMain: String = "",
+        usersOwnWords: String?,
+        originConversationIdentifier: UUID? = nil,
+        influencedBy: Set<ElfChangeLogEntry.Influence> = []
+    ) throws -> ElfTask {
+        guard var continuedTask = task(withIdentifier: taskIdentifier) else { throw ElfTaskError.unknownTask }
+        guard continuedTask.kitRepairCommand == nil else { throw ElfTaskError.kitRepairCannotBeContinued }
+        let trimmedFollowUp = followUp.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedFollowUp.isEmpty else { throw ElfTaskError.emptyFollowUp }
+        try continuedTask.moveToQueuedToContinue()
+        continuedTask.appendSessionMessage(
+            .followUp,
+            text: trimmedFollowUp,
+            influencedBy: influencedBy,
+            usersOwnWords: usersOwnWords?.trimmingCharacters(in: .whitespacesAndNewlines)
+        )
+        continuedTask.influencedBy.formUnion(influencedBy)
+        // What it said last is answered by the run to come.
+        continuedTask.result = nil
+        continuedTask.failureReason = nil
+        continuedTask.pendingQuestion = nil
+        continuedTask.isWaitingForTheScreen = false
+        continuedTask.screenGrantedAt = nil
+        continuedTask.reportedToUser = false
+        continuedTask.outputTokensAtLastContinuation = continuedTask.budgetUsage.outputTokens
+        // New context replaces the old: earlier runs already worked from it, and their words are in the session.
+        let trimmedContext = contextFromMain.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedContext.isEmpty {
+            continuedTask.contextFromMain = trimmedContext
+        }
+        if let originConversationIdentifier {
+            continuedTask.originConversationIdentifier = originConversationIdentifier
+        }
+        try? journal(forTask: continuedTask)?.append(.followUpAdded(summary: trimmedFollowUp))
+        store(continuedTask)
+        startTasksThatHaveRoom()
+        return task(withIdentifier: taskIdentifier) ?? continuedTask
+    }
+
+    /// Removes a finished session and its journal (the user's "Delete…" in
+    /// its Elf's Work tab). One still under way or waiting is cancelled first.
+    func deleteFinishedTask(taskIdentifier: UUID) throws {
+        guard let deletedTask = task(withIdentifier: taskIdentifier) else { throw ElfTaskError.unknownTask }
+        guard deletedTask.status.isFinished else { throw ElfTaskError.notFinishedSoCannotBeDeleted(deletedTask.status) }
+        tasks.removeAll { $0.id == taskIdentifier }
+        if let taskElf = elfManager.elf(withIdentifier: deletedTask.elfIdentifier) {
+            ElfTaskStore(home: taskElf.home).delete(taskIdentifier: taskIdentifier)
+        }
+    }
+
+    /// What counts as the user's own words in a session's run (links in
+    /// them may be opened, and they can ask to save a skill): the task as it
+    /// was handed over, then what the user said with each follow-up — never
+    /// a follow-up's passed-on wording.
+    nonisolated static func wordsThatCountAsTheUsersOwn(in elfTask: ElfTask) -> String {
+        let followUpsInTheUsersWords = elfTask.sessionMessages
+            .filter { $0.kind == .followUp }
+            .compactMap(\.usersOwnWords)
+            .filter { !$0.isEmpty }
+        return ([elfTask.instruction] + followUpsInTheUsersWords).joined(separator: "\n\n")
+    }
+
     /// A task repairing this command is queued, running or waiting.
     func isKitRepairUnderway(_ commandReference: KitCommandReference) -> Bool {
         tasks.contains { $0.kitRepairCommand == commandReference.description && !$0.status.isFinished }
@@ -214,19 +294,20 @@ final class ElfTaskScheduler: ObservableObject {
     /// Finished, reported tasks older than this are forgotten.
     static let finishedTaskLifetimeInSeconds: TimeInterval = 30 * 86_400
 
-    /// Finished tasks to forget: reported ones older than 30 days, and any
-    /// beyond an elf's newest 50 finished ones. Waiting or unreported tasks stay.
+    /// Finished tasks to forget: reported ones idle for more than 30 days,
+    /// and any beyond an elf's 50 most recently active finished ones. Waiting
+    /// or unreported tasks stay. A session ages from its last activity, so
+    /// one the user continued last week is as fresh as a new one.
     nonisolated static func finishedTasksToForget(among elfTasks: [ElfTask], now: Date) -> [ElfTask] {
         var tasksToForget: [ElfTask] = []
         let finishedTasksByElf = Dictionary(grouping: elfTasks.filter { $0.status.isFinished }, by: \.elfIdentifier)
         for (_, finishedTasks) in finishedTasksByElf {
-            let newestFirst = finishedTasks.sorted { $0.createdAt > $1.createdAt }
-            for (position, finishedTask) in newestFirst.enumerated() {
-                // Never one the user hasn't been told about yet. (Age is from
-                // when the task was made; tasks don't record when they ended.)
+            let mostRecentlyActiveFirst = finishedTasks.sorted { $0.lastActivityAt > $1.lastActivityAt }
+            for (position, finishedTask) in mostRecentlyActiveFirst.enumerated() {
+                // Never one the user hasn't been told about yet.
                 guard finishedTask.reportedToUser else { continue }
                 let isBeyondTheKeptNumber = position >= finishedTasksKeptPerElf
-                let isOld = now.timeIntervalSince(finishedTask.createdAt) > finishedTaskLifetimeInSeconds
+                let isOld = now.timeIntervalSince(finishedTask.lastActivityAt) > finishedTaskLifetimeInSeconds
                 if isBeyondTheKeptNumber || isOld {
                     tasksToForget.append(finishedTask)
                 }
@@ -361,14 +442,18 @@ final class ElfTaskScheduler: ObservableObject {
 
     // MARK: Starting
 
-    /// Which queued tasks may start now: oldest first, and no more than
-    /// `maximumConcurrentTasks` running in all. Several may be the same
+    /// Which queued tasks may start now: in the order they joined the queue
+    /// (their last activity: made, answered or continued), and no more than
+    /// `maximumConcurrentTasks` running in all — so a continued old session
+    /// doesn't jump ahead of work queued before it. Several may be the same
     /// elf's (two background copies of the main elf, or a scheduled run
     /// beside a chat task): each task is its own session with its own run,
     /// and a task never runs twice at once.
     nonisolated static func tasksToStart(queuedTasks: [ElfTask], runningTasks: [ElfTask], maximumConcurrentTasks: Int) -> [ElfTask] {
         let roomForMoreTasks = max(0, maximumConcurrentTasks - runningTasks.count)
-        let oldestQueuedTasksFirst = queuedTasks.sorted { $0.createdAt < $1.createdAt }
+        let oldestQueuedTasksFirst = queuedTasks.sorted {
+            ($0.lastActivityAt, $0.createdAt) < ($1.lastActivityAt, $1.createdAt)
+        }
         return Array(oldestQueuedTasksFirst.prefix(roomForMoreTasks))
     }
 
@@ -568,7 +653,8 @@ final class ElfTaskScheduler: ObservableObject {
             elf: workingElf,
             changeLog: ElfChangeLog(home: workingElf.home),
             origin: .task(taskIdentifier: taskIdentifier),
-            userUtterance: runningTask.instruction,
+            // The task and what the user said with each follow-up, never a passed-on wording.
+            userUtterance: Self.wordsThatCountAsTheUsersOwn(in: runningTask),
             // A schedule's instruction was written by the model: its run opens
             // only addresses on the hosts the user gave when it was made.
             addressHostsTheUserGave: runningTask.scheduleIdentifier.map {
@@ -611,7 +697,8 @@ final class ElfTaskScheduler: ObservableObject {
             )
         )
         initialRequest.usageCategory = .backgroundTask
-        let remainingOutputTokens = max(0, maximumOutputTokensPerTask - runningTask.budgetUsage.outputTokens)
+        // A continued session counts from its last continue (a fresh allowance).
+        let remainingOutputTokens = max(0, maximumOutputTokensPerTask - runningTask.outputTokensSinceLastContinuation)
         // A run with the screen gets a round per hand-over it may make (the
         // next round reads the report).
         let maximumRounds = Self.maximumWorkerRounds

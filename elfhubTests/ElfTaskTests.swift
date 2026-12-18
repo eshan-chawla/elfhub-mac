@@ -196,4 +196,53 @@ struct ElfTaskTests {
         let decodedBudgetUsage = try JSONDecoder().decode(ElfTaskBudgetUsage.self, from: JSONEncoder().encode(budgetUsage))
         #expect(decodedBudgetUsage == budgetUsage)
     }
+
+    // MARK: Continuing and deleting sessions
+
+    @Test func onlyAFinishedSessionCanBeContinuedAndOnlyByAContinue() throws {
+        for finishedStatus in [ElfTaskStatus.done, .failed, .cancelled] {
+            #expect(ElfTaskStatusMachine.canContinue(from: finishedStatus))
+            // The ordinary moves stay as they were, so an answer can never reopen a finished session.
+            #expect(!ElfTaskStatusMachine.canMove(from: finishedStatus, to: .queued))
+            var finishedTask = makeTask(status: finishedStatus)
+            try finishedTask.moveToQueuedToContinue()
+            #expect(finishedTask.status == .queued)
+        }
+        for unfinishedStatus in [ElfTaskStatus.queued, .running, .needsInput] {
+            #expect(!ElfTaskStatusMachine.canContinue(from: unfinishedStatus))
+            var unfinishedTask = makeTask(status: unfinishedStatus)
+            #expect(throws: ElfTaskError.self) { try unfinishedTask.moveToQueuedToContinue() }
+            #expect(unfinishedTask.status == unfinishedStatus)
+        }
+    }
+
+    @Test func aContinuationsTokenBaseIsZeroInAnOlderFileAndSurvivesASave() throws {
+        let olderTaskJSON = #"{"id":"6B1C5A3E-0000-4000-8000-000000000009","elfIdentifier":"juniper","instruction":"x","status":"done"}"#
+        #expect(try JSONDecoder().decode(ElfTask.self, from: Data(olderTaskJSON.utf8)).outputTokensAtLastContinuation == 0)
+        let (home, cleanUp) = try makeTemporaryHome()
+        defer { cleanUp() }
+        var continuedTask = makeTask(status: .done)
+        continuedTask.outputTokensAtLastContinuation = 1_234
+        continuedTask.appendSessionMessage(.followUp, text: "add two more sources", influencedBy: [], usersOwnWords: "add two more sources please")
+        try ElfTaskStore(home: home).save(continuedTask)
+        let loadedTask = try #require(ElfTaskStore(home: home).tasks().first)
+        #expect(loadedTask.outputTokensAtLastContinuation == 1_234)
+        #expect(loadedTask.sessionMessages.last?.usersOwnWords == "add two more sources please")
+    }
+
+    @Test func deletingATaskRemovesItsJournalToo() throws {
+        let (home, cleanUp) = try makeTemporaryHome()
+        defer { cleanUp() }
+        let elfTaskStore = ElfTaskStore(home: home)
+        let deletedTask = makeTask(status: .done)
+        let keptTask = makeTask(status: .done)
+        try elfTaskStore.save(deletedTask)
+        try elfTaskStore.save(keptTask)
+        try ElfTaskJournal(store: elfTaskStore, taskIdentifier: deletedTask.id).append(.runStarted(runNumber: 1))
+        try ElfTaskJournal(store: elfTaskStore, taskIdentifier: keptTask.id).append(.runStarted(runNumber: 1))
+        elfTaskStore.delete(taskIdentifier: deletedTask.id)
+        #expect(elfTaskStore.tasks().map(\.id) == [keptTask.id])
+        #expect(!FileManager.default.fileExists(atPath: elfTaskStore.journalURL(taskIdentifier: deletedTask.id).path))
+        #expect(FileManager.default.fileExists(atPath: elfTaskStore.journalURL(taskIdentifier: keptTask.id).path))
+    }
 }

@@ -65,11 +65,15 @@ nonisolated enum ElfTaskBudgetLine {
 
     /// `budgetUsage.rounds` adds up every run's rounds, so it reads "so far"
     /// (the 25-round limit is per run). Output tokens are the task's total
-    /// limit. The cost is left out when no price is known.
+    /// limit — counted again from each follow-up, with the lifetime total
+    /// beside it. The cost is left out when no price is known.
     static func text(for elfTask: ElfTask) -> String {
         let budgetUsage = elfTask.budgetUsage
         let roundsText = "\(groupedNumberText(budgetUsage.rounds)) \(budgetUsage.rounds == 1 ? "round" : "rounds") so far"
-        let outputTokensText = "\(groupedNumberText(budgetUsage.outputTokens)) of \(groupedNumberText(ElfTaskScheduler.maximumOutputTokensPerTask)) output tokens"
+        let limitText = groupedNumberText(ElfTaskScheduler.maximumOutputTokensPerTask)
+        let outputTokensText = elfTask.outputTokensAtLastContinuation > 0
+            ? "\(groupedNumberText(elfTask.outputTokensSinceLastContinuation)) of \(limitText) output tokens since the last follow-up (\(groupedNumberText(budgetUsage.outputTokens)) in all)"
+            : "\(groupedNumberText(budgetUsage.outputTokens)) of \(limitText) output tokens"
         var lineParts = [roundsText, outputTokensText]
         if budgetUsage.ranOnChatGPTPlan {
             lineParts.append("on your ChatGPT plan")

@@ -264,6 +264,13 @@ struct ElfTaskReportingTests {
         #expect(ElfTaskBudgetLine.text(for: budgetedTask).hasSuffix("about $0.30"))
     }
 
+    @Test func aContinuedSessionsBudgetLineCountsFromTheFollowUpAndKeepsTheTotal() {
+        var continuedTask = makeTaskWithBudget()
+        continuedTask.outputTokensAtLastContinuation = 30_000
+        #expect(ElfTaskBudgetLine.text(for: continuedTask)
+            == "12 rounds so far · 1,200 of 80,000 output tokens since the last follow-up (31,200 in all)")
+    }
+
     @Test func openIsOfferedOnlyForDocumentTypes() {
         for allowedFileName in ["notes.md", "a.txt", "table.csv", "pic.png", "paper.pdf", "page.html"] {
             #expect(ElfTaskFileOpening.mayOfferOpen(forFileNamed: allowedFileName), "\(allowedFileName) should offer Open")
