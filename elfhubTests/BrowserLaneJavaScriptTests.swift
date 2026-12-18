@@ -180,6 +180,23 @@ struct BrowserLaneJavaScriptTests {
         ])
     }
 
+    @Test func aSplitCodeBoxOrADigitPatternCountsAsAOneTimeCode() throws {
+        let harness = try harness(fieldsJavaScript: #"""
+            [
+              makeField("INPUT", { type: "text", maxlength: "1" }),
+              makeField("INPUT", { maxlength: "1", "aria-label": "Digit 2" }),
+              makeField("INPUT", { type: "text", pattern: "[0-9]*", maxlength: "6", name: "code" }),
+              makeField("INPUT", { type: "text", pattern: "\\d{6}", maxlength: "6", placeholder: "Verify" }),
+              makeField("INPUT", { type: "text", pattern: "[A-Za-z ]+", maxlength: "6", name: "code" }),
+              makeField("INPUT", { type: "text", maxlength: "2", "aria-label": "State" }),
+            ]
+            """#)
+        try harness.runScript("globalThis.refusals = fakeFields.map((field) => elfhubFillRefusal(field) || 'fillable');")
+        #expect(try json(harness, "refusals") as? [String] == [
+            "one-time code", "one-time code", "one-time code", "one-time code", "fillable", "fillable",
+        ])
+    }
+
     // MARK: Numbers
 
     private static let threeFieldPage = """

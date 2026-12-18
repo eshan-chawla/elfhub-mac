@@ -756,6 +756,8 @@
   const CODE_WORDS_PATTERN = /\b(code|otp|verification|verify)\b/;
   const POSTAL_CODE_WORDS_PATTERN = /\b(zip|postal|post ?code|postcode)\b/;
   const ONE_TIME_CODE_MAXIMUM_LENGTH = 8;
+  // A field's pattern attribute that asks for digits.
+  const DIGIT_PATTERN_PATTERN = /0-9|\\d/;
 
   function describingWords(element) {
     const words = [
@@ -801,12 +803,15 @@
       return "one-time code";
     }
     const inputMode = (element.getAttribute("inputmode") || "").toLowerCase();
-    const isNumberField = inputMode === "numeric" || inputMode === "decimal"
+    // A pattern asking for digits ("[0-9]*", "\d{6}") makes a field a number field as much as its type does.
+    const asksForDigits = DIGIT_PATTERN_PATTERN.test(element.getAttribute("pattern") || "");
+    const isNumberField = inputMode === "numeric" || inputMode === "decimal" || asksForDigits
       || (tagName === "input" && ["number", "tel"].includes(inputTypeOf(element)));
     const maximumLength = Number(element.getAttribute("maxlength"));
     const isShort = Number.isFinite(maximumLength) && maximumLength >= 1 && maximumLength <= ONE_TIME_CODE_MAXIMUM_LENGTH;
-    // One box of a code split into single digits usually has no words at all.
-    if (isNumberField && maximumLength === 1) return "one-time code";
+    // One box of a code split into single characters usually has no words at all, and may be a plain text box.
+    const isTextLikeInput = tagName === "input" && FILLABLE_INPUT_TYPES.includes(inputTypeOf(element));
+    if (isTextLikeInput && maximumLength === 1) return "one-time code";
     if (isNumberField && isShort && CODE_WORDS_PATTERN.test(words) && !POSTAL_CODE_WORDS_PATTERN.test(words)) {
       return "one-time code";
     }
