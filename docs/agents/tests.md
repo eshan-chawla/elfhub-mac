@@ -488,7 +488,15 @@ One entry per test file, with what it covers.
   and full access; imported Elfs off; denied access text; finds fenced, masked, marking `macData`; adding, changing, deleting events and
   adding or completing reminders ask on the card with the exact item from → to and perform exactly it; Don't allow leaves the store as it
   was; Always allow only for adding to one calendar, and never after a find; a change after the card isn't overwritten; a background
-  run parks and the answer performs; Undo restores, recreates a deleted event, and refuses once the item changed since; date parsing).
+  run parks and the answer performs; Undo restores, recreates a deleted event, and refuses once the item changed since; date parsing;
+  the R4 review fixes: invitees refused, all-day last day and Undo, line breaks shown, no calendar move for a repeating event,
+  undetermined access offers Allow access, one-off Always allow, account names, switch off forgets changes, blank-looking characters).
+- `ContactsAndMessagesToolsTests` (Contacts through the stand-in: only the asked-for fields for at most 5 people, never a listing,
+  offered only with switch, Elf and access, emails and phones refused by memory; Messages through a chat.db the test makes in a
+  temporary folder: words and conversation search, attributedBody decoded, reactions left out, unreadable counted, one-time codes left
+  out by the rule, personal numbers hidden, the file unchanged; Full Disk Access missing vs. no database; a background run has
+  find_messages only with the tick, assign_task, continue_task and the schedule tool can't set it, an Elf's continue clears it; the
+  tick never travels in an export, an import or a copied schedule file, and an older file reads it off).
 - `ElfEffectApprovalGateTests` (end to end through `ElfAgentLoop` with a test-only tool: a foreground card runs exactly the shown payload
   once allowed with one action-log entry without it, Don't allow runs nothing and says so, typed Always allow sticks for the next clean
   turn, model text can't answer it, Stop drops it, a tainted turn or marked chat asks again; the pill's events and phase; a background task

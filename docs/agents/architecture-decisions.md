@@ -267,6 +267,17 @@ anything, and a calendar's identifier is a narrow, exact matcher; changing, comp
 one occurrence at a time, and the tools don't change an existing item's repeating, because a series-wide change is easy to misjudge on
 a card. EventKit full access is the only access level used (write-only can't check "unchanged since").
 
+**Contacts and Messages only read, and Messages is narrower still**: Contacts are looked up by name for the few fields the user asked
+about, never listed, so a stray "list everyone" (or a page asking for it) can't move the address book into a model. Messages hold the
+most sensitive outside text on the Mac (codes, other people's words), so the group only reads, leaves out whatever looks like a
+one-time code (dropping a harmless "code review at 1530" costs less than reading a code to a model), hides personal numbers always,
+and caps what it returns. Reading it needs Full Disk Access, which covers nearly every file, so the switch says so in its ⓘ rather than
+hiding it. The database is opened read-only in place (`mode=ro`, `query_only`), not copied (a copy is a second place the messages live)
+and not `immutable` (which would miss messages still in the write-ahead log). Text kept only in `attributedBody` is read by the
+typedstream's layout instead of unarchiving, so a file another app writes never runs Foundation's decoder. Background runs get
+Messages only with the user's per-task or per-schedule tick, set only by the user's click and never carried by an export, an import or
+an Elf's continue, so a task an Elf hands out can't decide on its own to read the user's messages.
+
 **Dictation**: the Dictate key (`FocusedFieldDictationController`, `FocusedFieldTextInserter`) is, with kit commands (below), one of the
 two ways elfhub types into another app outside the consent gate, and it can be, because the words are the user's own, typed where the user
 already is, on the user's own key: no Elf chooses what or where. So the gate's question ("did the user ask elfhub to do this?") is

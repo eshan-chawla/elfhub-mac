@@ -1426,6 +1426,44 @@
   as a single event), only while the item is still what the change made (`MacDataUndoError.changedSince`). The current date and time zone
   are in each tool's description (rebuilt each turn). The unit-test host uses `InMemoryCalendarDataSource` /
   `InMemoryRemindersDataSource` (`MacDataServices.makeForThisProcess`), never EventKit.
+  Since the R4 review: an event with invitees or organised by someone else (`MacCalendarEventFields.hasInvitees`, read from
+  `hasAttendees` / `organizer.isCurrentUser`) is never changed or deleted ("change it in Calendar so they're told the way you choose"),
+  and creating never adds invitees; an all-day event shows its last day ("Last day:" on cards, "to … (last day)" in finds; an all-day
+  `end` from the model is the last day) and its end compares equal whether stored as the midnight after or 23:59:59 on it
+  (`isSameEvent`, which also ignores how the calendar's name reads); titles, places and calendar/list names are flattened to one line
+  by the tools (`MacDataTools.singleLine`) and shown with any line break left as its code point (`ElfEffectPayloadText
+  .visibleOnOneLine`); one occurrence of a repeating event isn't moved to another calendar; calendars or lists sharing a title show
+  their account ("Home (iCloud)", `MacDataTools.displayTitle`, also accepted as a name); Always allow covers one-off creates only; a
+  switch that's on while access is undetermined shows "Allow access" (`MacDataAccessText.fix`); turning a switch off forgets its
+  recent changes (`MacDataChangeLog.removeRecords(of:)`), whose ⓘ says they're kept on this Mac for Undo; `MacDataServices
+  .changeRecords` is read once per change. A double click answers a card once (`ElfEffectApprovalAnsweredCards`), and a parked card's
+  problem reads as a plain sentence (`ElfEffectApprovalAnswerProblemText`).
+- **Contacts and Messages (Mac data)** (`ContactsAndMessagesSources.swift`, `ContactsAndMessagesTools.swift`,
+  `ContactsFrameworkDataSource.swift`): two more groups in the same section (renamed "Your Mac's data"), with switches
+  `macDataContactsToolsEnabled` / `macDataMessagesToolsEnabled` (off by default) and Elf capabilities `contactsEnabled` /
+  `messagesEnabled` (nil = on; imported Elfs off). `MacDataTools.tools(...)` adds `ContactsAndMessagesTools.tools(...)`.
+  `look_up_contact` (name, at least two letters, no wildcard; fields among phone, email, birthday, address) fetches through
+  `CNContact.predicateForContacts(matchingName:)` only the name keys and the asked-for keys, at most 5 people and 3 values per field,
+  the rest counted; access is asked when the switch goes on (`NSContactsUsageDescription`; hardened runtime needs
+  `com.apple.security.personal-information.addressbook`). `find_messages` (text: every word; with: a phone number in any format, an
+  email or a group's name; from/to; limit ≤ 50, default 20; needs text or with) reads `~/Library/Messages/chat.db` in place through
+  the system's SQLite (`import SQLite3`, autolinked by the SDK's module map: no package, no project change), opened `mode=ro` with
+  `PRAGMA query_only`, never copied: messages joined to their chat and sender handle, reactions and non-text items left out, newest
+  first, text from `text` or, when that is empty, from `attributedBody` (`MessagesAttributedBodyDecoder`: the typedstream's one
+  string read by its layout, bounds-checked, never unarchived; others counted as "couldn't be read"). Messages that look like
+  one-time codes are dropped whole and counted (`MessagesOneTimeCodeFilter`: a 4–8 digit, "123 456", "G-123456" or mixed 6–8
+  capital-and-digit token plus a code, sign-in or verify word in several languages, or a short-code sender); each message ≤ 600
+  characters, a result ≤ 12,000, personal numbers always hidden. Access is whether the file opens (`MessagesDatabaseDataSource
+  .accessStatus(ofDatabaseAt:)`: not permitted = Full Disk Access missing, with "Open System Settings" to Privacy_AllFiles; missing
+  = `.unavailable`, "There are no Messages on this Mac to read"). Both tools are in `ElfToolsThatOnlyRead`, fence their results and
+  mark the turn `macData`; emails and phone numbers stay out of memory (`holdsSomethingMemoryNeverKeeps`). Background runs:
+  `ElfTaskScheduler.outsideToolsForRun` drops `find_messages` unless `ElfTask.includesMessages`, which only the user sets — the
+  Scheduled card's Add and Edit sheets (`ElfSchedule.includesMessages`, task and watch kinds; passed to each run by
+  `LiveElfScheduleFiring`) or the "Include Messages" checkbox beside the Work tab's Continue (`IncludeMessagesCheckbox`, shown while
+  Messages is on); `enqueue` and `continueTask` default it off, so assign_task, continue_task and a chat's continuation never set
+  it, and a continue that isn't the Work tab's clears it. Schedules and tasks live in `.elfhub/`, never exported; a schedule file
+  copied into another Elf's folder isn't loaded. The unit-test host uses `InMemoryContactsDataSource` / `InMemoryMessagesDataSource`;
+  tests read a database they make in a temporary folder.
 - **Point · Annotate · Act**: An Elf embeds `[POINT:...]` and annotation (`[HIGHLIGHT|CIRCLE|ARROW|UNDERLINE|NOTE:...]`) tags, or calls
   `point_at` / `annotate`. `TagGuidanceDecoder` turns them into `ScreenGuidanceCommand`s; `ScreenGuidanceCoordinateNormalizer` converts
   the model's coordinate convention (pixels / 0–999 / 0–1000) to screenshot pixels; `ScreenGuidancePlacement` maps them to screen
