@@ -126,6 +126,34 @@ struct ElfAgentLoopRetryTests {
         #expect(try requestBytes(provider.receivedRequests[0]) == requestBytes(provider.receivedRequests[1]))
     }
 
+    /// The loop says when it asks a round again, so its broken reply's
+    /// words can be set aside (the run trace keeps the round's words once).
+    @Test func askingARoundAgainIsAnnounced() async throws {
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [ScriptedLanguageModelProvider.reply("done.")])
+        provider.errorToThrowOnRequestNumber = (requestNumber: 1, error: Self.overloadedMidStream)
+        let session = ComputerUseSession(
+            screen: FakeComputerUseScreen(),
+            firstCapture: FakeComputerUseScreen.capture(imageData: FakeComputerUseScreen.jpegData(withBoxAt: nil)),
+            coordinateConvention: .imagePixels,
+            limits: .standard
+        )
+        var roundsAskedAgain = 0
+        _ = try await ElfAgentLoop.run(
+            initialRequest: LanguageModelRequest(systemPrompt: "system", userText: "turn on dark mode"),
+            languageModelProvider: provider,
+            toolRegistry: ElfToolRegistry(tools: []),
+            toolContext: nil,
+            guidanceToolNames: [],
+            maximumRounds: 3,
+            computerUseExecutor: session,
+            midStreamRetryDelaysInSeconds: [0],
+            onReplyTextDelta: { _ in },
+            onModelRoundEnded: { _ in },
+            onRoundAskedAgain: { roundsAskedAgain += 1 }
+        )
+        #expect(roundsAskedAgain == 1)
+    }
+
     @Test func aRoundWhoseStepAlreadyStartedIsNotRetried() async throws {
         let (toolContext, home) = try makeToolContext()
         defer { try? FileManager.default.removeItem(at: home.directory) }

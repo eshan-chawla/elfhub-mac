@@ -678,6 +678,12 @@ final class ComputerUseRunTraceRecorder {
         modelTextOfRoundBeingStreamed += textDelta
     }
 
+    /// The round's reply broke off and is asked for again: the words that
+    /// arrived belong to no reply, so they're set aside.
+    func modelRoundWasAskedAgain() {
+        modelTextOfRoundBeingStreamed = ""
+    }
+
     /// The sub-task's usage so far, written with the trace when it finishes.
     func recordUsageTotals(_ usageTotals: ScreenAgentUsageTotals) {
         trace.usageTotals = usageTotals

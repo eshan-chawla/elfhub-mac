@@ -232,6 +232,9 @@ enum ElfAgentLoop {
         /// Told the names of the tools the round called (empty when it only
         /// talked), so speech can tell a round that handed screen work over.
         onModelRoundEnded: @MainActor (_ calledToolNames: [String]) -> Void,
+        /// Told when a round whose reply broke off is asked for again, so the
+        /// broken reply's words (already passed on) can be set aside.
+        onRoundAskedAgain: @MainActor () -> Void = {},
         /// Told each round's token use (nil when the service gave none), its
         /// price, and the earlier thinking Claude dropped from it, so a
         /// background task's journal and a screen sub-task's record can keep
@@ -451,6 +454,7 @@ enum ElfAgentLoop {
                     guard mayAskForTheRoundAgain else { throw error }
                     let secondsBeforeAskingAgain = midStreamRetryDelaysInSeconds[midStreamRetriesUsed]
                     midStreamRetriesUsed += 1
+                    onRoundAskedAgain()
                     print("⚠️ A screen round's reply broke off (\(error.localizedDescription)); asking again in \(secondsBeforeAskingAgain) s")
                     if secondsBeforeAskingAgain > 0 {
                         try await Task.sleep(nanoseconds: UInt64(secondsBeforeAskingAgain * 1_000_000_000))

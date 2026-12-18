@@ -593,6 +593,7 @@ enum ScreenAgentRunner {
                 // Shown to the user while it works; never in the trace.
                 onProgressNote: onProgressNote,
                 onModelRoundEnded: { _ in runTraceRecorder?.modelRoundEnded() },
+                onRoundAskedAgain: { runTraceRecorder?.modelRoundWasAskedAgain() },
                 onModelRoundUsage: { roundUsage, roundPricing, roundDroppedThinkingBlocks in
                     usageTotals.addRound(usage: roundUsage, pricing: roundPricing)
                     let newlyDroppedPaths = Set(roundDroppedThinkingBlocks.filter(\.isFromChangedHistory).map(\.messagePath))

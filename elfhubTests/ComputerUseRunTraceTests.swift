@@ -378,6 +378,23 @@ struct ComputerUseRunTraceTests {
         #expect(!traceFileText.contains(typedSecret))
     }
 
+    /// A round asked again after its reply broke off keeps only the words
+    /// of the reply that arrived, not the broken one's as well.
+    @Test func aRetriedRoundsWordsAreKeptOnce() async throws {
+        let store = makeThrowawayStore()
+        defer { store.deleteAllTraces() }
+        let screen = TraceRecordingFakeScreen()
+        let (session, recorder) = makeRecordedSession(screen: screen, store: store)
+        recorder.modelReplyTextArrived("i'll click Sa")
+        recorder.modelRoundWasAskedAgain()
+        recorder.modelReplyTextArrived("i'll click Save.")
+        recorder.modelRoundEnded()
+        _ = await session.runStep([toolsetCall("a", "left_click", #"{"coordinate":[100,200]}"#)])
+        await recorder.finish(ending: .reported, endingReason: nil)
+        let trace = try #require(store.loadTrace(withIdentifier: recorder.trace.id))
+        #expect(trace.steps.first?.modelText == "i'll click Save.")
+    }
+
     @Test func typedTextMentionedInAnotherRoundOrTheSubtaskIsNeverStored() async throws {
         let store = makeThrowawayStore()
         defer { store.deleteAllTraces() }
