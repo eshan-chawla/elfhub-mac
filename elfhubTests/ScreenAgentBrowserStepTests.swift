@@ -461,11 +461,42 @@ struct ScreenAgentBrowserStepTests {
         #expect(session.pauseReason == .waitingForTheMouse)
     }
 
-    @Test func aBrowserFillNeverAsksForTheMouse() {
+    /// A fill takes the page's keyboard focus, so it asks for the mouse and
+    /// keys as typing does while the user works alongside; a scroll-to doesn't.
+    @Test func aBrowserFillAsksForTheKeyboardLikeTyping() {
         let alongside = ComputerUseRunInputState(userIsWorkingAlongside: true)
-        #expect(!MouseHandOffDecision.needsToAsk(step: .fillBrowserField(elementNumber: 2, fieldName: "Email", text: "a@b.c"), inputState: alongside))
+        let fill = CompanionScreenAction.fillBrowserField(elementNumber: 2, fieldName: "Email", text: "a@b.c")
+        #expect(MouseHandOffDecision.needsToAsk(step: fill, inputState: alongside))
+        #expect(MouseHandOffDecision.needsToAsk(step: .type(text: "a@b.c"), inputState: alongside))
+        #expect(!MouseHandOffDecision.needsToAsk(step: fill, inputState: ComputerUseRunInputState()))
         #expect(!MouseHandOffDecision.needsToAsk(step: .scrollBrowserElementIntoView(elementNumber: 2, elementName: "Email"), inputState: alongside))
         #expect(MouseHandOffDecision.needsToAsk(step: .click(screenshotPixel: CGPoint(x: 5, y: 5), label: nil, screenNumber: nil), inputState: alongside))
+        // It uses the keyboard: the user's input before it is judged as before typing.
+        #expect(!fill.leavesThePointerAndKeysAlone)
+        #expect(CompanionScreenAction.scrollBrowserElementIntoView(elementNumber: 2, elementName: "Email").leavesThePointerAndKeysAlone)
+    }
+
+    /// While the user works alongside, a fill waits for "Go ahead" on the
+    /// mouse card; "Not now" leaves the field untouched.
+    @Test func aFillWhileTheUserWorksAlongsideWaitsForTheMouseCard() async {
+        let coordinator = makeCoordinator(mode: .allowEverythingWithoutAsking)
+        defer { coordinator.0.finishComputerUseRun(coordinator.2) }
+        coordinator.0.computerUseRunInputState.userIsWorkingAlongside = true
+        let deliveries = DeliveryCount()
+        let fillTask = Task { @MainActor in
+            await performFill(.fillBrowserField(elementNumber: 6, fieldName: "Message", text: "see you then"), host: Self.shopHost,
+                              userUtterance: "leave a note", coordinator: coordinator, deliveries: deliveries)
+        }
+        for _ in 0..<400 where coordinator.0.pendingMouseHandOff == nil {
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        let handOff = coordinator.0.pendingMouseHandOff
+        #expect(handOff != nil)
+        #expect(deliveries.count == 0)
+        coordinator.0.answerMouseHandOff(goAhead: false)
+        let performance = await fillTask.value
+        #expect(performance.outcome == .waitingForTheMouse)
+        #expect(deliveries.count == 0)
     }
 
     // MARK: - browser_fill: judged like typing

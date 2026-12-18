@@ -2599,10 +2599,12 @@ extension CompanionScreenAction {
     }
 
     /// Uses neither the pointer nor the keys (an element step, a browser
-    /// fill or scroll-to): the user's own input doesn't stop it, and they
-    /// count as working alongside rather than taking over.
+    /// scroll-to): the user's own input doesn't stop it, and they count as
+    /// working alongside rather than taking over. A browser fill takes the
+    /// page's keyboard focus, so it counts as typing.
     var leavesThePointerAndKeysAlone: Bool {
-        isElementAction || isBrowserElementStep
+        if case .fillBrowserField = self { return false }
+        return isElementAction || isBrowserElementStep
     }
 
     /// The control's id, for press_control and set_text.
@@ -2809,8 +2811,9 @@ enum MouseHandOffDecision {
     static func needsToAsk(step: CompanionScreenAction, inputState: ComputerUseRunInputState) -> Bool {
         guard inputState.userIsWorkingAlongside, !inputState.userHandedOverTheMouse else { return false }
         switch step {
-        // A browser fill or scroll-to moves neither the pointer nor a key.
-        case .pressElement, .setElementText, .writeClipboard, .fillBrowserField, .scrollBrowserElementIntoView:
+        // A browser scroll-to moves neither the pointer nor a key. A fill
+        // takes the page's keyboard focus, so it asks as typing does.
+        case .pressElement, .setElementText, .writeClipboard, .scrollBrowserElementIntoView:
             return false
         default:
             return true

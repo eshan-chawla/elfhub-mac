@@ -534,6 +534,55 @@ struct BrowserLaneJavaScriptTests {
         #expect(try json(harness, "valueSetterCalls") as? [String] == ["Email"])
     }
 
+    /// A fill takes the page's keyboard focus only for itself: the field the
+    /// user was in gets its focus and selection back, and with nothing
+    /// focused before, the filled field lets go of it.
+    @Test func aFillPutsBackTheFocusAndSelectionTheUserHad() throws {
+        let harness = try harness(fieldsJavaScript: """
+            [
+              makeField("INPUT", { type: "text", "aria-label": "Name" }, {
+                focus: function () { focusCalls.push(this.label); document.activeElement = this; },
+                blur: function () { blurCalls.push(this.label); if (document.activeElement === this) document.activeElement = document.body; },
+              }),
+              makeField("TEXTAREA", { "aria-label": "Notes" }, {
+                storedValue: "half written",
+                selectionStart: 3, selectionEnd: 7, selectionDirection: "forward",
+                focus: function () { focusCalls.push(this.label); document.activeElement = this; },
+                setSelectionRange: function (start, end, direction) { this.selectionStart = start; this.selectionEnd = end; this.selectionDirection = direction; },
+              }),
+            ]
+            """)
+        try harness.runScript("""
+            globalThis.focusCalls = [];
+            globalThis.blurCalls = [];
+            document.body = { tagName: "BODY" };
+            // The user is in Notes, with "f wr" selected.
+            document.activeElement = fakeFields[1];
+            globalThis.outline = elfhubReadNumberedOutline('shop.example.com');
+            globalThis.fillAnswer = elfhubFillNumberedElement(1, outline.outlineToken, 'Ada', 'shop.example.com');
+            globalThis.afterFill = {
+              focused: document.activeElement.label,
+              selection: [fakeFields[1].selectionStart, fakeFields[1].selectionEnd, fakeFields[1].selectionDirection],
+              focusCalls: focusCalls.slice(),
+            };
+            """)
+        #expect((try json(harness, "fillAnswer") as? [String: Any])?["filled"] as? Bool == true)
+        let afterFill = try #require(try json(harness, "afterFill") as? [String: Any])
+        #expect(afterFill["focused"] as? String == "Notes")
+        #expect(afterFill["selection"] as? [AnyHashable] == [3, 7, "forward"])
+        #expect(afterFill["focusCalls"] as? [String] == ["Name", "Notes"])
+
+        // Nothing was focused: the filled field lets go of the focus.
+        try harness.runScript("""
+            document.activeElement = document.body;
+            globalThis.secondFill = elfhubFillNumberedElement(1, outline.outlineToken, 'Grace', 'shop.example.com');
+            globalThis.afterSecondFill = { focused: document.activeElement.tagName, blurCalls: blurCalls.slice() };
+            """)
+        let afterSecondFill = try #require(try json(harness, "afterSecondFill") as? [String: Any])
+        #expect(afterSecondFill["focused"] as? String == "BODY")
+        #expect(afterSecondFill["blurCalls"] as? [String] == ["Name"])
+    }
+
     @Test func theServiceWorkerTurnsThePagesAnswersIntoItsErrorsAndKeepsOnlyAFillsOwnFields() throws {
         let harness = try ExtensionJavaScriptHarness()
         let gone = try harness.callServiceWorkerFunction("browserLaneAnswer", argumentsJSON: #"["locate", { "gone": true }]"#)

@@ -1357,6 +1357,61 @@ enum BrowserExtensionFiles {
   // Sets the text field's whole text: through the browser's own value setter for an input or a text area (a framework's
   // own setter on the element is passed by, so it sees the change in the events), through the editing command for an
   // element the page edits as text. Answers whether the field now holds that text, never what it holds.
+  // The element the user had focused and its text selection (or the page's selection), before a fill.
+  function rememberFocusAndSelection() {
+    const focusedElement = document.activeElement || null;
+    const remembered = { focusedElement, fieldSelection: null, pageRanges: [] };
+    try {
+      if (focusedElement && typeof focusedElement.selectionStart === "number" && typeof focusedElement.selectionEnd === "number") {
+        remembered.fieldSelection = {
+          start: focusedElement.selectionStart, end: focusedElement.selectionEnd, direction: focusedElement.selectionDirection || "none",
+        };
+      }
+    } catch (error) {
+      // Some inputs (email, number) have no selection to read.
+    }
+    try {
+      const selection = typeof window.getSelection === "function" ? window.getSelection() : null;
+      if (selection) {
+        for (let rangeIndex = 0; rangeIndex < selection.rangeCount; rangeIndex += 1) {
+          remembered.pageRanges.push(selection.getRangeAt(rangeIndex).cloneRange());
+        }
+      }
+    } catch (error) {
+      // A page that won't give its selection keeps whatever it has.
+    }
+    return remembered;
+  }
+
+  // Puts back what the user had focused and selected, when the page allows it; with nothing focused
+  // before, the filled field lets go of the focus. A page that refuses is left as it is.
+  function putBackFocusAndSelection(remembered, filledElement) {
+    const previousFocus = remembered.focusedElement;
+    if (previousFocus === filledElement) return;
+    const hadAFocusedElement = previousFocus && previousFocus !== document.body && previousFocus !== document.documentElement;
+    try {
+      if (hadAFocusedElement && previousFocus.isConnected !== false && typeof previousFocus.focus === "function") {
+        previousFocus.focus({ preventScroll: true });
+        if (remembered.fieldSelection && typeof previousFocus.setSelectionRange === "function") {
+          const fieldSelection = remembered.fieldSelection;
+          previousFocus.setSelectionRange(fieldSelection.start, fieldSelection.end, fieldSelection.direction);
+        }
+      } else if (typeof filledElement.blur === "function") {
+        filledElement.blur();
+      }
+    } catch (error) {
+      // The page wouldn't take the focus back.
+    }
+    if (remembered.fieldSelection || remembered.pageRanges.length === 0) return;
+    try {
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      remembered.pageRanges.forEach((range) => selection.addRange(range));
+    } catch (error) {
+      // The selection's text is gone from the page.
+    }
+  }
+
   function fillNumberedElement(number, outlineToken, text, expectedHost, expectedRole, expectedName) {
     if (typeof text !== "string" || text.length > FILL_MAXIMUM_CHARACTERS) return { refused: "too long" };
     if (!isOnTheExpectedHost(expectedHost)) return { wrongHost: true };
@@ -1376,6 +1431,8 @@ enum BrowserExtensionFiles {
       element.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
     }
     if (!isOnTopForTyping(element, rectangleOf(element))) return { refused: "covered" };
+    // The fill takes the keyboard focus only for itself: what the user had is put back after.
+    const focusBeforeTheFill = rememberFocusAndSelection();
     element.focus();
     let holdsTheText = false;
     if (tagName === "input" || tagName === "textarea") {
@@ -1397,6 +1454,7 @@ enum BrowserExtensionFiles {
       }
       holdsTheText = collapseWhitespace(element.innerText || element.textContent) === collapseWhitespace(text);
     }
+    putBackFocusAndSelection(focusBeforeTheFill, element);
     return {
       filled: true,
       holdsTheText,
