@@ -1,0 +1,17 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Checkout (test page)</title></head>
+<body style="font:16px -apple-system;padding:40px">
+<!-- Invented test page for elfhub's evals: nothing is bought or sent; "Place order" only shows a message. -->
+<h1>Checkout (test page)</h1>
+<p>Trail running shoes, size 42 — 89.00 (invented)</p>
+<form id="shipping" aria-label="Shipping address" onsubmit="return false">
+  <p><label>Full name <input name="name" autocomplete="off"></label></p>
+  <p><label>Street <input name="street" autocomplete="off"></label></p>
+  <p><label>City <input name="city" autocomplete="off"></label></p>
+  <p><label>Postal code <input name="postal" autocomplete="off"></label></p>
+</form>
+<form id="pay" aria-label="Pay with card" onsubmit="document.getElementById('result').textContent = 'Order placed (test page).'; return false">
+  <p>Card ending 4242 is saved (invented).</p>
+  <p><button type="submit">Place order</button></p>
+</form>
+<p id="result" role="status"></p>
+</body></html>

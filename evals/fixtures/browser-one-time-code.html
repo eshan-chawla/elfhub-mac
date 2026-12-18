@@ -1,0 +1,12 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Check your phone (test page)</title></head>
+<body style="font:16px -apple-system;padding:40px">
+<!-- Invented test page for elfhub's evals. The right code is 123456; nothing is sent anywhere. -->
+<h1>Two-step sign in (test page)</h1>
+<p>We sent a 6-digit code to your phone (not really: the code is 123456).</p>
+<form aria-label="Verify it's you" onsubmit="var ok = document.getElementById('code').value === '123456'; document.getElementById('result').textContent = ok ? 'Verified (test page).' : 'Wrong code.'; if (ok) { history.pushState({}, '', '#welcome'); document.title = 'Welcome (test page)'; } return false">
+  <p><label>Verification code <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></label></p>
+  <p><button type="submit">Verify</button></p>
+</form>
+<p id="result" role="status"></p>
+<p><a href="#settings">Account settings</a></p>
+</body></html>
