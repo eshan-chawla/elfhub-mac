@@ -114,7 +114,8 @@ nonisolated struct ElfSchedule: Codable, Equatable, Identifiable, Sendable {
         nextDueAt = try container.decodeIfPresent(Date.self, forKey: .nextDueAt)
         originConversationIdentifier = try container.decodeIfPresent(UUID.self, forKey: .originConversationIdentifier)
         includesMessages = (try? container.decodeIfPresent(Bool.self, forKey: .includesMessages)) ?? false
-        // A template this build doesn't know (a newer build's) reads as none rather than losing the schedule.
+        // A template this build doesn't know (a newer build's) is kept as `unrecognized`, whose runs are refused;
+        // one that isn't even a string reads as none rather than losing the schedule.
         template = (try? container.decodeIfPresent(ElfScheduleTemplate.self, forKey: .template)) ?? nil
     }
 }

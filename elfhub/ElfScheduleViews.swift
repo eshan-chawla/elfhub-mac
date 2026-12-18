@@ -120,6 +120,12 @@ nonisolated enum ElfScheduleRowText {
         }
     }
 
+    /// Said on the card for a schedule made from a newer elfhub's template: its runs are refused.
+    static func templateNote(for schedule: ElfSchedule) -> String? {
+        guard let template = schedule.template, !template.isRecognized else { return nil }
+        return "Made by a newer elfhub — update to run it"
+    }
+
     /// What stays on the card when the user wasn't told: the reminder's name, or that a watch couldn't check.
     static func undeliveredLine(for schedule: ElfSchedule, notice: ElfScheduleUndeliveredNotice) -> String {
         switch notice.kind {
@@ -496,6 +502,12 @@ struct ElfScheduleRow: View {
             Text(ElfScheduleRowText.timingLine(for: schedule, locale: .current))
                 .font(DS.Typography.interface(size: 12))
                 .foregroundColor(DS.Colors.textSecondary)
+            if let templateNote = ElfScheduleRowText.templateNote(for: schedule) {
+                Text(templateNote)
+                    .font(DS.Typography.interface(size: 12, weight: .medium))
+                    .foregroundColor(DS.Colors.warning)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if let nextLineText {
                 Text(nextLineText)
                     .font(DS.Typography.interface(size: 12))

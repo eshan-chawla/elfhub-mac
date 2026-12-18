@@ -255,6 +255,7 @@ final class ElfTaskScheduler: ObservableObject {
     ) throws -> ElfTask {
         guard var continuedTask = task(withIdentifier: taskIdentifier) else { throw ElfTaskError.unknownTask }
         guard continuedTask.kitRepairCommand == nil else { throw ElfTaskError.kitRepairCannotBeContinued }
+        guard continuedTask.scheduleTemplate?.isRecognized != false else { throw ElfTaskError.madeByANewerElfhub }
         let trimmedFollowUp = followUp.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedFollowUp.isEmpty else { throw ElfTaskError.emptyFollowUp }
         continuedTask.materializeRebuiltSession()
@@ -850,6 +851,12 @@ final class ElfTaskScheduler: ObservableObject {
         guard let workingElf = elfManager.elf(withIdentifier: runningTask.elfIdentifier) else {
             taskIdentifiersBeingCancelled.remove(taskIdentifier)
             finish(&runningTask, as: .failed, failureReason: "the Elf for this task is gone")
+            return
+        }
+        // A run of a newer elfhub's template (left queued, or answered) has limits this build doesn't know.
+        guard runningTask.scheduleTemplate?.isRecognized != false else {
+            taskIdentifiersBeingCancelled.remove(taskIdentifier)
+            finish(&runningTask, as: .failed, failureReason: ElfScheduleTemplate.madeByANewerElfhubReason)
             return
         }
         guard let languageModelProvider = languageModelProviderForWorker(workingElf) else {

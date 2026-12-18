@@ -15,8 +15,44 @@
 import Foundation
 
 /// A template the user made a schedule from on the Scheduled card.
-nonisolated enum ElfScheduleTemplate: String, Codable, Equatable, Sendable {
+nonisolated enum ElfScheduleTemplate: Codable, Equatable, Sendable {
     case morningBrief
+    /// A template a newer elfhub made, kept word for word so saving the
+    /// schedule again never changes it. Its limits are unknown here, so its
+    /// runs are refused rather than given every tool an ordinary run gets.
+    case unrecognized(String)
+
+    /// Why a schedule or task made from an unrecognized template doesn't run.
+    static let madeByANewerElfhubReason = "made by a newer elfhub — update to run it"
+
+    init(rawValue: String) {
+        switch rawValue {
+        case "morningBrief": self = .morningBrief
+        default: self = .unrecognized(rawValue)
+        }
+    }
+
+    var rawValue: String {
+        switch self {
+        case .morningBrief: return "morningBrief"
+        case .unrecognized(let rawValue): return rawValue
+        }
+    }
+
+    var isRecognized: Bool {
+        if case .unrecognized = self { return false }
+        return true
+    }
+
+    /// Written as the plain string, as builds before `unrecognized` wrote it.
+    init(from decoder: Decoder) throws {
+        self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
 }
 
 /// What the Morning brief sheet collects: only when it runs and the user's

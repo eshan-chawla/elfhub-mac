@@ -66,6 +66,8 @@ nonisolated enum ElfTaskError: LocalizedError, Equatable {
     case waitsForAnApprovalOnItsCard
     /// The card it was waiting on was answered already, or it never had that card.
     case notWaitingOnThatApprovalCard
+    /// Its schedule's template is a newer elfhub's, whose limits this build doesn't know.
+    case madeByANewerElfhub
 
     var errorDescription: String? {
         switch self {
@@ -96,6 +98,8 @@ nonisolated enum ElfTaskError: LocalizedError, Equatable {
             return "It's waiting for you to allow or refuse something on its card. Answer it there."
         case .notWaitingOnThatApprovalCard:
             return "That card was already answered."
+        case .madeByANewerElfhub:
+            return "It was made by a newer elfhub. Update to run it."
         }
     }
 

@@ -107,6 +107,11 @@ final class LiveElfScheduleFiring: ElfScheduleFiring {
     }
 
     func fire(_ schedule: ElfSchedule, dueAt: Date?, secondsLate: TimeInterval?) async -> ElfScheduleFiringResult {
+        // A newer elfhub's template has limits this build doesn't know: its runs
+        // would otherwise get every tool an ordinary run gets.
+        if !schedule.kind.isReminder, let template = schedule.template, !template.isRecognized {
+            return .couldNotStart(reason: ElfScheduleTemplate.madeByANewerElfhubReason)
+        }
         switch schedule.kind {
         case .reminder(let reminderText):
             guard let reminderElf = elfManager.elf(withIdentifier: schedule.elfIdentifier) else {

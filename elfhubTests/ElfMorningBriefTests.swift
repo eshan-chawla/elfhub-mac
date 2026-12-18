@@ -124,9 +124,87 @@ struct ElfMorningBriefTests {
         olderJSON["template"] = nil
         let olderSchedule = try JSONDecoder().decode(ElfSchedule.self, from: JSONSerialization.data(withJSONObject: olderJSON))
         #expect(olderSchedule.template == nil)
-        olderJSON["template"] = "somethingNewer"
-        let newerSchedule = try JSONDecoder().decode(ElfSchedule.self, from: JSONSerialization.data(withJSONObject: olderJSON))
-        #expect(newerSchedule.template == nil, "a template this build doesn't know reads as none, never as a failure")
+    }
+
+    // MARK: A template from a newer build
+
+    @Test func aTemplateFromANewerBuildIsKeptAsWrittenAndNeverReadAsNone() throws {
+        let brief = try makeDraft().validated().get()
+        var newerJSON = try JSONSerialization.jsonObject(with: JSONEncoder().encode(brief)) as! [String: Any]
+        newerJSON["template"] = "eveningDigest"
+        let newerSchedule = try JSONDecoder().decode(ElfSchedule.self, from: JSONSerialization.data(withJSONObject: newerJSON))
+        // Never none: none would give its runs every tool an ordinary run gets.
+        #expect(newerSchedule.template == .unrecognized("eveningDigest"))
+        #expect(newerSchedule.template?.isRecognized == false)
+        // Saved again (an edit, a pause) it keeps the newer build's word exactly.
+        let savedAgainJSON = try JSONSerialization.jsonObject(with: JSONEncoder().encode(newerSchedule)) as! [String: Any]
+        #expect(savedAgainJSON["template"] as? String == "eveningDigest")
+        #expect(try JSONDecoder().decode(ElfSchedule.self, from: JSONEncoder().encode(newerSchedule)).template == .unrecognized("eveningDigest"))
+        // And the one this build knows is written as before.
+        let briefJSON = try JSONSerialization.jsonObject(with: JSONEncoder().encode(brief)) as! [String: Any]
+        #expect(briefJSON["template"] as? String == "morningBrief")
+        #expect(ElfScheduleTemplate(rawValue: "morningBrief") == .morningBrief)
+        // The task keeps it the same way.
+        var newerTask = ElfTask(elfIdentifier: "juniper", instruction: "x", scheduleTemplate: .unrecognized("eveningDigest"))
+        newerTask.status = .queued
+        #expect(try JSONDecoder().decode(ElfTask.self, from: JSONEncoder().encode(newerTask)).scheduleTemplate == .unrecognized("eveningDigest"))
+    }
+
+    @Test func aScheduleFromANewerTemplateIsRefusedWhenItFiresAndTheCardSaysWhy() async throws {
+        let (elfManager, cleanUp) = try makeElfManager()
+        defer { cleanUp() }
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [])
+        let scheduler = ElfTaskScheduler(elfManager: elfManager, languageModelProviderForWorker: { _ in provider })
+        let firing = LiveElfScheduleFiring(
+            elfManager: elfManager, elfTaskScheduler: scheduler, notificationPoster: RecordingNotificationPoster(), presentReminder: { _ in }
+        )
+        let runner = ElfScheduleRunner(
+            elfManager: elfManager, elfTaskScheduler: scheduler, firing: firing, notificationPoster: RecordingNotificationPoster(),
+            now: { Self.mondayMorning }, sleeper: { _ in }, workspaceNotificationCenter: NotificationCenter()
+        )
+        var newerSchedule = try makeDraft().validated().get()
+        newerSchedule.template = .unrecognized("eveningDigest")
+        try runner.add(newerSchedule)
+
+        #expect(await firing.fire(newerSchedule, dueAt: nil, secondsLate: nil) == .couldNotStart(reason: ElfScheduleTemplate.madeByANewerElfhubReason))
+        // A watch made from one is refused before anything is read.
+        var newerWatch = newerSchedule
+        newerWatch.kind = .watch(ElfScheduleWatch(target: .page(url: URL(string: "https://example.com/")!), notifiesOnlyWhenChanged: true))
+        #expect(await firing.fire(newerWatch, dueAt: nil, secondsLate: nil) == .couldNotStart(reason: ElfScheduleTemplate.madeByANewerElfhubReason))
+
+        // Recorded as skipped, with the reason on the card.
+        let runRecord = try #require(await runner.runNow(scheduleIdentifier: newerSchedule.id))
+        #expect(runRecord.outcome == .skipped(.couldNotStart(reason: ElfScheduleTemplate.madeByANewerElfhubReason)))
+        #expect(ElfScheduleRowText.lastRunLine(for: runRecord, timeZone: Self.losAngeles, locale: Locale(identifier: "en_US"))
+            .hasSuffix("couldn't start: made by a newer elfhub — update to run it"))
+        #expect(ElfScheduleRowText.templateNote(for: newerSchedule) == "Made by a newer elfhub — update to run it")
+        #expect(ElfScheduleRowText.templateNote(for: try makeDraft().validated().get()) == nil)
+        #expect(scheduler.tasks.isEmpty)
+        #expect(provider.receivedRequests.isEmpty)
+    }
+
+    @Test func aTaskFromANewerTemplateNeverRunsNorIsContinued() async throws {
+        let (elfManager, cleanUp) = try makeElfManager()
+        defer { cleanUp() }
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("finish_task", ["summary": "done.", "files": [String]()])]),
+        ])
+        let scheduler = ElfTaskScheduler(elfManager: elfManager, languageModelProviderForWorker: { _ in provider })
+        // A queued run, as a newer build left it.
+        let queuedTask = try scheduler.enqueue(
+            elfIdentifier: ElfManager.mainElfIdentifier, instruction: "a digest", title: "Digest",
+            origin: .schedule(identifier: UUID(), revision: 1), scheduleTemplate: .unrecognized("eveningDigest")
+        )
+        await scheduler.waitUntilIdle()
+        let refusedTask = try #require(scheduler.task(withIdentifier: queuedTask.id))
+        #expect(refusedTask.status == .failed)
+        #expect(refusedTask.failureReason == ElfScheduleTemplate.madeByANewerElfhubReason)
+        #expect(provider.receivedRequests.isEmpty)
+        // Nor can it be continued.
+        #expect(throws: ElfTaskError.madeByANewerElfhub) {
+            try scheduler.continueTaskFromTheWorkTab(taskIdentifier: queuedTask.id, typedFollowUp: "again")
+        }
+        #expect(provider.receivedRequests.isEmpty)
     }
 
     // MARK: The Messages tick
