@@ -269,6 +269,20 @@ nonisolated enum ReplyMarkdownSegment: Equatable, Sendable {
     /// text inside an ordinary ``` code block.
     case markdown(lines: [String])
     case card(ReplyCard)
+
+    var isCard: Bool {
+        if case .card = self { return true }
+        return false
+    }
+}
+
+/// A segment and a name for it that stays the same while the reply streams
+/// (text is only ever added at the end): where it starts in the reply and
+/// what it is. The chat draws segments by this name, so a card that becomes
+/// whole is drawn fresh and the text before it is left alone.
+nonisolated struct IdentifiedReplyMarkdownSegment: Identifiable, Equatable, Sendable {
+    let id: String
+    let segment: ReplyMarkdownSegment
 }
 
 nonisolated enum ReplyCardParser {
@@ -280,25 +294,44 @@ nonisolated enum ReplyCardParser {
     /// any line starting with ``` opens or closes a block, so a card fence
     /// inside an ordinary code block is never a card.
     static func segments(fromReplyMarkdown replyMarkdown: String) -> [ReplyMarkdownSegment] {
-        var segments: [ReplyMarkdownSegment] = []
+        identifiedSegments(fromReplyMarkdown: replyMarkdown).map(\.segment)
+    }
+
+    /// The same segments, each named by the line it starts on and its kind.
+    static func identifiedSegments(fromReplyMarkdown replyMarkdown: String) -> [IdentifiedReplyMarkdownSegment] {
+        var segments: [IdentifiedReplyMarkdownSegment] = []
         var pendingMarkdownLines: [String] = []
+        var pendingMarkdownFirstLineIndex = 0
         var isInsideOrdinaryCodeBlock = false
         var openCardKind: ReplyCardKind?
+        var openCardFirstLineIndex = 0
         var openCardBodyLines: [String] = []
 
         func flushPendingMarkdownLines() {
             let hasVisibleText = pendingMarkdownLines.contains { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
             if hasVisibleText {
-                segments.append(.markdown(lines: pendingMarkdownLines))
+                segments.append(IdentifiedReplyMarkdownSegment(
+                    id: "markdown@\(pendingMarkdownFirstLineIndex)",
+                    segment: .markdown(lines: pendingMarkdownLines)
+                ))
             }
             pendingMarkdownLines = []
         }
 
-        for replyLine in replyMarkdown.components(separatedBy: "\n") {
+        func appendPendingMarkdownLine(_ markdownLine: String, lineIndex: Int) {
+            if pendingMarkdownLines.isEmpty { pendingMarkdownFirstLineIndex = lineIndex }
+            pendingMarkdownLines.append(markdownLine)
+        }
+
+        for (lineIndex, replyLine) in replyMarkdown.components(separatedBy: "\n").enumerated() {
             if let cardKind = openCardKind {
                 if isFenceLine(replyLine) {
                     if let closedCardSegment = segment(forClosedCardOfKind: cardKind, bodyLines: openCardBodyLines) {
-                        segments.append(closedCardSegment)
+                        let segmentName = closedCardSegment.isCard ? "card" : "card-text"
+                        segments.append(IdentifiedReplyMarkdownSegment(
+                            id: "\(segmentName)@\(openCardFirstLineIndex)",
+                            segment: closedCardSegment
+                        ))
                     }
                     openCardKind = nil
                     openCardBodyLines = []
@@ -309,7 +342,7 @@ nonisolated enum ReplyCardParser {
             }
 
             if isInsideOrdinaryCodeBlock {
-                pendingMarkdownLines.append(replyLine)
+                appendPendingMarkdownLine(replyLine, lineIndex: lineIndex)
                 if isFenceLine(replyLine) { isInsideOrdinaryCodeBlock = false }
                 continue
             }
@@ -317,16 +350,20 @@ nonisolated enum ReplyCardParser {
             if let cardKind = ReplyCardKind.kind(fromFenceOpeningLine: replyLine) {
                 flushPendingMarkdownLines()
                 openCardKind = cardKind
+                openCardFirstLineIndex = lineIndex
                 continue
             }
 
             if isFenceLine(replyLine) { isInsideOrdinaryCodeBlock = true }
-            pendingMarkdownLines.append(replyLine)
+            appendPendingMarkdownLine(replyLine, lineIndex: lineIndex)
         }
 
         // Still streaming (or the Elf never closed it): the text so far, as code.
         if openCardKind != nil, !isBlank(openCardBodyLines) {
-            segments.append(.markdown(lines: ["```"] + openCardBodyLines))
+            segments.append(IdentifiedReplyMarkdownSegment(
+                id: "unclosed-card@\(openCardFirstLineIndex)",
+                segment: .markdown(lines: ["```"] + openCardBodyLines)
+            ))
         }
         flushPendingMarkdownLines()
         return segments
@@ -661,5 +698,47 @@ nonisolated enum ReplyCardSourceLink {
         if let query = openableComponents.percentEncodedQuery { pathAndQuery += "?" + query }
         if let fragment = openableComponents.percentEncodedFragment { pathAndQuery += "#" + fragment }
         return DisplayedAddress(host: displayedHost, pathAndQuery: pathAndQuery)
+    }
+}
+
+// MARK: - Parsed once per version of a reply
+
+/// A chat's replies split into segments, kept per message and per version
+/// of its text, so a redraw (scrolling, hovering, another message streaming)
+/// never parses a reply again; a streaming reply is parsed once per change.
+final class ReplyCardSegmentsCache {
+
+    private struct CachedSegments {
+        let replyTextHash: Int
+        let replyTextLength: Int
+        let segments: [IdentifiedReplyMarkdownSegment]
+    }
+
+    /// More than a long chat shows; past it the cache starts over.
+    static let maximumCachedReplyCount = 500
+
+    private var cachedSegmentsByMessageIdentifier: [UUID: CachedSegments] = [:]
+
+    /// How many times a reply was parsed (for tests).
+    private(set) var parseCount = 0
+
+    func segments(forMessageIdentifier messageIdentifier: UUID, replyMarkdown: String) -> [IdentifiedReplyMarkdownSegment] {
+        let replyTextHash = replyMarkdown.hashValue
+        if let cachedSegments = cachedSegmentsByMessageIdentifier[messageIdentifier],
+           cachedSegments.replyTextHash == replyTextHash,
+           cachedSegments.replyTextLength == replyMarkdown.utf8.count {
+            return cachedSegments.segments
+        }
+        if cachedSegmentsByMessageIdentifier.count >= Self.maximumCachedReplyCount {
+            cachedSegmentsByMessageIdentifier.removeAll()
+        }
+        let segments = ReplyCardParser.identifiedSegments(fromReplyMarkdown: replyMarkdown)
+        parseCount += 1
+        cachedSegmentsByMessageIdentifier[messageIdentifier] = CachedSegments(
+            replyTextHash: replyTextHash,
+            replyTextLength: replyMarkdown.utf8.count,
+            segments: segments
+        )
+        return segments
     }
 }

@@ -579,6 +579,13 @@ final class TextChatViewModel: ObservableObject {
         return ElfAvatar(elf: speakingElf, size: size)
     }
 
+    /// A reply's markdown and cards, parsed once per version of its text.
+    private let replyCardSegmentsCache = ReplyCardSegmentsCache()
+
+    func replyCardSegments(for message: StoredChatMessage) -> [IdentifiedReplyMarkdownSegment] {
+        replyCardSegmentsCache.segments(forMessageIdentifier: message.id, replyMarkdown: message.text)
+    }
+
     /// Where a reply's files card may open files: the folder of the Elf
     /// that wrote it. (Chat attachments join here once chats keep them.)
     func replyCardFileLocator(for message: StoredChatMessage) -> ReplyCardFileLocator {
@@ -1129,7 +1136,7 @@ struct TextChatView: View {
                         // Markdown as before, with any reply cards in place;
                         // the saved text stays the raw markdown.
                         ReplyMarkdownWithCardsView(
-                            replyMarkdown: message.text,
+                            replySegments: viewModel.replyCardSegments(for: message),
                             fileLocator: viewModel.replyCardFileLocator(for: message)
                         )
                     } else {

@@ -319,4 +319,35 @@ struct ReplyCardParserTests {
         ))
         #expect(chartCard.plainText == "Visits\n\tVisits\nMon\t3")
     }
+
+    // MARK: - Names and the cache
+
+    /// Each segment keeps its name while the reply streams, so the chat
+    /// draws by a stable name rather than a position.
+    @Test func segmentNamesStayTheSameAsTheReplyGrows() {
+        let firstPart = "Intro line.\n" + cardFence(.question, #"{"question": "Which?"}"#) + "\nMiddle."
+        let grownReply = firstPart + "\nMore text.\n```elfhub-table\n{\"columns\": [\"A\"]"
+        let firstNames = ReplyCardParser.identifiedSegments(fromReplyMarkdown: firstPart).map(\.id)
+        let grownNames = ReplyCardParser.identifiedSegments(fromReplyMarkdown: grownReply).map(\.id)
+        #expect(firstNames == ["markdown@0", "card@1", "markdown@4"])
+        #expect(Array(grownNames.prefix(2)) == Array(firstNames.prefix(2)))
+        #expect(grownNames.last == "unclosed-card@6")
+        #expect(Set(grownNames).count == grownNames.count)
+    }
+
+    @MainActor
+    @Test func aReplyIsParsedOncePerVersionOfItsText() {
+        let segmentsCache = ReplyCardSegmentsCache()
+        let messageIdentifier = UUID()
+        let replyMarkdown = "Here:\n" + cardFence(.question, #"{"question": "Which?"}"#)
+        let firstSegments = segmentsCache.segments(forMessageIdentifier: messageIdentifier, replyMarkdown: replyMarkdown)
+        for _ in 0..<5 {
+            #expect(segmentsCache.segments(forMessageIdentifier: messageIdentifier, replyMarkdown: replyMarkdown) == firstSegments)
+        }
+        #expect(segmentsCache.parseCount == 1)
+        _ = segmentsCache.segments(forMessageIdentifier: messageIdentifier, replyMarkdown: replyMarkdown + "\nMore.")
+        #expect(segmentsCache.parseCount == 2)
+        _ = segmentsCache.segments(forMessageIdentifier: UUID(), replyMarkdown: replyMarkdown)
+        #expect(segmentsCache.parseCount == 3)
+    }
 }

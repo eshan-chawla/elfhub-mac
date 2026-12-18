@@ -18,16 +18,16 @@ import SwiftUI
 
 /// An Elf's reply as the chat draws it: its markdown as before
 /// (`NotepadContentView`, `.chatReply`), with each card in its place. A
-/// reply without cards is drawn exactly as it always was.
+/// reply without cards is drawn exactly as it always was. The segments come
+/// parsed (`ReplyCardSegmentsCache`), never parsed again while drawing.
 struct ReplyMarkdownWithCardsView: View {
-    let replyMarkdown: String
+    let replySegments: [IdentifiedReplyMarkdownSegment]
     let fileLocator: ReplyCardFileLocator
 
     var body: some View {
-        let replySegments = ReplyCardParser.segments(fromReplyMarkdown: replyMarkdown)
         VStack(alignment: .leading, spacing: 10) {
-            ForEach(replySegments.indices, id: \.self) { segmentIndex in
-                switch replySegments[segmentIndex] {
+            ForEach(replySegments) { identifiedSegment in
+                switch identifiedSegment.segment {
                 case let .markdown(lines):
                     NotepadContentView(markdownLines: lines, textStyle: .chatReply)
                 case let .card(replyCard):
