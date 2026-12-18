@@ -359,7 +359,9 @@ nonisolated enum MessagesAttributedBodyDecoder {
 
 /// The Messages database (`~/Library/Messages/chat.db`), read in place, read
 /// only: opened with SQLite's read-only mode (`mode=ro`) and `query_only`
-/// on, so neither the database nor its write-ahead log is ever written,
+/// on, so the database file and its write-ahead log (-wal) are never
+/// written (SQLite may still create or update the -shm index beside them,
+/// as any reader does, and can't checkpoint the log),
 /// and never copied. Reading it needs Full Disk Access; without it the open
 /// fails, which `accessStatus` reports before any tool is offered.
 /// Nonisolated: every query runs on a background thread, never the main one,

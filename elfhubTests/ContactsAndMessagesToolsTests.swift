@@ -26,11 +26,16 @@ final class MessagesDatabaseFixture {
     /// Friday 18 December 2026, 09:00 in Los Angeles.
     static let now = Date(timeIntervalSince1970: 1_797_613_200)
 
-    init() throws {
+    /// `usesWriteAheadLog`: the database in WAL mode, as Messages keeps it, its fixture connection
+    /// left open so the -wal file holds the messages added (none is checkpointed into chat.db).
+    init(usesWriteAheadLog: Bool = false) throws {
         folderURL = FileManager.default.temporaryDirectory.appendingPathComponent("messages-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
         databaseURL = folderURL.appendingPathComponent("chat.db")
         guard sqlite3_open(databaseURL.path, &database) == SQLITE_OK else { throw MessagesDatabaseError.couldNotOpen("fixture") }
+        if usesWriteAheadLog {
+            try execute("PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0;")
+        }
         try execute("""
         CREATE TABLE handle (ROWID INTEGER PRIMARY KEY AUTOINCREMENT UNIQUE, id TEXT NOT NULL, service TEXT NOT NULL DEFAULT 'iMessage');
         CREATE TABLE chat (ROWID INTEGER PRIMARY KEY AUTOINCREMENT, guid TEXT UNIQUE NOT NULL, chat_identifier TEXT, display_name TEXT, service_name TEXT);
@@ -587,5 +592,22 @@ struct ContactsAndMessagesToolsTests {
         #expect(elfOffText.contains("from phone ending 34"))
         #expect(MessagesHandleText.masked("+14155550142") == "phone ending 42")
         #expect(MessagesHandleText.masked("jane@example.com") == "j…@example.com")
+    }
+
+    /// A WAL-mode database, as Messages keeps it: reading it writes neither the database file
+    /// nor its -wal file (SQLite may still create or update -shm, and can't checkpoint).
+    @Test func readingAWriteAheadLogDatabaseLeavesTheDatabaseAndItsLogAsTheyWere() async throws {
+        let databaseFixture = try MessagesDatabaseFixture(usesWriteAheadLog: true)
+        let jane = try databaseFixture.addConversation(handle: "+14155550134")
+        try databaseFixture.addMessage(chatRow: jane, text: "Dinner at Luigi's on Friday?", minutesBeforeNow: 60)
+        let writeAheadLogURL = URL(fileURLWithPath: databaseFixture.databaseURL.path + "-wal")
+        let databaseBytesBefore = try Data(contentsOf: databaseFixture.databaseURL)
+        let writeAheadLogBytesBefore = try Data(contentsOf: writeAheadLogURL)
+        #expect(!writeAheadLogBytesBefore.isEmpty)
+        let findMessages = try #require(tools(messagesDataSource: MessagesDatabaseDataSource(databaseURL: databaseFixture.databaseURL)).first)
+        let outcome = try await run(findMessages, ["text": "dinner"], context: context())
+        #expect(outcome.resultText.contains("Luigi's"), "messages still only in the -wal file are read")
+        #expect(try Data(contentsOf: databaseFixture.databaseURL) == databaseBytesBefore)
+        #expect(try Data(contentsOf: writeAheadLogURL) == writeAheadLogBytesBefore)
     }
 }

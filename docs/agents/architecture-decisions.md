@@ -273,7 +273,9 @@ most sensitive outside text on the Mac (codes, other people's words), so the gro
 one-time code (dropping a harmless "code review at 1530" costs less than reading a code to a model), hides personal numbers always,
 and caps what it returns. Reading it needs Full Disk Access, which covers nearly every file, so the switch says so in its ⓘ rather than
 hiding it. The database is opened read-only in place (`mode=ro`, `query_only`), not copied (a copy is a second place the messages live)
-and not `immutable` (which would miss messages still in the write-ahead log). Text kept only in `attributedBody` is read by the
+and not `immutable` (which would miss messages still in the write-ahead log). "Read only" means the database file and its -wal are
+never written; SQLite may still create or update the -shm index beside them, as any reader does, and a read-only connection can't
+checkpoint (a WAL-mode fixture test checks both files' bytes). Text kept only in `attributedBody` is read by the
 typedstream's layout instead of unarchiving, so a file another app writes never runs Foundation's decoder. Background runs get
 Messages only with the user's per-task or per-schedule tick, set only by the user's click and never carried by an export, an import or
 an Elf's continue, so a task an Elf hands out can't decide on its own to read the user's messages.

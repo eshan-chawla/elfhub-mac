@@ -1448,7 +1448,8 @@
   `com.apple.security.personal-information.addressbook`). `find_messages` (text: every word; with: a phone number in any format, an
   email or a group's name; from/to; limit ≤ 50, default 20; needs text or with) reads `~/Library/Messages/chat.db` in place through
   the system's SQLite (`import SQLite3`, autolinked by the SDK's module map: no package, no project change), opened `mode=ro` with
-  `PRAGMA query_only`, never copied: messages joined to their chat and sender handle, reactions and non-text items left out, newest
+  `PRAGMA query_only`, never copied (the database and its -wal are never written; SQLite may create or update -shm, and can't
+  checkpoint): messages joined to their chat and sender handle, reactions and non-text items left out, newest
   first, text from `text` or, when that is empty, from `attributedBody` (`MessagesAttributedBodyDecoder`: the typedstream's one
   string read by its layout, bounds-checked, never unarchived; others counted as "couldn't be read"). Messages that look like
   one-time codes are dropped whole and counted (`MessagesOneTimeCodeFilter`: a 4–8 digit, "123 456", "G-123456" or mixed 6–8
