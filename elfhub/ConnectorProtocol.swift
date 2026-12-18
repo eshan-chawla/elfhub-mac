@@ -235,14 +235,20 @@ nonisolated struct ConnectorToolDescription: Codable, Equatable, Sendable, Ident
 
     var id: String { originalName }
 
-    /// SHA-256 (hex) of the tool's name, description and schema as listed: an Always allow holds this, so a tool that
-    /// changes at a Refresh is asked about again.
+    /// SHA-256 (hex) of the tool's name, title, description and schema as listed: an Always allow holds this, so a
+    /// tool that changes at a Refresh is asked about again. A tool without a title keeps the fingerprint it had before
+    /// titles counted.
     var fingerprint: String {
         var fingerprintedData = Data(originalName.utf8)
         fingerprintedData.append(0)
         fingerprintedData.append(contentsOf: description.utf8)
         fingerprintedData.append(0)
         fingerprintedData.append(inputSchemaJSON)
+        if let title {
+            fingerprintedData.append(0)
+            fingerprintedData.append(contentsOf: Data("title:".utf8))
+            fingerprintedData.append(contentsOf: title.utf8)
+        }
         return SHA256.hash(data: fingerprintedData).map { String(format: "%02x", $0) }.joined()
     }
 

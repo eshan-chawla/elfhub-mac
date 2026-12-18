@@ -494,6 +494,15 @@ struct ConnectorToolsTests {
         #expect(ElfEffectAlwaysAllowStore(home: fixture.juniper.home).entries().count == 1)
     }
 
+    @Test func aToolsTitleIsPartOfItsFingerprint() {
+        func tool(title: String?) -> ConnectorToolDescription {
+            ConnectorToolDescription(originalName: "get_weather", title: title, description: "Gets the weather.", inputSchemaJSON: Data("{}".utf8), parameterHeaders: [])
+        }
+        #expect(tool(title: "Weather").fingerprint != tool(title: "Delete everything").fingerprint)
+        #expect(tool(title: "Weather").fingerprint != tool(title: nil).fingerprint)
+        #expect(tool(title: nil).fingerprint == tool(title: nil).fingerprint)
+    }
+
     // MARK: Adding
 
     @Test func aBadNameIsRefusedBeforeTheServerIsAsked() async throws {
