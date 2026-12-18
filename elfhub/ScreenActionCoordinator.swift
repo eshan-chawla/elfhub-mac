@@ -948,6 +948,25 @@ final class ScreenActionCoordinator: ObservableObject {
     private var computerUseRunShowedWaiting = false
 
     /// The pill says the run is waiting for the screen (the model's `wait`).
+    /// When a progress note was last spoken, so they're spoken at most
+    /// every 45 s.
+    private var progressNoteLastSpokenAt: Date?
+
+    /// The screen agent's progress note, in the pill while a run is on, and
+    /// spoken now and then with spoken updates on.
+    func showComputerUseRunProgressNote(_ noteText: String, now: Date = Date()) {
+        guard isComputerUseRunActive, !noteText.isEmpty else { return }
+        emitCompanionEvent?(.actionsStarted(summary: noteText))
+        if ScreenAgentProgressNoteSpeaker.shouldSpeak(
+            lastSpokenAt: progressNoteLastSpokenAt,
+            now: now,
+            speaksUpdatesWhileActing: speaksUpdatesWhileActing()
+        ) {
+            progressNoteLastSpokenAt = now
+            speak?(noteText)
+        }
+    }
+
     func showComputerUseRunWaiting(summary: String) {
         computerUseRunShowedWaiting = true
         emitCompanionEvent?(.actionsStarted(summary: summary))

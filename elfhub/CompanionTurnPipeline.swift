@@ -1268,7 +1268,14 @@ final class CompanionTurnPipeline {
             // Each step and each change to the record is reported as it's
             // done, like file changes, so a run stopped with Esc still shows
             // its steps and sub-tasks under the reply.
-            onScreenAgentProgress: { screenAgentProgress in onScreenAgentProgress(screenAgentProgress) },
+            onScreenAgentProgress: { screenAgentProgress in
+                // A progress note shows in the pill (and is spoken now and
+                // then, with spoken updates on) as well as under the run.
+                if case let .progressNote(noteText) = screenAgentProgress {
+                    screenActionCoordinator.showComputerUseRunProgressNote(noteText)
+                }
+                onScreenAgentProgress(screenAgentProgress)
+            },
             // With the same privacy checks as every screenshot that leaves
             // the Mac; a failed capture leaves the Elf with the report alone.
             captureScreenForElf: elfVisionProfile.map { elfVisionProfile in

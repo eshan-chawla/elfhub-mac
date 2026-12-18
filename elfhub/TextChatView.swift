@@ -31,6 +31,9 @@ final class TextChatViewModel: ObservableObject {
     /// The reply whose screen agent is working right now, typed or spoken:
     /// its open sub-task reads "running". Any other open one was cut off.
     @Published private(set) var replyIdentifierWithLiveScreenWork: UUID?
+    /// The screen agent's newest progress note for the live run, in memory
+    /// only (never saved with the chat).
+    @Published private(set) var liveScreenAgentProgressNote: String?
 
     /// The composer can send while idle, or to answer a waiting action.
     var canSendDraft: Bool { !isResponding || isScreenActionWaitingForAnswer }
@@ -675,6 +678,7 @@ final class TextChatViewModel: ObservableObject {
     private func endLiveScreenWork(for recordedExchange: RecordedExchange) {
         if replyIdentifierWithLiveScreenWork == recordedExchange.assistantMessageIdentifier {
             replyIdentifierWithLiveScreenWork = nil
+            liveScreenAgentProgressNote = nil
         }
     }
 
@@ -686,6 +690,8 @@ final class TextChatViewModel: ObservableObject {
             recordScreenStep(stepDescription, for: recordedExchange)
         case let .runChanged(screenAgentRun):
             recordScreenAgentRun(screenAgentRun, for: recordedExchange)
+        case let .progressNote(noteText):
+            liveScreenAgentProgressNote = noteText
         case let .kitActivityChanged(kitActivity):
             // Saved each time, so Esc or quitting keeps what ran.
             updateConversation(withIdentifier: recordedExchange.conversationIdentifier, savingToDisk: true) { conversation in
@@ -1187,6 +1193,7 @@ struct TextChatView: View {
                     ScreenAgentRunCard(
                         run: screenAgentRun,
                         isLive: viewModel.replyIdentifierWithLiveScreenWork == message.id,
+                        progressNote: viewModel.replyIdentifierWithLiveScreenWork == message.id ? viewModel.liveScreenAgentProgressNote : nil,
                         onResume: !viewModel.isResponding && ScreenAgentRunWording.showsResumeButton(
                             for: screenAgentRun,
                             isLatestReply: viewModel.messages.last?.id == message.id

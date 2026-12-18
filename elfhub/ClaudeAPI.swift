@@ -91,6 +91,28 @@ final class ClaudeAPI {
     /// 400 on some of these models and, on others, stale reasoning the model
     /// reads and is billed for; so these models always get the setting.
     static let perMessageEffortBetaHeaderValue = "mid-conversation-output-config-2026-07-01"
+    static let thinkingDisplayUpdatesBetaHeaderValue = "thinking-display-updates-2026-08-18"
+    /// Claude closes an interrupted progress note with this; it isn't one.
+    static let interruptedProgressNoteText = "This part of the response was interrupted before it finished."
+
+    /// The models that write progress notes (Claude's thinking page,
+    /// "Progress updates between tool calls") among those elfhub names
+    /// adaptive thinking for; Haiku 5.5 writes none.
+    static func writesProgressNotes(model modelIdentifier: String) -> Bool {
+        let lowercasedModel = modelIdentifier.lowercased()
+        let progressNoteModelPrefixes = [
+            "claude-fable-5-2", "claude-mythos-5-2", "claude-fable-5-1", "claude-mythos-5-1",
+            "claude-opus-5-5", "claude-sonnet-5-5",
+        ]
+        return modelChecksEditedThinkingHistory(modelIdentifier)
+            && progressNoteModelPrefixes.contains { lowercasedModel.hasPrefix($0) }
+    }
+
+    /// Whether this request asks for progress notes: on Claude's own API,
+    /// for a model that writes them, when the request wants them.
+    static func asksForProgressNotes(model: String, request: LanguageModelRequest, isDirectToAnthropic: Bool) -> Bool {
+        isDirectToAnthropic && request.wantsProgressNotes && writesProgressNotes(model: model)
+    }
 
     /// The models that take a per-message effort change (Claude's
     /// "Per-message effort" page); any other model 400s on one.
@@ -130,10 +152,19 @@ final class ClaudeAPI {
     /// Every beta one request needs. The history-check controls go only to
     /// Claude's own API (another Anthropic-compatible endpoint may reject
     /// the setting) and only for the models that run the check.
-    static func betaNames(model: String, isDirectToAnthropic: Bool, requestsServerSideFallback: Bool, sendsEffortMessages: Bool = false) -> [String] {
+    static func betaNames(
+        model: String,
+        isDirectToAnthropic: Bool,
+        requestsServerSideFallback: Bool,
+        sendsEffortMessages: Bool = false,
+        asksForProgressNotes: Bool = false
+    ) -> [String] {
         var betaNames: [String] = []
         if sendsEffortMessages {
             betaNames.append(perMessageEffortBetaHeaderValue)
+        }
+        if asksForProgressNotes {
+            betaNames.append(thinkingDisplayUpdatesBetaHeaderValue)
         }
         if requestsServerSideFallback {
             betaNames.append(serverSideFallbackBetaHeaderValue)
@@ -334,7 +365,8 @@ final class ClaudeAPI {
             model: model,
             isDirectToAnthropic: isDirectToAnthropic,
             requestsServerSideFallback: requestsServerSideFallback,
-            sendsEffortMessages: Self.sendsEffortMessages(model: model, request: languageModelRequest, isDirectToAnthropic: isDirectToAnthropic)
+            sendsEffortMessages: Self.sendsEffortMessages(model: model, request: languageModelRequest, isDirectToAnthropic: isDirectToAnthropic),
+            asksForProgressNotes: Self.asksForProgressNotes(model: model, request: languageModelRequest, isDirectToAnthropic: isDirectToAnthropic)
         )
         var request = makeAPIRequest(betaNames: betaNames)
         var body = Self.buildRequestBody(
@@ -354,6 +386,10 @@ final class ClaudeAPI {
         let byteStream = try await LanguageModelHTTPStreaming.openStream(request, using: session, providerName: "Claude")
 
         var streamAccumulator = AnthropicStreamAccumulator()
+        // Only a request that asked for notes reads thinking text as one;
+        // other thinking (a summary) is never shown.
+        streamAccumulator.emitsProgressNotes = Self.asksForProgressNotes(
+            model: model, request: languageModelRequest, isDirectToAnthropic: isDirectToAnthropic)
         var usageReportTracker = LanguageModelUsageReportTracker()
         streamLoop: for try await line in byteStream.lines {
             try Task.checkCancellation()
@@ -373,6 +409,8 @@ final class ClaudeAPI {
                 onStreamEvent(.textDelta(textDelta))
             case let .toolCallCompleted(completedToolCall):
                 onStreamEvent(.toolCallCompleted(completedToolCall))
+            case let .progressNote(noteText):
+                onStreamEvent(.progressNote(noteText))
             case .streamEnded:
                 break streamLoop
             }
@@ -465,7 +503,8 @@ final class ClaudeAPI {
         // fallback, since nothing is generated to fall back from.
         let betaNames = Self.betaNames(
             model: model, isDirectToAnthropic: true, requestsServerSideFallback: false,
-            sendsEffortMessages: Self.sendsEffortMessages(model: model, request: languageModelRequest, isDirectToAnthropic: true)
+            sendsEffortMessages: Self.sendsEffortMessages(model: model, request: languageModelRequest, isDirectToAnthropic: true),
+            asksForProgressNotes: Self.asksForProgressNotes(model: model, request: languageModelRequest, isDirectToAnthropic: true)
         )
         var request = makeAPIRequest(betaNames: betaNames)
         request.httpBody = try LanguageModelWireFormatSupport.requestBodyData(
@@ -525,12 +564,18 @@ final class ClaudeAPI {
             // sent. A changed history fails loudly unless the conversation
             // already met one, whose stale thinking is then dropped.
             if modelChecksEditedThinkingHistory(model) {
-                body["thinking"] = [
+                var thinking: [String: Any] = [
                     "type": "adaptive",
                     "block_binding": [
                         "prefix_mismatch_behavior": request.dropsThinkingThatNoLongerMatchesItsHistory ? "drop_block" : "error",
                     ],
-                ] as [String: Any]
+                ]
+                // Progress notes between tool calls; reasoning blocks then come
+                // back empty, and every block is passed back unchanged.
+                if asksForProgressNotes(model: model, request: request, isDirectToAnthropic: isDirectToAnthropic) {
+                    thinking["display"] = "updates"
+                }
+                body["thinking"] = thinking
             }
         } else {
             body["system"] = request.systemPrompt
@@ -690,10 +735,16 @@ struct AnthropicStreamAccumulator {
         case textDelta(String)
         /// A computer toolset call is complete (its input fully arrived).
         case toolCallCompleted(LanguageModelToolCall)
+        /// A thinking block closed with text: with `display: "updates"`,
+        /// that's a progress note (reasoning blocks come back empty).
+        case progressNote(String)
         case streamEnded
     }
 
     private(set) var accumulatedText = ""
+    /// Set when the request asked for `display: "updates"`: a thinking
+    /// block with text is then a progress note.
+    var emitsProgressNotes = false
     private(set) var stopReason: String?
     /// Token counts from message_start (input, cache) and message_delta (output).
     private(set) var usage = LanguageModelUsage()
@@ -771,8 +822,14 @@ struct AnthropicStreamAccumulator {
             return .none
 
         case "content_block_stop":
-            guard let blockIndex = event["index"] as? Int,
-                  let partialToolInputJSON = partialToolInputJSONByIndex[blockIndex] else { return .none }
+            guard let blockIndex = event["index"] as? Int else { return .none }
+            if emitsProgressNotes, contentBlocksByIndex[blockIndex]?["type"] as? String == "thinking" {
+                let noteText = (contentBlocksByIndex[blockIndex]?["thinking"] as? String ?? "")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !noteText.isEmpty, noteText != ClaudeAPI.interruptedProgressNoteText else { return .none }
+                return .progressNote(noteText)
+            }
+            guard let partialToolInputJSON = partialToolInputJSONByIndex[blockIndex] else { return .none }
             let parsedToolInput = partialToolInputJSON.isEmpty
                 ? [String: Any]()
                 : (try? JSONSerialization.jsonObject(with: Data(partialToolInputJSON.utf8)) as? [String: Any]) ?? [:]

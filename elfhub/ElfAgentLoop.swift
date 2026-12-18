@@ -218,6 +218,9 @@ enum ElfAgentLoop {
         /// reply broke off mid-stream, one entry per retry (shortened in tests).
         midStreamRetryDelaysInSeconds: [Double] = LanguageModelRetryPolicy.screenRoundMidStreamRetryDelaysInSeconds,
         onReplyTextDelta: @escaping @MainActor @Sendable (String) -> Void,
+        /// Told each progress note the model writes between tool calls (the
+        /// screen agent's, shown to the user; never part of the reply).
+        onProgressNote: @escaping @MainActor @Sendable (String) -> Void = { _ in },
         /// Told the names of the tools the round called (empty when it only
         /// talked), so speech can tell a round that handed screen work over.
         onModelRoundEnded: @MainActor (_ calledToolNames: [String]) -> Void,
@@ -314,6 +317,7 @@ enum ElfAgentLoop {
             roundRequest.dropsThinkingThatNoLongerMatchesItsHistory = dropsThinkingThatNoLongerMatchesItsHistory
             // The screen agent names its own category (.screenWork).
             roundRequest.usageCategory = initialRequest.usageCategory
+            roundRequest.wantsProgressNotes = initialRequest.wantsProgressNotes
             // Screen steps start as soon as each call is complete, while the
             // rest of the reply is still arriving (Claude's computer toolset
             // announces them) — not on the last round, whose steps never run.
@@ -353,6 +357,8 @@ enum ElfAgentLoop {
                             case let .cutOffRoundUsage(usage, pricing):
                                 cutOffRoundUsage.usage = usage
                                 cutOffRoundUsage.pricing = pricing
+                            case let .progressNote(noteText):
+                                onProgressNote(noteText)
                             case let .toolCallCompleted(completedToolCall):
                                 // The run ends with this call (report_back): a
                                 // step after it would act once the report is

@@ -734,7 +734,7 @@ final class UsageRecordingLanguageModelProvider: LanguageModelProvider {
                 case let .usageReported(reportedUsage, providerWebSearchCount):
                     latestReportedUsage.usage = reportedUsage
                     latestReportedUsage.providerWebSearchCount = providerWebSearchCount
-                case .textDelta, .toolCallCompleted:
+                case .textDelta, .toolCallCompleted, .progressNote:
                     latestReportedUsage.didForwardOutput = true
                 case .cutOffRoundUsage:
                     // Only this wrapper sends it, after the stream; a nested

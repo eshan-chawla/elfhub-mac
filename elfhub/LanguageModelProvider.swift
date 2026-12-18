@@ -194,6 +194,9 @@ struct LanguageModelRequest {
     /// drop, and kept for the rest of it; otherwise a changed history fails
     /// loudly ("error"), as Claude's docs advise. Only Claude reads it.
     var dropsThinkingThatNoLongerMatchesItsHistory = false
+    /// Asks for progress notes between tool calls (the screen agent's), on
+    /// the Claude models that write them; others ignore it.
+    var wantsProgressNotes = false
 
     /// The conversation without effort messages: what providers that don't
     /// take them send.
@@ -264,6 +267,10 @@ enum LanguageModelStreamEvent: Equatable {
     /// response that arrives never gets it, so nothing counts it twice; the
     /// agent loop passes it to `onModelRoundUsage`.
     case cutOffRoundUsage(LanguageModelUsage, pricing: LanguageModelRequestPricing?)
+    /// A short note the model wrote between tool calls about what it's
+    /// doing (Claude's thinking `display: "updates"`), for the user to see.
+    /// Not part of the reply's text; the block itself stays in the response.
+    case progressNote(String)
 }
 
 /// Decides when a provider's stream loop should send `.usageReported`: only

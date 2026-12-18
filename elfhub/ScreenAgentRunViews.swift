@@ -153,6 +153,8 @@ struct ScreenAgentRunCard: View {
     /// The reply is still streaming, or the task is still running: an open
     /// sub-task is really running, not cut off.
     let isLive: Bool
+    /// The screen agent's newest progress note while it works; nil after.
+    let progressNote: String?
 
     /// Where the sub-tasks' run traces are kept, for "Replay".
     let runTraceStore: ComputerUseRunTraceStore
@@ -167,9 +169,10 @@ struct ScreenAgentRunCard: View {
     @State private var replayedTrace: ComputerUseRunTrace?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(run: SavedScreenAgentRun, isLive: Bool, startsExpanded: Bool = false, runTraceStore: ComputerUseRunTraceStore = .shared, onResume: (() -> Void)? = nil) {
+    init(run: SavedScreenAgentRun, isLive: Bool, progressNote: String? = nil, startsExpanded: Bool = false, runTraceStore: ComputerUseRunTraceStore = .shared, onResume: (() -> Void)? = nil) {
         self.run = run
         self.isLive = isLive
+        self.progressNote = progressNote
         self.runTraceStore = runTraceStore
         self.onResume = onResume
         self._isExpanded = State(initialValue: startsExpanded)
@@ -231,6 +234,14 @@ struct ScreenAgentRunCard: View {
             .help(isExpanded ? "Hide what the screen agent did" : "Show what the screen agent did")
             .onHover { isHeaderHovered = $0 }
             .pointerCursor()
+
+            if isLive, let progressNote {
+                Text(verbatim: progressNote)
+                    .font(DS.Typography.interface(size: 11, weight: .regular))
+                    .foregroundColor(DS.Colors.textTertiary)
+                    .lineLimit(2)
+                    .padding(.horizontal, 6)
+            }
 
             if let onResume {
                 Button("Resume", action: onResume)

@@ -391,6 +391,8 @@ enum ScreenAgentRunner {
         /// How long a round waits before it's asked for again after its reply
         /// broke off mid-stream (shortened in tests).
         midStreamRetryDelaysInSeconds: [Double] = LanguageModelRetryPolicy.screenRoundMidStreamRetryDelaysInSeconds,
+        /// Each progress note the agent's model writes between its calls.
+        onProgressNote: @escaping @MainActor @Sendable (String) -> Void = { _ in },
         onStepPerformed: @escaping (PerformedComputerUseStep) -> Void,
         /// The sub-task's tokens, cost and dropped reasoning so far, after
         /// each of its model's rounds.
@@ -522,6 +524,9 @@ enum ScreenAgentRunner {
             initialRequest.usesAnthropicComputerToolset = usesAnthropicComputerToolset
         }
         initialRequest.usageCategory = .screenWork
+        // Claude models that write them send short notes between steps; the
+        // blocks themselves stay in the conversation unchanged.
+        initialRequest.wantsProgressNotes = true
 
         /// The trace ends as the record does (Task 2's sleep or lock is the
         /// user's step, with why), once every frame is on disk.
@@ -582,6 +587,8 @@ enum ScreenAgentRunner {
                 // Nobody hears the screen agent: only its report goes back.
                 // A run being recorded keeps each round's words with its steps.
                 onReplyTextDelta: { textDelta in runTraceRecorder?.modelReplyTextArrived(textDelta) },
+                // Shown to the user while it works; never in the trace.
+                onProgressNote: onProgressNote,
                 onModelRoundEnded: { _ in runTraceRecorder?.modelRoundEnded() },
                 onModelRoundUsage: { roundUsage, roundPricing, roundDroppedThinkingBlocks in
                     usageTotals.addRound(usage: roundUsage, pricing: roundPricing)

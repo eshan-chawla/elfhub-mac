@@ -333,7 +333,7 @@ final class ScreenWorkForTurn {
         return ScreenAgentMarkedAreaConversion.markedArea(
             fromModelRect: CGRect(x: areaX, y: areaY, width: areaWidth, height: areaHeight),
             elfCapture: elfCapture,
-            elfConvention: screenLook?.coordinateConvention ?? .imagePixels
+            elfConvention: elfCoordinateConvention
         )
     }
 
@@ -530,6 +530,9 @@ final class ScreenWorkForTurn {
                 runTraceStore: runTraceStore,
                 recordsRunTraces: recordsRunTraces(),
                 midStreamRetryDelaysInSeconds: midStreamRetryDelaysInSeconds,
+                onProgressNote: { [weak self] noteText in
+                    self?.onScreenAgentProgress(.progressNote(ScreenAgentProgressNoteText.shortLine(noteText)))
+                },
                 onStepPerformed: { [weak self] performedStep in
                     guard let self else { return }
                     self.onScreenAgentProgress(.stepPerformed(performedStep.historyDescription))
@@ -872,6 +875,9 @@ enum ScreenAgentProgress: Equatable {
     /// inspected), each time it changes. It rides the same channel since
     /// it's kept with the same reply.
     case kitActivityChanged(SavedKitActivity)
+    /// A progress note from the screen agent, shown while it works (pill,
+    /// under the live run); never saved with the record.
+    case progressNote(String)
 }
 
 /// One request's screen work, kept with the reply (or the background task)
