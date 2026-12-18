@@ -59,6 +59,7 @@ nonisolated enum ChatAttachmentTurnPreparation {
     static let notReadNote = "Couldn't be read"
     static let noTextNote = "No text found (a scan?)"
     static let noRoomLeftNote = "Not sent: no room left in this message"
+    static let unsafeArchiveNote = "Not read: too large once unpacked"
 
     /// Each document's text, read once per turn off the main thread.
     static func documentReadings(
@@ -151,6 +152,10 @@ nonisolated enum ChatAttachmentTurnPreparation {
                 attachedFileDescriptions.append("\(quotedName) (\(attachment.kind.readableName.lowercased()))")
                 content.deliveryNotes[attachment.id] = noTextNote
                 notesForTheElf.append("\(quotedName) has no text elfhub could read on this Mac (it may be a scanned image), so none was sent. Tell the user.")
+            case .failure(.unsafeArchive)?:
+                attachedFileDescriptions.append("\(quotedName) (\(attachment.kind.readableName.lowercased()))")
+                content.deliveryNotes[attachment.id] = unsafeArchiveNote
+                notesForTheElf.append("\(quotedName) would unpack to too much (or looks built to), so elfhub didn't open it and none of it was sent. Tell the user.")
             case .failure?, nil:
                 attachedFileDescriptions.append("\(quotedName) (\(attachment.kind.readableName.lowercased()))")
                 content.deliveryNotes[attachment.id] = notReadNote
@@ -174,10 +179,15 @@ nonisolated enum ChatAttachmentTurnPreparation {
         fromImageData imageData: Data,
         fitting visionProfile: ModelVisionProfile
     ) -> (jpegData: Data, widthInPixels: Int, heightInPixels: Int)? {
-        guard let imageSource = CGImageSourceCreateWithData(imageData as CFData, nil),
-              let imageProperties = CGImageSourceCopyPropertiesAtIndex(imageSource, 0, nil) as? [CFString: Any],
-              let sourceWidthInPixels = imageProperties[kCGImagePropertyPixelWidth] as? Int,
-              let sourceHeightInPixels = imageProperties[kCGImagePropertyPixelHeight] as? Int else { return nil }
+        guard let imageSource = CGImageSourceCreateWithData(imageData as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
+              let sourcePixelSize = ChatAttachmentImageSafety.pixelSize(of: imageSource),
+              // Never decoded past the pixel limit, even from a chat file edited by hand.
+              ChatAttachmentImageSafety.isWithinPixelLimit(
+                  widthInPixels: sourcePixelSize.widthInPixels,
+                  heightInPixels: sourcePixelSize.heightInPixels
+              ) else { return nil }
+        let sourceWidthInPixels = sourcePixelSize.widthInPixels
+        let sourceHeightInPixels = sourcePixelSize.heightInPixels
         // The long edge and the pixel count don't change when the image is
         // turned upright, so the size can be worked out before it is.
         let targetSize = ScreenshotGeometry.targetCaptureSize(

@@ -33,6 +33,9 @@ nonisolated enum AttachedDocumentReadingFailure: Error, Equatable, Sendable {
     case noText
     /// Not a document (an image).
     case notADocument
+    /// A Word file whose zip would unpack past ZipArchiveInspector's cap, or
+    /// looks built to: refused before the system's reader opens it.
+    case unsafeArchive
 }
 
 nonisolated enum AttachedDocumentTextReader {
@@ -47,6 +50,11 @@ nonisolated enum AttachedDocumentTextReader {
         case .richText:
             return readAttributedDocument(documentData, documentTypes: [.rtf])
         case .wordDocument:
+            // A .docx is a zip: its directory is checked before it's unpacked.
+            if ZipArchiveInspector.looksLikeZipArchive(documentData),
+               ZipArchiveInspector.inspect(documentData) != .acceptable {
+                return .failure(.unsafeArchive)
+            }
             return readAttributedDocument(documentData, documentTypes: [.officeOpenXML, .docFormat])
         case .plainText, .markdown:
             return readText(documentData, unitName: "line")

@@ -130,14 +130,9 @@ final class ChatAttachmentStore {
         return thumbnail
     }
 
-    static func thumbnail(fromImageData imageData: Data, maximumPixelSize: Int = 160) -> NSImage? {
-        guard let imageSource = CGImageSourceCreateWithData(imageData as CFData, nil) else { return nil }
-        let thumbnailOptions: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: maximumPixelSize,
-        ]
-        guard let thumbnailImage = CGImageSourceCreateThumbnailAtIndex(imageSource, 0, thumbnailOptions as CFDictionary) else { return nil }
+    /// Bounded: never for an image over the pixel limit (ChatAttachmentImageSafety).
+    static func thumbnail(fromImageData imageData: Data) -> NSImage? {
+        guard let thumbnailImage = ChatAttachmentImageSafety.thumbnail(fromImageData: imageData) else { return nil }
         return NSImage(cgImage: thumbnailImage, size: NSSize(width: thumbnailImage.width, height: thumbnailImage.height))
     }
 

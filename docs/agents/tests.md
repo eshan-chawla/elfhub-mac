@@ -591,6 +591,9 @@ One entry per test file, with what it covers.
 - `AttachedDocumentTextReaderTests` (text, Markdown and CSV lines and rows, non-UTF-8 text, a PDF page by page, a PDF with no text, a
   non-PDF, RTF and Word paragraphs — all made in the test; the budget: whole, stopped at page N, cut inside the first page, stopped at
   row N, no room for the fence, personal numbers hidden, a fence that can't be closed early)
+- `ChatAttachmentSafetyTests` (a PNG claiming a huge size refused at intake and when pasted, never sized or thumbnailed; bounded
+  thumbnails; a zip-bomb Word file refused at intake and by the reader from its central directory; entries packed too well, too many
+  entries, a lying directory, an unknown method, zip64 sizes; a real Word file still passes and is read — every fixture made in memory)
 - `ChatAttachmentTurnContentTests` (images sized to the model and masked before the request is built, never enlarged, the masker off
   with hiding off, a model that can't see says so, documents fenced after the user's words, a stop note on the chip and to the Elf, one
   budget shared, a files-only message has text, each provider's request with an attached image, the five-file and size limits, which

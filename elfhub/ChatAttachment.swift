@@ -182,6 +182,12 @@ enum ChatAttachmentIntake {
         case tooManyFiles
         case unsupportedType(fileName: String)
         case tooLarge(fileName: String, limitInBytes: Int)
+        /// An image over ChatAttachmentImageSafety.maximumPixelCount, read
+        /// from its header before anything decodes it.
+        case tooManyPixels(fileName: String)
+        /// A Word file whose zip would unpack past ZipArchiveInspector's cap,
+        /// or looks built to (a zip bomb).
+        case unsafeArchive(fileName: String)
         case unreadable(fileName: String)
     }
 
@@ -208,11 +214,33 @@ enum ChatAttachmentIntake {
     /// Image bytes from the clipboard (a screenshot copied, say), kept as PNG.
     static func pendingAttachment(fromPastedImageData pastedImageData: Data) -> Result<PendingChatAttachment, Rejection> {
         let fileName = "Pasted image.png"
-        guard let bitmapImageRep = NSBitmapImageRep(data: pastedImageData),
-              let pngData = bitmapImageRep.representation(using: .png, properties: [:]) else {
+        // Its size is read from the header first: a huge image is refused before it's decoded.
+        guard let pastedPixelSize = ChatAttachmentImageSafety.pixelSize(ofImageData: pastedImageData) else {
+            return .failure(.unreadable(fileName: fileName))
+        }
+        guard ChatAttachmentImageSafety.isWithinPixelLimit(
+            widthInPixels: pastedPixelSize.widthInPixels,
+            heightInPixels: pastedPixelSize.heightInPixels
+        ) else {
+            return .failure(.tooManyPixels(fileName: fileName))
+        }
+        guard let pngData = pngData(fromImageData: pastedImageData) else {
             return .failure(.unreadable(fileName: fileName))
         }
         return pendingAttachment(fromData: pngData, fileName: fileName, kind: .image, originalFileURL: nil)
+    }
+
+    /// The image (already checked against the pixel limit) as PNG.
+    private static func pngData(fromImageData imageData: Data) -> Data? {
+        guard let imageSource = CGImageSourceCreateWithData(imageData as CFData, nil),
+              CGImageSourceGetCount(imageSource) > 0 else { return nil }
+        let pngData = NSMutableData()
+        guard let imageDestination = CGImageDestinationCreateWithData(pngData as CFMutableData, UTType.png.identifier as CFString, 1, nil) else {
+            return nil
+        }
+        CGImageDestinationAddImageFromSource(imageDestination, imageSource, 0, nil)
+        guard CGImageDestinationFinalize(imageDestination) else { return nil }
+        return pngData as Data
     }
 
     static func pendingAttachment(
@@ -225,12 +253,26 @@ enum ChatAttachmentIntake {
         guard fileData.count <= limitInBytes else {
             return .failure(.tooLarge(fileName: fileName, limitInBytes: limitInBytes))
         }
-        // An image the system can't decode (an SVG, a damaged file) can't be sized or masked.
+        // An image the system can't decode (an SVG, a damaged file) can't be
+        // sized or masked; one over the pixel limit isn't decoded at all.
         if kind.isImage {
-            guard let imageSource = CGImageSourceCreateWithData(fileData as CFData, nil),
-                  CGImageSourceGetCount(imageSource) > 0 else {
+            guard let imageSource = CGImageSourceCreateWithData(fileData as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
+                  CGImageSourceGetCount(imageSource) > 0,
+                  let imagePixelSize = ChatAttachmentImageSafety.pixelSize(of: imageSource) else {
                 return .failure(.unreadable(fileName: fileName))
             }
+            guard ChatAttachmentImageSafety.isWithinPixelLimit(
+                widthInPixels: imagePixelSize.widthInPixels,
+                heightInPixels: imagePixelSize.heightInPixels
+            ) else {
+                return .failure(.tooManyPixels(fileName: fileName))
+            }
+        }
+        // A Word file is a zip: one that would unpack to too much is refused
+        // from its directory, before the system's reader ever opens it.
+        if kind == .wordDocument, ZipArchiveInspector.looksLikeZipArchive(fileData),
+           ZipArchiveInspector.inspect(fileData) != .acceptable {
+            return .failure(.unsafeArchive(fileName: fileName))
         }
         let attachment = ChatAttachment(
             displayName: fileName,
@@ -275,6 +317,11 @@ enum ChatAttachmentIntake {
         case let .tooLarge(fileName, limitInBytes):
             let limitText = ByteCountFormatter.string(fromByteCount: Int64(limitInBytes), countStyle: .file)
             firstSentence = "“\(ChatAttachment.displayName(fromFileName: fileName))” is over the \(limitText) limit."
+        case let .tooManyPixels(fileName):
+            firstSentence = "“\(ChatAttachment.displayName(fromFileName: fileName))” is over \(ChatAttachmentImageSafety.maximumMegapixels) megapixels, too large an image to open safely."
+        case let .unsafeArchive(fileName):
+            let limitText = ByteCountFormatter.string(fromByteCount: Int64(ZipArchiveInspector.maximumTotalUncompressedBytes), countStyle: .binary)
+            firstSentence = "“\(ChatAttachment.displayName(fromFileName: fileName))” would unpack to more than \(limitText), or looks built to, so elfhub won't open it."
         case let .unreadable(fileName):
             firstSentence = "“\(ChatAttachment.displayName(fromFileName: fileName))” couldn't be opened."
         }

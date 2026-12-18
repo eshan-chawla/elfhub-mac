@@ -139,6 +139,10 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ChatAttachmentStore.swift`** (~160 lines) — Keeps attached files beside their chat in `Conversations/Attachments/<chat id>/` while
   "Save chats" is on, else in memory for the session; writes them when saving is turned on; deletes with the chat; preview targets
   (the kept copy, the user's original, or a pasted image's bytes) and chip thumbnails.
+- **`ChatAttachmentImageSafety.swift`** (~70 lines) — An attached image's pixel size read from its header (nothing decoded), the 100
+  megapixel limit, and bounded chip thumbnails (ImageIO's thumbnail maker, 160 pixels at most).
+- **`ZipArchiveInspector.swift`** (~150 lines) — Reads a zip's central directory by hand (no packages) so a Word file that would
+  unpack past 100 MB, has over 5,000 entries, packs over 1,000 to 1, uses zip64 sizes or an unknown method is refused before it's opened.
 - **`AttachedDocumentTextReader.swift`** (~220 lines) — Reads a document on this Mac (PDFKit pages; RTF and Word paragraphs via
   `NSAttributedString`; text, Markdown and CSV lines and rows) and `AttachedDocumentBudget`: fences it as outside content as far as it
   fits, never splitting the fence, with `AttachedDocumentStop` ("Stopped at page 8 of 20").
