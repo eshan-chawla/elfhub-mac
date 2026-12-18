@@ -1,0 +1,467 @@
+//
+//  HandsFreeSession.swift
+//  elfhub
+//
+//  Hands-free mode: while the user has it on, the microphone stays open and
+//  a sentence spoken without any key becomes a turn, exactly as push-to-talk
+//  would make it. Off by default and started only by the user (the switch in
+//  the menu bar panel); never remembered across launches.
+//
+//  What leaves the Mac: nothing while nobody speaks. `SpeechActivityDetector`
+//  listens on this Mac; only when it hears speech start does the audio (with
+//  a short pre-roll held in memory) go to the user's speech-to-text service,
+//  and only until the sentence ends. Each utterance is checked against the
+//  speech-to-text spend limit before anything is sent.
+//
+//  The indicator: the mode can't be on without the status pill and the menu
+//  bar glyph showing it. That is structural, not a convention: `state` is
+//  the only record of the mode, and its `didSet` emits
+//  `CompanionEvent.handsFreeModeChanged` whenever "on" changes, which is
+//  what the pill and the glyph follow. Turning on sets the state (indicator
+//  on) before the microphone opens; turning off closes the microphone before
+//  the state (indicator off). A start is refused when there is no overlay to
+//  show the pill on.
+//
+//  It ends itself after two quiet minutes, when the screen locks, the Mac or
+//  its display sleeps or another user takes over, at a spend limit (saying
+//  which), and in text-only mode. Speaking over a reply stops the reply.
+//
+//  Everything outside it is injected — the microphone, the speech-to-text
+//  sink, the clock, the timer, the lock watcher and a few questions for
+//  CompanionManager — so it is tested without a microphone or a network.
+//
+
+import AVFoundation
+import Combine
+import Foundation
+
+// MARK: - Seams
+
+/// The hands-free microphone. The real one is `HandsFreeVoiceProcessingMicrophone`.
+@MainActor
+protocol HandsFreeMicrophone: AnyObject {
+    var isOpen: Bool { get }
+    /// Opens the microphone; its audio (mono) arrives on the main actor.
+    /// Returns whether the system's echo cancelling is on. Throws when the
+    /// microphone can't be opened at all.
+    func open(requestingEchoCancelling: Bool, onAudio: @escaping @MainActor (AVAudioPCMBuffer) -> Void) throws -> Bool
+    func close()
+    /// Whether replies play into headphones (so the microphone can't hear them).
+    func isOutputLikelyHeadphones() -> Bool
+}
+
+/// Where an utterance's audio goes: the speech-to-text service, through the
+/// same take as push-to-talk (`BuddyDictationManager.startHandsFreeTake`).
+@MainActor
+protocol HandsFreeUtteranceSink: AnyObject {
+    /// False while the speech service is still busy (the last sentence is
+    /// being transcribed, or another take holds it).
+    var isReadyForUtterance: Bool { get }
+    func beginUtterance(preRollBuffers: [AVAudioPCMBuffer])
+    func appendUtteranceAudio(_ buffer: AVAudioPCMBuffer)
+    /// The sentence ended: transcribe it and make it a turn.
+    func finishUtterance()
+    /// Throw the sentence away unsent-further and untranscribed.
+    func cancelUtterance()
+}
+
+// MARK: - Configuration
+
+/// How hands-free keeps the Elf's own voice from coming back in. Which one is
+/// right on speakers is decided by the in-app check (see the E4/E5 ledger).
+enum HandsFreeEchoHandling: Equatable {
+    /// The system's echo cancelling (voice processing) on the microphone;
+    /// where it isn't available, only on headphones.
+    case cancelEchoElseRequireHeadphones
+    /// Only on headphones; echo cancelling isn't asked for.
+    case requireHeadphones
+}
+
+enum HandsFreeEchoPlan: Equatable {
+    case listenWithEchoCancelling
+    case listenOnHeadphones
+    case askForHeadphones
+
+    static func decide(echoHandling: HandsFreeEchoHandling, echoCancellingIsOn: Bool, outputIsHeadphones: Bool) -> HandsFreeEchoPlan {
+        switch echoHandling {
+        case .cancelEchoElseRequireHeadphones where echoCancellingIsOn:
+            return .listenWithEchoCancelling
+        case .cancelEchoElseRequireHeadphones, .requireHeadphones:
+            return outputIsHeadphones ? .listenOnHeadphones : .askForHeadphones
+        }
+    }
+}
+
+struct HandsFreeConfiguration: Equatable {
+    /// No speech from the user or the Elf for this long ends the mode.
+    var quietSecondsBeforeEnding: TimeInterval = 120
+    /// Audio kept in memory before speech is detected, sent with the utterance.
+    var preRollSeconds: Double = 0.8
+    var echoHandling: HandsFreeEchoHandling = .cancelEchoElseRequireHeadphones
+    var detector: SpeechActivityDetector.Configuration = .standard
+    /// How often the quiet clock is checked.
+    var quietCheckIntervalSeconds: TimeInterval = 5
+
+    static let standard = HandsFreeConfiguration()
+}
+
+// MARK: - States, starts and ends
+
+enum HandsFreeSessionState: Equatable {
+    case off
+    /// The microphone is open; nothing is sent.
+    case listening
+    /// Speech was detected: this utterance's audio goes to the speech service.
+    case hearingSpeech
+    /// On, but the microphone is closed while something else uses it (a
+    /// push-to-talk or Dictate take, a run on the screen).
+    case paused
+
+    var isOn: Bool { self != .off }
+}
+
+enum HandsFreeStartRefusal: Equatable {
+    case alreadyOn
+    case textOnlyMode
+    /// No overlay to show the pill on (setup or a permission is missing).
+    case indicatorUnavailable
+    case screenUnavailable
+    case spendLimit(refusalText: String)
+    case needsHeadphones
+    case microphoneUnavailable(String)
+
+    /// What the pill says; nil when nothing needs saying.
+    var pillText: String? {
+        switch self {
+        case .alreadyOn:
+            return nil
+        case .textOnlyMode:
+            return "Hands-free needs voice input. Switch from Text to Voice or Both."
+        case .indicatorUnavailable:
+            return "Hands-free needs setup and its permissions first."
+        case .screenUnavailable:
+            return "Hands-free can't start while the screen is locked."
+        case let .spendLimit(refusalText):
+            return "Hands-free didn't start. \(refusalText)"
+        case .needsHeadphones:
+            return "Put on headphones for hands-free: this Mac can't keep the Elf's voice out of the microphone."
+        case let .microphoneUnavailable(problem):
+            return "Hands-free couldn't open the microphone. \(problem)"
+        }
+    }
+}
+
+enum HandsFreeStartResult: Equatable {
+    case started
+    case refused(HandsFreeStartRefusal)
+}
+
+enum HandsFreeEndReason: Equatable {
+    case turnedOffByUser
+    case quietTooLong
+    case screenLocked
+    case switchedToAnotherUser
+    case macWentToSleep
+    /// The speech-to-text or language model limit that stopped it, in the
+    /// words a push-to-talk press at that limit would show.
+    case spendLimit(refusalText: String)
+    case textOnlyMode
+    case microphoneStopped
+
+    var pillText: String {
+        switch self {
+        case .turnedOffByUser:
+            return "Hands-free is off."
+        case .quietTooLong:
+            return "Hands-free is off after two quiet minutes."
+        case .screenLocked:
+            return "Hands-free is off: the screen locked."
+        case .switchedToAnotherUser:
+            return "Hands-free is off: you switched to another user."
+        case .macWentToSleep:
+            return "Hands-free is off: the Mac went to sleep."
+        case let .spendLimit(refusalText):
+            return "Hands-free is off. \(refusalText)"
+        case .textOnlyMode:
+            return "Hands-free is off: voice input is off."
+        case .microphoneStopped:
+            return "Hands-free is off: the microphone stopped."
+        }
+    }
+
+    static func fromScreenUnavailability(_ screenUnavailability: ComputerUseScreenUnavailability) -> HandsFreeEndReason {
+        switch screenUnavailability {
+        case .screenLocked: return .screenLocked
+        case .switchedToAnotherUser: return .switchedToAnotherUser
+        case .wentToSleep, .displayWentToSleep: return .macWentToSleep
+        }
+    }
+}
+
+// MARK: - Session
+
+@MainActor
+final class HandsFreeSession: ObservableObject {
+    /// The only record of whether the mode is on. Every change of "on" emits
+    /// the indicator event before anything else can happen, so nothing can
+    /// turn the mode on without the pill and the glyph knowing.
+    @Published private(set) var state: HandsFreeSessionState = .off {
+        didSet {
+            guard state.isOn != oldValue.isOn else { return }
+            companionEventBus.emit(.handsFreeModeChanged(isOn: state.isOn))
+        }
+    }
+
+    var isOn: Bool { state.isOn }
+
+    /// Set by CompanionManager.
+    /// The speech-to-text spend limit's refusal ("… is at its spend limit…"), or nil when a request may go.
+    var speechToTextRefusalText: () -> String? = { nil }
+    /// False while a push-to-talk or Dictate take, a run on the screen or a
+    /// card waiting for a yes means a sentence mustn't become a turn now.
+    var isUtteranceAllowedNow: () -> Bool = { true }
+    var isReplySpeechPlaying: () -> Bool = { false }
+    /// Speaking over a reply: what push-to-talk's press does to it.
+    var stopReplyForUserSpeech: () -> Void = {}
+    var isVoiceInputEnabled: () -> Bool = { true }
+    /// Whether the overlay that shows the pill is on screen.
+    var isIndicatorSurfaceAvailable: () -> Bool = { true }
+
+    let configuration: HandsFreeConfiguration
+    private let microphone: HandsFreeMicrophone
+    private let utteranceSink: HandsFreeUtteranceSink
+    private let companionEventBus: CompanionEventBus
+    private let screenWatcher: ComputerUseWakeGuarding
+    private let currentUptimeSeconds: () -> TimeInterval
+    private let startRepeatingTimer: (_ intervalSeconds: TimeInterval, _ action: @escaping @MainActor () -> Void) -> () -> Void
+
+    private var detector: SpeechActivityDetector
+    private var preRoll: AudioPreRollBuffer
+    private var lastActivityUptimeSeconds: TimeInterval = 0
+    private var stopQuietTimer: (() -> Void)?
+    /// Whether this run of the mode relies on echo cancelling (else headphones).
+    private var echoCancellingRequested = true
+
+    init(
+        microphone: HandsFreeMicrophone,
+        utteranceSink: HandsFreeUtteranceSink,
+        companionEventBus: CompanionEventBus,
+        screenWatcher: ComputerUseWakeGuarding,
+        configuration: HandsFreeConfiguration = .standard,
+        currentUptimeSeconds: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
+        startRepeatingTimer: @escaping (_ intervalSeconds: TimeInterval, _ action: @escaping @MainActor () -> Void) -> () -> Void = HandsFreeSession.foundationRepeatingTimer
+    ) {
+        self.microphone = microphone
+        self.utteranceSink = utteranceSink
+        self.companionEventBus = companionEventBus
+        self.screenWatcher = screenWatcher
+        self.configuration = configuration
+        self.currentUptimeSeconds = currentUptimeSeconds
+        self.startRepeatingTimer = startRepeatingTimer
+        self.detector = SpeechActivityDetector(configuration: configuration.detector)
+        self.preRoll = AudioPreRollBuffer(maximumSeconds: configuration.preRollSeconds)
+    }
+
+    /// A main-run-loop timer; returns what stops it.
+    static let foundationRepeatingTimer: (_ intervalSeconds: TimeInterval, _ action: @escaping @MainActor () -> Void) -> () -> Void = { intervalSeconds, action in
+        let timer = Timer.scheduledTimer(withTimeInterval: intervalSeconds, repeats: true) { _ in
+            MainActor.assumeIsolated { action() }
+        }
+        return { timer.invalidate() }
+    }
+
+    // MARK: Turning on and off
+
+    /// Only ever called from the user's own switch.
+    @discardableResult
+    func start() -> HandsFreeStartResult {
+        guard !isOn else { return .refused(.alreadyOn) }
+        if let refusal = startRefusal() {
+            if let pillText = refusal.pillText {
+                companionEventBus.emit(.hintRequested(pillText))
+            }
+            return .refused(refusal)
+        }
+
+        // Headphones only: nothing is opened on speakers.
+        if configuration.echoHandling == .requireHeadphones && !microphone.isOutputLikelyHeadphones() {
+            let refusal = HandsFreeStartRefusal.needsHeadphones
+            if let pillText = refusal.pillText {
+                companionEventBus.emit(.hintRequested(pillText))
+            }
+            return .refused(refusal)
+        }
+
+        resetHearing()
+        lastActivityUptimeSeconds = currentUptimeSeconds()
+        // Indicator on first (the state's didSet), then the microphone.
+        state = .listening
+        echoCancellingRequested = configuration.echoHandling == .cancelEchoElseRequireHeadphones
+        let echoCancellingIsOn: Bool
+        do {
+            echoCancellingIsOn = try openMicrophone()
+        } catch {
+            state = .off
+            let refusal = HandsFreeStartRefusal.microphoneUnavailable(error.localizedDescription)
+            if let pillText = refusal.pillText {
+                companionEventBus.emit(.hintRequested(pillText))
+            }
+            return .refused(refusal)
+        }
+
+        let echoPlan = HandsFreeEchoPlan.decide(
+            echoHandling: configuration.echoHandling,
+            echoCancellingIsOn: echoCancellingIsOn,
+            outputIsHeadphones: microphone.isOutputLikelyHeadphones()
+        )
+        guard echoPlan != .askForHeadphones else {
+            microphone.close()
+            state = .off
+            let refusal = HandsFreeStartRefusal.needsHeadphones
+            if let pillText = refusal.pillText {
+                companionEventBus.emit(.hintRequested(pillText))
+            }
+            return .refused(refusal)
+        }
+
+        screenWatcher.startWatching { [weak self] screenUnavailability in
+            self?.end(.fromScreenUnavailability(screenUnavailability))
+        }
+        stopQuietTimer = startRepeatingTimer(configuration.quietCheckIntervalSeconds) { [weak self] in
+            self?.checkQuietTimeout()
+        }
+        return .started
+    }
+
+    private func startRefusal() -> HandsFreeStartRefusal? {
+        if !isVoiceInputEnabled() { return .textOnlyMode }
+        if !isIndicatorSurfaceAvailable() { return .indicatorUnavailable }
+        if screenWatcher.currentSessionUnavailability() != nil { return .screenUnavailable }
+        if let refusalText = speechToTextRefusalText() { return .spendLimit(refusalText: refusalText) }
+        return nil
+    }
+
+    /// Ends the mode: the microphone closes, then the indicator goes out and
+    /// the pill says why.
+    func end(_ reason: HandsFreeEndReason) {
+        guard isOn else { return }
+        if state == .hearingSpeech {
+            utteranceSink.cancelUtterance()
+        }
+        microphone.close()
+        screenWatcher.stopWatching()
+        stopQuietTimer?()
+        stopQuietTimer = nil
+        resetHearing()
+        state = .off
+        companionEventBus.emit(.hintRequested(reason.pillText))
+    }
+
+    // MARK: Pausing for another take
+
+    /// Something else needs the microphone (a push-to-talk or Dictate take,
+    /// a run on the screen): it closes, the mode stays on and shown.
+    func pause() {
+        guard state == .listening || state == .hearingSpeech else { return }
+        if state == .hearingSpeech {
+            utteranceSink.cancelUtterance()
+        }
+        microphone.close()
+        resetHearing()
+        state = .paused
+    }
+
+    func resume() {
+        guard state == .paused else { return }
+        resetHearing()
+        lastActivityUptimeSeconds = currentUptimeSeconds()
+        state = .listening
+        do {
+            _ = try openMicrophone()
+        } catch {
+            end(.microphoneStopped)
+        }
+    }
+
+    /// The Elf spoke: the quiet minutes start over.
+    func noteElfSpoke() {
+        guard isOn else { return }
+        lastActivityUptimeSeconds = currentUptimeSeconds()
+    }
+
+    private func openMicrophone() throws -> Bool {
+        try microphone.open(requestingEchoCancelling: echoCancellingRequested) { [weak self] buffer in
+            self?.hear(buffer)
+        }
+    }
+
+    private func resetHearing() {
+        detector.reset()
+        preRoll.removeAll()
+    }
+
+    // MARK: Quiet
+
+    func checkQuietTimeout() {
+        // Mid-sentence or paused for another take isn't quiet.
+        guard state == .listening else { return }
+        if currentUptimeSeconds() - lastActivityUptimeSeconds >= configuration.quietSecondsBeforeEnding {
+            end(.quietTooLong)
+        }
+    }
+
+    // MARK: Hearing
+
+    private func hear(_ buffer: AVAudioPCMBuffer) {
+        guard state == .listening || state == .hearingSpeech else { return }
+        if state == .hearingSpeech {
+            utteranceSink.appendUtteranceAudio(buffer)
+        } else {
+            preRoll.append(buffer)
+        }
+        let changes = detector.process(
+            samples: Self.firstChannelSamples(of: buffer),
+            sampleRate: buffer.format.sampleRate,
+            isReplySpeechPlaying: isReplySpeechPlaying()
+        )
+        for change in changes {
+            switch change {
+            case .speechStarted:
+                beginUtterance()
+            case .speechEnded:
+                finishUtterance()
+            }
+            // An ending (a spend limit) or a pause stops hearing the rest.
+            guard state == .listening || state == .hearingSpeech else { return }
+        }
+    }
+
+    private func beginUtterance() {
+        guard isUtteranceAllowedNow(), utteranceSink.isReadyForUtterance else {
+            // Not now: forget it, so nothing of it is sent later either.
+            resetHearing()
+            return
+        }
+        // The same check a push-to-talk press makes, before anything is sent.
+        if let refusalText = speechToTextRefusalText() {
+            end(.spendLimit(refusalText: refusalText))
+            return
+        }
+        lastActivityUptimeSeconds = currentUptimeSeconds()
+        stopReplyForUserSpeech()
+        state = .hearingSpeech
+        utteranceSink.beginUtterance(preRollBuffers: preRoll.takeAll())
+    }
+
+    private func finishUtterance() {
+        guard state == .hearingSpeech else { return }
+        lastActivityUptimeSeconds = currentUptimeSeconds()
+        state = .listening
+        utteranceSink.finishUtterance()
+    }
+
+    static func firstChannelSamples(of buffer: AVAudioPCMBuffer) -> [Float] {
+        guard let channelData = buffer.floatChannelData else { return [] }
+        return Array(UnsafeBufferPointer(start: channelData[0], count: Int(buffer.frameLength)))
+    }
+}

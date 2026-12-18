@@ -12,6 +12,7 @@
 //
 
 import AppKit
+import Combine
 import SwiftUI
 
 extension Notification.Name {
@@ -30,6 +31,9 @@ final class MenuBarPanelManager: NSObject {
     private var panel: NSPanel?
     private var clickOutsideMonitor: Any?
     private var dismissPanelObserver: NSObjectProtocol?
+    /// Follows hands-free mode on the bus, so the glyph shows it the whole time it's on.
+    private var handsFreeIndicatorSubscription: AnyCancellable?
+    private let handsFreeDotView = MenuBarHandsFreeDotView()
 
     private let companionManager: CompanionManager
     private let panelWidth: CGFloat = 320
@@ -39,6 +43,16 @@ final class MenuBarPanelManager: NSObject {
         self.companionManager = companionManager
         super.init()
         createStatusItem()
+
+        // No receive(on:): the bus emits on the main actor, and the glyph
+        // changes in the same moment as the mode, never a beat later.
+        handsFreeIndicatorSubscription = companionManager.companionEventBus.events
+            .sink { [weak self] companionEvent in
+                guard case let .handsFreeModeChanged(isOn) = companionEvent else { return }
+                MainActor.assumeIsolated {
+                    self?.applyStatusItemAppearance(.forHandsFreeMode(isOn: isOn))
+                }
+            }
 
         dismissPanelObserver = NotificationCenter.default.addObserver(
             forName: .dismissCompanionPanel,
@@ -72,6 +86,24 @@ final class MenuBarPanelManager: NSObject {
         button.setAccessibilityLabel("elfhub")
         button.action = #selector(statusItemClicked)
         button.target = self
+
+        // Hands-free's dot sits on the glyph's lower right; hidden until the mode is on.
+        handsFreeDotView.translatesAutoresizingMaskIntoConstraints = false
+        handsFreeDotView.isHidden = true
+        button.addSubview(handsFreeDotView)
+        NSLayoutConstraint.activate([
+            handsFreeDotView.widthAnchor.constraint(equalToConstant: MenuBarHandsFreeDotView.diameter),
+            handsFreeDotView.heightAnchor.constraint(equalToConstant: MenuBarHandsFreeDotView.diameter),
+            handsFreeDotView.trailingAnchor.constraint(equalTo: button.trailingAnchor, constant: -1),
+            handsFreeDotView.bottomAnchor.constraint(equalTo: button.bottomAnchor, constant: -3),
+        ])
+    }
+
+    private func applyStatusItemAppearance(_ statusItemAppearance: MenuBarStatusItemAppearance) {
+        guard let button = statusItem?.button else { return }
+        button.toolTip = statusItemAppearance.toolTip
+        button.setAccessibilityLabel(statusItemAppearance.accessibilityLabel)
+        handsFreeDotView.isHidden = !statusItemAppearance.showsHandsFreeDot
     }
 
     /// The asset catalog's "MenuBarIcon": the igloo glyph that matches the
@@ -225,6 +257,35 @@ final class MenuBarPanelManager: NSObject {
             clickOutsideMonitor = nil
         }
     }
+}
+
+/// What the menu bar item says and shows. Pure, so hands-free's indicator is tested.
+struct MenuBarStatusItemAppearance: Equatable {
+    let toolTip: String
+    let accessibilityLabel: String
+    /// The listening dot (Annotation Orange) on the glyph: the microphone is open.
+    let showsHandsFreeDot: Bool
+
+    static func forHandsFreeMode(isOn: Bool) -> MenuBarStatusItemAppearance {
+        isOn
+            ? MenuBarStatusItemAppearance(toolTip: "elfhub: hands-free is on", accessibilityLabel: "elfhub, hands-free on", showsHandsFreeDot: true)
+            : MenuBarStatusItemAppearance(toolTip: "elfhub", accessibilityLabel: "elfhub", showsHandsFreeDot: false)
+    }
+}
+
+/// The listening dot drawn on the menu bar glyph while hands-free is on: the
+/// same orange as the pill's listening dot. Drawn (not a layer color) so it
+/// follows the menu bar's appearance.
+final class MenuBarHandsFreeDotView: NSView {
+    static let diameter: CGFloat = 6
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor(DS.Colors.elfPen).setFill()
+        NSBezierPath(ovalIn: bounds).fill()
+    }
+
+    // Clicks go to the status item's button underneath.
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
 /// The panel's hosting view, which says when the SwiftUI content's size

@@ -18,6 +18,9 @@ struct CompanionStatusPillView: View {
     let audioPowerLevel: CGFloat
     /// Words heard so far in this take; shown while listening or dictating.
     var heardText: String = ""
+    /// Hands-free is on: its listening dot stays in the pill beside whatever
+    /// else the pill says, so the open microphone is always shown.
+    var isHandsFreeModeOn: Bool = false
 
     private let pillMaximumWidth: CGFloat = 520
     /// The size of the mark in front of the words, and of the box each mark
@@ -28,6 +31,10 @@ struct CompanionStatusPillView: View {
         HStack(alignment: .center, spacing: 10) {
             leadingIndicator
             pillText
+            if Self.showsTrailingHandsFreeDot(for: statusPillPhase, isHandsFreeModeOn: isHandsFreeModeOn) {
+                ListeningDotView(audioPowerLevel: 0)
+                    .accessibilityLabel("Hands-free is on")
+            }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 9)
@@ -51,7 +58,7 @@ struct CompanionStatusPillView: View {
     @ViewBuilder
     private var leadingIndicator: some View {
         switch statusPillPhase {
-        case .listening:
+        case .listening, .handsFree:
             ListeningDotView(audioPowerLevel: audioPowerLevel)
         case .dictating:
             // The user's own words, for their own field: the user's blue,
@@ -77,6 +84,8 @@ struct CompanionStatusPillView: View {
     /// themselves (an Elf acting: a line and an Esc keycap) or show none. Pure, so the words can be tested.
     static func labelText(for statusPillPhase: CompanionStatusPillPhase) -> String? {
         switch statusPillPhase {
+        case .handsFree:
+            return "Hands-free on"
         case .listening:
             return "Listening…"
         case let .dictating(handsFreeStopHint):
@@ -100,7 +109,7 @@ struct CompanionStatusPillView: View {
         case .listening, .dictating:
             // The words heard so far sit under the label.
             labelWithHeardText(Self.labelText(for: statusPillPhase) ?? "")
-        case .dictationWorking, .thinking, .transcribing, .hint:
+        case .dictationWorking, .thinking, .transcribing, .hint, .handsFree:
             pillLabel(Self.labelText(for: statusPillPhase) ?? "")
         case let .acting(summary):
             VStack(alignment: .leading, spacing: 2) {
@@ -117,6 +126,19 @@ struct CompanionStatusPillView: View {
             }
         case .hidden:
             EmptyView()
+        }
+    }
+
+    /// Hands-free's dot after the words: only while the mode is on and the
+    /// phase doesn't already lead with the orange listening dot. Pure, so
+    /// "always shown while on" can be tested.
+    static func showsTrailingHandsFreeDot(for statusPillPhase: CompanionStatusPillPhase, isHandsFreeModeOn: Bool) -> Bool {
+        guard isHandsFreeModeOn else { return false }
+        switch statusPillPhase {
+        case .listening, .handsFree, .hidden:
+            return false
+        case .thinking, .transcribing, .acting, .hint, .dictating, .dictationWorking:
+            return true
         }
     }
 

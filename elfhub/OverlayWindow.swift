@@ -192,7 +192,8 @@ struct ScreenGuidanceOverlayView: View {
                     CompanionStatusPillView(
                         statusPillPhase: overlayModel.statusPillPhase,
                         audioPowerLevel: overlayModel.audioPowerLevel,
-                        heardText: overlayModel.heardText
+                        heardText: overlayModel.heardText,
+                        isHandsFreeModeOn: overlayModel.isHandsFreeModeOn
                     )
                     .transition(statusPillAndCaptionTransition)
                 }
