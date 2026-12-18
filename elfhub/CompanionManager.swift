@@ -919,22 +919,44 @@ final class CompanionManager: ObservableObject {
         guard handOffAtSpendLimit != .leaveToTheTurn else { return nil }
         // What was said to the elf, without its name ("Juniper, research…").
         let requestText = ElfAddressRouter.route(transcript: userText, elfs: elfManager.elfs)?.textForElf ?? userText
-        let requestKind: ElfTaskKind
-        if let shortcutKind = ElfTaskClassifier.shortcutKind(for: requestText) {
-            requestKind = shortcutKind
-        } else if let classifierConfiguration = turnSelection?.answering,
-                  let classifierProvider = try? providerConfigurationStore.makeProvider(for: classifierConfiguration) {
-            requestKind = await ElfTaskClassifier.classify(requestText: requestText, languageModelProvider: classifierProvider)
+        // Its own session from this chat that ended in the last day, which long work may continue.
+        let recentSession = ElfTaskClassifier.recentSessionToContinue(
+            forElfIdentifier: speakingElf.id,
+            originConversationIdentifier: originConversationIdentifier,
+            among: elfTaskScheduler.tasks,
+            now: Date()
+        )
+        let requestClassification: ElfTaskClassification
+        if let classifierConfiguration = turnSelection?.answering,
+           let classifierProvider = try? providerConfigurationStore.makeProvider(for: classifierConfiguration) {
+            requestClassification = await ElfTaskClassifier.classifyConsideringARecentSession(
+                requestText: requestText,
+                languageModelProvider: classifierProvider,
+                recentSessionTitle: recentSession?.displayTitle
+            )
         } else {
-            requestKind = .quick
+            requestClassification = ElfTaskClassification(
+                kind: ElfTaskClassifier.shortcutKind(for: requestText) ?? .quick, continuesRecentSession: false
+            )
         }
-        guard requestKind == .long else { return nil }
+        guard requestClassification.kind == .long else { return nil }
         // Long, and only the background model is at its limit: say so plainly rather than answer as if taken on.
         if case .refuseALongRequest = handOffAtSpendLimit,
            case .stopped(let spendLimitReachedError) = providerConfigurationStore.spendLimitCheckTellingTheUserAtAStop(for: workerSelection) {
             throw spendLimitReachedError
         }
         let conversationHandOff = conversationHandOffForBackgroundTask(originConversationIdentifier: originConversationIdentifier)
+        // A follow-up to its recent session continues it; anything else, or a session that can't be continued, is new work.
+        if requestClassification.continuesRecentSession, let recentSession,
+           (try? elfTaskScheduler.continueTask(
+               taskIdentifier: recentSession.id,
+               followUp: userText,
+               usersOwnWords: userText,
+               originConversationIdentifier: originConversationIdentifier,
+               influencedBy: conversationHandOff.taskInfluence(addingTurnInfluence: [])
+           )) != nil {
+            return Self.backgroundTaskTurnResult(elfIdentifier: speakingElf.id)
+        }
         do {
             try elfTaskScheduler.enqueue(
                 elfIdentifier: speakingElf.id,
@@ -946,14 +968,19 @@ final class CompanionManager: ObservableObject {
         } catch {
             return nil
         }
-        return CompanionTurnPipeline.TurnResult(
+        return Self.backgroundTaskTurnResult(elfIdentifier: speakingElf.id)
+    }
+
+    /// The side elf's short reply when it took the request on in the background.
+    private static func backgroundTaskTurnResult(elfIdentifier: String) -> CompanionTurnPipeline.TurnResult {
+        CompanionTurnPipeline.TurnResult(
             spokenText: "on it. i'll let you know when it's done.",
             consentCardIsPending: false,
             originalScreenshotJPEGData: nil,
             shownUserInk: nil,
             shownScreenGuidance: nil,
             shownNotepad: nil,
-            elfIdentifier: speakingElf.id
+            elfIdentifier: elfIdentifier
         )
     }
 
@@ -966,6 +993,8 @@ final class CompanionManager: ObservableObject {
             unreportedFinishedTasks: unreportedFinishedTasks,
             runningTasks: allTasks.filter { $0.status == .running || $0.status == .queued },
             tasksWaitingForAnswers: allTasks.filter { $0.status == .needsInput },
+            // So a follow-up can continue the session it follows (continue_task).
+            recentlyEndedTasks: ElfStatusBlock.recentlyEndedSessions(among: allTasks, now: Date()),
             elfNameForIdentifier: { [elfManager] elfIdentifier in
                 elfIdentifier == ElfManager.mainElfIdentifier
                     ? "a background copy of you"

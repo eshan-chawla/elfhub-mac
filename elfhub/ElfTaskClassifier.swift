@@ -13,6 +13,11 @@
 //  A timeout, an error or an answer that can't be read counts as quick —
 //  the user gets an answer either way.
 //
+//  When that elf has a session from the same chat that ended in the last
+//  day, the call also gets its title and answers "continues": true|false —
+//  long work that follows on from it continues that session instead of
+//  starting a new one. No answer in time means a new session.
+//
 
 import Foundation
 
@@ -20,6 +25,13 @@ nonisolated enum ElfTaskKind: String, Equatable, Sendable {
     case quick
     case long
     case screen
+}
+
+/// What a request to a side elf is, and whether long work continues the
+/// elf's recent session.
+nonisolated struct ElfTaskClassification: Equatable, Sendable {
+    let kind: ElfTaskKind
+    let continuesRecentSession: Bool
 }
 
 enum ElfTaskClassifier {
@@ -130,13 +142,51 @@ enum ElfTaskClassifier {
         return .quick
     }
 
+    /// Whether a model's answer says the request follows on from the recent
+    /// session; false when it doesn't say so plainly.
+    static func continuesRecentSession(fromModelAnswer modelAnswer: String) -> Bool {
+        modelAnswer.lowercased().range(of: #""continues"\s*:\s*true"#, options: .regularExpression) != nil
+    }
+
+    /// How long after a session ended a request to its elf may continue it.
+    static let recentSessionLifetimeInSeconds: TimeInterval = 24 * 3_600
+
+    /// The side elf's session a long request may continue: its own, from the
+    /// same chat, finished in the last 24 hours (the most recently active),
+    /// never a kit repair. Nil without a chat.
+    nonisolated static func recentSessionToContinue(
+        forElfIdentifier elfIdentifier: String,
+        originConversationIdentifier: UUID?,
+        among allTasks: [ElfTask],
+        now: Date
+    ) -> ElfTask? {
+        guard let originConversationIdentifier else { return nil }
+        return allTasks
+            .filter { elfTask in
+                elfTask.elfIdentifier == elfIdentifier
+                    && elfTask.originConversationIdentifier == originConversationIdentifier
+                    && elfTask.status.isFinished
+                    && elfTask.kitRepairCommand == nil
+                    && now.timeIntervalSince(elfTask.lastActivityAt) <= recentSessionLifetimeInSeconds
+            }
+            .max { $0.lastActivityAt < $1.lastActivityAt }
+    }
+
+    /// How the recent session's title is described inside its fence (it may
+    /// have come from outside content).
+    static let recentSessionTitleDescription = "the title of the work this assistant finished recently in this chat"
+
+    static let followUpInstruction = """
+     also say whether the request follows on from the recent work named below (more of it, a change to it, a question about what it found): add "continues": true, or "continues": false for anything else. reply like {"kind": "long", "continues": true}.
+    """
+
     static let classificationInstruction = """
     you sort requests for an assistant. reply with only json: {"kind": "quick"} if it can be answered right away in a sentence or two (a question, an explanation, pointing at something), {"kind": "long"} if it needs research, writing or several steps that take a while, or needs the web (looking something up, the latest news, prices, anything it may not know), or {"kind": "screen"} if the user wants something done on their screen (clicking, typing, filling in).
     """
 
     /// Finishes (with no answer) when the classifier's time is up.
     @concurrent
-    nonisolated private static func classifierTimeLimitPassed(timeoutInSeconds: Double) async -> ElfTaskKind? {
+    nonisolated private static func classifierTimeLimitPassed(timeoutInSeconds: Double) async -> String? {
         try? await Task.sleep(nanoseconds: UInt64(timeoutInSeconds * 1_000_000_000))
         return nil
     }
@@ -147,29 +197,77 @@ enum ElfTaskClassifier {
         languageModelProvider: LanguageModelProvider,
         modelAnswerTimeoutInSeconds: Double = defaultModelAnswerTimeoutInSeconds
     ) async -> ElfTaskKind {
-        if let shortcutKind = shortcutKind(for: requestText) { return shortcutKind }
+        await classifyConsideringARecentSession(
+            requestText: requestText,
+            languageModelProvider: languageModelProvider,
+            recentSessionTitle: nil,
+            modelAnswerTimeoutInSeconds: modelAnswerTimeoutInSeconds
+        ).kind
+    }
+
+    /// As `classify`, and with a recent session's title, whether long work
+    /// continues it. A shortcut's kind stands; with a recent session the
+    /// model is still asked whether a long request follows on (one call,
+    /// both answers). Only long work continues; a timeout, an error or an
+    /// unclear answer means a new session.
+    static func classifyConsideringARecentSession(
+        requestText: String,
+        languageModelProvider: LanguageModelProvider,
+        recentSessionTitle: String?,
+        modelAnswerTimeoutInSeconds: Double = defaultModelAnswerTimeoutInSeconds
+    ) async -> ElfTaskClassification {
+        let shortcutKind = shortcutKind(for: requestText)
+        // A shortcut decides alone when there's no session to follow, or when the work isn't long.
+        if let shortcutKind, recentSessionTitle == nil || shortcutKind != .long {
+            return ElfTaskClassification(kind: shortcutKind, continuesRecentSession: false)
+        }
+        let answer = await modelAnswer(
+            requestText: requestText,
+            recentSessionTitle: recentSessionTitle,
+            languageModelProvider: languageModelProvider,
+            modelAnswerTimeoutInSeconds: modelAnswerTimeoutInSeconds
+        )
+        let requestKind = shortcutKind ?? answer.map(kind(fromModelAnswer:)) ?? .quick
+        let continuesRecentSession = requestKind == .long
+            && recentSessionTitle != nil
+            && (answer.map(continuesRecentSession(fromModelAnswer:)) ?? false)
+        return ElfTaskClassification(kind: requestKind, continuesRecentSession: continuesRecentSession)
+    }
+
+    /// One small model call with a short time limit: its whole answer, or
+    /// nil when it didn't come in time or failed.
+    private static func modelAnswer(
+        requestText: String,
+        recentSessionTitle: String?,
+        languageModelProvider: LanguageModelProvider,
+        modelAnswerTimeoutInSeconds: Double
+    ) async -> String? {
+        var userText = requestText
+        var systemPrompt = classificationInstruction
+        if let recentSessionTitle {
+            systemPrompt += followUpInstruction
+            userText = "request: " + requestText + "\n\n"
+                + UntrustedContentFence.fenced(UntrustedContentFence.singleLineTitle(recentSessionTitle), describedAs: recentSessionTitleDescription)
+        }
         var classificationRequestBeingBuilt = LanguageModelRequest(
-            systemPrompt: classificationInstruction,
-            userText: requestText,
+            systemPrompt: systemPrompt,
+            userText: userText,
             maxOutputTokens: 64,
             reasoningEffort: .low
         )
         classificationRequestBeingBuilt.usageCategory = .other
         // A constant, so the task below can use it.
         let classificationRequest = classificationRequestBeingBuilt
-        return await withTaskGroup(of: ElfTaskKind?.self) { taskGroup in
+        return await withTaskGroup(of: String?.self) { taskGroup in
             taskGroup.addTask { @MainActor in
-                guard let classificationResponse = try? await languageModelProvider.streamResponse(classificationRequest, onStreamEvent: { _ in }) else {
-                    return .quick
-                }
-                return kind(fromModelAnswer: classificationResponse.text)
+                try? await languageModelProvider.streamResponse(classificationRequest, onStreamEvent: { _ in }).text
             }
             // The time limit runs off the main thread, so a busy main thread
             // can't let a slow answer win the race.
             taskGroup.addTask { await classifierTimeLimitPassed(timeoutInSeconds: modelAnswerTimeoutInSeconds) }
             let firstResult = await taskGroup.next() ?? nil
             taskGroup.cancelAll()
-            return firstResult ?? .quick
+            return firstResult
         }
     }
 }
