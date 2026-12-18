@@ -827,9 +827,24 @@
   task of any status) closes it with `.interrupted`, and `ElfTaskJournal.lastRunWasCutOffAfterAnEffect` then returns the effect it had
   made. A task whose last two runs were both interrupted (`ElfTaskJournal.interruptedRunsInARow`, reset by an answer or any other run
   end) isn't queued again: it waits for input with "elfhub closed twice while I was working on this, so I stopped. Should I carry on?"
-  and the user is told (`ElfTaskStore.maximumInterruptedRunsInARow`). A resumed run's first message ends with `ElfTaskResumeBrief`
-  (read before the run's own `runStarted`): the fenced "Earlier runs:" lines, and outside the fence a "stopped unexpectedly after: …,
-  check whether that happened" sentence after a cut-off effect. A task row's "Details" (opened: the journal is read once) shows
+  and the user is told (`ElfTaskStore.maximumInterruptedRunsInARow`). Each task is a session with its own conversation with the user,
+  `ElfTask.sessionMessages` (`ElfTaskSessionMessage`: instruction, follow-up, question, answer, result, couldn't finish; text only, no
+  transcript and never an image), appended in `enqueue`, `parkForAnswer` (and the launch park), `answer`, `finish` and `cancel`, each
+  setting `lastActivityAt`; every message keeps an outside-content mark: the instruction the handing turn's and chat's
+  (`influencedBy` at enqueue), an answer what the passing turn read, the Elf's own words the task's marks including the ending run's.
+  `followUpAdded(summary)` is journalled for a follow-up (shown in Details as "Follow-up: …"; it ends a streak of interrupted runs like
+  an answer; an older build skips the line). Every run starts from `ElfTaskSessionMemory.make(task:earlierRunEntries:)`: history is the
+  chat excerpt, then the session's messages as user → Elf exchanges (messages after the Elf's last word are this run's to answer and go
+  in the first message; a side's newest 3 messages, 4,000 characters each, newest exchanges while they fit in 24,000 characters); the
+  first message is "work on your task now", the scheduled-run note, the main Elf's context (8,000), the answers (newest 10, 1,000
+  each), waiting follow-ups, then a fenced "where things stand" (its notes, newest 20 at 500 each; its last summary when the last run
+  finished, else its newest note; the files written from the journal and result, newest 30, deleted or moved ones left out) and last
+  `ElfTaskResumeBrief` (read before the run's own `runStarted`): the fenced "Earlier runs:" lines, and outside the fence a "stopped
+  unexpectedly after: …, check whether that happened" sentence after a cut-off effect. Marked messages are fenced on either side, so
+  outside text is never the user's words; text is cut before it's fenced. A file from before sessions is rebuilt from `instruction`,
+  `answers` (keeping the task's mark) and `result`. A worker's last allowed round is told "this is your last round: call finish_task,
+  or report_progress with what's done and what's left." (`lastRoundInstructionForWorkers`, added to that round's newest message only,
+  so earlier requests stay as sent), so a run that uses every round still leaves where things stand. A task row's "Details" (opened: the journal is read once) shows
   `ElfTaskBudgetLine` ("12 rounds so far · 31,200 of 80,000 output tokens · about $0.14"; rounds, tokens and cost are totals across
   runs, added as each model round lands in `onModelRoundUsage`, even a round that ran over the budget or before a quit, and saved with
   the task, so they match the journal; the output-token limit counts those same per-round tokens; cost is priced by

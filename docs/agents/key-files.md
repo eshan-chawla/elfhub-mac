@@ -654,10 +654,12 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `invalidatesEarlierGuidance`; "couldn't capture the screen: …" when it fails, "couldn't look: <reason>" when the screen is locked.
 - **`ElfScreenHolder.swift`** (~40 lines) — Which elf holds the screen (may point, annotate, act): whoever the user is talking to; one at a
   time; Esc returns it to main (`CompanionManager.elfScreenHolder`, `.screenHolderChanged` → the pill says "Juniper is acting: …").
-- **`ElfTask.swift`** (~365 lines) — Background tasks: `ElfTask` (elf, instruction, context from main, chat excerpt
+- **`ElfTask.swift`** (~520 lines) — Background tasks: `ElfTask` (elf, instruction, context from main, chat excerpt
   (`ElfTaskConversationHandOff`: last 3 exchanges, 4,000 characters a side, and the chat's mark), `scheduledRunNote`
   (what a schedule adds to its run, such as a watch's fenced texts; never the instruction), status, progress notes, pending question,
-  answers, result, budget use, reported), `ElfTaskStatusMachine` (queued → running → needsInput ⇄ queued → done / failed / cancelled),
+  answers, result, budget use, reported, `sessionMessages` and `lastActivityAt`), `ElfTaskSessionMessage` (the session's own
+  conversation: kind — instruction, follow-up, question, answer, result, couldn't finish — with its role, text, date and outside-content
+  mark; an unknown kind is dropped and an unreadable mark read as `.file`, never the task), `ElfTaskStatusMachine` (queued → running → needsInput ⇄ queued → done / failed / cancelled),
   `ElfTaskOrigin` (`.chat`, or `.schedule(identifier:revision:)` for a run a schedule queued; `ElfTask.origin` loads as `.chat` when
   missing or unreadable), `ElfTaskStore` (`.elfhub/tasks/<id>.json`, never exported; running tasks requeued at launch).
 - **`ElfNotifications.swift`** (~205 lines) — `ElfNotificationRoute` (chat or an Elf's Work tab, round-tripped through `userInfo`),
@@ -703,11 +705,17 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   never exported).
 - **`ElfTaskJournal.swift`** (~200 lines) — `ElfTaskJournal`: an append-only record of what each run of a background task did, as JSON Lines
   in `.elfhub/tasks/<id>.events.jsonl` (`ElfTaskJournalEvent`, `ElfTaskEffectKind`, `ElfTaskRunEndReason`); summaries are redacted with
-  `ErrorReportRedactor` (no Keychain reads) and cut to 200 characters; undecodable lines are skipped; deleted with its task.
+  `ErrorReportRedactor` (no Keychain reads) and cut to 200 characters; undecodable lines are skipped (so an older build skips
+  `followUpAdded`, the event a continued session's follow-up writes); deleted with its task.
+- **`ElfTaskSessionMemory.swift`** (~265 lines) — `ElfTaskSessionMemory.make(task:earlierRunEntries:)`: what each task run starts from —
+  history (the chat excerpt, then the session's messages as user → Elf exchanges, text only) and the first message (work now, the
+  scheduled-run note, the main Elf's context, answers, waiting follow-ups, the fenced "where things stand" with notes, last summary or
+  newest note and the files written, then `ElfTaskResumeBrief`); `sessionMessages(of:)` rebuilds an old file's; bounds stated on the type;
+  text cut before it's fenced, marked messages fenced.
 - **`ElfTaskResumeBrief.swift`** (~60 lines) — `ElfTaskResumeBrief.make(from:)`: the fenced "Earlier runs:" block (one line per tool or
   outside effect, newest 60, older counted) a resumed task is given from its journal, plus the check-first sentence after a run cut off
   by an effect; nil with no earlier run.
-- **`ElfTaskScheduler.swift`** (~985 lines) — Runs background tasks (`ElfTaskScheduler`, owned by `CompanionManager`): three in all, oldest
+- **`ElfTaskScheduler.swift`** (~1,005 lines) — Runs background tasks (`ElfTaskScheduler`, owned by `CompanionManager`): three in all, oldest
   first, several of them the same elf's (`tasksToStart`; the roster row shows one, a task waiting on the user first,
   `taskToShowOnTheRoster`); each run is `ElfAgentLoop` as `.backgroundWorker` with the elf's file/skill tools plus `ElfWorkerTools` (`report_progress`,
   `ask_user`, `request_screen`, `finish_task`; no pointing or task tools; a run the user said yes to the screen for gets

@@ -433,16 +433,21 @@ One entry per test file, with what it covers.
   turn's tools for the main and a side Elf without web_search or fetch_page (`elfToolsForTurn` with `CompanionManager.outsideTools`),
   web-or-folders; `pageOutlineIsFencedWithItsTitleAndAddressAndItsNotesStayOutside`: the page's title and address inside the fence,
   elfhub's header and cut note outside)
-- `ElfTaskJournalTests` (events read back in order, a damaged line skipped, summaries redacted and cut to 200, journal deleted with its
+- `ElfTaskJournalTests` (events read back in order, a damaged line skipped, an event this build doesn't know skipped, a follow-up
+  redacted and cut and ending a streak of interrupted runs, summaries redacted and cut to 200, journal deleted with its
   task, a partial line kept apart from the next entry, a cut-off run's last effect, relaunch
   marking open runs interrupted)
 - `ElfTaskResumeBriefTests` (no earlier run gives nil, lines listed by run, the cut-off sentence, older lines counted past 60)
+- `ElfTaskSessionMemoryTests` (a first run's usual message; chat, then the session as user → Elf exchanges; an unanswered follow-up in
+  the first message; text only; where things stand is the last summary, else the newest note; the order of the first message with the
+  brief last and whole; the Elf's own words fenced; outside-content marks fenced on both sides; an old file rebuilt from instruction,
+  answers and result; files from the journal without deleted ones; every bound, no fence cut in half)
 - `ElfTaskToolTests` (assign by name, alias or yourself, unknown elf, no double assignment on restart, check/answer/cancel by short id,
   search chats, only main has them, task tags, roster; `inAChatThatReadOutsideContentEarlierTheUsersYesStillAssigns`: the chat's mark
   leaves the turn's own reading empty, so "yes, send it to Juniper" assigns; the hand-off's last 3 exchanges cut to 4,000 characters, stored
   on the task with the chat's mark; a side Elf's `start_background_task` (itself only, once per turn, the user-words gate); a research
   request to the main Elf or a side Elf handed off in one model round with the role's tools and no web)
-- `ElfTaskReportingTests` (when to report, budget line, run lines, status block (a question with its task's title), the roster row
+- `ElfTaskReportingTests` (when to report, budget line, run lines (a follow-up between runs), status block (a question with its task's title), the roster row
   preferring a task waiting on the user (`taskToShowOnTheRoster`), chat search, classifier shortcuts (including schedule
   requests staying in the foreground and requests needing the web going to the background, but not "my …", an app or "how do I"; titles with quotes escaped) and lenient reading)
 - `ElfImporterTests` (export then import, unique names, switches reset (the web arrives off), model matching, chats under new ids and marked as imported,
@@ -467,7 +472,10 @@ One entry per test file, with what it covers.
   budgets, cancel, no screen/task tools for workers, non-tool elf on main's model; a run at a spend limit paused as needs-input with
   `questionAtSpendLimit`, never failed or reported as an error, journalled as asking, and done once answered; an unreadable month's
   question naming Usage and limits; a repair the user asked for pausing at a limit like any task; a screen agent's spend-limit reason
-  asked about in whole sentences; the questions about the screen starting with a capital and saying "I" like the spend-limit one)
+  asked about in whole sentences; the questions about the screen starting with a capital and saying "I" like the spend-limit one;
+  session messages appended in order with their marks, a run that read a page marking what the Elf says next, failures and cancels
+  saying so; a resumed run's request carrying the session memory as text only; a worker's last round told to finish or report
+  without changing what was sent)
 - `ElfScheduleTests` (daily time kept across spring forward and fall back, skipped and repeated times, weekdays, once, weekly on a leap day,
   store round trip beside a run log and a stray file, run log kept to 100 with a damaged line skipped, delete, never exported, older files
   load; `aScheduleSavedBeforeThisChangeStillDecodes`: a file with the old `createdFromUserWords` loads with no allowed hosts and that
@@ -528,7 +536,8 @@ One entry per test file, with what it covers.
   spend limit a task schedule is skipped with the reason, asked about by its Elf's identifier, queues nothing and is recorded
   "couldn't start", while a reminder still fires and never asks)
 - `ElfTaskTests` (status moves, store round trip, requeue at launch, never exported, older files load, new budget fields default, a
-  task without an origin is from a chat)
+  task without an origin is from a chat; a file from before sessions has no messages and its creation as last activity; messages and
+  marks round trip; an unknown kind skipped, an unreadable mark read as outside content)
 - `ScreenAgentHandoverTests` (a hand-over returns the report and marks the turn screen-influenced, steps shared across sub-tasks, a
   hand-over refused once the request's time is used up or past its deadline, a sub-task past the deadline ending out of steps,
   hand-overs counted with the cap's own refusal and hand-overs left in each report, Esc cleanup and the steps preserved when Esc lands
