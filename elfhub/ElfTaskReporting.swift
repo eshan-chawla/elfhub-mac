@@ -157,6 +157,10 @@ struct ElfMainStatusUpdate {
     let text: String
     let reportedTaskIdentifiers: [UUID]
     var carriesElfWrittenText = false
+    /// What the reported tasks read (a page's, a file's, the screen's), at
+    /// least a file's: the turn that reads their words counts as having
+    /// read the same.
+    var elfWrittenTextInfluence: Set<ElfChangeLogEntry.Influence> = [.file]
 }
 
 nonisolated enum ElfStatusBlock {
@@ -245,7 +249,8 @@ extension ElfStatusBlock {
         return ElfMainStatusUpdate(
             text: blockParts.joined(separator: "\n"),
             reportedTaskIdentifiers: reportedTaskIdentifiers,
-            carriesElfWrittenText: !newsLines.isEmpty
+            carriesElfWrittenText: !newsLines.isEmpty,
+            elfWrittenTextInfluence: (unreportedFinishedTasks + tasksWaitingForAnswers).reduce([.file]) { $0.union($1.influencedBy) }
         )
     }
 }

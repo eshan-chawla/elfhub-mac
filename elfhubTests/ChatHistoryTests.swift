@@ -81,6 +81,27 @@ struct ChatHistoryTests {
         #expect(reloadedChatStore.conversation(withIdentifier: otherConversation.id)?.hasReadOutsideContent == false)
     }
 
+    @Test func aChatKeepsWhichKindsOfOutsideContentItRead() throws {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        let chatStore = isolatedChatStorage.makeStore()
+        var (conversationThatReadThePage, _) = makeConversationWithOneExchange()
+        chatStore.save(conversationThatReadThePage)
+        chatStore.markReadOutsideContent(conversationIdentifier: conversationThatReadThePage.id, kinds: [.web])
+        chatStore.markReadOutsideContent(conversationIdentifier: conversationThatReadThePage.id, kinds: [.screen])
+        #expect(chatStore.conversation(withIdentifier: conversationThatReadThePage.id)?.outsideContentKindsRead == [.web, .screen])
+        // The chat window's older copy, saved again, keeps them.
+        conversationThatReadThePage.appendExchange(userText: "and this?", inputSource: .typed)
+        chatStore.save(conversationThatReadThePage)
+        let reloadedChatStore = isolatedChatStorage.makeStore()
+        let reloadedConversation = try #require(reloadedChatStore.conversation(withIdentifier: conversationThatReadThePage.id))
+        #expect(reloadedConversation.hasReadOutsideContent)
+        #expect(reloadedConversation.outsideContentKindsRead == [.web, .screen])
+        // An unknown kind from a later build still counts, as a file.
+        let laterChatJSON = #"{"id":"6B1C5A3E-0000-4000-8000-000000000003","title":"Hi","createdAt":0,"updatedAt":0,"messages":[],"hasReadOutsideContent":true,"outsideContentKindsRead":["web","somethingNewer"]}"#
+        #expect(try JSONDecoder().decode(ChatConversation.self, from: Data(laterChatJSON.utf8)).outsideContentKindsRead == [.web, .file])
+    }
+
     @Test func oldChatsDecodeWithoutFileChanges() throws {
         let savedMessageJSON = #"{"id":"6B1C5A3E-0000-4000-8000-000000000001","role":"assistant","text":"hi","createdAt":0}"#
         let decodedMessage = try JSONDecoder().decode(StoredChatMessage.self, from: Data(savedMessageJSON.utf8))

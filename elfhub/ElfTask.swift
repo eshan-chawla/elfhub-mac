@@ -393,6 +393,8 @@ nonisolated struct ElfTaskConversationHandOff: Equatable, Sendable {
     /// The last exchanges, oldest first.
     var excerpt: [ElfTaskConversationTurn]
     var chatHasReadOutsideContent: Bool
+    /// The kinds the chat read, when it kept them (`ChatConversation.outsideContentKindsRead`).
+    var chatOutsideContentKinds: Set<ElfChangeLogEntry.Influence>
 
     /// How much of the chat a task takes: its last 3 exchanges, each side
     /// cut to 4,000 characters (a pasted document stays in the chat; the
@@ -402,7 +404,11 @@ nonisolated struct ElfTaskConversationHandOff: Equatable, Sendable {
 
     static let none = ElfTaskConversationHandOff(excerpt: [], chatHasReadOutsideContent: false)
 
-    init(excerpt: [ElfTaskConversationTurn], chatHasReadOutsideContent: Bool) {
+    init(
+        excerpt: [ElfTaskConversationTurn],
+        chatHasReadOutsideContent: Bool,
+        chatOutsideContentKinds: Set<ElfChangeLogEntry.Influence> = []
+    ) {
         self.excerpt = Array(excerpt.suffix(Self.maximumExchangeCount)).map { exchange in
             ElfTaskConversationTurn(
                 userText: Self.textCutToTheLimit(exchange.userText),
@@ -410,14 +416,17 @@ nonisolated struct ElfTaskConversationHandOff: Equatable, Sendable {
             )
         }
         self.chatHasReadOutsideContent = chatHasReadOutsideContent
+        self.chatOutsideContentKinds = chatOutsideContentKinds
     }
 
     /// The mark a task handed off from this chat starts with: what the turn
-    /// that handed it off read, and a read of an unknown kind (counted as
-    /// a file, like an Elf's report in the prompt) when the chat read some
-    /// before.
+    /// that handed it off read, and what the chat read before — its kinds
+    /// (a page's, so the task's writes carry the web warning), or a read of
+    /// an unknown kind (counted as a file, like an Elf's report in the
+    /// prompt) for a chat that didn't keep them.
     func taskInfluence(addingTurnInfluence turnInfluence: Set<ElfChangeLogEntry.Influence>) -> Set<ElfChangeLogEntry.Influence> {
-        chatHasReadOutsideContent ? turnInfluence.union([.file]) : turnInfluence
+        guard chatHasReadOutsideContent else { return turnInfluence }
+        return turnInfluence.union(chatOutsideContentKinds.isEmpty ? [.file] : chatOutsideContentKinds)
     }
 
     private static func textCutToTheLimit(_ text: String) -> String {

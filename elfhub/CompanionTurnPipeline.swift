@@ -199,7 +199,7 @@ final class CompanionTurnPipeline {
     /// (`ChatConversation.hasReadOutsideContent`).
     private let conversationHasReadOutsideContent: (UUID) -> Bool
     /// A turn of the chat read outside content, so later ones count it too.
-    private let onConversationReadOutsideContent: (UUID) -> Void
+    private let onConversationReadOutsideContent: (UUID, Set<ElfChangeLogEntry.Influence>) -> Void
     /// Checks the turn's model against the spend limits when it's chosen: at
     /// the turn's start, and before a restart on the next model.
     private let spendLimitGate: SpendLimitGate
@@ -226,7 +226,7 @@ final class CompanionTurnPipeline {
         kitsForTurnProvider: @escaping () -> KitsForTurn? = { nil },
         onTurnEnded: @escaping () -> Void = {},
         conversationHasReadOutsideContent: @escaping (UUID) -> Bool = { _ in false },
-        onConversationReadOutsideContent: @escaping (UUID) -> Void = { _ in },
+        onConversationReadOutsideContent: @escaping (UUID, Set<ElfChangeLogEntry.Influence>) -> Void = { _, _ in },
         /// Nil for the shared gate (a default argument can't reach the main actor's `.shared`).
         spendLimitGate: SpendLimitGate? = nil,
         onTurnAdmittedUnderSpendLimits: @escaping (ProviderConfiguration) -> Void = { _ in }
@@ -253,14 +253,15 @@ final class CompanionTurnPipeline {
         self.speaksUpdatesWhileActing = speaksUpdatesWhileActing
     }
 
-    /// The tools' context for a turn. `promptCarriesReadText`: the notes a
-    /// model without tools is shown, or an Elf's report in the status block.
+    /// The tools' context for a turn. `promptReadTextInfluence`: what read
+    /// text the prompt carries — the notes a model without tools is shown (a
+    /// file's), or an Elf's report in the status block (what its task read).
     /// `chatHasReadOutsideContent`: an earlier turn of the chat read some.
     static func turnToolContext(
         elf: Elf,
         conversationIdentifier: UUID?,
         userText: String,
-        promptCarriesReadText: Bool,
+        promptReadTextInfluence: Set<ElfChangeLogEntry.Influence>,
         chatHasReadOutsideContent: Bool,
         turnEffectLedger: ElfTurnEffectLedger
     ) -> ElfToolContext {
@@ -275,13 +276,27 @@ final class CompanionTurnPipeline {
             // files and web pages the elf reads are (see the tools) — and
             // so are the notes a model without tools is shown in its prompt.
             // An elf's report in the status block counts as read text too.
-            influencedBy: promptCarriesReadText ? [.file] : [],
-            // Kept apart from this turn's own reading: only the schedule
-            // tool and `remember` count it, so assign_task and the change log see the turn
-            // as it is, and a "yes" to an offer still works.
+            influencedBy: promptReadTextInfluence,
+            // Kept apart from this turn's own reading, so the change log sees
+            // the turn as it is; the schedule tool, `remember` and the
+            // hand-off tools count it as well (a "yes" to an offer then
+            // starts work only when it asks for it outright).
             chatHasReadOutsideContent: chatHasReadOutsideContent,
             turnEffectLedger: turnEffectLedger
         )
+    }
+
+    /// What read text the prompt carries: preloaded notes are the Elf's own
+    /// files, and an Elf's report carries what its task read.
+    static func promptReadTextInfluence(
+        carriesPreloadedNotes: Bool,
+        mainElfStatusUpdate: ElfMainStatusUpdate?
+    ) -> Set<ElfChangeLogEntry.Influence> {
+        var readTextInfluence: Set<ElfChangeLogEntry.Influence> = carriesPreloadedNotes ? [.file] : []
+        if let mainElfStatusUpdate, mainElfStatusUpdate.carriesElfWrittenText {
+            readTextInfluence.formUnion(mainElfStatusUpdate.elfWrittenTextInfluence)
+        }
+        return readTextInfluence
     }
 
     func clearConversationHistory() {
@@ -957,7 +972,10 @@ final class CompanionTurnPipeline {
                 elf: elfToolSetup,
                 conversationIdentifier: conversationIdentifier,
                 userText: userText,
-                promptCarriesReadText: !elfPromptContext.preloadedNotes.isEmpty || mainElfStatusUpdate?.carriesElfWrittenText == true,
+                promptReadTextInfluence: Self.promptReadTextInfluence(
+                    carriesPreloadedNotes: !elfPromptContext.preloadedNotes.isEmpty,
+                    mainElfStatusUpdate: mainElfStatusUpdate
+                ),
                 chatHasReadOutsideContent: conversationIdentifier.map(conversationHasReadOutsideContent) ?? false,
                 turnEffectLedger: turnEffectLedger
             )
@@ -965,7 +983,7 @@ final class CompanionTurnPipeline {
         defer {
             // Runs on a throw or a stop too: what was read stays in the chat.
             if let conversationIdentifier, let elfToolContext, !elfToolContext.influencedBy.isEmpty {
-                onConversationReadOutsideContent(conversationIdentifier)
+                onConversationReadOutsideContent(conversationIdentifier, elfToolContext.influencedBy)
             }
         }
         // Each hand-over uses up a round of the Elf's (the next one reads its

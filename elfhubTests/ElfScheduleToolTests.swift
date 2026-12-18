@@ -851,7 +851,7 @@ private final class DoubleScheduleFiring: ElfScheduleFiring {
             elf: fixture.elfManager.mainElf,
             conversationIdentifier: chat.id,
             userText: "summarise files/post.md",
-            promptCarriesReadText: false,
+            promptReadTextInfluence: [],
             chatHasReadOutsideContent: chatStore.conversation(withIdentifier: chat.id)?.hasReadOutsideContent ?? false,
             turnEffectLedger: ElfTurnEffectLedger()
         )
@@ -872,7 +872,7 @@ private final class DoubleScheduleFiring: ElfScheduleFiring {
             elf: fixture.elfManager.mainElf,
             conversationIdentifier: chat.id,
             userText: "ok",
-            promptCarriesReadText: false,
+            promptReadTextInfluence: [],
             chatHasReadOutsideContent: hasReadOutsideContent,
             turnEffectLedger: ElfTurnEffectLedger()
         )

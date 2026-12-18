@@ -636,8 +636,8 @@ final class CompanionManager: ObservableObject {
         conversationHasReadOutsideContent: { [weak self] conversationIdentifier in
             self?.chatConversationStore.conversation(withIdentifier: conversationIdentifier)?.hasReadOutsideContent ?? false
         },
-        onConversationReadOutsideContent: { [weak self] conversationIdentifier in
-            self?.chatConversationStore.markReadOutsideContent(conversationIdentifier: conversationIdentifier)
+        onConversationReadOutsideContent: { [weak self] conversationIdentifier, outsideContentKinds in
+            self?.chatConversationStore.markReadOutsideContent(conversationIdentifier: conversationIdentifier, kinds: outsideContentKinds)
         },
         onTurnAdmittedUnderSpendLimits: { [weak self] admittedConfiguration in
             self?.takeDownSpendLimitStopOutdatedByTurn(admittedOn: admittedConfiguration)
@@ -874,7 +874,11 @@ final class CompanionManager: ObservableObject {
         let recentExchanges = originConversation
             .historyTurns(maximumTurnCount: ElfTaskConversationHandOff.maximumExchangeCount)
             .map { ElfTaskConversationTurn(userText: $0.userText, assistantText: $0.assistantText) }
-        return ElfTaskConversationHandOff(excerpt: recentExchanges, chatHasReadOutsideContent: originConversation.hasReadOutsideContent)
+        return ElfTaskConversationHandOff(
+            excerpt: recentExchanges,
+            chatHasReadOutsideContent: originConversation.hasReadOutsideContent,
+            chatOutsideContentKinds: originConversation.outsideContentKindsRead
+        )
     }
 
     private func turnResultIfHandedToBackgroundTask(

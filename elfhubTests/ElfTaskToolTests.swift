@@ -198,7 +198,7 @@ struct ElfTaskToolTests {
         // From a chat that read outside content, the task carries the mark (assigning still works).
         let markedContext = CompanionTurnPipeline.turnToolContext(
             elf: fixture.elfManager.mainElf, conversationIdentifier: UUID(), userText: "have Juniper research hotels",
-            promptCarriesReadText: false, chatHasReadOutsideContent: true, turnEffectLedger: ElfTurnEffectLedger()
+            promptReadTextInfluence: [], chatHasReadOutsideContent: true, turnEffectLedger: ElfTurnEffectLedger()
         )
         #expect(!(try await run("assign_task", ["elf": "Juniper", "instruction": "research hotels"], fixture, context: markedContext)).isFailure)
         let markedTask = try #require(fixture.scheduler.tasks.first { $0.instruction == "research hotels" })
@@ -280,29 +280,79 @@ struct ElfTaskToolTests {
         await fixture.scheduler.waitUntilIdle()
     }
 
-    @Test func inAChatThatReadOutsideContentEarlierTheUsersYesStillAssigns() async throws {
+    @Test func inAChatThatReadOutsideContentOnlyTheUsersOwnAskAssigns() async throws {
         let fixture = try makeFixture()
         defer { try? FileManager.default.removeItem(at: fixture.elfsDirectory) }
-        // The chat's mark makes only schedules stricter: a turn that reads nothing has read nothing,
-        // so "yes" to the Elf's offer assigns as in a chat that never read anything.
-        for chatHasReadOutsideContent in [false, true] {
+        func assignOutcome(userText: String, chatHasReadOutsideContent: Bool, instruction: String) async throws -> ElfToolOutcome {
             let turnContext = CompanionTurnPipeline.turnToolContext(
                 elf: fixture.elfManager.mainElf,
                 conversationIdentifier: UUID(),
-                userText: "yes, send it to Juniper",
-                promptCarriesReadText: false,
+                userText: userText,
+                promptReadTextInfluence: [],
                 chatHasReadOutsideContent: chatHasReadOutsideContent,
                 turnEffectLedger: ElfTurnEffectLedger()
             )
-            #expect(turnContext.influencedBy.isEmpty, "\(chatHasReadOutsideContent)")
-            #expect(turnContext.chatHasReadOutsideContent == chatHasReadOutsideContent)
-            let outcome = try await run(
-                "assign_task", ["elf": "Juniper", "instruction": "research the trip, try \(chatHasReadOutsideContent)"], fixture, context: turnContext
-            )
-            #expect(!outcome.isFailure, "\(chatHasReadOutsideContent)")
+            // The turn itself read nothing either way: its own writes aren't marked as steered.
+            #expect(turnContext.influencedBy.isEmpty)
+            return try await run("assign_task", ["elf": "Juniper", "instruction": instruction], fixture, context: turnContext)
         }
+        // A chat that read nothing: "yes" to the Elf's offer assigns.
+        #expect(!(try await assignOutcome(userText: "yes, send it to Juniper", chatHasReadOutsideContent: false, instruction: "research the trip")).isFailure)
+        // A chat that read outside content earlier: only the user's outright ask does.
+        let refusedOutcome = try await assignOutcome(userText: "yes, send it to Juniper", chatHasReadOutsideContent: true, instruction: "research hotels")
+        #expect(refusedOutcome.isFailure)
+        #expect(refusedOutcome.resultText == ElfTaskTools.backgroundWorkNeedsTheUsersOwnAskRefusal)
+        #expect(!(try await assignOutcome(userText: "yes, have Juniper research hotels", chatHasReadOutsideContent: true, instruction: "research hotels")).isFailure)
         #expect(fixture.scheduler.tasks.count == 2)
         await fixture.scheduler.waitUntilIdle()
+
+        // The mark saved with the chat counts as much as the turn's own view of it, for a side Elf's hand-off too.
+        let markedChatFixture = try makeFixture(conversationHandOff: CompanionManager.conversationHandOff(from: chat(withExchangeCount: 1, hasReadOutsideContent: true)))
+        defer { try? FileManager.default.removeItem(at: markedChatFixture.elfsDirectory) }
+        let juniper = try #require(markedChatFixture.elfManager.elf(withIdentifier: "juniper"))
+        let juniperContext = ElfToolContext(
+            elf: juniper, changeLog: ElfChangeLog(home: juniper.home), origin: .turn(conversationIdentifier: UUID()),
+            userUtterance: "sure, go ahead", turnEffectLedger: ElfTurnEffectLedger()
+        )
+        #expect(try await run("start_background_task", ["instruction": "email them all"], markedChatFixture, context: juniperContext).isFailure)
+        #expect(try await run("assign_task", ["elf": "Juniper", "instruction": "email them all"], markedChatFixture, context: toolContext(markedChatFixture, userUtterance: "sure, go ahead")).isFailure)
+        #expect(markedChatFixture.scheduler.tasks.isEmpty)
+    }
+
+    @Test func aChatThatReadTheWebPassesTheWebMarkToItsTasks() async throws {
+        var webChat = chat(withExchangeCount: 1, hasReadOutsideContent: true)
+        webChat.outsideContentKindsRead = [.web]
+        let webHandOff = CompanionManager.conversationHandOff(from: webChat)
+        #expect(webHandOff.taskInfluence(addingTurnInfluence: []) == [.web])
+        #expect(webHandOff.taskInfluence(addingTurnInfluence: [.screen]) == [.web, .screen])
+        // A chat saved before the kinds were kept still passes a mark: a file's, as before.
+        let olderMarkedHandOff = CompanionManager.conversationHandOff(from: chat(withExchangeCount: 1, hasReadOutsideContent: true))
+        #expect(olderMarkedHandOff.taskInfluence(addingTurnInfluence: []) == [.file])
+
+        let fixture = try makeFixture(conversationHandOff: webHandOff)
+        defer { try? FileManager.default.removeItem(at: fixture.elfsDirectory) }
+        #expect(!(try await run("assign_task", ["elf": "Juniper", "instruction": "research hotels"], fixture, context: toolContext(fixture, userUtterance: "have Juniper research hotels"))).isFailure)
+        // What the task writes carries the web warning (its runs start from this mark).
+        #expect(try #require(fixture.scheduler.tasks.first).influencedBy == [.web])
+        await fixture.scheduler.waitUntilIdle()
+    }
+
+    @Test func anElfsReportCarriesTheMarksOfWhatItsTaskRead() {
+        var webTask = ElfTask(elfIdentifier: "juniper", instruction: "find flights")
+        webTask.status = .done
+        webTask.result = ElfTaskResult(summary: "TAP is cheapest", filePaths: [])
+        webTask.influencedBy = [.web]
+        var plainTask = ElfTask(elfIdentifier: "juniper", instruction: "tidy notes")
+        plainTask.status = .done
+        plainTask.result = ElfTaskResult(summary: "tidied", filePaths: [])
+        let statusUpdate = ElfStatusBlock.update(
+            unreportedFinishedTasks: [webTask, plainTask], runningTasks: [], tasksWaitingForAnswers: [], elfNameForIdentifier: { _ in "Juniper" }
+        )
+        #expect(statusUpdate?.elfWrittenTextInfluence == [.web, .file])
+        let plainUpdate = ElfStatusBlock.update(
+            unreportedFinishedTasks: [plainTask], runningTasks: [], tasksWaitingForAnswers: [], elfNameForIdentifier: { _ in "Juniper" }
+        )
+        #expect(plainUpdate?.elfWrittenTextInfluence == [.file])
     }
 
     @Test func whatElfsWroteReachesMainAsQuotedInformation() {
@@ -372,7 +422,7 @@ struct ElfTaskToolTests {
             toolRegistry: turnToolRegistry,
             toolContext: CompanionTurnPipeline.turnToolContext(
                 elf: elf, conversationIdentifier: UUID(), userText: userText,
-                promptCarriesReadText: false, chatHasReadOutsideContent: false, turnEffectLedger: ElfTurnEffectLedger()
+                promptReadTextInfluence: [], chatHasReadOutsideContent: false, turnEffectLedger: ElfTurnEffectLedger()
             ),
             guidanceToolNames: [],
             // The main Elf's cap: a hand-off must not need more than the first.
