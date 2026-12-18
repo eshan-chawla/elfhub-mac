@@ -172,7 +172,7 @@ struct HandsFreeSessionTests {
             session.speechToTextRefusalText = { [weak self] in self?.speechToTextRefusalText }
             session.isUtteranceAllowedNow = { [weak self] in self?.utteranceIsAllowed ?? false }
             session.isReplySpeechPlaying = { [weak self] in self?.replyIsPlaying ?? false }
-            session.stopReplyForUserSpeech = { [weak self] in self?.replyStopCount += 1 }
+            session.stopReplyVoiceForUserSpeech = { [weak self] in self?.replyStopCount += 1 }
             session.isVoiceInputEnabled = { [weak self] in self?.voiceInputIsEnabled ?? false }
             session.isIndicatorSurfaceAvailable = { [weak self] in self?.indicatorSurfaceIsAvailable ?? false }
         }
@@ -457,6 +457,17 @@ struct HandsFreeSessionTests {
         harness.microphone.hear(SyntheticSound.roomTone(seconds: 1) + SyntheticSound.voiceLikeSpeech(seconds: 1, amplitude: 0.4))
         #expect(harness.replyStopCount == 1)
         #expect(harness.sink.utterancesBegun == 1)
+    }
+
+    @Test func speechStartingWhileNothingPlaysStopsNothing() {
+        // A reply still being written (or a turn working) is left alone until
+        // the sentence's words arrive; only a playing voice is stopped at once.
+        let harness = Harness()
+        _ = harness.session.start()
+        harness.replyIsPlaying = false
+        harness.microphone.hear(SyntheticSound.roomTone(seconds: 1) + SyntheticSound.voiceLikeSpeech(seconds: 1, amplitude: 0.4))
+        #expect(harness.sink.utterancesBegun == 1)
+        #expect(harness.replyStopCount == 0)
     }
 
     @Test func theRepliesOwnFaintEchoDoesntStopIt() {

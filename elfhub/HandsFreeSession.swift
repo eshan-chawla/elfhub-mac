@@ -232,8 +232,9 @@ final class HandsFreeSession: ObservableObject {
     /// card waiting for a yes means a sentence mustn't become a turn now.
     var isUtteranceAllowedNow: () -> Bool = { true }
     var isReplySpeechPlaying: () -> Bool = { false }
-    /// Speaking over a reply: what push-to-talk's press does to it.
-    var stopReplyForUserSpeech: () -> Void = {}
+    /// Speaking over a reply: its voice stops at once. The turn itself is
+    /// cancelled only when the sentence's words arrive (CompanionManager).
+    var stopReplyVoiceForUserSpeech: () -> Void = {}
     var isVoiceInputEnabled: () -> Bool = { true }
     /// Whether the overlay that shows the pill is on screen.
     var isIndicatorSurfaceAvailable: () -> Bool = { true }
@@ -510,7 +511,9 @@ final class HandsFreeSession: ObservableObject {
             end(.spendLimit(refusalText: refusalText))
             return
         }
-        stopReplyForUserSpeech()
+        if isReplySpeechPlaying() {
+            stopReplyVoiceForUserSpeech()
+        }
         state = .hearingSpeech
         utteranceSink.beginUtterance(preRollBuffers: preRoll.takeAll())
     }

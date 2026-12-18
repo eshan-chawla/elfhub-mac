@@ -2972,8 +2972,8 @@ final class CompanionManager: ObservableObject {
         handsFreeSession.isReplySpeechPlaying = { [weak self] in
             self?.streamingSpeechPlayer.isSpeaking ?? false
         }
-        handsFreeSession.stopReplyForUserSpeech = { [weak self] in
-            self?.interruptReplyForHandsFreeSpeech()
+        handsFreeSession.stopReplyVoiceForUserSpeech = { [weak self] in
+            self?.stopReplyVoiceForHandsFreeSpeech()
         }
         handsFreeSession.isVoiceInputEnabled = { [weak self] in
             self?.interactionInputMode.isVoiceInputEnabled ?? false
@@ -3033,13 +3033,20 @@ final class CompanionManager: ObservableObject {
         }
     }
 
-    /// Speaking over a reply does what a push-to-talk press does to it.
-    private func interruptReplyForHandsFreeSpeech() {
+    /// Speech heard over a playing reply: its voice stops at once (the
+    /// reply's text carries on in its chat until words arrive).
+    private func stopReplyVoiceForHandsFreeSpeech() {
         let wasSpeaking = streamingSpeechPlayer.isSpeaking
         stopSpeech()
         if wasSpeaking {
             companionEventBus.emit(.speechFinished)
         }
+    }
+
+    /// A hands-free sentence's words arrived: what a push-to-talk press does
+    /// to the turn in progress, now that there is a new request.
+    private func interruptTurnForHandsFreeSentence() {
+        stopReplyVoiceForHandsFreeSpeech()
         if !screenActionCoordinator.isComputerUseRunAwaitingApproval {
             currentResponseTask?.cancel()
             textChatViewModel.stopCurrentReply()
@@ -3086,6 +3093,7 @@ final class CompanionManager: ObservableObject {
         case .takeAsATurn:
             // The user is there: the quiet minutes start over.
             handsFreeSession.noteSentenceBecameATurn()
+            interruptTurnForHandsFreeSentence()
             handleFinalTranscript(finalTranscript, cameFromHandsFree: true)
         }
     }

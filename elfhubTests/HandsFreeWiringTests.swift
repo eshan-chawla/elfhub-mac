@@ -63,6 +63,12 @@ struct HandsFreeWiringTests {
             == .takeAsATurn)
     }
 
+    @Test func onlyWordsCancelTheTurnInProgress() {
+        // Noise heard as a sentence (no words) mustn't cancel a turn under way.
+        #expect(CompanionManager.handsFreeTranscriptHandling(transcript: "  ", isHandsFreeOn: true, hasPendingConsent: false) == .drop)
+        #expect(CompanionManager.handsFreeTranscriptHandling(transcript: "", isHandsFreeOn: true, hasPendingConsent: true) == .drop)
+    }
+
     @Test func aHandsFreeTurnIsNeverHandedToABackgroundTask() {
         // A task's worker would take its instruction as the user's words for consent.
         #expect(!CompanionManager.mayHandSpokenTurnToABackgroundTask(cameFromHandsFree: true))
