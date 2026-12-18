@@ -83,6 +83,10 @@ final class ElfTaskScheduler: ObservableObject {
     }
 
     static let maximumBusyServiceRequeues = 1
+    static let requestScreenToolName = "request_screen"
+    /// The worker's own tools: they note progress, ask the user (for an
+    /// answer or the screen) or finish, changing nothing outside the task.
+    static let workerToolsThatOnlyTouchTheTask: Set<String> = ["report_progress", "ask_user", requestScreenToolName, "finish_task"]
     /// How long a task queued again after a busy service waits; shortened in tests.
     var busyServiceRequeueDelayInSeconds: TimeInterval = 2 * 60
 
@@ -175,6 +179,14 @@ final class ElfTaskScheduler: ObservableObject {
         }
         tasks = loadedTasks.filter { !forgottenTaskIdentifiers.contains($0.id) }.sorted { $0.createdAt < $1.createdAt }
         startTasksThatHaveRoom()
+        // A task queued again after a busy service, before a quit, starts
+        // when its time comes — not only at the next unrelated start.
+        let now = Date()
+        for heldBackTask in tasks where heldBackTask.status == .queued {
+            if let notBefore = heldBackTask.notBefore, notBefore > now {
+                scheduleStartCheck(afterSeconds: notBefore.timeIntervalSince(now))
+            }
+        }
         for parkedTask in tasksParkedAtLaunch where tasks.contains(where: { $0.id == parkedTask.id }) {
             onTaskNeedsInput?(parkedTask)
         }
@@ -758,7 +770,8 @@ final class ElfTaskScheduler: ObservableObject {
                     runningTask.screenGrantedAt = screenGrantedAtWhenThisRunStarted
                 }
                 parkForAnswer(&runningTask, question: Self.questionAtSpendLimit(spendLimitReachedError), isAskingForTheScreen: false)
-            } else if Self.isBusyServiceFailure(error), runningTask.transientFailureRetryCount < Self.maximumBusyServiceRequeues {
+            } else if Self.isBusyServiceFailure(error), runningTask.transientFailureRetryCount < Self.maximumBusyServiceRequeues,
+                      !Self.runChangedSomething(turnEffectLedger: turnEffectLedger, screenWorkTriedToAct: screenAccess?.screenWork.didTryToAct == true) {
                 // A blip, not the task: queued once more, two minutes later.
                 // The screen yes this run used isn't kept: the next run asks again.
                 runEndReason = .failed(Self.spokenFailureReason(for: error) + " — trying again in 2 minutes")
@@ -819,10 +832,43 @@ final class ElfTaskScheduler: ObservableObject {
         store(requeuedTask)
         // Nothing else may start it before then (it's held back), so it's
         // looked at again once the time has passed.
-        Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(delayInSeconds * 1_000_000_000))
+        scheduleStartCheck(afterSeconds: delayInSeconds)
+    }
+
+    /// Whether a run did something a second run would do again: a step on
+    /// the screen, a kit command, a file change, or any tool besides those
+    /// that only read and the worker's own. Such a run isn't queued again
+    /// after a busy service; it fails as before.
+    static func runChangedSomething(turnEffectLedger: ElfTurnEffectLedger, screenWorkTriedToAct: Bool) -> Bool {
+        let toolsThatMayChangeSomething = turnEffectLedger.namesOfToolsThatMayChangeSomething
+            .subtracting(Self.workerToolsThatOnlyTouchTheTask)
+        return screenWorkTriedToAct
+            || turnEffectLedger.didActOnScreen
+            || turnEffectLedger.didRunKitCommand
+            || !turnEffectLedger.recordedFileChanges.isEmpty
+            || !toolsThatMayChangeSomething.isEmpty
+    }
+
+    /// Start checks waiting for a held-back task's time, by identifier.
+    private var scheduledStartChecks: [UUID: Task<Void, Never>] = [:]
+
+    /// Looks for tasks that may start once `afterSeconds` have passed.
+    private func scheduleStartCheck(afterSeconds delayInSeconds: TimeInterval) {
+        let startCheckIdentifier = UUID()
+        scheduledStartChecks[startCheckIdentifier] = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(max(0, delayInSeconds) * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            self?.scheduledStartChecks[startCheckIdentifier] = nil
             self?.startTasksThatHaveRoom()
         }
+    }
+
+    /// Drops the start checks still waiting (as quitting does).
+    func cancelScheduledStartChecks() {
+        for scheduledStartCheck in scheduledStartChecks.values {
+            scheduledStartCheck.cancel()
+        }
+        scheduledStartChecks.removeAll()
     }
 
     private func parkForAnswer(_ parkedTask: inout ElfTask, question: String, isAskingForTheScreen: Bool) {
@@ -1004,7 +1050,7 @@ private struct RequestScreenTool: WorkerOnlyTool {
     let group = ElfToolGroup.worker
     let resultFeedsBackToModel = true
     let definition = LanguageModelToolDefinition(
-        name: "request_screen",
+        name: ElfTaskScheduler.requestScreenToolName,
         description: "Ask to use the user's screen (click, type and scroll in their apps) for part of the task that can only be done there. Say what for, in a few words (\"export the sheet from Numbers\"). The task waits for the user's answer, so stop after asking.",
         inputSchema: ["type": "object", "properties": ["reason": ["type": "string"]], "required": ["reason"]]
     )

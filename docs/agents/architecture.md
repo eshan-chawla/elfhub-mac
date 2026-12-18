@@ -1405,7 +1405,9 @@
   in the card's totals or a task's budget). A background run with the screen gets the whole-run allowance plus each step's model time
   on top of its deadline (`ElfTaskScheduler.runDeadline`), and a run that failed on a busy service or a dropped connection (never a
   429) is queued again once, 2 minutes later (`ElfTask.transientFailureRetryCount`, `notBefore`; the journal says "trying again in 2
-  minutes"; the screen yes isn't reused). **Paused screen work** (`PausedScreenAgentRun.swift`): a sub-task the user took over
+  minutes"; the screen yes isn't reused; a relaunch inside the 2 minutes starts it when its time comes) — only when it changed nothing
+  (`ElfTaskScheduler.runChangedSomething`: no screen step, kit command, file change or tool outside the read-only list and the worker's
+  own); otherwise it fails as before. **Paused screen work** (`PausedScreenAgentRun.swift`): a sub-task the user took over
   before a step fired (`ComputerUseActionOutcome.userTookOver`; one already firing stays stopped mid-step), whose approval card went
   unanswered (`.approvalTimedOut`, spoken "i didn't hear a yes, so i paused there. say continue to carry on." — or, where nothing is
   kept (a background task, an unsaved reply), "i didn't hear a yes, so i stopped there."; the report's ending

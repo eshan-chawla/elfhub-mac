@@ -589,7 +589,8 @@ One entry per test file, with what it covers.
   stream; its usage is read; a long wait sends keep-alives, a short one none; Esc stops them; other providers send nothing)
 - `ElfTaskRequeueTests` (a screen run's deadline allows for model time; only a busy service or a dropped connection is requeued, not a
   429 or a 4xx; once, after 2 minutes (shortened), held back until then, then runs and finishes; a second failure fails the task; a
-  requeued task asks for the screen again; an older task file still decodes)
+  requeued task asks for the screen again; a run that changed something isn't requeued; a requeued task still starts after a relaunch; an
+  older task file still decodes)
 - `PausedScreenAgentRunTests` (a takeover pauses the run, keeping its whole conversation, notes, model and steps, and the card shows
   Paused; an approval timeout pauses while a no doesn't; nothing is kept without a chat; resuming appends one message with the reason,
   a screenshot and the new budget to the unchanged conversation, system prompt and tools; another model starts fresh with the notes;

@@ -229,9 +229,13 @@ final class ElfTurnEffectLedger {
         self.onFileChanged = onFileChanged
     }
 
+    /// The tools this turn called that aren't on `ElfToolsThatOnlyRead`.
+    private(set) var namesOfToolsThatMayChangeSomething: Set<String> = []
+
     func recordToolCallStarting(toolName: String, argumentsJSON: String) {
         if ElfToolsThatOnlyRead.mayChangeSomething(toolName: toolName, argumentsJSON: argumentsJSON) {
             didRunAToolThatChangesSomething = true
+            namesOfToolsThatMayChangeSomething.insert(toolName)
         }
     }
 

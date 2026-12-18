@@ -131,6 +131,60 @@ struct ElfTaskRequeueTests {
         #expect(requeuedTask.screenGrantedAt == nil)
     }
 
+    /// A run that changed something before the service gave out (here a
+    /// file it wrote) fails as before: run again, it would do it twice.
+    @Test func aRunThatChangedSomethingIsNotQueuedAgain() async throws {
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("write_file", ["path": "flights.md", "content": "LHR 9:40"])]),
+        ])
+        provider.errorToThrowOnRequestNumber = (requestNumber: 2, error: Self.busyServiceError)
+        let (scheduler, _, cleanUp) = try makeScheduler(provider: provider)
+        defer { cleanUp() }
+        scheduler.busyServiceRequeueDelayInSeconds = 60
+        let elfTask = try scheduler.enqueue(elfIdentifier: "juniper", instruction: "find flights")
+        await scheduler.waitUntilIdle()
+        let failedTask = try #require(scheduler.tasks.first { $0.id == elfTask.id })
+        #expect(failedTask.status == .failed)
+        #expect(failedTask.transientFailureRetryCount == 0)
+    }
+
+    /// Requeued, then elfhub quit and opened again inside the two minutes:
+    /// the relaunched scheduler starts it once its time comes, not only at
+    /// the next unrelated start.
+    @Test func aRequeuedTaskStillStartsAfterARelaunch() async throws {
+        let elfsDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("elfs-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: elfsDirectory) }
+        let elfTaskIdentifier = try await requeueATaskThenQuit(elfsDirectory: elfsDirectory, delayInSeconds: 0.3)
+
+        let relaunchedProvider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("finish_task", ["summary": "done.", "files": []])]),
+        ])
+        let relaunchedElfManager = ElfManager(elfsDirectory: elfsDirectory, deletedFolderDisposal: .removePermanently)
+        let relaunchedScheduler = ElfTaskScheduler(elfManager: relaunchedElfManager, languageModelProviderForWorker: { _ in relaunchedProvider })
+        relaunchedScheduler.loadTasksAndResumeInterruptedOnes()
+        #expect(relaunchedScheduler.tasks.first { $0.id == elfTaskIdentifier }?.status == .queued)
+
+        try await Task.sleep(nanoseconds: 800_000_000)
+        await relaunchedScheduler.waitUntilIdle()
+        #expect(relaunchedScheduler.tasks.first { $0.id == elfTaskIdentifier }?.status == .done)
+    }
+
+    /// Runs a task that fails on a busy service and is queued again; the
+    /// scheduler is gone when this returns, as after a quit.
+    private func requeueATaskThenQuit(elfsDirectory: URL, delayInSeconds: TimeInterval) async throws -> UUID {
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [])
+        provider.errorToThrowOnRequestNumber = (requestNumber: 1, error: Self.busyServiceError)
+        let elfManager = ElfManager(elfsDirectory: elfsDirectory, deletedFolderDisposal: .removePermanently)
+        try elfManager.createElf(identity: .init(name: "Juniper"))
+        let scheduler = ElfTaskScheduler(elfManager: elfManager, languageModelProviderForWorker: { _ in provider })
+        scheduler.busyServiceRequeueDelayInSeconds = delayInSeconds
+        let elfTask = try scheduler.enqueue(elfIdentifier: "juniper", instruction: "find flights")
+        await scheduler.waitUntilIdle()
+        #expect(scheduler.tasks.first { $0.id == elfTask.id }?.status == .queued)
+        scheduler.cancelScheduledStartChecks()
+        return elfTask.id
+    }
+
     @Test func anOldTaskFileStillDecodes() throws {
         let oldTaskJSON = #"{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","elfIdentifier":"juniper","instruction":"find flights","status":"queued"}"#
         let decodedTask = try JSONDecoder().decode(ElfTask.self, from: Data(oldTaskJSON.utf8))
