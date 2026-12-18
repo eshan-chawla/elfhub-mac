@@ -471,7 +471,8 @@ struct MainAppView: View {
 
     /// The sidebar's part of the title bar: the window buttons on the left,
     /// then the flat glyph (the 3D igloo is never drawn under 28 pt) and the
-    /// wordmark — never typed — in white. Dragging it moves the window.
+    /// wordmark — never typed — in the sidebar's text colour. Dragging it
+    /// moves the window.
     private var sidebarTitleBarBand: some View {
         HStack(spacing: 7) {
             Spacer()

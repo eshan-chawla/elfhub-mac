@@ -62,12 +62,14 @@ struct ModelLayerCard<Content: View>: View {
 
 // MARK: - Shared field helpers
 
-/// Small uppercase label above a field, matching the rest of settings.
+/// Section label above a field or a group of controls, matching the rest
+/// of settings.
 struct LayerFieldLabel: View {
     let text: String
 
     var body: some View {
-        // The brand's mono label: a section marker, uppercase and tracked.
+        // The label style: 12 pt semibold in the interface font, sentence
+        // case, no extra tracking.
         Text(text)
             .dsLabelStyle()
             .foregroundColor(DS.Colors.textTertiary)

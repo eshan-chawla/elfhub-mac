@@ -511,7 +511,7 @@ final class LanguageModelUsageLedger: ObservableObject {
         )
     }
 
-    /// `pricing` as Settings › Usage and cost shows it: a request with no
+    /// `pricing` as Settings › Usage and limits shows it: a request with no
     /// known price takes the price the user set for its model, when any.
     func requestPricing(
         of usage: LanguageModelUsage,

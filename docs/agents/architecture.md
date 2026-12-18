@@ -1048,9 +1048,10 @@
   person's wording changed, never "we", since a model told "we couldn't…" wouldn't know who "we" is. They leave out the next steps added for
   the person, but keep the ones they always had (the ChatGPT plan's "Try signing in again in Settings, under Models", "Please try again"). A
   task's stored failure reason, which the main Elf reads too and its card shows, does not come from that type:
-  `ElfTaskScheduler.spokenFailureReason` gives a provider error its own spoken phrase ("the model's service is busy right now"), takes
-  `wordingForAnElf` only for `ChatGPTPlanUsageError`, and says "something went wrong while it worked" for anything else, a sign-in error
-  included. Kit tool results and other tool results keep "elfhub".
+  `ElfTaskScheduler.spokenFailureReason` gives a provider error its own spoken phrase ("the model's service is busy right now"), a
+  `URLError` "the internet connection dropped" and an `ElfAgentLoopError` its own `localizedDescription`, takes `wordingForAnElf` only for
+  `ChatGPTPlanUsageError`, and says "something went wrong while it worked" for anything else, a sign-in error included. Kit tool results and
+  other tool results keep "elfhub".
 - **Chat history**: `ChatConversationStore` saves each conversation as JSON in `~/Library/Application Support/elfhub/Conversations` —
   typed messages and push-to-talk turns alike (`StoredChatMessage.inputSource`); a question to main after 30 quiet minutes starts a new
   conversation (`ChatConversation.startsNewConversation(forQuestionAt:inputSource:wasReopenedByUser:)`): spoken always, typed unless
@@ -1999,11 +2000,15 @@
     (`#1F74E3`, `#84B4F3` in dark) is the focus ring, and `focusRingOnColor` (white) the one on blue or night. `controlTint` is `accent`,
     and the `AccentColor` asset is the same `#0D66DA` in light and dark, so native toggles, pickers, progress bars and the system's own
     focus ring are Igloo Blue. Blue is a background in one place, the welcome screen (`welcomeGroundTop` to `welcomeGroundBottom`, `#0D66DA`
-    to `#0C53C9`, the same in dark), never the ground of a sidebar, toolbar, panel, card or chat bubble. The blue outside the five meanings
-    is the main Elf's avatar (`mainElfAvatarFill`, the app icon's blue), the usage chart's first series and the user's own ink
-    (`overlayUserInk`, `#1F74E3`, which `UserInkAppearance.inkCGColor` burns into screenshots; `BrandSourceLintTests` pins the two
-    together). Annotation Orange (`DS.Colors.annotate`, `#EA580C`, `#FB923C` in dark) is the Elf's pen, only for what an Elf draws on the
-    screen — never a button, badge or warning.
+    to `#0C53C9`, the same in dark), never the ground of a sidebar, toolbar, panel, card or chat bubble. Text-only actions such as "Undo"
+    and "+ Add a model" count as links. The blue the code has outside the five meanings today is the main Elf's avatar (`mainElfAvatarFill`,
+    the app icon's blue) and the deep blue among the six `elfAvatarFills`, the usage chart's first series (`chartSeries1`) and the limit
+    meter's fill while it is under the limit, the user's own ink (`overlayUserInk`, `#1F74E3`, which `UserInkAppearance.inkCGColor` burns
+    into screenshots, and the status pill's dictating dot; `BrandSourceLintTests` pins the ink colours together), the current step's bar in
+    the tutorial, and on the Support sheet (`SupportViews.swift`) the soft-blue icon tiles (`accentText` on `accentSubtle`) on every row and
+    the recommended row's blue edge and `.info` "Recommended" badge, which mark the preferred way to get help. A new blue use outside the
+    five goes on this list. Annotation Orange (`DS.Colors.annotate`, `#EA580C`, `#FB923C` in dark) is the Elf's pen, only for what an Elf
+    draws on the screen and the listening dot in the status pill, which follows the microphone — never a button, badge or warning.
   - **Night and status**: `night` (`#1F1E4A`, the igloo's doorway, the same in both appearances) is where a surface is dark on purpose —
     tooltips, the status pill and the live captions — with `textOnNight`, `textOnNightMuted` (white at 60%), `hairlineOnNight` and
     `keycapFillOnNight`; it also tints the shadows in light. Status is green (`success`) for ended well, amber (`warning`) for waiting on a
@@ -2018,8 +2023,9 @@
     semibold in sentence case with no tracking. Two OFL typefaces are bundled (`elfhub/Fonts/`, registered on first use by `BrandFonts`):
     JetBrains Mono for keys and code (`DS.Typography.mono`; `literalMono` has contextual alternates off, for text a person edits or copies
     as typed: the error report's issue) and Fraunces, at weight 430, SOFT 100, WONK 0, its optical size following the point size and
-    tracking −0.03 em (set at runtime by `BrandFonts.frauncesDisplayFont`), only at the three `DS.Typography.DisplaySize` sizes and always
-    through `dsDisplayHeading(size:)`, which adds the tracking: the welcome's title (40), a main view's title (30: a page's title in
+    tracking −0.03 em (`BrandFonts.frauncesDisplayFont` sets the weight, softness, wonkiness and optical size at runtime; `dsDisplayHeading`
+    applies the tracking, from `DS.Typography.frauncesTracking(size:)`), only at the three `DS.Typography.DisplaySize` sizes and always
+    through `dsDisplayHeading(size:)`: the welcome's title (40), a main view's title (30: a page's title in
     `MainAppPage`, an onboarding step's `OnboardingStepHeading`, the tutorial's, and the name on a large-avatar Elf page) and an empty
     chat's heading (24, "What can <name> help with?"). Below 24 pt `fraunces(size:)` falls back to SF Pro semibold. Nothing sits above a
     heading — no eyebrow, number or small capitals — and a heading is one colour.
@@ -2051,20 +2057,22 @@
     corners, on `surface1` with a `borderStrong` outline, or white on `keycapFillOnNight` when `isOnNight`; its text is drawn as given, so
     "Esc" is never "ESC", and the lint fails a key written in lowercase) and `DSFactList` (one fact to a row, each led by a small check mark
     in the text colour; VoiceOver reads the fact alone, never the tick).
-  - **Fields**: every text field wears `dsFieldChrome()`, never `.roundedBorder` (`DSTextField` adds its label and an error line): 32 pt
-    tall (38 when `isProminent`; `isMultiline:` for a `TextField(axis: .vertical)` is 32 pt at least and grows with its lines), 8 pt
-    corners, a `surface1` fill (`surface2` while disabled) and a 1 pt `borderStrong` outline that turns `accentText` while the field has the
-    keyboard, with a 3 pt ring at 25% around it, or `destructiveText` with an error (`DSFieldChrome`; `focusState:` takes the place of
-    `.focused(…)` on a field whose caller reads or sets its focus). `DSFieldLabel` and `DSLabelledField` (13 pt medium, `textSecondary`, 6
-    pt above the control) give the one label of every text field, picker, segmented, date or time control, by visible text and never by its
-    placeholder alone; `LayerFieldLabel` (12 pt semibold) only heads a section, a card or a group of several controls. A search field takes
-    no label but `hasSearchGlyph: true` (a magnifier before its text) and an `.accessibilityLabel`. What an empty field shows is an example
-    of what to type, drawn by `DS.fieldPrompt(_:)` as the field's `prompt:` in the tertiary colour (`DSFieldChrome.promptColor`: the field's
-    own foreground colour would colour the example as dark as typed text, and a verbatim example never turns an address into a link), never
-    the field's name; the `TextField`'s title stays that name for VoiceOver, and a field for a secret, or one with no example evident,
-    passes `nil`. `DSTextField(label:example:text:)` and `ElfCommittingTextField(fieldName:example:)` do the same; a `DSTextField` with no
-    label is made with `init(unlabelled:…)`, which asks for its VoiceOver name. The lint fails a `TextField` without `DS.fieldPrompt(` and a
-    `SecureField` without `DS.fieldPrompt(nil)`.
+  - **Fields**: every labelled form field wears `dsFieldChrome()`, never `.roundedBorder` (`DSTextField` adds its label and an error line);
+    the exceptions are the chat composer, the sidebar's chat search (`ChatListSearchField`, which draws its own magnifier), the chat rename
+    field in the sidebar (all in `TextChatView.swift`, each styled for its place) and the `TextEditor`s, which draw their own box. The
+    chrome is 32 pt tall (38 when `isProminent`; `isMultiline:` for a `TextField(axis: .vertical)` is 32 pt at least and grows with its
+    lines), 8 pt corners, a `surface1` fill (`surface2` while disabled) and a 1 pt `borderStrong` outline that turns `accentText` while the
+    field has the keyboard, with a 3 pt ring at 25% around it, or `destructiveText` with an error (`DSFieldChrome`; `focusState:` takes the
+    place of `.focused(…)` on a field whose caller reads or sets its focus). `DSFieldLabel` and `DSLabelledField` (13 pt medium,
+    `textSecondary`, 6 pt above the control) give the one label of every form field, picker, segmented, date or time control, by visible
+    text and never by its placeholder alone; `LayerFieldLabel` (12 pt semibold) only heads a section, a card or a group of several controls.
+    A search field in a sheet takes no label but `hasSearchGlyph: true` (a magnifier before its text) and an `.accessibilityLabel`. What an
+    empty field shows is an example of what to type, drawn by `DS.fieldPrompt(_:)` as the field's `prompt:` in the tertiary colour
+    (`DSFieldChrome.promptColor`: the field's own foreground colour would colour the example as dark as typed text, and a verbatim example
+    never turns an address into a link), never the field's name; the `TextField`'s title stays that name for VoiceOver, and a field for a
+    secret, or one with no example evident, passes `nil`. `DSTextField(label:example:text:)` and
+    `ElfCommittingTextField(fieldName:example:)` do the same; a `DSTextField` with no label is made with `init(unlabelled:…)`, which asks
+    for its VoiceOver name. The lint fails a `TextField` without `DS.fieldPrompt(` and a `SecureField` without `DS.fieldPrompt(nil)`.
   - **The main window**: the sidebar is the quiet panel (`DS.Colors.sidebar`, which is `surface2`) with a hairline on its trailing edge; its
     header is the flat glyph (`MenuBarIcon` as a template image) and `BrandWordmark`, never typed text, since the igloo is never drawn under
     28 pt. Rows (`SidebarRowButton`, `SidebarMenuRow` and the chat rows, in the states of `SidebarRowState`) rest as a muted label on
@@ -2082,7 +2090,8 @@
     Fraunces question in the Elf's name. Task states use `DSStatusBadge` with `ElfTaskStatus.statusTone`; `InUseBadge`
     (`ModelLayerComponents.swift`) is the one "In use" marker on the Models page, on the provider row in use in each layer
     (`ModelProviderRow`, which also takes a blue edge) and on the on-device model in use. The action consent card is an approval card with
-    an amber left edge ("Go ahead" primary, Cancel secondary with an `Esc` keycap). Emoji no longer appear in the interface (the field stays
+    an amber left edge ("Go ahead" primary, Cancel secondary; `ScreenActionConsentCard`); the separate approval popup
+    (`ScreenActionApprovalPanel`) is where Cancel carries an `Esc` keycap. Emoji no longer appear in the interface (the field stays
     in elf.json and `.elf` files for compatibility).
   - **Avatars**: Elfs are drawn as `ElfAvatar`: the picture the user chose for it (`.elfhub/avatar.png`, any Elf, main included), else white
     initials on a rounded square (8 pt corners at most). The main Elf is always on Igloo Blue (`DS.Colors.mainElfAvatarFill`, the icon's

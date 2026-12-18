@@ -12,8 +12,8 @@ import SwiftUI
 // MARK: - Wordmark
 
 /// The "elfhub" wordmark: always the outlined vector, never typed. Ink in
-/// light appearance, white in dark (or `color` when given, e.g. white on the
-/// dark sidebar).
+/// light appearance, white in dark (or `color` when given, e.g. the
+/// sidebar's text colour).
 struct BrandWordmark: View {
     var height: CGFloat = 16
     var color: Color? = nil
@@ -33,8 +33,8 @@ struct BrandWordmark: View {
 
 // MARK: - Step heading
 
-/// A step's heading in Fraunces (onboarding is the one place for the
-/// brand's warm voice at full size) and its one supporting paragraph.
+/// A step's heading in Fraunces at the main view title size (30 pt), and
+/// its one supporting paragraph.
 struct OnboardingStepHeading: View {
     let title: String
     let explanation: String

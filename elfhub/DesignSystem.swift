@@ -76,9 +76,10 @@ enum DS {
         // The brand's blue (the full scale is in the brand guide's
         // palette.json). Blue means one of five things: the one main button,
         // the selected item, a link, the focus ring or a switched-on control,
-        // and "working". Nothing else in the interface chrome is blue; the
-        // exceptions are the main Elf's avatar, the welcome ground, the usage
-        // chart and the user's own ink.
+        // and "working". The blue outside those: the main Elf's avatar, the
+        // welcome ground, the usage chart's first series and the limit meter
+        // under its limit, the user's own ink, the tutorial's current-step
+        // bar, and the Support sheet's icon tiles and recommended row.
 
         static let igloo600 = Color(hex: "#0D66DA")
 

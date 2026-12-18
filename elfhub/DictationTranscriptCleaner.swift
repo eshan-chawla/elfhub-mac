@@ -8,7 +8,7 @@
 //  capitals fixed — the user's own words, nothing added. One request to the
 //  user's own chosen language model, or the model on this Mac they picked
 //  for it (DictationCleanupOnThisMac.swift), started by their key press; it
-//  counts in Usage and cost as "Dictation" and never runs in the unit-test
+//  counts in Usage and limits as "Dictation" and never runs in the unit-test
 //  host.
 //
 //  The design follows OpenWhispr's cleanup prompt (MIT; see NOTICE), in our

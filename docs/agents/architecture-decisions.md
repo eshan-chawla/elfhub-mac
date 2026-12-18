@@ -113,12 +113,15 @@ onboarding takes over the detail pane until setup completes), while the menu bar
 deep-link into the main window via `CompanionManager.showMainWindow(section:)`.
 
 **Blue means five things and nothing else**: Igloo Blue (`#0D66DA`) is the one accent, and it is the main button, the selected item, a link,
-the focus ring or a switched-on control, and "working" — nothing else is blue, and no second accent colour is added. The blue outside those
-five is the main Elf's avatar, the usage chart's first series and the user's own ink (`overlayUserInk`, `#1F74E3`, as it is burned into
-screenshots). The person's words are told from the Elf's by surface, never by colour: your messages sit on a `surface2` bubble and never a
-blue one, because blue means "press this". Text takes the accent and solid fills take the accent fill (`DS.Colors.accentText` and
-`DS.Colors.accent`), which is why there are two tokens: in dark the accent text gets lighter (`#4C90EA`), but the fill must not, so white on
-it stays 5.34 to 1 in both appearances (`BrandContrastTests`).
+the focus ring or a switched-on control, and "working" — and no second accent colour is added. Text-only actions such as "Undo" and "+ Add a
+model" count as links. The blue the code has outside those five meanings today is: the main Elf's avatar (and the deep blue among the six
+fills side Elfs choose from), the usage chart's first series and the limit meter's fill while it is under the limit, the user's own ink
+(`overlayUserInk`, `#1F74E3`, as it is burned into screenshots, and the status pill's dictating dot), the current step's bar in the
+tutorial, and on the Support sheet the soft-blue icon tiles on every row and the recommended row's blue edge and "Recommended" badge, which
+mark the preferred way to get help. A new blue use outside the five goes on this list. The person's words are told from the Elf's by
+surface, never by colour: your messages sit on a `surface2` bubble and never a blue one, because blue means "press this". Text takes the
+accent and solid fills take the accent fill (`DS.Colors.accentText` and `DS.Colors.accent`), which is why there are two tokens: in dark the
+accent text gets lighter (`#4C90EA`), but the fill must not, so white on it stays 5.34 to 1 in both appearances (`BrandContrastTests`).
 
 **The welcome is the one blue ground**: the brand guide allows a blue background in three places (decision 34) and the Mac app adds a
 fourth, the welcome screen (`WelcomeScreenView`), which echoes the first screen of elfhub.ai and is the app's one blue moment. Nowhere else
