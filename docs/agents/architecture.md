@@ -1093,22 +1093,32 @@
   pickers (`ShortcutElfEntity`, `ShortcutScheduleEntity` and their `EntityQuery`s). The intents only pass their values to
   `CompanionManager.shortcutActions`. They need no Info.plist key or entitlement (Xcode extracts `Metadata.appintents` at build time),
   so a Personal Team build is unchanged. Each run first asks `ShortcutReadiness.refusalMessage`: when elfhub hasn't finished `start()`,
-  or the run comes within 10 s of the process's launch (`NSRunningApplication.current.launchDate`; the system gives an action no way
+  or the run comes within 10 s of the process's launch (`ElfhubLaunchTime`, noted first thing in `ElfhubEntryPoint.main`, else
+  `NSRunningApplication.current.launchDate`, which can be nil from a debugger; the system gives an action no way
   to know it launched the app, so such a run is taken as the one that did), it returns "Open elfhub first, then run this Shortcut
   again."; before setup, "Finish setting up elfhub first…". Then the Elf's background work must be able to start
   (`whyBackgroundWorkCantStart`: a model that can use tools, `workerSelectionForBackgroundWork`, and no spend-limit stop — at a limit
   the Shortcut gets the turn's own chat text, `SpendLimitReachedError.errorDescription`, and nothing is sent; a reminder schedule
   calls no model and isn't checked). Ask an Elf and Start a task run as **background tasks**, never as a foreground turn (nothing is
   spoken over the user, no turn is cancelled, the open chat's history isn't used): text is trimmed, refused when empty or over 8,000
-  characters (never cut), and queued with `ElfTaskScheduler.enqueue(influencedBy: [.file], instructionCameFromAShortcut: true)`,
-  titled "Shortcut: " and its first line. The task's tools judge no words as the user's (`ElfTaskScheduler.usersOwnWords(of:)` is
+  characters (never cut), refused while five Shortcut tasks are already queued or running across all Elfs
+  (`maximumShortcutTasksAtOnce`; one waiting on the user's answer doesn't count), and queued with `ElfTaskScheduler.enqueue(influencedBy: [.file], instructionCameFromAShortcut: true)`,
+  titled "Shortcut: " and its first line. The worker's prompt states the task as "(from a Shortcut; …)"
+  (`taskInstructionForWorkerPrompt`) and its request_screen question says it's "for a task from a Shortcut"; a damaged mark in the task
+  file reads as set (a missing one, from an older task, as not). The main Elf's status block names a Shortcut task in «» and then
+  counts as carrying outside text (`carriesElfWrittenText`), so that turn is flagged. The task's tools judge no words as the user's (`ElfTaskScheduler.usersOwnWords(of:)` is
   empty for it), so a Shortcut's text can't pass the consent check, make `remember` or `schedule` act, save a skill or unlock an
   address for fetch_page; workers already lack `remember`, `schedule` and kit saving (only a repair saves), and the screen only
   comes through `request_screen` and the user's yes with no consent words. Its run reports in the Elf's own chat (a side Elf's ongoing
-  chat, the one on screen if it is; for the main Elf a new chat, never the chat the user is in):
+  chat, its one chat even when it is on screen; for the main Elf a new chat, never the main Elf chat the user is in):
   `TextChatViewModel.conversationIdentifierForShortcutRun` and `recordShortcutRunStarted` add a "… is working on" bubble and mark
-  the chat `hasReadOutsideContent`; the usual task report follows there. Ask an Elf polls the task (every 0.25 s, up to 100 s) and
-  returns its summary, failure, question ("Answer in elfhub.") or, past the wait, where the answer will appear. There is **no "Start
+  the chat `hasReadOutsideContent`; the usual task report follows there (`appendTaskReport(_:for:)`: when that chat was deleted or
+  not saved across a relaunch, a Shortcut task's report makes it again — a side Elf's current chat when it has one — and marks it,
+  never falling back to the open chat). Ask an Elf polls the task (every 0.25 s, up to 20 s: Apple documents around 30 s for an
+  action, `IntentCancellationReason.timeout`, and Siri may stop sooner; a cancelled Shortcut stops the wait at once) and returns its
+  summary, failure, question ("Answer in elfhub.") or, past the wait, where the answer will appear. Run a schedule now refuses a paused
+  schedule ("“X” is paused.") and leaves paused ones out of its picker (a Shortcut already set to one still finds it, to say so);
+  Run now inside elfhub is unchanged. There is **no "Start
   dictation" action**: App Intents' `IntentSystemContext` has only `preciseTimestamp`, `currentMode`, `isVoiceOnly` and `locale`, and
   nothing tells a hand-run Shortcut from a timed or triggered automation, so the Dictation rule is unchanged.
 - **Chat history**: `ChatConversationStore` saves each conversation as JSON in `~/Library/Application Support/elfhub/Conversations` —

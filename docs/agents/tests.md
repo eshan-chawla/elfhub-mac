@@ -530,7 +530,10 @@ One entry per test file, with what it covers.
   started task carries `.file` and the Shortcut mark, its title, its chat and a started bubble; Ask an Elf returns the worker's
   summary and the worker's tools got no words of the user's; the Shortcut's words can't pass consent, save a skill or offer kit
   saving, add a memory line or make a schedule; empty, too long or unknown-Elf runs are refused; the answer's wording; the mark is
-  saved and older tasks load without it)
+  saved, older tasks load without it and a damaged one reads as set; a Shortcut task in the main Elf's status block is in «» and
+  flags the turn; a report whose chat is gone makes it again, never the open chat; a paused schedule isn't run or offered; a
+  cancelled Ask an Elf stops waiting at once, and waits at most 20 s; five Shortcut tasks at once, the sixth refused; elfhub's own
+  launch time when the system's is nil; the worker's prompt and screen question say "from a Shortcut")
 - `ElfScheduleToolTests` (a reminder made from the user's words, none from other words or outside a turn, never a worker's tool, times
   resolved across the clock change, past times refused, weekly and weekday handling, the main Elf scheduling for another Elf and side
   Elfs only for themselves, pause/resume/delete/run now and their verbs, a fallback restart making it once, keys and card numbers

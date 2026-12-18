@@ -26,9 +26,10 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ElfhubAppIntents.swift`** (~145 lines) — the Shortcuts actions: `AskAnElfIntent`, `StartAnElfTaskIntent`,
   `RunElfScheduleNowIntent`, and the pickers `ShortcutElfEntity` / `ShortcutScheduleEntity` with their queries. Each only hands its
   values to `CompanionManager.shortcutActions`. No "Start dictation" (App Intents can't tell a hand run from an automation).
-- **`ElfhubShortcutActions.swift`** (~280 lines) — what the Shortcuts actions do: `ShortcutReadiness` (open elfhub first: not started,
-  or within 10 s of launch; finish setup first) and `ElfhubShortcutActions` (`askElf`, `startTask`, `runScheduleNow`; background tasks
-  marked `.file` and `instructionCameFromAShortcut`, refused at a spend limit with the turn's words; the answer or where it will appear).
+- **`ElfhubShortcutActions.swift`** (~325 lines) — what the Shortcuts actions do: `ElfhubLaunchTime` (elfhub's own launch time, noted
+  in `ElfhubEntryPoint`), `ShortcutReadiness` (open elfhub first: not started, or within 10 s of launch; finish setup first) and
+  `ElfhubShortcutActions` (`askElf`, `startTask`, `runScheduleNow`; background tasks marked `.file` and `instructionCameFromAShortcut`,
+  refused at a spend limit with the turn's words or past five at once; paused schedules refused; the answer or where it will appear).
 - **`CompanionManager.swift`** (~3450 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
   mounting, the event bus, the model store, chat store + shared `TextChatViewModel`, `OnDeviceModelAssistant`, `GuidedTutorialController`,
   speech output (`StreamingSpeechPlayer`), the speech-recognition choice, and onboarding completion; delegates each turn to
