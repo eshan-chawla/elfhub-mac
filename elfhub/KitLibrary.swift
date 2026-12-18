@@ -198,9 +198,12 @@ nonisolated struct KitLibrary: Equatable, Sendable {
 
     /// Where a page command's page opens: in the background until a run
     /// showed it loads only while shown (or confirmed the background works).
+    /// A page found to need showing without the extension's visibility
+    /// helper gets a run in the background with it first.
     func pagePlacement(of commandReference: KitCommandReference) -> KitPagePlacement {
         switch runStats(forKitSlug: commandReference.kitSlug)[commandReference.commandSlug]?.pagePlacementLesson {
-        case .needsShowing?: return .shownApart
+        case .needsShowing?: return .shownApartUntilTriedWithTheHelper
+        case .needsShowingEvenWithTheHelper?: return .shownApart
         case .worksInBackground?: return .backgroundConfirmed
         case nil: return .background
         }

@@ -1909,7 +1909,15 @@
     and `KitPageCodeRules.placementLesson` keeps what that showed in .stats.json (`pagePlacementLesson`: needsShowing when the shown
     run got more or worked where the background didn't, worksInBackground when it got the same, nothing when the shown run failed or
     its window was out of sight too; cleared by `writeCommand`; an earlier "needsFront" reads as nothing); the Elf gets whichever of
-    the two runs listed more (`KitPageCodeRules.betterResult`: the background's when the shown run failed or got fewer items). The
+    the two runs listed more (`KitPageCodeRules.betterResult`: the background's when the shown run failed or got fewer items).
+    With the visibility helper (1.12.0): a background run whose lists all finished and reached the counts their page shows
+    (`KitPageCodeRules.listCountVerdict`, `helperGotTheWholeList`) needs no shown run and is learnt as worksInBackground at once; a list
+    out of sight that ended below its page's count may be incomplete (and counts as the helper falling short); a shown run that then
+    gets more is learnt as `needsShowingEvenWithTheHelper` (shown apart from then on), while needsShowing now means learnt without the
+    helper (every lesson from before 1.12.0; raw values unchanged, so old .stats.json files still decode): `KitLibrary.pagePlacement`
+    gives `.shownApartUntilTriedWithTheHelper`, which runs in the background first when the chosen browser's one connection is 1.12.0
+    or later and the code may run a second time, else shown apart. A failed background run on such an extension is taken to have had
+    the helper (it brings no answer to say). The
     whole-page run of the completeness check, and inspect_page with load_all, always open shown apart. Out of sight, a list that stops
     growing for 5 s ends there, even with a "Show more" button ("it stopped growing while the page was out of sight"; extension 1.9.0),
     instead of waiting out the command's time. A list still unfinished out of sight (even its own window behind others) isn't repaired:

@@ -63,6 +63,8 @@ nonisolated struct KitCommandResult: Equatable, Sendable {
     /// Its page held the extension's visibility helper (a tab the
     /// extension opened hidden, 1.12.0 on), so the page read as on screen.
     var ranWithVisibilityHelper = false
+    /// Its lists against the counts their page shows.
+    var listCountVerdict: KitListCountVerdict = .unknown
     /// What a run with the page shown apart after one in the background showed about
     /// where the command's page should open from now on.
     var pagePlacementLesson: KitPagePlacementLesson? = nil

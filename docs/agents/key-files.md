@@ -988,8 +988,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   is answered, one per command, only for code an Elf's save wrote,
   an automatic one once per version of the code), `KitRepairInstruction` (the repair task's instruction with the
   code), `FixCommandTool` (`fix_command`; a hand-written, imported or edited command refused), `KitRepairWording`.
-- **`KitPageCodeRunner.swift`** (~1435 lines) — page commands' code in a web page: `KitPageBrowser`, `KitPageTab`, `KitPageConnection`,
-  `KitPagePlacement` / `KitPagePlacementLesson` / `KitPageOpening` (background tab, checked once shown apart, or shown apart; shown in
+- **`KitPageCodeRunner.swift`** (~1530 lines) — page commands' code in a web page: `KitPageBrowser`, `KitPageTab`, `KitPageConnection`,
+  `KitPagePlacement` / `KitPagePlacementLesson` / `KitListCountVerdict` / `KitPageOpening` (background tab, checked once shown apart
+  unless the visibility helper got every list to its page's count, or shown apart; shown in
   front only when the user said yes, `show_page`, and the app they were in brought back after), `KitPageCodeChannel` (the seam),
   `KitPageCodeRules` (pure: kit sites with subdomains and www., the `page:` address with URL-encoded inputs, which browser, the
   result's text, the extension's details address), `KitPageCodeRunner` (sites and private checks, the browser brought forward, the page

@@ -869,7 +869,12 @@ One entry per test file, with what it covers.
   sight refused as unknowable, an earlier "needsFront" read as nothing with the run counts kept, the completeness check and
   inspect_page's load_all shown apart, an inspected address in a background tab; `raiseIsTriedOnlyAfterTheHelperFellShort`: the
   shown-apart run's small window lifted only after a background run with the visibility helper stopped short, before its code runs
-  and only when the extension said where the window went)
+  and only when the extension said where the window went; `aFullListWithTheHelperIsLearnedAsWorksInBackground`: a lesson from before
+  the helper tried in the background with it, one run and no window when every list reached its page's count, background confirmed
+  after, a page without a count still compared, an older extension still shown apart, and `listCountVerdict`;
+  `aShortListWithTheHelperStillOffersShowPage`: 20 of 31 with the helper, the small window lifted and still out of sight, the Elf
+  told to offer show_page with nothing repaired or learnt, and needsShowingEvenWithTheHelper when shown got more;
+  `oldLessonsStillDecode`: raw values unchanged and where each lesson sends the page)
 - `KitPageWindowRaiserTests` (`aHalfCoveredWindowCountsAsCovered`: more than half by the union of the windows in front, overlaps
   counted once; `onlyOrdinaryWindowsInFrontOfTheSmallWindowCountAsAboveIt`: menus and panels left out, the browser's window matched by
   its frame within a few points; `raisingNeverActivatesTheBrowser`: AXRaise on that one window only when covered, nothing raised when
