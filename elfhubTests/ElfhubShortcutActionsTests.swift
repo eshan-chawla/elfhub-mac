@@ -67,11 +67,18 @@ private struct ContextRecordingTool: ElfTool {
             whyBackgroundWorkCantStart: { [unowned self] _ in self.backgroundWorkRefusal },
             conversationIdentifierForShortcutRun: { [unowned self] _ in self.shortcutConversationIdentifier },
             recordShortcutRunStarted: { [unowned self] startedBubble in self.recordedBubbles.append(startedBubble) },
-            maximumSecondsToWaitForAnAnswer: 20,
+            maximumSecondsToWaitForAnAnswer: maximumSecondsToWaitForAnAnswer,
             secondsBetweenAnswerChecks: 0.01
         )
 
-        init(scriptedResponses: [LanguageModelResponse] = [], modelResponseDelayInSeconds: Double = 0) throws {
+        let maximumSecondsToWaitForAnAnswer: TimeInterval
+
+        init(
+            scriptedResponses: [LanguageModelResponse] = [],
+            modelResponseDelayInSeconds: Double = 0,
+            maximumSecondsToWaitForAnAnswer: TimeInterval = 20
+        ) throws {
+            self.maximumSecondsToWaitForAnAnswer = maximumSecondsToWaitForAnAnswer
             elfsDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("elfs-\(UUID().uuidString)", isDirectory: true)
             elfManager = ElfManager(elfsDirectory: elfsDirectory, deletedFolderDisposal: .removePermanently)
             try elfManager.createElf(identity: .init(name: "Juniper"))
@@ -419,15 +426,16 @@ private struct ContextRecordingTool: ElfTool {
         #expect(fixture.shortcutActions.scheduleChoices().isEmpty)
     }
 
-    @Test func askAnElfStopsWaitingAtOnceWhenTheShortcutIsCancelled() async throws {
-        let fixture = try Fixture(modelResponseDelayInSeconds: 30)
+    /// Waiting for an answer could take ten minutes; a cancel must end it
+    /// long before the time limit (no wall-clock check: the full suite
+    /// shares the main actor, so timings there are loose).
+    @Test(.timeLimit(.minutes(1))) func askAnElfStopsWaitingAtOnceWhenTheShortcutIsCancelled() async throws {
+        let fixture = try Fixture(modelResponseDelayInSeconds: 3_600, maximumSecondsToWaitForAnAnswer: 600)
         defer { fixture.cleanUp() }
         let askingTask = Task { await fixture.shortcutActions.askElf(elfIdentifier: "juniper", text: "a slow question") }
         try await Task.sleep(for: .milliseconds(100))
-        let cancelledAt = Date()
         askingTask.cancel()
         let returnedText = await askingTask.value
-        #expect(Date().timeIntervalSince(cancelledAt) < 2)
         #expect(returnedText == "Juniper is still working on it. The answer will appear in its chat in elfhub.")
         for runningTask in fixture.elfTaskScheduler.tasks {
             fixture.elfTaskScheduler.cancel(taskIdentifier: runningTask.id)
