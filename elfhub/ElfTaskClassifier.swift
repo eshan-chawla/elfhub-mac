@@ -36,9 +36,13 @@ enum ElfTaskClassifier {
         "do it", "click", "go to", "fill in", "fill out", "on my screen", "open the", "type it", "press",
     ]
     /// Work that needs the web, anywhere in the request (a question too:
-    /// "what's the latest on …?"), unless it's about something on screen.
-    /// The web is used only in background tasks.
-    private static let webWorkPhrases = ["look up", "search", "find out", "latest", "research"]
+    /// "what's the latest news on …?"), unless it's about something on
+    /// screen, the user's own things, an app, or how to do something. The
+    /// web is used only in background tasks. Bare "search" and "latest" are
+    /// left to the model: "search my mail", "what's my latest task?".
+    private static let webWorkPhrases = ["look up", "find out", "research", "latest news"]
+    /// Words before an app's name: "in Excel", "using Numbers".
+    private static let wordsBeforeAnAppName: Set<String> = ["in", "inside", "using", "with"]
     private static let quickQuestionPhrases = [
         "what's this", "what is this", "what's that", "what is that", "explain", "what does", "where is", "where's",
     ]
@@ -64,9 +68,26 @@ enum ElfTaskClassifier {
         let isAQuestion = requestText.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("?")
         if !pointsAtTheScreen, !isAQuestion, startsWithLongWork(requestWords) { return .long }
         let asksForScreenWork = screenWorkPhrases.contains(where: containsPhrase)
-        if !pointsAtTheScreen, !asksForScreenWork, webWorkPhrases.contains(where: containsPhrase) { return .long }
+        if !pointsAtTheScreen, !asksForScreenWork, !isAboutTheUsersThingsAnAppOrHowTo(requestText, requestWords: requestWords),
+           webWorkPhrases.contains(where: containsPhrase) {
+            return .long
+        }
         if asksForScreenWork { return .screen }
         return nil
+    }
+
+    /// "my …" (their mail, their notes), an app named after "in" or "using"
+    /// with a capital letter ("in Excel"), or a "how do I …" question: the
+    /// web words then aren't a sign of the web.
+    private static func isAboutTheUsersThingsAnAppOrHowTo(_ requestText: String, requestWords: [String]) -> Bool {
+        if requestWords.contains("my") { return true }
+        if ["how do i", "how can i", "how to"].contains(where: { requestWords.starts(with: UtteranceWords.words(in: $0)) }) { return true }
+        let typedWords = requestText.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+        for (wordIndex, typedWord) in typedWords.enumerated().dropFirst() {
+            let previousWord = typedWords[wordIndex - 1].lowercased()
+            if wordsBeforeAnAppName.contains(previousWord), typedWord.first?.isUppercase == true { return true }
+        }
+        return false
     }
 
     private static func startsWithLongWork(_ requestWords: [String]) -> Bool {

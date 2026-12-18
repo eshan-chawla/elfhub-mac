@@ -53,7 +53,7 @@ nonisolated enum ElfPromptAssembler {
         if role == .mainForeground, let rosterSection = rosterSection(roster: roster) {
             elfSections.append(rosterSection)
         }
-        if let foregroundWebRule = foregroundWebRule(role: role) {
+        if let foregroundWebRule = foregroundWebRule(role: role, context: context) {
             elfSections.append(foregroundWebRule)
         }
         elfSections.append(ElfPromptContext.writingRules)
@@ -64,17 +64,28 @@ nonisolated enum ElfPromptAssembler {
     /// The web is used only in background sessions: the main elf hands work
     /// that needs it to a task itself.
     static let foregroundWebRuleForMainElf = "you don't use the web while you talk with the user. when something needs it (looking things up, the latest news, prices), hand it to a background task with assign_task — yourself, or an Elf whose skills fit — and say in a few words who's on it."
-    /// A side elf's long requests already go to a background task by
-    /// themselves (`ElfTaskClassifier`).
-    static let foregroundWebRuleForSideElf = "you don't use the web while you talk with the user. work that needs it is done as a background task, which reports back when it's done."
+    /// The main elf whose own web the user switched off: a copy of itself
+    /// couldn't use it either.
+    static let foregroundWebRuleForMainElfWithItsWebOff = "you don't use the web while you talk with the user, and the user switched your own web off. when something needs it (looking things up, the latest news, prices), hand it with assign_task to another Elf whose skills fit, if there is one, and say in a few words who's on it; otherwise say your web is off (the user can switch it on in your page)."
+    /// A side elf has no assign_task in the foreground; a request the user
+    /// words as background work goes to a task by itself (`ElfTaskClassifier`).
+    static let foregroundWebRuleForSideElf = "you don't use the web while you talk with the user. if something needs it, say so: the user can ask you to do it in the background."
+    /// A worker whose elf has the user's folders and the web, without
+    /// "both" allowed: the first one it uses locks out the other
+    /// (`ElfToolContext.beginUsing`).
+    static let webOrFoldersRuleForWorkers = "this task can use the web or the user's folders, not both: the first one you use locks out the other for the rest of this task, so decide which the task needs before your first call to either."
 
-    /// What a foreground elf is told about the web; nil for a background
-    /// worker, which has it.
-    private static func foregroundWebRule(role: ElfPromptRole) -> String? {
+    /// What a foreground elf is told about the web; for a background worker,
+    /// only the web-or-folders choice when it has to make one.
+    private static func foregroundWebRule(role: ElfPromptRole, context: ElfPromptContext) -> String? {
         switch role {
-        case .mainForeground: return foregroundWebRuleForMainElf
-        case .sideElfForeground: return foregroundWebRuleForSideElf
-        case .backgroundWorker: return nil
+        case .mainForeground:
+            return context.elfHasTheWeb ? foregroundWebRuleForMainElf : foregroundWebRuleForMainElfWithItsWebOff
+        case .sideElfForeground:
+            return foregroundWebRuleForSideElf
+        case .backgroundWorker:
+            let mustChooseWebOrFolders = context.elfHasTheWeb && context.hasUserFolderGrants && !context.allowsWebAndUserFoldersTogether
+            return mustChooseWebOrFolders ? webOrFoldersRuleForWorkers : nil
         }
     }
 
@@ -167,6 +178,12 @@ nonisolated struct ElfPromptContext: Equatable, Sendable {
     /// "Learn kit commands as Elfs work" (on by default): which way the
     /// kits section tells the Elf to save commands.
     var learnsKitCommandsAutomatically = true
+    /// The Elf's own web switch (on unless the user switched it off).
+    var elfHasTheWeb = true
+    /// Whether the user shared any of their folders with the Elf.
+    var hasUserFolderGrants = false
+    /// The Elf's "web and folders in one task" switch.
+    var allowsWebAndUserFoldersTogether = false
 
     /// Skill bodies beyond this are listed by title only.
     static let inlineSkillsCharacterBudget = 6_000
@@ -189,7 +206,10 @@ nonisolated struct ElfPromptContext: Equatable, Sendable {
             behaviour: configuration.behaviour,
             skills: home.readSkills(),
             role: role,
-            ownNotePaths: home.ownNotePaths()
+            ownNotePaths: home.ownNotePaths(),
+            elfHasTheWeb: configuration.capabilities.isWebEnabled,
+            hasUserFolderGrants: !home.readFolderGrants().isEmpty,
+            allowsWebAndUserFoldersTogether: configuration.capabilities.allowsWebAndUserFoldersTogether
         )
     }
 

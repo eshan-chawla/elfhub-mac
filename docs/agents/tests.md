@@ -442,7 +442,7 @@ One entry per test file, with what it covers.
   leaves the turn's own reading empty, so "yes, send it to Juniper" assigns)
 - `ElfTaskReportingTests` (when to report, budget line, run lines, status block (a question with its task's title), the roster row
   preferring a task waiting on the user (`taskToShowOnTheRoster`), chat search, classifier shortcuts (including schedule
-  requests staying in the foreground and requests needing the web going to the background) and lenient reading)
+  requests staying in the foreground and requests needing the web going to the background, but not "my …", an app or "how do I"; titles with quotes escaped) and lenient reading)
 - `ElfImporterTests` (export then import, unique names, switches reset (the web arrives off), model matching, chats under new ids and marked as imported,
   preview writes nothing)
 - `ElfPackageTests` (manifest, every refusal, notes about this Mac's apps left out of exports)
@@ -561,7 +561,7 @@ One entry per test file, with what it covers.
 - `ElfAddressRouterTests` (vocative, hey, ask/tell, trailing, alone, mid-sentence, possessive, everyday-word names, longest match, aliases,
   accents, main's own name)
 - `ElfToolTagTests` (file / delete / skill tags, silent blocks never spoken, notes preloaded for tag models)
-- `ElfAgentLoopTests` (stop rules, results fed back, round cap, guidance merged, cancellation, restart without repeated writes, a round that
+- `ElfAgentLoopTests` (a loop run inside a round, as the screen agent's, doesn't count that round's reads as seen; stop rules, results fed back, round cap, guidance merged, cancellation, restart without repeated writes, a round that
   only read leaving a rate-limited turn free to start over and a write not, a tool counted as changing as it starts so one that throws
   counts, round flush, history footnote, a run's conversation only ever grows (also after a sub-task runs out of steps and is reminded), a
   hand-over in the last round doesn't start the screen agent, pointing before looking is answered "not shown: look first" and never drawn, a
@@ -589,7 +589,8 @@ One entry per test file, with what it covers.
 - `ElfChangeLogTests` (undo of create / modify / delete / rename, refused when changed, force, undo of undo, pruning, backups once per
   content)
 - `ElfPromptAssemblerTests` (prompt order and content per role, notes index, roster only for main, the foreground web rule for main and
-  side Elfs and not for workers)
+  side Elfs and not for workers, the main Elf with its web off not told "yourself", the worker's web-or-folders rule, the context
+  reading the switches)
 - `ElfTests` (elf.json, skills, home and path safety, size caps, the elf's prompt, exports, the roster, the per-elf editor, aliases, starter
   Elfs, naming the main elf)
 - `GuidanceToolAndSpeechTests` (Elfs offered only pointing and annotating, the prompt hands over instead of acting and mentions no acting

@@ -88,6 +88,60 @@ struct ElfPromptAssemblerTests {
         #expect(!workerPromptText.contains(ElfPromptAssembler.foregroundWebRuleForSideElf))
     }
 
+    @Test func aMainElfWhoseWebIsOffIsNotToldToHandWebWorkToItself() {
+        var elfPromptContext = ElfPromptContext.starter
+        elfPromptContext.elfHasTheWeb = false
+        let mainPromptText = ElfPromptAssembler.elfSections(role: .mainForeground, context: elfPromptContext, ownNotePaths: [], roster: [])
+            .joined(separator: "\n\n")
+        #expect(!mainPromptText.contains(ElfPromptAssembler.foregroundWebRuleForMainElf))
+        #expect(mainPromptText.contains(ElfPromptAssembler.foregroundWebRuleForMainElfWithItsWebOff))
+        #expect(!ElfPromptAssembler.foregroundWebRuleForMainElfWithItsWebOff.contains("yourself"))
+    }
+
+    @Test func aSideElfIsPromisedNoHandOffItCannotMake() {
+        // A side Elf has no assign_task in the foreground.
+        #expect(!ElfPromptAssembler.foregroundWebRuleForSideElf.contains("assign_task"))
+        #expect(!ElfPromptAssembler.foregroundWebRuleForSideElf.contains("reports back"))
+    }
+
+    @Test func aWorkerThatHasFoldersAndTheWebIsToldToPickOne() {
+        func workerPromptText(hasUserFolderGrants: Bool, elfHasTheWeb: Bool, allowsBoth: Bool) -> String {
+            var elfPromptContext = ElfPromptContext.starter
+            elfPromptContext.hasUserFolderGrants = hasUserFolderGrants
+            elfPromptContext.elfHasTheWeb = elfHasTheWeb
+            elfPromptContext.allowsWebAndUserFoldersTogether = allowsBoth
+            return ElfPromptAssembler.elfSections(
+                role: .backgroundWorker(taskInstruction: "compare prices"), context: elfPromptContext, ownNotePaths: [], roster: []
+            ).joined(separator: "\n\n")
+        }
+        #expect(workerPromptText(hasUserFolderGrants: true, elfHasTheWeb: true, allowsBoth: false).contains(ElfPromptAssembler.webOrFoldersRuleForWorkers))
+        #expect(!workerPromptText(hasUserFolderGrants: true, elfHasTheWeb: true, allowsBoth: true).contains(ElfPromptAssembler.webOrFoldersRuleForWorkers))
+        #expect(!workerPromptText(hasUserFolderGrants: false, elfHasTheWeb: true, allowsBoth: false).contains(ElfPromptAssembler.webOrFoldersRuleForWorkers))
+        #expect(!workerPromptText(hasUserFolderGrants: true, elfHasTheWeb: false, allowsBoth: false).contains(ElfPromptAssembler.webOrFoldersRuleForWorkers))
+        // Never in the foreground, where neither comes with the web.
+        var mainPromptContext = ElfPromptContext.starter
+        mainPromptContext.hasUserFolderGrants = true
+        #expect(!ElfPromptAssembler.elfSections(role: .mainForeground, context: mainPromptContext, ownNotePaths: [], roster: [])
+            .contains(ElfPromptAssembler.webOrFoldersRuleForWorkers))
+    }
+
+    @Test func theContextReadsTheElfsWebAndFolderSwitches() throws {
+        let home = ElfHome(directory: FileManager.default.temporaryDirectory.appendingPathComponent("elf-\(UUID().uuidString)", isDirectory: true))
+        try home.createIfNeeded()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        #expect(ElfPromptContext.reading(home: home).elfHasTheWeb)
+        #expect(!ElfPromptContext.reading(home: home).hasUserFolderGrants)
+        var configuration = home.readConfiguration()
+        configuration.capabilities.webEnabled = false
+        configuration.capabilities.allowsWebAndUserFoldersTogether = true
+        try home.writeConfiguration(configuration)
+        try home.writeFolderGrants([ElfFolderGrant(path: home.directory.path + "-shared", allowsWriting: false)])
+        let promptContext = ElfPromptContext.reading(home: home)
+        #expect(!promptContext.elfHasTheWeb)
+        #expect(promptContext.hasUserFolderGrants)
+        #expect(promptContext.allowsWebAndUserFoldersTogether)
+    }
+
     @Test func writingRulesAreAlwaysPresent() {
         #expect(promptText(role: .mainForeground).contains(ElfPromptContext.writingRules))
         #expect(promptText(role: .sideElfForeground).contains(ElfPromptContext.writingRules))

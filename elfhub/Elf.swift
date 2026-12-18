@@ -51,8 +51,9 @@ nonisolated struct ElfConfiguration: Codable, Equatable, Sendable {
 
     nonisolated struct Capabilities: Codable, Equatable, Sendable {
         /// Web search and opening pages, in background tasks only (a
-        /// foreground turn never gets the web). nil: on, for every elf,
-        /// the main one included; a saved false stays off.
+        /// foreground turn never gets the web). nil: on, for every elf the
+        /// user makes, the main one included; a saved false stays off, and
+        /// an imported elf arrives with false.
         var webEnabled: Bool?
         /// A task may use both the web and the user's folders. Off by
         /// default, so a page can't steer an elf into the user's files.

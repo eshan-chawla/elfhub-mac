@@ -182,6 +182,13 @@ nonisolated enum ElfStatusBlock {
     /// Text an elf wrote (a summary, a question) is quoted, so the main elf
     /// reads it as information — it may come from files or pages the elf
     /// read, and only the user's own words can ask for something.
+    /// A task's title in double quotes, its own quotes and backslashes
+    /// escaped so it can't close the quote early.
+    private static func quotedTitle(_ taskTitle: String) -> String {
+        let escapedTitle = taskTitle.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+        return "\"" + escapedTitle + "\""
+    }
+
     private static func quoted(_ elfWrittenText: String) -> String {
         "«" + elfWrittenText.replacingOccurrences(of: "«", with: "\"").replacingOccurrences(of: "»", with: "\"") + "»"
     }
@@ -199,23 +206,23 @@ extension ElfStatusBlock {
             let elfName = elfNameForIdentifier(finishedTask.elfIdentifier)
             switch finishedTask.status {
             case .done:
-                var finishedLine = "- \(elfName) finished \"\(finishedTask.displayTitle)\": \(quoted(finishedTask.result?.summary ?? "done."))"
+                var finishedLine = "- \(elfName) finished \(quotedTitle(finishedTask.displayTitle)): \(quoted(finishedTask.result?.summary ?? "done."))"
                 if let filePaths = finishedTask.result?.filePaths, !filePaths.isEmpty {
                     finishedLine += " (files: " + filePaths.joined(separator: ", ") + ")"
                 }
                 newsLines.append(finishedLine)
             case .failed:
-                newsLines.append("- \(elfName) couldn't finish \"\(finishedTask.displayTitle)\": \(quoted(finishedTask.failureReason ?? "it stopped."))")
+                newsLines.append("- \(elfName) couldn't finish \(quotedTitle(finishedTask.displayTitle)): \(quoted(finishedTask.failureReason ?? "it stopped."))")
             default:
                 continue
             }
         }
         for askingTask in tasksWaitingForAnswers {
             guard let pendingQuestion = askingTask.pendingQuestion else { continue }
-            newsLines.append("- \(elfNameForIdentifier(askingTask.elfIdentifier)) asks about \"\(askingTask.displayTitle)\" (task \(shortTaskIdentifier(askingTask.id))): \(quoted(pendingQuestion))")
+            newsLines.append("- \(elfNameForIdentifier(askingTask.elfIdentifier)) asks about \(quotedTitle(askingTask.displayTitle)) (task \(shortTaskIdentifier(askingTask.id))): \(quoted(pendingQuestion))")
         }
         let referenceLines = runningTasks.map { runningTask in
-            "- \(elfNameForIdentifier(runningTask.elfIdentifier)) is working on \"\(runningTask.displayTitle)\" (task \(shortTaskIdentifier(runningTask.id)))."
+            "- \(elfNameForIdentifier(runningTask.elfIdentifier)) is working on \(quotedTitle(runningTask.displayTitle)) (task \(shortTaskIdentifier(runningTask.id)))."
         }
         guard !newsLines.isEmpty || !referenceLines.isEmpty else { return nil }
 

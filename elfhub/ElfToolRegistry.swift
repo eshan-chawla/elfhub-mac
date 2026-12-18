@@ -284,8 +284,24 @@ final class ElfTurnEffectLedger {
         contentSHA256ReadThisRoundByFoldedPath[ElfHome.foldedAsTheDiskCompares(path)] = contentSHA256
     }
 
-    /// Called as each model round starts: what the last round read, the
-    /// model has now seen.
+    /// How many agent loops are running on this ledger right now: the
+    /// screen agent's loop runs inside a worker's round with the same
+    /// context, and its rounds aren't the worker's.
+    private var runningAgentLoopCount = 0
+
+    /// An agent loop starts on this ledger; true when it's the outermost
+    /// one (the only one whose rounds promote reads).
+    func agentLoopStarted() -> Bool {
+        runningAgentLoopCount += 1
+        return runningAgentLoopCount == 1
+    }
+
+    func agentLoopEnded() {
+        runningAgentLoopCount = max(0, runningAgentLoopCount - 1)
+    }
+
+    /// Called as each round of the outermost model loop starts: what the
+    /// last round read, the model has now seen.
     func promotePendingReads() {
         lastSeenContentSHA256ByFoldedPath.merge(contentSHA256ReadThisRoundByFoldedPath) { _, readContentSHA256 in readContentSHA256 }
         contentSHA256ReadThisRoundByFoldedPath.removeAll()

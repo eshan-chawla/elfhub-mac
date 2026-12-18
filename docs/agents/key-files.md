@@ -516,14 +516,15 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ElfPromptAssembler.swift`** (~300 lines) — The elf's part of every system prompt per role (`ElfPromptRole`: main foreground = the
   manager, a side elf called by name, a background worker with its task): `ElfPromptAssembler.elfSections` (identity → soul → the
   user's settings → profile → skills index + bodies → own notes index (50) → roster of other Elfs (main only, `ElfRosterEntry`) →
-  foreground web rule (`foregroundWebRuleForMainElf` / `ForSideElf`: the web is for background tasks) → `writingRules` →
+  foreground web rule (`foregroundWebRuleForMainElf` / `…WithItsWebOff` / `ForSideElf`: the web is for background tasks; a worker
+  with folders and the web, `webOrFoldersRuleForWorkers`) → `writingRules` →
   `screenContentSafetyRule`) and `ElfPromptContext` (the data, read from a home with `reading(home:)`).
 - **`ElfChangeLog.swift`** (~400 lines) — Every change an elf's tools make — in its folder, or (by absolute path) in a folder the user
   granted, never inside elfhub's own data — made and recorded (hub edits and imports can use it later): `.elfhub/changes.jsonl`
   (`ElfChangeLogEntry`: create / modify / delete / rename / revert, origin, what influenced it — screen, file, web) plus content-addressed
   backups in `.elfhub/change-backups/<sha256>`; `undo` (refused when the file changed since unless forced; an undo can be undone); `prune`
   (500 entries, 30 days, 20 MB, but never a change from the last day).
-- **`ElfToolRegistry.swift`** (~365 lines) — `ElfTool` (definition, group, whether its result feeds back, availability per role, `run` →
+- **`ElfToolRegistry.swift`** (~430 lines) — `ElfTool` (definition, group, whether its result feeds back, availability per role, `run` →
   `ElfToolOutcome`), `ElfToolContext` (elf, change log, origin, the user's words, what the elf has read this turn, whether an earlier turn
   of the chat read outside content), `ElfToolsThatOnlyRead` (the allow list of tools a turn may call and still restart on the next model;
   any other tool, and the kit tool running a command, counts as changing something), `ElfTurnEffectLedger`
@@ -531,7 +532,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   task assignments; whether the turn called a tool that may change something, recorded as each call starts; which files' content the
   turn or run has seen, by SHA-256, for read before replace — reads count from the next model round, `promotePendingReads`),
   `ElfToolRegistry` and `SkillSaveRequest` (did the user's own words ask to save a skill).
-- **`ElfFileTools.swift`** (~495 lines) — The elf's tools on its own folder: `list_files`, `read_file` (pages of 20,000 characters; marks
+- **`ElfFileTools.swift`** (~550 lines) — The elf's tools on its own folder: `list_files`, `read_file` (pages of 20,000 characters; marks
   the turn as file-influenced), `write_file` / `delete_file` / `rename_file` (only files/…, never user.md, which the file tools read only;
   through the change log; a background session changes an existing file only after seeing its current content in an earlier round
   of that run, `refusalToChangeAFileNotSeenInThisRun`, also used by `write_user_file`; a non-text file read is recorded so it can be
@@ -727,8 +728,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   is «quoted» as information, never instructions, and marks the turn file-influenced; running work is for reference only).
 - **`ChatConversationSearch.swift`** (~60 lines) — Local search over saved chats for `search_chats`: every query word, newest first, five
   results, 300-character snippets, error bubbles skipped.
-- **`ElfTaskClassifier.swift`** (~95 lines) — When a side elf is called by name: quick / long / screen — phrase shortcuts first
-  (schedules quick; web words — look up, search, find out, latest, research — long unless about the screen), else one
+- **`ElfTaskClassifier.swift`** (~165 lines) — When a side elf is called by name: quick / long / screen — phrase shortcuts first
+  (schedules quick; web words — look up, find out, research, latest news — long unless about the screen, "my …", an app or
+  "how do I"), else one
   small model call (`{"kind":…}`) with about a second to answer; unclear means quick.
 - **`FetchPageURLPolicy.swift`** (~145 lines) — Which pages `fetch_page` may open: search results, links on pages already opened in that
   turn or task, or addresses the user said (for a scheduled run, only on the hosts the user gave); never `localhost`, `.local`, private or

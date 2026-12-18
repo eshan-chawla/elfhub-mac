@@ -805,8 +805,8 @@
   may replace, delete or move an existing file (`write_file`, `delete_file`, `rename_file`'s source; its destination must be free;
   `save_skill` over an existing skill; `write_user_file` in the user's folders) only when its run has seen the file's current content —
   read it (`read_file` any page, `load_skill`, `read_user_file`) in an earlier model round, or written it itself — and the file's SHA-256
-  still matches (`ElfTurnEffectLedger.recordRead` holds a read until `promotePendingReads`, which `ElfAgentLoop` calls as each round
-  starts, since the model sees a read's result only in its next round; `recordSeen` for its own writes and moves; keyed by the path as
+  still matches (`ElfTurnEffectLedger.recordRead` holds a read until `promotePendingReads`, which the outermost `ElfAgentLoop` on the
+  ledger calls as each round starts (`agentLoopStarted`: the screen agent's loop inside a worker's round doesn't), since the model sees a read's result only in its next round; `recordSeen` for its own writes and moves; keyed by the path as
   the disk compares it, home-relative for the Elf's folder and the resolved absolute path for the user's; one ledger per run, so a later
   run of the same task reads again; background work never switches model mid-run); otherwise the tool fails with "files/x.md changed
   since you last read it, or you haven't read it in this run (another session or the user may be working on it). read it again, then
@@ -864,8 +864,11 @@
   `elfToolsForTurn` passes the turn's role, the scheduler `.backgroundWorker`), `fetch_page` and `web_search` are available only to that
   role and refuse a call outside a `.task` origin ("the web is only for background tasks. hand this to a background task instead."), and
   the model's own search (`ElfAgentLoop.providerWebSearch`) runs only in a `.task` origin. Foreground prompts say so
-  (`ElfPromptAssembler.foregroundWebRuleForMainElf`: hand it to a background task with assign_task; `…ForSideElf`), and a side Elf's
-  request that needs the web is long (`ElfTaskClassifier`'s web words, after the schedule check). Page watches read pages for the
+  (`ElfPromptAssembler.foregroundWebRuleForMainElf`: hand it to a background task with assign_task; `…WithItsWebOff` when the user
+  switched the main Elf's web off: another Elf, or say it's off; `…ForSideElf`), and a side Elf's request that needs the web is long
+  (`ElfTaskClassifier`'s web words — look up, find out, research, latest news — after the schedule check, and not for "my …", an app
+  named after in/using, or "how do I …"). A worker whose Elf has folders and the web without both allowed is told to pick one
+  (`webOrFoldersRuleForWorkers`). Page watches read pages for the
   schedule runner (`ElfScheduleWatchReader`, the Elf's switch) and their runs are background tasks. A background session never writes
   user.md: the file tools refuse it for a `.task` origin with "user.md is kept by the main Elf in conversation; write what you found
   under files/ and mention it in your summary." Elfs with the web on use `ElfWebTools` in background sessions and, for folders the user

@@ -104,9 +104,9 @@ struct ElfTaskReportingTests {
     }
 
     @Test func requestsThatNeedTheWebGoToTheBackground() {
-        #expect(ElfTaskClassifier.shortcutKind(for: "what's the latest on Swift 6.2?") == .long)
+        #expect(ElfTaskClassifier.shortcutKind(for: "what's the latest news on Swift 6.2?") == .long)
         #expect(ElfTaskClassifier.shortcutKind(for: "can you look up the train times to Porto") == .long)
-        #expect(ElfTaskClassifier.shortcutKind(for: "search for cheap flights to Lisbon") == .long)
+        #expect(ElfTaskClassifier.shortcutKind(for: "research flights to Lisbon") == .long)
         #expect(ElfTaskClassifier.shortcutKind(for: "I want you to find out when the museum opens") == .long)
         #expect(ElfTaskClassifier.shortcutKind(for: "do some research on standing desks") == .long)
         // Something on the screen is no web search.
@@ -114,6 +114,28 @@ struct ElfTaskReportingTests {
         // A reminder about it is still made in the foreground, by the schedule tool.
         #expect(ElfTaskClassifier.shortcutKind(for: "remind me tomorrow to look up the train times") == .quick)
         #expect(ElfTaskClassifier.classificationInstruction.contains("needs the web"))
+    }
+
+    @Test func searchingAnAppOrTheUsersOwnThingsIsNotForcedIntoTheBackground() {
+        // "search" and "latest" alone are no sign of the web; the model decides.
+        #expect(ElfTaskClassifier.shortcutKind(for: "search YouTube for lo-fi music") != .long)
+        #expect(ElfTaskClassifier.shortcutKind(for: "search my mail for the Acme invoice") != .long)
+        #expect(ElfTaskClassifier.shortcutKind(for: "how do I search in Excel?") != .long)
+        #expect(ElfTaskClassifier.shortcutKind(for: "what's my latest task?") != .long)
+        // Web words about the user's own things, an app, or how to do something aren't either.
+        #expect(ElfTaskClassifier.shortcutKind(for: "look up my notes on the Acme deal") == nil)
+        #expect(ElfTaskClassifier.shortcutKind(for: "find out the shortcut for this in Excel") != .long)
+        #expect(ElfTaskClassifier.shortcutKind(for: "how do I look up a formula?") == nil)
+        #expect(ElfTaskClassifier.shortcutKind(for: "look up the formula in Numbers") == nil)
+    }
+
+    @Test func theStatusBlockEscapesQuotesInATasksTitle() {
+        var runningTask = ElfTask(elfIdentifier: "writer", instruction: #"draft the "launch" post"#)
+        runningTask.status = .running
+        let statusBlock = ElfStatusBlock.text(
+            unreportedFinishedTasks: [], runningTasks: [runningTask], tasksWaitingForAnswers: [], elfNameForIdentifier: { _ in "Writer" }
+        )
+        #expect(statusBlock?.contains(#"Writer is working on "draft the \"launch\" post""#) == true)
     }
 
     @Test func theRosterShowsATaskWaitingOnTheUserBeforeANewerRunningOne() {

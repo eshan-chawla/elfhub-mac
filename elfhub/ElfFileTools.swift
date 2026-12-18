@@ -257,7 +257,13 @@ private struct ReadFileTool: OwnFolderTool {
         context.turnEffectLedger.recordRead(path: homeRelativePath, contentSHA256: ElfChangeLog.sha256(of: fileContent))
         guard let fileText = String(data: fileContent, encoding: .utf8) else {
             // A PDF or picture can't be shown, but a session may still need
-            // to move or delete it, which needs it seen.
+            // to move or delete it, which needs it seen. Only files/ can be
+            // moved or deleted, and only a session needs to have read it.
+            let isMovableBySession: Bool = {
+                guard case .task = context.origin else { return false }
+                return ElfHome.foldedAsTheDiskCompares(homeRelativePath).hasPrefix("files/")
+            }()
+            guard isMovableBySession else { return .failure("there's no text file at \(requestedPath).") }
             return ElfToolOutcome(resultText: "\(requestedPath) isn't a text file, so it can't be shown, but you may now move or delete it in a later step.")
         }
         // What the elf reads may steer what it writes next.
@@ -445,7 +451,8 @@ private struct LoadSkillTool: OwnFolderTool {
         let arguments = ElfToolArguments(argumentsJSON: argumentsJSON)
         guard let requestedName = arguments.string("name") else { return .failure("give the skill's name.") }
         let foldedRequestedName = ElfNameRules.foldedForComparison(requestedName)
-        guard let skill = context.elf.home.readSkills().first(where: {
+        let home = context.elf.home
+        guard let listedSkill = home.readSkills().first(where: {
             ElfNameRules.foldedForComparison($0.name) == foldedRequestedName || $0.slug.lowercased() == requestedName.lowercased()
         }) else {
             return .failure("there's no skill called \(requestedName).")
@@ -453,11 +460,15 @@ private struct LoadSkillTool: OwnFolderTool {
         // A skill may be a dropped-in third-party file; what it says may
         // steer what the elf writes next.
         context.influencedBy.insert(.file)
-        // Loading a skill counts as reading its file (read before replace).
-        let home = context.elf.home
-        if let skillPath = try? home.homeRelativePathForElfTool("skills/\(skill.slug)/\(ElfHome.skillFileName)", access: .read),
+        // Loading a skill counts as reading its file (read before replace):
+        // the file is read once here, and what's shown and what's recorded
+        // are the same bytes.
+        var skill = listedSkill
+        if let skillPath = try? home.homeRelativePathForElfTool("skills/\(listedSkill.slug)/\(ElfHome.skillFileName)", access: .read),
            let skillFileURL = try? home.resolvedURLInsideHome(skillPath),
-           let skillFileContent = try? Data(contentsOf: skillFileURL) {
+           let skillFileContent = try? Data(contentsOf: skillFileURL),
+           let skillMarkdown = String(data: skillFileContent, encoding: .utf8) {
+            skill = ElfSkill.parse(slug: listedSkill.slug, skillMarkdown: skillMarkdown)
             context.turnEffectLedger.recordRead(path: skillPath, contentSHA256: ElfChangeLog.sha256(of: skillFileContent))
         }
         let descriptionLine = skill.description.isEmpty ? "" : "\n" + skill.description
