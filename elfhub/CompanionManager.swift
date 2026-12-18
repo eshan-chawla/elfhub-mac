@@ -562,7 +562,7 @@ final class CompanionManager: ObservableObject {
     /// Nil when it can start.
     private func refusalForBackgroundWork(of workingElf: Elf) -> String? {
         guard let workerSelection = workerSelectionForBackgroundWork(of: workingElf) else {
-            return ElfTaskTools.noModelForBackgroundWorkReason
+            return ElfTaskScheduler.noModelForBackgroundWorkReason
         }
         // The same check and words as the long-request route (`longRequestHandOffAtSpendLimit`).
         guard case .stopped(let spendLimitReachedError) = workerSelection.answeringSpendLimitCheck else { return nil }

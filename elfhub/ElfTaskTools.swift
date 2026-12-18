@@ -55,9 +55,6 @@ enum ElfTaskTools {
         )
     }
 
-    /// The same words the scheduler fails a task with when there's no model.
-    static var noModelForBackgroundWorkReason: String { ElfTaskScheduler.noModelForBackgroundWorkReason }
-
     /// What a hand-off came to.
     enum HandOffOutcome {
         case started(ElfTask)

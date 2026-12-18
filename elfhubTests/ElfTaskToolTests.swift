@@ -311,8 +311,8 @@ struct ElfTaskToolTests {
         #expect(ElfToolTags.lineWhenAHandOffIsRefused("give the Elf's name and the instruction.")
             == "I didn't start that in the background: I couldn't tell who should do it or what to do.")
         // A reason already written for the user is said as it is.
-        #expect(ElfToolTags.lineWhenAHandOffIsRefused(ElfTaskTools.noModelForBackgroundWorkReason)
-            == "I didn't start that in the background: " + ElfTaskTools.noModelForBackgroundWorkReason)
+        #expect(ElfToolTags.lineWhenAHandOffIsRefused(ElfTaskScheduler.noModelForBackgroundWorkReason)
+            == "I didn't start that in the background: " + ElfTaskScheduler.noModelForBackgroundWorkReason)
         // Asked outright, the tag starts it and the reply says nothing more.
         let acceptedLine = try await CompanionTurnPipeline.runElfTags(
             replyText: "on it. [ASSIGN_TASK:yourself:research the latest news on Swift]",
@@ -328,15 +328,14 @@ struct ElfTaskToolTests {
     @Test func aHandOffIsRefusedWhenItsElfHasNoModelForBackgroundWorkOrIsAtASpendLimit() async throws {
         let spendLimitText = sampleAnthropicSpendLimitReachedError().localizedDescription
         let fixture = try makeFixture(backgroundWorkRefusal: { elf in
-            elf.id == "juniper" ? spendLimitText : ElfTaskTools.noModelForBackgroundWorkReason
+            elf.id == "juniper" ? spendLimitText : ElfTaskScheduler.noModelForBackgroundWorkReason
         })
         defer { try? FileManager.default.removeItem(at: fixture.elfsDirectory) }
         let atLimitOutcome = try await run("assign_task", ["elf": "Juniper", "instruction": "find flights"], fixture)
         #expect(atLimitOutcome.isFailure)
         #expect(atLimitOutcome.resultText == spendLimitText)
         let noModelOutcome = try await run("assign_task", ["elf": "yourself", "instruction": "tidy my notes"], fixture)
-        #expect(noModelOutcome.resultText == ElfTaskTools.noModelForBackgroundWorkReason)
-        #expect(ElfTaskTools.noModelForBackgroundWorkReason == ElfTaskScheduler.noModelForBackgroundWorkReason)
+        #expect(noModelOutcome.resultText == ElfTaskScheduler.noModelForBackgroundWorkReason)
         let juniper = try #require(fixture.elfManager.elf(withIdentifier: "juniper"))
         let juniperContext = ElfToolContext(
             elf: juniper, changeLog: ElfChangeLog(home: juniper.home), origin: .turn(conversationIdentifier: UUID()),
@@ -920,7 +919,7 @@ struct ElfTaskToolTests {
         #expect(steeredOutcome.isFailure)
         #expect(fixture.scheduler.task(withIdentifier: finishedSession.id)?.status == .cancelled)
         // A refusal for the Elf (no model, a spend limit) stops it too.
-        let refusingFixture = try makeFixture(backgroundWorkRefusal: { _ in ElfTaskTools.noModelForBackgroundWorkReason })
+        let refusingFixture = try makeFixture(backgroundWorkRefusal: { _ in ElfTaskScheduler.noModelForBackgroundWorkReason })
         defer { try? FileManager.default.removeItem(at: refusingFixture.elfsDirectory) }
         let refusedSession = try refusingFixture.scheduler.enqueue(elfIdentifier: "juniper", instruction: "find flights")
         await refusingFixture.scheduler.waitUntilIdle()
@@ -928,7 +927,7 @@ struct ElfTaskToolTests {
         let noModelOutcome = try await run(
             "continue_task", ["id": ElfStatusBlock.shortTaskIdentifier(refusedSession.id), "instruction": "add hotels"], refusingFixture
         )
-        #expect(noModelOutcome.resultText == ElfTaskTools.noModelForBackgroundWorkReason)
+        #expect(noModelOutcome.resultText == ElfTaskScheduler.noModelForBackgroundWorkReason)
 
         // The user's own ask continues it, once: a restarted turn doesn't add the follow-up twice.
         let turnEffectLedger = ElfTurnEffectLedger()
