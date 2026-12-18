@@ -970,8 +970,11 @@ struct ElfTaskRow: View {
         isWritingFollowUp = true
     }
 
+    /// Cancel, Esc or an empty Return: the field closes, and a refusal shown
+    /// for what was typed goes with it.
     private func stopWritingFollowUp() {
         followUpDraft = ""
+        continueErrorMessage = nil
         isWritingFollowUp = false
     }
 
