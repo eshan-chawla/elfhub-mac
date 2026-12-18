@@ -487,7 +487,9 @@ private struct ReplyCardSourcesView: View {
     }
 }
 
-/// The title and the address as text; nothing is loaded for it. "Open"
+/// The title (as the Elf wrote it) and, apart from it, the address as text;
+/// nothing is loaded for it. The host always shows whole and in ASCII, so
+/// the title can't pass for the site: only the path is cut short. "Open"
 /// appears only for a web address and opens it in the user's own browser
 /// when clicked.
 private struct ReplyCardSourceRow: View {
@@ -505,13 +507,11 @@ private struct ReplyCardSourceRow: View {
                     .font(DS.Typography.interface(size: 10, weight: .medium))
                     .foregroundColor(DS.Colors.textTertiary)
                     .accessibilityHidden(true)
-                Text(verbatim: ReplyCardSourceLink.displayedAddress(fromAddress: source.address))
-                    .font(DS.Typography.micro)
-                    .foregroundColor(DS.Colors.textTertiary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                if let openableURL = ReplyCardSourceLink.openableURL(fromAddress: source.address) {
+                addressText
+                if ReplyCardSourceLink.openableURL(fromAddress: source.address) != nil {
                     Button("Open") {
+                        // Checked again at the click: only a web address opens.
+                        guard let openableURL = ReplyCardSourceLink.openableURL(fromAddress: source.address) else { return }
                         NSWorkspace.shared.open(openableURL)
                     }
                     .buttonStyle(.plain)
@@ -519,12 +519,35 @@ private struct ReplyCardSourceRow: View {
                     .foregroundColor(isOpenHovered ? DS.Colors.accentTextHover : DS.Colors.accentText)
                     .onHover { isOpenHovered = $0 }
                     .pointerCursor()
-                    .help("Open \(openableURL.absoluteString) in your browser")
+                    .help("Open this address in your browser")
                 }
             }
             if let note = source.note {
                 ReplyCardText(text: note, font: DS.Typography.micro, color: DS.Colors.textSecondary)
             }
+        }
+    }
+
+    @ViewBuilder
+    private var addressText: some View {
+        if let displayedAddress = ReplyCardSourceLink.displayedAddress(fromAddress: source.address) {
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
+                ReplyCardText(text: displayedAddress.host, font: DS.Typography.micro, color: DS.Colors.textSecondary)
+                    .fixedSize()
+                    .layoutPriority(1)
+                Text(verbatim: displayedAddress.pathAndQuery)
+                    .font(DS.Typography.micro)
+                    .foregroundColor(DS.Colors.textTertiary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            .accessibilityElement(children: .combine)
+        } else {
+            Text(verbatim: source.address)
+                .font(DS.Typography.micro)
+                .foregroundColor(DS.Colors.textTertiary)
+                .lineLimit(1)
+                .truncationMode(.tail)
         }
     }
 }

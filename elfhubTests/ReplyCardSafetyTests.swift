@@ -120,10 +120,25 @@ struct ReplyCardSourceLinkTests {
         }
     }
 
-    @Test func theAddressIsShownAsTextWithoutItsScheme() {
-        #expect(ReplyCardSourceLink.displayedAddress(fromAddress: "https://www.example.com/a/b?q=1") == "www.example.com/a/b?q=1")
-        #expect(ReplyCardSourceLink.displayedAddress(fromAddress: "https://example.com/") == "example.com")
-        #expect(ReplyCardSourceLink.displayedAddress(fromAddress: "not a url") == "not a url")
+    @Test func theAddressIsShownAsItsWholeHostAndThenItsPath() {
+        #expect(ReplyCardSourceLink.displayedAddress(fromAddress: "https://www.example.com/a/b?q=1#top")
+            == .init(host: "www.example.com", pathAndQuery: "/a/b?q=1#top"))
+        #expect(ReplyCardSourceLink.displayedAddress(fromAddress: "https://Example.COM:8443/")
+            == .init(host: "example.com:8443", pathAndQuery: ""))
+        #expect(ReplyCardSourceLink.displayedAddress(fromAddress: "not a url") == nil)
+        #expect(ReplyCardSourceLink.displayedAddress(fromAddress: "javascript:alert(1)") == nil)
+    }
+
+    /// A look-alike letter (a Cyrillic "а" in "аpple.com") or an encoded
+    /// host shows as the ASCII the browser really goes to, and that is
+    /// exactly the address that opens.
+    @Test func theHostIsShownInPunycodeSoALookAlikeCantPassForAnotherSite() {
+        let lookAlikeAddress = "https://\u{0430}pple.com/login"
+        #expect(ReplyCardSourceLink.displayedAddress(fromAddress: lookAlikeAddress)?.host == "xn--pple-43d.com")
+        #expect(ReplyCardSourceLink.openableURL(fromAddress: lookAlikeAddress)?.absoluteString == "https://xn--pple-43d.com/login")
+        #expect(ReplyCardSourceLink.displayedAddress(fromAddress: "https://bücher.de/x")?.host == "xn--bcher-kva.de")
+        #expect(ReplyCardSourceLink.displayedAddress(fromAddress: "https://exa%6Dple.com/p")?.host == "example.com")
+        #expect(ReplyCardSourceLink.openableURL(fromAddress: "https://exa%6Dple.com/p")?.absoluteString == "https://example.com/p")
     }
 
     /// Parsing a source card is pure: it yields text and an address and

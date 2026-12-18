@@ -652,28 +652,54 @@ nonisolated enum ReplyCardFileAccess {
 
 /// A source card shows its address as text and fetches nothing (no favicon,
 /// no preview). Only a web address opens, in the user's own browser, and
-/// only when they click it.
+/// only when they click it. The host is shown in full and in ASCII
+/// (punycode, "xn--pple-43d.com"), so a look-alike letter can't pass for
+/// another site, and what is shown is exactly what opens.
 nonisolated enum ReplyCardSourceLink {
 
-    static func openableURL(fromAddress address: String) -> URL? {
-        let trimmedAddress = address.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let addressComponents = URLComponents(string: trimmedAddress),
-              let scheme = addressComponents.scheme?.lowercased(),
-              scheme == "http" || scheme == "https",
-              let host = addressComponents.host, !host.isEmpty,
-              addressComponents.user == nil,
-              addressComponents.password == nil else { return nil }
-        return addressComponents.url
+    /// A web address as the card shows it: the host always whole, the rest
+    /// (path, query, fragment) the only part that may be cut short.
+    struct DisplayedAddress: Equatable, Sendable {
+        /// Lowercase ASCII, with its port when it has one ("example.com:8443").
+        let host: String
+        /// "/notes?x=1", or empty for the site's front page.
+        let pathAndQuery: String
     }
 
-    /// The address without "https://" and a bare trailing "/", as shown on
-    /// the card. Anything that isn't a web address shows exactly as written.
-    static func displayedAddress(fromAddress address: String) -> String {
+    /// The address that opens: http(s) only, with a host and no user name or
+    /// password, its host lowercased and in punycode.
+    static func openableURL(fromAddress address: String) -> URL? {
         let trimmedAddress = address.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard openableURL(fromAddress: trimmedAddress) != nil,
-              let schemeSeparatorRange = trimmedAddress.range(of: "://") else { return trimmedAddress }
-        var addressWithoutScheme = String(trimmedAddress[schemeSeparatorRange.upperBound...])
-        if addressWithoutScheme.hasSuffix("/") { addressWithoutScheme.removeLast() }
-        return addressWithoutScheme
+        guard var addressComponents = URLComponents(string: trimmedAddress),
+              let scheme = addressComponents.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              let decodedHost = addressComponents.host, !decodedHost.isEmpty,
+              addressComponents.user == nil,
+              addressComponents.password == nil else { return nil }
+        // Setting the decoded host back makes the URL write it in punycode
+        // ("bücher.de", "xn--bcher-kva.de" and "b%C3%BCcher.de" all become
+        // "xn--bcher-kva.de").
+        addressComponents.host = decodedHost.lowercased()
+        guard let openableURL = addressComponents.url,
+              let asciiHost = openableURL.host(percentEncoded: true),
+              !asciiHost.isEmpty,
+              asciiHost.allSatisfy(\.isASCII),
+              !asciiHost.contains("%") else { return nil }
+        return openableURL
+    }
+
+    /// The host and the rest, as the card shows them; nil for anything that
+    /// isn't a web address (shown exactly as written instead).
+    static func displayedAddress(fromAddress address: String) -> DisplayedAddress? {
+        guard let openableURL = openableURL(fromAddress: address),
+              let openableComponents = URLComponents(url: openableURL, resolvingAgainstBaseURL: false),
+              let asciiHost = openableURL.host(percentEncoded: true) else { return nil }
+        var displayedHost = asciiHost.contains(":") ? "[" + asciiHost + "]" : asciiHost
+        if let port = openableComponents.port { displayedHost += ":\(port)" }
+        var pathAndQuery = openableComponents.percentEncodedPath
+        if pathAndQuery == "/" { pathAndQuery = "" }
+        if let query = openableComponents.percentEncodedQuery { pathAndQuery += "?" + query }
+        if let fragment = openableComponents.percentEncodedFragment { pathAndQuery += "#" + fragment }
+        return DisplayedAddress(host: displayedHost, pathAndQuery: pathAndQuery)
     }
 }
