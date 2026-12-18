@@ -166,7 +166,8 @@ final class ElfTaskScheduler: ObservableObject {
         origin: ElfTaskOrigin = .chat,
         scheduledRunNote: String? = nil,
         usedResources: Set<ElfOutsideResource> = [],
-        influencedBy: Set<ElfChangeLogEntry.Influence> = []
+        influencedBy: Set<ElfChangeLogEntry.Influence> = [],
+        instructionCameFromAShortcut: Bool = false
     ) throws -> ElfTask {
         guard elfManager.elf(withIdentifier: elfIdentifier) != nil else { throw ElfManagerError.unknownElf(elfIdentifier) }
         var newTask = ElfTask(
@@ -179,13 +180,21 @@ final class ElfTaskScheduler: ObservableObject {
             kitRepairCommand: kitRepairCommand,
             title: title,
             origin: origin,
-            scheduledRunNote: scheduledRunNote
+            scheduledRunNote: scheduledRunNote,
+            instructionCameFromAShortcut: instructionCameFromAShortcut
         )
         newTask.usedResources = usedResources
         newTask.influencedBy = influencedBy
         store(newTask)
         startTasksThatHaveRoom()
         return task(withIdentifier: newTask.id) ?? newTask
+    }
+
+    /// What a task's tools may take as the user's own words: its instruction,
+    /// or nothing when the instruction came through a Shortcut (its text can
+    /// come from anywhere, so it saves no skill and unlocks no address).
+    static func usersOwnWords(of elfTask: ElfTask) -> String {
+        elfTask.instructionCameFromAShortcut ? "" : elfTask.instruction
     }
 
     /// A task repairing this command is queued, running or waiting.
@@ -545,7 +554,7 @@ final class ElfTaskScheduler: ObservableObject {
             elf: workingElf,
             changeLog: ElfChangeLog(home: workingElf.home),
             origin: .task(taskIdentifier: taskIdentifier),
-            userUtterance: runningTask.instruction,
+            userUtterance: Self.usersOwnWords(of: runningTask),
             // A schedule's instruction was written by the model: its run opens
             // only addresses on the hosts the user gave when it was made.
             addressHostsTheUserGave: runningTask.scheduleIdentifier.map {

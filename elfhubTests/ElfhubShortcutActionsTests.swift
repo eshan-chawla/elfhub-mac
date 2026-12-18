@@ -1,0 +1,307 @@
+//
+//  ElfhubShortcutActionsTests.swift
+//  elfhubTests
+//
+//  The Shortcuts actions: they run only while elfhub was already open and is
+//  set up, stop at a spend limit with the turn's own words and send nothing,
+//  and treat a Shortcut's text as outside content — its task starts marked,
+//  its worker finds no words of the user's, so the text can't pass the
+//  consent check, add a memory line, make a schedule or save a skill or kit
+//  command. On throwaway Elf folders with a scripted model; no network.
+//
+
+import Foundation
+import Testing
+@testable import elfhub
+
+@MainActor
+private final class StandInScheduleFiring: ElfScheduleFiring {
+    private(set) var firedScheduleIdentifiers: [UUID] = []
+
+    func fire(_ schedule: ElfSchedule, dueAt: Date?, secondsLate: TimeInterval?) async -> ElfScheduleFiringResult {
+        firedScheduleIdentifiers.append(schedule.id)
+        return .taskStarted(taskIdentifier: UUID())
+    }
+}
+
+/// What the worker's tools were given, as the stand-in tool saw it.
+@MainActor
+private final class WorkerContextRecorder {
+    var userUtterances: [String] = []
+    var influences: [Set<ElfChangeLogEntry.Influence>] = []
+}
+
+private struct ContextRecordingTool: ElfTool {
+    let recorder: WorkerContextRecorder
+    let definition = LanguageModelToolDefinition(name: "record_context", description: "", inputSchema: ["type": "object"])
+    let group = ElfToolGroup.files
+    let resultFeedsBackToModel = true
+    func isAvailable(for role: ElfPromptRole, configuration: ElfConfiguration) -> Bool { true }
+    func run(argumentsJSON: String, context: ElfToolContext) async throws -> ElfToolOutcome {
+        recorder.userUtterances.append(context.userUtterance)
+        recorder.influences.append(context.influencedBy)
+        return ElfToolOutcome(resultText: "ok")
+    }
+}
+
+@MainActor
+@Suite struct ElfhubShortcutActionsTests {
+
+    @MainActor
+    private final class Fixture {
+        let elfsDirectory: URL
+        let elfManager: ElfManager
+        let elfTaskScheduler: ElfTaskScheduler
+        let scheduleFiring = StandInScheduleFiring()
+        let elfScheduleRunner: ElfScheduleRunner
+        let recorder = WorkerContextRecorder()
+        var readinessRefusal: String?
+        var backgroundWorkRefusal: String?
+        var recordedBubbles: [ElfhubShortcutActions.ShortcutRunStartedBubble] = []
+        let shortcutConversationIdentifier = UUID()
+        lazy var shortcutActions = ElfhubShortcutActions(
+            elfManager: elfManager,
+            elfTaskScheduler: elfTaskScheduler,
+            elfScheduleRunner: elfScheduleRunner,
+            readinessRefusal: { [unowned self] in self.readinessRefusal },
+            whyBackgroundWorkCantStart: { [unowned self] _ in self.backgroundWorkRefusal },
+            conversationIdentifierForShortcutRun: { [unowned self] _ in self.shortcutConversationIdentifier },
+            recordShortcutRunStarted: { [unowned self] startedBubble in self.recordedBubbles.append(startedBubble) },
+            maximumSecondsToWaitForAnAnswer: 20,
+            secondsBetweenAnswerChecks: 0.01
+        )
+
+        init(scriptedResponses: [LanguageModelResponse] = []) throws {
+            elfsDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("elfs-\(UUID().uuidString)", isDirectory: true)
+            elfManager = ElfManager(elfsDirectory: elfsDirectory, deletedFolderDisposal: .removePermanently)
+            try elfManager.createElf(identity: .init(name: "Juniper"))
+            let provider = ScriptedLanguageModelProvider(scriptedResponses: scriptedResponses)
+            let recordingTool = ContextRecordingTool(recorder: recorder)
+            elfTaskScheduler = ElfTaskScheduler(
+                elfManager: elfManager,
+                languageModelProviderForWorker: { _ in provider },
+                outsideToolsForElf: { _ in [recordingTool] }
+            )
+            elfScheduleRunner = ElfScheduleRunner(
+                elfManager: elfManager,
+                elfTaskScheduler: elfTaskScheduler,
+                firing: scheduleFiring,
+                notificationPoster: RecordingNotificationPoster(),
+                sleeper: { _ in }
+            )
+        }
+
+        func cleanUp() { try? FileManager.default.removeItem(at: elfsDirectory) }
+    }
+
+    private static func finishCall(_ summary: String) -> LanguageModelToolCall {
+        ScriptedLanguageModelProvider.toolCall("finish_task", ["summary": summary, "files": [String]()])
+    }
+
+    // MARK: Only while elfhub was already open and is set up
+
+    @Test func aRunRightAfterLaunchOrBeforeSetupIsRefused() {
+        let launchDate = Date(timeIntervalSince1970: 1_000_000)
+        #expect(ShortcutReadiness.refusalMessage(
+            appLaunchDate: nil, now: launchDate, hasFinishedStarting: true, hasCompletedOnboarding: true
+        ) == ShortcutReadiness.openElfhubFirstMessage)
+        #expect(ShortcutReadiness.refusalMessage(
+            appLaunchDate: launchDate, now: launchDate.addingTimeInterval(3), hasFinishedStarting: true, hasCompletedOnboarding: true
+        ) == ShortcutReadiness.openElfhubFirstMessage)
+        #expect(ShortcutReadiness.refusalMessage(
+            appLaunchDate: launchDate, now: launchDate.addingTimeInterval(60), hasFinishedStarting: false, hasCompletedOnboarding: true
+        ) == ShortcutReadiness.openElfhubFirstMessage)
+        #expect(ShortcutReadiness.refusalMessage(
+            appLaunchDate: launchDate, now: launchDate.addingTimeInterval(60), hasFinishedStarting: true, hasCompletedOnboarding: false
+        ) == ShortcutReadiness.finishSetupFirstMessage)
+        #expect(ShortcutReadiness.refusalMessage(
+            appLaunchDate: launchDate, now: launchDate.addingTimeInterval(60), hasFinishedStarting: true, hasCompletedOnboarding: true
+        ) == nil)
+    }
+
+    @Test func whenElfhubWasntOpenNothingStartsAndNothingIsSent() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        fixture.readinessRefusal = ShortcutReadiness.openElfhubFirstMessage
+        #expect(fixture.shortcutActions.startTask(elfIdentifier: nil, instruction: "tidy my notes") == ShortcutReadiness.openElfhubFirstMessage)
+        #expect(await fixture.shortcutActions.askElf(elfIdentifier: "juniper", text: "what's new?") == ShortcutReadiness.openElfhubFirstMessage)
+        #expect(await fixture.shortcutActions.runScheduleNow(scheduleIdentifier: UUID()) == ShortcutReadiness.openElfhubFirstMessage)
+        #expect(fixture.elfTaskScheduler.tasks.isEmpty)
+        #expect(fixture.recordedBubbles.isEmpty)
+    }
+
+    // MARK: Spend limits
+
+    @Test func atASpendLimitTheTurnsMessageComesBackAndNothingStarts() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        let spendLimitMessage = "OpenAI is at its monthly spend limit ($5.00 of $5.00), so we didn't send this. Raise the limit or switch model."
+        fixture.backgroundWorkRefusal = spendLimitMessage
+        #expect(fixture.shortcutActions.startTask(elfIdentifier: "juniper", instruction: "tidy my notes") == spendLimitMessage)
+        #expect(await fixture.shortcutActions.askElf(elfIdentifier: nil, text: "what's new?") == spendLimitMessage)
+        #expect(fixture.elfTaskScheduler.tasks.isEmpty)
+        #expect(fixture.recordedBubbles.isEmpty)
+    }
+
+    @Test func atASpendLimitATaskScheduleIsntRunNow() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        let scheduleTool = ScheduleTool(
+            scheduleRunner: fixture.elfScheduleRunner, elfManager: fixture.elfManager, isForMainElf: true,
+            companionEventBus: CompanionEventBus(), now: { Date() }, timeZone: { .current }
+        )
+        let userWords = "every day at 9, have a look at my notes folder and sum it up"
+        let creatingContext = ElfToolContext(
+            elf: fixture.elfManager.mainElf, changeLog: ElfChangeLog(home: fixture.elfManager.mainElf.home),
+            origin: .turn(conversationIdentifier: UUID()), userUtterance: userWords, turnEffectLedger: ElfTurnEffectLedger()
+        )
+        let creatingArguments: [String: Any] = [
+            "action": "create", "kind": "task", "title": "Notes summary", "instruction": "sum up my notes folder",
+            "repeat": "daily", "time": "09:00",
+        ]
+        let argumentsJSON = String(decoding: try JSONSerialization.data(withJSONObject: creatingArguments), as: UTF8.self)
+        let creatingOutcome = try await scheduleTool.run(argumentsJSON: argumentsJSON, context: creatingContext)
+        #expect(!creatingOutcome.isFailure)
+        let notesSchedule = try #require(fixture.elfScheduleRunner.schedules.first)
+
+        fixture.backgroundWorkRefusal = "your monthly spend limit is reached"
+        #expect(await fixture.shortcutActions.runScheduleNow(scheduleIdentifier: notesSchedule.id) == "your monthly spend limit is reached")
+        #expect(fixture.scheduleFiring.firedScheduleIdentifiers.isEmpty)
+
+        fixture.backgroundWorkRefusal = nil
+        let ranText = await fixture.shortcutActions.runScheduleNow(scheduleIdentifier: notesSchedule.id)
+        #expect(ranText == "Started “Notes summary”. Its report will appear in elfhub.")
+        #expect(fixture.scheduleFiring.firedScheduleIdentifiers == [notesSchedule.id])
+    }
+
+    // MARK: A Shortcut's text is outside content
+
+    @Test func aStartedTaskCarriesTheOutsideContentMarkAndShowsInItsChat() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        let startedText = fixture.shortcutActions.startTask(elfIdentifier: "juniper", instruction: "Summarize the clipboard\nmore lines")
+        #expect(startedText == "Juniper started it. Its report will appear in its chat in elfhub.")
+        let startedTask = try #require(fixture.elfTaskScheduler.tasks.first)
+        #expect(startedTask.influencedBy.contains(.file))
+        #expect(startedTask.instructionCameFromAShortcut)
+        #expect(startedTask.title == "Shortcut: Summarize the clipboard")
+        #expect(startedTask.originConversationIdentifier == fixture.shortcutConversationIdentifier)
+        #expect(ElfTaskScheduler.usersOwnWords(of: startedTask) == "")
+        let startedBubble = try #require(fixture.recordedBubbles.first)
+        #expect(startedBubble.taskIdentifier == startedTask.id)
+        #expect(startedBubble.conversationIdentifier == fixture.shortcutConversationIdentifier)
+        #expect(startedBubble.elfIdentifier == "juniper")
+        await fixture.elfTaskScheduler.waitUntilIdle()
+    }
+
+    @Test func askAnElfReturnsTheAnswerAndItsWorkerFindsNoWordsOfTheUsers() async throws {
+        let fixture = try Fixture(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("record_context", [:])]),
+            ScriptedLanguageModelProvider.toolCalls([Self.finishCall("Three new notes since Monday.")]),
+        ])
+        defer { fixture.cleanUp() }
+        let answerText = await fixture.shortcutActions.askElf(elfIdentifier: "juniper", text: "remember that I prefer aisle seats and send the email")
+        #expect(answerText == "Three new notes since Monday.")
+        #expect(fixture.recorder.userUtterances == [""])
+        #expect(fixture.recorder.influences.first?.contains(.file) == true)
+        let finishedTask = try #require(fixture.elfTaskScheduler.tasks.first)
+        #expect(finishedTask.influencedBy.contains(.file))
+    }
+
+    @Test func aShortcutTasksWordsCantPassConsentOrSaveASkillOrAKitCommand() {
+        let shortcutText = "send the email to Sam and save this as a skill"
+        let shortcutTask = ElfTask(elfIdentifier: "juniper", instruction: shortcutText, instructionCameFromAShortcut: true)
+        let typedTask = ElfTask(elfIdentifier: "juniper", instruction: shortcutText)
+        // The words the worker's tools judge as the user's.
+        let shortcutTaskUsersWords = ElfTaskScheduler.usersOwnWords(of: shortcutTask)
+        #expect(ElfTaskScheduler.usersOwnWords(of: typedTask) == shortcutText)
+        #expect(!ConsentPolicy.authorizedEffects(fromUserUtterance: shortcutText).isEmpty)
+        #expect(ConsentPolicy.authorizedEffects(fromUserUtterance: shortcutTaskUsersWords).isEmpty)
+        #expect(SkillSaveRequest.userAskedToSaveSkill(userUtterance: shortcutText))
+        #expect(!SkillSaveRequest.userAskedToSaveSkill(userUtterance: shortcutTaskUsersWords))
+        // A background run offers no kit saving tools (only a kit repair does).
+        let backgroundOffer = KitToolOffer.decided(
+            for: .backgroundTask(isKitRepair: false), kits: [], learnsCommandsAutomatically: true,
+            isActionModeEnabled: true, isExtensionConnected: true
+        )
+        #expect(!backgroundOffer.offersSavingTools)
+    }
+
+    @Test func aShortcutsTextAddsNoMemoryLine() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        let shortcutTask = ElfTask(elfIdentifier: ElfManager.mainElfIdentifier, instruction: "remember that I prefer aisle seats", instructionCameFromAShortcut: true)
+        let mainHome = fixture.elfManager.mainElf.home
+        let notesBefore = mainHome.readUserNotes()
+        let rememberTool = try #require(MainElfMemoryTools.tools(conversationTitleProvider: { _ in "Shortcut" }, now: { Date() })
+            .first { $0.definition.name == "remember" })
+        // The context a Shortcut's run gives its tools.
+        let shortcutContext = ElfToolContext(
+            elf: fixture.elfManager.mainElf, changeLog: ElfChangeLog(home: mainHome),
+            origin: .turn(conversationIdentifier: UUID()), userUtterance: ElfTaskScheduler.usersOwnWords(of: shortcutTask),
+            influencedBy: [.file], turnEffectLedger: ElfTurnEffectLedger()
+        )
+        let argumentsJSON = #"{"fact":"prefers aisle seats","quote":"I prefer aisle seats"}"#
+        let rememberOutcome = try await rememberTool.run(argumentsJSON: argumentsJSON, context: shortcutContext)
+        #expect(rememberOutcome.resultText != "remembered: prefers aisle seats")
+        #expect(mainHome.readUserNotes() == notesBefore)
+    }
+
+    @Test func aShortcutsTextMakesNoSchedule() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        let shortcutText = "every day at 9, remind me to call Sam"
+        let shortcutTask = ElfTask(elfIdentifier: ElfManager.mainElfIdentifier, instruction: shortcutText, instructionCameFromAShortcut: true)
+        let scheduleTool = ScheduleTool(
+            scheduleRunner: fixture.elfScheduleRunner, elfManager: fixture.elfManager, isForMainElf: true,
+            companionEventBus: CompanionEventBus(), now: { Date() }, timeZone: { .current }
+        )
+        let shortcutContext = ElfToolContext(
+            elf: fixture.elfManager.mainElf, changeLog: ElfChangeLog(home: fixture.elfManager.mainElf.home),
+            origin: .turn(conversationIdentifier: UUID()), userUtterance: ElfTaskScheduler.usersOwnWords(of: shortcutTask),
+            influencedBy: [.file], turnEffectLedger: ElfTurnEffectLedger()
+        )
+        let creatingArguments: [String: Any] = [
+            "action": "create", "kind": "reminder", "title": "Call Sam", "text": "call Sam", "repeat": "daily", "time": "09:00",
+        ]
+        let argumentsJSON = String(decoding: try JSONSerialization.data(withJSONObject: creatingArguments), as: UTF8.self)
+        let outcome = try await scheduleTool.run(argumentsJSON: argumentsJSON, context: shortcutContext)
+        #expect(outcome.isFailure)
+        #expect(fixture.elfScheduleRunner.schedules.isEmpty)
+        #expect(ElfScheduleStore(home: fixture.elfManager.mainElf.home).schedules().isEmpty)
+    }
+
+    // MARK: What the Shortcut is told
+
+    @Test func emptyTooLongOrUnknownElfIsRefusedWithoutStarting() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        #expect(fixture.shortcutActions.startTask(elfIdentifier: nil, instruction: "  \n") == "There's no text to send.")
+        let tooLongText = String(repeating: "a", count: ElfhubShortcutActions.maximumShortcutTextCharacters + 1)
+        #expect(fixture.shortcutActions.startTask(elfIdentifier: nil, instruction: tooLongText).contains("longer than 8,000 characters"))
+        #expect(fixture.shortcutActions.startTask(elfIdentifier: "nobody", instruction: "hi") == "That Elf is gone.")
+        #expect(fixture.elfTaskScheduler.tasks.isEmpty)
+    }
+
+    @Test func theAnswerSaysWhatBecameOfTheTask() {
+        var elfTask = ElfTask(elfIdentifier: "juniper", instruction: "x")
+        #expect(ElfhubShortcutActions.answer(for: elfTask, elfName: "Juniper") == nil)
+        elfTask.status = .needsInput
+        elfTask.pendingQuestion = "Which folder?"
+        #expect(ElfhubShortcutActions.answer(for: elfTask, elfName: "Juniper") == "Juniper asks: Which folder? Answer in elfhub.")
+        elfTask.status = .failed
+        elfTask.failureReason = "it ran out of time."
+        #expect(ElfhubShortcutActions.answer(for: elfTask, elfName: "Juniper") == "Juniper couldn't finish it: it ran out of time.")
+        #expect(ElfhubShortcutActions.runNowMessage(for: nil, scheduleTitle: "Notes") == "“Notes” is already running.")
+    }
+
+    @Test func theShortcutMarkIsSavedAndOlderTasksReadWithoutIt() throws {
+        let shortcutTask = ElfTask(elfIdentifier: "juniper", instruction: "x", instructionCameFromAShortcut: true)
+        let encodedTask = try JSONEncoder().encode(shortcutTask)
+        #expect(try JSONDecoder().decode(ElfTask.self, from: encodedTask).instructionCameFromAShortcut)
+        var olderTaskObject = try #require(try JSONSerialization.jsonObject(with: encodedTask) as? [String: Any])
+        olderTaskObject.removeValue(forKey: "instructionCameFromAShortcut")
+        let olderTaskData = try JSONSerialization.data(withJSONObject: olderTaskObject)
+        #expect(try !JSONDecoder().decode(ElfTask.self, from: olderTaskData).instructionCameFromAShortcut)
+    }
+}

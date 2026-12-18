@@ -1087,6 +1087,30 @@
   leaves the quoted lines out of messages saved with `quotesOutsideText` (`MainElfMemoryPlanner.usersOwnMessages`); the user's own
   Markdown quotes in other messages count. Addresses in the quote aren't ones the user gave, so
   fetch_page doesn't open them unless the user writes them.
+- **Shortcuts** (`ElfhubAppIntents.swift`, `ElfhubShortcutActions.swift`): three App Intents in the app target — **Ask an Elf** (an
+  optional Elf, else the main Elf, and text; returns the answer), **Start a task** (an optional Elf and an instruction; returns that it
+  started) and **Run a schedule now** (a schedule; `ElfScheduleRunner.runNow`, as the schedule runs on time) — with Elf and schedule
+  pickers (`ShortcutElfEntity`, `ShortcutScheduleEntity` and their `EntityQuery`s). The intents only pass their values to
+  `CompanionManager.shortcutActions`. They need no Info.plist key or entitlement (Xcode extracts `Metadata.appintents` at build time),
+  so a Personal Team build is unchanged. Each run first asks `ShortcutReadiness.refusalMessage`: when elfhub hasn't finished `start()`,
+  or the run comes within 10 s of the process's launch (`NSRunningApplication.current.launchDate`; the system gives an action no way
+  to know it launched the app, so such a run is taken as the one that did), it returns "Open elfhub first, then run this Shortcut
+  again."; before setup, "Finish setting up elfhub first…". Then the Elf's background work must be able to start
+  (`whyBackgroundWorkCantStart`: a model that can use tools, `workerSelectionForBackgroundWork`, and no spend-limit stop — at a limit
+  the Shortcut gets the turn's own chat text, `SpendLimitReachedError.errorDescription`, and nothing is sent; a reminder schedule
+  calls no model and isn't checked). Ask an Elf and Start a task run as **background tasks**, never as a foreground turn (nothing is
+  spoken over the user, no turn is cancelled, the open chat's history isn't used): text is trimmed, refused when empty or over 8,000
+  characters (never cut), and queued with `ElfTaskScheduler.enqueue(influencedBy: [.file], instructionCameFromAShortcut: true)`,
+  titled "Shortcut: " and its first line. The task's tools judge no words as the user's (`ElfTaskScheduler.usersOwnWords(of:)` is
+  empty for it), so a Shortcut's text can't pass the consent check, make `remember` or `schedule` act, save a skill or unlock an
+  address for fetch_page; workers already lack `remember`, `schedule` and kit saving (only a repair saves), and the screen only
+  comes through `request_screen` and the user's yes with no consent words. Its run reports in the Elf's own chat (a side Elf's ongoing
+  chat, the one on screen if it is; for the main Elf a new chat, never the chat the user is in):
+  `TextChatViewModel.conversationIdentifierForShortcutRun` and `recordShortcutRunStarted` add a "… is working on" bubble and mark
+  the chat `hasReadOutsideContent`; the usual task report follows there. Ask an Elf polls the task (every 0.25 s, up to 100 s) and
+  returns its summary, failure, question ("Answer in elfhub.") or, past the wait, where the answer will appear. There is **no "Start
+  dictation" action**: App Intents' `IntentSystemContext` has only `preciseTimestamp`, `currentMode`, `isVoiceOnly` and `locale`, and
+  nothing tells a hand-run Shortcut from a timed or triggered automation, so the Dictation rule is unchanged.
 - **Chat history**: `ChatConversationStore` saves each conversation as JSON in `~/Library/Application Support/elfhub/Conversations` —
   typed messages and push-to-talk turns alike (`StoredChatMessage.inputSource`); a question to main after 30 quiet minutes starts a new
   conversation (`ChatConversation.startsNewConversation(forQuestionAt:inputSource:wasReopenedByUser:)`): spoken always, typed unless

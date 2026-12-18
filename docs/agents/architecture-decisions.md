@@ -27,6 +27,14 @@ prefill one, change a setting or start a task would let any page drive elfhub, s
 it only fills the composer, unsent, and counts as outside content, and its quoted lines are kept apart from the user's own words so a
 selection that says "remind me daily" or "click Delete" can't be taken as the user asking (the same reason a page an Elf reads can't).
 
+**Shortcuts run as background work, and their text is never the user's**: a Shortcut can run while the user is away (an
+automation, a message that triggers one), and its text can come from anywhere. So Ask an Elf, Start a task and Run a schedule now run
+only while elfhub was already open and set up — a run that launched elfhub only says to open it first, since nothing set up the
+Elf's models yet and the user may not know elfhub woke — under spend limits, as background tasks that never take over the foreground
+turn or the chat the user is in. Their text starts the task as outside content with no words of the user's, so it can't cause a
+screen step, kit command save, memory line or schedule without the in-app card. "Start dictation" was dropped instead of loosened:
+the Dictation rule allows only the user's own key, and App Intents can't tell an action whether its Shortcut was run by hand.
+
 **Schedules run inside the app, not in launchd**: they run only while elfhub is open and the Mac awake (the Scheduled card says so and
 links to Open at login). A launch agent would mean a second process holding keys and Elf data. After downtime there is one late run,
 not a catch-up of every missed time.

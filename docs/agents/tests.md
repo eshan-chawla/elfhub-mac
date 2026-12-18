@@ -509,6 +509,12 @@ One entry per test file, with what it covers.
   such a turn's context has `.file` and only the user's words; memory leaves out only a marked message's quoted lines and the mark is
   saved; the real send path (`typedTurnResponderForTests`) sends the quote marked and saves it marked; "Try again" on a saved quoting
   question still quotes outside text and can't make a schedule; the service reads the pasteboard's text; Info.plist declares both)
+- `ElfhubShortcutActionsTests` (a run within 10 s of launch, before `start()` finished or before setup says to open elfhub or finish
+  setup first, and nothing starts or is sent; at a spend limit the turn's words come back and no task or schedule run starts; a
+  started task carries `.file` and the Shortcut mark, its title, its chat and a started bubble; Ask an Elf returns the worker's
+  summary and the worker's tools got no words of the user's; the Shortcut's words can't pass consent, save a skill or offer kit
+  saving, add a memory line or make a schedule; empty, too long or unknown-Elf runs are refused; the answer's wording; the mark is
+  saved and older tasks load without it)
 - `ElfScheduleToolTests` (a reminder made from the user's words, none from other words or outside a turn, never a worker's tool, times
   resolved across the clock change, past times refused, weekly and weekday handling, the main Elf scheduling for another Elf and side
   Elfs only for themselves, pause/resume/delete/run now and their verbs, a fallback restart making it once, keys and card numbers

@@ -23,7 +23,13 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   cut at 8,000 quoted characters per composer with a quoted note, a huge selection cut before it's read; `messageCarriesServicesQuote`,
   judged on the text; `usersOwnWords(in:)`, a message without its quoted lines) and `AskElfhubServiceProvider` (the
   `askElfhub` NSServices message: reads the pasteboard's text and hands it on, never writes back).
-- **`CompanionManager.swift`** (~3210 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
+- **`ElfhubAppIntents.swift`** (~145 lines) — the Shortcuts actions: `AskAnElfIntent`, `StartAnElfTaskIntent`,
+  `RunElfScheduleNowIntent`, and the pickers `ShortcutElfEntity` / `ShortcutScheduleEntity` with their queries. Each only hands its
+  values to `CompanionManager.shortcutActions`. No "Start dictation" (App Intents can't tell a hand run from an automation).
+- **`ElfhubShortcutActions.swift`** (~280 lines) — what the Shortcuts actions do: `ShortcutReadiness` (open elfhub first: not started,
+  or within 10 s of launch; finish setup first) and `ElfhubShortcutActions` (`askElf`, `startTask`, `runScheduleNow`; background tasks
+  marked `.file` and `instructionCameFromAShortcut`, refused at a spend limit with the turn's words; the answer or where it will appear).
+- **`CompanionManager.swift`** (~3260 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
   mounting, the event bus, the model store, chat store + shared `TextChatViewModel`, `OnDeviceModelAssistant`, `GuidedTutorialController`,
   speech output (`StreamingSpeechPlayer`), the speech-recognition choice, and onboarding completion; delegates each turn to
   `CompanionTurnPipeline`; sets up a background task's screen work (`screenAccessForBackgroundTask`: the worker hands it to the screen
@@ -494,7 +500,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   spot note in model coordinates).
 - **`SavedScreenGuidance.swift`** (~160 lines) — A reply's pointer and marks (`SavedScreenGuidance`) and the user's own drawing
   (`SavedUserInk`) saved as display-local vector data — never a second image — and rebuilt for the overlay's views.
-- **`TextChatView.swift`** (~2430 lines) — `TextChatViewModel` (active conversation, exchange recording for typed and voice turns,
+- **`TextChatView.swift`** (~2470 lines) — `TextChatViewModel` (active conversation, exchange recording for typed and voice turns,
+  the chat a Shortcut's run reports in (`conversationIdentifierForShortcutRun`, `recordShortcutRunStarted`),
   a Services quote placed in the composer, unsent, and a message sent with it marked as outside content (`OutgoingChatMessage`),
   open/new/delete via `ChatConversationStore`, the spend-limit notice and when it's replaced or taken down, the model switch notice and
   its button), the chat UI (recent-chats menu in the compact window, model-setup banner in the main window,
@@ -659,7 +666,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ElfScreenHolder.swift`** (~40 lines) — Which elf holds the screen (may point, annotate, act): whoever the user is talking to; one at a
   time; Esc returns it to main (`CompanionManager.elfScreenHolder`, `.screenHolderChanged` → the pill says "Juniper is acting: …").
 - **`ElfTask.swift`** (~365 lines) — Background tasks: `ElfTask` (elf, instruction, context from main, chat excerpt, `scheduledRunNote`
-  (what a schedule adds to its run, such as a watch's fenced texts; never the instruction), status, progress notes, pending question,
+  (what a schedule adds to its run, such as a watch's fenced texts; never the instruction), `instructionCameFromAShortcut` (a
+  Shortcut's text: its tools find no words of the user's), status, progress notes, pending question,
   answers, result, budget use, reported), `ElfTaskStatusMachine` (queued → running → needsInput ⇄ queued → done / failed / cancelled),
   `ElfTaskOrigin` (`.chat`, or `.schedule(identifier:revision:)` for a run a schedule queued; `ElfTask.origin` loads as `.chat` when
   missing or unreadable), `ElfTaskStore` (`.elfhub/tasks/<id>.json`, never exported; running tasks requeued at launch).

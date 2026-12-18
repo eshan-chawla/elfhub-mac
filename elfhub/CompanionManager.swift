@@ -1030,6 +1030,45 @@ final class CompanionManager: ObservableObject {
         }
     }
 
+    // MARK: - Shortcuts
+
+    /// What the Shortcuts actions do (ElfhubShortcutActions.swift): Ask an
+    /// Elf, Start a task and Run a schedule now, as background work, only
+    /// while elfhub was already open and is set up.
+    lazy var shortcutActions = ElfhubShortcutActions(
+        elfManager: elfManager,
+        elfTaskScheduler: elfTaskScheduler,
+        elfScheduleRunner: elfScheduleRunner,
+        readinessRefusal: { [weak self] in
+            guard let self else { return ShortcutReadiness.openElfhubFirstMessage }
+            // The process's own launch time: a run within seconds of it is
+            // taken to be the run that started elfhub.
+            return ShortcutReadiness.refusalMessage(
+                appLaunchDate: NSRunningApplication.current.launchDate,
+                now: Date(),
+                hasFinishedStarting: self.isReadyForElfImports,
+                hasCompletedOnboarding: self.hasCompletedOnboarding
+            )
+        },
+        whyBackgroundWorkCantStart: { [weak self] workingElf in
+            guard let self else { return ShortcutReadiness.openElfhubFirstMessage }
+            guard self.workerSelectionForBackgroundWork(of: workingElf) != nil else {
+                return "\(workingElf.configuration.identity.name) has no model that can use tools. Choose one in Settings › Models."
+            }
+            // The same words a turn shows at a spend limit; nothing is sent.
+            if let spendLimitReachedError = self.spendLimitStopForBackgroundWork(of: workingElf) {
+                return spendLimitReachedError.errorDescription ?? spendLimitReachedError.shortReason
+            }
+            return nil
+        },
+        conversationIdentifierForShortcutRun: { [weak self] workingElf in
+            self?.textChatViewModel.conversationIdentifierForShortcutRun(elfIdentifier: workingElf.id) ?? UUID()
+        },
+        recordShortcutRunStarted: { [weak self] startedBubble in
+            self?.textChatViewModel.recordShortcutRunStarted(startedBubble)
+        }
+    )
+
     /// The current setup, as an exported elf remembers it. Never includes keys.
     func preferredModelsForElfExport() -> ElfConfiguration.PreferredModels {
         let activeLanguageModelConfiguration = providerConfigurationStore.activeConfiguration

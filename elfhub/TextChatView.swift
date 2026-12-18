@@ -990,6 +990,45 @@ final class TextChatViewModel: ObservableObject {
         }
     }
 
+    /// The chat a Shortcut's run reports in: a side Elf's ongoing chat (the
+    /// one on screen, if it is), else a new chat of the main Elf's — never the
+    /// chat the user is in, which would then carry the Shortcut's text.
+    func conversationIdentifierForShortcutRun(elfIdentifier: String) -> UUID {
+        guard elfIdentifier != ElfManager.mainElfIdentifier else { return UUID() }
+        if activeConversation.elfIdentifier == elfIdentifier { return activeConversation.id }
+        return chatConversationStore.elfThread(forElfIdentifier: elfIdentifier)?.id ?? UUID()
+    }
+
+    /// Shows that a Shortcut's run started, in its chat (made when new), and
+    /// marks that chat as having read outside content, so a later turn in it
+    /// can't take the Shortcut's text as the user's.
+    func recordShortcutRunStarted(_ startedBubble: ElfhubShortcutActions.ShortcutRunStartedBubble) {
+        let conversationIdentifier = startedBubble.conversationIdentifier
+        if activeConversation.id == conversationIdentifier
+            || chatConversationStore.conversation(withIdentifier: conversationIdentifier) != nil {
+            updateConversation(withIdentifier: conversationIdentifier, savingToDisk: true) { conversation in
+                conversation.appendTaskReport(
+                    startedBubble.reportText, elfIdentifier: startedBubble.elfIdentifier, taskIdentifier: startedBubble.taskIdentifier
+                )
+            }
+        } else {
+            var newConversation = startedBubble.elfIdentifier == ElfManager.mainElfIdentifier
+                ? ChatConversation(id: conversationIdentifier, title: startedBubble.conversationTitle)
+                : ChatConversation(id: conversationIdentifier, title: elfName(forIdentifier: startedBubble.elfIdentifier))
+            if startedBubble.elfIdentifier != ElfManager.mainElfIdentifier {
+                newConversation.elfIdentifier = startedBubble.elfIdentifier
+            }
+            newConversation.appendTaskReport(
+                startedBubble.reportText, elfIdentifier: startedBubble.elfIdentifier, taskIdentifier: startedBubble.taskIdentifier
+            )
+            chatConversationStore.save(newConversation)
+        }
+        chatConversationStore.markReadOutsideContent(conversationIdentifier: conversationIdentifier)
+        if activeConversation.id == conversationIdentifier {
+            activeConversation.hasReadOutsideContent = true
+        }
+    }
+
     /// Applies a change to the conversation on screen, or — if the user has
     /// since opened another chat — to its saved copy.
     private func updateConversation(

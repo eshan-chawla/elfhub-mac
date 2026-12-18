@@ -148,6 +148,11 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
     /// What a schedule adds to its run, such as a watch's old and new text (already fenced as content). Kept apart
     /// from `instruction`, which counts as the user's own words: links in it unlock fetch_page and it can match skills.
     var scheduledRunNote: String?
+    /// The instruction arrived through a Shortcut (Ask an Elf, Start a task):
+    /// text from anywhere, never the user's own words. Its runs judge no words
+    /// as the user's (no skill saved, no address unlocked by it) and start as
+    /// having read outside content (`influencedBy`).
+    var instructionCameFromAShortcut: Bool
 
     /// The schedule that queued this task, when one did.
     var scheduleIdentifier: UUID? {
@@ -179,6 +184,7 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         title: String? = nil,
         origin: ElfTaskOrigin = .chat,
         scheduledRunNote: String? = nil,
+        instructionCameFromAShortcut: Bool = false,
         createdAt: Date = Date()
     ) {
         self.id = id
@@ -206,6 +212,7 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         self.title = title
         self.origin = origin
         self.scheduledRunNote = scheduledRunNote
+        self.instructionCameFromAShortcut = instructionCameFromAShortcut
     }
 
     /// Moves the task to a new status, or throws when that move isn't allowed.
@@ -230,6 +237,7 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         case id, elfIdentifier, instruction, contextFromMain, conversationExcerpt, originConversationIdentifier, status
         case progressNotes, pendingQuestion, isWaitingForTheScreen, screenGrantedAt, answers, result, failureReason, budgetUsage
         case reportedToUser, createdAt, usedResources, influencedBy, wasAssignedByMainElf, screenAgentRuns, kitRepairCommand, title, origin, scheduledRunNote
+        case instructionCameFromAShortcut
     }
 
     /// Fields missing from older files get their defaults.
@@ -262,6 +270,7 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         // A missing or unreadable origin is a chat's, never a reason to drop the task.
         origin = (try? container.decodeIfPresent(ElfTaskOrigin.self, forKey: .origin)) ?? .chat
         scheduledRunNote = try container.decodeIfPresent(String.self, forKey: .scheduledRunNote)
+        instructionCameFromAShortcut = (try? container.decodeIfPresent(Bool.self, forKey: .instructionCameFromAShortcut)) ?? false
     }
 }
 
