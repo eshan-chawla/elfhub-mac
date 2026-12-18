@@ -559,6 +559,23 @@ One entry per test file, with what it covers.
 - `ScreenAgentWorkingNotesTests` (a 31st fact is refused with a reason, an empty one too, long ones cut; personal numbers masked;
   update_plan replaces the plan, reads an unknown status as todo, keeps 20 steps and echoes it; kept facts reach the report's findings
   in order and the Elf's tool result, neither tool is a step; many facts stay within the findings cap, newest kept)
+- `ScreenAgentHistoryTests` (a reply's saved text carries each sub-task's findings, cut to 600 characters on one line; they're added
+  when the reply is saved, never to an earlier turn later)
+- `ScreenAgentDoneCheckTests` (a first "done" sent alone after acting gets one round with a fresh screenshot and the done_when check,
+  or the task without one; a second "done" is accepted; a sub-task that never acted, partly done, a done sent with steps and no steps
+  left aren't checked)
+- `ComputerUseWaitUntilTests` (arguments read and limited; ends as soon as the text appears or goes, else at the timeout; counts toward
+  the request's wait pool; a window whose text can't be read is refused; never runs past the deadline; Esc stops it)
+- `PromptCacheKeepAliveTests` (offsets every 270 s of a ten-minute wait; the body is the streamed request with no output and no
+  stream; its usage is read; a long wait sends keep-alives, a short one none; Esc stops them; other providers send nothing)
+- `ElfTaskRequeueTests` (a screen run's deadline allows for model time; only a busy service or a dropped connection is requeued, not a
+  429 or a 4xx; once, after 2 minutes (shortened), held back until then, then runs and finishes; a second failure fails the task; a
+  requeued task asks for the screen again; an older task file still decodes)
+- `PausedScreenAgentRunTests` (a takeover pauses the run, keeping its whole conversation, notes, model and steps, and the card shows
+  Paused; an approval timeout pauses while a no doesn't; nothing is kept without a chat; resuming appends one message with the reason,
+  a screenshot and the new budget to the unchanged conversation, system prompt and tools; another model starts fresh with the notes;
+  resuming with nothing paused says so without a request; runs expire after an hour and are kept per chat; Resume sends "continue"
+  only under the newest reply)
 - `ElfAgentLoopRetryTests` (only a busy service or a dropped connection is transient — not a rate limit, a 4xx, a refusal or a stop; a
   screen round that broke off with no step started is sent again unchanged and the sub-task reports; one whose step started isn't; a bad
   request isn't; retries stop after two; a chat round isn't retried)

@@ -1392,6 +1392,31 @@
   happened to its hand-over before propagating the cancellation. A report about a model failure also includes the step that may have
   happened. A cancelled turn adds a history exchange when the screen agent finished a step or may have done part of one, so the next
   request can take that work into account. Models without tool calling only point and annotate.
+- **Long sub-tasks** (phase 1 of the computer-use plan): the screen agent also has `wait_until` (`ComputerUseStepCommand.waitUntil`:
+  1–200 characters of text, `appears` or `gone`, 1–300 s; the window's text — a browser page's text through the extension, else the
+  Accessibility titles and values, never a secure field — is checked at once and every second, counted as waiting like `wait`, and
+  answered "appeared after N s." / "still not there after N s."; unreadable text says to use `wait`). Before a sub-task that tried to
+  act counts as done, its first `report_back` "done" sent alone, with steps left and a round after it, is answered with a fresh look and
+  `ScreenAgentDoneCheck.checkText` (done_when, else the task) instead of ending the run; the agent reports again or carries on (that
+  look isn't recorded in run traces). Each sub-task's findings join the reply's history line "(the screen agent found: «…»)", up to
+  600 characters each (`CompanionTurnPipeline.assistantTextForHistory`, also when a chat is reopened). While a sub-task waits on Claude
+  direct to Anthropic, `PromptCacheKeepAlivePlanner` sends its conversation every 270 s with `max_tokens` 0, not streamed
+  (`ClaudeAPI.keepPromptCacheWarm(for:)`, the same endpoint and key; spend limit checked quietly, recorded in the usage ledger, never
+  in the card's totals or a task's budget). A background run with the screen gets the whole-run allowance plus each step's model time
+  on top of its deadline (`ElfTaskScheduler.runDeadline`), and a run that failed on a busy service or a dropped connection (never a
+  429) is queued again once, 2 minutes later (`ElfTask.transientFailureRetryCount`, `notBefore`; the journal says "trying again in 2
+  minutes"; the screen yes isn't reused). **Paused screen work** (`PausedScreenAgentRun.swift`): a sub-task the user took over
+  before a step fired (`ComputerUseActionOutcome.userTookOver`; one already firing stays stopped mid-step), whose approval card went
+  unanswered (`.approvalTimedOut`, spoken "i didn't hear a yes, so i paused there. say continue to carry on."; the report's ending
+  `ScreenAgentReport.Ending.approvalTimedOut`, which still ends the Elf's turn), or that ran out of steps or time before it was done is
+  kept by `PausedScreenAgentRunStore` (owned by `CompanionTurnPipeline`, in memory only, one per chat, for an hour; never for
+  background tasks or unsaved replies) with its whole conversation (`ElfAgentLoopResult.conversation`: every message sent, then the
+  last round's reply and results), system prompt, tools, model, provider configuration, steps and notes; its record ends `.paused`
+  and the reply's history adds that it can be resumed. A new hand-over in that chat drops it. `hand_to_screen_agent` with
+  `resume: true` (when the user says continue, or the card's Resume button sends "continue" under the newest reply) carries it on
+  with this request's budget: on the same model and provider by appending one user message (why it paused, the new budget line and a
+  fresh screenshot) to the unchanged conversation with the same system prompt and tools, otherwise in a fresh conversation whose first
+  message adds its steps, facts and plan. Esc, a "no", a failure and the user's step never pause.
 - **Awake during a run, safe when it sleeps anyway** (`ComputerUseWakeGuard.swift`): `beginComputerUseRun` holds one IOKit assertion
   (`kIOPMAssertionTypePreventUserIdleDisplaySleep`, "elfhub is working on your screen" — no display or idle system sleep) for the whole
   run, foreground or background — steps, waits, approval cards, the model's thinking — and `finishComputerUseRun` releases it (a newer

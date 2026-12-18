@@ -140,7 +140,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`OverlayWindow.swift`** (~410 lines) — `OverlayWindow` (click-through, per screen), `OverlayWindowManager` (mount/unmount, rebuild on
   display changes), `ScreenGuidanceOverlayView`, and `PointerAtTargetView` (pointer appears at its target with a pulse, element ring and
   label).
-- **`CompanionTurnPipeline.swift`** (~1995 lines) — One turn shared by voice and chat (capture → model w/ tools or tags → decode → normalize
+- **`CompanionTurnPipeline.swift`** (~2,035 lines) — One turn shared by voice and chat (capture → model w/ tools or tags → decode → normalize
   → placement → history) + `CompanionPromptBuilder`; the turn's model picked through the fallback list and admitted
   (`SpendLimitRouting.admitTurn`, the one notifying spend-limit check) at its start, before the turn takes or sends a screenshot, and again
   before each restart (`admitRestart`: a stop found then gives back the failure): a failed attempt starts over on the next model only when
@@ -323,7 +323,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`DictationSettingsViews.swift`** (~600 lines) — Settings › Controls › "Dictate into any app" rows (with "When to type", "Clean up
   with" `DictationCleanupModelPicker`, and `DictationSnippetsRow`), onboarding's Dictate controls, the fn-key warning row, and the menu
   bar panel's `LastDictationRow`.
-- **`ClaudeAPI.swift`** (~775 lines) — Claude Messages client (direct with the user's key), SSE streaming, prompt-cache breakpoints, effort,
+- **`ClaudeAPI.swift`** (~855 lines) — Claude Messages client (direct with the user's key), SSE streaming, the waiting sub-task's cache keep-alive (`keepPromptCacheWarm(for:)`: the same body with `max_tokens` 0, not streamed, direct only), prompt-cache breakpoints, effort,
   preserved thinking's history check on the models that run it (`modelChecksEditedThinkingHistory`: adaptive thinking with
   `block_binding.prefix_mismatch_behavior` "error" under `thinking-binding-controls-2026-08-01`, direct only; one resend with "drop_block"
   after "bound to a different conversation"; the dropped blocks read from `input_transformations`),
@@ -537,7 +537,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ElfFileTools.swift`** (~400 lines) — The elf's tools on its own folder: `list_files`, `read_file` (pages of 20,000 characters; marks
   the turn as file-influenced), `write_file` / `delete_file` / `rename_file` (only files/…, never user.md, which the file tools read only;
   through the change log), `load_skill`, `save_skill` (only when the user asked and it learns skills).
-- **`ElfAgentLoop.swift`** (~770 lines) — Lets the model use its tools within one turn: runs the elf's tool calls (`hand_to_screen_agent`
+- **`ElfAgentLoop.swift`** (~810 lines) — Lets the model use its tools within one turn: runs the elf's tool calls (`hand_to_screen_agent`
   among them in action mode) and feeds results back for another round, hands a run's screen calls to its `ComputerUseStepExecutor` (only the
   screen agent's run has one; Elf turns and background workers pass none) — each one starting as soon as the provider announces it complete
   while the reply still streams (`LanguageModelStreamEvent.toolCallCompleted`, `StreamedComputerUseRound`: in order, never on the last
@@ -567,7 +567,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   will you…"), "ask/tell <name> to/about…", a trailing ", <name>?" (not for everyday words) or the name alone; mid-sentence names,
   possessives and everyday-word names without a pause stay with main; names are split like the transcript ("R2-D2", "Dr. Who", "D’Arcy");
   case/accents ignored, fillers skipped, longest name wins, aliases count.
-- **`ScreenAgent.swift`** (~625 lines) — The screen agent. The hand-over, pure: `ScreenAgentSubtask` (task, context from the Elf,
+- **`ScreenAgent.swift`** (~790 lines) — The screen agent. The hand-over, pure: `ScreenAgentSubtask` (task, context from the Elf,
   done-when; read from the tool's JSON, trimmed and cut to 2,000 / 4,000 / 500 characters, nil without a task) and `ScreenAgentReport`
   (status, update, findings, steps taken, how it ended, steps left, and hand-overs left once `ScreenWorkForTurn` sets them; cut to 600
   / 1,500 characters and 40 listed steps, each step name to 80 and the ending's reason to 300 characters with « » swapped for plain
@@ -596,7 +596,14 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   done, replaced whole; `findingsAddingFacts(to:)` puts the newest facts that fit after the agent's findings within 1,500 characters),
   `ScreenAgentWorkingNotesRecord` and its two tools, `ScreenAgentRememberTool` (`remember`) and `ScreenAgentUpdatePlanTool`
   (`update_plan`) — not steps, never the Elf's memory.
-- **`ScreenAgentRunViews.swift`** (~325 lines) — The "Screen agent" card (`ScreenAgentRunCard(run:isLive:)`) under a reply and on a
+- **`PausedScreenAgentRun.swift`** (~115 lines) — Screen work paused rather than ended: `ScreenAgentPauseReason` (user took over,
+  approval timed out, out of steps, out of time; the others are named but unused), `PausedScreenAgentRun` (the sub-task, its whole
+  conversation, system prompt, tools, model and provider ids, steps and notes; `mayResumeByAppending` only on the same model and
+  provider; `notesForAFreshStart` for another model) and `PausedScreenAgentRunStore` (in memory, one per chat, an hour; `keep`,
+  `latest(forChat:now:)`, `remove`, `removeAll(forChat:)`).
+- **`PromptCacheKeepAlive.swift`** (~35 lines) — `PromptCacheKeepAlivePlanner`: when a waiting screen sub-task sends its conversation
+  again to keep Claude's 5-minute prompt cache warm (every 270 s of a wait, counted from the cache's last use).
+- **`ScreenAgentRunViews.swift`** (~385 lines) — The "Screen agent" card (`ScreenAgentRunCard(run:isLive:)`) under a reply and on a
   background task: collapsed to "Screen agent · N sub-tasks · X of Y steps · Z s active · waited W (· asked N times)" in the style of
   `CollapsibleScreenshotRow`; open, in `SavedNotepadCard` styling, each sub-task — the Elf's wording in quotes, context and "done when",
   model, a status badge, update, findings, the numbered step receipts (one line per action), how it ended and why ("Stopped at a limit" for
@@ -606,7 +613,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   the Elf or the screen is `Text(verbatim:)` — never markdown or links. `ScreenAgentRunWording` holds the words. A sub-task whose run
   trace is still kept shows "Replay" (checked off the main actor and on `tracesDidChangeNotification`; `runTraceStore:` defaults to
   `.shared`), which opens `ComputerUseRunReplayView` in a sheet.
-- **`ScreenAgentHandover.swift`** (~1000 lines) — How an Elf hands screen work over: `HandToScreenAgentTool` (`hand_to_screen_agent`:
+- **`ScreenAgentHandover.swift`** (~1,105 lines) — How an Elf hands screen work over: `HandToScreenAgentTool` (`hand_to_screen_agent`:
   task, context, done_when; `ElfToolGroup.screen`, its result feeds back; no task → "say what to do in task.") and `ScreenWorkForTurn`,
   what one request shares across its sub-tasks — one `requestBudget` of steps, active time, waits and approval cards with a deadline
   (each sub-task gets at most `maximumStepsPerSubtask` = 25 of the steps left; `stepsLeftForRequest` reads it), at most
@@ -715,7 +722,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ElfTaskResumeBrief.swift`** (~60 lines) — `ElfTaskResumeBrief.make(from:)`: the fenced "Earlier runs:" block (one line per tool or
   outside effect, newest 60, older counted) a resumed task is given from its journal, plus the check-first sentence after a run cut off
   by an effect; nil with no earlier run.
-- **`ElfTaskScheduler.swift`** (~985 lines) — Runs background tasks (`ElfTaskScheduler`, owned by `CompanionManager`): one per elf, three in
+- **`ElfTaskScheduler.swift`** (~1,045 lines) — Runs background tasks (`ElfTaskScheduler`, owned by `CompanionManager`): one per elf, three in
   all; each run is `ElfAgentLoop` as `.backgroundWorker` with the elf's file/skill tools plus `ElfWorkerTools` (`report_progress`,
   `ask_user`, `request_screen`, `finish_task`; no pointing or task tools; a run the user said yes to the screen for gets
   `hand_to_screen_agent` instead of `request_screen` and never sees the screen itself — the screen agent's last report decides whether a run
@@ -1071,7 +1078,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   personal numbers hidden when asked — in the page's text also a value judged with the piece before it as its label, then cut) and
   `AccessibilityBrowserPageSource` (`@MainActor`: refusals, the walk off the main thread, the
   latest map's `AXUIElement`s by number — `elementNode(number:inMapWithIdentifier:)`, for a later step to find element N again).
-- **`ComputerUseSession.swift`** (~1,240 lines) — One multi-step run on the screen (a screen agent's sub-task, foreground or
+- **`ComputerUseSession.swift`** (~1,460 lines) — One multi-step run on the screen (a screen agent's sub-task, foreground or
   background): `ComputerUseSession` runs each model round's screen calls in order (`stepsTaken` counts the rounds that acted or looked,
   waits apart; a round counts the moment its first action is performed, so a round that Esc, a declined card or the user's own step
   ends partway still counts beside the action it listed — steps are rounds, while the numbered step lines are actions) (a key repeat
@@ -1130,7 +1137,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   disk), the `ComputerUseRunReplayView` sheet (steps list, frame with `BeforeAfterPicker` and marker in `DS.Colors.textPrimary`, placeholder
   for a missing frame, controls with ← / → / space / Esc) and `ComputerUseRunTraceListSheet` (Settings' "Replays…": newest first, Replay and
   Delete… with a confirmation).
-- **`ComputerUseToolCallTranslator.swift`** (~375 lines) — Pure: Claude's computer toolset members (a click, drag or scroll's `text` = keys
+- **`ComputerUseToolCallTranslator.swift`** (~445 lines) — Pure: Claude's computer toolset members (a click, drag or scroll's `text` = keys
   held) and the extended `perform_screen_action` (`modifiers`) (`computerUseStepToolDefinition`, in the model's coordinate convention) →
   `ComputerUseStepCommand` (act ×repeat, screenshot, zoom, wait, cursor position, read page, click element N, refuse with a reason);
   `read_page`, `click_element` (a whole number ≥ 1, else refused) and `open_app_or_website` count as screen calls (`isComputerUseCall`).
