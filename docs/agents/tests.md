@@ -448,10 +448,16 @@ One entry per test file, with what it covers.
   chat that read the web passes `.web`; a report's marks; a refused task tag's line in the reply; one hand-off per Elf per turn, a
   tool-only round included; no background model or a spend limit refuses; the hand-off's last 3 exchanges cut to 4,000 characters, stored
   on the task with the chat's mark; a side Elf's `start_background_task` (itself only, once per turn, the user-words gate); a research
-  request to the main Elf or a side Elf handed off in one model round with the role's tools and no web)
+  request to the main Elf or a side Elf handed off in one model round with the role's tools and no web; `continue_task` by short id
+  (follow-up with the user's own words, new context, the chat that gets the report, not fed back), an unknown id ("use list_tasks"), a
+  waiting task or a repair refused, the user-words gate and the Elf's background model for a continue, once per turn, and a continue
+  counting as that Elf's hand-off)
 - `ElfTaskReportingTests` (when to report, budget line, run lines (a follow-up between runs), status block (a question with its task's title), the roster row
   preferring a task waiting on the user (`taskToShowOnTheRoster`), chat search, classifier shortcuts (including schedule
-  requests staying in the foreground and requests needing the web going to the background, but not "my …", an app or "how do I"; titles with quotes escaped) and lenient reading)
+  requests staying in the foreground and requests needing the web going to the background, but not "my …", an app or "how do I"; titles with quotes escaped) and lenient reading;
+  a continued session's budget line; the sessions that ended in the last day (`recentlyEndedSessions`) listed by id, a title from
+  outside content in «» and flagged; `"continues"` read leniently, asked with the fenced title only for long work after a recent
+  session (a shortcut's kind stands, no answer = new session), and a side Elf's recent session its own from the same chat within a day)
 - `ElfImporterTests` (export then import, unique names, switches reset (the web arrives off), model matching, chats under new ids and marked as imported,
   preview writes nothing)
 - `ElfPackageTests` (manifest, every refusal, notes about this Mac's apps left out of exports)
@@ -477,7 +483,11 @@ One entry per test file, with what it covers.
   asked about in whole sentences; the questions about the screen starting with a capital and saying "I" like the spend-limit one;
   session messages appended in order with their marks, a run that read a page marking what the Elf says next, failures and cancels
   saying so; a resumed run's request carrying the session memory as text only; a worker's last round told to finish or report
-  without changing what was sent)
+  without changing what was sent; a continued session running again from its messages, follow-up and brief with what it said last
+  cleared, a fresh output allowance with lifetime totals kept, repairs, unfinished and unknown tasks refused, a continue at a spend
+  limit pausing like any run, origin kept and a paused schedule's continued run still starting, a follow-up's mark kept and only the
+  user's own words opening addresses, the report going to the follow-up's chat, queue order by last activity, retention from last
+  activity, and deleting a finished session with its journal)
 - `ElfScheduleTests` (daily time kept across spring forward and fall back, skipped and repeated times, weekdays, once, weekly on a leap day,
   store round trip beside a run log and a stray file, run log kept to 100 with a damaged line skipped, delete, never exported, older files
   load; `aScheduleSavedBeforeThisChangeStillDecodes`: a file with the old `createdFromUserWords` loads with no allowed hosts and that
@@ -539,7 +549,8 @@ One entry per test file, with what it covers.
   "couldn't start", while a reminder still fires and never asks)
 - `ElfTaskTests` (status moves, store round trip, requeue at launch, never exported, older files load, new budget fields default, a
   task without an origin is from a chat; a file from before sessions has no messages and its creation as last activity; messages and
-  marks round trip; an unknown kind skipped, an unreadable mark read as outside content)
+  marks round trip; an unknown kind skipped, an unreadable mark read as outside content; only a finished task can be continued and only
+  by a continue; the continuation base and a follow-up's own words round trip; deleting a task removes its journal)
 - `ScreenAgentHandoverTests` (a hand-over returns the report and marks the turn screen-influenced, steps shared across sub-tasks, a
   hand-over refused once the request's time is used up or past its deadline, a sub-task past the deadline ending out of steps,
   hand-overs counted with the cap's own refusal and hand-overs left in each report, Esc cleanup and the steps preserved when Esc lands
@@ -605,7 +616,7 @@ One entry per test file, with what it covers.
   side Elfs and not for workers, the main Elf with its web off not told "yourself", the hand-off rule with and without a roster, a side Elf's (with its web off, or
   without tools; screen work kept in the foreground), the no-tools main Elf's [ASSIGN_TASK] rule (only when asked outright), the
   worker's web-or-folders rule, the context
-  reading the switches)
+  reading the switches, the main Elf's continue_task line (not for side Elfs, workers or tag models))
 - `ElfTests` (elf.json, skills, home and path safety, size caps, the elf's prompt, exports, the roster, the per-elf editor, aliases, starter
   Elfs, naming the main elf)
 - `GuidanceToolAndSpeechTests` (Elfs offered only pointing and annotating, the prompt hands over instead of acting and mentions no acting
