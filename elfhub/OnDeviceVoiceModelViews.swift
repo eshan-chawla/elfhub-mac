@@ -173,7 +173,7 @@ struct OnDeviceVoiceModelSection: View {
         .padding(.vertical, 6)
         // The same wash as the active on-device language model's row.
         .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
                 .fill(isActive ? DS.Colors.contrastTint.opacity(0.08) : Color.clear)
         )
     }

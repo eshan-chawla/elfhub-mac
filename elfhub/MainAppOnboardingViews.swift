@@ -148,10 +148,9 @@ struct OnboardingPane: View {
                         yourDataStep
                     }
                 }
-                .dsEntrance()
             }
         }
-        // A fresh page per step, so the next step starts at the top and enters once.
+        // A fresh page per step, so the next step starts at the top.
         .id(currentStep)
     }
 

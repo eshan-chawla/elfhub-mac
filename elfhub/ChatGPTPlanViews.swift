@@ -206,7 +206,7 @@ struct ChatGPTPlanEditor: View {
         }
         .padding(8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 6).fill(DS.Colors.warning.opacity(0.1)))
+        .background(RoundedRectangle(cornerRadius: DS.CornerRadius.small).fill(DS.Colors.warning.opacity(0.1)))
     }
 
     @ViewBuilder
@@ -387,11 +387,11 @@ struct ContinueWithChatGPTButton: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
             .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
                     .fill(Color.black.opacity(isHovered ? 0.8 : 1))
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
                     .stroke(Color.white.opacity(0.2), lineWidth: 0.5)
             )
         }

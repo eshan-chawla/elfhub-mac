@@ -159,6 +159,7 @@ struct ScreenGuidanceOverlayView: View {
     let screenFrame: CGRect
     let topInsetForStatusPill: CGFloat
     @ObservedObject var overlayModel: ScreenGuidanceOverlayModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -193,11 +194,11 @@ struct ScreenGuidanceOverlayView: View {
                         audioPowerLevel: overlayModel.audioPowerLevel,
                         heardText: overlayModel.heardText
                     )
-                    .transition(.opacity.combined(with: .offset(y: -6)))
+                    .transition(statusPillAndCaptionTransition)
                 }
                 if let liveCaptionTranscript = overlayModel.liveCaptionTranscript, isCaptionPanelOnThisScreen {
                     LiveCaptionPanel(transcript: liveCaptionTranscript)
-                        .transition(.opacity.combined(with: .offset(y: -6)))
+                        .transition(statusPillAndCaptionTransition)
                 }
             }
             .padding(.top, topInsetForStatusPill + 8)
@@ -206,11 +207,17 @@ struct ScreenGuidanceOverlayView: View {
         .frame(width: screenFrame.width, height: screenFrame.height, alignment: .topLeading)
         .ignoresSafeArea()
         .allowsHitTesting(false)
-        .animation(.easeOut(duration: 0.3), value: overlayModel.activePointer?.id)
-        .animation(.easeOut(duration: 0.4), value: overlayModel.activeAnnotations.map(\.id))
-        .animation(.easeOut(duration: 0.4), value: overlayModel.activeUserInkStrokes.isEmpty)
-        .animation(DS.Motion.base, value: overlayModel.statusPillPhase)
-        .animation(DS.Motion.base, value: overlayModel.liveCaptionTranscript == nil)
+        .animation(DS.Motion.animation(DS.Motion.base, reduceMotion: reduceMotion), value: overlayModel.activePointer?.id)
+        .animation(DS.Motion.animation(DS.Motion.slow, reduceMotion: reduceMotion), value: overlayModel.activeAnnotations.map(\.id))
+        .animation(DS.Motion.animation(DS.Motion.slow, reduceMotion: reduceMotion), value: overlayModel.activeUserInkStrokes.isEmpty)
+        .animation(DS.Motion.animation(DS.Motion.base, reduceMotion: reduceMotion), value: overlayModel.statusPillPhase)
+        .animation(DS.Motion.animation(DS.Motion.base, reduceMotion: reduceMotion), value: overlayModel.liveCaptionTranscript == nil)
+    }
+
+    /// The pill and the caption panel drop in slightly as they fade; with
+    /// Reduce Motion on they only fade.
+    private var statusPillAndCaptionTransition: AnyTransition {
+        reduceMotion ? .opacity : .opacity.combined(with: .offset(y: -6))
     }
 
     private var annotationsOnThisScreen: [PlacedAnnotation] {
@@ -258,7 +265,7 @@ struct UserInkStrokesView: View {
         }
         ZStack {
             inkPath.stroke(
-                Color.white.opacity(0.8),
+                DS.Colors.elfPenEdge,
                 style: StrokeStyle(lineWidth: UserInkAppearance.inkLineWidthInPoints + 3, lineCap: .round, lineJoin: .round)
             )
             inkPath.stroke(
@@ -336,12 +343,12 @@ struct PointerAtTargetView: View {
                 // The pen's rounded outline around the real element, with a
                 // light outer edge so it reads on any background.
                 ZStack {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
                         .stroke(DS.Colors.elfPenEdge, lineWidth: 4)
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
                         .stroke(DS.Colors.elfPen, lineWidth: 2)
                 }
-                .shadow(color: Color.black.opacity(0.18), radius: 2, x: 0, y: 1)
+                .dsOverlayShadow(.mark)
                     .frame(width: localElementFrame.width + 6, height: localElementFrame.height + 6)
                     .position(x: localElementFrame.midX, y: localElementFrame.midY)
                     .opacity(hasAppeared ? 1 : 0)
@@ -359,7 +366,7 @@ struct PointerAtTargetView: View {
             PointerArrowShape()
                 .fill(DS.Colors.elfPen)
                 .overlay(PointerArrowShape().stroke(DS.Colors.elfPenEdge, lineWidth: 1.5))
-                .shadow(color: Color.black.opacity(0.25), radius: 3, x: 0, y: 1)
+                .dsOverlayShadow(.mark)
                 .frame(width: pointerSize.width, height: pointerSize.height)
                 .scaleEffect(hasAppeared ? 1 : 0.8, anchor: .topLeading)
                 .position(x: targetPoint.x + pointerSize.width / 2, y: targetPoint.y + pointerSize.height / 2)
@@ -377,10 +384,10 @@ struct PointerAtTargetView: View {
             }
             // The brand's one easing — a quick start and a soft landing, no
             // spring overshoot.
-            withAnimation(DS.Motion.base) {
+            withAnimation(DS.Motion.animation(DS.Motion.base, reduceMotion: reduceMotion)) {
                 hasAppeared = true
             }
-            withAnimation(.easeOut(duration: 1.0)) {
+            withAnimation(DS.Motion.animation(DS.Motion.pointerPulse, reduceMotion: reduceMotion)) {
                 isPulsing = true
             }
         }
@@ -395,14 +402,14 @@ struct PointerAtTargetView: View {
 
         return Text(text)
             .font(DS.Typography.interface(size: 12, weight: .semibold))
-            .foregroundColor(.white)
+            .foregroundColor(DS.Colors.textOnNight)
             .lineLimit(2)
             .padding(.horizontal, 9)
             .padding(.vertical, 5)
             // A note beside a mark: white text on an orange pill.
             .background(Capsule().fill(DS.Colors.elfPen))
             .overlay(Capsule().strokeBorder(DS.Colors.elfPenEdge, lineWidth: 1))
-            .shadow(color: Color.black.opacity(0.2), radius: 3, x: 0, y: 1)
+            .dsOverlayShadow(.mark)
             .fixedSize(horizontal: false, vertical: true)
             .frame(width: labelBubbleMaximumWidth, alignment: placesBubbleOnLeft ? .trailing : .leading)
             .position(x: targetPoint.x + horizontalOffset, y: bubbleCenterY)

@@ -263,8 +263,8 @@ enum DS {
     /// font — for everything you read and press (it has optical sizes and
     /// tracking tuned for each point size, and matches the system's menus
     /// and controls), Fraunces for display headings of 24 pt and up, and
-    /// JetBrains Mono for small uppercase labels, keys and code. The Mac app
-    /// sits at the compact product density (14 pt body).
+    /// JetBrains Mono for keys and code. The Mac app sits at the compact
+    /// product density (14 pt body).
     enum Typography {
 
         // ── The scale ────────────────────────────────────────────────
@@ -449,10 +449,43 @@ enum DS {
         }
     }
 
+    /// Shadows for what elfhub draws on the person's screen. Black in both
+    /// appearances: the ground is whatever is on their screen, not elfhub's
+    /// page, so neither the night tint nor the appearance applies.
+    enum OverlayShadowLevel {
+        /// The Elf's marks: the pointer, its label, outlines and drawn shapes.
+        case mark
+        /// Floating panels on the screen: the status pill, captions, a note.
+        case panel
+
+        var opacity: Double {
+            switch self {
+            case .mark: return 0.25
+            case .panel: return 0.3
+            }
+        }
+
+        var radius: CGFloat {
+            switch self {
+            case .mark: return 3
+            case .panel: return 10
+            }
+        }
+
+        var verticalOffset: CGFloat {
+            switch self {
+            case .mark: return 1
+            case .panel: return 4
+            }
+        }
+    }
+
     // MARK: - Motion
 
-    /// One calm hand: one easing, three speeds, one entrance. Reduce Motion
-    /// is respected everywhere — when it's on, things appear at once.
+    /// One calm hand: one easing, three speeds, and the few fixed timings of
+    /// a spinner, the pointer's pulse and an audio meter. Nothing fades or
+    /// slides in by itself. Reduce Motion is respected everywhere — when it's
+    /// on, nothing moves; colour changes stay.
     enum Motion {
         /// Hover, focus, tooltips.
         static let fastDuration: Double = 0.12
@@ -471,13 +504,30 @@ enum DS {
         static var base: SwiftUI.Animation { easing(duration: baseDuration) }
         static var slow: SwiftUI.Animation { easing(duration: slowDuration) }
 
+        /// A state spinner: one turn every 0.8 s, at an even speed, for as
+        /// long as the work goes on.
+        static var spinnerRotation: SwiftUI.Animation {
+            .linear(duration: 0.8).repeatForever(autoreverses: false)
+        }
+
+        /// The pointer's one pulse when it lands on what an Elf points at:
+        /// ease-out over 1 s, once.
+        static var pointerPulse: SwiftUI.Animation { .easeOut(duration: 1) }
+
+        /// A live audio level meter: an even 0.08 s, quick enough to follow
+        /// the voice without jitter.
+        static var audioLevel: SwiftUI.Animation { .linear(duration: 0.08) }
+
         /// The animation to use, or none when the user asked for reduced motion.
         static func animation(_ animation: SwiftUI.Animation, reduceMotion: Bool) -> SwiftUI.Animation? {
             reduceMotion ? nil : animation
         }
 
-        /// How far something rises as it fades in.
-        static let entranceRiseDistance: CGFloat = 6
+        /// How much a button shrinks while pressed: to 98%, or not at all
+        /// when the user asked for reduced motion.
+        static func pressScale(isPressed: Bool, reduceMotion: Bool) -> CGFloat {
+            isPressed && !reduceMotion ? 0.98 : 1
+        }
     }
 
 }
@@ -627,10 +677,15 @@ extension View {
         modifier(DSShadowModifier(shadowLevel: shadowLevel))
     }
 
-    /// The brand's one entrance: fade in and rise slightly, at the slow speed.
-    /// Appears at once when Reduce Motion is on.
-    func dsEntrance() -> some View {
-        modifier(DSEntranceModifier())
+    /// A shadow for something drawn on the person's screen: black, the same
+    /// in light and dark.
+    func dsOverlayShadow(_ overlayShadowLevel: DS.OverlayShadowLevel) -> some View {
+        shadow(
+            color: Color.black.opacity(overlayShadowLevel.opacity),
+            radius: overlayShadowLevel.radius,
+            x: 0,
+            y: overlayShadowLevel.verticalOffset
+        )
     }
 
     /// The brand card: surface fill, 1 pt hairline border, 12 pt continuous
@@ -663,30 +718,15 @@ private struct DSShadowModifier: ViewModifier {
     }
 }
 
-private struct DSEntranceModifier: ViewModifier {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var hasAppeared = false
-
-    func body(content: Content) -> some View {
-        content
-            .opacity(hasAppeared || reduceMotion ? 1 : 0)
-            .offset(y: hasAppeared || reduceMotion ? 0 : DS.Motion.entranceRiseDistance)
-            .onAppear {
-                withAnimation(DS.Motion.animation(DS.Motion.slow, reduceMotion: reduceMotion)) {
-                    hasAppeared = true
-                }
-            }
-    }
-}
-
 // MARK: - Button Styles
 //
 // Flat, rounded, quiet (brand chapter 07). One blue button per view. Buttons
-// don't move on hover or press — only their color changes — and they never
-// take status colors: approve is primary, deny is secondary, and solid red is
-// only for confirming something destructive. The first click toward something
-// destructive (a "Delete all…" that opens a confirmation) is a secondary
-// button with a red label, set apart from the neutral buttons beside it.
+// don't move on hover — only their color changes; a press shrinks them to 98%
+// (not under Reduce Motion) — and they never take status colors: approve is
+// primary, deny is secondary, and solid red is only for confirming something
+// destructive. The first click toward something destructive (a "Delete all…"
+// that opens a confirmation) is a secondary button with a red label, set apart
+// from the neutral buttons beside it.
 
 /// The kinds of button the brand defines.
 enum DSButtonKind {
@@ -771,6 +811,7 @@ private struct DSButtonBody: View {
                     .strokeBorder(borderColor, lineWidth: hasBorder ? 1 : 0)
             )
             .contentShape(RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous))
+            .scaleEffect(DS.Motion.pressScale(isPressed: configuration.isPressed, reduceMotion: reduceMotion))
             .opacity(isEnabled ? 1 : DS.Colors.disabledOpacity)
             .animation(DS.Motion.animation(DS.Motion.fast, reduceMotion: reduceMotion), value: isHighlighted)
             .onHover { hovering in isHovered = hovering }
@@ -859,6 +900,7 @@ private struct DSIconButtonBody: View {
                     )
             )
             .contentShape(RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous))
+            .scaleEffect(DS.Motion.pressScale(isPressed: configuration.isPressed, reduceMotion: reduceMotion))
             .opacity(isEnabled ? 1 : DS.Colors.disabledOpacity)
             .animation(DS.Motion.animation(DS.Motion.fast, reduceMotion: reduceMotion), value: isHighlighted)
             .pointerCursor(isEnabled: isEnabled)

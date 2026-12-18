@@ -33,11 +33,11 @@ struct ScreenAnnotationShapeView: View {
             case let .highlight(frame):
                 let localFrame = frame.overlayLocalRect(inScreenFrame: screenFrame)
                 // A soft orange wash, about 20% strength.
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
                     .fill(annotationColor.opacity(0.2 * strokeDrawProgress))
                     .frame(width: localFrame.width, height: localFrame.height)
                     .position(x: localFrame.midX, y: localFrame.midY)
-                drawnStroke(Path(roundedRect: localFrame, cornerRadius: 8))
+                drawnStroke(Path(roundedRect: localFrame, cornerRadius: DS.CornerRadius.control))
                 annotationLabel(atLocalPoint: CGPoint(x: localFrame.minX, y: localFrame.minY - 8))
 
             case let .circle(center, radius):
@@ -87,7 +87,7 @@ struct ScreenAnnotationShapeView: View {
             path.stroke(DS.Colors.elfPenEdge, style: StrokeStyle(lineWidth: strokeLineWidth + 3, lineCap: .round, lineJoin: .round))
             path.stroke(annotationColor, style: StrokeStyle(lineWidth: strokeLineWidth, lineCap: .round, lineJoin: .round))
         }
-        .shadow(color: Color.black.opacity(0.18), radius: 2, x: 0, y: 1)
+        .dsOverlayShadow(.mark)
         .opacity(strokeDrawProgress)
     }
 
@@ -97,7 +97,7 @@ struct ScreenAnnotationShapeView: View {
             // A short label beside the mark: white text on an orange pill.
             Text(annotationLabel)
                 .font(DS.Typography.interface(size: 12, weight: .semibold))
-                .foregroundColor(.white)
+                .foregroundColor(DS.Colors.textOnNight)
                 .fixedSize()
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
@@ -166,20 +166,20 @@ struct ScreenNoteCard: View {
     var body: some View {
         Text(noteText)
             .font(DS.Typography.interface(size: 14, weight: .medium))
-            .foregroundColor(Color(hex: "#0F172A"))
+            .foregroundColor(DS.Colors.overlayNoteText)
             .lineSpacing(2)
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .padding(.leading, 3)
             .frame(maxWidth: 360, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
-            .background(Color.white)
+            .background(DS.Colors.overlayNoteSurface)
             .overlay(alignment: .leading) {
                 Rectangle()
                     .fill(DS.Colors.elfPen)
                     .frame(width: 3)
             }
             .clipShape(RoundedRectangle(cornerRadius: DS.CornerRadius.medium, style: .continuous))
-            .shadow(color: DS.Colors.night.opacity(0.18), radius: 8, x: 0, y: 4)
+            .dsOverlayShadow(.panel)
     }
 }

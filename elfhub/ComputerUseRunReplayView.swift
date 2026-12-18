@@ -526,6 +526,7 @@ struct ComputerUseRunReplayView: View {
     let runTraceStore: ComputerUseRunTraceStore
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var playback: ComputerUseRunReplayPlayback
     @State private var hoveredStepIndex: Int?
 
@@ -610,7 +611,7 @@ struct ComputerUseRunReplayView: View {
                 .padding(DS.Spacing.sm)
             }
             .onChange(of: playback.stepIndex) { _, newStepIndex in
-                withAnimation(DS.Motion.fast) {
+                withAnimation(DS.Motion.animation(DS.Motion.fast, reduceMotion: reduceMotion)) {
                     scrollViewProxy.scrollTo(newStepIndex, anchor: .center)
                 }
             }

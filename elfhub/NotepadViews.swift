@@ -27,6 +27,7 @@ struct NotepadContentView: View {
     /// The floating window fades each new line in as elfhub writes it.
     var animatesNewLines = false
     var textStyle: TextStyle = .notepad
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let notepadBlocks = NotepadBlock.blocks(fromMarkdownLines: markdownLines)
@@ -34,10 +35,10 @@ struct NotepadContentView: View {
             ForEach(notepadBlocks.indices, id: \.self) { blockIndex in
                 blockView(notepadBlocks[blockIndex])
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .transition(.opacity.combined(with: .offset(y: 6)))
+                    .transition(.opacity)
             }
         }
-        .animation(animatesNewLines ? .easeOut(duration: 0.3) : nil, value: notepadBlocks.count)
+        .animation(animatesNewLines ? DS.Motion.animation(DS.Motion.base, reduceMotion: reduceMotion) : nil, value: notepadBlocks.count)
         .textSelection(.enabled)
         // The text can carry words from web pages or the screen, so a link
         // only ever opens a web page or a new email in the user's own apps —
@@ -93,7 +94,7 @@ struct NotepadContentView: View {
 
         case .quote:
             HStack(alignment: .top, spacing: 8) {
-                RoundedRectangle(cornerRadius: 1)
+                Capsule()
                     .fill(DS.Colors.textTertiary)
                     .frame(width: 2)
                 inlineText(notepadBlock.text)
@@ -150,6 +151,7 @@ struct NotepadCopyButton: View {
 
     @State private var showsCopiedConfirmation = false
     @State private var isHovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Menu {
@@ -168,7 +170,7 @@ struct NotepadCopyButton: View {
         .padding(.horizontal, 6)
         .padding(.vertical, 3)
         .background(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
+            RoundedRectangle(cornerRadius: DS.CornerRadius.small, style: .continuous)
                 .fill(isHovered ? DS.Colors.surface2 : Color.clear)
         )
         .onHover { isHovered = $0 }
@@ -178,12 +180,12 @@ struct NotepadCopyButton: View {
 
     private func copy(_ text: String) {
         NotepadClipboard.copy(text)
-        withAnimation(.easeOut(duration: 0.15)) {
+        withAnimation(DS.Motion.animation(DS.Motion.fast, reduceMotion: reduceMotion)) {
             showsCopiedConfirmation = true
         }
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(1.5))
-            withAnimation(.easeOut(duration: 0.15)) {
+            withAnimation(DS.Motion.animation(DS.Motion.fast, reduceMotion: reduceMotion)) {
                 showsCopiedConfirmation = false
             }
         }
@@ -213,6 +215,7 @@ struct FloatingNotepadView: View {
 
     @State private var measuredContentHeight: CGFloat = 0
     @State private var isCloseButtonHovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var visibleContentHeight: CGFloat {
         min(measuredContentHeight, maximumContentHeight)
@@ -315,7 +318,7 @@ struct FloatingNotepadView: View {
             }
             .onChange(of: notepadPanelModel.markdownLines.count) {
                 // Follow the writing, like a teacher's hand moving down the page.
-                withAnimation(.easeOut(duration: 0.3)) {
+                withAnimation(DS.Motion.animation(DS.Motion.base, reduceMotion: reduceMotion)) {
                     scrollViewProxy.scrollTo(Self.bottomOfLinesIdentifier, anchor: .bottom)
                 }
             }
@@ -379,11 +382,11 @@ struct SavedNotepadCard: View {
         .padding(12)
         .frame(maxWidth: 520, alignment: .leading)
         .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: DS.CornerRadius.card, style: .continuous)
                 .fill(DS.Colors.contrastTint.opacity(0.04))
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: DS.CornerRadius.card, style: .continuous)
                 .stroke(DS.Colors.borderSubtle, lineWidth: 1)
         )
     }

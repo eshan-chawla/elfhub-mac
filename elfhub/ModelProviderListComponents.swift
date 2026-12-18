@@ -99,13 +99,13 @@ struct ModelProviderRow: View {
         }
         .padding(10)
         .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
                 .fill(DS.Colors.contrastTint.opacity(isActive ? 0.08 : 0.03))
         )
         // The provider in use gets a blue edge, so it stands out from a
         // glance rather than only by its radio dot.
         .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
                 .strokeBorder(DS.Colors.accentText, lineWidth: isActive ? 1 : 0)
         )
         .contentShape(Rectangle())
@@ -177,11 +177,11 @@ struct ModelProviderPresetTile: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
             .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
                     .fill(DS.Colors.contrastTint.opacity(0.05))
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
                     .stroke(DS.Colors.borderSubtle, lineWidth: 0.5)
             )
             .contentShape(Rectangle())
@@ -275,7 +275,7 @@ struct ModelProviderEditorPanel<Content: View>: View {
                         .foregroundColor(DS.Colors.textOnAccent)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(DS.Colors.accent))
+                        .background(RoundedRectangle(cornerRadius: DS.CornerRadius.control).fill(DS.Colors.accent))
                 }
                 .buttonStyle(.plain)
                 .pointerCursor()
@@ -287,7 +287,7 @@ struct ModelProviderEditorPanel<Content: View>: View {
                             .foregroundColor(DS.Colors.textSecondary)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 8)
-                            .background(RoundedRectangle(cornerRadius: 8).fill(DS.Colors.contrastTint.opacity(0.06)))
+                            .background(RoundedRectangle(cornerRadius: DS.CornerRadius.control).fill(DS.Colors.contrastTint.opacity(0.06)))
                     }
                     .buttonStyle(.plain)
                     .pointerCursor()

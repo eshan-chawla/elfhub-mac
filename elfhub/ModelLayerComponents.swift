@@ -952,7 +952,7 @@ struct OnDeviceLanguageModelAssistantView: View {
         }
         .padding(8)
         .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
                 .fill(DS.Colors.contrastTint.opacity(isActiveModel ? 0.08 : 0.03))
         )
     }
@@ -1475,11 +1475,11 @@ struct KeyCapsule: View {
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
             .background(
-                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                RoundedRectangle(cornerRadius: DS.CornerRadius.small, style: .continuous)
                     .fill(DS.Colors.contrastTint.opacity(0.08))
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                RoundedRectangle(cornerRadius: DS.CornerRadius.small, style: .continuous)
                     .stroke(DS.Colors.borderSubtle, lineWidth: 0.5)
             )
     }

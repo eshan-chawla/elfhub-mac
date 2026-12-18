@@ -1974,9 +1974,11 @@
   `dsDisplayHeading(size:)` so it gets the tracking too; the text scale is 10, 11, 12, 13, 14, 15 and 18 pt, and an SF Symbol larger than text
   is `DS.Typography.icon(_:)` at a `DS.IconSize` (regular 16, hero 32); registered on first use by `BrandFonts`);
   `DS.CornerRadius` 6/8/12/16/24/28 drawn `.continuous` (plus `chartBarCap` 4 and `chartSwatch` 2, the usage chart's own);
-  `DS.ShadowLevel` (`dsShadow`, night-tinted in light, black in dark); `DS.Motion`
-  (one easing, 120/200/400 ms, none with Reduce Motion; `dsEntrance()`); `DSButtonStyle` (primary / secondary / ghost / danger / inverted,
-  32 pt or 28 pt small, no movement on hover), `DSIconButtonStyle`, `DSTooltipLabel` (night), `DSStatusBadge` (`DSStatusTone`), `dsCard()`;
+  `DS.ShadowLevel` (`dsShadow`, night-tinted in light, black in dark; only what floats); `DS.OverlayShadowLevel` (`dsOverlayShadow`,
+  `.mark` and `.panel`, black in both appearances: what's drawn on the person's screen); `DS.Motion` (one easing, 120/200/400 ms, plus
+  `spinnerRotation`, `pointerPulse` and `audioLevel`; every animation goes through `DS.Motion.animation(_:reduceMotion:)`, so nothing
+  moves with Reduce Motion; nothing fades or slides in by itself); `DSButtonStyle` (primary / secondary / ghost / danger / inverted,
+  32 pt or 28 pt small, no movement on hover, a press shrinks it to 98% (`DS.Motion.pressScale`, not with Reduce Motion)), `DSIconButtonStyle`, `DSTooltipLabel` (night), `DSStatusBadge` (`DSStatusTone`), `dsCard()`;
   `DSButtonKind.destructiveSecondary` (secondary with a red label: the first click toward something destructive, which then confirms with
   `.danger`); `InUseBadge` (`ModelLayerComponents.swift`: the one "In use" marker on the Models page — on the provider row in use in each
   layer (`ModelProviderRow`, with a blue edge) and on the on-device model in use). The interface is quiet and neutral, in the spirit of

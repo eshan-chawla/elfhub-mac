@@ -189,6 +189,7 @@ struct KitActivityCard: View {
 
     @State private var isExpanded = false
     @State private var isHeaderHovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var iconName: String {
         switch activity.purpose {
@@ -201,7 +202,7 @@ struct KitActivityCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Button(action: {
-                withAnimation(.easeOut(duration: 0.15)) {
+                withAnimation(DS.Motion.animation(DS.Motion.fast, reduceMotion: reduceMotion)) {
                     isExpanded.toggle()
                 }
             }) {

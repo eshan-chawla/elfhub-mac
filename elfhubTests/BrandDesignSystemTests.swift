@@ -175,6 +175,14 @@ struct BrandDesignSystemTests {
         #expect(DS.Typography.DisplaySize.emptyState == 24)
     }
 
+    // MARK: - Motion
+
+    @Test func aPressScalesOnlyWhenMotionIsAllowed() {
+        #expect(DS.Motion.pressScale(isPressed: true, reduceMotion: false) == 0.98)
+        #expect(DS.Motion.pressScale(isPressed: true, reduceMotion: true) == 1)
+        #expect(DS.Motion.pressScale(isPressed: false, reduceMotion: false) == 1)
+    }
+
     /// The glyphs CoreText actually draws for a string, after any contextual substitution the font's features apply.
     private func drawnGlyphs(for text: String, font: CTFont) -> [CGGlyph] {
         let attributedText = NSAttributedString(string: text, attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font])

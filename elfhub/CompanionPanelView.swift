@@ -207,9 +207,15 @@ struct CompanionPanelView: View {
 
     // MARK: - Visual Helpers
 
+    /// The panel floats over other windows, so it gets a hairline edge as
+    /// well as its shadow.
     private var panelBackground: some View {
-        RoundedRectangle(cornerRadius: 12, style: .continuous)
+        RoundedRectangle(cornerRadius: DS.CornerRadius.dialog, style: .continuous)
             .fill(DS.Colors.background)
+            .overlay(
+                RoundedRectangle(cornerRadius: DS.CornerRadius.dialog, style: .continuous)
+                    .strokeBorder(DS.Colors.borderSubtle, lineWidth: 1)
+            )
             .dsShadow(.extraLarge)
     }
 }

@@ -148,6 +148,7 @@ struct CollapsibleScreenshotRow: View {
     @State private var isThumbnailHovered = false
     /// Starts on "after": the drawing is the point of the screenshot.
     @State private var showsMarks = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var hasMarks: Bool {
         userInk != nil || screenGuidance != nil
@@ -156,7 +157,7 @@ struct CollapsibleScreenshotRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Button(action: {
-                withAnimation(.easeOut(duration: 0.15)) {
+                withAnimation(DS.Motion.animation(DS.Motion.fast, reduceMotion: reduceMotion)) {
                     isExpanded.toggle()
                 }
             }) {
@@ -173,7 +174,7 @@ struct CollapsibleScreenshotRow: View {
                 .padding(.horizontal, 6)
                 .padding(.vertical, 3)
                 .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    RoundedRectangle(cornerRadius: DS.CornerRadius.small, style: .continuous)
                         .fill(DS.Colors.contrastTint.opacity(isHeaderHovered ? 0.06 : 0))
                 )
             }
@@ -197,9 +198,9 @@ struct CollapsibleScreenshotRow: View {
                         maximumImagePixelSize: 640
                     )
                     .frame(maxWidth: 260, maxHeight: 160)
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
                             .stroke(isThumbnailHovered ? DS.Colors.borderStrong : DS.Colors.borderSubtle, lineWidth: 1)
                     )
                 }

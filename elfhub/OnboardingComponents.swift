@@ -36,7 +36,7 @@ struct BrandStackedLockup: View {
                 .resizable()
                 .aspectRatio(Self.wordmarkAspectRatio, contentMode: .fit)
                 .frame(width: markSize * 1.25)
-                .foregroundColor(colorScheme == .dark ? .white : DS.Colors.textPrimary)
+                .foregroundColor(colorScheme == .dark ? DS.Colors.textOnNight : DS.Colors.textPrimary)
                 .accessibilityLabel("elfhub")
         }
     }
@@ -57,7 +57,7 @@ struct BrandWordmark: View {
             .resizable()
             .aspectRatio(2781.0 / 833.0, contentMode: .fit)
             .frame(height: height)
-            .foregroundColor(color ?? (colorScheme == .dark ? .white : DS.Colors.textPrimary))
+            .foregroundColor(color ?? (colorScheme == .dark ? DS.Colors.textOnNight : DS.Colors.textPrimary))
             .accessibilityLabel("elfhub")
     }
 }
@@ -131,16 +131,16 @@ struct ElfAvatarColorPicker: View {
             ForEach(0..<ElfAvatarAppearance.fillCount, id: \.self) { fillIndex in
                 let isSelected = fillIndex == selectedFillIndex
                 Button(action: { selectedFillIndex = fillIndex }) {
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    RoundedRectangle(cornerRadius: DS.CornerRadius.small, style: .continuous)
                         .fill(DS.Colors.elfAvatarFills[fillIndex])
                         // A hairline so the Night fill still reads on a dark card.
                         .overlay(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            RoundedRectangle(cornerRadius: DS.CornerRadius.small, style: .continuous)
                                 .strokeBorder(DS.Colors.borderStrong, lineWidth: 1)
                         )
                         .frame(width: 22, height: 22)
                         .overlay(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
                                 .strokeBorder(DS.Colors.focusRing, lineWidth: 2)
                                 .padding(-4)
                                 .opacity(isSelected ? 1 : 0)

@@ -35,9 +35,9 @@ struct CompanionStatusPillView: View {
                 .fill(DS.Colors.night.opacity(0.94))
                 .overlay(
                     Capsule(style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
+                        .strokeBorder(DS.Colors.hairlineOnNight, lineWidth: 1)
                 )
-                .shadow(color: Color.black.opacity(0.3), radius: 10, x: 0, y: 4)
+                .dsOverlayShadow(.panel)
         )
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: pillMaximumWidth)
@@ -80,19 +80,19 @@ struct CompanionStatusPillView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(summary)
                     .font(DS.Typography.interface(size: 12, weight: .medium))
-                    .foregroundColor(.white.opacity(0.92))
+                    .foregroundColor(DS.Colors.textOnNight)
                     .lineLimit(2)
                 HStack(spacing: 4) {
                     Text("esc")
                         .font(DS.Typography.mono(size: 10, weight: .medium))
                         .textCase(.uppercase)
-                        .foregroundColor(.white.opacity(0.85))
+                        .foregroundColor(DS.Colors.textOnNight)
                         .padding(.horizontal, 4)
                         .padding(.vertical, 1)
-                        .background(RoundedRectangle(cornerRadius: DS.CornerRadius.small, style: .continuous).fill(Color.white.opacity(0.14)))
+                        .background(RoundedRectangle(cornerRadius: DS.CornerRadius.small, style: .continuous).fill(DS.Colors.hairlineOnNight))
                     Text("to stop")
                         .font(DS.Typography.interface(size: 10, weight: .medium))
-                        .foregroundColor(.white.opacity(0.6))
+                        .foregroundColor(DS.Colors.textOnNightMuted)
                 }
             }
         case let .hint(hintText):
@@ -105,7 +105,7 @@ struct CompanionStatusPillView: View {
     private func pillLabel(_ text: String) -> some View {
         Text(text)
             .font(DS.Typography.interface(size: 12, weight: .medium))
-            .foregroundColor(.white.opacity(0.92))
+            .foregroundColor(DS.Colors.textOnNight)
     }
 
     /// The label, and under it the end of what's been heard (two lines at
@@ -118,8 +118,8 @@ struct CompanionStatusPillView: View {
         } else {
             VStack(alignment: .leading, spacing: 2) {
                 pillLabel(label)
-                (Text(splitHeardText.settledText).foregroundColor(.white.opacity(0.92))
-                    + Text(splitHeardText.unsettledText).foregroundColor(.white.opacity(0.55)))
+                (Text(splitHeardText.settledText).foregroundColor(DS.Colors.textOnNight)
+                    + Text(splitHeardText.unsettledText).foregroundColor(DS.Colors.textOnNightMuted))
                     .font(DS.Typography.interface(size: 12, weight: .regular))
                     .lineLimit(2)
                     .truncationMode(.head)
@@ -137,6 +137,7 @@ struct ListeningWaveformView: View {
     /// The listening pulse is the Elf's pen about to be used: orange.
     /// Dictation, which no Elf takes part in, uses the user's blue.
     var barColor: Color = DS.Colors.elfPen
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let barCount = 5
     private let listeningBarProfile: [CGFloat] = [0.4, 0.7, 1.0, 0.7, 0.4]
@@ -145,7 +146,7 @@ struct ListeningWaveformView: View {
         TimelineView(.animation(minimumInterval: 1.0 / 36.0)) { timelineContext in
             HStack(alignment: .center, spacing: 2) {
                 ForEach(0..<barCount, id: \.self) { barIndex in
-                    RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                    Capsule()
                         .fill(barColor)
                         .frame(
                             width: 2,
@@ -154,7 +155,7 @@ struct ListeningWaveformView: View {
                 }
             }
             .frame(height: 16)
-            .animation(.linear(duration: 0.08), value: audioPowerLevel)
+            .animation(DS.Motion.animation(DS.Motion.audioLevel, reduceMotion: reduceMotion), value: audioPowerLevel)
         }
     }
 
@@ -194,7 +195,7 @@ struct ThinkingSpinnerView: View {
             // "thinking" text already says what's happening.
             .onAppear {
                 guard !reduceMotion else { return }
-                withAnimation(.linear(duration: 0.8).repeatForever(autoreverses: false)) {
+                withAnimation(DS.Motion.animation(DS.Motion.spinnerRotation, reduceMotion: reduceMotion)) {
                     isSpinning = true
                 }
             }
@@ -229,7 +230,7 @@ struct LiveCaptionPanel: View {
         let textWidth = Self.panelWidth - Self.horizontalPadding * 2
         Text(transcript.visibleText)
             .font(DS.Typography.interface(size: Self.captionFontSize, weight: .medium))
-            .foregroundColor(.white)
+            .foregroundColor(DS.Colors.textOnNight)
             .lineSpacing(Self.lineHeight - Self.captionFontSize - 4)
             .multilineTextAlignment(.leading)
             .frame(width: textWidth, alignment: .leading)
@@ -265,9 +266,9 @@ struct LiveCaptionPanel: View {
             )
             .overlay(
                 RoundedRectangle(cornerRadius: DS.CornerRadius.card, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
+                    .strokeBorder(DS.Colors.hairlineOnNight, lineWidth: 1)
             )
-            .shadow(color: Color.black.opacity(0.3), radius: 10, x: 0, y: 4)
+            .dsOverlayShadow(.panel)
             .animation(DS.Motion.animation(DS.Motion.fast, reduceMotion: reduceMotion), value: measuredTextHeight)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(transcript.visibleText)

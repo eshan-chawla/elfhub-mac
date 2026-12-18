@@ -122,6 +122,7 @@ struct ElfsSidebarSection: View {
     @State private var isShowingNewElfSheet = false
     @State private var addStarterElfErrorMessage: String?
     @State private var isSectionHeaderHovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let elfListMaximumHeight: CGFloat = 220
 
@@ -151,7 +152,7 @@ struct ElfsSidebarSection: View {
             // Your other Elfs, folded under their own header.
             HStack(spacing: 4) {
                 Button {
-                    withAnimation(DS.Motion.fast) { isExpanded.toggle() }
+                    withAnimation(DS.Motion.animation(DS.Motion.fast, reduceMotion: reduceMotion)) { isExpanded.toggle() }
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "chevron.right")
@@ -1887,14 +1888,14 @@ private struct ElfExportOptionsView: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Always included: its config, soul.md, skills and files")
                 .font(DS.Typography.interface(size: 11))
-                .foregroundColor(.secondary)
+                .foregroundColor(DS.Colors.textSecondary)
             if isMainElf {
                 Toggle("Include the notes about you (user.md)", isOn: $exportOptionsModel.options.includesProfile)
                     .toggleStyle(.checkbox)
             } else {
                 Text("Never included: the notes about you (your main Elf's user.md)")
                     .font(DS.Typography.interface(size: 11))
-                    .foregroundColor(.secondary)
+                    .foregroundColor(DS.Colors.textSecondary)
             }
             Toggle("Include chats with \(elfName)", isOn: $exportOptionsModel.options.includesChats)
                 .toggleStyle(.checkbox)

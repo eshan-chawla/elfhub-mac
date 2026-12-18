@@ -878,6 +878,7 @@ struct TextChatView: View {
     @State private var screenshotViewerRequest: ScreenshotViewerRequest?
     /// Whether the end of the chat is on screen (see the bottom anchor).
     @State private var isChatBottomVisible = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(
         viewModel: TextChatViewModel,
@@ -1027,7 +1028,7 @@ struct TextChatView: View {
             }
             .onChange(of: viewModel.messages.count) { _ in
                 if let lastID = viewModel.messages.last?.id {
-                    withAnimation { proxy.scrollTo(lastID, anchor: .bottom) }
+                    withAnimation(DS.Motion.animation(DS.Motion.base, reduceMotion: reduceMotion)) { proxy.scrollTo(lastID, anchor: .bottom) }
                 }
             }
             .onChange(of: viewModel.activeConversation.id) { _ in
@@ -1306,7 +1307,6 @@ struct TextChatView: View {
             RoundedRectangle(cornerRadius: DS.CornerRadius.dialog, style: .continuous)
                 .strokeBorder(DS.Colors.borderStrong, lineWidth: 1)
         )
-        .dsShadow(.small)
         .frame(maxWidth: Self.readingColumnWidth)
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 16)
@@ -1338,6 +1338,7 @@ struct ChatConversationSidebarList: View {
     /// False: only the newest `recentChatCount` chats. True: every chat,
     /// searchable and grouped by day.
     var isShowingAllChats: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The search field takes the keyboard when the full list opens from
     /// the sidebar's "Search chats" row.
     var focusesSearchField: Bool
@@ -1432,7 +1433,7 @@ struct ChatConversationSidebarList: View {
     private var sectionHeader: some View {
         HStack(spacing: 6) {
             Button {
-                withAnimation(DS.Motion.fast) {
+                withAnimation(DS.Motion.animation(DS.Motion.fast, reduceMotion: reduceMotion)) {
                     if isExpanded && isShowingAllChats {
                         closeAllChats()
                     }
@@ -1751,7 +1752,7 @@ private struct LanguageModelSwitchNoticeBanner: View {
                     .font(DS.Typography.interface(size: 10, weight: .semibold))
                     .padding(4)
                     .background(
-                        RoundedRectangle(cornerRadius: 4)
+                        RoundedRectangle(cornerRadius: DS.CornerRadius.small)
                             .fill(DS.Colors.textSecondary.opacity(isCloseButtonHovered ? 0.15 : 0))
                     )
                     .contentShape(Rectangle())
@@ -1911,7 +1912,7 @@ private struct QuietChatRestartNoticeBanner: View {
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
                     .background(
-                        RoundedRectangle(cornerRadius: 5)
+                        RoundedRectangle(cornerRadius: DS.CornerRadius.small)
                             .fill(DS.Colors.textSecondary.opacity(isReturnButtonHovered ? 0.25 : 0.15))
                     )
             }
@@ -1924,7 +1925,7 @@ private struct QuietChatRestartNoticeBanner: View {
                     .font(DS.Typography.interface(size: 10, weight: .semibold))
                     .padding(4)
                     .background(
-                        RoundedRectangle(cornerRadius: 4)
+                        RoundedRectangle(cornerRadius: DS.CornerRadius.small)
                             .fill(DS.Colors.textSecondary.opacity(isCloseButtonHovered ? 0.15 : 0))
                     )
                     .contentShape(Rectangle())

@@ -256,8 +256,9 @@ struct ElfAvatar: View {
     }
 
     var body: some View {
-        // Bigger things get rounder corners: 6 pt at 24, 8 pt at 32, 12 pt at 48.
-        let avatarShape = RoundedRectangle(cornerRadius: size / 4, style: .continuous)
+        // Small avatars get smaller corners (6 pt at 24); from 32 pt up the
+        // corner stays at the brand's Elf avatar radius, 8 pt.
+        let avatarShape = RoundedRectangle(cornerRadius: min(DS.CornerRadius.medium, size / 4), style: .continuous)
         Group {
             if let homeWithPicture, let picture = pictureStore.picture(for: homeWithPicture) {
                 Image(nsImage: picture)
@@ -271,7 +272,7 @@ struct ElfAvatar: View {
             } else {
                 Text(ElfAvatarAppearance.initials(forName: name))
                     .font(DS.Typography.interface(size: size * 0.42, weight: .semibold))
-                    .foregroundColor(.white)
+                    .foregroundColor(DS.Colors.textOnAccent)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
                     .frame(width: size, height: size)
@@ -364,7 +365,7 @@ struct PersonAvatar: View {
     var body: some View {
         Image(systemName: "person.fill")
             .font(DS.Typography.interface(size: size * 0.45, weight: .medium))
-            .foregroundColor(.white)
+            .foregroundColor(DS.Colors.textOnAccent)
             .frame(width: size, height: size)
             .background(Circle().fill(DS.Colors.personAvatarFill))
             .accessibilityLabel("You")

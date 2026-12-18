@@ -651,7 +651,7 @@ private struct SidebarMenuRow: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 7)
             .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
                     .fill(isHovered ? DS.Colors.sidebarHover : Color.clear)
             )
             .contentShape(Rectangle())
@@ -692,7 +692,7 @@ private struct SidebarBackButton: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 7)
             .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
                     .fill(isHovered ? DS.Colors.sidebarHover : DS.Colors.sidebarHover.opacity(0.5))
             )
             .contentShape(Rectangle())
