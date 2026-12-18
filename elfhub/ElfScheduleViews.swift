@@ -603,7 +603,7 @@ struct ElfScheduleEditSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Edit schedule")
-                .font(DS.Typography.interface(size: 16, weight: .semibold))
+                .font(DS.Typography.interface(size: 18, weight: .semibold))
                 .foregroundColor(DS.Colors.textPrimary)
 
             VStack(alignment: .leading, spacing: 6) {

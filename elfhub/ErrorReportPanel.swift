@@ -266,10 +266,8 @@ struct ErrorReportView: View {
                 Text("Issue")
                     .font(DS.Typography.smallMedium)
                     .foregroundColor(DS.Colors.textSecondary)
-                // The system monospaced font: no ligatures, so "<!--" and
-                // "-->" look exactly as they'll be posted.
                 TextEditor(text: $bodyText)
-                    .font(.system(size: 12, design: .monospaced))
+                    .font(DS.Typography.mono(size: 12))
                     .scrollContentBackground(.hidden)
                     .padding(6)
                     .background(

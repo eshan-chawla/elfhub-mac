@@ -363,7 +363,7 @@ struct PersonAvatar: View {
 
     var body: some View {
         Image(systemName: "person.fill")
-            .font(.system(size: size * 0.45, weight: .medium))
+            .font(DS.Typography.interface(size: size * 0.45, weight: .medium))
             .foregroundColor(.white)
             .frame(width: size, height: size)
             .background(Circle().fill(DS.Colors.personAvatarFill))

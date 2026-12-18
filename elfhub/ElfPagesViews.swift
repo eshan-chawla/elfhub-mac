@@ -188,7 +188,7 @@ struct ElfFilesSection: View {
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "chevron.right")
-                            .font(DS.Typography.interface(size: 9, weight: .semibold))
+                            .font(DS.Typography.interface(size: 10, weight: .semibold))
                             .rotationEffect(.degrees(isExpanded ? 90 : 0))
                             .frame(width: 10)
                         Image(systemName: "folder")
@@ -260,7 +260,8 @@ private struct ElfFileRow: View {
                     .font(DS.Typography.small)
                     .foregroundColor(DS.Colors.textTertiary)
                 Text(ByteCountFormatter.string(fromByteCount: fileEntry.byteCount, countStyle: .file))
-                    .font(DS.Typography.mono(size: 12))
+                    .font(DS.Typography.small)
+                    .monospacedDigit()
                     .foregroundColor(DS.Colors.textTertiary)
                     .frame(minWidth: 64, alignment: .trailing)
             }

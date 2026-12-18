@@ -269,10 +269,18 @@ enum DS {
 
         // ── The scale ────────────────────────────────────────────────
 
-        /// Fraunces display headings — welcome and onboarding only.
+        /// The only three sizes Fraunces is set at.
+        enum DisplaySize {
+            /// The welcome screen's title.
+            static let welcome: CGFloat = 40
+            /// A main view's title: Settings pages, onboarding's steps.
+            static let mainViewTitle: CGFloat = 30
+            /// An empty chat's heading.
+            static let emptyState: CGFloat = 24
+        }
 
         /// Window and page titles: the serif, like the display headings.
-        static var headingLarge: Font { fraunces(size: 30) }
+        static var headingLarge: Font { fraunces(size: DisplaySize.mainViewTitle) }
         /// Card titles, dialog titles.
         static var headingMedium: Font { interface(size: 18, weight: .semibold) }
         /// Section headers, large button labels.
@@ -297,6 +305,12 @@ enum DS {
         /// Letter-spacing of the label style: none.
         static let labelTracking: CGFloat = 0
 
+        /// An SF Symbol set larger than text: the regular icon beside a
+        /// control, or the hero icon at the head of a sheet.
+        static func icon(_ iconSize: IconSize) -> Font {
+            interface(size: iconSize.rawValue, weight: .regular)
+        }
+
         // ── Families ─────────────────────────────────────────────────
 
         /// The interface font, SF Pro (the system font), at a fixed size and
@@ -311,7 +325,7 @@ enum DS {
             return Font.custom(BrandFonts.monoPostScriptName(for: weight), fixedSize: size)
         }
 
-        /// Fraunces at weight 400, crisp (SOFT 0), never wonky, its optical size
+        /// Fraunces at weight 430, soft (SOFT 100), never wonky, its optical size
         /// following the point size — the brand's display setting. Below 24 pt
         /// the soft serifs clog, so smaller sizes fall back to the interface
         /// font, semibold.
@@ -324,12 +338,18 @@ enum DS {
             return interface(size: size, weight: .semibold)
         }
 
-        /// Letter-spacing for a Fraunces heading: about -0.02em, tightening
-        /// toward -0.028em at the largest sizes.
+        /// Letter-spacing for a Fraunces heading: -0.03em at every size.
         static func frauncesTracking(size: CGFloat) -> CGFloat {
-            let emFraction: CGFloat = size >= 40 ? -0.028 : -0.02
-            return size * emFraction
+            size * -0.03
         }
+    }
+
+    // MARK: - Icon sizes
+
+    /// The two sizes an SF Symbol is set at when it is larger than text.
+    enum IconSize: CGFloat {
+        case regular = 16
+        case hero = 32
     }
 
     // MARK: - Spacing
@@ -472,7 +492,10 @@ enum BrandFonts {
     private static let wonkyAxisIdentifier = 0x574F4E4B        // 'WONK'
 
     /// The brand's Fraunces weight.
-    static let frauncesDisplayWeight: CGFloat = 400
+    static let frauncesDisplayWeight: CGFloat = 430
+
+    /// The brand's Fraunces softness: the soft setting, with rounder serifs.
+    static let frauncesDisplaySoftness: CGFloat = 100
 
     /// Whether every bundled font file was found and registered.
     private(set) static var didRegisterAllBundledFonts = false
@@ -528,7 +551,7 @@ enum BrandFonts {
         let opticalSize = min(max(size, 9), 144)
         let variation: [Int: CGFloat] = [
             weightAxisIdentifier: frauncesDisplayWeight,
-            softnessAxisIdentifier: 0,
+            softnessAxisIdentifier: frauncesDisplaySoftness,
             wonkyAxisIdentifier: 0,
             opticalSizeAxisIdentifier: opticalSize,
         ]

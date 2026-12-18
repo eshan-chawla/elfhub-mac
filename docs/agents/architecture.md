@@ -1966,9 +1966,11 @@
   (`Color(lightHex:darkHex:)`, resolved against the view's color scheme, so `.environment(\.colorScheme, .dark)` gives a view the dark
   values), the app follows the system appearance; `DS.Typography` is the brand scale: SF Pro, the system font
   (`DS.Typography.interface(size:weight:)`, nothing bundled — chosen over the brand guide's Inter for a native, crisper desktop look), for
-  everything you read and press, and two bundled OFL typefaces (`elfhub/Fonts/`): Fraunces — weight 400, SOFT 0 (crisp), WONK 0, set at
-  runtime by `BrandFonts.frauncesDisplayFont` — only for headings of 24 pt and up, JetBrains Mono for keys and code; `dsLabelStyle()` is 12
-  pt semibold SF Pro in sentence case, and page titles (`headingLarge`) are Fraunces 30; registered on first use by `BrandFonts`);
+  everything you read and press, and two bundled OFL typefaces (`elfhub/Fonts/`): Fraunces — weight 430, SOFT 100 (soft), WONK 0, tracking
+  -0.03 em, set at runtime by `BrandFonts.frauncesDisplayFont` — only at the three `DS.Typography.DisplaySize` sizes (welcome 40, a main
+  view's title 30, an empty chat's heading 24), JetBrains Mono for keys and code; `dsLabelStyle()` is 12 pt semibold SF Pro in sentence
+  case, page titles (`headingLarge`) are Fraunces 30, the text scale is 10, 11, 12, 13, 14, 15 and 18 pt, and an SF Symbol larger than text
+  is `DS.Typography.icon(_:)` at a `DS.IconSize` (regular 16, hero 32); registered on first use by `BrandFonts`);
   `DS.CornerRadius` 6/8/12/16/24/28 drawn `.continuous` (plus `chartBarCap` 4 and `chartSwatch` 2, the usage chart's own);
   `DS.ShadowLevel` (`dsShadow`, night-tinted in light, black in dark); `DS.Motion`
   (one easing, 120/200/400 ms, none with Reduce Motion; `dsEntrance()`); `DSButtonStyle` (primary / secondary / ghost / danger / inverted,

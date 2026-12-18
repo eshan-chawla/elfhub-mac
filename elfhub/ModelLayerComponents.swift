@@ -887,7 +887,7 @@ struct OnDeviceLanguageModelAssistantView: View {
                             .foregroundColor(DS.Colors.textPrimary)
                         if let seesScreen {
                             Text(seesScreen ? "sees screen" : "text only")
-                                .font(DS.Typography.interface(size: 9, weight: .medium))
+                                .font(DS.Typography.interface(size: 10, weight: .medium))
                                 .foregroundColor(seesScreen ? DS.Colors.success : DS.Colors.textTertiary)
                         }
                     }

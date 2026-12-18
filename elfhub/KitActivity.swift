@@ -207,7 +207,7 @@ struct KitActivityCard: View {
             }) {
                 HStack(spacing: 5) {
                     Image(systemName: "chevron.right")
-                        .font(DS.Typography.interface(size: 9, weight: .semibold))
+                        .font(DS.Typography.interface(size: 10, weight: .semibold))
                         .rotationEffect(.degrees(isExpanded ? 90 : 0))
                     Image(systemName: iconName)
                         .font(DS.Typography.interface(size: 10, weight: .medium))

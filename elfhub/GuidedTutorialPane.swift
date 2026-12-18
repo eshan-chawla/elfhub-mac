@@ -79,7 +79,7 @@ struct GuidedTutorialPane: View {
                 .foregroundColor(DS.Colors.textTertiary)
 
             Text(tutorialStep.title)
-                .font(DS.Typography.interface(size: 17, weight: .semibold))
+                .font(DS.Typography.interface(size: 18, weight: .semibold))
                 .foregroundColor(DS.Colors.textPrimary)
 
             Text(tutorialStep.instruction(pushToTalkShortcutText: companionManager.pushToTalkShortcutOption.displayText))
@@ -140,7 +140,7 @@ struct GuidedTutorialPane: View {
     private var finishedCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("You're all set.")
-                .font(DS.Typography.interface(size: 17, weight: .semibold))
+                .font(DS.Typography.interface(size: 18, weight: .semibold))
                 .foregroundColor(DS.Colors.textPrimary)
             Text("Hold \(companionManager.pushToTalkShortcutOption.displayText) anytime to talk, or use Chat. You can replay this tutorial from Settings › General.")
                 .font(DS.Typography.interface(size: 13))

@@ -247,7 +247,7 @@ struct FloatingNotepadView: View {
         HStack(spacing: 8) {
             Button(action: onClose) {
                 Image(systemName: "xmark")
-                    .font(DS.Typography.interface(size: 9, weight: .bold))
+                    .font(DS.Typography.interface(size: 10, weight: .bold))
                     .foregroundColor(isCloseButtonHovered ? DS.Colors.textPrimary : DS.Colors.textSecondary)
                     .frame(width: 20, height: 20)
                     .background(

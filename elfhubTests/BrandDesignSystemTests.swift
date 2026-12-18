@@ -151,7 +151,7 @@ struct BrandDesignSystemTests {
         }
     }
 
-    @Test func frauncesIsSetCrispAtTheRegularWeight() throws {
+    @Test func frauncesIsSetSoftAtWeight430() throws {
         BrandFonts.registerBundledFontsIfNeeded()
         let frauncesFont = try #require(BrandFonts.frauncesDisplayFont(size: 34))
         #expect(CTFontCopyFamilyName(frauncesFont) as String == "Fraunces")
@@ -159,9 +159,20 @@ struct BrandDesignSystemTests {
         let weightAxisIdentifier = 0x77676874
         let softnessAxisIdentifier = 0x534F4654
         let wonkyAxisIdentifier = 0x574F4E4B
-        #expect(variation[weightAxisIdentifier] == 400)
-        #expect((variation[softnessAxisIdentifier] ?? 0) == 0)
+        #expect(variation[weightAxisIdentifier] == 430)
+        #expect(variation[softnessAxisIdentifier] == 100)
         #expect((variation[wonkyAxisIdentifier] ?? 0) == 0)
+        #expect(BrandFonts.frauncesDisplayWeight == 430)
+        #expect(BrandFonts.frauncesDisplaySoftness == 100)
+    }
+
+    @Test func displayHeadingsAreTightAndOnTheScale() {
+        for size in [24.0, 30.0, 40.0] as [CGFloat] {
+            #expect(abs(DS.Typography.frauncesTracking(size: size) - size * -0.03) < 0.0001)
+        }
+        #expect(DS.Typography.DisplaySize.welcome == 40)
+        #expect(DS.Typography.DisplaySize.mainViewTitle == 30)
+        #expect(DS.Typography.DisplaySize.emptyState == 24)
     }
 
     @Test func theInterfaceIsSetInTheSystemFont() {

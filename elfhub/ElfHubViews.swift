@@ -155,7 +155,7 @@ struct ElfsSidebarSection: View {
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "chevron.right")
-                            .font(DS.Typography.interface(size: 9, weight: .semibold))
+                            .font(DS.Typography.interface(size: 10, weight: .semibold))
                             .rotationEffect(.degrees(isExpanded ? 90 : 0))
                             .frame(width: 10)
                         Text("Elfs")

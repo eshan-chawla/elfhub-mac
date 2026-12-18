@@ -995,8 +995,7 @@ struct TextChatView: View {
                         // An empty chat: a serif question, then how to talk.
                         VStack(spacing: 12) {
                             Text(viewModel.emptyConversationHeading)
-                                .font(DS.Typography.fraunces(size: 32))
-                                .tracking(DS.Typography.frauncesTracking(size: 32))
+                                .dsDisplayHeading(size: DS.Typography.DisplaySize.emptyState)
                                 .foregroundColor(DS.Colors.textPrimary)
                                 .multilineTextAlignment(.center)
                             Text(viewModel.emptyConversationHint)
@@ -1442,7 +1441,7 @@ struct ChatConversationSidebarList: View {
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "chevron.right")
-                        .font(DS.Typography.interface(size: 9, weight: .semibold))
+                        .font(DS.Typography.interface(size: 10, weight: .semibold))
                         .rotationEffect(.degrees(isExpanded ? 90 : 0))
                         .frame(width: 10)
                     Text(isExpanded && isShowingAllChats ? "All chats" : "Chats")
@@ -2070,7 +2069,7 @@ struct ReplyScreenStepsAndStopView: View {
                     Button(action: { isExpanded.toggle() }) {
                         HStack(spacing: 4) {
                             Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
-                                .font(DS.Typography.interface(size: 9, weight: .semibold))
+                                .font(DS.Typography.interface(size: 10, weight: .semibold))
                             Text("\(screenSteps.count) steps on screen")
                         }
                         .font(DS.Typography.interface(size: 11, weight: .medium))

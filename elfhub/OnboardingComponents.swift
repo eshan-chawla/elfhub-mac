@@ -104,7 +104,7 @@ struct OnboardingStepHeading: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title)
-                .dsDisplayHeading(size: 28)
+                .dsDisplayHeading(size: DS.Typography.DisplaySize.mainViewTitle)
                 .foregroundColor(DS.Colors.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
             Text(explanation)

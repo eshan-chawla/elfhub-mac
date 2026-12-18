@@ -415,8 +415,8 @@ struct SystemVoiceChooserSheet: View {
             }
 
             ForEach(voiceSections) { voiceSection in
-                Text(voiceSection.title.uppercased())
-                    .font(DS.Typography.interface(size: 10, weight: .semibold))
+                Text(voiceSection.title)
+                    .dsLabelStyle()
                     .foregroundColor(DS.Colors.textTertiary)
                     .padding(.top, 12)
                     .padding(.bottom, 2)
@@ -505,7 +505,7 @@ private struct SystemVoiceChooserRow: View {
 
             Button(action: onTogglePreview) {
                 Image(systemName: isPreviewing ? "stop.circle.fill" : "play.circle")
-                    .font(DS.Typography.interface(size: 16))
+                    .font(DS.Typography.icon(.regular))
                     .foregroundColor(isPreviewing ? DS.Colors.accentText : DS.Colors.textSecondary)
             }
             .buttonStyle(.plain)

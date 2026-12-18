@@ -162,7 +162,7 @@ struct CollapsibleScreenshotRow: View {
             }) {
                 HStack(spacing: 5) {
                     Image(systemName: "chevron.right")
-                        .font(DS.Typography.interface(size: 9, weight: .semibold))
+                        .font(DS.Typography.interface(size: 10, weight: .semibold))
                         .rotationEffect(.degrees(isExpanded ? 90 : 0))
                     Image(systemName: hasMarks ? "scribble.variable" : "photo")
                         .font(DS.Typography.interface(size: 10, weight: .medium))

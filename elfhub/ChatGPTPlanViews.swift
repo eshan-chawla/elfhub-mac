@@ -275,7 +275,7 @@ struct ChatGPTPlanEditor: View {
             HStack(spacing: 3) {
                 Text(title)
                 Image(systemName: "arrow.up.right")
-                    .font(DS.Typography.interface(size: 9, weight: .semibold))
+                    .font(DS.Typography.interface(size: 10, weight: .semibold))
             }
             .font(DS.Typography.interface(size: 11, weight: .medium))
             .foregroundColor(DS.Colors.accentText)
@@ -410,10 +410,10 @@ struct ChatGPTPlanWelcomeSheet: View {
     var body: some View {
         VStack(spacing: 14) {
             Image(systemName: "checkmark.seal.fill")
-                .font(DS.Typography.interface(size: 32))
+                .font(DS.Typography.icon(.hero))
                 .foregroundColor(DS.Colors.success)
             Text("You're using your ChatGPT plan")
-                .font(DS.Typography.interface(size: 16, weight: .semibold))
+                .font(DS.Typography.interface(size: 18, weight: .semibold))
                 .foregroundColor(DS.Colors.textPrimary)
             Text("elfhub's answers now use your ChatGPT plan instead of an API key. You can review and limit what elfhub uses in ChatGPT's settings, under Usage.")
                 .font(DS.Typography.interface(size: 12))
