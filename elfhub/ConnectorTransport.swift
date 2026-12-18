@@ -1,0 +1,398 @@
+//
+//  ConnectorTransport.swift
+//  elfhub
+//
+//  How a connector client's JSON-RPC messages reach a server. A transport
+//  carries one message and brings back its answer; the client decides what
+//  to send (ConnectorClient). R6 has one transport, Streamable HTTP to a
+//  remote server the user added (`ConnectorHTTPTransport`); a local
+//  command's standard input and output (R7) is meant to be a second one
+//  behind the same protocol.
+//
+//  The HTTP transport sends a bearer token only to its own server's
+//  address, never follows a redirect (a redirect would carry the request,
+//  and maybe the token, somewhere the user didn't add), caps what it reads
+//  and how long it waits, and reads a 401 as "needs sign-in" (browser
+//  sign-in comes later, in R8).
+//
+
+import Foundation
+
+/// One HTTP header to send.
+nonisolated struct ConnectorHeaderField: Equatable, Sendable {
+    let name: String
+    let value: String
+}
+
+/// A JSON-RPC message the client wants sent.
+nonisolated struct ConnectorOutgoingMessage: Sendable {
+    let method: String
+    /// The params object, as JSON.
+    let paramsJSON: Data
+    /// A notification has no id and expects no answer.
+    let isNotification: Bool
+    /// MCP-Protocol-Version; nil for a legacy initialize, which negotiates it.
+    let protocolVersionHeader: String?
+    /// Mcp-Method, Mcp-Name and Mcp-Param-* (modern servers; a stdio transport would ignore them).
+    let routingHeaders: [ConnectorHeaderField]
+    let deadlineSeconds: Double
+}
+
+/// A server's answer to one message.
+nonisolated enum ConnectorIncomingAnswer: Sendable {
+    /// The JSON-RPC result object, as JSON.
+    case result(Data)
+    case error(code: Int, message: String, dataJSON: Data?)
+    /// A notification was accepted (HTTP 202).
+    case accepted
+}
+
+protocol ConnectorTransport: Sendable {
+    func send(_ message: ConnectorOutgoingMessage) async throws -> ConnectorIncomingAnswer
+    /// A legacy server's session ended: the next initialize starts a new one.
+    func forgetSession() async
+}
+
+// MARK: - HTTP
+
+/// One HTTP response as the transport reads it: header names lowercased, the body line by line.
+nonisolated struct ConnectorHTTPExchange: Sendable {
+    let statusCode: Int
+    let headerFields: [String: String]
+    let bodyLines: AsyncThrowingStream<String, Error>
+}
+
+/// Sends one HTTP request (URLSession in the app; a stand-in server in tests; refusing in the unit-test host).
+protocol ConnectorHTTPExchanging: Sendable {
+    func exchange(_ request: URLRequest) async throws -> ConnectorHTTPExchange
+}
+
+/// The redirect rule, stated once so tests can hold it: a connector request never follows a redirect.
+nonisolated enum ConnectorRedirectRule {
+    static let followsRedirects = false
+}
+
+/// Which addresses a connector may have: https anywhere, http only on this Mac (localhost, 127.0.0.1, ::1);
+/// never a user name, password, query or fragment in it (a token goes in the Token field, kept in the Keychain).
+nonisolated enum ConnectorAddressRule {
+    static func validatedURL(from addressText: String) -> Result<URL, ElfToolFailure> {
+        let trimmedAddress = addressText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let components = URLComponents(string: trimmedAddress), let scheme = components.scheme?.lowercased(),
+              let host = components.host, !host.isEmpty, let url = components.url else {
+            return .failure(ElfToolFailure("that isn't a web address. it looks like https://example.com/mcp."))
+        }
+        guard components.user == nil, components.password == nil else {
+            return .failure(ElfToolFailure("the address can't hold a user name or password; put a token in the Token field."))
+        }
+        guard components.query == nil, components.fragment == nil else {
+            return .failure(ElfToolFailure("the address can't have a ? or # part (a key there would be saved in a file); put a token in the Token field."))
+        }
+        switch scheme {
+        case "https":
+            return .success(url)
+        case "http":
+            guard isThisMac(host: host) else {
+                return .failure(ElfToolFailure("only https addresses can be added (http only for a server on this Mac: localhost)."))
+            }
+            return .success(url)
+        default:
+            return .failure(ElfToolFailure("only https addresses can be added (http only for a server on this Mac: localhost)."))
+        }
+    }
+
+    static func isThisMac(host: String) -> Bool {
+        let lowercasedHost = host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+        return ["localhost", "127.0.0.1", "::1"].contains(lowercasedHost)
+    }
+}
+
+/// Streamable HTTP: one POST per message, the answer as JSON or as a server-sent event stream.
+actor ConnectorHTTPTransport: ConnectorTransport {
+    static let maximumAnswerBytes = 8 * 1_024 * 1_024
+    static let maximumErrorBodyBytes = 16_384
+
+    private let endpointURL: URL
+    private let bearerToken: String?
+    private let exchanger: ConnectorHTTPExchanging
+    private var legacySessionIdentifier: String?
+    private var nextRequestIdentifier = 1
+
+    init(endpointURL: URL, bearerToken: String?, exchanger: ConnectorHTTPExchanging) {
+        self.endpointURL = endpointURL
+        let trimmedToken = bearerToken?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.bearerToken = trimmedToken?.isEmpty == false ? trimmedToken : nil
+        self.exchanger = exchanger
+    }
+
+    func forgetSession() {
+        legacySessionIdentifier = nil
+    }
+
+    func send(_ message: ConnectorOutgoingMessage) async throws -> ConnectorIncomingAnswer {
+        let requestIdentifier = nextRequestIdentifier
+        nextRequestIdentifier += 1
+        let urlRequest = try makeURLRequest(for: message, requestIdentifier: requestIdentifier)
+        let sessionIdentifierSent = legacySessionIdentifier
+        let exchanger = self.exchanger
+        let (answer, returnedSessionIdentifier) = try await Self.withDeadline(seconds: message.deadlineSeconds) {
+            try await Self.readAnswer(
+                to: urlRequest, requestIdentifier: requestIdentifier, isNotification: message.isNotification,
+                sessionIdentifierSent: sessionIdentifierSent, exchanger: exchanger
+            )
+        }
+        if message.method == "initialize", let returnedSessionIdentifier {
+            legacySessionIdentifier = returnedSessionIdentifier
+        }
+        return answer
+    }
+
+    private func makeURLRequest(for message: ConnectorOutgoingMessage, requestIdentifier: Int) throws -> URLRequest {
+        var urlRequest = URLRequest(url: endpointURL)
+        urlRequest.httpMethod = "POST"
+        urlRequest.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        urlRequest.httpShouldHandleCookies = false
+        urlRequest.timeoutInterval = message.deadlineSeconds
+        urlRequest.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
+        urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if let protocolVersionHeader = message.protocolVersionHeader {
+            urlRequest.setValue(protocolVersionHeader, forHTTPHeaderField: "MCP-Protocol-Version")
+        }
+        for routingHeader in message.routingHeaders {
+            urlRequest.setValue(routingHeader.value, forHTTPHeaderField: routingHeader.name)
+        }
+        if let legacySessionIdentifier, message.method != "initialize" {
+            urlRequest.setValue(legacySessionIdentifier, forHTTPHeaderField: "Mcp-Session-Id")
+        }
+        // The token goes only to this transport's own address, in the header, never in the address.
+        if let bearerToken {
+            urlRequest.setValue("Bearer " + bearerToken, forHTTPHeaderField: "Authorization")
+        }
+        guard let params = try JSONSerialization.jsonObject(with: message.paramsJSON) as? [String: Any] else {
+            throw ConnectorError.notAnMCPAnswer("params must be an object")
+        }
+        var body: [String: Any] = ["jsonrpc": "2.0", "method": message.method, "params": params]
+        if !message.isNotification { body["id"] = requestIdentifier }
+        urlRequest.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys, .withoutEscapingSlashes])
+        return urlRequest
+    }
+
+    private static func readAnswer(
+        to urlRequest: URLRequest,
+        requestIdentifier: Int,
+        isNotification: Bool,
+        sessionIdentifierSent: String?,
+        exchanger: ConnectorHTTPExchanging
+    ) async throws -> (ConnectorIncomingAnswer, String?) {
+        let exchange: ConnectorHTTPExchange
+        do {
+            exchange = try await exchanger.exchange(urlRequest)
+        } catch let connectorError as ConnectorError {
+            throw connectorError
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            throw ConnectorError.unreachable(error.localizedDescription)
+        }
+        let returnedSessionIdentifier = exchange.headerFields["mcp-session-id"]
+        switch exchange.statusCode {
+        case 401:
+            throw ConnectorError.needsSignIn(resourceMetadataAddress: resourceMetadataAddress(in: exchange.headerFields["www-authenticate"]))
+        case 403:
+            throw ConnectorError.accessRefused
+        case 404 where sessionIdentifierSent != nil:
+            throw ConnectorError.legacySessionExpired
+        case 202 where isNotification:
+            return (.accepted, returnedSessionIdentifier)
+        case 200..<300:
+            break
+        default:
+            let bodyData = try await collectedBody(exchange.bodyLines, maximumBytes: maximumErrorBodyBytes, failsWhenLonger: false)
+            if let rpcError = errorAnswer(inJSONRPCBody: bodyData) {
+                if case let .error(code, _, _) = rpcError, ConnectorError.isRecognizedModernError(code: code)
+                    || (exchange.statusCode == 404 && code == -32601) {
+                    return (rpcError, returnedSessionIdentifier)
+                }
+            }
+            throw ConnectorError.httpStatus(code: exchange.statusCode, body: bodyData)
+        }
+        if isNotification {
+            return (.accepted, returnedSessionIdentifier)
+        }
+        let contentType = exchange.headerFields["content-type"]?.lowercased() ?? ""
+        if contentType.hasPrefix("text/event-stream") {
+            return (try await answerFromEventStream(exchange.bodyLines, requestIdentifier: requestIdentifier), returnedSessionIdentifier)
+        }
+        let bodyData = try await collectedBody(exchange.bodyLines, maximumBytes: maximumAnswerBytes, failsWhenLonger: true)
+        guard let answer = answer(inMessageData: bodyData, requestIdentifier: requestIdentifier) else {
+            throw ConnectorError.notAnMCPAnswer("no answer to the request")
+        }
+        return (answer, returnedSessionIdentifier)
+    }
+
+    /// Reads events until the one answering this request; notifications and anything else the server sends first are skipped.
+    private static func answerFromEventStream(_ bodyLines: AsyncThrowingStream<String, Error>, requestIdentifier: Int) async throws -> ConnectorIncomingAnswer {
+        var eventDataLines: [String] = []
+        var bytesRead = 0
+        func dispatchedAnswer() -> ConnectorIncomingAnswer? {
+            defer { eventDataLines = [] }
+            guard !eventDataLines.isEmpty else { return nil }
+            return answer(inMessageData: Data(eventDataLines.joined(separator: "\n").utf8), requestIdentifier: requestIdentifier)
+        }
+        for try await line in bodyLines {
+            bytesRead += line.utf8.count + 1
+            guard bytesRead <= maximumAnswerBytes else { throw ConnectorError.answerTooLarge }
+            if line.isEmpty {
+                if let answer = dispatchedAnswer() { return answer }
+                continue
+            }
+            if line.hasPrefix(":") { continue }
+            if line.hasPrefix("data:") {
+                var dataText = String(line.dropFirst(5))
+                if dataText.hasPrefix(" ") { dataText.removeFirst() }
+                eventDataLines.append(dataText)
+            }
+        }
+        if let answer = dispatchedAnswer() { return answer }
+        throw ConnectorError.notAnMCPAnswer("the stream ended without an answer")
+    }
+
+    /// The answer to `requestIdentifier` in one JSON-RPC message (or batch), or nil when it isn't one.
+    private static func answer(inMessageData messageData: Data, requestIdentifier: Int) -> ConnectorIncomingAnswer? {
+        guard let parsedMessage = try? JSONSerialization.jsonObject(with: messageData) else { return nil }
+        let messages = (parsedMessage as? [[String: Any]]) ?? [(parsedMessage as? [String: Any]) ?? [:]]
+        for message in messages {
+            guard let identifier = message["id"], identifierMatches(identifier, requestIdentifier), message["method"] == nil else { continue }
+            if let errorObject = message["error"] as? [String: Any] {
+                return errorAnswer(fromErrorObject: errorObject)
+            }
+            if let resultObject = message["result"] as? [String: Any],
+               let resultJSON = try? JSONSerialization.data(withJSONObject: resultObject) {
+                return .result(resultJSON)
+            }
+        }
+        return nil
+    }
+
+    private static func identifierMatches(_ identifier: Any, _ requestIdentifier: Int) -> Bool {
+        if let numberIdentifier = identifier as? NSNumber { return numberIdentifier.intValue == requestIdentifier }
+        if let textIdentifier = identifier as? String { return textIdentifier == String(requestIdentifier) }
+        return false
+    }
+
+    private static func errorAnswer(inJSONRPCBody bodyData: Data) -> ConnectorIncomingAnswer? {
+        guard let message = try? JSONSerialization.jsonObject(with: bodyData) as? [String: Any],
+              let errorObject = message["error"] as? [String: Any] else { return nil }
+        return errorAnswer(fromErrorObject: errorObject)
+    }
+
+    private static func errorAnswer(fromErrorObject errorObject: [String: Any]) -> ConnectorIncomingAnswer {
+        let code = (errorObject["code"] as? NSNumber)?.intValue ?? 0
+        let message = errorObject["message"] as? String ?? ""
+        let dataJSON = errorObject["data"].flatMap { try? JSONSerialization.data(withJSONObject: $0, options: [.fragmentsAllowed]) }
+        return .error(code: code, message: message, dataJSON: dataJSON)
+    }
+
+    private static func collectedBody(_ bodyLines: AsyncThrowingStream<String, Error>, maximumBytes: Int, failsWhenLonger: Bool) async throws -> Data {
+        var bodyData = Data()
+        for try await line in bodyLines {
+            bodyData.append(contentsOf: line.utf8)
+            bodyData.append(0x0A)
+            if bodyData.count > maximumBytes {
+                if failsWhenLonger { throw ConnectorError.answerTooLarge }
+                return bodyData.prefix(maximumBytes)
+            }
+        }
+        return bodyData
+    }
+
+    /// `resource_metadata="…"` from a 401's WWW-Authenticate header (kept for the sign-in phase).
+    static func resourceMetadataAddress(in authenticateHeader: String?) -> String? {
+        guard let authenticateHeader,
+              let range = authenticateHeader.range(of: #"resource_metadata="([^"]*)""#, options: .regularExpression) else { return nil }
+        let quotedPart = authenticateHeader[range].dropFirst("resource_metadata=\"".count).dropLast()
+        return String(quotedPart)
+    }
+
+    private static func withDeadline<Value: Sendable>(seconds: Double, _ operation: @escaping @Sendable () async throws -> Value) async throws -> Value {
+        try await withThrowingTaskGroup(of: Value.self) { taskGroup in
+            taskGroup.addTask { try await operation() }
+            taskGroup.addTask {
+                try await Task.sleep(nanoseconds: UInt64(max(seconds, 0.01) * 1_000_000_000))
+                throw ConnectorError.timedOut
+            }
+            defer { taskGroup.cancelAll() }
+            guard let firstValue = try await taskGroup.next() else { throw ConnectorError.timedOut }
+            return firstValue
+        }
+    }
+}
+
+// MARK: - URLSession
+
+/// The app's exchanger: an ephemeral URLSession (no cookies, no cache), redirects refused, the body read as it streams.
+final class ConnectorURLSessionExchanger: NSObject, ConnectorHTTPExchanging, URLSessionTaskDelegate, @unchecked Sendable {
+    private lazy var urlSession: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpCookieStorage = nil
+        configuration.urlCache = nil
+        configuration.httpShouldSetCookies = false
+        return URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
+    }()
+
+    func exchange(_ request: URLRequest) async throws -> ConnectorHTTPExchange {
+        let (asyncBytes, urlResponse) = try await urlSession.bytes(for: request)
+        guard let httpResponse = urlResponse as? HTTPURLResponse else {
+            throw ConnectorError.notAnMCPAnswer("not an HTTP answer")
+        }
+        var headerFields: [String: String] = [:]
+        for (headerName, headerValue) in httpResponse.allHeaderFields {
+            if let headerName = headerName as? String, let headerValue = headerValue as? String {
+                headerFields[headerName.lowercased()] = headerValue
+            }
+        }
+        // Its own line splitter: AsyncBytes.lines skips empty lines, and an event stream needs them.
+        let bodyLines = AsyncThrowingStream<String, Error> { continuation in
+            let readingTask = Task {
+                do {
+                    var currentLine = Data()
+                    for try await byte in asyncBytes {
+                        if byte == 0x0A {
+                            if currentLine.last == 0x0D { currentLine.removeLast() }
+                            continuation.yield(String(decoding: currentLine, as: UTF8.self))
+                            currentLine.removeAll(keepingCapacity: true)
+                        } else {
+                            currentLine.append(byte)
+                            if currentLine.count > ConnectorHTTPTransport.maximumAnswerBytes {
+                                throw ConnectorError.answerTooLarge
+                            }
+                        }
+                    }
+                    if !currentLine.isEmpty { continuation.yield(String(decoding: currentLine, as: UTF8.self)) }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in readingTask.cancel() }
+        }
+        return ConnectorHTTPExchange(statusCode: httpResponse.statusCode, headerFields: headerFields, bodyLines: bodyLines)
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping @Sendable (URLRequest?) -> Void
+    ) {
+        // A redirect is answered as the 3xx it is; the request never goes to another address.
+        completionHandler(ConnectorRedirectRule.followsRedirects ? request : nil)
+    }
+}
+
+/// The unit-test host's exchanger: never reaches a real connector server.
+nonisolated final class ConnectorRefusingExchanger: ConnectorHTTPExchanging {
+    func exchange(_ request: URLRequest) async throws -> ConnectorHTTPExchange {
+        throw ConnectorError.unreachable("connectors aren't reached from the unit-test host")
+    }
+}
