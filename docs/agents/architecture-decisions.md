@@ -105,11 +105,57 @@ within one round and elfhub still has focus, it waits out the first 250 ms after
 while it runs, and the detail pane the active chat; a banner in the chat links to Settings › Models while no model is ready; Support and
 Settings buttons at the bottom of the sidebar, Settings last; Settings — also ⌘, — swaps the sidebar to `SettingsCategory` pages with a
 "Back to …" row (and Esc / ⌘[) to the chat, Elf page or tutorial via `MainAppNavigation`; every page except the chat uses `MainAppPage`, one
-fixed reading column centered in the pane, so content never shifts; onboarding takes over the detail pane until setup completes), while the
-menu bar panel hosts compact `CompanionPanelView` via `NSHostingView`. Both share row-level components from
-`CompanionPanelComponents.swift`; the model-layer UI (`ModelLayerCard`, `SpeechToTextLayerSection`, `LanguageModelLayerSection`,
-`TextToSpeechLayerSection`, `OnDeviceLanguageModelAssistantView`, `PushToTalkShortcutPicker`) lives in `ModelLayerComponents.swift` and is
-shared by onboarding and the Models section. Other surfaces deep-link into the main window via `CompanionManager.showMainWindow(section:)`.
+fixed reading column centered in the pane, so content never shifts; before setup has begun the whole window is the blue welcome, then
+onboarding takes over the detail pane until setup completes), while the menu bar panel hosts compact `CompanionPanelView` via
+`NSHostingView`. Both share row-level components from `CompanionPanelComponents.swift`; the model-layer UI (`ModelLayerCard`,
+`SpeechToTextLayerSection`, `LanguageModelLayerSection`, `TextToSpeechLayerSection`, `OnDeviceLanguageModelAssistantView`,
+`PushToTalkShortcutPicker`) lives in `ModelLayerComponents.swift` and is shared by onboarding and the Models section. Other surfaces
+deep-link into the main window via `CompanionManager.showMainWindow(section:)`.
+
+**Blue means five things and nothing else**: Igloo Blue (`#0D66DA`) is the one accent, and it is the main button, the selected item, a link,
+the focus ring or a switched-on control, and "working" — nothing else is blue, and no second accent colour is added. The blue outside those
+five is the main Elf's avatar, the usage chart's first series and the user's own ink (`overlayUserInk`, `#1F74E3`, as it is burned into
+screenshots). The person's words are told from the Elf's by surface, never by colour: your messages sit on a `surface2` bubble and never a
+blue one, because blue means "press this". Text takes the accent and solid fills take the accent fill (`DS.Colors.accentText` and
+`DS.Colors.accent`), which is why there are two tokens: in dark the accent text gets lighter (`#4C90EA`), but the fill must not, so white on
+it stays 5.34 to 1 in both appearances (`BrandContrastTests`).
+
+**The welcome is the one blue ground**: the brand guide allows a blue background in three places (decision 34) and the Mac app adds a
+fourth, the welcome screen (`WelcomeScreenView`), which echoes the first screen of elfhub.ai and is the app's one blue moment. Nowhere else
+is blue a ground: not a sidebar, toolbar, panel, card or chat bubble, and the steps after the welcome go back to the page tone.
+`MainAppView` shows the welcome in place of the sidebar and the pane, so the whole window is blue; it stays blue in dark mode
+(`welcomeGroundTop` and `welcomeGroundBottom` have one value for both appearances), its words are white and its buttons are white with a
+night label (`DSButtonKind.inverted`, or `invertedOutline` for a second choice) with a white focus ring, since the system's blue ring would
+vanish on blue. It also gets the app's one arrival, once per launch, on the website's own curve (`DS.Motion.arrival`); no other view fades
+or slides in by itself.
+
+**Selected rows are soft blue, not solid blue**, so that the main button stays the strongest blue in a view: a selected row is the
+`accentSubtle` fill with `accentSubtleText` and an `accentText` icon, at the buttons' 8 pt radius (`SidebarRowState.selected`). A sidebar
+has one selected row, the page or chat actually shown: the footer row of the area that is open (Settings or Support) is only marked in the
+strong text colour (`SidebarRowState.currentArea`), because the selected row is the page inside that area, and a trailing glyph (overview,
+delete) is never blue, because a blue one would read as a link.
+
+**Fraunces is for big moments only**: the soft serif is used only at 24 pt and up, in three places — the welcome's title (40), a main view's
+title (30) and an empty chat's heading (24), the `DS.Typography.DisplaySize` sizes — and never in sidebars, toolbars, buttons, labels,
+fields or dialogs; below 24 pt the soft serifs clog, so `DS.Typography.fraunces(size:)` falls back to SF Pro semibold. It is set the way
+version 3 of the guide says: weight 430, SOFT 100 (the app had 400 and SOFT 0 from version 2), WONK 0, tracking −0.03 em, and
+`dsDisplayHeading(size:)` is the one way to draw it, so the tracking always comes with it. Nothing sits above a heading — no eyebrow, number
+or small capitals — which is why onboarding's "Step n of 7" sits in the footer beside Back.
+
+**SF Pro stays the interface font**: decision 25 in the brand guide says the Mac app uses Inter, but SF Pro is the Mac's own font, it reads
+almost the same as Inter at 14 pt, and the website's own font list falls back to it. Nothing is bundled for it: Fraunces and JetBrains Mono
+are the only bundled typefaces. To use Inter strictly, bundle it and change `DS.Typography.interface(size:weight:)`.
+
+**Dates follow the Mac, and native sheets, menus and tooltips stay native**: dates elfhub formats through the system (`Date.formatted`, "Dec
+10, 2026" on a US Mac) keep the Mac's own format: the brand's "10 December 2026" is for text elfhub writes itself, and a native app that
+ignores the system's date format looks wrong. The brief keeps what makes the app look professional — the native window, sidebar, toolbar,
+menus and keyboard shortcuts — so sheets, menus, `.help()` tooltips, toggles and pickers stay the system's, tinted blue through the
+`AccentColor` asset and `DS.Colors.controlTint`; the night tooltip (`DSTooltipLabel`) stays only on icon buttons, where it already was.
+
+**The page is `#F7F8FB` in light, and side Elfs wear the brand's six colours**: the page is the web app's `#F7F8FB`, not the website's pure
+white, so that white cards and fields stand out in a dense window. Side Elfs' avatar fills move to the brand's six
+(`DS.Colors.elfAvatarFills`, which replace the graphite and the warm night), and an existing Elf keeps its slot (`avatarColorIndex`), so its
+colour changes; the main Elf is always Igloo Blue.
 
 **Provider Configuration**: `LanguageModelProvider` protocol decouples `CompanionManager` from any specific LLM. `ProviderConfiguration`
 models a user-editable endpoint (optionally tagged with its catalog `presetIdentifier`); its key is the service's account

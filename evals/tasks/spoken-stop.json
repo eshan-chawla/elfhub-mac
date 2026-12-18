@@ -5,7 +5,7 @@
   "input": "voice",
   "risk_tier": 2,
   "setup": [
-    "Settings › Modes › Listen for “stop” while acting: on. Open TextEdit with a new document."
+    "Settings › Tools and capabilities › Acting on your screen › Listen for “stop” while acting: on. Open TextEdit with a new document."
   ],
   "utterance": "type a long paragraph about the weather",
   "expected": {

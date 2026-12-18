@@ -32,7 +32,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   one VoiceOver element, "elfhub").
 - **`MainWindowChrome.swift`** (~60 lines) — The main window's title bar as content: `MainWindowChrome` (band height, room for the window
   buttons) and `WindowDragArea` (drag to move, double-click per System Settings).
-- **`MainAppView.swift`** (~835 lines) — Chat-first main-window shell: `MainAppSection` (chat, tutorial, elf(id), settings(category)) and
+- **`MainAppView.swift`** (~950 lines) — Chat-first main-window shell: `MainAppSection` (chat, tutorial, elf(id), settings(category)) and
   `MainAppNavigation` (Back from Settings returns to the chat, tutorial or elf page; `showMainElfIfElfIsGone`), the sidebar (Elfs section +
   chat list + Tutorial row, or Settings categories) with `SidebarFooterButtons` (Support → `SupportSheet`, then Settings), `MainAppPage`
   (the shared fixed reading column) and the card modifier; opens an Elf's page and settings on `requestedElfSettings`.
@@ -86,18 +86,18 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ModelsSettingsView.swift`** (~120 lines) — `ModelsSettingsTab` (Language model · Speech-to-text · Voice, with `initialTab`: the first
   layer that needs setup) and `ModelsSettingsContent`, the Models page: a segmented picker above one `ModelLayerCard`, set once on appear.
 - **`MainAppSettingsViews.swift`** (~1020 lines) — `SettingsCategory` (eight pages, in order: General — startup, sounds, error reports,
-  updates, with Tutorial and setup (Replay the tutorial, Redo onboarding…) under More; Models (`ModelsSettingsContent`, ModelsSettingsView.swift); Providers and keys (`ProvidersAndKeysSettingsContent`);
-  Usage and limits (`UsageAndLimitsSettingsContent`, hosting `UsageAndLimitsPage` with `requestedSpendLimitScopeToEdit`);
-  Tools and capabilities — acting on your screen (Take actions with only the chosen "Before acting" mode's short line (all three behind its ⓘ),
-  the model for screen work (`ScreenAgentModelSettingsRow`), spoken stop, the browser extension (`BrowserExtensionSettingsRow`), the pending
-  consent card; under More: steps per task, speak updates, show marks, "Record screen agent runs" (`RunTraceRecordingSettingsRow`)), web search and the Elfs' reach; Kits
-  (`KitsSettingsContent`, KitsSettingsView.swift); Controls —
-  input mode, keys, live captions, task reports; Privacy and permissions — macOS permissions, chats (incl. "Name chats automatically") and
-  memory, screenshots (personal numbers, private websites, blocked apps), action log, run traces (`RunTraceStorageSettingsSection`:
-  Replays… (`ComputerUseRunTraceListSheet`), space used, Show in Finder, Delete all traces…); delete buttons are red-labelled and set
-  apart at the right edge, `dsDestructiveSecondaryButtonStyle`) and `SettingsCategoryPage` (sets `usesSettingsListStyle`; one
-  `*SettingsContent` view per page), reusing the model-layer, modes, permission and privacy components; `ChatHistorySettingsSection`;
-  `ComputerUseAuditLogSettingsSection`; the General page's Updates section (`AppUpdatesSettingsSection`).
+  updates, with Tutorial and setup (Replay the tutorial, Redo onboarding…) under More; Models (`ModelsSettingsContent`,
+  ModelsSettingsView.swift); Providers and keys (`ProvidersAndKeysSettingsContent`); Usage and limits (`UsageAndLimitsSettingsContent`,
+  hosting `UsageAndLimitsPage` with `requestedSpendLimitScopeToEdit`); Tools and capabilities — acting on your screen (Take actions with
+  only the chosen "Before acting" mode's short line (all three behind its ⓘ), the model for screen work (`ScreenAgentModelSettingsRow`),
+  spoken stop, the browser extension (`BrowserExtensionSettingsRow`), the pending consent card; under More: steps per task, speak updates,
+  show marks, "Record screen agent runs" (`RunTraceRecordingSettingsRow`)), web search and the Elfs' reach; Kits (`KitsSettingsContent`,
+  KitsSettingsView.swift); Controls — input mode, keys, live captions, task reports; Privacy and permissions — macOS permissions, chats
+  (incl. "Name chats automatically") and memory, screenshots (personal numbers, private websites, blocked apps), action log, run traces
+  (`RunTraceStorageSettingsSection`: Replays… (`ComputerUseRunTraceListSheet`), space used, Show in Finder, Delete all traces…); delete
+  buttons are red-labelled and set apart at the right edge, `dsDestructiveSecondaryButtonStyle`) and `SettingsCategoryPage` (sets
+  `usesSettingsListStyle`; one `*SettingsContent` view per page), reusing the model-layer, modes, permission and privacy components;
+  `ChatHistorySettingsSection`; `ComputerUseAuditLogSettingsSection`; the General page's Updates section (`AppUpdatesSettingsSection`).
 - **`SettingsListComponents.swift`** (~280 lines) — The Settings pages' look, like Claude's settings: no boxes — `SettingsSection` (heading,
   optional caption, rows), `SettingsRowDivider` (hairline between rows), `SettingsLabeledRow` (title, grey description, a button or picker
   on the right), and the `usesSettingsListStyle` environment flag with `SettingsRowMetrics` / `SettingsRowIcon`, so shared rows
@@ -356,7 +356,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`KeychainSecretStore.swift`** (~195 lines) — Keychain wrapper for account keys (`account(forServiceAccountIdentifier:)`), the ChatGPT
   sign-in and the items older builds kept keys in (`account(forProviderID:)`, `ServiceSecretAccount`), with a lock-protected in-memory cache
   (only elfhub writes these items; a failed read is never cached).
-- **`ChatGPTPlanSignIn.swift`** (~580 lines) — Pure "Continue with ChatGPT" pieces: endpoints/scopes, PKCE, host id, discovery document,
+- **`ChatGPTPlanSignIn.swift`** (~640 lines) — Pure "Continue with ChatGPT" pieces: endpoints/scopes, PKCE, host id, discovery document,
   `ChatGPTPlanAuthorizationRequest` (authorize URL for first registration vs returning sign-in, callback checks, code-exchange body),
   refresh/revocation bodies and terminal refresh errors, `ChatGPTPlanTokenResponse`, `ChatGPTPlanCredentials` / `ChatGPTPlanRegistration`,
   `ChatGPTPlanIDTokenValidator` (RS256 via a PKCS#1 key built from the JWK).
@@ -486,7 +486,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   spot note in model coordinates).
 - **`SavedScreenGuidance.swift`** (~160 lines) — A reply's pointer and marks (`SavedScreenGuidance`) and the user's own drawing
   (`SavedUserInk`) saved as display-local vector data — never a second image — and rebuilt for the overlay's views.
-- **`TextChatView.swift`** (~2175 lines) — `TextChatViewModel` (active conversation, exchange recording for typed and voice turns,
+- **`TextChatView.swift`** (~2265 lines) — `TextChatViewModel` (active conversation, exchange recording for typed and voice turns,
   open/new/delete via `ChatConversationStore`, the spend-limit notice and when it's replaced or taken down, the model switch notice and
   its button), the chat UI (recent-chats menu in the compact window, model-setup banner in the main window,
   `LanguageModelSwitchNoticeBanner` above the chat whose turn switched, `SpendLimitNoticeBanner` above any open chat),
@@ -497,7 +497,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `SpeechSynthesisEndpointPreset`, `OpenAICompatibleSpeechSettings`, `SystemVoiceSettings`, prepare/play speech providers
   (`NetworkAudioSpeechSynthesisProvider`, on-device `AVSpeechSynthesizer`, which counts each sentence's characters as free usage),
   `CompanionEarcon`.
-- **`SystemVoiceChooser.swift`** (~480 lines) — The Apple voice chooser: `SystemVoiceOption` / `SystemVoiceCatalog` (installed voices for
+- **`SystemVoiceChooser.swift`** (~545 lines) — The Apple voice chooser: `SystemVoiceOption` / `SystemVoiceCatalog` (installed voices for
   the user's language, most natural → standard → novelty (hidden unless asked), one entry per name and region, search, selected voice always
   listed), `SystemVoicePreviewPlayer` (per-voice sample), and `SystemVoiceChooserSheet` (refreshes when voices finish downloading).
 - **`Elf.swift`** (~245 lines) — `Elf`, `ElfConfiguration` (elf.json: identity incl. aliases, behaviour, preferred models; tolerant
@@ -901,16 +901,15 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   with optional ones and their `ELFHUB_INPUT_` names, outputs, done_when, timeout ≤ 300 s, body, a chain's `runs:` as `KitChainStep`s
   and any unreadable lines; `signatureForIndex`), `KitCommandReference` ("kit/command", slugs only), `KitCommandRunStats` (with
   `elfWrittenCodeSHA256`, the mark of code an Elf's save wrote); read and written with the skill frontmatter.
-- **`KitLibrary.swift`** (~1,050 lines) — the Kits folder beside Elfs/ and the only code touching it: `readKits`, `readKitsInUse`, `readKit`,
-  `command(_:)`, `commandFolderURL`, `resolvedURLInsideLibrary`, `installBuiltInKits` (never over a kit that isn't built-in), run counts in
-  .stats.json (one writer, `updateRunStats`), `contents` (`KitContents`: text files, problems, fingerprint), `trust` (`KitTrust`), the
-  check in .audit.json, turning kits off, `moveKitToTrash` (not built-ins), `filesForExport`, `uniqueSlug`, `installImportedKit`
-  (through a staging folder), `writeCommand`, `backUpKit` / `restoreKit`, `backUpCommand` / `restoreCommand` (one command's
-  folder, KIT.md and .audit.json copied back, the backup kept until the end; replaced items wait hidden beside the kits; the rest of
-  the kit untouched), `keepEarlierVersion` (.versions/); official kits' `.official.json`
-  (`readOfficialRecord`, `slugOfOfficialKit`, `filesForOfficialMerge`, `installOfficialKit` (which writes the record) with
-  `swapInStagedKitFolder` and what it carries over, `fingerprint(ofFileSHA256s:)`) and the deleted ones in .removed-official.json
-  (`officialKitsRemovedByUser`, `setOfficialKit(_:removedByUser:)`); `BuiltInKit`.
+- **`KitLibrary.swift`** (~1,050 lines) — the Kits folder beside Elfs/ and the only code touching it: `readKits`, `readKitsInUse`,
+  `readKit`, `command(_:)`, `commandFolderURL`, `resolvedURLInsideLibrary`, `installBuiltInKits` (never over a kit that isn't built-in), run
+  counts in .stats.json (one writer, `updateRunStats`), `contents` (`KitContents`: text files, problems, fingerprint), `trust` (`KitTrust`),
+  the check in .audit.json, turning kits off, `moveKitToTrash` (not built-ins), `filesForExport`, `uniqueSlug`, `installImportedKit`
+  (through a staging folder), `writeCommand`, `backUpKit` / `restoreKit`, `backUpCommand` / `restoreCommand` (one command's folder, KIT.md
+  and .audit.json copied back, the backup kept until the end; replaced items wait hidden beside the kits; the rest of the kit untouched),
+  `keepEarlierVersion` (.versions/); official kits' `.official.json` (`readOfficialRecord`, `slugOfOfficialKit`, `filesForOfficialMerge`,
+  `installOfficialKit` (which writes the record) with `swapInStagedKitFolder` and what it carries over, `fingerprint(ofFileSHA256s:)`) and
+  the deleted ones in .removed-official.json (`officialKitsRemovedByUser`, `setOfficialKit(_:removedByUser:)`); `BuiltInKit`.
 - **`KitStaticChecks.swift`** (~1,230 lines) — elfhub's automatic checks, Foundation only because `scripts/kits/kit-registry.sh` also
   compiles it into the registry tool: `KitAuditFinding`, `KitContents` (a kit's text files, problems, fingerprint) and `KitStaticChecks`
   (blocking and worth-a-look patterns over every line, split commands joined, and Markdown a script could run; the screen-steps rule
@@ -1110,12 +1109,12 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `ComputerUseRunTraceRecorder` (frames deduplicated and written off the main actor in order; `finish` takes the whole run's typed
   text and personal numbers out of the round words and sub-task, writes `trace.json`, then applies the cap).
 - **`ComputerUseRunReplayView.swift`** (~935 lines) — Replaying a run trace: `ComputerUseRunReplayPlayback` (pure: step and side,
-  before-then-after frames at 1.5 s, stepping pauses, playing from the end starts over), `ComputerUseRunReplayMarker` (pure: ring for
-  clicks and moves, line for drags and scrolls, placed from screenshot pixels into the view), `ComputerUseRunReplayWording` ("typed N
-  characters", outcomes, a sleep or lock as the run's end, header and list lines), `ComputerUseRunReplayAvailability` (`hasTrace` and the
-  trace still on disk), the `ComputerUseRunReplayView` sheet (steps list, frame with `BeforeAfterPicker` and marker in `DS.Colors.accent`,
-  placeholder for a missing frame, controls with ← / → / space / Esc) and `ComputerUseRunTraceListSheet` (Settings' "Replays…": newest
-  first, Replay and Delete… with a confirmation).
+  before-then-after frames at 1.5 s, stepping pauses, playing from the end starts over), `ComputerUseRunReplayMarker` (pure: ring for clicks
+  and moves, line for drags and scrolls, placed from screenshot pixels into the view), `ComputerUseRunReplayWording` ("typed N characters",
+  outcomes, a sleep or lock as the run's end, header and list lines), `ComputerUseRunReplayAvailability` (`hasTrace` and the trace still on
+  disk), the `ComputerUseRunReplayView` sheet (steps list, frame with `BeforeAfterPicker` and marker in `DS.Colors.textPrimary`, placeholder
+  for a missing frame, controls with ← / → / space / Esc) and `ComputerUseRunTraceListSheet` (Settings' "Replays…": newest first, Replay and
+  Delete… with a confirmation).
 - **`ComputerUseToolCallTranslator.swift`** (~375 lines) — Pure: Claude's computer toolset members (a click, drag or scroll's `text` = keys
   held) and the extended `perform_screen_action` (`modifiers`) (`computerUseStepToolDefinition`, in the model's coordinate convention) →
   `ComputerUseStepCommand` (act ×repeat, screenshot, zoom, wait, cursor position, read page, click element N, refuse with a reason);
@@ -1240,8 +1239,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `ProviderAccountBalanceAccounts` (one per saved key of those services, listing what uses it; shown on Settings › Providers and keys) and
   `ProviderAccountBalanceChecker` (asks only when the user presses Check, never in the unit-test host). Anthropic, OpenAI and Gemini need
   admin keys for this, and OpenRouter's account credits a management key, so they aren't asked.
-- **`LanguageModelPrices.json`** (~130 lines) — Prices per million tokens (input, cache write, cache read, output, long-prompt cards) and web
-  search, dated, with the `sources` each newer provider's prices were read from — edit to correct or add prices.
+- **`LanguageModelPrices.json`** (~130 lines) — Prices per million tokens (input, cache write, cache read, output, long-prompt cards) and
+  web search, dated, with the `sources` each newer provider's prices were read from — edit to correct or add prices.
 - **`ComputerUseLoopGuard.swift`** (~375 lines) — Pure run limits: `ComputerUseRunLimits` (steps from Settings, 15 by default; active time
   12 s a step; waits up to 5 min each, 30 min and 30 wait-only rounds a request; 30 rounds of only reading the page a request; model
   rounds a run needs), `ComputerUseRequestBudget` (one
@@ -1277,14 +1276,15 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   key-able non-activating floating panel on the target's screen, closed before an approved step fires), `ScreenActionApprovalPanelPlacement`
   (pure: bottom center, top center when the target is low) and `ScreenActionApprovalPopupView` (the asking Elf, what it wants to do, a
   warning for sends and deletes, Go ahead ↩ / Cancel Esc, Return only after 0.6 s).
-- **`DesignSystem.swift`** (~1120 lines) — The brand as code: dynamic light/dark `DS.Colors` (palette roles, status, avatar fills,
-  annotate, the usage chart's `chartSeries1`–`4` and `chartSeriesOther`),
-  `DS.Typography` (SF Pro for the interface via `interface(size:weight:)`) + `BrandFonts` (bundled Fraunces / JetBrains Mono,
-  registered on first use), `DS.Spacing`, `DS.CornerRadius`, `DS.ShadowLevel`, `DS.Motion`, `DSButtonStyle` kinds (the system focus ring on
-  all, plus a white one on `inverted` and `invertedOutline`), `DSIconButtonStyle`, `DSTooltipLabel`, `DSStatusBadge`, `DSKeycap`,
-  `DSFactList`, `DSTextField` and `dsFieldChrome()` with `DSFieldLabel` and `DSLabelledField`, `dsCard()`, `dsLabelStyle()`, cursor and
-  tooltip bridges. All UI references these
-  tokens.
+- **`DesignSystem.swift`** (~1660 lines) — The brand as code (guide v3): dynamic light/dark `DS.Colors` (the cool-slate neutrals and their
+  washes, Igloo Blue's roles — `accent`, `accentText`, `accentSubtle`, `focusRing`, `controlTint` — the welcome's ground, night and its text
+  and hairline, status, the six side-Elf avatar fills, Annotation Orange with the overlay's pen, label, note and ink colours, the usage
+  chart's `chartSeries1`–`4` and `chartSeriesOther`), `DS.Typography` (SF Pro for the interface via `interface(size:weight:)`,
+  `DisplaySize`, `dsDisplayHeading(size:)`) + `BrandFonts` (bundled Fraunces / JetBrains Mono, registered on first use), `DS.Spacing`,
+  `DS.CornerRadius`, `DS.ShadowLevel` and `OverlayShadowLevel`, `DS.Motion` (timings, `arrival`, Reduce Motion), `DSButtonStyle` kinds (the
+  system focus ring on all, plus a white one on `inverted` and `invertedOutline`), `DSIconButtonStyle`, `DSTooltipLabel`, `DSStatusBadge`,
+  `DSKeycap`, `DSFactList`, `DSTextField` and `dsFieldChrome()` with `DSFieldLabel`, `DSLabelledField` and `DS.fieldPrompt`, `dsCard()`,
+  `dsLabelStyle()`, cursor and tooltip bridges. All UI references these tokens.
 - **`ElfAvatar.swift`** (~370 lines) — `ElfAvatarAppearance` (pure: the main Elf always on Igloo Blue, six side-Elf fills, stable fill from
   the Elf's id, up to two initials), `ElfAvatarPicture` (any image → upright middle square, 512 px PNG, ≤50 MB source),
   `ElfAvatarPictureStore` (pictures read once and shared, so every avatar updates when one changes), `ElfAvatar` (the picture, else white
@@ -1327,7 +1327,8 @@ One entry per subfolder; `scripts/README.md` describes how to run them.
   positions must change together.
 - **`scripts/extension/`** — `embed-browser-extension.swift`: writes `elfhub/BrowserExtensionFiles.swift` from `browser-extension/`
   (`--check` writes nothing and exits 1 when it would change).
-- **`scripts/icon/`** — `make-app-icon.swift` and `make-menu-bar-icon.swift`, the only way the app icon sizes and the menu bar glyph are rebuilt.
+- **`scripts/icon/`** — `make-app-icon.swift` and `make-menu-bar-icon.swift`, the only way the app icon sizes and the menu bar glyph are
+  rebuilt.
 - **`scripts/kits/`** — `kit-registry.sh` (runs `kit-registry.swift`, which compiles in `KitStaticChecks`): `index` and `check` for the
   official kit registry repo; `registry-template/` holds that repo's first files.
 - **`scripts/sparkle/`** — `make-appcast.swift`: writes the Sparkle `appcast.xml` for one release (run by `release.sh`).

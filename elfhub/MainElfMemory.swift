@@ -12,10 +12,11 @@
 //  Undo, like any change the Elf makes). "Update memory now" folds in every
 //  chat not yet in memory.
 //
-//  On by default and said so in onboarding and Settings › Privacy, because
-//  it sends past chat text to the model provider again; on-device models
-//  keep it on the Mac. It never runs while the user is talking to an Elf,
-//  only for the main Elf's own chats, and only when the main Elf takes notes.
+//  On by default and said so in onboarding and Settings › Privacy and
+//  permissions, because it sends past chat text to the model provider
+//  again; on-device models keep it on the Mac. It never runs while the
+//  user is talking to an Elf, only for the main Elf's own chats, and only
+//  when the main Elf takes notes.
 //
 
 import Combine

@@ -73,41 +73,39 @@
   Settings › Models shows one layer at a time as tabs (`ModelsSettingsTab`: Language model, Speech-to-text, Voice — the text-to-speech
   layer), opening on the first layer that needs setup each visit (`initialTab`); the tab never changes by itself afterwards. The
   Language model tab lists the models, then the fallback list "If it can't answer, use…" (see Fallback models).
-- **Onboarding** (`OnboardingPane`, one decision per step, `OnboardingStep`): 1 Welcome (`WelcomeScreenView`, the one blue screen: the
-  whole window — sidebar included — in the Igloo Blue gradient, the same in light and dark, with the igloo alone (`IglooAlone` asset),
-  the Mac line in Fraunces 40, the sentence that says an Elf is an AI agent, "Set up your Elf" and three facts; `MainAppView` shows it
-  instead of the sidebar and pane while `showsWelcomeScreen` — setup not done and the saved step is the welcome or no step —, so
-  "Back" from step 2 (which saves step 0) and "Redo onboarding" (which removes the saved step) bring it back; its arrival
-  (`WelcomeArrival`, `DS.Motion.arrival`) is the one thing in the app that moves in by itself, once per launch
-  (`WelcomeArrivalRecord`: a welcome shown again in the same launch is at rest), and stands still under Reduce Motion;
-  the top band is a `WindowDragArea` and the content starts below it) → 2 Your Elf
-  (a suggested name from `ElfNameSuggestions` with "Suggest another" — never the placeholder "elf" —, `ElfAvatar` preview (always Igloo
-  Blue) and an optional picture (`ElfAvatarPictureButtons`), optional description, the Researcher / Writer starter Elfs under a
-  collapsed "Add more Elfs (optional)", unchecked by default, added at Finish; "Import an .elf file…") → 3 Model (one card holding
-  `LanguageModelLayerSection`, without the fallback list: "Add a model" opens the add sheet with every option — the ChatGPT plan,
-  every cloud API, and On this Mac, where Ollama opens the download helper — and "Custom URL…" opens it at the address) → 4 Voice
-  (how the Elf hears — Apple on-device by default, "Change how it hears" — and the natural voice: `OnboardingNaturalVoice`, Kokoro 82M
-  with its box ticked and a short voice list; when the user
-  moves on with it ticked, `CompanionManager.startNaturalVoiceDownload` downloads it in the background and switches the voice to it
-  once ready unless the user changed the voice meanwhile; `NaturalVoiceDownloadStatusRow` follows it on the later steps and in the
-  tutorial) → 5 Shortcut and permissions → 6 Dictate (`OnboardingDictationControls`: the Dictate key, hold or tap, the fn-key warning,
-  and a `TextEditor` to try it in — elfhub's own text view, so the in-app insert path; "Turn off Dictate" or Continue; a note instead
-  in text-only mode) → 7 Browser (optional: `BrowserExtensionBrowserList`, one Install per Chromium browser on this Mac — see Browser
-  pages › Setup; Continue works either way) → 8 Your data (`OnboardingDataOnThisMacCard`: save chats (on), save screenshots (off),
-  action log (on), the same settings as Settings › Privacy and permissions — and a "Start the tutorial" checkbox checked by default) →
-  `CompanionManager.completeOnboarding(startTutorial:)`. Settings › General › "Redo onboarding…" (`CompanionManager.redoOnboarding`,
-  after a confirmation, for testing) shows all eight steps again from the welcome, as a new user sees them; nothing is reset, so each
-  step opens filled in with the current Elf, models, voices, shortcut and data choices, and Finish marks onboarding done again (the
-  overlay is unmounted meanwhile). The step is remembered (`OnboardingPane.resumeStepDefaultsKey`, cleared at Finish), so Screen
-  Recording's "Quit and reopen" (`WindowPositionManager.quitAndReopenApp`) picks up where setup was. Each step starts with its Fraunces
-  heading (`OnboardingStepHeading`) — nothing above it — and ends with Back, "Step n of 7" (`numberedStepCount`, every step after the
-  welcome) and one primary button. People who finished onboarding
-  before naming existed and still have an Elf called "elf" get a one-time `NameYourElfCard` above the chat (`ElfNamingPrompt`) with the
-  same suggestion and color picker; Save, Keep or its × answer it for good, and so does renaming the main Elf anywhere
-  (`ElfManager.renameElf`). The main Elf's name is used wherever elfhub speaks as itself (prompt, voice preview `ElfVoicePreview`, the
-  action consent card). The optional `GuidedTutorialController` walkthrough (talk → point → Esc → chat → actions) advances itself from
-  `CompanionEvent`s and voice/chat signals; every step is skippable; while it runs it has a Tutorial row in the sidebar; replay from
-  Settings › General › More › Tutorial.
+- **Onboarding** (`OnboardingPane`, one decision per step, `OnboardingStep`): 1 Welcome (`WelcomeScreenView`, the one blue screen: the whole
+  window — sidebar included — in the Igloo Blue gradient, the same in light and dark, with the igloo alone (`IglooAlone` asset), the Mac
+  line in Fraunces 40, the sentence that says an Elf is an AI agent, "Set up your Elf" and three facts in a `DSFactList`; `MainAppView`
+  shows it instead of the sidebar and pane while `showsWelcomeScreen` — setup not done and the saved step is the welcome or no step —, so
+  "Back" from step 2 (which saves step 0) and "Redo onboarding" (which removes the saved step) bring it back; its arrival (`WelcomeArrival`,
+  `DS.Motion.arrival`) is the one thing in the app that moves in by itself, once per launch (`WelcomeArrivalRecord`: a welcome shown again
+  in the same launch is at rest), and stands still under Reduce Motion; the top band is a `WindowDragArea` and the content starts below it)
+  → 2 Your Elf (a suggested name from `ElfNameSuggestions` with "Suggest another" — never the placeholder "elf" —, `ElfAvatar` preview
+  (always Igloo Blue) and an optional picture (`ElfAvatarPictureButtons`), optional description, the Researcher / Writer starter Elfs under
+  a collapsed "Add more Elfs (optional)", unchecked by default, added at Finish; "Import an .elf file…") → 3 Model (one card holding
+  `LanguageModelLayerSection`, without the fallback list: "Add a model" opens the add sheet with every option — the ChatGPT plan, every
+  cloud API, and On this Mac, where Ollama opens the download helper — and "Custom URL…" opens it at the address) → 4 Voice (how the Elf
+  hears — Apple on-device by default, "Change how it hears" — and the natural voice: `OnboardingNaturalVoice`, Kokoro 82M with its box
+  ticked and a short voice list; when the user moves on with it ticked, `CompanionManager.startNaturalVoiceDownload` downloads it in the
+  background and switches the voice to it once ready unless the user changed the voice meanwhile; `NaturalVoiceDownloadStatusRow` follows it
+  on the later steps and in the tutorial) → 5 Shortcut and permissions → 6 Dictate (`OnboardingDictationControls`: the Dictate key, hold or
+  tap, the fn-key warning, and a `TextEditor` to try it in — elfhub's own text view, so the in-app insert path; "Turn off Dictate" or
+  Continue; a note instead in text-only mode) → 7 Browser (optional: `BrowserExtensionBrowserList`, one Install per Chromium browser on this
+  Mac — see Browser pages › Setup; Continue works either way) → 8 Your data (`OnboardingDataOnThisMacCard`: save chats (on), save
+  screenshots (off), action log (on), the same settings as Settings › Privacy and permissions — and a "Start the tutorial" checkbox checked
+  by default) → `CompanionManager.completeOnboarding(startTutorial:)`. Settings › General › "Redo onboarding…"
+  (`CompanionManager.redoOnboarding`, after a confirmation, for testing) shows all eight steps again from the welcome, as a new user sees
+  them; nothing is reset, so each step opens filled in with the current Elf, models, voices, shortcut and data choices, and Finish marks
+  onboarding done again (the overlay is unmounted meanwhile). The step is remembered (`OnboardingPane.resumeStepDefaultsKey`, cleared at
+  Finish), so Screen Recording's "Quit and reopen" (`WindowPositionManager.quitAndReopenApp`) picks up where setup was. Each step after the
+  welcome starts with its Fraunces heading (`OnboardingStepHeading`, a main view's title) — nothing above it — and ends with Back, "Step n
+  of 7" in the footer (`numberedStepCount`: every step after the welcome, so Your Elf is "Step 1 of 7"; its VoiceOver label adds the step's
+  name) and one primary button. People who finished onboarding before naming existed and still have an Elf called "elf" get a one-time
+  `NameYourElfCard` above the chat (`ElfNamingPrompt`) with the same suggestion and color picker; Save, Keep or its × answer it for good,
+  and so does renaming the main Elf anywhere (`ElfManager.renameElf`). The main Elf's name is used wherever elfhub speaks as itself (prompt,
+  voice preview `ElfVoicePreview`, the action consent card). The optional `GuidedTutorialController` walkthrough (talk → point → Esc → chat
+  → actions) advances itself from `CompanionEvent`s and voice/chat signals; every step is skippable; while it runs it has a Tutorial row in
+  the sidebar; replay from Settings › General › More › Tutorial.
 - **AI Chat**: Provider-agnostic `LanguageModelProvider` (capabilities: vision, tool calling, `ModelVisionProfile`; content-block messages;
   delta-only streaming; structured tool calls). Claude with your key (direct `/v1/messages`, `fallbacks: "default"` for refusals; on
   anthropic.com also prompt-cache breakpoints after tools + system and after the earlier conversation, and `output_config.effort` per turn —
@@ -857,66 +855,64 @@
   opens `ElfImportPreviewSheet` (`CompanionManager.requestElfImport` queues files and shows them one at a time once elfhub has started;
   `installPendingElfImport`). Imports are staged in `Application Support/elfhub/Imports/`; staging folders left by an import that never
   finished are removed at launch (`ElfImporter.removeLeftoverStagingFolders`).
-- **The main Elf's memory** (`MainElfMemory.swift`): every Elf's notes about the user live in `user.md` (0.0.1's `profile.md`, renamed
-  once per Elf by `ElfHome.createIfNeeded`; old `.elf` files' `profile.md` imports as `user.md`; 12,000 characters). For the main Elf
-  it is also a memory: `MainElfMemoryKeeper` (owned by `CompanionManager`, started outside the test host) checks every 5 minutes for a
-  main-Elf chat that has been quiet for 30 minutes and changed since it was last folded in (`MainElfMemoryPlanner.conversationsToFold`,
-  oldest first, never one marked `wasImportedWithAnElf`), sends the current `user.md` and that chat's text (no screenshots, notepads as
-  text, newest 16,000 characters; the Elf's own lines marked as context only) to the main model, once for each change to the chat. A
-  chat is dated by its last message that is not a task report (`MainElfMemoryPlanner.lastExchangeDate`), so a scheduled run's report
-  never makes it due again. The model replies with JSON of lines to add and remove, each with a quote (`MainElfMemoryProposal`); code
-  keeps a change only under these rules (`MainElfMemoryChangeValidator`): the quote has at least three words or twelve characters
-  (punctuation doesn't count); it appears in order, as whole words, in one of the user's own messages of that chat, never the Elf's; a
-  message over 2,000 characters backs no quote (it is pasted material); an addition's fact shares a word with that message, ignoring
-  everyday words such as "is" and "this" (words of four or more characters match when one starts the other; removals are exempt); and
-  neither the fact nor the quote holds a key, token, password or PIN with its value, card, health or insurance number, any other run of
-  seven or more digits (dates and year ranges aside), email or phone number (the same validator, stricter than an error report). An
-  unreadable reply changes nothing and the chat counts as folded. `MainElfMemoryEditor` only adds lines — `- fact <!-- from “Chat
-  title”, yyyy-MM-dd -->`, about you at the end of its section, talked about first — and removes only a line the keeper wrote that
-  nobody has changed since: it records each line it writes by SHA-256 in `MainElfMemoryState.keeperWrittenLines` (title, date, quote),
-  and lines the user or the Elf wrote are never its to remove. It keeps at most 40 of its own lines under `## What we've talked about`
-  (the bottom-most go), puts both headings back if missing, and at the 12,000-character cap first removes its own oldest talked-about
-  lines (never About you, never a line without a record, never one added in the same call), only for additions that are then kept: an
-  addition that still would not fit is taken back, the rotation is redone for the rest, and a proposal with nothing kept and no
-  removals writes nothing. With less than 160 characters of room and none of its lines left to rotate the memory is full
-  (`MainElfMemoryEditor.isFull`, `MainElfMemoryKeeper.isMemoryFull`): no model call, the chat stays unfolded, a batch stops there, the
-  card shows "Memory full" and "Update memory now" is disabled. The editor tells "nothing to note" from "no room"
-  (`MainElfMemoryEditOutcome`): when a chat's lines can't fit even after rotation, the chat stays unfolded, nothing is written and
-  memory is full until user.md changes (`MainElfMemoryState.hashOfUserNotesFoundFull`, its SHA-256 then); `remember` says "user.md is
-  full" only then. Undo restores user.md, but a restored keeper line no longer counts as the keeper's. A failed fold waits
+- **The main Elf's memory** (`MainElfMemory.swift`): every Elf's notes about the user live in `user.md` (0.0.1's `profile.md`, renamed once
+  per Elf by `ElfHome.createIfNeeded`; old `.elf` files' `profile.md` imports as `user.md`; 12,000 characters). For the main Elf it is also
+  a memory: `MainElfMemoryKeeper` (owned by `CompanionManager`, started outside the test host) checks every 5 minutes for a main-Elf chat
+  that has been quiet for 30 minutes and changed since it was last folded in (`MainElfMemoryPlanner.conversationsToFold`, oldest first,
+  never one marked `wasImportedWithAnElf`), sends the current `user.md` and that chat's text (no screenshots, notepads as text, newest
+  16,000 characters; the Elf's own lines marked as context only) to the main model, once for each change to the chat. A chat is dated by its
+  last message that is not a task report (`MainElfMemoryPlanner.lastExchangeDate`), so a scheduled run's report never makes it due again.
+  The model replies with JSON of lines to add and remove, each with a quote (`MainElfMemoryProposal`); code keeps a change only under these
+  rules (`MainElfMemoryChangeValidator`): the quote has at least three words or twelve characters (punctuation doesn't count); it appears in
+  order, as whole words, in one of the user's own messages of that chat, never the Elf's; a message over 2,000 characters backs no quote (it
+  is pasted material); an addition's fact shares a word with that message, ignoring everyday words such as "is" and "this" (words of four or
+  more characters match when one starts the other; removals are exempt); and neither the fact nor the quote holds a key, token, password or
+  PIN with its value, card, health or insurance number, any other run of seven or more digits (dates and year ranges aside), email or phone
+  number (the same validator, stricter than an error report). An unreadable reply changes nothing and the chat counts as folded.
+  `MainElfMemoryEditor` only adds lines — `- fact <!-- from “Chat title”, yyyy-MM-dd -->`, about you at the end of its section, talked about
+  first — and removes only a line the keeper wrote that nobody has changed since: it records each line it writes by SHA-256 in
+  `MainElfMemoryState.keeperWrittenLines` (title, date, quote), and lines the user or the Elf wrote are never its to remove. It keeps at
+  most 40 of its own lines under `## What we've talked about` (the bottom-most go), puts both headings back if missing, and at the
+  12,000-character cap first removes its own oldest talked-about lines (never About you, never a line without a record, never one added in
+  the same call), only for additions that are then kept: an addition that still would not fit is taken back, the rotation is redone for the
+  rest, and a proposal with nothing kept and no removals writes nothing. With less than 160 characters of room and none of its lines left to
+  rotate the memory is full (`MainElfMemoryEditor.isFull`, `MainElfMemoryKeeper.isMemoryFull`): no model call, the chat stays unfolded, a
+  batch stops there, the card shows "Memory full" and "Update memory now" is disabled. The editor tells "nothing to note" from "no room"
+  (`MainElfMemoryEditOutcome`): when a chat's lines can't fit even after rotation, the chat stays unfolded, nothing is written and memory is
+  full until user.md changes (`MainElfMemoryState.hashOfUserNotesFoundFull`, its SHA-256 then); `remember` says "user.md is full" only then.
+  Undo restores user.md, but a restored keeper line no longer counts as the keeper's. A failed fold waits
   (`MainElfMemoryPlanner.failureKind`): a service failure (`URLError`, HTTP 401, 403, 404, 408, 429 or 5xx, a broken stream, no
-  configuration, any `ChatGPTPlanUsageError` or `ChatGPTPlanSignInError`, a user.md save that failed, `MainElfMemorySaveError`) raises
-  the failures in a row and sets `serviceRetryDate` 5 minutes ahead, doubled each time up to an hour, ends the batch and counts nothing
-  against the chat; a cancelled fold (`CancellationError`), and one a spend limit held back (`SpendLimitReachedError`, nothing sent),
-  counts nothing and ends the batch, with no wait; any other failure is the chat's
-  (`ChatFailure`: count, next attempt 30, 60, 120 or 240 minutes ahead, and the exchange it failed on) and the batch goes on. The
-  background job skips a waiting chat and gives one up after five failures on the same last exchange (a new exchange starts it again at
-  one); "Update memory now" ignores both waits and tries given-up chats. A fold that works clears the chat's failure, the wait and the
-  count. After three service failures in a row the card shows "Couldn't update" with "Check your model in Settings › Models." below. A
-  full memory is checked before the wait. The keeper skips the write when `user.md` changed while the model answered. The prompt
-  carries the notes without the keeper's source comments (`MainElfMemoryEditor.textWithoutSourceComments`; a comment the user wrote
-  stays), while `read_file user.md`, the card and the keeper still see them. The memory card (`UserNotesSections` → `UserNotesLine`)
-  hides a trailing source comment and shows it as a tooltip on the line (`MainElfCaptainPage.hoverText`): with the keeper's record
-  (found by `MainElfMemoryEditor.lineHash` of the line as written) `From “Title”, <abbreviated date> — you said “quote”`, else just the
-  comment (`From “Title”, 2026-12-12`), else none (an edited line loses its record). The write goes through `ElfChangeLog` with
-  `Origin.memory(conversationIdentifier:)` (listed with Undo). It waits while the user is talking, listening, a reply is streaming or
-  actions run; it needs the setting (`MainElfMemorySettings`, "Build a memory from your chats", on by default, shown in onboarding's
-  last step and Settings › Privacy) and the main Elf's "takes notes"; "Update memory now" folds every unfolded chat (up to ten).
-  Per-Mac state (`MainElfMemoryState`: when each chat was folded, the last update, failures in a row, `keeperWrittenLines`, each chat's
-  failure, the service wait and the full mark; every field optional when read, so an older file keeps its folded dates; a deleted
-  chat's date and failure are dropped) is in `.elfhub/memory-state.json`, never exported. In the user's own turn the main Elf also has
-  `remember` and `forget` (`MainElfMemoryTools.swift`, group memory, `.mainForeground` only and only with notes on, never a task or
-  side Elf): `remember` needs a remember word (`MainElfMemoryRequest`: whole words, "remember", "note", "keep in mind"…) in the user's
-  current message, refuses a message over 2,000 characters, takes a quote of whole words (at least three words or twelve characters)
-  found in that message alone, runs the same never-keep and 300-character checks, refuses a fact that shares no word with the message,
-  and, when this turn read a page, a file or the screen or an earlier turn of the chat did, keeps only a fact whose every word (bar
-  articles, "and", "it", "its", prepositions and forms of be, have and do, so negations and pronouns must be the user's) is the user's
-  message's word or its inflection (plus s, es, d, ed or ing: "lives" for "live", never "homeless" for "home"); it writes one sourced
-  line (never recorded as the keeper's) and does nothing for a fact already in user.md; `forget` needs a forget word and `about` words
-  copied from the message, removes up to 5 matching list lines (even ones the user wrote, `MainElfMemoryForgetting`) or asks which;
-  both write through `ElfChangeLog` with `Origin.turn` (Undo) and the turn's effect ledger, and refuse when "takes notes" is off. This,
-  chat titles (`ChatTitleGenerator`, below), the user's own schedules and kit repairs while "Learn kit commands as Elfs work" is on
-  are the only background requests elfhub makes without being asked in the moment, and they only go to the model the user chose.
+  configuration, any `ChatGPTPlanUsageError` or `ChatGPTPlanSignInError`, a user.md save that failed, `MainElfMemorySaveError`) raises the
+  failures in a row and sets `serviceRetryDate` 5 minutes ahead, doubled each time up to an hour, ends the batch and counts nothing against
+  the chat; a cancelled fold (`CancellationError`), and one a spend limit held back (`SpendLimitReachedError`, nothing sent), counts nothing
+  and ends the batch, with no wait; any other failure is the chat's (`ChatFailure`: count, next attempt 30, 60, 120 or 240 minutes ahead,
+  and the exchange it failed on) and the batch goes on. The background job skips a waiting chat and gives one up after five failures on the
+  same last exchange (a new exchange starts it again at one); "Update memory now" ignores both waits and tries given-up chats. A fold that
+  works clears the chat's failure, the wait and the count. After three service failures in a row the card shows "Couldn't update" with
+  "Check your model in Settings › Models." below. A full memory is checked before the wait. The keeper skips the write when `user.md`
+  changed while the model answered. The prompt carries the notes without the keeper's source comments
+  (`MainElfMemoryEditor.textWithoutSourceComments`; a comment the user wrote stays), while `read_file user.md`, the card and the keeper
+  still see them. The memory card (`UserNotesSections` → `UserNotesLine`) hides a trailing source comment and shows it as a tooltip on the
+  line (`MainElfCaptainPage.hoverText`): with the keeper's record (found by `MainElfMemoryEditor.lineHash` of the line as written) `From
+  “Title”, <abbreviated date> — you said “quote”`, else just the comment (`From “Title”, 2026-12-12`), else none (an edited line loses its
+  record). The write goes through `ElfChangeLog` with `Origin.memory(conversationIdentifier:)` (listed with Undo). It waits while the user
+  is talking, listening, a reply is streaming or actions run; it needs the setting (`MainElfMemorySettings`, "Build a memory from your
+  chats", on by default, shown in onboarding's last step and Settings › Privacy and permissions) and the main Elf's "takes notes"; "Update
+  memory now" folds every unfolded chat (up to ten). Per-Mac state (`MainElfMemoryState`: when each chat was folded, the last update,
+  failures in a row, `keeperWrittenLines`, each chat's failure, the service wait and the full mark; every field optional when read, so an
+  older file keeps its folded dates; a deleted chat's date and failure are dropped) is in `.elfhub/memory-state.json`, never exported. In
+  the user's own turn the main Elf also has `remember` and `forget` (`MainElfMemoryTools.swift`, group memory, `.mainForeground` only and
+  only with notes on, never a task or side Elf): `remember` needs a remember word (`MainElfMemoryRequest`: whole words, "remember", "note",
+  "keep in mind"…) in the user's current message, refuses a message over 2,000 characters, takes a quote of whole words (at least three
+  words or twelve characters) found in that message alone, runs the same never-keep and 300-character checks, refuses a fact that shares no
+  word with the message, and, when this turn read a page, a file or the screen or an earlier turn of the chat did, keeps only a fact whose
+  every word (bar articles, "and", "it", "its", prepositions and forms of be, have and do, so negations and pronouns must be the user's) is
+  the user's message's word or its inflection (plus s, es, d, ed or ing: "lives" for "live", never "homeless" for "home"); it writes one
+  sourced line (never recorded as the keeper's) and does nothing for a fact already in user.md; `forget` needs a forget word and `about`
+  words copied from the message, removes up to 5 matching list lines (even ones the user wrote, `MainElfMemoryForgetting`) or asks which;
+  both write through `ElfChangeLog` with `Origin.turn` (Undo) and the turn's effect ledger, and refuse when "takes notes" is off. This, chat
+  titles (`ChatTitleGenerator`, below), the user's own schedules and kit repairs while "Learn kit commands as Elfs work" is on are the only
+  background requests elfhub makes without being asked in the moment, and they only go to the model the user chose.
 - **Watches** (`ElfScheduleWatch.swift`, run by `LiveElfScheduleFiring`): a schedule of kind `.watch` checks a text file in a granted
   folder (stored as the grant's folder and the path inside it, re-resolved against the current grants at every check, so removing a grant
   stops it) or a page whose address the user wrote, on a host they wrote (checked once when made; each check re-checks the host and reads
@@ -1020,7 +1016,7 @@
   code-written notice to the status pill (`CompanionEventBus` `.hintRequested`, `ElfScheduleChangeNotice`: "Scheduled: <title>,
   <timing>" (a one-time one's day and time; resume says "Scheduled:" too), "Paused: <title>", "Deleted: <title>", the title on one
   line, cut with "…" to 80 characters; none for run_now or a fallback restart's repeat), and the schedule made or changed last is
-  marked on the Scheduled card (`scheduleIdentifierLastChangedByAnElf`, in memory, a `DS.Colors.accentSubtle` row background) until
+  marked on the Scheduled card (`scheduleIdentifierLastChangedByAnElf`, in memory, a `DS.Colors.surface2` row background) until
   that Elf's card closes. Only the main Elf may name another Elf for a task (stored in that Elf's folder; the schema's `elf` exists
   only for it); reminders belong to the Elf talking; a side Elf lists and changes only its own. Times are resolved in code
   (`ElfScheduleTimingArguments`: `day` today, tomorrow, a weekday or `YYYY-MM-DD`, `time` `HH:MM`, or `in_minutes`, in the Mac's
@@ -1046,13 +1042,15 @@
   (`ErrorReportComposer.newIssueURL`; a body too long for a link is cut from the end, says so, and the full text is copied for pasting),
   only after 0.6 s; Esc or Not now closes it; Copy copies it. Filing happens only when the user presses Submit on GitHub.
 - **Error wording**: what the person reads says "we" for elfhub's own failures, names the other side when the failure is theirs, and ends
-  with what to do next where something can be done. A model failure passed on to an Elf (a screen agent's report, a kit check's reason,
-  a task's failure) is worded by `LanguageModelFailureWordingForElfs`, from `wordingForAnElf` on `LanguageModelProviderError`,
-  `ClaudeAPIError`, `ChatGPTPlanUsageError` and `ChatGPTPlanSignInError` (renewing the sign-in runs inside every plan request): the words
-  each had before the person's wording changed, never "we", since a model told "we couldn't…" wouldn't know who "we" is. They leave out
-  the next steps added for the person, but keep the ones they always had (the ChatGPT plan's "Try signing in again in Settings, under
-  Models", "Please try again"). A task's stored failure reason is read by the main Elf too, so its card shows those words. Kit tool
-  results and other tool results keep "elfhub".
+  with what to do next where something can be done. A model failure passed on to an Elf as a report (a screen agent's, a kit check's reason)
+  is worded by `LanguageModelFailureWordingForElfs`, from `wordingForAnElf` on `LanguageModelProviderError`, `ClaudeAPIError`,
+  `ChatGPTPlanUsageError` and `ChatGPTPlanSignInError` (renewing the sign-in runs inside every plan request): the words each had before the
+  person's wording changed, never "we", since a model told "we couldn't…" wouldn't know who "we" is. They leave out the next steps added for
+  the person, but keep the ones they always had (the ChatGPT plan's "Try signing in again in Settings, under Models", "Please try again"). A
+  task's stored failure reason, which the main Elf reads too and its card shows, does not come from that type:
+  `ElfTaskScheduler.spokenFailureReason` gives a provider error its own spoken phrase ("the model's service is busy right now"), takes
+  `wordingForAnElf` only for `ChatGPTPlanUsageError`, and says "something went wrong while it worked" for anything else, a sign-in error
+  included. Kit tool results and other tool results keep "elfhub".
 - **Chat history**: `ChatConversationStore` saves each conversation as JSON in `~/Library/Application Support/elfhub/Conversations` —
   typed messages and push-to-talk turns alike (`StoredChatMessage.inputSource`); a question to main after 30 quiet minutes starts a new
   conversation (`ChatConversation.startsNewConversation(forQuestionAt:inputSource:wasReopenedByUser:)`): spoken always, typed unless
@@ -1469,8 +1467,8 @@
   `BeforeAfterPicker` (loaded off the main actor with `SavedScreenshotImageLoader`; the last frame stays, unmarked, while the next
   loads; a frame the cap or Delete all removed is a quiet placeholder), and the step's line, reason and the round's words as plain text.
   A marker shows the target from the step's screenshot-pixel point — a ring and crosshair for clicks and moves, a line with an arrowhead
-  for drags and scrolls (a scroll's direction is read from its receipt's words) — in plain ink `DS.Colors.accent` on a
-  `textOnAccent` edge, never Annotation Orange or the user's Igloo Blue ink. `ComputerUseRunReplayPlayback` (pure) plays each step's
+  for drags and scrolls (a scroll's direction is read from its receipt's words) — in the text colour `DS.Colors.textPrimary` on a
+  `surface1` edge, never Annotation Orange or the user's Igloo Blue ink. `ComputerUseRunReplayPlayback` (pure) plays each step's
   before, then its after, then the next step, 1.5 s a frame, skipping sides with no screenshot; stepping by hand pauses; playing from
   the end starts over. ← / → step, space plays or pauses, Esc closes. "Replay" shows on a sub-task in `ScreenAgentRunCard` (chats and
   task rows) only when `hasTrace` and the store still has the trace (`ComputerUseRunReplayAvailability`, checked off the main actor,
@@ -1788,41 +1786,39 @@
     (`KitTool.resultForModel`, at most 20,000 characters); others report their last line. save_command returns its first run's result
     too, so a page command written for a question answers it at once (save_command's description says the first run's result comes
     back).
-  - **inspect_page** (`KitInspectPageTool.swift`, group `.kits`, offered only with action mode on and the extension connected, and
-    refused if action mode is off when it runs; a turn's first outline ends with how to write a page command,
-    `InspectPageTool.pageCommandManual`, which is no longer in save_command's description): a page's structure for writing page code — the
-    `address` opened first (else the tab in front): a page the Elf was led to or one of its checked kits' sites; never a private
-    website, this Mac or its network (`ElfToolContext.fetchPageURLPolicy`, the sites of kits whose commands may run,
-    `KitPageCodeRules.isOnThisMacOrItsNetwork`; refused before its card, `InspectPageTool.addressNotAllowedRefusal` /
-    `privateNetworkRefusal`) — through `KitPageCodeRunner.inspectPage` (the same browser and tab steps as page code; never a private
-    website or app, checked before and on the address the outline comes back from; a page it opened that ends up on this Mac or its
-    network isn't outlined, while the user's own tab in front is read wherever it is, as read_page reads it), then the extension's
-    read-only "pageOutline" (`page_map.js` `readPageOutline`: one line per element, `tag#id.class` (3 classes of at most 40
-    characters), role / aria-label / data-testid / name / type / placeholder / title / alt, a link's path, its own text up to 80
-    characters, "password field" but never a value, and never a text area's or an editor's own text, an editor's children, or a link,
-    heading, list or label inside an editor (the page facts skip what `isContentEditable` covers, and a heading or label that holds
-    an editor or a text area); plain one-child wrappers folded; a run of siblings alike shown 3 times and "(N more …)"; hidden
-    elements and scripts left out; at most 1,500 lines or 40,000 characters; `within` a CSS selector for one part).
-    Page code also gets `elfhub.findAll(selector)`, `elfhub.text(element)`, and (1.6.0) `elfhub.loadAll(itemSelector, {total,
-    moreButton, container, maxItems})`: it loads one list, not the page — its last item into view (what loads more on a page that loads
-    as it scrolls) and the list's own "Show more" (within the list's container, the deepest element holding every item, or its parent; a kit's
-    `moreButton` selector too is pressed only when the element is a "Show more", "Load more" or "View more" button, enabled and
-    visible and not a link, as in the default search)
-    — until nothing more comes after 3 nudges and 1.5 s, the `total` given is reached, or time runs out; it never scrolls the page to its
-    end (an endless page, like LinkedIn's suggestions under the invitations, would load for ever). It returns `{items, complete, reason,
-    shownCount}` (the count the page shows in a selected tab or heading just before the list; reported, never used to stop), and every
-    load is reported back as `lists`. `elfhub.scrollToEnd()` goes down the page a screen at a time, at most 12. The outline starts with
-    facts (screens tall, what scrolls, buttons that load more, counts the page shows, and its lists: runs of 3+ siblings alike with the
-    label before them); `load_all` loads the page first (`page_map.js` `loadWholePage`: a screen at a time, at most 12 screens or 15 s,
-    no 450 ms round started that the time left can't hold (checked after the end is looked for, so a page quiet at its end in the
-    last round is still complete), only a round that scrolled the page or an area (moved right after its
-    scroll calls or after its wait, so a page that snaps back still uses up its screens) or pressed a button counting as a screen —
-    rounds that only wait for a slow list's next batch don't —, "show / load / view more" buttons pressed, never links; it ends
-    `complete` at the end with nothing new for 1.5 s, `endless` at its 12th screen when the page grew during it (→ an "endless"
-    fact), else neither, `stillGrowing` when it grew during the last screen (neither but still growing → a "still loading" fact)).
-    Code that calls the loaders and a whole-page run need 1.6.0, and an outline 1.11.0 (`minimumExtensionVersionForCheckedPageCode`:
-    an older one may put a text area's or an editor's text into it); an older extension (or "unknown request type") gets
-    "reload it: run chrome/reload-extension or press Reload in Settings" (`KitPageCodeRules.isExtensionVersion`).
+  - **inspect_page** (`KitInspectPageTool.swift`, group `.kits`, offered only with action mode on and the extension connected, and refused
+    if action mode is off when it runs; a turn's first outline ends with how to write a page command, `InspectPageTool.pageCommandManual`,
+    which is no longer in save_command's description): a page's structure for writing page code — the `address` opened first (else the tab
+    in front): a page the Elf was led to or one of its checked kits' sites; never a private website, this Mac or its network
+    (`ElfToolContext.fetchPageURLPolicy`, the sites of kits whose commands may run, `KitPageCodeRules.isOnThisMacOrItsNetwork`; refused
+    before its card, `InspectPageTool.addressNotAllowedRefusal` / `privateNetworkRefusal`) — through `KitPageCodeRunner.inspectPage` (the
+    same browser and tab steps as page code; never a private website or app, checked before and on the address the outline comes back from;
+    a page it opened that ends up on this Mac or its network isn't outlined, while the user's own tab in front is read wherever it is, as
+    read_page reads it), then the extension's read-only "pageOutline" (`page_map.js` `readPageOutline`: one line per element, `tag#id.class`
+    (3 classes of at most 40 characters), role / aria-label / data-testid / name / type / placeholder / title / alt, a link's path, its own
+    text up to 80 characters, "password field" but never a value, and never a text area's or an editor's own text, an editor's children, or
+    a link, heading, list or label inside an editor (the page facts skip what `isContentEditable` covers, and a heading or label that holds
+    an editor or a text area); plain one-child wrappers folded; a run of siblings alike shown 3 times and "(N more …)"; hidden elements and
+    scripts left out; at most 1,500 lines or 40,000 characters; `within` a CSS selector for one part). Page code also gets
+    `elfhub.findAll(selector)`, `elfhub.text(element)`, and (1.6.0) `elfhub.loadAll(itemSelector, {total, moreButton, container,
+    maxItems})`: it loads one list, not the page — its last item into view (what loads more on a page that loads as it scrolls) and the
+    list's own "Show more" (within the list's container, the deepest element holding every item, or its parent; a kit's `moreButton`
+    selector too is pressed only when the element is a "Show more", "Load more" or "View more" button, enabled and visible and not a link,
+    as in the default search) — until nothing more comes after 3 nudges and 1.5 s, the `total` given is reached, or time runs out; it never
+    scrolls the page to its end (an endless page, like LinkedIn's suggestions under the invitations, would load for ever). It returns
+    `{items, complete, reason, shownCount}` (the count the page shows in a selected tab or heading just before the list; reported, never
+    used to stop), and every load is reported back as `lists`. `elfhub.scrollToEnd()` goes down the page a screen at a time, at most 12. The
+    outline starts with facts (screens tall, what scrolls, buttons that load more, counts the page shows, and its lists: runs of 3+ siblings
+    alike with the label before them); `load_all` loads the page first (`page_map.js` `loadWholePage`: a screen at a time, at most 12
+    screens or 15 s, no 450 ms round started that the time left can't hold (checked after the end is looked for, so a page quiet at its end
+    in the last round is still complete), only a round that scrolled the page or an area (moved right after its scroll calls or after its
+    wait, so a page that snaps back still uses up its screens) or pressed a button counting as a screen — rounds that only wait for a slow
+    list's next batch don't —, "show / load / view more" buttons pressed, never links; it ends `complete` at the end with nothing new for
+    1.5 s, `endless` at its 12th screen when the page grew during it (→ an "endless" fact), else neither, `stillGrowing` when it grew during
+    the last screen (neither but still growing → a "still loading" fact)). Code that calls the loaders and a whole-page run need 1.6.0, and
+    an outline 1.11.0 (`minimumExtensionVersionForCheckedPageCode`: an older one may put a text area's or an editor's text into it); an
+    older extension (or "unknown request type") gets "reload it: run chrome/reload-extension or press Reload in Settings"
+    (`KitPageCodeRules.isExtensionVersion`).
   - **Personal numbers in what the model reads**: the same numbers are hidden in page outlines and page command results the model
     reads. `InspectPageTool.hidesPersonalNumbers` (default: the screenshot setting) hides them in the outline and its title
     (`SensitiveIdentifierDetector.textHidingPersonalNumbers`, before the fence goes on; a cut outline loses its partial last line first,
@@ -1872,17 +1868,15 @@
     reload itself ("reload" → `chrome.runtime.reload()`), else runs the Chrome kit's `reload-extension` (Chrome's Reload button, DOM id
     `dev-reload-button`, only on unpacked extensions; the first one found when there are several), else says to reload it by hand, and
     waits up to 15 s for it to connect again with the shipped version.
-  - **Running** (`KitCommandRunner`): `/bin/sh run.sh` in a scratch folder made for the run and removed after it (`ELFHUB_COMMAND_FOLDER` is the
-    command's own folder) with a plain PATH, `ELFHUB_INPUT_<NAME>` per input, and
-    for screen steps `ELFHUB_ACT` (the wrapper), `ELFHUB_RUN_TOKEN` and `ELFHUB_ACT_SOCKET`; `ELFHUB_EXTENSION_FOLDER` (elfhub's
-    own extension folder) only for a built-in kit as shipped; the timeout, Stop (`KitRunStopSignal`) or
-    the task being cancelled ends it and everything it started (each process it started, found by parent first, and its process
-    group: SIGTERM, then SIGKILL to the group a second later); output is
-    taken only as it arrives, never with a blocking read, and a group still holding the pipes 2 s after the script ended is ended too;
-    the first and last 32 KB of output are kept, and the Elf is told when the middle was left out. Done → its last line of output
-    (or "Done."); failed → the failing step's reason, else its last stderr line.
-    One action-log entry per run (actionKind `kitCommand`, "the user pressed …" or "<Elf> ran a kit command").
-    `run` refuses a screen or page command with action mode off unless the user's own button started it, and a screen command
+  - **Running** (`KitCommandRunner`): `/bin/sh run.sh` in a scratch folder made for the run and removed after it (`ELFHUB_COMMAND_FOLDER` is
+    the command's own folder) with a plain PATH, `ELFHUB_INPUT_<NAME>` per input, and for screen steps `ELFHUB_ACT` (the wrapper),
+    `ELFHUB_RUN_TOKEN` and `ELFHUB_ACT_SOCKET`; `ELFHUB_EXTENSION_FOLDER` (elfhub's own extension folder) only for a built-in kit as
+    shipped; the timeout, Stop (`KitRunStopSignal`) or the task being cancelled ends it and everything it started (each process it started,
+    found by parent first, and its process group: SIGTERM, then SIGKILL to the group a second later); output is taken only as it arrives,
+    never with a blocking read, and a group still holding the pipes 2 s after the script ended is ended too; the first and last 32 KB of
+    output are kept, and the Elf is told when the middle was left out. Done → its last line of output (or "Done."); failed → the failing
+    step's reason, else its last stderr line. One action-log entry per run (actionKind `kitCommand`, "the user pressed …" or "<Elf> ran a
+    kit command"). `run` refuses a screen or page command with action mode off unless the user's own button started it, and a screen command
     without Accessibility for anyone; a refused run is neither counted nor logged.
   - **Page code** (`KitPageCodeRunner.swift`, through `KitCommandRunner` after the kit's check; the live channel is
     `LiveKitPageCodeChannel`, none in the unit-test host): the kit must list `sites`; a `page:` address must be on them and not
@@ -1985,93 +1979,162 @@
   `NotepadPanelManager`). The overlay never reads `CompanionManager` state directly — a future agent loop can drive it by emitting the same
   events.
 - **Concurrency**: `@MainActor` isolation (default actor isolation is MainActor), async/await throughout
-- **Brand and design system**: the app follows the elfhub brand guide (v2, 14 November 2026; the shared export is `BRADE GUIDE SHARED/`).
-  `DesignSystem.swift` is its single source: `DS.Colors` are dynamic light/dark colors from the guide's `palette.json` roles
-  (`Color(lightHex:darkHex:)`, resolved against the view's color scheme, so `.environment(\.colorScheme, .dark)` gives a view the dark
-  values), the app follows the system appearance; `DS.Typography` is the brand scale: SF Pro, the system font
-  (`DS.Typography.interface(size:weight:)`, nothing bundled — chosen over the brand guide's Inter for a native, crisper desktop look), for
-  everything you read and press, and two bundled OFL typefaces (`elfhub/Fonts/`): Fraunces — weight 430, SOFT 100 (soft), WONK 0, tracking
-  -0.03 em, set at runtime by `BrandFonts.frauncesDisplayFont` — only at the three `DS.Typography.DisplaySize` sizes (welcome 40, a main
-  view's title 30, an empty chat's heading 24), JetBrains Mono for keys and code (`DS.Typography.literalMono` with ligatures off, for text a
-  person edits or copies as typed: the error report's issue); `dsLabelStyle()` is 12 pt semibold SF Pro in sentence case; every Fraunces
-  heading, a main view's title (a page's, an onboarding step's, a large-avatar Elf page's name) included, goes through
-  `dsDisplayHeading(size:)` so it gets the tracking too; the text scale is 10, 11, 12, 13, 14, 15 and 18 pt, and an SF Symbol larger than text
-  is `DS.Typography.icon(_:)` at a `DS.IconSize` (regular 16, hero 32); registered on first use by `BrandFonts`);
-  `DS.CornerRadius` 6/8/12/16/24/28 drawn `.continuous` (plus `chartBarCap` 4 and `chartSwatch` 2, the usage chart's own);
-  `DS.ShadowLevel` (`dsShadow`, night-tinted in light, black in dark; only what floats); `DS.OverlayShadowLevel` (`dsOverlayShadow`,
-  `.mark` and `.panel`, black in both appearances: what's drawn on the person's screen); `DS.Motion` (one easing, 120/200/400 ms, plus
-  `spinnerRotation`, `pointerPulse` and `audioLevel`; every animation goes through `DS.Motion.animation(_:reduceMotion:)`, so nothing
-  moves with Reduce Motion; nothing fades or slides in by itself); `DSButtonStyle` (primary / secondary / ghost / danger / inverted /
-  invertedOutline, 32 pt or 28 pt small, no movement on hover, a press shrinks it to 98% over the fast timing (`DS.Motion.pressScale`, not
-  with Reduce Motion), keyboard focus keeps the system's ring on every kind so it can never go missing, and `inverted` and
-  `invertedOutline` (on blue or night) add a white 2 pt ring of their own, `DSButtonKind.drawsOwnFocusRing`), `DSIconButtonStyle` (a
-  tooltip is also its accessibility label), `DSTooltipLabel` (night, 13 pt, at most 240 pt wide), `DSStatusBadge` (`DSStatusTone`: a dot
-  and a 13 pt word; neutral has a 1 pt edge), `DSKeycap` (keys, JetBrains Mono, text as given), `DSFactList`, `DSTextField` /
-  `dsFieldChrome()` (32 pt, 38 prominent, `isMultiline:` for a `TextField(axis: .vertical)`: 32 pt at least, growing with its lines;
-  `focusState:` in place of `.focused(…)` for a field whose caller reads or sets its focus; every text field in the app wears it, never
-  `.roundedBorder`), `DSFieldLabel` / `DSLabelledField` (13 pt medium, muted, 6 pt above its control: the one label of every text field,
-  picker, segmented, date or time control, by visible text and never by its placeholder alone; `LayerFieldLabel`, 12 pt semibold, only
-  heads a section, a card or a group of several controls), a search field takes no label but `hasSearchGlyph: true` (a magnifier
-  before its text) and an `.accessibilityLabel`, `dsCard()`; what an empty field shows is an example of what to type, drawn by
-  `DS.fieldPrompt(_:)` as the field's `prompt:` in the tertiary colour (`DSFieldChrome.promptColor`: the field's own foreground colour
-  would colour the example as dark as typed text, and a verbatim example never turns an address into a link), never the field's name;
-  the `TextField`'s title stays that name for VoiceOver, a field for a secret and a field with no example evident pass `nil` (empty;
-  `DSTextField(label:example:text:)` and `ElfCommittingTextField(fieldName:example:)` do the same; a `DSTextField` with no label is made
-  with `init(unlabelled:…)`, which asks for its VoiceOver name), and the lint (`BrandSourceLintTests`) fails a `TextField` outside
-  `DesignSystem.swift` without `DS.fieldPrompt(` and a `SecureField` without `DS.fieldPrompt(nil)`;
-  `DSButtonKind.destructiveSecondary` (secondary with a red label: the first click toward something destructive, which then confirms with
-  `.danger`); `InUseBadge` (`ModelLayerComponents.swift`: the one "In use" marker on the Models page — on the provider row in use in each
-  layer (`ModelProviderRow`, with a blue edge) and on the on-device model in use). The interface is quiet and neutral, in the spirit of
-  Claude's desktop app (warm greys, no blue chrome): the main action and the send button are plain ink (`DS.Colors.accent` = near-black in
-  light, near-white in dark, `textOnAccent` the page color), still one per view; color is kept for meaning — status green/amber/red and the
-  Elf's orange pen; native toggles and pickers use `DS.Colors.controlTint` (mid ink); Annotation Orange (`DS.Colors.annotate`) is only for
-  what an Elf draws on screen; `DS.Colors.contrastTint.opacity(…)` is the hover/selection wash that works in both appearances; the
-  usage chart alone uses `DS.Colors.chartSeries1`–`chartSeries4` (blue, green, violet, pink) and `chartSeriesOther` (warm grey), a
-  palette validated for colour-vision deficiency on the light and dark card surfaces — 2 and 4 are low-contrast in light, so the chart
-  always has its legend, hover readout and the provider cards as its table. What elfhub draws on the person's screen: the status pill and
-  `LiveCaptionPanel` are solid night (`DS.Colors.night`, a 1 pt `hairlineOnNight` edge, `dsOverlayShadow(.panel)`) with 13 pt medium white
-  words (the heard words still settling in `textOnNightMuted`), the pill led by one 14 pt mark: `ListeningDotView` (an 8 pt dot in
-  `elfPen`, or `overlayUserInk` while dictating, swelling to 1.5 times with the microphone level and never moving under Reduce Motion;
-  nothing idles), the spinner, or the flat glyph (`MenuBarIcon`) for a hint; an acting pill ends with `DSKeycap("Esc", isOnNight: true)`
-  and "to stop". The pointer's label and an annotation's label are white on `elfPenLabel` (4.5 to 1, where the pen's own orange reaches
-  3.56), and `ScreenNoteCard` is white with an orange left edge. Elfs are
-  drawn as `ElfAvatar`: the picture the user chose for it (`.elfhub/avatar.png`, any Elf, main included), else white initials on a rounded
-  square — the main Elf always on Igloo Blue 600 (`DS.Colors.mainElfAvatarFill`, the icon's blue; its `avatarColorIndex` is ignored and it
-  has no color picker), a side Elf on one of six fills (`ElfConfiguration.Identity.avatarColorIndex`, else picked from the id by
-  `ElfAvatarAppearance`); people as `PersonAvatar` (circle). The `AccentColor` asset is the same mid ink (#3D3C39 light, #8F8D87 dark) for
-  native controls; the Igloo Blue constants remain only for the user's own on-screen ink. Surfaces: the main window's sidebar follows the
-  appearance (`DS.Colors.sidebar`, a warm grey a step off the page, with a hairline edge; rows are `SidebarRowButton` — `sidebarTextMuted`
-  labels, `sidebarText` on hover, the selected row a plain grey pill `sidebarSelected`; the header is the flat glyph and `BrandWordmark`,
-  never typed text); the detail pane gives unstyled buttons `DSButtonStyle(.secondary, .small)` and tints native controls with
-  `DS.Colors.controlTint` (mid ink); page titles are Heading L; chat replies show the Elf's `ElfAvatar` and your `PersonAvatar` on neutral
-  bubbles, with your messages in a grey bubble (exactly as typed) and the Elf's reply on the page rendered as markdown — headings,
-  lists, quotes, code and inline styles through `NotepadContentView(textStyle: .chatReply)`; links open only web pages or email,
-  errors and placeholders stay plain text (`TextChatView.rendersAsMarkdown`) — in one centered reading column
-  (`TextChatView.readingColumnWidth`), the composer one rounded box (a 1 pt strong border, blue while its field has the keyboard) with the
-  Elf picker and an ink send button, and an empty chat headed by
-  a Fraunces question in the Elf's name; the notepad is a solid surface panel; the action consent card is an approval card with an amber
-  left edge ("Go ahead" primary, Cancel secondary); task states use `DSStatusBadge` with `ElfTaskStatus.statusTone`. Emoji no longer appear
-  in the interface (the field stays in elf.json and `.elf` files for compatibility). The app menu's "About elfhub" opens elfhub's own
-  About window (`AboutWindowPresenter`, an AppKit window of its own, never the main window) instead of the system's panel: the brand's
-  horizontal lockup (`BrandLockup`: the `BrandMark` tile, a gap of a quarter of it, the wordmark set at half of it), the version and build,
-  one line on what elfhub is and the licence.
+- **Brand and design system**: the app follows the elfhub brand guide, version 3 (decided 29 November 2026; it lives in the website repo's
+  `BRAND GUIDE/` folder: `DESIGN.md` has every value, `CONTENT.md` the writing rules). `DesignSystem.swift` is the single source of colours,
+  type, radii, shadows, motion and the shared controls, and every screen uses its `DS` tokens; `BrandSourceLintTests` fails on a raw value
+  written anywhere else. The interface stays quiet: the native window, sidebar and menus, SF Pro at a compact 14 pt, flat surfaces with
+  hairlines, colour only where it means something and one main button to a view.
+  - **Colour**: `DS.Colors` are dynamic light/dark colours (`Color(lightHex:darkHex:)`, resolved against the view's colour scheme, so
+    `.environment(\.colorScheme, .dark)` gives a view the dark values); the app follows the system appearance. The neutrals are cool slate
+    with a faint blue cast, never warm grey: `background` (the page, `#F7F8FB` in light, `#0E131A` in dark), `surface1` (cards, fields,
+    popovers, the composer), `surface2` (quiet panels, table headers, inline code, the sidebar and your chat bubbles), `borderSubtle`
+    (hairlines, card outlines) and `borderStrong` (field outlines, secondary buttons), with `textPrimary`, `textSecondary` and
+    `textTertiary` for text, each at least 4.5 to 1 on the page, cards and quiet panels in both appearances (`BrandContrastTests`).
+    `contrastTint` (ink in light, white in dark) at low opacity is the wash that works on both: `hoverWash` is 6% and `pressedWash` 10%.
+    There is no third surface.
+  - **Igloo Blue** (`#0D66DA`) is the one accent, and it means one of five things: the one main button, the selected item, a link, the focus
+    ring or a switched-on control, and "working". A solid fill behind a white label is `accent` (`#0D66DA` in both appearances, 5.34 to 1
+    under white; `accentHover` `#0C53C9`); blue as text, an icon or a 1 pt outline is `accentText` (`#0D66DA` in light, the lighter
+    `#4C90EA` in dark; `accentTextHover`); `accentSubtle` and `accentSubtleText` are the selected row and soft badges; `focusRing`
+    (`#1F74E3`, `#84B4F3` in dark) is the focus ring, and `focusRingOnColor` (white) the one on blue or night. `controlTint` is `accent`,
+    and the `AccentColor` asset is the same `#0D66DA` in light and dark, so native toggles, pickers, progress bars and the system's own
+    focus ring are Igloo Blue. Blue is a background in one place, the welcome screen (`welcomeGroundTop` to `welcomeGroundBottom`, `#0D66DA`
+    to `#0C53C9`, the same in dark), never the ground of a sidebar, toolbar, panel, card or chat bubble. The blue outside the five meanings
+    is the main Elf's avatar (`mainElfAvatarFill`, the app icon's blue), the usage chart's first series and the user's own ink
+    (`overlayUserInk`, `#1F74E3`, which `UserInkAppearance.inkCGColor` burns into screenshots; `BrandSourceLintTests` pins the two
+    together). Annotation Orange (`DS.Colors.annotate`, `#EA580C`, `#FB923C` in dark) is the Elf's pen, only for what an Elf draws on the
+    screen — never a button, badge or warning.
+  - **Night and status**: `night` (`#1F1E4A`, the igloo's doorway, the same in both appearances) is where a surface is dark on purpose —
+    tooltips, the status pill and the live captions — with `textOnNight`, `textOnNightMuted` (white at 60%), `hairlineOnNight` and
+    `keycapFillOnNight`; it also tints the shadows in light. Status is green (`success`) for ended well, amber (`warning`) for waiting on a
+    person, red (`destructive`, text `destructiveText`; the solid fill only to confirm something destructive) for ended badly and blue for
+    working, each with a soft fill and border and its word always shown; `violet` is for category tags only. The usage chart alone uses
+    `chartSeries1`–`chartSeries4` (blue, green, violet, pink) and `chartSeriesOther` (slate), a palette validated for colour-vision
+    deficiency on the light and dark card surfaces — 2 and 4 are low-contrast in light, so the chart always has its legend, hover readout
+    and the provider cards as its table.
+  - **Type**: SF Pro, the system font (`DS.Typography.interface(size:weight:)`, nothing bundled; chosen over the guide's Inter, see
+    `architecture-decisions.md`), for everything you read and press, in the scale 10, 11, 12, 13, 14, 15 and 18 pt (the lint allows no other
+    literal size); a symbol larger than text is `DS.Typography.icon(_:)` at a `DS.IconSize` (regular 16, hero 32); `dsLabelStyle()` is 12 pt
+    semibold in sentence case with no tracking. Two OFL typefaces are bundled (`elfhub/Fonts/`, registered on first use by `BrandFonts`):
+    JetBrains Mono for keys and code (`DS.Typography.mono`; `literalMono` has contextual alternates off, for text a person edits or copies
+    as typed: the error report's issue) and Fraunces, at weight 430, SOFT 100, WONK 0, its optical size following the point size and
+    tracking −0.03 em (set at runtime by `BrandFonts.frauncesDisplayFont`), only at the three `DS.Typography.DisplaySize` sizes and always
+    through `dsDisplayHeading(size:)`, which adds the tracking: the welcome's title (40), a main view's title (30: a page's title in
+    `MainAppPage`, an onboarding step's `OnboardingStepHeading`, the tutorial's, and the name on a large-avatar Elf page) and an empty
+    chat's heading (24, "What can <name> help with?"). Below 24 pt `fraunces(size:)` falls back to SF Pro semibold. Nothing sits above a
+    heading — no eyebrow, number or small capitals — and a heading is one colour.
+  - **Shape and depth**: `DS.Spacing` is the 4 pt grid (4, 8, 12, 16, 20, 24, 32). `DS.CornerRadius`, always drawn `.continuous`: 6
+    (`small`: tooltips, keycaps), 8 (`medium` or `control`: buttons, fields, rows, Elf avatars), 12 (`large` or `card`: cards), 16
+    (`dialog`: dialogs and floating panels, the notepad) and `pill` (fully round: badges, the status pill, people's avatars), plus the usage
+    chart's own `chartBarCap` 4 and `chartSwatch` 2; there are no snow panels and no 24 or 28 pt radii, as onboarding has no pictures to sit
+    on them. A card that sits has a hairline and no shadow (`dsCard()`); only what floats has both: `DS.ShadowLevel` through `dsShadow`
+    (small, medium, large and extraLarge, night at 6, 8, 10 and 14% in light and black at 30, 35, 40 and 50% in dark) and
+    `DS.OverlayShadowLevel` through `dsOverlayShadow` (`.mark` and `.panel`, black in both appearances: what is drawn on the person's
+    screen).
+  - **Motion**: `DS.Motion` has one easing, cubic-bezier(0.2, 0.8, 0.2, 1), at 120 ms (`fast`: colour, border, shadow, hover, focus), 200 ms
+    (`base`) and 400 ms (`slow`), and the few fixed timings of a state: `spinnerRotation`, `pointerPulse` and `audioLevel`. Every animation
+    takes its timing from `DS.Motion` and none runs with Reduce Motion: through `DS.Motion.animation(_:reduceMotion:)`, except
+    `ScreenAnnotationShapeView`, which calls `withAnimation(DS.Motion.slow)` behind its own Reduce Motion guard. A pressed button shrinks to
+    98% over the fast timing (`DS.Motion.pressScale`; not with Reduce Motion) and a hover changes colour only. Nothing fades or slides in by
+    itself: the welcome's one arrival (`DS.Motion.arrival(duration:delay:)`, cubic-bezier(0.23, 1, 0.32, 1)) is the single exception, and
+    what appears in answer to a turn — an Elf's marks, the status pill and captions, the lines an Elf writes into the notepad — comes with
+    its event, not with time. Nothing decorative loops: only the spinner and the listening dot, which show state.
+  - **Buttons, badges and keys**: `DSButtonStyle` kinds are `primary` (solid `accent`, white label: the one main action in a view),
+    `secondary` (surface, `borderStrong` outline), `ghost`, `danger` (solid red, only to confirm something destructive),
+    `destructiveSecondary` (secondary with a red label: the first click toward something destructive, which then confirms with `.danger`)
+    and, only on blue or night, `inverted` (white, night label) and `invertedOutline` (a white outline); 32 pt tall, or 28 pt `.small`, 8 pt
+    corners, half strength when disabled (`DS.Colors.disabledOpacity`). Keyboard focus keeps the system's ring on every kind, so it can
+    never go missing, and `inverted` and `invertedOutline` add a white 2 pt ring of their own (`DSButtonKind.drawsOwnFocusRing`), since the
+    system's blue ring would vanish on blue. `DSIconButtonStyle` (its tooltip is also its accessibility label), `DSTooltipLabel` (night, 13
+    pt, 6 pt corners, at most 240 pt wide), `DSStatusBadge` (`DSStatusTone`: a 6 pt dot and a 13 pt medium word on the tone's soft fill; the
+    neutral tone adds a 1 pt `borderSubtle` edge so it stays a pill on a quiet-panel row), `DSKeycap` (JetBrains Mono 11 medium, 6 pt
+    corners, on `surface1` with a `borderStrong` outline, or white on `keycapFillOnNight` when `isOnNight`; its text is drawn as given, so
+    "Esc" is never "ESC", and the lint fails a key written in lowercase) and `DSFactList` (one fact to a row, each led by a small check mark
+    in the text colour; VoiceOver reads the fact alone, never the tick).
+  - **Fields**: every text field wears `dsFieldChrome()`, never `.roundedBorder` (`DSTextField` adds its label and an error line): 32 pt
+    tall (38 when `isProminent`; `isMultiline:` for a `TextField(axis: .vertical)` is 32 pt at least and grows with its lines), 8 pt
+    corners, a `surface1` fill (`surface2` while disabled) and a 1 pt `borderStrong` outline that turns `accentText` while the field has the
+    keyboard, with a 3 pt ring at 25% around it, or `destructiveText` with an error (`DSFieldChrome`; `focusState:` takes the place of
+    `.focused(…)` on a field whose caller reads or sets its focus). `DSFieldLabel` and `DSLabelledField` (13 pt medium, `textSecondary`, 6
+    pt above the control) give the one label of every text field, picker, segmented, date or time control, by visible text and never by its
+    placeholder alone; `LayerFieldLabel` (12 pt semibold) only heads a section, a card or a group of several controls. A search field takes
+    no label but `hasSearchGlyph: true` (a magnifier before its text) and an `.accessibilityLabel`. What an empty field shows is an example
+    of what to type, drawn by `DS.fieldPrompt(_:)` as the field's `prompt:` in the tertiary colour (`DSFieldChrome.promptColor`: the field's
+    own foreground colour would colour the example as dark as typed text, and a verbatim example never turns an address into a link), never
+    the field's name; the `TextField`'s title stays that name for VoiceOver, and a field for a secret, or one with no example evident,
+    passes `nil`. `DSTextField(label:example:text:)` and `ElfCommittingTextField(fieldName:example:)` do the same; a `DSTextField` with no
+    label is made with `init(unlabelled:…)`, which asks for its VoiceOver name. The lint fails a `TextField` without `DS.fieldPrompt(` and a
+    `SecureField` without `DS.fieldPrompt(nil)`.
+  - **The main window**: the sidebar is the quiet panel (`DS.Colors.sidebar`, which is `surface2`) with a hairline on its trailing edge; its
+    header is the flat glyph (`MenuBarIcon` as a template image) and `BrandWordmark`, never typed text, since the igloo is never drawn under
+    28 pt. Rows (`SidebarRowButton`, `SidebarMenuRow` and the chat rows, in the states of `SidebarRowState`) rest as a muted label on
+    nothing, hover as the strong label on the 6% wash, and are selected as an `accentSubtle` fill with an `accentSubtleText` label and an
+    `accentText` leading icon, at 8 pt corners. There is one selected row per sidebar, the page or chat actually shown; the footer row of
+    the area that is open (Settings or Support while it shows, `SidebarRowState.currentArea`) is only the strong text colour, with no fill
+    and no blue; trailing glyphs (overview, delete) keep their text colours and are never blue, and an Elf's avatar keeps its own fill. The
+    voice chooser and a run's replay steps pick their row the same way. The detail pane gives unstyled buttons `DSButtonStyle(.secondary,
+    .small)` and tints native controls with `controlTint`; every page's title is a main view's title. Chat replies show the Elf's
+    `ElfAvatar` and your `PersonAvatar`: your messages sit on a `surface2` bubble (exactly as typed, and never a blue bubble) and the Elf's
+    reply on the page, rendered as markdown — headings, lists, quotes, code and inline styles through `NotepadContentView(textStyle:
+    .chatReply)`; links open only web pages or email, and errors and placeholders stay plain text (`TextChatView.rendersAsMarkdown`) — in
+    one centred reading column (`TextChatView.readingColumnWidth`, 760 pt). The composer is one rounded box with a 1 pt `borderStrong`
+    border, `accentText` while its field has the keyboard, the Elf picker and a send button in `accent`; an empty chat is headed by a
+    Fraunces question in the Elf's name. Task states use `DSStatusBadge` with `ElfTaskStatus.statusTone`; `InUseBadge`
+    (`ModelLayerComponents.swift`) is the one "In use" marker on the Models page, on the provider row in use in each layer
+    (`ModelProviderRow`, which also takes a blue edge) and on the on-device model in use. The action consent card is an approval card with
+    an amber left edge ("Go ahead" primary, Cancel secondary with an `Esc` keycap). Emoji no longer appear in the interface (the field stays
+    in elf.json and `.elf` files for compatibility).
+  - **Avatars**: Elfs are drawn as `ElfAvatar`: the picture the user chose for it (`.elfhub/avatar.png`, any Elf, main included), else white
+    initials on a rounded square (8 pt corners at most). The main Elf is always on Igloo Blue (`DS.Colors.mainElfAvatarFill`, the icon's
+    blue; its `avatarColorIndex` is ignored and it has no colour picker); a side Elf is on one of the brand's six fills
+    (`DS.Colors.elfAvatarFills`: `#0A3F9A` deep blue, `#0F766E` teal, `#6D5BD0` violet, `#9A6B1F` amber, `#B4505A` rose and `#1F1E4A` night;
+    `ElfConfiguration.Identity.avatarColorIndex`, else picked from the id by `ElfAvatarAppearance`), so an existing Elf keeps its slot and
+    changes colour. People are `PersonAvatar` (a circle on `personAvatarFill`, `#1E293B` in light and `#334155` in dark).
+  - **Welcome and About**: the welcome (`WelcomeScreenView`, hosted by `MainAppView` in place of the sidebar and pane: see Onboarding) is
+    the one blue ground. It shows the igloo alone (`IglooAlone`, cropped to the igloo's own edges and drawn 130 pt wide), a Fraunces 40
+    title and one sentence in white (`textOnNight`), one `inverted` button and the three facts as a `DSFactList`. The app menu's "About
+    elfhub" opens elfhub's own About window (`AboutWindowPresenter`, an AppKit window of its own, never the main window) instead of the
+    system's panel: the brand's horizontal lockup (`BrandLockup`: the `BrandMark` tile at 40 pt, a gap of a quarter of it and the `Wordmark`
+    set at half of it, read once as "elfhub" by VoiceOver), the version and build, one line on what elfhub is and the licence. The 3D igloo
+    appears only on the app icon, the welcome and in About, never under 28 pt, where the flat glyph stands in.
+  - **What elfhub draws on the person's screen** (nothing blue covers it): the status pill and `LiveCaptionPanel` are solid night, the same
+    in both appearances, with a 1 pt `hairlineOnNight` edge and `dsOverlayShadow(.panel)`. The pill is a capsule with 13 pt medium white
+    words in sentence case ("Listening…", "Thinking…"; the heard words still settling in `textOnNightMuted`), led by one 14 pt mark:
+    `ListeningDotView` (an 8 pt dot in `elfPen`, or `overlayUserInk` while dictating, swelling up to 1.5 times with the microphone level,
+    never idling and not moving at all under Reduce Motion), the spinner (`ThinkingSpinnerView`) or the flat glyph (`MenuBarIcon`) for a
+    hint; an acting pill ends with `DSKeycap("Esc", isOnNight: true)` and "to stop". The captions are a night rectangle (12 pt corners) with
+    16 pt medium words. The pointer and every mark are `elfPen` with a light `elfPenEdge` and `dsOverlayShadow(.mark)`; a label on the
+    pointer or on an annotation is white 12 pt semibold on `elfPenLabel` (`#C2410C`, 5.2 to 1, where white on the pen's own orange reaches
+    3.56), and `ScreenNoteCard` is white (`overlayNoteSurface` and `overlayNoteText`, the same in both appearances) with a 3 pt orange left
+    edge. The notepad (`NotepadPanelManager`, `NotepadViews.swift`) is a floating card on `surface1` with a hairline, 16 pt corners and
+    `dsShadow(.large)` drawn by SwiftUI inside a ring of clear window (`NotepadWindowPlacement.shadowRoom`, 32 pt), with no orange inside;
+    its steps are numbered circles outlined in `borderStrong` (`TextStyle.notepad` only: a chat reply's numbered list keeps "1." as text),
+    with no done tick, since a notepad has no notion of a finished step.
+  - **What guards it**: `BrandSourceLintTests` reads every `elfhub/*.swift` outside `DesignSystem.swift` (comment lines skipped) and fails,
+    naming the file, line and text, on a raw colour (`Color(hex:)`, `Color(white:)`), a named colour (`Color.white`,
+    `.foregroundColor(.white)`, `? .white`), a raw font (`.font(.system(`, `NSFont.systemFont`), an `interface(size:)` off the scale, a raw
+    corner radius, a raw `.shadow(`, a raw timing (`.easeOut`, `.spring`, `.timingCurve`…), `.textFieldStyle(.roundedBorder)`, a `TextField`
+    or `SecureField` without its `DS.fieldPrompt`, and a key written in lowercase (`DSKeycap("esc")`, `(esc)`); each allowed exception is
+    named with its reason in the test. `BrandContrastTests` holds the text, label, sidebar-row, focus-ring and avatar pairs to 4.5 to 1 (3
+    to 1 for icons and the ring) in light and dark; `BrandDesignSystemTests` pins the values (the palette, the Fraunces axes, the avatar
+    fills).
 - **Build configuration**: `Config/Shared.xcconfig` (committed) includes optional gitignored `Config/Local.xcconfig` for signing team and
   bundle id. **Apple silicon only** (`ARCHS = arm64`). Two third-party Swift packages: Sparkle 2.10.1 (exact version, for updates) and
   [mlx-audio-swift](https://github.com/Neywa-Labs/mlx-audio-swift) (MIT, pinned to a commit — it uses `unsafeFlags`, which SwiftPM only
   allows for revision pins; it brings mlx-swift, swift-transformers, swift-huggingface, zstd and a few Apple/HF support packages).
   `Package.resolved` is committed. Building needs Xcode's Metal Toolchain (`xcodebuild -downloadComponent MetalToolchain`) for MLX's GPU
   kernels. Add no other packages without asking.
-- **License**: AGPL-3.0 (`LICENSE`). Parts of the code come from Clicky (MIT, Copyright (c) 2026 Farza): keep the third-party section
-  in `NOTICE`, `LICENSES/clicky-MIT.txt`, and `elfhub/ThirdPartyNotices.txt`; likewise OpenWhispr (MIT, Copyright (c) 2024 OpenWhispr
-  Team: the dictation cleanup prompt's design and checks, the recited-words filter, the clipboard restore timing, when Scribe commits
-  long takes) in `NOTICE`, `LICENSES/openwhispr-MIT.txt` and `elfhub/ThirdPartyNotices.txt`; the bundled fonts (Fraunces, JetBrains
-  Mono 2.304, all SIL OFL 1.1, unmodified) are listed in both notices with their texts in `LICENSES/*-OFL.txt`; the Swift packages'
-  licenses are in `LICENSES/` and listed in the same two notices — update them when a package is added or bumped (bundled into the
-  app's Resources by the synchronized `elfhub` folder) — never remove them. The app icon is NOT AGPL: the igloo artwork (`brand/`,
-  `AppIcon.appiconset`, `MenuBarIcon.imageset`, the welcome's `IglooAlone.imageset`, cropped from `brand/elfhub-igloo-1024.png` to
-  the igloo's own edges and resized with `sips` to 260 and 520 px wide) is all rights reserved by Eshan Chawla (`brand/LICENSE.md`, the
-  exception at the top of
-  `NOTICE`) — never reuse it elsewhere, never drop those notices, and rebuild the icon sizes only with `swift -O
-  scripts/icon/make-app-icon.swift` from `brand/source/` (the igloo's size is `iglooScaleWithinRoundedSquare`) — the 16 and 32 px sizes
-  are the brand's flat glyph on the tile (`brand/elfhub-icon-glyph-16.png`, `-32.png`), which the script copies in instead of
-  downscaling the 3D art and the menu bar glyph only with `swift scripts/icon/make-menu-bar-icon.swift`
+- **License**: AGPL-3.0 (`LICENSE`). Parts of the code come from Clicky (MIT, Copyright (c) 2026 Farza): keep the third-party section in
+  `NOTICE`, `LICENSES/clicky-MIT.txt`, and `elfhub/ThirdPartyNotices.txt`; likewise OpenWhispr (MIT, Copyright (c) 2024 OpenWhispr Team: the
+  dictation cleanup prompt's design and checks, the recited-words filter, the clipboard restore timing, when Scribe commits long takes) in
+  `NOTICE`, `LICENSES/openwhispr-MIT.txt` and `elfhub/ThirdPartyNotices.txt`; the bundled fonts (Fraunces, JetBrains Mono 2.304, all SIL OFL
+  1.1, unmodified) are listed in both notices with their texts in `LICENSES/*-OFL.txt`; the Swift packages' licenses are in `LICENSES/` and
+  listed in the same two notices — update them when a package is added or bumped (bundled into the app's Resources by the synchronized
+  `elfhub` folder) — never remove them. The app icon is NOT AGPL: the igloo artwork (`brand/`, `AppIcon.appiconset`, `MenuBarIcon.imageset`,
+  the brand mark and wordmark in `BrandMark.imageset` and `Wordmark.imageset`, and the welcome's `IglooAlone.imageset`, cropped from
+  `brand/elfhub-igloo-1024.png` to the igloo's own edges and resized with `sips` to 260 and 520 px wide) is all rights reserved by Eshan
+  Chawla (`brand/LICENSE.md`, the exception at the top of `NOTICE`) — never reuse it elsewhere, never drop those notices, and rebuild the
+  icon sizes only with `swift -O scripts/icon/make-app-icon.swift` from `brand/source/` (the igloo's size is
+  `iglooScaleWithinRoundedSquare`) — the 16 and 32 px sizes are the brand's flat glyph on the tile (`brand/elfhub-icon-glyph-16.png`,
+  `-32.png`), which the script copies in instead of downscaling the 3D art and the menu bar glyph only with `swift
+  scripts/icon/make-menu-bar-icon.swift`

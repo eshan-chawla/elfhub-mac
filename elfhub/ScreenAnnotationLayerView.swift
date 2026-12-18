@@ -95,7 +95,7 @@ struct ScreenAnnotationShapeView: View {
     private func annotationLabel(atLocalPoint localPoint: CGPoint) -> some View {
         if let annotationLabel = placedAnnotation.label, !annotationLabel.isEmpty {
             // A short label beside the mark: white words on the pen's label
-            // orange, which reaches 4.5 to 1 where the pen's own orange doesn't.
+            // orange, which reaches 5.2 to 1 where the pen's own orange doesn't.
             Text(annotationLabel)
                 .font(DS.Typography.interface(size: 12, weight: .semibold))
                 .foregroundColor(DS.Colors.textOnNight)

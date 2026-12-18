@@ -211,7 +211,8 @@ enum DS {
         // ── The Elf's pen ────────────────────────────────────────────
 
         /// Annotation Orange: only what an Elf draws on the screen, and the
-        /// listening pulse. Never buttons, badges, warnings or decoration.
+        /// listening dot in the status pill, which follows the microphone.
+        /// Never buttons, badges, warnings or decoration.
         static let annotate = Color(lightHex: "#EA580C", darkHex: "#FB923C")
 
         // ── Overlay (on the user's screen) ───────────────────────────
@@ -224,7 +225,8 @@ enum DS {
         /// background (orange content included).
         static let elfPenEdge = Color.white.opacity(0.9)
         /// The Elf's pen as a fill behind a white label. Darker than
-        /// `annotate` so the white label reaches 4.5 to 1.
+        /// `annotate` so the white label reaches 5.2 to 1 (white on the pen's
+        /// own orange is only 3.56 to 1).
         static let elfPenLabel = Color(lightHex: "#C2410C", darkHex: "#C2410C")
         /// The surface of a note the Elf draws on the user's screen: white in
         /// both appearances, because it sits over whatever is on the screen.
