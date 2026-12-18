@@ -2105,8 +2105,8 @@ final class CompanionManager: ObservableObject {
 
     private func showGettingStartedHint() {
         let hintText = interactionInputMode.isVoiceInputEnabled
-            ? "hold \(BuddyPushToTalkShortcut.pushToTalkDisplayText) and ask me anything about your screen"
-            : "open chat from the menu bar and ask me anything about your screen"
+            ? "Hold \(BuddyPushToTalkShortcut.pushToTalkDisplayText) and ask me anything about your screen."
+            : "Open chat from the menu bar and ask me anything about your screen."
         companionEventBus.emit(.hintRequested(hintText))
     }
 
@@ -2489,7 +2489,7 @@ final class CompanionManager: ObservableObject {
         focusedFieldDictationController.reasonDictationCannotStart = { [weak self] in
             guard let self else { return nil }
             if self.screenActionCoordinator.isComputerUseRunActive {
-                return "an Elf is using the screen. dictate when it's done, or press esc"
+                return "An Elf is using the screen. Dictate when it's done, or press Esc."
             }
             // The same speech-to-text service push-to-talk uses (and, for Scribe v3, the same ElevenLabs account).
             return self.speechToTextSpendLimitCheckForKeyDown().speechToTextRefusalPillText
@@ -2518,7 +2518,7 @@ final class CompanionManager: ObservableObject {
             guard let self, !Self.isRunningUnitTests else {
                 return DictationCleanupResult(
                     textToInsert: rawTranscript,
-                    noteForThePill: "no language model to clean up with. typed as heard"
+                    noteForThePill: "No language model to clean up with. Typed as heard."
                 )
             }
             let runsOnThisMac = self.focusedFieldDictationController.cleanupModelChoice == .modelOnThisMac
@@ -2536,8 +2536,8 @@ final class CompanionManager: ObservableObject {
             let noCleanupModelResult = DictationCleanupResult(
                 textToInsert: rawTranscript,
                 noteForThePill: runsOnThisMac
-                    ? "no model on this Mac picked for cleanup. typed as heard"
-                    : "no language model to clean up with. typed as heard"
+                    ? "No model on this Mac picked for cleanup. Typed as heard."
+                    : "No language model to clean up with. Typed as heard."
             )
             guard let cleanupConfiguration else { return noCleanupModelResult }
             // Checked before the provider is made, so the pill names the limit
@@ -2960,7 +2960,7 @@ final class CompanionManager: ObservableObject {
                 companionEventBus.emit(.turnFinished)
                 // Shown again once the reply is done: while it streamed, the
                 // caption took the pill's place. Not over actions, though:
-                // "esc to stop" matters more while elfhub is acting.
+                // "Esc to stop" matters more while elfhub is acting.
                 if let languageModelSwitchNotice,
                    Self.shouldShowLanguageModelSwitchHintAfterTurn(
                        isRunningScreenActions: screenActionCoordinator.isRunningActions
@@ -3092,7 +3092,7 @@ final class CompanionManager: ObservableObject {
         if case let LanguageModelProviderError.missingConfiguration(detail) = error {
             return "I can't answer yet: \(detail)."
         } else if error is ClaudeAPIError {
-            return "Sorry, the model declined that request."
+            return "The model declined that request."
         } else if let planUsageError = error as? ChatGPTPlanUsageError {
             // No fallback model answered, so say what to do about the plan.
             return planUsageError.errorDescription ?? "Your ChatGPT plan couldn't answer."
@@ -3100,7 +3100,7 @@ final class CompanionManager: ObservableObject {
             // Which limit stopped it; the chat banner says how to raise it.
             return spendLimitReachedError.spokenText
         } else {
-            return "Sorry, I couldn't get a response. Check your connection or model settings and try again."
+            return "I couldn't get a response. Check your connection or model settings and try again."
         }
     }
 

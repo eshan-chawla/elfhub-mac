@@ -29,7 +29,7 @@ contributor builds never update (a release would replace them with a different a
 (`https://github.com/eshan-chawla/elfhub-mac/releases/latest/download/appcast.xml` — the newest release's asset), `SUPublicEDKey`, daily
 checks on without asking (`SUEnableAutomaticChecks`), automatic installs off (`SUAutomaticallyUpdate`; Sparkle's window shows the notes with
 Install / Remind me later / Skip) and `SUVerifyUpdateBeforeExtraction`. Every update must match the EdDSA key and the same Developer ID.
-`AppUpdateController` (owned by `CompanionManager`) wraps `SPUStandardUpdaterController` for the app menu's "Check for Updates…" and the
+`AppUpdateController` (owned by `CompanionManager`) wraps `SPUStandardUpdaterController` for the app menu's "Check for updates…" and the
 Updates card in Settings › General; the defaults key `ElfhubUpdateFeedURL` points it at a local test feed. `scripts/release.sh` signs the
 stapled DMG with `sign_update` (private key in the maintainer's login Keychain; it stops if that key doesn't match `SUPublicEDKey`), writes
 `appcast.xml` with `scripts/sparkle/make-appcast.swift` (one item, markdown notes from `release-notes/v<version>.md` or
@@ -53,7 +53,7 @@ whenever the app is ready (onboarded + required permissions) so pointing works f
 is no guidance. Windows rebuild on display changes.
 
 **Global Push-To-Talk Shortcut**: Background push-to-talk uses a listen-only `CGEvent` tap instead of an AppKit global monitor so
-modifier-based shortcuts like `ctrl + option` are detected more reliably while the app is running in the background. The chosen shortcut is
+modifier-based shortcuts like `Control + Option` are detected more reliably while the app is running in the background. The chosen shortcut is
 cached in memory (`BuddyPushToTalkShortcut.currentShortcutOption`) because the tap reads it on every key event.
 
 **Shared URLSession for AssemblyAI**: A single long-lived `URLSession` is shared across all AssemblyAI streaming sessions (owned by the

@@ -34,9 +34,9 @@ enum GuidedTutorialStep: String, CaseIterable, Identifiable {
     func instruction(pushToTalkShortcutText: String) -> String {
         switch self {
         case .pushToTalk:
-            return "Hold \(pushToTalkShortcutText), say \"hi, what can you do?\", then let go. elfhub answers out loud and in the pill at the top of your screen."
+            return "Hold \(pushToTalkShortcutText), say “hi, what can you do?”, then let go. elfhub answers out loud and in the pill at the top of your screen."
         case .pointing:
-            return "Ask about something you can see, like \"where's the Apple menu?\" — a pointer appears right on it."
+            return "Ask about something you can see, like “where's the Apple menu?” — a pointer appears right on it."
         case .dismissWithEscape:
             return "Press Esc. The pointer and any marks disappear. Esc also stops elfhub whenever it's listening, thinking, talking or acting for you."
         case .textChat:
@@ -54,9 +54,9 @@ enum GuidedTutorialStep: String, CaseIterable, Identifiable {
     /// The short line shown in the on-screen status pill for this step.
     func statusPillHint(pushToTalkShortcutText: String) -> String? {
         switch self {
-        case .pushToTalk: return "hold \(pushToTalkShortcutText) and say hi"
-        case .pointing: return "ask: where's the apple menu?"
-        case .dismissWithEscape: return "press esc to clear the pointer"
+        case .pushToTalk: return "Hold \(pushToTalkShortcutText) and say hi."
+        case .pointing: return "Ask where the Apple menu is."
+        case .dismissWithEscape: return "Press Esc to clear the pointer."
         case .textChat, .screenActions: return nil
         }
     }

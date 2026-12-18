@@ -190,7 +190,7 @@ struct KitsSettingsContent: View {
                 isPresented: Binding(get: { kitPendingPublishing != nil }, set: { if !$0 { kitPendingPublishing = nil } }),
                 titleVisibility: .visible
             ) {
-                Button("Save and Open GitHub") {
+                Button("Save and open GitHub") {
                     if let kitPendingPublishing { publish(kitPendingPublishing) }
                     kitPendingPublishing = nil
                 }
@@ -259,7 +259,7 @@ struct KitsSettingsContent: View {
     @discardableResult
     private func export(_ kit: Kit) -> URL? {
         let savePanel = NSSavePanel()
-        savePanel.title = "Export Kit"
+        savePanel.title = "Export kit"
         savePanel.nameFieldStringValue = KitPackage.fileName(forKitSlug: kit.slug)
         savePanel.allowedContentTypes = [UTType(filenameExtension: KitPackage.fileExtension) ?? .zip]
         savePanel.canCreateDirectories = true
@@ -297,7 +297,7 @@ struct KitsSettingsContent: View {
 
     private func chooseKitToImport() {
         let openPanel = NSOpenPanel()
-        openPanel.title = "Import a Kit"
+        openPanel.title = "Import a kit"
         openPanel.allowedContentTypes = [UTType(filenameExtension: KitPackage.fileExtension) ?? .zip]
         openPanel.allowsMultipleSelection = false
         guard openPanel.runModal() == .OK, let packageURL = openPanel.url else { return }
@@ -460,7 +460,7 @@ struct KitImportPreviewSheet: View {
                 Button("Cancel") { onCancel() }
                     .keyboardShortcut(.cancelAction)
                     .pointerCursor()
-                Button("Add Kit") { onImport() }
+                Button("Add kit") { onImport() }
                     .keyboardShortcut(.defaultAction)
                     .pointerCursor()
             }

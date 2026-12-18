@@ -741,7 +741,7 @@ private struct SidebarBackButton: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Spacer(minLength: 4)
-                DSKeycap("esc")
+                DSKeycap("Esc")
                     .opacity(isHovered ? 1 : 0)
             }
             .padding(.horizontal, 8)

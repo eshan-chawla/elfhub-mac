@@ -294,9 +294,9 @@ struct HardLinesHoldWhileTypingTests {
 
     @Test func theHeldModifierPillsSayWhatWasNotTyped() {
         #expect(DictationInsertionRefusal.modifierKeysHeld.userFacingExplanation
-            == "a key is still held, so it wasn't typed. copy it from the menu bar")
+            == "A key is still held, so it wasn't typed. Copy it from the menu bar.")
         #expect(LiveTypingStopReason.modifierKeysHeld.userFacingExplanation
-            == "a key is still held, so typing stopped. the rest is in the menu bar")
+            == "A key is still held, so typing stopped. The rest is in the menu bar.")
     }
 
     @Test func aHardLineFailingRightBeforeCommandVPressesNothingAndTouchesNoClipboard() async {
@@ -344,7 +344,7 @@ struct HardLinesHoldWhileTypingTests {
         )
         #expect(outcome == .refused(.secureEventInputStoppedTyping))
         #expect(DictationInsertionRefusal.secureEventInputStoppedTyping.userFacingExplanation
-            == "secure typing turned on, so typing stopped. copy it from the menu bar")
+            == "Secure typing turned on, so typing stopped. Copy it from the menu bar.")
     }
 
     @Test func aTakeDiscardedWithSecureEventInputOffStillEndsAsFailed() async {
@@ -528,7 +528,7 @@ struct HardLinesHoldWhileTypingTests {
             forRefusal: .passwordField, isPasteFallbackEnabled: false, wasTakeDiscarded: true) == nil)
         #expect(FocusedFieldDictationController.pillMessage(
             forRefusal: .passwordField, isPasteFallbackEnabled: false, wasTakeDiscarded: false)
-            == "that's a password field, so it wasn't typed")
+            == "That's a password field, so it wasn't typed.")
         let discardedEntry = DictationActionLogEntry.make(
             insertionOutcome: .refused(.passwordField), textToInsert: "hello", target: nil, wasTakeDiscarded: true, date: Date())
         let keptEntry = DictationActionLogEntry.make(
@@ -539,12 +539,12 @@ struct HardLinesHoldWhileTypingTests {
 
     @Test func theNoTextFieldPillOnlySuggestsPasteWhenPasteIsOff() {
         #expect(DictationInsertionRefusal.noTextField.userFacingExplanation(isPasteFallbackEnabled: false)
-            == "couldn't find a text field here. copy it from the menu bar, or turn on Paste in Settings")
+            == "Couldn't find a text field here. Copy it from the menu bar, or turn on Paste in Settings.")
         #expect(DictationInsertionRefusal.noTextField.userFacingExplanation(isPasteFallbackEnabled: true)
-            == "couldn't find a text field here. copy it from the menu bar")
+            == "Couldn't find a text field here. Copy it from the menu bar.")
         #expect(FocusedFieldDictationController.pillMessage(
             forRefusal: .noTextField, isPasteFallbackEnabled: true, wasTakeDiscarded: false)
-            == "couldn't find a text field here. copy it from the menu bar")
+            == "Couldn't find a text field here. Copy it from the menu bar.")
     }
 
     // MARK: A modifier going down while characters are being typed
@@ -628,7 +628,7 @@ struct HardLinesHoldWhileTypingTests {
         )
         #expect(outcome == .refused(.modifierKeyHeldWhileTyping), "a quick tap that's already up still gets the held-key pill")
         #expect(DictationInsertionRefusal.modifierKeyHeldWhileTyping.userFacingExplanation
-            == "typing stopped: a key was held. copy it from the menu bar")
+            == "Typing stopped: a key was held. Copy it from the menu bar.")
     }
 
     @Test func aDiscardedTakeWithAModifierDownStillEndsAsFailedNotAsAHeldKey() async {
@@ -647,7 +647,7 @@ struct HardLinesHoldWhileTypingTests {
     @Test func theLiveTypersNotATextFieldPillNeverSuggestsPaste() {
         let pill = LiveTypingStopReason.notATextField.userFacingExplanation
         #expect(!pill.contains("Paste"))
-        #expect(pill == "that's not a text field, so typing stopped. the rest is in the menu bar")
+        #expect(pill == "That's not a text field, so typing stopped. The rest is in the menu bar.")
         let entry = DictationActionLogEntry.make(
             insertionOutcome: .partlyTypedAsYouSpoke(typedText: "hi", stopReason: .notATextField),
             textToInsert: "hi there", target: nil, wasTakeDiscarded: false, date: Date())

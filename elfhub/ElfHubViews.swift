@@ -229,7 +229,7 @@ struct ElfsSidebarSection: View {
                 .frame(maxHeight: Self.elfListMaximumHeight)
                 .fixedSize(horizontal: false, vertical: true)
                 if sideElfs.isEmpty {
-                    Text("Add an Elf with + for longer work your main Elf can hand off.")
+                    Text("Elfs are AI agents. Add one with + for longer work your main Elf can hand off.")
                         .font(DS.Typography.interface(size: 11))
                         .foregroundColor(DS.Colors.sidebarTextMuted)
                         .fixedSize(horizontal: false, vertical: true)
@@ -331,7 +331,7 @@ struct NewElfSheet: View {
             Text("New Elf")
                 .font(DS.Typography.interface(size: 15, weight: .semibold))
                 .foregroundColor(DS.Colors.textPrimary)
-            Text("Give it a name you'd call it by. You can shape its soul, notes and skills on its page.")
+            Text("An Elf is an AI agent. Give it a name you'd call it by. You can shape its soul, notes and skills on its page.")
                 .font(DS.Typography.interface(size: 11))
                 .foregroundColor(DS.Colors.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)

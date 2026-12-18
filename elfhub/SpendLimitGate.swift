@@ -58,11 +58,16 @@ struct SpendLimitReachedError: LocalizedError, Equatable {
         }
     }
 
+    /// `shortReason` as the start of a sentence: "Your monthly spend limit is reached", "OpenAI's monthly spend limit is reached".
+    var shortReasonStartingWithACapital: String {
+        shortReason.prefix(1).uppercased() + shortReason.dropFirst()
+    }
+
     var pillText: String {
         switch (stopReason, providerName) {
-        case (.limitReached, let name?): return "\(name) is at its spend limit. raise it in Settings"
-        case (.limitReached, nil): return "your monthly spend limit is reached. raise it in Settings"
-        case (.monthSpendUnknown, _): return "this month's usage couldn't be read. open Usage & limits in Settings"
+        case (.limitReached, let name?): return "\(name) is at its spend limit. Raise it in Settings."
+        case (.limitReached, nil): return "Your monthly spend limit is reached. Raise it in Settings."
+        case (.monthSpendUnknown, _): return "This month's usage couldn't be read. Open Usage & limits in Settings."
         }
     }
 
@@ -77,25 +82,25 @@ struct SpendLimitReachedError: LocalizedError, Equatable {
     /// A provider's limit names it. The total and an unreadable month have no provider to name, so they say what stopped it.
     var speechToTextRefusal: String {
         switch (stopReason, providerName) {
-        case (.limitReached, let name?): return "\(name) is at its spend limit, so speech-to-text is off. raise it in Settings"
-        case (.limitReached, nil): return "your monthly spend limit is reached, so speech-to-text is off. raise it in Settings"
-        case (.monthSpendUnknown, _): return "this month's usage couldn't be read, so speech-to-text is off. open Usage & limits in Settings"
+        case (.limitReached, let name?): return "\(name) is at its spend limit, so speech-to-text is off. Raise it in Settings."
+        case (.limitReached, nil): return "Your monthly spend limit is reached, so speech-to-text is off. Raise it in Settings."
+        case (.monthSpendUnknown, _): return "This month's usage couldn't be read, so speech-to-text is off. Open Usage & limits in Settings."
         }
     }
 
     var dictationCleanupNote: String {
         switch (stopReason, providerName) {
-        case (.limitReached, let name?): return "\(name)'s spend limit is reached. typed as heard"
-        case (.limitReached, nil): return "your monthly spend limit is reached. typed as heard"
-        case (.monthSpendUnknown, _): return "this month's usage couldn't be read. typed as heard"
+        case (.limitReached, let name?): return "\(name)'s spend limit is reached. Typed as heard."
+        case (.limitReached, nil): return "Your monthly spend limit is reached. Typed as heard."
+        case (.monthSpendUnknown, _): return "This month's usage couldn't be read. Typed as heard."
         }
     }
 
     var voiceSkippedPillText: String {
         switch (stopReason, providerName) {
-        case (.limitReached, let name?): return "not spoken: \(name) is at its spend limit"
-        case (.limitReached, nil): return "not spoken: your monthly spend limit is reached"
-        case (.monthSpendUnknown, _): return "not spoken: this month's usage couldn't be read"
+        case (.limitReached, let name?): return "Not spoken: \(name) is at its spend limit."
+        case (.limitReached, nil): return "Not spoken: your monthly spend limit is reached."
+        case (.monthSpendUnknown, _): return "Not spoken: this month's usage couldn't be read."
         }
     }
 }
@@ -162,8 +167,8 @@ struct SpendLimitNotice: Equatable, Identifiable {
         case .approaching(let standing):
             let percent = Self.percentUsed(of: standing)
             switch Self.providerName(for: standing.scope) {
-            case let name?: return "\(name) has used \(percent)% of its monthly spend limit"
-            case nil: return "you've used \(percent)% of your monthly spend limit"
+            case let name?: return "\(name) has used \(percent)% of its monthly spend limit."
+            case nil: return "You've used \(percent)% of your monthly spend limit."
             }
         case .reached(let standing):
             return SpendLimitReachedError(stopReason: .limitReached(standing)).pillText

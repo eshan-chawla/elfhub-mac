@@ -55,7 +55,7 @@ struct SpeechLayerUsageIdentityTests {
             Issue.record("not stopped")
             return
         }
-        #expect(error.speechToTextRefusal == "ElevenLabs is at its spend limit, so speech-to-text is off. raise it in Settings")
+        #expect(error.speechToTextRefusal == "ElevenLabs is at its spend limit, so speech-to-text is off. Raise it in Settings.")
         #expect(fixture.gate.checkVoice(.service(.elevenLabs)) != .allowed)
     }
 
@@ -86,8 +86,8 @@ struct SpeechLayerUsageIdentityTests {
         #expect(SpendLimitCheck.allowed.speechToTextRefusalPillText == nil)
         #expect(SpendLimitCheck.allowed.voiceSkippedPillText == nil)
         let stoppedCheck = fixture.gate.checkVoice(.service(.elevenLabs))
-        #expect(stoppedCheck.speechToTextRefusalPillText == "ElevenLabs is at its spend limit, so speech-to-text is off. raise it in Settings")
-        #expect(stoppedCheck.voiceSkippedPillText == "not spoken: ElevenLabs is at its spend limit")
+        #expect(stoppedCheck.speechToTextRefusalPillText == "ElevenLabs is at its spend limit, so speech-to-text is off. Raise it in Settings.")
+        #expect(stoppedCheck.voiceSkippedPillText == "Not spoken: ElevenLabs is at its spend limit.")
     }
 }
 

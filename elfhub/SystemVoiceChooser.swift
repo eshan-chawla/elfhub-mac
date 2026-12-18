@@ -435,7 +435,7 @@ struct SystemVoiceChooserSheet: View {
             }
 
             if voiceSections.isEmpty && !searchText.isEmpty {
-                Text("No voices match \"\(searchText)\".")
+                Text("No voices match “\(searchText)”.")
                     .font(DS.Typography.interface(size: 12))
                     .foregroundColor(DS.Colors.textTertiary)
                     .padding(.top, 12)

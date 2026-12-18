@@ -23,7 +23,7 @@ struct elfhubApp: App {
         // The main window and the menu bar panel are both managed from the
         // AppDelegate (see MainWindowPresenter); this empty Settings scene
         // satisfies SwiftUI's requirement for at least one scene, and carries
-        // the app menu's "About elfhub" and "Check for Updates…".
+        // the app menu's "About elfhub" and "Check for updates…".
         Settings {
             EmptyView()
         }
@@ -63,14 +63,14 @@ private struct OpenSettingsMenuItem: View {
     }
 }
 
-/// "Check for Updates…" in the app menu, under "About elfhub". Only the
+/// "Check for updates…" in the app menu, under "About elfhub". Only the
 /// published app has it; Xcode and contributor builds never update.
 private struct CheckForUpdatesMenuItem: View {
     @ObservedObject var appUpdateController: AppUpdateController
 
     var body: some View {
         if appUpdateController.isUpdatingAvailable {
-            Button("Check for Updates…") {
+            Button("Check for updates…") {
                 appUpdateController.checkForUpdates()
             }
             .disabled(!appUpdateController.canCheckForUpdates)

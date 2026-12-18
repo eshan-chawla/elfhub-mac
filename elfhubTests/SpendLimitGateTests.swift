@@ -67,7 +67,7 @@ struct SpendLimitGateTests {
         #expect(collector.notices.count == 1)
         #expect(collector.notices.first?.id == "2026-12|approaching|provider:openAI|3.00")
         #expect(collector.notices.first?.chatMessage == "OpenAI has used 83% of its $3.00 monthly limit.")
-        #expect(collector.notices.first?.pillText == "OpenAI has used 83% of its monthly spend limit")
+        #expect(collector.notices.first?.pillText == "OpenAI has used 83% of its monthly spend limit.")
         #expect(collector.notices.first?.actions == [.raiseLimit(openAIScope)])
 
         // Raising the limit changes the key, so the notice comes again at the new value.
@@ -132,7 +132,7 @@ struct SpendLimitGateTests {
             id: "2026-12|approaching|total|10.00"
         )
         #expect(notice.chatMessage == "You've used 85% of your $10.00 monthly limit.")
-        #expect(notice.pillText == "you've used 85% of your monthly spend limit")
+        #expect(notice.pillText == "You've used 85% of your monthly spend limit.")
         #expect(notice.actions == [.raiseLimit(.total)])
     }
 
@@ -240,26 +240,34 @@ struct SpendLimitGateTests {
         #expect(providerError.errorDescription
             == "OpenAI is at its monthly spend limit ($5.00 of $5.00), so elfhub didn't send this. Raise the limit or switch model.")
         #expect(providerError.shortReason == "OpenAI's monthly spend limit is reached")
-        #expect(providerError.pillText == "OpenAI is at its spend limit. raise it in Settings")
+        #expect(providerError.pillText == "OpenAI is at its spend limit. Raise it in Settings.")
         #expect(providerError.spokenText == "OpenAI is at its monthly spend limit, so I didn't send that.")
-        #expect(providerError.speechToTextRefusal == "OpenAI is at its spend limit, so speech-to-text is off. raise it in Settings")
-        #expect(providerError.dictationCleanupNote == "OpenAI's spend limit is reached. typed as heard")
-        #expect(providerError.voiceSkippedPillText == "not spoken: OpenAI is at its spend limit")
+        #expect(providerError.speechToTextRefusal == "OpenAI is at its spend limit, so speech-to-text is off. Raise it in Settings.")
+        #expect(providerError.dictationCleanupNote == "OpenAI's spend limit is reached. Typed as heard.")
+        #expect(providerError.voiceSkippedPillText == "Not spoken: OpenAI is at its spend limit.")
 
         let totalError = SpendLimitReachedError(stopReason: .limitReached(
             SpendLimitStanding(scope: .total, spentDollars: 12, limitDollars: 10)))
         #expect(totalError.errorDescription
             == "Your monthly spend limit is reached ($12.00 of $10.00), so elfhub didn't send this. Raise the limit or switch model.")
         #expect(totalError.shortReason == "your monthly spend limit is reached")
-        #expect(totalError.pillText == "your monthly spend limit is reached. raise it in Settings")
+        #expect(totalError.pillText == "Your monthly spend limit is reached. Raise it in Settings.")
         #expect(totalError.spokenText == "Your monthly spend limit is reached, so I didn't send that.")
+        #expect(totalError.speechToTextRefusal == "Your monthly spend limit is reached, so speech-to-text is off. Raise it in Settings.")
+        #expect(totalError.dictationCleanupNote == "Your monthly spend limit is reached. Typed as heard.")
+        #expect(totalError.voiceSkippedPillText == "Not spoken: your monthly spend limit is reached.")
+        #expect(totalError.shortReasonStartingWithACapital == "Your monthly spend limit is reached")
 
         let unknownError = SpendLimitReachedError(stopReason: .monthSpendUnknown(scope: .total))
         #expect(unknownError.errorDescription
             == "elfhub couldn't read all of this month's usage, so it can't check your spend limits. Open Usage & limits to choose.")
         #expect(unknownError.shortReason == "this month's usage couldn't all be read, so spend limits can't be checked")
-        #expect(unknownError.pillText == "this month's usage couldn't be read. open Usage & limits in Settings")
+        #expect(unknownError.pillText == "This month's usage couldn't be read. Open Usage & limits in Settings.")
         #expect(unknownError.spokenText == "I couldn't check your spend limits, so I didn't send that.")
+        #expect(unknownError.speechToTextRefusal
+            == "This month's usage couldn't be read, so speech-to-text is off. Open Usage & limits in Settings.")
+        #expect(unknownError.dictationCleanupNote == "This month's usage couldn't be read. Typed as heard.")
+        #expect(unknownError.voiceSkippedPillText == "Not spoken: this month's usage couldn't be read.")
     }
 
     @MainActor final class GateClock {

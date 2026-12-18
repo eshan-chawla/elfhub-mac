@@ -539,7 +539,7 @@ struct GlobeKeyWarningRow: View {
                             .font(DS.Typography.interface(size: 12))
                             .foregroundColor(DS.Colors.textPrimary)
                             .fixedSize(horizontal: false, vertical: true)
-                        Button("Open Keyboard Settings") {
+                        Button("Open Keyboard settings") {
                             NSWorkspace.shared.open(GlobeKeySystemSetting.keyboardSettingsURL)
                         }
                         .dsSecondaryButtonStyle(size: .small)

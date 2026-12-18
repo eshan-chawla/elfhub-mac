@@ -501,7 +501,7 @@
   banner says why ("Gemini has had too many requests for now — answering with Claude."), then "It can't see your screen." when the original
   could and the fallback can't, then when the original is tried again (in a few minutes; in about an hour for the plan's usage limit or
   eligibility, in today's words; on the next message when this Mac is offline; after a sign-in; when the limit is raised or the month ends);
-  the pill line says the same in lowercase with no full stop. A cause the user can fix gets one plain secondary button (`action`,
+  the pill line says the same as a sentence with a capital and a full stop. A cause the user can fix gets one plain secondary button (`action`,
   `actionTitle`): Manage usage (the plan's usage limit; ChatGPT's page in the browser), Sign in (the plan's sign-in; Models on the plan's
   panel), Fix key (Providers & keys), Raise limit or Open Usage & limits (the spend-limit banner's own action), Open Models
   (`cloudFallbacksNotAllowed`: only unticked cloud fallbacks were left for a private model); pressing it opens that place
@@ -563,7 +563,7 @@
   are left out of every "on this Mac" list (`OllamaWireFormat.parseInstalledModels`); a Dictate cleanup pick that is one is not used
   (`DictationCleanupOnThisMac.providerConfigurationForSavedPick`). A saved cleanup pick is used, for cleanup and the key-down warm-up,
   only when this session read `/api/tags` successfully (`OnDeviceModelAssistant.localModelNamesReadThisSession`; nil before a read and
-  after a failed one) and the pick is in that list; else the take is typed as heard ("no model on this Mac picked for cleanup"), and
+  after a failed one) and the pick is in that list; else the take is typed as heard ("No model on this Mac picked for cleanup."), and
   the warm-up reads the list first if it hasn't been read, then sends nothing to a pick it can't clear. Settings says the
   words are typed as heard until the list shows the pick (`DictationCleanupModelPicker.detailTextForModelOnThisMac`).
 - **Guidance Encoding**: models with tool calling get the `point_at` / `annotate` function tools
@@ -1163,7 +1163,7 @@
   first wins until both are let go, push-to-talk wins a tie (and when push-to-talk completes within 0.3 s of the Dictate key going
   down, right Option then ctrl, the take is discarded and push-to-talk goes through); keys that contain each other conflict,
   `ShortcutOption.conflicts(with:)`, except that right Option doesn't clash with a shortcut pressed with the left Option, like
-  push-to-talk's ctrl + option; and each picker disables the other's) that types the user's own words into the field they're in, in any
+  push-to-talk's Control + Option; and each picker disables the other's) that types the user's own words into the field they're in, in any
   app — no Elf, no screenshot, no chat. `DictationKeyGesture` (pure): hold to talk (a press under 0.3 s is a slip), or tap to start and
   tap to stop (a quick tap goes hands-free, a long hold still works as hold); another key, a mouse press or a scroll while it's held
   (fn + arrow, Option-drag) throws the take away (not a scroll still coasting after a flick, `scrollWheelEventMomentumPhase` non-zero;
@@ -1179,8 +1179,8 @@
   while "Keep private websites private" is on, `PrivateWebsiteList.isGuardEnabled`); the text before the caret then neither goes to the
   speech service nor sets the spacing, and Learn from my corrections doesn't watch the field. Private websites are still typed into. It
   records through `BuddyDictationManager.startFocusedFieldDictation` (same speech-to-text as push-to-talk; `currentTakePurpose` keeps
-  it out of the Elf's voice state); shows the pill as the take begins (`dictating`, in the user's blue, "tap fn to stop" when
-  hands-free, then "transcribing", "cleaning up", "typing", and the result). `FocusedFieldTextInserter` with the pure
+  it out of the Elf's voice state); shows the pill as the take begins (`dictating`, in the user's blue, "Dictating… Tap Fn to stop." when
+  hands-free, then "Transcribing…", "Cleaning up…", "Typing…", and the result). `FocusedFieldTextInserter` with the pure
   `DictationInsertionPlanner`: refuses (keeping the words for Copy) under Secure Event Input, in a password field or privacy-blocked
   app (the field's owner or the app in front, as for Type as I speak), with the screen locked, or when another app is in front;
   elfhub's own window gets `NSTextView.insertText` directly; native text fields try the Accessibility insert (value checked to change),

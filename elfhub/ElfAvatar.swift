@@ -329,7 +329,7 @@ struct ElfAvatarPictureButtons: View {
     private func choosePicture() {
         let openPanel = NSOpenPanel()
         openPanel.title = "Choose a picture for your Elf"
-        openPanel.prompt = "Use Picture"
+        openPanel.prompt = "Use picture"
         openPanel.allowedContentTypes = [.image]
         openPanel.canChooseDirectories = false
         openPanel.allowsMultipleSelection = false

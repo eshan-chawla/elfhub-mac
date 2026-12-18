@@ -316,22 +316,36 @@ struct FocusedFieldTextInserterTests {
         #expect(overlayModel.statusPillPhase == .dictating(handsFreeStopHint: nil))
         #expect(overlayModel.heardText == "hello there")
 
-        companionEventBus.emit(.dictationListening(handsFreeStopHint: "tap fn to stop"))
+        companionEventBus.emit(.dictationListening(handsFreeStopHint: "Tap Fn to stop."))
         try? await Task.sleep(nanoseconds: 50_000_000)
-        #expect(overlayModel.statusPillPhase == .dictating(handsFreeStopHint: "tap fn to stop"))
+        #expect(overlayModel.statusPillPhase == .dictating(handsFreeStopHint: "Tap Fn to stop."))
         #expect(overlayModel.heardText == "hello there", "becoming hands-free keeps the take's words")
 
         companionEventBus.emit(.turnFinished)
         companionEventBus.emit(.allGuidanceDismissed)
         try? await Task.sleep(nanoseconds: 50_000_000)
-        #expect(overlayModel.statusPillPhase == .dictating(handsFreeStopHint: "tap fn to stop"),
+        #expect(overlayModel.statusPillPhase == .dictating(handsFreeStopHint: "Tap Fn to stop."),
                 "an Elf's turn ending doesn't take the pill from a take")
 
-        companionEventBus.emit(.dictationWorking(label: "typing"))
-        companionEventBus.emit(.dictationFinished(resultMessage: "typed into Notes"))
+        companionEventBus.emit(.dictationWorking(label: "Typing…"))
+        companionEventBus.emit(.dictationFinished(resultMessage: "Typed into Notes."))
         try? await Task.sleep(nanoseconds: 50_000_000)
-        #expect(overlayModel.statusPillPhase == .hint("typed into Notes"))
+        #expect(overlayModel.statusPillPhase == .hint("Typed into Notes."))
         #expect(overlayModel.heardText.isEmpty)
+    }
+
+    @Test func thePillSpellsOutEachStateWithAnEllipsisAndAKeyAsTheBrandWritesIt() {
+        #expect(CompanionStatusPillView.labelText(for: .listening) == "Listening…")
+        #expect(CompanionStatusPillView.labelText(for: .thinking) == "Thinking…")
+        #expect(CompanionStatusPillView.labelText(for: .transcribing) == "Transcribing…")
+        #expect(CompanionStatusPillView.labelText(for: .dictating(handsFreeStopHint: nil)) == "Dictating…")
+        #expect(CompanionStatusPillView.labelText(for: .dictating(handsFreeStopHint: "Tap Control + Option to stop."))
+            == "Dictating… Tap Control + Option to stop.")
+        #expect(CompanionStatusPillView.labelText(for: .dictationWorking("Cleaning up…")) == "Cleaning up…")
+        #expect(CompanionStatusPillView.labelText(for: .hint("Typed into Notes.")) == "Typed into Notes.")
+        // The Elf's acting pill lays its words out itself (a line and an Esc keycap); the hidden pill has none.
+        #expect(CompanionStatusPillView.labelText(for: .acting(summary: "clicking Share")) == nil)
+        #expect(CompanionStatusPillView.labelText(for: .hidden) == nil)
     }
 
     @Test func pushToTalkSaysTranscribingUntilTheWordsAreIn() async {

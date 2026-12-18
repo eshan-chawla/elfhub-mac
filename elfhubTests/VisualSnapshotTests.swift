@@ -344,7 +344,7 @@ struct VisualSnapshotTests {
                 of: VStack(alignment: .leading, spacing: 14) {
                     CompanionStatusPillView(statusPillPhase: .listening, audioPowerLevel: 0)
                     CompanionStatusPillView(statusPillPhase: .listening, audioPowerLevel: 1, heardText: "open the share menu and copy the link for me")
-                    CompanionStatusPillView(statusPillPhase: .dictating(handsFreeStopHint: "tap fn to stop"), audioPowerLevel: 0.5, heardText: "see you at noon")
+                    CompanionStatusPillView(statusPillPhase: .dictating(handsFreeStopHint: "Tap Fn to stop."), audioPowerLevel: 0.5, heardText: "see you at noon")
                     CompanionStatusPillView(statusPillPhase: .transcribing, audioPowerLevel: 0)
                     CompanionStatusPillView(statusPillPhase: .hint("Turn this one on, then you're done."), audioPowerLevel: 0)
                     CompanionStatusPillView(statusPillPhase: .acting(summary: "step 2 of 15 · clicking Share"), audioPowerLevel: 0)

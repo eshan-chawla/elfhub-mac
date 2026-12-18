@@ -1280,7 +1280,7 @@ struct TextChatView: View {
                     }
                     .buttonStyle(.plain)
                     .pointerCursor()
-                    .help("Stop the reply (esc)")
+                    .help("Stop the reply (Esc)")
                     .accessibilityLabel("Stop")
                 } else {
                     Button(action: { viewModel.sendDraft() }) {

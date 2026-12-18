@@ -64,7 +64,7 @@ enum CompanionEvent {
     /// Everything heard so far in this take (push-to-talk or Dictate), shown
     /// under the pill's words as it's heard.
     case heardTextUpdated(String)
-    /// The Dictate key is recording. `handsFreeStopHint` ("tap fn to stop")
+    /// The Dictate key is recording. `handsFreeStopHint` ("Tap Fn to stop.")
     /// once a quick tap made it hands-free; sent again when that happens.
     case dictationListening(handsFreeStopHint: String?)
     /// The take is over and its words are on their way ("transcribing",

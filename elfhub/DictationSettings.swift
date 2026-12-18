@@ -197,13 +197,13 @@ enum GlobeKeySystemSetting {
         case .doNothing:
             return nil
         case .changeInputSource:
-            return "Your Mac also switches the keyboard language when you let go of fn. Set \"Press 🌐 key to\" to Do Nothing in Keyboard settings."
+            return "Your Mac also switches the keyboard language when you let go of Fn. Set “Press 🌐 key to” to Do Nothing in Keyboard settings."
         case .showEmojiAndSymbols:
-            return "Your Mac also opens the emoji picker when you let go of fn. Set \"Press 🌐 key to\" to Do Nothing in Keyboard settings."
+            return "Your Mac also opens the emoji picker when you let go of Fn. Set “Press 🌐 key to” to Do Nothing in Keyboard settings."
         case .startDictation:
-            return "Your Mac also starts Apple's dictation when you press fn. Set \"Press 🌐 key to\" to Do Nothing in Keyboard settings."
+            return "Your Mac also starts Apple's dictation when you press Fn. Set “Press 🌐 key to” to Do Nothing in Keyboard settings."
         case nil:
-            return "Your Mac may also act when you let go of fn. Set \"Press 🌐 key to\" to Do Nothing in Keyboard settings."
+            return "Your Mac may also act when you let go of Fn. Set “Press 🌐 key to” to Do Nothing in Keyboard settings."
         }
     }
 

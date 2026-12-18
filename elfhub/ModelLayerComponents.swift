@@ -1426,7 +1426,7 @@ struct EscapeShortcutInfoRow: View {
                     .font(SettingsRowMetrics.titleFont(usesSettingsListStyle: usesSettingsListStyle))
                     .foregroundColor(SettingsRowMetrics.titleColor(usesSettingsListStyle: usesSettingsListStyle))
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    DSKeycap("esc")
+                    DSKeycap("Esc")
                     Text("stops elfhub — listening, thinking, talking or acting — and clears the pointer and marks.")
                         .font(usesSettingsListStyle
                               ? SettingsRowMetrics.detailFont(usesSettingsListStyle: true)

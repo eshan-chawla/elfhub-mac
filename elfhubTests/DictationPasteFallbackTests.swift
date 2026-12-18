@@ -252,7 +252,7 @@ struct DictationPasteFallbackTests {
         )
         #expect(discardedEntry.outcome == .stoppedWhileFiring, "stopped after the ⌘V was posted: it may still have pasted")
 
-        #expect(DictationInsertionOutcome.unreadPastePillMessage == "it may still paste. if it doesn't, copy it from the menu bar")
+        #expect(DictationInsertionOutcome.unreadPastePillMessage == "It may still paste. If it doesn't, copy it from the menu bar.")
     }
 
     // MARK: One paste

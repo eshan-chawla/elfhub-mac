@@ -168,7 +168,7 @@ final class FocusedFieldDictationController: ObservableObject {
             // Said in the pill only while nothing else is using it.
             guard let self, !self.isTakeActive, !self.buddyDictationManager.isDictationInProgress,
                   !self.isElfUsingThePill() else { return }
-            self.companionEventBus.emit(.hintRequested("added to words to recognize: \(addedWords.joined(separator: ", "))"))
+            self.companionEventBus.emit(.hintRequested("Added to words to recognize: \(addedWords.joined(separator: ", "))."))
         }
         // Any Elf turn, spoken or typed, main or side, may edit the field.
         elfTurnStartCancellable = companionEventBus.events.sink { [weak self] event in
@@ -364,7 +364,7 @@ final class FocusedFieldDictationController: ObservableObject {
             return false
         }
         if let refusalReason = buddyDictationManager.isDictationInProgress
-            ? "still finishing what you said. try again in a moment"
+            ? "Still finishing what you said. Try again in a moment."
             : reasonDictationCannotStart() {
             keyGesture.takeEndedElsewhere()
             companionEventBus.emit(.hintRequested(refusalReason))
@@ -471,7 +471,7 @@ final class FocusedFieldDictationController: ObservableObject {
     private func showListeningPill() {
         hasShownPillForCurrentTake = true
         let handsFreeStopHint = keyGesture.isHandsFree
-            ? "tap \(dictationShortcutOption?.displayText ?? "the key") to stop"
+            ? "Tap \(dictationShortcutOption?.displayText ?? "the key") to stop."
             : nil
         companionEventBus.emit(.dictationListening(handsFreeStopHint: handsFreeStopHint))
     }
@@ -489,7 +489,7 @@ final class FocusedFieldDictationController: ObservableObject {
             return
         }
         if hasShownPillForCurrentTake {
-            companionEventBus.emit(.dictationWorking(label: "transcribing"))
+            companionEventBus.emit(.dictationWorking(label: "Transcribing…"))
         }
         buddyDictationManager.stopFocusedFieldDictation()
     }
@@ -532,7 +532,7 @@ final class FocusedFieldDictationController: ObservableObject {
             if let dictationErrorMessage = buddyDictationManager.lastErrorMessage {
                 resultMessage = dictationErrorMessage
             } else if wasFinishedBeforeRecordingStarted {
-                resultMessage = "the microphone wasn't ready yet. hold the key a little longer"
+                resultMessage = "The microphone wasn't ready yet. Hold the key a little longer."
             } else {
                 resultMessage = hasShownPillForCurrentTake ? DictationInsertionRefusal.nothingToInsert.userFacingExplanation : nil
             }
@@ -563,7 +563,7 @@ final class FocusedFieldDictationController: ObservableObject {
         var cleanedText: String?
         var cleanupNote: String?
         if isCleanupEnabled, let cleanUpTranscript {
-            companionEventBus.emit(.dictationWorking(label: "cleaning up"))
+            companionEventBus.emit(.dictationWorking(label: "Cleaning up…"))
             let cleanupResult = await cleanUpTranscript(transcript, target)
             cleanedText = cleanupResult.textToInsert
             cleanupNote = cleanupResult.noteForThePill
@@ -589,7 +589,7 @@ final class FocusedFieldDictationController: ObservableObject {
             return
         }
 
-        companionEventBus.emit(.dictationWorking(label: "typing"))
+        companionEventBus.emit(.dictationWorking(label: "Typing…"))
         let insertionOutcome: DictationInsertionOutcome
         // The element the words actually went into, kept from the insert
         // itself: the correction watch never looks up the focused field.
@@ -618,7 +618,7 @@ final class FocusedFieldDictationController: ObservableObject {
         recordInActionLog(insertionOutcome: insertionOutcome, textToInsert: textToInsert, target: target)
 
         let focusedRole = target.focusedTextFieldContext?.elementFacts.role
-        let typedIntoMessage = target.isElfhubItself ? nil : "typed into \(target.applicationName ?? "the app")"
+        let typedIntoMessage = target.isElfhubItself ? nil : "Typed into \(target.applicationName ?? "the app")."
         switch insertionOutcome {
         case let .inserted(_, insertedText), let .typedAsYouSpoke(insertedText):
             dictationLatencyTimeline.mark(.textInserted)
@@ -645,7 +645,7 @@ final class FocusedFieldDictationController: ObservableObject {
             endTake(resultMessage: wasCurrentTakeDiscarded ? nil : stopReason.userFacingExplanation)
         case .failed:
             lastDictationWasNotTyped = true
-            endTake(resultMessage: wasCurrentTakeDiscarded ? nil : "couldn't type here. copy it from the menu bar")
+            endTake(resultMessage: wasCurrentTakeDiscarded ? nil : "Couldn't type here. Copy it from the menu bar.")
         case .pastePressedButUnread:
             lastDictationWasNotTyped = true
             endTake(resultMessage: wasCurrentTakeDiscarded ? nil : DictationInsertionOutcome.unreadPastePillMessage)

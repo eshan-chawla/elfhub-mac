@@ -85,7 +85,7 @@ struct CompanionPanelView: View {
         .background(panelBackground)
     }
 
-    /// "Hold ctrl + option to talk. Hold fn to dictate."
+    /// "Hold Control + Option to talk. Hold Fn to dictate."
     private var voiceInstructionsText: String {
         let talkInstruction = "Hold \(companionManager.pushToTalkShortcutOption.displayText) to talk."
         guard let dictationShortcutOption = companionManager.focusedFieldDictationController.dictationShortcutOption else {
@@ -137,7 +137,7 @@ struct CompanionPanelView: View {
         if isSetupComplete {
             Text(companionManager.interactionInputMode.isVoiceInputEnabled
                  ? voiceInstructionsText
-                 : "Click Chat below and ask your Elf anything.")
+                 : "Click Chat below and ask your Elf, an AI agent, anything.")
                 .font(DS.Typography.interface(size: 12, weight: .medium))
                 .foregroundColor(DS.Colors.textSecondary)
                 .frame(maxWidth: .infinity, alignment: .leading)

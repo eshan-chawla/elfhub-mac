@@ -28,41 +28,44 @@ enum BuddyPushToTalkShortcut {
 
         var id: String { rawValue }
 
+        /// The keys written out the way the brand writes them ("Control + Option"). Shown in the interface and
+        /// put into hints and tutorial lines; never stored (the saved choice is the case's raw value).
         var displayText: String {
             switch self {
             case .function:
-                return "fn"
+                return "Fn"
             case .rightOption:
-                return "right option"
+                return "Right Option"
             case .shiftFunction:
-                return "shift + fn"
+                return "Shift + Fn"
             case .controlOption:
-                return "ctrl + option"
+                return "Control + Option"
             case .shiftControl:
-                return "shift + control"
+                return "Shift + Control"
             case .controlOptionSpace:
-                return "ctrl + option + space"
+                return "Control + Option + Space"
             case .shiftControlSpace:
-                return "shift + control + space"
+                return "Shift + Control + Space"
             }
         }
 
+        /// `displayText`, one keycap to a key.
         var keyCapsuleLabels: [String] {
             switch self {
             case .function:
-                return ["fn"]
+                return ["Fn"]
             case .rightOption:
-                return ["right option"]
+                return ["Right Option"]
             case .shiftFunction:
-                return ["shift", "fn"]
+                return ["Shift", "Fn"]
             case .controlOption:
-                return ["ctrl", "option"]
+                return ["Control", "Option"]
             case .shiftControl:
-                return ["shift", "control"]
+                return ["Shift", "Control"]
             case .controlOptionSpace:
-                return ["ctrl", "option", "space"]
+                return ["Control", "Option", "Space"]
             case .shiftControlSpace:
-                return ["shift", "control", "space"]
+                return ["Shift", "Control", "Space"]
             }
         }
 

@@ -745,10 +745,10 @@ final class ElfTaskScheduler: ObservableObject {
     static func questionAtSpendLimit(_ spendLimitReachedError: SpendLimitReachedError) -> String {
         switch spendLimitReachedError.stopReason {
         case .limitReached:
-            return spendLimitReachedError.shortReason + ", so i've paused. raise it in Settings › Usage & limits, then tell me to go on."
+            return spendLimitReachedError.shortReasonStartingWithACapital + ", so I've paused. Raise it in Settings › Usage & limits, then tell me to go on."
         case .monthSpendUnknown:
             // The short reason already says "so spend limits can't be checked": the question names its own remedy.
-            return "this month's usage couldn't all be read, so i've paused. open Usage & limits in Settings to choose, then tell me to go on."
+            return "This month's usage couldn't all be read, so I've paused. Open Usage & limits in Settings to choose, then tell me to go on."
         }
     }
 

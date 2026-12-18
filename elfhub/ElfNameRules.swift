@@ -37,7 +37,7 @@ nonisolated enum ElfNameProblem: Equatable, Sendable {
         case .containsTagCharacters:
             return "Names can't contain [, ] or :."
         case let .reservedWord(reservedWord):
-            return "\"\(reservedWord)\" means something else to elfhub. Pick another name."
+            return "“\(reservedWord)” means something else to elfhub. Pick another name."
         case let .duplicateOf(elfName):
             return "You already have an Elf called \(elfName)."
         case let .wholeWordPrefixOf(elfName):

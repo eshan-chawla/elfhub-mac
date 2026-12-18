@@ -71,19 +71,35 @@ struct CompanionStatusPillView: View {
         }
     }
 
+    /// The words the pill shows for a phase, as one line of text: nil for the phases that lay their words out
+    /// themselves (an Elf acting: a line and an Esc keycap) or show none. Pure, so the words can be tested.
+    static func labelText(for statusPillPhase: CompanionStatusPillPhase) -> String? {
+        switch statusPillPhase {
+        case .listening:
+            return "Listening…"
+        case let .dictating(handsFreeStopHint):
+            return handsFreeStopHint.map { "Dictating… \($0)" } ?? "Dictating…"
+        case let .dictationWorking(label):
+            return label
+        case .thinking:
+            return "Thinking…"
+        case .transcribing:
+            return "Transcribing…"
+        case let .hint(hintText):
+            return hintText
+        case .acting, .hidden:
+            return nil
+        }
+    }
+
     @ViewBuilder
     private var pillText: some View {
         switch statusPillPhase {
-        case .listening:
-            labelWithHeardText("listening")
-        case let .dictating(handsFreeStopHint):
-            labelWithHeardText(handsFreeStopHint.map { "dictating · \($0)" } ?? "dictating")
-        case let .dictationWorking(label):
-            pillLabel(label)
-        case .thinking:
-            pillLabel("thinking")
-        case .transcribing:
-            pillLabel("transcribing")
+        case .listening, .dictating:
+            // The words heard so far sit under the label.
+            labelWithHeardText(Self.labelText(for: statusPillPhase) ?? "")
+        case .dictationWorking, .thinking, .transcribing, .hint:
+            pillLabel(Self.labelText(for: statusPillPhase) ?? "")
         case let .acting(summary):
             VStack(alignment: .leading, spacing: 2) {
                 Text(summary)
@@ -97,8 +113,6 @@ struct CompanionStatusPillView: View {
                         .foregroundColor(DS.Colors.textOnNightMuted)
                 }
             }
-        case let .hint(hintText):
-            pillLabel(hintText)
         case .hidden:
             EmptyView()
         }
@@ -133,7 +147,7 @@ struct CompanionStatusPillView: View {
 
 // MARK: - Listening Dot
 
-/// A small dot beside the word "listening" that swells with the live
+/// A small dot beside the word "Listening…" that swells with the live
 /// microphone level while push-to-talk is held. It shows state, so it may
 /// move; it moves only with the voice (nothing idles), and not at all with
 /// Reduce Motion.
@@ -192,7 +206,7 @@ struct ThinkingSpinnerView: View {
             .frame(width: CompanionStatusPillView.leadingMarkSize, height: CompanionStatusPillView.leadingMarkSize)
             .rotationEffect(.degrees(isSpinning ? 360 : 0))
             // With Reduce Motion on, the ring stays still: the pill's
-            // "thinking" text already says what's happening.
+            // "Thinking…" text already says what's happening.
             .onAppear {
                 guard !reduceMotion else { return }
                 withAnimation(DS.Motion.animation(DS.Motion.spinnerRotation, reduceMotion: reduceMotion)) {

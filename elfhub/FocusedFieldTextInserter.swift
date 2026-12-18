@@ -81,27 +81,27 @@ enum DictationInsertionRefusal: Equatable {
     func userFacingExplanation(isPasteFallbackEnabled: Bool) -> String {
         switch self {
         case .nothingToInsert:
-            return "didn't catch any words"
+            return "Didn't catch any words."
         case .screenLockedOrAway:
-            return "the screen is locked, so nothing was typed"
+            return "The screen is locked, so nothing was typed."
         case .targetApplicationNoLongerInFront:
-            return "you switched apps, so it wasn't typed. copy it from the menu bar"
+            return "You switched apps, so it wasn't typed. Copy it from the menu bar."
         case .secureEventInput:
-            return "secure typing is on, so it wasn't typed. copy it from the menu bar"
+            return "Secure typing is on, so it wasn't typed. Copy it from the menu bar."
         case .passwordField:
-            return "that's a password field, so it wasn't typed"
+            return "That's a password field, so it wasn't typed."
         case .privacyBlockedApplication:
-            return "that app is private, so it wasn't typed. copy it from the menu bar"
+            return "That app is private, so it wasn't typed. Copy it from the menu bar."
         case .noTextField:
             return isPasteFallbackEnabled
-                ? "couldn't find a text field here. copy it from the menu bar"
-                : "couldn't find a text field here. copy it from the menu bar, or turn on Paste in Settings"
+                ? "Couldn't find a text field here. Copy it from the menu bar."
+                : "Couldn't find a text field here. Copy it from the menu bar, or turn on Paste in Settings."
         case .modifierKeysHeld:
-            return "a key is still held, so it wasn't typed. copy it from the menu bar"
+            return "A key is still held, so it wasn't typed. Copy it from the menu bar."
         case .secureEventInputStoppedTyping:
-            return "secure typing turned on, so typing stopped. copy it from the menu bar"
+            return "Secure typing turned on, so typing stopped. Copy it from the menu bar."
         case .modifierKeyHeldWhileTyping:
-            return "typing stopped: a key was held. copy it from the menu bar"
+            return "Typing stopped: a key was held. Copy it from the menu bar."
         }
     }
 }
@@ -251,7 +251,7 @@ enum DictationInsertionOutcome: Equatable {
 
 extension DictationInsertionOutcome {
     /// The pill's words after a ⌘V the app hasn't read yet.
-    static let unreadPastePillMessage = "it may still paste. if it doesn't, copy it from the menu bar"
+    static let unreadPastePillMessage = "It may still paste. If it doesn't, copy it from the menu bar."
 }
 
 /// How one method of the ladder went.

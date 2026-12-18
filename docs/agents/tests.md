@@ -16,8 +16,9 @@ One entry per test file, with what it covers.
 - `ConsentPolicyTests`
 - `EscapeStopTests` (when the Esc tap runs)
 - `DictationShortcutTests` (right Option by default and matched only by the right-hand key, the fn preset, matching an explicit shortcut,
-  which keys conflict (right Option not with ctrl + option), the Dictate key moving off push-to-talk's, held keys only with right Option
-  then fn first, whichever shortcut is pressed first winning, the fn-key warning)
+  which keys conflict (right Option not with Control + Option), the Dictate key moving off push-to-talk's, held keys only with right Option
+  then fn first, whichever shortcut is pressed first winning, the fn-key warning in curly quotes, every shortcut written the
+  brand's way ("Control + Option"), one keycap to a key)
 - `DictationKeyGestureTests` (hold to talk, slips, tap to start and stop, a long hold in tap mode, another key, a mouse press or a
   scroll while held, Esc, the 10-minute cap, a take ended elsewhere)
 - `DiscardedDictateTakeActionLogTests` (a Dictate take discarded after "As you speak" typed words logs one length-only entry, once; one that
@@ -169,9 +170,10 @@ One entry per test file, with what it covers.
   step —, its arrival stands still under Reduce Motion, keeps each part's beat and plays only the first time in a launch, the footer's
   "Step n of 7" counts the steps after the welcome)
 - `BrandSourceLintTests` (no colour, system font, off-scale text size, corner radius, shadow, animation timing, `.roundedBorder` text
-  field, `TextField` without `DS.fieldPrompt(` or `SecureField` without `DS.fieldPrompt(nil)` written outside `DesignSystem.swift`, each
-  allowed exception named with its reason, each form of them (`.cornerRadius(8)`, `.easeOut`, `Color(white:)`, `? .white`) caught by its
-  pattern; the ink burned into screenshots is the overlay's `#1F74E3`)
+  field, `TextField` without `DS.fieldPrompt(` or `SecureField` without `DS.fieldPrompt(nil)`, a key written in lowercase
+  (`DSKeycap("esc")`, `(esc)`) outside `DesignSystem.swift`, each allowed exception named with its reason, each form of them
+  (`.cornerRadius(8)`, `.easeOut`, `Color(white:)`, `? .white`) caught by its pattern; the ink burned into screenshots is the overlay's
+  `#1F74E3`)
 - `ElfAvatarPictureTests` (the main Elf always on Igloo Blue even with a saved color, side Elfs keep theirs, any picture becomes a small
   square without blowing small ones up, non-pictures refused, saved in `.elfhub/` out of the tools' reach, shown at once and removable, main
   can have one, a deleted Elf's folder never comes back)

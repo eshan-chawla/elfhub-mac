@@ -511,7 +511,7 @@ struct ProvidersAndKeysSettingsContent: View {
         return HStack(spacing: 8) {
             Image(systemName: "sparkles")
                 .foregroundColor(DS.Colors.textTertiary)
-            Text("Your \(account.kind.displayName) key is ready for \(otherLayerNames.joined(separator: ", ")). Its tiles under Models say \"key saved\".")
+            Text("Your \(account.kind.displayName) key is ready for \(otherLayerNames.joined(separator: ", ")). Its tiles under Models say “key saved”.")
                 .font(DS.Typography.interface(size: 11))
                 .foregroundColor(DS.Colors.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)

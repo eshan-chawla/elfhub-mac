@@ -10,7 +10,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `CompanionManager.requestKitImport`. `MainWindowPresenter` owns the AppKit main window hosting `MainAppView`
   (shown at launch and on Dock clicks; closing hides it); the only SwiftUI scene is an empty `Settings`, which carries the app menu's
   About elfhub (`AboutWindowPresenter.show()`, replacing the system's About panel), Settings… (⌘,, `OpenSettingsMenuItem`: opens the
-  main window on Settings › Models, or just the window during onboarding) and Check for Updates… (`CheckForUpdatesMenuItem`, published
+  main window on Settings › Models, or just the window during onboarding) and Check for updates… (`CheckForUpdatesMenuItem`, published
   app only); `@NSApplicationDelegateAdaptor` with `CompanionAppDelegate` creates
   `MenuBarPanelManager` and starts `CompanionManager`. `MainWindowPresenter` brings the main window forward from AppKit.
   `LaunchAtLoginSetting` handles opt-in launch at login (`SMAppService`).
@@ -61,7 +61,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `ErrorReportComposer` (title from an API's message, body sections, the new-issue link shortened to fit).
 - **`ErrorReportPanel.swift`** (~330 lines) — `ErrorReportPresenter` (decides, gathers the stack, log, Keychain secrets and personal names
   off the main thread, shows the window, opens the link, copies a too-long report), `ErrorReportLogReader` (`OSLogStore`),
-  `ErrorReportPersonalStrings`, and `ErrorReportView` (title and issue editors, privacy note, Copy / Not now esc / Open on GitHub ↩, ⌘Return
+  `ErrorReportPersonalStrings`, and `ErrorReportView` (title and issue editors, privacy note, Copy / Not now Esc / Open on GitHub ↩, ⌘Return
   while editing).
 - **`SupportViews.swift`** (~330 lines) — Support: `SupportRequestKind` (bug report / feature request / question: issue title prefix, label,
   template, email subject), `SupportLinks` (Discord invite — shown first, Recommended —, GitHub new issue per kind, the developers' email,
@@ -183,7 +183,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   incl. model download (also ahead of time, `prepareModelInBackground`, at launch and on onboarding's Dictate step) and format conversion.
 - **`CompanionStatusPillView.swift`** (~280 lines) — Top-center status pill, solid night — a small status only (`ListeningDotView`, an
   orange dot that swells with the microphone and stays still under Reduce Motion → thinking spinner → acting with an `Esc` keycap, hints
-  with the flat glyph; dictating in the user's blue, then transcribing / cleaning up / typing); the words heard so far under the label
+  with the flat glyph; dictating in the user's blue, then Transcribing… / Cleaning up… / Typing…); the words heard so far under the label
   while listening or dictating (newest dimmer), never the Elf's reply — and `LiveCaptionPanel` under it (night rectangle, sized to its
   text up to four lines, newest line at the bottom, older lines fade off the top).
 - **`LiveCaptions.swift`** (~170 lines) — Live captions, pure: `LiveCaptionSettings` ("Show live captions", off by default; unspoken replies
@@ -1276,7 +1276,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ScreenActionApprovalPanel.swift`** (~270 lines) — The approval popup: `ScreenActionApprovalPanelManager` (follows `pendingConsent`, a
   key-able non-activating floating panel on the target's screen, closed before an approved step fires), `ScreenActionApprovalPanelPlacement`
   (pure: bottom center, top center when the target is low) and `ScreenActionApprovalPopupView` (the asking Elf, what it wants to do, a
-  warning for sends and deletes, Go ahead ↩ / Cancel esc, Return only after 0.6 s).
+  warning for sends and deletes, Go ahead ↩ / Cancel Esc, Return only after 0.6 s).
 - **`DesignSystem.swift`** (~1120 lines) — The brand as code: dynamic light/dark `DS.Colors` (palette roles, status, avatar fills,
   annotate, the usage chart's `chartSeries1`–`4` and `chartSeriesOther`),
   `DS.Typography` (SF Pro for the interface via `interface(size:weight:)`) + `BrandFonts` (bundled Fraunces / JetBrains Mono,
@@ -1312,7 +1312,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   numbers, prices and plain dates left alone); the image label tells the model black boxes hide them. The controls list beside a run's
   screenshots hides the same numbers (`[hidden]`), judged with the field's name.
 - **`AppUpdateController.swift`** (~120 lines) — Sparkle updates: `AppUpdatePolicy` (only `com.elfhub.os` updates itself; local test-feed
-  override) and `AppUpdateController` (`SPUStandardUpdaterController`, Check for Updates…, automatic check / install settings, last check
+  override) and `AppUpdateController` (`SPUStandardUpdaterController`, Check for updates…, automatic check / install settings, last check
   date).
 - **`WindowPositionManager.swift`** (~180 lines) — Window placement logic, Screen Recording permission flow, and accessibility permission
   helpers.

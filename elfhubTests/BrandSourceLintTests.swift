@@ -111,6 +111,15 @@ struct BrandSourceLintTests {
             ]
         ),
         SourceLintRule(
+            ruleName: "Key written in lowercase",
+            // A key is written the way the brand writes it: Esc, Fn, Control + Option. A keycap or a tooltip that
+            // says "esc" or "fn" is the old spelling.
+            patterns: [
+                #"DSKeycap\("(esc|escape|fn|ctrl|control|option|shift|space|return|tab|delete)""#,
+                #"\((esc|escape)\)""#,
+            ]
+        ),
+        SourceLintRule(
             ruleName: "Raw timing",
             patterns: [
                 // With or without arguments (`.easeOut`, `.spring(response: 0.3)`), except the progress bar's `.progressViewStyle(.linear)`.
@@ -199,6 +208,9 @@ struct BrandSourceLintTests {
             ("Raw timing", ".animation(.interactiveSpring(response: 0.3), value: isOn)"),
             ("Raw timing", "withAnimation(.timingCurve(0.2, 0.8, 0.2, 1)) {"),
             ("Native text field border", ".textFieldStyle(.roundedBorder)"),
+            ("Key written in lowercase", "DSKeycap(\"esc\")"),
+            ("Key written in lowercase", "DSKeycap(\"fn\", isOnNight: true)"),
+            ("Key written in lowercase", ".help(\"Stop the reply (esc)\")"),
             ("Field without an example", "TextField(\"Name\", text: $name)"),
             ("Field without an example", "SecureField(\"API key\", text: keyInput)"),
             ("Field without an example", "TextField(\"Reminder\", text: $draft.text, axis: .vertical)"),
@@ -233,6 +245,9 @@ struct BrandSourceLintTests {
             "RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)",
             ".progressViewStyle(.linear)",
             ".textFieldStyle(.plain)",
+            "DSKeycap(\"Esc\", isOnNight: true)",
+            "DSKeycap(keyLabel)",
+            ".help(\"Stop the reply (Esc)\")",
             "TextField(\"Name\", text: $name, prompt: DS.fieldPrompt(\"Juniper\"))",
             "SecureField(\"API key\", text: keyInput, prompt: DS.fieldPrompt(nil))",
             "TextField(\"Reminder\", text: $draft.text, prompt: DS.fieldPrompt(nil), axis: .vertical)",

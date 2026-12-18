@@ -125,17 +125,17 @@ enum LanguageModelSwitchNotice: Equatable {
         }
     }
 
-    /// The status pill's line: a lowercase sentence (names keep their capitals) with no full stop.
+    /// The status pill's line: a sentence with a capital and a full stop.
     var pillText: String {
         switch self {
         case .switchedToFallback(let fallbackSwitch):
             let wording = Self.wording(for: fallbackSwitch)
             let screenNote = fallbackSwitch.fallbackCantSeeTheScreen ? " (it can't see your screen)" : ""
-            return "\(wording.pillCause), answering with \(fallbackSwitch.fallbackModelName)" + screenNote
+            return "\(wording.pillCause), answering with \(fallbackSwitch.fallbackModelName)" + screenNote + "."
         case .returnedToOriginal(let modelName, let isChatGPTPlan):
-            return isChatGPTPlan ? "back on your ChatGPT plan" : "back on \(modelName)"
+            return isChatGPTPlan ? "Back on your ChatGPT plan." : "Back on \(modelName)."
         case .cloudFallbacksNotAllowed(let originalModelName):
-            return "\(originalModelName) can't answer, and cloud fallbacks aren't allowed for it"
+            return "\(originalModelName) can't answer, and cloud fallbacks aren't allowed for it."
         }
     }
 
@@ -198,32 +198,32 @@ enum LanguageModelSwitchNotice: Equatable {
                 return (
                     "Your ChatGPT plan's usage limit is reached",
                     " elfhub will try ChatGPT again in about an hour.",
-                    "your ChatGPT plan's limit is reached"
+                    "Your ChatGPT plan's limit is reached"
                 )
             case .notEligible:
                 return (
                     "Your ChatGPT plan can't be used here",
                     " elfhub will try ChatGPT again in about an hour.",
-                    "your ChatGPT plan can't be used here"
+                    "Your ChatGPT plan can't be used here"
                 )
             case .usageTemporarilyUnavailable:
                 return (
                     "Your ChatGPT plan isn't available right now",
                     " elfhub will try ChatGPT again in a few minutes.",
-                    "your ChatGPT plan isn't available"
+                    "Your ChatGPT plan isn't available"
                 )
             case .credentialRejected, .planUsageNotEnabled:
                 return (
                     "Your ChatGPT sign-in needs attention in Settings",
                     " elfhub will use ChatGPT again after you sign in.",
-                    "your ChatGPT sign-in needs attention"
+                    "Your ChatGPT sign-in needs attention"
                 )
             case .unsupportedCapability, .requestNotAuthorized:
                 // Never a reason to switch (`switchesToFallbackModel` is false); worded only so every case has words.
                 return (
                     "Your ChatGPT plan couldn't answer",
                     " elfhub will try ChatGPT again on your next message.",
-                    "your ChatGPT plan couldn't answer"
+                    "Your ChatGPT plan couldn't answer"
                 )
             }
         case .rateLimited:
@@ -237,7 +237,7 @@ enum LanguageModelSwitchNotice: Equatable {
             return (
                 "This Mac seems to be offline",
                 " elfhub will try \(originalName) again on your next message.",
-                "this Mac seems to be offline"
+                "This Mac seems to be offline"
             )
         case .outage:
             return (
@@ -252,7 +252,7 @@ enum LanguageModelSwitchNotice: Equatable {
                 "\(originalName) didn't accept its key"
             )
         case .spendLimitReached(let spendLimitReachedError):
-            let shortReason = spendLimitReachedError.shortReason
+            let causeStartingWithACapital = spendLimitReachedError.shortReasonStartingWithACapital
             let messageTail: String
             switch spendLimitReachedError.stopReason {
             case .limitReached:
@@ -260,7 +260,7 @@ enum LanguageModelSwitchNotice: Equatable {
             case .monthSpendUnknown:
                 messageTail = " Open Usage & limits to choose."
             }
-            return (shortReason.prefix(1).uppercased() + shortReason.dropFirst(), messageTail, shortReason)
+            return (causeStartingWithACapital, messageTail, causeStartingWithACapital)
         case .notReady:
             return ("\(originalName) isn't set up", "", "\(originalName) isn't set up")
         }

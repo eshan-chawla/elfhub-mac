@@ -191,7 +191,7 @@ struct SpendLimitEnforcementTests {
         let stoppedTurnNotice = SpendLimitNotice(stoppedBy: sampleSpendLimitReachedError())
         #expect(stoppedTurnNotice.chatMessage
             == "OpenAI is at its monthly spend limit ($5.00 of $5.00). Raise the limit or switch model.")
-        #expect(stoppedTurnNotice.pillText == "OpenAI is at its spend limit. raise it in Settings")
+        #expect(stoppedTurnNotice.pillText == "OpenAI is at its spend limit. Raise it in Settings.")
         #expect(stoppedTurnNotice.actions == [.raiseLimit(openAIScope), .switchModel])
 
         let totalStoppedNotice = SpendLimitNotice(stoppedBy: SpendLimitReachedError(stopReason: .limitReached(

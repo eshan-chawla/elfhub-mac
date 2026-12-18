@@ -312,7 +312,7 @@ nonisolated struct ElfHome: Equatable, Sendable {
     func writeSkill(_ skill: ElfSkill) throws {
         let skillFileURL = try resolvedURLInsideHome("skills/\(skill.slug)/\(Self.skillFileName)")
         try FileManager.default.createDirectory(at: skillFileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try writeText(skill.skillMarkdown, to: skillFileURL, characterLimit: Self.skillCharacterLimit, fileDescription: "The skill \"\(skill.name)\"")
+        try writeText(skill.skillMarkdown, to: skillFileURL, characterLimit: Self.skillCharacterLimit, fileDescription: "The skill “\(skill.name)”")
     }
 
     /// Removes the skill's whole folder, with anything else it carried.

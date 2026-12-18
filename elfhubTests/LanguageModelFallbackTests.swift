@@ -954,6 +954,12 @@ struct LanguageModelFallbackSwitchTests {
         #expect(CompanionManager.spokenErrorUtterance(for: LanguageModelProviderError.streamFailed("x")).contains("Check your connection"))
     }
 
+    @Test func spokenErrorsSayWhatHappenedWithoutApologising() {
+        #expect(CompanionManager.spokenErrorUtterance(for: ClaudeAPIError.refused) == "The model declined that request.")
+        #expect(CompanionManager.spokenErrorUtterance(for: LanguageModelProviderError.streamFailed("x"))
+            == "I couldn't get a response. Check your connection or model settings and try again.")
+    }
+
     // MARK: - Switch notices
 
     @Test @MainActor func planNoticesKeepTodaysWords() {
@@ -1013,7 +1019,7 @@ struct LanguageModelFallbackSwitchTests {
         ))
         #expect(textOnlyFallbackNotice.message
             == "Gemini has had too many requests for now — answering with Llama. It can't see your screen. elfhub will try Gemini again in a few minutes.")
-        #expect(textOnlyFallbackNotice.pillText == "Gemini has had too many requests, answering with Llama (it can't see your screen)")
+        #expect(textOnlyFallbackNotice.pillText == "Gemini has had too many requests, answering with Llama (it can't see your screen).")
 
         // The original couldn't see it either: nothing changed for the user.
         let neitherSeesNotice = LanguageModelSwitchNotice.switchedToFallback(makeSwitch(
@@ -1023,32 +1029,37 @@ struct LanguageModelFallbackSwitchTests {
         #expect(!neitherSeesNotice.pillText.contains("screen"))
     }
 
-    @Test @MainActor func pillLinesAreShortLowercaseSentences() {
+    @Test @MainActor func pillLinesAreShortSentencesWithACapitalAndAFullStop() {
         func pillText(_ reason: LanguageModelFallbackReason, original: String = "Gemini", isChatGPTPlan: Bool = false) -> String {
             LanguageModelSwitchNotice.switchedToFallback(makeSwitch(
                 original: original, fallback: "Claude", reason: reason, originalIsChatGPTPlan: isChatGPTPlan
             )).pillText
         }
         #expect(pillText(.chatGPTPlanUnavailable(.usageLimitReached), original: "ChatGPT plan", isChatGPTPlan: true)
-            == "your ChatGPT plan's limit is reached, answering with Claude")
+            == "Your ChatGPT plan's limit is reached, answering with Claude.")
         #expect(pillText(.chatGPTPlanUnavailable(.notEligible), original: "ChatGPT plan", isChatGPTPlan: true)
-            == "your ChatGPT plan can't be used here, answering with Claude")
+            == "Your ChatGPT plan can't be used here, answering with Claude.")
         #expect(pillText(.chatGPTPlanUnavailable(.usageTemporarilyUnavailable), original: "ChatGPT plan", isChatGPTPlan: true)
-            == "your ChatGPT plan isn't available, answering with Claude")
+            == "Your ChatGPT plan isn't available, answering with Claude.")
         #expect(pillText(.chatGPTPlanUnavailable(.credentialRejected), original: "ChatGPT plan", isChatGPTPlan: true)
-            == "your ChatGPT sign-in needs attention, answering with Claude")
-        #expect(pillText(.rateLimited) == "Gemini has had too many requests, answering with Claude")
-        #expect(pillText(.outage(.serverError)) == "Gemini isn't answering, answering with Claude")
-        #expect(pillText(.outage(.offline)) == "this Mac seems to be offline, answering with Claude")
-        #expect(pillText(.keyRejected) == "Gemini didn't accept its key, answering with Claude")
+            == "Your ChatGPT sign-in needs attention, answering with Claude.")
+        #expect(pillText(.rateLimited) == "Gemini has had too many requests, answering with Claude.")
+        #expect(pillText(.outage(.serverError)) == "Gemini isn't answering, answering with Claude.")
+        #expect(pillText(.outage(.offline)) == "This Mac seems to be offline, answering with Claude.")
+        #expect(pillText(.keyRejected) == "Gemini didn't accept its key, answering with Claude.")
         #expect(pillText(.spendLimitReached(sampleSpendLimitReachedError()), original: "OpenAI")
-            == "OpenAI's monthly spend limit is reached, answering with Claude")
-        #expect(pillText(.notReady) == "Gemini isn't set up, answering with Claude")
-        #expect(LanguageModelSwitchNotice.returnedToOriginal(modelName: "Gemini", isChatGPTPlan: false).pillText == "back on Gemini")
+            == "OpenAI's monthly spend limit is reached, answering with Claude.")
+        #expect(pillText(.notReady) == "Gemini isn't set up, answering with Claude.")
+        // The total's reason starts with "your": the pill's sentence starts with a capital.
+        let totalLimitReachedError = SpendLimitReachedError(stopReason: .limitReached(
+            SpendLimitStanding(scope: .total, spentDollars: 12, limitDollars: 10)))
+        #expect(pillText(.spendLimitReached(totalLimitReachedError), original: "OpenAI")
+            == "Your monthly spend limit is reached, answering with Claude.")
+        #expect(LanguageModelSwitchNotice.returnedToOriginal(modelName: "Gemini", isChatGPTPlan: false).pillText == "Back on Gemini.")
         #expect(LanguageModelSwitchNotice.returnedToOriginal(modelName: "ChatGPT plan", isChatGPTPlan: true).pillText
-            == "back on your ChatGPT plan")
+            == "Back on your ChatGPT plan.")
         #expect(LanguageModelSwitchNotice.cloudFallbacksNotAllowed(originalModelName: "Ollama").pillText
-            == "Ollama can't answer, and cloud fallbacks aren't allowed for it")
+            == "Ollama can't answer, and cloud fallbacks aren't allowed for it.")
     }
 
     @Test @MainActor func eachNoticeOffersTheFixForItsCause() {

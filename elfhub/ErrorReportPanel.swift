@@ -298,7 +298,7 @@ struct ErrorReportView: View {
                 Button(action: onDismiss) {
                     HStack(spacing: 6) {
                         Text("Not now")
-                        DSKeycap("esc")
+                        DSKeycap("Esc")
                     }
                 }
                 .dsSecondaryButtonStyle(size: .small)
