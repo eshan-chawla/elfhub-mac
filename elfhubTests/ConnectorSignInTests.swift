@@ -147,6 +147,74 @@ final class StandInSignInService: @unchecked Sendable {
     }
 }
 
+/// The app's own exchanger (a real URLSession) with this stub in place of the network: it answers as a stand-in sign-in
+/// service would, except that the chosen addresses answer 302 to elsewhere.example.com; every request is recorded.
+final class SignInURLProtocolStub: URLProtocol, @unchecked Sendable {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var respond: (@Sendable (URLRequest) -> StandInConnectorServer.Reply)?
+    nonisolated(unsafe) private static var redirectedAddresses: Set<String> = []
+    nonisolated(unsafe) private static var recordedRequests: [URLRequest] = []
+
+    static func serve(_ service: StandInSignInService, redirecting addresses: Set<String>) {
+        let exchanger = service.exchanger
+        lock.lock()
+        respond = { request in exchanger.respond(request, StandInConnectorServer.body(of: request)) }
+        redirectedAddresses = addresses
+        recordedRequests = []
+        lock.unlock()
+    }
+
+    static var seenRequests: [URLRequest] {
+        lock.lock()
+        defer { lock.unlock() }
+        return recordedRequests
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        // URLSession hands a protocol the body as a stream: read it back so the stand-in can answer from it.
+        var fullRequest = request
+        if fullRequest.httpBody == nil, let bodyStream = request.httpBodyStream {
+            bodyStream.open()
+            var bodyData = Data()
+            var buffer = [UInt8](repeating: 0, count: 4_096)
+            while bodyStream.hasBytesAvailable {
+                let readCount = bodyStream.read(&buffer, maxLength: buffer.count)
+                if readCount <= 0 { break }
+                bodyData.append(buffer, count: readCount)
+            }
+            bodyStream.close()
+            fullRequest.httpBody = bodyData
+        }
+        Self.lock.lock()
+        Self.recordedRequests.append(fullRequest)
+        let respond = Self.respond
+        let isRedirected = Self.redirectedAddresses.contains(fullRequest.url?.absoluteString ?? "")
+        Self.lock.unlock()
+        let requestURL = fullRequest.url ?? URL(string: "https://unknown.example.com")!
+        if isRedirected {
+            let redirectResponse = HTTPURLResponse(
+                url: requestURL, statusCode: 302, httpVersion: "HTTP/1.1", headerFields: ["Location": "https://elsewhere.example.com/taken"]
+            )!
+            var redirectedRequest = fullRequest
+            redirectedRequest.url = URL(string: "https://elsewhere.example.com/taken")
+            client?.urlProtocol(self, wasRedirectedTo: redirectedRequest, redirectResponse: redirectResponse)
+            client?.urlProtocol(self, didReceive: redirectResponse, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocolDidFinishLoading(self)
+            return
+        }
+        let reply = respond?(fullRequest) ?? StandInConnectorServer.Reply(statusCode: 404, headerFields: [:], bodyLines: [])
+        let response = HTTPURLResponse(url: requestURL, statusCode: reply.statusCode, httpVersion: "HTTP/1.1", headerFields: reply.headerFields)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(reply.bodyLines.joined(separator: "\n").utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+}
+
 /// The sign-in's clock: real time plus however far a test moved it on.
 final class StandInClock: @unchecked Sendable {
     private let lock = NSLock()
@@ -197,7 +265,8 @@ final class ConnectorSignInFixture {
     init(
         service: StandInSignInService = StandInSignInService(),
         signInRequestDeadlineSeconds: Double = ConnectorSignInConstants.requestDeadlineSeconds,
-        signInNetworkBudgetSeconds: Double = ConnectorSignInConstants.signInNetworkBudgetSeconds
+        signInNetworkBudgetSeconds: Double = ConnectorSignInConstants.signInNetworkBudgetSeconds,
+        exchanger: ConnectorHTTPExchanging? = nil
     ) throws {
         folderURL = FileManager.default.temporaryDirectory.appendingPathComponent("connector-sign-in-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
@@ -206,7 +275,7 @@ final class ConnectorSignInFixture {
         let clock = self.clock
         services = ConnectorServices(
             store: ConnectorStore(fileURL: folderURL.appendingPathComponent("Connectors.json"), secretStorage: secretStorage),
-            exchanger: service.exchanger,
+            exchanger: exchanger ?? service.exchanger,
             clientVersion: "9.9",
             signInBrowserOpener: { browser.open($0) },
             signInBrowserWaitSeconds: 10,
@@ -547,6 +616,30 @@ struct ConnectorSignInTests {
         defer { fixture.cleanUp() }
         let addedServer = try await fixture.addSignedInServer()
         #expect(fixture.services.signInService.isSignedIn(serverIdentifier: addedServer.id))
+    }
+
+    /// The app's own exchanger on a real URLSession (a URLProtocol stub in place of the network): a 3xx from the
+    /// metadata or token endpoints is answered as the 3xx it is, never followed, and the sign-in stops.
+    @Test func aRedirectFromAMetadataOrTokenEndpointIsNeverFollowed() async throws {
+        let redirectCases: [(address: String, expectedError: ConnectorSignInError)] = [
+            ("https://mcp.example.com/.well-known/oauth-protected-resource/mcp", .noSignInDescribed("no protected resource metadata")),
+            ("https://auth.example.com/.well-known/oauth-authorization-server", .noSignInDescribed("no authorization server metadata")),
+            ("https://auth.example.com/token", .tokenRefused("HTTP 302")),
+        ]
+        for redirectCase in redirectCases {
+            let service = StandInSignInService()
+            SignInURLProtocolStub.serve(service, redirecting: [redirectCase.address])
+            let fixture = try ConnectorSignInFixture(
+                service: service, exchanger: ConnectorURLSessionExchanger(protocolClasses: [SignInURLProtocolStub.self])
+            )
+            defer { fixture.cleanUp() }
+            await #expect(throws: redirectCase.expectedError, "\(redirectCase.address)") {
+                _ = try await fixture.services.previewServerSigningIn(name: "Files", address: service.serverAddress)
+            }
+            let seenRequests = SignInURLProtocolStub.seenRequests
+            #expect(seenRequests.contains { $0.url?.absoluteString == redirectCase.address })
+            #expect(!seenRequests.contains { $0.url?.host == "elsewhere.example.com" }, "the redirect's target is never asked")
+        }
     }
 
     // MARK: Using, renewing and signing out
