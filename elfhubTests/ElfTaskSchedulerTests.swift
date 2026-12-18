@@ -1288,6 +1288,31 @@ struct ElfTaskSchedulerTests {
         #expect(taskInstruction.contains("email the list to Sam"))
     }
 
+    @Test func aSessionIsDeletedOnlyOnceItsRunHasEnded() async throws {
+        let (scheduler, _, elfManager, cleanUp) = try makeScheduler(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([finishCall("TAP flies direct.")]),
+        ])
+        defer { cleanUp() }
+        // While its run is still closing (finished, not yet ended), a delete waits for it.
+        var deleteErrorsWhileClosing: [ElfTaskError] = []
+        scheduler.onTaskFinished = { finishedTask in
+            do {
+                try scheduler.deleteFinishedTask(taskIdentifier: finishedTask.id)
+            } catch let taskError as ElfTaskError {
+                deleteErrorsWhileClosing.append(taskError)
+            } catch {}
+        }
+        let elfTask = try scheduler.enqueue(elfIdentifier: "juniper", instruction: "find flights")
+        await scheduler.waitUntilIdle()
+        #expect(deleteErrorsWhileClosing == [.stillEndingSoCannotBeDeleted])
+        #expect(scheduler.task(withIdentifier: elfTask.id)?.status == .done)
+        // Once it has ended, the task and its whole journal go.
+        try scheduler.deleteFinishedTask(taskIdentifier: elfTask.id)
+        let juniperStore = ElfTaskStore(home: try #require(elfManager.elf(withIdentifier: "juniper")).home)
+        #expect(!FileManager.default.fileExists(atPath: juniperStore.journalURL(taskIdentifier: elfTask.id).path))
+        #expect(juniperStore.tasks().isEmpty)
+    }
+
     // MARK: Task files from before sessions
 
     /// Writes a task file as builds before sessions saved it (no session

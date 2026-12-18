@@ -54,6 +54,7 @@ nonisolated enum ElfTaskError: LocalizedError, Equatable {
     case kitRepairCannotBeContinued
     case notFinishedSoCannotBeContinued(ElfTaskStatus)
     case notFinishedSoCannotBeDeleted(ElfTaskStatus)
+    case stillEndingSoCannotBeDeleted
     case emptyFollowUp
 
     var errorDescription: String? {
@@ -69,6 +70,8 @@ nonisolated enum ElfTaskError: LocalizedError, Equatable {
                 + (currentStatus == .needsInput ? "Answer its question instead." : "Wait for it to finish, or cancel it.")
         case let .notFinishedSoCannotBeDeleted(currentStatus):
             return "That task is \(Self.statusInWords(currentStatus)), so it can't be deleted. Cancel it first."
+        case .stillEndingSoCannotBeDeleted:
+            return "That task is still wrapping up. Try again in a moment."
         case .emptyFollowUp:
             return "Say what to do next."
         }

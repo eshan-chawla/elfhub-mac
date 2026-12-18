@@ -301,10 +301,13 @@ final class ElfTaskScheduler: ObservableObject {
     }
 
     /// Removes a finished session and its journal (the user's "Delete…" in
-    /// its Elf's Work tab). One still under way or waiting is cancelled first.
+    /// its Elf's Work tab). One still under way or waiting is cancelled first,
+    /// and one whose run is still closing (finished, but its run hasn't
+    /// returned and may still write to its journal) waits for that.
     func deleteFinishedTask(taskIdentifier: UUID) throws {
         guard let deletedTask = task(withIdentifier: taskIdentifier) else { throw ElfTaskError.unknownTask }
         guard deletedTask.status.isFinished else { throw ElfTaskError.notFinishedSoCannotBeDeleted(deletedTask.status) }
+        guard runningTaskHandles[taskIdentifier] == nil else { throw ElfTaskError.stillEndingSoCannotBeDeleted }
         tasks.removeAll { $0.id == taskIdentifier }
         if let taskElf = elfManager.elf(withIdentifier: deletedTask.elfIdentifier) {
             ElfTaskStore(home: taskElf.home).delete(taskIdentifier: taskIdentifier)
