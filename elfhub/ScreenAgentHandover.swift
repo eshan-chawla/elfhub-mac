@@ -224,6 +224,9 @@ final class ScreenWorkForTurn {
     private let screenLook: ScreenLookForTurn?
     private let runTraceStore: ComputerUseRunTraceStore
     private let recordsRunTraces: () -> Bool
+    /// How long a screen round waits before it's asked for again after its
+    /// reply broke off mid-stream; shortened in tests.
+    var midStreamRetryDelaysInSeconds = LanguageModelRetryPolicy.screenRoundMidStreamRetryDelaysInSeconds
     private let currentScreenUnavailability: () -> ComputerUseScreenUnavailability?
     private let endsTheElfsRunWhenTheMacSleeps: Bool
     private let switchToFallbackAfterModelFailure: @MainActor (LanguageModelFallbackReason) -> Bool
@@ -465,6 +468,7 @@ final class ScreenWorkForTurn {
                 ),
                 runTraceStore: runTraceStore,
                 recordsRunTraces: recordsRunTraces(),
+                midStreamRetryDelaysInSeconds: midStreamRetryDelaysInSeconds,
                 onStepPerformed: { [weak self] performedStep in
                     guard let self else { return }
                     self.onScreenAgentProgress(.stepPerformed(performedStep.historyDescription))

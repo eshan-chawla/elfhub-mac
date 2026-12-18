@@ -210,6 +210,9 @@ enum ElfAgentLoop {
         /// may be: the Elf hasn't seen a screenshot it can point on yet (see
         /// ScreenLookForTurn), or the user switched marks off for screen work.
         reasonGuidanceIsNotShown: @MainActor () -> String? = { nil },
+        /// How long a screen round waits before it's asked for again after its
+        /// reply broke off mid-stream, one entry per retry (shortened in tests).
+        midStreamRetryDelaysInSeconds: [Double] = LanguageModelRetryPolicy.screenRoundMidStreamRetryDelaysInSeconds,
         onReplyTextDelta: @escaping @MainActor @Sendable (String) -> Void,
         /// Told the names of the tools the round called (empty when it only
         /// talked), so speech can tell a round that handed screen work over.
@@ -303,50 +306,71 @@ enum ElfAgentLoop {
             // Screen steps start as soon as each call is complete, while the
             // rest of the reply is still arriving (Claude's computer toolset
             // announces them) — not on the last round, whose steps never run.
-            let streamedRound = StreamedComputerUseRound()
             let mayStartStepsWhileStreaming = computerUseExecutor.map { !$0.hasEnded } == true && roundNumber < lastRoundNumber
-            let roundResponse: LanguageModelResponse
-            let cutOffRoundUsage = CutOffRoundUsageBox()
-            do {
-                roundResponse = try await withTaskCancellationHandler {
-                    try await languageModelProvider.streamResponse(roundRequest) { streamEvent in
-                        switch streamEvent {
-                        case let .textDelta(textDelta):
-                            onReplyTextDelta(textDelta)
-                        case .usageReported:
-                            // Not output: the usage-recording wrapper counts it.
-                            return
-                        case let .cutOffRoundUsage(usage, pricing):
-                            cutOffRoundUsage.usage = usage
-                            cutOffRoundUsage.pricing = pricing
-                        case let .toolCallCompleted(completedToolCall):
-                            // The run ends with this call (report_back): a
-                            // step after it would act once the report is
-                            // written, unseen by anyone.
-                            if runEndingToolNames.contains(completedToolCall.toolName) {
-                                streamedRound.closeToNewSteps()
+            var roundResponseAndItsSteps: (response: LanguageModelResponse, streamedRound: StreamedComputerUseRound)?
+            var midStreamRetriesUsed = 0
+            while roundResponseAndItsSteps == nil {
+                let streamedRound = StreamedComputerUseRound()
+                let cutOffRoundUsage = CutOffRoundUsageBox()
+                do {
+                    let attemptResponse = try await withTaskCancellationHandler {
+                        try await languageModelProvider.streamResponse(roundRequest) { streamEvent in
+                            switch streamEvent {
+                            case let .textDelta(textDelta):
+                                onReplyTextDelta(textDelta)
+                            case .usageReported:
+                                // Not output: the usage-recording wrapper counts it.
                                 return
+                            case let .cutOffRoundUsage(usage, pricing):
+                                cutOffRoundUsage.usage = usage
+                                cutOffRoundUsage.pricing = pricing
+                            case let .toolCallCompleted(completedToolCall):
+                                // The run ends with this call (report_back): a
+                                // step after it would act once the report is
+                                // written, unseen by anyone.
+                                if runEndingToolNames.contains(completedToolCall.toolName) {
+                                    streamedRound.closeToNewSteps()
+                                    return
+                                }
+                                guard mayStartStepsWhileStreaming,
+                                      let computerUseExecutor,
+                                      ComputerUseToolCallTranslator.isComputerUseCall(completedToolCall) else { return }
+                                streamedRound.start(completedToolCall, on: computerUseExecutor)
                             }
-                            guard mayStartStepsWhileStreaming,
-                                  let computerUseExecutor,
-                                  ComputerUseToolCallTranslator.isComputerUseCall(completedToolCall) else { return }
-                            streamedRound.start(completedToolCall, on: computerUseExecutor)
                         }
+                    } onCancel: {
+                        streamedRound.cancelFromAnyThread()
                     }
-                } onCancel: {
-                    streamedRound.cancelFromAnyThread()
+                    roundResponseAndItsSteps = (attemptResponse, streamedRound)
+                } catch {
+                    // Esc or a failed reply: steps already started stop before
+                    // their next event, and nothing more starts.
+                    await streamedRound.stopStartedSteps()
+                    // A round cut off after the provider reported usage was
+                    // billed all the same: counted once, here, as the ledger did.
+                    if let usage = cutOffRoundUsage.usage {
+                        onModelRoundUsage(usage, cutOffRoundUsage.pricing, [])
+                    }
+                    // A screen round whose reply broke off (the service busy,
+                    // the connection dropped) is asked for again, unchanged,
+                    // so a long run doesn't end on a blip — but only while
+                    // none of its steps had started: one that had may have
+                    // acted, and its result belongs to the reply that's gone.
+                    let mayAskForTheRoundAgain = computerUseExecutor != nil
+                        && streamedRound.startedStepCount == 0
+                        && !Task.isCancelled
+                        && midStreamRetriesUsed < midStreamRetryDelaysInSeconds.count
+                        && LanguageModelRetryPolicy.isTransientStreamFailure(error)
+                    guard mayAskForTheRoundAgain else { throw error }
+                    let secondsBeforeAskingAgain = midStreamRetryDelaysInSeconds[midStreamRetriesUsed]
+                    midStreamRetriesUsed += 1
+                    print("⚠️ A screen round's reply broke off (\(error.localizedDescription)); asking again in \(secondsBeforeAskingAgain) s")
+                    if secondsBeforeAskingAgain > 0 {
+                        try await Task.sleep(nanoseconds: UInt64(secondsBeforeAskingAgain * 1_000_000_000))
+                    }
                 }
-            } catch {
-                // Esc or a failed reply: steps already started stop before
-                // their next event, and nothing more starts.
-                await streamedRound.stopStartedSteps()
-                // A round cut off after the provider reported usage was
-                // billed all the same: counted once, here, as the ledger did.
-                if let usage = cutOffRoundUsage.usage {
-                    onModelRoundUsage(usage, cutOffRoundUsage.pricing, [])
-                }
-                throw error
             }
+            guard let (roundResponse, streamedRound) = roundResponseAndItsSteps else { throw CancellationError() }
             // The round was billed whatever happens next (a cancel, the budget).
             onModelRoundUsage(roundResponse.usage, roundResponse.pricedRequest, roundResponse.droppedThinkingBlocks)
             if roundResponse.droppedThinkingBlocks.contains(where: \.isFromChangedHistory) {
@@ -664,6 +688,8 @@ enum ElfAgentLoop {
 final class StreamedComputerUseRound {
     private(set) var hasBegun = false
     private(set) var startedCallIdentifiers: [String] = []
+    /// Steps of this round that started while its reply arrived.
+    var startedStepCount: Int { startedCallIdentifiers.count }
     private var isClosedToNewSteps = false
     nonisolated private let stepTaskList = CancellableStepTaskList()
 

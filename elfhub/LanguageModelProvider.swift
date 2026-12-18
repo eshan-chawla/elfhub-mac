@@ -572,6 +572,23 @@ enum LanguageModelRetryPolicy {
             .contains(urlError.code)
     }
 
+    /// How long a screen round waits before it's sent again after its reply
+    /// broke off mid-stream: one entry per retry (so two retries at most).
+    static let screenRoundMidStreamRetryDelaysInSeconds: [Double] = [2, 6]
+
+    /// Whether a reply that broke off after it began streaming may be asked
+    /// for again unchanged: the service busy or failing for a moment
+    /// (Claude's `overloaded_error`, `api_error`, `timeout_error` events) or
+    /// the connection dropping. Never a rejected request, a refusal, a stop,
+    /// or a rate limit (a spend cap keeps failing).
+    static func isTransientStreamFailure(_ error: Error) -> Bool {
+        if case let LanguageModelProviderError.streamFailed(streamErrorDetail) = error {
+            let transientStreamErrorTypes = ["overloaded_error", "api_error", "timeout_error"]
+            return transientStreamErrorTypes.contains { streamErrorDetail.hasPrefix($0) }
+        }
+        return isRetryableTransportError(error)
+    }
+
     /// Seconds to wait before attempt `attemptNumber + 1` (attempts count
     /// from 1). Honors a numeric `retry-after` header when the server sends
     /// one, otherwise backs off 0.5 s, then 1.5 s.

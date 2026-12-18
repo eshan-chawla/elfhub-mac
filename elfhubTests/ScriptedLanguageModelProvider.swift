@@ -36,6 +36,10 @@ final class ScriptedLanguageModelProvider: LanguageModelProvider {
     /// Like the real providers: report the response's usage while streaming,
     /// before the response is returned.
     var reportsUsageWhileStreaming = false
+    /// Every request whose number is listed throws `errorToThrowOnEveryListedRequest`
+    /// (without consuming a scripted response).
+    var errorToThrowOnRequestNumbers: Set<Int> = []
+    var errorToThrowOnEveryListedRequest: Error?
 
     /// Whether it can search the web itself (like Claude with its web
     /// search tool).
@@ -57,6 +61,9 @@ final class ScriptedLanguageModelProvider: LanguageModelProvider {
     ) async throws -> LanguageModelResponse {
         receivedRequests.append(request)
         beforeEachResponse?()
+        if let errorToThrowOnEveryListedRequest, errorToThrowOnRequestNumbers.contains(receivedRequests.count) {
+            throw errorToThrowOnEveryListedRequest
+        }
         if let errorToThrowOnRequestNumber, errorToThrowOnRequestNumber.requestNumber == receivedRequests.count {
             for streamEventBeforeError in streamEventsBeforeError {
                 onStreamEvent(streamEventBeforeError)

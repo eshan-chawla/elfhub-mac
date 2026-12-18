@@ -337,6 +337,9 @@ enum ScreenAgentRunner {
         traceIdentity: ComputerUseRunTraceIdentity? = nil,
         runTraceStore: ComputerUseRunTraceStore = .shared,
         recordsRunTraces: Bool = ComputerUseRunTraceSettings.recordsRunTraces(),
+        /// How long a round waits before it's asked for again after its reply
+        /// broke off mid-stream (shortened in tests).
+        midStreamRetryDelaysInSeconds: [Double] = LanguageModelRetryPolicy.screenRoundMidStreamRetryDelaysInSeconds,
         onStepPerformed: @escaping (PerformedComputerUseStep) -> Void,
         /// The sub-task's tokens, cost and dropped reasoning so far, after
         /// each of its model's rounds.
@@ -439,6 +442,7 @@ enum ScreenAgentRunner {
                 computerUseExecutor: computerUseSession,
                 lastRoundInstruction: ScreenAgentPrompt.reportNowInstruction,
                 runEndingToolNames: [Self.reportBackToolName],
+                midStreamRetryDelaysInSeconds: midStreamRetryDelaysInSeconds,
                 // Nobody hears the screen agent: only its report goes back.
                 // A run being recorded keeps each round's words with its steps.
                 onReplyTextDelta: { textDelta in runTraceRecorder?.modelReplyTextArrived(textDelta) },
