@@ -503,6 +503,29 @@ struct ConnectorToolsTests {
         #expect(tool(title: nil).fingerprint == tool(title: nil).fingerprint)
     }
 
+    @Test func anAlwaysAllowSavedBeforeFingerprintsNeedsReviewAndIsDroppedWithANote() async throws {
+        let fixture = try ConnectorFixture()
+        defer { fixture.cleanUp() }
+        let addedServer = try await fixture.services.addServer(name: "Weather", address: "https://connector.example.com/mcp", token: nil)
+        // An entry from before R6's fingerprints: no toolFingerprint at all.
+        let olderPattern = Data(#"{"serverIdentifier":"\#(addedServer.id.uuidString)","toolName":"get_weather"}"#.utf8)
+        try ElfEffectAlwaysAllowStore(home: fixture.juniper.home).allow(
+            kind: ConnectorToolCallEffect.kind, offer: ElfEffectAlwaysAllowOffer(encodedPattern: olderPattern, label: "Use get_weather")
+        )
+        let decodedPattern = try JSONDecoder().decode(ConnectorToolCallEffect.AlwaysAllowPattern.self, from: olderPattern)
+        #expect(decodedPattern.needsReview)
+
+        // It covers nothing: the call asks on its card.
+        let calling = Task { try await fixture.tool(named: "weather__get_weather").run(argumentsJSON: #"{"city":"Oslo"}"#, context: fixture.context()) }
+        let waitingCard = try await fixture.waitForWaitingCard()
+        fixture.gate.answer(requestIdentifier: waitingCard.id, with: .dontAllow, source: .click)
+        _ = try await calling.value
+
+        try await fixture.services.refreshListing(ofServerIdentifier: addedServer.id)
+        #expect(ElfEffectAlwaysAllowStore(home: fixture.juniper.home).entries().isEmpty, "dropped at the next Refresh")
+        #expect(fixture.services.store.server(withIdentifier: addedServer.id)?.toolsChangedSinceAllowed == ["get_weather"])
+    }
+
     // MARK: Adding
 
     @Test func aBadNameIsRefusedBeforeTheServerIsAsked() async throws {

@@ -225,6 +225,23 @@ enum ConnectorToolCallEffect: ElfEffectKindDefinition {
         let serverIdentifier: UUID
         let toolName: String
         let toolFingerprint: String
+
+        init(serverIdentifier: UUID, toolName: String, toolFingerprint: String) {
+            self.serverIdentifier = serverIdentifier
+            self.toolName = toolName
+            self.toolFingerprint = toolFingerprint
+        }
+
+        /// An entry saved before fingerprints (no `toolFingerprint`) reads as needing review: it covers no call, and
+        /// the next Refresh drops it and names the tool ("Changed since you allowed it").
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            serverIdentifier = try container.decode(UUID.self, forKey: .serverIdentifier)
+            toolName = try container.decode(String.self, forKey: .toolName)
+            toolFingerprint = try container.decodeIfPresent(String.self, forKey: .toolFingerprint) ?? ""
+        }
+
+        var needsReview: Bool { toolFingerprint.isEmpty }
     }
 
     static let kind = ElfEffectKind(rawValue: "connector-tool-call")
