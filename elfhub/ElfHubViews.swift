@@ -1154,7 +1154,7 @@ private struct ElfChangeRow: View {
     @State private var isUndoHovered = false
 
     private var wasSteeredByWhatItRead: Bool {
-        changeLogEntry.influencedBy.contains(.file) || changeLogEntry.influencedBy.contains(.web)
+        !changeLogEntry.influencedBy.isDisjoint(with: [.file, .web, .connector, .macData])
     }
 
     var body: some View {
@@ -1178,7 +1178,7 @@ private struct ElfChangeRow: View {
                 Image(systemName: "exclamationmark.triangle")
                     .font(DS.Typography.interface(size: 10))
                     .foregroundColor(DS.Colors.warning)
-                    .help("Made after the Elf read a file or a web page, which may have steered it. Check it's what you wanted.")
+                    .help("Made after the Elf read a file, a web page, a connector's answer or your Mac's data, which may have steered it. Check it's what you wanted.")
             }
             Spacer()
             if changeLogEntry.isUndone {
