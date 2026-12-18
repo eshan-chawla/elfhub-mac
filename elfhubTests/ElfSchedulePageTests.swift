@@ -345,6 +345,32 @@ struct ElfSchedulePageTests {
         #expect(home.readResultPage(taskIdentifier: runIdentifier) == nil)
     }
 
+    @Test func aRunWhoseScheduleIsDeletedMidRunReportsItsSummaryNotARemovedPage() async throws {
+        let (elfManager, cleanUp) = try makeElfManager()
+        defer { cleanUp() }
+        let juniperHome = try #require(elfManager.elf(withIdentifier: "juniper")).home
+        let schedule = makeSchedule()
+        let scheduleStore = ElfScheduleStore(home: juniperHome)
+        try scheduleStore.save(schedule)
+        try ElfResultPageWriter(home: juniperHome).apply(
+            .add(sectionIdentifier: "prices", markdown: "120"), pagePath: ElfHome.schedulePagePath(scheduleIdentifier: schedule.id), influencedBy: []
+        )
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [finishCall("Ribeira is still cheapest.")])
+        // The user deletes the schedule (and its page) while the run works.
+        provider.beforeEachResponse = { scheduleStore.delete(scheduleIdentifier: schedule.id) }
+        let scheduler = ElfTaskScheduler(elfManager: elfManager, languageModelProviderForWorker: { _ in provider })
+        let scheduledRun = try scheduler.enqueue(
+            elfIdentifier: "juniper", instruction: schedule.instruction, title: schedule.title,
+            origin: .schedule(identifier: schedule.id, revision: schedule.revision)
+        )
+        await scheduler.waitUntilIdle()
+
+        let finishedRun = try #require(scheduler.task(withIdentifier: scheduledRun.id))
+        #expect(finishedRun.status == .done)
+        #expect(finishedRun.resultPageChanges == nil)
+        #expect(ElfTaskReportText.report(for: finishedRun, elfName: "Juniper") == "Juniper finished “Morning prices”: Ribeira is still cheapest.")
+    }
+
     @Test func aSchedulesPageIsNeverExported() throws {
         let (home, cleanUp) = try makeHome()
         defer { cleanUp() }

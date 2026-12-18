@@ -1174,9 +1174,11 @@ final class ElfTaskScheduler: ObservableObject {
         guard (try? finishedTask.move(to: finalStatus)) != nil else { return }
         finishedTask.failureReason = failureReason
         finishedTask.resultPageChanges = nil
+        // A page whose schedule was deleted mid-run is gone, not emptied: the report is then the run's summary.
+        let resultPagePath = ElfHome.resultPagePath(for: finishedTask)
         if finalStatus == .done, let pageAtRunStart = finishedTask.resultPageAtRunStart, !pageAtRunStart.isEmpty,
-           let home = home(forTask: finishedTask) {
-            let pageNow = home.readResultPage(atPath: ElfHome.resultPagePath(for: finishedTask)) ?? ElfResultPage(sections: [])
+           let home = home(forTask: finishedTask), home.resultPageOwnerExists(pagePath: resultPagePath) {
+            let pageNow = home.readResultPage(atPath: resultPagePath) ?? ElfResultPage(sections: [])
             finishedTask.resultPageChanges = ElfResultPageChanges.between(earlier: pageAtRunStart, later: pageNow)
         }
         if finalStatus == .done, let finishedResult = finishedTask.result {
