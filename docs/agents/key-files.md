@@ -537,7 +537,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ElfFileTools.swift`** (~400 lines) — The elf's tools on its own folder: `list_files`, `read_file` (pages of 20,000 characters; marks
   the turn as file-influenced), `write_file` / `delete_file` / `rename_file` (only files/…, never user.md, which the file tools read only;
   through the change log), `load_skill`, `save_skill` (only when the user asked and it learns skills).
-- **`ElfAgentLoop.swift`** (~745 lines) — Lets the model use its tools within one turn: runs the elf's tool calls (`hand_to_screen_agent`
+- **`ElfAgentLoop.swift`** (~770 lines) — Lets the model use its tools within one turn: runs the elf's tool calls (`hand_to_screen_agent`
   among them in action mode) and feeds results back for another round, hands a run's screen calls to its `ComputerUseStepExecutor` (only the
   screen agent's run has one; Elf turns and background workers pass none) — each one starting as soon as the provider announces it complete
   while the reply still streams (`LanguageModelStreamEvent.toolCallCompleted`, `StreamedComputerUseRound`: in order, never on the last
@@ -567,7 +567,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   will you…"), "ask/tell <name> to/about…", a trailing ", <name>?" (not for everyday words) or the name alone; mid-sentence names,
   possessives and everyday-word names without a pause stay with main; names are split like the transcript ("R2-D2", "Dr. Who", "D’Arcy");
   case/accents ignored, fillers skipped, longest name wins, aliases count.
-- **`ScreenAgent.swift`** (~610 lines) — The screen agent. The hand-over, pure: `ScreenAgentSubtask` (task, context from the Elf,
+- **`ScreenAgent.swift`** (~625 lines) — The screen agent. The hand-over, pure: `ScreenAgentSubtask` (task, context from the Elf,
   done-when; read from the tool's JSON, trimmed and cut to 2,000 / 4,000 / 500 characters, nil without a task) and `ScreenAgentReport`
   (status, update, findings, steps taken, how it ended, steps left, and hand-overs left once `ScreenWorkForTurn` sets them; cut to 600
   / 1,500 characters and 40 listed steps, each step name to 80 and the ending's reason to 300 characters with « » swapped for plain
@@ -579,7 +579,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   steps, the request's active time and waiting left), the controls list, with the first screenshot; `reportReminder` for a model that
   only talks, `reportNowInstruction` on its last allowed round) and `ScreenAgentRunner.runSubtask` (a fresh conversation per sub-task:
   `ElfAgentLoop` with a new `ComputerUseSession`, the computer toolset or `perform_screen_action`, `open_app_or_website`, `read_page`,
-  `click_element` and its own `report_back` tool (`ElfToolGroup.screen`, ends the run; an unknown status counts as partly done), medium
+  `click_element` and its own `report_back` tool (`ElfToolGroup.screen`, ends the run; an unknown status counts as partly done), with
+  `remember` and `update_plan` (`ScreenAgentWorkingNotes`; kept facts join the findings on every ending), medium
   effort, counted as screen work, never spoken; the report from the session's ending first — Esc or a no → stopped by the user, a step
   that's theirs → their step with its reason — then report_back (out of steps when the guard ended the run; when screen calls sent with
   it never ran or a started one failed — `ElfAgentLoopResult.screenCallsNotCarriedOut` / `screenStepFailedInEndingRound` — done becomes
@@ -590,6 +591,11 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   model could take over after the failure, never at a spend limit). With recording on (`recordsRunTraces`, a
   `ComputerUseRunTraceIdentity`) it makes the sub-task's `ComputerUseRunTraceRecorder`, feeds it each round's words and finishes the
   trace with the report's ending (also on Esc).
+- **`ScreenAgentWorkingNotes.swift`** (~170 lines) — The screen agent's notes for one long sub-task, in memory only:
+  `ScreenAgentWorkingNotes` (facts ≤ 30 × 300 characters, personal numbers hidden; a plan of ≤ 20 `ScreenAgentPlanStep`s, todo / doing /
+  done, replaced whole; `findingsAddingFacts(to:)` puts the newest facts that fit after the agent's findings within 1,500 characters),
+  `ScreenAgentWorkingNotesRecord` and its two tools, `ScreenAgentRememberTool` (`remember`) and `ScreenAgentUpdatePlanTool`
+  (`update_plan`) — not steps, never the Elf's memory.
 - **`ScreenAgentRunViews.swift`** (~325 lines) — The "Screen agent" card (`ScreenAgentRunCard(run:isLive:)`) under a reply and on a
   background task: collapsed to "Screen agent · N sub-tasks · X of Y steps · Z s active · waited W (· asked N times)" in the style of
   `CollapsibleScreenshotRow`; open, in `SavedNotepadCard` styling, each sub-task — the Elf's wording in quotes, context and "done when",

@@ -556,6 +556,12 @@ One entry per test file, with what it covers.
   reminds a silent model twice, the user stopping or a step that's theirs ends it, a failing model reports a step that might have
   happened, cancelling throws, its safety rule speaking of its sub-task, being told not to wait or screenshot after every step,
   to read_page in a browser and then click_element by number, with the tool's description and schema)
+- `ScreenAgentWorkingNotesTests` (a 31st fact is refused with a reason, an empty one too, long ones cut; personal numbers masked;
+  update_plan replaces the plan, reads an unknown status as todo, keeps 20 steps and echoes it; kept facts reach the report's findings
+  in order and the Elf's tool result, neither tool is a step; many facts stay within the findings cap, newest kept)
+- `ElfAgentLoopRetryTests` (only a busy service or a dropped connection is transient — not a rate limit, a 4xx, a refusal or a stop; a
+  screen round that broke off with no step started is sent again unchanged and the sub-task reports; one whose step started isn't; a bad
+  request isn't; retries stop after two; a chat round isn't retried)
 - `ElfScreenHolderTests` (screen follows who answers, guidance tools only for the holder, Esc back to main, pill names the elf)
 - `SideElfTurnTests` (history per speaker, side elf's folder, role and rounds)
 - `ElevenLabsVoiceTests` (the presets file ships and hangs together, retiring voices point to their replacements and keep their names,

@@ -138,7 +138,12 @@
   `LanguageModelUsageReportTracker` whenever the counts change and no consumer treats as output); none reported but some output
   already shown (OpenAI-style streams send usage only in their last chunk), a request without token counts; neither, nothing counted. A
   cut-off request with usage is also handed to its caller once, priced, as `.cutOffRoundUsage` just before the error, so `ElfAgentLoop`
-  passes that round to `onModelRoundUsage` too (a screen sub-task's totals and a task's budget include it; never sent with a response). Each
+  passes that round to `onModelRoundUsage` too (a screen sub-task's totals and a task's budget include it; never sent with a response). A
+  screen round (a run with a `ComputerUseStepExecutor`) whose reply broke off mid-stream is asked for again unchanged, after 2 s and then
+  6 s (`LanguageModelRetryPolicy.screenRoundMidStreamRetryDelaysInSeconds`), only while none of its steps had started
+  (`StreamedComputerUseRound.startedStepCount`), not stopped, and only for `isTransientStreamFailure` — Claude's `overloaded_error`,
+  `api_error` or `timeout_error` stream event or a dropped connection, never a rate limit, a rejected request, a refusal or a stop; each
+  try goes through the usage wrapper again (spend limit, ledger), and Elf turns and background workers never retry mid-stream. Each
   request is priced when recorded by `LanguageModelPricing`: the bundled, dated `LanguageModelPrices.json` (Anthropic direct, OpenAI,
   Gemini, xAI, Groq, Mistral, DeepSeek (peak-hour prices, so up to twice the bill) and Together, with a `sources` list of where and when
   the newer prices were read; cache-write and cache-read rates, long-prompt rate cards, Claude's web search per thousand; exact or
@@ -1293,7 +1298,10 @@
   Fallback models) and
   `screenAgentHandoverInstructions` in its prompt: it hands one sub-task at a time to the **screen agent** (`ScreenAgentRunner`: a
   fresh conversation per sub-task with its own app-owned prompt and model — its screen-text safety rule speaks of its sub-task, not the
-  user (`ScreenAgentPrompt.screenContentSafetyRule`) —, a fresh screenshot at that model's size, of the held capture's display or else
+  user (`ScreenAgentPrompt.screenContentSafetyRule`) —, its own notes for a long sub-task (`ScreenAgentWorkingNotes`: `remember`
+  keeps up to 30 facts of 300 characters, personal numbers hidden, added after its own findings in the report within the
+  1,500-character cap, newest kept; `update_plan` replaces a plan of up to 20 steps, todo / doing / done, and echoes it; neither is a
+  step, touches the screen or reaches the Elf's memory — they live in the sub-task's own registry, in memory), a fresh screenshot at that model's size, of the held capture's display or else
   the one under the cursor) and gets a short report back. After a sub-task that tried to act or waited (whatever it waited for happened
   meanwhile), an Elf whose model sees images also gets a fresh screenshot of that display at its own size, with the privacy checks
   (`ScreenWorkForTurn.captureScreenForElf`, kept as `captureShownToElf` and as `ScreenLookForTurn.latestCaptureShownToElf`), sent as an
