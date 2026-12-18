@@ -291,11 +291,12 @@ final class ElfTaskScheduler: ObservableObject {
         steeringWordsWaitingByTaskIdentifier[taskIdentifier]?.map(\.words) ?? []
     }
 
-    /// Hands the worker's loop what the user told the session, framed, and
-    /// keeps each in the session and its journal as read.
-    private func takeSteeringTexts(forTask taskIdentifier: UUID) -> [String] {
+    /// Hands the worker's loop what the user told the session, framed, with
+    /// the marks they were passed on with, and keeps each in the session and
+    /// its journal as read.
+    private func takeSteeringTexts(forTask taskIdentifier: UUID) -> (texts: [String], influencedBy: Set<ElfChangeLogEntry.Influence>) {
         guard let waitingSteeringWords = steeringWordsWaitingByTaskIdentifier.removeValue(forKey: taskIdentifier),
-              !waitingSteeringWords.isEmpty else { return [] }
+              !waitingSteeringWords.isEmpty else { return ([], []) }
         if var toldTask = task(withIdentifier: taskIdentifier) {
             for steeringWords in waitingSteeringWords {
                 toldTask.appendSessionMessage(.told, text: steeringWords.words, influencedBy: steeringWords.influencedBy)
@@ -304,7 +305,9 @@ final class ElfTaskScheduler: ObservableObject {
             }
             store(toldTask)
         }
-        return waitingSteeringWords.map { Self.steeringText(words: $0.words, influencedBy: $0.influencedBy) }
+        let steeringTexts = waitingSteeringWords.map { Self.steeringText(words: $0.words, influencedBy: $0.influencedBy) }
+        let steeringMarks = waitingSteeringWords.reduce(into: Set<ElfChangeLogEntry.Influence>()) { $0.formUnion($1.influencedBy) }
+        return (steeringTexts, steeringMarks)
     }
 
     /// Words a run never read: noted in its Details, then dropped.
@@ -1008,7 +1011,12 @@ final class ElfTaskScheduler: ObservableObject {
                     ))
                 },
                 // What the user told the session while it worked, read before the next round.
-                takeSteeringTexts: { [weak self] in self?.takeSteeringTexts(forTask: taskIdentifier) ?? [] }
+                // Words passed on after outside content mark what the run writes from then on, as reading it would.
+                takeSteeringTexts: { [weak self] in
+                    guard let takenSteering = self?.takeSteeringTexts(forTask: taskIdentifier) else { return [] }
+                    toolContext.influencedBy.formUnion(takenSteering.influencedBy)
+                    return takenSteering.texts
+                }
             )
             runningTask = task(withIdentifier: taskIdentifier) ?? runningTask
             runningTask.progressNotes = workerSession.progressNotes

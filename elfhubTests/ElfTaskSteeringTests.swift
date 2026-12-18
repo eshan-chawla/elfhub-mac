@@ -145,6 +145,28 @@ struct ElfTaskSteeringTests {
         #expect(!ElfTaskScheduler.wordsThatCountAsTheUsersOwn(in: finishedTask).contains("river"))
     }
 
+    @Test func wordsToldAfterOutsideContentMarkWhatTheRunWritesNext() async throws {
+        let fixture = try makeFixture(workerResponses: [
+            Self.reportProgress("found three hotels"),
+            ScriptedLanguageModelProvider.toolCalls([
+                ScriptedLanguageModelProvider.toolCall(UpdateResultPageTool.toolName, ["action": "add", "section": "hotels", "markdown": "two by the river"]),
+            ]),
+            Self.finish("two hotels near the river."),
+        ])
+        defer { fixture.cleanUp() }
+        // Passed on after a page was read: the words carry the web's mark.
+        fixture.provider.beforeEachResponse = {
+            guard fixture.provider.receivedRequests.count == 1, let runningTask = fixture.scheduler.tasks.first else { return }
+            _ = try? fixture.scheduler.tell(taskIdentifier: runningTask.id, words: "only hotels near the river", influencedBy: [.web])
+        }
+        let toldTask = try fixture.scheduler.enqueue(elfIdentifier: "juniper", instruction: "research hotels in Porto")
+        await fixture.scheduler.waitUntilIdle()
+
+        let juniperHome = try #require(fixture.elfManager.elf(withIdentifier: "juniper")).home
+        let page = try #require(juniperHome.readResultPage(taskIdentifier: toldTask.id))
+        #expect(page.section(withIdentifier: "hotels")?.influencedBy.contains(.web) == true)
+    }
+
     @Test func wordsTheRunNeverReadAreNotedAndDropped() async throws {
         let fixture = try makeFixture(workerResponses: [Self.finish("done.")])
         defer { fixture.cleanUp() }
