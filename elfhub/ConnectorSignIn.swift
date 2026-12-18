@@ -37,9 +37,10 @@ nonisolated enum ConnectorSignInConstants {
     static var fixedRedirectURI: String { "http://127.0.0.1:\(callbackPort)\(callbackPath)" }
     /// Renew this long before the access token's expiry.
     static let refreshMarginSeconds: TimeInterval = 60
-    /// A token said to last a minute or less is taken to last a minute, and a connector's tokens are renewed at most
-    /// once a minute, so a service can't have elfhub ask its token endpoint before every request.
-    static let shortestTokenLifetimeSeconds: TimeInterval = 60
+    /// A token said to last less is taken to last a minute past the renewal margin (so a fresh one isn't renewed at
+    /// once), and a connector's tokens are renewed at most once a minute, so a service can't have elfhub ask its token
+    /// endpoint before every request.
+    static let shortestTokenLifetimeSeconds: TimeInterval = refreshMarginSeconds + 60
     static let minimumSecondsBetweenRenewals: TimeInterval = 60
     /// The longest metadata, registration or token answer read.
     static let maximumAnswerBytes = 1_024 * 1_024
@@ -593,7 +594,8 @@ final class ConnectorSignInService {
     private var pendingCredentialsByServerIdentifier: [UUID: ConnectorSignInCredentials] = [:]
     /// One renewal at a time per connector.
     private var renewalTasksByServerIdentifier: [UUID: Task<ConnectorSignInCredentials, Error>] = [:]
-    /// Bumped by every sign-in kept, sign out and forget: a renewal that started before one of them keeps nothing.
+    /// Bumped by every sign-in kept, sign out and forget: a renewal or sign-in that started before one of them keeps
+    /// nothing.
     private var signInGenerationByServerIdentifier: [UUID: Int] = [:]
 
     init(
@@ -752,7 +754,7 @@ final class ConnectorSignInService {
         let (statusCode, answerObject) = try await jsonExchange(refreshRequest, budget: nil, failure: { ConnectorSignInError.renewalFailed($0) })
         let isStillTheSameSignIn = signInGeneration(ofServerIdentifier: serverIdentifier) == generationAtStart
         guard (200..<300).contains(statusCode) else {
-            guard isStillTheSameSignIn else { throw ConnectorError.needsSignIn(resourceMetadataAddress: nil) }
+            guard isStillTheSameSignIn else { return try currentCredentialsAfterAStaleRenewal(serverIdentifier: serverIdentifier) }
             if ConnectorTokenRequest.isTerminalRefreshError(answerObject["error"] as? String) {
                 // The service won't renew it again: forget it, so the connector shows "needs sign-in".
                 forgetCredentials(forServerIdentifier: serverIdentifier)
@@ -764,12 +766,19 @@ final class ConnectorSignInService {
         keptCredentials.apply(tokenAnswer, now: now())
         guard isStillTheSameSignIn else {
             // The user signed out, removed the connector or signed in again while this answer was on its way: the
-            // tokens it brought are never kept, and the service is asked to revoke them.
-            await revoke(keptCredentials)
-            throw ConnectorError.needsSignIn(resourceMetadataAddress: nil)
+            // tokens it brought are never kept, and the service is asked to revoke them (nobody waits for that).
+            revokeInTheBackground(keptCredentials)
+            return try currentCredentialsAfterAStaleRenewal(serverIdentifier: serverIdentifier)
         }
         keep(keptCredentials, forServerIdentifier: serverIdentifier)
         return keptCredentials
+    }
+
+    /// A renewal answered after a sign out, Remove or new sign-in: the connector's sign-in as it is now, when it has
+    /// one, else cancelled — never "needs sign-in", which would turn a freshly signed-in connector back to "Sign in".
+    private func currentCredentialsAfterAStaleRenewal(serverIdentifier: UUID) throws -> ConnectorSignInCredentials {
+        guard let currentCredentials = credentials(forServerIdentifier: serverIdentifier) else { throw ConnectorSignInError.cancelled }
+        return currentCredentials
     }
 
     private func forgetCredentials(forServerIdentifier serverIdentifier: UUID) {
@@ -809,6 +818,11 @@ final class ConnectorSignInService {
         await revoke(pendingCredentials)
     }
 
+    /// Revokes tokens nobody keeps, in a task of its own that nobody waits for (best effort).
+    private func revokeInTheBackground(_ credentials: ConnectorSignInCredentials) {
+        Task.detached { [self] in await self.revoke(credentials) }
+    }
+
     /// Asks the service to revoke the refresh and access tokens, when it has a revocation endpoint (best effort).
     func revoke(_ credentials: ConnectorSignInCredentials) async {
         guard let revocationEndpoint = credentials.revocationEndpoint else { return }
@@ -834,6 +848,8 @@ final class ConnectorSignInService {
         serverIdentifier: UUID, serverURL: URL, keepsUntilAdd: Bool,
         pastedClientIdentifier: String? = nil, pastedClientSecret: String? = nil, trustsSignInPage: Bool = false
     ) async throws {
+        // A sign out, Remove or the add card's discard while this sign-in is under way makes it keep nothing.
+        let generationAtStart = signInGeneration(ofServerIdentifier: serverIdentifier)
         let connectorIsOnThisMac = ConnectorAddressRule.isThisMac(host: serverURL.host ?? "")
         let networkBudget = ConnectorSignInNetworkBudget(totalSeconds: networkBudgetSeconds)
         let challenge = try await askForChallenge(serverURL: serverURL, budget: networkBudget)
@@ -913,6 +929,7 @@ final class ConnectorSignInService {
         } catch {
             throw ConnectorSignInError.unreachable("the browser's return couldn't be read")
         }
+        guard signInGeneration(ofServerIdentifier: serverIdentifier) == generationAtStart else { throw ConnectorSignInError.cancelled }
         let code = try authorizationRequest.validatedAuthorizationCode(from: callbackQueryItems).get()
 
         let codeExchangeRequest = ConnectorTokenRequest.make(
@@ -935,6 +952,12 @@ final class ConnectorSignInService {
             refreshToken: nil, expiresAt: nil, grantedScope: scope
         )
         signedInCredentials.apply(tokenAnswer, now: now())
+        guard signInGeneration(ofServerIdentifier: serverIdentifier) == generationAtStart else {
+            // The user signed out, removed the connector or cancelled its add card while the tokens were on their way:
+            // nothing is kept, and the service is asked to revoke them without making the user wait for it.
+            revokeInTheBackground(signedInCredentials)
+            throw ConnectorSignInError.cancelled
+        }
         startNewSignInGeneration(forServerIdentifier: serverIdentifier)
         if keepsUntilAdd {
             pendingCredentialsByServerIdentifier[serverIdentifier] = signedInCredentials
@@ -1076,6 +1099,8 @@ final class ConnectorSignInService {
                             throw ConnectorSignInError.metadataInvalid("the answer is over 1 MB")
                         }
                     }
+                } else {
+                    Self.endUnreadBody(of: exchange)
                 }
                 return (exchange.statusCode, exchange.headerFields, bodyData)
             }
@@ -1090,6 +1115,15 @@ final class ConnectorSignInService {
         } catch {
             throw failure(ConnectorText.singleLine(error.localizedDescription, maximumLength: 120))
         }
+    }
+
+    /// Nothing of this answer's body is wanted: its stream is ended now (an iteration cancelled before it starts), which
+    /// cancels the exchanger's reading and with it the request, so no connection stays open behind a service that
+    /// never ends its answer — not left to whenever the stream happens to be let go of.
+    private nonisolated static func endUnreadBody(of exchange: ConnectorHTTPExchange) {
+        let bodyLines = exchange.bodyLines
+        let endingTask = Task { for try await _ in bodyLines {} }
+        endingTask.cancel()
     }
 
     /// Runs `operation`, or throws `ConnectorSignInDeadlineReached` once `seconds` have passed (the operation is

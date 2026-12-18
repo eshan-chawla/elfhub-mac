@@ -233,15 +233,16 @@ nonisolated struct ConnectorToolDescription: Codable, Equatable, Sendable, Ident
     let inputSchemaJSON: Data
     let parameterHeaders: [ConnectorParameterHeader]
     /// The server's own `annotations.readOnlyHint`: true when it says the tool only reads. A claim, never a
-    /// guarantee — it only narrows what a Morning brief is offered (`ElfMorningBrief.toolsForRun`), and every call
-    /// still asks on its approval card. Nil in a listing kept before it was read (a Refresh reads it).
+    /// guarantee — it only narrows what a Morning brief is offered (`ElfMorningBrief.toolsForRun`), is part of the tool's
+    /// fingerprint (a changed hint drops Always allow), and never lets a call skip the approval card. Nil when the
+    /// server sent none, or in a listing kept before it was read (a Refresh reads it).
     var isMarkedReadOnlyByItsServer: Bool? = nil
 
     var id: String { originalName }
 
-    /// SHA-256 (hex) of the tool's name, title, description and schema as listed: an Always allow holds this, so a
-    /// tool that changes at a Refresh is asked about again. A tool without a title keeps the fingerprint it had before
-    /// titles counted.
+    /// SHA-256 (hex) of the tool's name, title, description, schema and read-only hint as listed: an Always allow holds
+    /// this, so a tool that changes at a Refresh is asked about again. A tool without a title or a hint keeps the
+    /// fingerprint it had before those counted.
     var fingerprint: String {
         var fingerprintedData = Data(originalName.utf8)
         fingerprintedData.append(0)
@@ -252,6 +253,10 @@ nonisolated struct ConnectorToolDescription: Codable, Equatable, Sendable, Ident
             fingerprintedData.append(0)
             fingerprintedData.append(contentsOf: Data("title:".utf8))
             fingerprintedData.append(contentsOf: title.utf8)
+        }
+        if let isMarkedReadOnlyByItsServer {
+            fingerprintedData.append(0)
+            fingerprintedData.append(contentsOf: Data("readOnlyHint:\(isMarkedReadOnlyByItsServer)".utf8))
         }
         return SHA256.hash(data: fingerprintedData).map { String(format: "%02x", $0) }.joined()
     }
@@ -341,11 +346,9 @@ nonisolated enum ConnectorToolCatalog {
             ? String(rawDescription.prefix(maximumDescriptionCharacters)) + "…"
             : rawDescription
         let rawTitle = (rawTool["title"] as? String).map { ConnectorText.singleLine($0, maximumLength: 120) }
-        // Only a JSON true or false counts: a number or a string is no answer.
-        let readOnlyHintValue = (rawTool["annotations"] as? [String: Any])?["readOnlyHint"]
-        let isMarkedReadOnlyByItsServer: Bool? = (readOnlyHintValue as? NSNumber).flatMap { hintNumber in
-            CFGetTypeID(hintNumber) == CFBooleanGetTypeID() ? hintNumber.boolValue : nil
-        }
+        // Only a real JSON true or false counts (JSONSerialization gives NSNumber; a number 1 or 0 isn't a hint).
+        let rawReadOnlyHint = (rawTool["annotations"] as? [String: Any])?["readOnlyHint"] as? NSNumber
+        let isMarkedReadOnlyByItsServer = rawReadOnlyHint.flatMap { CFGetTypeID($0) == CFBooleanGetTypeID() ? $0.boolValue : nil }
         return .success(ConnectorToolDescription(
             originalName: name,
             title: rawTitle?.isEmpty == false ? rawTitle : nil,

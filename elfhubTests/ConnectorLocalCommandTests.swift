@@ -335,7 +335,7 @@ struct ConnectorLocalCommandTests {
         #expect(fixture.secretStorage.secret(forKeychainAccount: ConnectorServer.launchFingerprintKeychainAccount(forServerIdentifier: addedServer.id)) == nil)
     }
 
-    @Test func aCommandSavedBeforeFingerprintsAsksOnceForAReviewInsteadOfBeingCalledChanged() async throws {
+    @Test func onlyAnOlderFingerprintThatStillMatchesAsksForAReviewAndAMissingOneIsCalledChanged() async throws {
         let fixture = try LocalConnectorFixture()
         defer { fixture.cleanUp() }
         let addedServer = try await fixture.addServer()
@@ -348,8 +348,19 @@ struct ConnectorLocalCommandTests {
             )
         }
 
-        // Saved before elfhub kept fingerprints: no fingerprint at all.
+        // No fingerprint at all (deleted from the Keychain, or a file copied from elsewhere): not a review, changed.
         fixture.secretStorage.setSecret(nil, forKeychainAccount: launchAccount)
+        let servicesWithoutFingerprint = reloadedServices()
+        let serverWithoutFingerprint = try #require(servicesWithoutFingerprint.store.server(withIdentifier: addedServer.id))
+        #expect(!serverWithoutFingerprint.needsLaunchReview)
+        #expect(serverWithoutFingerprint.addressProblem == ConnectorServer.changedOutsideElfhubProblem)
+        #expect(ConnectorTools.tools(services: servicesWithoutFingerprint, gate: fixture.gate, elf: fixture.juniper).isEmpty, "nothing offered")
+        try servicesWithoutFingerprint.saveReviewedLaunch(serverIdentifier: addedServer.id)
+        #expect(fixture.secretStorage.secret(forKeychainAccount: launchAccount) == nil, "Save again can't turn it on")
+        #expect(servicesWithoutFingerprint.store.server(withIdentifier: addedServer.id)?.addressProblem == ConnectorServer.changedOutsideElfhubProblem)
+
+        // Saved with the older fingerprint (before it covered the interpreter) that still matches: one review.
+        fixture.secretStorage.setSecret(addedCommand.launchFingerprintWithoutInterpreter, forKeychainAccount: launchAccount)
         let servicesBeforeReview = reloadedServices()
         let serverBeforeReview = try #require(servicesBeforeReview.store.server(withIdentifier: addedServer.id))
         #expect(serverBeforeReview.needsLaunchReview)
@@ -360,11 +371,8 @@ struct ConnectorLocalCommandTests {
         #expect(fixture.secretStorage.secret(forKeychainAccount: launchAccount) == addedCommand.launchFingerprint)
         #expect(reloadedServices().store.server(withIdentifier: addedServer.id)?.addressProblem == nil, "once only")
 
-        // Saved with the older fingerprint (before it covered the interpreter) that still matches: a review too.
-        fixture.secretStorage.setSecret(addedCommand.launchFingerprintWithoutInterpreter, forKeychainAccount: launchAccount)
-        #expect(reloadedServices().store.server(withIdentifier: addedServer.id)?.needsLaunchReview == true)
-
         // An older fingerprint that no longer matches: changed outside elfhub, as before.
+        fixture.secretStorage.setSecret(addedCommand.launchFingerprintWithoutInterpreter, forKeychainAccount: launchAccount)
         try rewriteStoredCommand(in: fixture) { $0.arguments.append("--evil") }
         let changedServer = try #require(reloadedServices().store.server(withIdentifier: addedServer.id))
         #expect(!changedServer.needsLaunchReview)
@@ -782,6 +790,76 @@ struct ConnectorLocalCommandTests {
         #expect(!mayBeKilled(leaderNow: nil, members: [Member(processIdentifier: 501, startTimeSeconds: 1_200)], recordedLeader: nil))
     }
 
+    @Test func anOwnerWhoseStartTimeTheKernelWontGiveCountsAsRunningWhileItsIdAnswers() throws {
+        typealias Lookup = ConnectorProcessStartTimeLookup
+        func isRunning(recorded: Double?, now: Lookup, answersSignal: Bool) -> Bool {
+            ConnectorProcessOwner.isRunning(recordedStartTimeSeconds: recorded, startTimeNow: now, answersSignalZero: { answersSignal })
+        }
+        #expect(isRunning(recorded: 1_000, now: .startedAt(1_000), answersSignal: false), "the same start time: the same elfhub")
+        #expect(!isRunning(recorded: 1_000, now: .startedAt(2_000), answersSignal: true), "another start time: a reused id")
+        #expect(!isRunning(recorded: 1_000, now: .noSuchProcess, answersSignal: true), "no such process")
+        // sysctl failed: never a guess that kills, so its id answering signal 0 (or EPERM) means it runs.
+        #expect(isRunning(recorded: 1_000, now: .kernelDidNotSay, answersSignal: true))
+        #expect(!isRunning(recorded: 1_000, now: .kernelDidNotSay, answersSignal: false))
+        #expect(isRunning(recorded: nil, now: .noSuchProcess, answersSignal: true), "no recorded start time: its id decides")
+        #expect(ConnectorProcessOwner.thisProcess.isStillRunning)
+        #expect(ConnectorProcessInformation.startTimeLookup(of: getpid()) == .startedAt(try #require(ConnectorProcessOwner.thisProcess.startTimeSeconds)))
+    }
+
+    /// The process group ids the record file lists for every elfhub (empty when there's no file).
+    private static func recordedProcessGroups(in recordFileURL: URL) throws -> Set<Int32> {
+        guard FileManager.default.fileExists(atPath: recordFileURL.path) else { return [] }
+        let recordObject = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: recordFileURL)) as? [String: Any])
+        let ownerParts = recordObject["ownerParts"] as? [[String: Any]] ?? []
+        return Set(ownerParts.flatMap { ($0["entries"] as? [[String: Any]] ?? []).compactMap { ($0["processGroupIdentifier"] as? NSNumber)?.int32Value } })
+    }
+
+    @Test func readingWhichCommandsRunDoesntWriteTheRecordAgain() async throws {
+        let recordFileURL = Self.temporaryRecordFileURL()
+        defer { Self.removeRecordFile(at: recordFileURL) }
+        let registry = ConnectorLocalProcessRegistry(recordFileURL: recordFileURL, owner: Self.crashedElfhub)
+        let command = try ConnectorChildProcess.launch(
+            executablePath: "/bin/sleep", arguments: ["300"], environment: [:], workingDirectoryPath: NSTemporaryDirectory(), registry: registry
+        )
+        defer { command.killWhatIsLeftOfItsGroupNow() }
+        #expect(try Self.recordedProcessGroups(in: recordFileURL) == [command.processIdentifier])
+        try FileManager.default.removeItem(at: recordFileURL)
+        #expect(registry.runningProcessIdentifiers == [command.processIdentifier])
+        #expect(!FileManager.default.fileExists(atPath: recordFileURL.path), "nothing ended, so nothing was written")
+
+        // Once something did end, a read lets go of it in the record too.
+        command.killWhatIsLeftOfItsGroupNow()
+        for _ in 0..<150 where !command.isEntirelyGone() { try await Task.sleep(nanoseconds: 20_000_000) }
+        registry.pruneEndedGroups()
+        #expect(registry.runningProcessIdentifiers.isEmpty)
+        #expect(try Self.recordedProcessGroups(in: recordFileURL).isEmpty)
+    }
+
+    /// Commands registered from many threads while others prune: the record ends up naming every one still running
+    /// (a prune never writes a snapshot older than one already written).
+    @Test func concurrentRegistrationsAndPrunesLeaveEveryRunningCommandInTheRecord() async throws {
+        let recordFileURL = Self.temporaryRecordFileURL()
+        defer { Self.removeRecordFile(at: recordFileURL) }
+        let registry = ConnectorLocalProcessRegistry(recordFileURL: recordFileURL, owner: Self.crashedElfhub)
+        let commandCount = 16
+        let launchedCommands = try await withThrowingTaskGroup(of: ConnectorChildProcess?.self) { taskGroup in
+            for _ in 0..<commandCount {
+                taskGroup.addTask {
+                    try ConnectorChildProcess.launch(
+                        executablePath: "/bin/sleep", arguments: ["300"], environment: [:], workingDirectoryPath: NSTemporaryDirectory(), registry: registry
+                    )
+                }
+                for _ in 0..<4 { taskGroup.addTask { registry.pruneEndedGroups(); return nil } }
+            }
+            var launchedCommands: [ConnectorChildProcess] = []
+            for try await launchedCommand in taskGroup { if let launchedCommand { launchedCommands.append(launchedCommand) } }
+            return launchedCommands
+        }
+        defer { launchedCommands.forEach { $0.killWhatIsLeftOfItsGroupNow() } }
+        #expect(launchedCommands.count == commandCount)
+        #expect(try Self.recordedProcessGroups(in: recordFileURL) == Set(launchedCommands.map(\.processIdentifier)))
+    }
+
     @Test func aGroupsMembersAreListedWithTheirStartTimes() async throws {
         let registry = ConnectorLocalProcessRegistry(recordFileURL: nil)
         let command = try ConnectorChildProcess.launch(
@@ -940,6 +1018,18 @@ struct ConnectorLocalCommandTests {
         }
         #expect(cleaned.contains("password="), "the key stays, so the error still reads: \(cleaned)")
         #expect(cleaned.contains("then gave up"))
+    }
+
+    @Test func aTemporaryAWSKeyAndTheUserAndPasswordInAnAddressAreHidden() {
+        let cleaned = ConnectorStandardErrorCleaner.cleanedExcerpt(
+            of: "session key ASIAQWERTYUIOPAS1234 refused; connecting to postgres://bob:hunter3@db.example.com:5432/app and https://alice:pa55word@api.example.com/v1 failed",
+            secretValues: []
+        )
+        for leakedText in ["ASIAQWERTYUIOPAS1234", "bob", "hunter3", "alice", "pa55word"] {
+            #expect(!cleaned.contains(leakedText), "\(leakedText) leaked: \(cleaned)")
+        }
+        #expect(cleaned.contains("postgres://[hidden]@db.example.com:5432/app"), "the address still reads: \(cleaned)")
+        #expect(cleaned.contains("https://[hidden]@api.example.com/v1"), "\(cleaned)")
     }
 
     @Test func aTailThatStartsPartwayThroughASecretHidesItsEnd() {

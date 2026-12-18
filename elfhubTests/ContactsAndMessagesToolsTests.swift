@@ -51,6 +51,29 @@ final class MessagesDatabaseFixture {
         try? FileManager.default.removeItem(at: folderURL)
     }
 
+    /// A read limit no test reaches under a full suite's load: the limit's clock starts before the read gets a thread.
+    /// Only the test of the time limit itself uses a small one.
+    static let generousQueryTimeLimitSeconds: Double = 120
+
+    /// A reader of this database with the generous time limit.
+    func dataSourceWithAGenerousTimeLimit() -> MessagesDatabaseDataSource {
+        MessagesDatabaseDataSource(databaseURL: databaseURL, queryTimeLimitSeconds: Self.generousQueryTimeLimitSeconds)
+    }
+
+    /// Runs a test's inserts as one transaction (one write to disk instead of one per row).
+    @discardableResult
+    func addingInOneTransaction<Value>(_ adding: () throws -> Value) throws -> Value {
+        try execute("BEGIN")
+        do {
+            let value = try adding()
+            try execute("COMMIT")
+            return value
+        } catch {
+            try? execute("ROLLBACK")
+            throw error
+        }
+    }
+
     func execute(_ sql: String) throws {
         guard sqlite3_exec(database, sql, nil, nil, nil) == SQLITE_OK else {
             throw MessagesDatabaseError.couldNotRead(String(cString: sqlite3_errmsg(database)))
@@ -230,19 +253,21 @@ struct ContactsAndMessagesToolsTests {
 
     private func messagesFixture() throws -> (MessagesDatabaseFixture, ElfTool) {
         let databaseFixture = try MessagesDatabaseFixture()
-        let jane = try databaseFixture.addConversation(handle: "+14155550134")
-        let bank = try databaseFixture.addConversation(handle: "72975")
-        let family = try databaseFixture.addConversation(handle: "+12125550100", displayName: "Family")
-        try databaseFixture.addMessage(chatRow: jane, text: "Dinner at Luigi's on Friday?", minutesBeforeNow: 60)
-        try databaseFixture.addMessage(chatRow: jane, text: "Sounds good, dinner it is", minutesBeforeNow: 50, isFromMe: true)
-        try databaseFixture.addMessage(chatRow: jane, text: nil, attributedBody: MessagesDatabaseFixture.attributedBody(holding: "Dinner moved to 8pm"), minutesBeforeNow: 40)
-        try databaseFixture.addMessage(chatRow: jane, text: nil, attributedBody: Data([0x04, 0x0B, 0x01, 0x02]), minutesBeforeNow: 30)
-        try databaseFixture.addMessage(chatRow: jane, text: "Loved “Dinner at Luigi's”", minutesBeforeNow: 20, associatedMessageType: 2000)
-        try databaseFixture.addMessage(chatRow: jane, text: "My card for dinner is 4111 1111 1111 1111", minutesBeforeNow: 10)
-        try databaseFixture.addMessage(chatRow: bank, text: "Your dinner booking code is 482913", minutesBeforeNow: 5)
-        try databaseFixture.addMessage(chatRow: bank, text: "482913", minutesBeforeNow: 4)
-        try databaseFixture.addMessage(chatRow: family, text: "Who's bringing dessert to dinner?", minutesBeforeNow: 3)
-        let dataSource = MessagesDatabaseDataSource(databaseURL: databaseFixture.databaseURL)
+        try databaseFixture.addingInOneTransaction {
+            let jane = try databaseFixture.addConversation(handle: "+14155550134")
+            let bank = try databaseFixture.addConversation(handle: "72975")
+            let family = try databaseFixture.addConversation(handle: "+12125550100", displayName: "Family")
+            try databaseFixture.addMessage(chatRow: jane, text: "Dinner at Luigi's on Friday?", minutesBeforeNow: 60)
+            try databaseFixture.addMessage(chatRow: jane, text: "Sounds good, dinner it is", minutesBeforeNow: 50, isFromMe: true)
+            try databaseFixture.addMessage(chatRow: jane, text: nil, attributedBody: MessagesDatabaseFixture.attributedBody(holding: "Dinner moved to 8pm"), minutesBeforeNow: 40)
+            try databaseFixture.addMessage(chatRow: jane, text: nil, attributedBody: Data([0x04, 0x0B, 0x01, 0x02]), minutesBeforeNow: 30)
+            try databaseFixture.addMessage(chatRow: jane, text: "Loved “Dinner at Luigi's”", minutesBeforeNow: 20, associatedMessageType: 2000)
+            try databaseFixture.addMessage(chatRow: jane, text: "My card for dinner is 4111 1111 1111 1111", minutesBeforeNow: 10)
+            try databaseFixture.addMessage(chatRow: bank, text: "Your dinner booking code is 482913", minutesBeforeNow: 5)
+            try databaseFixture.addMessage(chatRow: bank, text: "482913", minutesBeforeNow: 4)
+            try databaseFixture.addMessage(chatRow: family, text: "Who's bringing dessert to dinner?", minutesBeforeNow: 3)
+        }
+        let dataSource = databaseFixture.dataSourceWithAGenerousTimeLimit()
         let findMessages = try #require(tools(messagesDataSource: dataSource).first)
         return (databaseFixture, findMessages)
     }
@@ -275,11 +300,13 @@ struct ContactsAndMessagesToolsTests {
     /// The Settings switch and a task's tick are read again at every call, not only when the tools were made.
     @Test func findMessagesChecksTheSwitchAndTheTasksTickAtEachCall() async throws {
         let databaseFixture = try MessagesDatabaseFixture()
-        let jane = try databaseFixture.addConversation(handle: "+14155550134")
-        try databaseFixture.addMessage(chatRow: jane, text: "Dinner at Luigi's on Friday?", minutesBeforeNow: 60)
+        try databaseFixture.addingInOneTransaction {
+            let jane = try databaseFixture.addConversation(handle: "+14155550134")
+            try databaseFixture.addMessage(chatRow: jane, text: "Dinner at Luigi's on Friday?", minutesBeforeNow: 60)
+        }
         let refusal = StandInRefusal()
         let findMessages = try #require(tools(
-            messagesDataSource: MessagesDatabaseDataSource(databaseURL: databaseFixture.databaseURL),
+            messagesDataSource: databaseFixture.dataSourceWithAGenerousTimeLimit(),
             messagesRefusal: { _ in refusal.reason }
         ).first)
         let allowedOutcome = try await run(findMessages, ["text": "dinner"], context: context())
@@ -303,9 +330,11 @@ struct ContactsAndMessagesToolsTests {
     /// Stop reaches the read off the main thread: a stopped read ends with a cancellation, not an answer.
     @Test func aStoppedMessagesReadEndsWithoutAnAnswer() async throws {
         let databaseFixture = try MessagesDatabaseFixture()
-        let jane = try databaseFixture.addConversation(handle: "+14155550134")
-        try databaseFixture.addMessage(chatRow: jane, text: "Dinner at Luigi's on Friday?", minutesBeforeNow: 60)
-        let dataSource = MessagesDatabaseDataSource(databaseURL: databaseFixture.databaseURL)
+        try databaseFixture.addingInOneTransaction {
+            let jane = try databaseFixture.addConversation(handle: "+14155550134")
+            try databaseFixture.addMessage(chatRow: jane, text: "Dinner at Luigi's on Friday?", minutesBeforeNow: 60)
+        }
+        let dataSource = databaseFixture.dataSourceWithAGenerousTimeLimit()
         let reading = Task {
             withUnsafeCurrentTask { $0?.cancel() }
             return try await dataSource.messages(matching: MacMessagesQuery(searchText: "dinner", conversation: nil, candidateLimit: 10))
@@ -364,7 +393,7 @@ struct ContactsAndMessagesToolsTests {
         try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: blockedDatabaseURL.path)
         #expect(MessagesDatabaseDataSource.accessStatus(ofDatabaseAt: blockedDatabaseURL) == .denied)
         #expect(MessagesDatabaseDataSource.accessStatus(ofDatabaseAt: folderURL.appendingPathComponent("missing.db")) == .unavailable)
-        #expect(tools(messagesDataSource: MessagesDatabaseDataSource(databaseURL: blockedDatabaseURL)).isEmpty)
+        #expect(tools(messagesDataSource: MessagesDatabaseDataSource(databaseURL: blockedDatabaseURL, queryTimeLimitSeconds: MessagesDatabaseFixture.generousQueryTimeLimitSeconds)).isEmpty)
         let problem = try #require(MacDataAccessText.problem(for: .messages, status: .denied))
         #expect(problem.contains("Full Disk Access"))
         #expect(MacDataAccessText.systemSettingsAddress(for: .messages).absoluteString.contains("Privacy_AllFiles"))
@@ -514,14 +543,17 @@ struct ContactsAndMessagesToolsTests {
     // MARK: Review fixes
 
     /// A search past its time limit stops, returns what it found and says so; the database
-    /// is read off the main thread (the source is nonisolated).
+    /// is read off the main thread (the source is nonisolated). The only test with a small limit:
+    /// a millisecond, against enough messages that no read finishes within it.
     @Test func aMessagesSearchStopsAtItsTimeLimitAndSaysSo() async throws {
         let databaseFixture = try MessagesDatabaseFixture()
-        let jane = try databaseFixture.addConversation(handle: "+14155550134")
-        for minutesBefore in 1...300 {
-            try databaseFixture.addMessage(chatRow: jane, text: "note number \(minutesBefore)", minutesBeforeNow: minutesBefore)
+        try databaseFixture.addingInOneTransaction {
+            let jane = try databaseFixture.addConversation(handle: "+14155550134")
+            for minutesBefore in 1...20_000 {
+                try databaseFixture.addMessage(chatRow: jane, text: "note number \(minutesBefore)", minutesBeforeNow: minutesBefore)
+            }
         }
-        let timedOutSource = MessagesDatabaseDataSource(databaseURL: databaseFixture.databaseURL, queryTimeLimitSeconds: 0)
+        let timedOutSource = MessagesDatabaseDataSource(databaseURL: databaseFixture.databaseURL, queryTimeLimitSeconds: 0.001)
         let readResult = try await Task.detached {
             try await timedOutSource.messages(matching: MacMessagesQuery(searchText: "note", candidateLimit: 50))
         }.value
@@ -535,10 +567,12 @@ struct ContactsAndMessagesToolsTests {
     /// Without a from date a search looks back twelve months; an older from date reaches further.
     @Test func aMessagesSearchLooksBackTwelveMonthsUnlessAskedForOlder() async throws {
         let databaseFixture = try MessagesDatabaseFixture()
-        let jane = try databaseFixture.addConversation(handle: "+14155550134")
-        try databaseFixture.addMessage(chatRow: jane, text: "Happy anniversary, old friend", minutesBeforeNow: 400 * 24 * 60)
-        try databaseFixture.addMessage(chatRow: jane, text: "Happy anniversary again", minutesBeforeNow: 30 * 24 * 60)
-        let findMessages = try #require(tools(messagesDataSource: MessagesDatabaseDataSource(databaseURL: databaseFixture.databaseURL)).first)
+        try databaseFixture.addingInOneTransaction {
+            let jane = try databaseFixture.addConversation(handle: "+14155550134")
+            try databaseFixture.addMessage(chatRow: jane, text: "Happy anniversary, old friend", minutesBeforeNow: 400 * 24 * 60)
+            try databaseFixture.addMessage(chatRow: jane, text: "Happy anniversary again", minutesBeforeNow: 30 * 24 * 60)
+        }
+        let findMessages = try #require(tools(messagesDataSource: databaseFixture.dataSourceWithAGenerousTimeLimit()).first)
         let recentOnly = try await run(findMessages, ["text": "anniversary"], context: context())
         #expect(recentOnly.resultText.contains("again"))
         #expect(!recentOnly.resultText.contains("old friend"))
@@ -583,14 +617,16 @@ struct ContactsAndMessagesToolsTests {
     /// and a match far down the history is still found (SQL narrows only by date and conversation).
     @Test func messagesMatchCaseAndAccentsAsideWhereverTheTextIsKept() async throws {
         let databaseFixture = try MessagesDatabaseFixture()
-        let jane = try databaseFixture.addConversation(handle: "+14155550134")
-        try databaseFixture.addMessage(chatRow: jane, text: "Meet at the café", minutesBeforeNow: 900)
-        try databaseFixture.addMessage(chatRow: jane, text: "Émile says hi", minutesBeforeNow: 800)
-        try databaseFixture.addMessage(chatRow: jane, text: nil, attributedBody: MessagesDatabaseFixture.attributedBody(holding: "HELLO THERE"), minutesBeforeNow: 700)
-        for minutesBefore in 1...400 {
-            try databaseFixture.addMessage(chatRow: jane, text: "filler \(minutesBefore)", minutesBeforeNow: minutesBefore)
+        try databaseFixture.addingInOneTransaction {
+            let jane = try databaseFixture.addConversation(handle: "+14155550134")
+            try databaseFixture.addMessage(chatRow: jane, text: "Meet at the café", minutesBeforeNow: 900)
+            try databaseFixture.addMessage(chatRow: jane, text: "Émile says hi", minutesBeforeNow: 800)
+            try databaseFixture.addMessage(chatRow: jane, text: nil, attributedBody: MessagesDatabaseFixture.attributedBody(holding: "HELLO THERE"), minutesBeforeNow: 700)
+            for minutesBefore in 1...400 {
+                try databaseFixture.addMessage(chatRow: jane, text: "filler \(minutesBefore)", minutesBeforeNow: minutesBefore)
+            }
         }
-        let findMessages = try #require(tools(messagesDataSource: MessagesDatabaseDataSource(databaseURL: databaseFixture.databaseURL)).first)
+        let findMessages = try #require(tools(messagesDataSource: databaseFixture.dataSourceWithAGenerousTimeLimit()).first)
         #expect(try await run(findMessages, ["text": "cafe"], context: context()).resultText.contains("Meet at the café"))
         #expect(try await run(findMessages, ["text": "émile"], context: context()).resultText.contains("Émile says hi"))
         #expect(try await run(findMessages, ["text": "hello"], context: context()).resultText.contains("HELLO THERE"))
@@ -600,11 +636,14 @@ struct ContactsAndMessagesToolsTests {
     /// the Elf it's the person's name, else a masked handle.
     @Test func handlesShowAsContactNamesOrMasked() async throws {
         let databaseFixture = try MessagesDatabaseFixture()
-        let jane = try databaseFixture.addConversation(handle: "+14155550134")
-        let sam = try databaseFixture.addConversation(handle: "sam.smith@example.com")
-        try databaseFixture.addMessage(chatRow: jane, text: "Lunch tomorrow?", minutesBeforeNow: 20)
-        try databaseFixture.addMessage(chatRow: sam, text: "Lunch on Friday works", minutesBeforeNow: 10)
-        let messagesDataSource = MessagesDatabaseDataSource(databaseURL: databaseFixture.databaseURL)
+        let (jane, sam) = try databaseFixture.addingInOneTransaction { () throws -> (Int64, Int64) in
+            let jane = try databaseFixture.addConversation(handle: "+14155550134")
+            let sam = try databaseFixture.addConversation(handle: "sam.smith@example.com")
+            try databaseFixture.addMessage(chatRow: jane, text: "Lunch tomorrow?", minutesBeforeNow: 20)
+            try databaseFixture.addMessage(chatRow: sam, text: "Lunch on Friday works", minutesBeforeNow: 10)
+            return (jane, sam)
+        }
+        let messagesDataSource = databaseFixture.dataSourceWithAGenerousTimeLimit()
 
         // Contacts off: masked.
         let maskedTools = tools(switches: MacDataToolSwitches(isCalendarOn: false, isRemindersOn: false, isContactsOn: false, isMessagesOn: true), messagesDataSource: messagesDataSource)
@@ -648,13 +687,15 @@ struct ContactsAndMessagesToolsTests {
     /// nor its -wal file (SQLite may still create or update -shm, and can't checkpoint).
     @Test func readingAWriteAheadLogDatabaseLeavesTheDatabaseAndItsLogAsTheyWere() async throws {
         let databaseFixture = try MessagesDatabaseFixture(usesWriteAheadLog: true)
-        let jane = try databaseFixture.addConversation(handle: "+14155550134")
-        try databaseFixture.addMessage(chatRow: jane, text: "Dinner at Luigi's on Friday?", minutesBeforeNow: 60)
+        try databaseFixture.addingInOneTransaction {
+            let jane = try databaseFixture.addConversation(handle: "+14155550134")
+            try databaseFixture.addMessage(chatRow: jane, text: "Dinner at Luigi's on Friday?", minutesBeforeNow: 60)
+        }
         let writeAheadLogURL = URL(fileURLWithPath: databaseFixture.databaseURL.path + "-wal")
         let databaseBytesBefore = try Data(contentsOf: databaseFixture.databaseURL)
         let writeAheadLogBytesBefore = try Data(contentsOf: writeAheadLogURL)
         #expect(!writeAheadLogBytesBefore.isEmpty)
-        let findMessages = try #require(tools(messagesDataSource: MessagesDatabaseDataSource(databaseURL: databaseFixture.databaseURL)).first)
+        let findMessages = try #require(tools(messagesDataSource: databaseFixture.dataSourceWithAGenerousTimeLimit()).first)
         let outcome = try await run(findMessages, ["text": "dinner"], context: context())
         #expect(outcome.resultText.contains("Luigi's"), "messages still only in the -wal file are read")
         #expect(try Data(contentsOf: databaseFixture.databaseURL) == databaseBytesBefore)

@@ -580,8 +580,11 @@ One entry per test file, with what it covers.
   cancelled card's empty folder removed, working folders moved, a command exiting in the probe started once; the second review
   pass: a second running elfhub's part of the record left alone and only a crashed one's cleaned up, a group whose leader is gone
   killed only when every member started inside the recorded window (`ConnectorLeftoverGroup` with injected process lists), a
-  group's members listed with their start times, a command saved before fingerprints asking once for "Review and save again", the
-  interpreter shown covered by the fingerprint, AWS keys and password/pwd/secret values of any length cleaned from stderr).
+  group's members listed with their start times, a command with the older fingerprint asking once for "Review and save again" and one with none called changed, the
+  interpreter shown covered by the fingerprint, AWS keys and password/pwd/secret values of any length cleaned from stderr; the R8
+  review: a missing fingerprint called changed while only an older matching one asks for review, an owner whose start time sysctl
+  won't give counted as running while kill(pid, 0) answers, reading the running commands not rewriting the record, concurrent
+  registrations and prunes leaving every running command recorded, ASIA keys and an address's user:password@ cleaned).
 - `ConnectorChildProcessInputTests` (closing a command's input while a write is blocked leaves the descriptor to that write).
 - `ConnectorSignInTests` (a stand-in MCP server and authorization server on the connectors' exchanger and a stand-in browser that
   comes back to the real loopback listener: the Bearer challenge parsed, discovery order (challenge address only on the server's
@@ -595,8 +598,11 @@ One entry per test file, with what it covers.
   client and revoking its tokens, a pasted client tied to its issuer (a moved sign-in asks for a fresh paste), a pasted client
   without `iss` signing in only with "I trust this sign-in page" while a registered one needn't, the resource metadata naming
   exactly this server, no random values stopping the sign-in, an answer trickling in stopped at its request's overall deadline and
-  a slow service at the sign-in's budget, a short-lived token counted as a minute and renewed at most once a minute, and a 3xx
-  from the metadata or token endpoints never followed on a real URLSession with a URLProtocol stub).
+  a slow service at the sign-in's budget, a short-lived token (5 s or 60 s) not renewed at once and renewed at most once a minute,
+  and a 3xx from the metadata or token endpoints never followed on a real URLSession with a URLProtocol stub; the R8 review: sign
+  out, Remove of a row that had a typed token, or the add card's discard during a held code exchange ending the sign-in as cancelled
+  with nothing kept and its tokens revoked, a renewal answered after sign out and sign in again handing back the new sign-in without
+  waiting for its revocation (the connector never flips to "Sign in"), and an answer that isn't read ended, not left open).
 - `ConnectorToolsTests` (adding lists the tools and keeps the token only in the in-memory Keychain, never in the file; removing deletes
   it; a 401 or an http address isn't added; namespaced names and clashes; the server's description and schema fenced, none in the
   provider's schema; every call on the card with its exact arguments, Don't allow calls nothing, a background call parks; Always allow
@@ -608,7 +614,8 @@ One entry per test file, with what it covers.
   at a Refresh that changed it, an unreadable Connectors.json kept aside and never written over (copied once, a failed copy not claimed, Start over deleting the
   lost servers' Keychain items), a tool's title in its fingerprint, an Always allow without a fingerprint needing review, a loaded
   http address turned off, the
-  name checked before asking, tools offered only after Add, clash suffixes from the server's id).
+  name checked before asking, tools offered only after Add, clash suffixes from the server's id; a tool's read-only hint kept and in
+  its fingerprint, so a server changing it drops Always allow).
 - `ContactsAndMessagesToolsTests` (Contacts through the stand-in: only the asked-for fields for at most 5 people, never a listing,
   offered only with switch, Elf and access, emails and phones refused by memory; Messages through a chat.db the test makes in a
   temporary folder: words and conversation search, attributedBody decoded, reactions left out, unreadable counted, one-time codes left
@@ -616,7 +623,8 @@ One entry per test file, with what it covers.
   find_messages only with the tick, assign_task, continue_task and the schedule tool can't set it, an Elf's continue clears it; the
   tick never travels in an export, an import or a copied schedule file, and an older file reads it off; find_messages re-checks the
   switch and the task's tick at each call; a stopped read ends with a cancellation; street addresses need a capitalised street name,
-  so "the 3 of us usually drive" and "I only know 1 way" stay allowed).
+  so "the 3 of us usually drive" and "I only know 1 way" stay allowed; every read with a generous injected time limit except the
+  time-limit test's millisecond against 20,000 messages, and each test's inserts in one transaction).
 - `ElfEffectApprovalGateTests` (end to end through `ElfAgentLoop` with a test-only tool: a foreground card runs exactly the shown payload
   once allowed with one action-log entry without it, Don't allow runs nothing and says so, typed Always allow sticks for the next clean
   turn, model text can't answer it, Stop drops it, a tainted turn or marked chat asks again; the pill's events and phase; a background task

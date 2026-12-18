@@ -335,9 +335,11 @@ comes from the server the user added and is checked (its own origin for the reso
 server can't send the sign-in, or the tokens, somewhere else; the `iss` check stops a mix-up between services. A pasted client ID
 comes back on the same fixed port for every service it is registered with, so it is tied to the issuer it first signed in with and
 used only where its service promises `iss`, unless the user says they trust that sign-in page. Every request has an overall
-deadline and a sign-in its 2 minutes, since a URLRequest timeout restarts with each byte a slow service sends; tokens said to last a
-minute or less count as a minute and are renewed at most once a minute, so a service can't make elfhub ask before every request; a
-sign out or removal starts a new sign-in generation, so a renewal answered afterwards can't bring the tokens back. Tokens are the
+deadline and a sign-in its 2 minutes, since a URLRequest timeout restarts with each byte a slow service sends; tokens said to last less
+than the renewal margin plus a minute count as that long and are renewed at most once a minute, so a service can't make elfhub ask
+before every request (and a fresh token isn't renewed the moment it arrives); a sign out or removal starts a new sign-in generation,
+so neither a renewal nor a sign-in answered afterwards can bring tokens back — they're revoked in the background, and a stale
+renewal hands back whatever sign-in the connector has now rather than marking it "needs sign-in". Tokens are the
 user's credentials, so they live only in the Keychain, are sent only to the connector's address (the refresh token only to its
 token and revocation endpoints) and are revoked on sign out. Requests happen only when the user presses Sign in, a token needs
 renewing, or the user signs out or removes the connector.

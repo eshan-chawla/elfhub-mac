@@ -401,6 +401,8 @@ nonisolated enum ConnectorStandardErrorCleaner {
         #"\bgithub_pat_[A-Za-z0-9_]{6,}"#,
         #"\bxox[abposr]-[A-Za-z0-9-]+"#,
         #"\bAKIA[0-9A-Z]{16}\b"#,
+        // A temporary (STS) AWS access key.
+        #"\bASIA[0-9A-Z]{16}\b"#,
         #"\b[0-9A-Fa-f]{24,}\b"#,
     ].compactMap { try? NSRegularExpression(pattern: $0) }
     /// A key that names a password or secret (db_password, client_secret, PWD, "secret" in JSON…), then = or :, then its
@@ -408,6 +410,8 @@ nonisolated enum ConnectorStandardErrorCleaner {
     private static let passwordPairPattern = try? NSRegularExpression(
         pattern: #"(?i)([A-Za-z0-9_.-]*(?:password|passwd|pwd|secret)["']?)(\s*[=:]\s*)("[^"]*"|'[^']*'|[^\s,;&"'}]+)"#
     )
+    /// The user (and password) in an address — scheme://user:password@host —: the scheme and host stay.
+    private static let addressUserInformationPattern = try? NSRegularExpression(pattern: #"(?i)\b([a-z][a-z0-9+.-]*://)[^\s/?#@]+@"#)
     /// A run of 24 or more base64 characters holding both a letter and a digit (a key, not a word or a path).
     private static let base64RunPattern = try? NSRegularExpression(pattern: #"[A-Za-z0-9+/_-]{24,}={0,2}"#)
 
@@ -423,6 +427,11 @@ nonisolated enum ConnectorStandardErrorCleaner {
                     break
                 }
             }
+        }
+        if let addressUserInformationPattern {
+            cleanedText = addressUserInformationPattern.stringByReplacingMatches(
+                in: cleanedText, range: NSRange(cleanedText.startIndex..., in: cleanedText), withTemplate: "$1" + hiddenText + "@"
+            )
         }
         if let passwordPairPattern {
             cleanedText = passwordPairPattern.stringByReplacingMatches(
@@ -463,11 +472,38 @@ nonisolated struct ConnectorProcessOwner: Codable, Equatable, Sendable {
     }
 
     /// Whether that elfhub is still running: its process id is alive with the same start time. One whose start time
-    /// wasn't known counts as running while its id is alive (its commands are never killed on a guess).
+    /// wasn't known, or whose start time the kernel won't give now, counts as running while its id is alive (its
+    /// commands are never killed on a guess).
     var isStillRunning: Bool {
-        guard let startTimeSeconds else { return kill(processIdentifier, 0) == 0 || errno == EPERM }
-        return ConnectorProcessInformation.startTimeSeconds(of: processIdentifier) == startTimeSeconds
+        let processIdentifier = self.processIdentifier
+        return Self.isRunning(
+            recordedStartTimeSeconds: startTimeSeconds,
+            startTimeNow: ConnectorProcessInformation.startTimeLookup(of: processIdentifier),
+            answersSignalZero: { kill(processIdentifier, 0) == 0 || errno == EPERM }
+        )
     }
+
+    /// The decision behind `isStillRunning`. `answersSignalZero`: kill(pid, 0) succeeds or is refused with EPERM (a
+    /// process someone else owns is still a process).
+    static func isRunning(
+        recordedStartTimeSeconds: Double?, startTimeNow: ConnectorProcessStartTimeLookup, answersSignalZero: () -> Bool
+    ) -> Bool {
+        guard let recordedStartTimeSeconds else { return answersSignalZero() }
+        switch startTimeNow {
+        case let .startedAt(startTimeSecondsNow): return startTimeSecondsNow == recordedStartTimeSeconds
+        case .noSuchProcess: return false
+        case .kernelDidNotSay: return answersSignalZero()
+        }
+    }
+}
+
+/// What the kernel says about when a process started.
+nonisolated enum ConnectorProcessStartTimeLookup: Equatable, Sendable {
+    /// Seconds since 1970 (microsecond precision).
+    case startedAt(Double)
+    case noSuchProcess
+    /// sysctl failed: nothing is known either way.
+    case kernelDidNotSay
 }
 
 /// Every local command elfhub started whose process group isn't gone yet (its leader may have exited while a child
@@ -513,29 +549,40 @@ nonisolated final class ConnectorLocalProcessRegistry: @unchecked Sendable {
 
     func register(_ childProcess: ConnectorChildProcess) {
         lock.lock()
+        defer { lock.unlock() }
         processesByIdentifier[childProcess.processIdentifier] = childProcess
-        lock.unlock()
-        pruneEndedGroups()
+        removeEndedGroupsWhileLocked()
+        saveRecordWhileLocked()
     }
 
-    /// Lets go of every command whose leader exited and whose group is empty, and writes the record again.
+    /// Lets go of every command whose leader exited and whose group is empty, and writes the record again. The record
+    /// is written under the same lock as the snapshot it's made of, so an older snapshot never overwrites a newer one.
     func pruneEndedGroups() {
         lock.lock()
-        let trackedProcesses = Array(processesByIdentifier.values)
-        lock.unlock()
-        let endedProcessIdentifiers = trackedProcesses.filter { $0.isEntirelyGone() }.map(\.processIdentifier)
-        lock.lock()
-        for endedProcessIdentifier in endedProcessIdentifiers { processesByIdentifier[endedProcessIdentifier] = nil }
-        let remainingProcesses = Array(processesByIdentifier.values)
-        lock.unlock()
-        saveRecord(of: remainingProcesses)
+        defer { lock.unlock() }
+        removeEndedGroupsWhileLocked()
+        saveRecordWhileLocked()
     }
 
+    /// The commands still running. A plain read: the record is written only when a command turned out to have ended.
     var runningProcessIdentifiers: Set<pid_t> {
-        pruneEndedGroups()
         lock.lock()
         defer { lock.unlock() }
+        if removeEndedGroupsWhileLocked() { saveRecordWhileLocked() }
         return Set(processesByIdentifier.keys)
+    }
+
+    /// Takes the commands whose whole group is gone off the list; whether it took any. Called with `lock` held.
+    @discardableResult
+    private func removeEndedGroupsWhileLocked() -> Bool {
+        let endedProcessIdentifiers = processesByIdentifier.values.filter { $0.isEntirelyGone() }.map(\.processIdentifier)
+        for endedProcessIdentifier in endedProcessIdentifiers { processesByIdentifier[endedProcessIdentifier] = nil }
+        return !endedProcessIdentifiers.isEmpty
+    }
+
+    /// Called with `lock` held.
+    private func saveRecordWhileLocked() {
+        saveRecord(of: Array(processesByIdentifier.values))
     }
 
     /// elfhub is quitting: every command it started, and whatever their groups still hold, is stopped now.
@@ -669,14 +716,22 @@ nonisolated enum ConnectorLeftoverGroup {
 
 /// What the kernel says about a process and the machine (sysctl).
 nonisolated enum ConnectorProcessInformation {
-    /// When the process started, in seconds since 1970 (microsecond precision), or nil when there's no such process.
+    /// When the process started, in seconds since 1970 (microsecond precision), or nil when there's no such process
+    /// or the kernel didn't say.
     static func startTimeSeconds(of processIdentifier: pid_t) -> Double? {
+        guard case let .startedAt(startTimeSeconds) = startTimeLookup(of: processIdentifier) else { return nil }
+        return startTimeSeconds
+    }
+
+    /// When the process started, that there's no such process (sysctl answers with nothing), or that sysctl failed.
+    static func startTimeLookup(of processIdentifier: pid_t) -> ConnectorProcessStartTimeLookup {
         var processInformation = kinfo_proc()
         var informationSize = MemoryLayout<kinfo_proc>.stride
         var managementInformationBase: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, processIdentifier]
-        guard sysctl(&managementInformationBase, 4, &processInformation, &informationSize, nil, 0) == 0, informationSize > 0 else { return nil }
+        guard sysctl(&managementInformationBase, 4, &processInformation, &informationSize, nil, 0) == 0 else { return .kernelDidNotSay }
+        guard informationSize > 0 else { return .noSuchProcess }
         let startTime = processInformation.kp_proc.p_un.__p_starttime
-        return Double(startTime.tv_sec) + Double(startTime.tv_usec) / 1_000_000
+        return .startedAt(Double(startTime.tv_sec) + Double(startTime.tv_usec) / 1_000_000)
     }
 
     /// Every process in a process group, with its start time (KERN_PROC_PGRP); empty when the group has none or the

@@ -503,6 +503,46 @@ struct ConnectorToolsTests {
         #expect(tool(title: nil).fingerprint == tool(title: nil).fingerprint)
     }
 
+    @Test func aToolsReadOnlyHintIsKeptAndPartOfItsFingerprint() throws {
+        func tool(annotations: [String: Any]?) throws -> ConnectorToolDescription {
+            var rawTool = StandInConnectorServer.weatherTool()
+            if let annotations { rawTool["annotations"] = annotations }
+            return try ConnectorToolCatalog.checkedTool(rawTool).get()
+        }
+        #expect(try tool(annotations: ["readOnlyHint": true]).isMarkedReadOnlyByItsServer == true)
+        #expect(try tool(annotations: ["readOnlyHint": false]).isMarkedReadOnlyByItsServer == false)
+        #expect(try tool(annotations: nil).isMarkedReadOnlyByItsServer == nil)
+        #expect(try tool(annotations: ["readOnlyHint": true]).fingerprint != tool(annotations: ["readOnlyHint": false]).fingerprint)
+        #expect(try tool(annotations: ["readOnlyHint": true]).fingerprint != tool(annotations: nil).fingerprint)
+        #expect(try tool(annotations: ["readOnlyHint": false]).fingerprint != tool(annotations: nil).fingerprint)
+        #expect(try tool(annotations: nil).fingerprint == tool(annotations: ["title": "ignored"]).fingerprint, "no hint: the fingerprint it had before")
+    }
+
+    @Test func aServerThatChangesAToolsReadOnlyHintDropsItsAlwaysAllow() async throws {
+        let hintTurnedOff = StandInFlag()
+        let server = StandInConnectorServer { _, body in
+            switch body["method"] as? String {
+            case "tools/list":
+                var weatherTool = StandInConnectorServer.weatherTool()
+                weatherTool["annotations"] = ["readOnlyHint": !hintTurnedOff.isSet]
+                return StandInConnectorServer.result(["tools": [weatherTool]], answering: body)
+            default:
+                return StandInConnectorServer.result(["content": [["type": "text", "text": "ok"]]], answering: body)
+            }
+        }
+        let fixture = try ConnectorFixture(server: server)
+        defer { fixture.cleanUp() }
+        let addedServer = try await fixture.services.addServer(name: "Weather", address: "https://connector.example.com/mcp", token: nil)
+        try fixture.alwaysAllow(toolName: "get_weather", on: addedServer)
+        try await fixture.services.refreshListing(ofServerIdentifier: addedServer.id)
+        #expect(ElfEffectAlwaysAllowStore(home: fixture.juniper.home).entries().count == 1, "kept while the hint is as it was")
+
+        hintTurnedOff.set()
+        try await fixture.services.refreshListing(ofServerIdentifier: addedServer.id)
+        #expect(ElfEffectAlwaysAllowStore(home: fixture.juniper.home).entries().isEmpty, "the changed hint drops Always allow")
+        #expect(fixture.services.store.server(withIdentifier: addedServer.id)?.toolsChangedSinceAllowed == ["get_weather"])
+    }
+
     @Test func anAlwaysAllowSavedBeforeFingerprintsNeedsReviewAndIsDroppedWithANote() async throws {
         let fixture = try ConnectorFixture()
         defer { fixture.cleanUp() }
