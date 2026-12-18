@@ -253,6 +253,31 @@ final class ElfTaskScheduler: ObservableObject {
         return task(withIdentifier: taskIdentifier) ?? continuedTask
     }
 
+    /// More work for a task the same turn handed off that hasn't started yet
+    /// (still queued): a follow-up session message with its mark and the
+    /// user's own words, read by its first run. Nil when the task has
+    /// started, or is gone, and nothing changes.
+    func addFollowUpToQueuedTask(
+        taskIdentifier: UUID,
+        followUp: String,
+        usersOwnWords: String?,
+        influencedBy: Set<ElfChangeLogEntry.Influence> = []
+    ) -> ElfTask? {
+        guard var queuedTask = task(withIdentifier: taskIdentifier), queuedTask.status == .queued else { return nil }
+        let trimmedFollowUp = followUp.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedFollowUp.isEmpty else { return nil }
+        queuedTask.appendSessionMessage(
+            .followUp,
+            text: trimmedFollowUp,
+            influencedBy: influencedBy,
+            usersOwnWords: usersOwnWords?.trimmingCharacters(in: .whitespacesAndNewlines)
+        )
+        queuedTask.influencedBy.formUnion(influencedBy)
+        try? journal(forTask: queuedTask)?.append(.followUpAdded(summary: trimmedFollowUp))
+        store(queuedTask)
+        return queuedTask
+    }
+
     /// Removes a finished session and its journal (the user's "Delete…" in
     /// its Elf's Work tab). One still under way or waiting is cancelled first.
     func deleteFinishedTask(taskIdentifier: UUID) throws {

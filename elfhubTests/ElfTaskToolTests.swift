@@ -590,23 +590,31 @@ struct ElfTaskToolTests {
                     [ScriptedLanguageModelProvider.toolCall("assign_task", ["elf": "June", "instruction": "find standing desks that cost less than $500"])],
                     text: "Juniper's on it."
                 ),
+                ScriptedLanguageModelProvider.reply("Juniper's on it."),
             ],
             fixture: fixture
         )
-        #expect(provider.receivedRequests.count == 2)
+        // The task had started, so the second hand-off came back as a failure the model read in a third round.
+        #expect(provider.receivedRequests.count == 3)
         #expect(fixture.scheduler.tasks.count == 1)
         #expect(fixture.scheduler.tasks.first?.instruction == "research standing desks under 500 dollars")
         await fixture.scheduler.waitUntilIdle()
     }
 
-    @Test func oneHandOffPerElfPerTurnWhateverTheWords() async throws {
+    @Test func oneHandOffPerElfPerTurnAndOtherWorkIsSaidNotDropped() async throws {
         let fixture = try makeFixture()
         defer { try? FileManager.default.removeItem(at: fixture.elfsDirectory) }
         let turnEffectLedger = ElfTurnEffectLedger()
         let firstOutcome = try await run("assign_task", ["elf": "Juniper", "instruction": "find flights"], fixture, context: toolContext(fixture, turnEffectLedger: turnEffectLedger))
-        let secondOutcome = try await run("assign_task", ["elf": "June", "instruction": "look for flights to Lisbon"], fixture, context: toolContext(fixture, turnEffectLedger: turnEffectLedger))
+        // The same hand-off again is a retry: the task already made.
+        let retryOutcome = try await run("assign_task", ["elf": "June", "instruction": "find flights"], fixture, context: toolContext(fixture, turnEffectLedger: turnEffectLedger))
+        #expect(!retryOutcome.isFailure)
+        #expect(retryOutcome.createdTaskIdentifiers == firstOutcome.createdTaskIdentifiers)
+        // Other work for the same Elf, once its task has started, comes back to the model instead of vanishing.
+        let secondOutcome = try await run("assign_task", ["elf": "June", "instruction": "look for hotels in Lisbon"], fixture, context: toolContext(fixture, turnEffectLedger: turnEffectLedger))
+        #expect(secondOutcome.isFailure)
+        #expect(secondOutcome.resultText == "Juniper already has this turn's task; put both in one instruction.")
         #expect(fixture.scheduler.tasks.count == 1)
-        #expect(secondOutcome.createdTaskIdentifiers == firstOutcome.createdTaskIdentifiers)
         // Another Elf in the same turn is its own hand-off.
         _ = try await run("assign_task", ["elf": "yourself", "instruction": "tidy my notes"], fixture, context: toolContext(fixture, turnEffectLedger: turnEffectLedger))
         #expect(fixture.scheduler.tasks.map(\.elfIdentifier) == ["juniper", "main"])
@@ -617,9 +625,59 @@ struct ElfTaskToolTests {
             userUtterance: "Juniper, research standing desks", turnEffectLedger: ElfTurnEffectLedger()
         )
         let startedOutcome = try await run("start_background_task", ["instruction": "research standing desks"], fixture, context: juniperContext)
-        let againOutcome = try await run("start_background_task", ["instruction": "look into desks you can stand at"], fixture, context: juniperContext)
+        let againOutcome = try await run("start_background_task", ["instruction": "research standing desks"], fixture, context: juniperContext)
         #expect(againOutcome.createdTaskIdentifiers == startedOutcome.createdTaskIdentifiers)
+        let otherOutcome = try await run("start_background_task", ["instruction": "look into desks you can stand at"], fixture, context: juniperContext)
+        #expect(otherOutcome.isFailure)
+        #expect(otherOutcome.resultText == "you already have this turn's task; put both in one instruction.")
         #expect(fixture.scheduler.tasks.count == 3)
+        await fixture.scheduler.waitUntilIdle()
+    }
+
+    @Test func aSecondHandOffToAnElfWhoseTaskHasntStartedJoinsThatTask() async throws {
+        let fixture = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.elfsDirectory) }
+        // Three tasks already running, so Juniper's waits in the queue.
+        for busyNumber in 1...ElfTaskScheduler.maximumConcurrentTasks {
+            _ = try fixture.scheduler.enqueue(elfIdentifier: "main", instruction: "busy work \(busyNumber)")
+        }
+        let juniper = try #require(fixture.elfManager.elf(withIdentifier: "juniper"))
+        let turnEffectLedger = ElfTurnEffectLedger()
+        func handOff(_ instruction: String) throws -> ElfTaskTools.HandOffOutcome {
+            try ElfTaskTools.handOff(
+                to: juniper, instruction: instruction, contextFromMain: "", wasAssignedByMainElf: true, scheduler: fixture.scheduler,
+                conversationHandOffProvider: { _ in .none }, backgroundWorkRefusal: { _ in nil },
+                context: toolContext(fixture, turnEffectLedger: turnEffectLedger, userUtterance: "have Juniper find flights and hotels in Lisbon")
+            )
+        }
+        guard case let .started(juniperTask) = try handOff("find flights to Lisbon") else {
+            Issue.record("the first hand-off should start a task")
+            return
+        }
+        #expect(fixture.scheduler.task(withIdentifier: juniperTask.id)?.status == .queued)
+        guard case let .addedToQueuedTask(joinedTask) = try handOff("find hotels in Lisbon") else {
+            Issue.record("the second hand-off should join the queued task")
+            return
+        }
+        #expect(joinedTask.id == juniperTask.id)
+        let storedTask = try #require(fixture.scheduler.task(withIdentifier: juniperTask.id))
+        #expect(storedTask.sessionMessages.map(\.kind) == [.instruction, .followUp])
+        #expect(storedTask.sessionMessages.last?.text == "find hotels in Lisbon")
+        #expect(storedTask.sessionMessages.last?.usersOwnWords == "have Juniper find flights and hotels in Lisbon")
+        #expect(fixture.scheduler.tasks.filter { $0.elfIdentifier == "juniper" }.count == 1)
+        // Through the tool, the model is told so.
+        let toolOutcome = try await run(
+            "assign_task", ["elf": "Juniper", "instruction": "and car hire"], fixture,
+            context: toolContext(fixture, turnEffectLedger: turnEffectLedger, userUtterance: "have Juniper find car hire too")
+        )
+        // The busy tasks may have asked their questions by now, letting Juniper's start: then it's said, not joined.
+        if fixture.scheduler.task(withIdentifier: juniperTask.id)?.sessionMessages.count == 3 {
+            #expect(!toolOutcome.isFailure)
+            #expect(toolOutcome.resultText.contains("added that to task \(ElfStatusBlock.shortTaskIdentifier(juniperTask.id))"))
+            #expect(toolOutcome.createdTaskIdentifiers == [juniperTask.id])
+        } else {
+            #expect(toolOutcome.resultText == "Juniper already has this turn's task; put both in one instruction.")
+        }
         await fixture.scheduler.waitUntilIdle()
     }
 
@@ -715,9 +773,25 @@ struct ElfTaskToolTests {
         #expect(!firstOutcome.isFailure)
         #expect(againOutcome.createdTaskIdentifiers == [finishedSession.id])
         #expect(fixture.scheduler.task(withIdentifier: finishedSession.id)?.sessionMessages.filter { $0.kind == .followUp }.count == 1)
-        // A continue is that Elf's hand-off for the turn: no new task for it on top.
-        _ = try await run("assign_task", ["elf": "Juniper", "instruction": "find car hire"], fixture, context: askedContext)
+        // A continue is that Elf's hand-off for the turn: no new task for it on top, and the model hears why.
+        let carHireOutcome = try await run("assign_task", ["elf": "Juniper", "instruction": "find car hire"], fixture, context: askedContext)
         #expect(fixture.scheduler.tasks.count == 1)
+        #expect(carHireOutcome.isFailure || carHireOutcome.resultText.hasPrefix("added that to task"))
+        await fixture.scheduler.waitUntilIdle()
+
+        // Continuing another of that Elf's sessions after a hand-off this turn never adds to the wrong task.
+        let otherSession = try await finishedJuniperSession(fixture, instruction: "find trains")
+        fixture.scheduler.cancel(taskIdentifier: finishedSession.id)
+        let nextTurnLedger = ElfTurnEffectLedger()
+        let nextTurnContext = toolContext(fixture, turnEffectLedger: nextTurnLedger, userUtterance: "have Juniper look for hotels and trains")
+        #expect(!(try await run("continue_task", ["id": shortIdentifier, "instruction": "look for hotels"], fixture, context: nextTurnContext)).isFailure)
+        let otherOutcome = try await run(
+            "continue_task", ["id": ElfStatusBlock.shortTaskIdentifier(otherSession.id), "instruction": "look for trains"], fixture, context: nextTurnContext
+        )
+        #expect(otherOutcome.isFailure)
+        #expect(otherOutcome.resultText == "Juniper already has this turn's task; put both in one instruction.")
+        #expect(fixture.scheduler.task(withIdentifier: otherSession.id)?.status == .cancelled)
+        #expect(fixture.scheduler.task(withIdentifier: finishedSession.id)?.sessionMessages.contains { $0.text == "look for trains" } == false)
         await fixture.scheduler.waitUntilIdle()
     }
 

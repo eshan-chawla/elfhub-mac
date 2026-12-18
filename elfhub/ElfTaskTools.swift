@@ -61,18 +61,23 @@ enum ElfTaskTools {
     /// What a hand-off came to.
     enum HandOffOutcome {
         case started(ElfTask)
-        /// This turn already handed work to that elf: the task it made.
+        /// The same hand-off again this turn (a retry): the task it made.
         case alreadyStarted(UUID)
+        /// Other work for an elf whose task from this turn is still queued:
+        /// added to that task as a follow-up.
+        case addedToQueuedTask(ElfTask)
         /// Nothing started, and why (for the model).
         case refused(String)
     }
 
-    /// Queues a task handed off in a foreground turn, once per turn for each
-    /// elf whatever the words (a round that only called the tool, followed by
-    /// the same hand-off reworded, or a turn restarted on the fallback model,
-    /// returns the task it made), with the excerpt and mark of the chat it
-    /// came from — after reading outside content (this turn, or the chat
-    /// before it), only when the user's own words ask for background work.
+    /// Queues a task handed off in a foreground turn, one per elf per turn,
+    /// with the excerpt and mark of the chat it came from — after reading
+    /// outside content (this turn, or the chat before it), only when the
+    /// user's own words ask for it. The same hand-off again returns the task
+    /// it made (a turn that handed off is never restarted on a fallback
+    /// model, so a restart can't word it anew); other work for that elf joins
+    /// its task while it's still queued, and is otherwise refused back to the
+    /// model, never dropped.
     static func handOff(
         to assignedElf: Elf,
         instruction: String,
@@ -86,6 +91,7 @@ enum ElfTaskTools {
         let admission = try admitHandOff(
             to: assignedElf,
             instruction: instruction,
+            scheduler: scheduler,
             conversationHandOffProvider: conversationHandOffProvider,
             backgroundWorkRefusal: backgroundWorkRefusal,
             context: context
@@ -95,6 +101,8 @@ enum ElfTaskTools {
         switch admission {
         case let .alreadyHandedOff(alreadyAssignedTaskIdentifier):
             return .alreadyStarted(alreadyAssignedTaskIdentifier)
+        case let .addedToThisTurnsTask(joinedTask):
+            return .addedToQueuedTask(joinedTask)
         case let .refused(refusal):
             return .refused(refusal)
         case let .admitted(admittedConversationHandOff, admittedOriginConversationIdentifier):
@@ -110,7 +118,7 @@ enum ElfTaskTools {
             wasAssignedByMainElf: wasAssignedByMainElf,
             influencedBy: conversationHandOff.taskInfluence(addingTurnInfluence: context.influencedBy)
         )
-        context.turnEffectLedger.recordAssignedTask(handedOffTask.id, forKey: assignedElf.id)
+        context.turnEffectLedger.recordAssignedTask(handedOffTask.id, forKey: assignedElf.id, instruction: instruction)
         return .started(handedOffTask)
     }
 
@@ -119,25 +127,37 @@ enum ElfTaskTools {
     enum HandOffAdmission {
         /// It may: with what the chat it came from passes on.
         case admitted(ElfTaskConversationHandOff, originConversationIdentifier: UUID?)
-        /// This turn already handed work to that elf: the task it was.
+        /// The same hand-off again this turn: the task it was.
         case alreadyHandedOff(UUID)
+        /// Other work for an elf this turn already handed a task that is
+        /// still queued: added to that task as a follow-up.
+        case addedToThisTurnsTask(ElfTask)
         case refused(String)
     }
 
-    /// The checks every hand-off of a foreground turn passes, in order: one
-    /// hand-off per elf per turn (the ledger, keyed by the elf; a continue
-    /// counts as that elf's hand-off), the user-words gate after outside
-    /// content (`refusalUnlessTheUserAskedForBackgroundWork`), and the
-    /// elf's background model (none, or at a spend limit).
+    /// The checks every hand-off of a foreground turn passes, in order: the
+    /// same hand-off again (the ledger, keyed by the elf, with the
+    /// instruction it was given; a continue counts as that elf's hand-off),
+    /// the user-words gate after outside content
+    /// (`refusalUnlessTheUserAskedForBackgroundWork`), and the elf's
+    /// background model (none, or at a spend limit). Other work for an elf
+    /// already handed a task this turn then joins that task while it's
+    /// queued, or is refused with the reason, so the model can say so.
     static func admitHandOff(
         to assignedElf: Elf,
         instruction: String,
+        continuingTaskIdentifier: UUID? = nil,
+        scheduler: ElfTaskScheduler,
         conversationHandOffProvider: (UUID?) -> ElfTaskConversationHandOff,
         backgroundWorkRefusal: (Elf) -> String?,
         context: ElfToolContext
     ) throws -> HandOffAdmission {
-        if let alreadyAssignedTaskIdentifier = context.turnEffectLedger.assignedTaskIdentifier(forKey: assignedElf.id) {
-            return .alreadyHandedOff(alreadyAssignedTaskIdentifier)
+        let thisTurnsTaskIdentifier = context.turnEffectLedger.assignedTaskIdentifier(forKey: assignedElf.id)
+        // A continue names its task: only that one can be this turn's task again.
+        let isThisTurnsTask = continuingTaskIdentifier.map { $0 == thisTurnsTaskIdentifier } ?? true
+        if let thisTurnsTaskIdentifier, isThisTurnsTask,
+           context.turnEffectLedger.assignedInstruction(forKey: assignedElf.id).map({ sameInstruction($0, instruction) }) ?? false {
+            return .alreadyHandedOff(thisTurnsTaskIdentifier)
         }
         try Task.checkCancellation()
         var originConversationIdentifier: UUID?
@@ -159,7 +179,31 @@ enum ElfTaskTools {
         if let refusal = backgroundWorkRefusal(assignedElf) {
             return .refused(refusal)
         }
+        if let thisTurnsTaskIdentifier {
+            guard isThisTurnsTask, let joinedTask = scheduler.addFollowUpToQueuedTask(
+                taskIdentifier: thisTurnsTaskIdentifier,
+                followUp: instruction,
+                usersOwnWords: context.userUtterance,
+                influencedBy: conversationHandOff.taskInfluence(addingTurnInfluence: context.influencedBy)
+            ) else {
+                return .refused(thisTurnsTaskAlreadyStartedRefusal(for: assignedElf, context: context))
+            }
+            return .addedToThisTurnsTask(joinedTask)
+        }
         return .admitted(conversationHandOff, originConversationIdentifier: originConversationIdentifier)
+    }
+
+    /// The same instruction, but for case and spacing: a retry of the call.
+    private static func sameInstruction(_ firstInstruction: String, _ secondInstruction: String) -> Bool {
+        ElfNameRules.foldedForComparison(firstInstruction) == ElfNameRules.foldedForComparison(secondInstruction)
+    }
+
+    /// Other work for an elf whose task from this turn has started: one
+    /// task per elf per turn, so the model puts it all in one next time.
+    static func thisTurnsTaskAlreadyStartedRefusal(for assignedElf: Elf, context: ElfToolContext) -> String {
+        let elfName = assignedElf.id == context.elf.id ? "you" : assignedElf.configuration.identity.name
+        let verb = assignedElf.id == context.elf.id ? "have" : "has"
+        return "\(elfName) already \(verb) this turn's task; put both in one instruction."
     }
 
     nonisolated static let backgroundWorkNeedsTheUsersOwnAskRefusal = "only the user can start that, in their own words: ask them to say what to do, such as \"research hotels in Porto\"."
@@ -200,6 +244,20 @@ enum ElfTaskTools {
             : assignedElf.id == ElfManager.mainElfIdentifier && UtteranceWords.words(in: userUtterance).contains("yourself")
         let sharesAWordWithTheInstruction = TaskRequest.sharesAContentWord(userUtterance: userUtterance, instruction: instruction)
         return namesTheAssignedElf || sharesAWordWithTheInstruction ? nil : backgroundWorkNeedsTheUsersOwnAskRefusal
+    }
+
+    static func assigneeName(_ assignedElf: Elf) -> String {
+        assignedElf.id == ElfManager.mainElfIdentifier ? "a background copy of you" : assignedElf.configuration.identity.name
+    }
+
+    /// What the model and the chat are told when more work joined the
+    /// queued task this turn already handed to that elf.
+    static func joinedTaskOutcome(_ joinedTask: ElfTask, instruction: String, assignedElf: Elf) -> ElfToolOutcome {
+        ElfToolOutcome(
+            resultText: "added that to task \(ElfStatusBlock.shortTaskIdentifier(joinedTask.id)), which \(assigneeName(assignedElf)) hasn't started yet.",
+            chatNotes: ["added \"\(instruction)\" to \(assigneeName(assignedElf))'s task"],
+            createdTaskIdentifiers: [joinedTask.id]
+        )
     }
 
     /// Words that mean "a background copy of you".
@@ -289,12 +347,14 @@ private struct AssignTaskTool: MainElfOnlyTool {
             switch handOffOutcome {
             case let .alreadyStarted(alreadyAssignedTaskIdentifier):
                 return ElfToolOutcome(resultText: "already assigned.", createdTaskIdentifiers: [alreadyAssignedTaskIdentifier])
+            case let .addedToQueuedTask(joinedTask):
+                return ElfTaskTools.joinedTaskOutcome(joinedTask, instruction: instruction, assignedElf: assignedElf)
             case let .refused(refusal):
                 return .failure(refusal)
             case let .started(startedTask):
                 assignedTask = startedTask
             }
-            let assigneeName = assignedElf.id == ElfManager.mainElfIdentifier ? "a background copy of you" : assignedElf.configuration.identity.name
+            let assigneeName = ElfTaskTools.assigneeName(assignedElf)
             return ElfToolOutcome(
                 resultText: "assigned task \(ElfStatusBlock.shortTaskIdentifier(assignedTask.id)) to \(assigneeName).",
                 chatNotes: ["assigned \"\(instruction)\" to \(assigneeName)"],
@@ -351,6 +411,8 @@ private struct HandOffToABackgroundCopyTool: ElfTool {
             switch handOffOutcome {
             case let .alreadyStarted(alreadyStartedTaskIdentifier):
                 return ElfToolOutcome(resultText: "already started.", createdTaskIdentifiers: [alreadyStartedTaskIdentifier])
+            case let .addedToQueuedTask(joinedTask):
+                return ElfTaskTools.joinedTaskOutcome(joinedTask, instruction: instruction, assignedElf: context.elf)
             case let .refused(refusal):
                 return .failure(refusal)
             case let .started(handedOffTask):
@@ -408,6 +470,8 @@ private struct ContinueTaskTool: MainElfOnlyTool {
             let admission = try ElfTaskTools.admitHandOff(
                 to: workingElf,
                 instruction: instruction,
+                continuingTaskIdentifier: continuedTask.id,
+                scheduler: scheduler,
                 conversationHandOffProvider: conversationHandOffProvider,
                 backgroundWorkRefusal: backgroundWorkRefusal,
                 context: context
@@ -415,6 +479,8 @@ private struct ContinueTaskTool: MainElfOnlyTool {
             switch admission {
             case let .alreadyHandedOff(alreadyHandedOffTaskIdentifier):
                 return ElfToolOutcome(resultText: "already handed on this turn.", createdTaskIdentifiers: [alreadyHandedOffTaskIdentifier])
+            case let .addedToThisTurnsTask(joinedTask):
+                return ElfTaskTools.joinedTaskOutcome(joinedTask, instruction: instruction, assignedElf: workingElf)
             case let .refused(refusal):
                 return .failure(refusal)
             case let .admitted(conversationHandOff, originConversationIdentifier):
@@ -426,7 +492,7 @@ private struct ContinueTaskTool: MainElfOnlyTool {
                     originConversationIdentifier: originConversationIdentifier,
                     influencedBy: conversationHandOff.taskInfluence(addingTurnInfluence: context.influencedBy)
                 )
-                context.turnEffectLedger.recordAssignedTask(reopenedTask.id, forKey: workingElf.id)
+                context.turnEffectLedger.recordAssignedTask(reopenedTask.id, forKey: workingElf.id, instruction: instruction)
                 let workerName = workingElf.id == ElfManager.mainElfIdentifier ? "a background copy of you" : workingElf.configuration.identity.name
                 return ElfToolOutcome(
                     resultText: "continued task \(ElfStatusBlock.shortTaskIdentifier(reopenedTask.id)) with \(workerName).",

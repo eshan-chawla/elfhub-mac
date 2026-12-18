@@ -212,6 +212,9 @@ final class ElfTurnEffectLedger {
     /// as seen once the next round starts (`promotePendingReads`).
     private var contentSHA256ReadThisRoundByFoldedPath: [String: String] = [:]
     private var assignedTaskIdentifierByKey: [String: UUID] = [:]
+    /// The instruction each key's hand-off was given, so the same call again
+    /// is told apart from other work for that elf.
+    private var assignedInstructionByKey: [String: String] = [:]
     private var createdScheduleIdentifierByKey: [String: UUID] = [:]
     /// Every file change this turn made, across a fallback restart, in order.
     private(set) var recordedFileChanges: [ElfChangeLogEntry] = []
@@ -330,8 +333,15 @@ final class ElfTurnEffectLedger {
         assignedTaskIdentifierByKey[assignmentKey]
     }
 
-    func recordAssignedTask(_ taskIdentifier: UUID, forKey assignmentKey: String) {
+    func recordAssignedTask(_ taskIdentifier: UUID, forKey assignmentKey: String, instruction: String? = nil) {
         assignedTaskIdentifierByKey[assignmentKey] = taskIdentifier
+        if let instruction {
+            assignedInstructionByKey[assignmentKey] = instruction
+        }
+    }
+
+    func assignedInstruction(forKey assignmentKey: String) -> String? {
+        assignedInstructionByKey[assignmentKey]
     }
 
     func createdScheduleIdentifier(forKey creationKey: String) -> UUID? {
