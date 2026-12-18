@@ -338,7 +338,8 @@ enum ConsentPolicy {
                 systemCommand,
                 userUtterance: context.userUtterance,
                 steeringWords: context.steeringWords,
-                applicationName: context.targetApplicationName,
+                // The Dock's Quit quits the app its icon is, not the Dock.
+                applicationName: context.targetElementFacts?.dockItemTitle ?? context.targetApplicationName,
                 action: context.action,
                 targetTitle: context.chosenMenuItemFacts?.title ?? context.targetElementFacts?.title,
                 runningApplicationNames: context.runningApplicationNames
@@ -499,7 +500,9 @@ enum ConsentPolicy {
             if let shortcutCommand = systemCommand(ofMenuItemShortcut: chosenMenuItemFacts?.menuItemShortcut) {
                 return shortcutCommand
             }
-            guard let itemTitle = path.last else { return nil }
+            // An item with another shortcut is that shortcut's command, never
+            // its title's ("Vollbildmodus beenden" is ⌃⌘F).
+            guard chosenMenuItemFacts?.menuItemShortcut == nil, let itemTitle = path.last else { return nil }
             let isInTheAppleMenu = chosenMenuItemFacts?.isInTheAppleMenu == true
                 || path.first.map(isAppleMenuTitle) == true
             return systemCommand(ofMenuItemTitle: itemTitle, isInTheAppleMenu: isInTheAppleMenu)
@@ -525,7 +528,7 @@ enum ConsentPolicy {
             if let shortcutCommand = systemCommand(ofMenuItemShortcut: targetElementFacts.menuItemShortcut) {
                 return shortcutCommand
             }
-            guard let itemTitle = targetElementFacts.title else { return nil }
+            guard targetElementFacts.menuItemShortcut == nil, let itemTitle = targetElementFacts.title else { return nil }
             return systemCommand(ofMenuItemTitle: itemTitle, isInTheAppleMenu: targetElementFacts.isInTheAppleMenu)
         }
         if targetElementFacts.role == "AXButton",
@@ -553,9 +556,9 @@ enum ConsentPolicy {
         ["apple", "\u{F8FF}", ""].contains(MenuBarPathResolver.comparableTitle(menuTitle))
     }
 
-    /// Menu item titles in English and German (the items with no shortcut
-    /// can only be known by title: Shut Down, Restart, Sleep, the Dock's
-    /// Quit and Force Quit).
+    /// Menu item titles in English and German, read only for an item with
+    /// no shortcut (those can only be known by title: Shut Down, Restart,
+    /// Sleep, the Dock's Quit and Force Quit).
     private static func systemCommand(ofMenuItemTitle itemTitle: String, isInTheAppleMenu: Bool) -> SystemCommand? {
         let comparableItemTitle = MenuBarPathResolver.comparableTitle(itemTitle)
         func isOrEndsWith(_ word: String) -> Bool {
