@@ -15,8 +15,8 @@ active tab's address and whether the window is focused at any time; elfhub uses 
 the page.
 
 On its own it reads the page in front and scrolls an element into view; it never types keys, submits or makes network requests.
-For elfhub's browser steps it also fills a text field elfhub names by number (below), never a password, one-time-code or card
-field. For a kit's page command it also opens a tab of its own and closes it, loads a list or a page (scrolling, and pressing the page's own
+For elfhub's browser steps it also fills a text field elfhub names by number (below), never a password, one-time-code, card,
+identity or tax number, or bank account field. For a kit's page command it also opens a tab of its own and closes it, loads a list or a page (scrolling, and pressing the page's own
 "Show more", "Load more" and "View more" buttons, never a link), and runs the command's code: code elfhub checked and sends with
 `runPageCode`, run once, on the site elfhub names, through `chrome.userScripts` in a world of its own. Neither its result nor
 its error carries what a password field holds. It talks only to elfhub's native messaging host (`com.elfhub.browser_bridge`).
@@ -96,19 +96,26 @@ only on the site elfhub checked (never a private website: elfhub refuses one bef
 which the page checks again before it reads, scrolls or fills; "the tab in front is on another site now" otherwise):
 - `numberedOutline`: the page's controls (links, buttons, inputs, selects, text areas, editors, and elements whose role makes them
   one), each with a number, its role, its name, its tag, an input's type, a link's address, a checkbox's state and its position.
-  Never a field's value: a field's name comes only from its label, title or placeholder. Password, one-time-code and card fields
-  are marked as such, and the fields it may fill as fillable. The numbers belong to that outline of that document: the elements
-  are held weakly, a newer outline replaces them, and a number that no longer names an element answers "element gone, ask for the
-  outline again".
-- `locate`: scrolls element N into the middle of the view and answers its position in the viewport, whether its centre is in view
+  Never a field's value: a field's name (and a text box's, search box's, combo box's or spin button's, or a control's that holds an
+  editor) comes only from its label, title or placeholder. Password, one-time-code, card, identity number and bank account fields
+  are marked as such, and the fields it may fill as fillable. Each frame is one entry (role "frame") with its origin, its content
+  never read; a payment processor's frame (Stripe, Braintree, Adyen, PayPal, Square, Checkout.com and a few more, listed in
+  page_map.js) is marked as a card field. The numbers belong to that outline of that document: the elements are held weakly with the
+  role and name each had, a newer outline replaces them, a number that no longer names an element answers "element gone, ask for
+  the outline again", and one whose element now has another role or name (the page reused it) answers "element changed, ask for
+  the outline again".
+- `locate`: scrolls element N into the middle of the view when it isn't wholly in view, and answers its position in the viewport, whether its centre is in view
   and whether something else covers it there, the window's position and size, the viewport's size and the device pixel ratio, so
   elfhub can place it on screen. elfhub clicks it with a real pointer click, through its consent checks; the extension never clicks.
 - `fill`: sets text field N's whole text (a text, search, email, URL, phone or number input, a text area, or an element the page
   edits as text) through the browser's own value setter (or the editing command for an editor), then sends the page the `input` and
-  `change` events its frameworks listen for. It refuses ("refused: …") a password, one-time-code or card field (by its type,
-  autocomplete, mask, or the words of its name, id, label or placeholder; a short number field near "code" or "verification", but
-  not a ZIP or postal code; a single-digit number box), a hidden, disabled or read-only field, anything that isn't a text field,
-  and text longer than the field's maxlength or 20,000 characters. Its answer says whether the field now holds that text, never
+  `change` events its frameworks listen for. It refuses ("refused: …") a password, one-time-code, card, identity number or bank
+  account field (by its type, autocomplete, mask, or the words of its name, id, label or placeholder, in several languages; a short
+  number field near "code" or "verification", or one asking for digits by its pattern; a one-character box of a split code; never a
+  postal code such as a ZIP or India's PIN code, nor a promotion code), a payment processor's frame (as "card"), a hidden, fully
+  transparent, disabled or read-only field, one something else covers at its centre ("covered"; its own floating label doesn't),
+  anything that isn't a text field (a link or button inside an editor isn't one), and text longer than the field's maxlength or
+  20,000 characters. It answers "element changed" when the field's role or name isn't the one elfhub's outline gave it. Its answer says whether the field now holds that text, never
   what it holds. elfhub sends a fill only for a browser step its consent checks allowed.
 An older extension answers these "unknown request type", and elfhub asks you to reload it in Settings.
 

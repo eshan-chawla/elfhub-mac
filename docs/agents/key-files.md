@@ -907,14 +907,15 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   (the latest map's node only, the browser still in front, the front window's web area host and frame, the element still inside that
   web area, its role and name read as read_page reads them, a hit test at its centre — itself, inside it or its 2 nearest parents —,
   `AXScrollToVisible`, off the main thread).
-- **`BrowserExtensionFiles.swift`** (~2520 lines) — `BrowserExtensionFiles`: `extensionIdentifier` (derived from the manifest's "key") and
+- **`BrowserExtensionFiles.swift`** (~2700 lines) — `BrowserExtensionFiles`: `extensionIdentifier` (derived from the manifest's "key") and
   the exact text of each file of the browser extension (`kit-tab-visibility-helper.js`, `manifest.json`, `page_map.js`, `service_worker.js`) for Setup to write to disk.
   Written by `swift scripts/extension/embed-browser-extension.swift` (`--check` writes nothing and exits 1 when it would change);
   never edited by hand; `BrowserExtensionFilesTests` fails when the two differ.
-- **`browser-extension/`** (outside the app target; ~2,480 lines of plain JS) — the Manifest V3 Chromium extension (1.13.0):
+- **`browser-extension/`** (outside the app target; ~2,660 lines of plain JS) — the Manifest V3 Chromium extension (1.13.0):
   `service_worker.js` (native messaging to `com.elfhub.browser_bridge`, ping / pageMap / scrollIntoView / runPageCode, and the browser
   lane's numberedOutline / locate / fill (`answerBrowserLaneRequest`, `browserLaneAnswer`: focused window's active tab only, `expectedHost`
-  required, a fill's answer cut to its own fields), 5 s per request
+  required, the request's expiry mark passed to `runInTab`, the outline's role and name passed on, a fill's answer cut to its own
+  fields), 5 s per request
   but page code's own time, pageMap, scrollIntoView and runPageCode only while its window is focused, except runPageCode / pageOutline
   in a tab it opened for a kit command; openTab (background in a collapsed "elfhub" group, or shown apart in a small unfocused popup
   window) and closeTab (only tabs it opened, with their own window, ids in `chrome.storage.session`, a tab the user went to kept,
@@ -926,8 +927,10 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   30 s alarm, focus/tab reconnects at most once per 10 s), `page_map.js` (read-only DOM walk in document order, each open shadow root
   where its host sits; writes only `data-elfhub-id`; never a password value; each element's `tagName`; a random `documentToken` per
   document in both answers; scrollIntoView finds only a unique id, scrolls only an element not already in view and on top and answers
-  rect, isOnTop, wasScrolled, role, name and viewport; the browser lane's `readNumberedOutline`, `locateNumberedElement`,
-  `fillNumberedElement` and `fillRefusal` / `sensitiveFieldKind`, numbers held by WeakRef per outline token), `kit-tab-visibility-helper.js` (the fixed visibility helper run in the page's
+  rect, isOnTop, wasScrolled, role, name and viewport; the browser lane's `readNumberedOutline` (frames as opaque entries with their
+  origin, a payment processor's a card field), `locateNumberedElement`, `fillNumberedElement` and `fillRefusal` / `sensitiveFieldKind`
+  (word patterns in several languages, mirrored by `BrowserLaneSensitiveFieldClassifier`), numbers held by WeakRef per outline token
+  with the role and name each named), `kit-tab-visibility-helper.js` (the fixed visibility helper run in the page's
   own world in a tab it opened hidden for a kit command: the page reads as visible, and its IntersectionObservers hear that what they
   watch is in view while the tab is really hidden, held weakly; no kit code, no request, no mark on the page's globals; gives the page
   its own back once on screen or on the stop event; added once per committed document by service_worker.js's
@@ -1078,13 +1081,23 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `toggleState(fromAccessibilityValue:)`, `pageChain` (every web area among a node's own parents up to the application, within 256
   nodes), `readablePageAddress(fromAccessibilityValue:)` (an AXURL that tells the page, else nil).
 - **`ElfhubEntryPoint.swift`** (~30 lines) — `@main`: `elfhub act …` runs `KitActCommandLine` and exits; otherwise `elfhubApp.main()`.
-- **`BrowserExtensionBrowserLane.swift`** (~540 lines) — the browser lane's requests to the extension (1.13.0), for A5's browser
-  steps: typed results (`BrowserLaneNumberedOutline` / `BrowserLaneNumberedElement`, never a value; `BrowserLaneLocation` with its
-  screen frame and centre; `BrowserLaneFillResult`, never the field's text), `BrowserLaneFieldRefusal`, `BrowserLaneError`
-  (`explanation`), `BrowserLaneRules` (pure: `minimumExtensionVersion` 1.13.0, the extension's words → errors, payload decoding),
-  `BrowserLaneScreenGeometry` (pure: viewport placed on screen from window metrics, device pixel ratio and the display's scale),
-  `BrowserLaneExtensionChannel` (the bridge, faked in tests), `BrowserLaneClient` (version gate, ping, private-website refusal before
-  asking and on the answer, host re-checks) and `BrowserExtensionBridge.numberedOutline` / `locate` / `fill`.
+- **`BrowserExtensionBrowserLane.swift`** (~640 lines) — the browser lane's requests to the extension (1.13.0), for A5's browser
+  steps: typed results (`BrowserLaneNumberedOutline` / `BrowserLaneNumberedElement`, never a value, a frame with its `frameOrigin`;
+  `BrowserLaneLocation` with its screen frame and centre; `BrowserLaneFillResult`, never the field's text),
+  `BrowserLaneSensitiveField` (password, one-time code, card, identity number, bank account), `BrowserLaneFieldRefusal` (those, and
+  hidden, disabled, read-only, covered, not a text field, too long), `BrowserLaneError` (`explanation`; `elementGone`,
+  `elementChanged`), `BrowserLaneRules` (pure: `minimumExtensionVersion` 1.13.0, the extension's words → errors, payload decoding
+  with each field classified again by its name and a payment processor's frame made a card field, `shownText` hiding personal
+  numbers), `BrowserLaneHosts` (hosts compared lowercased, an IPv6 address without brackets), `BrowserLaneScreenGeometry` (pure:
+  viewport placed on screen from window metrics, device pixel ratio and the display's scale), `BrowserLaneExtensionChannel` (the
+  bridge, faked in tests), `BrowserLaneClient` (version gate, ping, private-website refusal before asking and on the answer, host
+  re-checks, the outline's role and name sent with locate and fill, personal numbers hidden while that's on) and
+  `BrowserExtensionBridge.numberedOutline` / `locate` / `fill`.
+- **`BrowserLaneSensitiveFields.swift`** (~160 lines) — `BrowserLaneSensitiveFieldClassifier`: page_map.js's `sensitiveFieldKind`
+  mirrored (its word patterns source for source, JavaScript's ASCII `\b` rewritten for ICU; words folded the same way: camelCase
+  split, lowercased, separators made spaces, accents off), so elfhub classifies a field again from its name and type (and A6 can
+  from Accessibility) before typing; `BrowserLanePaymentFrames`: the payment processors' frame hosts (the same list as page_map.js)
+  and `isPaymentProcessorOrigin`.
 - **`BrowserExtensionSettingsRow.swift`** (~105 lines) — Settings › Tools and capabilities › Acting on your screen › "Browser
   extension": status badge, description, `BrowserExtensionBrowserList`, and once set up Show folder and Remove.
 - **`BrowserExtensionBridge.swift`** (~885 lines) — the app end of the extension's native messaging: `NativeMessageFraming` (pure:

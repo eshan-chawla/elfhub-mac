@@ -1690,24 +1690,48 @@
     is older than 1.13.0 (or unknown) before asking anything (`extensionNeedsReload`, "Reload it in Settings › Tools and capabilities
     › Browser extension"; an older extension's "unknown request type" maps there too), pings it (focused window, active tab's host,
     never kept) and refuses a private website or a non-web page before asking, then sends the request with `expectedHost`; the page
-    answers `wrongHost` when it is on another host. "numberedOutline" (page_map.js `readNumberedOutline`): the visible controls in
-    document order, numbered from 1 (≤ 1,000), each with role, name (a field's only from its label, title or placeholder), tag, an
-    input's type, a link's address, a checkbox's state, rect, `sensitiveField` (password / one-time code / card) and `fillable`;
-    headings (not an editor's); never a value; an `outlineToken` and the document token. The elements are held by WeakRef on the
-    isolated world's globalThis, replaced by each outline; a number from another outline, document or an element no longer in the
-    page answers "element gone, ask for the outline again" (`elementGone`). "locate": scrolls the element to the centre, answers its
-    viewport rect, `isInViewport`, `isCovered` (elementFromPoint at its centre isn't it or inside it), window metrics, viewport size
-    and device pixel ratio; `BrowserLaneScreenGeometry` places it on screen (zoom = device pixel ratio ÷ the display's backing scale,
+    answers `wrongHost` when it is on another host (hosts compared lowercased, an IPv6 address with or without its brackets, on both
+    sides: page_map.js `comparableHost`, `BrowserLaneHosts`). The service worker passes the request's expiry mark to `runInTab`, so a
+    request whose time ran out while page_map.js went in never reaches the page. "numberedOutline" (page_map.js
+    `readNumberedOutline`): the visible controls in document order, numbered from 1 (≤ 1,000), each with role, name (a field's, a
+    typing role's — textbox, searchbox, combobox, spinbutton — and a control's holding an editor or input only from its label, title
+    or placeholder, never its text), tag, an input's type, a link's address, a checkbox's state, rect, `sensitiveField` (password /
+    one-time code / card / identity number / bank account) and `fillable`; each visible frame as one opaque entry (role "frame",
+    `frameOrigin`; its content is never read), a payment processor's frame (`PAYMENT_PROCESSOR_FRAME_HOSTS`: js.stripe.com,
+    *.stripe.com, *.braintreegateway.com, *.braintree-api.com, *.adyen.com, *.paypal.com, *.squareup.com, *.squarecdn.com,
+    *.checkout.com, *.authorize.net, *.cybersource.com, *.recurly.com, *.spreedly.com, *.mollie.com, *.worldpay.com, *.chargebee.com,
+    *.razorpay.com, *.shopifycs.com, *.shopifyinc.com) marked as a card field; headings (not an editor's); never a value; an
+    `outlineToken` and the document token. The elements are held by WeakRef on the isolated world's globalThis with the role and name
+    each number named, replaced by each outline; a number from another outline, document or an element no longer in the page answers
+    "element gone, ask for the outline again" (`elementGone`); an element whose role or name is no longer the outline's (or not the
+    `expectedRole` / `expectedName` elfhub sends from its outline; no name when elfhub hid a personal number in it) answers "element
+    changed, ask for the outline again" (`elementChanged`). "locate": scrolls the element to the centre only when it isn't wholly in
+    view, answers its viewport rect, `isInViewport`, `isCovered` (elementFromPoint at its centre isn't it or inside it), window
+    metrics, viewport size and device pixel ratio; `BrowserLaneScreenGeometry` places it on screen (zoom = device pixel ratio ÷ the display's backing scale,
     else window width ÷ viewport width; toolbar = window height − viewport height in points; left edge = the window's, certain only
-    when the widths match). "fill": `fillRefusal` (not a text field; password by type, autocomplete current/new-password, CSS mask or
-    the words password/passwd/pwd; card by cc-* autocomplete or card number / CVC / CVV / CSC / expiry / MM/YY words; one-time code by
-    autocomplete one-time-code, OTP / 2FA / passcode / PIN / verification code words, a single-digit number box, or a number field of
-    maxlength ≤ 8 near "code" / "verification" but not ZIP or postal; hidden; disabled; read-only), text over the field's maxlength or
-    20,000 characters refused; the native value setter (or `execCommand("insertText")` for an editor) and input + change events; the
-    answer (`browserLaneAnswer` keeps only filled, holdsTheText, role, name, url, documentToken) never carries the text. The client
-    also refuses a field its outline marked sensitive without asking, re-pings before locate and fill (another host →
-    `tabMovedToAnotherSite`), and checks every answer's address against the private websites and the outline's host, and locate's
-    document token.
+    when the widths match). "fill": `fillRefusal` (not a text field — a link, button or other role inside an editor isn't one, nor is a
+    frame, but a payment processor's frame is refused as "card"; then by the field's describing words — name, id, autocomplete, label,
+    placeholder, title — folded: camelCase split, lowercased, accents off: password by type, autocomplete current/new-password, CSS mask
+    or password words in several languages (password, passwd, passwort, pwd, pw, pass, kennwort, contraseña, mot de passe, senha,
+    wachtwoord, hasło, lösenord, パスワード, 密码, पासवर्ड, 비밀번호, …); card by cc-* autocomplete or card words (card number, CVC,
+    CVV, CSC, expiry, MM/YY, Kartennummer, número de tarjeta, numéro de carte, cartão, カード番号, 卡号, …); identity number (SSN, social
+    security / insurance, national ID or insurance, tax ID, TIN, Steuer-ID, NIF, DNI, CPF, Aadhaar, passport number, …) and bank
+    account (IBAN, bank account, account / routing number, sort code, BSB, Kontonummer, número de cuenta, RIB, …) — a ruling on the safe
+    side; one-time code by autocomplete one-time-code, else — unless the words say a postal code (ZIP, postal, PIN code, PLZ, CEP,
+    código postal, …) or a promotion code (promo, coupon, discount, voucher, referral, …) — OTP / 2FA / passcode / PIN / verification
+    code / código / Bestätigungscode / code de vérification / 認証コード / 验证码 … words, any text-like input of maxlength 1 (split
+    code boxes), or a number field (inputmode numeric or decimal, type number or tel, or a `pattern` asking for digits) of maxlength
+    ≤ 8 near "code" / "verification"; hidden, fully transparent (it or a parent at opacity 0); disabled; read-only), text over the
+    field's maxlength or 20,000 characters refused; brought into view when it isn't wholly in it, then refused as "covered" unless it
+    (or its own label, a floating label) is on top at its centre; the native value setter (or `execCommand("insertText")` for an
+    editor) and input + change events; the answer (`browserLaneAnswer` keeps only filled, holdsTheText, role, name, url,
+    documentToken) never carries the text. `BrowserLaneSensitiveFieldClassifier` (BrowserLaneSensitiveFields.swift) has the same
+    patterns source for source and classifies each outline field again by its name and type; `BrowserLanePaymentFrames` has the same
+    frame hosts. The client also refuses a field its outline marked sensitive (or it classified so) without asking, re-pings before
+    locate and fill (another host → `tabMovedToAnotherSite`), checks every answer's address against the private websites and the
+    outline's host, and locate's document token, and hides personal numbers (`SensitiveIdentifierDetector`, while "hide personal
+    numbers" is on, as in screenshots) in every text it returns: names, headings, the title, the page address, link addresses and
+    frame origins, and locate's and fill's names and addresses.
   - The bridge: Chrome starts the native messaging host `com.elfhub.browser_bridge`, a script that `exec`s
     `/usr/bin/nc -U` on ~/Library/Application Support/elfhub/browser-bridge.sock; nc relays native messaging (4-byte little-endian
     length + JSON; elfhub reads at most 8 MB of one) to `BrowserExtensionBridge`, which listens there (0600) from launch to quit,

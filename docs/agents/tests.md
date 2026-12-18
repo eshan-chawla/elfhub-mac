@@ -787,14 +787,32 @@ other events, the visibility helper only in tabs
   without a value; the extension's words as typed errors; a stale number → `elementGone`; a field the outline marked sensitive and
   text over 20,000 refused without asking; a fill's result never carrying the text; locate's screen point and another document →
   gone; `BrowserLaneScreenGeometry` at 150 %, on a non-Retina display left of the main one, with a side panel, and without the
-  display's scale)
+  display's scale; a field classified again by its name ("Contraseña", "Kartennummer", "IBAN", "Social Security number") when the
+  extension didn't mark it, and refused without asking; "refused: identity number" / "bank account" typed, with "an identity
+  number"; locate and fill sending the outline's role and name and "element changed" → `elementChanged`; personal numbers hidden in
+  names, headings, title, address and link addresses and in locate's and fill's answers, a hidden name never sent back as the one to
+  expect, and shown as is with hiding off; a payment processor's frame a card field though the extension didn't say so, and
+  `BrowserLanePaymentFrames` on lookalike hosts; an IPv6 page the same host with or without brackets, and "refused: covered")
 - `BrowserLaneJavaScriptTests` (page_map.js's browser lane in JavaScriptCore on a fake page: `fillRefusal` for password (type,
   autocomplete, label, CSS mask), one-time code (autocomplete, "Verification code", a single-digit box, "OTP"), card (cc-number,
   cardNumber, CVC, MM / YY, billing_cvv), ordinary fields and a ZIP code allowed, hidden / disabled / read-only / not a text field;
   the numbered outline's numbers and names with no value of an input, text area or password field and `wrongHost` on another site;
   a number kept until a newer outline, the element leaving the page or its WeakRef emptying, locate's centre scroll and covered
   check; a fill through the prototype's value setter (not the element's own), input and change events, no text in the answer, a
-  password field and another host never set; the service worker's `browserLaneAnswer` errors and a fill's answer cut to its fields)
+  password field and another host never set; the service worker's `browserLaneAnswer` errors and a fill's answer cut to its fields;
+  a request past its expiry (marked while page_map.js went in) never reaching the page for numberedOutline, locate or fill; a typing
+  role (textbox, searchbox, combobox, spinbutton) or a control holding an editor never named by its text; a one-character text box
+  and a digit `pattern` as one-time codes; password, card and code words in several languages (pass, pw, Passwort, Contraseña, mot
+  de passe, Senha, パスワード, 密码, पासवर्ड, Kartennummer, Número de tarjeta, Numéro de carte, Código, Bestätigungscode, code de
+  vérification) by attribute or label element, and "Código postal", "Pin code" and "Promo code" fillable; identity, tax and bank
+  numbers (ssn, Steuer-ID, NIF, IBAN, routing, account number, Número de cuenta, sort code); `BrowserLaneSensitiveFieldClassifier`'s
+  patterns equal to the extension's and both giving the same kind for every test field; an element the page reused refused as
+  `changed` (with or without elfhub's expectation) until a fresh outline; frames listed with their origin, a payment processor's
+  (Stripe, Adyen, Braintree, not a lookalike host) a card field fill refuses, the list equal to `BrowserLanePaymentFrames`; a fill
+  refused when something else covers the field ("covered", its own floating label allowed) or it or a parent is fully transparent,
+  a link, button or button-role inside an editor no text field; locate scrolling only an element not wholly in view; an IPv6 host
+  matched with or without brackets. Its fake page matches selectors by tag and attribute, walks `closest`, searches descendants,
+  has label elements and a small `URL`)
 - `BrowserExtensionJavaScriptTests` (the extension's own JavaScript run in JavaScriptCore against a fake page by
   `ExtensionJavaScriptHarness`: `wrappedPageCode` runs page code with its inputs and returns its result as JSON, a page code error
   comes back as its message; a page on another host, one whose host can't be read, or no site named answers `wrongHost` before any of

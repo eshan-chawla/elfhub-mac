@@ -298,8 +298,16 @@ the extension reads, scrolls, locates and fills text, and every click stays a re
 Filling a text field is the one new page change, because typing key by key into a web field is slow and lands wherever focus
 moved; the extension sets the value through the browser's own setter (passing a framework's own setter on the element, so React
 and the like see the change in the input and change events it sends) and answers only whether the field now holds the text, never
-what it holds. It refuses password, one-time-code and card fields by type, autocomplete, mask and words (the user's step, A6), and
-hidden, disabled or read-only ones. Numbers instead of the page map's `data-elfhub-id`: they write nothing to the page and are
+what it holds. It refuses password, one-time-code and card fields by type, autocomplete, mask and words in several languages (the
+user's step, A6), and hidden, transparent, covered, disabled or read-only ones. Identity and tax numbers and bank account details
+are refused the same way: a ruling taken on the safe side and flagged for the owner, since a wrong fill there costs more than a
+step the user takes. elfhub keeps its own copy of the classification (`BrowserLaneSensitiveFieldClassifier`, the patterns source
+for source, checked against the extension's by a test) so it can classify again from what it knows of a field rather than trust
+the page's answer alone. Frames are listed as opaque entries with their origin, never read: a payment processor's card fields sit
+in its own frame, which neither the page nor the extension can see into, so a frame from a known processor's host is a card field
+and A5/A6 never type into it. Each number also remembers the role and name it named: a page that reuses an element (recycled list
+rows, a form that swaps its fields) answers "element changed" instead of letting a click or fill land on a control the model never
+chose. Numbers instead of the page map's `data-elfhub-id`: they write nothing to the page and are
 held by WeakRef in the isolated world, which dies with the document, and each outline gets a random token that locate and fill
 must name, so a number from an older outline or another page can never reach a new element. The private-website rule stays in
 elfhub (`BrowserLaneClient` pings and refuses before asking, and drops an answer whose address is private); every request also
