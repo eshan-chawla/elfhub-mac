@@ -746,4 +746,23 @@ struct ElfEffectApprovalGateTests {
         #expect(fixture.gate.waitingCards.isEmpty)
         #expect(fixture.performer.performedPayloads.isEmpty)
     }
+
+    // MARK: Answering twice
+
+    /// A double click answers a card once: the second click is ignored, never shown as "Nothing was done", and a
+    /// parked card's problem reads as a plain sentence.
+    @Test func aSecondClickOnACardJustAnsweredIsIgnoredAndProblemsArePlainSentences() {
+        var answeredCards = ElfEffectApprovalAnsweredCards()
+        let cardIdentifier = UUID()
+        let firstClickCounts = answeredCards.isFirstAnswer(toCardWithIdentifier: cardIdentifier)
+        let secondClickCounts = answeredCards.isFirstAnswer(toCardWithIdentifier: cardIdentifier)
+        let anotherCardCounts = answeredCards.isFirstAnswer(toCardWithIdentifier: UUID())
+        #expect(firstClickCounts)
+        #expect(!secondClickCounts)
+        #expect(anotherCardCounts)
+        #expect(ElfEffectApprovalAnswerProblemText.plainSentence(for: ElfTaskError.notWaitingOnThatApprovalCard)
+            == "That card was answered already, so nothing more was done.")
+        #expect(ElfEffectApprovalAnswerProblemText.plainSentence(for: URLError(.cancelled))
+            == ElfEffectApprovalAnswerProblemText.didNotReachText)
+    }
 }

@@ -63,11 +63,15 @@ final class TextChatViewModel: ObservableObject {
     /// until the next answer — never swallowed.
     @Published private(set) var effectApprovalAnswerProblem: String?
 
+    /// Cards answered from this chat: a second click on one is ignored.
+    private var answeredEffectApprovalCards = ElfEffectApprovalAnsweredCards()
+
     private func answerEffectApprovalCard(
         _ approvalCard: ElfEffectApprovalCard,
         with approvalAnswer: ElfEffectApprovalAnswer,
         source: ElfEffectApprovalAnswerSource
     ) {
+        guard answeredEffectApprovalCards.isFirstAnswer(toCardWithIdentifier: approvalCard.id) else { return }
         effectApprovalAnswerProblem = nil
         companionManager.answerEffectApprovalCard(approvalCard, with: approvalAnswer, source: source) { [weak self] problem in
             self?.effectApprovalAnswerProblem = problem

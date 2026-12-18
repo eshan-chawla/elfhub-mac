@@ -762,6 +762,7 @@ struct ElfTaskRow: View {
 
     @State private var answerDraft = ""
     @State private var answerErrorMessage: String?
+    @State private var answeredApprovalCards = ElfEffectApprovalAnsweredCards()
     @State private var isShowingDetails = false
     /// Read from the journal once, when Details opens.
     @State private var runLines: [String] = []
@@ -1030,6 +1031,8 @@ struct ElfTaskRow: View {
 
     private func answerApprovalCard(_ approvalCard: ElfEffectApprovalCard, with approvalAnswer: ElfEffectApprovalAnswer) {
         guard let waitingTaskIdentifier = approvalCard.waitingTaskIdentifier else { return }
+        // A double click answers once.
+        guard answeredApprovalCards.isFirstAnswer(toCardWithIdentifier: approvalCard.id) else { return }
         Task {
             do {
                 try await elfTaskScheduler.answerEffectApproval(
@@ -1040,7 +1043,7 @@ struct ElfTaskRow: View {
                 )
                 answerErrorMessage = nil
             } catch {
-                answerErrorMessage = error.localizedDescription
+                answerErrorMessage = ElfEffectApprovalAnswerProblemText.plainSentence(for: error)
             }
         }
     }

@@ -2831,7 +2831,7 @@ final class CompanionManager: ObservableObject {
                     source: source
                 )
             } catch {
-                onCouldNotAnswer(error.localizedDescription)
+                onCouldNotAnswer(ElfEffectApprovalAnswerProblemText.plainSentence(for: error))
             }
         }
     }

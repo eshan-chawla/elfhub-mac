@@ -130,6 +130,30 @@ nonisolated struct ElfEffectAlwaysAllowOffer: Codable, Equatable, Hashable, Send
     }
 }
 
+/// The cards one view has answered: a second click on a card it just
+/// answered (a double click) is ignored, so it never reads as "Nothing was done".
+nonisolated struct ElfEffectApprovalAnsweredCards: Equatable, Sendable {
+    private var answeredCardIdentifiers: Set<UUID> = []
+
+    /// True the first time; false for a card this view answered already.
+    mutating func isFirstAnswer(toCardWithIdentifier cardIdentifier: UUID) -> Bool {
+        answeredCardIdentifiers.insert(cardIdentifier).inserted
+    }
+}
+
+/// What a person reads when their answer on a parked task's card didn't reach it.
+nonisolated enum ElfEffectApprovalAnswerProblemText {
+    static let alreadyAnsweredText = "That card was answered already, so nothing more was done."
+    static let didNotReachText = "That answer didn't reach the card, so nothing was done. Try again from the Elf's Work tab."
+
+    static func plainSentence(for answerError: Error) -> String {
+        switch answerError as? ElfTaskError {
+        case .notWaitingOnThatApprovalCard?, .unknownTask?: return alreadyAnsweredText
+        default: return didNotReachText
+        }
+    }
+}
+
 /// Why a tool's effect can't even be put on a card; the model reads it back.
 nonisolated struct ElfEffectRequestRefusal: LocalizedError, Equatable, Sendable {
     let reason: String
