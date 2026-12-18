@@ -231,14 +231,15 @@ enum ElfTaskTools {
     /// After reading a file, a page or an elf's report, text the elf read
     /// can't start work; only the user's current message can (never the
     /// model's words or text it quoted).
-    /// - This turn read outside content: the message asks for work outright
-    ///   (`TaskRequest.userAskedForBackgroundWork`), since what was just read
-    ///   may have put any other word in the instruction.
     /// - Only the chat read it earlier (that text is still in the history the
     ///   model reads): the message names the elf being handed the work, or
     ///   shares a content word with the instruction ("do the same for
     ///   Porto"). A bare "yes" carries nothing of the work, so it's refused
     ///   and the model asks the user to say it.
+    /// - This turn read outside content: on top of that, the message asks for
+    ///   work outright (`TaskRequest.userAskedForBackgroundWork`, a word that
+    ///   carries work, never "task", "tell" or "get"), since what was just
+    ///   read may have put any other word in the instruction.
     /// - Either way, an instruction with a web address, host or email the
     ///   message doesn't have is refused.
     static func refusalUnlessTheUserAskedForBackgroundWork(
@@ -253,8 +254,8 @@ enum ElfTaskTools {
         guard !TaskRequest.instructionAddsAnAddress(instruction, userUtterance: userUtterance) else {
             return instructionAddsAnAddressRefusal
         }
-        if thisTurnReadOutsideContent {
-            return TaskRequest.userAskedForBackgroundWork(userUtterance: userUtterance) ? nil : backgroundWorkNeedsTheUsersOwnAskRefusal
+        if thisTurnReadOutsideContent && !TaskRequest.userAskedForBackgroundWork(userUtterance: userUtterance) {
+            return backgroundWorkNeedsTheUsersOwnAskRefusal
         }
         // The elf the user is talking to is called by its name, so naming it says nothing about this work.
         let namesTheAssignedElf = assignedElf.id != context.elf.id
@@ -741,9 +742,11 @@ enum TaskRequest {
         "the", "a", "an", "it", "is", "to", "and", "or", "of", "in", "on", "for", "please", "that", "this", "with",
     ]
 
-    /// The user asked for work to be done or handed off.
+    /// The user asked for work to be done or handed off, outright: a word of
+    /// `backgroundWorkWords` that isn't also one of `wordsThatCarryNoWork`
+    /// ("how's the task going?" and "tell me more" ask for nothing).
     static func userAskedForBackgroundWork(userUtterance: String) -> Bool {
-        UtteranceWords.words(in: userUtterance).contains { backgroundWorkWords.contains($0) }
+        UtteranceWords.words(in: userUtterance).contains { backgroundWorkWords.contains($0) && !wordsThatCarryNoWork.contains($0) }
     }
 
     /// The answer passed to a task is in the user's words: one of its
