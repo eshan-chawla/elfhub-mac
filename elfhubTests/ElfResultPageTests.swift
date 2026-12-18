@@ -227,6 +227,66 @@ struct ElfResultPageTests {
         }
     }
 
+    // MARK: Review nits
+
+    @Test func aChecklistItemIsOnlyDoneOrTodo() throws {
+        let page = ElfResultPage(sections: [ElfResultPageSection(identifier: "plan", markdown: Self.planMarkdown, influencedBy: [])])
+        #expect(throws: ElfResultPageEditError.checklistItemIsDoneOrTodo("book")) {
+            try ElfResultPageEditor.applying(.tick(sectionIdentifier: "plan", itemIdentifier: "book", status: .doing), to: page, influencedBy: [])
+        }
+        // A plan step may be doing.
+        _ = try ElfResultPageEditor.applying(.tick(sectionIdentifier: "plan", itemIdentifier: "find", status: .doing), to: page, influencedBy: [])
+    }
+
+    @Test func aMarkerWithAReadMarkThisBuildDoesntKnowStillStartsASection() {
+        let fileText = "<!-- elfhub-section: findings read: web, mac_data-2 -->\nthree hotels\n"
+        let page = ElfResultPage(fileText: fileText)
+        #expect(page.sections.map(\.identifier) == ["findings"])
+        #expect(page.section(withIdentifier: "findings")?.markdown == "three hotels")
+        #expect(page.section(withIdentifier: "findings")?.influencedBy == [.web, .file])
+    }
+
+    @Test func reservedSectionIdentifiersAreRefusedAndDuplicatesStillDrawOncEach() throws {
+        #expect(throws: ElfResultPageEditError.invalidSectionIdentifier("untitled-0")) {
+            try ElfResultPageEditor.applying(.add(sectionIdentifier: "untitled-0", markdown: "x"), to: ElfResultPage(sections: []), influencedBy: [])
+        }
+        // A file edited by hand can still hold two sections of one name, or a reserved one: each gets its own id to draw by.
+        let (home, cleanUp) = try makeHome()
+        defer { cleanUp() }
+        let taskIdentifier = UUID()
+        try saveTaskRecord(home: home, taskIdentifier: taskIdentifier)
+        let handEditedText = "before any marker\n<!-- elfhub-section: untitled-0 -->\na\n<!-- elfhub-section: plan -->\nb\n<!-- elfhub-section: plan -->\nc\n"
+        try Data(handEditedText.utf8).write(to: home.resultPageURL(taskIdentifier: taskIdentifier))
+        let pageViewModel = ElfResultPageViewModel(home: home, taskIdentifier: taskIdentifier)
+        let drawnIdentifiers = pageViewModel.sectionSegments.map(\.id)
+        #expect(drawnIdentifiers.count == 4)
+        #expect(Set(drawnIdentifiers).count == 4)
+    }
+
+    @Test func aTickKeepsTheSectionWithinItsCharacterLimit() throws {
+        let plan = ReplyCard.plan(ReplyCardPlan(title: nil, steps: [ReplyCardPlanStep(id: "find", text: "Find", status: .todo)]))
+        let writtenPlan = try ReplyCardWriter.fencedMarkdown(for: plan)
+        let padding = String(repeating: "a", count: ElfResultPageLimits.maximumSectionCharacters - writtenPlan.count - 1)
+        let fullSection = writtenPlan + "\n" + padding
+        #expect(fullSection.count == ElfResultPageLimits.maximumSectionCharacters)
+        let page = ElfResultPage(sections: [ElfResultPageSection(identifier: "plan", markdown: fullSection, influencedBy: [])])
+        // "todo" → "doing" is one character longer: over the limit, refused.
+        #expect(throws: ElfResultPageEditError.sectionTooLong) {
+            try ElfResultPageEditor.applying(.tick(sectionIdentifier: "plan", itemIdentifier: "find", status: .doing), to: page, influencedBy: [])
+        }
+    }
+
+    @Test func eachRunIsToldItsSectionsAndTheirItemIds() {
+        let page = ElfResultPage(sections: [
+            ElfResultPageSection(identifier: "plan", markdown: Self.planMarkdown, influencedBy: []),
+            ElfResultPageSection(identifier: "findings", markdown: "three hotels", influencedBy: []),
+        ])
+        let pageNote = ElfTaskScheduler.resultPageNote(for: page)
+        #expect(pageNote.contains("plan (items: find, compare, pack, book)"))
+        #expect(pageNote.contains("findings"))
+        #expect(!pageNote.contains("findings (items"))
+    }
+
     // MARK: Limits
 
     @Test func pagesHaveStatedLimitsAndNothingIsCut() throws {

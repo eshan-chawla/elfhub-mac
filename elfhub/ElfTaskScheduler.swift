@@ -613,14 +613,19 @@ final class ElfTaskScheduler: ObservableObject {
     }
 
     /// What a worker is told about its page on each run: the sections it
-    /// already has (their ids are its own, letters and digits only), so a
-    /// continued session replaces and ticks rather than starting over.
+    /// already has and the ids of their plan steps and checklist items (all
+    /// its own, letters and digits only), so a continued session replaces and
+    /// ticks rather than starting over.
     nonisolated static func resultPageNote(for page: ElfResultPage?) -> String {
-        let sectionIdentifiers = page?.sections.map(\.identifier).filter { !$0.isEmpty } ?? []
-        guard !sectionIdentifiers.isEmpty else {
+        let namedSections = page?.sections.filter { !$0.identifier.isEmpty } ?? []
+        guard !namedSections.isEmpty else {
             return "your result page is empty. start it with update_result_page: a plan card whose steps have ids, then the answer as you find it."
         }
-        return "your result page has these sections: \(sectionIdentifiers.joined(separator: ", ")). update them with update_result_page (replace, tick) rather than starting over."
+        let sectionDescriptions = namedSections.map { section in
+            let itemIdentifiers = ElfResultPageEditor.itemIdentifiers(inSectionMarkdown: section.markdown)
+            return itemIdentifiers.isEmpty ? section.identifier : "\(section.identifier) (items: \(itemIdentifiers.joined(separator: ", ")))"
+        }
+        return "your result page has these sections: \(sectionDescriptions.joined(separator: ", ")). update them with update_result_page (replace, tick) rather than starting over."
     }
 
     /// Added to a worker's last allowed round (to that round's newest

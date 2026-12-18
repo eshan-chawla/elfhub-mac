@@ -66,7 +66,7 @@ nonisolated struct ElfResultPage: Equatable, Sendable {
 
     private static let sectionMarkerExpression: NSRegularExpression = {
         // A fixed pattern: it always compiles.
-        try! NSRegularExpression(pattern: #"^<!-- elfhub-section: ([a-z0-9][a-z0-9_-]{0,39})(?: read: ([a-z, ]*))? -->$"#)
+        try! NSRegularExpression(pattern: #"^<!-- elfhub-section: ([a-z0-9][a-z0-9_-]{0,39})(?: read: ([a-z0-9_, -]*))? -->$"#)
     }()
 
     /// The page as it is saved: each section's marker line, then its
@@ -175,6 +175,8 @@ nonisolated enum ElfResultPageEditError: LocalizedError, Equatable {
     case questionCardOnThePage
     case noSuchItem(String, sectionIdentifier: String, existing: [String])
     case itemInSeveralCards(String)
+    /// A checklist item is ticked done or todo, never doing.
+    case checklistItemIsDoneOrTodo(String)
     case tooManySections
     case sectionTooLong
     case pageTooLarge
@@ -202,6 +204,8 @@ nonisolated enum ElfResultPageEditError: LocalizedError, Equatable {
                 ? "it has no plan or checklist items with ids"
                 : "its item ids are: " + existingIdentifiers.joined(separator: ", ")
             return "no plan step or checklist item \"\(itemIdentifier)\" in section \"\(sectionIdentifier)\" (\(existingList)). give each step an \"id\" to tick it later."
+        case let .checklistItemIsDoneOrTodo(itemIdentifier):
+            return "\"\(itemIdentifier)\" is a checklist item: its status is done or todo."
         case let .itemInSeveralCards(itemIdentifier):
             return "more than one card in that section has an item \"\(itemIdentifier)\". give each item its own id, then replace the section."
         case .tooManySections:
@@ -248,6 +252,8 @@ nonisolated enum ElfResultPageEditor {
                 status: status,
                 sectionIdentifier: sectionIdentifier
             )
+            // The card writer may write the card longer than it was.
+            guard tickedMarkdown.count <= ElfResultPageLimits.maximumSectionCharacters else { throw ElfResultPageEditError.sectionTooLong }
             editedPage.sections[sectionIndex].markdown = tickedMarkdown
             // The words are the same; whatever the session read since may still have steered the tick.
             editedPage.sections[sectionIndex].influencedBy.formUnion(influencedBy)
@@ -261,7 +267,12 @@ nonisolated enum ElfResultPageEditor {
         try! NSRegularExpression(pattern: #"^[a-z0-9][a-z0-9_-]{0,39}$"#)
     }()
 
+    /// Section ids starting with this are the view's own, for a section
+    /// with no name (`ElfResultPageViewModel`): a worker can't use one.
+    static let reservedSectionIdentifierPrefix = "untitled-"
+
     static func isValidSectionIdentifier(_ sectionIdentifier: String) -> Bool {
+        guard !sectionIdentifier.hasPrefix(reservedSectionIdentifierPrefix) else { return false }
         let identifierRange = NSRange(sectionIdentifier.startIndex..., in: sectionIdentifier)
         return sectionIdentifierExpression.firstMatch(in: sectionIdentifier, range: identifierRange) != nil
     }
@@ -359,10 +370,25 @@ nonisolated enum ElfResultPageEditor {
         guard matchingCards.count == 1, let matchingCard = matchingCards.first else {
             throw ElfResultPageEditError.itemInSeveralCards(itemIdentifier)
         }
+        if case .checklist = matchingCard.card, status == .doing {
+            throw ElfResultPageEditError.checklistItemIsDoneOrTodo(itemIdentifier)
+        }
         let tickedCard = card(matchingCard.card, withItem: itemIdentifier, setTo: status)
         let writtenCardLines = try ReplyCardWriter.fencedMarkdown(for: tickedCard).components(separatedBy: "\n")
         markdownLines.replaceSubrange(matchingCard.block.openingLineIndex...matchingCard.block.closingLineIndex, with: writtenCardLines)
         return markdownLines.joined(separator: "\n")
+    }
+
+    /// The ids of every plan step and checklist item in a section's cards,
+    /// in order, for the note each run gets about its page.
+    static func itemIdentifiers(inSectionMarkdown sectionMarkdown: String) -> [String] {
+        let markdownLines = sectionMarkdown.components(separatedBy: "\n")
+        return cardBlocks(inMarkdownLines: markdownLines)
+            .filter { $0.kind == .plan || $0.kind == .checklist }
+            .flatMap { cardBlock -> [String] in
+                let cardBody = markdownLines[(cardBlock.openingLineIndex + 1)..<cardBlock.closingLineIndex].joined(separator: "\n")
+                return ReplyCardParser.card(ofKind: cardBlock.kind, fromBody: cardBody).map(itemIdentifiers(of:)) ?? []
+            }
     }
 
     private static func itemIdentifiers(of replyCard: ReplyCard) -> [String] {
@@ -733,10 +759,21 @@ final class ElfResultPageViewModel: ObservableObject {
     }
 
     private static func sectionSegments(of page: ElfResultPage) -> [ElfResultPageSectionSegments] {
-        page.sections.enumerated().map { sectionIndex, section in
-            ElfResultPageSectionSegments(
-                // A section with no name (text before the first marker) still needs its own id.
-                identifier: section.identifier.isEmpty ? "untitled-\(sectionIndex)" : section.identifier,
+        var usedIdentifiers: Set<String> = []
+        return page.sections.enumerated().map { sectionIndex, section in
+            // A section with no name (text before the first marker) still needs its own id, and a file edited by
+            // hand may hold one name twice: each section is drawn by an id no other section has.
+            var drawnIdentifier = section.identifier.isEmpty
+                ? ElfResultPageEditor.reservedSectionIdentifierPrefix + "\(sectionIndex)"
+                : section.identifier
+            var repeatNumber = 2
+            while usedIdentifiers.contains(drawnIdentifier) {
+                drawnIdentifier = (section.identifier.isEmpty ? "untitled" : section.identifier) + "#\(sectionIndex)-\(repeatNumber)"
+                repeatNumber += 1
+            }
+            usedIdentifiers.insert(drawnIdentifier)
+            return ElfResultPageSectionSegments(
+                identifier: drawnIdentifier,
                 influencedBy: section.influencedBy,
                 segments: ReplyCardParser.identifiedSegments(fromReplyMarkdown: section.markdown)
             )
