@@ -523,4 +523,21 @@ struct ContactsAndMessagesToolsTests {
         #expect(ContactsAndMessagesTools.isConversation("Family"))
         #expect(!ContactsAndMessagesTools.isConversation("F"))
     }
+
+    /// Words match case and accents aside, in plain text and in text kept only in attributedBody,
+    /// and a match far down the history is still found (SQL narrows only by date and conversation).
+    @Test func messagesMatchCaseAndAccentsAsideWhereverTheTextIsKept() async throws {
+        let databaseFixture = try MessagesDatabaseFixture()
+        let jane = try databaseFixture.addConversation(handle: "+14155550134")
+        try databaseFixture.addMessage(chatRow: jane, text: "Meet at the café", minutesBeforeNow: 900)
+        try databaseFixture.addMessage(chatRow: jane, text: "Émile says hi", minutesBeforeNow: 800)
+        try databaseFixture.addMessage(chatRow: jane, text: nil, attributedBody: MessagesDatabaseFixture.attributedBody(holding: "HELLO THERE"), minutesBeforeNow: 700)
+        for minutesBefore in 1...400 {
+            try databaseFixture.addMessage(chatRow: jane, text: "filler \(minutesBefore)", minutesBeforeNow: minutesBefore)
+        }
+        let findMessages = try #require(tools(messagesDataSource: MessagesDatabaseDataSource(databaseURL: databaseFixture.databaseURL)).first)
+        #expect(try await run(findMessages, ["text": "cafe"], context: context()).resultText.contains("Meet at the café"))
+        #expect(try await run(findMessages, ["text": "émile"], context: context()).resultText.contains("Émile says hi"))
+        #expect(try await run(findMessages, ["text": "hello"], context: context()).resultText.contains("HELLO THERE"))
+    }
 }

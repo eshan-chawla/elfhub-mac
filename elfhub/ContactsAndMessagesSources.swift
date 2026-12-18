@@ -414,18 +414,13 @@ nonisolated final class MessagesDatabaseDataSource: MessagesDataSource, Sendable
             """)
             bindings += [.text(handlePattern), .text(namePattern), .text(handlePattern)]
         }
-        // Narrowed in SQL by the longest word (in the text, or the bytes of attributedBody as written, lower-case
-        // or capitalised); every word is checked again on the decoded text below.
-        let searchWords = MessagesSearchMatching.searchWords(query.searchText)
-        if let longestWord = searchWords.max(by: { $0.count < $1.count }) {
-            let wordVariants = Array(Set([longestWord, longestWord.lowercased(), longestWord.capitalized]))
-            let blobConditions = wordVariants.map { _ in "instr(m.attributedBody, ?) > 0" }
-            conditions.append("(m.text LIKE ? ESCAPE '\\' OR " + blobConditions.joined(separator: " OR ") + ")")
-            bindings.append(.text("%" + Self.escapedForLike(longestWord) + "%"))
-            bindings += wordVariants.map { .blob(Data($0.utf8)) }
-        }
-        // Read a few times more than asked, since some are dropped after decoding.
-        let rowLimit = max(query.candidateLimit, 1) * 4
+        // SQL narrows only where it can't disagree with the text match below: the date window
+        // and the conversation. Words are matched here, case and accents aside, on the plain or
+        // decoded text, so "cafe" finds "café" and "hello" finds "HELLO" kept only in attributedBody.
+        // With words to match, rows are read until enough match or the time limit stops it;
+        // without, a few times more than asked are read, since some are dropped after decoding.
+        let hasSearchWords = !MessagesSearchMatching.searchWords(query.searchText).isEmpty
+        let rowLimitClause = hasSearchWords ? "" : "LIMIT \(max(query.candidateLimit, 1) * 4)"
         let statementText = """
         SELECT m.text, m.attributedBody, m.date, m.is_from_me, h.id, c.chat_identifier, c.display_name
         FROM message m
@@ -434,7 +429,7 @@ nonisolated final class MessagesDatabaseDataSource: MessagesDataSource, Sendable
         LEFT JOIN handle h ON h.ROWID = m.handle_id
         WHERE \(conditions.joined(separator: " AND "))
         ORDER BY m.date DESC
-        LIMIT \(rowLimit)
+        \(rowLimitClause)
         """
         if Date() >= deadline { return MacMessagesReadResult(messages: [], unreadableCount: 0, stoppedAtTimeLimit: true) }
         var statement: OpaquePointer?
