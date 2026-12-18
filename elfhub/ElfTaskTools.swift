@@ -192,7 +192,7 @@ private struct HandOffToABackgroundCopyTool: ElfTool {
     let resultFeedsBackToModel = false
     let definition = LanguageModelToolDefinition(
         name: "start_background_task",
-        description: "Hand longer work (anything that needs the web, several files or many steps) to a background copy of you. It reports back when done; tell the user in a few words that you're on it.",
+        description: "Hand longer work (anything that needs the web, several files or many steps; not screen work, which you do here as usual) to a background copy of you. It reports back when done; tell the user in a few words that you're on it.",
         inputSchema: [
             "type": "object",
             "properties": [

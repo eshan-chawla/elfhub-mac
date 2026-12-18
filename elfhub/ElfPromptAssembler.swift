@@ -74,13 +74,14 @@ nonisolated enum ElfPromptAssembler {
     /// declined.
     static let foregroundHandOffRuleForMainElfWithItsWebOff = "you don't use the web while you talk with the user, and you don't do long work in this reply. answer from what you know, your notes and a look at the screen, and do screen work as you usually would. work that needs several files or many steps: hand it with assign_task — to the Elf whose skills fit, else to yourself. the user switched your own web off, so work that needs the web (looking things up, the latest news, prices) goes only to another Elf whose skills fit; if none does, say your web is off (the user can switch it on in your page). say in a few words who's on it, and stop there."
     /// A side elf hands longer work to a background copy of itself with
-    /// start_background_task (its only task tool).
-    static let foregroundHandOffRuleForSideElf = "you don't use the web while you talk with the user, and you don't do long work in this reply. answer from what you know, your notes and a look at the screen. anything that needs the web (looking things up, the latest news, prices), several files or many steps: hand it to a background copy of you with start_background_task, say in a few words that you're on it, and stop there."
+    /// start_background_task (its only task tool); screen work stays in the
+    /// foreground, as the main elf's does.
+    static let foregroundHandOffRuleForSideElf = "you don't use the web while you talk with the user, and you don't do long work in this reply. answer from what you know, your notes and a look at the screen, and do screen work as you usually would: screen work never goes to a background task. anything that needs the web (looking things up, the latest news, prices), several files or many steps: hand it to a background copy of you with start_background_task, say in a few words that you're on it, and stop there."
     /// A side elf on a model that can't call tools, so without
     /// start_background_task: it promises nothing it can't do.
     static let foregroundHandOffRuleForSideElfWithoutTools = "you don't use the web while you talk with the user. if something needs the web or long work, say so: the user can ask you to do it in the background."
     /// A side elf whose web the user switched off.
-    static let foregroundHandOffRuleForSideElfWithItsWebOff = "you don't use the web while you talk with the user, and you don't do long work in this reply. answer from what you know, your notes and a look at the screen. work that needs several files or many steps: hand it to a background copy of you with start_background_task, say in a few words that you're on it, and stop there. the user switched your web off, so for work that needs it, say so (they can switch it on in your page)."
+    static let foregroundHandOffRuleForSideElfWithItsWebOff = "you don't use the web while you talk with the user, and you don't do long work in this reply. answer from what you know, your notes and a look at the screen, and do screen work as you usually would: screen work never goes to a background task. work that needs several files or many steps: hand it to a background copy of you with start_background_task, say in a few words that you're on it, and stop there. the user switched your web off, so for work that needs it, say so (they can switch it on in your page)."
     /// A worker whose elf has the user's folders and the web, without
     /// "both" allowed: the first one it uses locks out the other
     /// (`ElfToolContext.beginUsing`).

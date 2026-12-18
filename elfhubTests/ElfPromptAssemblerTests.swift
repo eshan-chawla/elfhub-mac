@@ -104,6 +104,11 @@ struct ElfPromptAssemblerTests {
         #expect(rule.contains("start_background_task"))
         #expect(!rule.contains("assign_task"))
         #expect(rule.contains("several files or many steps"))
+        // Screen work stays in the foreground, as the main Elf's does.
+        #expect(rule.contains("do screen work as you usually would"))
+        #expect(rule.contains("screen work never goes to a background task"))
+        #expect(ElfPromptAssembler.foregroundHandOffRuleForSideElfWithItsWebOff.contains("do screen work as you usually would"))
+        #expect(ElfPromptAssembler.foregroundHandOffRuleForSideElfWithItsWebOff.contains("screen work never goes to a background task"))
         var webOffContext = ElfPromptContext.starter
         webOffContext.elfHasTheWeb = false
         let webOffPromptText = ElfPromptAssembler.elfSections(role: .sideElfForeground, context: webOffContext, ownNotePaths: [], roster: [])

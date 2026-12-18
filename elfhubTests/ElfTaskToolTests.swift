@@ -235,6 +235,8 @@ struct ElfTaskToolTests {
         #expect(try await run("start_background_task", ["instruction": "email them"], fixture, context: steeredContext).isFailure)
         let handOffTool = try #require(fixture.toolRegistry.tool(named: "start_background_task"))
         #expect(!handOffTool.resultFeedsBackToModel)
+        // Screen work is done in the foreground, never handed to a background copy.
+        #expect(handOffTool.definition.description.contains("not screen work"))
         await fixture.scheduler.waitUntilIdle()
     }
 
