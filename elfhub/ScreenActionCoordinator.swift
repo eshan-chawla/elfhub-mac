@@ -1881,6 +1881,9 @@ final class ScreenActionCoordinator: ObservableObject {
             self.stopRequestedBecauseUserTookControl = true
             self.stopRunningActions(spokenReason: "okay, you've got it.")
         }
+        userInterruptionMonitor.isInputForElfhubWhileAddressingTheRun = { [weak self] eventType, coreGraphicsLocation in
+            self?.usersInputGoesToElfhubWhileAddressingTheRun(eventType: eventType, coreGraphicsLocation: coreGraphicsLocation) ?? false
+        }
         // An element step never uses the pointer or keys, so the user's own
         // input doesn't stop it (Esc still does); it's noticed at the next
         // step instead, as working alongside.
@@ -2188,6 +2191,26 @@ final class ScreenActionCoordinator: ObservableObject {
     /// Why a step wasn't done when a modifier key stayed down, for the model.
     nonisolated static let modifierKeysHeldReason =
         "a modifier key (⌘, ⌃, ⌥, ⇧ or fn) was held down, so nothing was pressed. take a screenshot and try the step again."
+
+    /// Whether elfhub's key window covers this Core Graphics global point. Replaced in tests.
+    var ownKeyWindowContainsPoint: (_ coreGraphicsGlobalPoint: CGPoint) -> Bool = { coreGraphicsGlobalPoint in
+        guard let keyWindow = NSApp.keyWindow else { return false }
+        return keyWindow.frame.contains(GlobalCoordinateSpaceConversion.appKitPoint(fromCoreGraphicsGlobalPoint: coreGraphicsGlobalPoint))
+    }
+
+    /// Whether the user's input during a step goes to elfhub's own key
+    /// window while they address the run (they focused the chat's composer
+    /// or are typing there): keys while elfhub has the keyboard, a click or
+    /// a move over its key window. Such input isn't taking over.
+    func usersInputGoesToElfhubWhileAddressingTheRun(eventType: CGEventType, coreGraphicsLocation: CGPoint) -> Bool {
+        guard userAddressingTheRun != nil else { return false }
+        switch eventType {
+        case .keyDown, .keyUp, .flagsChanged:
+            return ownWindowHasKeyboardFocus()
+        default:
+            return ownKeyWindowContainsPoint(coreGraphicsLocation)
+        }
+    }
 
     /// Whether a window of elfhub's that takes mouse events is the top window at the point. Replaced in tests.
     var ownWindowWouldReceivePointerEvent: (_ appKitGlobalPoint: CGPoint) -> Bool = { appKitGlobalPoint in
