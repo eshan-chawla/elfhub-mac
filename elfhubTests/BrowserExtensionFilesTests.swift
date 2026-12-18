@@ -281,6 +281,8 @@ struct BrowserExtensionFilesTests {
         // Read once the page loaded (the system may have moved it), and only for a tab shown apart.
         #expect(serviceWorker.contains("const shownApartWindow = isShownApart && ownWindowId !== null ? await chrome.windows.get(ownWindowId).catch(() => null) : null;"))
         #expect(serviceWorker.contains("windowBounds: { left: shownApartWindow.left, top: shownApartWindow.top, width: shownApartWindow.width, height: shownApartWindow.height }"))
+        // With its page's title, which macOS gives the window too, so elfhub lifts that window and no other of the browser's.
+        #expect(serviceWorker.contains("windowTitle: typeof loadingTab.title === \"string\" ? loadingTab.title : \"\","))
         // Nothing in the extension moves or raises a window itself.
         #expect(!serviceWorker.contains("chrome.windows.update("))
     }

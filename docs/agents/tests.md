@@ -876,9 +876,12 @@ One entry per test file, with what it covers.
   told to offer show_page with nothing repaired or learnt, and needsShowingEvenWithTheHelper when shown got more;
   `oldLessonsStillDecode`: raw values unchanged and where each lesson sends the page)
 - `KitPageWindowRaiserTests` (`aHalfCoveredWindowCountsAsCovered`: more than half by the union of the windows in front, overlaps
-  counted once; `onlyOrdinaryWindowsInFrontOfTheSmallWindowCountAsAboveIt`: menus and panels left out, the browser's window matched by
-  its frame within a few points; `raisingNeverActivatesTheBrowser`: AXRaise on that one window only when covered, nothing raised when
-  in sight or off screen, and no activating call in the source)
+  counted once; `onlyOtherAppsOrdinaryWindowsInFrontOfTheSmallWindowCountAsAboveIt`: menus, panels and the browser's own windows left
+  out, the browser's window matched by its frame within a few points; `theSmallWindowIsFoundByItsTitleAsWellAsItsFrameAndNeverGuessed`:
+  title and frame, frame alone only when titles can't be read and one window matches, never one of several;
+  `raisingNeverActivatesTheBrowser`, with a fake app in front and window list: AXRaise on that one window only when another app is in
+  front and other apps cover it, nothing raised while the browser is in front, the app in front is unknown, only its own windows cover
+  it, it's in sight or off screen, and nothing but those reads and AXRaise asked of the Mac)
 - `KitToolOfferTests` (`aPlainTurnOffersOnlyTheseTools`: learning on, action mode off, no extension → kit, save_command, fix_command,
   schedule, remember, forget, look_at_screen; `toolDefinitionsForAPlainTurnFitTheirBudget`: half the 83d3d6c sizes; one test per
   gate row: kit with a kit in use, inspect_page with action mode and the extension, saving tools with learning on or the user's own

@@ -345,7 +345,10 @@ most lists that load as you scroll wait for. It must be the main world, because 
 no request. The kit's own code and page_map.js stay in their worlds and still see the real visibility, so `loadedWhileHidden` stays
 true. A run in such a tab says so (`visibilityHelper`); when its lists reached the count the page shows, the command is learnt as working
 in the background with no window shown; when it still fell short, the shown-apart run follows, and its small window is lifted above
-others (AXRaise on that one window, never activating the browser; `KitPageWindowRaiser`) only when more than half covered. Lessons
+other apps' windows (AXRaise on that one window, never activating the browser; `KitPageWindowRaiser`) only when they cover more than
+half of it and only while the browser isn't the app in front: AXRaise on a window of the app in front makes it that app's key window,
+which would take the keyboard from the browser window the user types in. The browser's own windows never count as covering it, and the
+window is the one browser window whose frame and title (openTab's `windowBounds` and `windowTitle`) match, never a guess among several. Lessons
 learnt before the helper ("needsShowing") are tried once more in the background with it.
 
 **When the page is out of sight anyway (1.9.0)**: testing 1.8.0, LinkedIn's list got 10 of 31 in the background and the same in the

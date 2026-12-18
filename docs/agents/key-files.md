@@ -999,13 +999,15 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   closeTab for a command's own tab and the run once more shown apart with its lesson and the better of the two results),
   `KitCompletenessRules` (item counts, the incomplete warning, the save's verdict), `LiveKitPageCodeChannel` (NSWorkspace and
   `BrowserExtensionBridge`; the small window lifted through `KitPageWindowRaiser`). The shown-apart run after a background run whose
-  visibility helper fell short (`KitPageCodeRules.helperFellShort`) asks for its small window (`KitPageTab.shownApartWindowFrame`, from
-  openTab's `windowBounds`) to be lifted when covered, before its code runs.
-- **`KitPageWindowRaiser.swift`** (~180 lines) — the fallback for a kit's small page window behind others: `KitPageOnScreenWindow`,
-  `KitPageWindowSystem` (the seam: on-screen windows front to back and AXRaise on one window; nothing that activates an app),
-  `KitPageWindowRaiser` (`isCovered(windowFrame:windowsAbove:)`, more than half by the union of the ordinary windows in front,
-  `windowsAbove`, `raise`, `raiseIfCovered`), `LiveKitPageWindowSystem` (CGWindowList and Accessibility's AXRaise, never activating
-  the browser).
+  visibility helper fell short (`KitPageCodeRules.helperFellShort`) asks for its small window (`KitPageTab.shownApartWindow`, from
+  openTab's `windowBounds` and `windowTitle`) to be lifted when covered, before its code runs.
+- **`KitPageWindowRaiser.swift`** (~240 lines) — the fallback for a kit's small page window behind others: `KitPageOnScreenWindow`
+  (with its window number and title), `KitPageShownApartWindow` (frame and title from the extension), `KitPageWindowSystem` (the seam:
+  the app in front, on-screen windows front to back and AXRaise on one window; nothing that activates an app), `KitPageWindowRaiser`
+  (`isCovered(windowFrame:windowsAbove:)`, more than half by the union of other apps' ordinary windows in front; `targetWindow`, the one
+  browser window whose frame and title match, never a guess; `windowsAbove`; `raiseIfCovered`, never while the browser is the app in
+  front), `LiveKitPageWindowSystem` (NSWorkspace's app in front, CGWindowList and Accessibility's AXRaise on the one window whose frame
+  and title match, never activating the browser).
 - **`KitActProtocol.swift`** (~310 lines) — `elfhub act`'s steps (`KitActStep`, `KitElementLocator`, `KitNamedElement`, `KitActCheck`),
   `KitActRequest` / `KitActResponse` (JSON), and `KitActArguments` (pure argument parsing with usage errors).
 - **`KitActCommandLine.swift`** (~130 lines) — the binary's `elfhub act` mode: token and socket from the environment, one framed

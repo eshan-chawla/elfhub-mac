@@ -1900,8 +1900,9 @@
     while the tab is really hidden its IntersectionObservers hear that what they watch is in view (on observe and every 500 ms). The
     kit's code still sees the real visibility; a run in such a tab answers `visibilityHelper: true` (`KitCommandResult.ranWithVisibilityHelper`).
     When a run with the helper still stopped short (`KitPageCodeRules.helperFellShort`), the shown-apart run that follows asks, before
-    its code runs, for its small window (where openTab's `windowBounds` says it went) to be lifted when other ordinary windows cover
-    more than half of it (`KitPageWindowRaiser`: CGWindowList, then AXRaise on that one window of the browser, never activating it;
+    its code runs, for its small window (where openTab's `windowBounds` says it went, with its page's `windowTitle`) to be lifted when
+    other apps' ordinary windows cover more than half of it, only while the browser isn't the app in front (`KitPageWindowRaiser`:
+    CGWindowList, the one browser window whose frame and title match, then AXRaise on that window, never activating the browser;
     the card says "its small window was behind other windows, so it was lifted above them, without bringing the browser forward").
     Placement (`KitPagePlacement`, from `KitLibrary.pagePlacement`): a run in the background that loaded a list there
     (`loadedWhileHidden`), failed by its own code, or left a list unfinished runs once more shown apart (only code that presses,

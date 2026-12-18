@@ -128,6 +128,7 @@ private final class FakeKitPageCodeChannel: KitPageCodeChannel {
             ]
             if fields["shownApart"] as? Bool == true, let shownApartWindowBounds {
                 openTabAnswer["windowBounds"] = shownApartWindowBounds
+                if let shownApartWindowTitle { openTabAnswer["windowTitle"] = shownApartWindowTitle }
             }
             return openTabAnswer
         }
@@ -182,13 +183,15 @@ private final class FakeKitPageCodeChannel: KitPageCodeChannel {
 
     /// Where the extension says a small window of its own went (nil: it doesn't say, as before 1.12.0).
     var shownApartWindowBounds: [String: Any]?
+    /// The title of that window's page, as the extension says it (nil: it doesn't say).
+    var shownApartWindowTitle: String? = "Invitations | LinkedIn"
     /// Whether that window was covered, so asking to lift it lifts it.
     var shownApartWindowIsCovered = true
-    /// Each ask to lift a small window of its own: the browser and the window's frame.
-    private(set) var raiseRequests: [(browser: KitPageBrowser, windowFrame: CGRect)] = []
+    /// Each ask to lift a small window of its own: the browser and the window (frame and title).
+    private(set) var raiseRequests: [(browser: KitPageBrowser, window: KitPageShownApartWindow)] = []
 
-    func raiseShownApartWindowIfCovered(of browser: KitPageBrowser, windowFrame: CGRect) async -> Bool {
-        raiseRequests.append((browser, windowFrame))
+    func raiseShownApartWindowIfCovered(of browser: KitPageBrowser, window: KitPageShownApartWindow) async -> Bool {
+        raiseRequests.append((browser, window))
         return shownApartWindowIsCovered
     }
 
@@ -1865,7 +1868,8 @@ struct KitPageCodeRunnerTests {
         #expect(helperFellShort.standardOutput == "{\"count\":31}")
         #expect(channel.raiseRequests.count == 1)
         #expect(channel.raiseRequests.first?.browser == FakeKitPageCodeChannel.chrome)
-        #expect(channel.raiseRequests.first?.windowFrame == CGRect(x: 1000, y: 400, width: 480, height: 640))
+        #expect(channel.raiseRequests.first?.window == KitPageShownApartWindow(
+            frame: CGRect(x: 1000, y: 400, width: 480, height: 640), title: "Invitations | LinkedIn"))
         #expect(channel.sentRequestTypes == ["openTab", "runPageCode", "closeTab", "openTab", "runPageCode", "closeTab"])
         #expect(progressLines.contains("its small window was behind other windows, so it was lifted above them, without bringing the browser forward"))
 

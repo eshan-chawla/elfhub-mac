@@ -71,9 +71,9 @@ nonisolated struct KitPageTab: Equatable, Sendable {
     /// That tab was opened in the background, out of the user's way.
     var isInBackground = false
     /// Where the extension says that tab's small window of its own went
-    /// (global screen points, top-left origin), for a tab shown apart by
-    /// an extension of 1.12.0 or later; nil otherwise.
-    var shownApartWindowFrame: CGRect? = nil
+    /// (global screen points, top-left origin) and its page's title, for a
+    /// tab shown apart by an extension of 1.12.0 or later; nil otherwise.
+    var shownApartWindow: KitPageShownApartWindow? = nil
 }
 
 /// One connection of elfhub's extension from a browser (one per profile).
@@ -164,10 +164,12 @@ protocol KitPageCodeChannel: AnyObject {
     /// Makes the app the user was in the one in front again, after a page
     /// was shown in front for a run.
     func bringBack(processIdentifier: pid_t) async
-    /// Lifts the browser's small window of its own at `windowFrame` above
-    /// the windows when they cover more than half of it — AXRaise on that
-    /// window, never activating the browser; true when it was lifted.
-    func raiseShownApartWindowIfCovered(of browser: KitPageBrowser, windowFrame: CGRect) async -> Bool
+    /// Lifts the browser's small window of its own above other apps'
+    /// windows when they cover more than half of it, only while the browser
+    /// isn't the app in front — AXRaise on that one window (found by its
+    /// frame and title), never activating the browser; true when it was
+    /// lifted.
+    func raiseShownApartWindowIfCovered(of browser: KitPageBrowser, window: KitPageShownApartWindow) async -> Bool
 }
 
 // MARK: - Rules
@@ -810,8 +812,8 @@ final class KitPageCodeRunner {
         case .stopped:
             return Self.stopped
         }
-        if raisesWindowWhenCovered, pageOpening == .shownApart, let shownApartWindowFrame = tab.shownApartWindowFrame, !isStopped(stopSignal),
-           await channel.raiseShownApartWindowIfCovered(of: browser, windowFrame: shownApartWindowFrame) {
+        if raisesWindowWhenCovered, pageOpening == .shownApart, let shownApartWindow = tab.shownApartWindow, !isStopped(stopSignal),
+           await channel.raiseShownApartWindowIfCovered(of: browser, window: shownApartWindow) {
             onProgress("its small window was behind other windows, so it was lifted above them, without bringing the browser forward")
         }
         var result = await runCode(
@@ -1218,7 +1220,9 @@ final class KitPageCodeRunner {
             extensionVersion: connection.extensionVersion,
             tabIdentifier: tabIdentifier,
             isInBackground: pageOpening == .inBackground,
-            shownApartWindowFrame: pageOpening == .inBackground ? nil : Self.windowFrame(fromExtensionBounds: answer["windowBounds"])
+            shownApartWindow: pageOpening == .inBackground ? nil : Self.windowFrame(fromExtensionBounds: answer["windowBounds"]).map {
+                KitPageShownApartWindow(frame: $0, title: answer["windowTitle"] as? String)
+            }
         )
         if isStopped(stopSignal) {
             await closeKitTab(openedTab)
@@ -1526,8 +1530,8 @@ final class LiveKitPageCodeChannel: KitPageCodeChannel {
         try? await Task.sleep(nanoseconds: UInt64(max(seconds, 0) * 1_000_000_000))
     }
 
-    func raiseShownApartWindowIfCovered(of browser: KitPageBrowser, windowFrame: CGRect) async -> Bool {
+    func raiseShownApartWindowIfCovered(of browser: KitPageBrowser, window: KitPageShownApartWindow) async -> Bool {
         KitPageWindowRaiser(windowSystem: LiveKitPageWindowSystem())
-            .raiseIfCovered(browserProcessIdentifier: browser.processIdentifier, windowFrame: windowFrame)
+            .raiseIfCovered(browserProcessIdentifier: browser.processIdentifier, window: window)
     }
 }

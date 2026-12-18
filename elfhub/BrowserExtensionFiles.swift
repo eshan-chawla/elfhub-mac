@@ -1282,6 +1282,8 @@ async function openKitTab(request) {
       userScriptsAllowed: areUserScriptsAllowed(),
       ...(shownApartWindow ? {
         windowBounds: { left: shownApartWindow.left, top: shownApartWindow.top, width: shownApartWindow.width, height: shownApartWindow.height },
+        // The page's title, which the browser gives the window too: with the bounds, it tells elfhub which window is this one.
+        windowTitle: typeof loadingTab.title === "string" ? loadingTab.title : "",
       } : {}),
     };
   } catch (error) {
