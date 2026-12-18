@@ -74,10 +74,15 @@ nonisolated enum ConnectorError: LocalizedError, Equatable, Sendable {
         case .accessRefused:
             return "the connector refused this (its token isn't allowed to do it)."
         case let .unsupportedProtocolVersion(serverVersions):
-            let versionsText = serverVersions.isEmpty ? "none it named" : serverVersions.joined(separator: ", ")
+            let shownVersions = ConnectorText.safeVersionNames(serverVersions)
+            let versionsText = shownVersions.isEmpty ? "none it named" : shownVersions.joined(separator: ", ")
             return "the connector speaks a protocol version elfhub doesn't (it offers \(versionsText))."
         case let .serverError(code, message):
-            return "the connector answered with an error (\(code)): \(ConnectorText.singleLine(message, maximumLength: 300))"
+            // The message is the server's own text: fenced, so it reads as outside content.
+            return "the connector answered with an error (\(code)):\n" + UntrustedContentFence.fenced(
+                ConnectorText.singleLine(message, maximumLength: 300),
+                describedAs: "the connector's error message"
+            )
         case let .httpStatus(code, _):
             return "the connector answered with HTTP \(code)."
         case let .notAnMCPAnswer(reason):
@@ -95,6 +100,17 @@ nonisolated enum ConnectorError: LocalizedError, Equatable, Sendable {
         }
     }
 
+    /// Whether the server's answer was read on the way to this error (an error's words, a body, a stream that
+    /// broke off): everything but a refusal at the door (401, 403), which carries none of its words to the model.
+    var mayCarryTheServersWords: Bool {
+        switch self {
+        case .needsSignIn, .accessRefused:
+            return false
+        default:
+            return true
+        }
+    }
+
     /// Whether a server error marks a modern server (spec-reserved codes, or "method not found" on a 404).
     static func isRecognizedModernError(code: Int) -> Bool {
         [-32020, -32021, -32022].contains(code)
@@ -103,6 +119,20 @@ nonisolated enum ConnectorError: LocalizedError, Equatable, Sendable {
 
 /// Text from a server, made safe to show on one line.
 nonisolated enum ConnectorText {
+    static let maximumShownVersions = 5
+    static let maximumVersionNameCharacters = 40
+
+    /// A server's version names as an error may show them: at most five, each at most 40 characters of
+    /// letters, digits, dots, dashes and underscores; any other name is left out.
+    static func safeVersionNames(_ serverVersions: [String]) -> [String] {
+        let safeCharacters = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-")
+        let safeVersions = serverVersions.filter { versionName in
+            !versionName.isEmpty && versionName.count <= maximumVersionNameCharacters
+                && versionName.unicodeScalars.allSatisfy { safeCharacters.contains($0) }
+        }
+        return Array(safeVersions.prefix(maximumShownVersions))
+    }
+
     static func singleLine(_ text: String, maximumLength: Int) -> String {
         let flattenedText = text.components(separatedBy: .newlines).joined(separator: " ")
         guard flattenedText.count > maximumLength else { return flattenedText }

@@ -234,7 +234,13 @@ final class ConnectorToolCallPerformer: ElfEffectPerforming {
             if case .needsSignIn = connectorError {
                 services.store.markNeedsSignIn(serverIdentifier: server.id)
             }
-            return ElfEffectPerformanceResult(happened: false, resultText: connectorError.localizedDescription)
+            // Whatever the server sent back (an error's words, a body that couldn't be read) marks the turn,
+            // so the next call asks on the card even when always allowed.
+            return ElfEffectPerformanceResult(
+                happened: false,
+                resultText: connectorError.localizedDescription,
+                influencedBy: connectorError.mayCarryTheServersWords ? [.connector] : []
+            )
         } catch {
             return ElfEffectPerformanceResult(happened: false, resultText: "the call failed: \(error.localizedDescription)")
         }
