@@ -718,6 +718,9 @@ struct ScreenAgentBrowserStepTests {
         screenActionCoordinator.setExecutionMode(mode)
         let loggedEntries = LoggedEntries()
         screenActionCoordinator.recordComputerUseAuditEntry = { loggedEntries.entries.append($0) }
+        // Never the Mac's real Secure Event Input or the user's private websites.
+        screenActionCoordinator.isSecureEventInputActive = { false }
+        screenActionCoordinator.isWebsitePrivate = { _ in false }
         let turnToken = screenActionCoordinator.beginTurn()
         let runIdentifier = screenActionCoordinator.beginComputerUseRun()
         return (screenActionCoordinator, turnToken, runIdentifier, loggedEntries)
@@ -760,6 +763,34 @@ struct ScreenAgentBrowserStepTests {
             highImpactContext: highImpactContext,
             browserElementTarget: fillTarget(host: host, element: givenElement ?? Self.outline().elements[5], deliveries: deliveries)
         )
+    }
+
+    /// The gate's Secure Event Input and private websites are the test's
+    /// own: either makes a fill the user's step, and nothing is filled.
+    @Test func theGateUsesTheSecureInputAndPrivateWebsitesItIsGiven() async {
+        let secureInputCoordinator = makeCoordinator(mode: .allowEverythingWithoutAsking)
+        defer { secureInputCoordinator.0.finishComputerUseRun(secureInputCoordinator.2) }
+        secureInputCoordinator.0.isSecureEventInputActive = { true }
+        let secureInputDeliveries = DeliveryCount()
+        let secureInputPerformance = await performFill(.fillBrowserField(elementNumber: 6, fieldName: "Message", text: "see you then"), host: Self.shopHost,
+                                                       userUtterance: "leave a note", coordinator: secureInputCoordinator, deliveries: secureInputDeliveries)
+        guard case .handedToUser = secureInputPerformance.outcome else {
+            Issue.record("expected the user's step under Secure Event Input, got \(secureInputPerformance.outcome)")
+            return
+        }
+        #expect(secureInputDeliveries.count == 0)
+
+        let privateWebsiteCoordinator = makeCoordinator(mode: .allowEverythingWithoutAsking)
+        defer { privateWebsiteCoordinator.0.finishComputerUseRun(privateWebsiteCoordinator.2) }
+        privateWebsiteCoordinator.0.isWebsitePrivate = { $0 == Self.shopHost }
+        let privateWebsiteDeliveries = DeliveryCount()
+        let privateWebsitePerformance = await performFill(.fillBrowserField(elementNumber: 6, fieldName: "Message", text: "see you then"), host: Self.shopHost,
+                                                          userUtterance: "leave a note", coordinator: privateWebsiteCoordinator, deliveries: privateWebsiteDeliveries)
+        guard case .handedToUser = privateWebsitePerformance.outcome else {
+            Issue.record("expected the user's step on a private website, got \(privateWebsitePerformance.outcome)")
+            return
+        }
+        #expect(privateWebsiteDeliveries.count == 0)
     }
 
     /// "Ask first": the run's first step shows the card, as typing would.

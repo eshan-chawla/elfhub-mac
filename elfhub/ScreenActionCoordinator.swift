@@ -1633,9 +1633,9 @@ final class ScreenActionCoordinator: ObservableObject {
                     target: browserElementTarget,
                     userUtterance: userUtterance,
                     steeringWords: steeringWords,
-                    isSecureEventInputActive: IsSecureEventInputEnabled(),
+                    isSecureEventInputActive: isSecureEventInputActive(),
                     isApplicationPrivacyBlocked: { ScreenCapturePrivacyBlocklist.shared.isBlocked(bundleIdentifier: $0) },
-                    isWebsitePrivate: { PrivateWebsiteList.shared.isPrivate(host: $0) }
+                    isWebsitePrivate: isWebsitePrivate
                 ))
             }
             guard action.isElementAction else {
@@ -2186,11 +2186,11 @@ final class ScreenActionCoordinator: ObservableObject {
             frontmostApplicationBundleIdentifier: isOpenStep ? openedApplicationBundleIdentifier : frontmostApplicationBundleIdentifier,
             isTargetApplicationPrivacyBlocked: isTargetApplicationPrivacyBlocked,
             userUtterance: userUtterance,
-            isSecureEventInputActive: IsSecureEventInputEnabled(),
+            isSecureEventInputActive: isSecureEventInputActive(),
             dragDropTargetElementFacts: dragDropTargetElementFacts,
-            isTargetWebsitePrivate: PrivateWebsiteList.shared.isPrivate(host: targetElementFacts?.webPageHost)
-                || PrivateWebsiteList.shared.isPrivate(host: dragDropTargetElementFacts?.webPageHost)
-                || PrivateWebsiteList.shared.isPrivate(host: openedWebsiteHost),
+            isTargetWebsitePrivate: isWebsitePrivate(targetElementFacts?.webPageHost)
+                || isWebsitePrivate(dragDropTargetElementFacts?.webPageHost)
+                || isWebsitePrivate(openedWebsiteHost),
             targetApplicationName: targetApplicationBundleIdentifier.map(applicationDisplayName),
             steeringWords: steeringWords
         )
@@ -2233,6 +2233,17 @@ final class ScreenActionCoordinator: ObservableObject {
 
     nonisolated static let ownWindowCoversTargetReason = "my own window is covering that spot, so i can't click there. move it aside and say continue."
     nonisolated static let ownWindowHasKeyboardReason = "my own window has the keyboard, so what i type would go into elfhub. click where it should go and say continue."
+
+    /// Whether Secure Event Input is on now, as a step is judged. Replaced in tests.
+    var isSecureEventInputActive: () -> Bool = {
+        IsSecureEventInputEnabled()
+    }
+
+    /// Whether the user keeps a website private (Settings), as a step is
+    /// judged. Replaced in tests.
+    var isWebsitePrivate: (String?) -> Bool = { host in
+        PrivateWebsiteList.shared.isPrivate(host: host)
+    }
 
     /// The level the user set for an app in Settings (full unless they
     /// lowered it). Replaced in tests.
@@ -2664,9 +2675,9 @@ extension ScreenActionCoordinator {
             liveFacts: liveFacts,
             userUtterance: userUtterance,
             steeringWords: steeringWords,
-            isSecureEventInputActive: IsSecureEventInputEnabled(),
+            isSecureEventInputActive: isSecureEventInputActive(),
             isApplicationPrivacyBlocked: { ScreenCapturePrivacyBlocklist.shared.isBlocked(bundleIdentifier: $0) },
-            isWebsitePrivate: { PrivateWebsiteList.shared.isPrivate(host: $0) }
+            isWebsitePrivate: isWebsitePrivate
         )
     }
 
