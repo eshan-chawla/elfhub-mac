@@ -245,8 +245,8 @@ nonisolated enum ElfStatusBlock {
     }
 
     /// What the session's title carries from outside content: the mark of
-    /// the instruction it was handed over with (a file from before sessions:
-    /// whatever the task read, to be safe). Empty when it's the user's own.
+    /// the instruction it was handed over with (a file from before sessions,
+    /// rebuilt or kept: whatever the task read, to be safe). Empty when it's the user's own.
     static func outsideContentInTitle(of elfTask: ElfTask) -> Set<ElfChangeLogEntry.Influence> {
         if let instructionMessage = elfTask.sessionMessages.first(where: { $0.kind == .instruction }) {
             return instructionMessage.influencedBy

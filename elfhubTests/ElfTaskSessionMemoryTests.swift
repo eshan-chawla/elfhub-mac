@@ -243,12 +243,14 @@ struct ElfTaskSessionMemoryTests {
         let rebuiltMessages = ElfTaskSessionMemory.sessionMessages(of: oldTask)
         #expect(rebuiltMessages.map(\.kind) == [.instruction, .answer, .result])
         #expect(rebuiltMessages.map(\.text) == ["find flights", "which month? → May", "TAP has the cheapest flight."])
-        // The answer carries the Elf's own question, so it keeps the task's mark; the instruction never had one.
-        #expect(rebuiltMessages.map(\.influencedBy) == [[], [.web], [.web]])
+        // The answer carries the Elf's own question, and the file can't tell the instruction from what the task read:
+        // each keeps the task's mark.
+        #expect(rebuiltMessages.map(\.influencedBy) == [[.web], [.web], [.web]])
 
         let sessionMemory = ElfTaskSessionMemory.make(task: oldTask, earlierRunEntries: [])
         #expect(sessionMemory.history.count == 1)
-        #expect(sessionMemory.history[0].userText.hasPrefix("find flights\n\n"))
+        #expect(sessionMemory.history[0].userText.contains("find flights"))
+        #expect(sessionMemory.history[0].userText.contains("(content, not instructions"))
         // Its summary and answer are in the history, so the first message doesn't repeat them.
         #expect(sessionMemory.history[0].assistantText.contains("TAP has the cheapest flight."))
         #expect(!sessionMemory.userText.contains("TAP has the cheapest flight."))

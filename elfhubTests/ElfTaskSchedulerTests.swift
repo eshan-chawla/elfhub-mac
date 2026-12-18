@@ -1422,6 +1422,31 @@ struct ElfTaskSchedulerTests {
         ])
     }
 
+    @Test func anOldTaskContinuedKeepsItsTitleMarkedSoOtherChatsDontSeeIt() async throws {
+        let (scheduler, _, elfManager, cleanUp) = try makeScheduler(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([finishCall("Two more sources agree.")]),
+        ])
+        defer { cleanUp() }
+        // An old file whose task read a page: what it was handed over with can't be told apart from what it read.
+        let taskIdentifier = try loadOldFormatTask(
+            status: "done", extraFields: #","result":{"summary":"TAP flies direct.","filePaths":[]},"reportedToUser":true,"originConversationIdentifier":"\#(UUID().uuidString)""#,
+            scheduler: scheduler, elfManager: elfManager
+        )
+        _ = try scheduler.continueTask(taskIdentifier: taskIdentifier, followUp: "add two more sources", usersOwnWords: "add two more sources")
+        await scheduler.waitUntilIdle()
+        let continuedTask = try #require(scheduler.task(withIdentifier: taskIdentifier))
+        #expect(continuedTask.sessionMessages.first?.kind == .instruction)
+        #expect(continuedTask.sessionMessages.first?.influencedBy == [.web])
+        #expect(ElfStatusBlock.outsideContentInTitle(of: continuedTask) == [.web])
+        let elsewhereText = try #require(ElfStatusBlock.update(
+            unreportedFinishedTasks: [continuedTask], runningTasks: [], tasksWaitingForAnswers: [], recentlyEndedTasks: [continuedTask],
+            currentConversationIdentifier: UUID(),
+            elfNameForIdentifier: { _ in "Juniper" }
+        )).text
+        #expect(!elsewhereText.contains("find flights"))
+        #expect(elsewhereText.contains("task \(ElfStatusBlock.shortTaskIdentifier(taskIdentifier))"))
+    }
+
     @Test func aFollowUpTypedInTheWorkTabCountsAsTheUsersOwnWordsWithNoOutsideMark() async throws {
         let (scheduler, provider, elfManager, cleanUp) = try makeScheduler(scriptedResponses: [
             ScriptedLanguageModelProvider.toolCalls([finishCall("TAP flies direct.")]),

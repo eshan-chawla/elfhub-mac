@@ -386,11 +386,13 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
 
     /// The session's conversation: its own messages, or for a task saved
     /// before sessions, what its file still has — the instruction, the
-    /// answers (each "question → answer", so they keep the task's mark: the
-    /// question is the Elf's), and how it ended or the question it waits on.
+    /// answers (each "question → answer": the question is the Elf's), and how
+    /// it ended or the question it waits on. Each keeps the task's mark, the
+    /// instruction too: the file can't tell what it was handed over with
+    /// from what it read, so its title counts as outside content if it read any.
     var sessionMessagesOrTheirRebuild: [ElfTaskSessionMessage] {
         guard sessionMessages.isEmpty else { return sessionMessages }
-        var rebuiltMessages = [ElfTaskSessionMessage(kind: .instruction, text: instruction, date: createdAt)]
+        var rebuiltMessages = [ElfTaskSessionMessage(kind: .instruction, text: instruction, date: createdAt, influencedBy: influencedBy)]
         for answer in answers {
             rebuiltMessages.append(ElfTaskSessionMessage(kind: .answer, text: answer, date: createdAt, influencedBy: influencedBy))
         }

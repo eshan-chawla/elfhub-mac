@@ -208,7 +208,7 @@ struct ElfTaskTests {
         #expect(olderTask.sessionMessages.map(\.kind) == [.instruction, .answer, .question, .answer])
         #expect(olderTask.sessionMessages.map(\.text) == ["find flights", "which month? → May", "direct only?", "yes, direct"])
         // The rebuilt messages keep the marks the memory gave them.
-        #expect(olderTask.sessionMessages.map(\.influencedBy) == [[], [.web], [.web], []])
+        #expect(olderTask.sessionMessages.map(\.influencedBy) == [[.web], [.web], [.web], []])
         // A new task's first message is its instruction, never doubled.
         var newTask = makeTask()
         newTask.appendSessionMessage(.instruction, text: newTask.instruction, influencedBy: [])
