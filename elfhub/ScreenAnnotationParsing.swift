@@ -156,7 +156,8 @@ enum ScreenAnnotationParser {
                 shape: shape,
                 label: label,
                 screenNumber: screenNumber,
-                markIdentifier: markIdentifier(match, in: text)
+                markIdentifier: markIdentifier(match, in: text),
+                spokenCue: spokenCue(ofTagAt: match.range, in: text)
             )))
             matchedRanges.append(match.range)
         }
@@ -184,7 +185,8 @@ enum ScreenAnnotationParser {
                 shape: shape,
                 label: label,
                 screenNumber: screenNumber,
-                markIdentifier: markIdentifier(match, in: text)
+                markIdentifier: markIdentifier(match, in: text),
+                spokenCue: spokenCue(ofTagAt: match.range, in: text)
             )))
             matchedRanges.append(match.range)
         }
@@ -210,13 +212,20 @@ enum ScreenAnnotationParser {
                 shape: shape,
                 label: nil,
                 screenNumber: screenNumber,
-                markIdentifier: markIdentifier(match, in: text)
+                markIdentifier: markIdentifier(match, in: text),
+                spokenCue: spokenCue(ofTagAt: match.range, in: text)
             )))
             matchedRanges.append(match.range)
         }
     }
 
     // MARK: - Helpers
+
+    /// The words of the reply the mark goes with (`ScreenMarkSpokenCue`).
+    private static func spokenCue(ofTagAt tagRange: NSRange, in text: String) -> String? {
+        guard let tagStringRange = Range(tagRange, in: text) else { return nil }
+        return ScreenMarkSpokenCue.cue(forTagStartingAt: tagStringRange.lowerBound, in: text)
+    }
 
     /// The "#name" after the tag's name, as a mark identifier.
     private static func markIdentifier(_ match: NSTextCheckingResult, in text: String) -> String? {

@@ -27,6 +27,10 @@ final class StreamingSpeechPlayer {
     /// Fires whenever speech is cut off with `stop()` (Esc, a new turn, a
     /// failed or abandoned reply), so whoever tracks "speaking" can let go.
     var onSpeechStopped: (() -> Void)?
+    /// Fires when an utterance ends on its own, whether or not anything was
+    /// said (a reply whose words were all held back says nothing), so the
+    /// Elf's pen knows the reply's speech is over. Not when stopped.
+    var onUtteranceFinished: (() -> Void)?
     /// Fires as each sentence plays: the sentence and how many of its
     /// characters have been said (always ending on a word), for live captions.
     var onSentenceSpeechProgress: ((_ sentence: String, _ revealedCharacterCount: Int) -> Void)?
@@ -240,7 +244,11 @@ final class StreamingSpeechPlayer {
     ) async {
         var sentenceIterator = sentenceStream.makeAsyncIterator()
         guard var currentSentence = await sentenceIterator.next(), !Task.isCancelled else {
+            let wasStopped = Task.isCancelled
             finishPlayback(ofUtterance: utteranceIdentifier)
+            if !wasStopped {
+                onUtteranceFinished?()
+            }
             return
         }
 
@@ -305,6 +313,9 @@ final class StreamingSpeechPlayer {
         finishPlayback(ofUtterance: utteranceIdentifier)
         if !wasStopped && hasAnnouncedSpeechStart {
             onSpeechFinished?()
+        }
+        if !wasStopped {
+            onUtteranceFinished?()
         }
         if !wasStopped {
             // Follow-ups no longer wanted (a card answered meanwhile) are dropped.
@@ -384,6 +395,8 @@ final class StreamingReplyPresenter {
         self.notepadItemRevealer = NotepadItemRevealer(companionEventBus: companionEventBus)
         if let speechProvider {
             streamingSpeechPlayer.startUtterance(using: speechProvider)
+            // The reply's marks will wait for their sentences.
+            companionEventBus.emit(.replySpeechOpened)
         }
     }
 

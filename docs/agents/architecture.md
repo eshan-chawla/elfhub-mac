@@ -729,7 +729,17 @@
   `.spokenCaptionAdvanced` only while the setting is on; a reply that isn't spoken (voice off, or an Elf's own voice off) is always
   shown as `.unspokenCaptionAvailable` as it streams. `ScreenGuidanceOverlayModel.liveCaptionTranscript` feeds `LiveCaptionPanel`; the
   pill shows only listening / thinking / acting / hints and hides once speech starts; captions clear on a new turn, Esc or acting, 4 s
-  after speech ends, or after a reading time for unspoken text.
+  after speech ends, or after a reading time for unspoken text. **Marks in time with speech** (Show S2, `ScreenMarkTimeline.swift`):
+  `CompanionManager` also sends every sentence's progress as `.replySentenceSpoken(sentence:spokenFraction:)` (captions on or off);
+  `StreamingReplyPresenter` sends `.replySpeechOpened` when a reply is spoken, `StreamingSpeechPlayer.onUtteranceFinished` (an
+  utterance ending on its own, said or not) becomes `.replySpeechEnded`, and `onSpeechStopped` `.replySpeechInterrupted`. Each mark
+  carries a cue (`ScreenMarkSpokenCue`: the last six words of the sentence its tag follows — the first sentence after it when nothing
+  came before — or the annotate tool's `with_words`); `ScreenGuidanceOverlayModel` feeds `ScreenMarkTimeline`, which holds a mark back
+  until a spoken sentence holds its cue (whole words, normalized) and draws it as that sentence is said, marks sharing a sentence one
+  after the other, never backwards. A mark whose sentence was already said when the reply's marks were placed appears whole; one being
+  said picks up where the voice is. An interruption pauses the pen where it is; the next spoken reply or the next turn ending finishes
+  what was left. Speech ending finishes every mark; no speech, no cue or Reduce Motion (whole at its sentence's start) as described
+  under Motion.
 - **On-device speech models (MLX)**: downloadable speech-to-text and voice models from Hugging Face, run with mlx-audio-swift.
   `OnDeviceComputeProfile` (chip + memory → `ComputeTier`), `OnDeviceVoiceModelCatalog` (recommended picks per tier with license/credit,
   pasted-repo parsing, voices from a model's `voices/` folder or the catalog, the clearest ones first —
@@ -2051,9 +2061,12 @@
     takes its timing from `DS.Motion` and none runs with Reduce Motion: through `DS.Motion.animation(_:reduceMotion:)`, except
     `ScreenAnnotationShapeView`, which calls `withAnimation(DS.Motion.slow)` behind its own Reduce Motion guard. A pressed button shrinks to
     98% over the fast timing (`DS.Motion.pressScale`; not with Reduce Motion) and a hover changes colour only. Nothing fades or slides in by
-    itself: the welcome's one arrival (`DS.Motion.arrival(duration:delay:)`, cubic-bezier(0.23, 1, 0.32, 1)) is the single exception, and
-    what appears in answer to a turn — an Elf's marks, the status pill and captions, the lines an Elf writes into the notepad — comes with
-    its event, not with time. Nothing decorative loops: only the spinner and the listening dot, which show state.
+    itself, with two named exceptions: the welcome's one arrival (`DS.Motion.arrival(duration:delay:)`, cubic-bezier(0.23, 1, 0.32, 1)),
+    and "Pen draws" (decided 2026-12-18, Show S2): while a reply is spoken, the Elf's pen draws each mark stroke by stroke as its sentence
+    is said (`ScreenMarkTimeline` → `PlacedAnnotation.drawProgress` → `trim` in `ScreenAnnotationShapeView`, smoothed between the voice's
+    word steps over `DS.Motion.fast`); with Reduce Motion a mark appears whole when its sentence starts, and with no speech marks appear
+    whole as before. Otherwise what appears in answer to a turn — an Elf's marks, the status pill and captions, the lines an Elf writes
+    into the notepad — comes with its event, not with time. Nothing decorative loops: only the spinner and the listening dot, which show state.
   - **Buttons, badges and keys**: `DSButtonStyle` kinds are `primary` (solid `accent`, white label: the one main action in a view),
     `secondary` (surface, `borderStrong` outline), `ghost`, `danger` (solid red, only to confirm something destructive),
     `destructiveSecondary` (secondary with a red label: the first click toward something destructive, which then confirms with `.danger`)

@@ -6,8 +6,11 @@
 //  Annotation Orange, a light outer edge and a soft shadow so every mark
 //  reads on any background, one clean round-ended stroke, a soft 20% wash for
 //  highlights, labels as white text on an orange pill, and notes as a small
-//  white card with an orange edge. Marks fade in with the brand's one
-//  entrance — a calm hand, not a show — and appear at once with Reduce Motion.
+//  white card with an orange edge. While a reply is spoken, the pen draws
+//  each mark stroke by stroke as its sentence is said (`drawProgress`, from
+//  ScreenMarkTimeline: the design rule's "Pen draws" exception); a mark that
+//  comes whole fades in with the brand's one entrance — a calm hand, not a
+//  show. With Reduce Motion nothing moves: marks appear at once.
 //
 
 import SwiftUI
@@ -19,10 +22,15 @@ struct ScreenAnnotationShapeView: View {
     /// don't replay every time a row scrolls into view.
     var animatesAppearance: Bool = true
 
-    /// 0 → 1 as the mark fades in (the brand's one entrance; marks are not
-    /// drawn on stroke by stroke).
-    @State private var strokeDrawProgress: CGFloat = 0
+    /// 0 → 1 as a mark that comes whole fades in (the brand's one entrance).
+    /// A mark the pen draws stroke by stroke is at 1 from the start.
+    @State private var appearanceOpacity: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// How much of the mark's line the pen has drawn.
+    private var drawnFraction: CGFloat {
+        CGFloat(max(0, min(1, placedAnnotation.drawProgress)))
+    }
 
     private let annotationColor = DS.Colors.elfPen
 
@@ -43,7 +51,7 @@ struct ScreenAnnotationShapeView: View {
                 let localFrame = frame.overlayLocalRect(inScreenFrame: screenFrame)
                 // A soft orange wash, about 20% strength.
                 RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
-                    .fill(annotationColor.opacity(0.2 * strokeDrawProgress))
+                    .fill(annotationColor.opacity(0.2 * appearanceOpacity * drawnFraction))
                     .frame(width: localFrame.width, height: localFrame.height)
                     .position(x: localFrame.midX, y: localFrame.midY)
                 drawnStroke(Path(roundedRect: localFrame, cornerRadius: DS.CornerRadius.control))
@@ -72,19 +80,24 @@ struct ScreenAnnotationShapeView: View {
                 drawnStroke(Self.linePath(from: localStart, to: localEnd))
 
             case let .note(anchor, text):
+                // A note's text appears whole when the pen reaches it.
                 ScreenNoteCard(noteText: text, isEmphasized: placedAnnotation.emphasis == .bold)
-                    .opacity(strokeDrawProgress)
+                    .opacity(drawnFraction > 0 ? appearanceOpacity : 0)
                 .position(anchorForNote(anchor.overlayLocalPoint(inScreenFrame: screenFrame), text: text))
             }
         }
         .frame(width: screenFrame.width, height: screenFrame.height, alignment: .topLeading)
+        // Between the voice's word steps the pen moves smoothly ("Pen draws");
+        // with Reduce Motion it doesn't move at all.
+        .animation(DS.Motion.animation(DS.Motion.fast, reduceMotion: reduceMotion), value: placedAnnotation.drawProgress)
         .onAppear {
-            guard animatesAppearance, !reduceMotion else {
-                strokeDrawProgress = 1
+            // A mark the pen draws doesn't also fade in.
+            guard animatesAppearance, !reduceMotion, placedAnnotation.drawProgress >= 1 else {
+                appearanceOpacity = 1
                 return
             }
             withAnimation(DS.Motion.slow) {
-                strokeDrawProgress = 1
+                appearanceOpacity = 1
             }
         }
     }
@@ -93,11 +106,13 @@ struct ScreenAnnotationShapeView: View {
     /// mark reads on any background (orange content included), fading in.
     private func drawnStroke(_ path: Path) -> some View {
         ZStack {
-            path.stroke(DS.Colors.elfPenEdge, style: StrokeStyle(lineWidth: strokeLineWidth + 3, lineCap: .round, lineJoin: .round, dash: strokeDashPattern))
-            path.stroke(annotationColor, style: StrokeStyle(lineWidth: strokeLineWidth, lineCap: .round, lineJoin: .round, dash: strokeDashPattern))
+            path.trim(from: 0, to: drawnFraction)
+                .stroke(DS.Colors.elfPenEdge, style: StrokeStyle(lineWidth: strokeLineWidth + 3, lineCap: .round, lineJoin: .round, dash: strokeDashPattern))
+            path.trim(from: 0, to: drawnFraction)
+                .stroke(annotationColor, style: StrokeStyle(lineWidth: strokeLineWidth, lineCap: .round, lineJoin: .round, dash: strokeDashPattern))
         }
         .dsOverlayShadow(.mark)
-        .opacity(strokeDrawProgress)
+        .opacity(appearanceOpacity)
     }
 
     @ViewBuilder
@@ -114,7 +129,8 @@ struct ScreenAnnotationShapeView: View {
                 // Circular ends, so the outline shows no ticks where it turns.
                 .background(Capsule(style: .circular).fill(DS.Colors.elfPenLabel))
                 .overlay(Capsule(style: .circular).strokeBorder(DS.Colors.elfPenEdge, lineWidth: 1))
-                .opacity(strokeDrawProgress)
+                // The label goes on once the pen has finished the mark.
+                .opacity(drawnFraction >= 1 ? appearanceOpacity : 0)
                 // A zero-size frame aligned bottom-leading pins the label's
                 // bottom-left corner to the anchor point (position() places
                 // the frame's center, which for a zero frame is that point).

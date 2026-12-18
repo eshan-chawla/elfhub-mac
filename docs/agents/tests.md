@@ -13,6 +13,10 @@ One entry per test file, with what it covers.
 - `ScreenshotGeometryTests` (also a Core Graphics point to a screenshot pixel and back on a Retina display with a non-zero origin, nil
   off the captured display)
 - `ScreenAnnotationParsingTests`
+- `ScreenMarkTimelineTests` (Show S2: cues from tags and `with_words`, whole-word matching, marks waiting for their sentence and drawn as
+  it is said, sharing a sentence in turn, already-said sentences whole, an interruption pausing the pen until the next turn ends,
+  Reduce Motion whole at the sentence's start, unsaid words whole at the end, without speech whole at once, the overlay following the
+  speech events, the presenter opening speech and the player reporting an utterance that ended on its own but not one stopped)
 - `ScreenMarksTests` (Show S1: ids sanitized and assigned, the board replacing, moving, erasing, restyling and keeping marks, at most
   six, `#id` and the edit tags parsed and never spoken, the annotate tool's id / erase / emphasis / keep and its answer to a colour, the
   prompt and history notes, marks outliving the turn and its timers until Esc, a follow-up moving the mark it names, marks whose page

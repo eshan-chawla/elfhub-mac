@@ -1257,13 +1257,21 @@ final class CompanionManager: ObservableObject {
             if self.voiceState == .responding {
                 self.voiceState = .idle
             }
+            // The Elf's pen pauses where it is.
+            self.companionEventBus.emit(.replySpeechInterrupted)
+        }
+        streamingSpeechPlayer.onUtteranceFinished = { [weak self] in
+            self?.companionEventBus.emit(.replySpeechEnded)
         }
         // Live captions follow the voice word by word — only when the user
         // turned them on (Settings › Controls); read at each word so the
         // switch takes effect mid-reply.
         streamingSpeechPlayer.onSentenceSpeechProgress = { [weak self] sentence, revealedCharacterCount in
-            guard let self,
-                  LiveCaptionSettings.showsSpokenCaptions(isEnabled: LiveCaptionSettings.isEnabled()) else { return }
+            guard let self else { return }
+            // The Elf's pen draws each mark as its sentence is said.
+            let spokenFraction = sentence.isEmpty ? 1 : Double(revealedCharacterCount) / Double(sentence.count)
+            self.companionEventBus.emit(.replySentenceSpoken(sentence: sentence, spokenFraction: spokenFraction))
+            guard LiveCaptionSettings.showsSpokenCaptions(isEnabled: LiveCaptionSettings.isEnabled()) else { return }
             self.companionEventBus.emit(.spokenCaptionAdvanced(sentence: sentence, revealedCharacterCount: revealedCharacterCount))
         }
         return streamingSpeechPlayer

@@ -203,4 +203,7 @@ struct PlacedAnnotation: Identifiable, Equatable {
     var emphasis: ScreenMarkEmphasis = .normal
     /// See `ScreenAnnotation.spokenCue`.
     var spokenCue: String? = nil
+    /// How much of the mark the Elf's pen has drawn, 0…1
+    /// (`ScreenMarkTimeline`); 1 everywhere but the live overlay.
+    var drawProgress: Double = 1
 }

@@ -40,6 +40,17 @@ enum CompanionEvent {
     case screenMarksLeftTheirPage(markIdentifiers: [String])
     case speechStarted
     case speechFinished
+    /// A spoken reply's utterance opened: its marks wait for their sentences
+    /// (`ScreenMarkTimeline`). Not sent for a reply with the voice off.
+    case replySpeechOpened
+    /// The voice is saying `sentence` (as spoken), `spokenFraction` (0…1) of
+    /// the way through. Sent always, unlike the captions' event.
+    case replySentenceSpoken(sentence: String, spokenFraction: Double)
+    /// The utterance ended on its own (whether or not anything was said).
+    case replySpeechEnded
+    /// Speech was cut off (the user pressed push-to-talk or the Dictate key,
+    /// Esc, a new reply): the Elf's pen pauses where it is.
+    case replySpeechInterrupted
     /// The pointer moved to where an action is about to land.
     case actionPreviewed(PlacedPointer)
     /// The pointer an approval card showed is no longer needed (the card was
@@ -161,6 +172,10 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
     @Published private(set) var activeAnnotations: [PlacedAnnotation] = []
     /// The marks on screen, by name, as placed.
     private var markBoard = ScreenMarkBoard()
+    /// How far each mark of a spoken reply is drawn (Show S2).
+    private var markTimeline = ScreenMarkTimeline()
+    /// Reduce Motion, read when the pen would move.
+    private let isReduceMotionEnabled: () -> Bool
     /// The marks as placed (before following their element), for whoever
     /// names them to the Elf or watches their page.
     var marksOnBoard: [PlacedAnnotation] { markBoard.marks }
@@ -254,9 +269,11 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
         audioPowerLevelPublisher: AnyPublisher<CGFloat, Never>,
         // Tests pass one they fire by hand, so the timing rules are checked
         // without racing real timers.
-        scheduleDelayedAction: @escaping DelayedActionScheduler = ScreenGuidanceOverlayModel.sleepingScheduler
+        scheduleDelayedAction: @escaping DelayedActionScheduler = ScreenGuidanceOverlayModel.sleepingScheduler,
+        isReduceMotionEnabled: @escaping () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
     ) {
         self.scheduleDelayedAction = scheduleDelayedAction
+        self.isReduceMotionEnabled = isReduceMotionEnabled
         eventSubscription = eventBus.events
             .receive(on: DispatchQueue.main)
             .sink { [weak self] event in
@@ -339,7 +356,15 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
                 activePointerIsActionPreview = false
                 pointerPlacedDate = Date()
             }
+            let marksBefore = markBoard.marks
             if markBoard.apply(newMarks: annotations, edits: markEdits) {
+                // Marks drawn now (new, or drawn again by name) follow the
+                // reply's speech; restyled ones stay as drawn.
+                let newlyDrawnMarks = markBoard.marks.filter { mark in !marksBefore.contains { $0.id == mark.id } }
+                markTimeline.marksPlaced(
+                    newlyDrawnMarks.map { ($0.markIdentifier ?? "", $0.spokenCue) },
+                    reduceMotion: isReduceMotionEnabled()
+                )
                 publishMarks()
             }
             if !isSpeaking {
@@ -347,9 +372,27 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
             }
 
         case let .screenMarksLeftTheirPage(markIdentifiers):
+            for markIdentifier in markIdentifiers {
+                markTimeline.forget(markIdentifier: markIdentifier)
+            }
             if markBoard.removeMarks(withIdentifiers: Set(markIdentifiers)) {
                 publishMarks()
             }
+
+        case .replySpeechOpened:
+            markTimeline.replySpeechOpened()
+            publishMarks()
+
+        case let .replySentenceSpoken(sentence, spokenFraction):
+            markTimeline.sentenceSpoken(sentence, spokenFraction: spokenFraction, reduceMotion: isReduceMotionEnabled())
+            publishMarks()
+
+        case .replySpeechEnded:
+            markTimeline.replySpeechEnded()
+            publishMarks()
+
+        case .replySpeechInterrupted:
+            markTimeline.replySpeechInterrupted()
 
         case .speechStarted:
             isSpeaking = true
@@ -408,6 +451,9 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
             scheduleStatusPillHideIfIdle()
 
         case .turnFinished:
+            // A pen paused by an interruption finishes once the next turn ends.
+            markTimeline.finishPausedMarks()
+            publishMarks()
             isListening = false
             if !isSpeaking {
                 scheduleGuidanceHides()
@@ -425,6 +471,7 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
             activePointer = nil
             activePointerIsActionPreview = false
             markBoard.removeAll()
+            markTimeline.forgetEveryMark()
             publishMarks()
             activeUserInkStrokes = []
             liveCaptionTranscript = nil
@@ -549,9 +596,16 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
 
     // MARK: Marks
 
-    /// The board's marks as they're drawn now.
+    /// The board's marks as they're drawn now: how far the pen has drawn
+    /// each one. Published only when something changed.
     private func publishMarks() {
-        activeAnnotations = markBoard.marks
+        let marksAsDrawn = markBoard.marks.map { mark in
+            var markAsDrawn = mark
+            markAsDrawn.drawProgress = markTimeline.drawProgress(ofMarkIdentifier: mark.markIdentifier ?? "")
+            return markAsDrawn
+        }
+        guard marksAsDrawn != activeAnnotations else { return }
+        activeAnnotations = marksAsDrawn
     }
 
     /// At least the minimum display time since it was placed, and a moment after speech.

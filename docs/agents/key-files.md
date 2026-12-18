@@ -163,8 +163,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   fail a turn whose Elf looks on request); `turnToolContext` (the turn's `ElfToolContext`, with `chatHasReadOutsideContent` from its chat; a
   turn that reads any marks its chat).
 - **`StreamingSpeechPlayer.swift`** (~540 lines) — Sentence-queue speech player with next-sentence prefetch, on-device fallback, follow-up
-  utterances and per-sentence start actions; `StreamingReplyPresenter` (live captions + speech + notepad lines while streaming; holds
-  speech around hand-overs with spoken updates off) and `NotepadItemRevealer`.
+  utterances and per-sentence start actions, `onUtteranceFinished` for an utterance that ended on its own; `StreamingReplyPresenter`
+  (live captions + speech + notepad lines while streaming, `.replySpeechOpened` for a spoken reply; holds speech around hand-overs with
+  spoken updates off) and `NotepadItemRevealer`.
 - **`SpeakableMarkdown.swift`** (~100 lines) — `SpeakableMarkdownFilter`: stateful, one per reply; strips markdown marks (emphasis,
   headings, list and quote marks, code ticks, link syntax), skips fenced code (saying "(the code is in the chat)" once) and
   reads table rows as cells joined by commas. `StreamingReplyPresenter` applies it before speech and captions,
@@ -189,10 +190,11 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`LiveCaptions.swift`** (~170 lines) — Live captions, pure: `LiveCaptionSettings` ("Show live captions", off by default; unspoken replies
   always show), `SpeechPlaybackProgress`, `SpokenWordTiming` (Apple's spoken ranges or the played audio fraction → characters revealed,
   always on a word boundary), `LiveCaptionTranscript` (finished sentences + the spoken part of the current one, newest 600 characters).
-- **`ScreenAnnotationLayerView.swift`** (~190 lines) — Draws annotations with the Elf's pen (Annotation Orange with a light edge, fading
-  in), labels as white words on `elfPenLabel` pills, and `ScreenNoteCard` notes.
-- **`CompanionEventBus.swift`** (~580 lines) — `CompanionEvent`, `CompanionEventBus`, and `ScreenGuidanceOverlayModel` (overlay state +
-  display-timing rules; every hide goes through an injectable `DelayedActionScheduler`, the real clock by default, so tests fire hides by
+- **`ScreenAnnotationLayerView.swift`** (~210 lines) — Draws annotations with the Elf's pen (Annotation Orange with a light edge; drawn
+  stroke by stroke with `drawProgress` while a reply is spoken, else fading in; bold or dashed emphasis), labels as white words on
+  `elfPenLabel` pills once a mark is drawn, and `ScreenNoteCard` notes.
+- **`CompanionEventBus.swift`** (~670 lines) — `CompanionEvent`, `CompanionEventBus`, and `ScreenGuidanceOverlayModel` (overlay state +
+  display-timing rules; the Elf's lasting marks through `ScreenMarkBoard` and `ScreenMarkTimeline`; every hide goes through an injectable `DelayedActionScheduler`, the real clock by default, so tests fire hides by
   hand); heard text (throttled to 50 ms) and the dictation pill phases; `HeardTextDisplay` (pure: the newest six words apart).
 - **`ScreenGuidanceCommand.swift`** (~163 lines) — Internal guidance vocabulary (`ScreenGuidanceCommand`, `ScreenAnnotation`), coordinate
   normalizer, and placed (screen-point) types.
@@ -201,6 +203,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `ToolCallGuidanceDecoder`.
 - **`ScreenAnnotationParsing.swift`** (~250 lines) — Pure parser for annotation tags, with a mark's `#id` and the edit tags
   (`[ERASE:id]`, `[EMPHASIS:id:style]`, `[KEEP_MARKS]`).
+- **`ScreenMarkTimeline.swift`** (~280 lines) — Marks in time with speech (Show S2), pure: `ScreenMarkSpokenCue` (a tag's cue from the
+  sentence it follows, the tool's `with_words`, whole-word matching) and `ScreenMarkTimeline` (marks wait for their sentence, drawn as it
+  is said, sharing a sentence in turn, paused by an interruption, whole when speech ends, at once without speech or with Reduce Motion).
 - **`ScreenMarks.swift`** (~330 lines) — Marks that last (Show S1): `ScreenMarkEmphasis` (normal, bold, dashed; never a colour),
   `ScreenMarkEdits`, `ScreenMarkIdentifiers` (sanitized ids, the lowest free "mark-N"), `ScreenMarkBoard` (a reply's marks replace the
   ones up unless it refers to them; moves, erasures, emphasis, keep; at most six), `ScreenMarkSummary` (the prompt and history notes),

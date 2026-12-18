@@ -192,6 +192,7 @@ enum GuidanceToolDefinitions {
                 "erase": ["type": "boolean", "description": "true to remove the mark with this id"],
                 "emphasis": ["type": "string", "enum": ScreenMarkEmphasis.allCases.map(\.rawValue), "description": "bold or dashed to make a mark stand out; normal undoes it"],
                 "keep_other_marks": ["type": "boolean", "description": "true to add this mark beside the ones already on screen; otherwise a reply's new marks replace them"],
+                "with_words": ["type": "string", "description": "the few words of your reply this mark goes with, quoted exactly; it's drawn as you say them"],
             ],
         ]
     )
@@ -258,7 +259,8 @@ enum ToolCallGuidanceDecoder {
                     label: stringValue(arguments["label"]),
                     screenNumber: screenNumber,
                     markIdentifier: ScreenMarkIdentifiers.sanitized(stringValue(arguments["id"])),
-                    emphasis: stringValue(arguments["emphasis"]).flatMap { ScreenMarkEmphasis(rawValue: $0.lowercased()) } ?? .normal
+                    emphasis: stringValue(arguments["emphasis"]).flatMap { ScreenMarkEmphasis(rawValue: $0.lowercased()) } ?? .normal,
+                    spokenCue: ScreenMarkSpokenCue.cue(fromQuotedWords: stringValue(arguments["with_words"]))
                 )))
 
             case GuidanceToolDefinitions.screenActionToolName:
