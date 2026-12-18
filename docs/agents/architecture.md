@@ -1108,13 +1108,22 @@
   with the same switch. Saving, screenshots and deletion are in Settings › Privacy and permissions. One `TextChatViewModel` (owned by
   `CompanionManager`) backs both the main window's Chat section (with a conversation list) and the compact chat window.
 - **Attachments (files in the chat)**: the composer takes images and documents — dropped on its box (`ChatAttachmentDropReader`; the
-  box's edge turns blue while a file is over it), pasted with Command + V while it has the keyboard (`ChatComposerPasteWatcher`: a
+  box's edge turns blue while a file is over it; a drop's files and images are gathered first and added in one call, in the order
+  dropped, so the notice names every one left out), pasted with Command + V while it has the keyboard (`ChatComposerPasteWatcher`: a
   copied file or an image with no text on the clipboard; text always pastes as text) or picked with its paperclip
   (`ChatComposerAttachButton`, an `NSOpenPanel`). `ChatAttachmentKind` decides what's taken by extension and the system's type: images
   (anything ImageIO decodes), PDF, Word (.docx, .doc), RTF, CSV, Markdown and other text. Limits (`ChatAttachmentLimits`): 5 files a
-  message, images up to 20 MB, documents up to 25 MB, 60,000 characters of document text a message; what's left out is said in one
-  line under the composer (`ChatAttachmentIntake.noticeText`). Pending files (`PendingChatAttachment`) are held in memory, shown as
-  removable chips (`ChatComposerAttachmentStrip`). On send, each becomes a `ChatAttachment` on the question
+  message, images up to 20 MB and 100 megapixels, documents up to 25 MB, 60,000 characters of document text a message; what's left
+  out is said under the composer, a sentence per file (`ChatAttachmentIntake.noticeText`). Files are read off the main thread and
+  safely (`ChatAttachmentFileReading`): a symlink is followed and held to its target's limit, only an ordinary file is opened
+  (never a pipe, device or socket; checked again once open), never more than one byte past the limit is read, and a cloud file not
+  yet on this Mac (iCloud, or a File Provider "dataless" file) is refused rather than downloaded. An image's pixel size is read
+  from its header and one over 100 megapixels refused before anything decodes it (`ChatAttachmentImageSafety`, also checked before
+  sizing and thumbnails); a Word file's zip central directory is read by hand (`ZipArchiveInspector`) and one that would unpack past
+  100 MB, packs over 1,000 to 1, has over 5,000 entries, zip64 sizes or a broken directory is refused at intake and by the reader.
+  Pending files (`PendingChatAttachment`, with a thumbnail made once at intake) are held in memory, shown as removable chips
+  (`ChatComposerAttachmentStrip`); they belong to the chat they were added in — moving to another chat leaves them waiting there
+  (memory only) and brings that chat's own back. On send, each becomes a `ChatAttachment` on the question
   (`StoredChatMessage.attachments`: id, display name — the last path component on one line, never a path —, kind, size, stored file
   name `<id>.<ext>`, delivery note) and its bytes go to `ChatAttachmentStore` (owned by `ChatConversationStore`, the only code that
   touches `Conversations/Attachments/<conversation id>/`): written there while "Save chats" is on, else kept in memory for the
@@ -1139,9 +1148,14 @@
   is named as not sent. Each attempt hands its delivery notes over as soon as they're decided, before the request goes
   (`runTurn(onAttachmentDeliveryNotesDecided:)` → `TextChatViewModel.recordAttachmentDeliveryNotes`), so a turn that then fails or
   is stopped still shows them; a later attempt's replace an earlier one's (`ChatConversation.setAttachmentDeliveryNotes`). The model's
-  history keeps the files' names, never their content (`ChatAttachment.historyText`), so a later turn knows something was attached;
-  only the turn they came with carries them. A restart on a fallback model sends the same files again; "Try again" re-attaches them
-  while they're kept. **In chat**: a question's files show as chips under it (`ChatMessageAttachmentList`, `ChatAttachmentChip`: a
+  history keeps the files' names, never their content (`ChatAttachment.historyText`), so a later turn knows something was attached.
+  A file's name reaches the model only cleaned (`ChatAttachment.nameForModel`: no quote marks, control, format or bidi characters,
+  one line, at most 80 characters keeping its extension) and introduced as a file name, not the user's words — in the message, the
+  image label and the history;
+  only the turn they came with carries them. A restart on a fallback model sends the same files again; "Try again" sends the
+  question with them straight from the chat, leaving the composer as it is, and when one is no longer kept (an unsaved chat after a
+  relaunch) sends nothing, names it under the composer and puts the question there only when the composer is empty. **In chat**: a question's files show as chips under it (`ChatMessageAttachmentList`, `ChatAttachmentChip`: its thumbnail made off the main thread once and cached by chat, whether its
+  file is there asked of the disk once; a
   thumbnail or the kind's symbol, the name, the size or the delivery note); a click opens a preview in a sheet over the chat
   (`ChatAttachmentPreviewSheet`, the file's own name as its title): Quick Look's own (`QLPreviewView`) for images, PDF, CSV and RTF,
   and plain text for text (HTML included), Markdown and Word (`ChatAttachmentPreviewStyle`, `ChatAttachmentPlainTextPreview`), since
