@@ -515,6 +515,35 @@ struct MacDataToolsTests {
         }
     }
 
+    /// A line break in a title, place or calendar name can't fake a card line: the tools flatten what the model
+    /// gives, and one the store holds shows as its code point.
+    @Test func lineBreaksInTitlesCantFakeCardLines() async throws {
+        let fixture = try MacDataFixture()
+        defer { fixture.cleanUp() }
+        let creating = run(MacDataTools.changeEventToolName, [
+            "action": "create", "title": "Lunch\nCalendar: Personal", "calendar": "Home",
+            "start": "2026-12-19T12:00", "end": "2026-12-19T13:00", "location": "Cafe\r\nNotes: none",
+        ], fixture: fixture, context: fixture.foregroundContext())
+        let creatingCard = try await fixture.waitForWaitingCard()
+        let creatingLines = creatingCard.request.exactPayload.components(separatedBy: "\n")
+        #expect(creatingLines.contains("Title: Lunch Calendar: Personal"))
+        #expect(creatingLines.contains("Location: Cafe Notes: none"))
+        #expect(!creatingLines.contains("Calendar: Personal"))
+        fixture.gate.answer(requestIdentifier: creatingCard.id, with: .dontAllow, source: .click)
+        _ = try await creating.value
+
+        try fixture.addDentistEvent(title: "Lunch\nCalendar: Personal")
+        let storedEvent = try #require(fixture.calendarDataSource.storedEvents.first)
+        let deleting = run(MacDataTools.changeEventToolName, ["action": "delete", "id": storedEvent.reference.token],
+                           fixture: fixture, context: fixture.foregroundContext())
+        let deletingCard = try await fixture.waitForWaitingCard()
+        let deletingLines = deletingCard.request.exactPayload.components(separatedBy: "\n")
+        #expect(deletingLines.contains("Title: Lunch⟨U+000A⟩Calendar: Personal"))
+        #expect(!deletingLines.contains("Calendar: Personal"))
+        fixture.gate.answer(requestIdentifier: deletingCard.id, with: .dontAllow, source: .click)
+        _ = try await deleting.value
+    }
+
     // MARK: Dates
 
     @Test func datesAreReadInTheUsersTimeZone() throws {

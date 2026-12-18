@@ -168,6 +168,13 @@ nonisolated enum ElfEffectPayloadText {
         return visibleText
     }
 
+    /// `visible`, for a field that is one line: new lines and tabs show as their code points too.
+    static func visibleOnOneLine(_ text: String) -> String {
+        visible(text)
+            .replacingOccurrences(of: "\n", with: "⟨U+000A⟩")
+            .replacingOccurrences(of: "\t", with: "⟨U+0009⟩")
+    }
+
     static func containsHiddenCharacters(_ text: String) -> Bool {
         text.unicodeScalars.contains(where: isHidden)
     }

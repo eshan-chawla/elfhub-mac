@@ -29,10 +29,16 @@ nonisolated enum MacDataCardText {
         return dateFormatter.string(from: date) + " " + (timeZone.abbreviation(for: date) ?? timeZone.identifier)
     }
 
+    /// A one-line field as the card shows it: a line break left in it (one
+    /// the store holds) shows as its code point, so it can't fake a card line.
+    static func oneLine(_ text: String) -> String {
+        ElfEffectPayloadText.visibleOnOneLine(text)
+    }
+
     static func eventLines(_ fields: MacCalendarEventFields) -> [String] {
         var lines = [
-            "Title: \(fields.title)",
-            "Calendar: \(fields.calendarTitle)",
+            "Title: \(oneLine(fields.title))",
+            "Calendar: \(oneLine(fields.calendarTitle))",
         ]
         if fields.isAllDay {
             lines.append("All day: \(timeText(fields.startDate, timeZoneIdentifier: fields.timeZoneIdentifier, includesTime: false))")
@@ -42,7 +48,7 @@ nonisolated enum MacDataCardText {
             lines.append("Starts: \(timeText(fields.startDate, timeZoneIdentifier: fields.timeZoneIdentifier, includesTime: true))")
             lines.append("Ends: \(timeText(fields.endDate, timeZoneIdentifier: fields.timeZoneIdentifier, includesTime: true))")
         }
-        if let location = fields.location, !location.isEmpty { lines.append("Location: \(location)") }
+        if let location = fields.location, !location.isEmpty { lines.append("Location: \(oneLine(location))") }
         if let notes = fields.notes, !notes.isEmpty { lines.append("Notes: \(notes)") }
         if let recurrence = fields.recurrence { lines.append("Repeats: \(recurrence.description)") }
         return lines
@@ -50,8 +56,8 @@ nonisolated enum MacDataCardText {
 
     static func reminderLines(_ fields: MacReminderFields) -> [String] {
         var lines = [
-            "Title: \(fields.title)",
-            "List: \(fields.listTitle)",
+            "Title: \(oneLine(fields.title))",
+            "List: \(oneLine(fields.listTitle))",
         ]
         if let dueDate = fields.dueDate {
             lines.append("Due: \(timeText(dueDate, timeZoneIdentifier: fields.timeZoneIdentifier, includesTime: fields.dueDateIncludesTime))")
@@ -117,7 +123,7 @@ enum CalendarChangeEffect: ElfEffectKindDefinition {
         case let .create(fields):
             return (["New event"] + MacDataCardText.eventLines(fields)).joined(separator: "\n")
         case let .change(_, before, after):
-            let identifyingLine = "Event: \(before.title) (\(before.calendarTitle)), " +
+            let identifyingLine = "Event: \(MacDataCardText.oneLine(before.title)) (\(MacDataCardText.oneLine(before.calendarTitle))), " +
                 MacDataCardText.timeText(before.startDate, timeZoneIdentifier: before.timeZoneIdentifier, includesTime: !before.isAllDay)
             var lines = [identifyingLine]
             lines += MacDataCardText.changedLines(before: MacDataCardText.eventLines(before), after: MacDataCardText.eventLines(after))
@@ -183,7 +189,7 @@ enum ReminderChangeEffect: ElfEffectKindDefinition {
         case let .create(fields):
             return (["New reminder"] + MacDataCardText.reminderLines(fields)).joined(separator: "\n")
         case let .change(_, before, after):
-            let lines = ["Reminder: \(before.title) (\(before.listTitle))"]
+            let lines = ["Reminder: \(MacDataCardText.oneLine(before.title)) (\(MacDataCardText.oneLine(before.listTitle)))"]
                 + MacDataCardText.changedLines(before: MacDataCardText.reminderLines(before), after: MacDataCardText.reminderLines(after))
             return lines.joined(separator: "\n")
         case let .delete(_, before):

@@ -133,6 +133,16 @@ enum MacDataTools {
         return .success(MacDataRecurrence(frequency: frequency, interval: interval))
     }
 
+    /// A title, place or calendar name on one line: each line break (any kind) becomes a space, so a name
+    /// can't start what looks like another line on the card.
+    static func singleLine(_ text: String) -> String {
+        var flattenedText = text.replacingOccurrences(of: "\r\n", with: " ")
+        for lineBreak in ["\n", "\r", "\u{0B}", "\u{0C}", "\u{85}", "\u{2028}", "\u{2029}"] {
+            flattenedText = flattenedText.replacingOccurrences(of: lineBreak, with: " ")
+        }
+        return flattenedText
+    }
+
     /// Optional text the model may clear with "".
     static func optionalText(_ argumentName: String, in arguments: ElfToolArguments, otherwise existingText: String?) -> String? {
         guard let givenText = arguments.string(argumentName) else { return existingText }
@@ -357,13 +367,13 @@ private struct ChangeCalendarEventTool: ElfTool {
             case let .failure(failure): return .failure(failure)
             }
             return .success(.create(fields: MacCalendarEventFields(
-                title: title,
+                title: MacDataTools.singleLine(title),
                 calendarIdentifier: calendar.identifier,
-                calendarTitle: calendar.title,
+                calendarTitle: MacDataTools.singleLine(calendar.title),
                 startDate: startDate,
                 endDate: endDate,
                 isAllDay: isAllDay,
-                location: MacDataTools.optionalText("location", in: arguments, otherwise: nil),
+                location: MacDataTools.optionalText("location", in: arguments, otherwise: nil).map(MacDataTools.singleLine),
                 notes: MacDataTools.optionalText("notes", in: arguments, otherwise: nil),
                 recurrence: recurrence,
                 timeZoneIdentifier: dateFormats.timeZone.identifier
@@ -389,13 +399,15 @@ private struct ChangeCalendarEventTool: ElfTool {
                 return .failure(ElfToolFailure("an existing event's repeating can't be changed here; the user can change it in Calendar."))
             }
             var after = before
-            if let title = arguments.string("title")?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty { after.title = title }
+            if let title = arguments.string("title")?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty {
+                after.title = MacDataTools.singleLine(title)
+            }
             if let calendarName = arguments.string("calendar") {
                 guard let calendar = MacDataTools.writableCollection(named: calendarName, in: dataSource.calendars()) else {
                     return .failure(ElfToolFailure("that calendar can't be changed or isn't there."))
                 }
                 after.calendarIdentifier = calendar.identifier
-                after.calendarTitle = calendar.title
+                after.calendarTitle = MacDataTools.singleLine(calendar.title)
             }
             if let isAllDay = arguments.boolean("all_day") { after.isAllDay = isAllDay }
             if let startText = arguments.string("start") {
@@ -410,7 +422,9 @@ private struct ChangeCalendarEventTool: ElfTool {
                 after.endDate = after.isAllDay && !parsedEnd.includesTime ? dateFormats.adding(days: 1, to: parsedEnd.date) : parsedEnd.date
             }
             guard after.endDate > after.startDate else { return .failure(ElfToolFailure("end must be after start.")) }
-            after.location = MacDataTools.optionalText("location", in: arguments, otherwise: before.location)
+            if arguments.string("location") != nil {
+                after.location = MacDataTools.optionalText("location", in: arguments, otherwise: nil).map(MacDataTools.singleLine)
+            }
             after.notes = MacDataTools.optionalText("notes", in: arguments, otherwise: before.notes)
             guard after != before else { return .failure(ElfToolFailure("nothing would change; say what to change.")) }
             return .success(.change(reference: reference, before: before, after: after))
@@ -561,9 +575,9 @@ private struct ChangeReminderTool: ElfTool {
             }
             let due = parsedDue ?? nil
             return .success(.create(fields: MacReminderFields(
-                title: title,
+                title: MacDataTools.singleLine(title),
                 listIdentifier: list.identifier,
-                listTitle: list.title,
+                listTitle: MacDataTools.singleLine(list.title),
                 dueDate: due?.date,
                 dueDateIncludesTime: due?.includesTime ?? false,
                 notes: MacDataTools.optionalText("notes", in: arguments, otherwise: nil),
@@ -591,13 +605,15 @@ private struct ChangeReminderTool: ElfTool {
             if arguments.string("repeats") != nil {
                 return .failure(ElfToolFailure("an existing reminder's repeating can't be changed here; the user can change it in Reminders."))
             }
-            if let title = arguments.string("title")?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty { after.title = title }
+            if let title = arguments.string("title")?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty {
+                after.title = MacDataTools.singleLine(title)
+            }
             if let listName = arguments.string("list") {
                 guard let list = MacDataTools.writableCollection(named: listName, in: dataSource.lists()) else {
                     return .failure(ElfToolFailure("that list can't be changed or isn't there."))
                 }
                 after.listIdentifier = list.identifier
-                after.listTitle = list.title
+                after.listTitle = MacDataTools.singleLine(list.title)
             }
             if let due = parsedDue {
                 after.dueDate = due?.date
