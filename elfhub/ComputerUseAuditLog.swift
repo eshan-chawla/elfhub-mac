@@ -110,6 +110,12 @@ extension ComputerUseAuditEntry {
         if case let .writeClipboard(text) = resolvedAction.action.withoutModifierKeys {
             return ComputerUseRunTraceStep.clipboardRecordLine(characterCount: text.count)
         }
+        if case .fillBrowserField = resolvedAction.action {
+            return ResolvedScreenAction.descriptionWithoutTypedText(
+                of: resolvedAction.action,
+                targetName: resolvedAction.targetElementFacts?.title.map { "“\($0)”" }
+            )
+        }
         return resolvedAction.humanReadableDescription
     }
 

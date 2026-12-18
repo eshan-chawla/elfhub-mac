@@ -357,10 +357,11 @@ struct ResolvedScreenAction {
             return "press " + (targetName ?? listedTitle.map { "“\($0)”" } ?? "the control")
         case let .setElementText(_, text):
             return "fill " + (targetName ?? "the field") + " with \(text.count) characters"
-        // The text only as its length: the card, the receipt and the action
-        // log all say this, like set_text.
+        // The card shows the text, as typing's card does; what's kept (the
+        // receipt, the action log, the trace) says only its length
+        // (`descriptionWithoutTypedText`).
         case let .fillBrowserField(elementNumber, _, text):
-            return "fill " + (targetName ?? "field \(elementNumber)") + " with \(text.count) characters"
+            return "fill " + (targetName ?? "field \(elementNumber)") + " with \"\(text)\""
         case let .scrollBrowserElementIntoView(elementNumber, _):
             return "scroll " + (targetName ?? "element \(elementNumber)") + " into view"
         case let .withModifierKeys(modifierNames, innerAction):
@@ -368,6 +369,15 @@ struct ResolvedScreenAction {
         default:
             return action.humanReadableDescription
         }
+    }
+
+    /// `description(of:targetName:)` with a browser fill's text only as its
+    /// length: for what's kept (the receipt, the action log, the trace).
+    static func descriptionWithoutTypedText(of action: CompanionScreenAction, targetName: String?) -> String {
+        if case let .fillBrowserField(elementNumber, _, text) = action {
+            return "fill " + (targetName ?? "field \(elementNumber)") + " with \(text.count) characters"
+        }
+        return description(of: action, targetName: targetName)
     }
 
     var requiresExplicitConfirmation: Bool {
@@ -1813,7 +1823,7 @@ final class ScreenActionCoordinator: ObservableObject {
             let cleanedTitle = targetElementFacts?.title
                 .map { AccessibilitySnapshotFormatter.cleanedScreenText($0, hidesPersonalNumbers: hidesPersonalNumbers) }
                 .flatMap { $0.isEmpty ? nil : $0 }
-            actionDescription = ResolvedScreenAction.description(
+            actionDescription = ResolvedScreenAction.descriptionWithoutTypedText(
                 of: firedAction.action,
                 targetName: cleanedTitle.map { "“\($0)”" }
             )

@@ -567,13 +567,30 @@ struct ScreenAgentBrowserStepTests {
             try? await Task.sleep(nanoseconds: 5_000_000)
         }
         #expect(coordinator.0.pendingConsent != nil)
-        // The card shows the length, never the text.
-        #expect(coordinator.0.pendingConsent?.summary.contains("see you then") == false)
+        // The card shows the text, as typing's card does: the user approves what goes in.
+        #expect(coordinator.0.pendingConsent?.summary.contains("\"see you then\"") == true)
         #expect(deliveries.count == 0)
         coordinator.0.cancelPendingActions(speakDenial: false)
         let performance = await fillTask.value
         #expect(performance.outcome == .declinedByUser)
         #expect(deliveries.count == 0)
+        // The action log keeps only the length.
+        #expect(!coordinator.3.entries.isEmpty)
+        #expect(coordinator.3.entries.allSatisfy { !$0.actionSummary.contains("see you then") && $0.actionSummary.contains("12 characters") })
+    }
+
+    /// What a fill keeps after it ran: its receipt (the trace's line) and
+    /// the action log say the length, never the text.
+    @Test func aFillsReceiptAndLogEntryKeepOnlyItsLength() async {
+        let coordinator = makeCoordinator(mode: .allowEverythingWithoutAsking)
+        defer { coordinator.0.finishComputerUseRun(coordinator.2) }
+        let deliveries = DeliveryCount()
+        let performance = await performFill(.fillBrowserField(elementNumber: 6, fieldName: "Message", text: "see you then"), host: Self.shopHost,
+                                            userUtterance: "leave a note", coordinator: coordinator, deliveries: deliveries)
+        #expect(performance.outcome == .performed)
+        #expect(performance.receipt?.actionDescription.contains("12 characters") == true)
+        #expect(performance.receipt?.actionDescription.contains("see you then") == false)
+        #expect(coordinator.3.entries.allSatisfy { !$0.actionSummary.contains("see you then") })
     }
 
     @Test func aFillTheUserSaidToSendIsHeldOnceForACheck() async {
