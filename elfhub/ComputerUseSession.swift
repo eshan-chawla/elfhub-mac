@@ -1613,7 +1613,11 @@ final class ComputerUseSession: ComputerUseStepExecutor {
     }
 
     enum UsersTurnCheck { case stillWaiting, movedOn, wentToPrivateWebsite }
-    enum UsersTurnEnding { case movedOn, saidToGoOn, timedOut, stopped, wentToPrivateWebsite }
+    enum UsersTurnEnding: Equatable {
+        case movedOn, saidToGoOn, timedOut, stopped, wentToPrivateWebsite
+        /// The Mac slept or the screen locked while waiting: paused for the screen.
+        case screenUnavailable(ComputerUseScreenUnavailability)
+    }
 
     /// The browser's user's turn: the first reading is the start; moved on
     /// by BrowserStepRules.usersTurnHasMovedOn.
@@ -1683,12 +1687,17 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             if !isFirstLook {
                 do {
                     try await screen.waitDuringTheUsersTurn(seconds: BrowserStepRules.usersTurnCheckIntervalSeconds)
+                } catch let screenUnavailableError as ComputerUseScreenUnavailableError {
+                    return .screenUnavailable(screenUnavailableError.unavailability)
                 } catch {
                     return .stopped
                 }
             }
             isFirstLook = false
             if Task.isCancelled { return .stopped }
+            if let screenUnavailability = screen.currentScreenUnavailability() {
+                return .screenUnavailable(screenUnavailability)
+            }
             if screen.usersTurnWasContinued(turnIdentifier) { return .saidToGoOn }
             if let steering, steering.receivedWords.count > steeringWordCountAtStart,
                steering.receivedWords[steeringWordCountAtStart...].contains(where: BrowserStepRules.saysToGoOn) {
@@ -1728,6 +1737,16 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         case .stopped:
             round.ending = .stopNow(spokenReason: nil)
             round.results.append((toolCall, resultPrefix + "Not executed: the user stopped this.", nil, true))
+            return
+        case let .screenUnavailable(screenUnavailability):
+            // Paused like any step the sleep or lock refused: once the screen
+            // is back, "continue" picks up at this step.
+            let pausedText = BrowserStepRules.usersTurnPausedForTheScreenText(screenUnavailability)
+            screenUnavailabilityThatEndedTheRun = screenUnavailability
+            stepLeftWaitingForApproval = recordLine
+            latestBrowserOutline = nil
+            round.ending = .stopNow(spokenReason: pausedText)
+            round.results.append((toolCall, resultPrefix + "Not executed: " + pausedText + ".", nil, true))
             return
         case .wentToPrivateWebsite:
             latestBrowserOutline = nil

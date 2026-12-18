@@ -319,6 +319,13 @@ nonisolated enum BrowserStepRules {
         "Your turn: enter the \(kindWords) in \(site) — I'll pick up when the page moves on"
     }
 
+    /// The Mac slept or the screen locked while the user's turn waited: the
+    /// run is paused for the screen ("continue" picks it up), not stopped.
+    static func usersTurnPausedForTheScreenText(_ unavailability: ComputerUseScreenUnavailability) -> String {
+        let reasonWithoutFullStop = unavailability.reason.hasSuffix(".") ? String(unavailability.reason.dropLast()) : unavailability.reason
+        return "paused: \(reasonWithoutFullStop) — I'll pick up when you're back"
+    }
+
     /// Whether the page moved on since the user's turn began: another
     /// address or document, the field gone, or the field filled and left
     /// after the user was in it (a value there before they went in, or one

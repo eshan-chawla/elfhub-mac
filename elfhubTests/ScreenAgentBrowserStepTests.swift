@@ -1015,6 +1015,27 @@ struct ScreenAgentBrowserStepTests {
         #expect(session.requestBudget.activeSecondsUsed - activeSecondsBefore < 1)
     }
 
+    /// The screen locking while the user's turn waits pauses the run for the screen (picked up when they're
+    /// back), never "stopped" as if the user had stopped it.
+    @Test func theScreenLockingDuringTheUsersTurnPausesTheRunUntilTheyreBack() async {
+        let screen = FakeComputerUseScreen()
+        let lane = Self.makeLane()
+        let session = await sessionThatReadTheOutline(screen: screen, lane: lane)
+        screen.onWait = { waitCount in
+            if waitCount == 2 { screen.screenUnavailabilityToReturn = .screenLocked }
+        }
+        let stepResult = await session.runStep([fillCall(number: 3, text: "x")])
+        let pausedText = "paused: the screen locked — I'll pick up when you're back"
+        #expect(stepResult.ending == .stopNow(spokenReason: pausedText))
+        #expect(session.screenUnavailabilityThatEndedTheRun == .screenLocked)
+        #expect(session.stepLeftWaitingForApproval != nil)
+        #expect(results(stepResult).first?.resultText.contains(pausedText) == true)
+        #expect(results(stepResult).first?.resultText.contains("stopped") == false)
+        #expect(lane.filledTexts.isEmpty)
+        #expect(screen.usersTurnResumes == [false])
+        #expect(BrowserStepRules.usersTurnPausedForTheScreenText(.wentToSleep) == "paused: the Mac went to sleep — I'll pick up when you're back")
+    }
+
     /// Ten minutes with no change: the run pauses (kept like other paused work), nothing typed.
     @Test func tenMinutesWithoutTheUsersTurnLeavesTheRunPaused() async {
         let screen = FakeComputerUseScreen()
