@@ -133,11 +133,18 @@ nonisolated enum TerminalCommandRules {
     static let noCardReason = "a line in a terminal runs only after the user allowed it on its card, so Return wasn't pressed."
     /// A typed or pasted line break into a terminal.
     static let lineBreakReason = "a line break would run the line in the terminal without its card. type the command without it, then press Return: the user is asked first."
+    /// A control character (⌃C, ⌃O, a tab's completion…) typed into a terminal: the shell acts on it.
+    static let controlCharacterReason = "a control character typed into a terminal can run or change the line without its card. type plain text, then press Return: the user is asked first."
     /// No card can be shown for this step (no Elf asked for it).
     static let noApprovalCardReason = "this needs the user's OK on a card, which can't be shown here — your step"
 
-    /// Return with any keys held, the keypad's Enter, and ⌃M or ⌃J (a
-    /// carriage return and a line feed to a terminal).
+    /// The control keys a shell takes as "accept the line": ⌃M (a carriage
+    /// return), ⌃J (a line feed) and ⌃O (bash's operate-and-get-next, zsh's
+    /// accept-line-and-down-history).
+    static let lineAcceptingControlKeyNames: Set<String> = ["m", "j", "o"]
+
+    /// Return with any keys held, the keypad's Enter, and a control key that
+    /// accepts the line (`lineAcceptingControlKeyNames`).
     static func pressesReturn(_ action: CompanionScreenAction) -> Bool {
         guard case let .key(comboString) = action else { return false }
         let canonicalCombo = ConsentPolicy.canonicalKeyCombo(comboString)
@@ -145,7 +152,20 @@ nonisolated enum TerminalCommandRules {
         guard let finalKeyName = comboParts.last else { return false }
         if finalKeyName == "return" { return true }
         let modifierNames = Set(comboParts.dropLast())
-        return modifierNames.contains("ctrl") && (finalKeyName == "m" || finalKeyName == "j")
+        return modifierNames.contains("ctrl") && lineAcceptingControlKeyNames.contains(finalKeyName)
+    }
+
+    /// Typed text with a C0 control character (or DEL) in it: a terminal
+    /// takes each as a key (⌃C, ⌃O, a tab's completion), never as text.
+    static func typesAControlCharacter(_ action: CompanionScreenAction) -> Bool {
+        switch action {
+        case let .type(text):
+            return text.unicodeScalars.contains { $0.value < 0x20 || $0.value == 0x7F }
+        case let .withModifierKeys(_, innerAction):
+            return typesAControlCharacter(innerAction)
+        default:
+            return false
+        }
     }
 
     /// Typed text with a line break in it: typed into a terminal, it would

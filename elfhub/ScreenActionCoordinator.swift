@@ -1156,22 +1156,24 @@ final class ScreenActionCoordinator: ObservableObject {
 
     /// Why the step mustn't be delivered now, read at the moment of
     /// delivery: a Return into a terminal whose line isn't the one allowed on
-    /// its card (or can't be read), a typed or pasted line break into a
-    /// terminal, or a Save dialog whose protected destination changed since
-    /// its card. Nil to go on.
-    private func refusalOfWhatTheStepWouldRunOrSave(_ resolvedAction: ResolvedScreenAction) async -> (reason: String, isUsersStep: Bool)? {
+    /// its card (or can't be read), a typed or pasted line break or a typed
+    /// control character into a terminal, or a Save dialog whose protected
+    /// destination changed since its card. Nil to go on.
+    func refusalOfWhatTheStepWouldRunOrSave(_ resolvedAction: ResolvedScreenAction) async -> (reason: String, isUsersStep: Bool)? {
         let action = resolvedAction.action
         let pressesReturn = TerminalCommandRules.pressesReturn(action)
         let addsALineBreak = TerminalCommandRules.typesALineBreak(action)
             || (ComputerUseClipboardRules.isPaste(action) && (clipboardTextForPaste().map(TerminalCommandRules.containsALineBreak) ?? false))
-        if pressesReturn || addsALineBreak {
+        let typesAControlCharacter = TerminalCommandRules.typesAControlCharacter(action)
+        if pressesReturn || addsALineBreak || typesAControlCharacter {
+            let refusalOutsideAReturn = addsALineBreak ? TerminalCommandRules.lineBreakReason : TerminalCommandRules.controlCharacterReason
             switch await terminalCommandLineReader.readLineReturnWouldRun() {
             case .notATerminal:
                 break
             case .unreadable:
-                return pressesReturn ? (TerminalCommandRules.unreadableLineReason, true) : (TerminalCommandRules.lineBreakReason, false)
+                return pressesReturn ? (TerminalCommandRules.unreadableLineReason, true) : (refusalOutsideAReturn, false)
             case let .line(currentLine):
-                if addsALineBreak { return (TerminalCommandRules.lineBreakReason, false) }
+                if !pressesReturn { return (refusalOutsideAReturn, false) }
                 guard case let .terminalCommand(allowedLine)? = resolvedAction.screenStepEffectAllowedOnItsCard else {
                     return (TerminalCommandRules.noCardReason, false)
                 }

@@ -315,6 +315,53 @@ struct TerminalCommandApprovalTests {
         #expect(TerminalCommandRules.containsALineBreak("one\u{2028}two"))
     }
 
+    /// ⌃O (operate-and-get-next in bash, accept-line-and-down-history in zsh) runs the line like Return, as ⌃M and ⌃J do.
+    @Test func controlOAsksLikeReturn() {
+        #expect(TerminalCommandRules.pressesReturn(.key(comboString: "ctrl+o")))
+        #expect(TerminalCommandRules.pressesReturn(.key(comboString: "ctrl+shift+o")))
+        #expect(!TerminalCommandRules.pressesReturn(.key(comboString: "cmd+o")))
+        #expect(!TerminalCommandRules.pressesReturn(.key(comboString: "o")))
+    }
+
+    /// Any C0 control character typed into a terminal is a key the shell acts on (⌃C, ⌃O, a tab's completion…), so
+    /// typing one there is refused, as a line break is.
+    @Test func typingAControlCharacterIntoATerminalIsRefused() async {
+        #expect(TerminalCommandRules.typesAControlCharacter(.type(text: "ls\u{0F}")))
+        #expect(TerminalCommandRules.typesAControlCharacter(.type(text: "git sta\t")))
+        #expect(TerminalCommandRules.typesAControlCharacter(.type(text: "\u{03}")))
+        #expect(TerminalCommandRules.typesAControlCharacter(.type(text: "ls\n")))
+        #expect(!TerminalCommandRules.typesAControlCharacter(.type(text: "ls -la ~/Documents")))
+        let screenActionCoordinator = coordinator(
+            terminalReadings: [.line(Self.line("$ "))],
+            cardAnswer: .notAllowed,
+            askedEffects: RecordedScreenStepEffects(),
+            postedKeyCombos: RecordedKeyCombos()
+        )
+        let refusal = await screenActionCoordinator.refusalOfWhatTheStepWouldRunOrSave(Self.resolved(.type(text: "make\u{0F}")))
+        #expect(refusal?.reason == TerminalCommandRules.controlCharacterReason)
+        // Outside a terminal it's typed as usual.
+        let outsideCoordinator = coordinator(
+            terminalReadings: [.notATerminal],
+            cardAnswer: .notAllowed,
+            askedEffects: RecordedScreenStepEffects(),
+            postedKeyCombos: RecordedKeyCombos()
+        )
+        #expect(await outsideCoordinator.refusalOfWhatTheStepWouldRunOrSave(Self.resolved(.type(text: "a\tb"))) == nil)
+    }
+
+    static func resolved(_ action: CompanionScreenAction, targetElementFacts: AccessibilityElementFacts? = nil) -> ResolvedScreenAction {
+        ResolvedScreenAction(
+            action: action,
+            coreGraphicsTargetPoint: nil,
+            appKitTargetPoint: nil,
+            displayFrame: nil,
+            targetElementFacts: targetElementFacts,
+            frontmostApplicationBundleIdentifier: "com.apple.Terminal",
+            consentDecision: .proceedWithPreview,
+            consequentialEffect: nil
+        )
+    }
+
     // MARK: - The card
 
     @Test func hiddenCharactersInTheLineAreShownAsCodePoints() throws {
