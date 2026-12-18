@@ -119,6 +119,26 @@ struct BrandDesignSystemTests {
         }
     }
 
+    @Test func aSelectedSidebarRowIsSoftBlueWithABlueIcon() {
+        #expect(SidebarRowState.selected.labelColor == DS.Colors.accentSubtleText)
+        #expect(SidebarRowState.selected.iconColor == DS.Colors.accentText)
+        #expect(SidebarRowState.hovered.labelColor == DS.Colors.sidebarText)
+        #expect(SidebarRowState.resting.iconColor == DS.Colors.sidebarTextMuted)
+    }
+
+    @Test func aSidebarRowFillsClearAtRestWashOnHoverAndSoftBlueWhenSelected() {
+        #expect(SidebarRowState.resting.fillColor == Color.clear)
+        #expect(SidebarRowState.hovered.fillColor == DS.Colors.sidebarHover)
+        #expect(SidebarRowState.selected.fillColor == DS.Colors.sidebarSelected)
+    }
+
+    @Test func aSelectedSidebarRowStaysSelectedWhileThePointerIsOverIt() {
+        #expect(SidebarRowState(isSelected: true, isHovered: true) == .selected)
+        #expect(SidebarRowState(isSelected: true, isHovered: false) == .selected)
+        #expect(SidebarRowState(isSelected: false, isHovered: true) == .hovered)
+        #expect(SidebarRowState(isSelected: false, isHovered: false) == .resting)
+    }
+
     /// The usage chart's four provider colours and "Other", as validated with the dataviz palette validator on the card
     /// surfaces (#FFFFFF light, #161C24 dark).
     @Test func chartSeriesColorsAreTheValidatedPalette() {

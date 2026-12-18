@@ -114,6 +114,51 @@ struct BrandContrastTests {
         }
     }
 
+    /// A translucent colour laid over an opaque one, as the screen blends it, as one opaque colour. The row fills are
+    /// washes over the sidebar, so contrast is measured against what they look like once blended.
+    private func colorBlended(_ overlayColor: Color, over baseColor: Color, colorScheme: ColorScheme) -> Color {
+        var environment = EnvironmentValues()
+        environment.colorScheme = colorScheme
+        let resolvedOverlay = overlayColor.resolve(in: environment)
+        let resolvedBase = baseColor.resolve(in: environment)
+        let overlayShare = resolvedOverlay.opacity
+        return Color(
+            .sRGB,
+            red: Double(resolvedOverlay.red * overlayShare + resolvedBase.red * (1 - overlayShare)),
+            green: Double(resolvedOverlay.green * overlayShare + resolvedBase.green * (1 - overlayShare)),
+            blue: Double(resolvedOverlay.blue * overlayShare + resolvedBase.blue * (1 - overlayShare)),
+            opacity: 1
+        )
+    }
+
+    @Test func aSidebarRowsLabelReachesFourPointFiveToOneAndItsIconThreeToOneOnEveryFillItTakes() {
+        let rowStates: [(name: String, state: SidebarRowState)] = [
+            ("resting", .resting),
+            ("hovered", .hovered),
+            ("selected", .selected),
+        ]
+        for colorScheme in Self.colorSchemesUnderTest {
+            for (stateName, rowState) in rowStates {
+                let blendedRowFill = (
+                    name: "sidebar row fill when \(stateName)",
+                    color: colorBlended(rowState.fillColor, over: DS.Colors.sidebar, colorScheme: colorScheme)
+                )
+                expectContrast(
+                    ("labelColor when \(stateName)", rowState.labelColor),
+                    on: blendedRowFill,
+                    atLeast: Self.minimumContrastForText,
+                    colorScheme: colorScheme
+                )
+                expectContrast(
+                    ("iconColor when \(stateName)", rowState.iconColor),
+                    on: blendedRowFill,
+                    atLeast: Self.minimumContrastForShapesAndRings,
+                    colorScheme: colorScheme
+                )
+            }
+        }
+    }
+
     // MARK: - Shapes and rings
 
     @Test func theFocusRingReachesThreeToOneOnThePageAndOnQuietPanels() {

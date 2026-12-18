@@ -339,11 +339,12 @@ struct MainAppView: View {
             isSearchingChats = false
             isShowingAllChats = false
             mainAppNavigation.open(.chat)
-        }) { _ in
+        }) { rowState in
             HStack(spacing: 8) {
                 Image(systemName: "square.and.pencil")
                     .font(DS.Typography.interface(size: 12, weight: .medium))
                     .frame(width: 16)
+                    .foregroundColor(rowState.iconColor)
                 Text("New chat")
                     .font(DS.Typography.interface(size: 13, weight: .medium))
                 Spacer()
@@ -357,11 +358,12 @@ struct MainAppView: View {
             isSearchingChats = true
             isShowingAllChats = true
             isChatsSidebarSectionExpanded = true
-        }) { _ in
+        }) { rowState in
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
                     .font(DS.Typography.interface(size: 12, weight: .medium))
                     .frame(width: 16)
+                    .foregroundColor(rowState.iconColor)
                 Text("Search chats")
                     .font(DS.Typography.interface(size: 13, weight: .medium))
                 Spacer()
@@ -497,11 +499,12 @@ struct MainAppView: View {
         badgeColor: Color?,
         action: @escaping () -> Void
     ) -> some View {
-        SidebarRowButton(isSelected: isSelected, action: action) { isHighlighted in
+        SidebarRowButton(isSelected: isSelected, action: action) { rowState in
             HStack(spacing: 8) {
                 Image(systemName: iconName)
                     .font(DS.Typography.interface(size: 12, weight: .medium))
                     .frame(width: 16)
+                    .foregroundColor(rowState.iconColor)
                 Text(title)
                     .font(DS.Typography.interface(size: 13, weight: .medium))
                 Spacer()
@@ -627,7 +630,8 @@ private struct SidebarFooterButtons: View {
     }
 }
 
-/// One row in the bottom menu, highlighted on hover.
+/// One row in the bottom menu, in the same three looks as the other sidebar
+/// rows (`SidebarRowState`): the page that is open is the selected one.
 private struct SidebarMenuRow: View {
     let iconName: String
     let title: String
@@ -636,23 +640,27 @@ private struct SidebarMenuRow: View {
 
     @State private var isHovered = false
 
+    private var rowState: SidebarRowState {
+        SidebarRowState(isSelected: isCurrent, isHovered: isHovered)
+    }
+
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
                 Image(systemName: iconName)
                     .font(DS.Typography.interface(size: 12, weight: .medium))
                     .frame(width: 16)
-                    .foregroundColor(isHovered || isCurrent ? DS.Colors.sidebarText : DS.Colors.sidebarTextMuted)
+                    .foregroundColor(rowState.iconColor)
                 Text(title)
                     .font(DS.Typography.interface(size: 13, weight: .medium))
-                    .foregroundColor(isHovered || isCurrent ? DS.Colors.sidebarText : DS.Colors.sidebarTextMuted)
+                    .foregroundColor(rowState.labelColor)
                 Spacer()
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 7)
             .background(
                 RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
-                    .fill(isHovered ? DS.Colors.sidebarHover : Color.clear)
+                    .fill(rowState.fillColor)
             )
             .contentShape(Rectangle())
         }
@@ -665,12 +673,18 @@ private struct SidebarMenuRow: View {
 /// "‹ Back to chat" at the top of the Settings sidebar: a full-width row
 /// like the others, naming where it returns to, with its keys on the right.
 /// Esc and ⌘[ do the same (hidden buttons, so the shortcuts only exist while
-/// Settings is showing).
+/// Settings is showing). It is never the selected row, so it has the resting
+/// and hovered looks of `SidebarRowState`; at rest it keeps a half-strength
+/// wash so it reads as a button.
 private struct SidebarBackButton: View {
     let title: String
     let action: () -> Void
 
     @State private var isHovered = false
+
+    private var rowState: SidebarRowState {
+        SidebarRowState(isSelected: false, isHovered: isHovered)
+    }
 
     var body: some View {
         Button(action: action) {
@@ -678,20 +692,21 @@ private struct SidebarBackButton: View {
                 Image(systemName: "chevron.left")
                     .font(DS.Typography.interface(size: 12, weight: .semibold))
                     .frame(width: 16)
+                    .foregroundColor(rowState.iconColor)
                 Text(title)
                     .font(DS.Typography.interface(size: 13, weight: .medium))
+                    .foregroundColor(rowState.labelColor)
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Spacer(minLength: 4)
                 DSKeycap("esc")
                     .opacity(isHovered ? 1 : 0)
             }
-            .foregroundColor(isHovered ? DS.Colors.sidebarText : DS.Colors.sidebarTextMuted)
             .padding(.horizontal, 8)
             .padding(.vertical, 7)
             .background(
                 RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
-                    .fill(isHovered ? DS.Colors.sidebarHover : DS.Colors.sidebarHover.opacity(0.5))
+                    .fill(rowState == .resting ? DS.Colors.sidebarHover.opacity(0.5) : rowState.fillColor)
             )
             .contentShape(Rectangle())
         }
@@ -797,33 +812,84 @@ extension View {
 
 // MARK: - Sidebar row
 
-/// A row on the sidebar, which is the quiet panel: labels in the muted
-/// sidebar color at rest and the primary text color on hover or when
-/// selected; the selected row is a soft Igloo Blue pill and a hovered row a
-/// faint wash. The content gets whether the row is highlighted, for its own
-/// details.
+/// The three looks of a sidebar row. A selected row wins over a hovered one,
+/// so the pointer passing over the open row doesn't change it.
+enum SidebarRowState {
+    case resting
+    case hovered
+    case selected
+
+    init(isSelected: Bool, isHovered: Bool) {
+        if isSelected {
+            self = .selected
+        } else if isHovered {
+            self = .hovered
+        } else {
+            self = .resting
+        }
+    }
+
+    /// The row's words. Never the tertiary text color: it falls under 4.5 to 1
+    /// on the hover wash, so any quiet line on a row that takes a fill is
+    /// drawn at least this strong while the row is hovered or selected.
+    var labelColor: Color {
+        switch self {
+        case .resting: return DS.Colors.sidebarTextMuted
+        case .hovered: return DS.Colors.sidebarText
+        case .selected: return DS.Colors.accentSubtleText
+        }
+    }
+
+    /// An SF Symbol on the row. An Elf's avatar is not an icon and keeps its own fill.
+    var iconColor: Color {
+        switch self {
+        case .resting: return DS.Colors.sidebarTextMuted
+        case .hovered: return DS.Colors.sidebarText
+        case .selected: return DS.Colors.accentText
+        }
+    }
+
+    var fillColor: Color {
+        switch self {
+        case .resting: return Color.clear
+        case .hovered: return DS.Colors.sidebarHover
+        case .selected: return DS.Colors.sidebarSelected
+        }
+    }
+}
+
+/// A row on the sidebar, which is the quiet panel, in one of three looks
+/// (`SidebarRowState`): resting is a muted label on nothing, hovered the
+/// primary label on a faint wash, and selected soft blue with soft-blue text
+/// and a blue icon, all at the control radius. The label closure gets the
+/// state so the row's own icon can take `iconColor` and any quiet detail can
+/// stay readable on the fill.
 struct SidebarRowButton<Label: View>: View {
     let isSelected: Bool
     let action: () -> Void
-    @ViewBuilder let label: (_ isHighlighted: Bool) -> Label
+    @ViewBuilder let label: (_ rowState: SidebarRowState) -> Label
 
     @State private var isHovered = false
 
-    init(isSelected: Bool, action: @escaping () -> Void, @ViewBuilder label: @escaping (_ isHighlighted: Bool) -> Label) {
+    init(isSelected: Bool, action: @escaping () -> Void, @ViewBuilder label: @escaping (_ rowState: SidebarRowState) -> Label) {
         self.isSelected = isSelected
         self.action = action
         self.label = label
     }
 
+    private var rowState: SidebarRowState {
+        SidebarRowState(isSelected: isSelected, isHovered: isHovered)
+    }
+
     var body: some View {
         Button(action: action) {
-            label(isSelected || isHovered)
-                .foregroundColor(isSelected || isHovered ? DS.Colors.sidebarText : DS.Colors.sidebarTextMuted)
+            label(rowState)
+                .foregroundColor(rowState.labelColor)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 7)
                 .background(
                     RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
-                        .fill(isSelected ? DS.Colors.sidebarSelected : (isHovered ? DS.Colors.sidebarHover : Color.clear))
+                        .fill(rowState.fillColor)
                 )
                 .contentShape(Rectangle())
         }

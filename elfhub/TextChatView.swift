@@ -1958,8 +1958,9 @@ private struct QuietChatRestartNoticeBanner: View {
 
 // MARK: - Conversation Row
 
-/// One saved chat in the list: title and when it was last used. The delete
-/// button appears on hover so the list stays calm.
+/// One saved chat in the list: its title (when it was last used is in the
+/// tooltip), in the same three looks as the other sidebar rows
+/// (`SidebarRowState`). The delete button appears on hover so the list stays calm.
 private struct ConversationListRow: View {
     let conversation: ChatConversation
     let isSelected: Bool
@@ -1980,6 +1981,10 @@ private struct ConversationListRow: View {
     /// Return, Esc and losing focus can all end one rename (Esc also takes
     /// the focus away); only the first one counts.
     @State private var hasFinishedRenaming = false
+
+    private var rowState: SidebarRowState {
+        SidebarRowState(isSelected: isSelected, isHovered: isHovered)
+    }
 
     var body: some View {
         HStack(spacing: 6) {
@@ -2004,7 +2009,7 @@ private struct ConversationListRow: View {
                 } else {
                     Text(conversation.title)
                         .font(DS.Typography.interface(size: 13))
-                        .foregroundColor(isSelected || isHovered ? DS.Colors.sidebarText : DS.Colors.sidebarTextMuted)
+                        .foregroundColor(rowState.labelColor)
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
@@ -2012,7 +2017,7 @@ private struct ConversationListRow: View {
             Spacer(minLength: 0)
             if isStreaming {
                 Circle()
-                    .fill(isSelected ? DS.Colors.sidebarText : DS.Colors.sidebarTextMuted)
+                    .fill(rowState.iconColor)
                     .frame(width: 6, height: 6)
                     .help("Replying…")
             }
@@ -2020,7 +2025,7 @@ private struct ConversationListRow: View {
                 Button(action: onDelete) {
                     Image(systemName: "trash")
                         .font(DS.Typography.interface(size: 10, weight: .medium))
-                        .foregroundColor(isSelected ? DS.Colors.sidebarText : DS.Colors.sidebarTextMuted)
+                        .foregroundColor(rowState.iconColor)
                 }
                 .buttonStyle(.plain)
                 .help("Delete chat…")
@@ -2033,7 +2038,7 @@ private struct ConversationListRow: View {
         .padding(.vertical, 6)
         .background(
             RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
-                .fill(isSelected ? DS.Colors.sidebarSelected : (isHovered ? DS.Colors.sidebarHover : Color.clear))
+                .fill(rowState.fillColor)
         )
         .contentShape(Rectangle())
         .help(conversation.updatedAt.formatted(.relative(presentation: .named)))

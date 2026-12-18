@@ -38,15 +38,17 @@ struct MainElfSidebarRow: View {
     }
 
     var body: some View {
-        SidebarRowButton(isSelected: isSelected, action: onOpenChat) { _ in
+        SidebarRowButton(isSelected: isSelected, action: onOpenChat) { rowState in
             HStack(spacing: 8) {
                 ElfAvatar(elf: elfManager.mainElf, size: 22)
                 Text(elfManager.mainElf.configuration.identity.name)
                     .font(DS.Typography.interface(size: 13, weight: .semibold))
                     .lineLimit(1)
+                // The tag follows the row's label color: the muted one drops
+                // under 4.5 to 1 on the tag's tint over the hovered or selected fill.
                 Text("Main")
                     .font(DS.Typography.interface(size: 10, weight: .medium))
-                    .foregroundColor(DS.Colors.sidebarTextMuted)
+                    .foregroundColor(rowState.labelColor)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 1)
                     .background(Capsule().fill(DS.Colors.contrastTint.opacity(isSelected ? 0.22 : 0.1)))
@@ -62,7 +64,7 @@ struct MainElfSidebarRow: View {
             Button(action: onOpenOverview) {
                 Image(systemName: "square.grid.2x2")
                     .font(DS.Typography.interface(size: 11, weight: .medium))
-                    .foregroundColor(isOverviewButtonHovered || isSelected ? DS.Colors.sidebarText : DS.Colors.sidebarTextMuted)
+                    .foregroundColor(SidebarRowState(isSelected: isSelected, isHovered: isOverviewButtonHovered).iconColor)
                     .frame(width: 24, height: 24)
                     .background(
                         RoundedRectangle(cornerRadius: DS.CornerRadius.small, style: .continuous)
@@ -84,7 +86,8 @@ struct MainElfSidebarRow: View {
     }
 }
 
-/// How many tasks are going: blue for working, white on a selected (blue) row.
+/// How many tasks are going: the sidebar's text color on a faint tint of its own,
+/// a little stronger on the selected row so it holds its shape on the soft blue.
 struct SidebarTaskCountBadge: View {
     let taskCount: Int
     let isOnSelectedRow: Bool
