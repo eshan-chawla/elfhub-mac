@@ -537,7 +537,7 @@ struct HandsFreeSessionTests {
     @Test func everyEndingHasAPillLine() {
         let reasons: [HandsFreeEndReason] = [
             .turnedOffByUser, .quietTooLong, .screenLocked, .switchedToAnotherUser, .macWentToSleep,
-            .spendLimit(refusalText: "X is at its spend limit."), .textOnlyMode, .microphoneStopped,
+            .spendLimit(refusalText: "X is at its spend limit."), .textOnlyMode, .microphoneStopped, .indicatorUnavailable,
         ]
         for reason in reasons {
             #expect(!reason.pillText.isEmpty)

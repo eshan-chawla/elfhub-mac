@@ -37,6 +37,16 @@ struct CompanionPanelView: View {
                 InputModePicker(companionManager: companionManager)
                     .padding(.horizontal, 16)
 
+                // Hands-free: only ever switched on here, by the user.
+                if companionManager.interactionInputMode.isVoiceInputEnabled {
+                    HandsFreeModeToggleRow(
+                        handsFreeSession: companionManager.handsFreeSession,
+                        setHandsFreeModeOn: { companionManager.setHandsFreeModeOn($0) }
+                    )
+                    .padding(.horizontal, 16)
+                    .padding(.top, 4)
+                }
+
                 ScreenActionModeControls(
                     coordinator: companionManager.screenActionCoordinator,
                     isAccessibilityGranted: companionManager.hasAccessibilityPermission
@@ -208,6 +218,46 @@ struct CompanionPanelView: View {
                     .strokeBorder(DS.Colors.borderSubtle, lineWidth: 1)
             )
             .dsShadow(.extraLarge)
+    }
+}
+
+/// The switch for hands-free mode. Follows the session, so it shows off as
+/// soon as the mode ends itself (quiet, lock, a spend limit).
+private struct HandsFreeModeToggleRow: View {
+    @ObservedObject var handsFreeSession: HandsFreeSession
+    let setHandsFreeModeOn: (Bool) -> Void
+
+    var body: some View {
+        HStack {
+            HStack(spacing: 8) {
+                SettingsRowIcon(systemName: "waveform")
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Hands-free")
+                        .font(SettingsRowMetrics.titleFont(usesSettingsListStyle: false))
+                        .foregroundColor(SettingsRowMetrics.titleColor(usesSettingsListStyle: false))
+                    Text(handsFreeSession.isOn
+                         ? "listening for a sentence; off after two quiet minutes"
+                         : "talk without holding a key")
+                        .font(DS.Typography.interface(size: 10, weight: .regular))
+                        .foregroundColor(DS.Colors.textTertiary)
+                }
+            }
+
+            Spacer()
+
+            Toggle("", isOn: Binding(
+                get: { handsFreeSession.isOn },
+                set: { setHandsFreeModeOn($0) }
+            ))
+            .toggleStyle(.switch)
+            .labelsHidden()
+            .tint(DS.Colors.controlTint)
+            .scaleEffect(0.8)
+            .pointerCursor()
+            .accessibilityLabel("Hands-free")
+        }
+        .padding(.vertical, SettingsRowMetrics.verticalPadding(usesSettingsListStyle: false))
     }
 }
 

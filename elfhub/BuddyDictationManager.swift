@@ -572,6 +572,11 @@ final class BuddyDictationManager: NSObject, ObservableObject {
         }
     }
 
+    /// The take under way (or finishing) is a hands-free sentence.
+    var isHandsFreeTakeInProgress: Bool {
+        isDictationInProgress && activeStartSource == .handsFree
+    }
+
     /// The next audio of the hands-free sentence; ignored once it ended.
     func appendHandsFreeAudio(_ audioBuffer: AVAudioPCMBuffer) {
         guard activeStartSource == .handsFree, isRecordingForHandsFree else { return }

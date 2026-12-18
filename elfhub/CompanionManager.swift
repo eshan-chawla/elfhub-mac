@@ -1172,6 +1172,8 @@ final class CompanionManager: ObservableObject {
     /// gate's own notice covers.
     private func showSpendLimitStopIfALimitStoppedTheTurn(_ turnError: Error, speakingElf: Elf?) {
         guard let spendLimitReachedError = turnError as? SpendLimitReachedError else { return }
+        // Hands-free would only send more sentences into the same stop.
+        handsFreeSession.end(.spendLimit(refusalText: spendLimitReachedError.pillText))
         let stoppedTurnNotice = SpendLimitNotice(
             stoppedBy: spendLimitReachedError,
             elfIdentifierAnsweringOnItsOwnModel: elfIdentifierAnsweringOnItsOwnModel(speakingElf, stoppedBy: spendLimitReachedError)
@@ -1296,6 +1298,8 @@ final class CompanionManager: ObservableObject {
         // Switching to text-only mid-recording: stop any in-progress dictation
         // immediately so no mic session outlives the mode that started it.
         if !mode.isVoiceInputEnabled {
+            // Text-only removes every way the microphone opens, hands-free too.
+            handsFreeSession.end(.textOnlyMode)
             focusedFieldDictationController.cancelTake()
             buddyDictationManager.cancelCurrentDictation()
             if voiceState == .listening || voiceState == .processing {
@@ -1337,6 +1341,7 @@ final class CompanionManager: ObservableObject {
             self.turnLatencyTimeline.mark(.firstSpeech)
             self.voiceState = .responding
             self.companionEventBus.emit(.speechStarted)
+            self.handsFreeSession.noteElfSpoke()
         }
         streamingSpeechPlayer.onSpeechFinished = { [weak self] in
             guard let self else { return }
@@ -1344,6 +1349,7 @@ final class CompanionManager: ObservableObject {
                 self.voiceState = .idle
             }
             self.companionEventBus.emit(.speechFinished)
+            self.handsFreeSession.noteElfSpoke()
         }
         // Speech cut off never finishes, so without this the state stayed on
         // .responding after an interrupt with an empty push-to-talk, or a
@@ -2049,6 +2055,7 @@ final class CompanionManager: ObservableObject {
         print("🔑 elfhub start — accessibility: \(hasAccessibilityPermission), screen: \(hasScreenRecordingPermission), mic: \(hasMicrophonePermission), screenContent: \(hasScreenContentPermission), onboarded: \(hasCompletedOnboarding)")
         startPermissionPolling()
         bindVoiceStateObservation()
+        bindHandsFreeSession()
         bindAudioPowerLevel()
         bindShortcutTransitions()
         wireScreenActionCoordinator()
@@ -2174,6 +2181,8 @@ final class CompanionManager: ObservableObject {
         if shouldMountOverlay {
             overlayWindowManager.mountOverlay(overlayModel: screenGuidanceOverlayModel)
         } else if overlayWindowManager.isOverlayMounted {
+            // Without the overlay there's no pill to show hands-free on.
+            handsFreeSession.end(.indicatorUnavailable)
             overlayWindowManager.unmountOverlay()
         }
     }
@@ -2396,6 +2405,7 @@ final class CompanionManager: ObservableObject {
     }
 
     func stop() {
+        handsFreeSession.end(.turnedOffByUser)
         globalPushToTalkShortcutMonitor.stop()
         focusedFieldDictationController.cancelTake()
         userScreenInkRecorder.stopRecording()
@@ -2540,7 +2550,13 @@ final class CompanionManager: ObservableObject {
                     self.buddyDictationManager.openRelevantPrivacySettings()
                 }
             }
-        voiceStateCancellable = buddyDictationManager.$isRecordingFromKeyboardShortcut
+        // A hands-free sentence listens and transcribes like push-to-talk.
+        let isRecordingAnElfTurnPublisher = buddyDictationManager.$isRecordingFromKeyboardShortcut
+            .combineLatest(buddyDictationManager.$isRecordingForHandsFree)
+            .map { isRecordingFromKeyboardShortcut, isRecordingForHandsFree in
+                isRecordingFromKeyboardShortcut || isRecordingForHandsFree
+            }
+        voiceStateCancellable = isRecordingAnElfTurnPublisher
             .combineLatest(
                 buddyDictationManager.$isFinalizingTranscript,
                 buddyDictationManager.$isPreparingToRecord
@@ -2647,6 +2663,8 @@ final class CompanionManager: ObservableObject {
                 self.companionEventBus.emit(.speechFinished)
             }
             self.spokenStopListener.stopListening()
+            // The Dictate take needs the microphone hands-free holds.
+            self.handsFreeSession.pause()
         }
         // Cleanup goes to the user's own chosen model, or the model on this
         // Mac they picked for it, only when they turned it on; never from the
@@ -2812,6 +2830,9 @@ final class CompanionManager: ObservableObject {
             // too so a tap installed right before a mode switch can't start
             // an afterlife dictation session.
             guard interactionInputMode.isVoiceInputEnabled else { return }
+            // Push-to-talk takes the microphone from hands-free (a sentence
+            // it was hearing is thrown away); the mode resumes afterwards.
+            handsFreeSession.pause()
             guard !buddyDictationManager.isDictationInProgress else { return }
 
             // The last Dictate take's field is no longer watched for corrections (a refused press ends the watch too).
@@ -2923,6 +2944,119 @@ final class CompanionManager: ObservableObject {
         guard userScreenInkRecorder.isRecording else { return }
         pendingUserInkStrokes = userScreenInkRecorder.stopRecording()
         companionEventBus.emit(.userInkFinished)
+    }
+
+    // MARK: - Hands-free
+
+    /// Hands-free mode (HandsFreeSession.swift): off by default, started only
+    /// by the user's switch in the menu bar panel, never remembered.
+    lazy var handsFreeSession: HandsFreeSession = {
+        let handsFreeMicrophone = HandsFreeVoiceProcessingMicrophone()
+        let handsFreeSession = HandsFreeSession(
+            microphone: handsFreeMicrophone,
+            utteranceSink: self,
+            companionEventBus: companionEventBus,
+            screenWatcher: ComputerUseWakeGuards.forThisProcess()
+        )
+        handsFreeMicrophone.onStoppedUnexpectedly = { [weak handsFreeSession] in
+            handsFreeSession?.end(.microphoneStopped)
+        }
+        // The same check a push-to-talk press makes, before each sentence.
+        handsFreeSession.speechToTextRefusalText = { [weak self] in
+            self?.speechToTextSpendLimitCheckForKeyDown().speechToTextRefusalPillText
+        }
+        handsFreeSession.isUtteranceAllowedNow = { [weak self] in
+            self?.isHandsFreeSentenceAllowedNow ?? false
+        }
+        handsFreeSession.isReplySpeechPlaying = { [weak self] in
+            self?.streamingSpeechPlayer.isSpeaking ?? false
+        }
+        handsFreeSession.stopReplyForUserSpeech = { [weak self] in
+            self?.interruptReplyForHandsFreeSpeech()
+        }
+        handsFreeSession.isVoiceInputEnabled = { [weak self] in
+            self?.interactionInputMode.isVoiceInputEnabled ?? false
+        }
+        handsFreeSession.isIndicatorSurfaceAvailable = { [weak self] in
+            self?.overlayWindowManager.isOverlayMounted ?? false
+        }
+        return handsFreeSession
+    }()
+
+    private var handsFreeMicrophonePauseCancellable: AnyCancellable?
+
+    /// The menu bar panel's switch: the only way the mode starts.
+    func setHandsFreeModeOn(_ shouldBeOn: Bool) {
+        if shouldBeOn {
+            handsFreeSession.start()
+        } else {
+            handsFreeSession.end(.turnedOffByUser)
+        }
+        objectWillChange.send()
+    }
+
+    /// A sentence may become a turn only when nothing else is going on with
+    /// the microphone or the screen: no push-to-talk or Dictate take, no run
+    /// on the screen and no card waiting for a yes (hands-free never answers one).
+    private var isHandsFreeSentenceAllowedNow: Bool {
+        interactionInputMode.isVoiceInputEnabled
+            && !focusedFieldDictationController.isTakeActive
+            && !screenActionCoordinator.isComputerUseRunActive
+            && screenActionCoordinator.pendingConsent == nil
+    }
+
+    /// The microphone goes back to hands-free once push-to-talk, a Dictate
+    /// take or a run on the screen (whose spoken "stop" listens) is done.
+    private func bindHandsFreeSession() {
+        let pushToTalkOrDictationActivity = buddyDictationManager.$isPreparingToRecord
+            .combineLatest(buddyDictationManager.$isRecordingFromKeyboardShortcut, buddyDictationManager.$isFinalizingTranscript)
+            .map { _ in () }
+        handsFreeMicrophonePauseCancellable = pushToTalkOrDictationActivity
+            .merge(
+                with: focusedFieldDictationController.$isTakeActive.map { _ in () }.eraseToAnyPublisher(),
+                screenActionCoordinator.$isComputerUseRunActive.map { _ in () }.eraseToAnyPublisher()
+            )
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.refreshHandsFreeMicrophonePause() }
+    }
+
+    private func refreshHandsFreeMicrophonePause() {
+        guard handsFreeSession.isOn else { return }
+        let somethingElseNeedsTheMicrophone = (buddyDictationManager.isDictationInProgress && !buddyDictationManager.isHandsFreeTakeInProgress)
+            || focusedFieldDictationController.isTakeActive
+            || screenActionCoordinator.isComputerUseRunActive
+        if somethingElseNeedsTheMicrophone {
+            handsFreeSession.pause()
+        } else {
+            handsFreeSession.resume()
+        }
+    }
+
+    /// Speaking over a reply does what a push-to-talk press does to it.
+    private func interruptReplyForHandsFreeSpeech() {
+        let wasSpeaking = streamingSpeechPlayer.isSpeaking
+        stopSpeech()
+        if wasSpeaking {
+            companionEventBus.emit(.speechFinished)
+        }
+        if !screenActionCoordinator.isComputerUseRunAwaitingApproval {
+            currentResponseTask?.cancel()
+            textChatViewModel.stopCurrentReply()
+            screenActionCoordinator.stopRunningActions(spokenReason: nil)
+            companionEventBus.emit(.turnStarted(primaryFocusScreenFrame: nil))
+        }
+    }
+
+    /// A hands-free sentence's words: a turn, as push-to-talk's would be —
+    /// except that they never answer a card waiting for a yes (that stays
+    /// the key's, the card's or a typed answer).
+    private func handleHandsFreeTranscript(_ finalTranscript: String) {
+        guard screenActionCoordinator.pendingConsent == nil else {
+            heldVoiceScreenCapture.drop()
+            companionEventBus.emit(.hintRequested("Answer the card with \(pushToTalkShortcutOption.displayText) held, or click it."))
+            return
+        }
+        handleFinalTranscript(finalTranscript)
     }
 
     // MARK: - Turn Paths
@@ -3255,5 +3389,59 @@ final class CompanionManager: ObservableObject {
         CompanionEarcon.failed.play()
         let utterance = Self.spokenErrorUtterance(for: error)
         streamingSpeechPlayer.speakCompleteText(utterance, using: systemSpeechProvider)
+    }
+}
+
+// MARK: - Hands-free sentences
+
+/// A hands-free sentence goes through push-to-talk's take: the speech
+/// service, the held screenshot taken when the sentence ends (as at
+/// key-up), and its words handled as a turn.
+extension CompanionManager: HandsFreeUtteranceSink {
+    var isReadyForUtterance: Bool {
+        !buddyDictationManager.isDictationInProgress
+    }
+
+    func beginUtterance(preRollBuffers: [AVAudioPCMBuffer]) {
+        // As at a push-to-talk press: the last Dictate take's field is no
+        // longer watched, and an earlier screenshot isn't this request's.
+        focusedFieldDictationController.stopWatchingCorrections()
+        heldVoiceScreenCapture.drop()
+        if let lastSpokenUserMessage = textChatViewModel.messages.last(where: { $0.role == .user }),
+           lastSpokenUserMessage.inputSource == .spoken {
+            buddyDictationManager.provideTextBeforeSpeechForCurrentTake(lastSpokenUserMessage.text)
+        }
+        buddyDictationManager.startHandsFreeTake(
+            preRollBuffers: preRollBuffers,
+            submitTranscript: { [weak self] finalTranscript in
+                self?.handleHandsFreeTranscript(finalTranscript)
+            },
+            onHeardTextUpdate: { [weak self] heardText in
+                self?.companionEventBus.emit(.heardTextUpdated(heardText))
+            }
+        )
+    }
+
+    func appendUtteranceAudio(_ buffer: AVAudioPCMBuffer) {
+        buddyDictationManager.appendHandsFreeAudio(buffer)
+    }
+
+    func finishUtterance() {
+        guard buddyDictationManager.isHandsFreeTakeInProgress else { return }
+        turnLatencyTimeline.startTurn(trigger: .handsFreeSentenceEnded)
+        // The request ends here, as at key-up: the screenshot the turn holds
+        // is taken now, and sent only as the screen-on-request rule allows.
+        heldVoiceScreenCapture.startCapture(
+            displayID: CompanionScreenCaptureUtility.displayIDOfScreenUnderCursor()
+        ) { [companionTurnPipeline] in
+            try? await companionTurnPipeline.captureCursorScreenForActiveModel()
+        }
+        buddyDictationManager.finishHandsFreeTake()
+    }
+
+    func cancelUtterance() {
+        guard buddyDictationManager.isHandsFreeTakeInProgress else { return }
+        buddyDictationManager.cancelCurrentDictation(preserveDraftText: false)
+        heldVoiceScreenCapture.drop()
     }
 }

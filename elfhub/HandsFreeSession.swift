@@ -167,6 +167,8 @@ enum HandsFreeEndReason: Equatable {
     case spendLimit(refusalText: String)
     case textOnlyMode
     case microphoneStopped
+    /// The overlay that shows the pill went away (a permission was removed).
+    case indicatorUnavailable
 
     var pillText: String {
         switch self {
@@ -186,6 +188,8 @@ enum HandsFreeEndReason: Equatable {
             return "Hands-free is off: voice input is off."
         case .microphoneStopped:
             return "Hands-free is off: the microphone stopped."
+        case .indicatorUnavailable:
+            return "Hands-free is off: a permission it needs is missing."
         }
     }
 
