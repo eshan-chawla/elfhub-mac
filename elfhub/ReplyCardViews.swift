@@ -65,10 +65,10 @@ struct ReplyCardView: View {
                         .font(DS.Typography.interface(size: 11, weight: .medium))
                         .foregroundColor(DS.Colors.textTertiary)
                         .accessibilityHidden(true)
-                    Text(cardTitle)
-                        .font(DS.Typography.interface(size: 13, weight: .semibold))
-                        .foregroundColor(DS.Colors.textPrimary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    ReplyCardText(
+                        text: cardTitle,
+                        font: DS.Typography.interface(size: 13, weight: .semibold)
+                    )
                 }
             }
             cardContent
@@ -83,7 +83,8 @@ struct ReplyCardView: View {
             RoundedRectangle(cornerRadius: DS.CornerRadius.card, style: .continuous)
                 .stroke(DS.Colors.borderSubtle, lineWidth: 1)
         )
-        .textSelection(.enabled)
+        // Only the Elf's words are selectable (`ReplyCardText`), never a
+        // button's label, so a click on Open or Show in Finder stays a click.
         // A chart has no text to select: Copy gives every card as text
         // (a table's cells tab-separated, so it pastes into a spreadsheet).
         .contextMenu {
@@ -136,7 +137,7 @@ struct ReplyCardView: View {
 }
 
 /// The Elf's words inside a card: always plain text, never markdown, so a
-/// cell can't carry a link or an image.
+/// cell can't carry a link or an image. The only selectable text in a card.
 private struct ReplyCardText: View {
     let text: String
     var font: Font = DS.Typography.body
@@ -148,6 +149,7 @@ private struct ReplyCardText: View {
             .foregroundColor(color)
             .lineSpacing(2)
             .fixedSize(horizontal: false, vertical: true)
+            .textSelection(.enabled)
     }
 }
 

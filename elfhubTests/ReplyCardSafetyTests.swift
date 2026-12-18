@@ -292,3 +292,24 @@ struct ReplyCardPromptTests {
         #expect(parsedKinds == Set(ReplyCardKind.allCases))
     }
 }
+
+struct ReplyCardViewSourceTests {
+
+    private func replyCardViewsSource() throws -> String {
+        let repositoryRootURL = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        return try String(contentsOf: repositoryRootURL.appendingPathComponent("elfhub/ReplyCardViews.swift"), encoding: .utf8)
+    }
+
+    /// Selection on a whole card can take a click meant for a button inside
+    /// it, so only the Elf's words (`ReplyCardText`) are selectable.
+    @Test func onlyTheCardsTextIsSelectableNeverTheWholeCard() throws {
+        let sourceText = try replyCardViewsSource()
+        let selectionModifierCount = sourceText.components(separatedBy: ".textSelection(").count - 1
+        #expect(selectionModifierCount == 1)
+        let textViewStart = try #require(sourceText.range(of: "private struct ReplyCardText: View"))
+        let selectionModifier = try #require(sourceText.range(of: ".textSelection(.enabled)"))
+        let nextStructAfterTextView = try #require(sourceText.range(of: "\nprivate struct", range: textViewStart.upperBound..<sourceText.endIndex))
+        #expect(selectionModifier.lowerBound > textViewStart.upperBound)
+        #expect(selectionModifier.lowerBound < nextStructAfterTextView.lowerBound)
+    }
+}
