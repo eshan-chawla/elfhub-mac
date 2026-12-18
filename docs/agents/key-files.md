@@ -132,13 +132,16 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `ChatTitleSource`; `hasReadOutsideContent`, kept by `save` once set, set on an imported Elf's merged chat) and the on-device JSON
   store (save, rename in place, mark read outside content, delete, delete all, saving and screenshot toggles, screenshot files and size,
   reveal in Finder, history turns for the model); a question's `attachments` and their `ChatAttachmentStore`.
-- **`ChatAttachment.swift`** (~285 lines) — A file attached in the composer: `ChatAttachmentKind` (what's taken, by extension and the
+- **`ChatAttachment.swift`** (~360 lines) — A file attached in the composer: `ChatAttachmentKind` (what's taken, by extension and the
   system's type), `ChatAttachment` (the record on a question: display name, never a path; stored file name; delivery note; the history's
   names-only text), `ChatAttachmentLimits` (5 a message, 20 MB images, 25 MB documents, 60,000 characters of text),
   `PendingChatAttachment`, `ChatAttachmentPayload` and `ChatAttachmentIntake` (files, pasted images, limits, the composer's notice).
 - **`ChatAttachmentStore.swift`** (~160 lines) — Keeps attached files beside their chat in `Conversations/Attachments/<chat id>/` while
   "Save chats" is on, else in memory for the session; writes them when saving is turned on; deletes with the chat; preview targets
   (the kept copy, the user's original, or a pasted image's bytes) and chip thumbnails.
+- **`ChatAttachmentFileReading.swift`** (~90 lines) — Reads a composer file safely, off the main thread: symlinks followed and held to
+  the target's limit, only ordinary files (never a pipe, device or socket), a cloud file not on this Mac refused rather than
+  downloaded, and never more than one byte past the limit.
 - **`ChatAttachmentImageSafety.swift`** (~70 lines) — An attached image's pixel size read from its header (nothing decoded), the 100
   megapixel limit, and bounded chip thumbnails (ImageIO's thumbnail maker, 160 pixels at most).
 - **`ZipArchiveInspector.swift`** (~150 lines) — Reads a zip's central directory by hand (no packages) so a Word file that would

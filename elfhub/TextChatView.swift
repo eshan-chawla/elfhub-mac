@@ -266,14 +266,22 @@ final class TextChatViewModel: ObservableObject {
     }
 
     /// Dropped or picked files, within the limits; what's left out is said
-    /// under the composer.
+    /// under the composer. They're read off the main thread, so typing never
+    /// waits for a big file or a slow volume.
     func addAttachments(fromFileURLs fileURLs: [URL]) {
-        addAttachmentCandidates(fileURLs.map(ChatAttachmentIntake.pendingAttachment(fromFileAt:)))
+        Task { [weak self] in
+            let candidates = await ChatAttachmentIntake.pendingAttachments(fromFilesAt: fileURLs)
+            self?.addAttachmentCandidates(candidates)
+        }
     }
 
-    /// An image pasted from the clipboard (a copied screenshot, say).
+    /// An image pasted from the clipboard (a copied screenshot, say), checked
+    /// and turned into PNG off the main thread.
     func addPastedImage(_ pastedImageData: Data) {
-        addAttachmentCandidates([ChatAttachmentIntake.pendingAttachment(fromPastedImageData: pastedImageData)])
+        Task { [weak self] in
+            let candidate = await ChatAttachmentIntake.pendingAttachment(fromPastedImageDataOffTheMainThread: pastedImageData)
+            self?.addAttachmentCandidates([candidate])
+        }
     }
 
     private func addAttachmentCandidates(_ candidates: [Result<PendingChatAttachment, ChatAttachmentIntake.Rejection>]) {

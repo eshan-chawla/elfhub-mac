@@ -11,6 +11,7 @@
 //  touches real chats, Elfs, the Keychain or the network.
 //
 
+import AppKit
 import CoreGraphics
 import Foundation
 import ImageIO

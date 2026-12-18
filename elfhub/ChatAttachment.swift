@@ -159,7 +159,7 @@ nonisolated enum ChatAttachmentLimits {
 
 /// A file in the composer, not sent yet. Its bytes are held in memory until
 /// the message goes.
-struct PendingChatAttachment: Identifiable, Equatable {
+nonisolated struct PendingChatAttachment: Identifiable, Equatable, Sendable {
     let attachment: ChatAttachment
     let data: Data
     /// The file it came from (dropped or picked), for a preview while the
@@ -177,8 +177,8 @@ nonisolated struct ChatAttachmentPayload: Sendable {
 
 /// Turns dropped, pasted and picked files into composer attachments, within
 /// the limits, and says plainly what was left out.
-enum ChatAttachmentIntake {
-    enum Rejection: Error, Equatable {
+nonisolated enum ChatAttachmentIntake {
+    enum Rejection: Error, Equatable, Sendable {
         case tooManyFiles
         case unsupportedType(fileName: String)
         case tooLarge(fileName: String, limitInBytes: Int)
@@ -188,27 +188,52 @@ enum ChatAttachmentIntake {
         /// A Word file whose zip would unpack past ZipArchiveInspector's cap,
         /// or looks built to (a zip bomb).
         case unsafeArchive(fileName: String)
+        /// A pipe, a device or a socket (or a link to one): reading it could
+        /// wait or run forever.
+        case notARegularFile(fileName: String)
+        /// In iCloud or another cloud folder, not downloaded to this Mac yet.
+        case notDownloaded(fileName: String)
         case unreadable(fileName: String)
     }
 
-    /// A file from disk, checked before its bytes are read.
+    /// A file from disk: only an ordinary file (a symlink is followed and
+    /// held to the limit of what it points at), read no further than its
+    /// limit, never a cloud file that isn't downloaded. Can take a moment:
+    /// call it off the main thread (`pendingAttachments(fromFilesAt:)`).
     static func pendingAttachment(fromFileAt fileURL: URL) -> Result<PendingChatAttachment, Rejection> {
         let fileName = fileURL.lastPathComponent
         guard let kind = ChatAttachmentKind.kind(forFileExtension: fileURL.pathExtension) else {
             return .failure(.unsupportedType(fileName: fileName))
         }
-        let resourceValues = try? fileURL.resourceValues(forKeys: [.fileSizeKey, .isDirectoryKey])
-        if resourceValues?.isDirectory == true {
-            return .failure(.unsupportedType(fileName: fileName))
-        }
         let limitInBytes = ChatAttachmentLimits.maximumFileSizeInBytes(for: kind)
-        if let fileSize = resourceValues?.fileSize, fileSize > limitInBytes {
+        switch ChatAttachmentFileReading.readRegularFile(at: fileURL, maximumByteCount: limitInBytes) {
+        case let .success(readFile):
+            return pendingAttachment(fromData: readFile.data, fileName: fileName, kind: kind, originalFileURL: readFile.resolvedFileURL)
+        case .failure(.isDirectory):
+            return .failure(.unsupportedType(fileName: fileName))
+        case .failure(.notARegularFile):
+            return .failure(.notARegularFile(fileName: fileName))
+        case .failure(.notDownloaded):
+            return .failure(.notDownloaded(fileName: fileName))
+        case .failure(.tooLarge):
             return .failure(.tooLarge(fileName: fileName, limitInBytes: limitInBytes))
-        }
-        guard let fileData = try? Data(contentsOf: fileURL) else {
+        case .failure(.unreadable):
             return .failure(.unreadable(fileName: fileName))
         }
-        return pendingAttachment(fromData: fileData, fileName: fileName, kind: kind, originalFileURL: fileURL)
+    }
+
+    /// Files from disk, read off the main thread, in the order given.
+    static func pendingAttachments(fromFilesAt fileURLs: [URL]) async -> [Result<PendingChatAttachment, Rejection>] {
+        await Task.detached(priority: .userInitiated) {
+            fileURLs.map { fileURL in pendingAttachment(fromFileAt: fileURL) }
+        }.value
+    }
+
+    /// A pasted image, checked and turned into PNG off the main thread.
+    static func pendingAttachment(fromPastedImageDataOffTheMainThread pastedImageData: Data) async -> Result<PendingChatAttachment, Rejection> {
+        await Task.detached(priority: .userInitiated) {
+            pendingAttachment(fromPastedImageData: pastedImageData)
+        }.value
     }
 
     /// Image bytes from the clipboard (a screenshot copied, say), kept as PNG.
@@ -322,6 +347,10 @@ enum ChatAttachmentIntake {
         case let .unsafeArchive(fileName):
             let limitText = ByteCountFormatter.string(fromByteCount: Int64(ZipArchiveInspector.maximumTotalUncompressedBytes), countStyle: .binary)
             firstSentence = "“\(ChatAttachment.displayName(fromFileName: fileName))” would unpack to more than \(limitText), or looks built to, so elfhub won't open it."
+        case let .notARegularFile(fileName):
+            firstSentence = "“\(ChatAttachment.displayName(fromFileName: fileName))” isn't an ordinary file (a pipe, a device or a link to one), so it can't be attached."
+        case let .notDownloaded(fileName):
+            firstSentence = "“\(ChatAttachment.displayName(fromFileName: fileName))” isn't downloaded to this Mac yet. Download it in Finder, then attach it again."
         case let .unreadable(fileName):
             firstSentence = "“\(ChatAttachment.displayName(fromFileName: fileName))” couldn't be opened."
         }

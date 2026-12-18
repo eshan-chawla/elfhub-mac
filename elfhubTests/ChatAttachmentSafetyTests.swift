@@ -250,6 +250,83 @@ struct ChatAttachmentSafetyTests {
         }
         #expect(reading.units.contains("Budget review"))
     }
+
+    // MARK: - Files from disk: only ordinary files, read within the limit
+
+    private static func makeTemporaryFolder() throws -> URL {
+        let folderURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("elfhub-attachment-safety-tests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
+        return folderURL
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aFIFOOrADeviceBehindASymlinkIsRefusedWithoutBeingRead() async throws {
+        let folderURL = try Self.makeTemporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folderURL) }
+        // Reading either would never end: a pipe waits for a writer, /dev/zero never runs out.
+        let fifoURL = folderURL.appendingPathComponent("pipe.txt")
+        #expect(mkfifo(fifoURL.path, 0o600) == 0)
+        let deviceLinkURL = folderURL.appendingPathComponent("zero.txt")
+        try FileManager.default.createSymbolicLink(at: deviceLinkURL, withDestinationURL: URL(fileURLWithPath: "/dev/zero"))
+
+        let intakeResults = await ChatAttachmentIntake.pendingAttachments(fromFilesAt: [fifoURL, deviceLinkURL])
+        #expect(intakeResults == [
+            .failure(.notARegularFile(fileName: "pipe.txt")),
+            .failure(.notARegularFile(fileName: "zero.txt")),
+        ])
+        #expect(ChatAttachmentIntake.noticeText(for: [.notARegularFile(fileName: "pipe.txt")])?.contains("pipe.txt") == true)
+    }
+
+    @Test func aSymlinkIsHeldToTheLimitOfTheFileItPointsAt() async throws {
+        let folderURL = try Self.makeTemporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folderURL) }
+        let bigFileURL = folderURL.appendingPathComponent("big.txt")
+        try Data(count: ChatAttachmentLimits.maximumDocumentFileSizeInBytes + 100).write(to: bigFileURL)
+        let linkToBigFileURL = folderURL.appendingPathComponent("notes.txt")
+        try FileManager.default.createSymbolicLink(at: linkToBigFileURL, withDestinationURL: bigFileURL)
+        let smallFileURL = folderURL.appendingPathComponent("small.txt")
+        try Data("hello".utf8).write(to: smallFileURL)
+        let linkToSmallFileURL = folderURL.appendingPathComponent("hello.txt")
+        try FileManager.default.createSymbolicLink(at: linkToSmallFileURL, withDestinationURL: smallFileURL)
+
+        let intakeResults = await ChatAttachmentIntake.pendingAttachments(fromFilesAt: [linkToBigFileURL, linkToSmallFileURL])
+        #expect(intakeResults.count == 2)
+        #expect(intakeResults.first == .failure(.tooLarge(fileName: "notes.txt", limitInBytes: ChatAttachmentLimits.maximumDocumentFileSizeInBytes)))
+        guard case let .success(pendingAttachment)? = intakeResults.last else {
+            Issue.record("a link to a small ordinary file is taken")
+            return
+        }
+        #expect(pendingAttachment.data == Data("hello".utf8))
+        #expect(pendingAttachment.attachment.displayName == "hello.txt")
+        // Its preview opens the real file, never the link.
+        #expect(pendingAttachment.originalFileURL == smallFileURL.resolvingSymlinksInPath())
+    }
+
+    @Test func aFileIsReadNoFurtherThanOneByteOverItsLimit() throws {
+        let folderURL = try Self.makeTemporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folderURL) }
+        let fileURL = folderURL.appendingPathComponent("data.csv")
+        try Data(repeating: 0x41, count: 1_000).write(to: fileURL)
+
+        #expect(ChatAttachmentFileReading.readRegularFile(at: fileURL, maximumByteCount: 10) == .failure(.tooLarge))
+        let readFile = ChatAttachmentFileReading.readRegularFile(at: fileURL, maximumByteCount: 1_000)
+        #expect((try? readFile.get())?.data.count == 1_000)
+        #expect(ChatAttachmentFileReading.readRegularFile(at: folderURL, maximumByteCount: 1_000) == .failure(.isDirectory))
+        #expect(ChatAttachmentFileReading.readRegularFile(at: folderURL.appendingPathComponent("missing.txt"), maximumByteCount: 1_000) == .failure(.unreadable))
+    }
+
+    @Test func aCloudFileNotYetDownloadedIsRefusedWithoutDownloadingIt() {
+        #expect(ChatAttachmentFileReading.isPlaceholderNotYetDownloaded(isUbiquitousItem: true, downloadingStatus: .notDownloaded, fileFlags: 0))
+        #expect(!ChatAttachmentFileReading.isPlaceholderNotYetDownloaded(isUbiquitousItem: true, downloadingStatus: .current, fileFlags: 0))
+        #expect(!ChatAttachmentFileReading.isPlaceholderNotYetDownloaded(isUbiquitousItem: true, downloadingStatus: .downloaded, fileFlags: 0))
+        #expect(!ChatAttachmentFileReading.isPlaceholderNotYetDownloaded(isUbiquitousItem: false, downloadingStatus: nil, fileFlags: 0))
+        // Other cloud folders (File Provider) leave "dataless" files whose read would download them.
+        #expect(ChatAttachmentFileReading.isPlaceholderNotYetDownloaded(isUbiquitousItem: false, downloadingStatus: nil, fileFlags: UInt32(SF_DATALESS)))
+
+        let noticeText = ChatAttachmentIntake.noticeText(for: [.notDownloaded(fileName: "plan.pdf")])
+        #expect(noticeText?.contains("plan.pdf") == true)
+        #expect(noticeText?.contains("Download it") == true)
+    }
 }
 
 extension Result {
