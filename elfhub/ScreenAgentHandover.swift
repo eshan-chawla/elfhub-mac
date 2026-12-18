@@ -219,13 +219,18 @@ final class ScreenWorkForTurn {
 
     /// Why the sub-task started while the Elf's reply streamed was stopped
     /// (its call no longer exists), for its record; nil otherwise.
-    private var stopReasonForStartedSubtask: String?
+    /// Kept with the number of the hand-over it was given for, so a later
+    /// hand-over (the fallback model's own) never wipes it before the
+    /// stopped one has read it.
+    private var stopReasonForStartedSubtask: (handOverNumber: Int, reason: String)?
+    /// Counts handOver calls this request; the latest is the one running.
+    private var latestHandOverNumber = 0
 
     /// The Elf's hand-over call that started this sub-task early no longer
     /// counts (the reply restarted on another model, or was declined): the
     /// record says so; the loop then cancels the sub-task.
     func stopStartedSubtask(reason: String) {
-        stopReasonForStartedSubtask = reason
+        stopReasonForStartedSubtask = (latestHandOverNumber, reason)
     }
 
     /// The request's audit record: every sub-task handed over, kept current
@@ -350,7 +355,8 @@ final class ScreenWorkForTurn {
     /// Runs one sub-task, or says why it can't. Throws only on cancellation.
     func handOver(_ subtask: ScreenAgentSubtask, toolContext: ElfToolContext, resuming pausedRun: PausedScreenAgentRun? = nil) async throws -> ElfToolOutcome {
         lastFinishedSubtaskRecording = nil
-        stopReasonForStartedSubtask = nil
+        latestHandOverNumber += 1
+        let thisHandOverNumber = latestHandOverNumber
         // Refusals come before anything is prepared or counted, so a
         // refused hand-over costs nothing.
         if isClosedForThisTurn {
@@ -408,7 +414,7 @@ final class ScreenWorkForTurn {
             pausedRunStore?.removeAll(forChat: chatIdentifier)
         }
         let budgetAtHandoverStart = RequestBudgetReading(requestBudget)
-        var runResult = try await runSubtaskUnderItsOwnRecord(subtask, screenAgentSetup: screenAgentSetup, toolContext: toolContext, resuming: pausedRun)
+        var runResult = try await runSubtaskUnderItsOwnRecord(subtask, screenAgentSetup: screenAgentSetup, toolContext: toolContext, resuming: pausedRun, handOverNumber: thisHandOverNumber)
 
         // The model failing (a 429, an outage, the ChatGPT plan's limit or
         // sign-in, a refused key) is the model's problem, not the
@@ -426,7 +432,7 @@ final class ScreenWorkForTurn {
             if nextSetupUsesAnotherModel, failedRunLeftTheScreenAlone,
                let fallbackSetup = try await screenAgentSetupForRunningTheSubtaskAgain() {
                 screenAgentSetup = fallbackSetup
-                runResult = try await runSubtaskUnderItsOwnRecord(subtask, screenAgentSetup: fallbackSetup, toolContext: toolContext, resuming: pausedRun)
+                runResult = try await runSubtaskUnderItsOwnRecord(subtask, screenAgentSetup: fallbackSetup, toolContext: toolContext, resuming: pausedRun, handOverNumber: thisHandOverNumber)
             }
         }
 
@@ -526,7 +532,8 @@ final class ScreenWorkForTurn {
         _ subtask: ScreenAgentSubtask,
         screenAgentSetup: ScreenAgentSetup,
         toolContext: ElfToolContext,
-        resuming pausedRun: PausedScreenAgentRun?
+        resuming pausedRun: PausedScreenAgentRun?,
+        handOverNumber thisHandOverNumber: Int
     ) async throws -> ScreenAgentRunResult {
         let budgetAtSubtaskStart = RequestBudgetReading(requestBudget)
         let subtaskRecordIdentifier = beginSubtaskRecord(for: subtask, modelName: screenAgentSetup.modelName)
@@ -584,8 +591,11 @@ final class ScreenWorkForTurn {
             didTryToAct = true
             // The record says where it stopped before the error goes on,
             // so the reply saved as stopped carries it.
-            let stopReason = stopReasonForStartedSubtask
-            stopReasonForStartedSubtask = nil
+            var stopReason: String?
+            if let stopReasonForStartedSubtask, stopReasonForStartedSubtask.handOverNumber == thisHandOverNumber {
+                stopReason = stopReasonForStartedSubtask.reason
+                self.stopReasonForStartedSubtask = nil
+            }
             let wasStoppedByUser = stopReason == nil && (error is CancellationError || Task.isCancelled)
             let subtaskHasTrace = runTraceStore.containsTrace(withIdentifier: subtaskRecordIdentifier)
             updateSubtaskRecord(withIdentifier: subtaskRecordIdentifier, budgetAtSubtaskStart: budgetAtSubtaskStart) { subtaskRecord in

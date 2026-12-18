@@ -404,6 +404,33 @@ struct ScreenAgentHandoverTests {
         #expect(subtaskRecord.endingReason == "stopped: the reply restarted on another model")
     }
 
+    /// Review fix: a hand-over that starts before the stopped one has
+    /// finished never wipes the stopped one's reason (it isn't "stopped by
+    /// you").
+    @Test func aLaterHandOverKeepsTheStoppedOnesReason() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let slowProvider = ScriptedLanguageModelProvider(scriptedResponses: clickRounds(3) + [reportBack()])
+        slowProvider.responseDelayInSeconds = 5
+        let setupRecorder = ScreenAgentSetupRecorder(providersToHandOut: [slowProvider])
+        let screenWork = makeScreenWork(setupRecorder: setupRecorder)
+        let stoppedHandOverTask = Task { @MainActor in
+            try await handOver(#"{"task":"click Save"}"#, screenWork: screenWork, toolContext: toolContext)
+        }
+        for _ in 0..<400 where slowProvider.receivedRequests.isEmpty {
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        screenWork.stopStartedSubtask(reason: ElfAgentLoop.handOverStoppedForFallbackReason)
+        // The fallback model's own hand-over begins before the first one ends.
+        _ = try? await handOver(#"{"task":"click Save"}"#, screenWork: screenWork, toolContext: toolContext)
+        stoppedHandOverTask.cancel()
+        _ = await stoppedHandOverTask.result
+
+        let stoppedRecord = try #require(screenWork.savedRun?.subtasks.first)
+        #expect(stoppedRecord.ending == .interrupted)
+        #expect(stoppedRecord.endingReason == "stopped: the reply restarted on another model")
+    }
+
     @Test func afterTheUserStopsNothingMoreIsHandedOver() async throws {
         let (toolContext, home) = try makeToolContext()
         defer { try? FileManager.default.removeItem(at: home.directory) }

@@ -181,9 +181,11 @@ struct EarlyHandOverTests {
         var stopReasons: [String] = []
 
         let loopResult = try await runLoop(provider: provider, tool: tool, toolContext: toolContext) { stopReasons.append($0) }
-        await waitUntil { tool.wasCancelled }
 
-        #expect(tool.startedCount <= 1)
+        // Awaited before the round's tools run: by the time the loop
+        // returns, the stopped hand-over has ended (two never overlap).
+        #expect(tool.startedCount == 1)
+        #expect(tool.wasCancelled)
         #expect(tool.finishedCount == 0)
         #expect(stopReasons == [ElfAgentLoop.handOverStoppedForFallbackReason])
         #expect(loopResult.toolOutcomes.isEmpty)

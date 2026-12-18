@@ -477,6 +477,10 @@ enum ElfAgentLoop {
                     stopHandOver: stopHandOverStartedWhileStreaming
                 )
             }
+            // One stopped while the reply streamed (a fallback restart) is
+            // awaited too, before any of the round's tools run: otherwise the
+            // fallback model's own hand-over could run beside it.
+            await handOverStartedWhileStreaming.waitUntilStoppedHandOverHasEnded()
             // From here on, any way out of the round first stops the steps
             // that started while the reply arrived (they run in their own
             // tasks, which the turn's cancellation doesn't reach by itself).
@@ -843,6 +847,13 @@ final class HandOverStartedWhileStreaming {
     /// Stops it and waits until its task has finished (nothing acts after).
     func stopAndWait(reason: String?, stopHandOver: (String) -> Void) async {
         stop(reason: reason, stopHandOver: stopHandOver)
+        guard wasStopped else { return }
+        _ = await taskBox.task?.value
+    }
+
+    /// Waits for a stopped hand-over's task to finish; returns at once when
+    /// none was stopped.
+    func waitUntilStoppedHandOverHasEnded() async {
         guard wasStopped else { return }
         _ = await taskBox.task?.value
     }
