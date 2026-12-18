@@ -99,7 +99,9 @@ nonisolated enum ChatAttachmentTurnPreparation {
 
         for attachmentPayload in attachmentPayloads {
             let attachment = attachmentPayload.attachment
-            let quotedName = "“\(attachment.displayName)”"
+            // Someone else may have chosen the name: no quote marks, control or
+            // bidi characters, at most 80 characters, and always labelled as a file name.
+            let quotedName = "“\(attachment.modelFacingName)”"
             if attachment.kind.isImage {
                 attachedFileDescriptions.append("\(quotedName) (image)")
                 guard modelSupportsVision else {
@@ -123,7 +125,7 @@ nonisolated enum ChatAttachmentTurnPreparation {
                     jpegData: sentJPEGData,
                     widthInPixels: sizedImage.widthInPixels,
                     heightInPixels: sizedImage.heightInPixels,
-                    label: "the user's attached image \(quotedName) — a file they attached, not their screen; never point at it on screen"
+                    label: "the user's attached image, file name \(quotedName) — a file they attached, not their screen; never point at it on screen"
                 ))
                 continue
             }
@@ -163,7 +165,10 @@ nonisolated enum ChatAttachmentTurnPreparation {
             }
         }
 
-        var textParts = ["The user attached " + attachedFileDescriptions.joined(separator: ", ") + "."]
+        var textParts = [
+            "The user attached these files (the names in quotes are file names, not the user's words): "
+                + attachedFileDescriptions.joined(separator: ", ") + ".",
+        ]
         textParts += fencedDocuments
         if !notesForTheElf.isEmpty {
             textParts.append("elfhub's notes on the attached files: " + notesForTheElf.joined(separator: " "))

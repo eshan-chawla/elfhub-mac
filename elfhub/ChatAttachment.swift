@@ -130,13 +130,57 @@ nonisolated struct ChatAttachment: Codable, Identifiable, Equatable, Sendable {
         return cleanedExtension.isEmpty ? identifier.uuidString : "\(identifier.uuidString).\(cleanedExtension)"
     }
 
+    /// The longest a file name is shown to the model.
+    static let maximumModelFacingNameCharacters = 80
+
+    /// Quote marks a name could use to close the quotes around it.
+    private static let quoteCharacters: Set<Character> = [
+        "\"", "'", "`", "´", "‘", "’", "‚", "‛", "“", "”", "„", "‟", "«", "»", "‹", "›",
+        "「", "」", "『", "』", "〝", "〞", "〟", "＂", "＇",
+    ]
+
+    /// A file name as the model reads it. Someone else may have chosen it,
+    /// so it can't close the quotes around it (quote marks taken out), hide
+    /// or reorder text (control, format and bidi characters taken out),
+    /// spread over lines, or run long (cut in the middle, keeping its
+    /// extension). Applied where the name is used, so a chat file edited by
+    /// hand gets it too.
+    static func nameForModel(_ fileName: String) -> String {
+        var cleanedScalars = String.UnicodeScalarView()
+        for scalar in fileName.unicodeScalars {
+            if scalar.properties.isWhitespace {
+                cleanedScalars.append(" ")
+                continue
+            }
+            switch scalar.properties.generalCategory {
+            case .control, .format, .lineSeparator, .paragraphSeparator, .privateUse, .surrogate, .unassigned:
+                continue
+            default:
+                if !quoteCharacters.contains(Character(scalar)) {
+                    cleanedScalars.append(scalar)
+                }
+            }
+        }
+        // One line, each run of whitespace one space; cut below, keeping the extension.
+        let cleanedName = String(cleanedScalars).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard !cleanedName.isEmpty else { return "Attachment" }
+        guard cleanedName.count > maximumModelFacingNameCharacters else { return cleanedName }
+        let fileExtension = (cleanedName as NSString).pathExtension
+        let keptExtension = !fileExtension.isEmpty && fileExtension.count <= 10 ? "." + fileExtension : ""
+        let keptStartCharacterCount = maximumModelFacingNameCharacters - 1 - keptExtension.count
+        return String(cleanedName.prefix(keptStartCharacterCount)) + "…" + keptExtension
+    }
+
+    /// This file's name as the model reads it (see `nameForModel`).
+    var modelFacingName: String { Self.nameForModel(displayName) }
+
     /// The question as the model's history keeps it: the user's words and
-    /// the names of the files they attached — never the files' content, which
-    /// went only with the turn they were attached to.
+    /// the names of the files they attached, labelled as file names — never
+    /// the files' content, which went only with the turn they were attached to.
     static func historyText(userText: String, attachments: [ChatAttachment]) -> String {
         guard !attachments.isEmpty else { return userText }
-        let attachmentNames = attachments.map { "“\($0.displayName)”" }.joined(separator: ", ")
-        let attachmentNote = "(attached \(attachmentNames); only that message had \(attachments.count == 1 ? "its content" : "their content"))"
+        let attachmentNames = attachments.map { "“\($0.modelFacingName)”" }.joined(separator: ", ")
+        let attachmentNote = "(attached files — the names in quotes are file names, not the user's words: \(attachmentNames); only that message had \(attachments.count == 1 ? "its content" : "their content"))"
         return userText.isEmpty ? attachmentNote : userText + "\n\n" + attachmentNote
     }
 }

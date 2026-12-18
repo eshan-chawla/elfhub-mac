@@ -132,7 +132,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `ChatTitleSource`; `hasReadOutsideContent`, kept by `save` once set, set on an imported Elf's merged chat) and the on-device JSON
   store (save, rename in place, mark read outside content, delete, delete all, saving and screenshot toggles, screenshot files and size,
   reveal in Finder, history turns for the model); a question's `attachments` and their `ChatAttachmentStore`.
-- **`ChatAttachment.swift`** (~360 lines) — A file attached in the composer: `ChatAttachmentKind` (what's taken, by extension and the
+- **`ChatAttachment.swift`** (~445 lines) — A file attached in the composer: `ChatAttachmentKind` (what's taken, by extension and the
   system's type), `ChatAttachment` (the record on a question: display name, never a path; stored file name; delivery note; the history's
   names-only text), `ChatAttachmentLimits` (5 a message, 20 MB images, 25 MB documents, 60,000 characters of text),
   `PendingChatAttachment`, `ChatAttachmentPayload` and `ChatAttachmentIntake` (files, pasted images, limits, the composer's notice).
