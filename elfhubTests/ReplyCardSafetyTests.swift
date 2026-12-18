@@ -1,0 +1,247 @@
+//
+//  ReplyCardSafetyTests.swift
+//  elfhubTests
+//
+//  What a card may reach: a files card opens only files in the Elf's own
+//  folder (or the chat's attachments), never an app or a script; a source
+//  card opens only a web address, and only when the user clicks it, so
+//  nothing about a card is fetched. Speech never reads a card's JSON, and a
+//  saved chat keeps the reply's raw markdown so its cards draw again.
+//
+
+import Foundation
+import Testing
+@testable import elfhub
+
+struct ReplyCardFileAccessTests {
+
+    private func makeHomeWithFiles() throws -> (home: ElfHome, homeFolderURL: URL, outsideFolderURL: URL) {
+        let testFolderURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("elfhub-reply-card-tests-\(UUID().uuidString)", isDirectory: true)
+        let homeFolderURL = testFolderURL.appendingPathComponent("elf", isDirectory: true)
+        let outsideFolderURL = testFolderURL.appendingPathComponent("outside", isDirectory: true)
+        let fileManager = FileManager.default
+        try fileManager.createDirectory(at: homeFolderURL.appendingPathComponent("files"), withIntermediateDirectories: true)
+        try fileManager.createDirectory(at: homeFolderURL.appendingPathComponent(".elfhub"), withIntermediateDirectories: true)
+        try fileManager.createDirectory(at: outsideFolderURL, withIntermediateDirectories: true)
+        try Data("report".utf8).write(to: homeFolderURL.appendingPathComponent("files/report.md"))
+        try Data("{}".utf8).write(to: homeFolderURL.appendingPathComponent("elf.json"))
+        try Data("secret".utf8).write(to: homeFolderURL.appendingPathComponent(".elfhub/state.json"))
+        try Data("private".utf8).write(to: outsideFolderURL.appendingPathComponent("private.txt"))
+        try fileManager.createSymbolicLink(
+            at: homeFolderURL.appendingPathComponent("files/escape"),
+            withDestinationURL: outsideFolderURL
+        )
+        return (ElfHome(directory: homeFolderURL), homeFolderURL, outsideFolderURL)
+    }
+
+    @Test func aFileInTheElfsFolderIsAllowed() throws {
+        let (home, homeFolderURL, _) = try makeHomeWithFiles()
+        defer { try? FileManager.default.removeItem(at: homeFolderURL.deletingLastPathComponent()) }
+        let allowedURL = ReplyCardFileAccess.allowedFileURL(forCardPath: "files/report.md", elfHome: home, attachmentsFolderURL: nil)
+        #expect(allowedURL?.lastPathComponent == "report.md")
+    }
+
+    @Test(arguments: [
+        "/etc/hosts",                   // an absolute path
+        "~/Documents/x.txt",            // the user's home
+        "../outside/private.txt",       // climbing out
+        "files/escape/private.txt",     // a link that leads out
+        "elf.json",                     // the app's own files
+        ".elfhub/state.json",
+        "files/missing.md",             // nothing there
+        "",
+    ])
+    func aPathOutsideTheAllowedFoldersIsRefused(cardPath: String) throws {
+        let (home, homeFolderURL, _) = try makeHomeWithFiles()
+        defer { try? FileManager.default.removeItem(at: homeFolderURL.deletingLastPathComponent()) }
+        #expect(ReplyCardFileAccess.allowedFileURL(forCardPath: cardPath, elfHome: home, attachmentsFolderURL: nil) == nil)
+    }
+
+    @Test func withoutAnElfFolderNothingIsAllowed() {
+        #expect(ReplyCardFileAccess.allowedFileURL(forCardPath: "files/report.md", elfHome: nil, attachmentsFolderURL: nil) == nil)
+    }
+
+    @Test func aFileAmongTheChatsAttachmentsIsAllowedButNothingBesideIt() throws {
+        let (_, homeFolderURL, outsideFolderURL) = try makeHomeWithFiles()
+        defer { try? FileManager.default.removeItem(at: homeFolderURL.deletingLastPathComponent()) }
+        let attachmentsFolderURL = homeFolderURL.deletingLastPathComponent().appendingPathComponent("attachments", isDirectory: true)
+        try FileManager.default.createDirectory(at: attachmentsFolderURL, withIntermediateDirectories: true)
+        try Data("pdf".utf8).write(to: attachmentsFolderURL.appendingPathComponent("invoice.pdf"))
+
+        #expect(ReplyCardFileAccess.allowedFileURL(forCardPath: "invoice.pdf", elfHome: nil, attachmentsFolderURL: attachmentsFolderURL) != nil)
+        #expect(ReplyCardFileAccess.allowedFileURL(forCardPath: "../outside/private.txt", elfHome: nil, attachmentsFolderURL: attachmentsFolderURL) == nil)
+        #expect(ReplyCardFileAccess.allowedFileURL(
+            forCardPath: outsideFolderURL.appendingPathComponent("private.txt").path,
+            elfHome: nil,
+            attachmentsFolderURL: attachmentsFolderURL
+        ) == nil)
+    }
+
+    @Test func documentsOpenButAppsScriptsAndFoldersAreOnlyShownInFinder() throws {
+        let testFolderURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("elfhub-reply-card-open-tests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: testFolderURL) }
+        try FileManager.default.createDirectory(at: testFolderURL, withIntermediateDirectories: true)
+
+        func makeFile(_ fileName: String, executable: Bool = false) throws -> URL {
+            let fileURL = testFolderURL.appendingPathComponent(fileName)
+            try Data("x".utf8).write(to: fileURL)
+            if executable {
+                try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fileURL.path)
+            }
+            return fileURL
+        }
+
+        for documentName in ["notes.md", "data.csv", "photo.png", "report.pdf", "notes.txt"] {
+            #expect(ReplyCardFileAccess.opensWithDefaultApp(try makeFile(documentName)), "\(documentName) should open")
+        }
+        for runnableName in ["run.command", "setup.sh", "tool.py", "page.html", "link.webloc", "x.terminal", "a.scpt"] {
+            #expect(!ReplyCardFileAccess.opensWithDefaultApp(try makeFile(runnableName)), "\(runnableName) should not open")
+        }
+        #expect(!ReplyCardFileAccess.opensWithDefaultApp(try makeFile("notes-but-executable.txt", executable: true)))
+
+        let folderURL = testFolderURL.appendingPathComponent("Folder.app", isDirectory: true)
+        try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
+        #expect(!ReplyCardFileAccess.opensWithDefaultApp(folderURL))
+    }
+}
+
+struct ReplyCardSourceLinkTests {
+
+    @Test func onlyWebAddressesWithAHostCanBeOpened() {
+        #expect(ReplyCardSourceLink.openableURL(fromAddress: "https://example.com/notes?x=1")?.host == "example.com")
+        #expect(ReplyCardSourceLink.openableURL(fromAddress: " http://example.com ") != nil)
+        for refusedAddress in [
+            "file:///etc/hosts", "javascript:alert(1)", "mailto:a@b.c", "elfhub://open", "ftp://example.com",
+            "https://", "example.com", "", "https://user:pass@example.com",
+        ] {
+            #expect(ReplyCardSourceLink.openableURL(fromAddress: refusedAddress) == nil, "\(refusedAddress) should not open")
+        }
+    }
+
+    @Test func theAddressIsShownAsTextWithoutItsScheme() {
+        #expect(ReplyCardSourceLink.displayedAddress(fromAddress: "https://www.example.com/a/b?q=1") == "www.example.com/a/b?q=1")
+        #expect(ReplyCardSourceLink.displayedAddress(fromAddress: "https://example.com/") == "example.com")
+        #expect(ReplyCardSourceLink.displayedAddress(fromAddress: "not a url") == "not a url")
+    }
+
+    /// Parsing a source card is pure: it yields text and an address and
+    /// fetches nothing (no favicon, no preview). Opening happens only in the
+    /// view's click handler, through `openableURL`.
+    @Test func parsingASourceCardKeepsOnlyText() {
+        let replyMarkdown = "```elfhub-source\n{\"title\": \"T\", \"url\": \"https://example.com\"}\n```"
+        let segments = ReplyCardParser.segments(fromReplyMarkdown: replyMarkdown)
+        guard case let .card(.source(sources)) = segments.first else {
+            Issue.record("the source card didn't parse")
+            return
+        }
+        #expect(sources.sources == [ReplyCardSourceEntry(title: "T", address: "https://example.com", note: nil)])
+    }
+}
+
+@MainActor
+struct ReplyCardSpeechTests {
+
+    @Test func aCardIsNeverReadAloudOnlyMentionedOnce() {
+        var speakableFilter = SpeakableMarkdownFilter()
+        let spokenText = speakableFilter.speakableText(fromMarkdown: """
+        Here's the comparison.
+        ```elfhub-table
+        {"columns": ["Plan", "Price"], "rows": [["Basic", 4]]}
+        ```
+        Pick whichever suits you.
+        """)
+        #expect(spokenText == "Here's the comparison.\n\(ReplyCardKind.table.spokenMention)\nPick whichever suits you.")
+        #expect(!spokenText.contains("{"))
+        #expect(!spokenText.contains("Basic"))
+    }
+
+    @Test func eachCardKindHasAShortMention() {
+        for cardKind in ReplyCardKind.allCases {
+            #expect(!cardKind.spokenMention.isEmpty)
+            #expect(cardKind.spokenMention.count < 40)
+            var speakableFilter = SpeakableMarkdownFilter()
+            #expect(speakableFilter.speakableText(fromMarkdown: "```\(cardKind.fenceName)") == cardKind.spokenMention)
+        }
+    }
+
+    @Test func aCardSplitAcrossSentencesStaysSilentUntilItsFenceCloses() {
+        var speakableFilter = SpeakableMarkdownFilter()
+        let spokenPieces = [
+            "Here you go.\n```elfhub-chart\n{\"title\": \"Sales. By month.",
+            "\", \"labels\": [\"Jan\"], \"series\": [{\"values\": [1]}]}\n```\nThat's the trend.",
+        ].map { speakableFilter.speakableText(fromMarkdown: $0) }
+        #expect(spokenPieces[0] == "Here you go.\n\(ReplyCardKind.chart.spokenMention)")
+        #expect(spokenPieces[1] == "That's the trend.")
+    }
+
+    @Test func captionsSkipCardsToo() {
+        let captionText = SpeakableMarkdownFilter.captionText(
+            fromMarkdown: "Done.\n```elfhub-question\n{\"question\": \"Which?\"}\n```"
+        )
+        #expect(captionText == "Done.\n\(ReplyCardKind.question.spokenMention)")
+    }
+}
+
+@MainActor
+struct ReplyCardHistoryTests {
+
+    @Test func aSavedChatKeepsTheRawMarkdownSoCardsDrawAgain() throws {
+        let storageDirectoryURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("elfhub-reply-card-history-\(UUID().uuidString)", isDirectory: true)
+        let userDefaultsSuiteName = "elfhub-reply-card-history-\(UUID().uuidString)"
+        defer {
+            try? FileManager.default.removeItem(at: storageDirectoryURL)
+            UserDefaults(suiteName: userDefaultsSuiteName)?.removePersistentDomain(forName: userDefaultsSuiteName)
+        }
+        let replyMarkdown = "Here:\n```elfhub-table\n{\"columns\": [\"A\"], \"rows\": [[\"1\"]]}\n```"
+        var conversation = ChatConversation()
+        _ = conversation.appendExchange(userText: "show me", inputSource: .typed)
+        conversation.messages[1].text = replyMarkdown
+
+        let firstStore = ChatConversationStore(storageDirectoryURL: storageDirectoryURL, userDefaults: UserDefaults(suiteName: userDefaultsSuiteName)!)
+        firstStore.save(conversation)
+        let reopenedStore = ChatConversationStore(storageDirectoryURL: storageDirectoryURL, userDefaults: UserDefaults(suiteName: userDefaultsSuiteName)!)
+        let reopenedReply = try #require(reopenedStore.conversation(withIdentifier: conversation.id)?.messages[1])
+        #expect(reopenedReply.text == replyMarkdown)
+        #expect(ReplyCardParser.segments(fromReplyMarkdown: reopenedReply.text).contains { segment in
+            if case .card(.table) = segment { return true }
+            return false
+        })
+    }
+}
+
+@MainActor
+struct ReplyCardPromptTests {
+
+    @Test func theCardsAreExplainedOnlyWhenTheReplyIsReadInTheChat() {
+        let typedTurnPrompt = CompanionPromptBuilder.systemPrompt(
+            coordinateConvention: .imagePixels,
+            guidanceEncoding: .nativeTools,
+            handsScreenWorkToScreenAgent: false,
+            showsReplyCards: true
+        )
+        let spokenTurnPrompt = CompanionPromptBuilder.systemPrompt(
+            coordinateConvention: .imagePixels,
+            guidanceEncoding: .nativeTools,
+            handsScreenWorkToScreenAgent: false,
+            showsReplyCards: false
+        )
+        for cardKind in ReplyCardKind.allCases {
+            #expect(typedTurnPrompt.contains("```\(cardKind.fenceName)"))
+            #expect(!spokenTurnPrompt.contains(cardKind.fenceName))
+        }
+    }
+
+    /// The prompt's examples are themselves valid cards, so a model that
+    /// copies them gets a card, not a block of text.
+    @Test func everyExampleInThePromptParsesAsACard() {
+        let segments = ReplyCardParser.segments(fromReplyMarkdown: CompanionPromptBuilder.replyCardInstructions)
+        let parsedKinds = Set(segments.compactMap { segment -> ReplyCardKind? in
+            if case let .card(replyCard) = segment { return replyCard.kind }
+            return nil
+        })
+        #expect(parsedKinds == Set(ReplyCardKind.allCases))
+    }
+}

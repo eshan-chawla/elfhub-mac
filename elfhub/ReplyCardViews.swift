@@ -1,0 +1,528 @@
+//
+//  ReplyCardViews.swift
+//  elfhub
+//
+//  How reply cards look (ReplyCard.swift has the kinds and the parser).
+//  The frame, headings, ticks and buttons follow the design system; what the
+//  Elf wrote inside is its content, always drawn as plain text: no HTML, no
+//  links inside the text, no images, and nothing is ever fetched. A files
+//  card opens only files `ReplyCardFileAccess` allows, a source card opens
+//  its address only when clicked.
+//
+
+import AppKit
+import Charts
+import SwiftUI
+
+// MARK: - A reply with cards
+
+/// Where a reply's files card may find files: the folder of the Elf that
+/// wrote it, and the chat's attachments once chats have them.
+struct ReplyCardFileLocator {
+    let elfHome: ElfHome?
+    let attachmentsFolderURL: URL?
+
+    static let none = ReplyCardFileLocator(elfHome: nil, attachmentsFolderURL: nil)
+
+    func allowedFileURL(forCardPath cardPath: String) -> URL? {
+        ReplyCardFileAccess.allowedFileURL(forCardPath: cardPath, elfHome: elfHome, attachmentsFolderURL: attachmentsFolderURL)
+    }
+}
+
+/// An Elf's reply as the chat draws it: its markdown as before
+/// (`NotepadContentView`, `.chatReply`), with each card in its place. A
+/// reply without cards is drawn exactly as it always was.
+struct ReplyMarkdownWithCardsView: View {
+    let replyMarkdown: String
+    let fileLocator: ReplyCardFileLocator
+
+    var body: some View {
+        let replySegments = ReplyCardParser.segments(fromReplyMarkdown: replyMarkdown)
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(replySegments.indices, id: \.self) { segmentIndex in
+                switch replySegments[segmentIndex] {
+                case let .markdown(lines):
+                    NotepadContentView(markdownLines: lines, textStyle: .chatReply)
+                case let .card(replyCard):
+                    ReplyCardView(replyCard: replyCard, fileLocator: fileLocator)
+                }
+            }
+        }
+    }
+}
+
+// MARK: - The card frame
+
+struct ReplyCardView: View {
+    let replyCard: ReplyCard
+    let fileLocator: ReplyCardFileLocator
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let cardTitle {
+                HStack(spacing: 6) {
+                    Image(systemName: kindSymbolName)
+                        .font(DS.Typography.interface(size: 11, weight: .medium))
+                        .foregroundColor(DS.Colors.textTertiary)
+                        .accessibilityHidden(true)
+                    Text(cardTitle)
+                        .font(DS.Typography.interface(size: 13, weight: .semibold))
+                        .foregroundColor(DS.Colors.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            cardContent
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: DS.CornerRadius.card, style: .continuous)
+                .fill(DS.Colors.contrastTint.opacity(0.04))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: DS.CornerRadius.card, style: .continuous)
+                .stroke(DS.Colors.borderSubtle, lineWidth: 1)
+        )
+        .textSelection(.enabled)
+        // A chart has no text to select: Copy gives every card as text
+        // (a table's cells tab-separated, so it pastes into a spreadsheet).
+        .contextMenu {
+            Button("Copy") { NotepadClipboard.copy(replyCard.plainText) }
+        }
+    }
+
+    private var cardTitle: String? {
+        switch replyCard {
+        case let .plan(plan): return plan.title
+        case let .checklist(checklist): return checklist.title
+        case let .table(table): return table.title
+        case let .chart(chart): return chart.title
+        case let .files(files): return files.title
+        case .question, .source: return nil
+        }
+    }
+
+    private var kindSymbolName: String {
+        switch replyCard.kind {
+        case .plan: return "list.bullet.clipboard"
+        case .checklist: return "checklist"
+        case .table: return "tablecells"
+        case .chart: return "chart.bar.xaxis"
+        case .files: return "doc.on.doc"
+        case .question: return "questionmark.bubble"
+        case .source: return "link"
+        }
+    }
+
+    @ViewBuilder
+    private var cardContent: some View {
+        switch replyCard {
+        case let .plan(plan):
+            ReplyCardPlanView(plan: plan)
+        case let .checklist(checklist):
+            ReplyCardChecklistView(checklist: checklist)
+        case let .table(table):
+            ReplyCardTableView(table: table)
+        case let .chart(chart):
+            ReplyCardChartView(chart: chart)
+        case let .files(files):
+            ReplyCardFilesView(files: files, fileLocator: fileLocator)
+        case let .question(question):
+            ReplyCardQuestionView(question: question)
+        case let .source(sources):
+            ReplyCardSourcesView(sources: sources)
+        }
+    }
+}
+
+/// The Elf's words inside a card: always plain text, never markdown, so a
+/// cell can't carry a link or an image.
+private struct ReplyCardText: View {
+    let text: String
+    var font: Font = DS.Typography.body
+    var color: Color = DS.Colors.textPrimary
+
+    var body: some View {
+        Text(verbatim: text)
+            .font(font)
+            .foregroundColor(color)
+            .lineSpacing(2)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+// MARK: - Plan and checklist
+
+private struct ReplyCardPlanView: View {
+    let plan: ReplyCardPlan
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(plan.steps.indices, id: \.self) { stepIndex in
+                let step = plan.steps[stepIndex]
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Image(systemName: symbolName(for: step.status))
+                        .font(DS.Typography.interface(size: 13, weight: .medium))
+                        .foregroundColor(symbolColor(for: step.status))
+                    ReplyCardText(
+                        text: step.text,
+                        color: step.status == .done ? DS.Colors.textSecondary : DS.Colors.textPrimary
+                    )
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("\(statusWord(for: step.status)): \(step.text)")
+            }
+        }
+    }
+
+    private func symbolName(for status: ReplyCardPlanStep.Status) -> String {
+        switch status {
+        case .done: return "checkmark.circle.fill"
+        case .doing: return "circle.lefthalf.filled"
+        case .todo: return "circle"
+        }
+    }
+
+    /// Done is success green; the step under way is "working", one of Igloo
+    /// Blue's five meanings; the rest stay quiet.
+    private func symbolColor(for status: ReplyCardPlanStep.Status) -> Color {
+        switch status {
+        case .done: return DS.Colors.success
+        case .doing: return DS.Colors.accentText
+        case .todo: return DS.Colors.textTertiary
+        }
+    }
+
+    private func statusWord(for status: ReplyCardPlanStep.Status) -> String {
+        switch status {
+        case .done: return "Done"
+        case .doing: return "In progress"
+        case .todo: return "To do"
+        }
+    }
+}
+
+private struct ReplyCardChecklistView: View {
+    let checklist: ReplyCardChecklist
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(checklist.items.indices, id: \.self) { itemIndex in
+                let item = checklist.items[itemIndex]
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Image(systemName: item.isDone ? "checkmark.square.fill" : "square")
+                        .font(DS.Typography.interface(size: 13, weight: .medium))
+                        .foregroundColor(item.isDone ? DS.Colors.success : DS.Colors.textTertiary)
+                    ReplyCardText(text: item.text, color: item.isDone ? DS.Colors.textSecondary : DS.Colors.textPrimary)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("\(item.isDone ? "Done" : "Not done"): \(item.text)")
+            }
+        }
+    }
+}
+
+// MARK: - Table
+
+private struct ReplyCardTableView: View {
+    let table: ReplyCardTable
+
+    /// A long cell wraps instead of stretching its column across the chat.
+    private static let maximumCellWidth: CGFloat = 280
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: true) {
+            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 16, verticalSpacing: 6) {
+                GridRow {
+                    ForEach(table.columns.indices, id: \.self) { columnIndex in
+                        cellText(table.columns[columnIndex], isHeader: true)
+                    }
+                }
+                Rectangle()
+                    .fill(DS.Colors.borderSubtle)
+                    .frame(height: 1)
+                    .gridCellUnsizedAxes(.horizontal)
+                ForEach(table.rows.indices, id: \.self) { rowIndex in
+                    GridRow {
+                        ForEach(table.columns.indices, id: \.self) { columnIndex in
+                            cellText(table.rows[rowIndex][columnIndex], isHeader: false)
+                        }
+                    }
+                }
+            }
+            .padding(.bottom, 2)
+        }
+    }
+
+    private func cellText(_ text: String, isHeader: Bool) -> some View {
+        ReplyCardText(
+            text: text,
+            font: isHeader ? DS.Typography.label : DS.Typography.small,
+            color: isHeader ? DS.Colors.textSecondary : DS.Colors.textPrimary
+        )
+        .frame(maxWidth: Self.maximumCellWidth, alignment: .leading)
+    }
+}
+
+// MARK: - Chart
+
+private struct ReplyCardChartView: View {
+    let chart: ReplyCardChart
+
+    /// The design system's chart colours, one per series in order. Never
+    /// orange (the Elf's pen) and never blue as a meaning.
+    private static let seriesColors: [Color] = [
+        DS.Colors.chartSeries1, DS.Colors.chartSeries2, DS.Colors.chartSeries3, DS.Colors.chartSeries4,
+    ]
+
+    private static let plotHeight: CGFloat = 200
+
+    var body: some View {
+        let seriesDisplayNames = chart.seriesDisplayNames
+        VStack(alignment: .leading, spacing: 8) {
+            if let valueAxisTitle = chart.valueAxisTitle {
+                ReplyCardText(text: valueAxisTitle, font: DS.Typography.micro, color: DS.Colors.textTertiary)
+            }
+            Chart {
+                ForEach(chart.series.indices, id: \.self) { seriesIndex in
+                    ForEach(chart.labels.indices, id: \.self) { labelIndex in
+                        seriesMark(
+                            label: chart.labels[labelIndex],
+                            value: chart.series[seriesIndex].values[labelIndex],
+                            seriesName: seriesDisplayNames[seriesIndex]
+                        )
+                    }
+                }
+            }
+            .chartForegroundStyleScale(
+                domain: seriesDisplayNames,
+                range: Array(Self.seriesColors.prefix(seriesDisplayNames.count))
+            )
+            .chartLegend(.hidden)
+            .chartXScale(domain: chart.labels)
+            .chartXAxis {
+                AxisMarks { _ in
+                    AxisValueLabel()
+                        .font(DS.Typography.nano)
+                        .foregroundStyle(DS.Colors.textTertiary)
+                }
+            }
+            .chartYAxis {
+                AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { _ in
+                    AxisGridLine(stroke: StrokeStyle(lineWidth: 1))
+                        .foregroundStyle(DS.Colors.borderSubtle)
+                    AxisValueLabel()
+                        .font(DS.Typography.nano)
+                        .foregroundStyle(DS.Colors.textTertiary)
+                }
+            }
+            .frame(height: Self.plotHeight)
+            .accessibilityLabel(chart.title ?? "Chart")
+
+            if seriesDisplayNames.count > 1 {
+                legend(seriesDisplayNames: seriesDisplayNames)
+            }
+        }
+    }
+
+    @ChartContentBuilder
+    private func seriesMark(label: String, value: Double, seriesName: String) -> some ChartContent {
+        switch chart.style {
+        case .bar:
+            BarMark(
+                x: .value("Label", label),
+                y: .value("Value", value)
+            )
+            .foregroundStyle(by: .value("Series", seriesName))
+            // Several series stand side by side instead of stacking.
+            .position(by: .value("Series", seriesName))
+        case .line:
+            LineMark(
+                x: .value("Label", label),
+                y: .value("Value", value)
+            )
+            .foregroundStyle(by: .value("Series", seriesName))
+            .symbol(by: .value("Series", seriesName))
+        }
+    }
+
+    /// Names in text colours; the swatch carries the colour.
+    private func legend(seriesDisplayNames: [String]) -> some View {
+        HStack(spacing: 14) {
+            ForEach(seriesDisplayNames.indices, id: \.self) { seriesIndex in
+                HStack(spacing: 6) {
+                    RoundedRectangle(cornerRadius: DS.CornerRadius.chartSwatch, style: .continuous)
+                        .fill(Self.seriesColors[seriesIndex])
+                        .frame(width: 8, height: 8)
+                    ReplyCardText(text: seriesDisplayNames[seriesIndex], font: DS.Typography.micro, color: DS.Colors.textSecondary)
+                        .lineLimit(1)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+    }
+}
+
+// MARK: - Files
+
+private struct ReplyCardFilesView: View {
+    let files: ReplyCardFiles
+    let fileLocator: ReplyCardFileLocator
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(files.files.indices, id: \.self) { fileIndex in
+                let fileEntry = files.files[fileIndex]
+                ReplyCardFileRow(
+                    fileEntry: fileEntry,
+                    allowedFileURL: fileLocator.allowedFileURL(forCardPath: fileEntry.path)
+                )
+            }
+        }
+    }
+}
+
+/// A file the card may reach is a link: click opens it (documents, images,
+/// PDFs, media) or shows it in Finder (anything that could run); "Show in
+/// Finder" is always beside it. Any other path is plain text.
+private struct ReplyCardFileRow: View {
+    let fileEntry: ReplyCardFileEntry
+    let allowedFileURL: URL?
+
+    @State private var isNameHovered = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: "doc.text")
+                    .font(DS.Typography.interface(size: 11, weight: .medium))
+                    .foregroundColor(DS.Colors.textTertiary)
+                    .accessibilityHidden(true)
+                if let allowedFileURL {
+                    Button {
+                        openOrReveal(allowedFileURL)
+                    } label: {
+                        Text(verbatim: fileEntry.path)
+                            .font(DS.Typography.small)
+                            .foregroundColor(isNameHovered ? DS.Colors.accentTextHover : DS.Colors.accentText)
+                            .multilineTextAlignment(.leading)
+                    }
+                    .buttonStyle(.plain)
+                    .onHover { isNameHovered = $0 }
+                    .pointerCursor()
+                    .help(ReplyCardFileAccess.opensWithDefaultApp(allowedFileURL) ? "Open" : "Show in Finder")
+                    Button("Show in Finder") {
+                        NSWorkspace.shared.activateFileViewerSelecting([allowedFileURL])
+                    }
+                    .buttonStyle(DSButtonStyle(kind: .ghost, size: .small))
+                    .pointerCursor()
+                } else {
+                    ReplyCardText(text: fileEntry.path, font: DS.Typography.small, color: DS.Colors.textSecondary)
+                        .help("Only files in this Elf's folder open from here")
+                }
+            }
+            if let note = fileEntry.note {
+                ReplyCardText(text: note, font: DS.Typography.micro, color: DS.Colors.textTertiary)
+                    .padding(.leading, 19)
+            }
+        }
+    }
+
+    private func openOrReveal(_ fileURL: URL) {
+        if ReplyCardFileAccess.opensWithDefaultApp(fileURL) {
+            NSWorkspace.shared.open(fileURL)
+        } else {
+            NSWorkspace.shared.activateFileViewerSelecting([fileURL])
+        }
+    }
+}
+
+// MARK: - Question
+
+/// Shown only: the user answers by replying in the chat. (A task's result
+/// page turns this card into a question the task waits on.)
+private struct ReplyCardQuestionView: View {
+    let question: ReplyCardQuestion
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Image(systemName: "questionmark.bubble")
+                    .font(DS.Typography.interface(size: 11, weight: .medium))
+                    .foregroundColor(DS.Colors.textTertiary)
+                    .accessibilityHidden(true)
+                ReplyCardText(text: question.question, font: DS.Typography.bodyMedium)
+            }
+            if !question.options.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(question.options.indices, id: \.self) { optionIndex in
+                        HStack(alignment: .firstTextBaseline, spacing: 7) {
+                            Text(verbatim: "•")
+                                .foregroundColor(DS.Colors.textSecondary)
+                            ReplyCardText(text: question.options[optionIndex], color: DS.Colors.textSecondary)
+                        }
+                    }
+                }
+            }
+            Text("Answer by replying in the chat.")
+                .font(DS.Typography.micro)
+                .foregroundColor(DS.Colors.textTertiary)
+        }
+    }
+}
+
+// MARK: - Sources
+
+private struct ReplyCardSourcesView: View {
+    let sources: ReplyCardSources
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(sources.sources.indices, id: \.self) { sourceIndex in
+                ReplyCardSourceRow(source: sources.sources[sourceIndex])
+            }
+        }
+    }
+}
+
+/// The title and the address as text; nothing is loaded for it. "Open"
+/// appears only for a web address and opens it in the user's own browser
+/// when clicked.
+private struct ReplyCardSourceRow: View {
+    let source: ReplyCardSourceEntry
+
+    @State private var isOpenHovered = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if let title = source.title {
+                ReplyCardText(text: title, font: DS.Typography.smallMedium)
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: "link")
+                    .font(DS.Typography.interface(size: 10, weight: .medium))
+                    .foregroundColor(DS.Colors.textTertiary)
+                    .accessibilityHidden(true)
+                Text(verbatim: ReplyCardSourceLink.displayedAddress(fromAddress: source.address))
+                    .font(DS.Typography.micro)
+                    .foregroundColor(DS.Colors.textTertiary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                if let openableURL = ReplyCardSourceLink.openableURL(fromAddress: source.address) {
+                    Button("Open") {
+                        NSWorkspace.shared.open(openableURL)
+                    }
+                    .buttonStyle(.plain)
+                    .font(DS.Typography.interface(size: 11, weight: .medium))
+                    .foregroundColor(isOpenHovered ? DS.Colors.accentTextHover : DS.Colors.accentText)
+                    .onHover { isOpenHovered = $0 }
+                    .pointerCursor()
+                    .help("Open \(openableURL.absoluteString) in your browser")
+                }
+            }
+            if let note = source.note {
+                ReplyCardText(text: note, font: DS.Typography.micro, color: DS.Colors.textSecondary)
+            }
+        }
+    }
+}

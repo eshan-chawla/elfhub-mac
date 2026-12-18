@@ -195,13 +195,14 @@ enum DS {
         static let violetSoft = Color(lightHex: "#F1EFFC", darkHex: "#221C3D")
 
         // ── Chart series ─────────────────────────────────────────────
-        // Only for the Usage and limits spend chart: one colour per provider, in this
+        // For the Usage and limits spend chart: one colour per provider, in this
         // fixed order (slot 1 is the biggest all-time spender), and a neutral
-        // "Other" for the rest. Validated with the dataviz palette validator on the
+        // "Other" for the rest. A reply's chart card (`ReplyCardViews`) uses
+        // slots 1 to 4 for its series, in order. Validated with the dataviz palette validator on the
         // card surfaces (#FFFFFF light, #161C24 dark): light has no fails (a
         // contrast warning for 2 and 4, so the chart has a legend, a hover readout
         // and the provider cards as its table), dark passes. Never for text,
-        // status or anything but that chart's marks and their keys.
+        // status or anything but those charts' marks and their keys.
 
         static let chartSeries1 = Color(lightHex: "#257DE0", darkHex: "#338CED")
         static let chartSeries2 = Color(lightHex: "#00B894", darkHex: "#00A888")

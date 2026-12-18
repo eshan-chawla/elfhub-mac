@@ -11,7 +11,9 @@ import Foundation
 
 /// Removes markdown marks from one reply, one sentence at a time. It is
 /// stateful because a fenced code block can span many sentences: make a new
-/// filter for each reply so an unclosed fence never carries over.
+/// filter for each reply so an unclosed fence never carries over. A reply
+/// card's block is skipped like code and said as a short mention instead
+/// ("(the table is in the chat)").
 struct SpeakableMarkdownFilter {
 
     static let codeBlockAnnouncement = "(the code is in the chat)"
@@ -65,6 +67,10 @@ struct SpeakableMarkdownFilter {
             let textAfterOpeningMark = trimmedLine.dropFirst(fenceMark.count)
             if textAfterOpeningMark.contains(fenceMark) { return Self.codeBlockAnnouncement }
             openFenceMark = fenceMark
+            // A card (```elfhub-table) is JSON: never read out, only mentioned.
+            if let replyCardKind = ReplyCardKind.kind(fromFenceOpeningLine: trimmedLine) {
+                return replyCardKind.spokenMention
+            }
             return Self.codeBlockAnnouncement
         }
         if openFenceMark != nil { return nil }
