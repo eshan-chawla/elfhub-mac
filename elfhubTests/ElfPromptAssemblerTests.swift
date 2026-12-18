@@ -124,6 +124,23 @@ struct ElfPromptAssemblerTests {
         #expect(!ElfPromptAssembler.foregroundHandOffRuleForSideElfWithoutTools.contains("start_background_task"))
     }
 
+    @Test func theMainElfIsToldToContinueEarlierWorkByItsId() {
+        let followUpRule = ElfPromptAssembler.followUpRuleForMainElf
+        #expect(followUpRule == "a follow-up to earlier work (a session listed in [elfhub status]) → continue_task with its id; new work → assign_task.")
+        #expect(promptText(role: .mainForeground).contains(followUpRule))
+        var webOffContext = ElfPromptContext.starter
+        webOffContext.elfHasTheWeb = false
+        #expect(ElfPromptAssembler.elfSections(role: .mainForeground, context: webOffContext, ownNotePaths: [], roster: [])
+            .joined(separator: "\n\n").contains(followUpRule))
+        // Not where there's no continue_task: a side Elf, a worker, a model that hands off with tags.
+        #expect(!promptText(role: .sideElfForeground).contains("continue_task"))
+        #expect(!promptText(role: .backgroundWorker(taskInstruction: "find flights")).contains("continue_task"))
+        var tagContext = ElfPromptContext.starter
+        tagContext.mainElfHandsOffWithTaskTags = true
+        #expect(!ElfPromptAssembler.elfSections(role: .mainForeground, context: tagContext, ownNotePaths: [], roster: [])
+            .joined(separator: "\n\n").contains("continue_task"))
+    }
+
     @Test func aMainElfWhoseWebIsOffIsNotToldToHandWebWorkToItself() {
         var elfPromptContext = ElfPromptContext.starter
         elfPromptContext.elfHasTheWeb = false

@@ -73,6 +73,10 @@ nonisolated enum ElfPromptAssembler {
     /// couldn't use it either, so web work goes to another elf or is
     /// declined.
     static let foregroundHandOffRuleForMainElfWithItsWebOff = "you don't use the web while you talk with the user, and you don't do long work in this reply. answer from what you know, your notes and a look at the screen, and do screen work as you usually would. work that needs several files or many steps: hand it with assign_task — to the Elf whose skills fit, else to yourself. the user switched your own web off, so work that needs the web (looking things up, the latest news, prices) goes only to another Elf whose skills fit; if none does, say your web is off (the user can switch it on in your page). say in a few words who's on it, and stop there."
+    /// A follow-up reopens the session it follows (its messages, summary and
+    /// brief come with it); the status block lists sessions that ended in the
+    /// last 24 hours with their ids. Only with tools: there's no tag for it.
+    static let followUpRuleForMainElf = "a follow-up to earlier work (a session listed in [elfhub status]) → continue_task with its id; new work → assign_task."
     /// The main elf on a model that can't call tools hands work off with the
     /// [ASSIGN_TASK] tag instead. Its prompt carries its notes, so its turns
     /// have always read text: the tag starts work only when the user's own
@@ -108,7 +112,8 @@ nonisolated enum ElfPromptAssembler {
             if context.mainElfHandsOffWithTaskTags {
                 return context.elfHasTheWeb ? foregroundHandOffRuleForMainElfWithTaskTags : foregroundHandOffRuleForMainElfWithItsWebOffWithTaskTags
             }
-            return context.elfHasTheWeb ? foregroundHandOffRuleForMainElf : foregroundHandOffRuleForMainElfWithItsWebOff
+            return (context.elfHasTheWeb ? foregroundHandOffRuleForMainElf : foregroundHandOffRuleForMainElfWithItsWebOff)
+                + " " + followUpRuleForMainElf
         case .sideElfForeground:
             guard context.offersSideElfHandOffTool else { return foregroundHandOffRuleForSideElfWithoutTools }
             return context.elfHasTheWeb ? foregroundHandOffRuleForSideElf : foregroundHandOffRuleForSideElfWithItsWebOff

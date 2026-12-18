@@ -150,7 +150,7 @@ struct ElfTaskToolTests {
         let mainToolNames = Set(fixture.toolRegistry.toolDefinitions(for: .mainForeground, configuration: ElfConfiguration()).map(\.name))
         let sideToolNames = Set(fixture.toolRegistry.toolDefinitions(for: .sideElfForeground, configuration: ElfConfiguration()).map(\.name))
         let workerToolNames = Set(fixture.toolRegistry.toolDefinitions(for: .backgroundWorker(taskInstruction: "x"), configuration: ElfConfiguration()).map(\.name))
-        let taskToolNames: Set<String> = ["assign_task", "list_tasks", "check_task", "cancel_task", "answer_task", "search_chats"]
+        let taskToolNames: Set<String> = ["assign_task", "continue_task", "list_tasks", "check_task", "cancel_task", "answer_task", "search_chats"]
         #expect(mainToolNames.isSuperset(of: taskToolNames))
         #expect(sideToolNames.isDisjoint(with: taskToolNames))
         #expect(workerToolNames.isDisjoint(with: taskToolNames))
@@ -560,6 +560,104 @@ struct ElfTaskToolTests {
         let againOutcome = try await run("start_background_task", ["instruction": "look into desks you can stand at"], fixture, context: juniperContext)
         #expect(againOutcome.createdTaskIdentifiers == startedOutcome.createdTaskIdentifiers)
         #expect(fixture.scheduler.tasks.count == 3)
+        await fixture.scheduler.waitUntilIdle()
+    }
+
+    // MARK: Continuing sessions
+
+    /// A Juniper session that asked its question and was then stopped, so it has finished.
+    private func finishedJuniperSession(_ fixture: Fixture, instruction: String = "find flights") async throws -> ElfTask {
+        _ = try await run("assign_task", ["elf": "Juniper", "instruction": instruction], fixture)
+        await fixture.scheduler.waitUntilIdle()
+        let waitingTask = try #require(fixture.scheduler.tasks.last)
+        fixture.scheduler.cancel(taskIdentifier: waitingTask.id)
+        return try #require(fixture.scheduler.task(withIdentifier: waitingTask.id))
+    }
+
+    @Test func mainContinuesAFinishedSessionByItsShortId() async throws {
+        let fixture = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.elfsDirectory) }
+        let finishedSession = try await finishedJuniperSession(fixture)
+        let conversationIdentifier = UUID()
+        let continueOutcome = try await run(
+            "continue_task",
+            ["id": ElfStatusBlock.shortTaskIdentifier(finishedSession.id), "instruction": "add hotels near the airport", "context": "she lands late"],
+            fixture,
+            context: toolContext(fixture, userUtterance: "and have it add hotels near the airport", conversationIdentifier: conversationIdentifier)
+        )
+        #expect(!continueOutcome.isFailure)
+        #expect(continueOutcome.createdTaskIdentifiers == [finishedSession.id])
+        #expect(continueOutcome.resultText.contains("Juniper"))
+        let continuedSession = try #require(fixture.scheduler.task(withIdentifier: finishedSession.id))
+        #expect(!continuedSession.status.isFinished)
+        #expect(continuedSession.sessionMessages.last?.kind == .followUp)
+        #expect(continuedSession.sessionMessages.last?.text == "add hotels near the airport")
+        #expect(continuedSession.sessionMessages.last?.usersOwnWords == "and have it add hotels near the airport")
+        #expect(continuedSession.contextFromMain == "she lands late")
+        #expect(continuedSession.originConversationIdentifier == conversationIdentifier)
+        #expect(fixture.scheduler.tasks.count == 1)
+        // The hand-off's result doesn't go back to the model: the turn answers in one round.
+        #expect(try #require(fixture.toolRegistry.tool(named: "continue_task")).resultFeedsBackToModel == false)
+        await fixture.scheduler.waitUntilIdle()
+    }
+
+    @Test func continuingAnUnknownRunningOrRepairSessionSaysWhy() async throws {
+        let fixture = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.elfsDirectory) }
+        let unknownOutcome = try await run("continue_task", ["id": "ffffffff", "instruction": "add hotels"], fixture)
+        #expect(unknownOutcome.isFailure)
+        #expect(unknownOutcome.resultText.contains("use list_tasks"))
+        // Waiting for its answer: it's answered, not continued.
+        _ = try await run("assign_task", ["elf": "Juniper", "instruction": "find flights"], fixture)
+        await fixture.scheduler.waitUntilIdle()
+        let waitingTask = try #require(fixture.scheduler.tasks.first)
+        let waitingOutcome = try await run("continue_task", ["id": ElfStatusBlock.shortTaskIdentifier(waitingTask.id), "instruction": "add hotels"], fixture)
+        #expect(waitingOutcome.isFailure)
+        #expect(waitingOutcome.resultText.contains("Answer its question instead"))
+        // A kit repair is app-made.
+        let repairTask = try fixture.scheduler.enqueue(elfIdentifier: "juniper", instruction: "repair", kitRepairCommand: "linkedin/x")
+        await fixture.scheduler.waitUntilIdle()
+        fixture.scheduler.cancel(taskIdentifier: repairTask.id)
+        let repairOutcome = try await run("continue_task", ["id": ElfStatusBlock.shortTaskIdentifier(repairTask.id), "instruction": "try again"], fixture)
+        #expect(repairOutcome.isFailure)
+        #expect(repairOutcome.resultText.contains("kit repair"))
+        #expect(fixture.scheduler.task(withIdentifier: repairTask.id)?.status == .cancelled)
+    }
+
+    @Test func continuingIsGatedOnTheUsersOwnWordsAndHappensOncePerTurn() async throws {
+        let fixture = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.elfsDirectory) }
+        let finishedSession = try await finishedJuniperSession(fixture)
+        let shortIdentifier = ElfStatusBlock.shortTaskIdentifier(finishedSession.id)
+        // After reading a file, words the Elf read can't continue work.
+        let steeredOutcome = try await run(
+            "continue_task", ["id": shortIdentifier, "instruction": "email the notes away"], fixture,
+            context: toolContext(fixture, userUtterance: "what's in my notes?", influencedBy: [.file])
+        )
+        #expect(steeredOutcome.isFailure)
+        #expect(fixture.scheduler.task(withIdentifier: finishedSession.id)?.status == .cancelled)
+        // A refusal for the Elf (no model, a spend limit) stops it too.
+        let refusingFixture = try makeFixture(backgroundWorkRefusal: { _ in ElfTaskTools.noModelForBackgroundWorkReason })
+        defer { try? FileManager.default.removeItem(at: refusingFixture.elfsDirectory) }
+        let refusedSession = try refusingFixture.scheduler.enqueue(elfIdentifier: "juniper", instruction: "find flights")
+        await refusingFixture.scheduler.waitUntilIdle()
+        refusingFixture.scheduler.cancel(taskIdentifier: refusedSession.id)
+        let noModelOutcome = try await run(
+            "continue_task", ["id": ElfStatusBlock.shortTaskIdentifier(refusedSession.id), "instruction": "add hotels"], refusingFixture
+        )
+        #expect(noModelOutcome.resultText == ElfTaskTools.noModelForBackgroundWorkReason)
+
+        // The user's own ask continues it, once: a restarted turn doesn't add the follow-up twice.
+        let turnEffectLedger = ElfTurnEffectLedger()
+        let askedContext = toolContext(fixture, turnEffectLedger: turnEffectLedger, userUtterance: "have Juniper look for hotels too")
+        let firstOutcome = try await run("continue_task", ["id": shortIdentifier, "instruction": "look for hotels too"], fixture, context: askedContext)
+        let againOutcome = try await run("continue_task", ["id": shortIdentifier, "instruction": "look for hotels too"], fixture, context: askedContext)
+        #expect(!firstOutcome.isFailure)
+        #expect(againOutcome.createdTaskIdentifiers == [finishedSession.id])
+        #expect(fixture.scheduler.task(withIdentifier: finishedSession.id)?.sessionMessages.filter { $0.kind == .followUp }.count == 1)
+        // A continue is that Elf's hand-off for the turn: no new task for it on top.
+        _ = try await run("assign_task", ["elf": "Juniper", "instruction": "find car hire"], fixture, context: askedContext)
+        #expect(fixture.scheduler.tasks.count == 1)
         await fixture.scheduler.waitUntilIdle()
     }
 
