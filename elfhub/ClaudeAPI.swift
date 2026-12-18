@@ -233,19 +233,58 @@ final class ClaudeAPI {
         _ languageModelRequest: LanguageModelRequest,
         onStreamEvent: @MainActor @Sendable (LanguageModelStreamEvent) -> Void
     ) async throws -> LanguageModelResponse {
+        try await Self.sendResendingOnceWithoutStaleThinking(
+            languageModelRequest,
+            model: model,
+            isDirectToAnthropic: isDirectToAnthropic
+        ) { requestToSend in
+            try await streamMessagesOnce(requestToSend, onStreamEvent: onStreamEvent)
+        }
+    }
+
+    /// Whether a failed request is sent once more with stale thinking
+    /// dropped: only Claude's own API refusing it as "bound to a different
+    /// conversation", on a model that runs the check, for a request that
+    /// didn't already drop. A proxy or gateway returning the same words never
+    /// got the setting, so the same body would only fail again.
+    static func shouldResendDroppingStaleThinking(
+        after error: Error,
+        request languageModelRequest: LanguageModelRequest,
+        model: String,
+        isDirectToAnthropic: Bool
+    ) -> Bool {
+        isDirectToAnthropic
+            && modelChecksEditedThinkingHistory(model)
+            && !languageModelRequest.dropsThinkingThatNoLongerMatchesItsHistory
+            && isThinkingBoundToADifferentConversationError(error)
+    }
+
+    /// Sends a request through `sendOnce`, and at most once more with stale
+    /// thinking dropped when `shouldResendDroppingStaleThinking` says so.
+    /// Takes the sending as a closure so the rule is tested without a network.
+    static func sendResendingOnceWithoutStaleThinking(
+        _ languageModelRequest: LanguageModelRequest,
+        model: String,
+        isDirectToAnthropic: Bool,
+        sendOnce: (LanguageModelRequest) async throws -> LanguageModelResponse
+    ) async throws -> LanguageModelResponse {
         do {
-            return try await streamMessagesOnce(languageModelRequest, onStreamEvent: onStreamEvent)
-        } catch where Self.isThinkingBoundToADifferentConversationError(error)
-            && !languageModelRequest.dropsThinkingThatNoLongerMatchesItsHistory {
+            return try await sendOnce(languageModelRequest)
+        } catch where shouldResendDroppingStaleThinking(
+            after: error,
+            request: languageModelRequest,
+            model: model,
+            isDirectToAnthropic: isDirectToAnthropic
+        ) {
             // The history before some thinking changed (it shouldn't: the
             // conversation only grows). Claude's docs say to send it once
             // more with that thinking dropped; the response then lists what
             // was dropped, and the loop that owns the conversation keeps
-            // dropping for its later rounds.
+            // dropping for its later rounds. A second failure is thrown.
             print("⚠️ Claude found this conversation's history changed; sending it again without the thinking that no longer matches")
             var requestDroppingStaleThinking = languageModelRequest
             requestDroppingStaleThinking.dropsThinkingThatNoLongerMatchesItsHistory = true
-            return try await streamMessagesOnce(requestDroppingStaleThinking, onStreamEvent: onStreamEvent)
+            return try await sendOnce(requestDroppingStaleThinking)
         }
     }
 

@@ -117,4 +117,55 @@ struct ClaudeAPIRequestTests {
         #expect(!ClaudeAPI.isThinkingBoundToADifferentConversationError(LanguageModelProviderError.httpError(statusCode: 500, body: boundElsewhereBody)))
         #expect(!ClaudeAPI.isThinkingBoundToADifferentConversationError(ClaudeAPIError.refused))
     }
+
+    private static let boundElsewhereError = LanguageModelProviderError.httpError(
+        statusCode: 400,
+        body: #"{"type":"error","error":{"type":"invalid_request_error","message":"The block is bound to a different conversation."}}"#
+    )
+
+    @Test func onlyClaudesOwnAPIOnAModelThatChecksIsSentAgain() {
+        let request = LanguageModelRequest(systemPrompt: "s", messages: [])
+        #expect(ClaudeAPI.shouldResendDroppingStaleThinking(after: Self.boundElsewhereError, request: request, model: "claude-sonnet-5-5", isDirectToAnthropic: true))
+        // A proxy or gateway never got the setting: the same body would fail again.
+        #expect(!ClaudeAPI.shouldResendDroppingStaleThinking(after: Self.boundElsewhereError, request: request, model: "claude-sonnet-5-5", isDirectToAnthropic: false))
+        // A model that doesn't run the check never got it either.
+        #expect(!ClaudeAPI.shouldResendDroppingStaleThinking(after: Self.boundElsewhereError, request: request, model: "claude-opus-5", isDirectToAnthropic: true))
+        // A request that already dropped isn't sent a third time.
+        var droppingRequest = request
+        droppingRequest.dropsThinkingThatNoLongerMatchesItsHistory = true
+        #expect(!ClaudeAPI.shouldResendDroppingStaleThinking(after: Self.boundElsewhereError, request: droppingRequest, model: "claude-sonnet-5-5", isDirectToAnthropic: true))
+    }
+
+    @Test func aRefusedRequestIsSentAgainExactlyOnceWithDropBlock() async throws {
+        let request = LanguageModelRequest(systemPrompt: "s", messages: [])
+        var sentRequests: [LanguageModelRequest] = []
+        // Fails every time: the resend's own failure is thrown, never sent again.
+        await #expect(throws: LanguageModelProviderError.self) {
+            _ = try await ClaudeAPI.sendResendingOnceWithoutStaleThinking(request, model: "claude-sonnet-5-5", isDirectToAnthropic: true) { requestToSend in
+                sentRequests.append(requestToSend)
+                throw Self.boundElsewhereError
+            }
+        }
+        #expect(sentRequests.map(\.dropsThinkingThatNoLongerMatchesItsHistory) == [false, true])
+
+        // A resend that succeeds returns its response.
+        var attemptCount = 0
+        let response = try await ClaudeAPI.sendResendingOnceWithoutStaleThinking(request, model: "claude-sonnet-5-5", isDirectToAnthropic: true) { requestToSend in
+            attemptCount += 1
+            if !requestToSend.dropsThinkingThatNoLongerMatchesItsHistory { throw Self.boundElsewhereError }
+            return LanguageModelResponse(text: "after dropping", toolCalls: [], assistantContent: [], duration: 0)
+        }
+        #expect(attemptCount == 2)
+        #expect(response.text == "after dropping")
+
+        // Through a proxy: sent once, the error thrown as it came.
+        var proxiedAttemptCount = 0
+        await #expect(throws: LanguageModelProviderError.self) {
+            _ = try await ClaudeAPI.sendResendingOnceWithoutStaleThinking(request, model: "claude-sonnet-5-5", isDirectToAnthropic: false) { _ in
+                proxiedAttemptCount += 1
+                throw Self.boundElsewhereError
+            }
+        }
+        #expect(proxiedAttemptCount == 1)
+    }
 }
