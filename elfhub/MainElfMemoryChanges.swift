@@ -151,7 +151,7 @@ nonisolated enum MainElfMemoryChangeValidator {
     /// "please"): they are never significant when tying a fact to a message
     /// (rule 4). After outside content they still need matching, except
     /// those on `wordsRememberMayAddAfterOutsideContent`.
-    private static let wordsThatTieNothing: Set<String> = [
+    static let wordsThatTieNothing: Set<String> = [
         "a", "an", "the", "and", "or", "but", "of", "to", "in", "on", "at", "by", "for", "with", "from", "about", "as",
         "is", "are", "was", "were", "be", "been", "has", "have", "had", "do", "does", "did", "it", "its", "this", "that",
         "these", "those", "there", "their", "they", "them", "i", "me", "my", "you", "your", "we", "our", "he", "she",
@@ -179,12 +179,19 @@ nonisolated enum MainElfMemoryChangeValidator {
 
     /// Equal, or one is the other plus one ending of an inflection. Stricter
     /// than `wordsMatch`, which would let "home" stand for "homeless".
-    private static func wordsAreTheSameOrInflections(_ firstWord: String, _ secondWord: String) -> Bool {
+    static func wordsAreTheSameOrInflections(_ firstWord: String, _ secondWord: String) -> Bool {
         let shorterWord = firstWord.count <= secondWord.count ? firstWord : secondWord
         let longerWord = firstWord.count <= secondWord.count ? secondWord : firstWord
         guard longerWord.hasPrefix(shorterWord) else { return false }
         let ending = String(longerWord.dropFirst(shorterWord.count))
         return ["", "s", "es", "d", "ed", "ing"].contains(ending)
+    }
+
+    /// The words of `text` of two or more characters that aren't everyday
+    /// words (`wordsThatTieNothing`), by the system's word breaks; the
+    /// hand-off gate's notion of a content word too.
+    static func contentWords(of text: String) -> [String] {
+        words(in: normalized(text)).filter { $0.count >= 2 && !wordsThatTieNothing.contains($0) }
     }
 
     /// Equal, or both long enough and one starting the other ("likes" and "like").
