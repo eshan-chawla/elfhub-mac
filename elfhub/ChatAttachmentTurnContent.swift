@@ -6,7 +6,8 @@
 //  once per model a turn tries (a fallback may see differently):
 //
 //  - Images, when the model sees: resized to its ModelVisionProfile (never
-//    larger) and, with "Hide personal numbers" on, masked by
+//    larger) and, with "Hide personal numbers in screenshots and files"
+//    on, masked by
 //    ScreenshotSensitiveContentMasker — both before the request is built.
 //    Each is labelled as the user's file, not their screen. A model that
 //    can't see gets none, and is told to say so; the chip says so too.
@@ -88,7 +89,10 @@ nonisolated enum ChatAttachmentTurnPreparation {
         visionProfile: ModelVisionProfile,
         hidesPersonalNumbers: Bool,
         documentCharacterBudget: Int = ChatAttachmentLimits.maximumDocumentCharactersPerMessage,
-        maskImage: @Sendable (Data) async -> Data = { jpegData in await ScreenshotSensitiveContentMasker.masking(jpegData).jpegData }
+        maskImage: @Sendable (Data) async -> (jpegData: Data, maskedItemCount: Int) = { jpegData in
+            let maskingResult = await ScreenshotSensitiveContentMasker.masking(jpegData)
+            return (maskingResult.jpegData, maskingResult.maskedItemCount)
+        }
     ) async -> ChatAttachmentTurnContent {
         guard !attachmentPayloads.isEmpty else { return ChatAttachmentTurnContent() }
         var content = ChatAttachmentTurnContent()
@@ -119,13 +123,20 @@ nonisolated enum ChatAttachmentTurnPreparation {
                     notesForTheElf.append("the image \(quotedName) couldn't be opened on this Mac, so it wasn't sent. Tell the user.")
                     continue
                 }
-                let sentJPEGData = hidesPersonalNumbers ? await maskImage(sizedImage.jpegData) : sizedImage.jpegData
+                let maskingResult = hidesPersonalNumbers
+                    ? await maskImage(sizedImage.jpegData)
+                    : (jpegData: sizedImage.jpegData, maskedItemCount: 0)
+                var imageLabel = "the user's attached image, file name \(quotedName) — a file they attached, not their screen; never point at it on screen"
+                // As on a screenshot: the model is told what the black boxes are.
+                if maskingResult.maskedItemCount > 0 {
+                    imageLabel += ". black boxes hide personal numbers (cards, health or insurance numbers) — don't try to read or type them"
+                }
                 content.images.append(ChatAttachmentSentImage(
                     attachmentIdentifier: attachment.id,
-                    jpegData: sentJPEGData,
+                    jpegData: maskingResult.jpegData,
                     widthInPixels: sizedImage.widthInPixels,
                     heightInPixels: sizedImage.heightInPixels,
-                    label: "the user's attached image, file name \(quotedName) — a file they attached, not their screen; never point at it on screen"
+                    label: imageLabel
                 ))
                 continue
             }

@@ -601,7 +601,7 @@ One entry per test file, with what it covers.
   a FIFO and a symlink to /dev/zero refused unread, a symlink held to its target's limit and previewing the target, a read stopped one
   byte past the limit, a cloud file not yet downloaded refused)
 - `ChatAttachmentTurnContentTests` (images sized to the model and masked before the request is built, never enlarged, the masker off
-  with hiding off, a model that can't see says so, documents fenced after the user's words, a stop note on the chip and to the Elf, one
+  with hiding off, an image with numbers blacked out labelled so, a model that can't see says so, documents fenced after the user's words, a stop note on the chip and to the Elf, one
   budget shared, a files-only message has text, each provider's request with an attached image, the five-file and size limits, which
   files are taken, names are never paths, a hostile file name reaches the model without quote marks, control or bidi characters, cut
   to 80 characters with its extension and labelled as a file name (in the message, the image label and the history), a drop's files gathered in order and taken together with every file left out named, the

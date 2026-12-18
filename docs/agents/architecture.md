@@ -1130,8 +1130,8 @@
   line by line or row by row, UTF-8 then UTF-16 then Western encodings; a locked or damaged file is unreadable, one with no text — a
   scan — says so). Each attempt (a fallback may see differently) builds `ChatAttachmentTurnContent`: images sized to that model's
   `ModelVisionProfile`, never enlarged, upright, transparent parts on white, JPEG, then masked by `ScreenshotSensitiveContentMasker`
-  while "Hide personal numbers" is on, sent before any screenshot (which stays the newest image coordinates refer to) and labelled as
-  the user's file, not their screen; a model that can't see gets none, and both its prompt (tell the user) and the chip ("Not sent:
+  while "Hide personal numbers in screenshots and files" is on, sent before any screenshot (which stays the newest image coordinates
+  refer to) and labelled as the user's file, not their screen (and, when numbers were blacked out, that black boxes hide them); a model that can't see gets none, and both its prompt (tell the user) and the chip ("Not sent:
   this model can't see images") say so. Documents are fenced with `UntrustedContentFence` after the user's words
   (`AttachedDocumentBudget.fencedDocument`, personal numbers hidden the same way), sharing the 60,000-character budget in order: one
   that doesn't fit is sent as far as it fits (whole pages, or as much of the first as fits), its chip says "Stopped at page 8 of 20"

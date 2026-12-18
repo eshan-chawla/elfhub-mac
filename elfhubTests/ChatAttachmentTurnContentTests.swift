@@ -71,11 +71,11 @@ struct ChatAttachmentTurnContentTests {
         private(set) var receivedImageSizes: [(width: Int, height: Int)] = []
         static let maskedMarker = Data("masked".utf8)
 
-        func mask(_ jpegData: Data) -> Data {
+        func mask(_ jpegData: Data) -> (jpegData: Data, maskedItemCount: Int) {
             if let receivedSize = ChatAttachmentTurnContentTests.pixelSize(ofImageData: jpegData) {
                 receivedImageSizes.append(receivedSize)
             }
-            return jpegData + Self.maskedMarker
+            return (jpegData + Self.maskedMarker, 0)
         }
     }
 
@@ -103,6 +103,29 @@ struct ChatAttachmentTurnContentTests {
         #expect(sentImage.label.contains("whiteboard.png"))
         #expect(sentImage.label.contains("not their screen"))
         #expect(content.deliveryNotes.isEmpty)
+    }
+
+    @Test func anImageWithNumbersBlackedOutSaysSoLikeAScreenshot() async throws {
+        let maskedContent = await ChatAttachmentTurnPreparation.content(
+            for: [imagePayload()],
+            documentReadings: [:],
+            modelSupportsVision: true,
+            visionProfile: .claudeStandardResolution,
+            hidesPersonalNumbers: true,
+            maskImage: { jpegData in (jpegData, 2) }
+        )
+        let maskedLabel = try #require(maskedContent.images.first?.label)
+        #expect(maskedLabel.contains("black boxes hide personal numbers"))
+
+        let unmaskedContent = await ChatAttachmentTurnPreparation.content(
+            for: [imagePayload()],
+            documentReadings: [:],
+            modelSupportsVision: true,
+            visionProfile: .claudeStandardResolution,
+            hidesPersonalNumbers: true,
+            maskImage: { jpegData in (jpegData, 0) }
+        )
+        #expect(unmaskedContent.images.first?.label.contains("black boxes") == false)
     }
 
     @Test func aSmallImageIsNeverEnlarged() throws {
@@ -135,7 +158,7 @@ struct ChatAttachmentTurnContentTests {
             modelSupportsVision: false,
             visionProfile: .claudeStandardResolution,
             hidesPersonalNumbers: true,
-            maskImage: { _ in Issue.record("nothing is masked for a model that can't see"); return Data() }
+            maskImage: { _ in Issue.record("nothing is masked for a model that can't see"); return (Data(), 0) }
         )
         #expect(content.images.isEmpty)
         #expect(content.deliveryNotes[payload.attachment.id] == ChatAttachmentTurnPreparation.imageNotSentForAModelThatCantSeeNote)
