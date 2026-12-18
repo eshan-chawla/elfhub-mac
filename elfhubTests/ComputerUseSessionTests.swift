@@ -748,6 +748,33 @@ struct ComputerUseSessionTests {
         }
     }
 
+    /// Push-to-talk during a step stops only that step: the run goes on,
+    /// the round's later calls wait for the words, and it's no failure.
+    @Test func aStepThatGaveWayToTheUsersWordsKeepsTheRunGoing() async {
+        for (mayHavePartlyHappened, expectedText) in [
+            (false, ScreenAgentSteering.stepNotDoneBecauseTheUserSpokeText),
+            (true, ScreenAgentSteering.stepStoppedPartwayForTheUsersWordsText),
+        ] {
+            let screen = FakeComputerUseScreen()
+            screen.scriptedOutcomes = [.gaveWayToTheUsersWords(mayHavePartlyHappened: mayHavePartlyHappened)]
+            let session = makeSession(screen: screen)
+            let stepResult = await session.runStep([
+                toolsetCall("a", "left_click", #"{"coordinate":[100,200]}"#),
+                toolsetCall("b", "key", #"{"text":"return"}"#),
+            ])
+            let resultTexts = computerResults(stepResult).map(\.resultText)
+            #expect(resultTexts.count == 2)
+            #expect(resultTexts.first == expectedText)
+            // A step that may have partly happened gets a fresh look, told after the round's last result.
+            #expect(resultTexts.last?.hasPrefix(ScreenAgentSteering.stepNotDoneForTheUsersWordsText) == true)
+            #expect(screen.performedActions.isEmpty)
+            #expect(stepResult.ending == nil)
+            #expect(!session.hasEnded)
+            #expect(!session.lastRoundHadFailure)
+            #expect(session.stepsTaken == 0)
+        }
+    }
+
     @Test func stopBeforePerformStaysNotExecuted() async {
         let screen = FakeComputerUseScreen()
         screen.scriptedOutcomes = [.stoppedByUser]

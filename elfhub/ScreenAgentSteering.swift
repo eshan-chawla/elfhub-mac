@@ -102,6 +102,15 @@ final class ScreenAgentSteering {
     nonisolated static let stepNotDoneForTheUsersWordsText =
         "Not executed: the user spoke to you while you worked (their words follow these results). read them before going on."
 
+    /// The result of a step push-to-talk stopped before anything of it went
+    /// out: nothing happened, so it may be done again after the words.
+    nonisolated static let stepNotDoneBecauseTheUserSpokeText =
+        "Not executed: the user spoke, step not done. read their words (after these results, if any came) and do it again if it still fits."
+
+    /// The same, once some of it had already gone out (text half typed).
+    nonisolated static let stepStoppedPartwayForTheUsersWordsText =
+        "Stopped partway because the user spoke: it may have partly happened. look before doing it again, and read their words (after these results, if any came) first."
+
     /// The note shown in the chat and the pill.
     nonisolated static func noteText(for words: String) -> String {
         "Told the screen agent: " + words

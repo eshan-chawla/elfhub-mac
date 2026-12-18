@@ -34,6 +34,8 @@ private final class FakeKitScreen: KitScreenControlling {
     var connectedBundleIdentifiers: Set<String> = []
     var userScriptsAllowedBundleIdentifiers: Set<String> = []
     var pressesNatively = true
+    /// The user keeps a modifier key down past the step's half-second wait.
+    var modifierKeysStayHeld = false
     var elementsByWindowPoint: [String: KitFoundElement] = [:]
     /// Runs before each lookup, to change the screen while a step waits.
     var beforeEachLookup: (() -> Void)?
@@ -58,6 +60,7 @@ private final class FakeKitScreen: KitScreenControlling {
     func isApplicationPrivacyBlocked(_ bundleIdentifier: String) -> Bool { blockedBundleIdentifiers.contains(bundleIdentifier) }
     func isPrivateWebsite(host: String) -> Bool { privateHosts.contains(host) }
     func isWebBrowser(_ bundleIdentifier: String) -> Bool { browserBundleIdentifiers.contains(bundleIdentifier) }
+    func waitUntilNoModifierKeyIsHeld() async -> Bool { !modifierKeysStayHeld }
 
     func openAddress(_ address: String, inApplication bundleIdentifier: String) async -> Bool {
         actions.append("open \(address)")
@@ -255,6 +258,29 @@ struct KitScreenActionExecutorTests {
             #expect(refusedClick.error == KitScreenActionExecutor.thirdPartyKitLeavesTheSessionRefusal, "\(title)")
             #expect(menuScreen.actions.isEmpty, "\(title)")
         }
+    }
+
+    /// A key the user is holding (push-to-talk's ⌃⌥, a ⇧) would ride along
+    /// on the kit's click or keys: the step waits for it, then posts nothing.
+    @Test func aStepWithTheUsersModifierKeyHeldPostsNothing() async throws {
+        let heldScreen = FakeKitScreen()
+        heldScreen.modifierKeysStayHeld = true
+        heldScreen.elementsByDomIdentifier["devMode"] = FakeKitScreen.webElement()
+        for arguments in [
+            ["click", "--app", Self.chrome, "--dom-id", "devMode"],
+            ["hover", "--app", Self.chrome, "--dom-id", "devMode"],
+            ["keys", "--app", Self.chrome, "cmd+l"],
+            ["type", "--app", Self.chrome, "hello"],
+        ] {
+            let refused = try await Self.perform(arguments, on: heldScreen)
+            #expect(!refused.ok, "\(arguments)")
+            #expect(refused.error == KitScreenActionExecutor.modifierKeysHeldRefusal, "\(arguments)")
+        }
+        #expect(heldScreen.actions.isEmpty)
+        // Let go in time: the click goes through.
+        let releasedScreen = FakeKitScreen()
+        releasedScreen.elementsByDomIdentifier["devMode"] = FakeKitScreen.webElement()
+        #expect(try await Self.perform(["click", "--app", Self.chrome, "--dom-id", "devMode"], on: releasedScreen).ok)
     }
 
     // MARK: Clicks

@@ -54,14 +54,45 @@ enum ScreenActionSynthesizer {
         .rightMouseDown, .rightMouseUp, .rightMouseDragged, .scrollWheel,
     ]
 
+    /// The modifier keys an event's flags can carry.
+    nonisolated static let modifierKeyFlags: CGEventFlags = [.maskCommand, .maskControl, .maskAlternate, .maskShift, .maskSecondaryFn]
+
     /// Tags the event as elfhub's own and posts it.
     private static func postTaggedEvent(_ event: CGEvent?) {
         guard let event else { return }
         event.setIntegerValueField(.eventSourceUserData, value: syntheticEventMarker)
-        if !modifierFlagsHeldForPointerEvents.isEmpty, pointerEventTypes.contains(event.type) {
-            event.flags = event.flags.union(modifierFlagsHeldForPointerEvents)
-        }
+        setModifierFlagsExplicitly(on: event, heldForPointerEvents: modifierFlagsHeldForPointerEvents)
         event.post(tap: .cghidEventTap)
+    }
+
+    /// A mouse or scroll event made from the HID system state carries the
+    /// modifier keys the user is holding right now (push-to-talk's ⌃⌥, a
+    /// ⇧ while they type elsewhere), which would turn a click into a
+    /// ⌃⌥-click. Its modifier flags are set to exactly the keys elfhub holds
+    /// for it instead; other flags are left as they are. Keyboard events
+    /// get their flags from the code that makes them.
+    static func setModifierFlagsExplicitly(on event: CGEvent, heldForPointerEvents: CGEventFlags) {
+        guard pointerEventTypes.contains(event.type) else { return }
+        event.flags = event.flags.subtracting(modifierKeyFlags).union(heldForPointerEvents)
+    }
+
+    /// Whether the user holds a modifier key right now.
+    nonisolated static func areModifierKeysHeldNow() -> Bool {
+        !CGEventSource.flagsState(.combinedSessionState).intersection(modifierKeyFlags).isEmpty
+    }
+
+    /// Waits up to half a second (25 checks, 20 ms apart, as Dictation
+    /// does) until no modifier key is held; false when one still is, and
+    /// then the step posts nothing.
+    static func waitUntilNoModifierKeyIsHeld(
+        areModifierKeysHeld: () -> Bool = { ScreenActionSynthesizer.areModifierKeysHeldNow() },
+        pause: () async -> Void = { try? await Task.sleep(nanoseconds: 20_000_000) }
+    ) async -> Bool {
+        for _ in 0..<25 {
+            if !areModifierKeysHeld() { return true }
+            await pause()
+        }
+        return !areModifierKeysHeld()
     }
 
     /// Posts a keyboard event as elfhub's own, so elfhub's own event taps
