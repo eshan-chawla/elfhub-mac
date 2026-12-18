@@ -569,6 +569,13 @@ nonisolated struct IdentifiedReplyMarkdownSegment: Identifiable, Equatable, Send
     let segment: ReplyMarkdownSegment
 }
 
+/// A card block in a reply whose closing fence has arrived: its kind, and
+/// its card when the JSON parses within the limits.
+nonisolated struct ClosedReplyCardBlock: Equatable, Sendable {
+    let kind: ReplyCardKind
+    let replyCard: ReplyCard?
+}
+
 nonisolated enum ReplyCardParser {
 
     /// The reply's markdown and cards, in order. A card shows only once its
@@ -651,6 +658,43 @@ nonisolated enum ReplyCardParser {
         }
         flushPendingMarkdownLines()
         return segments
+    }
+
+    /// Each card block whose closing fence has arrived, in order, by the
+    /// same fence rules as `identifiedSegments`, with its card when it
+    /// parses (nil when it is empty, malformed or over a limit: the chat
+    /// then shows it as text, or nothing). A spoken reply's mention of its
+    /// card is decided from this (`StreamingReplyPresenter`).
+    static func closedCardBlocks(fromReplyMarkdown replyMarkdown: String) -> [ClosedReplyCardBlock] {
+        var closedBlocks: [ClosedReplyCardBlock] = []
+        var isInsideOrdinaryCodeBlock = false
+        var openCardKind: ReplyCardKind?
+        var openCardBodyLines: [String] = []
+        for replyLine in replyMarkdown.components(separatedBy: "\n") {
+            if let cardKind = openCardKind {
+                if isFenceLine(replyLine) {
+                    let replyCard = isBlank(openCardBodyLines)
+                        ? nil
+                        : card(ofKind: cardKind, fromBody: openCardBodyLines.joined(separator: "\n"))
+                    closedBlocks.append(ClosedReplyCardBlock(kind: cardKind, replyCard: replyCard))
+                    openCardKind = nil
+                    openCardBodyLines = []
+                } else {
+                    openCardBodyLines.append(replyLine)
+                }
+                continue
+            }
+            if isInsideOrdinaryCodeBlock {
+                if isFenceLine(replyLine) { isInsideOrdinaryCodeBlock = false }
+                continue
+            }
+            if let cardKind = ReplyCardKind.kind(fromFenceOpeningLine: replyLine) {
+                openCardKind = cardKind
+                continue
+            }
+            if isFenceLine(replyLine) { isInsideOrdinaryCodeBlock = true }
+        }
+        return closedBlocks
     }
 
     /// The reply with each card block (closed or still open, whether or not

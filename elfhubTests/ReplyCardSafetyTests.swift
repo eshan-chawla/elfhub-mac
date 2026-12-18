@@ -196,7 +196,9 @@ struct ReplyCardSpeechTests {
                 #expect(spokenMention.count < 40)
                 // A spoken reply puts only some kinds on screen; the rest are said to be in the chat.
                 var speakableFilter = SpeakableMarkdownFilter(replyCardPlace: cardPlace)
-                #expect(speakableFilter.speakableText(fromMarkdown: "```\(cardKind.fenceName)")
+                // Said where the card closes, never at its opening fence.
+                #expect(speakableFilter.speakableText(fromMarkdown: "```\(cardKind.fenceName)") == "")
+                #expect(speakableFilter.speakableText(fromMarkdown: "{}\n```")
                     == cardKind.spokenMention(shownIn: cardPlace.place(forCardOfKind: cardKind)))
             }
         }
@@ -204,14 +206,14 @@ struct ReplyCardSpeechTests {
         #expect(SpeakableMarkdownFilter.captionText(fromMarkdown: "```elfhub-plan\n{}\n```", replyCardPlace: .resultPage) == "(the plan is on the page)")
     }
 
-    @Test func aCardSplitAcrossSentencesStaysSilentUntilItsFenceCloses() {
+    @Test func aCardSplitAcrossSentencesIsMentionedOnlyWhereItsFenceCloses() {
         var speakableFilter = SpeakableMarkdownFilter()
         let spokenPieces = [
             "Here you go.\n```elfhub-chart\n{\"title\": \"Sales. By month.",
             "\", \"labels\": [\"Jan\"], \"series\": [{\"values\": [1]}]}\n```\nThat's the trend.",
         ].map { speakableFilter.speakableText(fromMarkdown: $0) }
-        #expect(spokenPieces[0] == "Here you go.\n\(ReplyCardKind.chart.spokenMention(shownIn: .chat))")
-        #expect(spokenPieces[1] == "That's the trend.")
+        #expect(spokenPieces[0] == "Here you go.")
+        #expect(spokenPieces[1] == "\(ReplyCardKind.chart.spokenMention(shownIn: .chat))\nThat's the trend.")
     }
 
     /// The real path: the sentence splitter cuts a card's JSON at a full

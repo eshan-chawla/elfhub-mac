@@ -302,9 +302,9 @@ struct ScreenCardsControllerTests {
 
 // MARK: - Which cards go on screen, and when
 
-struct ScreenReplyCardFinderTests {
+struct ClosedReplyCardBlockTests {
 
-    @Test func onlyWholeChecklistTableChartAndPictureCardsGoOnScreen() {
+    @Test func eachClosedCardBlockIsListedInOrderWithItsCardWhenItParses() {
         let replyMarkdown = """
         Here you go.
         ```elfhub-checklist
@@ -316,34 +316,31 @@ struct ScreenReplyCardFinderTests {
         ```elfhub-table
         {"columns": ["A"], "rows": [["1"]]}
         ```
+        ```swift
+        let kept = true
+        ```
         ```elfhub-chart
         {"labels": ["Mon"], "series": [{"values": [1]}]}
         ```
         ```elfhub-image
         {"path": "files/photo.png"}
         ```
-        ```elfhub-source
-        {"url": "https://example.com"}
-        ```
         ```elfhub-table
         {"columns": ["broken"
         ```
+        ```elfhub-table
+        {"columns": ["still streaming"
         """
-        let foundKinds = ScreenReplyCardFinder.cardsShownOnScreen(inReplyMarkdown: replyMarkdown).map(\.replyCard.kind)
-        #expect(foundKinds == [.checklist, .table, .chart, .image])
+        let closedBlocks = ReplyCardParser.closedCardBlocks(fromReplyMarkdown: replyMarkdown)
+        // Ordinary code is no card; a card still streaming isn't closed yet.
+        #expect(closedBlocks.map(\.kind) == [.checklist, .plan, .table, .chart, .image, .table])
+        #expect(closedBlocks.map { $0.replyCard != nil } == [true, true, true, true, true, false])
+        #expect(closedBlocks.compactMap(\.replyCard).filter(\.kind.isShownOnScreen).map(\.kind) == [.checklist, .table, .chart, .image])
     }
 
-    @Test func aCardStillStreamingIsNotShownYet() {
-        let found = ScreenReplyCardFinder.cardsShownOnScreen(inReplyMarkdown: "```elfhub-table\n{\"columns\": [\"A\"], \"rows\": []}\n")
-        #expect(found.isEmpty)
-    }
-
-    @Test func eachCardHasANameThatStaysTheSameWhileTheReplyGrows() {
-        let replyStart = "Here.\n```elfhub-checklist\n{\"items\": [\"Passport\"]}\n```"
-        let firstNames = ScreenReplyCardFinder.cardsShownOnScreen(inReplyMarkdown: replyStart).map(\.segmentIdentifier)
-        let laterNames = ScreenReplyCardFinder.cardsShownOnScreen(inReplyMarkdown: replyStart + "\nMore words.\n").map(\.segmentIdentifier)
-        #expect(firstNames == laterNames)
-        #expect(firstNames.count == 1)
+    @Test func aCardStillStreamingIsNotClosedYet() {
+        let closedBlocks = ReplyCardParser.closedCardBlocks(fromReplyMarkdown: "```elfhub-table\n{\"columns\": [\"A\"], \"rows\": []}\n")
+        #expect(closedBlocks.isEmpty)
     }
 
     @Test func eachKindKnowsWhetherItGoesOnScreen() {
@@ -383,16 +380,33 @@ struct ScreenCardPresenterTests {
         }
     }
 
+    private struct PresentedReply {
+        let shownCards: [ScreenReplyCard]
+        /// With the voice on, the sentences said before each card opened.
+        let sentencesSaidBeforeEachCardOpened: [[String]]
+        /// The newest unspoken caption after each delta (voice off).
+        let unspokenCaptions: [String]
+    }
+
     private func presentReply(
         _ replyMarkdown: String,
         replyCardPlace: ReplyCardPlace,
-        speechProvider: SpeechSynthesisProvider?
-    ) async -> (shownCards: [ScreenReplyCard], streamingSpeechPlayer: StreamingSpeechPlayer) {
+        speechProvider: SilentSpeechSynthesisProvider?,
+        screenCardsCanOpen: @escaping () -> Bool = { true }
+    ) async -> PresentedReply {
         let companionEventBus = CompanionEventBus()
         var shownCards: [ScreenReplyCard] = []
+        var sentencesSaidBeforeEachCardOpened: [[String]] = []
+        var unspokenCaptions: [String] = []
         let eventSubscription = companionEventBus.events.sink { companionEvent in
-            if case let .replyCardShownOnScreen(screenReplyCard) = companionEvent {
+            switch companionEvent {
+            case let .replyCardShownOnScreen(screenReplyCard):
                 shownCards.append(screenReplyCard)
+                sentencesSaidBeforeEachCardOpened.append(speechProvider?.playedSentences ?? [])
+            case let .unspokenCaptionAvailable(caption):
+                unspokenCaptions.append(caption)
+            default:
+                break
             }
         }
         defer { eventSubscription.cancel() }
@@ -402,7 +416,8 @@ struct ScreenCardPresenterTests {
             streamingSpeechPlayer: streamingSpeechPlayer,
             speechProvider: speechProvider,
             replyCardPlace: replyCardPlace,
-            replyCardFileLocator: .none
+            replyCardFileLocator: .none,
+            screenCardsCanOpen: screenCardsCanOpen
         )
         // Streamed a few characters at a time, as a model does.
         var remainingText = Substring(replyMarkdown)
@@ -412,7 +427,11 @@ struct ScreenCardPresenterTests {
         }
         streamingReplyPresenter.finish(finalSpokenText: replyMarkdown)
         await waitUntil { !streamingSpeechPlayer.isSpeaking }
-        return (shownCards, streamingSpeechPlayer)
+        return PresentedReply(
+            shownCards: shownCards,
+            sentencesSaidBeforeEachCardOpened: sentencesSaidBeforeEachCardOpened,
+            unspokenCaptions: unspokenCaptions
+        )
     }
 
     @Test func aSpokenTurnsChecklistGoesOnScreenOnce() async {
@@ -420,17 +439,72 @@ struct ScreenCardPresenterTests {
         #expect(presented.shownCards.map(\.replyCard.kind) == [.checklist])
     }
 
+    /// The card opens as its mention starts: after the words before it, and
+    /// before the mention and the words after it are said.
     @Test func withTheVoiceOnTheCardOpensAfterItsMentionIsSaid() async {
         let speechProvider = SilentSpeechSynthesisProvider()
         let presented = await presentReply(Self.replyWithChecklist, replyCardPlace: .screen, speechProvider: speechProvider)
         #expect(presented.shownCards.count == 1)
-        #expect(speechProvider.playedSentences.contains { $0.contains("(the checklist is on screen)") })
+        #expect(presented.sentencesSaidBeforeEachCardOpened == [["Here's your list."]])
+        #expect(speechProvider.playedSentences == ["Here's your list.", "(the checklist is on screen)\nHave a good trip."])
         #expect(!speechProvider.playedSentences.joined().contains("Passport"))
     }
 
     @Test func aTypedTurnsCardStaysInTheChat() async {
         let presented = await presentReply(Self.replyWithChecklist, replyCardPlace: .chat, speechProvider: nil)
         #expect(presented.shownCards.isEmpty)
+    }
+
+    @Test func nothingIsSaidAtTheOpeningFenceOnlyOnceTheCardIsWhole() {
+        let companionEventBus = CompanionEventBus()
+        var unspokenCaptions: [String] = []
+        let eventSubscription = companionEventBus.events.sink { companionEvent in
+            if case let .unspokenCaptionAvailable(caption) = companionEvent { unspokenCaptions.append(caption) }
+        }
+        defer { eventSubscription.cancel() }
+        let streamingReplyPresenter = StreamingReplyPresenter(
+            companionEventBus: companionEventBus,
+            streamingSpeechPlayer: StreamingSpeechPlayer(onDeviceFallbackProvider: SilentSpeechSynthesisProvider()),
+            speechProvider: nil,
+            replyCardPlace: .screen,
+            replyCardFileLocator: .none
+        )
+        streamingReplyPresenter.receive(replyTextDelta: "Here's your list.\n```elfhub-checklist\n{\"items\": [\"Passport\"]}\n")
+        #expect(unspokenCaptions.last == "Here's your list.")
+        streamingReplyPresenter.receive(replyTextDelta: "```\nHave a good trip.")
+        #expect(unspokenCaptions.last == "Here's your list.\n(the checklist is on screen)\nHave a good trip.")
+    }
+
+    /// A card that won't open on screen is said to be where it really is:
+    /// in the chat, as text or as a card there.
+    @Test(arguments: [
+        // Malformed JSON.
+        "Here's the table.\n```elfhub-table\n{\"columns\": [\"A\"\n```\nThat's all I have for you.",
+        // More columns than a table may have.
+        "Here's the table.\n```elfhub-table\n{\"columns\": [\(Array(repeating: "\"A\"", count: ReplyCardLimits.maximumTableColumns + 1).joined(separator: ", "))], \"rows\": []}\n```\nThat's all I have for you.",
+    ])
+    func aCardThatDoesntParseIsSaidToBeInTheChatAndNeverOpens(replyMarkdown: String) async {
+        let speechProvider = SilentSpeechSynthesisProvider()
+        let spoken = await presentReply(replyMarkdown, replyCardPlace: .screen, speechProvider: speechProvider)
+        #expect(spoken.shownCards.isEmpty)
+        #expect(speechProvider.playedSentences.joined(separator: " ").contains("(the table is in the chat)"))
+        #expect(!speechProvider.playedSentences.joined(separator: " ").contains("on screen"))
+
+        let captioned = await presentReply(replyMarkdown, replyCardPlace: .screen, speechProvider: nil)
+        #expect(captioned.shownCards.isEmpty)
+        #expect(captioned.unspokenCaptions.last?.contains("(the table is in the chat)") == true)
+    }
+
+    @Test func withNoScreenToOpenItOnTheCardIsSaidToBeInTheChat() async {
+        let speechProvider = SilentSpeechSynthesisProvider()
+        let presented = await presentReply(
+            Self.replyWithChecklist,
+            replyCardPlace: .screen,
+            speechProvider: speechProvider,
+            screenCardsCanOpen: { false }
+        )
+        #expect(presented.shownCards.isEmpty)
+        #expect(speechProvider.playedSentences.joined(separator: " ").contains("(the checklist is in the chat)"))
     }
 
     @Test func aStoppedReplyShowsNoMoreCards() async {

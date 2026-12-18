@@ -2882,12 +2882,17 @@ final class CompanionManager: ObservableObject {
             // A spoken reply's checklist, table, chart and picture cards
             // also open on screen; a picture only from the speaking Elf's folder.
             let screenCardFileLocator = ReplyCardFileLocator(elf: speakingElf ?? elfManager.mainElf, attachmentsFolderURL: nil)
+            // With no screen to open a card on, the voice says it's in the chat.
+            let screenCardsCanOpen: () -> Bool = { [weak self] in
+                self?.screenCardPanelManager.screenCardsController.canOpenCards ?? false
+            }
             var streamingReplyPresenter = StreamingReplyPresenter(
                 companionEventBus: companionEventBus,
                 streamingSpeechPlayer: streamingSpeechPlayer,
                 speechProvider: speechProviderForTurn(answeredBy: speakingElf),
                 replyCardPlace: .screen,
-                replyCardFileLocator: screenCardFileLocator
+                replyCardFileLocator: screenCardFileLocator,
+                screenCardsCanOpen: screenCardsCanOpen
             )
             // Kept for the presenter a fallback model's answer gets.
             var holdsSpeechForScreenWork = false
@@ -2959,7 +2964,8 @@ final class CompanionManager: ObservableObject {
                             streamingSpeechPlayer: self.streamingSpeechPlayer,
                             speechProvider: self.speechProviderForTurn(answeredBy: speakingElf),
                             replyCardPlace: .screen,
-                            replyCardFileLocator: screenCardFileLocator
+                            replyCardFileLocator: screenCardFileLocator,
+                            screenCardsCanOpen: screenCardsCanOpen
                         )
                         streamingReplyPresenter.holdsSpeechForScreenWork = holdsSpeechForScreenWork
                     }

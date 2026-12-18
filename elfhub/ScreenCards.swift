@@ -10,9 +10,8 @@
 //  and going never move or close it. At most `ScreenCardStack.maximumOpenCards`
 //  are open; another closes the oldest first, at once.
 //
-//  This file has no AppKit windows: which cards a reply puts on screen
-//  (`ScreenReplyCardFinder`), the presenter's helper that hands them out in
-//  time with speech (`ReplyCardScreenRevealer`), the open cards and their
+//  This file has no AppKit windows: the presenter's helper that hands a
+//  reply's cards out in time with speech (`ReplyCardScreenRevealer`), the open cards and their
 //  frames (`ScreenCardStack`), where a new one opens (`ScreenCardPlacement`),
 //  and the controller that applies CompanionEventBus events to them
 //  (`ScreenCardsController`). The windows are in ScreenCardPanelManager.swift.
@@ -33,38 +32,16 @@ nonisolated struct ScreenReplyCard: Equatable, Sendable, Identifiable {
     let fileLocator: ReplyCardFileLocator
 }
 
-// MARK: - Which cards go on screen
+// MARK: - Handing cards out
 
-nonisolated enum ScreenReplyCardFinder {
-
-    struct FoundCard: Equatable, Sendable {
-        /// The segment's name in the reply ("card@3"): stays the same while
-        /// the reply streams, so each card is handed out once.
-        let segmentIdentifier: String
-        let replyCard: ReplyCard
-    }
-
-    /// The reply's whole cards of the kinds shown on screen, in order. A card
-    /// still streaming, malformed or over a limit is never one: it shows only
-    /// in the chat, as text.
-    static func cardsShownOnScreen(inReplyMarkdown replyMarkdown: String) -> [FoundCard] {
-        ReplyCardParser.identifiedSegments(fromReplyMarkdown: replyMarkdown).compactMap { identifiedSegment in
-            guard case let .card(replyCard) = identifiedSegment.segment, replyCard.kind.isShownOnScreen else { return nil }
-            return FoundCard(segmentIdentifier: identifiedSegment.id, replyCard: replyCard)
-        }
-    }
-}
-
-/// Used by `StreamingReplyPresenter` for one spoken reply: finds each card
-/// that has just become whole and turns it into a `.replyCardShownOnScreen`
-/// event. Once the reply is stopped (Esc, an interruption, a fallback model
-/// starting over), nothing more is shown, even from sentences whose start
-/// actions run as speech is cut off.
+/// Used by `StreamingReplyPresenter` for one spoken reply: turns the reply's
+/// whole cards into `.replyCardShownOnScreen` events. Once the reply is
+/// stopped (Esc, an interruption, a fallback model starting over), nothing
+/// more is shown.
 @MainActor
 final class ReplyCardScreenRevealer {
     private let companionEventBus: CompanionEventBus
     private let replyCardFileLocator: ReplyCardFileLocator
-    private var handedOutSegmentIdentifiers: Set<String> = []
     private(set) var hasStopped = false
 
     init(companionEventBus: CompanionEventBus, replyCardFileLocator: ReplyCardFileLocator) {
@@ -72,21 +49,9 @@ final class ReplyCardScreenRevealer {
         self.replyCardFileLocator = replyCardFileLocator
     }
 
-    /// The cards in the reply so far that are whole and haven't been handed
-    /// out yet. Each card is handed out once.
-    func takeNewlyCompletedCards(inReplyMarkdown replyMarkdown: String) -> [ScreenReplyCard] {
-        guard !hasStopped else { return [] }
-        var newlyCompletedCards: [ScreenReplyCard] = []
-        for foundCard in ScreenReplyCardFinder.cardsShownOnScreen(inReplyMarkdown: replyMarkdown)
-        where !handedOutSegmentIdentifiers.contains(foundCard.segmentIdentifier) {
-            handedOutSegmentIdentifiers.insert(foundCard.segmentIdentifier)
-            newlyCompletedCards.append(ScreenReplyCard(
-                id: UUID(),
-                replyCard: foundCard.replyCard,
-                fileLocator: replyCardFileLocator
-            ))
-        }
-        return newlyCompletedCards
+    /// A card of this reply, ready to be shown on screen.
+    func screenReplyCard(for replyCard: ReplyCard) -> ScreenReplyCard {
+        ScreenReplyCard(id: UUID(), replyCard: replyCard, fileLocator: replyCardFileLocator)
     }
 
     func reveal(_ screenReplyCards: [ScreenReplyCard]) {
@@ -278,6 +243,10 @@ final class ScreenCardsController: ObservableObject {
     }
 
     var hasOpenCards: Bool { !cardStack.openCards.isEmpty }
+
+    /// Whether a card shown now would open: false with no screen to put it
+    /// on, and then a spoken reply says its card is in the chat.
+    var canOpenCards: Bool { placementEnvironment() != nil }
 
     func startListening(to companionEventBus: CompanionEventBus) {
         eventSubscription = companionEventBus.events.sink { [weak self] companionEvent in
