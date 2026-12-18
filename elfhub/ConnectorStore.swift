@@ -38,8 +38,12 @@ nonisolated struct ConnectorServer: Codable, Equatable, Identifiable, Sendable {
     var localCommand: ConnectorLocalCommand?
     /// Set on load (never saved): the command's launch fingerprint isn't the one kept in the Keychain at Add.
     var isChangedOutsideElfhub = false
+    /// Set on load (never saved): a command saved before elfhub kept its launch fingerprint (or kept it without the
+    /// interpreter) — not known to be changed, so it's off only until the user reviews it and saves it again, once.
+    var needsLaunchReview = false
 
     static let changedOutsideElfhubProblem = "Changed outside elfhub — review and add it again"
+    static let needsLaunchReviewProblem = "saved before elfhub checked commands — review it and save it again"
 
     private enum CodingKeys: String, CodingKey {
         case id, name, address, listing, addedAt, listedAt, needsSignIn, toolsChangedSinceAllowed, localCommand, usesBrowserSignIn
@@ -101,6 +105,7 @@ nonisolated struct ConnectorServer: Codable, Equatable, Identifiable, Sendable {
     var addressProblem: String? {
         if let localCommand {
             guard !isChangedOutsideElfhub else { return Self.changedOutsideElfhubProblem }
+            guard !needsLaunchReview else { return Self.needsLaunchReviewProblem }
             guard localCommand.executablePath.hasPrefix("/"), address == localCommand.displayText else {
                 return "its command isn't the one you were shown"
             }
@@ -143,7 +148,13 @@ final class ConnectorStore: ObservableObject {
         case let .success(readServers):
             servers = readServers.map { readServer in
                 var checkedServer = readServer
-                checkedServer.isChangedOutsideElfhub = !launchMatchesWhatWasAdded(readServer)
+                if launchWasSavedBeforeFingerprintsCoveredIt(readServer) {
+                    // Shown for the review as it would run now (its interpreter read from the script again).
+                    checkedServer.needsLaunchReview = true
+                    checkedServer.localCommand = readServer.localCommand?.withInterpreterReadNow
+                } else {
+                    checkedServer.isChangedOutsideElfhub = !launchMatchesWhatWasAdded(readServer)
+                }
                 return checkedServer
             }
             loadProblem = nil
@@ -317,6 +328,32 @@ final class ConnectorStore: ObservableObject {
         let keptFingerprint = secretStorage.secret(forKeychainAccount: ConnectorServer.launchFingerprintKeychainAccount(forServerIdentifier: server.id))
         let commandAsItIsNow = localCommand.withInterpreterReadNow
         return commandAsItIsNow.interpreterText == localCommand.interpreterText && keptFingerprint == commandAsItIsNow.launchFingerprint
+    }
+
+    /// A local command saved before elfhub kept launch fingerprints (none in the Keychain), or kept with the older one
+    /// that didn't cover the interpreter and still matches: not known to be changed, so it asks for one review.
+    private func launchWasSavedBeforeFingerprintsCoveredIt(_ server: ConnectorServer) -> Bool {
+        guard let localCommand = server.localCommand else { return false }
+        guard let keptFingerprint = secretStorage.secret(forKeychainAccount: ConnectorServer.launchFingerprintKeychainAccount(forServerIdentifier: server.id)) else {
+            return true
+        }
+        return keptFingerprint == localCommand.launchFingerprintWithoutInterpreter
+    }
+
+    /// The user reviewed a command saved before fingerprints (shown exactly as it runs now) and pressed Save again: its
+    /// fingerprint is kept in the Keychain and it's on again.
+    func saveReviewedLaunch(serverIdentifier: UUID) throws {
+        guard let serverIndex = servers.firstIndex(where: { $0.id == serverIdentifier }), servers[serverIndex].needsLaunchReview,
+              let reviewedCommand = servers[serverIndex].localCommand else { return }
+        var reviewedServer = servers[serverIndex]
+        reviewedServer.needsLaunchReview = false
+        if let otherProblem = reviewedServer.addressProblem { throw ElfToolFailure("it can't be turned on: \(otherProblem).") }
+        let launchKeychainAccount = ConnectorServer.launchFingerprintKeychainAccount(forServerIdentifier: serverIdentifier)
+        guard secretStorage.setSecret(reviewedCommand.launchFingerprint, forKeychainAccount: launchKeychainAccount) else {
+            throw ElfToolFailure("its fingerprint couldn't be saved in the Keychain.")
+        }
+        servers[serverIndex] = reviewedServer
+        save()
     }
 
     func environmentSecret(forServerIdentifier serverIdentifier: UUID, variableName: String) -> String? {
@@ -655,6 +692,12 @@ final class ConnectorServices: ObservableObject {
     }
 
     // MARK: Commands on this Mac
+
+    /// "Save again" on a command saved before elfhub kept fingerprints, after the user reviewed it.
+    func saveReviewedLaunch(serverIdentifier: UUID) throws {
+        try store.saveReviewedLaunch(serverIdentifier: serverIdentifier)
+        clientsByServerIdentifier[serverIdentifier] = nil
+    }
 
     /// The PATH a new command gets: the user's login shell PATH (read now, once) and the standard folders.
     func searchPathForNewCommand() async -> String {

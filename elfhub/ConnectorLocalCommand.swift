@@ -43,6 +43,16 @@ nonisolated struct ConnectorLocalCommand: Codable, Equatable, Sendable {
     /// Connectors.json edited outside elfhub (even one that keeps its display text consistent), or a script whose
     /// interpreter changed, is caught on load and before every start.
     var launchFingerprint: String {
+        fingerprint(coversTheInterpreter: true)
+    }
+
+    /// The fingerprint as elfhub kept it before it covered the interpreter (only to recognise a command saved then,
+    /// which is asked to be reviewed and saved again once).
+    var launchFingerprintWithoutInterpreter: String {
+        fingerprint(coversTheInterpreter: false)
+    }
+
+    private func fingerprint(coversTheInterpreter: Bool) -> String {
         var fingerprintedData = Data()
         func appendField(_ text: String) {
             fingerprintedData.append(contentsOf: text.utf8)
@@ -58,7 +68,7 @@ nonisolated struct ConnectorLocalCommand: Codable, Equatable, Sendable {
             appendField(variable.isSecret ? "secret" : "plain")
             appendField(variable.value ?? "")
         }
-        appendField(interpreterText ?? "")
+        if coversTheInterpreter { appendField(interpreterText ?? "") }
         return SHA256.hash(data: fingerprintedData).map { String(format: "%02x", $0) }.joined()
     }
 

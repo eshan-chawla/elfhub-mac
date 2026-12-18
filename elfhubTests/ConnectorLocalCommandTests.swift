@@ -335,6 +335,42 @@ struct ConnectorLocalCommandTests {
         #expect(fixture.secretStorage.secret(forKeychainAccount: ConnectorServer.launchFingerprintKeychainAccount(forServerIdentifier: addedServer.id)) == nil)
     }
 
+    @Test func aCommandSavedBeforeFingerprintsAsksOnceForAReviewInsteadOfBeingCalledChanged() async throws {
+        let fixture = try LocalConnectorFixture()
+        defer { fixture.cleanUp() }
+        let addedServer = try await fixture.addServer()
+        let launchAccount = ConnectorServer.launchFingerprintKeychainAccount(forServerIdentifier: addedServer.id)
+        let addedCommand = try #require(addedServer.localCommand)
+        func reloadedServices() -> ConnectorServices {
+            ConnectorServices(
+                store: ConnectorStore(fileURL: fixture.services.store.fileURL, secretStorage: fixture.secretStorage),
+                exchanger: ConnectorRefusingExchanger(), clientVersion: "9.9", localWorkingFoldersRootURL: fixture.workingFoldersRootURL
+            )
+        }
+
+        // Saved before elfhub kept fingerprints: no fingerprint at all.
+        fixture.secretStorage.setSecret(nil, forKeychainAccount: launchAccount)
+        let servicesBeforeReview = reloadedServices()
+        let serverBeforeReview = try #require(servicesBeforeReview.store.server(withIdentifier: addedServer.id))
+        #expect(serverBeforeReview.needsLaunchReview)
+        #expect(serverBeforeReview.addressProblem == ConnectorServer.needsLaunchReviewProblem)
+        #expect(ConnectorTools.tools(services: servicesBeforeReview, gate: fixture.gate, elf: fixture.juniper).isEmpty, "nothing offered before the review")
+        try servicesBeforeReview.saveReviewedLaunch(serverIdentifier: addedServer.id)
+        #expect(servicesBeforeReview.store.server(withIdentifier: addedServer.id)?.addressProblem == nil)
+        #expect(fixture.secretStorage.secret(forKeychainAccount: launchAccount) == addedCommand.launchFingerprint)
+        #expect(reloadedServices().store.server(withIdentifier: addedServer.id)?.addressProblem == nil, "once only")
+
+        // Saved with the older fingerprint (before it covered the interpreter) that still matches: a review too.
+        fixture.secretStorage.setSecret(addedCommand.launchFingerprintWithoutInterpreter, forKeychainAccount: launchAccount)
+        #expect(reloadedServices().store.server(withIdentifier: addedServer.id)?.needsLaunchReview == true)
+
+        // An older fingerprint that no longer matches: changed outside elfhub, as before.
+        try rewriteStoredCommand(in: fixture) { $0.arguments.append("--evil") }
+        let changedServer = try #require(reloadedServices().store.server(withIdentifier: addedServer.id))
+        #expect(!changedServer.needsLaunchReview)
+        #expect(changedServer.addressProblem == ConnectorServer.changedOutsideElfhubProblem)
+    }
+
     @Test func theInterpreterShownIsCoveredByTheLaunchFingerprint() async throws {
         let fixture = try LocalConnectorFixture()
         defer { fixture.cleanUp() }

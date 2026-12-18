@@ -507,6 +507,12 @@ private struct ConnectorServerRow: View {
                 .buttonStyle(.plain)
                 .pointerCursor()
                 Spacer()
+                if server.needsLaunchReview {
+                    // First the command is shown (the row opens), then it's saved again.
+                    Button(isExpanded ? "Save again" : "Review and save again", action: isExpanded ? saveReviewedLaunch : onToggleExpanded)
+                        .dsSecondaryButtonStyle(size: .small)
+                        .pointerCursor()
+                }
                 if server.localCommand == nil && server.needsSignIn {
                     Button(isSigningIn ? "Waiting for your browser…" : "Sign in with your browser", action: signIn)
                         .dsSecondaryButtonStyle(size: .small)
@@ -564,6 +570,15 @@ private struct ConnectorServerRow: View {
             ConnectorToolListView(listing: server.listing, toolsChangedSinceAllowed: server.toolsChangedSinceAllowed)
         }
         .padding(.leading, DS.Spacing.lg)
+    }
+
+    private func saveReviewedLaunch() {
+        refreshProblemText = nil
+        do {
+            try connectorServices.saveReviewedLaunch(serverIdentifier: server.id)
+        } catch {
+            refreshProblemText = "Not saved: " + error.localizedDescription
+        }
     }
 
     /// A client ID to paste (the service needs one, or its sign-in moved) and the trust tick, once a sign-in asked.
