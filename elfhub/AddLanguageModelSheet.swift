@@ -865,7 +865,7 @@ private struct AddLanguageModelPickModelStepFields: View {
             .foregroundColor(DS.Colors.textSecondary)
 
             VStack(alignment: .leading, spacing: 6) {
-                LayerFieldLabel(text: "API format")
+                DSFieldLabel("API format")
                 Picker("API format", selection: apiFormatBinding) {
                     // The ChatGPT plan has its own sign-in, not an address to point at.
                     ForEach(LanguageModelProviderKind.allCases.filter { $0 != .chatGPTPlan }) { kind in
@@ -885,7 +885,7 @@ private struct AddLanguageModelPickModelStepFields: View {
 
             if draft.configuration.kind != .anthropic {
                 VStack(alignment: .leading, spacing: 6) {
-                    LayerFieldLabel(text: "Screen coordinates")
+                    DSFieldLabel("Screen coordinates")
                     Picker("Screen coordinates", selection: $draft.configuration.coordinateConvention) {
                         ForEach(ModelCoordinateConvention.allCases) { coordinateConvention in
                             Text(coordinateConvention.displayLabel).tag(coordinateConvention)

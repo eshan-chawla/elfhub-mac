@@ -224,7 +224,7 @@ struct ElevenLabsScribeModelPicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            LayerFieldLabel(text: "Model")
+            DSFieldLabel("Model")
             Picker("", selection: Binding(
                 get: { chosenModel },
                 set: { newModel in
@@ -1266,7 +1266,7 @@ struct TextToSpeechLayerSection: View {
     /// voice chooser — a flat menu can't hold the dozens of installed voices.
     private var systemVoiceFields: some View {
         VStack(alignment: .leading, spacing: 6) {
-            LayerFieldLabel(text: "Voice")
+            DSFieldLabel("Voice")
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(selectedSystemVoiceTitle)
@@ -1340,14 +1340,15 @@ struct TextToSpeechLayerSection: View {
                     ElevenLabsVoiceDirectory.shared.loadAccountVoicesIfNeeded()
                 }
             )
-            LayerFieldLabel(text: "Voice")
-            ElevenLabsVoicePicker(
-                voiceDirectory: ElevenLabsVoiceDirectory.shared,
-                selectedVoiceIdentifier: companionManager.chosenElevenLabsVoiceIdentifier,
-                automaticVoiceIdentifier: ElevenLabsVoicePresetCatalog.bundled.mainElfVoice,
-                automaticExplanation: "a natural, helpful voice for \(companionManager.elfManager.mainElf.configuration.identity.name). Your other Elfs each get a different one",
-                onSelect: { companionManager.setElevenLabsVoiceIdentifier($0) }
-            )
+            DSLabelledField(label: "Voice") {
+                ElevenLabsVoicePicker(
+                    voiceDirectory: ElevenLabsVoiceDirectory.shared,
+                    selectedVoiceIdentifier: companionManager.chosenElevenLabsVoiceIdentifier,
+                    automaticVoiceIdentifier: ElevenLabsVoicePresetCatalog.bundled.mainElfVoice,
+                    automaticExplanation: "a natural, helpful voice for \(companionManager.elfManager.mainElf.configuration.identity.name). Your other Elfs each get a different one",
+                    onSelect: { companionManager.setElevenLabsVoiceIdentifier($0) }
+                )
+            }
         }
     }
 }

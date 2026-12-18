@@ -1985,10 +1985,10 @@
   and a 13 pt word; neutral has a 1 pt edge), `DSKeycap` (keys, JetBrains Mono, text as given), `DSFactList`, `DSTextField` /
   `dsFieldChrome()` (32 pt, 38 prominent, `isMultiline:` for a `TextField(axis: .vertical)`: 32 pt at least, growing with its lines;
   `focusState:` in place of `.focused(…)` for a field whose caller reads or sets its focus; every text field in the app wears it, never
-  `.roundedBorder`), `DSFieldLabel` / `DSLabelledField` (13 pt medium, muted, 6 pt above its field: the one label of every text field,
-  by visible text and never by its placeholder alone; `LayerFieldLabel`, 12 pt semibold, only heads a section or names a picker or
-  toggle group), a search field takes no label but `hasSearchGlyph: true` (a magnifier before its text) and an `.accessibilityLabel`,
-  `dsCard()`; what an empty field shows is an example of what to type, drawn by
+  `.roundedBorder`), `DSFieldLabel` / `DSLabelledField` (13 pt medium, muted, 6 pt above its control: the one label of every text field,
+  picker, segmented, date or time control, by visible text and never by its placeholder alone; `LayerFieldLabel`, 12 pt semibold, only
+  heads a section, a card or a group of several controls), a search field takes no label but `hasSearchGlyph: true` (a magnifier
+  before its text) and an `.accessibilityLabel`, `dsCard()`; what an empty field shows is an example of what to type, drawn by
   `DS.fieldPrompt(_:)` as the field's `prompt:` in the tertiary colour (`DSFieldChrome.promptColor`: the field's own foreground colour
   would colour the example as dark as typed text, and a verbatim example never turns an address into a link), never the field's name;
   the `TextField`'s title stays that name for VoiceOver, a field for a secret and a field with no example evident pass `nil` (empty;

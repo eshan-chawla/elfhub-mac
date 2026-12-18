@@ -40,7 +40,7 @@ struct AccountKeyPicker: View {
         let matchingAccounts = serviceAccountStore.accounts(of: kind)
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                LayerFieldLabel(text: isKeyOptional ? "\(kind.displayName) key (optional)" : "\(kind.displayName) key")
+                DSFieldLabel(isKeyOptional ? "\(kind.displayName) key (optional)" : "\(kind.displayName) key")
                 Spacer()
                 if let keyPageURL = kind.provider.keyPageURL {
                     Button(action: { NSWorkspace.shared.open(keyPageURL) }) {

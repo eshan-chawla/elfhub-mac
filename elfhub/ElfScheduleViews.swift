@@ -617,7 +617,7 @@ struct ElfScheduleEditSheet: View {
             }
             if draft.isWatch {
                 VStack(alignment: .leading, spacing: 6) {
-                    LayerFieldLabel(text: "Notify me")
+                    DSFieldLabel("Notify me")
                     Picker("Notify me", selection: $draft.notifiesOnlyWhenChanged) {
                         Text("Only when it changes").tag(true)
                         Text("After every check").tag(false)
@@ -627,7 +627,7 @@ struct ElfScheduleEditSheet: View {
                 }
             }
             VStack(alignment: .leading, spacing: 6) {
-                LayerFieldLabel(text: "Repeat")
+                DSFieldLabel("Repeat")
                 Picker("Repeat", selection: $draft.repeatChoice) {
                     ForEach(ElfScheduleRepeatChoice.allCases) { repeatChoice in
                         Text(repeatChoice.rawValue).tag(repeatChoice)
@@ -638,7 +638,7 @@ struct ElfScheduleEditSheet: View {
             }
             if draft.repeatChoice == .weekly {
                 VStack(alignment: .leading, spacing: 6) {
-                    LayerFieldLabel(text: "Day")
+                    DSFieldLabel("Day")
                     Picker("Day", selection: $draft.weekday) {
                         ForEach(1...7, id: \.self) { weekdayNumber in
                             Text(weekdayNames[weekdayNumber - 1]).tag(weekdayNumber)
@@ -650,7 +650,7 @@ struct ElfScheduleEditSheet: View {
             }
             if draft.repeatChoice == .once {
                 VStack(alignment: .leading, spacing: 6) {
-                    LayerFieldLabel(text: "Day")
+                    DSFieldLabel("Day")
                     DatePicker("Day", selection: $draft.onceDay, displayedComponents: .date)
                         .labelsHidden()
                         .environment(\.timeZone, schedule.timeZone)
@@ -658,7 +658,7 @@ struct ElfScheduleEditSheet: View {
                 }
             }
             VStack(alignment: .leading, spacing: 6) {
-                LayerFieldLabel(text: "Time")
+                DSFieldLabel("Time")
                 DatePicker("Time", selection: timeOfDayBinding, displayedComponents: .hourAndMinute)
                     .labelsHidden()
                     .environment(\.timeZone, schedule.timeZone)

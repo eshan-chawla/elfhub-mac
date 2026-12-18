@@ -283,10 +283,7 @@ struct OnboardingPane: View {
                     }
                 }
 
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Picture (optional)")
-                        .font(DS.Typography.smallMedium)
-                        .foregroundColor(DS.Colors.textSecondary)
+                DSLabelledField(label: "Picture (optional)") {
                     ElfAvatarPictureButtons(elfIdentifier: ElfManager.mainElfIdentifier, elfManager: companionManager.elfManager)
                 }
 
