@@ -368,9 +368,9 @@ struct ScreenAgentBrowserStepTests {
             #expect(label == "Place order")
         }
         #expect(session.stepsTaken == 1)
-        // The address was checked before, and after until two readings agreed.
+        // The address was checked before (the tab not loading), and after until two readings agreed.
         #expect(lane.activeTabHostCheckCount == 1)
-        #expect(lane.activeTabReadingCount == 2)
+        #expect(lane.activeTabReadingCount == 3)
     }
 
     // MARK: - browser_click: checked before it scrolls, and again after a card
@@ -1149,7 +1149,7 @@ struct ScreenAgentBrowserStepTests {
         let screen = FakeComputerUseScreen()
         let lane = Self.makeLane()
         let session = await sessionThatReadTheOutline(screen: screen, lane: lane)
-        lane.activeTabReadingsToReturn = [.failure(BrowserLaneError.privateWebsite)]
+        lane.activeTabReadingsToReturn = [.success(Self.checkoutBeforeTheStep), .failure(BrowserLaneError.privateWebsite)]
         let stepResult = await session.runStep([clickCall()])
         #expect(screen.performedActions.count == 1)
         #expect(stepResult.ending == .stopNow(spokenReason: BrowserStepRules.wentToPrivateWebsiteUsersStepReason))
@@ -1163,6 +1163,7 @@ struct ScreenAgentBrowserStepTests {
         let lane = Self.makeLane()
         let session = await sessionThatReadTheOutline(screen: screen, lane: lane)
         lane.activeTabReadingsToReturn = [
+            .success(Self.checkoutBeforeTheStep),
             .success(FakeBrowserStepLane.reading("https://shop.example/checkout")),
             .success(FakeBrowserStepLane.reading("https://shop.example/checkout", pending: "https://pay.elsewhere.example/session", status: "loading")),
         ]
@@ -1182,13 +1183,14 @@ struct ScreenAgentBrowserStepTests {
         lane.privateHosts = ["bank.example"]
         let session = await sessionThatReadTheOutline(screen: screen, lane: lane)
         lane.activeTabReadingsToReturn = [
+            .success(Self.checkoutBeforeTheStep),
             .success(FakeBrowserStepLane.reading("", status: "loading")),
             .success(FakeBrowserStepLane.reading("about:blank", status: "loading")),
             .success(FakeBrowserStepLane.reading("about:blank", pending: "https://bank.example/login", status: "loading")),
         ]
         let stepResult = await session.runStep([clickCall()])
         #expect(stepResult.ending == .stopNow(spokenReason: BrowserStepRules.wentToPrivateWebsiteUsersStepReason))
-        #expect(lane.activeTabReadingCount == 3)
+        #expect(lane.activeTabReadingCount == 4)
     }
 
     /// A tab that never settles within 2 s (or can't be read) stops the run:
@@ -1197,7 +1199,7 @@ struct ScreenAgentBrowserStepTests {
         let screen = FakeComputerUseScreen()
         let lane = Self.makeLane()
         let session = await sessionThatReadTheOutline(screen: screen, lane: lane)
-        lane.activeTabReadingsToReturn = [.success(FakeBrowserStepLane.reading("about:blank", status: "loading"))]
+        lane.activeTabReadingsToReturn = [.success(Self.checkoutBeforeTheStep), .success(FakeBrowserStepLane.reading("about:blank", status: "loading"))]
         let stepResult = await session.runStep([clickCall()])
         #expect(stepResult.ending == .summarize(reason: BrowserStepRules.unsettledAfterStepReason))
         #expect(screen.waitedSeconds.reduce(0, +) >= BrowserStepRules.afterStepCheckSeconds - 0.001)
@@ -1205,7 +1207,7 @@ struct ScreenAgentBrowserStepTests {
 
         let unreadableLane = Self.makeLane()
         let unreadableSession = await sessionThatReadTheOutline(screen: FakeComputerUseScreen(), lane: unreadableLane)
-        unreadableLane.activeTabReadingsToReturn = [.failure(BrowserLaneError.browserWindowNotInFront)]
+        unreadableLane.activeTabReadingsToReturn = [.success(Self.checkoutBeforeTheStep), .failure(BrowserLaneError.browserWindowNotInFront)]
         let unreadableResult = await unreadableSession.runStep([clickCall()])
         #expect(unreadableResult.ending == .summarize(reason: BrowserStepRules.unsettledAfterStepReason))
     }
@@ -1293,11 +1295,52 @@ struct ScreenAgentBrowserStepTests {
         #expect(verdict(FakeBrowserStepLane.reading("https://shop.example/checkout", pending: "https://bank.example/", status: "loading")) == .wentToPrivateWebsite)
         #expect(verdict(FakeBrowserStepLane.reading("https://shop.example/checkout", pending: "https://elsewhere.example/", status: "loading"))
             == .movedToAnotherSite(host: "elsewhere.example"))
-        // Loading on the same site, settled at the same address.
+        // Loading on the same site: read again until it has loaded and two readings agree.
         let loading = FakeBrowserStepLane.reading("https://shop.example/thanks", status: "loading")
+        let loaded = FakeBrowserStepLane.reading("https://shop.example/thanks")
         #expect(verdict(loading, after: checkout) == .checkAgain)
-        #expect(verdict(loading, after: loading) == .samePage)
+        #expect(verdict(loading, after: loading) == .checkAgain)
+        #expect(verdict(loaded, after: loading) == .checkAgain)
+        #expect(verdict(loaded, after: loaded) == .samePage)
     }
+
+    /// Before a browser step, a tab still loading (or with a navigation pending) is waited for, up to 2 s, and the
+    /// address checked again: a page on its way to another site stops the run before anything is done there, and a
+    /// page that finishes loading on its own site is stepped on.
+    @Test func aStepWaitsForALoadingTabAndChecksItsAddressAgain() async {
+        let loadingElsewhere = FakeBrowserStepLane.reading("https://shop.example/checkout", pending: "https://elsewhere.example/", status: "loading")
+        let screen = FakeComputerUseScreen()
+        let lane = Self.makeLane()
+        let session = await sessionThatReadTheOutline(screen: screen, lane: lane)
+        lane.activeTabReadingsToReturn = [.success(Self.loadingCheckout), .success(Self.loadingCheckout), .success(loadingElsewhere)]
+        let waitsBefore = screen.waitedSeconds.count
+        let stoppedResult = await session.runStep([fillCall(text: "sam@example.com")])
+        #expect(stoppedResult.ending == .summarize(reason: BrowserStepRules.tabChangedBeforeTheStepReason))
+        #expect(lane.filledTexts.isEmpty)
+        #expect(screen.waitedSeconds.count - waitsBefore == 2)
+
+        let settlingScreen = FakeComputerUseScreen()
+        let settlingLane = Self.makeLane()
+        let settlingSession = await sessionThatReadTheOutline(screen: settlingScreen, lane: settlingLane)
+        settlingLane.activeTabReadingsToReturn = [.success(Self.loadingCheckout), .success(FakeBrowserStepLane.reading("https://shop.example/checkout"))]
+        let settledResult = await settlingSession.runStep([fillCall(text: "sam@example.com")])
+        #expect(settledResult.ending == nil)
+        #expect(settlingLane.filledTexts.count == 1)
+
+        // Still loading after 2 s on its own site: the address checks run on what's there.
+        let slowScreen = FakeComputerUseScreen()
+        let slowLane = Self.makeLane()
+        let slowSession = await sessionThatReadTheOutline(screen: slowScreen, lane: slowLane)
+        slowLane.activeTabReadingsToReturn = [.success(Self.loadingCheckout)]
+        let slowResult = await slowSession.runStep([fillCall(text: "sam@example.com")])
+        #expect(slowLane.filledTexts.count == 1)
+        // …and after the step it never settled: where it led can't be told.
+        #expect(slowResult.ending == .summarize(reason: BrowserStepRules.unsettledAfterStepReason))
+    }
+
+    static let loadingCheckout = FakeBrowserStepLane.reading("https://shop.example/checkout", status: "loading")
+    /// The tab as a step finds it: loaded, on the outline's page.
+    static let checkoutBeforeTheStep = FakeBrowserStepLane.reading("https://shop.example/checkout")
 
     @Test func anotherSiteBeforeTheStepStopsAndReports() async {
         let screen = FakeComputerUseScreen()

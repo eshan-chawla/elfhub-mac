@@ -280,8 +280,16 @@ nonisolated enum BrowserStepRules {
         guard let addressHost = BrowserPageMapBuilder.pageHost(fromWebAreaAddress: reading.address) else { return .checkAgain }
         if isPrivateHost(addressHost) { return .wentToPrivateWebsite }
         if !BrowserLaneHosts.areTheSame(addressHost, outlineHost) { return .movedToAnotherSite(host: addressHost) }
+        // Still loading: what it shows may change yet.
+        if reading.loadingStatus == "loading" { return .checkAgain }
         guard let previousReading, previousReading == reading else { return .checkAgain }
         return .samePage
+    }
+
+    /// A tab still loading or with a navigation on its way: a browser step
+    /// waits for it (up to `afterStepCheckSeconds`) before its address checks.
+    static func isStillLoading(_ reading: BrowserLaneActiveTabReading) -> Bool {
+        !reading.pendingAddress.isEmpty || reading.loadingStatus == "loading"
     }
 
     /// A frame element whose own origin is a private website.

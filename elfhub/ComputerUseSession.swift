@@ -1870,7 +1870,9 @@ final class ComputerUseSession: ComputerUseStepExecutor {
 
     /// The page's address before a browser step: still the outline's site
     /// (another site stops the run, a private website is the user's step).
-    /// Returns whether the step may go on.
+    /// A tab still loading, or with a navigation on its way, is waited for
+    /// first (up to 2 s by the screen's clock), so the checks read where it
+    /// is going. Returns whether the step may go on.
     private func browserPageIsStillTheOutlines(
         lane: BrowserStepLane,
         outline: BrowserLaneNumberedOutline,
@@ -1882,20 +1884,38 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         for toolCall: LanguageModelToolCall,
         round: inout RoundInProgress
     ) async -> Bool {
+        func stopBecauseTheTabChanged() {
+            stopBrowserStepAndReport(reason: BrowserStepRules.tabChangedBeforeTheStepReason, actionKind: actionKind, recordLine: recordLine,
+                                     traceKind: traceKind, element: element, outline: outline, typedText: typedText, for: toolCall, round: &round)
+        }
+        let loadingWaitEndsAt = screen.now.addingTimeInterval(BrowserStepRules.afterStepCheckSeconds)
+        do {
+            var readingBeforeStep = try await lane.activeTabReading(of: outline)
+            while true {
+                if let pendingHost = BrowserPageMapBuilder.pageHost(fromWebAreaAddress: readingBeforeStep.pendingAddress),
+                   !BrowserLaneHosts.areTheSame(pendingHost, outline.pageHost) {
+                    stopBecauseTheTabChanged()
+                    return false
+                }
+                guard BrowserStepRules.isStillLoading(readingBeforeStep), screen.now < loadingWaitEndsAt, !Task.isCancelled else { break }
+                do {
+                    try await screen.wait(seconds: BrowserStepRules.afterStepCheckIntervalSeconds)
+                } catch {
+                    break
+                }
+                readingBeforeStep = try await lane.activeTabReading(of: outline)
+            }
+        } catch BrowserLaneError.privateWebsite {
+            answerBrowserStepError(BrowserLaneError.privateWebsite, actionKind: actionKind, recordLine: recordLine, traceKind: traceKind, element: element,
+                                   outline: outline, typedText: typedText, for: toolCall, round: &round)
+            return false
+        } catch {
+            // Not readable now: the address check below decides.
+        }
         do {
             let hostBeforeStep = try await lane.activeTabHost(of: outline)
             guard BrowserLaneHosts.areTheSame(hostBeforeStep, outline.pageHost) else {
-                stopBrowserStepAndReport(
-                    reason: BrowserStepRules.tabChangedBeforeTheStepReason,
-                    actionKind: actionKind,
-                    recordLine: recordLine,
-                    traceKind: traceKind,
-                    element: element,
-                    outline: outline,
-                    typedText: typedText,
-                    for: toolCall,
-                    round: &round
-                )
+                stopBecauseTheTabChanged()
                 return false
             }
             return true
