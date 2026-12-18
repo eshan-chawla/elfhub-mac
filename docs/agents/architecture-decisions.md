@@ -71,6 +71,14 @@ marks the point, `wasStoppedByUser`, `ReplyScreenStepsAndStopView`; a request st
 and the pill clears; the listen-only Esc tap runs only while something can be stopped (`shouldListenForEscape`: guidance visible, voice
 state not idle, or a typed reply streaming) (`UserInterruptionMonitor`, listen-only while only marks are visible).
 
+**Cards on screen outlive the turn** (S4): a spoken reply's checklist, table, chart or picture card stays where it opened, or
+where the user dragged it, until they close it or press Esc — unlike the pointer and marks, a turn starting or ending never clears
+it, because a card is something to keep beside the work (a list to tick, numbers to copy). Unlike the notepad, which Esc leaves
+alone, Esc closes every card: cards come several at a time, and Esc is the one way to clear the screen at once; so the
+listen-only Esc tap also runs while a card is open, and such an Esc also does what Esc always does (stops a turn or speech, if
+any). A new turn doesn't replace cards (the conservative choice: nothing the user may still be using disappears by itself);
+instead at most three are open and the oldest closes first, in place, with no animation. Ticks stay on the card on screen.
+
 **Awake while acting**: a run on the screen holds a display-sleep assertion from begin to finish, so a long wait or a slow model doesn't
 let the Mac doze off mid-task. Sleep or a lock can still happen (lid, menu, battery, ⌃⌘Q, another user); acting then would type into the
 lock screen or someone else's session, so the run refuses every step from then on (notifications plus a session check before each step)

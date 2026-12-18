@@ -1150,7 +1150,7 @@
   the notepad to the model's history (the window is never in screenshots); chat saves it on the reply (`StoredChatMessage.notepad`, also
   from interrupted replies) and shows it whole as `SavedNotepadCard`.
 - **Reply cards** (W1 of Watch): an Elf's reply in the chat can carry cards — a plan with ticked steps, a checklist, a table, a
-  bar or line chart, the files it made, a question with options, its sources. Each is a fenced block named for its kind
+  bar or line chart, the files it made, a question with options, its sources, a picture from its folder (S4, `elfhub-image`). Each is a fenced block named for its kind
   (```` ```elfhub-table ````, `ReplyCardKind.fenceName`) holding one JSON object (JSON5 slips such as trailing commas accepted).
   The syntax was chosen for streaming and for models of every size: JSON can't contain a raw line starting with ```, so the
   closing fence always ends the card; nothing between the fences is shown as a card until the fence closes and the whole
@@ -1198,6 +1198,45 @@
   (`ReplyCardKind.spokenMention(shownIn:)`, `ReplyCardPlace`: in the chat, on the page, on screen). The chat-title request gets
   the same mentions in place of cards (`ReplyCardParser.textWithCardsAsMentions`). Cards are shared by chat replies, a task's
   result page (W2) and cards on screen (S4).
+  **Picture card** (`ReplyCardImage`: `path`, optional `title` and `note`): only a raster file (png, jpeg, gif, heic, tiff, webp,
+  bmp; never SVG or PDF) of at most 25 MB that `ReplyCardFileLocator.reachableImage(forCardPath:)` finds by the files card's rules
+  (the speaking Elf's folder, or the chat's attachments once R2 passes that folder in) and `ElfHome.replyCardImageData(of:)`
+  reads — only `ElfHome` touches the folder. A web address is just a path that doesn't exist there, so nothing is ever fetched for
+  a card. The view reads the file when it appears, off the main thread, and draws an ImageIO thumbnail of at most 1200 px (a
+  huge file is never decoded whole) in a box 240 pt tall; under it a source line worked out from where the file really is ("From
+  this Elf's folder · files/chart.png", "From this chat's attachments · …"), never from what the Elf wrote. A path that can't be
+  shown stays as text. The picture stays on the Mac: it is only drawn, never sent anywhere.
+- **Cards on screen** (S4 of Show): in a push-to-talk turn the reply's checklist, table, chart and picture cards
+  (`ReplyCardKind.isShownOnScreen`) also open on the user's screen; a typed turn's cards stay in the chat, where the user is
+  looking. The voice turn's `StreamingReplyPresenter` is made with `replyCardPlace: .screen` and a `ReplyCardFileLocator` for the
+  speaking Elf; its `SpeakableMarkdownFilter` says "(the table is on screen)" for those kinds and "(the plan is in the chat)" for
+  the rest (`ReplyCardPlace.place(forCardOfKind:)`), captions too. When a delta carries a backtick the presenter looks through the
+  reply for cards that have just become whole (`ScreenReplyCardFinder`, by the chat's own parser and segment names, so the screen
+  shows exactly the card the chat shows, once) and `ReplyCardScreenRevealer` emits `.replyCardShownOnScreen(ScreenReplyCard)`:
+  with the voice on as an empty sentence queued after what is already queued (so the mention is said first), with the voice off or
+  speech held for screen work at once. `abandon()` (Esc, an interruption, a fallback model starting over) stops the revealer, so
+  no card appears after a stop, not even from sentence actions run as speech is cut off; such cards stay in the chat. A card that
+  doesn't parse stays code in the chat and never opens (its mention may still say "on screen": the mention comes at the fence).
+  `ScreenCardsController` (driven only by events, like the overlay) opens a card on `.replyCardShownOnScreen` and closes every
+  card on `.allGuidanceDismissed` (Esc); nothing else closes or moves one — not a new turn, the turn ending, speech or the
+  overlay's timers. `ScreenCardStack` (pure) keeps the open cards oldest first with their frames: at most 3
+  (`maximumOpenCards`); a fourth closes the oldest at once. A card opens on the display under the mouse
+  (`ScreenCardPlacement.initialWindowFrame`: along the right edge from the top, below the notepad and the cards already there,
+  then the next column left, else cascaded from the top right; always inside the visible frame) at a size estimated from what it
+  holds, then takes its content's height from its top edge (at most 70% of its screen; its content scrolls past that). It never
+  moves by itself: only a header drag, or the system (a display going away; recorded from `NSWindow.didMoveNotification`), moves
+  it, and it stays there until closed. `ScreenCardPanelManager` makes each card a notepad-style `NotepadPanel` in a
+  `FirstClickHostingView`: borderless, non-activating, floating, on every Space and over full-screen apps
+  (`.canJoinAllSpaces, .fullScreenAuxiliary`, like the notepad), exactly the card with the system's shadow (so clicks beside it
+  reach the app underneath), moved only by its header (`isMovableByWindowBackground` off, so a drag in a table or across text
+  never moves it), `animationBehavior = .none` and no SwiftUI animation, so a card appears, ticks and goes in place, Reduce Motion
+  or not. `FloatingScreenCardView`: a header (close with a pointer cursor and hover, the kind's symbol, the card's title or kind
+  name as plain text, Copy of `ReplyCard.plainText`) over `ReplyCardContentView` on `surface1` with a hairline and dialog
+  corners, no orange. A checklist's boxes are buttons there (`ReplyCardTickBox`, pointer cursor, hover): ticks change only the
+  card on screen (`ScreenCardStack.toggleChecklistItem`, `ReplyCardChecklist.togglingItem(atIndex:)`), never the saved reply,
+  and no model is called; Copy carries them. Writing ticks back into the chat message (`ReplyCardWriter`) is left for later: the
+  presenter doesn't know the message. Card windows, like every elfhub window, are left out of screenshots. While any card is
+  open the listen-only Esc tap runs (`shouldListenForEscape(hasScreenCards:)`); `CompanionManager.stop()` closes them all.
 - **Voice Input**: Push-to-talk via `AVAudioEngine` + pluggable transcription-provider layer. System-wide keyboard shortcut via listen-only
   CGEvent tap; the shortcut (`BuddyPushToTalkShortcut.ShortcutOption`) is user-selectable and persisted. What's heard so far shows under
   the pill's label (`CompanionEvent.heardTextUpdated`, the newest six words dimmer, `HeardTextDisplay`), whatever the captions setting.
@@ -2027,8 +2066,8 @@
 - **Screenshot Geometry**: `ScreenshotGeometry` sizes every capture to the active model's image limits (`ModelVisionProfile`, derived from
   `ProviderConfiguration`) — never larger, since oversized images are silently resized by providers and coordinates drift.
 - **Event Bus**: `CompanionEventBus` carries turn/speech/guidance/action events from `CompanionManager` and `ScreenActionCoordinator` to
-  `ScreenGuidanceOverlayModel`, which owns all on-screen timing (and to `GuidedTutorialController`, and the notepad events to
-  `NotepadPanelManager`). The overlay never reads `CompanionManager` state directly — a future agent loop can drive it by emitting the same
+  `ScreenGuidanceOverlayModel`, which owns all on-screen timing (and to `GuidedTutorialController`, the notepad events to
+  `NotepadPanelManager`, and cards on screen to `ScreenCardPanelManager`'s `ScreenCardsController`). The overlay never reads `CompanionManager` state directly — a future agent loop can drive it by emitting the same
   events.
 - **Concurrency**: `@MainActor` isolation (default actor isolation is MainActor), async/await throughout
 - **Brand and design system**: the app follows the elfhub brand guide, version 3 (decided 29 November 2026; it lives in the website repo's

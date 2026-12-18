@@ -481,22 +481,37 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   notepad's own style, "1." text in the `.chatReply` style that draws chat replies; links open only http(s)/mailto), `NotepadCopyButton`
   (Copy / Copy as Markdown), `FloatingNotepadView` (the window's content: exactly the card — close, title, copy, scrolling lines),
   `SavedNotepadCard` (the notepad in chat).
-- **`ReplyCard.swift`** (~1050 lines) — Reply cards, no UI: `ReplyCardKind` (plan, checklist, table, chart, files, question,
-  source; fence names `elfhub-<kind>`, the voice's short mention by `ReplyCardPlace`), `ReplyCardScalar` (a cell, heading or
+- **`ReplyCard.swift`** (~1190 lines) — Reply cards, no UI: `ReplyCardKind` (plan, checklist, table, chart, files, question,
+  source, image; fence names `elfhub-<kind>`, the voice's short mention by `ReplyCardPlace` (`place(forCardOfKind:)`: on screen only
+  for `isShownOnScreen` kinds), display names and symbols), `ReplyCardScalar` (a cell, heading or
   label kept as its JSON type), the `Codable` card structs (optional item ids) and `ReplyCard` (`{"kind", "card"}`, `plainText`
   for Copy with quoted tab-separated cells), `ReplyCardWriter` (a card back to its fenced block, one canonical JSON line),
   `ReplyCardLimits` (incl. nesting depth 32, chart values ±1e15), `ReplyCardParser` (a reply → `IdentifiedReplyMarkdownSegment`s
   named by start line and kind; malformed, partial, too-deep or over-limit cards become plain code; `textWithCardsAsMentions`
-  for the chat-title request), `ReplyCardFileLocator` (built from the speaking Elf and the attachments folder; asks `ElfHome`),
+  for the chat-title request), `ReplyCardFileLocator` (built from the speaking Elf and the attachments folder; asks `ElfHome`;
+  `reachableImage(forCardPath:)` → `ReplyCardReachableImage` with its `ReplyCardImageOrigin` and source line), `ReplyCardChecklist`'s
+  `togglingItem(atIndex:)`,
   `ReplyCardSourceLink` (only http(s) opens, on click; the host shown whole in punycode) and `ReplyCardSegmentsCache` (a reply
-  parsed once per message and text version). Shared by chat replies now, result pages (W2) and cards on screen (S4) later.
-- **`ReplyCardViews.swift`** (~560 lines) — `ReplyMarkdownWithCardsView` (a reply's parsed segments, keyed by their stable names:
-  markdown through `NotepadContentView` with its cards in place), `ReplyCardView` (the frame, title and Copy menu), `ReplyCardText`
-  (the Elf's words, the only selectable text) and one view per kind (ticks, a `Grid` table, a Swift Charts bar or line chart in
-  the non-blue reply chart tokens, file rows checked when shown and again at each click, the display-only question, sources as
-  title, whole ASCII host and cut path, with Open).
-- **`NotepadPanelManager.swift`** (~305 lines) — The floating notepad `NSPanel` (exactly the card, with the system's shadow) driven by
-  `.notepadOpened` / `.notepadLineWritten`; closing and the header drag; `NotepadWindowPlacement` (pure: opening place and growth).
+  parsed once per message and text version). Shared by chat replies and cards on screen (S4), result pages (W2) later.
+- **`ReplyCardViews.swift`** (~670 lines) — `ReplyMarkdownWithCardsView` (a reply's parsed segments, keyed by their stable names:
+  markdown through `NotepadContentView` with its cards in place), `ReplyCardView` (the frame, title and Copy menu),
+  `ReplyCardContentView` (a card's content without frame, shared with cards on screen; tickable checklist boxes when given
+  `onToggleChecklistItem`), `ReplyCardText` (the Elf's words, the only selectable text) and one view per kind (ticks, a `Grid`
+  table, a Swift Charts bar or line chart in the non-blue reply chart tokens, file rows checked when shown and again at each
+  click, the display-only question, sources as title, whole ASCII host and cut path, with Open; a picture read off the main thread
+  through `ReplyCardFileLocator` and drawn from an ImageIO thumbnail of at most 1200 px, with its source line).
+- **`ScreenCards.swift`** (~330 lines) — Cards on screen (S4), no windows: `ScreenReplyCard` (the event's payload),
+  `ScreenReplyCardFinder` (a reply's whole on-screen cards, by stable segment name), `ReplyCardScreenRevealer` (the presenter's
+  helper: each card once, nothing after a stop), `ScreenCardStack` (open cards and frames: open with the cap of 3, oldest closed
+  first; move, resize from the top edge, tick, close, close all), `ScreenCardPlacement` (pure: right edge from the top, beside
+  the notepad and other cards, next column, cascade) and `ScreenCardsController` (applies `.replyCardShownOnScreen` and
+  `.allGuidanceDismissed`; nothing else closes or moves a card).
+- **`ScreenCardPanelManager.swift`** (~405 lines) — The cards' windows, following the controller's stack: notepad-style
+  `NotepadPanel`s (exactly the card, system shadow, all Spaces, no window animation, `ScreenCardPanelStyle`), header drag,
+  moves by the system recorded, `FloatingScreenCardView` (close, title, Copy, `ReplyCardContentView`, height from content).
+- **`NotepadPanelManager.swift`** (~315 lines) — The floating notepad `NSPanel` (exactly the card, with the system's shadow) driven by
+  `.notepadOpened` / `.notepadLineWritten`; closing and the header drag; `NotepadWindowPlacement` (pure: opening place and growth);
+  `NotepadPanel` and `FirstClickHostingView`, shared with cards on screen; `notepadWindowFrame` (cards open beside it).
 - **`UserScreenInk.swift`** (~350 lines) — Drawing on screen while holding push-to-talk: `UserInkStroke`, `UserScreenInkRecorder` (active
   mouse tap while the keys are held), `UserInkScreenshotRenderer` (burns ink into the sent screenshot), `UserInkDescriber` (circle / line /
   spot note in model coordinates).

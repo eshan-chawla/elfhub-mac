@@ -407,6 +407,16 @@ One entry per test file, with what it covers.
   use `FileManager`), `ReplyCardTitleRequestTests` (the chat-title request carries a card's mention, never its JSON),
   `ReplyCardHistoryTests` (a saved chat keeps the raw markdown and its cards parse again), `ReplyCardPromptTests` (cards told on
   every turn; every prompt example parses as a card)
+- `ScreenCardTests` — `ScreenCardStackTests` (a dragged card stays put through other cards, growth and ticks until closed; never
+  taller than its limit; the cap of 3 closes the oldest first; close all; ticks flip one item, only on checklists, and write back as
+  a checklist), `ScreenCardPlacementTests` (top right of its display, never over the notepad or another card, inside the screen
+  when full or too tall), `ScreenCardsControllerTests` (the event opens a card, Esc closes all, turns leave cards where they are,
+  the cap, one card per id, close one, no screen no card; Esc watched while a card is open), `ScreenReplyCardFinderTests` (only
+  whole checklist, table, chart and picture cards, names stable as the reply grows), `ScreenCardPresenterTests` (a spoken turn's
+  card goes on screen once, after its mention; a typed turn's stays in chat; nothing after a stop), `ScreenCardSpeechTests` ("on
+  screen" only for the kinds shown there), `ReplyCardImageTests` (the picture card parses and writes back; a picture in the Elf's
+  folder or the attachments with its source line; web addresses, absolute, outside, linked-out, app, SVG, text and missing paths
+  refused; no card view loads from an address), `ScreenCardMotionTests` (no window animation; no animation in the card views)
 - `QuietScreenWorkSpeechTests` (updates off: approval prompts unsaid, one chime per card, also at turn end; a bare "yes" to a send
   chiming again each time; the takeover unsaid during a run but a timeout said, lines outside screen work said; the presenter leaving
   the line before each hand-over unsaid, keeping its notepad line, and saying only the closing summary, also when that round points or
