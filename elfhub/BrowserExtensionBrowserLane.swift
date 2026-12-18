@@ -147,6 +147,8 @@ nonisolated enum BrowserLaneError: Error, Equatable {
     case tabMovedToAnotherSite
     /// The number is from an older outline, another document, or the element left the page.
     case elementGone
+    /// The numbered element's role or name is no longer the outline's (the page reused it for something else).
+    case elementChanged
     case fieldRefused(BrowserLaneFieldRefusal)
     case noAnswer
     case unexpectedAnswer
@@ -164,6 +166,7 @@ nonisolated enum BrowserLaneError: Error, Equatable {
         case .notAWebPage: return "The tab in front isn't a web page."
         case .tabMovedToAnotherSite: return "The tab in front is on another site now."
         case .elementGone: return "That element is gone; read the page's outline again."
+        case .elementChanged: return "That element changed since the outline; read the page's outline again."
         case let .fieldRefused(refusal):
             switch refusal {
             case .password, .oneTimeCode, .card:
@@ -193,6 +196,7 @@ nonisolated enum BrowserLaneRules {
     static let pingTimeoutSeconds = 2.0
 
     static let elementGoneWords = "element gone, ask for the outline again"
+    static let elementChangedWords = "element changed, ask for the outline again"
     static let refusedPrefix = "refused: "
 
     static func needsReload(extensionVersion: String?) -> Bool {
@@ -202,6 +206,7 @@ nonisolated enum BrowserLaneRules {
     /// The error for the extension's own words when it answered "ok": false.
     static func error(forExtensionWords extensionWords: String, browserName: String, extensionVersion: String?) -> BrowserLaneError {
         if extensionWords == elementGoneWords { return .elementGone }
+        if extensionWords == elementChangedWords { return .elementChanged }
         if extensionWords.hasPrefix(refusedPrefix) {
             let refusalWords = String(extensionWords.dropFirst(refusedPrefix.count))
             if let refusal = BrowserLaneFieldRefusal(rawValue: refusalWords) { return .fieldRefused(refusal) }
@@ -403,7 +408,7 @@ final class BrowserLaneClient {
             "elementNumber": elementNumber,
             "outlineToken": outline.outlineToken,
             "expectedHost": outline.pageHost,
-        ], to: connection)
+        ].merging(Self.expectedIdentityFields(elementNumber: elementNumber, in: outline)) { requestValue, _ in requestValue }, to: connection)
         _ = try checkedReturnedHost(payload, expectedHost: outline.pageHost)
         guard payload["documentToken"] as? String == outline.documentToken else { throw BrowserLaneError.elementGone }
         guard let viewportRect = ExtensionPageMapBuilder.rect(from: payload["rect"]),
@@ -468,7 +473,7 @@ final class BrowserLaneClient {
             "outlineToken": outline.outlineToken,
             "expectedHost": outline.pageHost,
             "text": text,
-        ], to: connection)
+        ].merging(Self.expectedIdentityFields(elementNumber: elementNumber, in: outline)) { requestValue, _ in requestValue }, to: connection)
         _ = try checkedReturnedHost(payload, expectedHost: outline.pageHost)
         guard payload["filled"] as? Bool == true, let pageAddress = payload["url"] as? String else {
             throw BrowserLaneError.unexpectedAnswer
@@ -483,6 +488,13 @@ final class BrowserLaneClient {
     }
 
     // MARK: Checks before and after
+
+    /// The role and name the outline gave element N, so the page refuses an element it reused for something else
+    /// ("element changed"). Nothing when the number isn't in the outline (the page still checks what it remembers).
+    private static func expectedIdentityFields(elementNumber: Int, in outline: BrowserLaneNumberedOutline) -> [String: Any] {
+        guard let listedElement = outline.elements.first(where: { $0.number == elementNumber }) else { return [:] }
+        return ["expectedRole": listedElement.role, "expectedName": listedElement.name ?? ""]
+    }
 
     private func connectionReadyForTheLane(_ connectionIdentifier: UUID) throws -> BrowserExtensionConnectionInfo {
         guard let connection = channel.connections.first(where: { $0.connectionIdentifier == connectionIdentifier }) else {

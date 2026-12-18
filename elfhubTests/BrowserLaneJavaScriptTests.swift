@@ -92,8 +92,10 @@ struct BrowserLaneJavaScriptTests {
             parentElement: null,
             labels: [],
             type: lowerTagName === "input" ? (attributes.type || "text") : undefined,
-            getAttribute: (attributeName) => (attributeName in attributes ? attributes[attributeName] : null),
-            hasAttribute: (attributeName) => attributeName in attributes,
+            // The element's attributes, which a test may change (a page reusing the element).
+            fakeAttributes: attributes,
+            getAttribute: (attributeName) => (attributeName in field.fakeAttributes ? field.fakeAttributes[attributeName] : null),
+            hasAttribute: (attributeName) => attributeName in field.fakeAttributes,
             // Elements inside this one (not in the page's own list), for querySelector.
             descendants: [],
             matches: (selector) => matchesSelector(field, selector),
@@ -384,6 +386,38 @@ struct BrowserLaneJavaScriptTests {
             """)
         #expect(try json(harness, "removedLocation") as? [String: Bool] == ["gone": true])
         #expect(try json(harness, "collectedLocation") as? [String: Bool] == ["gone": true])
+    }
+
+    @Test func anElementThePageReusedForSomethingElseIsRefusedUntilTheOutlineIsReadAgain() throws {
+        let harness = try harness(fieldsJavaScript: Self.threeFieldPage)
+        try harness.runScript("""
+            globalThis.WeakRef = class { constructor(target) { this.target = target; } deref() { return this.target; } };
+            globalThis.outline = elfhubReadNumberedOutline('shop.example.com');
+            // The page reuses the email field as a coupon field (a list or form that recycles its elements).
+            fakeFields[0].fakeAttributes["aria-label"] = "Coupon";
+            globalThis.recycledLocation = elfhubLocateNumberedElement(1, outline.outlineToken, 'shop.example.com', 'textbox', 'Email');
+            globalThis.recycledFill = elfhubFillNumberedElement(1, outline.outlineToken, 'SAVE10', 'shop.example.com', 'textbox', 'Email');
+            // Even without elfhub's expectation, the page remembers what the number named.
+            globalThis.recycledFillWithoutExpectation = elfhubFillNumberedElement(1, outline.outlineToken, 'SAVE10', 'shop.example.com');
+            // elfhub expects another role than the element has.
+            globalThis.otherRoleLocation = elfhubLocateNumberedElement(3, outline.outlineToken, 'shop.example.com', 'link', 'Pay now');
+            globalThis.sameLocation = elfhubLocateNumberedElement(3, outline.outlineToken, 'shop.example.com', 'button', 'Pay now');
+            """)
+        for answerName in ["recycledLocation", "recycledFill", "recycledFillWithoutExpectation", "otherRoleLocation"] {
+            #expect(try json(harness, answerName) as? [String: Bool] == ["changed": true], "\(answerName)")
+        }
+        #expect((try json(harness, "sameLocation") as? [String: Any])?["name"] as? String == "Pay now")
+        #expect(try harness.readJSON("valueSetterCalls") == "[]")
+        // A fresh outline names it as it is now.
+        try harness.runScript("""
+            globalThis.freshOutline = elfhubReadNumberedOutline('shop.example.com');
+            globalThis.freshFill = elfhubFillNumberedElement(1, freshOutline.outlineToken, 'SAVE10', 'shop.example.com', 'textbox', 'Coupon');
+            """)
+        #expect((try json(harness, "freshFill") as? [String: Any])?["filled"] as? Bool == true)
+
+        let serviceWorkerHarness = try ExtensionJavaScriptHarness()
+        let changed = try serviceWorkerHarness.callServiceWorkerFunction("browserLaneAnswer", argumentsJSON: #"["fill", { "changed": true }]"#)
+        #expect(changed.failureMessage == "element changed, ask for the outline again")
     }
 
     // MARK: Fill

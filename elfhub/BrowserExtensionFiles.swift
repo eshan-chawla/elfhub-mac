@@ -1136,6 +1136,9 @@ enum BrowserExtensionFiles {
   function readNumberedOutline(expectedHost) {
     if (!isOnTheExpectedHost(expectedHost)) return { wrongHost: true };
     const numberedElements = new Map();
+    // What each number named when the outline was read, so a page that reuses the element for something else (a list or
+    // form that recycles its elements) is caught before it is scrolled to or filled.
+    const numberedElementIdentities = new Map();
     const elements = [];
     let truncated = false;
     for (const element of elementsMatchingInDocumentOrder(document, INTERACTIVE_SELECTOR)) {
@@ -1150,6 +1153,7 @@ enum BrowserExtensionFiles {
       numberedElements.set(number, new WeakRef(element));
       const tagName = element.tagName.toLowerCase();
       const description = { number, role: roleOf(element), name, tagName, rect: rectangleOf(element) };
+      numberedElementIdentities.set(number, { role: description.role, name });
       if (tagName === "input") description.fieldType = inputTypeOf(element);
       const address = tagName === "a" ? absoluteWebAddress(element) : undefined;
       if (address) description.href = address;
@@ -1173,6 +1177,7 @@ enum BrowserExtensionFiles {
       }
     }
     globalThis.elfhubNumberedElements = numberedElements;
+    globalThis.elfhubNumberedElementIdentities = numberedElementIdentities;
     globalThis.elfhubNumberedOutlineToken = randomToken();
     return {
       url: location.href.slice(0, MAXIMUM_ADDRESS_LENGTH),
@@ -1203,10 +1208,24 @@ enum BrowserExtensionFiles {
   // Scrolls the element into the middle of the view and says where it is: its rect in the viewport (CSS pixels), whether
   // its centre is in view and whether something else covers it there, and what elfhub needs to place the viewport on
   // screen (the window's position and size in screen points, the viewport's size, the device pixel ratio).
-  function locateNumberedElement(number, outlineToken, expectedHost) {
+  // Whether the element's role or name is no longer what its number named in the outline, or not what elfhub expects
+  // (`expectedRole` and `expectedName`, the outline's as elfhub holds them; either may be left out).
+  function elementChangedSinceTheOutline(number, element, expectedRole, expectedName) {
+    const role = roleOf(element);
+    const name = numberedOutlineName(element);
+    const identities = globalThis.elfhubNumberedElementIdentities;
+    const listedIdentity = identities ? identities.get(Number(number)) : undefined;
+    if (!listedIdentity || listedIdentity.role !== role || listedIdentity.name !== name) return true;
+    if (typeof expectedRole === "string" && expectedRole !== role) return true;
+    if (typeof expectedName === "string" && expectedName !== name) return true;
+    return false;
+  }
+
+  function locateNumberedElement(number, outlineToken, expectedHost, expectedRole, expectedName) {
     if (!isOnTheExpectedHost(expectedHost)) return { wrongHost: true };
     const element = numberedElement(number, outlineToken);
     if (!element) return { gone: true };
+    if (elementChangedSinceTheOutline(number, element, expectedRole, expectedName)) return { changed: true };
     element.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
     const rectangle = rectangleOf(element);
     const centreX = rectangle.x + rectangle.width / 2;
@@ -1236,11 +1255,12 @@ enum BrowserExtensionFiles {
   // Sets the text field's whole text: through the browser's own value setter for an input or a text area (a framework's
   // own setter on the element is passed by, so it sees the change in the events), through the editing command for an
   // element the page edits as text. Answers whether the field now holds that text, never what it holds.
-  function fillNumberedElement(number, outlineToken, text, expectedHost) {
+  function fillNumberedElement(number, outlineToken, text, expectedHost, expectedRole, expectedName) {
     if (typeof text !== "string" || text.length > FILL_MAXIMUM_CHARACTERS) return { refused: "too long" };
     if (!isOnTheExpectedHost(expectedHost)) return { wrongHost: true };
     const element = numberedElement(number, outlineToken);
     if (!element) return { gone: true };
+    if (elementChangedSinceTheOutline(number, element, expectedRole, expectedName)) return { changed: true };
     const refusal = fillRefusal(element);
     if (refusal) return { refused: refusal };
     const tagName = element.tagName.toLowerCase();
@@ -1350,6 +1370,8 @@ const PAGE_CODE_ERROR_CHARACTERS = 300;
 // The browser lane (elfhub's browser steps): a number that no longer names an element in the page's latest numbered outline,
 // and the most text one fill sets.
 const BROWSER_LANE_ELEMENT_GONE_ERROR = "element gone, ask for the outline again";
+// A number whose element the page reused for something else (its role or name isn't the outline's any more).
+const BROWSER_LANE_ELEMENT_CHANGED_ERROR = "element changed, ask for the outline again";
 const BROWSER_LANE_FILL_MAXIMUM_CHARACTERS = 20000;
 // The sentences the wrapper's loadAll ends a list with. The page code can reach the list outcomes and write anything there,
 // so a list's reason leaves only when it is one of these, else as "it stopped".
@@ -1895,12 +1917,12 @@ function readNumberedOutlineInPage(expectedHost) {
   return globalThis.elfhubReadNumberedOutline(expectedHost);
 }
 
-function locateNumberedElementInPage(elementNumber, outlineToken, expectedHost) {
-  return globalThis.elfhubLocateNumberedElement(elementNumber, outlineToken, expectedHost);
+function locateNumberedElementInPage(elementNumber, outlineToken, expectedHost, expectedRole, expectedName) {
+  return globalThis.elfhubLocateNumberedElement(elementNumber, outlineToken, expectedHost, expectedRole, expectedName);
 }
 
-function fillNumberedElementInPage(elementNumber, outlineToken, text, expectedHost) {
-  return globalThis.elfhubFillNumberedElement(elementNumber, outlineToken, text, expectedHost);
+function fillNumberedElementInPage(elementNumber, outlineToken, text, expectedHost, expectedRole, expectedName) {
+  return globalThis.elfhubFillNumberedElement(elementNumber, outlineToken, text, expectedHost, expectedRole, expectedName);
 }
 
 // What a browser lane request answers for the page's answer, or the error elfhub turns into its own words. A fill's answer
@@ -1914,6 +1936,9 @@ function browserLaneAnswer(requestType, pageAnswer) {
   }
   if (pageAnswer.gone === true) {
     throw new Error(BROWSER_LANE_ELEMENT_GONE_ERROR);
+  }
+  if (pageAnswer.changed === true) {
+    throw new Error(BROWSER_LANE_ELEMENT_CHANGED_ERROR);
   }
   if (typeof pageAnswer.refused === "string") {
     throw new Error("refused: " + pageAnswer.refused);
@@ -1947,15 +1972,19 @@ async function answerBrowserLaneRequest(request, requestExpiry) {
   if (!Number.isInteger(elementNumber) || elementNumber < 1 || typeof request.outlineToken !== "string") {
     throw new Error(BROWSER_LANE_ELEMENT_GONE_ERROR);
   }
+  // The role and name the outline gave the element, as elfhub holds them (either may be left out; the page also
+  // remembers what each number named).
+  const expectedRole = typeof request.expectedRole === "string" ? request.expectedRole : null;
+  const expectedName = typeof request.expectedName === "string" ? request.expectedName : null;
   if (request.type === "locate") {
     return browserLaneAnswer(request.type, await runInTab(activeTab, locateNumberedElementInPage,
-      [elementNumber, request.outlineToken, request.expectedHost], requestExpiry));
+      [elementNumber, request.outlineToken, request.expectedHost, expectedRole, expectedName], requestExpiry));
   }
   if (typeof request.text !== "string" || request.text.length > BROWSER_LANE_FILL_MAXIMUM_CHARACTERS) {
     throw new Error("refused: too long");
   }
   return browserLaneAnswer(request.type, await runInTab(activeTab, fillNumberedElementInPage,
-    [elementNumber, request.outlineToken, request.text, request.expectedHost], requestExpiry));
+    [elementNumber, request.outlineToken, request.text, request.expectedHost, expectedRole, expectedName], requestExpiry));
 }
 
 // Runs inside each frame of the page (the extension's isolated world, not the command's): what the fields page_map.js

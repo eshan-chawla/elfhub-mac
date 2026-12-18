@@ -47,6 +47,8 @@ const PAGE_CODE_ERROR_CHARACTERS = 300;
 // The browser lane (elfhub's browser steps): a number that no longer names an element in the page's latest numbered outline,
 // and the most text one fill sets.
 const BROWSER_LANE_ELEMENT_GONE_ERROR = "element gone, ask for the outline again";
+// A number whose element the page reused for something else (its role or name isn't the outline's any more).
+const BROWSER_LANE_ELEMENT_CHANGED_ERROR = "element changed, ask for the outline again";
 const BROWSER_LANE_FILL_MAXIMUM_CHARACTERS = 20000;
 // The sentences the wrapper's loadAll ends a list with. The page code can reach the list outcomes and write anything there,
 // so a list's reason leaves only when it is one of these, else as "it stopped".
@@ -592,12 +594,12 @@ function readNumberedOutlineInPage(expectedHost) {
   return globalThis.elfhubReadNumberedOutline(expectedHost);
 }
 
-function locateNumberedElementInPage(elementNumber, outlineToken, expectedHost) {
-  return globalThis.elfhubLocateNumberedElement(elementNumber, outlineToken, expectedHost);
+function locateNumberedElementInPage(elementNumber, outlineToken, expectedHost, expectedRole, expectedName) {
+  return globalThis.elfhubLocateNumberedElement(elementNumber, outlineToken, expectedHost, expectedRole, expectedName);
 }
 
-function fillNumberedElementInPage(elementNumber, outlineToken, text, expectedHost) {
-  return globalThis.elfhubFillNumberedElement(elementNumber, outlineToken, text, expectedHost);
+function fillNumberedElementInPage(elementNumber, outlineToken, text, expectedHost, expectedRole, expectedName) {
+  return globalThis.elfhubFillNumberedElement(elementNumber, outlineToken, text, expectedHost, expectedRole, expectedName);
 }
 
 // What a browser lane request answers for the page's answer, or the error elfhub turns into its own words. A fill's answer
@@ -611,6 +613,9 @@ function browserLaneAnswer(requestType, pageAnswer) {
   }
   if (pageAnswer.gone === true) {
     throw new Error(BROWSER_LANE_ELEMENT_GONE_ERROR);
+  }
+  if (pageAnswer.changed === true) {
+    throw new Error(BROWSER_LANE_ELEMENT_CHANGED_ERROR);
   }
   if (typeof pageAnswer.refused === "string") {
     throw new Error("refused: " + pageAnswer.refused);
@@ -644,15 +649,19 @@ async function answerBrowserLaneRequest(request, requestExpiry) {
   if (!Number.isInteger(elementNumber) || elementNumber < 1 || typeof request.outlineToken !== "string") {
     throw new Error(BROWSER_LANE_ELEMENT_GONE_ERROR);
   }
+  // The role and name the outline gave the element, as elfhub holds them (either may be left out; the page also
+  // remembers what each number named).
+  const expectedRole = typeof request.expectedRole === "string" ? request.expectedRole : null;
+  const expectedName = typeof request.expectedName === "string" ? request.expectedName : null;
   if (request.type === "locate") {
     return browserLaneAnswer(request.type, await runInTab(activeTab, locateNumberedElementInPage,
-      [elementNumber, request.outlineToken, request.expectedHost], requestExpiry));
+      [elementNumber, request.outlineToken, request.expectedHost, expectedRole, expectedName], requestExpiry));
   }
   if (typeof request.text !== "string" || request.text.length > BROWSER_LANE_FILL_MAXIMUM_CHARACTERS) {
     throw new Error("refused: too long");
   }
   return browserLaneAnswer(request.type, await runInTab(activeTab, fillNumberedElementInPage,
-    [elementNumber, request.outlineToken, request.text, request.expectedHost], requestExpiry));
+    [elementNumber, request.outlineToken, request.text, request.expectedHost, expectedRole, expectedName], requestExpiry));
 }
 
 // Runs inside each frame of the page (the extension's isolated world, not the command's): what the fields page_map.js

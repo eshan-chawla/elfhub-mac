@@ -908,6 +908,9 @@
   function readNumberedOutline(expectedHost) {
     if (!isOnTheExpectedHost(expectedHost)) return { wrongHost: true };
     const numberedElements = new Map();
+    // What each number named when the outline was read, so a page that reuses the element for something else (a list or
+    // form that recycles its elements) is caught before it is scrolled to or filled.
+    const numberedElementIdentities = new Map();
     const elements = [];
     let truncated = false;
     for (const element of elementsMatchingInDocumentOrder(document, INTERACTIVE_SELECTOR)) {
@@ -922,6 +925,7 @@
       numberedElements.set(number, new WeakRef(element));
       const tagName = element.tagName.toLowerCase();
       const description = { number, role: roleOf(element), name, tagName, rect: rectangleOf(element) };
+      numberedElementIdentities.set(number, { role: description.role, name });
       if (tagName === "input") description.fieldType = inputTypeOf(element);
       const address = tagName === "a" ? absoluteWebAddress(element) : undefined;
       if (address) description.href = address;
@@ -945,6 +949,7 @@
       }
     }
     globalThis.elfhubNumberedElements = numberedElements;
+    globalThis.elfhubNumberedElementIdentities = numberedElementIdentities;
     globalThis.elfhubNumberedOutlineToken = randomToken();
     return {
       url: location.href.slice(0, MAXIMUM_ADDRESS_LENGTH),
@@ -975,10 +980,24 @@
   // Scrolls the element into the middle of the view and says where it is: its rect in the viewport (CSS pixels), whether
   // its centre is in view and whether something else covers it there, and what elfhub needs to place the viewport on
   // screen (the window's position and size in screen points, the viewport's size, the device pixel ratio).
-  function locateNumberedElement(number, outlineToken, expectedHost) {
+  // Whether the element's role or name is no longer what its number named in the outline, or not what elfhub expects
+  // (`expectedRole` and `expectedName`, the outline's as elfhub holds them; either may be left out).
+  function elementChangedSinceTheOutline(number, element, expectedRole, expectedName) {
+    const role = roleOf(element);
+    const name = numberedOutlineName(element);
+    const identities = globalThis.elfhubNumberedElementIdentities;
+    const listedIdentity = identities ? identities.get(Number(number)) : undefined;
+    if (!listedIdentity || listedIdentity.role !== role || listedIdentity.name !== name) return true;
+    if (typeof expectedRole === "string" && expectedRole !== role) return true;
+    if (typeof expectedName === "string" && expectedName !== name) return true;
+    return false;
+  }
+
+  function locateNumberedElement(number, outlineToken, expectedHost, expectedRole, expectedName) {
     if (!isOnTheExpectedHost(expectedHost)) return { wrongHost: true };
     const element = numberedElement(number, outlineToken);
     if (!element) return { gone: true };
+    if (elementChangedSinceTheOutline(number, element, expectedRole, expectedName)) return { changed: true };
     element.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
     const rectangle = rectangleOf(element);
     const centreX = rectangle.x + rectangle.width / 2;
@@ -1008,11 +1027,12 @@
   // Sets the text field's whole text: through the browser's own value setter for an input or a text area (a framework's
   // own setter on the element is passed by, so it sees the change in the events), through the editing command for an
   // element the page edits as text. Answers whether the field now holds that text, never what it holds.
-  function fillNumberedElement(number, outlineToken, text, expectedHost) {
+  function fillNumberedElement(number, outlineToken, text, expectedHost, expectedRole, expectedName) {
     if (typeof text !== "string" || text.length > FILL_MAXIMUM_CHARACTERS) return { refused: "too long" };
     if (!isOnTheExpectedHost(expectedHost)) return { wrongHost: true };
     const element = numberedElement(number, outlineToken);
     if (!element) return { gone: true };
+    if (elementChangedSinceTheOutline(number, element, expectedRole, expectedName)) return { changed: true };
     const refusal = fillRefusal(element);
     if (refusal) return { refused: refusal };
     const tagName = element.tagName.toLowerCase();

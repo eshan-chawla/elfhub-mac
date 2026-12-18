@@ -241,6 +241,26 @@ struct BrowserExtensionBrowserLaneTests {
         #expect(locateRequest.fields["elementNumber"] as? Int == 1)
     }
 
+    @Test func locateAndFillNameTheOutlinesRoleAndNameAndAnElementThatChangedIsTyped() async throws {
+        let channel = readyChannel()
+        let outline = try await Self.client(channel).numberedOutline(on: FakeBrowserLaneChannel.connectionIdentifier)
+        let changedWords = BrowserExtensionBridgeError.extensionReported("element changed, ask for the outline again")
+        channel.answersByType["locate"] = .failure(changedWords)
+        channel.answersByType["fill"] = .failure(changedWords)
+        await #expect(throws: BrowserLaneError.elementChanged) {
+            _ = try await Self.client(channel).locate(elementNumber: 1, in: outline)
+        }
+        await #expect(throws: BrowserLaneError.elementChanged) {
+            _ = try await Self.client(channel).fill(elementNumber: 1, in: outline, text: "grace@example.com")
+        }
+        for requestType in ["locate", "fill"] {
+            let request = try #require(channel.sentRequests.first { $0.type == requestType })
+            #expect(request.fields["expectedRole"] as? String == "textbox")
+            #expect(request.fields["expectedName"] as? String == "Email")
+        }
+        #expect(BrowserLaneError.elementChanged.explanation.contains("outline again"))
+    }
+
     @Test func aSensitiveFieldIsRefusedWithoutAskingAndAPasswordRefusalFromThePageIsTyped() async throws {
         let channel = readyChannel()
         let outline = try await Self.client(channel).numberedOutline(on: FakeBrowserLaneChannel.connectionIdentifier)
