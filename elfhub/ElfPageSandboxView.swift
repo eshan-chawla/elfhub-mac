@@ -99,6 +99,17 @@ enum ElfPageSandbox {
         FileManager.default.temporaryDirectory.appendingPathComponent("elfhub-page-rules", isDirectory: true)
     }
 
+    /// What earlier runs may have left in the temporary folder: compiled
+    /// rule lists, and the copies of earlier versions older builds wrote.
+    /// Removed at launch; the rule list is compiled again when a page opens.
+    nonisolated static let temporaryLeftoverFolderNames = ["elfhub-page-rules", "elfhub-page-versions"]
+
+    nonisolated static func sweepLeftoversFromEarlierRuns(inTemporaryFolder temporaryFolderURL: URL = FileManager.default.temporaryDirectory) {
+        for leftoverFolderName in temporaryLeftoverFolderNames {
+            try? FileManager.default.removeItem(at: temporaryFolderURL.appendingPathComponent(leftoverFolderName, isDirectory: true))
+        }
+    }
+
     nonisolated static func makeRuleListStore(inFolder ruleStoreFolderURL: URL = defaultRuleListStoreFolderURL) -> WKContentRuleListStore? {
         try? FileManager.default.createDirectory(at: ruleStoreFolderURL, withIntermediateDirectories: true)
         return WKContentRuleListStore(url: ruleStoreFolderURL)

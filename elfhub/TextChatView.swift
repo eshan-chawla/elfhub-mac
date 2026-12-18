@@ -629,10 +629,23 @@ final class TextChatViewModel: ObservableObject {
         }
     }
 
+    /// Whether the row under a reply offers "Open page": the path its note
+    /// names (`SavedElfFileChange.notedPath`) is a page `ElfHome` would open
+    /// now. A cheap look, without the change log, since every row asks it;
+    /// the click judges the change itself (`elfPage(savedBy:)`).
+    func savedFileMayBeElfPage(_ savedFileChange: SavedElfFileChange) -> Bool {
+        guard !savedFileChange.isUndone,
+              let notedPath = savedFileChange.notedPath,
+              !notedPath.hasPrefix("/"),
+              ElfHome.pageFileExtensions.contains(URL(fileURLWithPath: notedPath).pathExtension.lowercased()),
+              let changedElf = companionManager.elfManager.elf(withIdentifier: savedFileChange.elfIdentifier) else { return false }
+        return changedElf.home.elfPage(forPath: notedPath) != nil
+    }
+
     /// The page a file change under a reply saved, when it is an .html page
     /// in that Elf's folder that may open inside elfhub (ElfPageWindow),
     /// judged by `ElfHome` now. Only a change whose note names a page reads
-    /// the change log.
+    /// the change log; asked at the click.
     func elfPage(savedBy savedFileChange: SavedElfFileChange) -> (page: ElfPageLocation, elfHome: ElfHome)? {
         let notedPathExtension = URL(fileURLWithPath: savedFileChange.note).pathExtension.lowercased()
         guard !savedFileChange.isUndone,
@@ -2262,7 +2275,7 @@ private struct ChatFileChangeRow: View {
                 }
             }
             .task(id: savedFileChange.isUndone) {
-                savedFileIsElfPage = viewModel.elfPage(savedBy: savedFileChange) != nil
+                savedFileIsElfPage = viewModel.savedFileMayBeElfPage(savedFileChange)
             }
             if let undoErrorMessage {
                 Text(undoErrorMessage)

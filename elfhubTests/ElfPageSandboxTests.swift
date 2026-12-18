@@ -885,3 +885,81 @@ struct ElfPageVersionTests {
         #expect(changeLog.earlierVersions(ofPath: "files/tool.html").isEmpty)
     }
 }
+
+// MARK: - The window: versions on demand, and leftovers from earlier runs
+
+@MainActor
+struct ElfPageWindowModelTests {
+
+    private func makeHomeWithAPage() throws -> (home: ElfHome, ruleStoreFolderURL: URL, cleanUp: () -> Void) {
+        let testFolderURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("elfhub-page-window-tests-\(UUID().uuidString)", isDirectory: true)
+        let home = ElfHome(directory: testFolderURL.appendingPathComponent("elf", isDirectory: true))
+        try home.createIfNeeded()
+        try FileManager.default.createDirectory(at: home.directory.appendingPathComponent("files"), withIntermediateDirectories: true)
+        let changeLog = ElfChangeLog(home: home)
+        try changeLog.recordWrite(path: "files/tool.html", newText: "<p>one</p>", origin: .hub, influencedBy: [])
+        try Data("<p>one</p>".utf8).write(to: home.directory.appendingPathComponent("files/tool.html"))
+        try changeLog.recordWrite(path: "files/tool.html", newText: "<p>two</p>", origin: .hub, influencedBy: [])
+        try Data("<p>two</p>".utf8).write(to: home.directory.appendingPathComponent("files/tool.html"))
+        return (home, testFolderURL.appendingPathComponent("rules"), { try? FileManager.default.removeItem(at: testFolderURL) })
+    }
+
+    /// The change log is read when the Versions list opens, not each time
+    /// the page loads or the Elf saves a file.
+    @Test func earlierVersionsAreReadOnlyWhenTheListOpens() async throws {
+        let (home, ruleStoreFolderURL, cleanUp) = try makeHomeWithAPage()
+        defer { cleanUp() }
+        let page = try #require(home.elfPage(forPath: "files/tool.html"))
+        let model = ElfPageWindowModel(page: page, elfHome: home, ruleListStoreFolderURL: ruleStoreFolderURL)
+        defer { model.pageWindowClosed() }
+        await model.showCurrentPage()
+        #expect(model.webView != nil)
+        #expect(model.earlierVersions.isEmpty)
+        model.readEarlierVersions()
+        #expect(model.earlierVersions.count == 1)
+    }
+
+    /// An earlier version shown, then the page gone: the window says so and
+    /// no longer claims an earlier version is shown.
+    @Test func thePageGoneClearsTheEarlierVersionShown() async throws {
+        let (home, ruleStoreFolderURL, cleanUp) = try makeHomeWithAPage()
+        defer { cleanUp() }
+        let page = try #require(home.elfPage(forPath: "files/tool.html"))
+        let model = ElfPageWindowModel(page: page, elfHome: home, ruleListStoreFolderURL: ruleStoreFolderURL)
+        defer { model.pageWindowClosed() }
+        model.readEarlierVersions()
+        await model.showEarlierVersion(try #require(model.earlierVersions.first))
+        #expect(model.isShowingEarlierVersion)
+        try FileManager.default.removeItem(at: home.directory.appendingPathComponent("files/tool.html"))
+        await model.showCurrentPage()
+        #expect(!model.isShowingEarlierVersion)
+        #expect(model.webView == nil)
+        #expect(model.problemMessage != nil)
+    }
+
+    @Test func leftoversFromEarlierRunsAreSweptAtLaunch() throws {
+        let temporaryFolderURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("elfhub-page-sweep-tests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: temporaryFolderURL) }
+        for leftoverName in ["elfhub-page-versions/abc", "elfhub-page-rules", "someone-else"] {
+            try FileManager.default.createDirectory(at: temporaryFolderURL.appendingPathComponent(leftoverName), withIntermediateDirectories: true)
+        }
+        ElfPageSandbox.sweepLeftoversFromEarlierRuns(inTemporaryFolder: temporaryFolderURL)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: temporaryFolderURL.path) == ["someone-else"])
+    }
+}
+
+// MARK: - The "Open page" hint under a reply
+
+struct SavedElfFileChangePagePathTests {
+
+    @Test func theNoteNamesWhereTheFileWasLeft() {
+        #expect(SavedElfFileChange(changeEntryIdentifier: UUID(), elfIdentifier: "main", note: "saved files/tool.html").notedPath == "files/tool.html")
+        #expect(SavedElfFileChange(changeEntryIdentifier: UUID(), elfIdentifier: "main", note: "moved files/a.html to files/b.html").notedPath
+            == "files/b.html")
+        #expect(SavedElfFileChange(changeEntryIdentifier: UUID(), elfIdentifier: "main", note: "deleted files/tool.html").notedPath == nil)
+        #expect(SavedElfFileChange(changeEntryIdentifier: UUID(), elfIdentifier: "main", note: "undid a change to files/tool.html").notedPath == nil)
+    }
+}
+

@@ -93,7 +93,11 @@ final class ElfPageWindowModel: ObservableObject {
     @Published private(set) var webView: WKWebView?
     /// The earlier version shown, or nil for the page as it is now.
     @Published private(set) var shownEarlierVersion: ElfFileVersion?
+    /// Read from the change log when the Versions list opens, never on a
+    /// load or a save, so the window doesn't read the whole log each time.
     @Published private(set) var earlierVersions: [ElfFileVersion] = []
+    /// The Versions list is open.
+    @Published var isShowingVersionsList = false
     /// A web address the user clicked in the page, shown until they open
     /// it in their browser or dismiss it.
     @Published var offeredWebAddress: URL?
@@ -101,10 +105,12 @@ final class ElfPageWindowModel: ObservableObject {
 
     private var webViewDelegate: ElfPageWebViewDelegate?
     private var changeLogObserver: NSObjectProtocol?
+    private let ruleListStoreFolderURL: URL
 
-    init(page: ElfPageLocation, elfHome: ElfHome) {
+    init(page: ElfPageLocation, elfHome: ElfHome, ruleListStoreFolderURL: URL = ElfPageSandbox.defaultRuleListStoreFolderURL) {
         self.page = page
         self.elfHome = elfHome
+        self.ruleListStoreFolderURL = ruleListStoreFolderURL
         changeLogObserver = NotificationCenter.default.addObserver(
             forName: ElfChangeLog.didRecordChangeNotification,
             object: nil,
@@ -122,8 +128,8 @@ final class ElfPageWindowModel: ObservableObject {
 
     /// The page as it is now, checked again by `ElfHome`.
     func showCurrentPage() async {
-        refreshEarlierVersions()
         guard let currentPage = elfHome.elfPage(forPath: page.homeRelativePath) else {
+            shownEarlierVersion = nil
             showProblem("This page is no longer in the Elf's folder.")
             return
         }
@@ -209,7 +215,9 @@ final class ElfPageWindowModel: ObservableObject {
     private func load(_ pageToLoad: ElfPageLocation, earlierVersionContent: Data?) async {
         let contentRuleList: WKContentRuleList
         do {
-            contentRuleList = try await ElfPageSandbox.compileContentRuleList()
+            contentRuleList = try await ElfPageSandbox.compileContentRuleList(
+                ruleStore: ElfPageSandbox.makeRuleListStore(inFolder: ruleListStoreFolderURL)
+            )
         } catch {
             showProblem(error.localizedDescription)
             return
@@ -250,17 +258,22 @@ final class ElfPageWindowModel: ObservableObject {
         problemMessage = message
     }
 
-    private func refreshEarlierVersions() {
+    /// Reads the page's earlier versions from the Elf's change log.
+    func readEarlierVersions() {
         earlierVersions = ElfChangeLog(home: elfHome).earlierVersions(ofPath: page.homeRelativePath)
     }
 
-    /// The Elf saved the page again (or another file): the Versions menu
-    /// gains the version it replaced, and the page as it is now reloads
-    /// unless an earlier version is being read.
+    func openVersionsList() {
+        readEarlierVersions()
+        isShowingVersionsList = true
+    }
+
+    /// The Elf saved the page again: the page as it is now reloads unless
+    /// an earlier version is being read (the Versions list reads the
+    /// version it replaced the next time it opens).
     private func elfChangedAFile(inElfDirectoryPath changedElfDirectoryPath: String?, changedPaths: [String]) {
         guard changedElfDirectoryPath == elfHome.directory.standardizedFileURL.path,
               changedPaths.contains(page.homeRelativePath) else { return }
-        refreshEarlierVersions()
         guard !isShowingEarlierVersion else { return }
         Task { await showCurrentPage() }
     }
@@ -338,30 +351,18 @@ struct ElfPageWindowView: View {
         return "Made by the Elf · runs with no network"
     }
 
+    /// Opens a list of the page's earlier versions, read from the Elf's
+    /// change log only now.
     private var versionsMenu: some View {
-        Menu {
-            Button("Current version") {
-                Task { await model.showCurrentPage() }
-            }
-            .disabled(!model.isShowingEarlierVersion)
-            if !model.earlierVersions.isEmpty {
-                Divider()
-                ForEach(model.earlierVersions) { earlierVersion in
-                    Button(earlierVersion.savedDate.formatted(date: .abbreviated, time: .shortened)) {
-                        Task { await model.showEarlierVersion(earlierVersion) }
-                    }
-                    .disabled(model.shownEarlierVersion == earlierVersion)
-                }
-            }
-        } label: {
-            Text("Versions")
-                .font(DS.Typography.interface(size: 13, weight: .medium))
+        Button("Versions") {
+            model.openVersionsList()
         }
-        .menuStyle(.borderlessButton)
-        .fixedSize()
-        .disabled(model.earlierVersions.isEmpty && !model.isShowingEarlierVersion)
-        .pointerCursor(isEnabled: !model.earlierVersions.isEmpty || model.isShowingEarlierVersion)
-        .help(model.earlierVersions.isEmpty ? "No earlier versions are kept" : "Open an earlier version, read only")
+        .buttonStyle(DSButtonStyle(kind: .ghost, size: .small))
+        .pointerCursor()
+        .help("Open an earlier version, read only")
+        .popover(isPresented: $model.isShowingVersionsList, arrowEdge: .bottom) {
+            ElfPageVersionsList(model: model)
+        }
     }
 
     @ViewBuilder
@@ -382,6 +383,51 @@ struct ElfPageWindowView: View {
             Color.clear
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+}
+
+/// The Versions list: the page as it is now, then each earlier version,
+/// newest first; choosing one shows it read only and closes the list.
+private struct ElfPageVersionsList: View {
+    @ObservedObject var model: ElfPageWindowModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DS.Spacing.xs) {
+            versionButton(title: "Current version", isShown: !model.isShowingEarlierVersion) {
+                await model.showCurrentPage()
+            }
+            if model.earlierVersions.isEmpty {
+                Text("No earlier versions are kept.")
+                    .font(DS.Typography.small)
+                    .foregroundColor(DS.Colors.textTertiary)
+                    .padding(.horizontal, DS.Spacing.sm)
+            } else {
+                Rectangle()
+                    .fill(DS.Colors.borderSubtle)
+                    .frame(height: 1)
+                ForEach(model.earlierVersions) { earlierVersion in
+                    versionButton(
+                        title: earlierVersion.savedDate.formatted(date: .abbreviated, time: .shortened),
+                        isShown: model.shownEarlierVersion == earlierVersion
+                    ) {
+                        await model.showEarlierVersion(earlierVersion)
+                    }
+                }
+            }
+        }
+        .padding(DS.Spacing.sm)
+        .frame(minWidth: 220, alignment: .leading)
+    }
+
+    /// The version shown can't be chosen again.
+    private func versionButton(title: String, isShown: Bool, show: @escaping () async -> Void) -> some View {
+        Button(title) {
+            model.isShowingVersionsList = false
+            Task { await show() }
+        }
+        .buttonStyle(DSButtonStyle(kind: .ghost, size: .small))
+        .disabled(isShown)
+        .pointerCursor(isEnabled: !isShown)
     }
 }
 

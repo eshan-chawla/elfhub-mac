@@ -174,6 +174,20 @@ struct SavedElfFileChange: Codable, Equatable {
         self.note = note
         self.isUndone = isUndone
     }
+
+    /// The path the change left a file at, read from its note
+    /// (`ElfFileTools.chatNote(for:)`: "saved x", "moved x to y"), or nil
+    /// when it left none. A hint for the row only (whether to offer "Open
+    /// page"); the click judges the change from the Elf's change log.
+    var notedPath: String? {
+        if note.hasPrefix("saved ") {
+            return String(note.dropFirst("saved ".count))
+        }
+        if note.hasPrefix("moved "), let lastToRange = note.range(of: " to ", options: .backwards) {
+            return String(note[lastToRange.upperBound...])
+        }
+        return nil
+    }
 }
 
 /// Where a chat's title came from, so a generated title never replaces one
