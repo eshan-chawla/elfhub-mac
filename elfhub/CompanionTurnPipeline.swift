@@ -61,6 +61,9 @@ final class CompanionTurnPipeline {
         /// screen agent changed the screen. Nil otherwise, and when nothing
         /// was drawn.
         var guidanceScreenshotJPEGData: Data? = nil
+        /// Background tasks this turn handed off or continued: their result
+        /// pages show under the reply.
+        var startedTaskIdentifiers: [UUID] = []
     }
 
     private let providerConfigurationStore: ProviderConfigurationStore
@@ -172,9 +175,11 @@ final class CompanionTurnPipeline {
     /// The main elf's extra tools as manager (assigning and checking
     /// tasks, searching chats), added to its turns only.
     private let mainElfManagerToolsProvider: () -> [ElfTool]
-    /// The web and the user's folders, for the elf answering — when it may
-    /// use them.
-    private let outsideToolsProvider: (Elf) -> [ElfTool]
+    /// The user's folders (and, for a background worker only, the web), for
+    /// the elf answering, given the turn's role — when it may use them.
+    private let outsideToolsProvider: (Elf, ElfPromptRole) -> [ElfTool]
+    /// A side elf's start_background_task, for a turn it answers.
+    private let sideElfHandOffToolsProvider: () -> [ElfTool]
     /// Tools only the Elf answering the user gets (the schedule tool), never
     /// a background worker, which shares `outsideToolsProvider`.
     private let foregroundOnlyToolsProvider: (Elf) -> [ElfTool]
@@ -183,7 +188,8 @@ final class CompanionTurnPipeline {
     private let sideElfThreadHistoryProvider: (Elf) -> [LanguageModelHistoryTurn]
     /// What the main elf should hear about background work before the
     /// user's newest message, if anything (see ElfStatusBlock).
-    private let mainElfStatusProvider: () -> ElfMainStatusUpdate?
+    /// Given the chat the turn is in (nil for none).
+    private let mainElfStatusProvider: (UUID?) -> ElfMainStatusUpdate?
     /// Told which tasks a delivered status block reported.
     private let onMainElfStatusDelivered: ([UUID]) -> Void
     /// Whether the user wants the pointer and marks shown while screen work
@@ -202,7 +208,7 @@ final class CompanionTurnPipeline {
     /// (`ChatConversation.hasReadOutsideContent`).
     private let conversationHasReadOutsideContent: (UUID) -> Bool
     /// A turn of the chat read outside content, so later ones count it too.
-    private let onConversationReadOutsideContent: (UUID) -> Void
+    private let onConversationReadOutsideContent: (UUID, Set<ElfChangeLogEntry.Influence>) -> Void
     /// Checks the turn's model against the spend limits when it's chosen: at
     /// the turn's start, and before a restart on the next model.
     private let spendLimitGate: SpendLimitGate
@@ -218,17 +224,18 @@ final class CompanionTurnPipeline {
         elfPromptContextProvider: @escaping () async -> ElfPromptContext = { .starter },
         elfForToolsProvider: @escaping () -> Elf? = { nil },
         mainElfManagerToolsProvider: @escaping () -> [ElfTool] = { [] },
-        outsideToolsProvider: @escaping (Elf) -> [ElfTool] = { _ in [] },
+        outsideToolsProvider: @escaping (Elf, ElfPromptRole) -> [ElfTool] = { _, _ in [] },
+        sideElfHandOffToolsProvider: @escaping () -> [ElfTool] = { [] },
         foregroundOnlyToolsProvider: @escaping (Elf) -> [ElfTool] = { _ in [] },
         sideElfThreadHistoryProvider: @escaping (Elf) -> [LanguageModelHistoryTurn] = { _ in [] },
-        mainElfStatusProvider: @escaping () -> ElfMainStatusUpdate? = { nil },
+        mainElfStatusProvider: @escaping (UUID?) -> ElfMainStatusUpdate? = { _ in nil },
         onMainElfStatusDelivered: @escaping ([UUID]) -> Void = { _ in },
         showsMarksWhileActing: @escaping () -> Bool = { ComputerUseFeedbackSettings.showsMarksWhileActing() },
         speaksUpdatesWhileActing: @escaping () -> Bool = { ComputerUseFeedbackSettings.speaksUpdatesWhileActing() },
         kitsForTurnProvider: @escaping () -> KitsForTurn? = { nil },
         onTurnEnded: @escaping () -> Void = {},
         conversationHasReadOutsideContent: @escaping (UUID) -> Bool = { _ in false },
-        onConversationReadOutsideContent: @escaping (UUID) -> Void = { _ in },
+        onConversationReadOutsideContent: @escaping (UUID, Set<ElfChangeLogEntry.Influence>) -> Void = { _, _ in },
         /// Nil for the shared gate (a default argument can't reach the main actor's `.shared`).
         spendLimitGate: SpendLimitGate? = nil,
         onTurnAdmittedUnderSpendLimits: @escaping (ProviderConfiguration) -> Void = { _ in }
@@ -246,6 +253,7 @@ final class CompanionTurnPipeline {
         self.elfForToolsProvider = elfForToolsProvider
         self.mainElfManagerToolsProvider = mainElfManagerToolsProvider
         self.outsideToolsProvider = outsideToolsProvider
+        self.sideElfHandOffToolsProvider = sideElfHandOffToolsProvider
         self.foregroundOnlyToolsProvider = foregroundOnlyToolsProvider
         self.sideElfThreadHistoryProvider = sideElfThreadHistoryProvider
         self.mainElfStatusProvider = mainElfStatusProvider
@@ -254,14 +262,18 @@ final class CompanionTurnPipeline {
         self.speaksUpdatesWhileActing = speaksUpdatesWhileActing
     }
 
-    /// The tools' context for a turn. `promptCarriesReadText`: the notes a
-    /// model without tools is shown, or an Elf's report in the status block.
+    /// The tools' context for a turn. `promptReadTextInfluence`: what read
+    /// text the prompt carries — the notes a model without tools is shown (a
+    /// file's), or an Elf's report in the status block (what its task read).
+    /// `taskWhoseReportIsTheOnlyOutsideContent`: the one task whose report is
+    /// all the read text the prompt carries (`taskWhoseReportIsTheOnlyOutsideContent(…)`).
     /// `chatHasReadOutsideContent`: an earlier turn of the chat read some.
     static func turnToolContext(
         elf: Elf,
         conversationIdentifier: UUID?,
         userText: String,
-        promptCarriesReadText: Bool,
+        promptReadTextInfluence: Set<ElfChangeLogEntry.Influence>,
+        taskWhoseReportIsTheOnlyOutsideContent: UUID? = nil,
         chatHasReadOutsideContent: Bool,
         turnEffectLedger: ElfTurnEffectLedger
     ) -> ElfToolContext {
@@ -276,13 +288,69 @@ final class CompanionTurnPipeline {
             // files and web pages the elf reads are (see the tools) — and
             // so are the notes a model without tools is shown in its prompt.
             // An elf's report in the status block counts as read text too.
-            influencedBy: promptCarriesReadText ? [.file] : [],
-            // Kept apart from this turn's own reading: only the schedule
-            // tool and `remember` count it, so assign_task and the change log see the turn
-            // as it is, and a "yes" to an offer still works.
+            influencedBy: promptReadTextInfluence,
+            taskWhoseReportIsTheOnlyOutsideContent: taskWhoseReportIsTheOnlyOutsideContent,
+            // Kept apart from this turn's own reading, so the change log sees
+            // the turn as it is; the schedule tool, `remember` and the
+            // hand-off tools count it as well (a "yes" to an offer then
+            // starts work only when it asks for it outright).
             chatHasReadOutsideContent: chatHasReadOutsideContent,
             turnEffectLedger: turnEffectLedger
         )
+    }
+
+    /// Runs the tags of a model without tool calling through the same tools
+    /// (the change itself is recorded in the turn's ledger). Returns the
+    /// line the reply gets when a hand-off tag started nothing, or nil.
+    static func runElfTags(
+        replyText: String,
+        userText: String,
+        toolRegistry: ElfToolRegistry,
+        context: ElfToolContext
+    ) async throws -> String? {
+        let tagInvocations = ElfToolTags.invocations(
+            fromResponseText: replyText,
+            userAskedToSaveSkill: SkillSaveRequest.userAskedToSaveSkill(userUtterance: userText)
+        )
+        var refusedHandOffLines: [String] = []
+        for tagInvocation in tagInvocations {
+            try Task.checkCancellation()
+            let (toolName, toolArguments) = tagInvocation.toolNameAndArguments
+            guard let elfTool = toolRegistry.tool(named: toolName),
+                  let argumentsData = try? JSONSerialization.data(withJSONObject: toolArguments) else { continue }
+            let toolOutcome = try await elfTool.run(argumentsJSON: String(decoding: argumentsData, as: UTF8.self), context: context)
+            if case .assignTask = tagInvocation, toolOutcome.isFailure {
+                let refusedLine = ElfToolTags.lineWhenAHandOffIsRefused(toolOutcome.resultText)
+                if !refusedHandOffLines.contains(refusedLine) { refusedHandOffLines.append(refusedLine) }
+            }
+        }
+        return refusedHandOffLines.isEmpty ? nil : refusedHandOffLines.joined(separator: " ")
+    }
+
+    /// What read text the prompt carries: preloaded notes are the Elf's own
+    /// files, and an Elf's report carries what its task read.
+    static func promptReadTextInfluence(
+        carriesPreloadedNotes: Bool,
+        mainElfStatusUpdate: ElfMainStatusUpdate?
+    ) -> Set<ElfChangeLogEntry.Influence> {
+        var readTextInfluence: Set<ElfChangeLogEntry.Influence> = carriesPreloadedNotes ? [.file] : []
+        if let mainElfStatusUpdate, mainElfStatusUpdate.carriesElfWrittenText {
+            readTextInfluence.formUnion(mainElfStatusUpdate.elfWrittenTextInfluence)
+        }
+        return readTextInfluence
+    }
+
+    /// The task whose report (a result, a failure or a question) is the only
+    /// read text the prompt carries, or nil: none, several, or notes besides.
+    /// A follow-up continuing that very session is then gated as in a marked
+    /// chat rather than as a turn that read something (`ElfTaskTools`).
+    static func taskWhoseReportIsTheOnlyOutsideContent(
+        carriesPreloadedNotes: Bool,
+        mainElfStatusUpdate: ElfMainStatusUpdate?
+    ) -> UUID? {
+        guard !carriesPreloadedNotes, let mainElfStatusUpdate, mainElfStatusUpdate.carriesElfWrittenText else { return nil }
+        let reportedTaskIdentifiers = Set(mainElfStatusUpdate.taskIdentifiersWhoseWordsItCarries)
+        return reportedTaskIdentifiers.count == 1 ? reportedTaskIdentifiers.first : nil
     }
 
     func clearConversationHistory() {
@@ -366,6 +434,7 @@ final class CompanionTurnPipeline {
         onModelRoundEnded: @escaping @MainActor (_ calledToolNames: [String]) -> Void = { _ in },
         onSpeechHeldForScreenWorkDecided: @escaping @MainActor (_ holdsSpeechForScreenWork: Bool) -> Void = { _ in },
         onElfFileChanged: @escaping @MainActor (_ fileChange: ElfChangeLogEntry, _ elfIdentifier: String) -> Void = { _, _ in },
+        onTaskHandedOff: @escaping @MainActor (_ taskIdentifier: UUID) -> Void = { _ in },
         onScreenAgentProgress: @escaping @MainActor (ScreenAgentProgress) -> Void = { _ in },
         onLanguageModelSwitched: @escaping @MainActor (LanguageModelSwitchNotice) -> Void = { _ in }
     ) async throws -> TurnResult {
@@ -381,6 +450,8 @@ final class CompanionTurnPipeline {
         let turnEffectLedger = ElfTurnEffectLedger(onFileChanged: { fileChange in
             if let elfForTools { onElfFileChanged(fileChange, elfForTools.id) }
         })
+        // Each hand-off is recorded on the reply as it's made, so a stopped or failed reply still shows its page.
+        turnEffectLedger.onTaskHandedOff = { taskIdentifier in onTaskHandedOff(taskIdentifier) }
         // This turn replaces whatever the previous one was doing on screen,
         // and only this turn's actions may run from now on.
         let screenActionTurnToken = screenActionCoordinator.beginTurn()
@@ -838,12 +909,15 @@ final class CompanionTurnPipeline {
         let reportKitActivity: (SavedKitActivity) -> Void = { kitActivity in
             onScreenAgentProgress(.kitActivityChanged(kitActivity))
         }
-        // The main elf also manages its elfs (tasks) and searches chats.
         let elfToolRegistry = ElfToolRegistry(
-            tools: ElfFileTools.allTools
-                + (elfTurnSetup.role == .mainForeground ? mainElfManagerToolsProvider() : [])
-                + (elfToolContextForTurn.map(outsideToolsProvider) ?? [])
-                + (elfToolContextForTurn.map(foregroundOnlyToolsProvider) ?? [])
+            tools: Self.elfToolsForTurn(
+                role: elfTurnSetup.role,
+                elf: elfToolContextForTurn,
+                mainElfManagerTools: mainElfManagerToolsProvider,
+                sideElfHandOffTools: sideElfHandOffToolsProvider,
+                outsideTools: outsideToolsProvider,
+                foregroundOnlyTools: foregroundOnlyToolsProvider
+            )
                 + (offersLookAtScreen ? screenLook.map { [LookAtScreenTool(screenLook: $0)] } ?? [] : [])
                 + Self.handToScreenAgentTools(
                     screenWork: screenWork, kitsForTurn: kitsForTurn, offer: kitToolOffer, reportKitActivity: reportKitActivity
@@ -859,7 +933,7 @@ final class CompanionTurnPipeline {
         var userTextForModel = userText
         // News about background work reaches the main elf in front of the
         // user's message (not the system prompt, so the prompt cache holds).
-        let mainElfStatusUpdate = elfTurnSetup.role == .mainForeground ? mainElfStatusProvider() : nil
+        let mainElfStatusUpdate = elfTurnSetup.role == .mainForeground ? mainElfStatusProvider(conversationIdentifier) : nil
         if let mainElfStatusUpdate {
             userTextForModel = mainElfStatusUpdate.text + "\n\n" + userTextForModel
         }
@@ -935,6 +1009,9 @@ final class CompanionTurnPipeline {
             elfPromptContext.preloadedNotes = ElfPromptBudget.preloadedNotes(home: elfToolContextForTurn.home)
         }
         elfPromptContext.looksAtScreenOnRequest = offersLookAtScreen
+        elfPromptContext.offersSideElfHandOffTool = elfToolDefinitions.contains { $0.name == "start_background_task" }
+        let includesTaskTags = usesElfFileTags && elfTurnSetup.role == .mainForeground && !mainElfManagerToolsProvider().isEmpty
+        elfPromptContext.mainElfHandsOffWithTaskTags = includesTaskTags
         elfPromptContext.kits = kitsForTurn?.kits ?? []
         elfPromptContext.offersKitSavingTools = kitToolOffer?.offersSavingTools ?? false
         elfPromptContext.learnsKitCommandsAutomatically = kitsForTurn?.learnsCommandsAutomatically ?? true
@@ -944,7 +1021,7 @@ final class CompanionTurnPipeline {
             handsScreenWorkToScreenAgent: screenWork != nil,
             elfPromptContext: elfPromptContext,
             includesElfFileTags: usesElfFileTags,
-            includesTaskTags: usesElfFileTags && elfTurnSetup.role == .mainForeground && !mainElfManagerToolsProvider().isEmpty,
+            includesTaskTags: includesTaskTags,
             looksAtScreenOnRequest: offersLookAtScreen,
             showsMarksWhileActing: showsMarksWhileActingForThisTurn,
             speaksUpdatesWhileActing: speaksUpdatesWhileActingForThisTurn,
@@ -971,7 +1048,14 @@ final class CompanionTurnPipeline {
                 elf: elfToolSetup,
                 conversationIdentifier: conversationIdentifier,
                 userText: userText,
-                promptCarriesReadText: !elfPromptContext.preloadedNotes.isEmpty || mainElfStatusUpdate?.carriesElfWrittenText == true,
+                promptReadTextInfluence: Self.promptReadTextInfluence(
+                    carriesPreloadedNotes: !elfPromptContext.preloadedNotes.isEmpty,
+                    mainElfStatusUpdate: mainElfStatusUpdate
+                ),
+                taskWhoseReportIsTheOnlyOutsideContent: Self.taskWhoseReportIsTheOnlyOutsideContent(
+                    carriesPreloadedNotes: !elfPromptContext.preloadedNotes.isEmpty,
+                    mainElfStatusUpdate: mainElfStatusUpdate
+                ),
                 chatHasReadOutsideContent: conversationIdentifier.map(conversationHasReadOutsideContent) ?? false,
                 turnEffectLedger: turnEffectLedger
             )
@@ -979,8 +1063,10 @@ final class CompanionTurnPipeline {
         defer {
             // Runs on a throw or a stop too: what was read stays in the chat.
             if let conversationIdentifier, let elfToolContext, !elfToolContext.influencedBy.isEmpty {
-                onConversationReadOutsideContent(conversationIdentifier)
+                onConversationReadOutsideContent(conversationIdentifier, elfToolContext.influencedBy)
             }
+            // The local connector commands this turn started stop with it (Stop included).
+            elfToolContext?.connectorLocalRun.stopSoon()
         }
         // Each hand-over uses up a round of the Elf's (the next one reads its
         // report), so the Elf gets one more round per hand-over it may make —
@@ -1057,24 +1143,19 @@ final class CompanionTurnPipeline {
         let toolCalls = agentLoopResult.guidanceToolCalls
         // Tag-using models: their file tags run through the same tools, and
         // never reach guidance decoding or speech.
+        var lineForRefusedHandOffs: String?
         if usesElfFileTags, let elfToolContext {
-            let tagInvocations = ElfToolTags.invocations(
-                fromResponseText: agentLoopResult.replyText,
-                userAskedToSaveSkill: SkillSaveRequest.userAskedToSaveSkill(userUtterance: userText)
+            lineForRefusedHandOffs = try await Self.runElfTags(
+                replyText: agentLoopResult.replyText, userText: userText, toolRegistry: elfToolRegistry, context: elfToolContext
             )
-            for tagInvocation in tagInvocations {
-                try Task.checkCancellation()
-                let (toolName, toolArguments) = tagInvocation.toolNameAndArguments
-                guard let elfTool = elfToolRegistry.tool(named: toolName),
-                      let argumentsData = try? JSONSerialization.data(withJSONObject: toolArguments) else { continue }
-                // The change itself is recorded in the turn's ledger.
-                _ = try await elfTool.run(
-                    argumentsJSON: String(decoding: argumentsData, as: UTF8.self),
-                    context: elfToolContext
-                )
-            }
         }
         var replyText = usesElfFileTags ? ElfToolTags.textWithoutElfTags(agentLoopResult.replyText) : agentLoopResult.replyText
+        // A hand-off tag that started nothing says so, after what the reply said.
+        if let lineForRefusedHandOffs {
+            let replyTextDelta = (replyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : " ") + lineForRefusedHandOffs
+            onReplyTextDelta(replyTextDelta)
+            replyText += replyTextDelta
+        }
         // The Mac went to sleep during screen work: the hand-over ended the
         // Elf's run, and the turn finishes here with a fixed reply instead
         // of a model request the sleep would cut off.
@@ -1182,7 +1263,8 @@ final class CompanionTurnPipeline {
             shownNotepad: shownNotepad,
             elfFileChanges: turnFileChanges,
             elfIdentifier: elfToolContextForTurn?.id,
-            guidanceScreenshotJPEGData: savedTurnScreenshots.replyScreenshotJPEGData
+            guidanceScreenshotJPEGData: savedTurnScreenshots.replyScreenshotJPEGData,
+            startedTaskIdentifiers: turnEffectLedger.handedOffTaskIdentifiers
         )
     }
 
@@ -1622,6 +1704,34 @@ final class CompanionTurnPipeline {
         return (heldCaptures, nil)
     }
 
+    /// The elf's own tools for a turn, before the screen and kit tools: its
+    /// file and skill tools, the main elf's manager tools (tasks, chats),
+    /// its outside tools for this role (folders; never the web in the
+    /// foreground) and the tools only the elf answering the user gets.
+    /// `elf` is nil when the turn's model gets no elf tools beyond the files.
+    static func elfToolsForTurn(
+        role: ElfPromptRole,
+        elf: Elf?,
+        mainElfManagerTools: () -> [ElfTool],
+        sideElfHandOffTools: () -> [ElfTool] = { [] },
+        outsideTools: (Elf, ElfPromptRole) -> [ElfTool],
+        foregroundOnlyTools: (Elf) -> [ElfTool]
+    ) -> [ElfTool] {
+        var turnTools = ElfFileTools.allTools
+        // The main elf also manages its elfs (tasks) and searches chats; a
+        // side elf hands longer work to a background copy of itself.
+        if role == .mainForeground {
+            turnTools += mainElfManagerTools()
+        } else if role == .sideElfForeground {
+            turnTools += sideElfHandOffTools()
+        }
+        if let elf {
+            turnTools += outsideTools(elf, role)
+            turnTools += foregroundOnlyTools(elf)
+        }
+        return turnTools
+    }
+
     /// hand_to_screen_agent for a turn or a background run with screen work.
     /// Its save_as saves only when the offer includes the saving tools.
     static func handToScreenAgentTools(
@@ -1911,6 +2021,9 @@ enum CompanionPromptBuilder {
             }
         }
         promptSections.append(notepadInstructions)
+        // Told on every turn, spoken or typed, so the prompt stays the same
+        // (and cached) when the user switches; speech says a card's mention.
+        promptSections.append(replyCardInstructions)
         if answeringWithoutTheScreenOnAFallback {
             promptSections.append(answeringWithoutTheScreenOnAFallbackInstruction)
         }
@@ -1982,6 +2095,37 @@ enum CompanionPromptBuilder {
     - don't read the notepad out word for word — talk around it, the way a teacher explains what they're writing on a whiteboard.
 
     example: "sure, here's how to set up a virtual environment. [NOTEPAD:python venv] first you create it inside your project folder. [NOTEPAD_LINE:1. create it: `python3 -m venv .venv`] then you turn it on, and your prompt will show its name. [NOTEPAD_LINE:2. turn it on: `source .venv/bin/activate`] anything you install from now on stays inside that project. [NOTEPAD_LINE:3. install into it: `pip install requests`]"
+    """
+
+    /// Reply cards (`ReplyCardParser`), told on every turn. Every example
+    /// here is a valid card (tested), so a model that copies one gets a card.
+    /// A model that ignores this writes markdown.
+    static let replyCardInstructions = """
+    cards: your reply shows in the chat, so besides markdown you can add a card when it shows something better than sentences: a plan with ticked steps, a checklist, a table, a chart, the files you made, a question with options, or the sources you used. most replies need none; never use one for a single fact. when your reply is spoken, a card is only mentioned, never read out, so say what matters in words too. if you aren't sure how, write plain markdown instead.
+
+    how: a card is a fenced block named for its kind, holding one JSON object, with each fence on its own line. write your words around it as usual, never inside a notepad line. the kinds, each with an example:
+    ```elfhub-plan
+    {"title": "Moving the blog", "steps": [{"text": "Export the posts", "status": "done"}, {"text": "Set up the new host", "status": "doing"}, {"text": "Point the domain", "status": "todo"}]}
+    ```
+    ```elfhub-checklist
+    {"title": "Packing", "items": [{"text": "Passport", "done": true}, {"text": "Charger", "done": false}]}
+    ```
+    ```elfhub-table
+    {"title": "Plans", "columns": ["Plan", "Price", "Seats"], "rows": [["Basic", "$4", 1], ["Team", "$12", 10]]}
+    ```
+    ```elfhub-chart
+    {"title": "Visitors", "style": "bar", "unit": "people", "labels": ["Mon", "Tue", "Wed"], "series": [{"name": "This week", "values": [120, 98, 140]}, {"name": "Last week", "values": [100, 90, 130]}]}
+    ```
+    ```elfhub-files
+    {"title": "What I saved", "files": [{"path": "files/report.md", "note": "the summary"}]}
+    ```
+    ```elfhub-question
+    {"question": "Which city should I plan for?", "options": ["Lisbon", "Porto"]}
+    ```
+    ```elfhub-source
+    {"sources": [{"title": "Release notes", "url": "https://example.com/notes", "note": "section 2"}]}
+    ```
+    rules: a chart's style is "bar" or "line", and each series has one number per label, labels all different. at most \(ReplyCardLimits.maximumChartSeries) series and \(ReplyCardLimits.maximumChartPoints) labels; a table at most \(ReplyCardLimits.maximumTableColumns) columns and \(ReplyCardLimits.maximumTableRows) rows; a plan or checklist at most \(ReplyCardLimits.maximumListItems) items. anything bigger goes in markdown. a files card names paths in your own folder, as your file tools write them; other paths show as plain text. an .html file you save there opens as a page inside elfhub ("Open page"), with no network: put its styles, scripts and data in the file itself; only images saved in its own folder load. a source card shows its address, which opens only if the user clicks it. a question card only shows the question: the user answers by replying.
     """
 
     /// For an Elf that may hand screen work to the screen agent: it sees the

@@ -187,9 +187,13 @@ private struct ReadUserFileTool: UserFolderTool {
         if let refusal = context.beginUsing(.userFolders) { return .failure(refusal) }
         let fileSize = fileAttributes?[.size] as? Int ?? 0
         guard fileSize <= ElfFolderTools.maximumReadableFileBytes,
-              let fileText = try? String(contentsOf: fileURL, encoding: .utf8) else {
+              let fileContent = try? Data(contentsOf: fileURL),
+              let fileText = String(data: fileContent, encoding: .utf8) else {
             return .failure("there's no text file elfhub can read at \(requestedPath).")
         }
+        // Read before replace for background sessions, keyed by where the
+        // file really is, from the next model round on.
+        context.turnEffectLedger.recordRead(path: fileURL.path, contentSHA256: ElfChangeLog.sha256(of: fileContent))
         // What the elf reads may steer what it writes next.
         context.influencedBy.insert(.file)
         let pageCount = max(1, Int((Double(fileText.count) / Double(ElfFolderTools.readPageCharacterCount)).rounded(.up)))
@@ -245,6 +249,13 @@ private struct WriteUserFileTool: UserFolderTool {
                 return .failure("that file is too large or isn't plain text, so it can't be replaced safely. write a new file next to it instead.")
             }
         }
+        // A background session replaces a file only when it has seen its
+        // current content (another session or the user may be working on it).
+        if let notSeenRefusal = ElfFileTools.refusalToChangeAFileNotSeenInThisRun(
+            fileURL: fileURL, seenPath: fileURL.path, shownPath: fileURL.path, nextStep: "write it", context: context
+        ) {
+            return .failure(notSeenRefusal)
+        }
         if let refusal = context.beginUsing(.userFolders) { return .failure(refusal) }
         // A link inside the folder would make "the file" something else.
         let requestedURL = URL(fileURLWithPath: (requestedPath as NSString).expandingTildeInPath)
@@ -262,6 +273,7 @@ private struct WriteUserFileTool: UserFolderTool {
                 origin: context.origin,
                 influencedBy: context.influencedBy
             )
+            context.turnEffectLedger.recordSeen(path: fileURL.path, contentSHA256: ElfChangeLog.sha256(of: Data(newText.utf8)))
             context.turnEffectLedger.recordFileChange(fileChange)
             return ElfToolOutcome(resultText: "saved \(fileURL.path).", fileChanges: [fileChange], chatNotes: ["saved \(fileURL.path)"])
         } catch {

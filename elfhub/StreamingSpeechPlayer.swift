@@ -185,7 +185,10 @@ final class StreamingSpeechPlayer {
         // The streamed reply never comes through here: its presenter filters it.
         var speakableMarkdownFilter = SpeakableMarkdownFilter()
         for spokenSentenceSegment in sentenceSegmenter.append(text) + sentenceSegmenter.finish() {
-            let speakableSentence = speakableMarkdownFilter.speakableText(fromMarkdown: spokenSentenceSegment.text)
+            let speakableSentence = speakableMarkdownFilter.speakableText(
+                fromMarkdown: spokenSentenceSegment.text,
+                startsAtLineStart: spokenSentenceSegment.startsAtLineStart
+            )
             let trimmedSentence = speakableSentence.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmedSentence.isEmpty else { continue }
             sentenceContinuation.yield(QueuedSentence(text: trimmedSentence, isStillWanted: isStillWanted))
@@ -505,8 +508,12 @@ final class StreamingReplyPresenter {
             // the fence state follows the reply and held sentences are already clean.
             let spokenSentenceSegment = speaksReply
                 ? SpokenSentenceSegment(
-                    text: speakableMarkdownFilter.speakableText(fromMarkdown: segmentWithMarkdown.text),
-                    notepadItemsToShowFirst: segmentWithMarkdown.notepadItemsToShowFirst
+                    text: speakableMarkdownFilter.speakableText(
+                        fromMarkdown: segmentWithMarkdown.text,
+                        startsAtLineStart: segmentWithMarkdown.startsAtLineStart
+                    ),
+                    notepadItemsToShowFirst: segmentWithMarkdown.notepadItemsToShowFirst,
+                    startsAtLineStart: segmentWithMarkdown.startsAtLineStart
                 )
                 : segmentWithMarkdown
             let notepadItems = spokenSentenceSegment.notepadItemsToShowFirst

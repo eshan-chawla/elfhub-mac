@@ -114,7 +114,8 @@ struct ProviderWebSearchTests {
     }
 
     private func makeToolContext(
-        capabilities: ElfConfiguration.Capabilities = ElfConfiguration.Capabilities()
+        capabilities: ElfConfiguration.Capabilities = ElfConfiguration.Capabilities(),
+        origin: ElfChangeLogEntry.Origin = .task(taskIdentifier: UUID())
     ) throws -> (toolContext: ElfToolContext, cleanUp: () -> Void) {
         let homeDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("elf-\(UUID().uuidString)", isDirectory: true)
         let home = ElfHome(directory: homeDirectory)
@@ -122,7 +123,7 @@ struct ProviderWebSearchTests {
         let toolContext = ElfToolContext(
             elf: Elf(id: "tom", home: home, configuration: home.readConfiguration()),
             changeLog: ElfChangeLog(home: home),
-            origin: .task(taskIdentifier: UUID()),
+            origin: origin,
             userUtterance: "research the price of the iphone duo",
             turnEffectLedger: ElfTurnEffectLedger()
         )
@@ -139,6 +140,7 @@ struct ProviderWebSearchTests {
         provider: ScriptedLanguageModelProvider,
         tools: [ElfTool],
         toolContext: ElfToolContext,
+        role: ElfPromptRole = .backgroundWorker(taskInstruction: "research the price of the iphone duo"),
         maximumRounds: Int = 3
     ) async throws -> ElfAgentLoopResult {
         let toolRegistry = ElfToolRegistry(tools: tools)
@@ -146,7 +148,7 @@ struct ProviderWebSearchTests {
             initialRequest: LanguageModelRequest(
                 systemPrompt: "you're tom",
                 userText: "research the price of the iphone duo",
-                tools: toolRegistry.toolDefinitions(for: .sideElfForeground, configuration: toolContext.elf.configuration)
+                tools: toolRegistry.toolDefinitions(for: role, configuration: toolContext.elf.configuration)
             ),
             languageModelProvider: provider,
             toolRegistry: toolRegistry,
@@ -166,6 +168,18 @@ struct ProviderWebSearchTests {
         let sentRequest = try #require(provider.receivedRequests.first)
         #expect(sentRequest.providerWebSearch != nil)
         #expect(!sentRequest.tools.contains { $0.name == "web_search" })
+    }
+
+    @Test func aForegroundTurnNeverGetsTheModelsOwnSearch() async throws {
+        let (toolContext, cleanUp) = try makeToolContext(origin: .turn(conversationIdentifier: nil))
+        defer { cleanUp() }
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [ScriptedLanguageModelProvider.reply("ok")], supportsProviderWebSearch: true)
+        _ = try await runLoop(
+            provider: provider, tools: webToolsPreferringTheModelsOwnSearch(), toolContext: toolContext, role: .sideElfForeground
+        )
+        let sentRequest = try #require(provider.receivedRequests.first)
+        #expect(sentRequest.providerWebSearch == nil)
+        #expect(!sentRequest.tools.contains { $0.name == "web_search" || $0.name == "fetch_page" })
     }
 
     @Test func anotherServicePickedMeansTheModelsOwnSearchIsNotUsed() async throws {

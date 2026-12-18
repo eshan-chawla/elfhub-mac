@@ -129,6 +129,64 @@ struct ElfTaskTests {
         #expect(decodedTask.budgetUsage.ranOnThisMac == false)
     }
 
+    // MARK: Session messages
+
+    @Test func aTaskFromBeforeSessionsHasNoMessagesAndWasLastActiveWhenMade() throws {
+        let olderTaskJSON = #"{"id":"6B1C5A3E-0000-4000-8000-000000000009","elfIdentifier":"juniper","instruction":"x","status":"done","createdAt":100}"#
+        let decodedTask = try JSONDecoder().decode(ElfTask.self, from: Data(olderTaskJSON.utf8))
+        #expect(decodedTask.sessionMessages.isEmpty)
+        #expect(decodedTask.lastActivityAt == Date(timeIntervalSinceReferenceDate: 100))
+        #expect(ElfTask(elfIdentifier: "juniper", instruction: "x", createdAt: Date(timeIntervalSinceReferenceDate: 7)).lastActivityAt
+            == Date(timeIntervalSinceReferenceDate: 7))
+    }
+
+    @Test func sessionMessagesAndTheirMarksSurviveASaveAndLoad() throws {
+        let (home, cleanUp) = try makeTemporaryHome()
+        defer { cleanUp() }
+        var elfTask = makeTask()
+        elfTask.appendSessionMessage(.instruction, text: "find flights to Lisbon", influencedBy: [], at: Date(timeIntervalSinceReferenceDate: 10))
+        elfTask.appendSessionMessage(.question, text: "which month?", influencedBy: [.web], at: Date(timeIntervalSinceReferenceDate: 20))
+        try ElfTaskStore(home: home).save(elfTask)
+        let loadedTask = try #require(ElfTaskStore(home: home).tasks().first)
+        #expect(loadedTask.sessionMessages == elfTask.sessionMessages)
+        #expect(loadedTask.sessionMessages.map(\.role) == [.user, .elf])
+        #expect(loadedTask.sessionMessages.last?.influencedBy == [.web])
+        #expect(loadedTask.lastActivityAt == Date(timeIntervalSinceReferenceDate: 20))
+    }
+
+    @Test func theUsersKindsAreTheUsersAndTheRestAreTheElfs() {
+        let userKinds: [ElfTaskSessionMessage.Kind] = [.instruction, .followUp, .answer]
+        let elfKinds: [ElfTaskSessionMessage.Kind] = [.question, .result, .couldNotFinish]
+        #expect(userKinds.allSatisfy { ElfTaskSessionMessage(kind: $0, text: "t", date: Date()).role == .user })
+        #expect(elfKinds.allSatisfy { ElfTaskSessionMessage(kind: $0, text: "t", date: Date()).role == .elf })
+    }
+
+    @Test func aMessageOfAKindThisBuildDoesntKnowIsSkippedNotTheTask() throws {
+        let taskJSON = #"""
+        {"id":"6B1C5A3E-0000-4000-8000-000000000009","elfIdentifier":"juniper","instruction":"x","status":"done",
+         "sessionMessages":[
+           {"kind":"instruction","text":"x","date":1},
+           {"kind":"somethingNewer","text":"from a later build","date":2},
+           {"kind":"result","text":"done.","date":3}
+         ]}
+        """#
+        let decodedTask = try JSONDecoder().decode(ElfTask.self, from: Data(taskJSON.utf8))
+        #expect(decodedTask.sessionMessages.map(\.kind) == [.instruction, .result])
+    }
+
+    @Test func aMarkThisBuildCantReadStillCountsAsOutsideContent() throws {
+        let taskJSON = #"""
+        {"id":"6B1C5A3E-0000-4000-8000-000000000009","elfIdentifier":"juniper","instruction":"x","status":"done",
+         "sessionMessages":[
+           {"kind":"followUp","text":"a","date":1,"influencedBy":["web","somethingNewer"]},
+           {"kind":"followUp","text":"b","date":2,"influencedBy":"unreadable"},
+           {"kind":"followUp","text":"c","date":3}
+         ]}
+        """#
+        let decodedTask = try JSONDecoder().decode(ElfTask.self, from: Data(taskJSON.utf8))
+        #expect(decodedTask.sessionMessages.map(\.influencedBy) == [[.web, .file], [.file], []])
+    }
+
     @Test func newBudgetFieldsSurviveASaveAndLoad() throws {
         var budgetUsage = ElfTaskBudgetUsage()
         budgetUsage.inputTokens = 1_200
@@ -137,5 +195,72 @@ struct ElfTaskTests {
         budgetUsage.ranOnThisMac = true
         let decodedBudgetUsage = try JSONDecoder().decode(ElfTaskBudgetUsage.self, from: JSONEncoder().encode(budgetUsage))
         #expect(decodedBudgetUsage == budgetUsage)
+    }
+
+    @Test func anOldFilesRebuiltConversationIsKeptWhenItsFirstNewMessageArrives() throws {
+        let olderTaskJSON = #"""
+        {"id":"6B1C5A3E-0000-4000-8000-000000000009","elfIdentifier":"juniper","instruction":"find flights","status":"needsInput",
+         "answers":["which month? → May"],"pendingQuestion":"direct only?","influencedBy":["web"],"createdAt":100}
+        """#
+        var olderTask = try JSONDecoder().decode(ElfTask.self, from: Data(olderTaskJSON.utf8))
+        #expect(olderTask.sessionMessages.isEmpty)
+        olderTask.appendSessionMessage(.answer, text: "yes, direct", influencedBy: [])
+        #expect(olderTask.sessionMessages.map(\.kind) == [.instruction, .answer, .question, .answer])
+        #expect(olderTask.sessionMessages.map(\.text) == ["find flights", "which month? → May", "direct only?", "yes, direct"])
+        // The rebuilt messages keep the marks the memory gave them.
+        #expect(olderTask.sessionMessages.map(\.influencedBy) == [[.web], [.web], [.web], []])
+        // A new task's first message is its instruction, never doubled.
+        var newTask = makeTask()
+        newTask.appendSessionMessage(.instruction, text: newTask.instruction, influencedBy: [])
+        #expect(newTask.sessionMessages.map(\.kind) == [.instruction])
+    }
+
+    // MARK: Continuing and deleting sessions
+
+    @Test func onlyAFinishedSessionCanBeContinuedAndOnlyByAContinue() throws {
+        for finishedStatus in [ElfTaskStatus.done, .failed, .cancelled] {
+            #expect(ElfTaskStatusMachine.canContinue(from: finishedStatus))
+            // The ordinary moves stay as they were, so an answer can never reopen a finished session.
+            #expect(!ElfTaskStatusMachine.canMove(from: finishedStatus, to: .queued))
+            var finishedTask = makeTask(status: finishedStatus)
+            try finishedTask.moveToQueuedToContinue()
+            #expect(finishedTask.status == .queued)
+        }
+        for unfinishedStatus in [ElfTaskStatus.queued, .running, .needsInput] {
+            #expect(!ElfTaskStatusMachine.canContinue(from: unfinishedStatus))
+            var unfinishedTask = makeTask(status: unfinishedStatus)
+            #expect(throws: ElfTaskError.self) { try unfinishedTask.moveToQueuedToContinue() }
+            #expect(unfinishedTask.status == unfinishedStatus)
+        }
+    }
+
+    @Test func aContinuationsTokenBaseIsZeroInAnOlderFileAndSurvivesASave() throws {
+        let olderTaskJSON = #"{"id":"6B1C5A3E-0000-4000-8000-000000000009","elfIdentifier":"juniper","instruction":"x","status":"done"}"#
+        #expect(try JSONDecoder().decode(ElfTask.self, from: Data(olderTaskJSON.utf8)).outputTokensAtLastContinuation == 0)
+        let (home, cleanUp) = try makeTemporaryHome()
+        defer { cleanUp() }
+        var continuedTask = makeTask(status: .done)
+        continuedTask.outputTokensAtLastContinuation = 1_234
+        continuedTask.appendSessionMessage(.followUp, text: "add two more sources", influencedBy: [], usersOwnWords: "add two more sources please")
+        try ElfTaskStore(home: home).save(continuedTask)
+        let loadedTask = try #require(ElfTaskStore(home: home).tasks().first)
+        #expect(loadedTask.outputTokensAtLastContinuation == 1_234)
+        #expect(loadedTask.sessionMessages.last?.usersOwnWords == "add two more sources please")
+    }
+
+    @Test func deletingATaskRemovesItsJournalToo() throws {
+        let (home, cleanUp) = try makeTemporaryHome()
+        defer { cleanUp() }
+        let elfTaskStore = ElfTaskStore(home: home)
+        let deletedTask = makeTask(status: .done)
+        let keptTask = makeTask(status: .done)
+        try elfTaskStore.save(deletedTask)
+        try elfTaskStore.save(keptTask)
+        try ElfTaskJournal(store: elfTaskStore, taskIdentifier: deletedTask.id).append(.runStarted(runNumber: 1))
+        try ElfTaskJournal(store: elfTaskStore, taskIdentifier: keptTask.id).append(.runStarted(runNumber: 1))
+        elfTaskStore.delete(taskIdentifier: deletedTask.id)
+        #expect(elfTaskStore.tasks().map(\.id) == [keptTask.id])
+        #expect(!FileManager.default.fileExists(atPath: elfTaskStore.journalURL(taskIdentifier: deletedTask.id).path))
+        #expect(FileManager.default.fileExists(atPath: elfTaskStore.journalURL(taskIdentifier: keptTask.id).path))
     }
 }

@@ -32,6 +32,10 @@ nonisolated enum ElfToolGroup: String, Codable, CaseIterable, Sendable {
     case kits
     /// Reminders and schedules, made only by the Elf the user is talking to.
     case schedules
+    /// The user's Calendar, Reminders, Contacts and Messages (MacDataTools, ContactsAndMessagesTools), each group switched on by the user.
+    case macData
+    /// Tools on the connector servers the user added (ConnectorTools); every call asks on the approval card.
+    case connectors
 }
 
 @MainActor
@@ -56,7 +60,16 @@ final class ElfToolContext {
     /// whether saving a skill was asked for.
     let userUtterance: String
     /// Content the elf has read this turn that could steer what it writes.
-    var influencedBy: Set<ElfChangeLogEntry.Influence>
+    var influencedBy: Set<ElfChangeLogEntry.Influence> {
+        // Any read by a tool (even of a kind already counted) is more than the prompt carried.
+        didSet { hasReadSinceTheTurnBegan = true }
+    }
+    /// A tool read something (a file, a page, the screen, a task's notes)
+    /// after the context was made.
+    private(set) var hasReadSinceTheTurnBegan = false
+    /// The one task whose report in the main Elf's status block is all the
+    /// read text the prompt carried (`CompanionTurnPipeline.taskWhoseReportIsTheOnlyOutsideContent`).
+    let taskWhoseReportIsTheOnlyOutsideContent: UUID?
     /// An earlier turn of this chat read outside content
     /// (`ChatConversation.hasReadOutsideContent`): it is still in the history
     /// the model sees. Only the schedule tool's word check and `remember` read it;
@@ -73,6 +86,15 @@ final class ElfToolContext {
     /// this conversation (it comes with the first outline only; a turn
     /// restarted on the fallback model starts a new context and is told again).
     var wasToldHowToWritePageCommands = false
+    /// The page `update_result_page` writes, set by the scheduler for each
+    /// run: a scheduled run's is its schedule's. Nil means the task's own.
+    var resultPagePath: String?
+    /// An effect a background run needs the user's yes for
+    /// (ElfEffectApprovalGate): the run ends, and the scheduler parks the
+    /// task on its card. One at a time.
+    var parkedEffectApproval: ElfEffectApprovalRequest?
+    /// The local connector commands this turn or task started (on first use); stopped when it ends.
+    let connectorLocalRun = ConnectorLocalRun()
 
     /// `addressHostsTheUserGave` is a scheduled run's: its `userUtterance` is
     /// an instruction the model wrote, so only its addresses on these hosts,
@@ -85,6 +107,7 @@ final class ElfToolContext {
         userUtterance: String,
         addressHostsTheUserGave: Set<String>? = nil,
         influencedBy: Set<ElfChangeLogEntry.Influence> = [],
+        taskWhoseReportIsTheOnlyOutsideContent: UUID? = nil,
         chatHasReadOutsideContent: Bool = false,
         turnEffectLedger: ElfTurnEffectLedger
     ) {
@@ -93,9 +116,16 @@ final class ElfToolContext {
         self.origin = origin
         self.userUtterance = userUtterance
         self.influencedBy = influencedBy
+        self.taskWhoseReportIsTheOnlyOutsideContent = taskWhoseReportIsTheOnlyOutsideContent
         self.chatHasReadOutsideContent = chatHasReadOutsideContent
         self.turnEffectLedger = turnEffectLedger
         fetchPageURLPolicy.recordUserUtterance(userUtterance, onlyOnHosts: addressHostsTheUserGave)
+    }
+
+    /// All the outside content this turn read is the report of `taskIdentifier`
+    /// in the status block: nothing else was in the prompt, and no tool has read anything since.
+    func outsideContentIsOnlyTheReport(ofTask taskIdentifier: UUID) -> Bool {
+        taskWhoseReportIsTheOnlyOutsideContent == taskIdentifier && !hasReadSinceTheTurnBegan
     }
 
     /// Starts using the web or the user's folders, or says why it can't:
@@ -172,6 +202,11 @@ enum ElfToolsThatOnlyRead {
         "check_task",
         "search_chats",
         InspectPageTool.toolName,
+        MacDataTools.findEventsToolName,
+        MacDataTools.findRemindersToolName,
+        ContactsAndMessagesTools.lookUpContactToolName,
+        ContactsAndMessagesTools.findMessagesToolName,
+        ElfMorningBrief.openTasksToolName,
     ]
 
     /// Whether calling `toolName` with `argumentsJSON` may change something
@@ -193,10 +228,28 @@ enum ElfToolsThatOnlyRead {
 /// again is a no-op, a repeated task assignment returns the task already
 /// made, and once a tool that may change something was called, or the
 /// screen was acted on, or a kit command ran, the turn isn't restarted.
+/// It also keeps which files' content the turn (or a background task's
+/// run) has seen, for read before replace (`ElfFileTools`).
 @MainActor
 final class ElfTurnEffectLedger {
     private var writtenContentSHA256ByPath: [String: String] = [:]
+    /// The SHA-256 of each file's whole content as this turn or run last saw
+    /// it — read (any page, in an earlier model round) or written by itself —
+    /// keyed by the path as the disk compares it: home-relative for the
+    /// Elf's own files, the resolved absolute path for the user's folders.
+    /// A background session may replace, delete or move a file that exists
+    /// only while the file still holds this content
+    /// (`ElfFileTools.refusalToChangeAFileNotSeenInThisRun`).
+    private var lastSeenContentSHA256ByFoldedPath: [String: String] = [:]
+    /// Files read in the current model round. The model sees what a read
+    /// returned only in its next round, so a write it asked for in the same
+    /// round as the read was decided without the file's content; these count
+    /// as seen once the next round starts (`promotePendingReads`).
+    private var contentSHA256ReadThisRoundByFoldedPath: [String: String] = [:]
     private var assignedTaskIdentifierByKey: [String: UUID] = [:]
+    /// The instruction each key's hand-off was given, so the same call again
+    /// is told apart from other work for that elf.
+    private var assignedInstructionByKey: [String: String] = [:]
     private var createdScheduleIdentifierByKey: [String: UUID] = [:]
     /// Every file change this turn made, across a fallback restart, in order.
     private(set) var recordedFileChanges: [ElfChangeLogEntry] = []
@@ -253,8 +306,58 @@ final class ElfTurnEffectLedger {
         writtenContentSHA256ByPath[path] == contentSHA256
     }
 
+    /// A file this turn wrote holds what it wrote, so it has also seen it.
     func recordWrite(path: String, contentSHA256: String) {
         writtenContentSHA256ByPath[path] = contentSHA256
+        recordSeen(path: path, contentSHA256: contentSHA256)
+    }
+
+    /// Content this turn knows without a read (it wrote or moved the file
+    /// itself): seen at once.
+    func recordSeen(path: String, contentSHA256: String) {
+        let foldedPath = ElfHome.foldedAsTheDiskCompares(path)
+        lastSeenContentSHA256ByFoldedPath[foldedPath] = contentSHA256
+        // An older read in the same round mustn't replace it at the next round.
+        contentSHA256ReadThisRoundByFoldedPath[foldedPath] = nil
+    }
+
+    /// A file a tool read for the model: seen from the next model round on.
+    func recordRead(path: String, contentSHA256: String) {
+        contentSHA256ReadThisRoundByFoldedPath[ElfHome.foldedAsTheDiskCompares(path)] = contentSHA256
+    }
+
+    /// How many agent loops are running on this ledger right now: the
+    /// screen agent's loop runs inside a worker's round with the same
+    /// context, and its rounds aren't the worker's.
+    private var runningAgentLoopCount = 0
+
+    /// An agent loop starts on this ledger; true when it's the outermost
+    /// one (the only one whose rounds promote reads).
+    func agentLoopStarted() -> Bool {
+        runningAgentLoopCount += 1
+        return runningAgentLoopCount == 1
+    }
+
+    func agentLoopEnded() {
+        runningAgentLoopCount = max(0, runningAgentLoopCount - 1)
+    }
+
+    /// Called as each round of the outermost model loop starts: what the
+    /// last round read, the model has now seen.
+    func promotePendingReads() {
+        lastSeenContentSHA256ByFoldedPath.merge(contentSHA256ReadThisRoundByFoldedPath) { _, readContentSHA256 in readContentSHA256 }
+        contentSHA256ReadThisRoundByFoldedPath.removeAll()
+    }
+
+    func lastSeenContentSHA256(path: String) -> String? {
+        lastSeenContentSHA256ByFoldedPath[ElfHome.foldedAsTheDiskCompares(path)]
+    }
+
+    /// The file is gone from this path (deleted or moved by this turn).
+    func forgetSeen(path: String) {
+        let foldedPath = ElfHome.foldedAsTheDiskCompares(path)
+        lastSeenContentSHA256ByFoldedPath[foldedPath] = nil
+        contentSHA256ReadThisRoundByFoldedPath[foldedPath] = nil
     }
 
     func recordPageWasOutOfSight(forCommand commandReference: KitCommandReference) {
@@ -269,8 +372,28 @@ final class ElfTurnEffectLedger {
         assignedTaskIdentifierByKey[assignmentKey]
     }
 
-    func recordAssignedTask(_ taskIdentifier: UUID, forKey assignmentKey: String) {
+    /// Every task this turn handed off or continued, in order, each once: the
+    /// reply that started them shows their result pages (`StoredChatMessage.startedTaskIdentifiers`).
+    private(set) var handedOffTaskIdentifiers: [UUID] = []
+
+    /// Hears each task as this turn first hands it off or continues it, so
+    /// the reply records it at once: a reply stopped with Esc or one that
+    /// failed still shows the page of the work it started.
+    var onTaskHandedOff: ((UUID) -> Void)?
+
+    func recordAssignedTask(_ taskIdentifier: UUID, forKey assignmentKey: String, instruction: String? = nil) {
+        if !handedOffTaskIdentifiers.contains(taskIdentifier) {
+            handedOffTaskIdentifiers.append(taskIdentifier)
+            onTaskHandedOff?(taskIdentifier)
+        }
         assignedTaskIdentifierByKey[assignmentKey] = taskIdentifier
+        if let instruction {
+            assignedInstructionByKey[assignmentKey] = instruction
+        }
+    }
+
+    func assignedInstruction(forKey assignmentKey: String) -> String? {
+        assignedInstructionByKey[assignmentKey]
     }
 
     func createdScheduleIdentifier(forKey creationKey: String) -> UUID? {
@@ -330,6 +453,27 @@ nonisolated struct ElfToolArguments {
     func string(_ argumentName: String) -> String? {
         guard let stringValue = argumentValues[argumentName] as? String else { return nil }
         return stringValue
+    }
+
+    /// A list of words, given as a JSON array of strings or as one comma-separated string.
+    func stringList(_ argumentName: String) -> [String]? {
+        if let stringValues = argumentValues[argumentName] as? [Any] { return stringValues.compactMap { $0 as? String } }
+        if let stringValue = argumentValues[argumentName] as? String {
+            return stringValue.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        }
+        return nil
+    }
+
+    func boolean(_ argumentName: String) -> Bool? {
+        if let booleanValue = argumentValues[argumentName] as? Bool { return booleanValue }
+        if let stringValue = argumentValues[argumentName] as? String {
+            switch stringValue.lowercased() {
+            case "true", "yes": return true
+            case "false", "no": return false
+            default: return nil
+            }
+        }
+        return nil
     }
 
     func integer(_ argumentName: String) -> Int? {

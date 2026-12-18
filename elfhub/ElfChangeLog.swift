@@ -43,11 +43,22 @@ nonisolated struct ElfChangeLogEntry: Codable, Equatable, Identifiable, Sendable
 
     /// Content the elf had read before making the change, which may have
     /// steered it (text on screen, in a file, on a web page). The hub
-    /// shows a warning on such changes.
+    /// shows a warning on such changes. Every kind marks the turn as one that
+    /// read outside content (memory, schedules, Always allow). A raw value
+    /// this build doesn't know reads as `.file` where tasks and chats load it.
     enum Influence: String, Codable, Hashable, Sendable {
         case screen
         case file
         case web
+        /// A connector's tool result (a server the user added).
+        case connector
+        /// A file the user attached to a message.
+        case attachment
+        /// Text handed in from outside elfhub: a Shortcut's input, a Services selection.
+        case sharedText = "shared-text"
+        /// The user's Mac data read through a tool group (Calendar, Reminders,
+        /// Contacts, Messages): an invitation's title is someone else's text.
+        case macData = "mac-data"
     }
 
     let id: UUID
@@ -71,6 +82,17 @@ nonisolated struct ElfChangeLogEntry: Codable, Equatable, Identifiable, Sendable
     var revertedByEntryIdentifier: UUID?
 
     var isUndone: Bool { revertedByEntryIdentifier != nil }
+}
+
+/// One content a file had, kept in the change log's backups.
+nonisolated struct ElfFileVersion: Equatable, Hashable, Identifiable, Sendable {
+    /// The logged path ("files/tool.html").
+    let path: String
+    let contentSHA256: String
+    /// The latest time a change left the file with this content.
+    let savedDate: Date
+
+    var id: String { contentSHA256 }
 }
 
 nonisolated enum ElfChangeLogError: LocalizedError, Equatable {
@@ -214,6 +236,39 @@ nonisolated struct ElfChangeLog {
             storedEntries[entryIndex].revertedByEntryIdentifier = undoEntryIdentifierByUndoneEntryIdentifier[storedEntries[entryIndex].id]
         }
         return storedEntries.reversed()
+    }
+
+    // MARK: Earlier versions of a file
+
+    /// The contents a file in the elf's folder was left with by its recorded
+    /// changes (a page's "Versions" menu), newest first, each content once
+    /// at the latest date it was saved, leaving out what the file holds now
+    /// and any whose backup is no longer kept.
+    func earlierVersions(ofPath path: String) -> [ElfFileVersion] {
+        let currentContentSHA256 = (try? fileURL(forLoggedPath: path))
+            .flatMap { try? Data(contentsOf: $0) }
+            .map(Self.sha256)
+        var listedContentSHA256s: Set<String> = []
+        var earlierVersions: [ElfFileVersion] = []
+        for entry in entries() {
+            let landedOnThisPath = entry.renamedToPath.map { $0 == path } ?? (entry.path == path)
+            guard landedOnThisPath,
+                  let newContentSHA256 = entry.newContentSHA256,
+                  newContentSHA256 != currentContentSHA256,
+                  !listedContentSHA256s.contains(newContentSHA256),
+                  FileManager.default.fileExists(atPath: backupURL(forContentSHA256: newContentSHA256).path) else { continue }
+            listedContentSHA256s.insert(newContentSHA256)
+            earlierVersions.append(ElfFileVersion(path: path, contentSHA256: newContentSHA256, savedDate: entry.date))
+        }
+        return earlierVersions
+    }
+
+    /// A version's content from its backup, only when it still is exactly
+    /// what was saved (its hash matches).
+    func keptContent(of fileVersion: ElfFileVersion) -> Data? {
+        guard let backupContent = try? Data(contentsOf: backupURL(forContentSHA256: fileVersion.contentSHA256)),
+              Self.sha256(of: backupContent) == fileVersion.contentSHA256 else { return nil }
+        return backupContent
     }
 
     // MARK: Undo
@@ -439,6 +494,20 @@ nonisolated struct ElfChangeLog {
         } else {
             try Data(logLine.utf8).write(to: logFileURL, options: .atomic)
         }
+        NotificationCenter.default.post(name: Self.didRecordChangeNotification, object: nil, userInfo: [
+            Self.changedElfDirectoryPathKey: home.directory.standardizedFileURL.path,
+            Self.changedPathsKey: [entry.path] + [entry.renamedToPath].compactMap { $0 },
+        ])
         return entry
     }
+
+    // MARK: Change events
+
+    /// Posted after each change is recorded (a tool's, a page edit, an Undo),
+    /// so a view showing a file (a task's result page) reads it again.
+    static let didRecordChangeNotification = Notification.Name("ElfChangeLogDidRecordChange")
+    /// The changed Elf's folder, as a standardized path.
+    static let changedElfDirectoryPathKey = "changedElfDirectoryPath"
+    /// The logged paths the change touched (both of a rename's).
+    static let changedPathsKey = "changedPaths"
 }

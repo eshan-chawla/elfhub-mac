@@ -78,6 +78,10 @@ struct StoredChatMessage: Codable, Identifiable, Equatable {
     var kind: Kind
     /// For a task report: the task.
     var taskIdentifier: UUID?
+    /// On a reply: the background tasks it handed off or continued, whose
+    /// result pages show under it as they fill in. This Mac's only: never
+    /// sent to a model, never exported.
+    var startedTaskIdentifiers: [UUID]
 
     init(
         id: UUID = UUID(),
@@ -97,7 +101,8 @@ struct StoredChatMessage: Codable, Identifiable, Equatable {
         screenAgentRun: SavedScreenAgentRun? = nil,
         kitActivities: [SavedKitActivity] = [],
         kind: Kind = .exchange,
-        taskIdentifier: UUID? = nil
+        taskIdentifier: UUID? = nil,
+        startedTaskIdentifiers: [UUID] = []
     ) {
         self.id = id
         self.role = role
@@ -117,10 +122,11 @@ struct StoredChatMessage: Codable, Identifiable, Equatable {
         self.kitActivities = kitActivities
         self.kind = kind
         self.taskIdentifier = taskIdentifier
+        self.startedTaskIdentifiers = startedTaskIdentifiers
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, role, text, createdAt, isError, inputSource, screenshotFileName, screenGuidance, userInk, notepad, fileChanges, speakingElfIdentifier, screenSteps, wasStoppedByUser, screenAgentRun, kitActivities, kind, taskIdentifier
+        case id, role, text, createdAt, isError, inputSource, screenshotFileName, screenGuidance, userInk, notepad, fileChanges, speakingElfIdentifier, screenSteps, wasStoppedByUser, screenAgentRun, kitActivities, kind, taskIdentifier, startedTaskIdentifiers
     }
 
     init(from decoder: Decoder) throws {
@@ -148,6 +154,8 @@ struct StoredChatMessage: Codable, Identifiable, Equatable {
         kitActivities = (try? container.decodeIfPresent([SavedKitActivity].self, forKey: .kitActivities)) ?? []
         kind = (try? container.decodeIfPresent(Kind.self, forKey: .kind)) ?? .exchange
         taskIdentifier = try container.decodeIfPresent(UUID.self, forKey: .taskIdentifier)
+        // Replies saved before result pages started none; an unreadable list is dropped, never the chat.
+        startedTaskIdentifiers = (try? container.decodeIfPresent([UUID].self, forKey: .startedTaskIdentifiers)) ?? []
     }
 }
 
@@ -165,6 +173,20 @@ struct SavedElfFileChange: Codable, Equatable {
         self.elfIdentifier = elfIdentifier
         self.note = note
         self.isUndone = isUndone
+    }
+
+    /// The path the change left a file at, read from its note
+    /// (`ElfFileTools.chatNote(for:)`: "saved x", "moved x to y"), or nil
+    /// when it left none. A hint for the row only (whether to offer "Open
+    /// page"); the click judges the change from the Elf's change log.
+    var notedPath: String? {
+        if note.hasPrefix("saved ") {
+            return String(note.dropFirst("saved ".count))
+        }
+        if note.hasPrefix("moved "), let lastToRange = note.range(of: " to ", options: .backwards) {
+            return String(note[lastToRange.upperBound...])
+        }
+        return nil
     }
 }
 
@@ -196,6 +218,11 @@ struct ChatConversation: Codable, Identifiable, Equatable {
     /// report: that text stays in the history the model sees, so every later
     /// turn starts as having read it (`CompanionTurnPipeline`). Never cleared.
     var hasReadOutsideContent = false
+    /// What kinds of outside content it read (a page, a file, the screen),
+    /// so a task handed off from it carries the same marks — the web's
+    /// warning included. Empty in a chat saved before the kinds were kept,
+    /// whose mark then counts as a file's. Never cleared.
+    var outsideContentKindsRead: Set<ElfChangeLogEntry.Influence> = []
     /// True for the one chat made from an imported .elf's chats: its user lines were written by whoever made the file.
     /// Memory never folds it, even after its Elf is deleted and it becomes a main chat. Never cleared.
     var wasImportedWithAnElf: Bool = false
@@ -204,6 +231,7 @@ struct ChatConversation: Codable, Identifiable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case id, title, titleSource, createdAt, updatedAt, messages, elfIdentifier, hasReadOutsideContent, wasImportedWithAnElf
+        case outsideContentKindsRead
     }
 
     // Custom decoding so a value a newer build added (a new title source,
@@ -218,6 +246,9 @@ struct ChatConversation: Codable, Identifiable, Equatable {
         messages = try container.decode([StoredChatMessage].self, forKey: .messages)
         elfIdentifier = try container.decodeIfPresent(String.self, forKey: .elfIdentifier)
         hasReadOutsideContent = (try? container.decodeIfPresent(Bool.self, forKey: .hasReadOutsideContent)) ?? false
+        // A kind a later build added still counts, as a file.
+        let outsideContentKindNames = (try? container.decodeIfPresent([String].self, forKey: .outsideContentKindsRead)) ?? []
+        outsideContentKindsRead = Set(outsideContentKindNames.map { ElfChangeLogEntry.Influence(rawValue: $0) ?? .file })
         wasImportedWithAnElf = (try? container.decodeIfPresent(Bool.self, forKey: .wasImportedWithAnElf)) ?? false
     }
 
@@ -357,6 +388,17 @@ struct ChatConversation: Codable, Identifiable, Equatable {
     }
 
     /// Marks a reply as answered by a side elf (nil or main: the main elf).
+    /// The tasks a reply handed off or continued, each once, so their
+    /// result pages show under it.
+    mutating func recordStartedTasks(_ startedTaskIdentifiers: [UUID], assistantMessageIdentifier: UUID) {
+        guard !startedTaskIdentifiers.isEmpty,
+              let assistantMessageIndex = messages.firstIndex(where: { $0.id == assistantMessageIdentifier }) else { return }
+        for startedTaskIdentifier in startedTaskIdentifiers
+        where !messages[assistantMessageIndex].startedTaskIdentifiers.contains(startedTaskIdentifier) {
+            messages[assistantMessageIndex].startedTaskIdentifiers.append(startedTaskIdentifier)
+        }
+    }
+
     mutating func recordSpeakingElf(_ speakingElfIdentifier: String?, assistantMessageIdentifier: UUID) {
         guard let assistantMessageIndex = messages.firstIndex(where: { $0.id == assistantMessageIdentifier }) else { return }
         messages[assistantMessageIndex].speakingElfIdentifier =
@@ -636,8 +678,9 @@ final class ChatConversationStore: ObservableObject {
         var updatedConversation = conversation
         updatedConversation.updatedAt = Date()
         // The chat window's copy may be from before a turn marked the chat.
-        if self.conversation(withIdentifier: updatedConversation.id)?.hasReadOutsideContent == true {
+        if let storedConversation = self.conversation(withIdentifier: updatedConversation.id), storedConversation.hasReadOutsideContent {
             updatedConversation.hasReadOutsideContent = true
+            updatedConversation.outsideContentKindsRead.formUnion(storedConversation.outsideContentKindsRead)
         }
 
         conversations.removeAll { $0.id == updatedConversation.id }
@@ -649,10 +692,12 @@ final class ChatConversationStore: ObservableObject {
 
     /// Marks a chat whose turn read outside content. Like a rename, it keeps
     /// the chat's place in the list and its "updated" time.
-    func markReadOutsideContent(conversationIdentifier: UUID) {
-        guard let conversationIndex = conversations.firstIndex(where: { $0.id == conversationIdentifier }),
-              !conversations[conversationIndex].hasReadOutsideContent else { return }
+    func markReadOutsideContent(conversationIdentifier: UUID, kinds: Set<ElfChangeLogEntry.Influence> = []) {
+        guard let conversationIndex = conversations.firstIndex(where: { $0.id == conversationIdentifier }) else { return }
+        let markedConversation = conversations[conversationIndex]
+        guard !markedConversation.hasReadOutsideContent || !kinds.isSubset(of: markedConversation.outsideContentKindsRead) else { return }
         conversations[conversationIndex].hasReadOutsideContent = true
+        conversations[conversationIndex].outsideContentKindsRead.formUnion(kinds)
         if isSavingChatsEnabled {
             writeConversationToDisk(conversations[conversationIndex])
         }

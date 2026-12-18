@@ -388,6 +388,17 @@ final class ElfScheduleRunner: ObservableObject {
         reload()
     }
 
+    /// Messages was switched off: no schedule keeps an "Include Messages" tick (the tick
+    /// isn't a change to what the schedule does, so its revision and timing stay).
+    func clearIncludeMessagesTicks() {
+        for tickedSchedule in schedules where tickedSchedule.includesMessages {
+            var clearedSchedule = tickedSchedule
+            clearedSchedule.includesMessages = false
+            try? save(clearedSchedule)
+        }
+        reload()
+    }
+
     /// Resuming plans from now: what came due while paused is neither run nor recorded.
     func setPaused(_ isPaused: Bool, scheduleIdentifier: UUID) throws {
         guard var changedSchedule = schedule(withIdentifier: scheduleIdentifier) else {
@@ -602,12 +613,26 @@ final class ElfScheduleRunner: ObservableObject {
         switch decision {
         case .wait:
             return
-        case .skip(let dueDates, let reason, let nextDueAt):
+        case .skip(let dueDates, let plannedReason, let nextDueAt):
             var plannedSchedule = schedule
             plannedSchedule.nextDueAt = nextDueAt
             guard (try? save(plannedSchedule)) != nil else { return }
+            // A brief held up by one left waiting on its card says so, or it would go quiet every morning.
+            var reason = plannedReason
+            if plannedReason == .previousRunStillGoing, let firstDueDate = dueDates.first,
+               let waitingSentence = waitingBriefSentence(for: schedule, skippedDueAt: firstDueDate) {
+                reason = .previousRunWaitsForYourAnswer(sentence: waitingSentence)
+            }
             for dueDate in dueDates {
                 appendRunRecord(makeRunRecord(for: schedule, dueAt: dueDate, outcome: .skipped(reason), recordedAt: lookDate), to: schedule)
+            }
+            if case .previousRunWaitsForYourAnswer(let waitingSentence) = reason {
+                _ = await notificationPoster.post(ElfNotification(
+                    identifier: "brief-waiting-\(schedule.id.uuidString)-\(Int(lookDate.timeIntervalSince1970))",
+                    title: schedule.title,
+                    body: waitingSentence + ", so this one didn't run.",
+                    route: .elfWork(elfIdentifier: schedule.elfIdentifier)
+                ))
             }
         case .fire(let dueAt, let secondsLate, let skippedDueDates, let nextDueAt):
             // The next time is saved before firing, so a crash during or
@@ -641,6 +666,27 @@ final class ElfScheduleRunner: ObservableObject {
             )
         }
         reload()
+    }
+
+    /// For a Morning brief whose earlier run waits for the user's answer (on
+    /// its approval card or to its question): "Yesterday's brief is waiting for
+    /// your answer" when that run began the day before the skipped one (in the
+    /// schedule's time zone), else "The last brief…". Nil for anything else.
+    private func waitingBriefSentence(for schedule: ElfSchedule, skippedDueAt: Date) -> String? {
+        guard schedule.template == .morningBrief,
+              let waitingRun = elfTaskScheduler.tasks.first(where: { $0.scheduleIdentifier == schedule.id && $0.status == .needsInput })
+        else { return nil }
+        return Self.waitingBriefSentence(waitingRunCreatedAt: waitingRun.createdAt, skippedDueAt: skippedDueAt, timeZone: schedule.timeZone)
+    }
+
+    nonisolated static func waitingBriefSentence(waitingRunCreatedAt: Date, skippedDueAt: Date, timeZone: TimeZone) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let dayBeforeTheSkippedRun = calendar.date(byAdding: .day, value: -1, to: skippedDueAt) ?? skippedDueAt
+        if calendar.isDate(waitingRunCreatedAt, inSameDayAs: dayBeforeTheSkippedRun) {
+            return "Yesterday's brief is waiting for your answer"
+        }
+        return "The last brief is waiting for your answer"
     }
 
     /// A watch that read offline hasn't looked at anything, so its due time isn't

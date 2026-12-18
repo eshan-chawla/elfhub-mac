@@ -35,9 +35,49 @@ struct ElfTaskJournalTests {
             .usage(inputTokens: 20, outputTokens: 7, estimatedCostInUSD: 0.01),
             .runEnded(reason: .failed("it broke")),
             .runEnded(reason: .interrupted),
+            .followUpAdded(summary: "add two more sources"),
         ]
         for event in eventsInOrder { try journal.append(event) }
         #expect(journal.entries().map(\.event) == eventsInOrder)
+    }
+
+    @Test func aFollowUpIsStoredRedactedAndCut() throws {
+        let (store, cleanUp) = try makeTemporaryStore()
+        defer { cleanUp() }
+        let journal = ElfTaskJournal(store: store, taskIdentifier: UUID())
+        try journal.append(.followUpAdded(summary: "use sk-ant-api03-abcdefghijklmnop1234 " + String(repeating: "b", count: 500)))
+        guard case .followUpAdded(let storedSummary) = journal.entries().map(\.event).first else {
+            Issue.record("expected a follow-up event")
+            return
+        }
+        #expect(storedSummary.count == ElfTaskJournal.maximumSummaryLength)
+        #expect(storedSummary.contains(ErrorReportRedactor.Replacement.key))
+    }
+
+    /// What an older build does with a line a newer one wrote (such as this
+    /// build's own follow-up event, read by a build from before it).
+    @Test func anEventThisBuildDoesntKnowIsSkipped() throws {
+        let (store, cleanUp) = try makeTemporaryStore()
+        defer { cleanUp() }
+        let taskIdentifier = UUID()
+        let journal = ElfTaskJournal(store: store, taskIdentifier: taskIdentifier)
+        try journal.append(.runStarted(runNumber: 1))
+        let journalHandle = try FileHandle(forWritingTo: store.journalURL(taskIdentifier: taskIdentifier))
+        try journalHandle.seekToEnd()
+        try journalHandle.write(contentsOf: Data(#"{"date":"2026-12-18T10:00:00Z","event":{"somethingNewer":{"summary":"x"}}}"#.utf8) + Data([0x0A]))
+        try journalHandle.close()
+        try journal.append(.runEnded(reason: .finished))
+        #expect(journal.entries().map(\.event) == [.runStarted(runNumber: 1), .runEnded(reason: .finished)])
+    }
+
+    @Test func aFollowUpEndsAStreakOfInterruptedRunsLikeAnAnswer() {
+        let entries = [
+            ElfTaskJournalEntry(date: Date(), event: .runEnded(reason: .interrupted)),
+            ElfTaskJournalEntry(date: Date(), event: .runEnded(reason: .interrupted)),
+            ElfTaskJournalEntry(date: Date(), event: .followUpAdded(summary: "go on")),
+            ElfTaskJournalEntry(date: Date(), event: .runEnded(reason: .interrupted)),
+        ]
+        #expect(ElfTaskJournal.interruptedRunsInARow(entries: entries) == 1)
     }
 
     @Test func undecodableLineIsSkippedNotFatal() throws {

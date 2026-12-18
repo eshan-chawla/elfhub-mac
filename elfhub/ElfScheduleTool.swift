@@ -582,7 +582,7 @@ struct ScheduleTool: ElfTool {
                 watchTarget = ElfScheduleWatchTargets.pageTarget(
                     forAddress: watchedPageAddress,
                     userUtterance: context.userUtterance,
-                    isWebOn: owningElf.home.readConfiguration().capabilities.isWebEnabled(isMainElf: owningElf.id == ElfManager.mainElfIdentifier)
+                    isWebOn: owningElf.home.readConfiguration().capabilities.isWebEnabled
                 )
             } else {
                 watchTarget = ElfScheduleWatchTargets.fileTarget(

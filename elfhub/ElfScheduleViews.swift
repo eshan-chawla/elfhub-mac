@@ -111,6 +111,8 @@ nonisolated enum ElfScheduleRowText {
             return "\(whenText) · skipped: the Mac was asleep or elfhub was closed"
         case .skipped(.previousRunStillGoing):
             return "\(whenText) · skipped: the last run was still going"
+        case .skipped(.previousRunWaitsForYourAnswer(let sentence)):
+            return "\(whenText) · skipped: \(sentence)"
         case .skipped(.scheduleChangedBeforeStart):
             return "\(whenText) · not started: the schedule changed"
         case .skipped(.pausedBeforeStart):
@@ -118,6 +120,12 @@ nonisolated enum ElfScheduleRowText {
         case .skipped(.couldNotStart(let reason)):
             return "\(whenText) · couldn't start: \(reason)"
         }
+    }
+
+    /// Said on the card for a schedule made from a newer elfhub's template: its runs are refused.
+    static func templateNote(for schedule: ElfSchedule) -> String? {
+        guard let template = schedule.template, !template.isRecognized else { return nil }
+        return "Made by a newer elfhub — update to run it"
     }
 
     /// What stays on the card when the user wasn't told: the reminder's name, or that a watch couldn't check.
@@ -185,11 +193,14 @@ nonisolated struct ElfScheduleEditDraft: Equatable {
     /// Only a watch has this; editing it never changes what is watched.
     let isWatch: Bool
     var notifiesOnlyWhenChanged: Bool
+    /// The user's "Include Messages" tick, as the schedule has it.
+    var includesMessages: Bool
     /// The words the sheet opened with. Addresses already in them are not the user's typing, so they unlock nothing.
     private let textTheSheetOpenedWith: String
 
     init(schedule: ElfSchedule) {
         title = schedule.title
+        includesMessages = schedule.includesMessages
         if case .watch(let watch) = schedule.kind {
             isWatch = true
             notifiesOnlyWhenChanged = watch.notifiesOnlyWhenChanged
@@ -286,6 +297,7 @@ nonisolated struct ElfScheduleEditDraft: Equatable {
             editedSchedule.kind = .watch(editedWatch)
         }
         editedSchedule.timing = editedTiming
+        editedSchedule.includesMessages = !isReminder && includesMessages
         return .success(editedSchedule)
     }
 }
@@ -301,6 +313,9 @@ struct ElfSchedulesSection: View {
     let onOpenGeneralSettings: () -> Void
 
     @State private var isShowingAddSheet = false
+    @State private var isShowingMorningBriefSheet = false
+    /// The Elf's existing Morning brief, opened in its Edit sheet by the button (one per Elf).
+    @State private var existingMorningBriefBeingEdited: ElfSchedule?
 
     init(
         elfIdentifier: String,
@@ -328,6 +343,17 @@ struct ElfSchedulesSection: View {
             HStack {
                 LayerFieldLabel(text: "Scheduled")
                 Spacer()
+                // The template is the main Elf's: its brief reads the calendar, reminders and every Elf's open tasks.
+                if elfIdentifier == ElfManager.mainElfIdentifier {
+                    Button("Morning brief…") {
+                        if let existingBrief = ElfMorningBrief.existingBrief(among: ownSchedules, elfIdentifier: elfIdentifier) {
+                            existingMorningBriefBeingEdited = existingBrief
+                        } else {
+                            isShowingMorningBriefSheet = true
+                        }
+                    }
+                    .dsGhostButtonStyle(size: .small)
+                }
                 Button("Add…") { isShowingAddSheet = true }
                     .dsSecondaryButtonStyle(size: .small)
             }
@@ -375,6 +401,12 @@ struct ElfSchedulesSection: View {
                 elfScheduleRunner: elfScheduleRunner
             )
         }
+        .sheet(isPresented: $isShowingMorningBriefSheet) {
+            ElfMorningBriefSheet(elfIdentifier: elfIdentifier, elfScheduleRunner: elfScheduleRunner)
+        }
+        .sheet(item: $existingMorningBriefBeingEdited) { existingBrief in
+            ElfScheduleEditSheet(schedule: existingBrief, elfScheduleRunner: elfScheduleRunner)
+        }
     }
 }
 
@@ -409,6 +441,7 @@ struct ElfScheduleRow: View {
     @State private var isShowingEditSheet = false
     @State private var isConfirmingDelete = false
     @State private var isShowingLastTask = false
+    @State private var isShowingSchedulePage = false
     @State private var errorMessage: String?
 
     private var isRunning: Bool {
@@ -482,6 +515,12 @@ struct ElfScheduleRow: View {
             Text(ElfScheduleRowText.timingLine(for: schedule, locale: .current))
                 .font(DS.Typography.interface(size: 12))
                 .foregroundColor(DS.Colors.textSecondary)
+            if let templateNote = ElfScheduleRowText.templateNote(for: schedule) {
+                Text(templateNote)
+                    .font(DS.Typography.interface(size: 12, weight: .medium))
+                    .foregroundColor(DS.Colors.warning)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if let nextLineText {
                 Text(nextLineText)
                     .font(DS.Typography.interface(size: 12))
@@ -492,6 +531,18 @@ struct ElfScheduleRow: View {
                     .font(DS.Typography.interface(size: 11))
                     .foregroundColor(DS.Colors.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+            // The page every run of this schedule edits in place (read only when opened). A reminder has none.
+            if !isReminder, lastRunRecord != nil, let home = elfTaskScheduler.home(forElfIdentifier: schedule.elfIdentifier) {
+                DisclosureGroup(isExpanded: $isShowingSchedulePage) {
+                    ElfResultPageView(home: home, pagePath: ElfHome.schedulePagePath(scheduleIdentifier: schedule.id))
+                        .padding(.top, 4)
+                } label: {
+                    Text("Page")
+                        .font(DS.Typography.interface(size: 11))
+                        .foregroundColor(DS.Colors.textTertiary)
+                }
+                .pointerCursor()
             }
             if let lastRunTask {
                 DisclosureGroup("Last run's task", isExpanded: $isShowingLastTask) {
@@ -663,6 +714,9 @@ struct ElfScheduleEditSheet: View {
                     .labelsHidden()
                     .environment(\.timeZone, schedule.timeZone)
                     .pointerCursor()
+            }
+            if !draft.isReminder {
+                IncludeMessagesCheckbox(isOn: $draft.includesMessages)
             }
 
             if let errorMessage {

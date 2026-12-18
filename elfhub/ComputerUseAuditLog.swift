@@ -35,6 +35,8 @@ enum ComputerUseAuditOutcome: String, Codable {
     case handedToUser
     /// The user said no, the card timed out, or a new request replaced it.
     case declinedOrDropped
+    /// Sent, but no full answer came back (a timeout, a stop, an answer cut off): it may have happened.
+    case mayHaveHappened
 }
 
 /// One line of the action log.

@@ -2,14 +2,15 @@
 //  ElfTaskScheduler.swift
 //  elfhub
 //
-//  Runs background tasks. A task starts when there's room — one at a time
-//  per elf, three in all — and runs the agent loop as that elf in its
+//  Runs background tasks. A task starts when there's room — three in all,
+//  several of them the same elf's if need be — and runs the agent loop as that elf in its
 //  background-worker role: its own notes, files and skills, plus the
 //  worker's tools (report progress, ask the user, finish), and never the
 //  screen itself (pointing, acting) or the main elf's task tools — a run
 //  the user let use the screen hands that work to the screen agent and
 //  reads its reports. Each run has 25
-//  model rounds and 15 minutes, and a task 80,000 output tokens in all; out
+//  model rounds and 15 minutes, and a task 80,000 output tokens in all (a
+//  fresh 80,000 each time the user continues a finished session); out
 //  of budget, it stops as failed with its notes kept. A run with the screen
 //  also gets the time its screen work may take (the steps' and waits' time,
 //  and 20 s a step for the screen agent's thinking, as in the foreground);
@@ -104,8 +105,9 @@ final class ElfTaskScheduler: ObservableObject {
     private let elfManager: ElfManager
     private let languageModelProviderForWorker: (Elf) -> LanguageModelProvider?
     private let maximumOutputTokensPerTask: Int
-    /// The web and the user's folders, for elfs that may use them.
-    private let outsideToolsForElf: (Elf) -> [ElfTool]
+    /// The web and the user's folders, for elfs that may use them, given
+    /// the worker's role (the web only goes to a background worker).
+    private let outsideToolsForElf: (Elf, ElfPromptRole) -> [ElfTool]
     private var runningTaskHandles: [UUID: Task<Void, Never>] = [:]
     private var taskIdentifiersBeingCancelled: Set<UUID> = []
     /// Tasks of a deleted elf: stopped, never saved or reported again.
@@ -119,6 +121,21 @@ final class ElfTaskScheduler: ObservableObject {
     /// false when the schedule was paused, edited or deleted since (the task
     /// is then cancelled, never run).
     private let scheduledTaskMayStart: (ElfTask) -> Bool
+    /// Where effects that aren't screen steps are approved and carried out:
+    /// a run that needs a yes parks on its card, and the user's answer on
+    /// the card carries out exactly the parked request.
+    let effectApprovalGate: ElfEffectApprovalGate
+    /// Told when a task parks on an approval card, so the user hears of it
+    /// while away (the unit-test host gets one that posts nothing).
+    private let approvalNotificationPoster: ElfNotificationPosting
+    /// Tasks whose card answer is being carried out right now, so a second
+    /// click can't carry it out twice.
+    private var taskIdentifiersBeingAnsweredOnTheirCard: Set<UUID> = []
+
+    static let noModelForBackgroundWorkReason = "background work needs a language model that can use tools. pick one in Settings › Models."
+
+    /// What a stopped task's session says about how it ended.
+    static let stoppedBeforeFinishingText = ElfTask.stoppedBeforeFinishingText
 
     /// What a task asks after the user stopped it on the screen.
     static let stoppedOnTheScreenQuestion = "You stopped me while I was using your screen. Should I carry on another way, or leave it there?"
@@ -129,14 +146,18 @@ final class ElfTaskScheduler: ObservableObject {
         elfManager: ElfManager,
         languageModelProviderForWorker: @escaping (Elf) -> LanguageModelProvider?,
         maximumOutputTokensPerTask: Int = ElfTaskScheduler.maximumOutputTokensPerTask,
-        outsideToolsForElf: @escaping (Elf) -> [ElfTool] = { _ in [] },
+        outsideToolsForElf: @escaping (Elf, ElfPromptRole) -> [ElfTool] = { _, _ in [] },
         screenAccessForWorker: @escaping (Elf, ElfTask, LanguageModelProvider, Date) async -> ElfWorkerScreenAccessOutcome = { _, _, _, _ in
             .unavailable(reason: "the screen isn't available to background work here.")
         },
         kitsForTurnProvider: @escaping () -> KitsForTurn? = { nil },
-        scheduledTaskMayStart: @escaping (ElfTask) -> Bool = { _ in true }
+        scheduledTaskMayStart: @escaping (ElfTask) -> Bool = { _ in true },
+        effectApprovalGate: ElfEffectApprovalGate? = nil,
+        approvalNotificationPoster: ElfNotificationPosting? = nil
     ) {
         self.scheduledTaskMayStart = scheduledTaskMayStart
+        self.effectApprovalGate = effectApprovalGate ?? ElfEffectApprovalGate()
+        self.approvalNotificationPoster = approvalNotificationPoster ?? SilentNotificationPoster()
         self.screenAccessForWorker = screenAccessForWorker
         self.kitsForTurnProvider = kitsForTurnProvider
         self.outsideToolsForElf = outsideToolsForElf
@@ -178,6 +199,19 @@ final class ElfTaskScheduler: ObservableObject {
             }
         }
         tasks = loadedTasks.filter { !forgottenTaskIdentifiers.contains($0.id) }.sorted { $0.createdAt < $1.createdAt }
+        // An approved effect was being carried out when elfhub quit: it may have
+        // happened, so the task asks the user to check — the card is never offered again.
+        for var interruptedTask in tasks where interruptedTask.effectBeingCarriedOut != nil {
+            let plainWords = interruptedTask.effectBeingCarriedOut?.plainWords ?? ""
+            interruptedTask.effectBeingCarriedOut = nil
+            interruptedTask.pendingEffectApproval = nil
+            interruptedTask.effectsNotCarriedOut.append("It may have happened (elfhub closed while carrying it out): \(plainWords). Check it.")
+            if interruptedTask.status == .needsInput {
+                interruptedTask.pendingQuestion = Self.interruptedWhileCarryingOutQuestion(plainWords)
+                tasksParkedAtLaunch.append(interruptedTask)
+            }
+            store(interruptedTask)
+        }
         startTasksThatHaveRoom()
         // A task queued again after a busy service, before a quit, starts
         // when its time comes — not only at the next unrelated start.
@@ -209,7 +243,9 @@ final class ElfTaskScheduler: ObservableObject {
         origin: ElfTaskOrigin = .chat,
         scheduledRunNote: String? = nil,
         usedResources: Set<ElfOutsideResource> = [],
-        influencedBy: Set<ElfChangeLogEntry.Influence> = []
+        influencedBy: Set<ElfChangeLogEntry.Influence> = [],
+        includesMessages: Bool = false,
+        scheduleTemplate: ElfScheduleTemplate? = nil
     ) throws -> ElfTask {
         guard elfManager.elf(withIdentifier: elfIdentifier) != nil else { throw ElfManagerError.unknownElf(elfIdentifier) }
         var newTask = ElfTask(
@@ -222,13 +258,283 @@ final class ElfTaskScheduler: ObservableObject {
             kitRepairCommand: kitRepairCommand,
             title: title,
             origin: origin,
-            scheduledRunNote: scheduledRunNote
+            scheduledRunNote: scheduledRunNote,
+            includesMessages: includesMessages,
+            scheduleTemplate: scheduleTemplate
         )
         newTask.usedResources = usedResources
         newTask.influencedBy = influencedBy
+        // The instruction keeps the mark of what the handing turn and its chat read.
+        newTask.appendSessionMessage(.instruction, text: instruction, influencedBy: influencedBy, at: newTask.createdAt)
         store(newTask)
         startTasksThatHaveRoom()
         return task(withIdentifier: newTask.id) ?? newTask
+    }
+
+    /// The user's follow-up to a finished session (done, failed or
+    /// cancelled): it goes back in the queue and runs again from its own
+    /// memory (ElfTaskSessionMemory), with a fresh output-token allowance.
+    /// `followUp` is what to do next, as passed on (by the main Elf, or as
+    /// the user typed it); `usersOwnWords` is what the user actually said,
+    /// which alone counts as their own words in the next runs. `influencedBy`
+    /// is what the passing turn and its chat read, kept as the follow-up's
+    /// mark. A chat it came from (`originConversationIdentifier`) gets the
+    /// next report; without one the report goes where it went before.
+    /// Where the session came from (a chat, a schedule, the main Elf) never
+    /// changes, and a schedule's continued run is the user's, so it starts
+    /// even when that schedule was paused since; while another run of that
+    /// schedule is unfinished, it stays queued until that one has finished
+    /// (`waitsForItsSchedulesCurrentRun`). Kit repairs are app-made and
+    /// never continued.
+    @discardableResult
+    func continueTask(
+        taskIdentifier: UUID,
+        followUp: String,
+        contextFromMain: String = "",
+        usersOwnWords: String?,
+        originConversationIdentifier: UUID? = nil,
+        influencedBy: Set<ElfChangeLogEntry.Influence> = [],
+        includesMessages: Bool = false
+    ) throws -> ElfTask {
+        guard var continuedTask = task(withIdentifier: taskIdentifier) else { throw ElfTaskError.unknownTask }
+        guard continuedTask.kitRepairCommand == nil else { throw ElfTaskError.kitRepairCannotBeContinued }
+        guard continuedTask.scheduleTemplate?.isRecognized != false else { throw ElfTaskError.madeByANewerElfhub }
+        let trimmedFollowUp = followUp.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedFollowUp.isEmpty else { throw ElfTaskError.emptyFollowUp }
+        continuedTask.materializeRebuiltSession()
+        try continuedTask.moveToQueuedToContinue()
+        continuedTask.appendSessionMessage(
+            .followUp,
+            text: trimmedFollowUp,
+            influencedBy: influencedBy,
+            usersOwnWords: usersOwnWords?.trimmingCharacters(in: .whitespacesAndNewlines)
+        )
+        continuedTask.influencedBy.formUnion(influencedBy)
+        // What it said last is answered by the run to come.
+        continuedTask.result = nil
+        continuedTask.failureReason = nil
+        continuedTask.pendingQuestion = nil
+        continuedTask.isWaitingForTheScreen = false
+        continuedTask.screenGrantedAt = nil
+        continuedTask.reportedToUser = false
+        continuedTask.outputTokensAtLastContinuation = continuedTask.budgetUsage.outputTokens
+        continuedTask.resultPageAtRunStart = nil
+        continuedTask.resultPageChanges = nil
+        continuedTask.notCarriedOutNote = nil
+        // Ticked again by the user for each continue (the Work tab); any other continue reads no Messages.
+        continuedTask.includesMessages = includesMessages
+        // New context replaces the old: earlier runs already worked from it, and their words are in the session.
+        let trimmedContext = contextFromMain.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedContext.isEmpty {
+            continuedTask.contextFromMain = trimmedContext
+        }
+        if let originConversationIdentifier {
+            continuedTask.originConversationIdentifier = originConversationIdentifier
+        }
+        try? journal(forTask: continuedTask)?.append(.followUpAdded(summary: trimmedFollowUp))
+        store(continuedTask)
+        startTasksThatHaveRoom()
+        return task(withIdentifier: taskIdentifier) ?? continuedTask
+    }
+
+    /// Words the user told a running session, waiting for its worker's next
+    /// round: as passed on, what the user actually said (when someone else
+    /// passed them on), and the mark of what the passing turn read. In memory
+    /// only: a run that ends first notes them as not read.
+    private struct SteeringWordsWaiting {
+        let words: String
+        let usersOwnWords: String?
+        let influencedBy: Set<ElfChangeLogEntry.Influence>
+    }
+
+    private var steeringWordsWaitingByTaskIdentifier: [UUID: [SteeringWordsWaiting]] = [:]
+
+    /// The user's words for a session working now ("Tell it…" on the Work
+    /// tab or its page, typed by the user; or tell_task, from the user's own
+    /// message). They reach the worker before its next round, added to the
+    /// newest message, never to one already sent. They narrow or redirect
+    /// only: they never answer its question (that is `answer`), never count
+    /// as the words its work or permissions rest on, and change nothing it
+    /// may use or any yes it still needs. `usersOwnWords` is what the user
+    /// actually said when the main Elf passed `words` on: the worker reads
+    /// that, and the session keeps both, as a follow-up does.
+    @discardableResult
+    func tell(
+        taskIdentifier: UUID,
+        words: String,
+        usersOwnWords: String? = nil,
+        influencedBy: Set<ElfChangeLogEntry.Influence> = []
+    ) throws -> ElfTask {
+        guard let toldTask = task(withIdentifier: taskIdentifier) else { throw ElfTaskError.unknownTask }
+        guard toldTask.kitRepairCommand == nil else { throw ElfTaskError.kitRepairCannotBeTold }
+        switch toldTask.status {
+        case .running: break
+        case .needsInput:
+            // Waiting on its approval card (or carrying out what was allowed there): only the card answers it.
+            if toldTask.pendingEffectApproval != nil || toldTask.effectBeingCarriedOut != nil {
+                throw ElfTaskError.waitsForAnApprovalOnItsCard
+            }
+            throw ElfTaskError.askingSoAnswerInstead
+        case .queued: throw ElfTaskError.notStartedSoCannotBeTold
+        case .done, .failed, .cancelled: throw ElfTaskError.finishedSoContinueInstead
+        }
+        let trimmedWords = words.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedWords.isEmpty else { throw ElfTaskError.emptyFollowUp }
+        let trimmedUsersOwnWords = usersOwnWords?.trimmingCharacters(in: .whitespacesAndNewlines)
+        steeringWordsWaitingByTaskIdentifier[taskIdentifier, default: []].append(SteeringWordsWaiting(
+            words: trimmedWords,
+            usersOwnWords: trimmedUsersOwnWords?.isEmpty == false ? trimmedUsersOwnWords : nil,
+            influencedBy: influencedBy
+        ))
+        return toldTask
+    }
+
+    /// What the user told the session that its worker hasn't read yet.
+    func steeringWordsWaiting(forTask taskIdentifier: UUID) -> [String] {
+        steeringWordsWaitingByTaskIdentifier[taskIdentifier]?.map(\.words) ?? []
+    }
+
+    /// Hands the worker's loop what the user told the session, framed, with
+    /// the marks they were passed on with, and keeps each in the session and
+    /// its journal as read.
+    private func takeSteeringTexts(forTask taskIdentifier: UUID) -> (texts: [String], influencedBy: Set<ElfChangeLogEntry.Influence>) {
+        guard let waitingSteeringWords = steeringWordsWaitingByTaskIdentifier.removeValue(forKey: taskIdentifier),
+              !waitingSteeringWords.isEmpty else { return ([], []) }
+        if var toldTask = task(withIdentifier: taskIdentifier) {
+            for steeringWords in waitingSteeringWords {
+                toldTask.appendSessionMessage(
+                    .told, text: steeringWords.words, influencedBy: steeringWords.influencedBy, usersOwnWords: steeringWords.usersOwnWords
+                )
+                toldTask.influencedBy.formUnion(steeringWords.influencedBy)
+                try? journal(forTask: toldTask)?.append(.told(summary: steeringWords.words))
+            }
+            store(toldTask)
+        }
+        // The worker reads what the user said, never only another Elf's wording of it.
+        let steeringTexts = waitingSteeringWords.map { Self.steeringText(words: $0.usersOwnWords ?? $0.words, influencedBy: $0.influencedBy) }
+        let steeringMarks = waitingSteeringWords.reduce(into: Set<ElfChangeLogEntry.Influence>()) { $0.formUnion($1.influencedBy) }
+        return (steeringTexts, steeringMarks)
+    }
+
+    /// Words a run never read: noted in its Details, then dropped.
+    private func dropUnreadSteeringWords(forTask taskIdentifier: UUID) {
+        guard let unreadSteeringWords = steeringWordsWaitingByTaskIdentifier.removeValue(forKey: taskIdentifier),
+              let toldTask = task(withIdentifier: taskIdentifier) else { return }
+        for steeringWords in unreadSteeringWords {
+            try? journal(forTask: toldTask)?.append(.toldButNotRead(summary: steeringWords.words))
+        }
+    }
+
+    /// How steering words reach the worker: the user's, for what to do
+    /// next, and plainly no answer, approval or new permission. Fenced when
+    /// passed on after outside content was read.
+    nonisolated static func steeringText(words: String, influencedBy: Set<ElfChangeLogEntry.Influence>) -> String {
+        let shownWords = influencedBy.isEmpty
+            ? "\"\(words)\""
+            : UntrustedContentFence.fenced(words, describedAs: "words passed on after outside content was read")
+        return "the user told you while you worked: \(shownWords)\nuse it to narrow or change what you do next. it is not an answer to a question, not an approval or a confirmation, and it changes nothing you may use: anything that needed the user's yes still does."
+    }
+
+    /// "Continue…" in a task's row in its Elf's Work tab. The user typed
+    /// these words into elfhub themselves, so they are both the follow-up
+    /// and the user's own words, with no outside mark: nothing the Elf read
+    /// stands between the user and the field. The report goes where the
+    /// session's reports went before.
+    @discardableResult
+    func continueTaskFromTheWorkTab(taskIdentifier: UUID, typedFollowUp: String, includesMessages: Bool = false) throws -> ElfTask {
+        let trimmedTypedFollowUp = typedFollowUp.trimmingCharacters(in: .whitespacesAndNewlines)
+        return try continueTask(
+            taskIdentifier: taskIdentifier,
+            followUp: trimmedTypedFollowUp,
+            usersOwnWords: trimmedTypedFollowUp,
+            influencedBy: [],
+            // The user's own tick beside the field.
+            includesMessages: includesMessages
+        )
+    }
+
+    /// The outside tools a run gets: Messages only when the user ticked "Include Messages" for this task.
+    static func outsideToolsForRun(_ outsideTools: [ElfTool], includesMessages: Bool) -> [ElfTool] {
+        guard !includesMessages else { return outsideTools }
+        return outsideTools.filter { !ContactsAndMessagesTools.messagesToolNames.contains($0.definition.name) }
+    }
+
+    /// More work for a task the same turn handed off that hasn't started yet
+    /// (still queued): a follow-up session message with its mark and the
+    /// user's own words, read by its first run. Nil when the task has
+    /// started, or is gone, and nothing changes.
+    func addFollowUpToQueuedTask(
+        taskIdentifier: UUID,
+        followUp: String,
+        usersOwnWords: String?,
+        influencedBy: Set<ElfChangeLogEntry.Influence> = []
+    ) -> ElfTask? {
+        guard var queuedTask = task(withIdentifier: taskIdentifier), queuedTask.status == .queued else { return nil }
+        let trimmedFollowUp = followUp.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedFollowUp.isEmpty else { return nil }
+        queuedTask.materializeRebuiltSession()
+        // The queue runs by last activity: more work joining a task that
+        // waits keeps its place rather than sending it to the back.
+        let lastActivityBeforeTheFollowUp = queuedTask.lastActivityAt
+        queuedTask.appendSessionMessage(
+            .followUp,
+            text: trimmedFollowUp,
+            influencedBy: influencedBy,
+            usersOwnWords: usersOwnWords?.trimmingCharacters(in: .whitespacesAndNewlines)
+        )
+        queuedTask.lastActivityAt = lastActivityBeforeTheFollowUp
+        queuedTask.influencedBy.formUnion(influencedBy)
+        try? journal(forTask: queuedTask)?.append(.followUpAdded(summary: trimmedFollowUp))
+        store(queuedTask)
+        return queuedTask
+    }
+
+    /// Removes a finished session and its journal (the user's "Delete…" in
+    /// its Elf's Work tab). One still under way or waiting is cancelled first,
+    /// and one whose run is still closing (finished, but its run hasn't
+    /// returned and may still write to its journal) waits for that.
+    func deleteFinishedTask(taskIdentifier: UUID) throws {
+        guard let deletedTask = task(withIdentifier: taskIdentifier) else { throw ElfTaskError.unknownTask }
+        guard deletedTask.status.isFinished else { throw ElfTaskError.notFinishedSoCannotBeDeleted(deletedTask.status) }
+        guard runningTaskHandles[taskIdentifier] == nil else { throw ElfTaskError.stillEndingSoCannotBeDeleted }
+        tasks.removeAll { $0.id == taskIdentifier }
+        if let taskElf = elfManager.elf(withIdentifier: deletedTask.elfIdentifier) {
+            ElfTaskStore(home: taskElf.home).delete(taskIdentifier: taskIdentifier)
+        }
+    }
+
+    /// The task as the worker's system prompt states it: the instruction,
+    /// then the newest follow-up, so a continued run works on what was asked
+    /// last (a follow-up passed on after outside content was read is fenced,
+    /// as in its session messages).
+    nonisolated static func workerTaskInstruction(for elfTask: ElfTask) -> String {
+        guard let latestFollowUp = elfTask.sessionMessages.last(where: { $0.kind == .followUp }) else { return elfTask.instruction }
+        let followUpText = latestFollowUp.influencedBy.isEmpty
+            ? latestFollowUp.text
+            : UntrustedContentFence.fenced(latestFollowUp.text, describedAs: "words passed on after outside content was read")
+        return elfTask.instruction + "\n\nwhat the user asks now:\n" + followUpText
+    }
+
+    /// What counts as the user's own words in a session's run (links in
+    /// them may be opened, and they can ask to save a skill): the task as it
+    /// was handed over, then what the user said with each follow-up — never
+    /// a follow-up's passed-on wording.
+    nonisolated static func wordsThatCountAsTheUsersOwn(in elfTask: ElfTask) -> String {
+        let followUpsInTheUsersWords = elfTask.sessionMessages
+            .filter { $0.kind == .followUp }
+            .compactMap(\.usersOwnWords)
+            .filter { !$0.isEmpty }
+        return ([elfTask.instruction] + followUpsInTheUsersWords).joined(separator: "\n\n")
+    }
+
+    /// The hosts a schedule's run may open addresses on: the ones the user
+    /// gave the schedule, and the ones the user typed in a follow-up to this
+    /// run (its own words, "Continue…" or continue_task's). As a schedule's
+    /// edit unlocks only newly typed hosts, a host in the instruction the
+    /// model wrote stays locked.
+    nonisolated static func addressHostsTheUserGave(forScheduledRunOf elfTask: ElfTask, hostsGivenToTheSchedule: Set<String>) -> Set<String> {
+        let followUpsInTheUsersWords = elfTask.sessionMessages.filter { $0.kind == .followUp }.compactMap(\.usersOwnWords)
+        return hostsGivenToTheSchedule.union(ElfScheduleTypedAddresses.hosts(in: followUpsInTheUsersWords))
     }
 
     /// A task repairing this command is queued, running or waiting.
@@ -249,19 +555,20 @@ final class ElfTaskScheduler: ObservableObject {
     /// Finished, reported tasks older than this are forgotten.
     static let finishedTaskLifetimeInSeconds: TimeInterval = 30 * 86_400
 
-    /// Finished tasks to forget: reported ones older than 30 days, and any
-    /// beyond an elf's newest 50 finished ones. Waiting or unreported tasks stay.
+    /// Finished tasks to forget: reported ones idle for more than 30 days,
+    /// and any beyond an elf's 50 most recently active finished ones. Waiting
+    /// or unreported tasks stay. A session ages from its last activity, so
+    /// one the user continued last week is as fresh as a new one.
     nonisolated static func finishedTasksToForget(among elfTasks: [ElfTask], now: Date) -> [ElfTask] {
         var tasksToForget: [ElfTask] = []
         let finishedTasksByElf = Dictionary(grouping: elfTasks.filter { $0.status.isFinished }, by: \.elfIdentifier)
         for (_, finishedTasks) in finishedTasksByElf {
-            let newestFirst = finishedTasks.sorted { $0.createdAt > $1.createdAt }
-            for (position, finishedTask) in newestFirst.enumerated() {
-                // Never one the user hasn't been told about yet. (Age is from
-                // when the task was made; tasks don't record when they ended.)
+            let mostRecentlyActiveFirst = finishedTasks.sorted { $0.lastActivityAt > $1.lastActivityAt }
+            for (position, finishedTask) in mostRecentlyActiveFirst.enumerated() {
+                // Never one the user hasn't been told about yet.
                 guard finishedTask.reportedToUser else { continue }
                 let isBeyondTheKeptNumber = position >= finishedTasksKeptPerElf
-                let isOld = now.timeIntervalSince(finishedTask.createdAt) > finishedTaskLifetimeInSeconds
+                let isOld = now.timeIntervalSince(finishedTask.lastActivityAt) > finishedTaskLifetimeInSeconds
                 if isBeyondTheKeptNumber || isOld {
                     tasksToForget.append(finishedTask)
                 }
@@ -303,9 +610,21 @@ final class ElfTaskScheduler: ObservableObject {
     /// The user's answer to a task's question: it goes back in the queue.
     /// `usersOwnWords` is what the user actually said when someone else
     /// (the main elf) passes the answer on — a screen request is granted
-    /// only by those words, never by the passed-on answer.
-    func answer(taskIdentifier: UUID, answer: String, usersOwnWords: String? = nil) throws {
+    /// only by those words, never by the passed-on answer. `influencedBy` is
+    /// what the passing turn read, kept as the answer's mark in the session.
+    func answer(
+        taskIdentifier: UUID,
+        answer: String,
+        usersOwnWords: String? = nil,
+        influencedBy: Set<ElfChangeLogEntry.Influence> = []
+    ) throws {
         guard var answeredTask = task(withIdentifier: taskIdentifier) else { throw ElfTaskError.unknownTask }
+        answeredTask.materializeRebuiltSession()
+        // An approval card is answered only on the card, by the user — never by
+        // words passed on here (an Elf's answer_task, or the Work tab's field).
+        guard answeredTask.pendingEffectApproval == nil, answeredTask.effectBeingCarriedOut == nil else {
+            throw ElfTaskError.waitsForAnApprovalOnItsCard
+        }
         try answeredTask.move(to: .queued)
         let taskJournal = journal(forTask: answeredTask)
         try? taskJournal?.append(.answerReceived)
@@ -324,6 +643,9 @@ final class ElfTaskScheduler: ObservableObject {
         }
         answeredTask.pendingQuestion = nil
         answeredTask.isWaitingForTheScreen = false
+        answeredTask.appendSessionMessage(.answer, text: answer, influencedBy: influencedBy)
+        // The run it starts counts what the passing turn and its chat read, as after a follow-up.
+        answeredTask.influencedBy.formUnion(influencedBy)
         store(answeredTask)
         startTasksThatHaveRoom()
     }
@@ -336,7 +658,20 @@ final class ElfTaskScheduler: ObservableObject {
             runningTaskHandle.cancel()
             return
         }
+        cancelledTask.materializeRebuiltSession()
         try? cancelledTask.move(to: .cancelled)
+        // Stopped while it waited on a card: the effect is dropped, never run.
+        cancelledTask.pendingEffectApproval = nil
+        var stoppedText = Self.stoppedBeforeFinishingText
+        // Stopped while its approved effect was being carried out: it can't be
+        // called back, so the report says it may have happened (and, once the
+        // performer is done, what came of it).
+        if let effectBeingCarriedOut = cancelledTask.effectBeingCarriedOut {
+            let mayHaveHappenedText = Self.stoppedWhileCarryingOutText(effectBeingCarriedOut.plainWords)
+            stoppedText += " " + mayHaveHappenedText
+            cancelledTask.failureReason = mayHaveHappenedText
+        }
+        cancelledTask.appendSessionMessage(.couldNotFinish, text: stoppedText, influencedBy: cancelledTask.influencedBy)
         store(cancelledTask)
         onTaskFinished?(cancelledTask)
     }
@@ -388,22 +723,56 @@ final class ElfTaskScheduler: ObservableObject {
 
     // MARK: Starting
 
-    /// Which queued tasks may start now: oldest first, one per elf, and no
-    /// more than `maximumConcurrentTasks` running in all.
+    /// Which queued tasks may start now: in the order they joined the queue
+    /// (their last activity: made, answered or continued), and no more than
+    /// `maximumConcurrentTasks` running in all — so a continued old session
+    /// doesn't jump ahead of work queued before it. Several may be the same
+    /// elf's (two background copies of the main elf, or a scheduled run
+    /// beside a chat task): each task is its own session with its own run,
+    /// and a task never runs twice at once. A task queued again after a busy
+    /// service waits for its `notBefore`.
     nonisolated static func tasksToStart(queuedTasks: [ElfTask], runningTasks: [ElfTask], maximumConcurrentTasks: Int, now: Date = Date()) -> [ElfTask] {
-        var busyElfIdentifiers = Set(runningTasks.map(\.elfIdentifier))
-        var runningCount = runningTasks.count
-        var startableTasks: [ElfTask] = []
-        for queuedTask in queuedTasks.sorted(by: { $0.createdAt < $1.createdAt }) {
-            guard runningCount < maximumConcurrentTasks else { break }
+        let roomForMoreTasks = max(0, maximumConcurrentTasks - runningTasks.count)
+        let oldestQueuedTasksFirst = queuedTasks.filter { queuedTask in
             // Queued again after a busy service: not before its time.
-            if let notBefore = queuedTask.notBefore, notBefore > now { continue }
-            guard !busyElfIdentifiers.contains(queuedTask.elfIdentifier) else { continue }
-            startableTasks.append(queuedTask)
-            busyElfIdentifiers.insert(queuedTask.elfIdentifier)
-            runningCount += 1
+            guard let notBefore = queuedTask.notBefore else { return true }
+            return notBefore <= now
+        }.sorted {
+            ($0.lastActivityAt, $0.createdAt) < ($1.lastActivityAt, $1.createdAt)
         }
-        return startableTasks
+        return Array(oldestQueuedTasksFirst.prefix(roomForMoreTasks))
+    }
+
+    /// A queued run of a schedule waits while another run of that schedule
+    /// is running or waiting on the user, or queued and newer (the
+    /// schedule's current run goes first): a continued run then starts once
+    /// the other has finished.
+    nonisolated static func waitsForItsSchedulesCurrentRun(_ queuedTask: ElfTask, among allTasks: [ElfTask]) -> Bool {
+        guard queuedTask.status == .queued, let scheduleIdentifier = queuedTask.scheduleIdentifier else { return false }
+        return allTasks.contains { otherTask in
+            guard otherTask.id != queuedTask.id, otherTask.scheduleIdentifier == scheduleIdentifier else { return false }
+            switch otherTask.status {
+            case .running, .needsInput: return true
+            case .queued: return (otherTask.createdAt, otherTask.id.uuidString) > (queuedTask.createdAt, queuedTask.id.uuidString)
+            case .done, .failed, .cancelled: return false
+            }
+        }
+    }
+
+    /// The task is queued behind another run of its schedule ("waiting for
+    /// this schedule's current run to finish").
+    func isWaitingForItsSchedulesCurrentRun(_ elfTask: ElfTask) -> Bool {
+        Self.waitsForItsSchedulesCurrentRun(task(withIdentifier: elfTask.id) ?? elfTask, among: tasks)
+    }
+
+    static let waitingForTheSchedulesCurrentRunText = "waiting for this schedule's current run to finish"
+
+    /// The one task an Elf's roster row shows, now that an Elf may have
+    /// several: one waiting on the user's answer first (the newest such),
+    /// else its newest unfinished task.
+    nonisolated static func taskToShowOnTheRoster(forElfIdentifier elfIdentifier: String, among allTasks: [ElfTask]) -> ElfTask? {
+        let unfinishedTasksOfTheElf = allTasks.filter { $0.elfIdentifier == elfIdentifier && !$0.status.isFinished }
+        return unfinishedTasksOfTheElf.last { $0.status == .needsInput } ?? unfinishedTasksOfTheElf.last
     }
 
     private func startTasksThatHaveRoom() {
@@ -417,11 +786,14 @@ final class ElfTaskScheduler: ObservableObject {
             cancel(taskIdentifier: refusedTask.id)
         }
         let startableTasks = Self.tasksToStart(
-            queuedTasks: tasks.filter { $0.status == .queued },
+            // One run of a schedule at a time, so two never edit its page or diff it against each other.
+            queuedTasks: tasks.filter { $0.status == .queued && !Self.waitsForItsSchedulesCurrentRun($0, among: tasks) },
             runningTasks: tasks.filter { $0.status == .running },
             maximumConcurrentTasks: Self.maximumConcurrentTasks
         )
         for var startingTask in startableTasks {
+            // Before the run changes its result, question or status.
+            startingTask.materializeRebuiltSession()
             try? startingTask.move(to: .running)
             startingTask.notBefore = nil
             if startingTask.budgetUsage.startedAt == nil {
@@ -452,9 +824,74 @@ final class ElfTaskScheduler: ObservableObject {
 
     /// A worker's tools: its own folder and skills, plus progress, asking
     /// and finishing. No screen tools and no task tools.
-    static func workerToolRegistry(session: ElfWorkerSession, outsideTools: [ElfTool] = [], mayRequestScreen: Bool = true) -> ElfToolRegistry {
-        ElfToolRegistry(tools: ElfFileTools.allTools + ElfWorkerTools.tools(session: session, mayRequestScreen: mayRequestScreen) + outsideTools)
+    /// The Elf's web and folder tools for one run, without the web for a kit
+    /// repair: its instruction carries the command's code, which counts as the
+    /// user's own words (so addresses in it would open), and it reaches its
+    /// kit's pages through the kit tools. With no web tool there is no model's
+    /// own search either (`ElfToolRegistry`).
+    static func outsideToolsForRun(of elfTask: ElfTask, elfsOutsideTools: [ElfTool]) -> [ElfTool] {
+        guard elfTask.kitRepairCommand != nil else { return elfsOutsideTools }
+        return elfsOutsideTools.filter { $0.group != .web }
     }
+
+    /// What a Morning brief's run is offered on top of the reading tools it
+    /// keeps (`ElfMorningBrief.toolsForRun`): the open tasks, and whether its
+    /// schedule allows the web.
+    struct MorningBriefRunTools {
+        let openTasksTool: ElfTool
+        let allowsWeb: Bool
+    }
+
+    /// `offersResultPage` is false for a kit repair, which reports by a short
+    /// title and never shows a command's code (`UpdateResultPageTool`). A
+    /// Morning brief's run (`morningBriefRunTools`) keeps only the tools that
+    /// read, and its page.
+    static func workerToolRegistry(
+        session: ElfWorkerSession,
+        outsideTools: [ElfTool] = [],
+        mayRequestScreen: Bool = true,
+        offersResultPage: Bool = true,
+        morningBriefRunTools: MorningBriefRunTools? = nil
+    ) -> ElfToolRegistry {
+        let resultPageTools: [ElfTool] = offersResultPage ? [UpdateResultPageTool()] : []
+        let workerTools = ElfFileTools.allTools + ElfWorkerTools.tools(session: session, mayRequestScreen: mayRequestScreen) + resultPageTools + outsideTools
+        guard let morningBriefRunTools else { return ElfToolRegistry(tools: workerTools) }
+        return ElfToolRegistry(tools: ElfMorningBrief.toolsForRun(
+            workerTools + [morningBriefRunTools.openTasksTool], allowsWeb: morningBriefRunTools.allowsWeb
+        ))
+    }
+
+    /// What a worker is told about its page on each run: the sections it
+    /// already has and the ids of their plan steps and checklist items (all
+    /// its own, letters and digits only), so a continued session replaces and
+    /// ticks rather than starting over.
+    nonisolated static func resultPageNote(for page: ElfResultPage?, belongsToSchedule: Bool) -> String {
+        guard belongsToSchedule else { return resultPageNote(for: page) }
+        let namedSections = page?.sections.filter { !$0.identifier.isEmpty } ?? []
+        guard !namedSections.isEmpty else {
+            return "your schedule's page is empty. start it with update_result_page: the answer in sections with short ids. every run of this schedule updates the same page in place."
+        }
+        return "your schedule's page has these sections from earlier runs: \(sectionDescriptions(of: namedSections)). update it in place with update_result_page (replace what changed, remove what's out of date, add what's new) rather than starting over; the user is told only what changed on it."
+    }
+
+    private nonisolated static func sectionDescriptions(of namedSections: [ElfResultPageSection]) -> String {
+        namedSections.map { section in
+            let itemIdentifiers = ElfResultPageEditor.itemIdentifiers(inSectionMarkdown: section.markdown)
+            return itemIdentifiers.isEmpty ? section.identifier : "\(section.identifier) (items: \(itemIdentifiers.joined(separator: ", ")))"
+        }.joined(separator: ", ")
+    }
+
+    nonisolated static func resultPageNote(for page: ElfResultPage?) -> String {
+        let namedSections = page?.sections.filter { !$0.identifier.isEmpty } ?? []
+        guard !namedSections.isEmpty else {
+            return "your result page is empty. start it with update_result_page: a plan card whose steps have ids, then the answer as you find it."
+        }
+        return "your result page has these sections: \(sectionDescriptions(of: namedSections)). update them with update_result_page (replace, tick) rather than starting over."
+    }
+
+    /// Added to a worker's last allowed round (to that round's newest
+    /// message only, which no round follows, so nothing sent before changes).
+    static let lastRoundInstructionForWorkers = "this is your last round: call finish_task, or report_progress with what's done and what's left."
 
     /// Said to a worker that answered with words only.
     static let finishNudge = "you haven't finished the task yet. keep working with your tools, call ask_user if you need the user, or call finish_task with a short summary when you're done."
@@ -470,9 +907,15 @@ final class ElfTaskScheduler: ObservableObject {
             finish(&runningTask, as: .failed, failureReason: "the Elf for this task is gone")
             return
         }
+        // A run of a newer elfhub's template (left queued, or answered) has limits this build doesn't know.
+        guard runningTask.scheduleTemplate?.isRecognized != false else {
+            taskIdentifiersBeingCancelled.remove(taskIdentifier)
+            finish(&runningTask, as: .failed, failureReason: ElfScheduleTemplate.madeByANewerElfhubReason)
+            return
+        }
         guard let languageModelProvider = languageModelProviderForWorker(workingElf) else {
             taskIdentifiersBeingCancelled.remove(taskIdentifier)
-            finish(&runningTask, as: .failed, failureReason: "background work needs a language model that can use tools. pick one in Settings › Models.")
+            finish(&runningTask, as: .failed, failureReason: Self.noModelForBackgroundWorkReason)
             return
         }
 
@@ -504,7 +947,7 @@ final class ElfTaskScheduler: ObservableObject {
             progressingTask.progressNotes = progressNotes
             self?.store(progressingTask)
         }
-        let taskInstruction = runningTask.instruction
+        let taskInstruction = Self.workerTaskInstruction(for: runningTask)
         let workingElfHome = workingElf.home
         let workingElfIsMainElf = workingElf.isMainElf
         var elfPromptContext = await Task.detached(priority: .utility) {
@@ -523,10 +966,14 @@ final class ElfTaskScheduler: ObservableObject {
         // Kept for a run a spend limit stops before it hands anything over: the user's yes then still counts for the next
         // run, which needs it within the same few minutes.
         let screenGrantedAtWhenThisRunStarted = runningTask.screenGrantedAt
+        // A Morning brief reads and writes only its page: it never uses the screen.
+        let runsAsMorningBrief = runningTask.scheduleTemplate == .morningBrief
         if let screenGrantedAt = runningTask.screenGrantedAt {
             runningTask.screenGrantedAt = nil
             store(runningTask)
-            if Self.isScreenGrantStillValid(grantedAt: screenGrantedAt, now: Date()) {
+            if runsAsMorningBrief {
+                screenUnavailableReason = "a morning brief doesn't use the screen."
+            } else if Self.isScreenGrantStillValid(grantedAt: screenGrantedAt, now: Date()) {
                 switch await screenAccessForWorker(workingElf, runningTask, languageModelProvider, Self.screenWorkDeadline(runDeadline: runDeadlineWithScreen)) {
                 case let .granted(grantedScreenAccess):
                     screenAccess = grantedScreenAccess
@@ -567,11 +1014,26 @@ final class ElfTaskScheduler: ObservableObject {
         elfPromptContext.learnsKitCommandsAutomatically = kitsForTurn?.learnsCommandsAutomatically ?? true
 
         let systemPrompt = (elfPromptContext.promptSections + [Self.workerInstructions]).joined(separator: "\n\n")
+        // A schedule's instruction was written by the model: its run opens
+        // only addresses on the hosts the user gave when it was made, or
+        // typed in a follow-up to this run.
+        let scheduledRunAddressHosts: Set<String>? = runningTask.scheduleIdentifier.map {
+            Self.addressHostsTheUserGave(
+                forScheduledRunOf: runningTask,
+                hostsGivenToTheSchedule: ElfScheduleStore(home: workingElf.home).allowedAddressHosts(ofScheduleIdentifier: $0)
+            )
+        }
         // With the screen, the worker hands screen work to the screen agent
         // and reads its reports.
         let workerToolRegistry = Self.workerToolRegistry(
             session: workerSession,
-            outsideTools: outsideToolsForElf(workingElf)
+            outsideTools: Self.outsideToolsForRun(
+                of: runningTask,
+                elfsOutsideTools: Self.outsideToolsForRun(
+                    outsideToolsForElf(workingElf, .backgroundWorker(taskInstruction: taskInstruction)),
+                    includesMessages: runningTask.includesMessages
+                )
+            )
                 + CompanionTurnPipeline.handToScreenAgentTools(
                     screenWork: screenAccess?.screenWork, kitsForTurn: kitsForTurn, offer: kitToolOffer, reportKitActivity: nil
                 )
@@ -579,7 +1041,15 @@ final class ElfTaskScheduler: ObservableObject {
                 + CompanionTurnPipeline.kitTools(kitsForTurn: kitsForTurn, offer: kitToolOffer, screenWork: screenAccess?.screenWork, reportKitActivity: nil),
             // A repair reaches pages through its kit tools, which bring the
             // browser forward themselves: it never asks for the screen.
-            mayRequestScreen: screenAccess == nil && runningTask.kitRepairCommand == nil
+            mayRequestScreen: screenAccess == nil && runningTask.kitRepairCommand == nil,
+            offersResultPage: runningTask.kitRepairCommand == nil,
+            // The web only when its schedule allows it: an address the user typed into it, or into a follow-up.
+            morningBriefRunTools: runsAsMorningBrief
+                ? MorningBriefRunTools(
+                    openTasksTool: ElfMorningBrief.OpenTasksTool(elfManager: elfManager, scheduler: self),
+                    allowsWeb: !(scheduledRunAddressHosts ?? []).isEmpty
+                )
+                : nil
         )
         let turnEffectLedger = ElfTurnEffectLedger(onFileChanged: { fileChange in
             try? taskJournal?.append(.outsideEffect(kind: .fileChange, summary: "\(fileChange.operation.rawValue) \(fileChange.path)"))
@@ -591,21 +1061,24 @@ final class ElfTaskScheduler: ObservableObject {
             elf: workingElf,
             changeLog: ElfChangeLog(home: workingElf.home),
             origin: .task(taskIdentifier: taskIdentifier),
-            userUtterance: runningTask.instruction,
-            // A schedule's instruction was written by the model: its run opens
-            // only addresses on the hosts the user gave when it was made.
-            addressHostsTheUserGave: runningTask.scheduleIdentifier.map {
-                ElfScheduleStore(home: workingElf.home).allowedAddressHosts(ofScheduleIdentifier: $0)
-            },
+            // The task and what the user said with each follow-up, never a passed-on wording.
+            userUtterance: Self.wordsThatCountAsTheUsersOwn(in: runningTask),
+            addressHostsTheUserGave: scheduledRunAddressHosts,
             // What earlier runs of this task read and used still counts.
             influencedBy: runningTask.influencedBy,
             turnEffectLedger: turnEffectLedger
         )
         toolContext.usedResources = runningTask.usedResources
+        // A scheduled run edits its schedule's page, shared by all its runs.
+        let resultPagePath = ElfHome.resultPagePath(for: runningTask)
+        toolContext.resultPagePath = resultPagePath
         // A hand-over marks the run screen-influenced once a report comes
         // back: what the screen agent read can steer what it writes after.
         // Whatever happens, the next run (and the hub) know what this one used.
         defer {
+            dropUnreadSteeringWords(forTask: taskIdentifier)
+            // The local connector commands this run started stop with it (Stop included).
+            toolContext.connectorLocalRun.stopSoon()
             if var endedTask = task(withIdentifier: taskIdentifier) {
                 endedTask.usedResources.formUnion(toolContext.usedResources)
                 endedTask.influencedBy.formUnion(toolContext.influencedBy)
@@ -615,7 +1088,18 @@ final class ElfTaskScheduler: ObservableObject {
                 try? ElfChangeLog(home: workingElf.home).prune(now: Date())
             }
         }
-        var workerUserText = Self.workerUserText(for: runningTask, earlierRunEntries: earlierRunEntries)
+        // The chat it came from, its own conversation with the user (text only) and where things stand.
+        let sessionMemory = ElfTaskSessionMemory.make(task: runningTask, earlierRunEntries: earlierRunEntries)
+        var workerUserText = sessionMemory.userText
+        if runningTask.kitRepairCommand == nil {
+            let pageAsTheRunBegins = workingElf.home.readResultPage(atPath: resultPagePath)
+            // A scheduled run's report says only what changed on its schedule's page from here.
+            if runningTask.scheduleIdentifier != nil, runningTask.resultPageAtRunStart == nil {
+                runningTask.resultPageAtRunStart = (pageAsTheRunBegins ?? ElfResultPage(sections: [])).sectionFingerprints
+                store(runningTask)
+            }
+            workerUserText += "\n\n" + Self.resultPageNote(for: pageAsTheRunBegins, belongsToSchedule: runningTask.scheduleIdentifier != nil)
+        }
         if screenAccess != nil {
             workerUserText += "\n\n" + Self.screenGrantedNote
         } else if let screenUnavailableReason {
@@ -623,7 +1107,7 @@ final class ElfTaskScheduler: ObservableObject {
         }
         var initialRequest = LanguageModelRequest(
             systemPrompt: systemPrompt,
-            history: runningTask.conversationExcerpt.map { LanguageModelHistoryTurn(userText: $0.userText, assistantText: $0.assistantText) },
+            history: sessionMemory.history,
             userText: workerUserText,
             images: [],
             tools: workerToolRegistry.toolDefinitions(
@@ -632,7 +1116,8 @@ final class ElfTaskScheduler: ObservableObject {
             )
         )
         initialRequest.usageCategory = .backgroundTask
-        let remainingOutputTokens = max(0, maximumOutputTokensPerTask - runningTask.budgetUsage.outputTokens)
+        // A continued session counts from its last continue (a fresh allowance).
+        let remainingOutputTokens = max(0, maximumOutputTokensPerTask - runningTask.outputTokensSinceLastContinuation)
         // A run with the screen gets a round per hand-over it may make (the
         // next round reads the report).
         let maximumRounds = Self.maximumWorkerRounds
@@ -652,6 +1137,8 @@ final class ElfTaskScheduler: ObservableObject {
                 ),
                 textOnlyRoundNudge: Self.finishNudge,
                 computerUseExecutor: nil,
+                // So a run that uses every round still leaves where things stand for the next one.
+                lastRoundInstruction: Self.lastRoundInstructionForWorkers,
                 onReplyTextDelta: { _ in },
                 onModelRoundEnded: { _ in },
                 onModelRoundUsage: { roundUsage, roundPricing, _ in
@@ -695,14 +1182,30 @@ final class ElfTaskScheduler: ObservableObject {
                         succeeded: !toolOutcome.isFailure,
                         summary: toolOutcome.resultText
                     ))
+                },
+                // What the user told the session while it worked, read before the next round.
+                // Words passed on after outside content mark what the run writes from then on, as reading it would.
+                takeSteeringTexts: { [weak self] in
+                    guard let takenSteering = self?.takeSteeringTexts(forTask: taskIdentifier) else { return [] }
+                    toolContext.influencedBy.formUnion(takenSteering.influencedBy)
+                    return takenSteering.texts
                 }
             )
             runningTask = task(withIdentifier: taskIdentifier) ?? runningTask
             runningTask.progressNotes = workerSession.progressNotes
+            // What this run read marks what the Elf says as it ends (the defer above keeps it too).
+            runningTask.influencedBy.formUnion(toolContext.influencedBy)
             // Stop pressed while the last round's tools ran: it's stopped.
             if taskIdentifiersBeingCancelled.remove(taskIdentifier) != nil {
                 runEndReason = .stopped
                 finish(&runningTask, as: .cancelled, failureReason: nil)
+                return
+            }
+            // An effect waiting on the user's card comes first: a worker that
+            // also called finish_task in that round hasn't done it yet.
+            if let parkedEffectApproval = toolContext.parkedEffectApproval {
+                runEndReason = .askedAQuestion
+                parkOnApprovalCard(&runningTask, request: parkedEffectApproval)
                 return
             }
             if let pendingQuestion = workerSession.pendingQuestion {
@@ -755,9 +1258,15 @@ final class ElfTaskScheduler: ObservableObject {
         } catch {
             runningTask = task(withIdentifier: taskIdentifier) ?? runningTask
             runningTask.progressNotes = workerSession.progressNotes
+            runningTask.influencedBy.formUnion(toolContext.influencedBy)
             if taskIdentifiersBeingCancelled.remove(taskIdentifier) != nil {
                 runEndReason = .stopped
                 finish(&runningTask, as: .cancelled, failureReason: nil)
+            } else if let parkedEffectApproval = toolContext.parkedEffectApproval, !(error is CancellationError) {
+                // A later call in the parking round failed the run: the effect
+                // still waits for the user rather than being dropped.
+                runEndReason = .askedAQuestion
+                parkOnApprovalCard(&runningTask, request: parkedEffectApproval)
             } else if let spendLimitReachedError = error as? SpendLimitReachedError {
                 // Work the user asked for waits for them at a limit: its notes
                 // are kept, it asks, and the user's answer once they've raised
@@ -871,10 +1380,130 @@ final class ElfTaskScheduler: ObservableObject {
         scheduledStartChecks.removeAll()
     }
 
+    /// What a task stopped while its approved effect was being carried out says.
+    static func stoppedWhileCarryingOutText(_ plainWords: String) -> String {
+        "It was stopped while carrying out what you allowed (\(plainWords)), so that may have happened. Check it."
+    }
+
+    /// What a task asks after elfhub closed while its approved effect was being carried out.
+    static func interruptedWhileCarryingOutQuestion(_ plainWords: String) -> String {
+        "elfhub closed while carrying out what you allowed (\(plainWords)), so it may have happened. Check it, then answer to let the task go on."
+    }
+
+    /// What a task parked on an approval card says it waits for.
+    static func questionForApprovalCard(_ request: ElfEffectApprovalRequest) -> String {
+        "Needs your OK on its card: \(request.plainWords). Allow it or not there."
+    }
+
+    /// Parks the task on the effect's card and tells the user, here and in
+    /// a notification. It waits — with no time limit — until the user
+    /// answers on the card or stops the task.
+    private func parkOnApprovalCard(_ parkedTask: inout ElfTask, request: ElfEffectApprovalRequest) {
+        parkedTask.pendingEffectApproval = request
+        parkForAnswer(&parkedTask, question: Self.questionForApprovalCard(request), isAskingForTheScreen: false)
+        let elfName = elfManager.elf(withIdentifier: parkedTask.elfIdentifier)?.configuration.identity.name ?? request.elfName
+        let approvalNotification = ElfNotificationPolicy.notification(forApprovalCardOf: parkedTask, request: request, elfName: elfName)
+        let approvalNotificationPoster = approvalNotificationPoster
+        Task { _ = await approvalNotificationPoster.post(approvalNotification) }
+    }
+
+    /// The user's answer on a parked task's card (a click, a key or typed
+    /// text — nothing an Elf passes on reaches this). Allowed: the parked
+    /// request is carried out exactly as shown, with its action-log entry,
+    /// and the task goes on knowing the result. Not allowed: nothing runs,
+    /// the task goes on told so, and its next report says it wasn't done.
+    func answerEffectApproval(
+        taskIdentifier: UUID,
+        requestIdentifier: UUID,
+        answer: ElfEffectApprovalAnswer,
+        source: ElfEffectApprovalAnswerSource
+    ) async throws {
+        guard let waitingTask = task(withIdentifier: taskIdentifier) else { throw ElfTaskError.unknownTask }
+        guard waitingTask.status == .needsInput,
+              let parkedRequest = waitingTask.pendingEffectApproval,
+              parkedRequest.id == requestIdentifier,
+              !taskIdentifiersBeingAnsweredOnTheirCard.contains(taskIdentifier) else {
+            throw ElfTaskError.notWaitingOnThatApprovalCard
+        }
+        taskIdentifiersBeingAnsweredOnTheirCard.insert(taskIdentifier)
+        defer { taskIdentifiersBeingAnsweredOnTheirCard.remove(taskIdentifier) }
+
+        var answerText: String
+        var answerInfluence: Set<ElfChangeLogEntry.Influence> = []
+        var effectNotCarriedOutNote: String?
+        if answer.allows, let workingElf = elfManager.elf(withIdentifier: waitingTask.elfIdentifier) {
+            // Saved before the performer is awaited: the card is gone for good, and a
+            // relaunch or a stop meanwhile knows the effect may have happened.
+            var taskBeingCarriedOut = waitingTask
+            taskBeingCarriedOut.pendingEffectApproval = nil
+            taskBeingCarriedOut.pendingQuestion = nil
+            taskBeingCarriedOut.effectBeingCarriedOut = ElfEffectBeingCarriedOut(
+                requestIdentifier: parkedRequest.id,
+                plainWords: parkedRequest.plainWords,
+                startedAt: Date()
+            )
+            store(taskBeingCarriedOut)
+
+            let performanceResult = await effectApprovalGate.carryOutApprovedEffect(parkedRequest, elf: workingElf, answer: answer, source: source)
+            answerInfluence = performanceResult.influencedBy
+            if performanceResult.happened {
+                answerText = "the user allowed it on the card (\(parkedRequest.plainWords)), and it's done: \(performanceResult.resultText)"
+            } else if performanceResult.mayHaveHappened {
+                answerText = "the user allowed it on the card (\(parkedRequest.plainWords)), and it may have happened — check before trying again: \(performanceResult.resultText)"
+                effectNotCarriedOutNote = "May have happened: \(parkedRequest.plainWords). Check it."
+            } else {
+                answerText = "the user allowed it on the card (\(parkedRequest.plainWords)), but it couldn't be done: \(performanceResult.resultText)"
+                effectNotCarriedOutNote = "Couldn't do: \(parkedRequest.plainWords) (\(performanceResult.resultText))"
+            }
+            guard var carriedOutTask = task(withIdentifier: taskIdentifier) else { return }
+            carriedOutTask.effectBeingCarriedOut = nil
+            if carriedOutTask.status == .cancelled {
+                // Stopped meanwhile: it stays stopped, and says what came of the effect.
+                let outcomeText: String
+                if performanceResult.happened {
+                    outcomeText = "\(parkedRequest.plainWords) was done after you stopped the task."
+                } else if performanceResult.mayHaveHappened {
+                    outcomeText = "\(parkedRequest.plainWords) may have happened after you stopped the task. Check it."
+                } else {
+                    outcomeText = "\(parkedRequest.plainWords) wasn't done (\(performanceResult.resultText))."
+                }
+                carriedOutTask.failureReason = outcomeText
+                carriedOutTask.appendSessionMessage(.couldNotFinish, text: outcomeText, influencedBy: carriedOutTask.influencedBy)
+                store(carriedOutTask)
+                return
+            }
+            store(carriedOutTask)
+        } else if answer.allows {
+            answerText = "the user allowed it, but this Elf is gone, so it wasn't done."
+            effectNotCarriedOutNote = "Not done: \(parkedRequest.plainWords)."
+        } else {
+            answerText = "the user didn't allow it on the card (\(parkedRequest.plainWords)), so it wasn't done. don't try it another way; carry on without it, and say in your summary that it wasn't done."
+            effectNotCarriedOutNote = "Not done, as you chose: \(parkedRequest.plainWords)."
+        }
+
+        // Read again: the task may have changed while the effect was carried out.
+        guard var answeredTask = task(withIdentifier: taskIdentifier), answeredTask.status == .needsInput else { return }
+        answeredTask.pendingEffectApproval = nil
+        answeredTask.pendingQuestion = nil
+        answeredTask.isWaitingForTheScreen = false
+        if let effectNotCarriedOutNote {
+            answeredTask.effectsNotCarriedOut.append(effectNotCarriedOutNote)
+        }
+        answeredTask.answers.append(answerText)
+        answeredTask.influencedBy.formUnion(answerInfluence)
+        // What came back from outside is marked, so it's fenced for the next run.
+        answeredTask.appendSessionMessage(.answer, text: answerText, influencedBy: answerInfluence)
+        try answeredTask.move(to: .queued)
+        try? journal(forTask: answeredTask)?.append(.answerReceived)
+        store(answeredTask)
+        startTasksThatHaveRoom()
+    }
+
     private func parkForAnswer(_ parkedTask: inout ElfTask, question: String, isAskingForTheScreen: Bool) {
         try? parkedTask.move(to: .needsInput)
         parkedTask.pendingQuestion = question
         parkedTask.isWaitingForTheScreen = isAskingForTheScreen
+        parkedTask.appendSessionMessage(.question, text: question, influencedBy: parkedTask.influencedBy)
         try? journal(forTask: parkedTask)?.append(.questionAsked(question: question))
         store(parkedTask)
         onTaskNeedsInput?(parkedTask)
@@ -895,29 +1524,6 @@ final class ElfTaskScheduler: ObservableObject {
         return keptFilePaths
     }
 
-    /// What the worker is told when its run starts (or resumes).
-    static func workerUserText(for elfTask: ElfTask, earlierRunEntries: [ElfTaskJournalEntry] = []) -> String {
-        // The task itself is in the system prompt (the worker's identity).
-        var userTextParts = ["work on your task now."]
-        if let scheduledRunNote = elfTask.scheduledRunNote, !scheduledRunNote.isEmpty {
-            userTextParts.append(scheduledRunNote)
-        }
-        let trimmedContext = elfTask.contextFromMain.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmedContext.isEmpty {
-            userTextParts.append("what the main Elf passed along: " + trimmedContext)
-        }
-        if !elfTask.progressNotes.isEmpty {
-            userTextParts.append("your notes so far (you're picking this up again):\n" + elfTask.progressNotes.map { "- " + $0 }.joined(separator: "\n"))
-        }
-        if !elfTask.answers.isEmpty {
-            userTextParts.append("the user's answers to your questions:\n" + elfTask.answers.map { "- " + $0 }.joined(separator: "\n"))
-        }
-        if let resumeBrief = ElfTaskResumeBrief.make(from: earlierRunEntries) {
-            userTextParts.append(resumeBrief)
-        }
-        return userTextParts.joined(separator: "\n\n")
-    }
-
     private func finish(_ finishedTask: inout ElfTask, as finalStatus: ElfTaskStatus, failureReason: String?) {
         // A deleted elf's task is just dropped.
         guard !forgottenTaskIdentifiers.contains(finishedTask.id) else { return }
@@ -928,6 +1534,37 @@ final class ElfTaskScheduler: ObservableObject {
         }
         guard (try? finishedTask.move(to: finalStatus)) != nil else { return }
         finishedTask.failureReason = failureReason
+        finishedTask.notCarriedOutNote = nil
+        // Effects that didn't happen are said in the report, whatever the Elf wrote.
+        if !finishedTask.effectsNotCarriedOut.isEmpty {
+            let notCarriedOutText = finishedTask.effectsNotCarriedOut.joined(separator: " ")
+            // Kept on its own too: a scheduled run's report is its page's changes, not the summary.
+            finishedTask.notCarriedOutNote = notCarriedOutText
+            if finalStatus == .done, var finishedResult = finishedTask.result {
+                finishedResult.summary += " " + notCarriedOutText
+                finishedTask.result = finishedResult
+            } else if finalStatus == .failed {
+                finishedTask.failureReason = [failureReason, notCarriedOutText].compactMap { $0 }.joined(separator: " ")
+            }
+            finishedTask.effectsNotCarriedOut = []
+        }
+        finishedTask.resultPageChanges = nil
+        // A page whose schedule was deleted mid-run is gone, not emptied: the report is then the run's summary.
+        let resultPagePath = ElfHome.resultPagePath(for: finishedTask)
+        if finalStatus == .done, let pageAtRunStart = finishedTask.resultPageAtRunStart, !pageAtRunStart.isEmpty,
+           let home = home(forTask: finishedTask), home.resultPageOwnerExists(pagePath: resultPagePath) {
+            let pageNow = home.readResultPage(atPath: resultPagePath) ?? ElfResultPage(sections: [])
+            finishedTask.resultPageChanges = ElfResultPageChanges.between(earlier: pageAtRunStart, later: pageNow)
+        }
+        if finalStatus == .done, let finishedResult = finishedTask.result {
+            finishedTask.appendSessionMessage(.result, text: finishedResult.summary, influencedBy: finishedTask.influencedBy)
+        } else {
+            finishedTask.appendSessionMessage(
+                .couldNotFinish,
+                text: failureReason ?? Self.stoppedBeforeFinishingText,
+                influencedBy: finishedTask.influencedBy
+            )
+        }
         store(finishedTask)
         onTaskFinished?(finishedTask)
     }
@@ -948,11 +1585,37 @@ final class ElfTaskScheduler: ObservableObject {
         journal(forTask: journaledTask)?.entries() ?? []
     }
 
+    /// The folder of the Elf doing the task (its result page is there); nil
+    /// when the Elf is gone.
+    func home(forTask elfTask: ElfTask) -> ElfHome? {
+        elfManager.elf(withIdentifier: elfTask.elfIdentifier)?.home
+    }
+
+    /// The name of the Elf doing the task, for "Told <Elf>: …"; nil when the Elf is gone.
+    func elfName(forTask elfTask: ElfTask) -> String? {
+        elfManager.elf(withIdentifier: elfTask.elfIdentifier)?.configuration.identity.name
+    }
+
+    /// The folder of an Elf by id (a schedule's page is there); nil when the Elf is gone.
+    func home(forElfIdentifier elfIdentifier: String) -> ElfHome? {
+        elfManager.elf(withIdentifier: elfIdentifier)?.home
+    }
+
     /// A file a task lists, found only inside its Elf's folder (nil when the
     /// path leaves it or the Elf is gone).
     func fileURL(forTask elfTask: ElfTask, homeRelativePath: String) -> URL? {
         guard let taskElf = elfManager.elf(withIdentifier: elfTask.elfIdentifier) else { return nil }
         return try? taskElf.home.resolvedURLForElfTool(homeRelativePath, access: .read)
+    }
+
+    /// Messages was switched off: no task keeps an "Include Messages" tick, so turning it
+    /// back on later doesn't quietly bring back a run's access to it.
+    func clearIncludeMessagesTicks() {
+        for tickedTask in tasks where tickedTask.includesMessages {
+            var clearedTask = tickedTask
+            clearedTask.includesMessages = false
+            store(clearedTask)
+        }
     }
 
     // MARK: Storage

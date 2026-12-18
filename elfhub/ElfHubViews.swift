@@ -584,6 +584,9 @@ struct ElfSettingsContent: View {
         }
         ElfFolderGrantsSection(elfEditor: elfEditor)
             .mainAppCard()
+        // Effects the user chose "Always allow" for on an approval card, to take back.
+        ElfAlwaysAllowedSection(home: elfEditor.home)
+            .id(elfEditor.elf.id)
         if includesWorkSections {
             ElfChangesSection(elfEditor: elfEditor)
                 .mainAppCard()
@@ -759,20 +762,35 @@ struct ElfTaskRow: View {
 
     @State private var answerDraft = ""
     @State private var answerErrorMessage: String?
+    @State private var answeredApprovalCards = ElfEffectApprovalAnsweredCards()
     @State private var isShowingDetails = false
     /// Read from the journal once, when Details opens.
     @State private var runLines: [String] = []
     @State private var isShowingScreenWork = false
+    /// The task's result page, open in the row.
+    @State private var isShowingResultPage = false
+    /// "Continue…" swaps the row's buttons for a field the user types their
+    /// follow-up into.
+    @State private var isWritingFollowUp = false
+    @State private var followUpDraft = ""
+    /// The user's "Include Messages" tick for this continue; off each time the field opens.
+    @State private var followUpIncludesMessages = false
+    @State private var continueErrorMessage: String?
+    @FocusState private var isFollowUpFieldFocused: Bool
+    @State private var isConfirmingDelete = false
+    @State private var deleteErrorMessage: String?
+
+    /// What this row offers for the task's state (ElfTaskRowActions).
+    private var rowActions: [ElfTaskRowAction] {
+        ElfTaskRowActions.available(for: elfTask)
+    }
+
+    private var isFollowUpDraftEmpty: Bool {
+        followUpDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 
     private var statusText: String {
-        switch elfTask.status {
-        case .queued: return "Waiting to start"
-        case .running: return "Working…"
-        case .needsInput: return "Has a question"
-        case .done: return "Done"
-        case .failed: return "Couldn't finish"
-        case .cancelled: return "Stopped"
-        }
+        elfTask.status.statusText
     }
 
     var body: some View {
@@ -785,11 +803,19 @@ struct ElfTaskRow: View {
                 Spacer()
                 // One state, one tone, everywhere — always with its word.
                 DSStatusBadge(text: statusText, tone: elfTask.status.statusTone)
-                if !elfTask.status.isFinished {
+                if rowActions.contains(.stop) {
                     Button("Stop") { elfTaskScheduler.cancel(taskIdentifier: elfTask.id) }
                         .pointerCursor()
                         .help("Stop this task")
                 }
+            }
+            if elfTask.status == .queued, elfTaskScheduler.isWaitingForItsSchedulesCurrentRun(elfTask) {
+                Text("Waiting for this schedule's current run to finish")
+                    .font(DS.Typography.interface(size: 11))
+                    .foregroundColor(DS.Colors.textTertiary)
+            }
+            if rowActions.contains(.tell) {
+                ElfTaskTellControl(elfTask: elfTask, elfTaskScheduler: elfTaskScheduler)
             }
             if let resultSummary = elfTask.result?.summary {
                 Text(resultSummary)
@@ -823,7 +849,17 @@ struct ElfTaskRow: View {
                     .font(DS.Typography.interface(size: 11))
                     .foregroundColor(DS.Colors.destructiveText)
             }
-            if elfTask.status == .needsInput, let pendingQuestion = elfTask.pendingQuestion {
+            if rowActions.contains(.answer), let approvalCard = ElfEffectApprovalCard.parkedCard(for: elfTask) {
+                // Parked on an approval card: answered on the card, never in the answer field.
+                ElfEffectApprovalCardView(card: approvalCard) { approvalAnswer in
+                    answerApprovalCard(approvalCard, with: approvalAnswer)
+                }
+                if let answerErrorMessage {
+                    Text(answerErrorMessage)
+                        .font(DS.Typography.interface(size: 11))
+                        .foregroundColor(DS.Colors.destructiveText)
+                }
+            } else if rowActions.contains(.answer), let pendingQuestion = elfTask.pendingQuestion {
                 Text(pendingQuestion)
                     .font(DS.Typography.interface(size: 12))
                     .foregroundColor(DS.Colors.textPrimary)
@@ -840,6 +876,19 @@ struct ElfTaskRow: View {
                         .font(DS.Typography.interface(size: 11))
                         .foregroundColor(DS.Colors.destructiveText)
                 }
+            }
+            // The page the task writes as it works (read only when opened, so a render never touches the disk);
+            // its question is answered above, in the row. A kit repair has none.
+            if elfTask.kitRepairCommand == nil, elfTask.budgetUsage.startedAt != nil, let home = elfTaskScheduler.home(forTask: elfTask) {
+                DisclosureGroup(isExpanded: $isShowingResultPage) {
+                    ElfResultPageView(home: home, pagePath: ElfHome.resultPagePath(for: elfTask))
+                        .padding(.top, 4)
+                } label: {
+                    Text("Page")
+                        .font(DS.Typography.interface(size: 11))
+                        .foregroundColor(DS.Colors.textTertiary)
+                }
+                .pointerCursor()
             }
             if elfTask.budgetUsage.startedAt != nil || !elfTask.progressNotes.isEmpty {
                 DisclosureGroup(isExpanded: detailsExpansionBinding) {
@@ -886,8 +935,109 @@ struct ElfTaskRow: View {
                 }
                 .pointerCursor()
             }
+            if rowActions.contains(.continueSession) || rowActions.contains(.delete) {
+                finishedSessionActions
+            }
         }
         .padding(.vertical, 4)
+        .confirmationDialog("Delete “\(elfTask.displayTitle)”?", isPresented: $isConfirmingDelete) {
+            Button("Delete", role: .destructive) { deleteTask() }
+        } message: {
+            Text("Its result and record go. Files it saved stay in the Elf's folder.")
+        }
+    }
+
+    /// A finished session's own actions: "Continue…" (the one emphasised
+    /// button) opens a field for the user's follow-up, and "Delete…" asks
+    /// first. While the field is open it replaces both, so the row still
+    /// has one main action: sending.
+    @ViewBuilder
+    private var finishedSessionActions: some View {
+        if isWritingFollowUp {
+            HStack(spacing: 8) {
+                TextField("What to do next", text: $followUpDraft, prompt: DS.fieldPrompt("Add two more sources"))
+                    .dsFieldChrome()
+                    .focused($isFollowUpFieldFocused)
+                    .onSubmit { sendFollowUp() }
+                    .onExitCommand { stopWritingFollowUp() }
+                    .onAppear { isFollowUpFieldFocused = true }
+                Button("Continue") { sendFollowUp() }
+                    .dsSecondaryButtonStyle(size: .small)
+                    .disabled(isFollowUpDraftEmpty)
+                    .help("Send this to the Elf; it carries on from where the task ended")
+                Button("Cancel") { stopWritingFollowUp() }
+                    .dsGhostButtonStyle(size: .small)
+            }
+            IncludeMessagesCheckbox(isOn: $followUpIncludesMessages)
+        } else {
+            HStack(spacing: 8) {
+                if rowActions.contains(.continueSession) {
+                    Button("Continue…") { startWritingFollowUp() }
+                        .dsSecondaryButtonStyle(size: .small)
+                        .help("Ask this Elf to carry on from where this task ended")
+                }
+                if rowActions.contains(.delete) {
+                    Button("Delete…") { isConfirmingDelete = true }
+                        .dsGhostButtonStyle(size: .small)
+                        .help("Delete this task and its record")
+                }
+            }
+        }
+        if let continueErrorMessage {
+            Text(continueErrorMessage)
+                .font(DS.Typography.interface(size: 11))
+                .foregroundColor(DS.Colors.destructiveText)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        if let deleteErrorMessage {
+            Text(deleteErrorMessage)
+                .font(DS.Typography.interface(size: 11))
+                .foregroundColor(DS.Colors.destructiveText)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func startWritingFollowUp() {
+        followUpDraft = ""
+        followUpIncludesMessages = false
+        continueErrorMessage = nil
+        isWritingFollowUp = true
+    }
+
+    /// Cancel, Esc or an empty Return: the field closes, and a refusal shown
+    /// for what was typed goes with it.
+    private func stopWritingFollowUp() {
+        followUpDraft = ""
+        continueErrorMessage = nil
+        isWritingFollowUp = false
+    }
+
+    /// The typed words are the user's own (continueTaskFromTheWorkTab). An
+    /// empty field closes like Esc; a refusal is shown under the row and
+    /// keeps what was typed.
+    private func sendFollowUp() {
+        guard !isFollowUpDraftEmpty else {
+            stopWritingFollowUp()
+            return
+        }
+        do {
+            try elfTaskScheduler.continueTaskFromTheWorkTab(
+                taskIdentifier: elfTask.id, typedFollowUp: followUpDraft, includesMessages: followUpIncludesMessages
+            )
+            continueErrorMessage = nil
+            stopWritingFollowUp()
+        } catch {
+            continueErrorMessage = error.localizedDescription
+        }
+    }
+
+    private func deleteTask() {
+        do {
+            try elfTaskScheduler.deleteFinishedTask(taskIdentifier: elfTask.id)
+            deleteErrorMessage = nil
+        } catch {
+            deleteErrorMessage = error.localizedDescription
+        }
     }
 
     /// Opening Details reads the task's journal once, so a render never
@@ -902,6 +1052,27 @@ struct ElfTaskRow: View {
                 }
             }
         )
+    }
+
+    private func answerApprovalCard(_ approvalCard: ElfEffectApprovalCard, with approvalAnswer: ElfEffectApprovalAnswer) {
+        guard let waitingTaskIdentifier = approvalCard.waitingTaskIdentifier else { return }
+        // A double click answers once.
+        guard answeredApprovalCards.isFirstAnswer(toCardWithIdentifier: approvalCard.id) else { return }
+        Task {
+            do {
+                try await elfTaskScheduler.answerEffectApproval(
+                    taskIdentifier: waitingTaskIdentifier,
+                    requestIdentifier: approvalCard.id,
+                    answer: approvalAnswer,
+                    source: .click
+                )
+                answerErrorMessage = nil
+            } catch {
+                let problemText = ElfEffectApprovalAnswerProblemText.plainSentence(for: error)
+                answeredApprovalCards.answerDidNotReach(cardWithIdentifier: approvalCard.id, problemText: problemText)
+                answerErrorMessage = problemText
+            }
+        }
     }
 
     private func sendAnswer() {
@@ -1002,7 +1173,7 @@ private struct ElfChangeRow: View {
     @State private var isUndoHovered = false
 
     private var wasSteeredByWhatItRead: Bool {
-        changeLogEntry.influencedBy.contains(.file) || changeLogEntry.influencedBy.contains(.web)
+        !changeLogEntry.influencedBy.isDisjoint(with: [.file, .web, .connector, .macData])
     }
 
     var body: some View {
@@ -1026,7 +1197,7 @@ private struct ElfChangeRow: View {
                 Image(systemName: "exclamationmark.triangle")
                     .font(DS.Typography.interface(size: 10))
                     .foregroundColor(DS.Colors.warning)
-                    .help("Made after the Elf read a file or a web page, which may have steered it. Check it's what you wanted.")
+                    .help("Made after the Elf read a file, a web page, a connector's answer or your Mac's data, which may have steered it. Check it's what you wanted.")
             }
             Spacer()
             if changeLogEntry.isUndone {
@@ -1505,16 +1676,60 @@ private struct ElfBehaviourSection: View {
             )
             SettingsToggleRow(
                 iconName: "globe",
-                title: "Can use the web",
-                detail: elfEditor.isMainElf
-                    ? "Off for your main Elf by default: it hands web research to your other Elfs."
-                    : "Searches and opens web pages for its tasks — only pages it's led to: search results and their links, or addresses you give it. What it reads goes to your language model like the rest of the conversation.",
+                title: "Can use the web in background tasks",
+                detail: "Searches and opens web pages for its tasks, never while it answers you.",
+                info: "Only pages it's led to: search results and their links, or addresses you give it. What it reads goes to your language model like the rest of the conversation. A question that needs the web becomes a background task, which reports back when it's done.",
                 isOn: Binding(
-                    get: { elfEditor.elf.configuration.capabilities.isWebEnabled(isMainElf: elfEditor.isMainElf) },
+                    get: { elfEditor.elf.configuration.capabilities.isWebEnabled },
                     set: { isWebEnabled in
                         // A failed save (the elf's folder is gone) sends the page back to main.
                         try? elfEditor.updateCapabilities { $0.webEnabled = isWebEnabled }
                     }
+                )
+            )
+            SettingsToggleRow(
+                iconName: "calendar",
+                title: "Can use your calendar",
+                detail: "Finds events and asks you before any change. Needs Calendar on in Settings.",
+                isOn: Binding(
+                    get: { elfEditor.elf.configuration.capabilities.isCalendarEnabled },
+                    set: { isCalendarEnabled in try? elfEditor.updateCapabilities { $0.calendarEnabled = isCalendarEnabled } }
+                )
+            )
+            SettingsToggleRow(
+                iconName: "checklist",
+                title: "Can use your reminders",
+                detail: "Finds reminders and asks you before any change. Needs Reminders on in Settings.",
+                isOn: Binding(
+                    get: { elfEditor.elf.configuration.capabilities.isRemindersEnabled },
+                    set: { isRemindersEnabled in try? elfEditor.updateCapabilities { $0.remindersEnabled = isRemindersEnabled } }
+                )
+            )
+            SettingsToggleRow(
+                iconName: "person.crop.circle",
+                title: "Can look up your contacts",
+                detail: "By name, only what you ask about. Needs Contacts on in Settings.",
+                isOn: Binding(
+                    get: { elfEditor.elf.configuration.capabilities.isContactsEnabled },
+                    set: { isContactsEnabled in try? elfEditor.updateCapabilities { $0.contactsEnabled = isContactsEnabled } }
+                )
+            )
+            SettingsToggleRow(
+                iconName: "message",
+                title: "Can read your messages",
+                detail: "Searches and reads, never sends. Needs Messages on in Settings.",
+                isOn: Binding(
+                    get: { elfEditor.elf.configuration.capabilities.isMessagesEnabled },
+                    set: { isMessagesEnabled in try? elfEditor.updateCapabilities { $0.messagesEnabled = isMessagesEnabled } }
+                )
+            )
+            SettingsToggleRow(
+                iconName: "point.3.connected.trianglepath.dotted",
+                title: "Can use your connectors",
+                detail: "Asks before every call. Add connectors in Settings.",
+                isOn: Binding(
+                    get: { elfEditor.elf.configuration.capabilities.isConnectorsEnabled(isMainElf: elfEditor.elf.id == ElfManager.mainElfIdentifier) },
+                    set: { isConnectorsEnabled in try? elfEditor.updateCapabilities { $0.connectorsEnabled = isConnectorsEnabled } }
                 )
             )
             SettingsToggleRow(
@@ -2049,6 +2264,18 @@ private struct ElfOnDeviceModelVoicePicker: View {
 // MARK: - Task status tones
 
 extension ElfTaskStatus {
+    /// The state in words, as a task's row and its page show it.
+    var statusText: String {
+        switch self {
+        case .queued: return "Waiting to start"
+        case .running: return "Working…"
+        case .needsInput: return "Has a question"
+        case .done: return "Done"
+        case .failed: return "Couldn't finish"
+        case .cancelled: return "Stopped"
+        }
+    }
+
     /// The brand's tone for each state (chapter 07): working is blue (never
     /// amber), waiting on the user amber, done green, failed red, queued and
     /// cancelled grey.

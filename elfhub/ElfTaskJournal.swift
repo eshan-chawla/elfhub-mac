@@ -34,6 +34,15 @@ nonisolated enum ElfTaskJournalEvent: Codable, Equatable, Sendable {
     case screenGranted
     case usage(inputTokens: Int, outputTokens: Int, estimatedCostInUSD: Double?)
     case runEnded(reason: ElfTaskRunEndReason)
+    /// The user asked more of a session that had ended (continue_task). A
+    /// build from before this event skips its line (`entries()`).
+    case followUpAdded(summary: String)
+    /// The user told the running session something and its worker read it
+    /// before its next round.
+    case told(summary: String)
+    /// The user told the session something, but its run ended before
+    /// another round read it.
+    case toldButNotRead(summary: String)
 }
 
 nonisolated struct ElfTaskJournalEntry: Codable, Equatable, Sendable {
@@ -146,7 +155,7 @@ nonisolated struct ElfTaskJournal {
         for journalEntry in entries.reversed() {
             switch journalEntry.event {
             case .runEnded(reason: .interrupted): interruptedRunCount += 1
-            case .runEnded, .answerReceived: return interruptedRunCount
+            case .runEnded, .answerReceived, .followUpAdded: return interruptedRunCount
             default: continue
             }
         }
@@ -192,6 +201,12 @@ nonisolated struct ElfTaskJournal {
             }
         case .questionAsked(let question):
             return .questionAsked(question: cleanedSummary(question))
+        case .followUpAdded(let summary):
+            return .followUpAdded(summary: cleanedSummary(summary))
+        case .told(let summary):
+            return .told(summary: cleanedSummary(summary))
+        case .toldButNotRead(let summary):
+            return .toldButNotRead(summary: cleanedSummary(summary))
         case .runEnded(.failed(let failureMessage)):
             return .runEnded(reason: .failed(cleanedSummary(failureMessage)))
         default:

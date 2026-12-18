@@ -50,6 +50,14 @@ nonisolated struct ElfSchedule: Codable, Equatable, Identifiable, Sendable {
     let createdAt: Date
     var nextDueAt: Date?
     var originConversationIdentifier: UUID?
+    /// The user's "Include Messages" tick: a task or watch run has find_messages
+    /// only with it. Set only on the Scheduled card's form (never by an Elf);
+    /// schedules are never exported, so it never travels.
+    var includesMessages: Bool
+    /// The template the user made it from on the Scheduled card (the Morning
+    /// brief), else nil. It decides which tools the schedule's runs are offered
+    /// (`ElfMorningBrief.toolsForRun`), so an edit keeps it.
+    var template: ElfScheduleTemplate?
 
     var timeZone: TimeZone { TimeZone(identifier: timeZoneIdentifier) ?? .current }
 
@@ -66,7 +74,9 @@ nonisolated struct ElfSchedule: Codable, Equatable, Identifiable, Sendable {
         allowedAddressHosts: [String] = [],
         createdAt: Date = Date(),
         nextDueAt: Date? = nil,
-        originConversationIdentifier: UUID? = nil
+        originConversationIdentifier: UUID? = nil,
+        includesMessages: Bool = false,
+        template: ElfScheduleTemplate? = nil
     ) {
         self.id = id
         self.elfIdentifier = elfIdentifier
@@ -81,6 +91,8 @@ nonisolated struct ElfSchedule: Codable, Equatable, Identifiable, Sendable {
         self.createdAt = createdAt
         self.nextDueAt = nextDueAt
         self.originConversationIdentifier = originConversationIdentifier
+        self.includesMessages = includesMessages
+        self.template = template
     }
 
     // Files from older builds lack the newer fields; they get their defaults.
@@ -101,6 +113,10 @@ nonisolated struct ElfSchedule: Codable, Equatable, Identifiable, Sendable {
         createdAt = try container.decode(Date.self, forKey: .createdAt)
         nextDueAt = try container.decodeIfPresent(Date.self, forKey: .nextDueAt)
         originConversationIdentifier = try container.decodeIfPresent(UUID.self, forKey: .originConversationIdentifier)
+        includesMessages = (try? container.decodeIfPresent(Bool.self, forKey: .includesMessages)) ?? false
+        // A template this build doesn't know (a newer build's) is kept as `unrecognized`, whose runs are refused;
+        // one that isn't even a string reads as none rather than losing the schedule.
+        template = (try? container.decodeIfPresent(ElfScheduleTemplate.self, forKey: .template)) ?? nil
     }
 }
 
@@ -167,6 +183,9 @@ nonisolated enum ElfSchedulePlanner {
 nonisolated enum ElfScheduleSkipReason: Codable, Equatable, Sendable {
     case missed
     case previousRunStillGoing
+    /// A Morning brief's last run still waits for the user's answer (on its
+    /// card or to its question): the sentence the record and notification say.
+    case previousRunWaitsForYourAnswer(sentence: String)
     case scheduleChangedBeforeStart
     case pausedBeforeStart
     case couldNotStart(reason: String)
@@ -315,6 +334,8 @@ nonisolated struct ElfScheduleStore {
         try? FileManager.default.removeItem(at: runLogURL(scheduleIdentifier: scheduleIdentifier))
         try? FileManager.default.removeItem(at: watchStateURL(scheduleIdentifier: scheduleIdentifier))
         clearUndeliveredNotice(scheduleIdentifier: scheduleIdentifier)
+        // The page its runs shared, with its whole history: nothing left to undo.
+        home.deleteResultPage(atPath: ElfHome.schedulePagePath(scheduleIdentifier: scheduleIdentifier))
     }
 
     func appendRunRecord(_ runRecord: ElfScheduleRunRecord, scheduleIdentifier: UUID) throws {

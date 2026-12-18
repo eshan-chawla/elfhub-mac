@@ -366,14 +366,21 @@ private final class FakeClock {
         defer { fixture.cleanUp() }
         let juniperSchedule = Self.makeSchedule(nextDueAt: Self.newYorkDate(2027, 3, 16))
         try fixture.runner.add(juniperSchedule)
-        // Juniper's first task works; the scheduled ones wait queued behind it.
-        _ = try fixture.elfTaskScheduler.enqueue(elfIdentifier: "juniper", instruction: "other work")
+        let atlasSchedule = Self.makeSchedule(elfIdentifier: "atlas", nextDueAt: Self.newYorkDate(2027, 3, 16))
+        try fixture.runner.add(atlasSchedule)
         func enqueueScheduledRun(of schedule: ElfSchedule) throws -> ElfTask {
             try fixture.elfTaskScheduler.enqueue(
                 elfIdentifier: schedule.elfIdentifier, instruction: "check the weather", origin: .schedule(identifier: schedule.id, revision: 1)
             )
         }
         func status(of task: ElfTask) -> ElfTaskStatus? { fixture.elfTaskScheduler.task(withIdentifier: task.id)?.status }
+
+        // Atlas's scheduled run starts working, and two of Juniper's own tasks
+        // take the other two places, so Juniper's scheduled runs wait queued.
+        let workingRun = try enqueueScheduledRun(of: atlasSchedule)
+        #expect(workingRun.status == .running)
+        _ = try fixture.elfTaskScheduler.enqueue(elfIdentifier: "juniper", instruction: "other work")
+        _ = try fixture.elfTaskScheduler.enqueue(elfIdentifier: "juniper", instruction: "more work")
 
         let queuedRunBeforePause = try enqueueScheduledRun(of: juniperSchedule)
         #expect(queuedRunBeforePause.status == .queued)
@@ -390,10 +397,6 @@ private final class FakeClock {
         #expect(fixture.store().schedules().isEmpty)
 
         // A run that is already working goes on through pause, edit and delete.
-        let atlasSchedule = Self.makeSchedule(elfIdentifier: "atlas", nextDueAt: Self.newYorkDate(2027, 3, 16))
-        try fixture.runner.add(atlasSchedule)
-        let workingRun = try enqueueScheduledRun(of: atlasSchedule)
-        #expect(workingRun.status == .running)
         try fixture.runner.setPaused(true, scheduleIdentifier: atlasSchedule.id)
         #expect(status(of: workingRun) == .running)
         try fixture.runner.update(try #require(fixture.runner.schedule(withIdentifier: atlasSchedule.id)))

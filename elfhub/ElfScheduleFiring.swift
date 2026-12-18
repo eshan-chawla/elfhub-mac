@@ -107,6 +107,11 @@ final class LiveElfScheduleFiring: ElfScheduleFiring {
     }
 
     func fire(_ schedule: ElfSchedule, dueAt: Date?, secondsLate: TimeInterval?) async -> ElfScheduleFiringResult {
+        // A newer elfhub's template has limits this build doesn't know: its runs
+        // would otherwise get every tool an ordinary run gets.
+        if !schedule.kind.isReminder, let template = schedule.template, !template.isRecognized {
+            return .couldNotStart(reason: ElfScheduleTemplate.madeByANewerElfhubReason)
+        }
         switch schedule.kind {
         case .reminder(let reminderText):
             guard let reminderElf = elfManager.elf(withIdentifier: schedule.elfIdentifier) else {
@@ -142,7 +147,9 @@ final class LiveElfScheduleFiring: ElfScheduleFiring {
                     instruction: schedule.instruction,
                     originConversationIdentifier: schedule.originConversationIdentifier,
                     title: schedule.title,
-                    origin: .schedule(identifier: schedule.id, revision: schedule.revision)
+                    origin: .schedule(identifier: schedule.id, revision: schedule.revision),
+                    includesMessages: schedule.includesMessages,
+                    scheduleTemplate: schedule.template
                 )
                 return .taskStarted(taskIdentifier: queuedTask.id)
             } catch {
@@ -219,7 +226,9 @@ final class LiveElfScheduleFiring: ElfScheduleFiring {
                 scheduledRunNote: runNote,
                 // The worker starts as if it had read the source: it can't mix web and folders, and what it changes is flagged.
                 usedResources: sourceResource,
-                influencedBy: sourceInfluence
+                influencedBy: sourceInfluence,
+                includesMessages: schedule.includesMessages,
+                scheduleTemplate: schedule.template
             )
             // No suspension since the enqueue, so the run can't have finished yet.
             watchState.pendingToken = reading.token

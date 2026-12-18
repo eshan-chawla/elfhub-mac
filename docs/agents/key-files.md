@@ -14,7 +14,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   app only); `@NSApplicationDelegateAdaptor` with `CompanionAppDelegate` creates
   `MenuBarPanelManager` and starts `CompanionManager`. `MainWindowPresenter` brings the main window forward from AppKit.
   `LaunchAtLoginSetting` handles opt-in launch at login (`SMAppService`).
-- **`CompanionManager.swift`** (~3210 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
+- **`CompanionManager.swift`** (~3,435 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
   mounting, the event bus, the model store, chat store + shared `TextChatViewModel`, `OnDeviceModelAssistant`, `GuidedTutorialController`,
   speech output (`StreamingSpeechPlayer`), the speech-recognition choice, and onboarding completion; delegates each turn to
   `CompanionTurnPipeline`; sets up a background task's screen work (`screenAccessForBackgroundTask`: the worker hands it to the screen
@@ -128,7 +128,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   until the capability check says otherwise).
 - **`OnDeviceModelAssistant.swift`** (~495 lines) — Ollama status / list / pull (with progress) / delete / use, `OnDeviceModelCatalog` of
   recommended models, Ollama wire-format parsing, and Apple speech-model pre-download.
-- **`ChatConversationStore.swift`** (~870 lines) — `ChatConversation` / `StoredChatMessage` (typed or spoken, optional screenshot;
+- **`ChatConversationStore.swift`** (~930 lines) — `ChatConversation` / `StoredChatMessage` (typed or spoken, optional screenshot;
   `ChatTitleSource`; `hasReadOutsideContent`, kept by `save` once set, set on an imported Elf's merged chat) and the on-device JSON
   store (save, rename in place, mark read outside content, delete, delete all, saving and screenshot toggles, screenshot files and size,
   reveal in Finder, history turns for the model).
@@ -140,7 +140,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`OverlayWindow.swift`** (~410 lines) — `OverlayWindow` (click-through, per screen), `OverlayWindowManager` (mount/unmount, rebuild on
   display changes), `ScreenGuidanceOverlayView`, and `PointerAtTargetView` (pointer appears at its target with a pulse, element ring and
   label).
-- **`CompanionTurnPipeline.swift`** (~2,035 lines) — One turn shared by voice and chat (capture → model w/ tools or tags → decode → normalize
+- **`CompanionTurnPipeline.swift`** (~2,220 lines) — One turn shared by voice and chat (capture → model w/ tools or tags → decode → normalize
   → placement → history) + `CompanionPromptBuilder`; the turn's model picked through the fallback list and admitted
   (`SpendLimitRouting.admitTurn`, the one notifying spend-limit check) at its start, before the turn takes or sends a screenshot, and again
   before each restart (`admitRestart`: a stop found then gives back the failure): a failed attempt starts over on the next model only when
@@ -162,16 +162,19 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   question's and the reply's own screenshot for chat); `turnMayGoWithoutAHeldCapture` / `heldScreenCaptures` (a failed held capture doesn't
   fail a turn whose Elf looks on request); `turnToolContext` (the turn's `ElfToolContext`, with `chatHasReadOutsideContent` from its chat; a
   turn that reads any marks its chat).
-- **`StreamingSpeechPlayer.swift`** (~540 lines) — Sentence-queue speech player with next-sentence prefetch, on-device fallback, follow-up
+- **`StreamingSpeechPlayer.swift`** (~580 lines) — Sentence-queue speech player with next-sentence prefetch, on-device fallback, follow-up
   utterances and per-sentence start actions; `StreamingReplyPresenter` (live captions + speech + notepad lines while streaming; holds
   speech around hand-overs with spoken updates off) and `NotepadItemRevealer`.
-- **`SpeakableMarkdown.swift`** (~100 lines) — `SpeakableMarkdownFilter`: stateful, one per reply; strips markdown marks (emphasis,
-  headings, list and quote marks, code ticks, link syntax), skips fenced code (saying "(the code is in the chat)" once) and
+- **`SpeakableMarkdown.swift`** (~140 lines) — `SpeakableMarkdownFilter`: stateful, one per reply; strips markdown marks (emphasis,
+  headings, list and quote marks, code ticks, link syntax), skips fenced code (saying "(the code is in the chat)" once, and a reply
+  card's `ReplyCardKind.spokenMention(shownIn:)` for an `elfhub-` card fence, by its `ReplyCardPlace`; a fence only at a real line
+  start, a card closed only by a line that is exactly ```) and
   reads table rows as cells joined by commas. `StreamingReplyPresenter` applies it before speech and captions,
   `enqueueSentences` to complete texts (task reports, reminders) and `captionText(fromMarkdown:)` to unspoken
   captions; the chat keeps the markdown.
-- **`SpokenSentenceSegmenter.swift`** (~240 lines) — Pure streaming text → speakable sentences (tag stripping, held-back partial tags,
-  silent elf blocks never spoken, short-sentence joining, `endOfModelRound` flush), each carrying the notepad items to show as it starts.
+- **`SpokenSentenceSegmenter.swift`** (~280 lines) — Pure streaming text → speakable sentences (tag stripping, held-back partial tags,
+  silent elf blocks never spoken, short-sentence joining, `endOfModelRound` flush), each carrying the notepad items to show as it starts
+  and whether it starts a line of the reply (`startsAtLineStart`, so the markdown filter reads ``` as a fence only there).
 - **`SpokenStopListener.swift`** (~230 lines) — Saying “stop” while a run acts, no push-to-talk (Settings › Tools and capabilities, off by
   default): the microphone runs only while `isComputerUseRunActive` (checked again when push-to-talk finishes, so a spoken yes to a card
   doesn't end it, and when the setting or input mode changes), with echo cancellation without ducking other audio and on-device
@@ -390,7 +393,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `ChatGPTPlanIDTokenValidator` (RS256 via a PKCS#1 key built from the JWK).
 - **`ChatGPTPlanAccount.swift`** (~530 lines) — `ChatGPTPlanAccount.shared`: sign-in flow, Keychain storage (`ChatGPTPlanAccountStorage`,
   injectable for tests), single-flight token renewal, sign-out with revocation, model list (`ChatGPTPlanModel`), first-sign-in welcome flag.
-- **`LoopbackOAuthCallbackListener.swift`** (~195 lines) — One-shot HTTP listener on `127.0.0.1` (port 1455, else any free port) for the
+- **`LoopbackOAuthCallbackListener.swift`** (~225 lines) — One-shot HTTP listener on `127.0.0.1` (port 1455, else any free port) for the
   sign-in callback; callbacks on the main queue.
 - **`OpenAIResponsesLanguageModelProvider.swift`** (~500 lines) — Responses API provider for the ChatGPT plan (body rules, namespace tools,
   raw-item replay, 401 → renew once), `ChatGPTPlanUsageError` (a 403 naming no plan error is the plan briefly unavailable, never a refused
@@ -506,6 +509,20 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   notepad's own style, "1." text in the `.chatReply` style that draws chat replies; links open only http(s)/mailto), `NotepadCopyButton`
   (Copy / Copy as Markdown), `FloatingNotepadView` (the window's content: exactly the card — close, title, copy, scrolling lines),
   `SavedNotepadCard` (the notepad in chat).
+- **`ReplyCard.swift`** (~1050 lines) — Reply cards, no UI: `ReplyCardKind` (plan, checklist, table, chart, files, question,
+  source; fence names `elfhub-<kind>`, the voice's short mention by `ReplyCardPlace`), `ReplyCardScalar` (a cell, heading or
+  label kept as its JSON type), the `Codable` card structs (optional item ids) and `ReplyCard` (`{"kind", "card"}`, `plainText`
+  for Copy with quoted tab-separated cells), `ReplyCardWriter` (a card back to its fenced block, one canonical JSON line),
+  `ReplyCardLimits` (incl. nesting depth 32, chart values ±1e15), `ReplyCardParser` (a reply → `IdentifiedReplyMarkdownSegment`s
+  named by start line and kind; malformed, partial, too-deep or over-limit cards become plain code; `textWithCardsAsMentions`
+  for the chat-title request), `ReplyCardFileLocator` (built from the speaking Elf and the attachments folder; asks `ElfHome`),
+  `ReplyCardSourceLink` (only http(s) opens, on click; the host shown whole in punycode) and `ReplyCardSegmentsCache` (a reply
+  parsed once per message and text version). Shared by chat replies now, result pages (W2) and cards on screen (S4) later.
+- **`ReplyCardViews.swift`** (~560 lines) — `ReplyMarkdownWithCardsView` (a reply's parsed segments, keyed by their stable names:
+  markdown through `NotepadContentView` with its cards in place), `ReplyCardView` (the frame, title and Copy menu), `ReplyCardText`
+  (the Elf's words, the only selectable text) and one view per kind (ticks, a `Grid` table, a Swift Charts bar or line chart in
+  the non-blue reply chart tokens, file rows checked when shown and again at each click, the display-only question, sources as
+  title, whole ASCII host and cut path, with Open).
 - **`NotepadPanelManager.swift`** (~305 lines) — The floating notepad `NSPanel` (exactly the card, with the system's shadow) driven by
   `.notepadOpened` / `.notepadLineWritten`; closing and the header drag; `NotepadWindowPlacement` (pure: opening place and growth).
 - **`UserScreenInk.swift`** (~350 lines) — Drawing on screen while holding push-to-talk: `UserInkStroke`, `UserScreenInkRecorder` (active
@@ -513,7 +530,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   spot note in model coordinates).
 - **`SavedScreenGuidance.swift`** (~160 lines) — A reply's pointer and marks (`SavedScreenGuidance`) and the user's own drawing
   (`SavedUserInk`) saved as display-local vector data — never a second image — and rebuilt for the overlay's views.
-- **`TextChatView.swift`** (~2320 lines) — `TextChatViewModel` (active conversation, exchange recording for typed and voice turns,
+- **`TextChatView.swift`** (~2,535 lines) — `TextChatViewModel` (active conversation, exchange recording for typed and voice turns,
   open/new/delete via `ChatConversationStore`, the spend-limit notice and when it's replaced or taken down, the model switch notice and
   its button), the chat UI (recent-chats menu in the compact window, model-setup banner in the main window,
   `LanguageModelSwitchNoticeBanner` above the chat whose turn switched, `SpendLimitNoticeBanner` above any open chat),
@@ -527,7 +544,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`SystemVoiceChooser.swift`** (~545 lines) — The Apple voice chooser: `SystemVoiceOption` / `SystemVoiceCatalog` (installed voices for
   the user's language, most natural → standard → novelty (hidden unless asked), one entry per name and region, search, selected voice always
   listed), `SystemVoicePreviewPlayer` (per-voice sample), and `SystemVoiceChooserSheet` (refreshes when voices finish downloading).
-- **`Elf.swift`** (~245 lines) — `Elf`, `ElfConfiguration` (elf.json: identity incl. aliases, behaviour, preferred models; tolerant
+- **`Elf.swift`** (~300 lines) — `Elf`, `ElfConfiguration` (elf.json: identity incl. aliases, behaviour, preferred models; tolerant
   decoding) and the per-Mac `ElfLocalSettings` / `ElfVoiceSelection`.
 - **`ElfSkill.swift`** (~300 lines) — `ElfSkill` in the agentskills.io / Hermes `skills/<slug>/SKILL.md` layout, `SkillFrontmatterParser`
   (the YAML subset skills use: plain, quoted and `>`/`|` block values; unknown keys kept verbatim), slugs, and `ElfLegacySkillMigration` for
@@ -536,31 +553,57 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   main/everyone, duplicates ignoring case and accents, whole-word prefix of another name = warning), `namesInUse` (every other elf's name
   and aliases), `cleanedAliases` (at most `maximumAliasCount` = 5), `normalizedEmoji` (first emoji only) and `uniqueIdentifier` (folder id
   from the name, `-2`, `-3`…, never `main`).
-- **`ElfHome.swift`** (~650 lines) — The elf's home folder: layout, starter soul/profile, reading and writing elf.json, soul, profile and
-  skills, size caps, `resolvedURLInsideHome`.
+- **`ElfHome.swift`** (~895 lines) — The elf's home folder: layout, starter soul/profile, reading and writing elf.json, soul, profile and
+  skills, size caps, `resolvedURLInsideHome`; `replyCardFile(forCardPath:)` (and `insideFolder:` for attachments) — whether a reply
+  card's file may be reached now and whether it opens or is only shown in Finder (`ElfHomeReplyCardFile`); `elfPage(forPath:)` — an
+  .html page that may open in elfhub's sandbox and what it may load (its folder, or only itself at the top of the Elf's folder).
+- **`ElfPage.swift`** (~305 lines) — Pages an Elf makes, no UI and no WebKit: `ElfPageLocation` (the page, its path, whether it
+  serves its whole folder), `ElfPageLink` (a reply's bare-path link to a page), `ElfPageAddress` (the private `elfhub-page://`
+  scheme, a random token per window), `ElfPageFileServer` (which file each request may read: inside the folder, no link anywhere in
+  the path, one hard link, no hidden name; the Content-Security-Policy every answer carries; an earlier version's HTML from memory),
+  `ElfPageContentRules` (the rule list: block everything, then the private scheme and data:/blob: images, fonts and media),
+  `ElfPageNavigationPolicy` (`ElfPageNavigationDecision`: allow, refuse, offer a clicked web link to the browser) and
+  `ElfPageUserClickCheck` (a link counts as the user's click only within 1 s of a real mouse-down).
+- **`ElfPageSandboxView.swift`** (~315 lines) — `ElfPageSandbox` (compiles the content rules, makes the configuration: non-persistent
+  data with a dead loopback proxy, the page's scheme handler, the rules, WebRTC off by WebKit's private preference and the
+  peer-connection and share removal script, Safe Browsing off; sweeps temporary leftovers at launch), `ElfPageSchemeHandler` (answers
+  `elfhub-page://` from `ElfPageFileServer`), `ElfPageWebViewDelegate` (every navigation by the policy; no windows, file pickers,
+  camera or microphone), `ElfPageWebView` (notes the last mouse-down) and `ElfPageSandboxView`.
+- **`ElfPageWindow.swift`** (~475 lines) — `ElfPageWindowPresenter` (one window per page), `ElfPageWindowModel` (loads the current
+  page or an earlier version in a fresh web view with a fresh token, reloads on the Elf's changes, reads versions only when the
+  list opens, Save as PDF, Show in Finder, the offered web address) and `ElfPageWindowView` (the bar with the path, Versions (a
+  popover list, `ElfPageVersionsList`), Save as PDF, Show in Finder; the "Open in browser" bar).
 - **`ElfManager.swift`** (~285 lines) — The roster of Elfs (`Elfs`: main first, then by name; every visible folder in `Elfs/` is an elf;
   `reloadRoster`; `mainElf`), `createElf` / `renameElf` / `deleteElf` (names checked with `ElfNameRules`; main can't be deleted; deleted
   Elfs go to the Trash), `ElfManagerError`, and the main elf's prompt (`promptContext()`, read off the main actor).
-- **`ElfPromptAssembler.swift`** (~300 lines) — The elf's part of every system prompt per role (`ElfPromptRole`: main foreground = the
+- **`ElfPromptAssembler.swift`** (~380 lines) — The elf's part of every system prompt per role (`ElfPromptRole`: main foreground = the
   manager, a side elf called by name, a background worker with its task): `ElfPromptAssembler.elfSections` (identity → soul → the
   user's settings → profile → skills index + bodies → own notes index (50) → roster of other Elfs (main only, `ElfRosterEntry`) →
-  `writingRules` → `screenContentSafetyRule`) and `ElfPromptContext` (the data, read from a home with `reading(home:)`).
-- **`ElfChangeLog.swift`** (~400 lines) — Every change an elf's tools make — in its folder, or (by absolute path) in a folder the user
+  hand-off rule (`foregroundHandOffRuleForMainElf` / `…WithItsWebOff` / `…ForSideElf` (+ `…WithItsWebOff`, `…WithoutTools`): answer
+  from what it knows, hand the web, several files or many steps to a background task, then stop; a worker with folders and the web,
+  `webOrFoldersRuleForWorkers`) → `writingRules` →
+  `screenContentSafetyRule`) and `ElfPromptContext` (the data, read from a home with `reading(home:)`).
+- **`ElfChangeLog.swift`** (~500 lines) — Every change an elf's tools make — in its folder, or (by absolute path) in a folder the user
   granted, never inside elfhub's own data — made and recorded (hub edits and imports can use it later): `.elfhub/changes.jsonl`
   (`ElfChangeLogEntry`: create / modify / delete / rename / revert, origin, what influenced it — screen, file, web) plus content-addressed
   backups in `.elfhub/change-backups/<sha256>`; `undo` (refused when the file changed since unless forced; an undo can be undone); `prune`
-  (500 entries, 30 days, 20 MB, but never a change from the last day).
-- **`ElfToolRegistry.swift`** (~365 lines) — `ElfTool` (definition, group, whether its result feeds back, availability per role, `run` →
+  (500 entries, 30 days, 20 MB, but never a change from the last day); `didRecordChangeNotification` after each recorded change (the Elf's
+  folder and the changed paths), which a task's result page view follows.
+- **`ElfToolRegistry.swift`** (~510 lines) — `ElfTool` (definition, group, whether its result feeds back, availability per role, `run` →
   `ElfToolOutcome`), `ElfToolContext` (elf, change log, origin, the user's words, what the elf has read this turn, whether an earlier turn
-  of the chat read outside content), `ElfToolsThatOnlyRead` (the allow list of tools a turn may call and still restart on the next model;
+  of the chat read outside content, the one task whose report is all the prompt read and whether a tool read more since,
+  `outsideContentIsOnlyTheReport(ofTask:)`), `ElfToolsThatOnlyRead` (the allow list of tools a turn may call and still restart on the next model;
   any other tool, and the kit tool running a command, counts as changing something), `ElfTurnEffectLedger`
   (every file change of the turn, reported as it happens so an Esc-stopped reply still shows it; a restarted turn doesn't repeat writes or
-  task assignments; whether the turn called a tool that may change something, recorded as each call starts),
+  task assignments; whether the turn called a tool that may change something, recorded as each call starts; which files' content the
+  turn or run has seen, by SHA-256, for read before replace — reads count from the next model round, `promotePendingReads`),
   `ElfToolRegistry` and `SkillSaveRequest` (did the user's own words ask to save a skill).
-- **`ElfFileTools.swift`** (~400 lines) — The elf's tools on its own folder: `list_files`, `read_file` (pages of 20,000 characters; marks
+- **`ElfFileTools.swift`** (~550 lines) — The elf's tools on its own folder: `list_files`, `read_file` (pages of 20,000 characters; marks
   the turn as file-influenced), `write_file` / `delete_file` / `rename_file` (only files/…, never user.md, which the file tools read only;
-  through the change log), `load_skill`, `save_skill` (only when the user asked and it learns skills).
-- **`ElfAgentLoop.swift`** (~1015 lines) — Lets the model use its tools within one turn: runs the elf's tool calls (`hand_to_screen_agent`
+  through the change log; a background session changes an existing file only after seeing its current content in an earlier round
+  of that run, `refusalToChangeAFileNotSeenInThisRun`, also used by `write_user_file`; a non-text file read is recorded so it can be
+  moved), `load_skill`, `save_skill` (only when the user asked and it learns skills; a session updates a skill only after loading it).
+- **`ElfAgentLoop.swift`** (~1,055 lines) — Lets the model use its tools within one turn: runs the elf's tool calls (`hand_to_screen_agent`
   among them in action mode) and feeds results back for another round, hands a run's screen calls to its `ComputerUseStepExecutor` (only the
   screen agent's run has one; Elf turns and background workers pass none) — each one starting as soon as the provider announces it complete
   while the reply still streams (`LanguageModelStreamEvent.toolCallCompleted`, `StreamedComputerUseRound`: in order, never on the last
@@ -582,9 +625,10 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   image as `.computerToolResult` without a toolset name, stops when it has answered and needs no result, caps rounds (main 3) with "answer
   now" on the last — `lastRoundInstruction`, the screen agent's "report now" — (the only text added for one round, since none follows it),
   checks cancellation before every round and tool.
-- **`ElfToolTags.swift`** (~150 lines) — For models without tool calling: `[FILE:path]…[/FILE]`, `[DELETE_FILE:path]`,
+- **`ElfToolTags.swift`** (~210 lines) — For models without tool calling: `[FILE:path]…[/FILE]`, `[DELETE_FILE:path]`,
   `[SKILL:name]…[/SKILL]` (only when asked) parsed into the same tool calls (`ElfToolTags`, `ElfTagInvocation`; tags inside notepad lines
-  don't count), their prompt instructions, and `ElfPromptBudget` (the newest notes preloaded into the prompt, 6,000 characters).
+  don't count), their prompt instructions, `ElfPromptBudget` (the newest notes preloaded into the prompt, 6,000 characters), and
+  `lineWhenAHandOffIsRefused` (a refused `[ASSIGN_TASK]`'s reason in plain words for the reply).
 - **`ElfAddressRouter.swift`** (~280 lines) — Which elf the user is talking to (`ElfAddressRouter.route` → `ElfAddressRoute`): a leading
   name (with a pause, or an uncommon name without one unless the sentence is about it — "Juniper got it wrong"), "hey <name>" (not "Hey,
   will you…"), "ask/tell <name> to/about…", a trailing ", <name>?" (not for everyday words) or the name alone; mid-sentence names,
@@ -698,18 +742,24 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `invalidatesEarlierGuidance`; "couldn't capture the screen: …" when it fails, "couldn't look: <reason>" when the screen is locked.
 - **`ElfScreenHolder.swift`** (~40 lines) — Which elf holds the screen (may point, annotate, act): whoever the user is talking to; one at a
   time; Esc returns it to main (`CompanionManager.elfScreenHolder`, `.screenHolderChanged` → the pill says "Juniper is acting: …").
-- **`ElfTask.swift`** (~365 lines) — Background tasks: `ElfTask` (elf, instruction, context from main, chat excerpt, `scheduledRunNote`
+- **`ElfTask.swift`** (~725 lines) — Background tasks: `ElfTask` (elf, instruction, context from main, chat excerpt
+  (`ElfTaskConversationHandOff`: last 3 exchanges, 4,000 characters a side, and the chat's mark), `scheduledRunNote`
   (what a schedule adds to its run, such as a watch's fenced texts; never the instruction), status, progress notes, pending question,
-  answers, result, budget use, reported), `ElfTaskStatusMachine` (queued → running → needsInput ⇄ queued → done / failed / cancelled),
+  answers, result, budget use, reported, `sessionMessages` and `lastActivityAt`), `ElfTaskSessionMessage` (the session's own
+  conversation: kind — instruction, follow-up, question, answer, result, couldn't finish — with its role, text, date and outside-content
+  mark, and for a follow-up the user's own words; an unknown kind is dropped and an unreadable mark read as `.file`, never the task),
+  `outputTokensAtLastContinuation` (a continue's fresh allowance), `ElfTaskStatusMachine` (queued → running → needsInput ⇄ queued →
+  done / failed / cancelled; `canContinue`: a finished task back to queued, only through `moveToQueuedToContinue`),
   `ElfTaskOrigin` (`.chat`, or `.schedule(identifier:revision:)` for a run a schedule queued; `ElfTask.origin` loads as `.chat` when
-  missing or unreadable), `ElfTaskStore` (`.elfhub/tasks/<id>.json`, never exported; running tasks requeued at launch).
+  missing or unreadable), `materializeRebuiltSession()` (an old file's rebuilt messages kept before its fields change),
+  `ElfTaskStore` (`.elfhub/tasks/<id>.json`, never exported; running tasks requeued at launch).
 - **`ElfNotifications.swift`** (~205 lines) — `ElfNotificationRoute` (chat or an Elf's Work tab, round-tripped through `userInfo`),
   `ElfNotification`, `ElfNotificationPermission` and `ElfNotificationPostResult`, `ElfNotificationPosting` (`currentPermission()` reads
   `getNotificationSettings`; `post` answers `.posted` or `.notPosted`), `UserNotificationCenterPoster` (the only code on
   `UNUserNotificationCenter`, never in `init`; permission asked once; logs a failed `add` by identifier only; clicks to `onOpen`),
   `SilentNotificationPoster` (unit-test host) and `ElfNotificationPolicy` (a scheduled task's
   result; a question only while elfhub isn't in front).
-- **`ElfScheduleRunner.swift`** (~805 lines) — `noteTaskFinished` (moves a watch's pending reading to its baseline when its run ends
+- **`ElfScheduleRunner.swift`** (~875 lines) — `noteTaskFinished` (moves a watch's pending reading to its baseline when its run ends
   done) and the `.checkedNoChange` / `.checkFailed` run outcomes; `ElfScheduleRunner` (`@MainActor`, owned by `CompanionManager`;
   published `schedules` and `lastRunRecordByScheduleIdentifier`): the pure `plan` (fire the first missed time late, list the rest as
   skipped, skip while a run goes), `secondsUntilNextLook` (1…60 s), `lookNow` (guarded against running twice; next time saved before
@@ -723,35 +773,52 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `ElfScheduleTimingArguments` and `ElfScheduleTimingProblem` (day, time, in_minutes resolved in code), `ElfScheduleDescription` (fixed
   en_US_POSIX wording), `ElfScheduleTextCheck` (refuses secrets and card, health, insurance numbers), `ElfScheduleAddressCheck` (only
   addresses on hosts the user wrote) and `ElfScheduleChangeNotice` (the pill's "Scheduled: …", "Paused: …", "Deleted: …").
-- **`ElfScheduleViews.swift`** (~710 lines) — The Scheduled card on an Elf's page: `ElfSchedulesSection` (only that Elf's own
+- **`ElfScheduleViews.swift`** (~760 lines) — The Scheduled card on an Elf's page: `ElfSchedulesSection` (only that Elf's own
   schedules; footer with "Open at login…"), `ElfScheduleRow` (kind badge, On switch, next and last-run lines, Run now, Edit, Delete
   with confirmation, the last run's task), `ElfScheduleEditSheet`, and the pure `ElfScheduleRowText` (timing, next, last-run and
   lateness wording) and `ElfScheduleEditDraft` (which also adds the hosts of addresses typed in the edit to `allowedAddressHosts`); the
   Missed line with Dismiss and the notifications-off notice (read by `refreshNotificationPermission`); the card's "Add…" button opens
-  `ElfScheduleAddSheet`.
+  `ElfScheduleAddSheet`, and on the main Elf's card "Morning brief…" opens `ElfMorningBriefSheet`, or the existing brief's Edit
+  sheet; a schedule from a newer elfhub's template shows `templateNote`.
 - **`ElfScheduleDraft.swift`** (~215 lines) — `ElfScheduleDraft` (the Add form as a value; `validated()` gives an `ElfSchedule` or an
   `ElfScheduleDraftError`), `ElfScheduleTypedAddresses` (hosts of the http(s) addresses typed in a form) and the draft's kind and
   target choices.
-- **`ElfScheduleAddSheet.swift`** (~200 lines) — The Add form's sheet: kind, name, words or watch target, When; saves through
-  `ElfScheduleRunner.add` for the Elf whose card it is on.
+- **`ElfScheduleAddSheet.swift`** (~310 lines) — The Add form's sheet: kind, name, words or watch target, When; saves through
+  `ElfScheduleRunner.add` for the Elf whose card it is on. `ElfMorningBriefSheet`: the Morning brief template (When, Time, the
+  Include Messages tick; Add saves `ElfMorningBriefDraft.validated()` with no model call).
+- **`ElfMorningBrief.swift`** (~165 lines) — The Morning brief (W6): `ElfScheduleTemplate` (with `.unrecognized` for a newer build's,
+  kept as written and never run), `ElfMorningBriefDraft` (7:30 on weekdays, Messages off, one per Elf; an ordinary `.task` schedule for the main Elf with the fixed title and instruction, localizable), and
+  `ElfMorningBrief` (`title`, `instruction`, `toolsForRun`: the allow list a brief's run keeps — report_progress, ask_user, finish_task,
+  update_result_page, the Mac data tools that only read, connector tools whose server marks them read-only, `list_open_tasks`, and
+  web_search / fetch_page only when its schedule allows the web — `existingBrief`, and `OpenTasksTool`, `list_open_tasks`, which
+  carries the listed tasks' marks and hides the words of tasks that read Messages from a brief without the tick).
 - **`ElfScheduleFiring.swift`** (~200 lines) — `LiveElfScheduleFiring` (a reminder: notification plus `presentReminder`, never a model;
   a task: `ElfTaskScheduler.enqueue` with the schedule's origin and revision; a watch: reads its target, then `.checkedNoChange` /
   `.checkFailed` with no model, or a task whose `scheduledRunNote` holds the fenced texts and whose pending reading is saved),
   `ElfReminderAnnouncement` and `ElfReminderText` (the spoken line and notification, with " (it was due at 15:00)" when late).
 - **`ElfSchedule.swift`** (~345 lines) — Schedules: `ElfScheduleTiming` (once, daily, weekdays, weekly), `ElfScheduleKind` (reminder,
-  task, watch), `ElfSchedule` (older files load with `isPaused` false, `revision` 1), `ElfSchedulePlanner.nextDueDate` (walks days in
+  task, watch), `ElfSchedule` (older files load with `isPaused` false, `revision` 1; `template` nil, or one it doesn't know),
+  `ElfSchedulePlanner.nextDueDate` (walks days in
   the schedule's time zone, so 8:00 stays 8:00 across daylight-saving changes; a skipped time runs after the gap, a repeated one once),
   run records (`ElfScheduleRunOutcome` incl. `checkedNoChange` and `checkFailed`, `ElfScheduleSkipReason`) and `ElfScheduleStore`
   (`.elfhub/schedules/<id>.json` plus `<id>.runs.jsonl`, newest 100 kept; and `<id>.missed.json`, an `ElfScheduleUndeliveredNotice`;
   never exported).
 - **`ElfTaskJournal.swift`** (~200 lines) — `ElfTaskJournal`: an append-only record of what each run of a background task did, as JSON Lines
   in `.elfhub/tasks/<id>.events.jsonl` (`ElfTaskJournalEvent`, `ElfTaskEffectKind`, `ElfTaskRunEndReason`); summaries are redacted with
-  `ErrorReportRedactor` (no Keychain reads) and cut to 200 characters; undecodable lines are skipped; deleted with its task.
+  `ErrorReportRedactor` (no Keychain reads) and cut to 200 characters; undecodable lines are skipped (so an older build skips
+  `followUpAdded`, the event a continued session's follow-up writes); deleted with its task.
+- **`ElfTaskSessionMemory.swift`** (~255 lines) — `ElfTaskSessionMemory.make(task:earlierRunEntries:)`: what each task run starts from —
+  history (the chat excerpt, then the session's messages as user → Elf exchanges, text only) and the first message (work now, the
+  scheduled-run note, the main Elf's context, answers, waiting follow-ups, the fenced "where things stand" with notes, last summary or
+  newest note and the files written, then `ElfTaskResumeBrief`); `sessionMessages(of:)` rebuilds an old file's; bounds stated on the type;
+  text cut before it's fenced, marked messages fenced.
 - **`ElfTaskResumeBrief.swift`** (~60 lines) — `ElfTaskResumeBrief.make(from:)`: the fenced "Earlier runs:" block (one line per tool or
   outside effect, newest 60, older counted) a resumed task is given from its journal, plus the check-first sentence after a run cut off
   by an effect; nil with no earlier run.
-- **`ElfTaskScheduler.swift`** (~1,045 lines) — Runs background tasks (`ElfTaskScheduler`, owned by `CompanionManager`): one per elf, three in
-  all; each run is `ElfAgentLoop` as `.backgroundWorker` with the elf's file/skill tools plus `ElfWorkerTools` (`report_progress`,
+- **`ElfTaskScheduler.swift`** (~1,755 lines) — Runs background tasks (`ElfTaskScheduler`, owned by `CompanionManager`; `tell` queues the user's steering words for a running
+  session's next round): three in all, in
+  the order they joined the queue, several of them the same elf's (`tasksToStart`; the roster row shows one, a task waiting on the user first,
+  `taskToShowOnTheRoster`); each run is `ElfAgentLoop` as `.backgroundWorker` with the elf's file/skill tools plus `ElfWorkerTools` (`report_progress`,
   `ask_user`, `request_screen`, `finish_task`; no pointing or task tools; a run the user said yes to the screen for gets
   `hand_to_screen_agent` instead of `request_screen` and never sees the screen itself — the screen agent's last report decides whether a run
   that didn't finish parks with a question, `questionAfterScreenWorkStopped`, and a hand-over refused at a spend limit ends the run and
@@ -761,19 +828,128 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   — the screen agent's tokens aren't counted and the deadline is checked between the worker's rounds, so the screen agent's work is bounded
   by its steps and hand-overs); a model that can't use tools falls back to main's (`workerConfiguration`); only `finish_task` finishes a
   task (a worker that only talks is nudged twice, then stops as failed); listed files are checked; deleting an elf stops and forgets its
-  tasks first (`cancelAndForgetTasks`); App Nap held off but the Mac may sleep; Esc never cancels tasks.
-- **`ElfTaskTools.swift`** (~280 lines) — The main elf's manager tools (main foreground only): `assign_task` (by name or alias, or
-  "yourself" for a background copy; idempotent across a fallback restart; after reading a file, page or an elf's report it needs the user's
-  own words, `TaskRequest`; reports go to the chat it came from), `list_tasks`, `check_task` (both mark the turn file-influenced),
-  `cancel_task`, `answer_task` (short task ids; the answer must be in the user's words), and `search_chats` (`ChatConversationSearch`).
-- **`ElfTaskReporting.swift`** (~242 lines) — `ElfTaskBudgetLine` (a task's rounds, tokens and cost in one line), `ElfTaskRunSummary`
+  tasks first (`cancelAndForgetTasks`); App Nap held off but the Mac may sleep; Esc never cancels tasks. Sessions: `continueTask` (a
+  finished one back in the queue with a follow-up and a fresh allowance), `continueTaskFromTheWorkTab` (the Work tab's typed words, the
+  user's own, unmarked), `addFollowUpToQueuedTask` (keeps its queue place), `deleteFinishedTask` (not while its run is still closing),
+  `workerTaskInstruction` (the instruction plus the newest follow-up) and `wordsThatCountAsTheUsersOwn`.
+  A run whose tool parked an effect on its approval card parks the task (`parkOnApprovalCard`, with a notification) and
+  `answerEffectApproval` carries out exactly the parked request when the user answers on the card, saving the task first with the card
+  gone and `effectBeingCarriedOut` set (a relaunch that finds it asks the user to check, since it may have happened; a stop meanwhile
+  says so, then records the outcome).
+- **`ElfResultPage.swift`** (~850 lines) — A task session's result page, no UI: `ElfResultPage` / `ElfResultPageSection` (the
+  file's section markers with their read marks, parsed and written), `ElfResultPageLimits` (30 sections, 40,000 characters a
+  section, 256 KB a page), `ElfResultPageEdit` and `ElfResultPageEditor` (add, replace, remove, tick one item by id through
+  `ReplyCardWriter`; refusals as `ElfResultPageEditError`; `itemIdentifiers(inSectionMarkdown:)`), `ElfResultPageSectionFingerprint`
+  and `ElfResultPageChanges` (what a scheduled run changed on its schedule's page, by code), `ElfResultPageHistory`
+  (a page's own earlier versions beside it: the last 20, at most 2 MB), `ElfResultPageWriter` (read, edit, keep the
+  version before, save; `undoLastChange`; refused once the page's owner is gone; posts `didChangePageNotification`),
+  `UpdateResultPageTool` (`update_result_page`, background workers only, always the session's own page),
+  `ElfResultPageQuestion` (a parked question as a question card) and `ElfResultPageViewModel` (reads the page again on its
+  change events; "Undo last change"; a unique id per drawn section).
+- **`ElfResultPageViews.swift`** (~240 lines) — `ElfResultPageView` (a page's sections with the reply card views, updating in
+  place, and the page's "Undo last change"), `ElfTaskTellControl` ("Tell it…" for a running task, on its row and page), `ElfResultPageQuestionView` (the parked question with the Work tab's answer field) and `ChatTaskResultPageCard`
+  (under the reply that started a task: title, state, question, page).
+- **`ElfEffectApproval.swift`** (~580 lines) — The approval card's pure parts: `ElfEffectKind`, `ElfEffectKindDefinition` (a feature's
+  Codable payload, its payload-free plain words, the card's text rendered from the payload, `runsCommands`, its Always allow pattern and
+  matcher), `ElfEffectStructuredPayload`, `ElfEffectAlwaysAllowProposal` / `ElfEffectAlwaysAllowOffer` (an encoded pattern and its label),
+  `ElfEffectRequestRefusal`, `ElfEffectPayloadText` (hidden characters shown as ⟨U+XXXX⟩, found in every string of a payload),
+  `ElfEffectApprovalRequest` (`make` from a definition and the tool's context), answers and their sources (a click or typed text),
+  `ElfEffectApprovalPolicy` (allow without asking / ask / park; when Always allow may apply or be remembered),
+  `ElfEffectApprovalTypedAnswer` (exact "allow", "yes", "don't allow", "no" or "always allow", foreground cards only),
+  `ElfEffectPerforming` (precondition and perform on the decoded payload), `ElfEffectKindHandler` and `ElfEffectApprovalCard`.
+- **`ElfEffectApprovalGate.swift`** (~275 lines) — `ElfEffectApprovalGate` (owned by `CompanionManager`, passed to the scheduler): the
+  waiting cards, `register(_:)` per performer, `refusal(for:)` (no handler, text or plain words not what the payload renders to, a
+  command hiding characters), Always allow by the kind's matcher (`isAlwaysAllowed`), `carryOut(_:in:)` for tools (asks and waits in a
+  foreground turn, parks a background run), answers from the card only, carries out the approved request through the registered performer
+  after its precondition, one action-log entry each without the payload, the pill events.
+- **`ElfEffectAlwaysAllowStore.swift`** (~75 lines) — Always allow per Mac, per Elf, per kind and stored pattern, in
+  `.elfhub/always-allow.json` (never exported): list, check through the kind's matcher, allow, revoke; posts a change notification.
+- **`MacDataSources.swift`** (~425 lines) — Calendar and Reminders values (`MacCalendarEventFields`, `MacCalendarEventReference` with
+  its `token`, `MacReminderFields`, `MacDataRecurrence`, `MacDataAccessStatus`), the `CalendarDataSource` / `RemindersDataSource`
+  protocols, the in-memory stand-ins used by the unit-test host, and `MacDataDateFormats` (reads the model's dates, writes result times).
+- **`MacDataTools.swift`** (~700 lines) — `MacDataToolGroup`, `MacDataToolSwitches`, `MacDataAccessText`, `MacDataTools.tools` and
+  the four tools (`find_calendar_events`, `change_calendar_event`, `find_reminders`, `change_reminder`), `MacDataResultText`.
+- **`MacDataEffects.swift`** (~510 lines) — `CalendarChangeEffect` / `ReminderChangeEffect` (payloads, card text, Always allow for one
+  calendar or list), their performers, `MacDataChangeLog` and `MacDataUndoAction` (Undo while unchanged since).
+- **`EventKitMacDataSource.swift`** (~315 lines) — the real stores through EventKit (`EventKitMacDataSource` for events,
+  `EventKitRemindersDataSource` for reminders): full-access requests, one occurrence per change, recurrence rules on create.
+- **`MacDataSettingsViews.swift`** (~330 lines) — `MacDataServices` (the stores, access and change log CompanionManager owns) and
+  Settings › Tools and capabilities' "Your Mac's data" section (a switch per group, access problem with Allow access or Open System
+  Settings, recent changes with Undo), and `IncludeMessagesCheckbox` (the per-task and per-schedule tick).
+- **`ContactsAndMessagesSources.swift`** (~585 lines) — `ContactsDataSource` / `MessagesDataSource`, `MacContact`, `MacMessage`, the
+  in-memory stand-ins, `MessagesSearchMatching`, `MessagesOneTimeCodeFilter`, `MessagesAttributedBodyDecoder`, and
+  `MessagesDatabaseDataSource` (chat.db read-only through SQLite, Full Disk Access check).
+- **`ConnectorProtocol.swift`** (~595 lines) — MCP versions, `ConnectorProtocolEra`, `ConnectorError`, header value encoding,
+  `x-mcp-header` checks, `ConnectorToolDescription` (with the server's `readOnlyHint`, `isMarkedReadOnlyByItsServer`) /
+  `ConnectorToolListing`, `ConnectorToolCatalog` (caps, exclusions),
+  `ConnectorSchemaForModel` (provider schema), `ConnectorToolCallResult` (reading and cutting an answer).
+- **`ConnectorTransport.swift`** (~580 lines) — `ConnectorTransport` protocol, `ConnectorHTTPTransport` (Streamable HTTP: headers,
+  token, session id, JSON or SSE answer, a closed legacy stream resumed, its ping and requests answered, DELETE at session end,
+  401/403, size and deadline), `ConnectorAddressRule`, `ConnectorURLSessionExchanger` (no
+  redirects, own line splitter), `ConnectorRefusingExchanger` for the unit-test host.
+- **`ConnectorClient.swift`** (~190 lines) — `ConnectorClient`: tools/list with paging, tools/call, the 2026-07-28 request and the
+  initialize fallback for older servers.
+- **`ConnectorStore.swift`** (~925 lines) — `ConnectorServer`, `ConnectorStore` (Connectors.json, tokens in the Keychain),
+  `ConnectorServices` (preview for the add card, add, refresh dropping changed tools' Always allow, remove, a client per server,
+  browser sign-in on the add card and a server's row, sign out, Start over revoking lost connectors' sign-ins, a command saved
+  again after review); an unreadable file kept aside and never written over; `ConnectorServer.addressProblem`.
+- **`ConnectorTools.swift`** (~320 lines) — `ConnectorToolNaming`, `ConnectorToolCallTool`, `ConnectorToolCallEffect` (the card and
+  its Always allow), `ConnectorToolCallPerformer`.
+- **`ConnectorLocalCommand.swift`** (~530 lines) — a connector that is a command on this Mac: `ConnectorLocalCommand` (path,
+  arguments, PATH, variables, launch fingerprint), `ConnectorRunTimeDownload` (unpinned package runners), `ConnectorScriptInterpreter`, `ConnectorCommandLine` (shell-like splitting without a shell, single-quoted display, finding the
+  executable), `ConnectorLocalEnvironment` (the environment built from nothing), the login shell PATH reader, `ConnectorLocalCommandDraft`.
+- **`ConnectorStdioTransport.swift`** (~1130 lines) — `ConnectorChildProcess` (posix_spawn in its own process group, pipes, stderr tail,
+  close-input/SIGTERM/SIGKILL), `ConnectorStandardErrorCleaner`, `ConnectorLocalProcessRegistry` (quit, the per-bundle crash
+  record with a locked part per running elfhub, the next launch's cleanup), `ConnectorProcessOwner`, `ConnectorLeftoverGroup` (when a
+  crashed elfhub's group may be killed), `ConnectorProcessInformation` (a process's start time, a group's members, the boot time), `ConnectorStdioTransport` (newline-delimited JSON-RPC, limits,
+  restart after a crash) and `ConnectorLocalRun` (a turn's or task's commands, stopped when it ends).
+- **`ConnectorSettingsViews.swift`** (~645 lines) — Settings › Tools and capabilities › Connectors: add form, the add card
+  (`ConnectorPreviewCard`) with the tools before Add, server rows with their tools as plain text, Refresh and Remove, an unreadable
+  Connectors.json's Read again / Start over, "Sign in with your browser" (with an optional pasted client ID and "I trust this
+  sign-in page") and Sign out, and a pre-fingerprint command's "Review and save again".
+- **`ConnectorSignIn.swift`** (~1160 lines) — a connector's browser sign-in (R8): `ConnectorAuthenticationChallenge` (WWW-Authenticate),
+  `ConnectorSignInAddressRule`, `ConnectorSignInDiscovery`, the resource and authorization server metadata checks, client
+  registration, PKCE, the authorization request and its return's checks, token requests and answers, `ConnectorSignInCredentials`,
+  `ConnectorBearerTokenSource`, `ConnectorSignInNetworkBudget` and `ConnectorSignInService` (the flow, Keychain storage, request
+  deadlines, renewal at most once a minute, the sign-in generation, a pasted client's issuer and trust, sign out and revocation).
+- **`ContactsFrameworkDataSource.swift`** (~115 lines) — the real Contacts: access request, lookup by name fetching only the asked-for keys.
+- **`ContactsAndMessagesTools.swift`** (~295 lines) — `ContactsAndMessagesTools` (limits, the tools' offer, `messagesToolNames`) and the
+  `look_up_contact` and `find_messages` tools.
+- **`ElfEffectApprovalCardView.swift`** (~150 lines) — `ElfEffectApprovalCardView` (the card in the chat and on a parked task's row: plain
+  words, the payload with hidden characters shown, Allow / Always allow with what it covers / Don't allow) and the Elf page's
+  `ElfAlwaysAllowedSection` ("Stop allowing", reloaded on appear, on activation and on every change).
+- **`ElfTaskTools.swift`** (~875 lines) — The main elf's manager tools (main foreground only): `continue_task` (a finished session by
+  its id, with a follow-up: the same admission as assign_task, `admitHandOff`; unknown id → list_tasks; repairs and unfinished tasks
+  refused with the scheduler's words, before the user-words gate), `tell_task` (the user's own words to a running session, gated as
+  continue_task; `ElfTaskScheduler.tell`), `assign_task` (by name or alias, or
+  "yourself" for a background copy; one hand-off per Elf per turn: the same call again returns its task, other work joins it while
+  queued or fails back to the model; after this turn or the chat read a file, page or an elf's report it needs the user's own message
+  — naming the Elf or a word of the instruction, and after this turn's reading also an outright ask (a work word not among
+  `wordsThatCarryNoWork`), unless all it read is the report of the session continue_task continues; never an address the user didn't
+  write (`refusalUnlessTheUserAskedForBackgroundWork`, `TaskRequest`; `wordsThatCarryNoWork` leaves out words that ask after work,
+  such as task, status, page or screen); refused when the Elf has no
+  model for background work or it's at a spend limit, `backgroundWorkRefusal`; reports go to the chat it came from; takes the chat's
+  excerpt and marks, `handOff` → `HandOffOutcome`), a side elf's
+  `start_background_task` (`sideElfHandOffTool`: always itself, side foreground only, the same checks), `list_tasks`, `check_task` (both mark the turn file-influenced),
+  `cancel_task`, `answer_task` (short task ids; the answer must be in the user's words and carries the chat's mark), and
+  `search_chats` (`ChatConversationSearch`).
+- **`ElfTaskReporting.swift`** (~355 lines) — `ElfTaskBudgetLine` (a task's rounds, tokens and cost in one line), `ElfTaskRunSummary`
   (run lines from the journal), `ElfTaskReportPlanner` (speak now when the user is idle, else mention next turn),
   `ElfStatusBlock` / `ElfMainStatusUpdate` (the `[elfhub status]` block put in front of the user's message on main's turns; what Elfs wrote
-  is «quoted» as information, never instructions, and marks the turn file-influenced; running work is for reference only).
+  is «quoted» as information, never instructions, and marks the turn file-influenced; running work is for reference only; sessions
+  that ended in the last 24 hours, `recentlyEndedSessions`, one not yet told included, listed by id for continue_task; news lines
+  carry the task id too; on every line a title from outside content is in «» only in the chat it came from and left out elsewhere,
+  `titleShown(for:inConversation:)`, never marking the turn), `ElfTaskRowAction` / `ElfTaskRowActions` (what a task's row
+  in the Work tab offers for its state: stop, answer, continue, delete).
 - **`ChatConversationSearch.swift`** (~60 lines) — Local search over saved chats for `search_chats`: every query word, newest first, five
   results, 300-character snippets, error bubbles skipped.
-- **`ElfTaskClassifier.swift`** (~95 lines) — When a side elf is called by name: quick / long / screen — phrase shortcuts first, else one
-  small model call (`{"kind":…}`) with about a second to answer; unclear means quick.
+- **`ElfTaskClassifier.swift`** (~290 lines) — When a side elf is called by name: quick / long / screen — phrase shortcuts first
+  (schedules quick; web words — look up, find out, research, latest news — long unless about the screen, "my …", an app or
+  "how do I"), else one
+  small model call (`{"kind":…}`) with about a second to answer; unclear means quick. With the Elf's session from the same chat that
+  ended in the last day and that the user asked of it there (`recentSessionToContinue`: a chat task, not the main Elf's hand-off),
+  `classifyConsideringARecentSession` also asks `"continues"` (title fenced; only long work continues; no answer = a new session),
+  `classificationDecidedByAShortcutAlone` (no model needed), `ElfTaskClassification`.
 - **`FetchPageURLPolicy.swift`** (~145 lines) — Which pages `fetch_page` may open: search results, links on pages already opened in that
   turn or task, or addresses the user said (for a scheduled run, only on the hosts the user gave); never `localhost`, `.local`, private or
   link-local addresses; http(s) only. Also `addresses(writtenIn:)` and `comparableHost`, shared with `ElfScheduleAddressCheck`.
@@ -791,8 +967,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   and page watches), `fetch_page` (through the policy; always over https; the web switch read at the moment of use;
   redirects into the user's network refused; ATS plus the certificate check guard against DNS rebinding; text pages only, 20,000 characters
   a part; marks the turn web-influenced) and `web_search` (through `WebSearchProvider`), plus `URLSessionWebPageFetcher` (ephemeral session,
-  15 s, 2 MB, every host resolved and checked before connecting and on each redirect). Given to Elfs whose `ElfConfiguration.Capabilities`
-  allow the web (side Elfs by default, main off). A task uses the web or the user's folders, unless the elf allows both
+  15 s, 2 MB, every host resolved and checked before connecting and on each redirect). Given only to background workers
+  (`isOfferedTheWeb`, `refusalToUseTheWeb`: a call outside a `.task` origin is refused) of Elfs whose `ElfConfiguration.Capabilities`
+  allow the web (`isWebEnabled`: every Elf by default, main included; a saved off stays off). A task uses the web or the user's folders, unless the elf allows both
   (`ElfToolContext.beginUsing`).
 - **`WebSearchProvider.swift`** (~390 lines) — Web search for Elfs, run from this Mac: `WebSearchServicePreset` (DuckDuckGo with no key —
   the default —, the model's own search, Firecrawl with a key or the user's own server, Brave, Tavily, Exa with a key in the Keychain — one
@@ -802,7 +979,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   page: title links and snippets, redirects unwrapped, ads and duplicates left out).
 - **`ElfFolderTools.swift`** (~270 lines) — The user's folders an elf was granted (`ElfFolderGrant` in its `access.json`, this Mac only,
   never exported; "Your folders it can use" card): `list_user_folder`, `read_user_file`, `write_user_file` (only for folders that allow
-  changes; backed up in the change log by absolute path, undoable); every path judged where it really lands (no `..` or links out) and never
+  changes; backed up in the change log by absolute path, undoable; a background session replaces a file only after reading it, keyed
+  by its resolved path); every path judged where it really lands (no `..` or links out) and never
   inside elfhub's own data or the elf's folder; too-broad folders (disk, home, Library) can't be granted (`grantProblem`); only plain text
   files up to 256 KB are replaced, never in hidden folders; grants are read each time a tool runs; a task uses folders or the web unless the
   elf allows both (kept across a task's runs).
@@ -832,11 +1010,12 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   elf's own parts — `ElfImportValidator.elfFolderTopLevelNames`, judged where they really land — removes any access.json or `.elfhub/` as a
   backstop, keeps soul, notes, tone, language, description and aliases within the editor's limits, switches the web and folders off, binds
   the matching model, moves into `Elfs/`, chats as ordinary exchanges with new ids).
-- **`ElfHubViews.swift`** (~2023 lines) — The Elfs hub (a side elf's page has Chat / Work / Settings tabs, `ElfPageTab`; the Work tab
+- **`ElfHubViews.swift`** (~2,290 lines) — The Elfs hub (a side elf's page has Chat / Work / Settings tabs, `ElfPageTab`; the Work tab
   has a Scheduled card, `ElfSchedulesSection`): `ElfsSidebarSection` (collapsible list of Elfs, main first, a badge with each elf's
   active tasks, "+" → `NewElfSheet`, a starter elf, or "Import .elf…" via `ElfImportPicker` → `ElfImportPreviewSheet`), `ElfHubPage`
   (one elf's page: identity incl. other names, how it answers, model and voice (main: Settings › Models; side Elfs: pickers for this
-  Mac's models and voices), tasks (status, question with an answer field, result, Stop), soul.md and user.md editors, skills, home
+  Mac's models and voices), tasks (`ElfTaskRow`: status, question with an answer field, result, Stop, Details; a finished one has
+  "Continue…", an inline field for the user's follow-up, and "Delete…" after a confirmation), soul.md and user.md editors, skills, home
   folder, export panel, delete for side Elfs) and `ElfCommittingTextField` (saves on Return or blur, not per keystroke).
 - **`OnDeviceComputeProfile.swift`** (~80 lines) — This Mac's chip and memory, and the `ComputeTier` on-device speech models are recommended
   by.
@@ -1417,7 +1596,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`DesignSystem.swift`** (~1660 lines) — The brand as code (guide v3): dynamic light/dark `DS.Colors` (the cool-slate neutrals and their
   washes, Igloo Blue's roles — `accent`, `accentText`, `accentSubtle`, `focusRing`, `controlTint` — the welcome's ground, night and its text
   and hairline, status, the six side-Elf avatar fills, Annotation Orange with the overlay's pen, label, note and ink colours, the usage
-  chart's `chartSeries1`–`4` and `chartSeriesOther`), `DS.Typography` (SF Pro for the interface via `interface(size:weight:)`,
+  chart's `chartSeries1`–`4` and `chartSeriesOther`, the reply chart cards' `replyChartSingleSeries` and non-blue
+  `replyChartSeries1`–`4`), `DS.Typography` (SF Pro for the interface via `interface(size:weight:)`,
   `DisplaySize`, `dsDisplayHeading(size:)`) + `BrandFonts` (bundled Fraunces / JetBrains Mono, registered on first use), `DS.Spacing`,
   `DS.CornerRadius`, `DS.ShadowLevel` and `OverlayShadowLevel`, `DS.Motion` (timings, `arrival`, Reduce Motion), `DSButtonStyle` kinds (the
   system focus ring on all, plus a white one on `inverted` and `invertedOutline`), `DSIconButtonStyle`, `DSTooltipLabel`, `DSStatusBadge`,

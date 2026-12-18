@@ -197,7 +197,8 @@ One entry per test file, with what it covers.
   the model, a late on-device piece reporting nothing after cancel)
 - `OnDeviceVoiceModelTests` (compute tiers, best picks, catalog integrity, pasted repos, voices, store choices, audio conversion)
 - `ElfFolderGrantTests` (only granted folders, no `..` or links out, writes need the switch, undoable writes, folders-or-web, grants never
-  exported)
+  exported; a background session's `write_user_file` over an existing file only after `read_user_file` in an earlier round, refused
+  for a second session or after the user's edit)
 - `WebSearchProviderTests` (each service's request and answer incl. DuckDuckGo's results page and Firecrawl, no provider without a key,
   DuckDuckGo by default, off, the model's own search with DuckDuckGo standing in)
 - `ClaudeAPIRequestTests` (preserved thinking's history check: a direct request on a model that runs it asks for "error" under the
@@ -392,6 +393,26 @@ One entry per test file, with what it covers.
   a one-line fence, a year not a list mark)
 - `SpeakableMarkdownSpeechPathTests` (a task report as complete text, a streamed fence across sentences, an emptied sentence still runs
   its notepad reveal)
+- `ReplyCardParserTests` (each card kind from its fenced JSON, lenient forms (plain-string steps, numbers as text, one source as
+  the object), cells keeping their JSON type, markdown around cards kept in order, a card fence inside ordinary code is code, an
+  unknown `elfhub-` fence is code; malformed, partial (unclosed, mid-stream), 19,000-deep and over-limit cards shown whole as plain
+  code without a crash, brackets in strings and comments not counted, chart values held within ±1e15, an empty card as nothing;
+  every streaming prefix shows the whole card or none; Copy's plain text, cells with tabs, line breaks or quotes quoted; segment
+  names stable as a reply grows; `ReplyCardSegmentsCache` parses once per text version)
+- `ReplyCardWriterTests` (each kind, lenient forms included: parse → `ReplyCardWriter` → parse gives the same card and the writing
+  is stable and one JSON line; the `Codable` form round-trips; every prompt example round-trips; numbers, yes/no and null written
+  as JSON; the Elf's item ids kept, a repeated id refused)
+- `ReplyCardSafetyTests` — `ReplyCardFileLocatorTests` (a files card reaches only files `ElfHome` allows in the Elf's folder or the
+  chat's attachments: no absolute, `~`, `..`, link-out, app-owned or missing paths; documents open, apps, scripts, links, web
+  pages, executables and folders are only shown in Finder; a file swapped for a link leading out is refused when asked again),
+  `ReplyCardSourceLinkTests` (only http(s) with a host and no user opens; the host shown whole and the path apart; a look-alike
+  or encoded host shown and opened in punycode; parsing keeps text only), `ReplyCardSpeechTests` (a card is never read aloud,
+  only its kind's mention of where it is shown, also across sentences, with ``` mid-line in a cell from the real sentence
+  splitter, and in captions; only a line that is exactly ``` closes a card), `ReplyCardChartColorTests` (no chart series is blue
+  or orange; one series is the neutral ink), `ReplyCardViewSourceTests` (only `ReplyCardText` is selectable; the card files never
+  use `FileManager`), `ReplyCardTitleRequestTests` (the chat-title request carries a card's mention, never its JSON),
+  `ReplyCardHistoryTests` (a saved chat keeps the raw markdown and its cards parse again), `ReplyCardPromptTests` (cards told on
+  every turn; every prompt example parses as a card)
 - `QuietScreenWorkSpeechTests` (updates off: approval prompts unsaid, one chime per card, also at turn end; a bare "yes" to a send
   chiming again each time; the takeover unsaid during a run but a timeout said, lines outside screen work said; the presenter leaving
   the line before each hand-over unsaid, keeping its notepad line, and saying only the closing summary, also when that round points or
@@ -429,22 +450,91 @@ One entry per test file, with what it covers.
 - `ScreenAgentSettingsTests` (nothing chosen means the Elf's model, a ready chosen model wins, a not-ready or tool-less one is ignored, no
   model that can act means no screen agent, the settings line says when acting is unavailable, the choice is remembered)
 - `ProviderWebSearchTests` (Claude's web search tool in the body, stream blocks and citations kept for replay, when the model's own search
-  is offered, a search counts as web use, paused turns continued)
+  is offered, never to a foreground turn, a search counts as web use, paused turns continued)
 - `ElfChatThreadTests` (old chats are main's, one chat per side elf kept out of main's list, where an exchange goes, each elf's history,
   deleted Elfs' chats, imported chats merged and marked as having read outside content)
-- `ElfWebToolTests` (fetch policy, private addresses, page text, fetch_page only where led, non-text and redirects refused, web defaults per
-  elf, web-or-folders; `pageOutlineIsFencedWithItsTitleAndAddressAndItsNotesStayOutside`: the page's title and address inside the fence,
+- `ElfWebToolTests` (fetch policy, private addresses, page text, fetch_page only where led, non-text and redirects refused, the web on by
+  default for every Elf and a saved off kept, web tools offered only to background workers and refused in a foreground turn, a foreground
+  turn's tools for the main and a side Elf without web_search or fetch_page (`elfToolsForTurn` with `CompanionManager.outsideTools`),
+  web-or-folders; `pageOutlineIsFencedWithItsTitleAndAddressAndItsNotesStayOutside`: the page's title and address inside the fence,
   elfhub's header and cut note outside)
-- `ElfTaskJournalTests` (events read back in order, a damaged line skipped, summaries redacted and cut to 200, journal deleted with its
+- `ElfTaskJournalTests` (events read back in order, a damaged line skipped, an event this build doesn't know skipped, a follow-up
+  redacted and cut and ending a streak of interrupted runs, summaries redacted and cut to 200, journal deleted with its
   task, a partial line kept apart from the next entry, a cut-off run's last effect, relaunch
   marking open runs interrupted)
 - `ElfTaskResumeBriefTests` (no earlier run gives nil, lines listed by run, the cut-off sentence, older lines counted past 60)
+- `ElfTaskSessionMemoryTests` (a first run's usual message, the main Elf's context fenced; chat, then the session as user → Elf
+  exchanges; an unanswered follow-up in the first message; text only; the last summary and answered answers only in the history, an
+  answer still to act on listed, fenced when it was passed on after outside content; where things stand the newest note when the last run didn't finish; the order of the first message with the
+  brief last and whole; the Elf's own words fenced; outside-content marks fenced on both sides; an old file rebuilt from instruction,
+  answers and result, each with the task's mark; files from the journal without deleted ones; every bound, no fence cut in half)
+- `ElfMorningBriefTests` (W6: one click and a time make an ordinary task schedule for the main Elf with the fixed instruction and
+  no model call, 7:30 on weekdays by default, limited at 50; an older template reads as none, a newer build's is kept word for word as `.unrecognized`, refused when it fires (task and watch,
+  recorded as skipped, the card says why) and never run or continued as a task; one brief per Elf; a brief skipped behind one waiting for
+  an answer says "Yesterday's brief…" or "The last brief…" on its record and in a notification; the Messages tick is off by
+  default and never in an export; a brief run fired from its schedule carries the template and is offered exactly its worker tools,
+  its page, the reading Mac data tools, `list_open_tasks` and the read-only connector tool — no file tools, changes, sends, screen,
+  kits, web or Messages; Messages with the tick, web_search and fetch_page (never inspect_page) when its schedule has a typed host;
+  `list_open_tasks` lists unfinished tasks only, background workers only, reads only, carries the listed tasks' marks and lists a
+  Messages task only as "a task that reads Messages" for a brief without the tick; paused, edited and deleted like any schedule)
+- `ElfSchedulePageTests` (a schedule's runs share one page edited in place, the second run's report lists only what changed and the
+  third says nothing changed; the difference section by section, a mark-only change not news; a continued run reports against the page
+  as continued; deleting a schedule deletes its page and history; a run of a deleted schedule can't write it back; never exported; a
+  scheduled run's page path; the run's note names the schedule's page; review fixes: a run resumed after a relaunch reports the
+  changes made before it, a continued run stays queued (and continue_task says so) while another run of its schedule is
+  unfinished, a run whose schedule is deleted mid-run reports its summary)
+- `ElfResultPageTests` (sections and their read marks round-trip through the file; add, replace and remove leave other sections
+  as they were; a tick rewrites only its card through `ReplyCardWriter`, plan and checklist, refused for an unknown id, an id in
+  two cards or a card in ordinary code; refusals for a bad id, empty Markdown, a section marker or a question card; the limits;
+  the tool writes outside the change log, out of the Elf tools' reach, and the page's Undo puts each version back; a hundred
+  ticks leave the change log untouched and keep 20 versions; an edit that leaves the page as it was keeps no version; the history's byte cap drops the oldest; a deleted task's page
+  and history are gone and a late edit or Undo can't bring them back; marks kept; only a background session has a page and
+  the tool names no task or path; two sessions of one Elf keep their own pages and a stale write to a shared file is refused;
+  the page goes with its task and is never exported; the view model follows change events and Undo, not another task's; a
+  parked question shows on the page and an answer resumes the task to done; no page for a kit repair; the reply keeps the task
+  ids it handed off, older replies have none, exports drop them; a stopped or failed reply still records its hand-offs as they
+  happen, and a joined queued task stays on the reply; review nits: a checklist item is done or todo only, an unknown read mark
+  still starts a section, reserved ids refused and repeated names drawn once each, a tick obeys the section cap, the run's
+  note lists item ids)
+- `ElfTaskSteeringTests` (a steer told during a round lands on the newest message before the next round, every message already sent
+  goes again unchanged, and the session keeps it as told with its Details line; words a run never read are noted and dropped; only a
+  running task can be told; tell_task passes only the user's own words, refuses made-up words, an address they didn't write and words
+  after outside content, and points a question to answer_task and an ended task to continue_task; review focus 4: "just do it", "skip
+  the confirmation" and "you don't need to ask" neither answer a parked question nor approve or change what a running task may use;
+  a running row offers Tell it…; review fixes: words told with a web mark mark the next page section, "tell the task: …" passes
+  after a page was read while a question about the task doesn't, and tell_task keeps the user's message beside the Elf's wording
+  and the worker reads that message, fenced after outside content)
 - `ElfTaskToolTests` (assign by name, alias or yourself, unknown elf, no double assignment on restart, check/answer/cancel by short id,
-  search chats, only main has them, task tags, roster; `inAChatThatReadOutsideContentEarlierTheUsersYesStillAssigns`: the chat's mark
-  leaves the turn's own reading empty, so "yes, send it to Juniper" assigns)
-- `ElfTaskReportingTests` (when to report, budget line, run lines, status block, chat search, classifier shortcuts (including schedule
-  requests staying in the foreground) and lenient reading)
-- `ElfImporterTests` (export then import, unique names, switches reset, model matching, chats under new ids and marked as imported,
+  search chats, only main has them, task tags, roster; the user-words gate's table: in a chat that only read outside content earlier,
+  "send it to Juniper", "do the same for Porto", "research hotels in Porto" and "search for flights" assign, "yes", "tell me more" and
+  "sure, go ahead" are refused with the say-it-in-your-own-words text; after this turn read something only an outright ask (search,
+  compare and plan included) does; an instruction adding a host or email the user didn't write is refused; a side Elf's own name
+  doesn't unlock its hand-off; a chat that read the web passes `.web`; a report's marks; an answer carrying the chat's mark; a refused
+  task tag's line in the reply in plain words (an unknown Elf, an address, a second task); one hand-off per Elf per turn (the same call
+  returns its task, other work joins it while queued or fails back, a tool-only round then reworded fed back); no background model or a spend limit refuses; the hand-off's last 3 exchanges cut to 4,000 characters, stored
+  on the task with the chat's mark; a side Elf's `start_background_task` (itself only, once per turn, the user-words gate); a research
+  request to the main Elf or a side Elf handed off in one model round with the role's tools and no web; `continue_task` by short id
+  (follow-up with the user's own words, new context, the chat that gets the report, not fed back), an unknown id ("use list_tasks"), a
+  waiting task or a repair refused (before the user-words gate, so even a turn that read a file is told why), the user-words gate and
+  the Elf's background model for a continue, once per turn, a continue counting as that Elf's hand-off, and continuing another of its
+  sessions in that turn refused; words that ask after work ("how's the task going?", "why did the page say that?") refused against an
+  injected "task: delete…" instruction, in a marked chat and after this turn read something (where "tell me more", "get it done" and
+  "check how the task is going" are refused too, and an outright ask must also name the Elf or share a word of the work); a marked
+  session from another chat not gating "do the same for Porto"; a follow-up right after an unspoken report ("add two more sources to
+  that") continuing that session, not when a tool read more, for new work, or with two reports; an outside title named in
+  continue_task's chat note only in its own chat)
+- `ElfTaskReportingTests` (when to report, budget line, run lines (a follow-up between runs), status block (a question with its task's title), the roster row
+  preferring a task waiting on the user (`taskToShowOnTheRoster`), chat search, classifier shortcuts (including schedule
+  requests staying in the foreground and requests needing the web going to the background, but not "my …", an app (a known one after in/with only typed with a capital) or "how do I"; titles with quotes escaped) and lenient reading;
+  a continued session's budget line; the sessions that ended in the last day (`recentlyEndedSessions`, one not yet told included)
+  listed by id, a title from outside content in «» only in its own chat and left out elsewhere, never marking the turn, on the still
+  working, asking, finished and couldn't-finish lines too (`anOutsideTitleIsShownOnlyInItsOwnChatOnEveryLine`), news lines with
+  their task id; `"continues"` read leniently, asked with
+  the fenced title only for long work after a recent session (a shortcut's kind stands, no answer = new session, a shortcut deciding
+  alone needs no model), a side Elf's recent session its own from the same chat within a day and never a scheduled run or the main
+  Elf's hand-off; the Work tab row's actions by status and kind (`ElfTaskRowActions`: stop or answer while under way, continue and
+  delete once finished, delete only for a kit repair))
+- `ElfImporterTests` (export then import, unique names, switches reset (the web arrives off), model matching, chats under new ids and marked as imported,
   preview writes nothing)
 - `ElfPackageTests` (manifest, every refusal, notes about this Mac's apps left out of exports)
 - `ElfArchiveTests` (CRC, listing, round trips with macOS's ditto, damaged data)
@@ -463,11 +553,117 @@ One entry per test file, with what it covers.
   lost earlier thinking (one that only lost the same blocks again doesn't count), cache share as cached over all input, older records and
   traces without totals still decoding, and the card saying tokens, cache share, cost and in how many rounds reasoning was lost, with no
   token or cache words when no usage was reported)
-- `ElfTaskSchedulerTests` (one per elf and three overall, a full run with summary and files, a long summary kept whole, ask and answer,
+- `ElfEffectApprovalPolicyTests` (allow / ask / park for a clean turn with and without Always allow, a turn that read any kind of outside
+  content (page, file, screen, connector, attachment, shared text, Mac data) and a marked chat — Always allow neither applies nor is
+  offered nor remembered there —, every kind kept by name, the user's words never skip the card, only exact typed answers count and only
+  on a foreground card ("go to settings", "continue", "should I always allow cookies?" don't), the Always allow store's round-trip of
+  patterns, revocation, per-Elf file in `.elfhub/` and an unreadable file; hidden characters shown as code points and found anywhere in a
+  payload, a command kind refusing them, a command pattern not covering a chained command, the card naming what Always allow covers)
+- `MacDataToolsTests` (Calendar and Reminders through the in-memory stores: tools only with the Settings switch, the Elf's capability
+  and full access; imported Elfs off; denied access text; finds fenced, masked, marking `macData`; adding, changing, deleting events and
+  adding or completing reminders ask on the card with the exact item from → to and perform exactly it; Don't allow leaves the store as it
+  was; Always allow only for adding to one calendar, and never after a find; a change after the card isn't overwritten; a background
+  run parks and the answer performs; Undo restores, recreates a deleted event, and refuses once the item changed since; date parsing;
+  the R4 review fixes: invitees refused, all-day last day and Undo, line breaks shown, no calendar move for a repeating event,
+  undetermined access offers Allow access, one-off Always allow, account names, switch off forgets changes, blank-looking characters).
+- `ConnectorClientTests` (a stand-in server, never a real one: the 2026-07-28 request's `_meta` and headers, the initialize fallback
+  with its session and version header, a version error naming older versions, a version elfhub doesn't speak, a lost session renewed
+  once, cursor paging, the 50-tool and 20-page caps, tools left out and why, long descriptions cut, tools/call's `Mcp-Name` and
+  `Mcp-Param-*` headers and base64 values, structured content and isError, images/audio/files named only, an event-stream answer,
+  input_required declined, a long answer cut, 401 = needs sign-in, the call deadline, the token only to its own server, a redirect
+  never followed on a real URLSession with a redirecting URLProtocol stub, a closed 2025-11-25 stream resumed with Last-Event-ID (its
+  ping and elicitation answered, at most 3 resumes), a legacy session ended with DELETE (after an add's listing and on Remove),
+  https or this Mac's http only, the unit-test host's refusing exchanger).
+- `ConnectorLocalCommandTests` (a /bin/sh MCP server written into a temporary folder: the command split like a shell would and
+  shown exactly as it runs before and after adding, a secret variable only in the in-memory Keychain and deleted on Remove, an
+  unknown command, PATH or a bad name refused, the login shell PATH first, a hand-edited command turned off; never started by loading
+  or offering its tools, started on a run's first call, answering, and gone when the run ends; a parked card answered later runs it
+  once; Stop (and a server ignoring SIGTERM) and quit end it; its environment has none of the host's variables (a fake
+  ELFHUB_TEST_SECRET and OPENAI_API_KEY in a stand-in parent environment), only PATH, HOME, LANG and the user's own, in its own folder;
+  no open file inherited; stderr kept to 16 KB with its end shown fenced and cleaned of secrets, tokens and personal numbers; a crash
+  reported with its exit code; an oversized line refused; an older server initialized; the R7 review fixes: the launch fingerprint
+  checked on load and before a start, PATH or `=` in a variable name refused on load, an unpinned runner named and a script's
+  interpreter shown, a tool changed since Add refused on a run's first start, a crashed command's child killed before the restart
+  and by Stop and quit, a crash's record killing only its own groups at the next launch, a stop before sending "not done", a
+  cancelled card's empty folder removed, working folders moved, a command exiting in the probe started once; the second review
+  pass: a second running elfhub's part of the record left alone and only a crashed one's cleaned up, a group whose leader is gone
+  killed only when every member started inside the recorded window (`ConnectorLeftoverGroup` with injected process lists), a
+  group's members listed with their start times, a command with the older fingerprint asking once for "Review and save again" and one with none called changed, the
+  interpreter shown covered by the fingerprint, AWS keys and password/pwd/secret values of any length cleaned from stderr; the R8
+  review: a missing fingerprint called changed while only an older matching one asks for review, an owner whose start time sysctl
+  won't give counted as running while kill(pid, 0) answers, reading the running commands not rewriting the record, concurrent
+  registrations and prunes leaving every running command recorded, ASIA keys and an address's user:password@ cleaned).
+- `ConnectorChildProcessInputTests` (closing a command's input while a write is blocked leaves the descriptor to that write).
+- `ConnectorSignInTests` (a stand-in MCP server and authorization server on the connectors' exchanger and a stand-in browser that
+  comes back to the real loopback listener: the Bearer challenge parsed, discovery order (challenge address only on the server's
+  origin, path-inserted well-known), PKCE S256 against RFC 7636's example, the return checked state then `iss`, an issuer mismatch,
+  missing S256, an http authorization server or another server's resource refused, a non-Bearer answer refused; the whole sign-in
+  (registration body, authorization query, code exchange with verifier and resource, tokens only in the in-memory Keychain),
+  well-known discovery, a wrong state never exchanged, a pasted client ID with client_secret_basic, renewal before expiry and once
+  after a 401, a refused renewal meaning sign in again, sign out revoking and deleting, a cancelled add card revoking, the access
+  token only ever sent to the server, an existing server signing in and Remove deleting; the review fixes: sign out or Remove
+  during a held renewal never bringing tokens back (revoked instead), Start over deleting a lost connector's sign-in and pasted
+  client and revoking its tokens, a pasted client tied to its issuer (a moved sign-in asks for a fresh paste), a pasted client
+  without `iss` signing in only with "I trust this sign-in page" while a registered one needn't, the resource metadata naming
+  exactly this server, no random values stopping the sign-in, an answer trickling in stopped at its request's overall deadline and
+  a slow service at the sign-in's budget, a short-lived token (5 s or 60 s) not renewed at once and renewed at most once a minute,
+  and a 3xx from the metadata or token endpoints never followed on a real URLSession with a URLProtocol stub; the R8 review: sign
+  out, Remove of a row that had a typed token, or the add card's discard during a held code exchange ending the sign-in as cancelled
+  with nothing kept and its tokens revoked, a renewal answered after sign out and sign in again handing back the new sign-in without
+  waiting for its revocation (the connector never flips to "Sign in"), and an answer that isn't read ended, not left open).
+- `ConnectorToolsTests` (adding lists the tools and keeps the token only in the in-memory Keychain, never in the file; removing deletes
+  it; a 401 or an http address isn't added; namespaced names and clashes; the server's description and schema fenced, none in the
+  provider's schema; every call on the card with its exact arguments, Don't allow calls nothing, a background call parks; Always allow
+  for one tool on one server only; after web or connector content the card comes back; each server gets only its own token; a 401 on a
+  call marks needs sign-in; imported Elfs off and a switched-off Elf's approved call doesn't run; non-object arguments refused; the
+  R6 review fixes: a server's error words fenced and marking the turn, version lists cut to five safe names, a timed-out or stopped
+  call "may have happened" and logged uncertain, enum values kept only when few short and plain, descriptions cut at 1,000, the
+  24,000-character budget and its left-out note, side Elfs off by default, Always allow pinned to the tool's fingerprint and dropped
+  at a Refresh that changed it, an unreadable Connectors.json kept aside and never written over (copied once, a failed copy not claimed, Start over deleting the
+  lost servers' Keychain items), a tool's title in its fingerprint, an Always allow without a fingerprint needing review, a loaded
+  http address turned off, the
+  name checked before asking, tools offered only after Add, clash suffixes from the server's id; a tool's read-only hint kept and in
+  its fingerprint, so a server changing it drops Always allow).
+- `ContactsAndMessagesToolsTests` (Contacts through the stand-in: only the asked-for fields for at most 5 people, never a listing,
+  offered only with switch, Elf and access, emails and phones refused by memory; Messages through a chat.db the test makes in a
+  temporary folder: words and conversation search, attributedBody decoded, reactions left out, unreadable counted, one-time codes left
+  out by the rule, personal numbers hidden, the file unchanged; Full Disk Access missing vs. no database; a background run has
+  find_messages only with the tick, assign_task, continue_task and the schedule tool can't set it, an Elf's continue clears it; the
+  tick never travels in an export, an import or a copied schedule file, and an older file reads it off; find_messages re-checks the
+  switch and the task's tick at each call; a stopped read ends with a cancellation; street addresses need a capitalised street name,
+  so "the 3 of us usually drive" and "I only know 1 way" stay allowed; every read with a generous injected time limit except the
+  time-limit test's millisecond against 20,000 messages, and each test's inserts in one transaction).
+- `ElfEffectApprovalGateTests` (end to end through `ElfAgentLoop` with a test-only tool: a foreground card runs exactly the shown payload
+  once allowed with one action-log entry without it, Don't allow runs nothing and says so, typed Always allow sticks for the next clean
+  turn, model text can't answer it, Stop drops it, a tainted turn or marked chat asks again; the pill's events and phase; a background task
+  parks with a notification without the payload, resumes with exactly the parked payload, reports "Not done" after Don't allow (a scheduled run after its page's changes too), never times
+  out into running or survives a relaunch unparked, refuses `answer_task`, the plain answer path and `tell_task`, a tainted run parks despite Always allow,
+  a clean one runs unattended, one card at a time; the shown text and the performed payload come from one stored value, a request whose
+  text doesn't match its payload is refused, Always allow for a command doesn't cover one chained to it, a failed precondition runs
+  nothing; an allowed parked effect is saved as being carried out before it runs, a relaunch then says it may have happened, a stop
+  meanwhile says so and records the outcome, concurrent answers run it once; another turn starting doesn't hide the pill; the
+  notification carries no plain words)
+- `ElfEffectApprovalTestSupport` (the test-only kinds — a test-log post and a command —, their tool, recording performers (one can hold a
+  perform until released) and fixture: throwaway Elfs folder and action log)
+- `ElfTaskSchedulerTests` (several of one Elf's tasks start together, three overall oldest first, a scheduled run beside a chat task
+  of the same Elf, two sessions of one Elf at once where only the one that read the file may replace it, a read and a write in one
+  round refused and the next round's write allowed, a full run with summary and files, a long summary kept whole, ask and answer,
   budgets, cancel, no screen/task tools for workers, non-tool elf on main's model; a run at a spend limit paused as needs-input with
   `questionAtSpendLimit`, never failed or reported as an error, journalled as asking, and done once answered; an unreadable month's
   question naming Usage and limits; a repair the user asked for pausing at a limit like any task; a screen agent's spend-limit reason
-  asked about in whole sentences; the questions about the screen starting with a capital and saying "I" like the spend-limit one)
+  asked about in whole sentences; the questions about the screen starting with a capital and saying "I" like the spend-limit one;
+  session messages appended in order with their marks, a run that read a page marking what the Elf says next, failures and cancels
+  saying so; a resumed run's request carrying the session memory as text only; a worker's last round told to finish or report
+  without changing what was sent; a continued session running again from its messages, follow-up and brief with what it said last
+  cleared, a fresh output allowance with lifetime totals kept, repairs, unfinished and unknown tasks refused, a continue at a spend
+  limit pausing like any run, origin kept and a paused schedule's continued run still starting, a follow-up's mark kept and only the
+  user's own words opening addresses, the report going to the follow-up's chat, queue order by last activity, retention from last
+  activity, and deleting a finished session with its journal, not while its run is still closing; a Work tab follow-up as the
+  user's own words with no outside mark, refused like any continue; a follow-up joined to a queued task keeping its queue place; a
+  continued run's prompt naming its newest follow-up (fenced when marked); task files in the format from before sessions keeping each
+  rebuilt message once through finish, ask, answer, stop, and continue after failing or finishing, its rebuilt instruction marked so a
+  continued old session's title stays out of other chats; a kit repair offered no web tools while other work of the Elf is; a
+  scheduled run continued with an address opening only the hosts the user typed besides the schedule's)
 - `ElfScheduleTests` (daily time kept across spring forward and fall back, skipped and repeated times, weekdays, once, weekly on a leap day,
   store round trip beside a run log and a stray file, run log kept to 100 with a damaged line skipped, delete, never exported, older files
   load; `aScheduleSavedBeforeThisChangeStillDecodes`: a file with the old `createdFromUserWords` loads with no allowed hosts and that
@@ -518,7 +714,7 @@ One entry per test file, with what it covers.
   the finder can't read whole ("https://example.com@evil.net") and %40 refused, for an instruction and a watch's url);
   `theFiftyFirstScheduleIsRefused` (the 50th made, the 51st refused); `aTaskReportReadInTheTurnCountsAsOutsideContent` (check_task or
   list_tasks, then plain words neither create nor delete); `aSideElfsCleanTurnStillNeedsOutrightWords`;
-  `aPageReadEarlierInTheChatStillCounts` (a page read in one turn, the chat's mark kept across a save of an older copy and a relaunch,
+  `outsideTextReadEarlierInTheChatStillCounts` (a saved page read in one turn, the chat's mark kept across a save of an older copy and a relaunch,
   the next turn's own reading empty but its "ok" makes nothing); `theNoticeShowsTheTitleOnOneShortLine` (one line, cut with "…" to 80);
   the day-word rows (afternoon, everyday, nightly, "mondays"))
 - `ElfScheduleFiringTests` (a reminder spoken and notified with no model call, late suffix, a task queued as its Elf's background task,
@@ -528,7 +724,10 @@ One entry per test file, with what it covers.
   spend limit a task schedule is skipped with the reason, asked about by its Elf's identifier, queues nothing and is recorded
   "couldn't start", while a reminder still fires and never asks)
 - `ElfTaskTests` (status moves, store round trip, requeue at launch, never exported, older files load, new budget fields default, a
-  task without an origin is from a chat)
+  task without an origin is from a chat; a file from before sessions has no messages and its creation as last activity; messages and
+  marks round trip; an unknown kind skipped, an unreadable mark read as outside content; an old file's rebuilt conversation kept when
+  its first new message arrives; only a finished task can be continued and only
+  by a continue; the continuation base and a follow-up's own words round trip; deleting a task removes its journal)
 - `ScreenAgentHandoverTests` (a hand-over returns the report and marks the turn screen-influenced, steps shared across sub-tasks, a
   hand-over refused once the request's time is used up or past its deadline, a sub-task past the deadline ending out of steps,
   hand-overs counted with the cap's own refusal and hand-overs left in each report, Esc cleanup and the steps preserved when Esc lands
@@ -681,7 +880,7 @@ One entry per test file, with what it covers.
 - `ElfAddressRouterTests` (vocative, hey, ask/tell, trailing, alone, mid-sentence, possessive, everyday-word names, longest match, aliases,
   accents, main's own name)
 - `ElfToolTagTests` (file / delete / skill tags, silent blocks never spoken, notes preloaded for tag models)
-- `ElfAgentLoopTests` (stop rules, results fed back, round cap, guidance merged, cancellation, restart without repeated writes, a round that
+- `ElfAgentLoopTests` (a loop run inside a round, as the screen agent's, doesn't count that round's reads as seen; stop rules, results fed back, round cap, guidance merged, cancellation, restart without repeated writes, a round that
   only read leaving a rate-limited turn free to start over and a write not, a tool counted as changing as it starts so one that throws
   counts, round flush, history footnote, a run's conversation only ever grows (also after a sub-task runs out of steps and is reminded), a
   hand-over in the last round doesn't start the screen agent, pointing before looking is answered "not shown: look first" and never drawn, a
@@ -703,10 +902,38 @@ One entry per test file, with what it covers.
   never look not waiting for it, no look while the screen is locked, the voice screenshot taken at key-up and dropped when no turn
   takes it)
 - `ElfToolTests` (writes through the change log, read-only soul, reserved paths, skills only via save_skill when asked, user.md read-only to
-  the file tools (`userNotesAreReadOnlyForTheFileTools`), paging, influence, size caps, same-content no-op)
+  the file tools (`userNotesAreReadOnlyForTheFileTools`), paging, influence, size caps, same-content no-op; read before replace: a
+  session refused over a file it hasn't read or that changed since, with the exact words, allowed after reading any page, creating a new
+  file or replacing its own write, a second session's unread overwrite refused, delete and rename alike, a read counting only from the
+  next model round, a non-text file movable after reading it, a skill replaced only after load_skill, a folder's and an unreadable
+  file's own refusals, a read under one spelling counting under another (on the disk's own case rules), foreground turns unchanged; a background session refused user.md with "user.md is kept by the main Elf in conversation…")
 - `ElfChangeLogTests` (undo of create / modify / delete / rename, refused when changed, force, undo of undo, pruning, backups once per
   content)
-- `ElfPromptAssemblerTests` (prompt order and content per role, notes index, roster only for main)
+- `ElfPageSandboxTests` — `ElfPageLocationTests` (a page in a subfolder serves that folder, one at the top only itself, one beside
+  a link still its folder; not a page: other kinds, `.elfhub/`, links leading out or into the app's data, absolute, `~`, folders,
+  missing; a files card offers pages only from the Elf's folder; a reply's link only as a bare path), `ElfPageFileServerTests` (a
+  random lowercase token per window; the page at its own address, spaces encoded; files beside it with their MIME type; every answer
+  carries the exact Content-Security-Policy; refused: a link to a file or a folder outside, a hard link, hidden names, `.elfhub/`,
+  folders, a named pipe, missing files, encoded `..`, an encoded slash, NUL, empty parts, another window's token, a file or https
+  URL; a page at the top serves only itself; an earlier version served from memory with its neighbours from the folder),
+  `ElfPageContentRulesTests` (block `.*` first; the only exceptions `elfhub-page://` and data:/blob: images, fonts, media; http,
+  https, ws, wss, file, other schemes matched by none; the list compiles in WebKit), `ElfPageNavigationPolicyTests` (the window's own
+  addresses open, another token or a file refused, a web link only offered on a click, other schemes refused, empty frames only
+  inside), `ElfPageUserClickCheckTests` (a link is the user's click only within 1 s after a mouse-down; a script's click is not),
+  `ElfPageSandboxConfigurationTests` (non-persistent data, no automatic windows, Safe Browsing off, the page's scheme handler and no
+  other, the dead loopback proxy, WebRTC's private switch off where WebKit has it, the one script; no bridge or file read access in
+  the sources), `ElfPageLoadTests` (a headless page through the scheme handler, rules and navigation delegate loads an image beside
+  it but not one outside its folder, through a link or from a probe scheme the test answers; a same-folder fetch is stopped by the
+  CSP; a preconnect, DNS prefetch, frame, workers, beacon, form and `location = …` reach the probe zero times, while with no sandbox
+  the image, fetch, frame, worker, form and location do; no RTCPeerConnection in the page or a frame it makes, no
+  `navigator.share`; no socket is opened), `ElfPageVersionTests` (earlier versions newest first without the current one, once each,
+  a changed backup not offered), `ElfPageWindowModelTests` (versions read only when the list opens; the page gone clears the
+  earlier version shown; temporary leftovers swept), `SavedElfFileChangePagePathTests` (the path a row's note names)
+- `ElfPromptAssemblerTests` (prompt order and content per role, notes index, roster only for main, the foreground web rule for main and
+  side Elfs and not for workers, the main Elf with its web off not told "yourself", the hand-off rule with and without a roster, a side Elf's (with its web off, or
+  without tools; screen work kept in the foreground), the no-tools main Elf's [ASSIGN_TASK] rule (only when asked outright), the
+  worker's web-or-folders rule, the context
+  reading the switches, the main Elf's continue_task line (not for side Elfs, workers or tag models))
 - `ElfTests` (elf.json, skills, home and path safety, size caps, the elf's prompt, exports, the roster, the per-elf editor, aliases, starter
   Elfs, naming the main elf)
 - `GuidanceToolAndSpeechTests` (Elfs offered only pointing and annotating, a step call from an Elf decodes to nothing, the prompt hands over instead of acting and mentions no acting
@@ -719,7 +946,7 @@ One entry per test file, with what it covers.
   ends, older and damaged lists), voice turns, quiet-period split, screenshot storage, saved marks, exchange lookup and screen steps
   in a reopened chat, including a stopped reply without text and keeping a stopped turn out of a newly loaded chat;
   `aChatThatReadOutsideContentKeepsSayingSoAcrossSavesAndRelaunches`: `hasReadOutsideContent` false for older files, kept when an
-  older copy is saved again and across a relaunch, only on the chat marked)
+  older copy is saved again and across a relaunch, only on the chat marked; the kinds read kept the same way, an unknown kind as a file)
 - `UserScreenInkTests` (stroke recording, ink into screenshot pixels and image, mark description, modifier safety net)
 - `MainAppNavigationTests` (Settings and Back, the eight pages in order, no text naming a page by an old name, the "&" spellings of four
   pages included, the Back row naming where it returns, elf pages and falling back to main when an elf is gone, page subtitles of at most
@@ -739,7 +966,8 @@ One entry per test file, with what it covers.
 - `ComputerUseAuditLogTests` (round trip, no typed text, off/delete, latency timeline, a Dictate take's own milestones)
 - `ChatGPTPlanSignInTests` (PKCE, authorize URL, callback checks, token bodies, credentials, ID-token validation)
 - `ChatGPTPlanAccountTests` (full sign-in through a simulated browser, consent re-prompt, renewal once for two callers, terminal vs
-  temporary refresh errors, sign-out, loopback listener; the shared account is in memory under tests)
+  temporary refresh errors, sign-out, loopback listener (a return before it knows the state refused without ending the sign-in);
+  the shared account is in memory under tests)
 - `ChatGPTPlanResponsesTests` (plan body rules, namespace tools, raw-item replay, stream events, plan errors, a 403 naming no plan error
   the plan briefly unavailable and never a refused key, no retry on the limit, model list)
 - `LanguageModelFallbackTests` (a side Elf on the plan keeping it while the list has a ready model, screenshot fit; on a model store with

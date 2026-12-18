@@ -132,6 +132,39 @@ nonisolated enum ElfToolTags {
     - stop a task: [CANCEL_TASK:task id]
     """
 
+    /// Added to the reply when an [ASSIGN_TASK] tag started nothing, so a
+    /// reply that said someone is on it doesn't stand uncorrected.
+    /// The refusals written for the model say what it should do next; the
+    /// user hears the reason in plain words. One already written for the
+    /// user (no model, a spend limit) is said as it is.
+    static func lineWhenAHandOffIsRefused(_ refusal: String) -> String {
+        "I didn't start that in the background: " + reasonForTheUser(refusal)
+    }
+
+    private static func reasonForTheUser(_ refusal: String) -> String {
+        switch refusal {
+        case ElfTaskTools.backgroundWorkNeedsTheUsersOwnAskRefusal:
+            return "after reading your notes or other text, I start background work only when you say what to do in your own words, such as \"research hotels in Porto\"."
+        case ElfTaskTools.instructionAddsAnAddressRefusal:
+            return "I pass on a web address or email only when you write it yourself."
+        case ElfTaskTools.missingElfOrInstructionRefusal:
+            return "I couldn't tell who should do it or what to do."
+        default:
+            break
+        }
+        if refusal.hasPrefix(ElfTaskTools.unknownElfRefusalStart), let nameEnd = refusal.range(of: ". ") {
+            // Only "there's no Elf called …": the list after it is for the model.
+            return String(refusal[..<nameEnd.lowerBound]) + "."
+        }
+        if refusal.hasSuffix(ElfTaskTools.thisTurnsTaskAlreadyStartedRefusalEnd) {
+            let elfName = refusal.components(separatedBy: " already ").first ?? ""
+            return elfName == "you"
+                ? "I already have a task from this message. Ask for both together."
+                : "\(elfName) already has a task from this message. Ask for both together."
+        }
+        return refusal
+    }
+
     /// What models without tool calling are told about the tags. No Elf
     /// changes user.md with a tag; the main Elf's own notes about the user
     /// change through remember, forget and the memory keeper.

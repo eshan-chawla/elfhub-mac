@@ -97,6 +97,18 @@ final class CompanionManager: ObservableObject {
     /// gate, and their preferences. CompanionManager only routes into it, keeping
     /// this file thin.
     let screenActionCoordinator = ScreenActionCoordinator()
+    /// The approval card for effects that aren't screen steps (a calendar
+    /// change, a connector call, a command): features register how their
+    /// effect runs, tools ask through it, background tasks park on it.
+    let effectApprovalGate = ElfEffectApprovalGate()
+    /// Calendar, Reminders, Contacts and Messages: the stores (EventKit, Contacts and the Messages database in the app, memory in the
+    /// unit-test host), their access and the change log with Undo.
+    let macDataServices = MacDataServices.makeForThisProcess()
+    /// The connector servers the user added (Settings › Tools and capabilities › Connectors). Lazy, so a Refresh can
+    /// reach every Elf's Always allow list (a tool that changed loses its Always allow).
+    lazy var connectorServices = ConnectorServices.makeForThisProcess(alwaysAllowStoresProvider: { [weak self] in
+        self?.elfManager.elfs.map { ElfEffectAlwaysAllowStore(home: $0.home) } ?? []
+    })
 
     /// Which model the next turn uses: one of the user's own providers (a
     /// cloud API with their key, or a model on this Mac). Exposed so the
@@ -452,7 +464,7 @@ final class CompanionManager: ObservableObject {
         languageModelProviderForWorker: { [weak self] workingElf in
             self?.languageModelProviderForBackgroundWork(of: workingElf)
         },
-        outsideToolsForElf: { [weak self] workingElf in self?.outsideTools(for: workingElf) ?? [] },
+        outsideToolsForElf: { [weak self] workingElf, workerRole in self?.outsideTools(for: workingElf, role: workerRole) ?? [] },
         screenAccessForWorker: { [weak self] workingElf, elfTask, _, screenWorkDeadline in
             guard let self else { return .unavailable(reason: "elfhub is closing.") }
             return await self.screenAccessForBackgroundTask(workingElf: workingElf, elfTask: elfTask, screenWorkDeadline: screenWorkDeadline)
@@ -460,7 +472,9 @@ final class CompanionManager: ObservableObject {
         kitsForTurnProvider: { [weak self] in self?.kitsForTurn() },
         // Reached lazily at call time, so the scheduler and the runner (each
         // lazy, each built from the other's work) never wait on each other.
-        scheduledTaskMayStart: { [weak self] scheduledTask in self?.elfScheduleRunner.scheduledTaskMayStart(scheduledTask) ?? false }
+        scheduledTaskMayStart: { [weak self] scheduledTask in self?.elfScheduleRunner.scheduledTaskMayStart(scheduledTask) ?? false },
+        effectApprovalGate: effectApprovalGate,
+        approvalNotificationPoster: notificationPoster
     )
 
     /// The schedules the user made (see ElfScheduleRunner). Started in
@@ -496,19 +510,56 @@ final class CompanionManager: ObservableObject {
     /// Fetches web pages for elfs (one shared ephemeral session).
     private let webPageFetcher = URLSessionWebPageFetcher()
 
-    /// The web (when the elf may use it) and the folders the user granted
-    /// it, for this elf's turns and tasks.
-    func outsideTools(for elf: Elf) -> [ElfTool] {
-        var outsideTools = ElfFolderTools.tools(grants: elf.home.readFolderGrants())
-        if elf.configuration.capabilities.isWebEnabled(isMainElf: elf.id == ElfManager.mainElfIdentifier) {
+    /// The folders the user granted this elf, and the web when it may use
+    /// it: only in a background session (`role` is `.backgroundWorker`), so
+    /// a foreground turn never has it.
+    func outsideTools(for elf: Elf, role: ElfPromptRole) -> [ElfTool] {
+        let webAndFolderTools = Self.outsideTools(for: elf, role: role, makeWebTools: { [webPageFetcher] in
             let webSearchSetup = WebSearchSettings.currentSetup()
-            outsideTools += ElfWebTools.tools(
+            return ElfWebTools.tools(
                 pageFetcher: webPageFetcher,
                 webSearchProvider: webSearchSetup.provider,
                 prefersModelsOwnSearch: webSearchSetup.prefersModelsOwnSearch
             )
+        })
+        // Calendar, Reminders, Contacts and Messages, for groups the user switched on (each tool
+        // also checks the Elf's own switch), in the foreground and background alike — except
+        // Messages, which a background run keeps only with the user's tick (ElfTaskScheduler).
+        let macDataTools = MacDataTools.tools(
+            switches: MacDataToolSwitches.current(),
+            calendarDataSource: macDataServices.calendarDataSource,
+            remindersDataSource: macDataServices.remindersDataSource,
+            gate: effectApprovalGate,
+            contactsDataSource: macDataServices.contactsDataSource,
+            messagesDataSource: macDataServices.messagesDataSource,
+            // Read again at every call: the switch may be off by now, and a task must still carry the user's tick.
+            messagesRefusal: { [weak self] context in
+                ContactsAndMessagesTools.messagesRefusal(
+                    switches: MacDataToolSwitches.current(),
+                    origin: context.origin,
+                    taskIncludesMessages: { taskIdentifier in self?.elfTaskScheduler.task(withIdentifier: taskIdentifier)?.includesMessages ?? false }
+                )
+            }
+        )
+        // Connector tools, for every server the user added (each tool checks the Elf's own switch);
+        // every call asks on the approval card, and a background run parks on it.
+        let connectorTools = ConnectorTools.tools(services: connectorServices, gate: effectApprovalGate, elf: elf)
+        return webAndFolderTools + macDataTools + connectorTools
+    }
+
+    /// `outsideTools(for:role:)` with the web tools made by `makeWebTools`
+    /// (called only when they're offered), so tests can check the rule.
+    static func outsideTools(for elf: Elf, role: ElfPromptRole, makeWebTools: () -> [ElfTool]) -> [ElfTool] {
+        var outsideTools = ElfFolderTools.tools(grants: elf.home.readFolderGrants())
+        if offersWebTools(role: role, isWebEnabled: elf.configuration.capabilities.isWebEnabled) {
+            outsideTools += makeWebTools()
         }
         return outsideTools
+    }
+
+    /// The web goes only to a background session of an elf whose web is on.
+    static func offersWebTools(role: ElfPromptRole, isWebEnabled: Bool) -> Bool {
+        isWebEnabled && ElfWebTools.isOfferedTheWeb(role: role)
     }
 
     /// Whether an elf can work in the background: it (or the main elf) has
@@ -545,6 +596,19 @@ final class CompanionManager: ObservableObject {
         return nil
     }
 
+    /// Why a hand-off to this elf can't start now, as the long-request route
+    /// decides it: no model that can work in the background, or that model
+    /// is at a spend limit (in the same words the turn's own stop uses).
+    /// Nil when it can start.
+    private func refusalForBackgroundWork(of workingElf: Elf) -> String? {
+        guard let workerSelection = workerSelectionForBackgroundWork(of: workingElf) else {
+            return ElfTaskScheduler.noModelForBackgroundWorkReason
+        }
+        // The same check and words as the long-request route (`longRequestHandOffAtSpendLimit`).
+        guard case .stopped(let spendLimitReachedError) = workerSelection.answeringSpendLimitCheck else { return nil }
+        return spendLimitReachedError.localizedDescription
+    }
+
     private func workerConfigurationForBackgroundWork(of workingElf: Elf) -> ProviderConfiguration? {
         workerSelectionForBackgroundWork(of: workingElf)?.answering
     }
@@ -578,14 +642,28 @@ final class CompanionManager: ObservableObject {
             return ElfTaskTools.tools(
                 elfManager: self.elfManager,
                 scheduler: self.elfTaskScheduler,
-                savedConversationsProvider: { [weak self] in self?.chatConversationStore.conversations ?? [] }
+                savedConversationsProvider: { [weak self] in self?.chatConversationStore.conversations ?? [] },
+                conversationHandOffProvider: { [weak self] originConversationIdentifier in
+                    self?.conversationHandOffForBackgroundTask(originConversationIdentifier: originConversationIdentifier) ?? .none
+                },
+                backgroundWorkRefusal: { [weak self] assignedElf in self?.refusalForBackgroundWork(of: assignedElf) }
             ) + MainElfMemoryTools.tools(
                 conversationTitleProvider: { [weak self] conversationIdentifier in
                     self?.chatConversationStore.conversations.first { $0.id == conversationIdentifier }?.title
                 }
             )
         },
-        outsideToolsProvider: { [weak self] elf in self?.outsideTools(for: elf) ?? [] },
+        outsideToolsProvider: { [weak self] elf, turnRole in self?.outsideTools(for: elf, role: turnRole) ?? [] },
+        sideElfHandOffToolsProvider: { [weak self] in
+            guard let self else { return [] }
+            return [ElfTaskTools.sideElfHandOffTool(
+                scheduler: self.elfTaskScheduler,
+                conversationHandOffProvider: { [weak self] originConversationIdentifier in
+                    self?.conversationHandOffForBackgroundTask(originConversationIdentifier: originConversationIdentifier) ?? .none
+                },
+                backgroundWorkRefusal: { [weak self] handingElf in self?.refusalForBackgroundWork(of: handingElf) }
+            )]
+        },
         foregroundOnlyToolsProvider: { [weak self] elf in
             guard let self else { return [] }
             return [ScheduleTool(
@@ -604,7 +682,7 @@ final class CompanionManager: ObservableObject {
                 }
             ) ?? []
         },
-        mainElfStatusProvider: { [weak self] in self?.mainElfStatusUpdate() },
+        mainElfStatusProvider: { [weak self] conversationIdentifier in self?.mainElfStatusUpdate(conversationIdentifier: conversationIdentifier) },
         onMainElfStatusDelivered: { [weak self] reportedTaskIdentifiers in
             self?.elfTaskScheduler.markReported(taskIdentifiers: reportedTaskIdentifiers)
         },
@@ -613,8 +691,8 @@ final class CompanionManager: ObservableObject {
         conversationHasReadOutsideContent: { [weak self] conversationIdentifier in
             self?.chatConversationStore.conversation(withIdentifier: conversationIdentifier)?.hasReadOutsideContent ?? false
         },
-        onConversationReadOutsideContent: { [weak self] conversationIdentifier in
-            self?.chatConversationStore.markReadOutsideContent(conversationIdentifier: conversationIdentifier)
+        onConversationReadOutsideContent: { [weak self] conversationIdentifier, outsideContentKinds in
+            self?.chatConversationStore.markReadOutsideContent(conversationIdentifier: conversationIdentifier, kinds: outsideContentKinds)
         },
         onTurnAdmittedUnderSpendLimits: { [weak self] admittedConfiguration in
             self?.takeDownSpendLimitStopOutdatedByTurn(admittedOn: admittedConfiguration)
@@ -828,6 +906,28 @@ final class CompanionManager: ObservableObject {
         return .refuseALongRequest(backgroundWorkSpendLimitReachedError)
     }
 
+    /// What a task handed off from a chat takes from it: what was said just
+    /// before in the chat the request came from (the elf's own chat when
+    /// the user talked to it, else the one open), and that chat's
+    /// outside-content mark. One place for every hand-off: a side elf's long
+    /// request, assign_task and a side elf's start_background_task.
+    func conversationHandOffForBackgroundTask(originConversationIdentifier: UUID?) -> ElfTaskConversationHandOff {
+        let originConversation = originConversationIdentifier.flatMap { chatConversationStore.conversation(withIdentifier: $0) }
+            ?? textChatViewModel.activeConversation
+        return Self.conversationHandOff(from: originConversation)
+    }
+
+    static func conversationHandOff(from originConversation: ChatConversation) -> ElfTaskConversationHandOff {
+        let recentExchanges = originConversation
+            .historyTurns(maximumTurnCount: ElfTaskConversationHandOff.maximumExchangeCount)
+            .map { ElfTaskConversationTurn(userText: $0.userText, assistantText: $0.assistantText) }
+        return ElfTaskConversationHandOff(
+            excerpt: recentExchanges,
+            chatHasReadOutsideContent: originConversation.hasReadOutsideContent,
+            chatOutsideContentKinds: originConversation.outsideContentKindsRead
+        )
+    }
+
     /// When the user calls a side elf by name with something long ("Juniper,
     /// research flights to Lisbon"), the elf takes it on as a background
     /// task and says so; returns that short reply, or nil to answer the turn
@@ -859,58 +959,93 @@ final class CompanionManager: ObservableObject {
         guard handOffAtSpendLimit != .leaveToTheTurn else { return nil }
         // What was said to the elf, without its name ("Juniper, research…").
         let requestText = ElfAddressRouter.route(transcript: userText, elfs: elfManager.elfs)?.textForElf ?? userText
-        let requestKind: ElfTaskKind
-        if let shortcutKind = ElfTaskClassifier.shortcutKind(for: requestText) {
-            requestKind = shortcutKind
+        // Its own session from this chat that ended in the last day, which long work may continue.
+        let recentSession = ElfTaskClassifier.recentSessionToContinue(
+            forElfIdentifier: speakingElf.id,
+            originConversationIdentifier: originConversationIdentifier,
+            among: elfTaskScheduler.tasks,
+            now: Date()
+        )
+        let requestClassification: ElfTaskClassification
+        if let decidedClassification = ElfTaskClassifier.classificationDecidedByAShortcutAlone(
+            requestText: requestText, recentSessionTitle: recentSession?.displayTitle
+        ) {
+            // Long work with no session to follow (or quick work): no classifier model is made.
+            requestClassification = decidedClassification
         } else if let classifierConfiguration = turnSelection?.answering,
-                  let classifierProvider = try? providerConfigurationStore.makeProvider(for: classifierConfiguration) {
-            requestKind = await ElfTaskClassifier.classify(requestText: requestText, languageModelProvider: classifierProvider)
+           let classifierProvider = try? providerConfigurationStore.makeProvider(for: classifierConfiguration) {
+            requestClassification = await ElfTaskClassifier.classifyConsideringARecentSession(
+                requestText: requestText,
+                languageModelProvider: classifierProvider,
+                recentSessionTitle: recentSession?.displayTitle
+            )
         } else {
-            requestKind = .quick
+            requestClassification = ElfTaskClassification(
+                kind: ElfTaskClassifier.shortcutKind(for: requestText) ?? .quick, continuesRecentSession: false
+            )
         }
-        guard requestKind == .long else { return nil }
+        guard requestClassification.kind == .long else { return nil }
         // Long, and only the background model is at its limit: say so plainly rather than answer as if taken on.
         if case .refuseALongRequest = handOffAtSpendLimit,
            case .stopped(let spendLimitReachedError) = providerConfigurationStore.spendLimitCheckTellingTheUserAtAStop(for: workerSelection) {
             throw spendLimitReachedError
         }
-        // What was said just before, in the chat the request came from (the
-        // elf's own chat when the user talked to it).
-        let originConversation = originConversationIdentifier.flatMap { chatConversationStore.conversation(withIdentifier: $0) }
-            ?? textChatViewModel.activeConversation
-        let recentExchanges = originConversation
-            .historyTurns(maximumTurnCount: 3)
-            .map { ElfTaskConversationTurn(userText: $0.userText, assistantText: $0.assistantText) }
+        let conversationHandOff = conversationHandOffForBackgroundTask(originConversationIdentifier: originConversationIdentifier)
+        // A follow-up to its recent session continues it; anything else, or a session that can't be continued, is new work.
+        if requestClassification.continuesRecentSession, let recentSession,
+           let continuedTask = try? elfTaskScheduler.continueTask(
+               taskIdentifier: recentSession.id,
+               followUp: userText,
+               usersOwnWords: userText,
+               originConversationIdentifier: originConversationIdentifier,
+               influencedBy: conversationHandOff.taskInfluence(addingTurnInfluence: [])
+           ) {
+            return Self.backgroundTaskTurnResult(elfIdentifier: speakingElf.id, startedTaskIdentifier: continuedTask.id)
+        }
+        let startedTask: ElfTask
         do {
-            try elfTaskScheduler.enqueue(
+            startedTask = try elfTaskScheduler.enqueue(
                 elfIdentifier: speakingElf.id,
                 instruction: userText,
-                conversationExcerpt: recentExchanges,
-                originConversationIdentifier: originConversationIdentifier
+                conversationExcerpt: conversationHandOff.excerpt,
+                originConversationIdentifier: originConversationIdentifier,
+                influencedBy: conversationHandOff.taskInfluence(addingTurnInfluence: [])
             )
         } catch {
             return nil
         }
-        return CompanionTurnPipeline.TurnResult(
+        return Self.backgroundTaskTurnResult(elfIdentifier: speakingElf.id, startedTaskIdentifier: startedTask.id)
+    }
+
+    /// The side elf's short reply when it took the request on in the
+    /// background; the task's result page shows under it.
+    private static func backgroundTaskTurnResult(elfIdentifier: String, startedTaskIdentifier: UUID) -> CompanionTurnPipeline.TurnResult {
+        CompanionTurnPipeline.TurnResult(
             spokenText: "on it. i'll let you know when it's done.",
             consentCardIsPending: false,
             originalScreenshotJPEGData: nil,
             shownUserInk: nil,
             shownScreenGuidance: nil,
             shownNotepad: nil,
-            elfIdentifier: speakingElf.id
+            elfIdentifier: elfIdentifier,
+            startedTaskIdentifiers: [startedTaskIdentifier]
         )
     }
 
     /// What the main elf should hear about background work before the
     /// user's next message: results not yet told, work under way, questions.
-    private func mainElfStatusUpdate() -> ElfMainStatusUpdate? {
+    /// `conversationIdentifier` is the chat the turn is in: a recent session's
+    /// title from outside content is shown only there (ElfStatusBlock).
+    private func mainElfStatusUpdate(conversationIdentifier: UUID?) -> ElfMainStatusUpdate? {
         let allTasks = elfTaskScheduler.tasks
         let unreportedFinishedTasks = allTasks.filter { ($0.status == .done || $0.status == .failed) && !$0.reportedToUser }
         return ElfStatusBlock.update(
             unreportedFinishedTasks: unreportedFinishedTasks,
             runningTasks: allTasks.filter { $0.status == .running || $0.status == .queued },
             tasksWaitingForAnswers: allTasks.filter { $0.status == .needsInput },
+            // So a follow-up can continue the session it follows (continue_task).
+            recentlyEndedTasks: ElfStatusBlock.recentlyEndedSessions(among: allTasks, now: Date()),
+            currentConversationIdentifier: conversationIdentifier,
             elfNameForIdentifier: { [elfManager] elfIdentifier in
                 elfIdentifier == ElfManager.mainElfIdentifier
                     ? "a background copy of you"
@@ -1951,6 +2086,7 @@ final class CompanionManager: ObservableObject {
         bindAudioPowerLevel()
         bindShortcutTransitions()
         wireScreenActionCoordinator()
+        wireEffectApprovalGate()
         bindEscapeStop()
         bindElfNamesForDictation()
         bindSpendLimitNotices()
@@ -2616,6 +2752,22 @@ final class CompanionManager: ObservableObject {
     /// Injects the side effects the screen-action coordinator can't own itself:
     /// the live Accessibility check, speaking through TTS, and overlay events
     /// (pointer previews, acting state). Keeps it free of overlay/TTS details.
+    /// The approval card's pill line goes through the bus like everything the overlay shows.
+    private func wireEffectApprovalGate() {
+        effectApprovalGate.emitCompanionEvent = { [weak self] companionEvent in
+            self?.companionEventBus.emit(companionEvent)
+        }
+        // Turning Messages off clears every task's and schedule's "Include Messages" tick.
+        macDataServices.onMessagesSwitchedOff = { [weak self] in
+            self?.elfTaskScheduler.clearIncludeMessagesTicks()
+            self?.elfScheduleRunner.clearIncludeMessagesTicks()
+        }
+        // Calendar and Reminders changes are carried out only through their cards.
+        effectApprovalGate.register(CalendarChangePerformer(dataSource: macDataServices.calendarDataSource, changeLog: macDataServices.changeLog))
+        effectApprovalGate.register(ReminderChangePerformer(dataSource: macDataServices.remindersDataSource, changeLog: macDataServices.changeLog))
+        effectApprovalGate.register(ConnectorToolCallPerformer(services: connectorServices))
+    }
+
     private func wireScreenActionCoordinator() {
         screenActionCoordinator.hasAccessibilityPermission = { [weak self] in
             self?.hasAccessibilityPermission ?? false
@@ -2690,6 +2842,16 @@ final class CompanionManager: ObservableObject {
             }
         }
 
+        // Spoken words never answer an approval card (ElfEffectApprovalGate.spokenWordsAnswerNoCard),
+        // and they don't start a turn that would drop it: the card waits for a click or typed answer.
+        // A hands-free mode must go through this same check.
+        if ElfEffectApprovalGate.spokenWordsAnswerNoCard, effectApprovalGate.hasWaitingCard {
+            heldVoiceScreenCapture.drop()
+            // Kept up (unlike a hint, which fades) until the card is answered.
+            companionEventBus.emit(.effectApprovalWaiting(summary: ElfEffectApprovalGate.spokenAnswerRefusalHint))
+            return
+        }
+
         sendTranscriptToClaudeWithScreenshot(transcript: finalTranscript)
     }
 
@@ -2750,6 +2912,37 @@ final class CompanionManager: ObservableObject {
             screenActionCoordinator.noteUserFinishedAddressingTheRun(wordsReachedTheRun: true)
             companionEventBus.emit(.actionsStarted(summary: ScreenAgentSteering.noteText(for: usersWords)))
             return true
+        }
+    }
+
+    /// The user's answer on an approval card — a click, or what they typed
+    /// into the chat (foreground cards only). A foreground turn's card resumes
+    /// that turn; a parked task's carries out its parked request and queues the
+    /// task again. When the answer can't reach the card (answered already, or
+    /// its turn stopped), `onCouldNotAnswer` hears why instead of it being swallowed.
+    func answerEffectApprovalCard(
+        _ approvalCard: ElfEffectApprovalCard,
+        with approvalAnswer: ElfEffectApprovalAnswer,
+        source: ElfEffectApprovalAnswerSource,
+        onCouldNotAnswer: @escaping (String) -> Void = { _ in }
+    ) {
+        guard let waitingTaskIdentifier = approvalCard.waitingTaskIdentifier else {
+            if !effectApprovalGate.answer(requestIdentifier: approvalCard.id, with: approvalAnswer, source: source) {
+                onCouldNotAnswer(ElfEffectApprovalGate.cardIsGoneText)
+            }
+            return
+        }
+        Task { [elfTaskScheduler] in
+            do {
+                try await elfTaskScheduler.answerEffectApproval(
+                    taskIdentifier: waitingTaskIdentifier,
+                    requestIdentifier: approvalCard.id,
+                    answer: approvalAnswer,
+                    source: source
+                )
+            } catch {
+                onCouldNotAnswer(ElfEffectApprovalAnswerProblemText.plainSentence(for: error))
+            }
         }
     }
 
@@ -3005,6 +3198,9 @@ final class CompanionManager: ObservableObject {
                     onElfFileChanged: { [textChatViewModel] fileChange, elfIdentifier in
                         textChatViewModel.recordFileChange(fileChange, elfIdentifier: elfIdentifier, for: recordedVoiceExchange)
                     },
+                    onTaskHandedOff: { [textChatViewModel] taskIdentifier in
+                        textChatViewModel.recordStartedTask(taskIdentifier, for: recordedVoiceExchange)
+                    },
                     onScreenAgentProgress: { [textChatViewModel] screenAgentProgress in
                         textChatViewModel.recordScreenAgentProgress(screenAgentProgress, for: recordedVoiceExchange)
                     },
@@ -3109,6 +3305,7 @@ final class CompanionManager: ObservableObject {
         conversationIdentifier: UUID? = nil,
         onTextChunk: @escaping @MainActor @Sendable (String) -> Void,
         onElfFileChanged: @escaping @MainActor (_ fileChange: ElfChangeLogEntry, _ elfIdentifier: String) -> Void = { _, _ in },
+        onTaskHandedOff: @escaping @MainActor (_ taskIdentifier: UUID) -> Void = { _ in },
         onScreenAgentProgress: @escaping @MainActor (ScreenAgentProgress) -> Void = { _ in },
         onLanguageModelSwitched: @escaping @MainActor (LanguageModelSwitchNotice) -> Void = { _ in }
     ) async throws -> CompanionTurnPipeline.TurnResult {
@@ -3171,6 +3368,7 @@ final class CompanionManager: ObservableObject {
                     streamingReplyPresenter.holdsSpeechForScreenWork = holdsSpeechForScreenWorkThisTurn
                 },
                 onElfFileChanged: onElfFileChanged,
+                onTaskHandedOff: onTaskHandedOff,
                 onScreenAgentProgress: onScreenAgentProgress,
                 onLanguageModelSwitched: { [weak self] switchNotice in
                     guard let self else { return }

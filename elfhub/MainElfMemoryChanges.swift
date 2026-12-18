@@ -151,7 +151,7 @@ nonisolated enum MainElfMemoryChangeValidator {
     /// "please"): they are never significant when tying a fact to a message
     /// (rule 4). After outside content they still need matching, except
     /// those on `wordsRememberMayAddAfterOutsideContent`.
-    private static let wordsThatTieNothing: Set<String> = [
+    static let wordsThatTieNothing: Set<String> = [
         "a", "an", "the", "and", "or", "but", "of", "to", "in", "on", "at", "by", "for", "with", "from", "about", "as",
         "is", "are", "was", "were", "be", "been", "has", "have", "had", "do", "does", "did", "it", "its", "this", "that",
         "these", "those", "there", "their", "they", "them", "i", "me", "my", "you", "your", "we", "our", "he", "she",
@@ -179,12 +179,19 @@ nonisolated enum MainElfMemoryChangeValidator {
 
     /// Equal, or one is the other plus one ending of an inflection. Stricter
     /// than `wordsMatch`, which would let "home" stand for "homeless".
-    private static func wordsAreTheSameOrInflections(_ firstWord: String, _ secondWord: String) -> Bool {
+    static func wordsAreTheSameOrInflections(_ firstWord: String, _ secondWord: String) -> Bool {
         let shorterWord = firstWord.count <= secondWord.count ? firstWord : secondWord
         let longerWord = firstWord.count <= secondWord.count ? secondWord : firstWord
         guard longerWord.hasPrefix(shorterWord) else { return false }
         let ending = String(longerWord.dropFirst(shorterWord.count))
         return ["", "s", "es", "d", "ed", "ing"].contains(ending)
+    }
+
+    /// The words of `text` of two or more characters that aren't everyday
+    /// words (`wordsThatTieNothing`), by the system's word breaks; the
+    /// hand-off gate's notion of a content word too.
+    static func contentWords(of text: String) -> [String] {
+        words(in: normalized(text)).filter { $0.count >= 2 && !wordsThatTieNothing.contains($0) }
     }
 
     /// Equal, or both long enough and one starting the other ("likes" and "like").
@@ -213,10 +220,31 @@ nonisolated enum MainElfMemoryChangeValidator {
         }
         // Web addresses hold long ids and dates in their paths; they are not the user's own numbers.
         let textWithoutWebAddresses = replacing(webAddressPattern, in: text, with: " ")
+        // What Contacts can read on request (a birthday, a street address) stays out of memory too.
+        if firstMatch(dateOfBirthPattern, in: textWithoutWebAddresses) || firstMatch(streetAddressPattern, in: textWithoutWebAddresses) {
+            return true
+        }
         return holdsARunOfSevenOrMoreDigits(textWithoutWebAddresses)
             || holdsAnOpaqueToken(textWithoutWebAddresses)
             || holdsAPasswordWithItsValue(textWithoutWebAddresses)
             || holdsAPINWithItsValue(textWithoutWebAddresses)
+    }
+
+    /// "birthday is May 4", "born on 1990-05-04", "DOB 4 May 1990": a birth word, then (with at most "is", "was",
+    /// "on" or a colon between) a date with its day and month. A bare year ("born in 1990") or an event's date
+    /// ("birthday party on 14.12.2026") isn't a date of birth.
+    private static let dateOfBirthPattern = try! NSRegularExpression(
+        pattern: #"(?i)\b(?:birthday|birth\s*date|born|date\s+of\s+birth|dob|d\.o\.b\.?)(?:\s*(?:is|was|on|:|=|-))*\s*(?:\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}(?:[-/.]\d{2,4})?|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2}\b|\d{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*)"#
+    )
+    /// "1 Main St", "742 Evergreen Terrace": a house number, then one to four capitalised words (the street's name),
+    /// then a street word. Way, close, place and drive aren't street words here: alone they're ordinary words
+    /// ("the 3 of us usually drive", "I only know 1 way").
+    private static let streetAddressPattern = try! NSRegularExpression(
+        pattern: #"(?<![\p{L}\p{N}])\d{1,6}[A-Za-z]?\s+(?:\p{Lu}[\p{L}'’.-]*\s+){1,4}(?i:street|st|avenue|ave|road|rd|boulevard|blvd|lane|ln|dr|court|ct|pl|terrace|parkway|pkwy|highway|hwy|square|sq|crescent)\b"#
+    )
+
+    private static func firstMatch(_ pattern: NSRegularExpression, in text: String) -> Bool {
+        pattern.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
     }
 
     private static let cookieColonOrEqualsPattern = try! NSRegularExpression(pattern: #"(?i)(?<![\w-])(cookies?)\s*[:=]"#)

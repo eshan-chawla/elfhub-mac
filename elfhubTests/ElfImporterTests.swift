@@ -97,7 +97,9 @@ struct ElfImporterTests {
             importsDirectory: fixture.importsDirectory,
             onImportedChat: { _ in }
         )
-        #expect(!importedElf.configuration.capabilities.isWebEnabled(isMainElf: false))
+        // The web is on by default for every Elf, but an imported one arrives with it off.
+        #expect(importedElf.configuration.capabilities.webEnabled == false)
+        #expect(!importedElf.configuration.capabilities.isWebEnabled)
         #expect(!importedElf.configuration.capabilities.allowsWebAndUserFoldersTogether)
         #expect(importedElf.home.readFolderGrants().isEmpty)
     }

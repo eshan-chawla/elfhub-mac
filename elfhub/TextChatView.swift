@@ -28,6 +28,12 @@ final class TextChatViewModel: ObservableObject {
     /// even while a run is responding.
     @Published private(set) var isScreenActionWaitingForAnswer = false
     private var pendingScreenActionConsentCancellable: AnyCancellable?
+    /// Approval cards waiting for the user: foreground turns' (the gate's)
+    /// and parked tasks' (the scheduler's), oldest first.
+    @Published private(set) var waitingEffectApprovalCards: [ElfEffectApprovalCard] = []
+    private var waitingEffectApprovalCardsCancellable: AnyCancellable?
+    /// Where each parked task's report goes, to show its card in that chat.
+    private var originConversationIdentifierByWaitingTaskIdentifier: [UUID: UUID] = [:]
     /// The reply whose screen agent is working right now, typed or spoken:
     /// its open sub-task reads "running". Any other open one was cut off.
     @Published private(set) var replyIdentifierWithLiveScreenWork: UUID?
@@ -40,10 +46,11 @@ final class TextChatViewModel: ObservableObject {
     @Published private(set) var isComputerUseRunActive = false
     private var computerUseRunActiveCancellable: AnyCancellable?
 
-    /// The composer can send while idle, to answer a waiting action, or to
-    /// tell this chat's running screen agent something (ScreenAgentSteering).
+    /// The composer can send while idle, to answer a waiting action or card,
+    /// or to tell this chat's running screen agent something (ScreenAgentSteering).
     var canSendDraft: Bool {
         !isResponding || isScreenActionWaitingForAnswer
+            || visibleEffectApprovalCards.contains { $0.waitingTaskIdentifier == nil }
             || (isComputerUseRunActive && companionManager.runningScreenAgentTakesTypedWords(inConversationIdentifier: activeConversation.id))
     }
     @Published var draft: String = "" {
@@ -78,6 +85,41 @@ final class TextChatViewModel: ObservableObject {
         isFocused && isResponding && isComputerUseRunActive && runTakesTypedWordsFromThisChat
     }
 
+    /// The approval cards that belong in the chat on screen.
+    var visibleEffectApprovalCards: [ElfEffectApprovalCard] {
+        waitingEffectApprovalCards.filter { approvalCard in
+            approvalCard.isShown(
+                inConversationWithIdentifier: activeConversation.id,
+                conversationElfIdentifier: activeConversation.elfIdentifier,
+                taskOriginConversationIdentifier: approvalCard.waitingTaskIdentifier.flatMap { originConversationIdentifierByWaitingTaskIdentifier[$0] }
+            )
+        }
+    }
+
+    /// A click on a card in the chat.
+    func answerEffectApprovalCard(_ approvalCard: ElfEffectApprovalCard, with approvalAnswer: ElfEffectApprovalAnswer) {
+        answerEffectApprovalCard(approvalCard, with: approvalAnswer, source: .click)
+    }
+
+    /// Why the last answer on a card didn't reach it (the card was gone), shown under the cards
+    /// until the next answer — never swallowed.
+    @Published private(set) var effectApprovalAnswerProblem: String?
+
+    /// Cards answered from this chat: a second click on one is ignored.
+    private var answeredEffectApprovalCards = ElfEffectApprovalAnsweredCards()
+
+    private func answerEffectApprovalCard(
+        _ approvalCard: ElfEffectApprovalCard,
+        with approvalAnswer: ElfEffectApprovalAnswer,
+        source: ElfEffectApprovalAnswerSource
+    ) {
+        guard answeredEffectApprovalCards.isFirstAnswer(toCardWithIdentifier: approvalCard.id) else { return }
+        effectApprovalAnswerProblem = nil
+        companionManager.answerEffectApprovalCard(approvalCard, with: approvalAnswer, source: source) { [weak self] problem in
+            self?.answeredEffectApprovalCards.answerDidNotReach(cardWithIdentifier: approvalCard.id, problemText: problem)
+            self?.effectApprovalAnswerProblem = problem
+        }
+    }
     /// The elf picked for the next message, if any (else: by name, or main).
     @Published var composerElfSelection = ChatComposerElfSelection()
     /// Shown above the chat whose turn moved to a fallback model (or back),
@@ -156,6 +198,16 @@ final class TextChatViewModel: ObservableObject {
         computerUseRunActiveCancellable = companionManager.screenActionCoordinator.$isComputerUseRunActive
             .removeDuplicates()
             .sink { [weak self] isActive in self?.isComputerUseRunActive = isActive }
+        waitingEffectApprovalCardsCancellable = companionManager.effectApprovalGate.$waitingCards
+            .combineLatest(companionManager.elfTaskScheduler.$tasks)
+            .sink { [weak self] foregroundCards, elfTasks in
+                let parkedTasks = elfTasks.filter { ElfEffectApprovalCard.parkedCard(for: $0) != nil }
+                self?.originConversationIdentifierByWaitingTaskIdentifier = Dictionary(
+                    parkedTasks.compactMap { parkedTask in parkedTask.originConversationIdentifier.map { (parkedTask.id, $0) } },
+                    uniquingKeysWith: { firstIdentifier, _ in firstIdentifier }
+                )
+                self?.waitingEffectApprovalCards = parkedTasks.compactMap(ElfEffectApprovalCard.parkedCard(for:)) + foregroundCards
+            }
     }
 
     var messages: [StoredChatMessage] {
@@ -311,6 +363,17 @@ final class TextChatViewModel: ObservableObject {
             draft = ""
             return
         }
+        // Exactly "allow", "yes", "don't allow", "no" or "always allow" answers the
+        // foreground card waiting in this chat; anything else (and any text while
+        // only a parked task's card is here) is a new message.
+        if let (answeredCard, typedApprovalAnswer) = ElfEffectApprovalTypedAnswer.cardAnswered(
+            byTypedText: trimmed,
+            visibleCards: visibleEffectApprovalCards
+        ) {
+            draft = ""
+            answerEffectApprovalCard(answeredCard, with: typedApprovalAnswer, source: .typedText)
+            return
+        }
         guard !isResponding else { return }
         draft = ""
 
@@ -345,6 +408,9 @@ final class TextChatViewModel: ObservableObject {
                     },
                     onElfFileChanged: { fileChange, elfIdentifier in
                         self.recordFileChange(fileChange, elfIdentifier: elfIdentifier, for: recordedExchange)
+                    },
+                    onTaskHandedOff: { taskIdentifier in
+                        self.recordStartedTask(taskIdentifier, for: recordedExchange)
                     },
                     onScreenAgentProgress: { screenAgentProgress in
                         self.recordScreenAgentProgress(screenAgentProgress, for: recordedExchange)
@@ -520,6 +586,7 @@ final class TextChatViewModel: ObservableObject {
             )
             conversation.recordNotepad(turnResult.shownNotepad, assistantMessageIdentifier: recordedExchange.assistantMessageIdentifier)
             conversation.recordSpeakingElf(turnResult.elfIdentifier, assistantMessageIdentifier: recordedExchange.assistantMessageIdentifier)
+            conversation.recordStartedTasks(turnResult.startedTaskIdentifiers, assistantMessageIdentifier: recordedExchange.assistantMessageIdentifier)
             conversation.recordFileChanges(
                 turnResult.elfFileChanges.map { fileChange in
                     SavedElfFileChange(
@@ -631,6 +698,28 @@ final class TextChatViewModel: ObservableObject {
         return ElfAvatar(elf: speakingElf, size: size)
     }
 
+    /// A reply's markdown and cards, parsed once per version of its text.
+    private let replyCardSegmentsCache = ReplyCardSegmentsCache()
+
+    func replyCardSegments(for message: StoredChatMessage) -> [IdentifiedReplyMarkdownSegment] {
+        replyCardSegmentsCache.segments(forMessageIdentifier: message.id, replyMarkdown: message.text)
+    }
+
+    /// The background tasks, for the result pages under the replies that started them.
+    var elfTaskScheduler: ElfTaskScheduler {
+        companionManager.elfTaskScheduler
+    }
+
+    /// Where a reply's files card may open files: the folder of the Elf
+    /// that wrote it. (Chat attachments join here once chats keep them.)
+    func replyCardFileLocator(for message: StoredChatMessage) -> ReplyCardFileLocator {
+        let speakingElfIdentifier = message.speakingElfIdentifier ?? ElfManager.mainElfIdentifier
+        return ReplyCardFileLocator(
+            elf: companionManager.elfManager.elf(withIdentifier: speakingElfIdentifier),
+            attachmentsFolderURL: nil
+        )
+    }
+
     /// Every elf, main first, for the composer's picker.
     var elfsForComposer: [Elf] {
         companionManager.elfManager.elfs
@@ -645,6 +734,44 @@ final class TextChatViewModel: ObservableObject {
                 assistantMessageIdentifier: recordedExchange.assistantMessageIdentifier
             )
         }
+    }
+
+    /// Shows a task's page under the reply as soon as the turn hands it off,
+    /// so a reply stopped with Esc, or one that failed, still shows it.
+    func recordStartedTask(_ taskIdentifier: UUID, for recordedExchange: RecordedExchange) {
+        updateConversation(withIdentifier: recordedExchange.conversationIdentifier, savingToDisk: true) { conversation in
+            conversation.recordStartedTasks([taskIdentifier], assistantMessageIdentifier: recordedExchange.assistantMessageIdentifier)
+        }
+    }
+
+    /// Whether the row under a reply offers "Open page": the path its note
+    /// names (`SavedElfFileChange.notedPath`) is a page `ElfHome` would open
+    /// now. A cheap look, without the change log, since every row asks it;
+    /// the click judges the change itself (`elfPage(savedBy:)`).
+    func savedFileMayBeElfPage(_ savedFileChange: SavedElfFileChange) -> Bool {
+        guard !savedFileChange.isUndone,
+              let notedPath = savedFileChange.notedPath,
+              !notedPath.hasPrefix("/"),
+              ElfHome.pageFileExtensions.contains(URL(fileURLWithPath: notedPath).pathExtension.lowercased()),
+              let changedElf = companionManager.elfManager.elf(withIdentifier: savedFileChange.elfIdentifier) else { return false }
+        return changedElf.home.elfPage(forPath: notedPath) != nil
+    }
+
+    /// The page a file change under a reply saved, when it is an .html page
+    /// in that Elf's folder that may open inside elfhub (ElfPageWindow),
+    /// judged by `ElfHome` now. Only a change whose note names a page reads
+    /// the change log; asked at the click.
+    func elfPage(savedBy savedFileChange: SavedElfFileChange) -> (page: ElfPageLocation, elfHome: ElfHome)? {
+        let notedPathExtension = URL(fileURLWithPath: savedFileChange.note).pathExtension.lowercased()
+        guard !savedFileChange.isUndone,
+              ElfHome.pageFileExtensions.contains(notedPathExtension),
+              let changedElf = companionManager.elfManager.elf(withIdentifier: savedFileChange.elfIdentifier),
+              let changeEntry = ElfChangeLog(home: changedElf.home).entries().first(where: { $0.id == savedFileChange.changeEntryIdentifier }),
+              changeEntry.newContentSHA256 != nil else { return nil }
+        let savedPath = changeEntry.renamedToPath ?? changeEntry.path
+        // A file in a folder the user granted is logged by its full path: not the Elf's page.
+        guard !savedPath.hasPrefix("/"), let savedPage = changedElf.home.elfPage(forPath: savedPath) else { return nil }
+        return (savedPage, changedElf.home)
     }
 
     /// Undoes a file change shown under a reply, through that elf's change
@@ -998,6 +1125,23 @@ struct TextChatView: View {
             }
             // No rule above the composer: it's its own rounded box.
             messageList
+            // Cards waiting for the user's yes sit just above the box they can type the answer into.
+            ForEach(viewModel.visibleEffectApprovalCards) { approvalCard in
+                ElfEffectApprovalCardView(card: approvalCard) { approvalAnswer in
+                    viewModel.answerEffectApprovalCard(approvalCard, with: approvalAnswer)
+                }
+                .frame(maxWidth: Self.readingColumnWidth)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 8)
+            }
+            if let effectApprovalAnswerProblem = viewModel.effectApprovalAnswerProblem {
+                Text(effectApprovalAnswerProblem)
+                    .font(DS.Typography.interface(size: 11))
+                    .foregroundColor(DS.Colors.destructiveText)
+                    .frame(maxWidth: Self.readingColumnWidth, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 8)
+            }
             composer
         }
         .background(DS.Colors.background)
@@ -1187,9 +1331,11 @@ struct TextChatView: View {
                             .accessibilityLabel("Error")
                     }
                     if Self.rendersAsMarkdown(message) {
-                        NotepadContentView(
-                            markdownLines: message.text.components(separatedBy: "\n"),
-                            textStyle: .chatReply
+                        // Markdown as before, with any reply cards in place;
+                        // the saved text stays the raw markdown.
+                        ReplyMarkdownWithCardsView(
+                            replySegments: viewModel.replyCardSegments(for: message),
+                            fileLocator: viewModel.replyCardFileLocator(for: message)
                         )
                     } else {
                         Text(Self.bubbleText(for: message))
@@ -1228,6 +1374,19 @@ struct TextChatView: View {
 
                 if !isFromUser, let savedNotepad = message.notepad {
                     SavedNotepadCard(notepad: savedNotepad)
+                }
+
+                if !isFromUser {
+                    // The page of each task this reply handed off, filling in as it works.
+                    ForEach(message.startedTaskIdentifiers, id: \.self) { startedTaskIdentifier in
+                        ChatTaskResultPageCard(taskIdentifier: startedTaskIdentifier, elfTaskScheduler: viewModel.elfTaskScheduler)
+                    }
+                }
+
+                // A scheduled run's report shows its schedule's page, which every run edits in place.
+                if !isFromUser, message.kind == .taskReport, let reportedTaskIdentifier = message.taskIdentifier,
+                   viewModel.elfTaskScheduler.task(withIdentifier: reportedTaskIdentifier)?.scheduleIdentifier != nil {
+                    ChatTaskResultPageCard(taskIdentifier: reportedTaskIdentifier, elfTaskScheduler: viewModel.elfTaskScheduler)
                 }
 
                 if !isFromUser {
@@ -2243,6 +2402,9 @@ private struct ChatFileChangeRow: View {
     @State private var isConfirmingForcedUndo = false
     @State private var undoErrorMessage: String?
     @State private var isUndoHovered = false
+    /// Whether the saved file is a page that opens inside elfhub.
+    @State private var savedFileIsElfPage = false
+    @State private var isOpenPageHovered = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -2266,7 +2428,19 @@ private struct ChatFileChangeRow: View {
                         .onHover { isUndoHovered = $0 }
                         .pointerCursor()
                         .help("Put the file back the way it was")
+                    if savedFileIsElfPage {
+                        Button("Open page") { openSavedPage() }
+                            .buttonStyle(.plain)
+                            .font(DS.Typography.interface(size: 11, weight: .medium))
+                            .foregroundColor(isOpenPageHovered ? DS.Colors.textPrimary : DS.Colors.accentText)
+                            .onHover { isOpenPageHovered = $0 }
+                            .pointerCursor()
+                            .help("Opens inside elfhub, with no network")
+                    }
                 }
+            }
+            .task(id: savedFileChange.isUndone) {
+                savedFileIsElfPage = viewModel.savedFileMayBeElfPage(savedFileChange)
             }
             if let undoErrorMessage {
                 Text(undoErrorMessage)
@@ -2279,6 +2453,15 @@ private struct ChatFileChangeRow: View {
         } message: {
             Text("Undoing puts back the earlier version. The newer one is kept in the Elf's changes, so you can undo this too.")
         }
+    }
+
+    /// Checked again at the click, so a page moved or swapped since is judged as it is now.
+    private func openSavedPage() {
+        guard let savedPage = viewModel.elfPage(savedBy: savedFileChange) else {
+            savedFileIsElfPage = false
+            return
+        }
+        ElfPageWindowPresenter.open(savedPage.page, elfHome: savedPage.elfHome)
     }
 
     private func undo(force: Bool) {

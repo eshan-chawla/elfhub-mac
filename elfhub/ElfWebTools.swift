@@ -2,8 +2,9 @@
 //  ElfWebTools.swift
 //  elfhub
 //
-//  The web for elfs that have it (side elfs by default; the main elf
-//  only when switched on): web_search through the service picked in
+//  The web for elfs that have it (every elf unless the user switched it
+//  off), and only in background sessions — a foreground turn never gets
+//  these tools or the model's own search: web_search through the service picked in
 //  Settings › Tools and capabilities (or the model's own search — see ElfAgentLoop), and
 //  fetch_page, which opens only pages the elf was led to (FetchPageURLPolicy)
 //  and reads them as plain text. Opening a page marks the turn or task as
@@ -30,7 +31,34 @@ enum ElfWebTools {
 
     /// The elf's web switch, read from disk at the moment of use.
     static func isWebStillOn(for context: ElfToolContext) -> Bool {
-        context.elf.home.readConfiguration().capabilities.isWebEnabled(isMainElf: context.elf.id == ElfManager.mainElfIdentifier)
+        context.elf.home.readConfiguration().capabilities.isWebEnabled
+    }
+
+    /// The web is used only in background sessions (a task's run), never
+    /// in a turn the user is waiting on: work that needs it is handed to a
+    /// background task, so the reply stays quick.
+    static func isBackgroundSession(_ context: ElfToolContext) -> Bool {
+        if case .task = context.origin { return true }
+        return false
+    }
+
+    /// Only a background worker is offered the web tools.
+    static func isOfferedTheWeb(role: ElfPromptRole) -> Bool {
+        if case .backgroundWorker = role { return true }
+        return false
+    }
+
+    /// What a web tool says when it's called outside a background session
+    /// (it is never offered there; this is the second check).
+    static let foregroundRefusal = "the web is only for background tasks. hand this to a background task instead."
+
+    /// Why the web can't be used right now, or nil when it can.
+    static func refusalToUseTheWeb(in context: ElfToolContext) -> String? {
+        guard isBackgroundSession(context) else { return foregroundRefusal }
+        // Read now, not when the tool was handed out: switching the web off
+        // stops a task already running.
+        guard isWebStillOn(for: context) else { return "the web is switched off for you now." }
+        return nil
     }
 
     /// `prefersModelsOwnSearch`: the user picked "the model's own search",
@@ -127,17 +155,13 @@ private struct FetchPageTool: ElfTool {
         ]
     )
 
-    func isAvailable(for role: ElfPromptRole, configuration: ElfConfiguration) -> Bool { true }
+    func isAvailable(for role: ElfPromptRole, configuration: ElfConfiguration) -> Bool { ElfWebTools.isOfferedTheWeb(role: role) }
 
     func run(argumentsJSON: String, context: ElfToolContext) async throws -> ElfToolOutcome {
         let arguments = ElfToolArguments(argumentsJSON: argumentsJSON)
         guard let address = arguments.string("url")?.trimmingCharacters(in: .whitespacesAndNewlines),
               let pageURL = URL(string: address) else { return .failure("give the page's full address.") }
-        // Read now, not when the tool was handed out: switching the web off
-        // stops a task already running.
-        guard ElfWebTools.isWebStillOn(for: context) else {
-            return .failure("the web is switched off for you now.")
-        }
+        if let webRefusal = ElfWebTools.refusalToUseTheWeb(in: context) { return .failure(webRefusal) }
         guard context.fetchPageURLPolicy.allows(pageURL), let httpsPageURL = FetchPageURLPolicy.httpsURL(for: pageURL) else {
             return .failure("you can only open pages from your search results, links on pages you opened, or addresses the user gave you.")
         }
@@ -183,12 +207,12 @@ private struct WebSearchTool: ElfTool, ModelsOwnSearchStandIn {
         inputSchema: ["type": "object", "properties": ["query": ["type": "string"]], "required": ["query"]]
     )
 
-    func isAvailable(for role: ElfPromptRole, configuration: ElfConfiguration) -> Bool { true }
+    func isAvailable(for role: ElfPromptRole, configuration: ElfConfiguration) -> Bool { ElfWebTools.isOfferedTheWeb(role: role) }
 
     func run(argumentsJSON: String, context: ElfToolContext) async throws -> ElfToolOutcome {
         guard let query = ElfToolArguments(argumentsJSON: argumentsJSON).string("query")?.trimmingCharacters(in: .whitespacesAndNewlines),
               !query.isEmpty else { return .failure("give a search query.") }
-        guard ElfWebTools.isWebStillOn(for: context) else { return .failure("the web is switched off for you now.") }
+        if let webRefusal = ElfWebTools.refusalToUseTheWeb(in: context) { return .failure(webRefusal) }
         if let refusal = context.beginUsing(.web) { return .failure(refusal) }
         try Task.checkCancellation()
         let searchResults: [WebSearchResult]

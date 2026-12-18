@@ -178,7 +178,9 @@ nonisolated enum ElfNotificationPolicy {
                 route: route
             )
         case .needsInput:
-            guard !isAppActive else { return nil }
+            // A task parked on an approval card was already notified when it parked
+            // (`notification(forApprovalCardOf:)`), whether or not elfhub was in front.
+            guard !isAppActive, elfTask.pendingEffectApproval == nil else { return nil }
             return ElfNotification(
                 identifier: "task-\(elfTask.id.uuidString)-question",
                 title: "\(elfName) has a question",
@@ -189,6 +191,25 @@ nonisolated enum ElfNotificationPolicy {
             return nil
         }
     }
+
+    /// A background task parked on an approval card: always worth a
+    /// notification, since it waits for the user with no time limit. It says
+    /// only who needs an OK and where to answer — never the plain words or the
+    /// payload (an event's title, a command's arguments): Notification Center
+    /// keeps bodies and may show them on the lock screen. A click opens the
+    /// chat it came from, where the card is, else the Elf's Work tab.
+    static func notification(forApprovalCardOf elfTask: ElfTask, request: ElfEffectApprovalRequest, elfName: String) -> ElfNotification {
+        let route: ElfNotificationRoute = elfTask.originConversationIdentifier.map { .chat(conversationIdentifier: $0) }
+            ?? .elfWork(elfIdentifier: elfTask.elfIdentifier)
+        return ElfNotification(
+            identifier: "task-\(elfTask.id.uuidString)-approval-\(request.id.uuidString)",
+            title: "\(elfName) needs your OK",
+            body: approvalCardNotificationBody,
+            route: route
+        )
+    }
+
+    static let approvalCardNotificationBody = "Allow it or not on its card in elfhub."
 
     /// Notification Center stores bodies and may show them on the lock screen,
     /// so the model's words go out masked and short. The full report stays in

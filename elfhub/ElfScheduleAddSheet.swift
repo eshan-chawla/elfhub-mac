@@ -5,7 +5,8 @@
 //  The form behind the Scheduled card's Add button: a reminder, task or watch
 //  made by hand, in any language, saved through the runner with no model call.
 //  It belongs to the Elf whose card it is opened from. The checks live in
-//  `ElfScheduleDraft`.
+//  `ElfScheduleDraft`. Also the Morning brief sheet (`ElfMorningBriefSheet`):
+//  a time and the Messages tick, everything else elfhub's own (`ElfMorningBriefDraft`).
 //
 
 import SwiftUI
@@ -36,8 +37,8 @@ struct ElfScheduleAddSheet: View {
     }
 
     /// Read from the Elf's own settings each time, as the schedule tool does, so a change made since the sheet opened counts.
-    private static func isWebOn(of elfHome: ElfHome, elfIdentifier: String) -> Bool {
-        elfHome.readConfiguration().capabilities.isWebEnabled(isMainElf: elfIdentifier == ElfManager.mainElfIdentifier)
+    private static func isWebOn(of elfHome: ElfHome) -> Bool {
+        elfHome.readConfiguration().capabilities.isWebEnabled
     }
 
     private var weekdayNames: [String] {
@@ -94,6 +95,9 @@ struct ElfScheduleAddSheet: View {
                 }
             }
             whenFields
+            if draft.kind != .reminder {
+                IncludeMessagesCheckbox(isOn: $draft.includesMessages)
+            }
 
             if let errorMessage {
                 Text(errorMessage)
@@ -196,7 +200,7 @@ struct ElfScheduleAddSheet: View {
         // The moment and the Elf's schedule count are read when Add is pressed, not when the sheet opened.
         var draftToValidate = draft
         draftToValidate.now = Date()
-        draftToValidate.isWebOn = Self.isWebOn(of: elfHome, elfIdentifier: elfIdentifier)
+        draftToValidate.isWebOn = Self.isWebOn(of: elfHome)
         draftToValidate.existingScheduleCount = elfScheduleRunner.schedules.filter { $0.elfIdentifier == elfIdentifier }.count
         switch draftToValidate.validated() {
         case .failure(let problem):
@@ -204,6 +208,107 @@ struct ElfScheduleAddSheet: View {
         case .success(let newSchedule):
             do {
                 try elfScheduleRunner.add(newSchedule)
+                dismiss()
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+}
+
+/// The Morning brief template: one click and a time make an ordinary schedule
+/// for the main Elf, by hand, with elfhub's fixed instruction and no model call.
+struct ElfMorningBriefSheet: View {
+    let elfIdentifier: String
+    @ObservedObject var elfScheduleRunner: ElfScheduleRunner
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft: ElfMorningBriefDraft
+    @State private var errorMessage: String?
+
+    init(elfIdentifier: String, elfScheduleRunner: ElfScheduleRunner) {
+        self.elfIdentifier = elfIdentifier
+        self.elfScheduleRunner = elfScheduleRunner
+        let ownScheduleCount = elfScheduleRunner.schedules.filter { $0.elfIdentifier == elfIdentifier }.count
+        var initialDraft = ElfMorningBriefDraft(
+            elfIdentifier: elfIdentifier, timeZone: .current, now: Date(), existingScheduleCount: ownScheduleCount
+        )
+        initialDraft.hasMorningBriefAlready = ElfMorningBrief.existingBrief(among: elfScheduleRunner.schedules, elfIdentifier: elfIdentifier) != nil
+        _draft = State(initialValue: initialDraft)
+    }
+
+    /// The time picker works in a Date; this reads and writes only the hour and minute.
+    private var timeOfDayBinding: Binding<Date> {
+        let calendar = Calendar(identifier: .gregorian)
+        return Binding(
+            get: { calendar.date(bySettingHour: draft.hour, minute: draft.minute, second: 0, of: Date()) ?? Date() },
+            set: { pickedTime in
+                draft.hour = calendar.component(.hour, from: pickedTime)
+                draft.minute = calendar.component(.minute, from: pickedTime)
+            }
+        )
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(ElfMorningBrief.title)
+                .font(DS.Typography.interface(size: 18, weight: .semibold))
+                .foregroundColor(DS.Colors.textPrimary)
+            Text("Each morning a brief from today's calendar, due reminders, open tasks and connectors that only read, on its own page. It changes nothing and sends nothing.")
+                .font(DS.Typography.interface(size: 12))
+                .foregroundColor(DS.Colors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 6) {
+                DSFieldLabel("When")
+                Picker("When", selection: $draft.repeatChoice) {
+                    ForEach(ElfMorningBriefDraft.repeatChoices) { repeatChoice in
+                        Text(repeatChoice.rawValue).tag(repeatChoice)
+                    }
+                }
+                .labelsHidden()
+                .pointerCursor()
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                DSFieldLabel("Time")
+                DatePicker("Time", selection: timeOfDayBinding, displayedComponents: .hourAndMinute)
+                    .labelsHidden()
+                    .pointerCursor()
+            }
+            IncludeMessagesCheckbox(isOn: $draft.includesMessages)
+
+            if let errorMessage {
+                Text(errorMessage)
+                    .font(DS.Typography.interface(size: 12))
+                    .foregroundColor(DS.Colors.destructiveText)
+            }
+
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }
+                    .dsSecondaryButtonStyle()
+                    .keyboardShortcut(.cancelAction)
+                Button("Add", action: add)
+                    .dsPrimaryButtonStyle()
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 420)
+        .background(DS.Colors.background)
+    }
+
+    private func add() {
+        // The moment and the Elf's schedule count are read when Add is pressed, not when the sheet opened.
+        var draftToValidate = draft
+        draftToValidate.now = Date()
+        draftToValidate.existingScheduleCount = elfScheduleRunner.schedules.filter { $0.elfIdentifier == elfIdentifier }.count
+        draftToValidate.hasMorningBriefAlready = ElfMorningBrief.existingBrief(among: elfScheduleRunner.schedules, elfIdentifier: elfIdentifier) != nil
+        switch draftToValidate.validated() {
+        case .failure(let problem):
+            errorMessage = problem.message
+        case .success(let newBrief):
+            do {
+                try elfScheduleRunner.add(newBrief)
                 dismiss()
             } catch {
                 errorMessage = error.localizedDescription

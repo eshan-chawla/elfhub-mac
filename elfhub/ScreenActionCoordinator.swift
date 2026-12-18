@@ -100,6 +100,9 @@ enum ScreenActionApprovalProvenance: String, Codable {
     case autoFireMode
     /// Fired with nothing asked: "Dangerously allow everything" was on.
     case allowedEverythingWithoutAsking
+    /// An effect the user chose "Always allow" for on an earlier card, in a
+    /// turn that read no outside content (ElfEffectApprovalPolicy).
+    case alwaysAllowedByUser
 }
 
 /// How the user's own mouse and keyboard stand during a run.

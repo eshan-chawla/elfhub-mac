@@ -44,7 +44,7 @@ struct BacklogFixesTests {
 
     @Test func aWorkersTaskIsntRepeatedOrAlwaysFromTheMainElf() {
         let elfTask = ElfTask(elfIdentifier: "juniper", instruction: "find flights to Lisbon")
-        #expect(!ElfTaskScheduler.workerUserText(for: elfTask).contains("find flights to Lisbon"))
+        #expect(!ElfTaskSessionMemory.make(task: elfTask, earlierRunEntries: []).userText.contains("find flights to Lisbon"))
         var elfPromptContext = ElfPromptContext.starter
         elfPromptContext.elfName = "Juniper"
         let workerPrompt = ElfPromptAssembler.elfSections(

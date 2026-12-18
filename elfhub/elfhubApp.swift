@@ -90,6 +90,12 @@ final class CompanionAppDelegate: NSObject, NSApplicationDelegate {
         print("🎯 elfhub: Version \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "unknown")")
 
         UserDefaults.standard.register(defaults: ["NSInitialToolTipDelay": 0])
+        if !CompanionManager.isRunningUnitTests {
+            ElfPageSandbox.sweepLeftoversFromEarlierRuns()
+        }
+        // Connector commands a crashed elfhub left running (same boot, same processes) are stopped first.
+        ConnectorLocalProcessRegistry.shared.terminateLeftoversFromALastRun()
+        ConnectorServices.moveWorkingFoldersOutOfTheDataFolder()
 
         menuBarPanelManager = MenuBarPanelManager(companionManager: companionManager)
         companionManager.start()
@@ -119,6 +125,8 @@ final class CompanionAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         companionManager.stop()
+        // Every local connector command still running stops with elfhub.
+        ConnectorLocalProcessRegistry.shared.terminateEveryProcessNow()
         // Usage is saved a moment after each request; quitting right after
         // one would otherwise lose its counts.
         LanguageModelUsageLedger.shared.saveNow()

@@ -129,7 +129,7 @@ import Testing
         let elfTaskScheduler = ElfTaskScheduler(
             elfManager: elfManager,
             languageModelProviderForWorker: { _ in provider },
-            outsideToolsForElf: { elf in
+            outsideToolsForElf: { elf, _ in
                 ElfWebTools.tools(pageFetcher: pageFetcher, webSearchProvider: nil) + ElfFolderTools.tools(grants: elf.home.readFolderGrants())
             },
             scheduledTaskMayStart: { elfTask in runnerBox.runner?.scheduledTaskMayStart(elfTask) ?? false }

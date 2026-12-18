@@ -167,7 +167,8 @@ enum ElfAgentLoop {
     /// Searches the model may run itself within one request.
     static let providerWebSearchesPerRequest = 5
 
-    /// The model's own web search for this run, or nil. Only when the user
+    /// The model's own web search for this run, or nil. Only in a background
+    /// session (a task's run; a foreground turn never searches), when the user
     /// picked it in Settings › Tools and capabilities, the elf has the web on (its web tools
     /// are in the registry and the switch is still on), the model can
     /// search, and the run can't also reach the user's folders — unless the
@@ -179,6 +180,7 @@ enum ElfAgentLoop {
         languageModelProvider: LanguageModelProvider
     ) -> LanguageModelProviderWebSearch? {
         guard let toolContext,
+              ElfWebTools.isBackgroundSession(toolContext),
               languageModelProvider.supportsProviderWebSearch,
               toolRegistry.prefersModelsOwnWebSearch,
               ElfWebTools.isWebStillOn(for: toolContext) else { return nil }
@@ -272,7 +274,12 @@ enum ElfAgentLoop {
         /// The screen agent's run: what the user said to it while it worked
         /// (ScreenAgentSteering), taken once per round and appended after
         /// that round's results, before the next round. Never edits what was sent.
-        takeUsersWordsForNextRound: @MainActor () -> [String] = { [] }
+        takeUsersWordsForNextRound: @MainActor () -> [String] = { [] },
+        /// Asked before each round for words the user told a background
+        /// task while it worked (each already framed for the model). They go
+        /// at the end of the newest message, which hasn't been sent yet, so
+        /// no message already sent ever changes.
+        takeSteeringTexts: @MainActor () -> [String] = { [] }
     ) async throws -> ElfAgentLoopResult {
         var messages = initialRequest.messages
         // The last round's reply and results when the run ended on them.
@@ -315,9 +322,28 @@ enum ElfAgentLoop {
             languageModelProvider: languageModelProvider
         )
 
+        // A loop run inside another's round (the screen agent's, sharing a
+        // worker's context) mustn't promote the outer round's reads early.
+        let isOutermostLoopOnTheLedger = toolContext?.turnEffectLedger.agentLoopStarted() ?? false
+        defer { toolContext?.turnEffectLedger.agentLoopEnded() }
+
         for roundNumber in 1...max(1, maximumRounds) {
             try Task.checkCancellation()
             if let budget, Date() >= budget.deadline { throw ElfAgentLoopError.budgetExceeded }
+            // Files read in the round before: the model has seen them now
+            // (read before replace).
+            if isOutermostLoopOnTheLedger { toolContext?.turnEffectLedger.promotePendingReads() }
+            // The newest message is the user's and unsent (the task, or the last round's results): steering
+            // words join it. After a turn the server paused the newest is the model's, so they wait a round.
+            if let newestMessage = messages.last, newestMessage.role == .user {
+                let steeringTexts = takeSteeringTexts()
+                if !steeringTexts.isEmpty {
+                    messages[messages.count - 1] = LanguageModelMessage(
+                        role: .user,
+                        content: newestMessage.content + steeringTexts.map { LanguageModelContentBlock.text($0) }
+                    )
+                }
+            }
             // The tools stay defined on the last round (providers refuse a
             // conversation with tool calls but no tools); the model is told
             // to answer instead.
