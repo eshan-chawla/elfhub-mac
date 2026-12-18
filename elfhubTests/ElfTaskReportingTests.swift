@@ -131,6 +131,10 @@ struct ElfTaskReportingTests {
         // A place or a person after "in" or "with" isn't an app: the web words still count.
         #expect(ElfTaskClassifier.shortcutKind(for: "please find out which cafés in Lisbon open early") == .long)
         #expect(ElfTaskClassifier.shortcutKind(for: "can you look up a gift idea with Alex in mind") == .long)
+        // After "in" or "with", an app's name counts only as typed with a capital: "in music" is a subject.
+        #expect(ElfTaskClassifier.shortcutKind(for: "research the latest news in music") == .long)
+        #expect(ElfTaskClassifier.shortcutKind(for: "look up who to share it with on teams in mail order") == .long)
+        #expect(ElfTaskClassifier.shortcutKind(for: "look up the formula in Numbers") == nil)
     }
 
     @Test func theStatusBlockEscapesQuotesInATasksTitle() {

@@ -57,7 +57,8 @@ enum ElfTaskClassifier {
     /// capitalised word after these counts as an app.
     private static let wordsBeforeAnAppName: Set<String> = ["inside", "using"]
     /// "in" and "with" are followed by places and people as often ("in
-    /// Paris", "with Alex"), so after them only a well-known app's name counts.
+    /// Paris", "with Alex"), so after them only a well-known app's name
+    /// counts, typed with a capital ("in Mail", never "in mail order").
     private static let wordsBeforeAKnownAppName: Set<String> = ["in", "with"]
     private static let wellKnownAppNames: Set<String> = [
         "excel", "numbers", "pages", "keynote", "word", "powerpoint", "outlook", "safari", "chrome", "firefox", "finder", "mail",
@@ -109,7 +110,9 @@ enum ElfTaskClassifier {
             let previousWord = typedWords[wordIndex - 1].lowercased()
             if wordsBeforeAnAppName.contains(previousWord), typedWord.first?.isUppercase == true { return true }
             let bareWord = typedWord.lowercased().trimmingCharacters(in: .punctuationCharacters)
-            if wordsBeforeAKnownAppName.contains(previousWord), wellKnownAppNames.contains(bareWord) { return true }
+            if wordsBeforeAKnownAppName.contains(previousWord), typedWord.first?.isUppercase == true, wellKnownAppNames.contains(bareWord) {
+                return true
+            }
         }
         return false
     }
