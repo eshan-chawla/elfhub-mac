@@ -251,12 +251,15 @@ enum ElfTaskTools {
     ///   sources to that") is about the very text it read.
     /// - Either way, an instruction with a web address, host or email the
     ///   message doesn't have is refused.
+    /// - `wordsThatAlsoAskOutright` are a tool's own words for asking it
+    ///   (tell_task's "tell" and "task"), counted as asking outright for it alone.
     static func refusalUnlessTheUserAskedForBackgroundWork(
         assignedElf: Elf,
         instruction: String,
         continuingTaskIdentifier: UUID? = nil,
         context: ElfToolContext,
-        chatHasReadOutsideContent: Bool
+        chatHasReadOutsideContent: Bool,
+        wordsThatAlsoAskOutright: Set<String> = []
     ) -> String? {
         let readOnlyTheContinuedSessionsReport = continuingTaskIdentifier.map { context.outsideContentIsOnlyTheReport(ofTask: $0) } ?? false
         let thisTurnReadOutsideContent = !context.influencedBy.isEmpty && !readOnlyTheContinuedSessionsReport
@@ -265,7 +268,9 @@ enum ElfTaskTools {
         guard !TaskRequest.instructionAddsAnAddress(instruction, userUtterance: userUtterance) else {
             return instructionAddsAnAddressRefusal
         }
-        if thisTurnReadOutsideContent && !TaskRequest.userAskedForBackgroundWork(userUtterance: userUtterance) {
+        let userAskedOutright = TaskRequest.userAskedForBackgroundWork(userUtterance: userUtterance)
+            || UtteranceWords.words(in: userUtterance).contains { wordsThatAlsoAskOutright.contains($0) }
+        if thisTurnReadOutsideContent && !userAskedOutright {
             return backgroundWorkNeedsTheUsersOwnAskRefusal
         }
         // The elf the user is talking to is called by its name, so naming it says nothing about this work.
@@ -592,6 +597,12 @@ private struct TellTaskTool: MainElfOnlyTool {
         ]
     )
 
+    /// How a user asks for this tool ("tell the task: only river hotels"):
+    /// after outside content they count as asking outright here, though for
+    /// every tool they still carry no work (`TaskRequest.wordsThatCarryNoWork`),
+    /// so the words passed on must still share a word of the work with the message.
+    static let wordsThatAskToTellATask: Set<String> = ["tell", "task"]
+
     static let wordsMustBeTheUsersRefusal = "only the user's own words from this message can be passed on to a running task. ask them what to tell it."
 
     func run(argumentsJSON: String, context: ElfToolContext) async throws -> ElfToolOutcome {
@@ -634,7 +645,8 @@ private struct TellTaskTool: MainElfOnlyTool {
             instruction: words,
             continuingTaskIdentifier: toldTask.id,
             context: context,
-            chatHasReadOutsideContent: conversationHandOff.chatHasReadOutsideContent
+            chatHasReadOutsideContent: conversationHandOff.chatHasReadOutsideContent,
+            wordsThatAlsoAskOutright: Self.wordsThatAskToTellATask
         ) {
             return .failure(refusal)
         }

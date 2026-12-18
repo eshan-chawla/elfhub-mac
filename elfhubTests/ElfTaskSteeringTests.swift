@@ -41,13 +41,19 @@ struct ElfTaskSteeringTests {
         return Fixture(elfManager: elfManager, scheduler: scheduler, provider: provider, toolRegistry: toolRegistry, elfsDirectory: elfsDirectory)
     }
 
-    private func mainTurnContext(_ fixture: Fixture, userUtterance: String, influencedBy: Set<ElfChangeLogEntry.Influence> = []) -> ElfToolContext {
+    private func mainTurnContext(
+        _ fixture: Fixture,
+        userUtterance: String,
+        influencedBy: Set<ElfChangeLogEntry.Influence> = [],
+        chatHasReadOutsideContent: Bool = false
+    ) -> ElfToolContext {
         ElfToolContext(
             elf: fixture.elfManager.mainElf,
             changeLog: ElfChangeLog(home: fixture.elfManager.mainElf.home),
             origin: .turn(conversationIdentifier: nil),
             userUtterance: userUtterance,
             influencedBy: influencedBy,
+            chatHasReadOutsideContent: chatHasReadOutsideContent,
             turnEffectLedger: ElfTurnEffectLedger()
         )
     }
@@ -240,6 +246,26 @@ struct ElfTaskSteeringTests {
         )
         #expect(afterPageOutcome.isFailure)
         #expect(fixture.scheduler.steeringWordsWaiting(forTask: runningTask.id) == ["only look at hotels near the river"])
+        await stopEverything(fixture)
+    }
+
+    @Test func tellTaskAfterAPageWasReadPassesWhenTheUserAsksToTellTheTask() async throws {
+        let fixture = try makeFixture(workerResponses: [Self.finish("done.")], responseDelayInSeconds: 30)
+        defer { fixture.cleanUp() }
+        let runningTask = try await startSlowTask(fixture)
+        // "tell" and "task" are how a user asks this tool for anything: they count as asking it outright.
+        let toldOutcome = try await tellTask(
+            fixture, runningTask, words: "only river hotels",
+            context: mainTurnContext(fixture, userUtterance: "tell the task: only river hotels", influencedBy: [.web])
+        )
+        #expect(!toldOutcome.isFailure, "\(toldOutcome.resultText)")
+        // They still carry no work of their own: a question about the task passes nothing on.
+        let questionOutcome = try await tellTask(
+            fixture, runningTask, words: "look at flights instead",
+            context: mainTurnContext(fixture, userUtterance: "tell me more about the task", influencedBy: [.web])
+        )
+        #expect(questionOutcome.isFailure)
+        #expect(fixture.scheduler.steeringWordsWaiting(forTask: runningTask.id) == ["only river hotels"])
         await stopEverything(fixture)
     }
 
