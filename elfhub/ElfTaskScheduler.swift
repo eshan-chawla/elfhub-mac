@@ -578,6 +578,16 @@ final class ElfTaskScheduler: ObservableObject {
 
     /// A worker's tools: its own folder and skills, plus progress, asking
     /// and finishing. No screen tools and no task tools.
+    /// The Elf's web and folder tools for one run, without the web for a kit
+    /// repair: its instruction carries the command's code, which counts as the
+    /// user's own words (so addresses in it would open), and it reaches its
+    /// kit's pages through the kit tools. With no web tool there is no model's
+    /// own search either (`ElfToolRegistry`).
+    static func outsideToolsForRun(of elfTask: ElfTask, elfsOutsideTools: [ElfTool]) -> [ElfTool] {
+        guard elfTask.kitRepairCommand != nil else { return elfsOutsideTools }
+        return elfsOutsideTools.filter { $0.group != .web }
+    }
+
     static func workerToolRegistry(session: ElfWorkerSession, outsideTools: [ElfTool] = [], mayRequestScreen: Bool = true) -> ElfToolRegistry {
         ElfToolRegistry(tools: ElfFileTools.allTools + ElfWorkerTools.tools(session: session, mayRequestScreen: mayRequestScreen) + outsideTools)
     }
@@ -701,7 +711,9 @@ final class ElfTaskScheduler: ObservableObject {
         // and reads its reports.
         let workerToolRegistry = Self.workerToolRegistry(
             session: workerSession,
-            outsideTools: outsideToolsForElf(workingElf, .backgroundWorker(taskInstruction: taskInstruction))
+            outsideTools: Self.outsideToolsForRun(
+                of: runningTask, elfsOutsideTools: outsideToolsForElf(workingElf, .backgroundWorker(taskInstruction: taskInstruction))
+            )
                 + CompanionTurnPipeline.handToScreenAgentTools(
                     screenWork: screenAccess?.screenWork, kitsForTurn: kitsForTurn, offer: kitToolOffer, reportKitActivity: nil
                 )
