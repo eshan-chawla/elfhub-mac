@@ -92,6 +92,7 @@ extension ComputerUseAuditEntry {
         case .openApplication: return "open_app"
         case .openWebsite: return "open_website"
         case .writeClipboard: return "write_clipboard"
+        case .chooseMenuItem: return "choose_menu_item"
         case let .withModifierKeys(_, innerAction): return actionKindName(of: innerAction) + "_with_keys"
         }
     }

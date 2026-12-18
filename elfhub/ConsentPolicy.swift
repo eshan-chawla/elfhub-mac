@@ -301,6 +301,11 @@ enum ConsentPolicy {
         // it is (a sensitive app or page asks first), as typing is.
         case .scroll, .moveMouse, .openApplication, .openWebsite, .writeClipboard:
             return nil
+        // A menu command is judged by its own title, as a button is
+        // ("Delete", "Send Message", "Quit"); a submenu's name adds caution.
+        case let .chooseMenuItem(path):
+            return sensitiveEffect(forTargetText: path.last)
+                ?? path.dropLast().lazy.compactMap { sensitiveEffect(forTargetText: $0) }.first
         // Keys held don't change what's clicked: judged like the click.
         case let .withModifierKeys(_, innerAction):
             var innerContext = context

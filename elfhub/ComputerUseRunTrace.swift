@@ -156,6 +156,8 @@ nonisolated struct ComputerUseRunTraceStep: Codable, Equatable, Sendable {
         case openAppOrWebsite
         /// write_clipboard: kept only as how many characters it put there.
         case clipboard
+        /// choose_menu_item.
+        case menuCommand
         /// read_page: the page read, kept only as how many controls it had.
         case readPage
         /// A kind a newer build wrote.
@@ -284,6 +286,7 @@ nonisolated struct ComputerUseRunTraceStep: Codable, Equatable, Sendable {
         case .moveMouse: return .move
         case .openApplication, .openWebsite: return .openAppOrWebsite
         case .writeClipboard: return .clipboard
+        case .chooseMenuItem: return .menuCommand
         case let .withModifierKeys(_, innerAction): return kind(of: innerAction)
         }
     }
@@ -306,6 +309,7 @@ nonisolated struct ComputerUseRunTraceStep: Codable, Equatable, Sendable {
         case "open_app_or_website": return .openAppOrWebsite
         case "read_page": return .readPage
         case "write_clipboard": return .clipboard
+        case "choose_menu_item": return .menuCommand
         // A page element is clicked like any click.
         case "click_element": return .click
         default: return .other
@@ -331,7 +335,7 @@ nonisolated struct ComputerUseRunTraceStep: Codable, Equatable, Sendable {
             return startPixel
         case let .withModifierKeys(_, innerAction):
             return targetScreenshotPixel(of: innerAction)
-        case .type, .key, .openApplication, .openWebsite, .writeClipboard:
+        case .type, .key, .openApplication, .openWebsite, .writeClipboard, .chooseMenuItem:
             return nil
         }
     }

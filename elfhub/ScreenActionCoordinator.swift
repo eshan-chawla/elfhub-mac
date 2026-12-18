@@ -826,6 +826,9 @@ final class ScreenActionCoordinator: ObservableObject {
             }
             guard canDeliver() else { return false }
             ComputerUsePasteboards.forThisProcess().setString(text)
+        case let .chooseMenuItem(path):
+            // Pressed with Accessibility: no pointer, no keys.
+            return await MenuBarCommandPerformer.chooseInFrontmostApplication(path: path)
         }
         return true
     }
@@ -1544,7 +1547,8 @@ final class ScreenActionCoordinator: ObservableObject {
         // A drag picks up where it starts and drops where it lets go.
         case .drag:
             return ownWindowIsAtTargetPoint || ownWindowIsAtDragEndPoint ? ownWindowCoversTargetReason : nil
-        case .type, .key, .writeClipboard:
+        // A menu command goes to the app in front: never elfhub's own.
+        case .type, .key, .writeClipboard, .chooseMenuItem:
             return ownWindowHasKeyboardFocus ? ownWindowHasKeyboardReason : nil
         // Opening an app or a website has no point to land on.
         case .moveMouse, .openApplication, .openWebsite:
@@ -1611,7 +1615,9 @@ final class ScreenActionCoordinator: ObservableObject {
         switch action {
         // Putting text on the clipboard is judged like typing: by the
         // focused element (a password field), the app and the page.
-        case .type, .key, .writeClipboard: return true
+        // A menu command acts on the app in front and its focused element
+        // (Paste into a password field), so it's judged the same way.
+        case .type, .key, .writeClipboard, .chooseMenuItem: return true
         case .click, .doubleClick, .scroll, .rightClick, .tripleClick, .drag, .moveMouse, .openApplication, .openWebsite: return false
         case let .withModifierKeys(_, innerAction): return isKeystrokeAction(innerAction)
         }
@@ -1629,7 +1635,7 @@ final class ScreenActionCoordinator: ObservableObject {
         // A drag is judged by where it starts: that's what it picks up.
         case let .drag(fromScreenshotPixel, _, screenNumber):
             return (fromScreenshotPixel, screenNumber)
-        case .type, .key, .openApplication, .openWebsite, .writeClipboard:
+        case .type, .key, .openApplication, .openWebsite, .writeClipboard, .chooseMenuItem:
             return nil
         case let .withModifierKeys(_, innerAction):
             return targetScreenshotPixel(of: innerAction)
@@ -1707,7 +1713,7 @@ final class ScreenActionCoordinator: ObservableObject {
             return "drag from here"
         case .moveMouse:
             return "pointer"
-        case .type, .key, .openApplication, .openWebsite, .writeClipboard:
+        case .type, .key, .openApplication, .openWebsite, .writeClipboard, .chooseMenuItem:
             return nil
         case let .withModifierKeys(_, innerAction):
             return modelLabel(of: innerAction)

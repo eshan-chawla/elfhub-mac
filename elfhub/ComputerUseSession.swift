@@ -121,6 +121,10 @@ protocol ComputerUseScreen: AnyObject {
     func findControls(matching text: String, on capture: CompanionScreenCapture) async -> ComputerUseScreenTextReading
     /// read_window_text: the window in front's text, fenced and masked, or why not.
     func readWindowText() async -> ComputerUseScreenTextReading
+    /// choose_menu_item, before its step: why `path` can't be chosen in the
+    /// front app's menu bar (with the titles that are there), or nil to go
+    /// ahead (found, or the menu bar couldn't be read: the step then fails).
+    func menuPathRefusal(for path: [String]) async -> (text: String, listsScreenText: Bool)?
 }
 
 extension ComputerUseScreen {
@@ -133,6 +137,7 @@ extension ComputerUseScreen {
     func readWindowText() async -> ComputerUseScreenTextReading {
         .notRead(reason: AccessibilityControlSearch.noWindowReason)
     }
+    func menuPathRefusal(for path: [String]) async -> (text: String, listsScreenText: Bool)? { nil }
 }
 
 @MainActor
@@ -649,6 +654,24 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             round.results.append((toolCall, pointerText, nil, false))
 
         case let .act(action, repeatCount):
+            // A menu path that isn't there (or is greyed out) is answered
+            // without a step, with what is there.
+            if case let .chooseMenuItem(path) = action,
+               let menuRefusal = await screen.menuPathRefusal(for: path) {
+                round.aStepFailed = true
+                round.results.append((toolCall, "Error: " + menuRefusal.text, nil, true))
+                if menuRefusal.listsScreenText { onReadScreenText() }
+                traceRecorder?.recordStep(
+                    kind: .menuCommand,
+                    recordLine: action.humanReadableDescription,
+                    outcome: .refused,
+                    outcomeReason: "not in the menu bar, or greyed out",
+                    screenshotTheModelSaw: latestCapture,
+                    hasBeforeFrame: false,
+                    awaitsAfterFrame: false
+                )
+                break
+            }
             await performScreenAction(
                 action,
                 repeatCount: repeatCount,
@@ -1274,7 +1297,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             return startPixel
         case let .withModifierKeys(_, innerAction):
             return clickTargetPixel(of: innerAction)
-        case .scroll, .moveMouse, .type, .key, .openApplication, .openWebsite, .writeClipboard:
+        case .scroll, .moveMouse, .type, .key, .openApplication, .openWebsite, .writeClipboard, .chooseMenuItem:
             return nil
         }
     }
@@ -1522,6 +1545,17 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
             convention: coordinateConvention,
             hidesPersonalNumbers: ScreenshotSensitiveContentMasker.isEnabled
         ))
+    }
+
+    func menuPathRefusal(for path: [String]) async -> (text: String, listsScreenText: Bool)? {
+        guard let resolved = await MenuBarCommandPerformer.resolveInFrontmostApplication(path: path) else { return nil }
+        let listsAvailableTitles = !resolved.isBrowser
+        guard let refusalText = MenuBarPathResolver.refusalText(
+            for: resolved.resolution,
+            listsAvailableTitles: listsAvailableTitles,
+            hidesPersonalNumbers: ScreenshotSensitiveContentMasker.isEnabled
+        ) else { return nil }
+        return (refusalText, listsAvailableTitles)
     }
 
     func readWindowText() async -> ComputerUseScreenTextReading {

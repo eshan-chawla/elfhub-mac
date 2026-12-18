@@ -72,6 +72,7 @@ enum ComputerUseToolCallTranslator {
             || toolCall.toolName == GuidanceToolDefinitions.readWindowTextToolName
             || toolCall.toolName == GuidanceToolDefinitions.readClipboardToolName
             || toolCall.toolName == GuidanceToolDefinitions.writeClipboardToolName
+            || toolCall.toolName == GuidanceToolDefinitions.chooseMenuItemToolName
     }
 
     static func command(
@@ -109,6 +110,12 @@ enum ComputerUseToolCallTranslator {
         }
         if toolCall.toolName == GuidanceToolDefinitions.readClipboardToolName {
             return .readClipboard
+        }
+        if toolCall.toolName == GuidanceToolDefinitions.chooseMenuItemToolName {
+            guard let pathTitles = MenuBarPathResolver.pathTitles(from: stepReader.string(named: "path") ?? "") else {
+                return .refuse(reason: "choose_menu_item needs a path from the menu bar's menu to the item, like \"File > Export To > PDF…\" (2 to \(MenuBarPathResolver.maximumPathLevels) levels).")
+            }
+            return .act(.chooseMenuItem(path: pathTitles), repeatCount: 1)
         }
         if toolCall.toolName == GuidanceToolDefinitions.writeClipboardToolName {
             // Not trimmed: the text goes on the clipboard exactly as given.
@@ -490,6 +497,20 @@ extension GuidanceToolDefinitions {
                 "text": ["type": "string", "description": "a word or two from the control's name or text, like \"Export\" or \"Font size\" (case doesn't matter)"],
             ],
             "required": ["text"],
+        ]
+    )
+
+    static let chooseMenuItemToolName = "choose_menu_item"
+
+    static let chooseMenuItemToolDefinition = LanguageModelToolDefinition(
+        name: chooseMenuItemToolName,
+        description: "Choose a command from the menu bar of the app in front by its path, like \"File > Export To > PDF…\" or \"Format > Font > Bold\", without opening menus or hunting for small items. It's a step, checked like a click on a button of that name. If the path isn't there, you're told what is.",
+        inputSchema: [
+            "type": "object",
+            "properties": [
+                "path": ["type": "string", "description": "the menu, then each submenu, then the item, separated by >"],
+            ],
+            "required": ["path"],
         ]
     )
 

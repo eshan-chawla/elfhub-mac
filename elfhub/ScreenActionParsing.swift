@@ -48,6 +48,9 @@ enum CompanionScreenAction: Equatable {
     /// Put text on the clipboard (the screen agent's write_clipboard), for
     /// a paste. Judged like typing; never produced by tags.
     case writeClipboard(text: String)
+    /// Choose a menu command by its path in the front app's menu bar
+    /// (choose_menu_item), pressed with Accessibility; never from tags.
+    case chooseMenuItem(path: [String])
     /// A click, drag or scroll with keys held (cmd-click opens a link in a
     /// new tab, shift-click selects a range). Names are canonical: cmd,
     /// shift, opt, ctrl, fn.
@@ -115,6 +118,8 @@ enum CompanionScreenAction: Equatable {
             return "open \(url.absoluteString)"
         case let .writeClipboard(text):
             return "put \"\(text)\" on the clipboard"
+        case let .chooseMenuItem(path):
+            return "choose " + path.joined(separator: " › ") + " in the menu bar"
         case let .withModifierKeys(modifierNames, innerAction):
             return modifierNames.joined(separator: "+") + "+" + innerAction.humanReadableDescription
         }

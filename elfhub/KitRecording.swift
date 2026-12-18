@@ -182,6 +182,10 @@ nonisolated enum KitRecordedStep: Equatable, Sendable {
         // What a run put on the clipboard is that run's; a kit doesn't replay it.
         case .writeClipboard:
             return [.unrepeatable("putting text on the clipboard")]
+        // Kits replay what they can find again; a menu command by path
+        // isn't one of their steps yet.
+        case .chooseMenuItem:
+            return [.unrepeatable("a menu command")]
         }
     }
 }
