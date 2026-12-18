@@ -907,11 +907,11 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   (the latest map's node only, the browser still in front, the front window's web area host and frame, the element still inside that
   web area, its role and name read as read_page reads them, a hit test at its centre — itself, inside it or its 2 nearest parents —,
   `AXScrollToVisible`, off the main thread).
-- **`BrowserExtensionFiles.swift`** (~1770 lines) — `BrowserExtensionFiles`: `extensionIdentifier` (derived from the manifest's "key") and
-  the exact text of each file of the browser extension (`manifest.json`, `page_map.js`, `service_worker.js`) for Setup to write to disk.
+- **`BrowserExtensionFiles.swift`** (~2160 lines) — `BrowserExtensionFiles`: `extensionIdentifier` (derived from the manifest's "key") and
+  the exact text of each file of the browser extension (`kit-tab-visibility-helper.js`, `manifest.json`, `page_map.js`, `service_worker.js`) for Setup to write to disk.
   Written by `swift scripts/extension/embed-browser-extension.swift` (`--check` writes nothing and exits 1 when it would change);
   never edited by hand; `BrowserExtensionFilesTests` fails when the two differ.
-- **`browser-extension/`** (outside the app target; ~1,720 lines of plain JS) — the Manifest V3 Chromium extension (1.11.0):
+- **`browser-extension/`** (outside the app target; ~1,950 lines of plain JS) — the Manifest V3 Chromium extension (1.12.0):
   `service_worker.js` (native messaging to `com.elfhub.browser_bridge`, ping / pageMap / scrollIntoView / runPageCode, 5 s per request
   but page code's own time, pageMap, scrollIntoView and runPageCode only while its window is focused, except runPageCode / pageOutline
   in a tab it opened for a kit command; openTab (background in a collapsed "elfhub" group, or shown apart in a small unfocused popup
@@ -924,7 +924,12 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   30 s alarm, focus/tab reconnects at most once per 10 s), `page_map.js` (read-only DOM walk in document order, each open shadow root
   where its host sits; writes only `data-elfhub-id`; never a password value; each element's `tagName`; a random `documentToken` per
   document in both answers; scrollIntoView finds only a unique id, scrolls only an element not already in view and on top and answers
-  rect, isOnTop, wasScrolled, role, name and viewport), `README.md`.
+  rect, isOnTop, wasScrolled, role, name and viewport), `kit-tab-visibility-helper.js` (the fixed visibility helper run in the page's
+  own world in a tab it opened hidden for a kit command: the page reads as visible, and its IntersectionObservers hear that what they
+  watch is in view while the tab is really hidden, held weakly; no kit code, no request, no mark on the page's globals; gives the page
+  its own back once on screen or on the stop event; added once per committed document by service_worker.js's
+  `addVisibilityHelperAtCommit`, stopped by `stopVisibilityHelperIn`, and reported by `pageHeldTheVisibilityHelper` in a run's
+  `visibilityHelper` answer), `README.md`.
 - **`BrowserExtensionReloader.swift`** (~75 lines) — `BrowserExtensionReloader`: Settings' Reload button (writes the files first; ask
   the extension to reload itself from 1.6.0, else the Chrome kit's reload-extension, then wait for the shipped version to connect).
 - **`BrowserExtensionSetup.swift`** (~400 lines) — `BrowserExtensionSetup` (injectable home folder and socket path): `extensionFolder`,
@@ -1030,8 +1035,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   is answered, one per command, only for code an Elf's save wrote,
   an automatic one once per version of the code), `KitRepairInstruction` (the repair task's instruction with the
   code), `FixCommandTool` (`fix_command`; a hand-written, imported or edited command refused), `KitRepairWording`.
-- **`KitPageCodeRunner.swift`** (~1375 lines) — page commands' code in a web page: `KitPageBrowser`, `KitPageTab`, `KitPageConnection`,
-  `KitPagePlacement` / `KitPagePlacementLesson` / `KitPageOpening` (background tab, checked once shown apart, or shown apart; shown in
+- **`KitPageCodeRunner.swift`** (~1580 lines) — page commands' code in a web page: `KitPageBrowser`, `KitPageTab`, `KitPageConnection`,
+  `KitPagePlacement` / `KitPagePlacementLesson` / `KitListCountVerdict` / `KitPageOpening` (background tab, checked once shown apart
+  unless the visibility helper got every list to exactly its page's count in two background runs that agree, or shown apart; shown in
   front only when the user said yes, `show_page`, and the app they were in brought back after), `KitPageCodeChannel` (the seam),
   `KitPageCodeRules` (pure: kit sites with subdomains and www., the `page:` address with URL-encoded inputs, which browser, the
   result's text, the extension's details address), `KitPageCodeRunner` (sites and private checks, the browser brought forward, the page
@@ -1039,7 +1045,16 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   read-only "pageOutline"; `loadsWholePageFirst` and `KitWholePageLoad`, how its load ended; extension version checks; openTab /
   closeTab for a command's own tab and the run once more shown apart with its lesson and the better of the two results),
   `KitCompletenessRules` (item counts, the incomplete warning, the save's verdict), `LiveKitPageCodeChannel` (NSWorkspace and
-  `BrowserExtensionBridge`).
+  `BrowserExtensionBridge`; the small window lifted through `KitPageWindowRaiser`). The shown-apart run after a background run whose
+  visibility helper fell short (`KitPageCodeRules.helperFellShort`) asks for its small window (`KitPageTab.shownApartWindow`, from
+  openTab's `windowBounds` and `windowTitle`) to be lifted when covered, before its code runs.
+- **`KitPageWindowRaiser.swift`** (~240 lines) — the fallback for a kit's small page window behind others: `KitPageOnScreenWindow`
+  (with its window number and title), `KitPageShownApartWindow` (frame and title from the extension), `KitPageWindowSystem` (the seam:
+  the app in front, on-screen windows front to back and AXRaise on one window; nothing that activates an app), `KitPageWindowRaiser`
+  (`isCovered(windowFrame:windowsAbove:)`, more than half by the union of other apps' ordinary windows in front; `targetWindow`, the one
+  browser window whose frame and title match, never a guess; `windowsAbove`; `raiseIfCovered`, never while the browser is the app in
+  front), `LiveKitPageWindowSystem` (NSWorkspace's app in front, CGWindowList and Accessibility's AXRaise on the one window whose frame
+  and title match, never activating the browser).
 - **`KitActProtocol.swift`** (~310 lines) — `elfhub act`'s steps (`KitActStep`, `KitElementLocator`, `KitNamedElement`, `KitActCheck`),
   `KitActRequest` / `KitActResponse` (JSON), and `KitActArguments` (pure argument parsing with usage errors).
 - **`KitActCommandLine.swift`** (~130 lines) — the binary's `elfhub act` mode: token and socket from the environment, one framed

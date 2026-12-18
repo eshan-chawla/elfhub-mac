@@ -70,6 +70,10 @@ nonisolated struct KitPageTab: Equatable, Sendable {
     var tabIdentifier: Int? = nil
     /// That tab was opened in the background, out of the user's way.
     var isInBackground = false
+    /// Where the extension says that tab's small window of its own went
+    /// (global screen points, top-left origin) and its page's title, for a
+    /// tab shown apart by an extension of 1.12.0 or later; nil otherwise.
+    var shownApartWindow: KitPageShownApartWindow? = nil
 }
 
 /// One connection of elfhub's extension from a browser (one per profile).
@@ -89,6 +93,21 @@ nonisolated enum KitPagePlacement: Equatable, Sendable {
     case backgroundConfirmed
     /// Shown apart: its page loads its list only while it's shown.
     case shownApart
+    /// Shown apart, as learnt without the extension's visibility helper
+    /// (before 1.12.0, or from an older extension): tried once more in the
+    /// background when the extension in use gives the helper and the code
+    /// may run a second time, else shown apart.
+    case shownApartUntilTriedWithTheHelper
+}
+
+/// A run's lists against the counts their page shows ("Received (31)").
+nonisolated enum KitListCountVerdict: Equatable, Sendable {
+    /// Every list reached the count its page shows.
+    case reachedThePagesCount
+    /// A list stopped below the count its page shows.
+    case shortOfThePagesCount
+    /// No list, or one whose page shows no count.
+    case unknown
 }
 
 /// How the extension opens a tab of its own for a page. None touches the
@@ -107,14 +126,19 @@ nonisolated enum KitPageOpening: Equatable, Sendable {
 }
 
 /// What a run with the page shown apart, after one in the background,
-/// showed. Stored in .stats.json; an earlier value that isn't one of these
-/// ("needsFront", from when such runs took over the user's window) reads
-/// as nothing learnt yet.
+/// showed. Stored in .stats.json by its raw value, which never changes; an
+/// earlier value that isn't one of these ("needsFront", from when such runs
+/// took over the user's window) reads as nothing learnt yet.
 nonisolated enum KitPagePlacementLesson: String, Codable, Equatable, Sendable {
-    /// Shown, it got more, or worked where the background didn't.
+    /// Shown, it got more, or worked where the background didn't, while the
+    /// background tab didn't have the extension's visibility helper (every
+    /// lesson from before 1.12.0): tried again with the helper once there.
     case needsShowing
-    /// Shown, it got the same.
+    /// Shown, it got the same; or, with the visibility helper, the
+    /// background run alone got every list to the count its page shows.
     case worksInBackground
+    /// Shown, it got more, though the background tab had the helper.
+    case needsShowingEvenWithTheHelper
 }
 
 /// What running page code needs from the Mac and the bridge (faked in tests).
@@ -140,6 +164,12 @@ protocol KitPageCodeChannel: AnyObject {
     /// Makes the app the user was in the one in front again, after a page
     /// was shown in front for a run.
     func bringBack(processIdentifier: pid_t) async
+    /// Lifts the browser's small window of its own above other apps'
+    /// windows when they cover more than half of it, only while the browser
+    /// isn't the app in front — AXRaise on that one window (found by its
+    /// frame and title), never activating the browser; true when it was
+    /// lifted.
+    func raiseShownApartWindowIfCovered(of browser: KitPageBrowser, window: KitPageShownApartWindow) async -> Bool
 }
 
 // MARK: - Rules
@@ -327,7 +357,66 @@ nonisolated enum KitPageCodeRules {
         guard backgroundResult.ranInBackgroundTab, backgroundResult.outcome != .stopped else { return false }
         if backgroundResult.outcome == .failed && backgroundResult.isTheCodesFault { return true }
         if backgroundResult.listLoadingProblem != nil { return true }
+        if backgroundResult.ranWithVisibilityHelper && backgroundResult.listCountVerdict == .shortOfThePagesCount { return true }
         return placement == .background && backgroundResult.loadedWhileHidden
+    }
+
+    /// The extension that gives a tab it opened hidden its visibility
+    /// helper (and says where a small window of its own went).
+    static let minimumExtensionVersionForVisibilityHelper = "1.12.0"
+
+    /// A run's lists against the counts their page shows: short when any
+    /// list stopped below its page's count, reached when every list has a
+    /// count and loaded exactly that many, else unknown. A list that loaded
+    /// more than its page shows says the number read near it wasn't its
+    /// count, so it tells nothing.
+    static func listCountVerdict(fromListOutcomes listOutcomes: [[String: Any]]) -> KitListCountVerdict {
+        guard !listOutcomes.isEmpty else { return .unknown }
+        var everyListLoadedExactlyItsCount = true
+        for listOutcome in listOutcomes {
+            let loadedCount = (listOutcome["count"] as? NSNumber)?.intValue ?? 0
+            guard let shownCount = (listOutcome["shownCount"] as? NSNumber)?.intValue else {
+                everyListLoadedExactlyItsCount = false
+                continue
+            }
+            if loadedCount < shownCount { return .shortOfThePagesCount }
+            if loadedCount != shownCount { everyListLoadedExactlyItsCount = false }
+        }
+        return everyListLoadedExactlyItsCount ? .reachedThePagesCount : .unknown
+    }
+
+    /// Whether a background run with the visibility helper got all of its
+    /// page: done, every list finished and loaded the count its page
+    /// shows. Two such runs that agree (`backgroundRunsAgree`) need no run
+    /// shown apart to compare, and the command is learnt as working in the
+    /// background.
+    static func helperGotTheWholeList(_ backgroundResult: KitCommandResult) -> Bool {
+        backgroundResult.ranInBackgroundTab && backgroundResult.ranWithVisibilityHelper && backgroundResult.outcome == .done
+            && backgroundResult.listLoadingProblem == nil && backgroundResult.listCountVerdict == .reachedThePagesCount
+    }
+
+    /// Whether two background runs with the visibility helper both got
+    /// their whole list and got the same: the same number of things, or,
+    /// when the result says no number, the same result. A count read wrong
+    /// once (a number near the list that isn't its count) seldom matches a
+    /// list twice.
+    static func backgroundRunsAgree(_ firstResult: KitCommandResult, _ secondResult: KitCommandResult) -> Bool {
+        guard helperGotTheWholeList(firstResult), helperGotTheWholeList(secondResult) else { return false }
+        let firstCount = KitCompletenessRules.itemCount(ofResultText: firstResult.standardOutput)
+        let secondCount = KitCompletenessRules.itemCount(ofResultText: secondResult.standardOutput)
+        if let firstCount, let secondCount { return firstCount == secondCount }
+        return firstCount == nil && secondCount == nil && firstResult.standardOutput == secondResult.standardOutput
+    }
+
+    /// Whether a background run whose page had the extension's visibility
+    /// helper still came back short: its code failed, a list it loaded
+    /// stopped before its end, or below the count its page shows. Only then
+    /// is the shown-apart run's small window lifted above others when they
+    /// cover it (`KitPageWindowRaiser`).
+    static func helperFellShort(_ backgroundResult: KitCommandResult) -> Bool {
+        guard backgroundResult.ranInBackgroundTab, backgroundResult.ranWithVisibilityHelper, backgroundResult.outcome != .stopped else { return false }
+        if backgroundResult.outcome == .failed { return backgroundResult.isTheCodesFault }
+        return backgroundResult.listLoadingProblem != nil || backgroundResult.listCountVerdict == .shortOfThePagesCount
     }
 
     /// Any assignment operator (`=`, `+=`, `||=`, `??=`, `**=`, `>>>=` …),
@@ -412,10 +501,12 @@ nonisolated enum KitPageCodeRules {
 
     static func placementLesson(backgroundResult: KitCommandResult, shownResult: KitCommandResult) -> KitPagePlacementLesson? {
         guard shownResult.outcome == .done, shownResult.listLoadingProblem == nil, !shownResult.loadedWhileHidden else { return nil }
-        if backgroundResult.outcome != .done || backgroundResult.listLoadingProblem != nil { return .needsShowing }
+        // Learnt with the helper, it stays shown apart; without it, it is tried with the helper once the extension gives it.
+        let needsShowing: KitPagePlacementLesson = backgroundResult.ranWithVisibilityHelper ? .needsShowingEvenWithTheHelper : .needsShowing
+        if backgroundResult.outcome != .done || backgroundResult.listLoadingProblem != nil { return needsShowing }
         guard let shownCount = KitCompletenessRules.itemCount(ofResultText: shownResult.standardOutput) else { return .worksInBackground }
         let backgroundCount = KitCompletenessRules.itemCount(ofResultText: backgroundResult.standardOutput) ?? 0
-        return shownCount > backgroundCount ? .needsShowing : .worksInBackground
+        return shownCount > backgroundCount ? needsShowing : .worksInBackground
     }
 }
 
@@ -658,6 +749,20 @@ final class KitPageCodeRunner {
             return shownInFrontResult
         }
 
+        // A page found to need showing without the extension's visibility
+        // helper is tried once more in the background when the extension in
+        // use gives it, unless the code may not run a second time (should the
+        // background fall short, it couldn't be run shown apart after).
+        var placement = placement
+        // An old lesson tried in the background with the helper: unless that
+        // run gets its whole list twice, a run shown apart settles it.
+        var isTryingAnOldLessonWithTheHelper = false
+        if placement == .shownApartUntilTriedWithTheHelper {
+            isTryingAnOldLessonWithTheHelper = KitPageCodeRules.mayRunPageCodeAgainAutomatically(code)
+                && chosenBrowsersExtensionGivesTheVisibilityHelper()
+            placement = isTryingAnOldLessonWithTheHelper ? .background : .shownApart
+        }
+
         // A command with a page of its own opens it in the background, out
         // of the user's way. Loading the whole page first scrolls it, which a
         // tab out of sight doesn't do, so the completeness check shows it
@@ -678,26 +783,64 @@ final class KitPageCodeRunner {
         // itself: its effect could happen twice. The first result keeps its
         // own "may be incomplete" signalling.
         let mayRunAgain = KitPageCodeRules.mayRunPageCodeAgainAutomatically(code)
-        guard !isStopped(stopSignal), mayRunAgain, KitPageCodeRules.mayHaveMissedWhileHidden(firstResult, placement: placement) else {
-            return firstResult
+        // With the visibility helper every list loaded the count its page
+        // shows. Already known to work in the background, that's all. Else
+        // it is learnt only when a second background run agrees (a number
+        // near a list may not be its count): then nothing was missed, no
+        // window is shown to compare, and the command stays in the
+        // background from now on. Runs that don't agree are compared shown
+        // apart, as without the helper.
+        var backgroundResult = firstResult
+        if KitPageCodeRules.helperGotTheWholeList(firstResult) {
+            if placement == .backgroundConfirmed {
+                onProgress("its whole list loaded in the background, with the page reading as on screen")
+                return firstResult
+            }
+            guard mayRunAgain, !isStopped(stopSignal) else { return firstResult }
+            onProgress("once more in a background tab, to see that its whole list comes the same way again")
+            let secondBackgroundResult = await runOnce(
+                code: code, of: command, in: kit, reference: commandReference, inputs: inputs,
+                opening: pageToOpen, as: .inBackground, loadsWholePageFirst: false,
+                stopSignal: stopSignal, onProgress: onProgress
+            )
+            if isStopped(stopSignal) { return secondBackgroundResult }
+            if KitPageCodeRules.backgroundRunsAgree(firstResult, secondBackgroundResult) {
+                onProgress("its whole list loaded in the background twice, with the page reading as on screen")
+                var wholeListResult = firstResult
+                wholeListResult.pagePlacementLesson = .worksInBackground
+                return wholeListResult
+            }
+            backgroundResult = KitPageCodeRules.betterResult(backgroundResult: firstResult, shownResult: secondBackgroundResult)
+        }
+        // An old lesson whose run with the helper can't tell whether it got
+        // everything (no count reached or missed) is settled shown apart.
+        let oldLessonStillUnsettled = isTryingAnOldLessonWithTheHelper && backgroundResult.ranInBackgroundTab
+            && backgroundResult.outcome != .stopped
+        guard !isStopped(stopSignal), mayRunAgain,
+              KitPageCodeRules.mayHaveMissedWhileHidden(backgroundResult, placement: placement) || oldLessonStillUnsettled else {
+            return backgroundResult
         }
         onProgress("once more in a small window of its own, without taking focus, to see whether the tab being out of sight cost part of the page")
         let shownResult = await runOnce(
             code: code, of: command, in: kit, reference: commandReference, inputs: inputs,
             opening: pageToOpen, as: .shownApart, loadsWholePageFirst: false,
+            raisesWindowWhenCovered: KitPageCodeRules.helperFellShort(backgroundResult),
             stopSignal: stopSignal, onProgress: onProgress
         )
         if isStopped(stopSignal) { return shownResult }
         // The Elf gets whichever found more: a shown run that didn't work, or
         // whose window was out of sight too, may have got less.
-        var betterResult = KitPageCodeRules.betterResult(backgroundResult: firstResult, shownResult: shownResult)
-        betterResult.pagePlacementLesson = KitPageCodeRules.placementLesson(backgroundResult: firstResult, shownResult: shownResult)
+        var betterResult = KitPageCodeRules.betterResult(backgroundResult: backgroundResult, shownResult: shownResult)
+        betterResult.pagePlacementLesson = KitPageCodeRules.placementLesson(backgroundResult: backgroundResult, shownResult: shownResult)
         return betterResult
     }
 
     /// One run: the tab prepared (opened in the background when asked and
     /// the extension can), the code run there, and a tab the extension
-    /// opened for it closed again, however the run ended.
+    /// opened for it closed again, however the run ended. With
+    /// `raisesWindowWhenCovered` (a shown-apart run after the visibility
+    /// helper fell short), a small window of its own that other windows
+    /// cover more than half of is lifted above them before the code runs.
     private func runOnce(
         code: String,
         of command: KitCommand,
@@ -707,13 +850,16 @@ final class KitPageCodeRunner {
         opening pageToOpen: URL?,
         as pageOpening: KitPageOpening,
         loadsWholePageFirst: Bool,
+        raisesWindowWhenCovered: Bool = false,
         stopSignal: KitRunStopSignal,
         onProgress: @escaping (String) -> Void
     ) async -> KitCommandResult {
         let deadline = currentDate().addingTimeInterval(TimeInterval(command.timeoutInSeconds))
         let browser: KitPageBrowser
         let tab: KitPageTab
-        switch await preparedTab(opening: pageToOpen, as: pageOpening, deadline: deadline, stopSignal: stopSignal, onProgress: onProgress) {
+        switch await preparedTab(
+            opening: pageToOpen, as: pageOpening, siteHosts: kit.websiteHosts, deadline: deadline, stopSignal: stopSignal, onProgress: onProgress
+        ) {
         case let .ready(readyBrowser, readyTab):
             browser = readyBrowser
             tab = readyTab
@@ -722,6 +868,10 @@ final class KitPageCodeRunner {
         case .stopped:
             return Self.stopped
         }
+        if raisesWindowWhenCovered, pageOpening == .shownApart, let shownApartWindow = tab.shownApartWindow, !isStopped(stopSignal),
+           await channel.raiseShownApartWindowIfCovered(of: browser, window: shownApartWindow) {
+            onProgress("its small window was behind other windows, so it was lifted above them, without bringing the browser forward")
+        }
         var result = await runCode(
             code, of: command, in: kit, reference: commandReference, inputs: inputs,
             browser: browser, tab: tab, loadsWholePageFirst: loadsWholePageFirst, deadline: deadline, stopSignal: stopSignal
@@ -729,6 +879,17 @@ final class KitPageCodeRunner {
         await closeKitTab(tab)
         result.ranInBackgroundTab = tab.isInBackground && result.outcome != .stopped
         return result
+    }
+
+    /// Whether the browser a run would use has one connection, from an
+    /// extension that gives a tab it opens hidden the visibility helper.
+    private func chosenBrowsersExtensionGivesTheVisibilityHelper() -> Bool {
+        guard let browser = KitPageCodeRules.chosenBrowser(
+            connectedBrowsers: channel.connectedBrowsers(),
+            frontmostProcessIdentifier: channel.frontmostProcessIdentifier,
+            defaultBrowserBundleIdentifier: channel.defaultBrowserBundleIdentifier()
+        ), let connection = Self.kitTabConnection(among: channel.extensionConnections(of: browser)) else { return false }
+        return KitPageCodeRules.isExtensionVersion(connection.extensionVersion, atLeast: KitPageCodeRules.minimumExtensionVersionForVisibilityHelper)
     }
 
     private func runCode(
@@ -819,23 +980,32 @@ final class KitPageCodeRunner {
 
         let resultJSON = answer["resultJSON"] as? String ?? "null"
         let resultText = KitPageCodeRules.resultText(fromResultJSON: resultJSON)
-        let listLoadingProblem = KitPageCodeRules.listLoadingProblem(fromListOutcomes: answer["lists"] as? [[String: Any]] ?? [])
+        let listOutcomes = answer["lists"] as? [[String: Any]] ?? []
+        let listLoadingProblem = KitPageCodeRules.listLoadingProblem(fromListOutcomes: listOutcomes)
+        let listCountVerdict = KitPageCodeRules.listCountVerdict(fromListOutcomes: listOutcomes)
+        let loadedWhileHidden = answer["loadedWhileHidden"] as? Bool == true
         // Only a run that asked for the load hears how it ended; an extension too old to say leaves it nil.
         let wholePageLoad = loadsWholePageFirst ? (answer["wholePageLoad"] as? [String: Any]).map(KitWholePageLoad.init(extensionAnswer:)) : nil
-        return KitCommandResult(
+        var result = KitCommandResult(
             outcome: .done,
             summary: String(resultText.prefix(KitCommandResult.maximumSummaryCharacters)),
             standardOutput: resultText,
-            mayBeIncomplete: listLoadingProblem != nil || KitCompletenessRules.mayBeIncomplete(
+            // Out of sight, a list that ended below the count its page shows
+            // may be the page not loading more there.
+            mayBeIncomplete: listLoadingProblem != nil || (loadedWhileHidden && listCountVerdict == .shortOfThePagesCount) || KitCompletenessRules.mayBeIncomplete(
                 resultText: resultText,
                 pageContinuedBelow: answer["continuesBelow"] as? Bool == true,
                 codeLoadedMore: answer["loadedMore"] as? Bool == true
             ),
             isTheCodesFault: listLoadingProblem != nil,
             listLoadingProblem: listLoadingProblem,
-            loadedWhileHidden: answer["loadedWhileHidden"] as? Bool == true,
+            loadedWhileHidden: loadedWhileHidden,
             wholePageLoad: wholePageLoad
         )
+        result.listCountVerdict = listCountVerdict
+        // The extension (1.12.0 on) says when the page held its visibility helper (a tab it opened hidden).
+        result.ranWithVisibilityHelper = answer["visibilityHelper"] as? Bool == true
+        return result
     }
 
     /// A page's structure as an outline (the extension's "pageOutline",
@@ -971,6 +1141,7 @@ final class KitPageCodeRunner {
     private func preparedTab(
         opening pageToOpen: URL?,
         as pageOpening: KitPageOpening,
+        siteHosts: [String] = [],
         deadline: Date,
         stopSignal: KitRunStopSignal,
         onProgress: (String) -> Void
@@ -989,7 +1160,7 @@ final class KitPageCodeRunner {
         if let pageToOpen {
             let connections = await introducedConnections(of: browser, stopSignal: stopSignal)
             if let kitTabConnection = Self.kitTabConnection(among: connections) {
-                return await openedKitTab(pageToOpen, in: browser, on: kitTabConnection, as: pageOpening, stopSignal: stopSignal)
+                return await openedKitTab(pageToOpen, in: browser, on: kitTabConnection, as: pageOpening, siteHosts: siteHosts, stopSignal: stopSignal)
             }
             onProgress(KitPageCodeRules.reasonForOpeningInFront(browserName: browser.name, connections: connections))
         }
@@ -1061,6 +1232,7 @@ final class KitPageCodeRunner {
         in browser: KitPageBrowser,
         on connection: KitPageConnection,
         as pageOpening: KitPageOpening,
+        siteHosts: [String],
         stopSignal: KitRunStopSignal
     ) async -> TabPreparation {
         if isStopped(stopSignal) { return .stopped }
@@ -1075,6 +1247,9 @@ final class KitPageCodeRunner {
                     "address": pageToOpen.absoluteString,
                     "shownApart": pageOpening != .inBackground,
                     "takesFocus": pageOpening == .shownInFront,
+                    // The kit's own sites (none for an outline): the extension
+                    // gives its visibility helper only to a page on one of them.
+                    "siteHosts": siteHosts,
                 ],
                 on: connection.connectionIdentifier,
                 stopSignal: stopSignal
@@ -1098,7 +1273,10 @@ final class KitPageCodeRunner {
             userScriptsAllowed: answer["userScriptsAllowed"] as? Bool == true,
             extensionVersion: connection.extensionVersion,
             tabIdentifier: tabIdentifier,
-            isInBackground: pageOpening == .inBackground
+            isInBackground: pageOpening == .inBackground,
+            shownApartWindow: pageOpening == .inBackground ? nil : Self.windowFrame(fromExtensionBounds: answer["windowBounds"]).map {
+                KitPageShownApartWindow(frame: $0, title: answer["windowTitle"] as? String)
+            }
         )
         if isStopped(stopSignal) {
             await closeKitTab(openedTab)
@@ -1117,6 +1295,18 @@ final class KitPageCodeRunner {
             _ = await channel.bringToFront(browser)
         }
         return .ready(browser, openedTab)
+    }
+
+    /// The frame of the small window the extension says it opened
+    /// (`windowBounds`: left, top, width and height in screen points, as
+    /// the browser has them); nil when it didn't say, or said something
+    /// that isn't a window.
+    static func windowFrame(fromExtensionBounds extensionBounds: Any?) -> CGRect? {
+        guard let bounds = extensionBounds as? [String: Any],
+              let left = (bounds["left"] as? NSNumber)?.doubleValue, let top = (bounds["top"] as? NSNumber)?.doubleValue,
+              let width = (bounds["width"] as? NSNumber)?.doubleValue, let height = (bounds["height"] as? NSNumber)?.doubleValue,
+              width > 0, height > 0 else { return nil }
+        return CGRect(x: left, y: top, width: width, height: height)
     }
 
     /// Sends "openTab" and never cancels it: a cancelled request drops the
@@ -1392,5 +1582,10 @@ final class LiveKitPageCodeChannel: KitPageCodeChannel {
 
     func pause(seconds: Double) async {
         try? await Task.sleep(nanoseconds: UInt64(max(seconds, 0) * 1_000_000_000))
+    }
+
+    func raiseShownApartWindowIfCovered(of browser: KitPageBrowser, window: KitPageShownApartWindow) async -> Bool {
+        KitPageWindowRaiser(windowSystem: LiveKitPageWindowSystem())
+            .raiseIfCovered(browserProcessIdentifier: browser.processIdentifier, window: window)
     }
 }

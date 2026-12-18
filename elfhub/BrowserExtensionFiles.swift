@@ -18,15 +18,206 @@ enum BrowserExtensionFiles {
 
     /// File name to exact file contents.
     static let files: [String: String] = [
+        "kit-tab-visibility-helper.js": #"""
+// elfhub browser extension: the visibility helper for a kit command's hidden tab.
+// Fixed code shipped with the extension: it holds no kit code and makes no request. The service worker runs it in the page's
+// own world, once in each document committed in the tab's top frame, and only in a tab the extension opened hidden for a kit
+// command (in the background or in a minimized window of its own): never a tab of the user's, never a page shown in a small
+// window of its own, never one in front. Chrome barely draws a tab out of sight, and many lists load more only while the page
+// says it is visible or while their last item is seen; so here the page reads as visible (document.visibilityState is
+// "visible", document.hidden is false), and while the tab is really out of sight, every element the page's own
+// IntersectionObservers watch is reported to them as in view: when they start watching it, and every 500 ms after.
+// It gives the page its own visibility and IntersectionObserver back, and stops every timer, as soon as the page is really on
+// screen (the user went to the tab), or when the extension sends its stop event (the command ended and the tab was kept for
+// the user). It leaves no mark of its own on the page's globals: what it knows stays in this closure.
+(() => {
+  const REPORT_INTERVAL_MILLISECONDS = 500;
+  // The page event the extension sends, from its own world (which shares the page's document), when the kit command ended
+  // and the tab was kept for the user.
+  const STOP_EVENT_NAME = "elfhub-kit-tab-visibility-helper-stop";
+  const documentPrototype = Document.prototype;
+  const realVisibilityStateDescriptor = Object.getOwnPropertyDescriptor(documentPrototype, "visibilityState");
+  const realHiddenDescriptor = Object.getOwnPropertyDescriptor(documentPrototype, "hidden");
+  const realVisibilityStateGetter = (realVisibilityStateDescriptor || {}).get;
+  // Whether the tab is really out of sight, read through Chrome's own getter, which the lines below hide from the page.
+  const documentIsReallyHidden = () => {
+    try {
+      return typeof realVisibilityStateGetter === "function" && realVisibilityStateGetter.call(document) === "hidden";
+    } catch (error) {
+      return false;
+    }
+  };
+  // False once the page has its own visibility and observers back; nothing then reports or starts a timer.
+  let isHelping = true;
+  Object.defineProperty(documentPrototype, "visibilityState", { configurable: true, enumerable: true, get() { return "visible"; } });
+  Object.defineProperty(documentPrototype, "hidden", { configurable: true, enumerable: true, get() { return false; } });
+
+  const RealIntersectionObserver = globalThis.IntersectionObserver;
+  const pageHasIntersectionObserver = typeof RealIntersectionObserver === "function";
+  // Taken now, so a page that replaces the timers later doesn't change when the reports come.
+  const startTimeout = globalThis.setTimeout.bind(globalThis);
+  const startInterval = globalThis.setInterval.bind(globalThis);
+  const stopInterval = globalThis.clearInterval.bind(globalThis);
+  const currentTime = () => (typeof performance !== "undefined" && typeof performance.now === "function" ? performance.now() : Date.now());
+  // Watched elements are held weakly, so one the page let go of can be collected; where WeakRef is missing, strongly.
+  const WeakReference = globalThis.WeakRef;
+  const holdWeakly = (target) => (typeof WeakReference === "function" ? new WeakReference(target) : { deref: () => target });
+
+  // What an IntersectionObserver hands its callback for an element fully in view.
+  const entryInView = (target) => {
+    let bounds = null;
+    try {
+      bounds = target.getBoundingClientRect();
+    } catch (error) {
+      bounds = null;
+    }
+    return {
+      target,
+      isIntersecting: true,
+      intersectionRatio: 1,
+      boundingClientRect: bounds,
+      intersectionRect: bounds,
+      rootBounds: null,
+      time: currentTime(),
+    };
+  };
+
+  // Each observer's callback, the elements it watches (weakly: `targetReferences` to go through them, `referenceByTarget`
+  // to find one), and its 500 ms timer (null while it watches nothing).
+  const watchStateByObserver = new WeakMap();
+  // The watch states whose timer runs, so stopping can end them all.
+  const watchStatesWithATimer = new Set();
+
+  const stopReporting = (watchState) => {
+    if (watchState.timer !== null) {
+      stopInterval(watchState.timer);
+      watchState.timer = null;
+    }
+    watchStatesWithATimer.delete(watchState);
+  };
+
+  // The elements still watched and still in the page; one taken out of the page, or already collected, is let go of.
+  const watchedTargetsStillInThePage = (watchState) => {
+    const targets = [];
+    for (const targetReference of Array.from(watchState.targetReferences)) {
+      const target = targetReference.deref();
+      if (target === undefined || target.isConnected === false) {
+        watchState.targetReferences.delete(targetReference);
+        if (target !== undefined) watchState.referenceByTarget.delete(target);
+        continue;
+      }
+      targets.push(target);
+    }
+    return targets;
+  };
+
+  const reportInView = (observer, targets) => {
+    const watchState = watchStateByObserver.get(observer);
+    if (!isHelping || !watchState || !documentIsReallyHidden()) return;
+    const watchedTargets = targets.filter((target) => watchState.referenceByTarget.has(target) && target.isConnected !== false);
+    if (watchedTargets.length === 0) return;
+    try {
+      watchState.callback.call(observer, watchedTargets.map(entryInView), observer);
+    } catch (error) {
+      // The page's own callback failed; the next report tries again.
+    }
+  };
+
+  class IntersectionObserver extends (pageHasIntersectionObserver ? RealIntersectionObserver : Object) {
+    constructor(callback, options) {
+      super(callback, options);
+      watchStateByObserver.set(this, { callback, targetReferences: new Set(), referenceByTarget: new WeakMap(), timer: null });
+    }
+
+    observe(target) {
+      super.observe(target);
+      const watchState = watchStateByObserver.get(this);
+      if (!isHelping || !watchState) return;
+      if (!watchState.referenceByTarget.has(target)) {
+        const targetReference = holdWeakly(target);
+        watchState.referenceByTarget.set(target, targetReference);
+        watchState.targetReferences.add(targetReference);
+      }
+      // As a real observer does, the first report comes a moment after it starts watching.
+      startTimeout(() => reportInView(this, [target]), 0);
+      if (watchState.timer === null) {
+        watchStatesWithATimer.add(watchState);
+        watchState.timer = startInterval(() => {
+          const targets = watchedTargetsStillInThePage(watchState);
+          if (targets.length === 0) {
+            stopReporting(watchState);
+            return;
+          }
+          reportInView(this, targets);
+        }, REPORT_INTERVAL_MILLISECONDS);
+      }
+    }
+
+    unobserve(target) {
+      super.unobserve(target);
+      const watchState = watchStateByObserver.get(this);
+      if (!watchState) return;
+      const targetReference = watchState.referenceByTarget.get(target);
+      if (targetReference !== undefined) {
+        watchState.targetReferences.delete(targetReference);
+        watchState.referenceByTarget.delete(target);
+      }
+      if (watchState.targetReferences.size === 0) stopReporting(watchState);
+    }
+
+    disconnect() {
+      super.disconnect();
+      const watchState = watchStateByObserver.get(this);
+      if (!watchState) return;
+      watchState.targetReferences.clear();
+      watchState.referenceByTarget = new WeakMap();
+      stopReporting(watchState);
+    }
+  }
+
+  // Chrome's own getter back where it was (or the page's prototype without one, as it was).
+  const restoreProperty = (propertyName, realDescriptor) => {
+    if (realDescriptor) {
+      Object.defineProperty(documentPrototype, propertyName, realDescriptor);
+    } else {
+      delete documentPrototype[propertyName];
+    }
+  };
+
+  // The page gets its own visibility and IntersectionObserver back, every timer stops, and nothing of the helper listens
+  // any more. Observers the page made meanwhile keep working as its own (they are Chrome's, underneath).
+  const giveThePageItsOwnBack = () => {
+    if (!isHelping) return;
+    isHelping = false;
+    restoreProperty("visibilityState", realVisibilityStateDescriptor);
+    restoreProperty("hidden", realHiddenDescriptor);
+    if (pageHasIntersectionObserver && globalThis.IntersectionObserver === IntersectionObserver) {
+      globalThis.IntersectionObserver = RealIntersectionObserver;
+    }
+    for (const watchState of Array.from(watchStatesWithATimer)) stopReporting(watchState);
+    document.removeEventListener("visibilitychange", stopOnceReallyOnScreen, true);
+    document.removeEventListener(STOP_EVENT_NAME, giveThePageItsOwnBack, true);
+  };
+  // The user went to the tab: it is really on screen now.
+  const stopOnceReallyOnScreen = () => {
+    if (!documentIsReallyHidden()) giveThePageItsOwnBack();
+  };
+  document.addEventListener("visibilitychange", stopOnceReallyOnScreen, true);
+  document.addEventListener(STOP_EVENT_NAME, giveThePageItsOwnBack, true);
+
+  if (pageHasIntersectionObserver) globalThis.IntersectionObserver = IntersectionObserver;
+})();
+
+"""#,
         "manifest.json": #"""
 {
   "manifest_version": 3,
   "name": "elfhub",
   "description": "Lets elfhub read the page in front for screen work, and run your kits' page commands on their sites, in tabs it opens out of your way.",
-  "version": "1.11.0",
+  "version": "1.12.0",
   "minimum_chrome_version": "116",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA10Oj4qiSCokMdaY/6DJ/gCGVUBHXlU/vsiiaNxyZcz/hItw0r3QS90zuRpVyyMtqP0ZPkCehbe2WeSnUAyoV6L/YXDmN22QmZdhwFeIvvrdhzf35qE5fDrPdwqrUPyGJGA6fO16TsORgoyUHTcWlJAr58rHd1sF1p61b2R4MRPrQulfKTY5bMCbl6gg0Ktsi6jwSYiCu1Ak+62bgVJ9WS6HguIKJBafZ6cF4cghG3LawAfYeLGT3dcLKalHgPkXuKS3lJ7dQZmp+DFtEypq0WSiSsXetbuqQqJ02q1U5EWdq8/9gzogx6rcHJB9zdPohr+m07R9mVHd87Fv32Jd2EQIDAQAB",
-  "permissions": ["alarms", "nativeMessaging", "scripting", "storage", "tabGroups", "tabs", "userScripts"],
+  "permissions": ["alarms", "nativeMessaging", "scripting", "storage", "tabGroups", "tabs", "userScripts", "webNavigation"],
   "host_permissions": ["<all_urls>"],
   "background": {
     "service_worker": "service_worker.js"
@@ -787,7 +978,8 @@ enum BrowserExtensionFiles {
 // own and closes it, loads a list or a page (scrolling, and pressing the page's own "Show more", "Load more" and
 // "View more" buttons), and runs the command's code: code elfhub checked and sends with "runPageCode", run once, on
 // the site elfhub names, through chrome.userScripts in a world of its own. Neither its result nor its error carries
-// what a password field holds.
+// what a password field holds. In a tab it opened hidden for a kit command it also runs its fixed visibility helper
+// (kit-tab-visibility-helper.js) in the page's own world, so the page's lists load as if it were on screen.
 
 const NATIVE_HOST_NAME = "com.elfhub.browser_bridge";
 const REQUEST_TIMEOUT_MILLISECONDS = 5000;
@@ -802,6 +994,11 @@ const CONNECTION_PROVEN_AFTER_MILLISECONDS = 10000;
 // Focus and tab changes come in bursts; while elfhub isn't there each would start the host again, so they
 // reconnect at most once per this interval (the retries and the alarm are not limited by it).
 const BROWSER_EVENT_RECONNECT_INTERVAL_MILLISECONDS = 10000;
+// How long a worker that just started waits before connecting to elfhub, so it hears first what woke it: a page load in a
+// tab that isn't one of its kit tabs (nearly every page load in the browser) is no reason to start elfhub's bridge program.
+const START_CONNECT_DELAY_MILLISECONDS = 100;
+// What woke this worker, as far as connecting at its start goes (set by the page-load listener).
+const WORKER_WAKE = { pageCommitOutsideKitTabs: false };
 
 // A kit's page command (runPageCode). Its own world keeps it apart from the page's scripts and from
 // page_map.js; its policy allows no eval and (where Chrome applies it) no requests.
@@ -846,6 +1043,22 @@ const OPENED_TAB_MAXIMUM_AGE_MILLISECONDS = 600000;
 // Out of sight, a list that stopped growing for this long won't grow (the page loads more only while it's drawn), so
 // loadAll stops there instead of waiting out the command's time.
 const HIDDEN_LIST_QUIET_MILLISECONDS = 5000;
+// The visibility helper: fixed code shipped with the extension (no kit code, no requests), run in the page's own world once
+// in each document committed in a tab this extension opened hidden for a kit command, so the page reads as visible and its
+// lists load as if it were on screen. Never in a tab of the user's, or one shown in a small window of its own.
+const KIT_TAB_VISIBILITY_HELPER_FILE = "kit-tab-visibility-helper.js";
+// The page event that tells the helper to give the page its own visibility back: sent, from the extension's own world, to
+// a kit tab kept for the user once its command ended.
+const KIT_TAB_VISIBILITY_HELPER_STOP_EVENT = "elfhub-kit-tab-visibility-helper-stop";
+// The tabs this worker opened hidden for a kit command: the first thing a page load is checked against, so a load in any
+// other tab ends before any other work. While elfhub runs a command its connection keeps this worker awake.
+const KIT_TABS_OPENED_HIDDEN = new Set();
+// The latest document committed in the top frame of each of those tabs.
+const LATEST_COMMITTED_DOCUMENT_BY_TAB = new Map();
+// The documents the helper ran in, each with its tab, so a run says it had the helper only for the document its code ran in.
+const DOCUMENTS_GIVEN_THE_VISIBILITY_HELPER = new Map();
+// Saves of a new kit tab's record still under way: its page may commit before openKitTab has written it down.
+const KIT_TAB_RECORDS_BEING_SAVED = new Set();
 
 let nativePort = null;
 let reconnectAttemptCount = 0;
@@ -886,6 +1099,14 @@ function connectToElfhub() {
     scheduleReconnect();
   });
   sendHello(newPort);
+}
+
+// Connects once a worker has started, unless what woke it was a page load in a tab that isn't one of its kit tabs: that
+// never needs elfhub, and connecting starts elfhub's bridge program. Every other event that wakes it connects through its
+// own listener (startup, install, the alarm, focus and tab changes), and the alarm keeps trying.
+function connectToElfhubAtStart() {
+  if (WORKER_WAKE.pageCommitOutsideKitTabs) return;
+  connectToElfhub();
 }
 
 function connectToElfhubAfterBrowserEvent() {
@@ -1024,6 +1245,7 @@ async function closeOpenedTab(tabIdentifier) {
   if (userWentToIt) {
     await forgetOpenedTab(tabIdentifier);
     await chrome.tabs.ungroup(tabIdentifier).catch(() => {});
+    await stopVisibilityHelperIn(tabIdentifier);
     return { closed: false, keptForUser: true };
   }
   try {
@@ -1099,30 +1321,45 @@ async function openKitTab(request) {
   }
   const isShownApart = request.shownApart === true;
   const takesFocus = isShownApart && request.takesFocus === true;
+  // The site the tab is opened for, and the kit's own sites: only a page on one of them gets the visibility helper.
+  const openedHost = new URL(request.address).hostname.toLowerCase();
+  const siteHosts = Array.isArray(request.siteHosts)
+    ? request.siteHosts.filter((siteHost) => typeof siteHost === "string" && siteHost !== "").map((siteHost) => siteHost.toLowerCase())
+    : [];
   let openedTab = null;
   let ownWindowId = null;
-  if (isShownApart) {
-    const createdWindow = await chrome.windows.create({
-      url: request.address,
-      type: "popup",
-      focused: takesFocus,
-      ...shownApartWindowBounds(lastFocusedWindow),
-    });
-    openedTab = createdWindow && createdWindow.tabs ? createdWindow.tabs[0] : null;
-    ownWindowId = createdWindow && createdWindow.id !== undefined ? createdWindow.id : null;
-  } else if (lastFocusedWindow !== null) {
-    openedTab = await chrome.tabs.create({ url: request.address, active: false, windowId: lastFocusedWindow.id });
-  } else {
-    const createdWindow = await chrome.windows.create({ url: request.address, focused: false, state: "minimized" });
-    openedTab = createdWindow && createdWindow.tabs ? createdWindow.tabs[0] : null;
-    ownWindowId = createdWindow && createdWindow.id !== undefined ? createdWindow.id : null;
+  let recordSaved = () => {};
+  const recordSaving = new Promise((resolve) => { recordSaved = resolve; });
+  KIT_TAB_RECORDS_BEING_SAVED.add(recordSaving);
+  try {
+    if (isShownApart) {
+      const createdWindow = await chrome.windows.create({
+        url: request.address,
+        type: "popup",
+        focused: takesFocus,
+        ...shownApartWindowBounds(lastFocusedWindow),
+      });
+      openedTab = createdWindow && createdWindow.tabs ? createdWindow.tabs[0] : null;
+      ownWindowId = createdWindow && createdWindow.id !== undefined ? createdWindow.id : null;
+    } else if (lastFocusedWindow !== null) {
+      openedTab = await chrome.tabs.create({ url: request.address, active: false, windowId: lastFocusedWindow.id });
+    } else {
+      const createdWindow = await chrome.windows.create({ url: request.address, focused: false, state: "minimized" });
+      openedTab = createdWindow && createdWindow.tabs ? createdWindow.tabs[0] : null;
+      ownWindowId = createdWindow && createdWindow.id !== undefined ? createdWindow.id : null;
+    }
+    if (!openedTab || openedTab.id === undefined) {
+      throw new Error("the page didn't open");
+    }
+    // Hidden: in the background, or in a minimized window of its own; never shown apart, so never in front.
+    const openedTabsByIdentifier = await openedTabs();
+    openedTabsByIdentifier[String(openedTab.id)] = { openedAt: Date.now(), tookFocus: takesFocus, ownWindowId, opensHidden: !isShownApart, openedHost, siteHosts };
+    await saveOpenedTabs(openedTabsByIdentifier);
+    if (!isShownApart) KIT_TABS_OPENED_HIDDEN.add(openedTab.id);
+  } finally {
+    recordSaved();
+    KIT_TAB_RECORDS_BEING_SAVED.delete(recordSaving);
   }
-  if (!openedTab || openedTab.id === undefined) {
-    throw new Error("the page didn't open");
-  }
-  const openedTabsByIdentifier = await openedTabs();
-  openedTabsByIdentifier[String(openedTab.id)] = { openedAt: Date.now(), tookFocus: takesFocus, ownWindowId };
-  await saveOpenedTabs(openedTabsByIdentifier);
   try {
     if (!isShownApart && lastFocusedWindow !== null) {
       await putInElfhubTabGroup(openedTab);
@@ -1137,14 +1374,119 @@ async function openKitTab(request) {
       if (loadingTab.status === "complete" && isReadableWebAddress(loadingTab.url)) break;
       await new Promise((resolve) => setTimeout(resolve, 250));
     }
+    // Where a small window of its own ended up (the system may have moved it), so elfhub can tell when other windows
+    // cover it and lift it above them; the extension itself never moves or raises a window.
+    const shownApartWindow = isShownApart && ownWindowId !== null ? await chrome.windows.get(ownWindowId).catch(() => null) : null;
     return {
       tabId: openedTab.id,
       url: loadingTab.url || loadingTab.pendingUrl || "",
       userScriptsAllowed: areUserScriptsAllowed(),
+      ...(shownApartWindow ? {
+        windowBounds: { left: shownApartWindow.left, top: shownApartWindow.top, width: shownApartWindow.width, height: shownApartWindow.height },
+        // The page's title, which the browser gives the window too: with the bounds, it tells elfhub which window is this one.
+        windowTitle: typeof loadingTab.title === "string" ? loadingTab.title : "",
+      } : {}),
     };
   } catch (error) {
     await closeOpenedTab(openedTab.id);
     throw error;
+  }
+}
+
+// Whether a page's address is on one of the kit's own sites, "www." aside — that host itself, never a subdomain of it. A
+// record without the kit's sites (written for an elfhub that didn't send them) allows only the host the tab was opened on.
+function isOnOneOfTheKitsSites(address, siteHosts, openedHost) {
+  let pageHost = "";
+  try {
+    pageHost = new URL(address).hostname.toLowerCase();
+  } catch (error) {
+    return false;
+  }
+  const pageSite = pageHost.replace(/^www\./, "");
+  const allowedHosts = Array.isArray(siteHosts) && siteHosts.length > 0 ? siteHosts : [openedHost];
+  return allowedHosts.some((allowedHost) => {
+    const allowedSite = String(allowedHost || "").toLowerCase().replace(/^www\./, "");
+    return allowedSite !== "" && pageSite === allowedSite;
+  });
+}
+
+// At the commit of a page load in a tab's top frame: a tab this extension opened hidden for a kit command gets the
+// visibility helper in the page's own world, as early as Chrome allows, in the one document that committed, while its page
+// is on one of the kit's sites. No other tab ever gets it: not the user's, not one shown in a small window of its own or put
+// in front. Any other page load (nearly every one in the browser, each of which may wake this worker) ends at the first
+// check, before anything is read or awaited. A record still being saved (the page committed before openKitTab wrote its
+// tab down) is waited for. The tab is written down as holding the helper only when it ran in that document and that
+// document is still the tab's latest; the same document committed again (back from the back/forward cache) still holds it.
+async function addVisibilityHelperAtCommit(details) {
+  if (!details || details.frameId !== 0 || (!KIT_TABS_OPENED_HIDDEN.has(details.tabId) && KIT_TAB_RECORDS_BEING_SAVED.size === 0)) {
+    WORKER_WAKE.pageCommitOutsideKitTabs = true;
+    return false;
+  }
+  const tabIdentifier = details.tabId;
+  const documentIdentifier = details.documentId;
+  if (typeof documentIdentifier !== "string" || documentIdentifier === "") return false;
+  LATEST_COMMITTED_DOCUMENT_BY_TAB.set(tabIdentifier, documentIdentifier);
+  if (DOCUMENTS_GIVEN_THE_VISIBILITY_HELPER.has(documentIdentifier)) return true;
+  await Promise.all(Array.from(KIT_TAB_RECORDS_BEING_SAVED));
+  if (!KIT_TABS_OPENED_HIDDEN.has(tabIdentifier)) return false;
+  const storedValue = (await openedTabs())[String(tabIdentifier)];
+  if (!storedValue || typeof storedValue !== "object" || storedValue.opensHidden !== true || storedValue.tookFocus === true) return false;
+  if (!isReadableWebAddress(details.url) || !isOnOneOfTheKitsSites(details.url, storedValue.siteHosts, storedValue.openedHost)) return false;
+  if (!areUserScriptsAllowed()) return false;
+  let injectionResults = null;
+  try {
+    injectionResults = await chrome.userScripts.execute({
+      target: { tabId: tabIdentifier, documentIds: [documentIdentifier] },
+      world: "MAIN",
+      injectImmediately: true,
+      js: [{ file: KIT_TAB_VISIBILITY_HELPER_FILE }],
+    });
+  } catch (error) {
+    return false;
+  }
+  const ranInThatDocument = Array.isArray(injectionResults)
+    && injectionResults.some((injectionResult) => injectionResult && injectionResult.documentId === documentIdentifier && !injectionResult.error);
+  if (!ranInThatDocument || LATEST_COMMITTED_DOCUMENT_BY_TAB.get(tabIdentifier) !== documentIdentifier) return false;
+  DOCUMENTS_GIVEN_THE_VISIBILITY_HELPER.set(documentIdentifier, tabIdentifier);
+  return true;
+}
+
+// Whether the document a page command's code ran in (its injection result) is one the visibility helper ran in.
+function pageHeldTheVisibilityHelper(injectionResult) {
+  return Boolean(injectionResult && typeof injectionResult.documentId === "string"
+    && DOCUMENTS_GIVEN_THE_VISIBILITY_HELPER.has(injectionResult.documentId));
+}
+
+// A kit tab kept for the user once its command ended: its later page loads are theirs (no helper), and the helper in its
+// page now, if it has one, is told to give the page its own visibility back. Nothing is sent to a page without it.
+async function stopVisibilityHelperIn(tabIdentifier) {
+  KIT_TABS_OPENED_HIDDEN.delete(tabIdentifier);
+  const latestDocumentIdentifier = LATEST_COMMITTED_DOCUMENT_BY_TAB.get(tabIdentifier);
+  LATEST_COMMITTED_DOCUMENT_BY_TAB.delete(tabIdentifier);
+  if (latestDocumentIdentifier === undefined || !DOCUMENTS_GIVEN_THE_VISIBILITY_HELPER.has(latestDocumentIdentifier)) return false;
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId: tabIdentifier, documentIds: [latestDocumentIdentifier] },
+      func: sendVisibilityHelperStopInPage,
+      args: [KIT_TAB_VISIBILITY_HELPER_STOP_EVENT],
+    });
+  } catch (error) {
+    return false;
+  }
+  return true;
+}
+
+// Runs in the page, in the extension's own world: the one event it sends there, which only the helper listens for.
+function sendVisibilityHelperStopInPage(stopEventName) {
+  document.dispatchEvent(new CustomEvent(stopEventName));
+}
+
+// Forgets everything about the visibility helper in a tab that is gone.
+function forgetVisibilityHelperIn(tabIdentifier) {
+  KIT_TABS_OPENED_HIDDEN.delete(tabIdentifier);
+  LATEST_COMMITTED_DOCUMENT_BY_TAB.delete(tabIdentifier);
+  for (const [documentIdentifier, documentTabIdentifier] of Array.from(DOCUMENTS_GIVEN_THE_VISIBILITY_HELPER)) {
+    if (documentTabIdentifier === tabIdentifier) DOCUMENTS_GIVEN_THE_VISIBILITY_HELPER.delete(documentIdentifier);
   }
 }
 
@@ -1665,7 +2007,11 @@ async function runPageCode(request, requestExpiry) {
   if (injectionResult.error) {
     return pageCodeAnswer({ ok: false, error: String(injectionResult.error) }, passwordValuesBefore.concat(passwordValuesAfter));
   }
-  return pageCodeAnswer(injectionResult.result, passwordValuesBefore.concat(passwordValuesAfter), wholePageLoad);
+  const answer = pageCodeAnswer(injectionResult.result, passwordValuesBefore.concat(passwordValuesAfter), wholePageLoad);
+  // Whether the document the code ran in held the visibility helper (a kit tab opened hidden), so elfhub knows what a list
+  // that stopped short means.
+  if (request.tabId !== undefined && pageHeldTheVisibilityHelper(injectionResult)) answer.visibilityHelper = true;
+  return answer;
 }
 
 async function answerRequest(request, requestExpiry) {
@@ -1794,14 +2140,18 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 chrome.windows.onFocusChanged.addListener(connectToElfhubAfterBrowserEvent);
 chrome.tabs.onActivated.addListener(connectToElfhubAfterBrowserEvent);
 chrome.tabs.onRemoved.addListener((tabIdentifier) => {
+  forgetVisibilityHelperIn(tabIdentifier);
   forgetOpenedTab(tabIdentifier);
 });
+chrome.webNavigation.onCommitted.addListener((details) => {
+  addVisibilityHelperAtCommit(details);
+}, { url: [{ schemes: ["http", "https"] }] });
 chrome.alarms.get(RECONNECT_ALARM_NAME).then((existingAlarm) => {
   if (!existingAlarm) {
     chrome.alarms.create(RECONNECT_ALARM_NAME, { periodInMinutes: RECONNECT_ALARM_PERIOD_MINUTES });
   }
 });
-connectToElfhub();
+setTimeout(connectToElfhubAtStart, START_CONNECT_DELAY_MILLISECONDS);
 
 """#,
     ]

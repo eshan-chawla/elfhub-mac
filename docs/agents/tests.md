@@ -761,8 +761,10 @@ One entry per test file, with what it covers.
   when the cloud tick shows, and the Add menu's help when it can add, when full and when nothing is left)
 - `LanguageModelReliabilityTests` (retry policy, cache breakpoints, effort gating, image labels, stop reasons, stream errors)
 - `BrowserExtensionFilesTests` (browser-extension/ files equal their embedded copies with none missing or extra, the extension ID is
-  what Chrome derives from the manifest key, only the alarms / nativeMessaging / scripting / storage / tabGroups / tabs / userScripts
-  permissions, kit tabs opened in the background in a collapsed group or shown apart in a popup window focused only when elfhub asks
+  what Chrome derives from the manifest key, only the alarms / nativeMessaging / scripting / storage / tabGroups / tabs / userScripts /
+  webNavigation permissions (`theManifestAsksForWebNavigationAndIsVersionOneTwelveZero`; 1.12.0), the visibility helper only in tabs
+  opened hidden for a kit, in the main world at commit, as a file, holding no request, event or press
+  (`theHelperIsInjectedOnlyIntoTabsOpenedHiddenForAKit`, `theHelperRunsInTheMainWorldAtCommit`), kit tabs opened in the background in a collapsed group or shown apart in a popup window focused only when elfhub asks
   (`takesFocus`), never made active, and only tabs it opened ever closed (a window of its own kept only once the user went into it,
   unless it was put in front on elfhub's asking), a list out of sight ended once it stops growing for 5 s, no click, event or network
   calls in the JS but the list's own "Show more" press and the out-of-sight scroll events; page code only through one
@@ -809,7 +811,22 @@ One entry per test file, with what it covers.
   went to, and keeps a record when `tabs.remove` fails or its window can't be read so the alarm sweep retries; a restored normal window
   made for a tab is the user's while the tab is its active one and closed when another tab is in front, a still-minimized one is
   closed, a dragged-out tab is judged like any user-window tab; `closeTabOnceOpened` closes the tab of a late answer and ignores a
-  failed open)
+  failed open; `helperNotInjectedIntoAUsersOwnTab` (`addVisibilityHelperAtCommit`: only a tab recorded as opened hidden, never put in
+  front, top frame, on one of the kit's sites ("www." aside, not another subdomain; the opened host alone for a record without them),
+  with a document id and user scripts allowed, gets one `userScripts.execute` in the world `MAIN` with `injectImmediately`, that
+  document's id and the helper's file, and the document is remembered as holding it); `aCommitInAnotherTabEndsBeforeAnyOtherWork`
+  (nothing read or injected, and `connectToElfhubAtStart` doesn't connect for it);
+  `theHelperGoesOnlyIntoTheDocumentThatCommittedAndIsReportedFromWhatRan` (a newer commit during the injection, Chrome's error, no
+  result for that document or a throw: not written down; the same document again isn't injected twice;
+  `pageHeldTheVisibilityHelper` by document); `aPageThatCommitsBeforeItsTabIsWrittenDownStillGetsTheHelper` (it waits for a record
+  still being saved); `aKitTabKeptForTheUserIsToldToStopTheHelper` (`closeOpenedTab` keeping a tab sends
+  `sendVisibilityHelperStopInPage` to its latest document only when it holds the helper, and forgets it as a kit tab);
+  `helperReportsObservedTargetsAsVisibleWhileHidden` (kit-tab-visibility-helper.js on a fake page: visible and not hidden whatever
+  Chrome says, no mark on the globals, Chrome's own observer still called, watched targets reported in view a moment after observe
+  and every 500 ms only while the document is really hidden, unobserved ones not, the timer stopped on disconnect);
+  `helperGivesThePageItsOwnBackOnceItIsOnScreenOrTheCommandEnded` (on a real visibility change to visible, or the stop event: the
+  page's own getters and IntersectionObserver back, no timer, nothing reported or listening); `helperLetsGoOfElementsThePageNoLongerHas`
+  (watched elements held in WeakRefs; detached or collected ones dropped, the timer stopped with none left))
 - `BrowserExtensionBridgeTests` (suites `NativeMessageFramingTests`: round trip, split chunks, two in one chunk, over 8 MB refused;
   `BrowserExtensionBridgePeerRulesTests`: nc + Chromium parent + same uid accepted, another executable, a non-browser or Safari parent,
   another uid refused; `ChromiumBrowserListTests`; `BrowserExtensionBridgeSocketTests` over a real socket in a short /tmp path with a fake
@@ -960,7 +977,25 @@ One entry per test file, with what it covers.
   repaired and the Elf told why, `show_page` (one run in the small window in front with the browser, the user's app brought back
   after, nothing learnt; only a real true; an extension older than 1.9.0 told to reload with nothing opened), a save checked out of
   sight refused as unknowable, an earlier "needsFront" read as nothing with the run counts kept, the completeness check and
-  inspect_page's load_all shown apart, an inspected address in a background tab)
+  inspect_page's load_all shown apart, an inspected address in a background tab; `raiseIsTriedOnlyAfterTheHelperFellShort`: the
+  shown-apart run's small window lifted only after a background run with the visibility helper stopped short, before its code runs
+  and only when the extension said where the window went; `aFullListWithTheHelperIsLearnedAsWorksInBackground`: a lesson from before
+  the helper tried in the background with it, two background runs that agree and no window when every list loaded its page's count,
+  the kit's sites sent with openTab, one run once background confirmed, a page without a count still compared, an older extension
+  still shown apart, and `listCountVerdict`; `aMisreadPageCountIsNeverLearntAsWorksInBackground`: more loaded than the page shows is
+  unknown, two background runs that disagree compared shown apart, code that may not run twice learns nothing;
+  `anOldLessonWhoseHelperRunCantTellIsComparedShownApart`; `aFailedRunHadTheHelperOnlyWhenTheExtensionSaidSo`: no lift and the lesson
+  learnt without the helper;
+  `aShortListWithTheHelperStillOffersShowPage`: 20 of 31 with the helper, the small window lifted and still out of sight, the Elf
+  told to offer show_page with nothing repaired or learnt, and needsShowingEvenWithTheHelper when shown got more;
+  `oldLessonsStillDecode`: raw values unchanged and where each lesson sends the page)
+- `KitPageWindowRaiserTests` (`aHalfCoveredWindowCountsAsCovered`: more than half by the union of the windows in front, overlaps
+  counted once; `onlyOtherAppsOrdinaryWindowsInFrontOfTheSmallWindowCountAsAboveIt`: menus, panels and the browser's own windows left
+  out, the browser's window matched by its frame within a few points; `theSmallWindowIsFoundByItsTitleAsWellAsItsFrameAndNeverGuessed`:
+  title and frame, frame alone only when titles can't be read and one window matches, never one of several;
+  `raisingNeverActivatesTheBrowser`, with a fake app in front and window list: AXRaise on that one window only when another app is in
+  front and other apps cover it, nothing raised while the browser is in front, the app in front is unknown, only its own windows cover
+  it, it's in sight or off screen, and nothing but those reads and AXRaise asked of the Mac)
 - `KitToolOfferTests` (`aPlainTurnOffersOnlyTheseTools`: learning on, action mode off, no extension → kit, save_command, fix_command,
   schedule, remember, forget, look_at_screen; `toolDefinitionsForAPlainTurnFitTheirBudget`: half the 83d3d6c sizes; one test per
   gate row: kit with a kit in use, inspect_page with action mode and the extension, saving tools with learning on or the user's own

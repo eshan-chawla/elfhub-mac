@@ -71,7 +71,7 @@ struct BrowserExtensionFilesTests {
     @Test func theManifestAsksForNoMorePermissionsThanItNeeds() throws {
         let manifest = try Self.manifestDictionary()
         #expect(manifest["manifest_version"] as? Int == 3)
-        #expect(Set(manifest["permissions"] as? [String] ?? []) == ["alarms", "nativeMessaging", "scripting", "storage", "tabGroups", "tabs", "userScripts"])
+        #expect(Set(manifest["permissions"] as? [String] ?? []) == ["alarms", "nativeMessaging", "scripting", "storage", "tabGroups", "tabs", "userScripts", "webNavigation"])
         #expect(manifest["host_permissions"] as? [String] == ["<all_urls>"])
         #expect(manifest["optional_permissions"] == nil)
         #expect(manifest["optional_host_permissions"] == nil)
@@ -87,8 +87,10 @@ struct BrowserExtensionFilesTests {
             // whole page for a kit command's check, an outline the Elf asked for, or the command's own loadAll.
             // The one event it sends: "scroll", while loading a list whose tab is out of sight, where Chrome holds
             // the page's own scroll events back.
+            // And, to a kit tab kept for the user, the visibility helper's own stop event (`sendVisibilityHelperStopInPage`).
             let contentsWithoutMoreButtonPresses = embeddedContents
                 .replacingOccurrences(of: "moreButton.click()", with: "")
+                .replacingOccurrences(of: "document.dispatchEvent(new CustomEvent(stopEventName))", with: "")
                 .replacingOccurrences(of: "ancestor.dispatchEvent(new Event(\"scroll\"))", with: "")
                 .replacingOccurrences(of: "document.dispatchEvent(new Event(\"scroll\", { bubbles: true }))", with: "")
             for forbiddenCall in forbiddenCalls {
@@ -118,7 +120,7 @@ struct BrowserExtensionFilesTests {
         // …or shown in a small window of its own, which takes focus only when elfhub asks (the user said yes to seeing it).
         #expect(serviceWorker.contains("const isShownApart = request.shownApart === true;"))
         #expect(serviceWorker.contains("const takesFocus = isShownApart && request.takesFocus === true;"))
-        #expect(serviceWorker.contains("type: \"popup\",\n      focused: takesFocus,"))
+        #expect(serviceWorker.contains("type: \"popup\",\n        focused: takesFocus,"))
         #expect(serviceWorker.components(separatedBy: "focused: takesFocus").count == 2)
         // Nothing it opens is made the active tab, and no other window is focused.
         #expect(!serviceWorker.contains("chrome.tabs.update(") && !serviceWorker.contains("chrome.windows.update("))
@@ -130,7 +132,7 @@ struct BrowserExtensionFilesTests {
         #expect(serviceWorker.contains("async function closeOpenedTab(tabIdentifier) {\n  const openedTabsByIdentifier = await openedTabs();\n  if (!Object.prototype.hasOwnProperty.call(openedTabsByIdentifier, String(tabIdentifier))) return { closed: false };"))
         #expect(serviceWorker.contains("const userWentIntoItsWindow = windowIsNotMinimized && (tabWindow.type === \"normal\" ? openedTab.active === true : tabWindow.focused === true);"))
         #expect(serviceWorker.contains("const userWentToIt = isInWindowOfItsOwn ? !tookFocus && userWentIntoItsWindow : openedTab.active === true;"))
-        #expect(serviceWorker.contains("openedTabsByIdentifier[String(openedTab.id)] = { openedAt: Date.now(), tookFocus: takesFocus, ownWindowId };"))
+        #expect(serviceWorker.contains("openedTabsByIdentifier[String(openedTab.id)] = { openedAt: Date.now(), tookFocus: takesFocus, ownWindowId, opensHidden: !isShownApart, openedHost, siteHosts };"))
         #expect(serviceWorker.contains("if (alarm.name === RECONNECT_ALARM_NAME) {\n    connectToElfhub();\n    closeStaleOpenedTabs();"))
         #expect(serviceWorker.contains("if (request.type === \"openTab\") closeTabOnceOpened(answerPromise);"))
         // A list loaded out of sight is reported, so elfhub can check it shown.
@@ -168,10 +170,13 @@ struct BrowserExtensionFilesTests {
 
     @Test func pageCodeRunsOnlyThroughOneExecuteCallInItsOwnWorldAndNeverAsARegisteredScript() throws {
         let serviceWorker = try #require(BrowserExtensionFiles.files["service_worker.js"])
-        #expect(serviceWorker.components(separatedBy: "chrome.userScripts.execute(").count == 2)
+        // Two execute calls: the page code's, in its own world, and the fixed visibility helper's (below).
+        #expect(serviceWorker.components(separatedBy: "chrome.userScripts.execute(").count == 3)
         #expect(serviceWorker.contains("worldId: PAGE_CODE_WORLD_ID"))
         #expect(!serviceWorker.contains("chrome.userScripts.register"))
-        #expect(!serviceWorker.contains("world: \"MAIN\""))
+        // The page's own world is only ever given the extension's fixed visibility helper, never code from elfhub.
+        #expect(serviceWorker.components(separatedBy: "world: \"MAIN\"").count == 2)
+        #expect(serviceWorker.contains("world: \"MAIN\",\n      injectImmediately: true,\n      js: [{ file: KIT_TAB_VISIBILITY_HELPER_FILE }],"))
         // Run (and outlined) only while the browser window is the one in front, like reading a page — except in a tab
         // the extension itself opened for a kit command, which it names by id and checks against the tabs it opened.
         #expect(serviceWorker.contains("const isInOwnBackgroundTab = (request.type === \"runPageCode\" || request.type === \"pageOutline\") && request.tabId !== undefined;\n  if (needsWindowInFront && !isInOwnBackgroundTab && !(await isBrowserWindowFocused()))"))
@@ -180,7 +185,7 @@ struct BrowserExtensionFilesTests {
         #expect(BrowserExtensionFiles.files["page_map.js"]?.contains("globalThis.elfhubReadPageOutline = readPageOutline;") == true)
         // A result holding a password field's text never leaves the page.
         #expect(serviceWorker.contains("its result held what's in a password field"))
-        #expect(serviceWorker.contains("return pageCodeAnswer(injectionResult.result, passwordValuesBefore.concat(passwordValuesAfter), wholePageLoad);"))
+        #expect(serviceWorker.contains("const answer = pageCodeAnswer(injectionResult.result, passwordValuesBefore.concat(passwordValuesAfter), wholePageLoad);"))
         // The page's host is checked inside the page, by the code that runs there and before loading the whole page,
         // whose answer is kept so the code's answer says how the load ended.
         #expect(serviceWorker.contains("js: [{ code: wrappedPageCode(request.code, inputs, pageCodeMilliseconds(request), request.expectedHost) }]"))
@@ -226,5 +231,71 @@ struct BrowserExtensionFilesTests {
         #expect(serviceWorker.contains("couldn't check its result against the page's password fields, so it was dropped"))
         #expect(serviceWorker.contains("if (passwordValuesBefore === null) {\n    throw new Error(\"couldn't read the page's password fields, so the code wasn't run\");\n  }\n  await chrome.userScripts.configureWorld({"))
         #expect(serviceWorker.contains("const passwordValuesAfter = await passwordFieldValues(target);\n  if (passwordValuesAfter === null) {\n    throw new Error(\"couldn't check its result against the page's password fields, so it was dropped\");\n  }"))
+    }
+
+    // MARK: The visibility helper of a kit's hidden tab
+
+    @Test func theManifestAsksForWebNavigationAndIsVersionOneTwelveZero() throws {
+        let manifest = try Self.manifestDictionary()
+        #expect(manifest["version"] as? String == "1.12.0")
+        #expect((manifest["permissions"] as? [String] ?? []).contains("webNavigation"))
+        // Still no content script: the helper goes in only where the service worker puts it.
+        #expect(manifest["content_scripts"] == nil)
+        #expect(manifest["web_accessible_resources"] == nil)
+    }
+
+    @Test func theHelperRunsInTheMainWorldAtCommit() throws {
+        let serviceWorker = try #require(BrowserExtensionFiles.files["service_worker.js"])
+        // At the commit of an http or https page load, registered at the top level so a woken worker hears it.
+        #expect(serviceWorker.contains("\nchrome.webNavigation.onCommitted.addListener((details) => {\n  addVisibilityHelperAtCommit(details);\n}, { url: [{ schemes: [\"http\", \"https\"] }] });"))
+        #expect(serviceWorker.contains("const KIT_TAB_VISIBILITY_HELPER_FILE = \"kit-tab-visibility-helper.js\";"))
+        // Into the one document that committed, never whatever the tab holds by the time Chrome gets to it.
+        #expect(serviceWorker.contains("injectionResults = await chrome.userScripts.execute({\n      target: { tabId: tabIdentifier, documentIds: [documentIdentifier] },\n      world: \"MAIN\",\n      injectImmediately: true,\n      js: [{ file: KIT_TAB_VISIBILITY_HELPER_FILE }],\n    });"))
+        // A worker woken for a page load doesn't connect to elfhub at its start until it knows it wasn't only that.
+        #expect(serviceWorker.contains("\nsetTimeout(connectToElfhubAtStart, START_CONNECT_DELAY_MILLISECONDS);\n"))
+        #expect(!serviceWorker.contains("\nconnectToElfhub();\n"))
+        // The helper and the service worker name the same stop event.
+        let stopEventLine = "const KIT_TAB_VISIBILITY_HELPER_STOP_EVENT = \"elfhub-kit-tab-visibility-helper-stop\";"
+        #expect(serviceWorker.contains(stopEventLine))
+        // The helper is fixed code: no kit code, no request, no event and nothing it presses, and no mark of its own on
+        // the page's globals or in the symbol registry.
+        let helper = try #require(BrowserExtensionFiles.files["kit-tab-visibility-helper.js"])
+        #expect(helper.contains("  " + stopEventLine.replacingOccurrences(of: "KIT_TAB_VISIBILITY_HELPER_STOP_EVENT", with: "STOP_EVENT_NAME")))
+        for forbiddenText in ["fetch(", "XMLHttpRequest", "WebSocket", "sendBeacon", "eval(", "Function(", "import(", "dispatchEvent", ".click(",
+                              "chrome.", "postMessage", "document.cookie", "localStorage", "sessionStorage", "Symbol.for", "globalThis["] {
+            #expect(!helper.contains(forbiddenText), "the helper contains \(forbiddenText)")
+        }
+        #expect(helper.contains("Object.defineProperty(documentPrototype, \"visibilityState\", { configurable: true, enumerable: true, get() { return \"visible\"; } });"))
+        #expect(helper.contains("Object.defineProperty(documentPrototype, \"hidden\", { configurable: true, enumerable: true, get() { return false; } });"))
+        #expect(helper.contains("const REPORT_INTERVAL_MILLISECONDS = 500;"))
+    }
+
+    @Test func theHelperIsInjectedOnlyIntoTabsOpenedHiddenForAKit() throws {
+        let serviceWorker = try #require(BrowserExtensionFiles.files["service_worker.js"])
+        // Only a tab this extension opened, whose record says it was opened hidden and never put in front; only the
+        // top frame; only while the page is on the site the tab was opened for.
+        // First, before anything is read or awaited: a subframe, or a tab this worker didn't open hidden for a kit.
+        #expect(serviceWorker.contains("if (!details || details.frameId !== 0 || (!KIT_TABS_OPENED_HIDDEN.has(details.tabId) && KIT_TAB_RECORDS_BEING_SAVED.size === 0)) {\n    WORKER_WAKE.pageCommitOutsideKitTabs = true;\n    return false;\n  }"))
+        #expect(serviceWorker.contains("if (!storedValue || typeof storedValue !== \"object\" || storedValue.opensHidden !== true || storedValue.tookFocus === true) return false;"))
+        #expect(serviceWorker.contains("if (!isReadableWebAddress(details.url) || !isOnOneOfTheKitsSites(details.url, storedValue.siteHosts, storedValue.openedHost)) return false;"))
+        // A tab is written down as hidden only when it isn't shown apart (which is also the only way it takes focus).
+        #expect(serviceWorker.contains("ownWindowId, opensHidden: !isShownApart, openedHost, siteHosts };"))
+        // The run says when its page held the helper, only for a tab the extension opened, from the document its code ran in.
+        #expect(serviceWorker.contains("if (request.tabId !== undefined && pageHeldTheVisibilityHelper(injectionResult)) answer.visibilityHelper = true;"))
+        // One execute call in the main world, and it names the helper's file: no code string goes there.
+        let mainWorldCalls = serviceWorker.components(separatedBy: "world: \"MAIN\"").dropFirst()
+        #expect(mainWorldCalls.count == 1)
+        #expect(mainWorldCalls.allSatisfy { $0.hasPrefix(",\n      injectImmediately: true,\n      js: [{ file: KIT_TAB_VISIBILITY_HELPER_FILE }],") })
+    }
+
+    @Test func aSmallWindowOfItsOwnSaysWhereItWentSoElfhubCanLiftItWhenCovered() throws {
+        let serviceWorker = try #require(BrowserExtensionFiles.files["service_worker.js"])
+        // Read once the page loaded (the system may have moved it), and only for a tab shown apart.
+        #expect(serviceWorker.contains("const shownApartWindow = isShownApart && ownWindowId !== null ? await chrome.windows.get(ownWindowId).catch(() => null) : null;"))
+        #expect(serviceWorker.contains("windowBounds: { left: shownApartWindow.left, top: shownApartWindow.top, width: shownApartWindow.width, height: shownApartWindow.height }"))
+        // With its page's title, which macOS gives the window too, so elfhub lifts that window and no other of the browser's.
+        #expect(serviceWorker.contains("windowTitle: typeof loadingTab.title === \"string\" ? loadingTab.title : \"\","))
+        // Nothing in the extension moves or raises a window itself.
+        #expect(!serviceWorker.contains("chrome.windows.update("))
     }
 }

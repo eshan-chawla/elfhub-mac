@@ -118,10 +118,11 @@ struct BrowserExtensionSetupTests {
         // list out of sight once it stops growing, and puts that window in front when the user said yes to seeing it;
         // 1.10.0 checks the host inside the injected code, checks errors for password text, and presses a kit's own
         // more button only when it is a Show more button; 1.11.0 runs no code on a page whose password fields it couldn't
-        // read, leaves a text area's and an editor's text out of the outline, and never runs a command whose request timed out.
-        #expect(BrowserExtensionSetup.embeddedExtensionVersion == "1.11.0")
+        // read, leaves a text area's and an editor's text out of the outline, and never runs a command whose request timed out;
+        // 1.12.0 gives a kit's hidden tab the visibility helper.
+        #expect(BrowserExtensionSetup.embeddedExtensionVersion == "1.12.0")
         #expect(BrowserExtensionSetup.connectedExtensionNeedsReload(
-            connectedExtensionVersions: ["1.10.0"],
+            connectedExtensionVersions: ["1.11.0"],
             embeddedExtensionVersion: BrowserExtensionSetup.embeddedExtensionVersion
         ))
     }

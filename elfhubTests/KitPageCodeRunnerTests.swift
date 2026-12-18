@@ -10,6 +10,7 @@
 //  browser, the socket or Launch Services.
 //
 
+import CoreGraphics
 import Foundation
 import Testing
 @testable import elfhub
@@ -120,11 +121,16 @@ private final class FakeKitPageCodeChannel: KitPageCodeChannel {
             nextTabIdentifier += 1
             let reachedAddress = addressReachedByOpenedTab ?? (fields["address"] as? String ?? "")
             openedTabAddresses[nextTabIdentifier] = reachedAddress
-            return [
+            var openTabAnswer: [String: Any] = [
                 "tabId": nextTabIdentifier,
                 "url": reachedAddress,
                 "userScriptsAllowed": userScriptsAllowed,
             ]
+            if fields["shownApart"] as? Bool == true, let shownApartWindowBounds {
+                openTabAnswer["windowBounds"] = shownApartWindowBounds
+                if let shownApartWindowTitle { openTabAnswer["windowTitle"] = shownApartWindowTitle }
+            }
+            return openTabAnswer
         }
         if requestType == "closeTab" {
             closedTabIdentifiers.append(fields["tabId"] as? Int ?? -1)
@@ -173,6 +179,20 @@ private final class FakeKitPageCodeChannel: KitPageCodeChannel {
         guard let heldOpenTabContinuation else { return }
         self.heldOpenTabContinuation = nil
         heldOpenTabContinuation.resume(with: result)
+    }
+
+    /// Where the extension says a small window of its own went (nil: it doesn't say, as before 1.12.0).
+    var shownApartWindowBounds: [String: Any]?
+    /// The title of that window's page, as the extension says it (nil: it doesn't say).
+    var shownApartWindowTitle: String? = "Invitations | LinkedIn"
+    /// Whether that window was covered, so asking to lift it lifts it.
+    var shownApartWindowIsCovered = true
+    /// Each ask to lift a small window of its own: the browser and the window (frame and title).
+    private(set) var raiseRequests: [(browser: KitPageBrowser, window: KitPageShownApartWindow)] = []
+
+    func raiseShownApartWindowIfCovered(of browser: KitPageBrowser, window: KitPageShownApartWindow) async -> Bool {
+        raiseRequests.append((browser, window))
+        return shownApartWindowIsCovered
     }
 
     func isPrivacyBlockedApplication(_ bundleIdentifier: String) -> Bool { blockedBundleIdentifiers.contains(bundleIdentifier) }
@@ -1598,7 +1618,8 @@ struct KitPageCodeRunnerTests {
         #expect(channel.closedTabIdentifiers.count == 2)
         #expect(progressLines == ["in a background tab", "once more in a small window of its own, without taking focus, to see whether the tab being out of sight cost part of the page"])
         #expect(channel.broughtToFront.isEmpty)
-        #expect(library.pagePlacement(of: Self.reference) == .shownApart)
+        // Learnt without the visibility helper (this extension is older): shown apart until a run with the helper is tried.
+        #expect(library.pagePlacement(of: Self.reference) == .shownApartUntilTriedWithTheHelper)
 
         channel.queuedAnswers = [Self.hiddenListAnswer(count: 32, loadedWhileHidden: false)]
         var laterProgressLines: [String] = []
@@ -1864,6 +1885,307 @@ struct KitPageCodeRunnerTests {
             "resultJSON": "{\"count\":\(count)}", "loadedMore": true, "loadedWhileHidden": true,
             "lists": [["count": count, "complete": false, "reason": "it stopped growing while the page was out of sight", "shownCount": 31]],
         ])
+    }
+
+    /// A list that stopped out of sight, from a tab that had the extension's visibility helper.
+    private static func unfinishedListAnswerWithTheHelper(count: Int, shownCount: Int? = 31) -> Result<[String: Any], Error> {
+        var listOutcome: [String: Any] = ["count": count, "complete": false, "reason": "it stopped growing while the page was out of sight"]
+        if let shownCount { listOutcome["shownCount"] = shownCount }
+        return .success([
+            "resultJSON": "{\"count\":\(count)}", "loadedMore": true, "loadedWhileHidden": true, "visibilityHelper": true,
+            "lists": [listOutcome],
+        ])
+    }
+
+    private static let smallWindowBounds: [String: Any] = ["left": 1000, "top": 400, "width": 480, "height": 640]
+
+    @Test func raiseIsTriedOnlyAfterTheHelperFellShort() async {
+        let clock = PageTestClock()
+        let channel = FakeKitPageCodeChannel(clock: clock)
+        channel.shownApartWindowBounds = Self.smallWindowBounds
+        let runner = KitPageCodeRunner(channel: channel, currentDate: { clock.now })
+        var progressLines: [String] = []
+        func runInvitations(code: String = "return 1;") async -> KitCommandResult {
+            await runner.run(
+                code: code, of: Self.pageCommand(pageAddress: Self.invitationsAddress), in: Self.linkedInKit,
+                reference: Self.reference, inputs: [:], stopSignal: KitRunStopSignal(), onProgress: { progressLines.append($0) }
+            )
+        }
+
+        // With the helper, the list still stopped out of sight: the shown-apart run gets its window lifted when covered,
+        // before its code runs.
+        channel.queuedAnswers = [Self.unfinishedListAnswerWithTheHelper(count: 20), Self.hiddenListAnswer(count: 31, loadedWhileHidden: false)]
+        let helperFellShort = await runInvitations()
+        #expect(helperFellShort.standardOutput == "{\"count\":31}")
+        #expect(channel.raiseRequests.count == 1)
+        #expect(channel.raiseRequests.first?.browser == FakeKitPageCodeChannel.chrome)
+        #expect(channel.raiseRequests.first?.window == KitPageShownApartWindow(
+            frame: CGRect(x: 1000, y: 400, width: 480, height: 640), title: "Invitations | LinkedIn"))
+        #expect(channel.sentRequestTypes == ["openTab", "runPageCode", "closeTab", "openTab", "runPageCode", "closeTab"])
+        #expect(progressLines.contains("its small window was behind other windows, so it was lifted above them, without bringing the browser forward"))
+
+        // Not covered: asked, nothing said.
+        channel.shownApartWindowIsCovered = false
+        progressLines = []
+        channel.queuedAnswers = [Self.unfinishedListAnswerWithTheHelper(count: 20), Self.hiddenListAnswer(count: 31, loadedWhileHidden: false)]
+        _ = await runInvitations()
+        #expect(channel.raiseRequests.count == 2)
+        #expect(!progressLines.contains { $0.contains("lifted above them") })
+        channel.shownApartWindowIsCovered = true
+
+        // Without the helper (an older extension), the same shortfall gets the shown-apart run but no lift.
+        channel.queuedAnswers = [Self.unfinishedHiddenListAnswer(count: 20), Self.hiddenListAnswer(count: 31, loadedWhileHidden: false)]
+        _ = await runInvitations()
+        #expect(channel.raiseRequests.count == 2)
+
+        // A list the helper loaded to its end isn't short: no lift (whatever the comparison run does).
+        channel.queuedAnswers = [
+            .success(["resultJSON": "{\"count\":31}", "loadedMore": true, "loadedWhileHidden": true, "visibilityHelper": true,
+                      "lists": [["count": 31, "complete": true]]]),
+            Self.hiddenListAnswer(count: 31, loadedWhileHidden: false),
+        ]
+        _ = await runInvitations()
+        #expect(channel.raiseRequests.count == 2)
+
+        // An extension that doesn't say where its window went: nothing to lift.
+        channel.shownApartWindowBounds = nil
+        channel.queuedAnswers = [Self.unfinishedListAnswerWithTheHelper(count: 20), Self.hiddenListAnswer(count: 31, loadedWhileHidden: false)]
+        _ = await runInvitations()
+        #expect(channel.raiseRequests.count == 2)
+    }
+
+    /// A list loaded out of sight in a tab that had the visibility helper, ended by itself at `count`, on a page that
+    /// shows `shownCount` (nil: it shows none).
+    private static func listAnswerWithTheHelper(count: Int, shownCount: Int?) -> Result<[String: Any], Error> {
+        var listOutcome: [String: Any] = ["count": count, "complete": true, "reason": "nothing more came after its last item"]
+        if let shownCount { listOutcome["shownCount"] = shownCount }
+        return .success([
+            "resultJSON": "{\"count\":\(count)}", "loadedMore": true, "loadedWhileHidden": true, "visibilityHelper": true,
+            "lists": [listOutcome],
+        ])
+    }
+
+    @Test func aFullListWithTheHelperIsLearnedAsWorksInBackground() async throws {
+        let (library, rootURL) = try Self.makeLibraryWithPageCommand(isChecked: true, pageAddress: Self.invitationsAddress)
+        defer { try? FileManager.default.removeItem(at: rootURL) }
+        let clock = PageTestClock()
+        let channel = FakeKitPageCodeChannel(clock: clock)
+        channel.extensionVersion = KitPageCodeRules.minimumExtensionVersionForVisibilityHelper
+        // Found to need showing before the extension had its helper (the 20 of 31 LinkedIn invitations).
+        library.recordPagePlacementLesson(.needsShowing, of: Self.reference)
+        let runner = KitCommandRunner(library: library, sessionRegistry: nil, isActionModeEnabled: { true }, hasAccessibilityPermission: { true }, pageCodeRunner: KitPageCodeRunner(channel: channel, currentDate: { clock.now }), recordAuditEntry: { _ in })
+
+        // Tried once more in the background, now with the helper: all 31 the page shows, twice over, and no window shown.
+        channel.queuedAnswers = [Self.listAnswerWithTheHelper(count: 31, shownCount: 31), Self.listAnswerWithTheHelper(count: 31, shownCount: 31)]
+        var progressLines: [String] = []
+        let result = await runner.run(Self.reference, inputs: [:], startedBy: .elf(name: "Pip"), onProgress: { progressLines.append($0) })
+        #expect(result.outcome == .done)
+        #expect(result.standardOutput == "{\"count\":31}")
+        #expect(!result.mayBeIncomplete)
+        #expect(channel.sentRequestTypes == ["openTab", "runPageCode", "closeTab", "openTab", "runPageCode", "closeTab"])
+        #expect(channel.openTabRequests.map { $0["shownApart"] as? Bool } == [false, false])
+        // The kit's own sites go with it: only a page on one of them gets the extension's visibility helper.
+        #expect(channel.openTabRequests.map { $0["siteHosts"] as? [String] } == [["www.linkedin.com"], ["www.linkedin.com"]])
+        #expect(progressLines == [
+            "in a background tab",
+            "once more in a background tab, to see that its whole list comes the same way again",
+            "its whole list loaded in the background twice, with the page reading as on screen",
+        ])
+        #expect(library.pagePlacement(of: Self.reference) == .backgroundConfirmed)
+
+        // From then on, in the background once, without the comparison.
+        channel.queuedAnswers = [Self.listAnswerWithTheHelper(count: 31, shownCount: 31)]
+        _ = await runner.run(Self.reference, inputs: [:], startedBy: .elf(name: "Pip"))
+        #expect(channel.openTabRequests.map { $0["shownApart"] as? Bool } == [false, false, false])
+
+        // A command not found out yet learns the same from two background runs.
+        library.recordPagePlacementLesson(nil, of: Self.reference)
+        channel.queuedAnswers = [Self.listAnswerWithTheHelper(count: 31, shownCount: 31), Self.listAnswerWithTheHelper(count: 31, shownCount: 31)]
+        _ = await runner.run(Self.reference, inputs: [:], startedBy: .elf(name: "Pip"))
+        #expect(channel.openTabRequests.map { $0["shownApart"] as? Bool } == [false, false, false, false, false])
+        #expect(library.pagePlacement(of: Self.reference) == .backgroundConfirmed)
+
+        // A page that shows no count can't say the list is whole: it's still compared shown apart.
+        library.recordPagePlacementLesson(nil, of: Self.reference)
+        channel.queuedAnswers = [Self.listAnswerWithTheHelper(count: 31, shownCount: nil), Self.hiddenListAnswer(count: 31, loadedWhileHidden: false)]
+        _ = await runner.run(Self.reference, inputs: [:], startedBy: .elf(name: "Pip"))
+        #expect(channel.openTabRequests.map { $0["shownApart"] as? Bool } == [false, false, false, false, false, false, true])
+        #expect(library.pagePlacement(of: Self.reference) == .backgroundConfirmed)
+
+        // With an extension older than the helper, a command found to need showing still opens shown apart at once.
+        library.recordPagePlacementLesson(.needsShowing, of: Self.reference)
+        channel.extensionVersion = KitPageCodeRules.minimumExtensionVersionForCheckedPageCode
+        channel.queuedAnswers = [Self.hiddenListAnswer(count: 31, loadedWhileHidden: false)]
+        _ = await runner.run(Self.reference, inputs: [:], startedBy: .elf(name: "Pip"))
+        #expect(channel.openTabRequests.last?["shownApart"] as? Bool == true)
+        #expect(channel.openTabRequests.count == 8)
+        #expect(library.pagePlacement(of: Self.reference) == .shownApartUntilTriedWithTheHelper)
+
+        // The page's own count against the list: reached, short, or unknown.
+        #expect(KitPageCodeRules.listCountVerdict(fromListOutcomes: [["count": 31, "complete": true, "shownCount": 31]]) == .reachedThePagesCount)
+        #expect(KitPageCodeRules.listCountVerdict(fromListOutcomes: [["count": 20, "complete": true, "shownCount": 31]]) == .shortOfThePagesCount)
+        #expect(KitPageCodeRules.listCountVerdict(fromListOutcomes: [
+            ["count": 31, "complete": true, "shownCount": 31], ["count": 4, "complete": true, "shownCount": 9],
+        ]) == .shortOfThePagesCount)
+        #expect(KitPageCodeRules.listCountVerdict(fromListOutcomes: [["count": 31, "complete": true]]) == .unknown)
+        #expect(KitPageCodeRules.listCountVerdict(fromListOutcomes: [
+            ["count": 31, "complete": true, "shownCount": 31], ["count": 4, "complete": true],
+        ]) == .unknown)
+        #expect(KitPageCodeRules.listCountVerdict(fromListOutcomes: []) == .unknown)
+    }
+
+    @Test func aShortListWithTheHelperStillOffersShowPage() async throws {
+        let (library, rootURL) = try Self.makeLibraryWithPageCommand(isChecked: true, pageAddress: Self.invitationsAddress)
+        defer { try? FileManager.default.removeItem(at: rootURL) }
+        let (toolContext, cleanUpContext) = try Self.makeToolContext()
+        defer { cleanUpContext() }
+        let clock = PageTestClock()
+        let channel = FakeKitPageCodeChannel(clock: clock)
+        channel.extensionVersion = KitPageCodeRules.minimumExtensionVersionForVisibilityHelper
+        channel.shownApartWindowBounds = Self.smallWindowBounds
+        // With the helper the list ended at 20 of the 31 the page shows; shown apart, even lifted, its window was still
+        // out of sight.
+        channel.queuedAnswers = [
+            Self.listAnswerWithTheHelper(count: 20, shownCount: 31),
+            .success(["resultJSON": "{\"count\":20}", "loadedMore": true, "loadedWhileHidden": true,
+                      "lists": [["count": 20, "complete": true, "reason": "nothing more came after its last item", "shownCount": 31]]]),
+        ]
+        let runner = KitCommandRunner(library: library, sessionRegistry: nil, isActionModeEnabled: { true }, hasAccessibilityPermission: { true }, pageCodeRunner: KitPageCodeRunner(channel: channel, currentDate: { clock.now }), recordAuditEntry: { _ in })
+        var requestedRepairs: [KitRepairRequest] = []
+        let tool = KitTool(
+            library: library, runner: runner, auditor: nil, learnsCommandsAutomatically: true,
+            isActionModeEnabled: { true }, hasAccessibilityPermission: { false }, screenWork: nil,
+            reportKitActivity: { _ in },
+            requestRepair: { requestedRepairs.append($0); return true }
+        )
+        let outcome = try await tool.run(argumentsJSON: #"{"command":"linkedin/accept-invitations"}"#, context: toolContext)
+        #expect(!outcome.isFailure)
+        // The Elf is told the site loads the rest only on screen, and to offer show_page; nothing is repaired or learnt.
+        #expect(outcome.resultText.contains(KitCompletenessRules.outOfSightWarning))
+        #expect(KitCompletenessRules.outOfSightWarning.contains("show_page: true"))
+        #expect(requestedRepairs.isEmpty)
+        #expect(channel.openTabRequests.map { $0["shownApart"] as? Bool } == [false, true])
+        #expect(channel.raiseRequests.count == 1)
+        #expect(library.pagePlacement(of: Self.reference) == .background)
+
+        // Shown apart it got all 31: it needs showing even with the helper, and is shown apart from then on.
+        channel.queuedAnswers = [Self.listAnswerWithTheHelper(count: 20, shownCount: 31), Self.hiddenListAnswer(count: 31, loadedWhileHidden: false)]
+        _ = try await tool.run(argumentsJSON: #"{"command":"linkedin/accept-invitations"}"#, context: toolContext)
+        #expect(library.pagePlacement(of: Self.reference) == .shownApart)
+
+        var withTheHelper = KitCommandResult(outcome: .done, summary: "", standardOutput: "{\"count\":20}")
+        withTheHelper.ranInBackgroundTab = true
+        withTheHelper.ranWithVisibilityHelper = true
+        withTheHelper.loadedWhileHidden = true
+        let shownWithMore = KitCommandResult(outcome: .done, summary: "", standardOutput: "{\"count\":31}")
+        #expect(KitPageCodeRules.placementLesson(backgroundResult: withTheHelper, shownResult: shownWithMore) == .needsShowingEvenWithTheHelper)
+        #expect(KitPageCodeRules.placementLesson(backgroundResult: withTheHelper, shownResult: withTheHelper) == nil)
+    }
+
+    @Test func aMisreadPageCountIsNeverLearntAsWorksInBackground() async throws {
+        // More loaded than the page shows: the number read wasn't the list's count, so it tells nothing.
+        #expect(KitPageCodeRules.listCountVerdict(fromListOutcomes: [["count": 32, "complete": true, "shownCount": 31]]) == .unknown)
+        #expect(KitPageCodeRules.listCountVerdict(fromListOutcomes: [
+            ["count": 31, "complete": true, "shownCount": 31], ["count": 12, "complete": true, "shownCount": 3],
+        ]) == .unknown)
+
+        let clock = PageTestClock()
+        let channel = FakeKitPageCodeChannel(clock: clock)
+        channel.extensionVersion = KitPageCodeRules.minimumExtensionVersionForVisibilityHelper
+        let runner = KitPageCodeRunner(channel: channel, currentDate: { clock.now })
+        func runInvitations(code: String = "return 1;") async -> KitCommandResult {
+            await runner.run(
+                code: code, of: Self.pageCommand(pageAddress: Self.invitationsAddress), in: Self.linkedInKit,
+                reference: Self.reference, inputs: [:], stopSignal: KitRunStopSignal()
+            )
+        }
+
+        // Two background runs that each reached "their" page count but don't agree: one count was misread, so the
+        // page is shown apart to compare, as without the helper, and that run decides.
+        channel.queuedAnswers = [
+            Self.listAnswerWithTheHelper(count: 31, shownCount: 31),
+            Self.listAnswerWithTheHelper(count: 20, shownCount: 20),
+            Self.hiddenListAnswer(count: 40, loadedWhileHidden: false),
+        ]
+        let disagreeing = await runInvitations()
+        #expect(channel.openTabRequests.map { $0["shownApart"] as? Bool } == [false, false, true])
+        #expect(disagreeing.standardOutput == "{\"count\":40}")
+        #expect(disagreeing.pagePlacementLesson == .needsShowingEvenWithTheHelper)
+
+        // Code that may not run twice gets one background run and learns nothing from it.
+        channel.queuedAnswers = [Self.listAnswerWithTheHelper(count: 31, shownCount: 31)]
+        let pressing = await runInvitations(code: "document.querySelector('form').requestSubmit(); return 1;")
+        #expect(channel.openTabRequests.count == 4)
+        #expect(pressing.standardOutput == "{\"count\":31}")
+        #expect(pressing.pagePlacementLesson == nil)
+    }
+
+    @Test func anOldLessonWhoseHelperRunCantTellIsComparedShownApart() async throws {
+        let (library, rootURL) = try Self.makeLibraryWithPageCommand(isChecked: true, pageAddress: Self.invitationsAddress)
+        defer { try? FileManager.default.removeItem(at: rootURL) }
+        let clock = PageTestClock()
+        let channel = FakeKitPageCodeChannel(clock: clock)
+        channel.extensionVersion = KitPageCodeRules.minimumExtensionVersionForVisibilityHelper
+        library.recordPagePlacementLesson(.needsShowing, of: Self.reference)
+        let runner = KitCommandRunner(library: library, sessionRegistry: nil, isActionModeEnabled: { true }, hasAccessibilityPermission: { true }, pageCodeRunner: KitPageCodeRunner(channel: channel, currentDate: { clock.now }), recordAuditEntry: { _ in })
+        // With the helper, the code read its page without loading a list: nothing says whether it got everything, so
+        // the old lesson is settled by a run shown apart instead of staying unresolved.
+        channel.queuedAnswers = [
+            .success(["resultJSON": "{\"count\":31}", "visibilityHelper": true]),
+            Self.hiddenListAnswer(count: 31, loadedWhileHidden: false),
+        ]
+        _ = await runner.run(Self.reference, inputs: [:], startedBy: .elf(name: "Pip"))
+        #expect(channel.openTabRequests.map { $0["shownApart"] as? Bool } == [false, true])
+        #expect(library.pagePlacement(of: Self.reference) == .backgroundConfirmed)
+    }
+
+    @Test func aFailedRunHadTheHelperOnlyWhenTheExtensionSaidSo() async {
+        let clock = PageTestClock()
+        let channel = FakeKitPageCodeChannel(clock: clock)
+        channel.extensionVersion = KitPageCodeRules.minimumExtensionVersionForVisibilityHelper
+        channel.shownApartWindowBounds = Self.smallWindowBounds
+        let runner = KitPageCodeRunner(channel: channel, currentDate: { clock.now })
+        // A failed background run brings no answer: it isn't taken to have had the helper, so no window is lifted
+        // for it and what the shown run teaches is the lesson learnt without the helper.
+        channel.queuedAnswers = [
+            .failure(BrowserExtensionBridgeError.extensionReported("the page code failed: button is null")),
+            Self.hiddenListAnswer(count: 31, loadedWhileHidden: false),
+        ]
+        let result = await runner.run(
+            code: "return 1;", of: Self.pageCommand(pageAddress: Self.invitationsAddress), in: Self.linkedInKit,
+            reference: Self.reference, inputs: [:], stopSignal: KitRunStopSignal()
+        )
+        #expect(channel.openTabRequests.map { $0["shownApart"] as? Bool } == [false, true])
+        #expect(channel.raiseRequests.isEmpty)
+        #expect(result.pagePlacementLesson == .needsShowing)
+    }
+
+    @Test func oldLessonsStillDecode() throws {
+        let storedStats = #"""
+            {"accept-invitations":{"pagePlacementLesson":"needsShowing","successfulRuns":3},
+             "list-jobs":{"pagePlacementLesson":"worksInBackground"},
+             "list-messages":{"pagePlacementLesson":"needsShowingEvenWithTheHelper"}}
+            """#
+        let decodedStats = try JSONDecoder().decode([String: KitCommandRunStats].self, from: Data(storedStats.utf8))
+        #expect(decodedStats["accept-invitations"]?.pagePlacementLesson == .needsShowing)
+        #expect(decodedStats["accept-invitations"]?.successfulRuns == 3)
+        #expect(decodedStats["list-jobs"]?.pagePlacementLesson == .worksInBackground)
+        #expect(decodedStats["list-messages"]?.pagePlacementLesson == .needsShowingEvenWithTheHelper)
+        // What's on disk never changes meaning by a rename.
+        #expect(KitPagePlacementLesson.needsShowing.rawValue == "needsShowing")
+        #expect(KitPagePlacementLesson.worksInBackground.rawValue == "worksInBackground")
+
+        // Where each sends the command's page.
+        let (library, rootURL) = try Self.makeLibraryWithPageCommand(isChecked: true, pageAddress: Self.invitationsAddress)
+        defer { try? FileManager.default.removeItem(at: rootURL) }
+        library.recordPagePlacementLesson(.needsShowing, of: Self.reference)
+        #expect(library.pagePlacement(of: Self.reference) == .shownApartUntilTriedWithTheHelper)
+        library.recordPagePlacementLesson(.needsShowingEvenWithTheHelper, of: Self.reference)
+        #expect(library.pagePlacement(of: Self.reference) == .shownApart)
+        library.recordPagePlacementLesson(.worksInBackground, of: Self.reference)
+        #expect(library.pagePlacement(of: Self.reference) == .backgroundConfirmed)
+        library.recordPagePlacementLesson(nil, of: Self.reference)
+        #expect(library.pagePlacement(of: Self.reference) == .background)
     }
 
     @Test func aShownRunThatGotLessLeavesTheBackgroundsResult() async {
