@@ -790,6 +790,22 @@ struct ConnectorLocalCommandTests {
         #expect(!mayBeKilled(leaderNow: nil, members: [Member(processIdentifier: 501, startTimeSeconds: 1_200)], recordedLeader: nil))
     }
 
+    @Test func anOwnerWhoseStartTimeTheKernelWontGiveCountsAsRunningWhileItsIdAnswers() throws {
+        typealias Lookup = ConnectorProcessStartTimeLookup
+        func isRunning(recorded: Double?, now: Lookup, answersSignal: Bool) -> Bool {
+            ConnectorProcessOwner.isRunning(recordedStartTimeSeconds: recorded, startTimeNow: now, answersSignalZero: { answersSignal })
+        }
+        #expect(isRunning(recorded: 1_000, now: .startedAt(1_000), answersSignal: false), "the same start time: the same elfhub")
+        #expect(!isRunning(recorded: 1_000, now: .startedAt(2_000), answersSignal: true), "another start time: a reused id")
+        #expect(!isRunning(recorded: 1_000, now: .noSuchProcess, answersSignal: true), "no such process")
+        // sysctl failed: never a guess that kills, so its id answering signal 0 (or EPERM) means it runs.
+        #expect(isRunning(recorded: 1_000, now: .kernelDidNotSay, answersSignal: true))
+        #expect(!isRunning(recorded: 1_000, now: .kernelDidNotSay, answersSignal: false))
+        #expect(isRunning(recorded: nil, now: .noSuchProcess, answersSignal: true), "no recorded start time: its id decides")
+        #expect(ConnectorProcessOwner.thisProcess.isStillRunning)
+        #expect(ConnectorProcessInformation.startTimeLookup(of: getpid()) == .startedAt(try #require(ConnectorProcessOwner.thisProcess.startTimeSeconds)))
+    }
+
     @Test func aGroupsMembersAreListedWithTheirStartTimes() async throws {
         let registry = ConnectorLocalProcessRegistry(recordFileURL: nil)
         let command = try ConnectorChildProcess.launch(

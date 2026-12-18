@@ -463,11 +463,38 @@ nonisolated struct ConnectorProcessOwner: Codable, Equatable, Sendable {
     }
 
     /// Whether that elfhub is still running: its process id is alive with the same start time. One whose start time
-    /// wasn't known counts as running while its id is alive (its commands are never killed on a guess).
+    /// wasn't known, or whose start time the kernel won't give now, counts as running while its id is alive (its
+    /// commands are never killed on a guess).
     var isStillRunning: Bool {
-        guard let startTimeSeconds else { return kill(processIdentifier, 0) == 0 || errno == EPERM }
-        return ConnectorProcessInformation.startTimeSeconds(of: processIdentifier) == startTimeSeconds
+        let processIdentifier = self.processIdentifier
+        return Self.isRunning(
+            recordedStartTimeSeconds: startTimeSeconds,
+            startTimeNow: ConnectorProcessInformation.startTimeLookup(of: processIdentifier),
+            answersSignalZero: { kill(processIdentifier, 0) == 0 || errno == EPERM }
+        )
     }
+
+    /// The decision behind `isStillRunning`. `answersSignalZero`: kill(pid, 0) succeeds or is refused with EPERM (a
+    /// process someone else owns is still a process).
+    static func isRunning(
+        recordedStartTimeSeconds: Double?, startTimeNow: ConnectorProcessStartTimeLookup, answersSignalZero: () -> Bool
+    ) -> Bool {
+        guard let recordedStartTimeSeconds else { return answersSignalZero() }
+        switch startTimeNow {
+        case let .startedAt(startTimeSecondsNow): return startTimeSecondsNow == recordedStartTimeSeconds
+        case .noSuchProcess: return false
+        case .kernelDidNotSay: return answersSignalZero()
+        }
+    }
+}
+
+/// What the kernel says about when a process started.
+nonisolated enum ConnectorProcessStartTimeLookup: Equatable, Sendable {
+    /// Seconds since 1970 (microsecond precision).
+    case startedAt(Double)
+    case noSuchProcess
+    /// sysctl failed: nothing is known either way.
+    case kernelDidNotSay
 }
 
 /// Every local command elfhub started whose process group isn't gone yet (its leader may have exited while a child
@@ -669,14 +696,22 @@ nonisolated enum ConnectorLeftoverGroup {
 
 /// What the kernel says about a process and the machine (sysctl).
 nonisolated enum ConnectorProcessInformation {
-    /// When the process started, in seconds since 1970 (microsecond precision), or nil when there's no such process.
+    /// When the process started, in seconds since 1970 (microsecond precision), or nil when there's no such process
+    /// or the kernel didn't say.
     static func startTimeSeconds(of processIdentifier: pid_t) -> Double? {
+        guard case let .startedAt(startTimeSeconds) = startTimeLookup(of: processIdentifier) else { return nil }
+        return startTimeSeconds
+    }
+
+    /// When the process started, that there's no such process (sysctl answers with nothing), or that sysctl failed.
+    static func startTimeLookup(of processIdentifier: pid_t) -> ConnectorProcessStartTimeLookup {
         var processInformation = kinfo_proc()
         var informationSize = MemoryLayout<kinfo_proc>.stride
         var managementInformationBase: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, processIdentifier]
-        guard sysctl(&managementInformationBase, 4, &processInformation, &informationSize, nil, 0) == 0, informationSize > 0 else { return nil }
+        guard sysctl(&managementInformationBase, 4, &processInformation, &informationSize, nil, 0) == 0 else { return .kernelDidNotSay }
+        guard informationSize > 0 else { return .noSuchProcess }
         let startTime = processInformation.kp_proc.p_un.__p_starttime
-        return Double(startTime.tv_sec) + Double(startTime.tv_usec) / 1_000_000
+        return .startedAt(Double(startTime.tv_sec) + Double(startTime.tv_usec) / 1_000_000)
     }
 
     /// Every process in a process group, with its start time (KERN_PROC_PGRP); empty when the group has none or the
