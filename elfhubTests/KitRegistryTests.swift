@@ -158,6 +158,15 @@ struct KitRegistryTests {
 
     // MARK: The index
 
+    @Test func aProblemThatMayPassSaysToTryAgainLater() {
+        #expect(KitRegistryProblem.unreachable("GitHub didn't answer.").errorDescription
+            == "Couldn't reach the official registry on GitHub: GitHub didn't answer. Try again later.")
+        #expect(KitRegistryProblem.packageChanged.errorDescription
+            == "That kit's file isn't the one the registry lists. It may have been changed, so it wasn't added. Try again later.")
+        // Nothing later would change these, so they only say what happened.
+        #expect(KitRegistryProblem.tooLarge.errorDescription == "That kit is larger than elfhub accepts.")
+    }
+
     @Test func theIndexKeepsOnlyKitsElfhubCouldAdd() throws {
         let packageBytes = Data("a kit".utf8)
         let goodEntry = Self.registryEntry(version: "1.0", packageData: packageBytes)

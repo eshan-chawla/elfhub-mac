@@ -53,7 +53,7 @@ protocol LiveTranscriptionStream: BuddyStreamingTranscriptionSession {
 /// can't be transcribed from the recording.
 struct TakeTooLongToKeepError: LocalizedError {
     var errorDescription: String? {
-        "That take was too long to keep (over 10 minutes)."
+        "That take was too long to keep (over 10 minutes). Try again in shorter takes."
     }
 }
 

@@ -335,9 +335,18 @@ final class CompanionManager: ObservableObject {
                     library: self.kitLibrary
                 ))
             } catch {
-                self.kitImportErrorMessage = "\(packageURL.lastPathComponent): \(error.localizedDescription)"
+                self.kitImportErrorMessage = Self.unreadableImportFileAlertText(fileName: packageURL.lastPathComponent, error: error)
             }
         }
+    }
+
+    /// The alert's words for a .elf or .kit that couldn't be read: what was wrong with the file, then what to do. A file
+    /// made by a newer elfhub already says what to do (update), so nothing is added to it.
+    nonisolated static func unreadableImportFileAlertText(fileName: String, error: Error) -> String {
+        let whatWasWrong = "\(fileName): \(error.localizedDescription)"
+        let alreadySaysToUpdateElfhub = (error as? ElfImportRejection) == .madeByANewerElfhub
+            || (error as? KitImportProblem) == .madeByANewerElfhub
+        return alreadySaysToUpdateElfhub ? whatWasWrong : whatWasWrong + " Check the file and try again."
     }
 
     func cancelPendingKitImport() {
@@ -632,7 +641,7 @@ final class CompanionManager: ObservableObject {
                     configurations: self.providerConfigurationStore.configurations
                 ))
             } catch {
-                self.elfImportErrorMessage = "\(packageURL.lastPathComponent): \(error.localizedDescription)"
+                self.elfImportErrorMessage = Self.unreadableImportFileAlertText(fileName: packageURL.lastPathComponent, error: error)
             }
         }
     }
@@ -3095,7 +3104,7 @@ final class CompanionManager: ObservableObject {
             return "The model declined that request."
         } else if let planUsageError = error as? ChatGPTPlanUsageError {
             // No fallback model answered, so say what to do about the plan.
-            return planUsageError.errorDescription ?? "Your ChatGPT plan couldn't answer."
+            return planUsageError.errorDescription ?? "Your ChatGPT plan didn't answer. Check your connection and try again."
         } else if let spendLimitReachedError = error as? SpendLimitReachedError {
             // Which limit stopped it; the chat banner says how to raise it.
             return spendLimitReachedError.spokenText

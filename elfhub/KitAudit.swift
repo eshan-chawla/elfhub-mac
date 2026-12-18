@@ -268,7 +268,7 @@ final class KitAuditor {
             // Nothing was sent: the check didn't fail to reach the model, a limit held it back.
             return .couldNotCheck(reason: ScreenAgentReport.reasonAsSentence(spendLimitReachedError.shortReason))
         } catch {
-            return .couldNotCheck(reason: "the check couldn't reach \(modelReviewer.modelName): \(error.localizedDescription)")
+            return .couldNotCheck(reason: "the check couldn't reach \(modelReviewer.modelName): \(LanguageModelFailureWordingForElfs.description(of: error))")
         }
         guard let reviewVerdict = KitModelReview.verdict(fromModelAnswer: modelAnswer) else {
             return .couldNotCheck(reason: "\(modelReviewer.modelName) didn't give a clear answer.")

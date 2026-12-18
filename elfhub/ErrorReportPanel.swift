@@ -241,7 +241,7 @@ struct ErrorReportView: View {
                     .font(DS.Typography.interface(size: 18, weight: .medium))
                     .foregroundColor(DS.Colors.warning)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Something went wrong")
+                    Text("elfhub hit an error")
                         .font(DS.Typography.headingMedium)
                         .foregroundColor(DS.Colors.textPrimary)
                     Text("Help fix it by opening a GitHub issue. Read and edit it first — nothing is sent until you press Submit on GitHub.")

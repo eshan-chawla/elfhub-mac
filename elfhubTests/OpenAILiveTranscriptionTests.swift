@@ -76,7 +76,7 @@ struct OpenAILiveTranscriptionTests {
         #expect(read(#"{"type":"error","error":{"type":"invalid_request_error","code":"input_audio_buffer_commit_empty","message":"buffer too small"}}"#)
                 == ServerMessage.emptyCommit)
         #expect(read(#"{"type":"error","error":{"code":"invalid_api_key","message":"Incorrect API key"}}"#)
-                == ServerMessage.failure("OpenAI didn't accept the key for speech recognition."))
+                == ServerMessage.failure("OpenAI didn't accept the key for speech recognition. Check it in Settings › Providers and keys."))
         #expect(read(#"{"type":"error","error":{"code":"unknown_parameter","message":"Unknown parameter: 'keywords'."}}"#)
                 == ServerMessage.failure("Unknown parameter: 'keywords'."))
         #expect(read(#"{"type":"session.created"}"#) == ServerMessage.other)

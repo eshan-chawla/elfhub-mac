@@ -68,17 +68,17 @@ nonisolated enum KitRegistryProblem: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case let .unreachable(reason):
-            return "Couldn't reach the official registry on GitHub: \(reason)"
+            return "Couldn't reach the official registry on GitHub: \(reason) Try again later."
         case .notAnIndex:
-            return "The official registry's list isn't one elfhub can read."
+            return "The official registry's list isn't one elfhub can read. Try again later."
         case .madeByANewerElfhub:
             return "The official registry needs a newer elfhub. Update elfhub to add kits from it."
         case .tooLarge:
             return "That kit is larger than elfhub accepts."
         case .packageChanged:
-            return "That kit's file isn't the one the registry lists. It may have been changed, so it wasn't added."
+            return "That kit's file isn't the one the registry lists. It may have been changed, so it wasn't added. Try again later."
         case .packageDoesNotMatchItsEntry:
-            return "That kit's file names a different kit or version than the registry lists, so it wasn't added."
+            return "That kit's file names a different kit or version than the registry lists, so it wasn't added. Try again later."
         case .namesABuiltInKit:
             return "That kit has the name of a kit that comes with elfhub, which changes only with elfhub's own updates, so it wasn't added."
         case let .unreadablePackage(reason):

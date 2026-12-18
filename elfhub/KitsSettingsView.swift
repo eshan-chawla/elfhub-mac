@@ -133,7 +133,7 @@ struct KitsSettingsContent: View {
             )
         ) {
             if kitEntries.isEmpty {
-                Text("No kits yet.")
+                Text("No kits yet. Import a .kit file, or add an official kit below.")
                     .font(DS.Typography.interface(size: 12))
                     .foregroundColor(DS.Colors.textSecondary)
                     .padding(.vertical, 8)
@@ -400,7 +400,7 @@ private struct KitSettingsRow: View {
                     .help(command.description)
                 }
                 if kit.commands.isEmpty {
-                    Text("No commands yet.")
+                    Text("No commands yet. Elfs save commands here as they work or when you ask.")
                         .font(DS.Typography.interface(size: 11))
                         .foregroundColor(DS.Colors.textTertiary)
                 }

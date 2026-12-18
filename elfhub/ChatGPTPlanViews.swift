@@ -103,7 +103,7 @@ struct ChatGPTPlanEditor: View {
 
     private func planUseNotAllowedContent(email: String?) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Signed in\(email.map { " as \($0)" } ?? ""), but elfhub wasn't allowed to use your ChatGPT plan. Continue with ChatGPT again and allow it, or add another model.")
+            Text("Signed in\(email.map { " as \($0)" } ?? ""), but we weren't allowed to use your ChatGPT plan. Continue with ChatGPT again and allow it, or add another model.")
                 .font(DS.Typography.interface(size: 11))
                 .foregroundColor(DS.Colors.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)

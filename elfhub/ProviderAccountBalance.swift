@@ -126,6 +126,9 @@ enum ProviderAccountBalanceService: String, CaseIterable, Equatable {
             return "This key isn't allowed to read the balance."
         case 429:
             return "\(displayName) is busy. Try again in a minute."
+        case 500...599:
+            // The service's own trouble: asking again later is what helps.
+            return "Couldn't check (\(displayName) answered \(statusCode)). Try again later."
         default:
             return "Couldn't check (\(displayName) answered \(statusCode))."
         }
@@ -150,7 +153,7 @@ enum ProviderAccountBalanceError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .unreadableResponse(let serviceName):
-            return "\(serviceName)'s answer couldn't be read."
+            return "\(serviceName)'s answer couldn't be read. Check your connection and try again."
         }
     }
 }

@@ -108,8 +108,9 @@ One entry per test file, with what it covers.
   throwaway store with drawn screens), Usage and limits with sample usage and the chart's hover readout (`usage-and-cost`,
   `usage-chart-readout`), every shared control on the page, night and blue (`shared-controls`) and the Scheduled card's rows from a
   throwaway roster (`scheduled-rows`), the sheets and rows that hold text fields — the add-model sheet at each step, the add-a-schedule
-  form, the new-Elf sheet, the voice chooser, the private-websites editor and the sidebar's full chat list (`sheetsWithTextFields`) —
-  in light and dark — only when `TEST_RUNNER_ELFHUB_SNAPSHOT_DIR` is set)
+  form, the new-Elf sheet, the voice chooser, the private-websites editor (also without Accessibility), Privacy and permissions'
+  empty Action log and Run traces rows and the sidebar's full chat list (`sheetsWithTextFields`) — in light and dark — only when
+  `TEST_RUNNER_ELFHUB_SNAPSHOT_DIR` is set)
 - `MainElfMemoryTests` (only quiet, unfolded main chats, oldest first; an imported Elf's chat never
   folded, even after the Elf is deleted; transcript keeps text and notepads, drops errors; a quoted
   addition folded once through the change log with its source comment and undoable; a fact quoted only from the Elf never written; user.md

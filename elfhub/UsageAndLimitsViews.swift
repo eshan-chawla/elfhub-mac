@@ -1376,7 +1376,9 @@ struct UsageProviderCardView: View {
                 }
                 if let balanceCheck {
                     if balanceCheck.couldNotReadAnyKey {
-                        balanceFailureLine(balanceCheck.savedKeyCount > 1 ? "Couldn't read these keys." : "Couldn't read this key.")
+                        balanceFailureLine(balanceCheck.savedKeyCount > 1
+                            ? "Couldn't read these keys from your Keychain. Unlock it, or add the keys again in Providers and keys."
+                            : "Couldn't read this key from your Keychain. Unlock it, or add the key again in Providers and keys.")
                     }
                     ForEach(Array(balanceCheck.results.enumerated()), id: \.offset) { _, result in
                         balanceResultLine(result, showsAccountName: balanceCheck.showsAccountNames)

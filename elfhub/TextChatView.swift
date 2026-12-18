@@ -950,7 +950,7 @@ struct TextChatView: View {
             if showsRecentChatsMenu {
                 Menu {
                     if viewModel.mainConversations.isEmpty {
-                        Text("No saved chats yet")
+                        Text("No saved chats yet. Chats you type or speak are saved here.")
                     }
                     ForEach(viewModel.mainConversations.prefix(20)) { conversation in
                         Button(conversation.title) {

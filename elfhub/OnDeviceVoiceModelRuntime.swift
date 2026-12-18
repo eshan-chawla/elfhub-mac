@@ -25,7 +25,9 @@ enum OnDeviceVoiceModelRuntimeError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case let .unsupportedModel(repositoryIdentifier, underlyingDescription):
-            return "elfhub can't run \(repositoryIdentifier) on this Mac: \(underlyingDescription)"
+            // The library's own reason goes in brackets, without its full stop, so the next step can follow it.
+            let reasonWithoutFullStop = underlyingDescription.trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+            return "We can't run \(repositoryIdentifier) on this Mac (\(reasonWithoutFullStop)). Choose another model in Settings › Models."
         case .producedNoAudio:
             return "The voice model produced no audio for this sentence."
         }

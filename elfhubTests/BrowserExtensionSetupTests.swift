@@ -597,7 +597,7 @@ struct BrowserExtensionSetupStatusTests {
         #expect(BrowserExtensionSetupStatus.bridgeProblemText(isBridgeListening: false, lastBridgeStartError: .socketInUseByAnotherApp)
                 == "Another elfhub is using the browser extension.")
         #expect(BrowserExtensionSetupStatus.bridgeProblemText(isBridgeListening: false, lastBridgeStartError: .couldNotListen("bind failed (48)"))
-                == "elfhub couldn't open the connection the extension uses.")
+                == "We couldn't open the connection the extension uses.")
         // Listening, or not started yet: nothing to say.
         #expect(BrowserExtensionSetupStatus.bridgeProblemText(isBridgeListening: true, lastBridgeStartError: nil) == nil)
         #expect(BrowserExtensionSetupStatus.bridgeProblemText(isBridgeListening: false, lastBridgeStartError: nil) == nil)

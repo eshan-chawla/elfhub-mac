@@ -960,6 +960,34 @@ struct LanguageModelFallbackSwitchTests {
             == "I couldn't get a response. Check your connection or model settings and try again.")
     }
 
+    @Test func modelErrorsThePersonReadsSayWhatToDoNext() {
+        #expect(LanguageModelProviderError.invalidResponse.errorDescription
+            == "The model's answer couldn't be read. Try again, or choose another model in Settings.")
+        #expect(LanguageModelProviderError.declined(providerName: "Gemini").errorDescription
+            == "Gemini declined this request. Ask in different words, or choose another model.")
+        #expect(ClaudeAPIError.refused.errorDescription == "Claude declined this request. Ask in different words, or choose another model.")
+        #expect(LanguageModelProviderError.streamFailed("overloaded").errorDescription
+            == "The model's reply was interrupted (overloaded). Try again.")
+        #expect(ChatGPTPlanUsageError.planUsageNotEnabled.errorDescription
+            == "We aren't allowed to use your ChatGPT plan yet. Continue with ChatGPT again in Settings, under Models, to allow it.")
+        #expect(ChatGPTPlanUsageError.usageTemporarilyUnavailable.errorDescription
+            == "ChatGPT couldn't check your plan's usage right now. Try again in a moment.")
+    }
+
+    /// An Elf (a model) hears a model failure in the words it always had: "we" would mean nothing to it.
+    @Test func anElfIsToldOfAModelFailureInItsOwnWords() {
+        #expect(LanguageModelFailureWordingForElfs.description(of: ChatGPTPlanUsageError.planUsageNotEnabled)
+            == "elfhub isn't allowed to use your ChatGPT plan yet. Continue with ChatGPT again in Settings, under Models, to allow it.")
+        #expect(LanguageModelFailureWordingForElfs.description(of: ClaudeAPIError.refused) == "Claude declined this request.")
+        #expect(LanguageModelFailureWordingForElfs.description(of: LanguageModelProviderError.invalidResponse)
+            == "The model returned an invalid response.")
+        #expect(LanguageModelFailureWordingForElfs.description(of: LanguageModelProviderError.streamFailed("overloaded"))
+            == "The model's reply was interrupted: overloaded")
+        #expect(LanguageModelFailureWordingForElfs.description(of: URLError(.timedOut)) == URLError(.timedOut).localizedDescription)
+        #expect(ElfTaskScheduler.spokenFailureReason(for: ChatGPTPlanUsageError.usageTemporarilyUnavailable)
+            == "ChatGPT couldn't check your plan's usage right now. Please try again in a moment.")
+    }
+
     // MARK: - Switch notices
 
     @Test @MainActor func planNoticesKeepTodaysWords() {

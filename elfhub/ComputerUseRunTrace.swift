@@ -35,6 +35,13 @@ nonisolated enum ComputerUseRunTraceSettings {
     static func recordsRunTraces(userDefaults: UserDefaults = .standard) -> Bool {
         userDefaults.bool(forKey: recordsRunTracesKey)
     }
+
+    /// What an empty list of runs says: how runs get there. While recording is on, there is nothing to turn on.
+    static func noRunsRecordedText(isRecordingRuns: Bool) -> String {
+        isRecordingRuns
+            ? "No runs recorded yet. The screen agent's next runs are kept here."
+            : "No runs recorded. Turn on Record screen agent runs in Tools and capabilities to keep them."
+    }
 }
 
 // MARK: - The trace

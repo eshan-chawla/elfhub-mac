@@ -204,10 +204,10 @@ enum ElevenLabsScribeProtocol {
             return .advisory(messageType)
         case let messageType where errorMessageTypes.contains(messageType):
             if messageType == "auth_error" {
-                return .failure("ElevenLabs didn't accept the key for speech recognition.")
+                return .failure("ElevenLabs didn't accept the key for speech recognition. Check it in Settings › Providers and keys.")
             }
             if messageType == "quota_exceeded" {
-                return .failure("Your ElevenLabs quota is used up.")
+                return .failure("Your ElevenLabs quota is used up. Add credit on ElevenLabs, or choose another speech-to-text in Settings › Models.")
             }
             return .failure(fields.error ?? "ElevenLabs Scribe returned an error (\(messageType)).")
         default:

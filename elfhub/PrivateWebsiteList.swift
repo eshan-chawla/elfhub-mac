@@ -195,7 +195,7 @@ struct PrivateWebsiteListEditor: View {
             )
 
             if privateWebsiteList.isGuardEnabled && !hasAccessibilityPermission {
-                Text("Without Accessibility, elfhub can't tell which site a browser shows, so browser windows are left out of what Elfs see. Turn on Accessibility in System Settings to include them.")
+                Text("Without Accessibility, we can't tell which site a browser shows, so browser windows are left out of what Elfs see. Turn on Accessibility in System Settings to include them.")
                     .font(DS.Typography.interface(size: 11))
                     .foregroundColor(DS.Colors.textSecondary)
                 Button(action: WindowPositionManager.openAccessibilitySettings) {

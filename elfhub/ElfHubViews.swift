@@ -934,7 +934,7 @@ struct ElfChangesSection: View {
                 .foregroundColor(DS.Colors.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
             if changeLogEntries.isEmpty {
-                Text("No changes yet.")
+                Text("No changes yet. Files this Elf changes are listed here, each with Undo.")
                     .font(DS.Typography.interface(size: 12))
                     .foregroundColor(DS.Colors.textTertiary)
                     .padding(.vertical, 4)
@@ -1653,7 +1653,7 @@ private struct ElfSkillsSection: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             if elfEditor.skills.isEmpty {
-                Text("No skills yet.")
+                Text("No skills yet. Press New skill to teach this Elf a task.")
                     .font(DS.Typography.interface(size: 12))
                     .foregroundColor(DS.Colors.textTertiary)
                     .padding(.vertical, 4)

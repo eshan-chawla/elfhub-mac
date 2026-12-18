@@ -621,7 +621,8 @@ struct ScreenAgentHandoverTests {
         _ = try await handOver(#"{"task":"turn on dark mode in Settings"}"#, screenWork: refusalScreenWork, toolContext: toolContext)
         #expect(refusalSwitchRequests.isEmpty)
         #expect(refusalRecorder.preparedCount == 1)
-        #expect(refusalScreenWork.lastReport?.ending == .modelFailed(reason: declined.localizedDescription))
+        // The Elf reads the refusal in its own words, without the next step the person is given.
+        #expect(refusalScreenWork.lastReport?.ending == .modelFailed(reason: "OpenAI declined this request."))
         #expect(try #require(refusalScreenWork.savedRun).subtasks.map(\.ending) == [.modelFailed])
     }
 

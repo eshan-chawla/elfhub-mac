@@ -252,7 +252,7 @@ final class ElfTaskScheduler: ObservableObject {
             return elfAgentLoopError.localizedDescription
         }
         if let chatGPTPlanUsageError = error as? ChatGPTPlanUsageError {
-            return chatGPTPlanUsageError.localizedDescription
+            return chatGPTPlanUsageError.wordingForAnElf
         }
         return "something went wrong while it worked"
     }

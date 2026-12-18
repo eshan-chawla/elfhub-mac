@@ -636,8 +636,9 @@
   same key (Scribe's batch `scribe_v3`, `ElevenLabsScribeBatchTranscriber`; OpenAI's gpt-transcribe; the one time it is sent twice is when
   ElevenLabs refuses the keyterms, and it goes again without them); if that gives no words or the upload fails, an incomplete answer's own
   words are kept. Whenever the recording is needed but the take ran past the cap, it says "That take was too long to keep (over 10
-  minutes)." instead, unless the stream's answer has words (complete or not), which are used. "Dictate with Scribe v3" in the Scribe row's
-  editor (off by default) sends Dictate takes typed when let go only that way: one upload, no live words, billed once. "Language you
+  minutes). Try again in shorter takes." instead, unless the stream's answer has words (complete or not), which are used. "Dictate with
+  Scribe v3" in the Scribe row's editor (off by default) sends Dictate takes typed when let go only that way: one upload, no live words,
+  billed once. "Language you
   speak" under the layer's list (`SpeechRecognitionLanguagePicker`, `SpeechRecognitionLanguageSettings`: Automatic by default, or one ISO
   639-1 language, read at each recording's start) fixes the language for Scribe (`language_code`), Whisper endpoints (`language`;
   Automatic sends none, so they detect it) and Apple's recognition (the chosen language's locale in the user's region, else its main
@@ -810,7 +811,7 @@
   use `try?`: a failed entry never fails a run. A run cut off by a quit has no `runEnded`; relaunch (`requeueInterruptedTasks`, for a
   task of any status) closes it with `.interrupted`, and `ElfTaskJournal.lastRunWasCutOffAfterAnEffect` then returns the effect it had
   made. A task whose last two runs were both interrupted (`ElfTaskJournal.interruptedRunsInARow`, reset by an answer or any other run
-  end) isn't queued again: it waits for input with "elfhub closed twice while i was working on this, so i stopped. should i carry on?"
+  end) isn't queued again: it waits for input with "elfhub closed twice while I was working on this, so I stopped. Should I carry on?"
   and the user is told (`ElfTaskStore.maximumInterruptedRunsInARow`). A resumed run's first message ends with `ElfTaskResumeBrief`
   (read before the run's own `runStarted`): the fenced "Earlier runs:" lines, and outside the fence a "stopped unexpectedly after: …,
   check whether that happened" sentence after a cut-off effect. A task row's "Details" (opened: the journal is read once) shows
@@ -1044,6 +1045,10 @@
   the title, or with nothing focused) or ⌘Return opens GitHub's new-issue page with title, `bug` label and body
   (`ErrorReportComposer.newIssueURL`; a body too long for a link is cut from the end, says so, and the full text is copied for pasting),
   only after 0.6 s; Esc or Not now closes it; Copy copies it. Filing happens only when the user presses Submit on GitHub.
+- **Error wording**: what the person reads says "we" for elfhub's own failures, names the other side when the failure is theirs, and ends
+  with what to do next where something can be done. A model failure passed on to an Elf (a screen agent's report, a kit check's reason,
+  a task's failure) is worded by `LanguageModelFailureWordingForElfs` (each error's `wordingForAnElf`): the older words, with no "we"
+  and no next step, since a model told "we couldn't…" wouldn't know who "we" is. Kit tool results and other tool results keep "elfhub".
 - **Chat history**: `ChatConversationStore` saves each conversation as JSON in `~/Library/Application Support/elfhub/Conversations` —
   typed messages and push-to-talk turns alike (`StoredChatMessage.inputSource`); a question to main after 30 quiet minutes starts a new
   conversation (`ChatConversation.startsNewConversation(forQuestionAt:inputSource:wasReopenedByUser:)`): spoken always, typed unless

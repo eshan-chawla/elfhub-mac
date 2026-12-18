@@ -620,6 +620,28 @@ struct VisualSnapshotTests {
                     .background(DS.Colors.background),
                 named: "private-websites-editor", size: NSSize(width: 640, height: 360), appearanceName: appearanceName
             )
+            // Without Accessibility the guard can't read a browser's site, and says so under its switch.
+            try await writeSnapshot(
+                of: PrivateWebsiteListEditor(privateWebsiteList: privateWebsiteList, hasAccessibilityPermission: false)
+                    .padding(24)
+                    .background(DS.Colors.background),
+                named: "private-websites-editor-without-accessibility", size: NSSize(width: 640, height: 420),
+                appearanceName: appearanceName
+            )
+            // Privacy and permissions' last two sections, empty, at the page's column width: what each empty row says.
+            try await writeSnapshot(
+                of: VStack(alignment: .leading, spacing: 0) {
+                    SettingsSection(title: "Action log") {
+                        ComputerUseAuditLogSettingsSection(computerUseAuditLog: ComputerUseAuditLog.shared)
+                    }
+                    SettingsSection(title: "Run traces") {
+                        RunTraceStorageSettingsSection(runTraceStore: ComputerUseRunTraceStore.shared)
+                    }
+                }
+                .padding(24)
+                .background(DS.Colors.background),
+                named: "privacy-action-log-and-run-traces", size: NSSize(width: 712, height: 380), appearanceName: appearanceName
+            )
             // The sidebar's full chat list, which has the search field above it.
             try await writeSnapshot(
                 of: ChatConversationSidebarList(

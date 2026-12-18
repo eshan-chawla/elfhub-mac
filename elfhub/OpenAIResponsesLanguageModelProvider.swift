@@ -43,6 +43,27 @@ enum ChatGPTPlanUsageError: LocalizedError, Equatable {
         case .usageLimitReached:
             return "Usage limit reached on your ChatGPT plan. You can review it in ChatGPT's settings, under Usage."
         case .usageTemporarilyUnavailable:
+            return "ChatGPT couldn't check your plan's usage right now. Try again in a moment."
+        case .notEligible:
+            return "Your ChatGPT plan or workspace can't be used in apps like elfhub. Choose another model in Settings, under Models."
+        case let .unsupportedCapability(parameter):
+            return "Your ChatGPT plan doesn't support part of this request\(parameter.map { " (\($0))" } ?? ""). Choose another model in Settings, under Models."
+        case .planUsageNotEnabled:
+            return "We aren't allowed to use your ChatGPT plan yet. Continue with ChatGPT again in Settings, under Models, to allow it."
+        case .credentialRejected:
+            return "ChatGPT didn't accept the sign-in. Try signing in again in Settings, under Models."
+        case let .requestNotAuthorized(code):
+            return "ChatGPT refused this request (\(code)). Choose another model in Settings, under Models."
+        }
+    }
+
+    /// What an Elf is told (`LanguageModelFailureWordingForElfs`, and a task's failure, which the main Elf reads):
+    /// the wording it always had, which names elfhub instead of saying "we".
+    nonisolated var wordingForAnElf: String {
+        switch self {
+        case .usageLimitReached:
+            return "Usage limit reached on your ChatGPT plan. You can review it in ChatGPT's settings, under Usage."
+        case .usageTemporarilyUnavailable:
             return "ChatGPT couldn't check your plan's usage right now. Please try again in a moment."
         case .notEligible:
             return "Your ChatGPT plan or workspace can't be used in apps like elfhub."

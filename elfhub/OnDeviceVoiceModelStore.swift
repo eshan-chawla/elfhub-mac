@@ -44,7 +44,7 @@ enum OnDeviceVoiceModelStoreError: LocalizedError {
         case .needsHuggingFaceAccount:
             return "This model needs a Hugging Face account to download. elfhub only downloads public models."
         case .noMLXWeights:
-            return "This repo has no MLX weights (.safetensors files), so elfhub can't run it."
+            return "This repo has no MLX weights (.safetensors files), so we can't run it. Look for an MLX version of the model."
         }
     }
 }

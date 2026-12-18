@@ -132,9 +132,9 @@ enum OpenAILiveTranscriptionProtocol {
             case "input_audio_buffer_commit_empty":
                 return .emptyCommit
             case "invalid_api_key":
-                return .failure("OpenAI didn't accept the key for speech recognition.")
+                return .failure("OpenAI didn't accept the key for speech recognition. Check it in Settings › Providers and keys.")
             case "insufficient_quota":
-                return .failure("Your OpenAI account is out of credit.")
+                return .failure("Your OpenAI account is out of credit. Add credit on OpenAI, or choose another speech-to-text in Settings › Models.")
             default:
                 return .failure(fields.error?.message ?? "OpenAI live speech recognition returned an error.")
             }

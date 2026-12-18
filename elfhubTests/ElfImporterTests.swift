@@ -158,6 +158,17 @@ struct ElfImporterTests {
         }
     }
 
+    @Test func anUnreadableFilesAlertSaysToCheckItUnlessItNeedsANewerElfhub() {
+        #expect(CompanionManager.unreadableImportFileAlertText(fileName: "bad.elf", error: ElfImportRejection.notAnElfFile)
+            == "bad.elf: This isn't a .elf file elfhub can read. Check the file and try again.")
+        #expect(CompanionManager.unreadableImportFileAlertText(fileName: "bad.kit", error: KitImportProblem.noKitDescription)
+            == "bad.kit: This .kit has no KIT.md describing it. Check the file and try again.")
+        #expect(CompanionManager.unreadableImportFileAlertText(fileName: "new.elf", error: ElfImportRejection.madeByANewerElfhub)
+            == "new.elf: This .elf was made by a newer elfhub. Update elfhub to import it.")
+        #expect(CompanionManager.unreadableImportFileAlertText(fileName: "new.kit", error: KitImportProblem.madeByANewerElfhub)
+            == "new.kit: This .kit was made by a newer elfhub. Update elfhub to import it.")
+    }
+
     @Test func importedTextIsKeptWithinTheEditorsLimits() throws {
         let fixture = makeFixture()
         defer { try? FileManager.default.removeItem(at: fixture.rootDirectory) }

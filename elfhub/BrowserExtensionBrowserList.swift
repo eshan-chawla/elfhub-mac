@@ -107,7 +107,7 @@ struct BrowserExtensionBrowserList: View {
             }
 
             if hasLookedForBrowsers && installedBrowsers.isEmpty {
-                detailText("elfhub didn't find Chrome, Edge, Brave, Arc, Vivaldi or Opera on this Mac. Safari and other browsers are read from the screen, without an extension.")
+                detailText("We didn't find Chrome, Edge, Brave, Arc, Vivaldi or Opera on this Mac. Safari and other browsers are read from the screen, without an extension.")
             } else {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(browserStatuses) { browserStatus in

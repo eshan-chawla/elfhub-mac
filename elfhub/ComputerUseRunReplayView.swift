@@ -822,6 +822,7 @@ struct ComputerUseRunTraceListSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var traceSummaries: [ComputerUseRunTraceSummary] = []
     @State private var hasLoadedTraces = false
+    @AppStorage(ComputerUseRunTraceSettings.recordsRunTracesKey) private var recordsRunTraces = false
     @State private var traceSummaryAwaitingDeleteConfirmation: ComputerUseRunTraceSummary?
     @State private var replayedTrace: ComputerUseRunTrace?
 
@@ -860,7 +861,7 @@ struct ComputerUseRunTraceListSheet: View {
                 VStack {
                     Spacer()
                     if hasLoadedTraces {
-                        Text("No runs recorded")
+                        Text(ComputerUseRunTraceSettings.noRunsRecordedText(isRecordingRuns: recordsRunTraces))
                             .font(DS.Typography.small)
                             .foregroundColor(DS.Colors.textTertiary)
                     }

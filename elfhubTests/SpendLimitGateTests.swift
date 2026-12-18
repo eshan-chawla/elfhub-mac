@@ -232,13 +232,13 @@ struct SpendLimitGateTests {
         #expect(collector.notices[0].id == "2026-12|unknown")
         #expect(collector.notices[0].actions == [.openUsageAndLimits])
         #expect(collector.notices[0].chatMessage
-            == "elfhub couldn't read all of this month's usage, so it can't check your spend limits. Open Usage and limits to choose.")
+            == "We couldn't read all of this month's usage, so we can't check your spend limits. Open Usage and limits to choose.")
     }
 
     @Test func messagesNameTheLimitAndHowToRaiseIt() {
         let providerError = sampleSpendLimitReachedError()
         #expect(providerError.errorDescription
-            == "OpenAI is at its monthly spend limit ($5.00 of $5.00), so elfhub didn't send this. Raise the limit or switch model.")
+            == "OpenAI is at its monthly spend limit ($5.00 of $5.00), so we didn't send this. Raise the limit or switch model.")
         #expect(providerError.shortReason == "OpenAI's monthly spend limit is reached")
         #expect(providerError.pillText == "OpenAI is at its spend limit. Raise it in Settings.")
         #expect(providerError.spokenText == "OpenAI is at its monthly spend limit, so I didn't send that.")
@@ -249,7 +249,7 @@ struct SpendLimitGateTests {
         let totalError = SpendLimitReachedError(stopReason: .limitReached(
             SpendLimitStanding(scope: .total, spentDollars: 12, limitDollars: 10)))
         #expect(totalError.errorDescription
-            == "Your monthly spend limit is reached ($12.00 of $10.00), so elfhub didn't send this. Raise the limit or switch model.")
+            == "Your monthly spend limit is reached ($12.00 of $10.00), so we didn't send this. Raise the limit or switch model.")
         #expect(totalError.shortReason == "your monthly spend limit is reached")
         #expect(totalError.pillText == "Your monthly spend limit is reached. Raise it in Settings.")
         #expect(totalError.spokenText == "Your monthly spend limit is reached, so I didn't send that.")
@@ -260,7 +260,7 @@ struct SpendLimitGateTests {
 
         let unknownError = SpendLimitReachedError(stopReason: .monthSpendUnknown(scope: .total))
         #expect(unknownError.errorDescription
-            == "elfhub couldn't read all of this month's usage, so it can't check your spend limits. Open Usage and limits to choose.")
+            == "We couldn't read all of this month's usage, so we can't check your spend limits. Open Usage and limits to choose.")
         #expect(unknownError.shortReason == "this month's usage couldn't all be read, so spend limits can't be checked")
         #expect(unknownError.pillText == "This month's usage couldn't be read. Open Usage and limits in Settings.")
         #expect(unknownError.spokenText == "I couldn't check your spend limits, so I didn't send that.")

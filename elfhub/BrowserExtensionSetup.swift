@@ -327,7 +327,7 @@ nonisolated enum BrowserExtensionSetupStatus: Equatable {
             // The published app beside an Xcode build: the first one keeps it.
             return "Another elfhub is using the browser extension."
         default:
-            return "elfhub couldn't open the connection the extension uses."
+            return "We couldn't open the connection the extension uses."
         }
     }
 
@@ -351,7 +351,7 @@ nonisolated enum BrowserExtensionDescriptions {
 
     static let automaticSetupNote = "Set up for me lets elfhub load it for you in a few seconds (Chrome, Brave, Vivaldi): it turns on Developer mode and the extension's “Allow User Scripts” switch, which kits' page commands need. Or install it by hand: elfhub opens the browser on its extensions page and copies the folder's path for you to paste. You can do this later in Settings › Tools and capabilities."
 
-    static let noBrowserFound = "elfhub didn't find a browser it can add the extension to on this Mac. Open your browser once, then press Show folder again."
+    static let noBrowserFound = "We didn't find a browser we can add the extension to on this Mac. Open your browser once, then press Show folder again."
 
     static func automaticSetupHelp(browserName: String) -> String {
         "elfhub opens \(browserName), turns on Developer mode, loads the extension and turns on its “Allow User Scripts” switch. Takes a few seconds; don't type meanwhile."

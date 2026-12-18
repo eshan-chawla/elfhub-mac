@@ -140,6 +140,8 @@ struct ElfTaskJournalTests {
         let parkedTask = try #require(store.tasks().first)
         #expect(parkedTask.status == .needsInput)
         #expect(parkedTask.pendingQuestion == ElfTaskStore.questionAfterRepeatedInterruptions)
+        #expect(ElfTaskStore.questionAfterRepeatedInterruptions
+            == "elfhub closed twice while I was working on this, so I stopped. Should I carry on?")
         #expect(journal.entries().last?.event == .questionAsked(question: ElfTaskStore.questionAfterRepeatedInterruptions))
 
         #expect(ElfTaskJournal.interruptedRunsInARow(entries: journal.entries() + [entry(.answerReceived)]) == 0)

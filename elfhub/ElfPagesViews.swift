@@ -171,7 +171,7 @@ struct ElfFilesSection: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             if fileEntries.isEmpty {
-                Text("No files yet.")
+                Text("No files yet. Files this Elf writes show up here.")
                     .font(DS.Typography.small)
                     .foregroundColor(DS.Colors.textTertiary)
                     .padding(.vertical, 4)
@@ -471,7 +471,7 @@ struct MainElfCaptainPage: View {
                 .foregroundColor(DS.Colors.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
             if handedOutTasks.isEmpty {
-                Text("Nothing handed out yet.")
+                Text("Nothing handed out yet. Work your main Elf gives to other Elfs shows up here.")
                     .font(DS.Typography.small)
                     .foregroundColor(DS.Colors.textTertiary)
                     .padding(.vertical, 2)

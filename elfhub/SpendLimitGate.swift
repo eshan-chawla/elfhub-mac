@@ -31,7 +31,7 @@ struct SpendLimitReachedError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch stopReason {
         case .limitReached(let standing):
-            return Self.reachedChatText(for: standing) + ", so elfhub didn't send this. Raise the limit or switch model."
+            return Self.reachedChatText(for: standing) + ", so we didn't send this. Raise the limit or switch model."
         case .monthSpendUnknown:
             return Self.unknownChatText
         }
@@ -47,7 +47,7 @@ struct SpendLimitReachedError: LocalizedError, Equatable {
         }
     }
 
-    static let unknownChatText = "elfhub couldn't read all of this month's usage, so it can't check your spend limits. Open Usage and limits to choose."
+    static let unknownChatText = "We couldn't read all of this month's usage, so we can't check your spend limits. Open Usage and limits to choose."
 
     /// Finishes "elfhub didn't …" sentences such as "…because \(shortReason)".
     var shortReason: String {

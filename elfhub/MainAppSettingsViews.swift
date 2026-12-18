@@ -547,7 +547,7 @@ struct ComputerUseAuditLogSettingsSection: View {
                     .pointerCursor()
                 Text(logFileSizeInBytes > 0
                      ? "Log uses \(ByteCountFormatter.string(fromByteCount: logFileSizeInBytes, countStyle: .file))"
-                     : "No actions logged")
+                     : "No actions logged yet. Clicks and typing elfhub does for you are logged here.")
                     .font(DS.Typography.interface(size: 12))
                     .foregroundColor(DS.Colors.textSecondary)
                 Spacer()
@@ -575,6 +575,7 @@ struct ComputerUseAuditLogSettingsSection: View {
 /// (recorded only while "Record screen agent runs" is on).
 struct RunTraceStorageSettingsSection: View {
     let runTraceStore: ComputerUseRunTraceStore
+    @AppStorage(ComputerUseRunTraceSettings.recordsRunTracesKey) private var recordsRunTraces = false
     @State private var traceStorageSizeInBytes: Int64 = 0
     @State private var isConfirmingDeleteAllTraces = false
     @State private var isShowingReplays = false
@@ -597,7 +598,7 @@ struct RunTraceStorageSettingsSection: View {
                 .pointerCursor()
             Text(traceStorageSizeInBytes > 0
                  ? "Traces use \(ByteCountFormatter.string(fromByteCount: traceStorageSizeInBytes, countStyle: .file))"
-                 : "No runs recorded")
+                 : ComputerUseRunTraceSettings.noRunsRecordedText(isRecordingRuns: recordsRunTraces))
                 .font(DS.Typography.interface(size: 12))
                 .foregroundColor(DS.Colors.textSecondary)
             Spacer()

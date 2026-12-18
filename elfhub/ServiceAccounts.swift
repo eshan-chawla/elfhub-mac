@@ -814,11 +814,11 @@ enum ServiceAccountKeyCheck {
         switch statusCode {
         case 200..<300:
             guard let answer = (try? JSONSerialization.jsonObject(with: responseData)) as? [String: Any] else {
-                return "Couldn't check (\(kind.displayName)'s answer couldn't be read)."
+                return "Couldn't check (\(kind.displayName)'s answer couldn't be read). Check your connection and try again."
             }
             // OpenRouter's key request answers {"data": {...}}.
             if kind.provider == .openRouter, !(answer["data"] is [String: Any]) {
-                return "Couldn't check (\(kind.displayName)'s answer couldn't be read)."
+                return "Couldn't check (\(kind.displayName)'s answer couldn't be read). Check your connection and try again."
             }
             return "The key works."
         case 401:
@@ -826,10 +826,13 @@ enum ServiceAccountKeyCheck {
                ProviderAccountBalanceParsing.elevenLabsAnswerSaysPermissionIsMissing(responseData) {
                 return permissionMessage
             }
-            return "\(kind.displayName) didn't accept the key."
+            return "\(kind.displayName) didn't accept the key. Check it and try again."
         case 403 where kind.provider == .elevenLabs:
             // The key is real, and limited to what it was given.
             return permissionMessage
+        case 500...599:
+            // The service's own trouble: asking again later is what helps.
+            return "Couldn't check (\(kind.displayName) answered \(statusCode)). Try again later."
         default:
             return "Couldn't check (\(kind.displayName) answered \(statusCode))."
         }
@@ -840,10 +843,10 @@ enum ServiceAccountKeyCheck {
     static func message(forModelListFailure failure: Error, kind: ServiceAccountKind) -> String {
         if case let LanguageModelProviderError.httpError(statusCode, body) = failure {
             if statusCode == 401 || statusCode == 403 {
-                return "\(kind.displayName) didn't accept the key."
+                return "\(kind.displayName) didn't accept the key. Check it and try again."
             }
             if kind.provider == .gemini, isGeminiInvalidKeyAnswer(statusCode: statusCode, responseData: Data(body.utf8)) {
-                return "\(kind.displayName) didn't accept the key."
+                return "\(kind.displayName) didn't accept the key. Check it and try again."
             }
         }
         return "Couldn't check: \(failure.localizedDescription.prefix(100))"
@@ -898,7 +901,7 @@ enum ServiceAccountKeyCheck {
             let listFieldName = configuration.kind == .gemini ? "models" : "data"
             guard let answer = (try? JSONSerialization.jsonObject(with: responseData)) as? [String: Any],
                   answer[listFieldName] is [Any] else {
-                return "Couldn't check (\(kind.displayName)'s answer couldn't be read)."
+                return "Couldn't check (\(kind.displayName)'s answer couldn't be read). Check your connection and try again."
             }
             let modelIdentifiers = configuration.kind == .gemini
                 ? LocalModelServerDiscovery.parseGeminiModelIdentifiers(fromModelsResponse: responseData)

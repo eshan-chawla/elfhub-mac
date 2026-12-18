@@ -444,7 +444,7 @@ enum ScreenAgentRunner {
                 // The request's time is up: out of steps, not a failure.
                 ending = .outOfSteps(reason: Self.requestTimeRanOutReason)
             } else {
-                ending = .modelFailed(reason: error.localizedDescription)
+                ending = .modelFailed(reason: LanguageModelFailureWordingForElfs.description(of: error))
                 // Only a cause another model could answer through, judged as
                 // for a turn's attempt that hadn't streamed: whether the run
                 // touched the screen is the hand-over's to judge.
