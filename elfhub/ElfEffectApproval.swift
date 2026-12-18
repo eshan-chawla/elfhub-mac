@@ -171,6 +171,12 @@ nonisolated struct ElfEffectRequestRefusal: LocalizedError, Equatable, Sendable 
 nonisolated enum ElfEffectPayloadText {
     static func isHidden(_ unicodeScalar: Unicode.Scalar) -> Bool {
         if unicodeScalar == "\n" || unicodeScalar == "\t" { return false }
+        if invisibleLookingScalarValues.contains(unicodeScalar.value) { return true }
+        switch unicodeScalar.value {
+        // The combining grapheme joiner and variation selectors change nothing a reader sees.
+        case 0x034F, 0xFE00...0xFE0F, 0xE0100...0xE01EF: return true
+        default: break
+        }
         switch unicodeScalar.properties.generalCategory {
         case .control, .format, .lineSeparator, .paragraphSeparator, .surrogate, .privateUse, .unassigned:
             return true
@@ -178,6 +184,9 @@ nonisolated enum ElfEffectPayloadText {
             return false
         }
     }
+
+    /// Letters and symbols that draw nothing: the Hangul fillers and the blank Braille pattern.
+    private static let invisibleLookingScalarValues: Set<UInt32> = [0x115F, 0x1160, 0x3164, 0xFFA0, 0x2800]
 
     static func visible(_ text: String) -> String {
         var visibleText = ""

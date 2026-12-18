@@ -130,7 +130,12 @@ final class EventKitMacDataSource: CalendarDataSource {
     }
 
     private static func summary(_ calendar: EKCalendar) -> MacCalendarSummary {
-        MacCalendarSummary(identifier: calendar.calendarIdentifier, title: calendar.title, allowsChanges: calendar.allowsContentModifications)
+        MacCalendarSummary(
+            identifier: calendar.calendarIdentifier,
+            title: calendar.title,
+            allowsChanges: calendar.allowsContentModifications,
+            accountName: calendar.source?.title
+        )
     }
 
     private static func event(_ event: EKEvent) -> MacCalendarEvent? {

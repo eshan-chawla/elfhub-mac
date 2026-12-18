@@ -23,6 +23,8 @@ final class MacDataServices: ObservableObject {
     let changeLog: MacDataChangeLog
     @Published private(set) var calendarAccessStatus: MacDataAccessStatus
     @Published private(set) var remindersAccessStatus: MacDataAccessStatus
+    /// The change log as last read: read once per change, never on every view update.
+    @Published private(set) var changeRecords: [MacDataChangeRecord] = []
     private var changeLogRevisionCancellable: AnyCancellable?
 
     init(calendarDataSource: CalendarDataSource, remindersDataSource: RemindersDataSource, changeLog: MacDataChangeLog) {
@@ -32,7 +34,11 @@ final class MacDataServices: ObservableObject {
         calendarAccessStatus = calendarDataSource.accessStatus
         remindersAccessStatus = remindersDataSource.accessStatus
         // Settings lists the changes, so it hears of each one.
-        changeLogRevisionCancellable = changeLog.$revision.sink { [weak self] _ in self?.objectWillChange.send() }
+        changeRecords = changeLog.records()
+        changeLogRevisionCancellable = changeLog.$revision.dropFirst().sink { [weak self] _ in
+            guard let self else { return }
+            changeRecords = self.changeLog.records()
+        }
     }
 
     /// The real stores in the app; in-memory stand-ins in the unit-test host, which never touches the real Calendar.
@@ -75,6 +81,11 @@ final class MacDataServices: ObservableObject {
         refreshAccessStatuses()
     }
 
+    /// A group's switch went off: its recent changes are forgotten with it.
+    func forgetChanges(of group: MacDataToolGroup) {
+        changeLog.removeRecords(of: group)
+    }
+
     func undo(_ changeRecord: MacDataChangeRecord) async throws {
         try await changeLog.undo(
             recordIdentifier: changeRecord.id,
@@ -107,7 +118,7 @@ struct MacDataSettingsSection: View {
             info: "When this is on, Elfs whose own Reminders switch is on (every Elf you make; imported Elfs start with it off) can find your reminders, in chats and in background tasks. Before an Elf adds, completes, changes or deletes a reminder, you see exactly what will change and allow it or not. What Elfs read goes to your language model like the rest of the conversation.",
             macDataServices: macDataServices
         )
-        let recentChanges = Array(macDataServices.changeLog.records().suffix(Self.listedChangeCount).reversed())
+        let recentChanges = Array(macDataServices.changeRecords.suffix(Self.listedChangeCount).reversed())
         if !recentChanges.isEmpty {
             SettingsRowDivider()
             MacDataRecentChangesList(changeRecords: recentChanges, macDataServices: macDataServices)
@@ -146,7 +157,10 @@ private struct MacDataGroupSwitchRow: View {
                     get: { isGroupOn },
                     set: { isOn in
                         isGroupOn = isOn
-                        guard isOn else { return }
+                        guard isOn else {
+                            macDataServices.forgetChanges(of: group)
+                            return
+                        }
                         // Full access is asked for only now, when the user turns it on.
                         Task { @MainActor in await macDataServices.requestAccessIfNeeded(for: group) }
                     }
@@ -192,12 +206,17 @@ private struct MacDataRecentChangesList: View {
     @ObservedObject var macDataServices: MacDataServices
     @State private var undoProblem: String?
 
+    static let recentChangesInfo = "The changes Elfs made after you allowed them are kept on this Mac (the newest 100, with each item's title) so you can undo them. Turning a switch off forgets its changes."
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            LayerFieldLabel(text: "Recent changes")
+            HStack(spacing: 4) {
+                LayerFieldLabel(text: "Recent changes")
+                SettingsInfoButton(explanation: Self.recentChangesInfo)
+            }
             ForEach(changeRecords) { changeRecord in
                 HStack(spacing: DS.Spacing.sm) {
-                    Text("\(changeRecord.plainWords): “\(changeRecord.itemTitle)”")
+                    Text("\(changeRecord.plainWords): “\(ElfEffectPayloadText.visibleOnOneLine(changeRecord.itemTitle))”")
                         .font(DS.Typography.interface(size: 12))
                         .foregroundColor(changeRecord.isUndone ? DS.Colors.textTertiary : DS.Colors.textSecondary)
                         .strikethrough(changeRecord.isUndone)

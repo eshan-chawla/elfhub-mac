@@ -137,7 +137,8 @@ enum CalendarChangeEffect: ElfEffectKindDefinition {
     }
 
     static func alwaysAllowOffer(for payload: Payload) -> ElfEffectAlwaysAllowProposal<AlwaysAllowPattern>? {
-        guard case let .create(fields) = payload else { return nil }
+        // Only a one-off event: a repeating one always asks.
+        guard case let .create(fields) = payload, fields.recurrence == nil else { return nil }
         return ElfEffectAlwaysAllowProposal(
             pattern: AlwaysAllowPattern(createsInCalendarIdentifier: fields.calendarIdentifier),
             label: "Add events to your “\(fields.calendarTitle)” calendar"
@@ -145,7 +146,7 @@ enum CalendarChangeEffect: ElfEffectKindDefinition {
     }
 
     static func pattern(_ pattern: AlwaysAllowPattern, covers payload: Payload) -> Bool {
-        guard case let .create(fields) = payload else { return false }
+        guard case let .create(fields) = payload, fields.recurrence == nil else { return false }
         return fields.calendarIdentifier == pattern.createsInCalendarIdentifier
     }
 }
@@ -198,7 +199,8 @@ enum ReminderChangeEffect: ElfEffectKindDefinition {
     }
 
     static func alwaysAllowOffer(for payload: Payload) -> ElfEffectAlwaysAllowProposal<AlwaysAllowPattern>? {
-        guard case let .create(fields) = payload else { return nil }
+        // Only a one-off reminder: a repeating one always asks.
+        guard case let .create(fields) = payload, fields.recurrence == nil else { return nil }
         return ElfEffectAlwaysAllowProposal(
             pattern: AlwaysAllowPattern(createsInListIdentifier: fields.listIdentifier),
             label: "Add reminders to your “\(fields.listTitle)” list"
@@ -206,7 +208,7 @@ enum ReminderChangeEffect: ElfEffectKindDefinition {
     }
 
     static func pattern(_ pattern: AlwaysAllowPattern, covers payload: Payload) -> Bool {
-        guard case let .create(fields) = payload else { return false }
+        guard case let .create(fields) = payload, fields.recurrence == nil else { return false }
         return fields.listIdentifier == pattern.createsInListIdentifier
     }
 }
@@ -356,6 +358,14 @@ nonisolated enum MacDataUndoAction: Codable, Equatable, Sendable {
     case removeCreatedReminder(identifier: String, created: MacReminderFields)
     case restoreReminder(identifier: String, before: MacReminderFields, after: MacReminderFields)
     case recreateReminder(before: MacReminderFields)
+
+    /// Which switch's data it changed.
+    var group: MacDataToolGroup {
+        switch self {
+        case .removeCreatedEvent, .restoreEvent, .recreateEvent: return .calendar
+        case .removeCreatedReminder, .restoreReminder, .recreateReminder: return .reminders
+        }
+    }
 }
 
 /// One approved change to Calendar or Reminders, as Settings lists it with Undo.
@@ -433,6 +443,14 @@ final class MacDataChangeLog: ObservableObject {
 
     func add(_ changeRecord: MacDataChangeRecord) {
         save(Array((records() + [changeRecord]).suffix(Self.maximumRecordCount)))
+    }
+
+    /// Forgets one group's changes (its switch was turned off): nothing of that data stays here.
+    func removeRecords(of group: MacDataToolGroup) {
+        let storedRecords = records()
+        let keptRecords = storedRecords.filter { $0.undoAction.group != group }
+        guard keptRecords.count != storedRecords.count else { return }
+        save(keptRecords)
     }
 
     /// Puts one change back, only while the item still holds what the change made.

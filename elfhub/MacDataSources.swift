@@ -30,6 +30,8 @@ nonisolated struct MacCalendarSummary: Codable, Equatable, Sendable {
     let title: String
     /// False for subscribed and read-only calendars.
     let allowsChanges: Bool
+    /// The account it belongs to ("iCloud", "Work Exchange"), shown when two share a title.
+    var accountName: String? = nil
 }
 
 nonisolated enum MacDataRecurrenceFrequency: String, Codable, CaseIterable, Sendable {

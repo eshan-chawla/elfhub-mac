@@ -51,6 +51,7 @@ final class MacDataFixture {
     }
 
     func cleanUp() {
+        try? FileManager.default.removeItem(at: changeLog.fileURL)
         try? FileManager.default.removeItem(at: elfsDirectory)
     }
 
@@ -163,7 +164,9 @@ struct MacDataToolsTests {
             == [MacDataTools.findRemindersToolName, MacDataTools.changeReminderToolName])
         #expect(offeredToolNames(switches: bothOn, capabilities: .init(calendarEnabled: false, remindersEnabled: false)).isEmpty)
         // Settings switches start off.
-        let emptyDefaults = UserDefaults(suiteName: "mac-data-switches-\(UUID().uuidString)")!
+        let emptyDefaultsSuiteName = "mac-data-switches-\(UUID().uuidString)"
+        let emptyDefaults = UserDefaults(suiteName: emptyDefaultsSuiteName)!
+        defer { emptyDefaults.removePersistentDomain(forName: emptyDefaultsSuiteName) }
         #expect(MacDataToolSwitches.current(userDefaults: emptyDefaults) == MacDataToolSwitches(isCalendarOn: false, isRemindersOn: false))
     }
 
@@ -242,8 +245,7 @@ struct MacDataToolsTests {
         #expect(waitingCard.request.exactPayload.contains("Starts: Sat 19 Dec 2026, 15:00"))
         #expect(waitingCard.request.exactPayload.contains("Location: 4 Main St"))
         #expect(waitingCard.request.exactPayload.contains("Repeats: every week"))
-        #expect(waitingCard.offersAlwaysAllow)
-        #expect(waitingCard.alwaysAllowScopeText?.contains("Home") == true)
+        #expect(!waitingCard.offersAlwaysAllow, "a repeating event always asks")
         #expect(fixture.calendarDataSource.storedEvents.isEmpty)
 
         fixture.gate.answer(requestIdentifier: waitingCard.id, with: .allowOnce, source: .click)
@@ -560,6 +562,81 @@ struct MacDataToolsTests {
         #expect(outcome.isFailure)
         #expect(outcome.resultText.contains("can't be moved to another calendar"))
         #expect(fixture.gate.waitingCards.isEmpty)
+    }
+
+    /// Always allow covers one-off creates only; a repeating create always asks.
+    @Test func alwaysAllowNeverCoversARepeatingCreate() throws {
+        let fixture = try MacDataFixture()
+        defer { fixture.cleanUp() }
+        var oneOff = try fixture.addDentistEvent().fields
+        oneOff.recurrence = nil
+        var repeating = oneOff
+        repeating.recurrence = MacDataRecurrence(frequency: .daily, interval: 1)
+        let proposal = try #require(CalendarChangeEffect.alwaysAllowOffer(for: .create(fields: oneOff)))
+        #expect(CalendarChangeEffect.alwaysAllowOffer(for: .create(fields: repeating)) == nil)
+        #expect(!CalendarChangeEffect.pattern(proposal.pattern, covers: .create(fields: repeating)))
+        let reminderFields = MacReminderFields(
+            title: "Water plants", listIdentifier: "errands-list", listTitle: "Errands", dueDate: nil, dueDateIncludesTime: false,
+            notes: nil, isCompleted: false, recurrence: MacDataRecurrence(frequency: .weekly, interval: 1), timeZoneIdentifier: fixture.timeZone.identifier
+        )
+        #expect(ReminderChangeEffect.alwaysAllowOffer(for: .create(fields: reminderFields)) == nil)
+    }
+
+    /// Two calendars with one title are told apart by their account on cards and labels.
+    @Test func calendarsSharingATitleShowTheirAccount() async throws {
+        let fixture = try MacDataFixture()
+        defer { fixture.cleanUp() }
+        let calendars = [
+            MacCalendarSummary(identifier: "home-icloud", title: "Home", allowsChanges: true, accountName: "iCloud"),
+            MacCalendarSummary(identifier: "home-exchange", title: "Home", allowsChanges: true, accountName: "Exchange"),
+            MacCalendarSummary(identifier: "work", title: "Work", allowsChanges: true, accountName: "iCloud"),
+        ]
+        #expect(MacDataTools.displayTitle(of: calendars[1], among: calendars) == "Home (Exchange)")
+        #expect(MacDataTools.displayTitle(of: calendars[2], among: calendars) == "Work")
+        #expect(MacDataTools.writableCollection(named: "home (exchange)", in: calendars)?.identifier == "home-exchange")
+        let calendarDataSource = InMemoryCalendarDataSource(accessStatus: .granted, calendars: calendars)
+        let fixedNow = fixture.now
+        let offeredTools: [ElfTool] = MacDataTools.tools(
+            switches: MacDataToolSwitches(isCalendarOn: true, isRemindersOn: false),
+            calendarDataSource: calendarDataSource,
+            remindersDataSource: fixture.remindersDataSource,
+            gate: fixture.gate,
+            timeZone: fixture.timeZone,
+            now: { fixedNow }
+        )
+        let changeTool: ElfTool? = offeredTools.first { $0.definition.name == MacDataTools.changeEventToolName }
+        let tool = try #require(changeTool)
+        let creating = Task { @MainActor in
+            try await tool.run(argumentsJSON: MacDataFixture.argumentsJSON([
+                "action": "create", "title": "Lunch", "calendar": "Home (Exchange)", "start": "2026-12-19T12:00", "end": "2026-12-19T13:00",
+            ]), context: fixture.foregroundContext())
+        }
+        let waitingCard = try await fixture.waitForWaitingCard()
+        #expect(waitingCard.request.exactPayload.contains("Calendar: Home (Exchange)"))
+        #expect(waitingCard.alwaysAllowScopeText?.contains("Home (Exchange)") == true)
+        fixture.gate.answer(requestIdentifier: waitingCard.id, with: .dontAllow, source: .click)
+        _ = try await creating.value
+    }
+
+    /// Turning a switch off forgets that group's recent changes; hidden-looking characters show on cards.
+    @Test func aSwitchTurnedOffForgetsItsChangesAndBlankLookingCharactersShow() throws {
+        let fixture = try MacDataFixture()
+        defer { fixture.cleanUp() }
+        let eventFields = try fixture.addDentistEvent().fields
+        let reminderFields = MacReminderFields(
+            title: "Stamps", listIdentifier: "errands-list", listTitle: "Errands", dueDate: nil, dueDateIncludesTime: false,
+            notes: nil, isCompleted: false, recurrence: nil, timeZoneIdentifier: fixture.timeZone.identifier
+        )
+        fixture.changeLog.add(MacDataChangeRecord(elfIdentifier: "juniper", plainWords: "Delete an event from your calendar", itemTitle: "Dentist",
+                                                  undoAction: .recreateEvent(before: eventFields)))
+        fixture.changeLog.add(MacDataChangeRecord(elfIdentifier: "juniper", plainWords: "Add a reminder", itemTitle: "Stamps",
+                                                  undoAction: .recreateReminder(before: reminderFields)))
+        fixture.changeLog.removeRecords(of: .calendar)
+        #expect(fixture.changeLog.records().map(\.itemTitle) == ["Stamps"])
+        for blankLooking in ["\u{034F}", "\u{FE0F}", "\u{E0100}", "\u{3164}", "\u{115F}", "\u{1160}", "\u{2800}", "\u{FFA0}"] {
+            #expect(ElfEffectPayloadText.containsHiddenCharacters("allow" + blankLooking), "\(blankLooking.unicodeScalars.first!.value)")
+        }
+        #expect(ElfEffectPayloadText.visibleOnOneLine("Lunch\nCalendar: Personal") == "Lunch⟨U+000A⟩Calendar: Personal")
     }
 
     // MARK: Dates

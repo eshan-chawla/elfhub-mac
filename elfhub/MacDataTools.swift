@@ -136,10 +136,23 @@ enum MacDataTools {
         return offeredTools
     }
 
-    /// The calendar or list the model named, by title (case aside) or identifier, that can be changed.
+    /// The calendar or list the model named, by its name as listed ("Home (iCloud)" when two share a title),
+    /// its title (case aside) or its identifier, that can be changed.
     static func writableCollection(named collectionName: String, in collections: [MacCalendarSummary]) -> MacCalendarSummary? {
         let trimmedName = collectionName.trimmingCharacters(in: .whitespacesAndNewlines)
-        return collections.first { $0.allowsChanges && ($0.identifier == trimmedName || $0.title.caseInsensitiveCompare(trimmedName) == .orderedSame) }
+        let writableCollections = collections.filter(\.allowsChanges)
+        return writableCollections.first { $0.identifier == trimmedName }
+            ?? writableCollections.first { displayTitle(of: $0, among: collections).caseInsensitiveCompare(trimmedName) == .orderedSame }
+            ?? writableCollections.first { $0.title.caseInsensitiveCompare(trimmedName) == .orderedSame }
+    }
+
+    /// A calendar's or list's name as cards and labels show it: with its account when another has the same title.
+    static func displayTitle(of collection: MacCalendarSummary, among collections: [MacCalendarSummary]) -> String {
+        let sharesItsTitle = collections.contains { otherCollection in
+            otherCollection.identifier != collection.identifier && otherCollection.title.caseInsensitiveCompare(collection.title) == .orderedSame
+        }
+        guard sharesItsTitle, let accountName = collection.accountName, !accountName.isEmpty else { return collection.title }
+        return "\(collection.title) (\(accountName))"
     }
 
     static func recurrence(from arguments: ElfToolArguments) -> Result<MacDataRecurrence?, ElfToolFailure> {
@@ -363,7 +376,8 @@ private struct ChangeCalendarEventTool: ElfTool {
             }
             guard let calendarName = arguments.string("calendar"),
                   let calendar = MacDataTools.writableCollection(named: calendarName, in: dataSource.calendars()) else {
-                let calendarNames = dataSource.calendars().filter(\.allowsChanges).map(\.title).joined(separator: ", ")
+                let allCalendars = dataSource.calendars()
+                let calendarNames = allCalendars.filter(\.allowsChanges).map { MacDataTools.displayTitle(of: $0, among: allCalendars) }.joined(separator: ", ")
                 return .failure(ElfToolFailure("name one of the user's calendars that can be changed: \(calendarNames)."))
             }
             guard let startText = arguments.string("start"), let parsedStart = dateFormats.parsedDate(startText, now: currentDate) else {
@@ -388,7 +402,7 @@ private struct ChangeCalendarEventTool: ElfTool {
             return .success(.create(fields: MacCalendarEventFields(
                 title: MacDataTools.singleLine(title),
                 calendarIdentifier: calendar.identifier,
-                calendarTitle: MacDataTools.singleLine(calendar.title),
+                calendarTitle: MacDataTools.singleLine(MacDataTools.displayTitle(of: calendar, among: dataSource.calendars())),
                 startDate: startDate,
                 endDate: endDate,
                 isAllDay: isAllDay,
@@ -403,9 +417,12 @@ private struct ChangeCalendarEventTool: ElfTool {
                   let existingEvent = dataSource.event(reference) else {
                 return .failure(ElfToolFailure("that id isn't an event I can find; use an id from find_calendar_events."))
             }
-            // The event as it is now, shown in the zone the user is in.
+            // The event as it is now, shown in the zone the user is in, its calendar named as cards name it.
             var before = existingEvent.fields
             before.timeZoneIdentifier = dateFormats.timeZone.identifier
+            if let currentCalendar = dataSource.calendars().first(where: { $0.identifier == before.calendarIdentifier }) {
+                before.calendarTitle = MacDataTools.singleLine(MacDataTools.displayTitle(of: currentCalendar, among: dataSource.calendars()))
+            }
             guard dataSource.calendars().contains(where: { $0.identifier == before.calendarIdentifier && $0.allowsChanges }) else {
                 return .failure(ElfToolFailure("that event's calendar can't be changed."))
             }
@@ -430,7 +447,7 @@ private struct ChangeCalendarEventTool: ElfTool {
                     return .failure(ElfToolFailure(MacDataTools.repeatingEventCalendarMoveText))
                 }
                 after.calendarIdentifier = calendar.identifier
-                after.calendarTitle = MacDataTools.singleLine(calendar.title)
+                after.calendarTitle = MacDataTools.singleLine(MacDataTools.displayTitle(of: calendar, among: dataSource.calendars()))
             }
             if let isAllDay = arguments.boolean("all_day") { after.isAllDay = isAllDay }
             if let startText = arguments.string("start") {
@@ -588,7 +605,8 @@ private struct ChangeReminderTool: ElfTool {
             }
             guard let listName = arguments.string("list"),
                   let list = MacDataTools.writableCollection(named: listName, in: dataSource.lists()) else {
-                let listNames = dataSource.lists().filter(\.allowsChanges).map(\.title).joined(separator: ", ")
+                let allLists = dataSource.lists()
+                let listNames = allLists.filter(\.allowsChanges).map { MacDataTools.displayTitle(of: $0, among: allLists) }.joined(separator: ", ")
                 return .failure(ElfToolFailure("name one of the user's reminders lists: \(listNames)."))
             }
             let recurrence: MacDataRecurrence?
@@ -600,7 +618,7 @@ private struct ChangeReminderTool: ElfTool {
             return .success(.create(fields: MacReminderFields(
                 title: MacDataTools.singleLine(title),
                 listIdentifier: list.identifier,
-                listTitle: MacDataTools.singleLine(list.title),
+                listTitle: MacDataTools.singleLine(MacDataTools.displayTitle(of: list, among: dataSource.lists())),
                 dueDate: due?.date,
                 dueDateIncludesTime: due?.includesTime ?? false,
                 notes: MacDataTools.optionalText("notes", in: arguments, otherwise: nil),
@@ -615,6 +633,9 @@ private struct ChangeReminderTool: ElfTool {
             }
             var before = existingReminder.fields
             before.timeZoneIdentifier = dateFormats.timeZone.identifier
+            if let currentList = dataSource.lists().first(where: { $0.identifier == before.listIdentifier }) {
+                before.listTitle = MacDataTools.singleLine(MacDataTools.displayTitle(of: currentList, among: dataSource.lists()))
+            }
             guard dataSource.lists().contains(where: { $0.identifier == before.listIdentifier && $0.allowsChanges }) else {
                 return .failure(ElfToolFailure("that reminder's list can't be changed."))
             }
@@ -636,7 +657,7 @@ private struct ChangeReminderTool: ElfTool {
                     return .failure(ElfToolFailure("that list can't be changed or isn't there."))
                 }
                 after.listIdentifier = list.identifier
-                after.listTitle = MacDataTools.singleLine(list.title)
+                after.listTitle = MacDataTools.singleLine(MacDataTools.displayTitle(of: list, among: dataSource.lists()))
             }
             if let due = parsedDue {
                 after.dueDate = due?.date
