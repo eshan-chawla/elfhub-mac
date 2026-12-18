@@ -571,6 +571,16 @@ final class KitPageCodeRunner {
 
     /// Cancelling the task that runs it stops its `stopSignal`, whoever
     /// calls: Esc cancels the Elf's turn, and the run ends as stopped.
+    /// The browser a run would use now (KitPageCodeRules.chosenBrowser), for
+    /// its app level; nil when the extension isn't connected anywhere.
+    func browserItWouldUse() -> KitPageBrowser? {
+        KitPageCodeRules.chosenBrowser(
+            connectedBrowsers: channel.connectedBrowsers(),
+            frontmostProcessIdentifier: channel.frontmostProcessIdentifier,
+            defaultBrowserBundleIdentifier: channel.defaultBrowserBundleIdentifier()
+        )
+    }
+
     func run(
         code: String,
         of command: KitCommand,

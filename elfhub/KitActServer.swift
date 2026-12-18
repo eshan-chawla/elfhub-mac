@@ -69,6 +69,9 @@ final class KitActSession {
     let stopSignal: KitRunStopSignal
     let onProgress: (String) -> Void
     private let currentDate: () -> Date
+    /// True for a built-in or official kit: only those may log out, lock
+    /// the screen, shut down or restart (a third-party kit is refused).
+    let kitMayLeaveTheSession: Bool
 
     var performedStepCount = 0
     /// Steps of this run that worked and act: open-url, click, hover, drag, keys, type. Not open-app, which the writer
@@ -92,8 +95,10 @@ final class KitActSession {
         deadline: Date,
         stopSignal: KitRunStopSignal,
         onProgress: @escaping (String) -> Void,
-        currentDate: @escaping () -> Date = Date.init
+        currentDate: @escaping () -> Date = Date.init,
+        kitMayLeaveTheSession: Bool = false
     ) {
+        self.kitMayLeaveTheSession = kitMayLeaveTheSession
         self.token = token
         self.commandReference = commandReference
         self.deadline = deadline
@@ -147,7 +152,8 @@ protocol KitActSessionRegistering: AnyObject {
         for commandReference: KitCommandReference,
         deadline: Date,
         stopSignal: KitRunStopSignal,
-        onProgress: @escaping (String) -> Void
+        onProgress: @escaping (String) -> Void,
+        kitMayLeaveTheSession: Bool
     ) -> KitActSessionTicket?
 
     /// Ends the session (its token is dead from now on) and returns it.
@@ -290,7 +296,8 @@ final class KitActServer: KitActSessionRegistering {
         for commandReference: KitCommandReference,
         deadline: Date,
         stopSignal: KitRunStopSignal,
-        onProgress: @escaping (String) -> Void
+        onProgress: @escaping (String) -> Void,
+        kitMayLeaveTheSession: Bool
     ) -> KitActSessionTicket? {
         guard isListening else { return nil }
         let token = UUID().uuidString + UUID().uuidString
@@ -299,7 +306,8 @@ final class KitActServer: KitActSessionRegistering {
             commandReference: commandReference,
             deadline: deadline,
             stopSignal: stopSignal,
-            onProgress: onProgress
+            onProgress: onProgress,
+            kitMayLeaveTheSession: kitMayLeaveTheSession
         )
         return KitActSessionTicket(token: token, socketPath: socketPath, actCommandPath: actWrapperPath)
     }

@@ -30,7 +30,8 @@ private final class FakeKitSessionRegistry: KitActSessionRegistering {
         for commandReference: KitCommandReference,
         deadline: Date,
         stopSignal: KitRunStopSignal,
-        onProgress: @escaping (String) -> Void
+        onProgress: @escaping (String) -> Void,
+        kitMayLeaveTheSession: Bool
     ) -> KitActSessionTicket? {
         guard isAvailable else { return nil }
         begunReferences.append(commandReference)

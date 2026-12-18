@@ -39,6 +39,8 @@ import Foundation
 struct KitFoundElement {
     var frame: CGRect
     var role: String?
+    /// Its title, for the session-leaving check (a menu item's "Shut Down…").
+    var title: String? = nil
     var isInsideWebContent: Bool
     /// Every page the element is in (the web area among its own parents,
     /// then each page around it): the private-website line is checked
@@ -122,6 +124,35 @@ extension KitScreenControlling {
 final class KitScreenActionExecutor {
     let controller: KitScreenControlling
     let pollIntervalInSeconds: Double
+    /// Why a kit that is neither built-in nor official may not log out,
+    /// lock the screen, shut down or restart.
+    static let thirdPartyKitLeavesTheSessionRefusal = "only elfhub's built-in and official kits may log out, lock the screen, shut down or restart the Mac; this kit can't."
+
+    /// ⇧⌘Q and ⌥⇧⌘Q (log out), ⌃⌘Q (lock), the Apple menu's Shut Down and
+    /// Restart, and their menu items and dialog buttons.
+    static let systemCommandsOnlyTrustedKitsMayUse: Set<SystemCommand> = [.logOut, .lockScreen, .shutDown, .restart]
+
+    /// Whether clicking a control with this role and title logs out,
+    /// locks, shuts down or restarts. A kit's click doesn't say which menu
+    /// an item is in, so any menu item named Shut Down or Restart counts.
+    static func leavesTheSession(role: String?, title: String?, inApplication bundleIdentifier: String) -> Bool {
+        guard let title else { return false }
+        var facts = AccessibilityElementFacts(
+            frameInCoreGraphicsGlobalCoordinates: nil,
+            role: role,
+            subrole: nil,
+            title: title,
+            isSecureTextField: false,
+            isDefaultButton: false,
+            owningApplicationBundleIdentifier: bundleIdentifier
+        )
+        facts.isInTheAppleMenu = true
+        guard let systemCommand = ConsentPolicy.systemCommand(of: .pressElement(identifier: "", title: title), targetElementFacts: facts) else {
+            return false
+        }
+        return systemCommandsOnlyTrustedKitsMayUse.contains(systemCommand)
+    }
+
     /// How long a page gets to settle after scrolling an element into view.
     static let scrollSettleSeconds = 0.25
     /// A browser extension's connection gets longer than an element by default.
@@ -307,6 +338,10 @@ final class KitScreenActionExecutor {
             return .failure("couldn't find \(Self.description(of: locator)).")
         }
         if let refusal = refusal(forPages: firstFoundElement.pages, in: applicationBundleIdentifier) { return .failure(refusal) }
+        if !session.kitMayLeaveTheSession,
+           Self.leavesTheSession(role: firstFoundElement.role ?? locator.role ?? ConsentPolicy.menuItemRole, title: firstFoundElement.title ?? locator.title, inApplication: applicationBundleIdentifier) {
+            return .failure(Self.thirdPartyKitLeavesTheSessionRefusal)
+        }
         // Only a plain click on a native control may be AXPress; anything
         // else (and anything on a page) is the real pointer.
         if clickStyle.isSingle, !firstFoundElement.isInsideWebContent, controller.pressWithAccessibility(firstFoundElement) {
@@ -427,6 +462,11 @@ final class KitScreenActionExecutor {
             return .failure("keys needs --app and a combo.")
         }
         if let refusal = await refusalBeforeActing(in: applicationBundleIdentifier, session: session) { return .failure(refusal) }
+        if !session.kitMayLeaveTheSession,
+           let systemCommand = ConsentPolicy.systemCommand(of: .key(comboString: comboString)),
+           Self.systemCommandsOnlyTrustedKitsMayUse.contains(systemCommand) {
+            return .failure(Self.thirdPartyKitLeavesTheSessionRefusal)
+        }
         // Keys are text as much as `type` is: in a password field every combo is refused; under Secure Event Input
         // only a ⌘ or ⌃ shortcut goes through, since a letter, digit or Return would be text into the secure input,
         // and ⌘V is refused too because it pastes the clipboard there (Accessibility may not report the field).
@@ -871,6 +911,7 @@ final class AccessibilityKitScreenController: KitScreenControlling {
         return KitFoundElement(
             frame: elementFrame,
             role: attribute(kAXRoleAttribute, of: element) as? String,
+            title: attribute(kAXTitleAttribute, of: element) as? String,
             isInsideWebContent: elementPages.isInsideWebContent,
             pages: elementPages,
             isOnTopAtItsCentre: elementFrame.width > 1 && elementFrame.height > 1

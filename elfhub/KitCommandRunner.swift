@@ -386,6 +386,9 @@ final class KitCommandRunner {
     private let currentDate: () -> Date
     /// Told when a screen or page command is about to run.
     private let onScreenOrPageCommandStarting: @MainActor () -> Void
+    /// The user's app levels: a page command that changes its page needs
+    /// its browser at Full (tests give a throwaway store).
+    private let appAccessLevelStore: AppAccessLevelStore
     /// Where each run's own working folder is made (tests give a throwaway one).
     private let scratchDirectory: URL
 
@@ -403,8 +406,10 @@ final class KitCommandRunner {
         elfhubExtensionFolderPath: @escaping @MainActor () -> String = { BrowserExtensionSetup().extensionFolder.path },
         recordAuditEntry: @escaping @MainActor (ComputerUseAuditEntry) -> Void = { ComputerUseAuditLog.shared.record($0) },
         currentDate: @escaping () -> Date = Date.init,
-        onScreenOrPageCommandStarting: @escaping @MainActor () -> Void = {}
+        onScreenOrPageCommandStarting: @escaping @MainActor () -> Void = {},
+        appAccessLevelStore: AppAccessLevelStore = .shared
     ) {
+        self.appAccessLevelStore = appAccessLevelStore
         self.onScreenOrPageCommandStarting = onScreenOrPageCommandStarting
         self.library = library
         self.sessionRegistry = sessionRegistry
@@ -493,6 +498,14 @@ final class KitCommandRunner {
             if stopSignal.isStopRequested {
                 return KitCommandResult(outcome: .stopped, summary: "stopped.")
             }
+            // Code that presses or changes its page needs its browser at
+            // Full; code that only reads runs at any level.
+            if KitPageCodeRules.pageCodeMayChangeThePage(pageCode), let browser = pageCodeRunner.browserItWouldUse() {
+                let browserLevel = appAccessLevelStore.level(forBundleIdentifier: browser.bundleIdentifier)
+                if browserLevel != .full {
+                    return Self.refusedBeforeStarting(AppAccessLevelPolicy.refusalText(applicationName: browser.name, level: browserLevel))
+                }
+            }
             var pageResult = await pageCodeRunner.run(
                 code: pageCode,
                 of: command,
@@ -547,7 +560,8 @@ final class KitCommandRunner {
                 for: commandReference,
                 deadline: deadline,
                 stopSignal: stopSignal,
-                onProgress: onProgress
+                onProgress: onProgress,
+                kitMayLeaveTheSession: Self.kitMayLeaveTheSession(trust: kitTrust)
             )
             : nil
         if command.kind == .screen, sessionTicket == nil {
@@ -653,6 +667,15 @@ final class KitCommandRunner {
 
     /// Why a kit's commands can't run (never checked, or didn't pass), or
     /// nil when they can.
+    /// Only elfhub's own kits as shipped and official kits as added may log
+    /// out, lock the screen, shut down or restart.
+    static func kitMayLeaveTheSession(trust: KitTrust) -> Bool {
+        switch trust {
+        case .elfhubsOwn, .fromOfficialRegistry: return true
+        case .passedCheck, .failedCheck, .needsCheck: return false
+        }
+    }
+
     static func reasonItCantRun(trust: KitTrust, kitSlug: String) -> String? {
         switch trust {
         case .elfhubsOwn, .fromOfficialRegistry, .passedCheck:

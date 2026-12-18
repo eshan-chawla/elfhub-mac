@@ -208,6 +208,52 @@ struct KitScreenActionExecutorTests {
         return await executor.perform(try request(arguments), in: session ?? Self.session())
     }
 
+    // MARK: Leaving the session (third-party kits)
+
+    private static func kitSession(mayLeaveTheSession: Bool) -> KitActSession {
+        KitActSession(
+            token: "token",
+            commandReference: BuiltInKits.chromeLoadExtensionReference,
+            deadline: Date().addingTimeInterval(60),
+            stopSignal: KitRunStopSignal(),
+            onProgress: { _ in },
+            kitMayLeaveTheSession: mayLeaveTheSession
+        )
+    }
+
+    /// A kit that is neither built-in nor official may not log out, lock the
+    /// screen, shut down or restart; built-in and official kits keep the
+    /// kit exception.
+    @Test func aThirdPartyKitMayNotLogOutLockShutDownOrRestart() async throws {
+        for combo in ["cmd+shift+q", "cmd+opt+shift+q", "ctrl+cmd+q", "shift+command+Q"] {
+            let thirdPartyScreen = FakeKitScreen()
+            let refused = try await Self.perform(["keys", "--app", Self.chrome, combo], on: thirdPartyScreen, in: Self.kitSession(mayLeaveTheSession: false))
+            #expect(!refused.ok, "\(combo)")
+            #expect(refused.error == KitScreenActionExecutor.thirdPartyKitLeavesTheSessionRefusal, "\(combo)")
+            #expect(thirdPartyScreen.actions.isEmpty, "\(combo)")
+
+            let trustedScreen = FakeKitScreen()
+            let allowed = try await Self.perform(["keys", "--app", Self.chrome, combo], on: trustedScreen, in: Self.kitSession(mayLeaveTheSession: true))
+            #expect(allowed.ok, "\(combo)")
+        }
+        // An ordinary shortcut is fine for any kit.
+        let ordinaryScreen = FakeKitScreen()
+        #expect(try await Self.perform(["keys", "--app", Self.chrome, "cmd+l"], on: ordinaryScreen, in: Self.kitSession(mayLeaveTheSession: false)).ok)
+
+        for title in ["Shut Down…", "Restart…", "Log Out Jamie Appleseed…"] {
+            let menuScreen = FakeKitScreen()
+            menuScreen.frontmostBundleIdentifier = "com.apple.finder"
+            var menuItem = FakeKitScreen.webElement()
+            menuItem.role = "AXMenuItem"
+            menuItem.title = title
+            menuItem.isInsideWebContent = false
+            menuScreen.elementsByDomIdentifier["item"] = menuItem
+            let refusedClick = try await Self.perform(["click", "--app", "com.apple.finder", "--dom-id", "item"], on: menuScreen, in: Self.kitSession(mayLeaveTheSession: false))
+            #expect(refusedClick.error == KitScreenActionExecutor.thirdPartyKitLeavesTheSessionRefusal, "\(title)")
+            #expect(menuScreen.actions.isEmpty, "\(title)")
+        }
+    }
+
     // MARK: Clicks
 
     @Test func aPageElementIsClickedWithTheRealPointerAtItsCentre() async throws {

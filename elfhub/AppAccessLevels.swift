@@ -404,7 +404,7 @@ struct AppAccessLevelEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 3) {
-                SettingsInfoLine(info: "Look only: elfhub can see the app but never clicks, types or chooses a menu there. Click: clicks, scrolls and buttons, but no typing, keys, drags or menus that change things. Full: anything you allow when it asks. Kit commands follow these levels; the Dictate key types your own words anywhere.") {
+                SettingsInfoLine(info: "Look only: elfhub can see the app but never clicks, types or chooses a menu there. Click: clicks, scrolls and buttons, but no typing, keys, drags or menus that change things. Full: anything you allow when it asks. Kit commands follow these levels: a page command that presses or changes its page needs its browser at Full, and one that only reads runs at any level. The Dictate key types your own words anywhere.") {
                     Text("App levels")
                         .font(SettingsRowMetrics.titleFont(usesSettingsListStyle: true))
                         .foregroundColor(SettingsRowMetrics.titleColor(usesSettingsListStyle: true))

@@ -833,6 +833,57 @@ struct KitPageCodeRunnerTests {
         #expect(SaveCommandTool.completenessChecked(asLoaded: asLoaded, wholePageLoaded: wholePageFailed).summary.contains("second run"))
     }
 
+    /// A page command that presses or changes its page needs the browser at
+    /// Full; one that only reads runs even at Look only.
+    @Test func aPageCommandThatChangesItsPageNeedsTheBrowserAtFull() async throws {
+        let rootURL = FileManager.default.temporaryDirectory.appendingPathComponent("kit-pages-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: rootURL) }
+        let library = KitLibrary(directory: rootURL.appendingPathComponent("Kits", isDirectory: true))
+        let (toolContext, cleanUpContext) = try Self.makeToolContext()
+        defer { cleanUpContext() }
+        let clock = PageTestClock()
+        let channel = FakeKitPageCodeChannel(clock: clock)
+        channel.answer = .success(["resultJSON": "\"sent\""])
+        let suiteName = "elfhub-tests-kit-page-levels-\(UUID().uuidString)"
+        let preferences = UserDefaults(suiteName: suiteName) ?? UserDefaults()
+        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let levelStore = AppAccessLevelStore(preferences: preferences)
+        let runner = KitCommandRunner(
+            library: library, sessionRegistry: nil, isActionModeEnabled: { true }, hasAccessibilityPermission: { true },
+            pageCodeRunner: KitPageCodeRunner(channel: channel, currentDate: { clock.now }), recordAuditEntry: { _ in },
+            appAccessLevelStore: levelStore
+        )
+        let auditor = KitAuditor(library: library, modelReviewer: {
+            KitModelReviewer(modelName: "test model") { _ in #"{"verdict":"pass","reason":"fine"}"# }
+        })
+        let saver = KitCommandSaver(library: library, auditor: auditor, stagingDirectory: rootURL.appendingPathComponent("Imports", isDirectory: true), applicationName: { _ in "Chrome" })
+        let tool = SaveCommandTool(saver: saver, runner: runner)
+        _ = try await tool.run(argumentsJSON: #"""
+        {"kit":"LinkedIn","command":"connect","description":"sends a connection request","kind":"page","site":"www.linkedin.com",
+         "script":"document.querySelector('button.connect').click(); return 'sent';"}
+        """#, context: toolContext)
+        _ = try await tool.run(argumentsJSON: #"""
+        {"kit":"LinkedIn","command":"list names","description":"lists names","kind":"page","site":"www.linkedin.com",
+         "outputs":"the names","script":"return [...document.querySelectorAll('li')].map(item => item.textContent);"}
+        """#, context: toolContext)
+        let pressing = try #require(KitCommandReference("linkedin/connect"))
+        let reading = try #require(KitCommandReference("linkedin/list-names"))
+
+        for lowerLevel in [AppAccessLevel.lookOnly, .click] {
+            levelStore.setLevel(lowerLevel, forBundleIdentifier: FakeKitPageCodeChannel.chrome.bundleIdentifier)
+            let sentBefore = channel.sentFields.count
+            let refused = await runner.run(pressing, inputs: [:], startedBy: .elf(name: "Juniper"))
+            #expect(refused.outcome == .failed, "\(lowerLevel)")
+            #expect(AppAccessLevelPolicy.isLevelRefusal(refused.summary), "\(lowerLevel)")
+            #expect(refused.summary.hasPrefix("Google Chrome is set to"), "\(lowerLevel)")
+            #expect(channel.sentFields.count == sentBefore, "\(lowerLevel)")
+            let read = await runner.run(reading, inputs: [:], startedBy: .elf(name: "Juniper"))
+            #expect(read.outcome == .done, "\(lowerLevel)")
+        }
+        levelStore.setLevel(.full, forBundleIdentifier: FakeKitPageCodeChannel.chrome.bundleIdentifier)
+        #expect(await runner.run(pressing, inputs: [:], startedBy: .elf(name: "Juniper")).outcome == .done)
+    }
+
     @Test func savingRunsPageCodeASecondTimeOnlyWhenItCannotChangeThePage() async throws {
         let rootURL = FileManager.default.temporaryDirectory.appendingPathComponent("kit-pages-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: rootURL) }
