@@ -1479,6 +1479,29 @@
   round thinks at high effort: `ComputerUseStepResult.heldAStepForCheck` makes `ElfAgentLoop` append a note to the hold's turn and
   `.effortChange(.high)`, then the sub-task's effort again after the check (appended only; left out by models without per-message
   effort). "Don't Save" (and Discard, Delete Draft, Move to Trash) is a delete in `ConsentPolicy`.
+- **App levels and system commands** (Act A1): Settings › Privacy and permissions › Acting in apps (`AppAccessLevelEditor`) sets an
+  app to Look only, Click or Full (`AppAccessLevel`; every app is Full until the user lowers it; "Set an app's level…" adds one at Look
+  only; `AppAccessLevelStore`, UserDefaults by bundle id, per Mac, never exported). `AppAccessLevelPolicy` holds the table: opening an
+  app is allowed at every level; clicks of any count, scroll, pointer moves, press_control, opening a website and a View, Window or Help
+  menu item that doesn't send, delete, close, quit or paste need Click; typing, keys, set_text, write_clipboard, paste, drags, clicks
+  with keys held and every other menu item need Full; reading (screenshots, read_page, find_control, read_window_text, read_clipboard,
+  wait_until) is never a step. The app judged is the step's own (`judgedApplicationBundleIdentifiers`): the element's app for an
+  element step, the app under the pointer (and where a drag drops), the app the keys or menu go to and the run's app for keys, typing,
+  the clipboard and menus, the app an open step opens; the strictest decides. `ScreenActionCoordinator.performActionInComputerUseRun`
+  checks it after the user's-step lines and before any card or hold (and again after a card), and before the mouse card for a step
+  that would go to the run's app; the refusal is `.notPerformed` with "Notes is set to look only in Settings, so this step isn't
+  allowed there (only looking is)." plus `AppAccessLevelPolicy.screenAgentAdvice`, logged as notPerformed. The screen agent's first
+  message and a resume's carry `screenAgentPromptLine` (every app below full and what its level allows) when any is set.
+  `KitScreenActionExecutor` refuses a kit step beyond its `--app`'s level (`minimumLevel(forKitRequest:)`: waits, checks, state and
+  open-app at every level; a plain click, hover and open-url at Click; keys, type, drags and clicks with keys held at Full), and
+  `KitCommandSaver.isFailureOfTheMacsState` reads the refusal as the Mac's state. The Dictate key never reads a level. Separately,
+  `ConsentPolicy.systemCommand(of:)` names quit (⌘Q, ⌥⌘Q, a "Quit …" item), force quit (⌥⌘⎋, ⌥⇧⌘⎋, "Force Quit…"), lock (⌃⌘Q,
+  "Lock Screen"), log out (⇧⌘Q, ⌥⇧⌘Q, "Log Out …"), switch apps (⌘Tab, ⇧⌘Tab) and the Apple menu's Shut Down, Restart and Sleep: each
+  needs explicit confirmation whatever else the request says, in every mode ("Dangerously allow everything" included,
+  `ResolvedScreenAction.asksInEveryMode`), unless the user's own words named that exact action
+  (`userUtteranceNamesSystemCommand`: "quit <the app's name>" — `ScreenActionConsentContext.targetApplicationName` — or the item's own
+  title, "force quit", "lock my screen", "log out" but not "log out of …" a site, "switch apps", "restart my mac"); a spoken yes must
+  name it ("yes, lock it", `SystemCommand.confirmationVerbKeywords`). Kit key steps are not asked about (kits are the named exception).
 - **Awake during a run, safe when it sleeps anyway** (`ComputerUseWakeGuard.swift`): `beginComputerUseRun` holds one IOKit assertion
   (`kIOPMAssertionTypePreventUserIdleDisplaySleep`, "elfhub is working on your screen" — no display or idle system sleep) for the whole
   run, foreground or background — steps, waits, approval cards, the model's thinking — and `finishComputerUseRun` releases it (a newer

@@ -589,6 +589,14 @@ One entry per test file, with what it covers.
   holds the user is asked, end to end through the coordinator too; a hold is neither a step nor a failure and is traced as a hold;
   its screenshot marks the target; the check round runs at high effort and the next goes back; a hold only appends; ordinary steps
   fire)
+- `AppAccessLevelTests` (each level × step kind, kit steps too; the app each step kind is judged in — the element's, the one under the
+  pointer, where a drag drops, the app the keys go to and the run's app, the one opened; the refusal's words, which kit repairs read
+  as the Mac's state; press_control in a look-only app refused through the coordinator and nothing pressed, fired at click, set_text
+  refused at click; the screen agent's first and resume messages carry the levels; every app full until set, per Mac; kit screen
+  steps refused at a lower level, reading allowed; the Dictate key reads no level)
+- `SystemCommandConsentTests` (⌘Q, ⌥⌘⎋, ⌃⌘Q, ⇧⌘Q, ⌘Tab and their menu items, the Apple menu's Shut Down, Restart and Sleep are
+  recognised and ask even with a quit or close word in the request and with "allow everything" on; "quit Notes" lets ⌘Q in Notes
+  through but not in Mail or negated, "log out of gmail" isn't the Mac's log out; a spoken yes must name the action)
 - `AccessibilityElementRegistryTests` (the run's app window is read while another app is in front, with ids even off the screen; the run
   keeps its app when the user switches apps and types, and its ids still resolve; only the run's own steps move it (open_application
   to the app it opened, a click to the app in front when nobody touched anything); ids stay for the same element and stop resolving
