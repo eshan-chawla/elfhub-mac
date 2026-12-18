@@ -323,7 +323,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`DictationSettingsViews.swift`** (~600 lines) — Settings › Controls › "Dictate into any app" rows (with "When to type", "Clean up
   with" `DictationCleanupModelPicker`, and `DictationSnippetsRow`), onboarding's Dictate controls, the fn-key warning row, and the menu
   bar panel's `LastDictationRow`.
-- **`ClaudeAPI.swift`** (~855 lines) — Claude Messages client (direct with the user's key), SSE streaming, the waiting sub-task's cache keep-alive (`keepPromptCacheWarm(for:)`: the same body with `max_tokens` 0, not streamed, direct only), prompt-cache breakpoints, effort,
+- **`ClaudeAPI.swift`** (~960 lines) — Claude Messages client (direct with the user's key), SSE streaming, the waiting sub-task's cache keep-alive (`keepPromptCacheWarm(for:)`: the same body with `max_tokens` 0, not streamed, direct only), prompt-cache breakpoints, effort,
   preserved thinking's history check on the models that run it (`modelChecksEditedThinkingHistory`: adaptive thinking with
   `block_binding.prefix_mismatch_behavior` "error" under `thinking-binding-controls-2026-08-01`, direct only; one resend with "drop_block"
   after "bound to a different conversation"; the dropped blocks read from `input_transformations`),
@@ -332,7 +332,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   fallback with it), joined `anthropic-beta` values, `AnthropicStreamAccumulator` (text deltas, tool calls — each announced the moment its
   block completes, so screen steps can start early —, verbatim content blocks, usage, stream errors, refusal / fallback handling), TLS
   warmup.
-- **`LanguageModelProvider.swift`** (~640 lines) — Provider-agnostic protocol + normalized request/response model (capabilities, content
+- **`LanguageModelProvider.swift`** (~705 lines) — Provider-agnostic protocol + normalized request/response model (capabilities, content
   blocks incl. `computerToolResult` — a screen step's text, screenshot, error flag and toolset name; each provider puts the image where it
   can, tool definitions/calls, delta stream events, reasoning effort, stop reason, usage), `LanguageModelRetryPolicy` and
   `LanguageModelHTTPStreaming.openStream` (retries before anything streams).; `LanguageModelURLSession.shared` (the one session every model
@@ -537,7 +537,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ElfFileTools.swift`** (~400 lines) — The elf's tools on its own folder: `list_files`, `read_file` (pages of 20,000 characters; marks
   the turn as file-influenced), `write_file` / `delete_file` / `rename_file` (only files/…, never user.md, which the file tools read only;
   through the change log), `load_skill`, `save_skill` (only when the user asked and it learns skills).
-- **`ElfAgentLoop.swift`** (~810 lines) — Lets the model use its tools within one turn: runs the elf's tool calls (`hand_to_screen_agent`
+- **`ElfAgentLoop.swift`** (~965 lines) — Lets the model use its tools within one turn: runs the elf's tool calls (`hand_to_screen_agent`
   among them in action mode) and feeds results back for another round, hands a run's screen calls to its `ComputerUseStepExecutor` (only the
   screen agent's run has one; Elf turns and background workers pass none) — each one starting as soon as the provider announces it complete
   while the reply still streams (`LanguageModelStreamEvent.toolCallCompleted`, `StreamedComputerUseRound`: in order, never on the last
@@ -837,7 +837,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   different voice per side Elf) and `ElevenLabsVoicePicker`.
 - **`ElevenLabsVoicePresets.json`** (~45 lines) — The Recommended ElevenLabs voices, the main Elf's default and the side-Elf rotation — edit
   to change the defaults (source and date in its `_about`).
-- **`ScreenActionCoordinator.swift`** (~1725 lines) — Owns screen-action preferences and the newest-turn token (`beginTurn`); resolves
+- **`ScreenActionCoordinator.swift`** (~1785 lines) — Owns screen-action preferences and the newest-turn token (`beginTurn`); resolves
   actions against real UI (`ResolvedScreenAction`), hands back a step on elfhub's own window or keys while elfhub has the keyboard
   (`usersStepReasonForOwnWindow`), applies `ConsentPolicy`, re-resolves each action right before it fires (approval bound
   to the shown target, fresh approval when riskier), previews then fires (AX first, then events) with stop support, restores the pointer,
@@ -941,7 +941,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   (the review's instruction, request with unforgeable file boundaries, verdict from its JSON), `KitModelReviewer`, `KitAuditor`
   (`automaticFindings`: size first, then the static checks, off the main actor; then the model; one check per kit at a time;
   `KitAuditOutcome`).
-- **`KitRecording.swift`** (~770 lines) — Elfs' own commands from screen work: `KitRecordedTarget`, `KitRecordedStep` (from a performed
+- **`KitRecording.swift`** (~825 lines) — Elfs' own commands from screen work: `KitRecordedTarget`, `KitRecordedStep` (from a performed
   action and its receipt), `KitSaveInput` / `KitSaveRequest` (hand_to_screen_agent's `save_as`, a repair's request, the schema),
   `KitCommandDraft`, `KitCommandWriter` (steps → screen command and run.sh, typed values as inputs, addresses without queries),
   `KitShell` (quoting), `KitCommandPlacement` (which kit).
@@ -1078,7 +1078,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   personal numbers hidden when asked — in the page's text also a value judged with the piece before it as its label, then cut) and
   `AccessibilityBrowserPageSource` (`@MainActor`: refusals, the walk off the main thread, the
   latest map's `AXUIElement`s by number — `elementNode(number:inMapWithIdentifier:)`, for a later step to find element N again).
-- **`ComputerUseSession.swift`** (~1,460 lines) — One multi-step run on the screen (a screen agent's sub-task, foreground or
+- **`ComputerUseSession.swift`** (~1,665 lines) — One multi-step run on the screen (a screen agent's sub-task, foreground or
   background): `ComputerUseSession` runs each model round's screen calls in order (`stepsTaken` counts the rounds that acted or looked,
   waits apart; a round counts the moment its first action is performed, so a round that Esc, a declined card or the user's own step
   ends partway still counts beside the action it listed — steps are rounds, while the numbered step lines are actions) (a key repeat
@@ -1118,6 +1118,33 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `SystemComputerUseWakeGuard` (the IOKit `PreventUserIdleDisplaySleep` assertion "elfhub is working on your screen", NSWorkspace and
   distributed lock notifications, `CGSessionCopyCurrentDictionary`; nothing in the unit-test host) and `InertComputerUseWakeGuard` (the
   test host's, via `ComputerUseWakeGuards.forThisProcess`).
+- **`AccessibilityControlSearch.swift`** (~280 lines) — The screen agent's `find_control` and `read_window_text`:
+  `ComputerUseScreenTextReading` (read / not read with why), `AccessibilityControlSearch` (refused under Secure Event Input, in elfhub,
+  privacy-blocked apps and browsers; controls of known roles matching by title or a non-secure value, at most 20; the window's text from
+  its focused non-secure text area, else its static text and headings; ≤ 8,000 characters, personal numbers masked, fenced with
+  `UntrustedContentFence`) and the `AccessibilitySnapshotter` extension that reads the front app's whole window (30 deep, 5,000 nodes, 1 s).
+- **`ComputerUseClipboard.swift`** (~245 lines) — The screen agent's clipboard: `ComputerUsePasteboard` (system / in memory in the unit-test
+  host via `ComputerUsePasteboards.forThisProcess`), `ComputerUseClipboardRules` (concealed and transient types, 8,000-character caps,
+  which steps may change it) and `ComputerUseClipboardKeeper` (saves the user's items once before the run's first clipboard step, never
+  concealed or transient ones; `read_clipboard` returns only what the run itself put there; puts the user's clipboard back at the end of
+  each sub-task while nothing else changed it since).
+- **`MenuBarPathResolver.swift`** (~245 lines) — `choose_menu_item`: a menu path ("File > Export > PDF", 2–6 levels, `>` or `›`) matched
+  case- and accent-insensitively against the front app's menu bar (`MenuBarNode`, `AccessibilityMenuBarNode`); found, disabled, not found
+  (with that level's titles, fenced; none listed in browsers) or ending at a submenu; only the leaf item is pressed (no menu opened);
+  `MenuBarCommandPerformer` refuses elfhub itself, privacy-blocked apps and without Accessibility.
+- **`ComputerUseDisplayFollowing.swift`** (~90 lines) — Following a run's app to another display: `ComputerUseDisplay`,
+  `ComputerUseDisplayChoice` (the display holding most of the front window of a non-elfhub, non-blocklisted app; a tie keeps the current
+  one; the "now on another screen" note), `connectedDisplays`, `frontmostWindowFrameToFollow`. The capture filters apply on every display.
+- **`ScreenAgentMarkedArea.swift`** (~85 lines) — The area the user drew around, passed to the screen agent (`marked_area` on
+  `hand_to_screen_agent`): converted from the Elf's screenshot coordinates to display points and into the screen agent's own (dropped
+  when off that screenshot or on another display), with its prompt line.
+- **`ScreenAgentEffortPolicy.swift`** (~60 lines) — Effort per sub-task, chosen once at the start of each hand-over: medium, high when the
+  sub-task's words send, delete, pay, buy, publish (ConsentPolicy's keywords, close/quit aside), run long (> 200 characters) or have three
+  parts or more; sent as a per-message effort change after the first user message (Claude models on the per-message effort list), so the
+  top-level effort and the prompt cache never change mid-run.
+- **`ScreenAgentProgressNotes.swift`** (~40 lines) — Progress notes between screen steps (Claude's thinking "updates" display, on the models
+  that write them): one line of ≤ 90 characters (`ScreenAgentProgressNoteText`), spoken at most every 45 s with spoken updates on
+  (`ScreenAgentProgressNoteSpeaker`); shown in the pill and under the live run, kept in memory only.
 - **`ComputerUseFeedbackSettings.swift`** (~25 lines) — `ComputerUseFeedbackSettings`: the two "quiet screen work" switches
   (`speaksUpdatesWhileActing`, `showsMarksWhileActing`), both read as on unless set off; Settings › Tools and capabilities › Acting on
   your screen has a row for each (`SpeakUpdatesWhileActingSettingsRow`, `ShowMarksWhileActingSettingsRow`).
@@ -1137,7 +1164,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   disk), the `ComputerUseRunReplayView` sheet (steps list, frame with `BeforeAfterPicker` and marker in `DS.Colors.textPrimary`, placeholder
   for a missing frame, controls with ← / → / space / Esc) and `ComputerUseRunTraceListSheet` (Settings' "Replays…": newest first, Replay and
   Delete… with a confirmation).
-- **`ComputerUseToolCallTranslator.swift`** (~445 lines) — Pure: Claude's computer toolset members (a click, drag or scroll's `text` = keys
+- **`ComputerUseToolCallTranslator.swift`** (~545 lines) — Pure: Claude's computer toolset members (a click, drag or scroll's `text` = keys
   held) and the extended `perform_screen_action` (`modifiers`) (`computerUseStepToolDefinition`, in the model's coordinate convention) →
   `ComputerUseStepCommand` (act ×repeat, screenshot, zoom, wait, cursor position, read page, click element N, refuse with a reason);
   `read_page`, `click_element` (a whole number ≥ 1, else refused) and `open_app_or_website` count as screen calls (`isComputerUseCall`).

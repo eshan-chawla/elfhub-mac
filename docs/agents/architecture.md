@@ -1417,6 +1417,29 @@
   with this request's budget: on the same model and provider by appending one user message (why it paused, the new budget line and a
   fresh screenshot) to the unchanged conversation with the same system prompt and tools, otherwise in a fresh conversation whose first
   message adds its steps, facts and plan. Esc, a "no", a failure and the user's step never pause.
+- **Fewer steps** (phase 2 of the computer-use plan): the screen agent also has `find_control` (a word or phrase searched through the
+  front app's whole window, not only the 100-row list; up to 20 matches with their screenshot-pixel centres) and `read_window_text` (the
+  window's text, ≤ 8,000 characters) — `AccessibilityControlSearch.swift`; both refused under Secure Event Input, in elfhub, in
+  privacy-blocked apps and in browsers (read_page instead), never read a secure field, mask personal numbers, fence the text with
+  `UntrustedContentFence`, mark the turn as having read the screen and share the read-only rounds' budget. `read_clipboard` and
+  `write_clipboard` (`ComputerUseClipboard.swift`): the user's clipboard is saved once before the run's first clipboard step (never a
+  concealed or transient item, which is never read either) and put back at the end of each sub-task unless something else changed it;
+  reading returns only text the run itself put there; a write is a step judged like typing (`CompanionScreenAction.writeClipboard`,
+  refused under Secure Event Input; the action log and trace keep its length only). `choose_menu_item` (`MenuBarPathResolver.swift`)
+  presses a menu item by its path through the consent gate like any step (judged on the item's words), without opening menus; a level
+  that isn't there answers with that level's titles (fenced; not listed in browsers) and no step. A run follows its app to another
+  display (`ComputerUseDisplayFollowing.swift`; the capture filters apply on every display) and says so with the next screenshot. The
+  Elf can pass the area the user drew around (`marked_area`, `ScreenAgentMarkedArea.swift`). Effort is chosen per sub-task at its start
+  (`ScreenAgentEffortPolicy`: medium, high for sub-tasks that send, delete, pay or run long), sent on Claude models that take it as a
+  per-message effort change after the first user message (beta `mid-conversation-output-config-2026-07-01`), never changed mid-run; the
+  request's top-level effort stays the same so the cache holds. On Claude models that write them, the screen agent asks for thinking
+  "updates" (beta `thinking-display-updates-2026-08-18`); each finished note shows in the pill and under the live run, is spoken at most
+  every 45 s with spoken updates on, and is kept in memory only (`ScreenAgentProgressNotes.swift`); the blocks go back unchanged. In the
+  Elf's turn, a `hand_to_screen_agent` call that is the reply's first tool call starts as soon as it has arrived
+  (`ElfAgentLoop.startsHandOverWhileStreaming`, `HandOverStartedWhileStreaming`; not on the last round, not in background work); the
+  turn counts as having acted from then on, and if Claude's reply restarts on a fallback model (a `fallback` block,
+  `LanguageModelStreamEvent.replyRestartedOnFallbackModel`), is declined or fails, the hand-over stops and its record ends "stopped:
+  the reply restarted on another model" (`ScreenWorkForTurn.stopStartedSubtask(reason:)`).
 - **Awake during a run, safe when it sleeps anyway** (`ComputerUseWakeGuard.swift`): `beginComputerUseRun` holds one IOKit assertion
   (`kIOPMAssertionTypePreventUserIdleDisplaySleep`, "elfhub is working on your screen" — no display or idle system sleep) for the whole
   run, foreground or background — steps, waits, approval cards, the model's thinking — and `finishComputerUseRun` releases it (a newer

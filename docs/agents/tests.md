@@ -566,6 +566,25 @@ One entry per test file, with what it covers.
   left aren't checked)
 - `ComputerUseWaitUntilTests` (arguments read and limited; ends as soon as the text appears or goes, else at the timeout; counts toward
   the request's wait pool; a window whose text can't be read is refused; never runs past the deadline; Esc stops it)
+- `AccessibilityControlSearchTests` (find_control searches past the 100-row list and returns screenshot-pixel centres; window text never
+  from a secure field, cut and masked; both refused in a browser with a pointer to read_page; reading uses no step and marks the turn;
+  the snapshot's footer points to find_control)
+- `ComputerUseClipboardTests` (only what the run copied can be read, not what the user copied meanwhile or a copy that changed nothing;
+  concealed items never read or saved; writes judged like typing; the user's clipboard put back unless they copied something else; typed
+  text never in the trace; reading uses no step and marks the turn)
+- `MenuBarPathResolverTests` (a path matches with or without an ellipsis; a greyed-out item is refused by name; a missing level lists what
+  is there; Delete in a menu needs confirmation like a Delete button; choosing never moves the pointer; a path that isn't there is
+  answered without a step)
+- `ComputerUseDisplayFollowingTests` (the display holding most of the window is chosen; no window keeps the pinned one; a move is told to
+  the agent with a screenshot of that display; clicks map through the screenshot's own display)
+- `ScreenAgentMarkedAreaTests` (the marked area converts between screenshot scales; the prompt mentions it only when given; an area off
+  the screen is dropped)
+- `ScreenAgentEffortTests` (medium by default, high for send/delete/pay words, long or many-part sub-tasks; sent as one effort message after
+  the first user message on supported Claude models, dropped elsewhere and by other providers; the top-level effort never changes)
+- `ScreenAgentProgressNoteTests` (a finished non-empty thinking block becomes a note, not empty ones or the interrupted sentinel; notes show
+  in the step list and pill; spoken at most every 45 s, silent with spoken updates off; the blocks go back unchanged)
+- `EarlyHandOverTests` (a hand-over that is the reply's first call starts before the reply ends and its outcome is used once; not when
+  another call comes first or on the last round; a fallback restart or a refusal stops it with the reason; the turn counts as acted)
 - `PromptCacheKeepAliveTests` (offsets every 270 s of a ten-minute wait; the body is the streamed request with no output and no
   stream; its usage is read; a long wait sends keep-alives, a short one none; Esc stops them; other providers send nothing)
 - `ElfTaskRequeueTests` (a screen run's deadline allows for model time; only a busy service or a dropped connection is requeued, not a
