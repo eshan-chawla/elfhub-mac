@@ -320,7 +320,38 @@ struct VisualSnapshotTests {
                     onHeaderDragEnded: {}
                 ),
                 named: "notepad",
-                size: NSSize(width: 420, height: 360),
+                size: NSSize(width: 460, height: 400),
+                appearanceName: appearanceName
+            )
+            // The same steps as the notepad draws them (numbered circles) and as a chat reply does ("1." as text).
+            let numberedStepLines = ["1. Select the files", "2. Right-click and choose **Rename…**", "10. Check the names"]
+            try await writeSnapshot(
+                of: HStack(alignment: .top, spacing: 24) {
+                    NotepadContentView(markdownLines: numberedStepLines, textStyle: .notepad)
+                        .frame(width: 240)
+                    NotepadContentView(markdownLines: numberedStepLines, textStyle: .chatReply)
+                        .frame(width: 240)
+                }
+                .padding(20)
+                .background(DS.Colors.surface1),
+                named: "notepad-numbered-steps",
+                size: NSSize(width: 560, height: 120),
+                appearanceName: appearanceName
+            )
+            // Every state of the pill's leading mark: the listening dot at rest and at its loudest, dictating in the
+            // user's blue, the spinner, the flat glyph of a hint, and an Elf acting with its Esc keycap.
+            try await writeSnapshot(
+                of: VStack(alignment: .leading, spacing: 14) {
+                    CompanionStatusPillView(statusPillPhase: .listening, audioPowerLevel: 0)
+                    CompanionStatusPillView(statusPillPhase: .listening, audioPowerLevel: 1, heardText: "open the share menu and copy the link for me")
+                    CompanionStatusPillView(statusPillPhase: .dictating(handsFreeStopHint: "tap fn to stop"), audioPowerLevel: 0.5, heardText: "see you at noon")
+                    CompanionStatusPillView(statusPillPhase: .transcribing, audioPowerLevel: 0)
+                    CompanionStatusPillView(statusPillPhase: .hint("Turn this one on, then you're done."), audioPowerLevel: 0)
+                    CompanionStatusPillView(statusPillPhase: .acting(summary: "step 2 of 15 · clicking Share"), audioPowerLevel: 0)
+                }
+                .padding(30),
+                named: "status-pill-states",
+                size: NSSize(width: 520, height: 420),
                 appearanceName: appearanceName
             )
             try await writeSnapshot(
@@ -386,6 +417,33 @@ struct VisualSnapshotTests {
                 },
                 named: "elf-pen-on-\(backgroundName)",
                 size: NSSize(width: 700, height: 420),
+                appearanceName: .aqua
+            )
+        }
+    }
+
+    /// The status pill and the captions over a white page, Igloo Blue, orange and a dark page: night must
+    /// read on all four, and nothing but the person's own ink may be blue on their screen.
+    @Test(.enabled(if: VisualSnapshotTests.snapshotDirectory != nil))
+    func statusPillOnDifferentBackgrounds() async throws {
+        var captionTranscript = LiveCaptionTranscript()
+        captionTranscript.advance(sentence: "Open the Share menu in the top right of the window.", revealedCharacterCount: 52)
+        let backgrounds: [(String, Color)] = [
+            ("white", .white), ("blue", Color(hex: "#0D66DA")), ("orange", Color(hex: "#F97316")), ("dark", Color(hex: "#111418")),
+        ]
+        for (backgroundName, backgroundColor) in backgrounds {
+            try await writeSnapshot(
+                of: VStack(spacing: 12) {
+                    CompanionStatusPillView(statusPillPhase: .listening, audioPowerLevel: 0.6, heardText: "open the share menu")
+                    CompanionStatusPillView(statusPillPhase: .hint("Turn this one on, then you're done."), audioPowerLevel: 0)
+                    CompanionStatusPillView(statusPillPhase: .acting(summary: "step 2 of 15 · clicking Share"), audioPowerLevel: 0)
+                    LiveCaptionPanel(transcript: captionTranscript)
+                }
+                .padding(30)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(backgroundColor),
+                named: "status-pill-on-\(backgroundName)",
+                size: NSSize(width: 720, height: 400),
                 appearanceName: .aqua
             )
         }

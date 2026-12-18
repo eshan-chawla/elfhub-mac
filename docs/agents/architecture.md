@@ -1129,12 +1129,20 @@
   timers don't touch it; a new notepad replaces it), with selectable text and a copy button (plain text; "Copy as Markdown" in its menu);
   its header is a drag handle (a SwiftUI `DragGesture` that moves the panel by the mouse's screen location, `NotepadWindowDragStart`; the
   hosting view accepts the first click, since the panel never activates elfhub), and `NotepadPanelModel` paces lines that arrive together so
-  they still appear one at a time. The pipeline strips notepad tags before guidance decoding, returns `TurnResult.shownNotepad`, and appends
+  they still appear one at a time. The card draws its own shadow (`dsShadow(.large)`, as the approval card does) and the panel has none
+  (`hasShadow = false`): the window is the card grown by `NotepadWindowPlacement.shadowRoom` (32 pt) on every side, so the shadow is
+  never cut at the window's edge. Where the card opens (top right, `screenEdgeInset` in), how it grows (its top edge stays) and the height
+  `FloatingNotepadView` reports are all the card's, worked out in `NotepadWindowPlacement` with the room added last; a header drag moves
+  window and card alike, and nothing about the notepad's place is saved or restored. In the notepad's own text style
+  (`NotepadContentView.TextStyle.drawsNumbersInCircles`; the saved copy in chat too) a numbered step shows its number in a 20 pt circle
+  outlined 1 pt in border strong (10 pt semibold, tertiary text, no fill and no tick: the notepad has no done step); a chat reply
+  (`.chatReply`) keeps "1." as text.
+  The pipeline strips notepad tags before guidance decoding, returns `TurnResult.shownNotepad`, and appends
   the notepad to the model's history (the window is never in screenshots); chat saves it on the reply (`StoredChatMessage.notepad`, also
   from interrupted replies) and shows it whole as `SavedNotepadCard`.
 - **Voice Input**: Push-to-talk via `AVAudioEngine` + pluggable transcription-provider layer. System-wide keyboard shortcut via listen-only
   CGEvent tap; the shortcut (`BuddyPushToTalkShortcut.ShortcutOption`) is user-selectable and persisted. What's heard so far shows under
-  the pill's waveform (`CompanionEvent.heardTextUpdated`, the newest six words dimmer, `HeardTextDisplay`), whatever the captions setting.
+  the pill's label (`CompanionEvent.heardTextUpdated`, the newest six words dimmer, `HeardTextDisplay`), whatever the captions setting.
   **Microphone first**: `BuddyDictationManager.startRecognitionSession` starts the microphone before the speech service connects; what's
   heard meanwhile waits in `CaptureFirstAudioBuffer` (copies, ≤ 30 s; audio past that is logged and dropped) and goes in first, in order,
   once the session attaches, so the first word isn't lost (OpenAI live and Scribe attach at once: their wrapper records while the stream
@@ -2011,7 +2019,13 @@
   what an Elf draws on screen; `DS.Colors.contrastTint.opacity(…)` is the hover/selection wash that works in both appearances; the
   usage chart alone uses `DS.Colors.chartSeries1`–`chartSeries4` (blue, green, violet, pink) and `chartSeriesOther` (warm grey), a
   palette validated for colour-vision deficiency on the light and dark card surfaces — 2 and 4 are low-contrast in light, so the chart
-  always has its legend, hover readout and the provider cards as its table. Elfs are
+  always has its legend, hover readout and the provider cards as its table. What elfhub draws on the person's screen: the status pill and
+  `LiveCaptionPanel` are solid night (`DS.Colors.night`, a 1 pt `hairlineOnNight` edge, `dsOverlayShadow(.panel)`) with 13 pt medium white
+  words (the heard words still settling in `textOnNightMuted`), the pill led by one 14 pt mark: `ListeningDotView` (an 8 pt dot in
+  `elfPen`, or `overlayUserInk` while dictating, swelling to 1.5 times with the microphone level and never moving under Reduce Motion;
+  nothing idles), the spinner, or the flat glyph (`MenuBarIcon`) for a hint; an acting pill ends with `DSKeycap("Esc", isOnNight: true)`
+  and "to stop". The pointer's label and an annotation's label are white on `elfPenLabel` (4.5 to 1, where the pen's own orange reaches
+  3.56), and `ScreenNoteCard` is white with an orange left edge. Elfs are
   drawn as `ElfAvatar`: the picture the user chose for it (`.elfhub/avatar.png`, any Elf, main included), else white initials on a rounded
   square — the main Elf always on Igloo Blue 600 (`DS.Colors.mainElfAvatarFill`, the icon's blue; its `avatarColorIndex` is ignored and it
   has no color picker), a side Elf on one of six fills (`ElfConfiguration.Identity.avatarColorIndex`, else picked from the id by

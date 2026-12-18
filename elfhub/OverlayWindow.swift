@@ -406,8 +406,9 @@ struct PointerAtTargetView: View {
             .lineLimit(2)
             .padding(.horizontal, 9)
             .padding(.vertical, 5)
-            // A note beside a mark: white text on an orange pill.
-            .background(Capsule().fill(DS.Colors.elfPen))
+            // A note beside a mark: white words on the pen's label orange.
+            // White on the pen's own orange is only 3.56 to 1; this is 5.2.
+            .background(Capsule().fill(DS.Colors.elfPenLabel))
             .overlay(Capsule().strokeBorder(DS.Colors.elfPenEdge, lineWidth: 1))
             .dsOverlayShadow(.mark)
             .fixedSize(horizontal: false, vertical: true)

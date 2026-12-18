@@ -127,7 +127,7 @@ final class GlobalPushToTalkShortcutMonitor: ObservableObject {
     func start() {
         // If the event tap is already running, don't restart it.
         // Restarting resets isShortcutCurrentlyPressed, which would kill
-        // the waveform overlay mid-press when the permission poller calls
+        // the listening pill mid-press when the permission poller calls
         // refreshAllPermissions → start() every few seconds.
         guard globalEventTap == nil else { return }
 

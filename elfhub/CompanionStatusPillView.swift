@@ -20,6 +20,9 @@ struct CompanionStatusPillView: View {
     var heardText: String = ""
 
     private let pillMaximumWidth: CGFloat = 520
+    /// The size of the mark in front of the words, and of the box each mark
+    /// (dot, spinner, glyph) sits in, so the words don't shift between states.
+    fileprivate static let leadingMarkSize: CGFloat = 14
 
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
@@ -29,10 +32,10 @@ struct CompanionStatusPillView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 9)
         .background(
-            // Night, the igloo's doorway: the same in light and dark, and
-            // readable over anything on screen.
+            // Night, the igloo's doorway: solid, the same in light and dark,
+            // and readable over anything on screen.
             Capsule(style: .continuous)
-                .fill(DS.Colors.night.opacity(0.94))
+                .fill(DS.Colors.night)
                 .overlay(
                     Capsule(style: .continuous)
                         .strokeBorder(DS.Colors.hairlineOnNight, lineWidth: 1)
@@ -47,17 +50,22 @@ struct CompanionStatusPillView: View {
     private var leadingIndicator: some View {
         switch statusPillPhase {
         case .listening:
-            ListeningWaveformView(audioPowerLevel: audioPowerLevel)
+            ListeningDotView(audioPowerLevel: audioPowerLevel)
         case .dictating:
             // The user's own words, for their own field: the user's blue,
             // not the Elf's pen.
-            ListeningWaveformView(audioPowerLevel: audioPowerLevel, barColor: DS.Colors.overlayUserInk)
+            ListeningDotView(audioPowerLevel: audioPowerLevel, dotColor: DS.Colors.overlayUserInk)
         case .thinking, .transcribing, .acting, .dictationWorking:
             ThinkingSpinnerView()
         case .hint:
-            Image(systemName: "info.circle")
-                .font(DS.Typography.interface(size: 11, weight: .semibold))
+            // The flat glyph, the one mark elfhub puts in front of a hint.
+            Image("MenuBarIcon")
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: Self.leadingMarkSize, height: Self.leadingMarkSize)
                 .foregroundColor(DS.Colors.textOnNight)
+                .accessibilityHidden(true)
         case .hidden:
             EmptyView()
         }
@@ -79,19 +87,13 @@ struct CompanionStatusPillView: View {
         case let .acting(summary):
             VStack(alignment: .leading, spacing: 2) {
                 Text(summary)
-                    .font(DS.Typography.interface(size: 12, weight: .medium))
+                    .font(DS.Typography.smallMedium)
                     .foregroundColor(DS.Colors.textOnNight)
                     .lineLimit(2)
-                HStack(spacing: 4) {
-                    Text("esc")
-                        .font(DS.Typography.mono(size: 10, weight: .medium))
-                        .textCase(.uppercase)
-                        .foregroundColor(DS.Colors.textOnNight)
-                        .padding(.horizontal, 4)
-                        .padding(.vertical, 1)
-                        .background(RoundedRectangle(cornerRadius: DS.CornerRadius.small, style: .continuous).fill(DS.Colors.hairlineOnNight))
+                HStack(spacing: 6) {
+                    DSKeycap("Esc", isOnNight: true)
                     Text("to stop")
-                        .font(DS.Typography.interface(size: 10, weight: .medium))
+                        .font(DS.Typography.smallMedium)
                         .foregroundColor(DS.Colors.textOnNightMuted)
                 }
             }
@@ -104,7 +106,7 @@ struct CompanionStatusPillView: View {
 
     private func pillLabel(_ text: String) -> some View {
         Text(text)
-            .font(DS.Typography.interface(size: 12, weight: .medium))
+            .font(DS.Typography.smallMedium)
             .foregroundColor(DS.Colors.textOnNight)
     }
 
@@ -120,7 +122,7 @@ struct CompanionStatusPillView: View {
                 pillLabel(label)
                 (Text(splitHeardText.settledText).foregroundColor(DS.Colors.textOnNight)
                     + Text(splitHeardText.unsettledText).foregroundColor(DS.Colors.textOnNightMuted))
-                    .font(DS.Typography.interface(size: 12, weight: .regular))
+                    .font(DS.Typography.smallMedium)
                     .lineLimit(2)
                     .truncationMode(.head)
                     .accessibilityLabel(heardText)
@@ -129,43 +131,41 @@ struct CompanionStatusPillView: View {
     }
 }
 
-// MARK: - Listening Waveform
+// MARK: - Listening Dot
 
-/// Small waveform reacting to the live microphone level while push-to-talk is held.
-struct ListeningWaveformView: View {
+/// A small dot beside the word "listening" that swells with the live
+/// microphone level while push-to-talk is held. It shows state, so it may
+/// move; it moves only with the voice (nothing idles), and not at all with
+/// Reduce Motion.
+struct ListeningDotView: View {
     let audioPowerLevel: CGFloat
-    /// The listening pulse is the Elf's pen about to be used: orange.
+    /// The listening dot is the Elf's pen about to be used: orange.
     /// Dictation, which no Elf takes part in, uses the user's blue.
-    var barColor: Color = DS.Colors.elfPen
+    var dotColor: Color = DS.Colors.elfPen
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private let barCount = 5
-    private let listeningBarProfile: [CGFloat] = [0.4, 0.7, 1.0, 0.7, 0.4]
+    private static let dotDiameter: CGFloat = 8
+    /// How much bigger the dot is at the loudest: 1.5 times its size.
+    private static let loudestScaleGrowth: CGFloat = 0.5
 
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 36.0)) { timelineContext in
-            HStack(alignment: .center, spacing: 2) {
-                ForEach(0..<barCount, id: \.self) { barIndex in
-                    Capsule()
-                        .fill(barColor)
-                        .frame(
-                            width: 2,
-                            height: barHeight(for: barIndex, timelineDate: timelineContext.date)
-                        )
-                }
-            }
-            .frame(height: 16)
-            .animation(DS.Motion.animation(DS.Motion.audioLevel, reduceMotion: reduceMotion), value: audioPowerLevel)
-        }
-    }
-
-    private func barHeight(for barIndex: Int, timelineDate: Date) -> CGFloat {
-        let animationPhase = CGFloat(timelineDate.timeIntervalSinceReferenceDate * 3.6) + CGFloat(barIndex) * 0.35
+    /// 1 at rest, up to 1.5 at the loudest, following the microphone: the
+    /// first sliver of level is noise, and the rest is eased up so ordinary
+    /// speech visibly moves the dot.
+    static func scale(forAudioPowerLevel audioPowerLevel: CGFloat, reduceMotion: Bool) -> CGFloat {
+        guard !reduceMotion else { return 1 }
         let normalizedAudioPowerLevel = max(audioPowerLevel - 0.008, 0)
         let easedAudioPowerLevel = pow(min(normalizedAudioPowerLevel * 2.85, 1), 0.76)
-        let reactiveHeight = easedAudioPowerLevel * 10 * listeningBarProfile[barIndex]
-        let idlePulse = (sin(animationPhase) + 1) / 2 * 1.5
-        return 3 + reactiveHeight + idlePulse
+        return 1 + easedAudioPowerLevel * loudestScaleGrowth
+    }
+
+    var body: some View {
+        Circle()
+            .fill(dotColor)
+            .frame(width: Self.dotDiameter, height: Self.dotDiameter)
+            .scaleEffect(Self.scale(forAudioPowerLevel: audioPowerLevel, reduceMotion: reduceMotion))
+            .animation(DS.Motion.animation(DS.Motion.audioLevel, reduceMotion: reduceMotion), value: audioPowerLevel)
+            // A fixed box, so the swelling dot never moves the words beside it.
+            .frame(width: CompanionStatusPillView.leadingMarkSize, height: CompanionStatusPillView.leadingMarkSize)
     }
 }
 
@@ -189,7 +189,7 @@ struct ThinkingSpinnerView: View {
                 ),
                 style: StrokeStyle(lineWidth: 2.5, lineCap: .round)
             )
-            .frame(width: 14, height: 14)
+            .frame(width: CompanionStatusPillView.leadingMarkSize, height: CompanionStatusPillView.leadingMarkSize)
             .rotationEffect(.degrees(isSpinning ? 360 : 0))
             // With Reduce Motion on, the ring stays still: the pill's
             // "thinking" text already says what's happening.
@@ -262,7 +262,7 @@ struct LiveCaptionPanel: View {
             .padding(.vertical, 12)
             .background(
                 RoundedRectangle(cornerRadius: DS.CornerRadius.card, style: .continuous)
-                    .fill(DS.Colors.night.opacity(0.94))
+                    .fill(DS.Colors.night)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: DS.CornerRadius.card, style: .continuous)

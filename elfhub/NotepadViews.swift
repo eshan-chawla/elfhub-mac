@@ -21,6 +21,12 @@ struct NotepadContentView: View {
     enum TextStyle {
         case notepad
         case chatReply
+
+        /// The notepad's steps are numbered circles; a chat reply's numbered
+        /// list is a reply's own words, so it keeps "1." as plain text.
+        var drawsNumbersInCircles: Bool {
+            self == .notepad
+        }
     }
 
     let markdownLines: [String]
@@ -85,11 +91,21 @@ struct NotepadContentView: View {
             }
 
         case let .numbered(number):
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text("\(number).")
-                    .monospacedDigit()
-                    .foregroundColor(DS.Colors.textSecondary)
-                inlineText(notepadBlock.text)
+            if textStyle.drawsNumbersInCircles {
+                HStack(alignment: .top, spacing: 8) {
+                    numberCircle(number)
+                    inlineText(notepadBlock.text)
+                        // The first line of 13 pt text is about 16 pt tall:
+                        // 2 pt down puts its middle level with the circle's.
+                        .padding(.top, 2)
+                }
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("\(number).")
+                        .monospacedDigit()
+                        .foregroundColor(DS.Colors.textSecondary)
+                    inlineText(notepadBlock.text)
+                }
             }
 
         case .quote:
@@ -124,6 +140,19 @@ struct NotepadContentView: View {
             inlineText(notepadBlock.text)
         }
     }
+
+    /// A step's number: 10 pt semibold in a 20 pt circle outlined in border
+    /// strong. No fill and no tick: the notepad has no notion of a done step.
+    private func numberCircle(_ number: String) -> some View {
+        Text("\(number)")
+            .font(DS.Typography.interface(size: 10, weight: .semibold))
+            .monospacedDigit()
+            .foregroundColor(DS.Colors.textTertiary)
+            .frame(width: Self.numberCircleDiameter, height: Self.numberCircleDiameter)
+            .overlay(Circle().strokeBorder(DS.Colors.borderStrong, lineWidth: 1))
+    }
+
+    private static let numberCircleDiameter: CGFloat = 20
 
     private func inlineText(_ inlineMarkdown: String) -> some View {
         Text(NotepadBlock.attributedText(fromInlineMarkdown: inlineMarkdown))
@@ -197,12 +226,16 @@ struct NotepadCopyButton: View {
 
 /// The notepad window on the screen: close at the top left, title, copy at
 /// the top right, then the lines — scrolling once they outgrow the screen.
+/// The card floats on its own shadow, which SwiftUI draws (the window has
+/// none), so the view is the card plus `NotepadWindowPlacement.shadowRoom`
+/// of clear space on every side for that shadow to fall in.
 struct FloatingNotepadView: View {
     @ObservedObject var notepadPanelModel: NotepadPanelModel
     /// Tallest the lines may get before they scroll (from the screen's size).
     let maximumContentHeight: CGFloat
     let onClose: () -> Void
-    /// The window's height follows its content; reported here.
+    /// The card's height follows its content; reported here (the card's, not
+    /// the window's: the window adds the room around it for the shadow).
     let onPreferredHeightChange: (CGFloat) -> Void
     /// The header is the handle for moving the window. Called on every
     /// mouse movement of a header drag with how far the mouse has moved
@@ -242,6 +275,8 @@ struct FloatingNotepadView: View {
                 .strokeBorder(DS.Colors.borderSubtle, lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: DS.CornerRadius.dialog, style: .continuous))
+        .dsShadow(.large)
+        .padding(NotepadWindowPlacement.shadowRoom)
         .onChange(of: visibleContentHeight) { _, newVisibleContentHeight in
             onPreferredHeightChange(Self.headerHeight + 1 + newVisibleContentHeight)
         }

@@ -485,6 +485,153 @@ struct BrandDesignSystemTests {
         #expect(DSKeycap("Control", isOnNight: true).isOnNight)
     }
 
+    // MARK: - On the person's screen
+
+    @Test func theListeningDotFollowsTheMicrophoneAndRestsUnderReduceMotion() {
+        #expect(ListeningDotView.scale(forAudioPowerLevel: 0, reduceMotion: false) == 1)
+        #expect(ListeningDotView.scale(forAudioPowerLevel: 1, reduceMotion: false) == 1.5)
+        let quietScale = ListeningDotView.scale(forAudioPowerLevel: 0.1, reduceMotion: false)
+        #expect(quietScale > 1 && quietScale < 1.5)
+        #expect(ListeningDotView.scale(forAudioPowerLevel: 1, reduceMotion: true) == 1)
+    }
+
+    /// The pill and the caption panel are night all the way through (the same in light and dark, no see-through):
+    /// a pixel in the padding at the end of each is night and fully opaque, which a 94% fill would not be.
+    @Test func theStatusPillAndTheCaptionPanelAreSolidNightInLightAndDark() async throws {
+        // Night as the offscreen bitmap holds it: its colour space shifts the blue by a few steps of 255.
+        let nightRed = CGFloat(0x1F) / 255
+        let nightGreen = CGFloat(0x1E) / 255
+        let nightBlue = CGFloat(0x4A) / 255
+        let allowedDifference: CGFloat = 0.03
+        var captionTranscript = LiveCaptionTranscript()
+        captionTranscript.advance(sentence: "Open the Share menu.", revealedCharacterCount: 20)
+
+        for appearanceName in [NSAppearance.Name.aqua, .darkAqua] {
+            let pillSize = NSHostingView(rootView: CompanionStatusPillView(statusPillPhase: .thinking, audioPowerLevel: 0)).fittingSize
+            let pillBitmap = try await renderedBitmap(
+                of: CompanionStatusPillView(statusPillPhase: .thinking, audioPowerLevel: 0),
+                size: pillSize,
+                appearanceName: appearanceName
+            )
+            // 4 pt in from the right end (the bitmap is at 2×), halfway down: inside the capsule's curve, past the words.
+            let pillPixel = try #require(pillBitmap.colorAt(x: pillBitmap.pixelsWide - 8, y: pillBitmap.pixelsHigh / 2))
+            #expect(pillPixel.alphaComponent > 0.99, "the pill is solid in \(appearanceName.rawValue), not see-through")
+            #expect(abs(pillPixel.redComponent - nightRed) < allowedDifference, "the pill is night in \(appearanceName.rawValue)")
+            #expect(abs(pillPixel.greenComponent - nightGreen) < allowedDifference, "the pill is night in \(appearanceName.rawValue)")
+            #expect(abs(pillPixel.blueComponent - nightBlue) < allowedDifference, "the pill is night in \(appearanceName.rawValue)")
+
+            let captionSize = NSHostingView(rootView: LiveCaptionPanel(transcript: captionTranscript)).fittingSize
+            let captionBitmap = try await renderedBitmap(
+                of: LiveCaptionPanel(transcript: captionTranscript),
+                size: captionSize,
+                appearanceName: appearanceName
+            )
+            let captionPixel = try #require(captionBitmap.colorAt(x: 16, y: captionBitmap.pixelsHigh / 2))
+            #expect(captionPixel.alphaComponent > 0.99, "the captions are solid in \(appearanceName.rawValue), not see-through")
+            #expect(abs(captionPixel.redComponent - nightRed) < allowedDifference, "the captions are night in \(appearanceName.rawValue)")
+            #expect(abs(captionPixel.greenComponent - nightGreen) < allowedDifference, "the captions are night in \(appearanceName.rawValue)")
+            #expect(abs(captionPixel.blueComponent - nightBlue) < allowedDifference, "the captions are night in \(appearanceName.rawValue)")
+        }
+    }
+
+    /// Draws `view` at `size` in an offscreen window with the given appearance and returns its pixels.
+    private func renderedBitmap<RenderedView: View>(
+        of view: RenderedView,
+        size: NSSize,
+        appearanceName: NSAppearance.Name
+    ) async throws -> NSBitmapImageRep {
+        let hostingView = NSHostingView(rootView: view.frame(width: size.width, height: size.height))
+        hostingView.frame = NSRect(origin: .zero, size: size)
+        let offscreenWindow = NSWindow(
+            contentRect: NSRect(origin: NSPoint(x: -10_000, y: -10_000), size: size),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        offscreenWindow.appearance = NSAppearance(named: appearanceName)
+        offscreenWindow.contentView = hostingView
+        offscreenWindow.orderFrontRegardless()
+        try await Task.sleep(for: .milliseconds(300))
+        hostingView.layoutSubtreeIfNeeded()
+        defer { offscreenWindow.orderOut(nil) }
+
+        let bitmap = try #require(hostingView.bitmapImageRepForCachingDisplay(in: hostingView.bounds))
+        hostingView.cacheDisplay(in: hostingView.bounds, to: bitmap)
+        return bitmap
+    }
+
+    /// The notepad window has no shadow of its own; the card draws one, in the clear room the window leaves around
+    /// it. With the window exactly the size the view asks for once it has laid out its lines (as the real window is
+    /// sized), nothing may be left of that shadow at the window's edge, or the window would cut it off in a straight
+    /// line. (Dark is where the shadow is strongest.)
+    @Test func theNotepadsShadowHasFadedOutBeforeTheEdgeOfItsWindow() async throws {
+        let notepadPanelModel = NotepadPanelModel(secondsBetweenLines: 0)
+        notepadPanelModel.open(title: "Steps")
+        notepadPanelModel.append(markdownLine: "1. Select the files")
+        let notepadView = FloatingNotepadView(
+            notepadPanelModel: notepadPanelModel,
+            maximumContentHeight: 400,
+            onClose: {},
+            onPreferredHeightChange: { _ in },
+            onHeaderDragChanged: { _ in },
+            onHeaderDragEnded: {}
+        )
+        let hostingView = NSHostingView(rootView: notepadView)
+        hostingView.frame = NSRect(origin: .zero, size: hostingView.fittingSize)
+        let offscreenWindow = NSWindow(
+            contentRect: NSRect(origin: NSPoint(x: -10_000, y: -10_000), size: hostingView.frame.size),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        offscreenWindow.appearance = NSAppearance(named: .darkAqua)
+        offscreenWindow.contentView = hostingView
+        offscreenWindow.orderFrontRegardless()
+        defer { offscreenWindow.orderOut(nil) }
+        // The lines are measured once laid out; then the view asks for its real height and the window follows.
+        try await Task.sleep(for: .milliseconds(300))
+        hostingView.layoutSubtreeIfNeeded()
+        let settledWindowSize = hostingView.fittingSize
+        offscreenWindow.setContentSize(settledWindowSize)
+        hostingView.frame = NSRect(origin: .zero, size: settledWindowSize)
+        try await Task.sleep(for: .milliseconds(300))
+        hostingView.layoutSubtreeIfNeeded()
+        #expect(settledWindowSize.height > FloatingNotepadView.headerHeight + 1 + NotepadWindowPlacement.shadowRoom * 2, "a line was laid out")
+
+        let windowBitmap = try #require(hostingView.bitmapImageRepForCachingDisplay(in: hostingView.bounds))
+        hostingView.cacheDisplay(in: hostingView.bounds, to: windowBitmap)
+
+        var strongestEdgeAlpha: CGFloat = 0
+        for column in 0..<windowBitmap.pixelsWide {
+            strongestEdgeAlpha = max(
+                strongestEdgeAlpha,
+                windowBitmap.colorAt(x: column, y: 0)?.alphaComponent ?? 0,
+                windowBitmap.colorAt(x: column, y: windowBitmap.pixelsHigh - 1)?.alphaComponent ?? 0
+            )
+        }
+        for row in 0..<windowBitmap.pixelsHigh {
+            strongestEdgeAlpha = max(
+                strongestEdgeAlpha,
+                windowBitmap.colorAt(x: 0, y: row)?.alphaComponent ?? 0,
+                windowBitmap.colorAt(x: windowBitmap.pixelsWide - 1, y: row)?.alphaComponent ?? 0
+            )
+        }
+        #expect(strongestEdgeAlpha < 0.01, "the shadow still has an alpha of \(strongestEdgeAlpha) at the window's edge")
+        // And the shadow is really there to be cut: just outside the card, above or below it, it is clearly visible
+        // (the bitmap is at 2×, and the offscreen render can draw the shadow's drop upside down).
+        let cardTopRow = Int(NotepadWindowPlacement.shadowRoom) * 2
+        let cardBottomRow = windowBitmap.pixelsHigh - Int(NotepadWindowPlacement.shadowRoom) * 2
+        let justAboveTheCardAlpha = windowBitmap.colorAt(x: windowBitmap.pixelsWide / 2, y: cardTopRow - 4)?.alphaComponent ?? 0
+        let justBelowTheCardAlpha = windowBitmap.colorAt(x: windowBitmap.pixelsWide / 2, y: cardBottomRow + 4)?.alphaComponent ?? 0
+        #expect(max(justAboveTheCardAlpha, justBelowTheCardAlpha) > 0.1, "the shadow beside the card is too faint to see")
+    }
+
+    /// The notepad's steps are numbered circles; a chat reply's numbered list keeps "1." as text.
+    @Test func onlyTheNotepadsOwnTextStyleDrawsItsNumbersInCircles() {
+        #expect(NotepadContentView.TextStyle.notepad.drawsNumbersInCircles)
+        #expect(!NotepadContentView.TextStyle.chatReply.drawsNumbersInCircles)
+    }
+
     @Test func aFactListHasOneRowPerFactInTheOrderGiven() {
         let facts = ["Runs on your Mac", "Keys stay in the Keychain", "Nothing leaves without you"]
         #expect(DSFactList(facts: facts).facts == facts)

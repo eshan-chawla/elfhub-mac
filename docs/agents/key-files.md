@@ -181,15 +181,16 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   Esc.
 - **`SpeechAnalyzerTranscriptionProvider.swift`** (~250 lines) — On-device transcription with SpeechAnalyzer/SpeechTranscriber (macOS 26+),
   incl. model download (also ahead of time, `prepareModelInBackground`, at launch and on onboarding's Dictate step) and format conversion.
-- **`CompanionStatusPillView.swift`** (~280 lines) — Top-center status pill — a small status only (orange listening bars → thinking
-  spinner → acting with an Esc keycap, hints; dictating in the user's blue, then transcribing / cleaning up / typing); the words heard
-  so far under the bars while listening or dictating (newest dimmer), never the Elf's reply — and `LiveCaptionPanel` under it (night
-  rectangle, sized to its text up to four lines, newest line at the bottom, older lines fade off the top).
+- **`CompanionStatusPillView.swift`** (~280 lines) — Top-center status pill, solid night — a small status only (`ListeningDotView`, an
+  orange dot that swells with the microphone and stays still under Reduce Motion → thinking spinner → acting with an `Esc` keycap, hints
+  with the flat glyph; dictating in the user's blue, then transcribing / cleaning up / typing); the words heard so far under the label
+  while listening or dictating (newest dimmer), never the Elf's reply — and `LiveCaptionPanel` under it (night rectangle, sized to its
+  text up to four lines, newest line at the bottom, older lines fade off the top).
 - **`LiveCaptions.swift`** (~170 lines) — Live captions, pure: `LiveCaptionSettings` ("Show live captions", off by default; unspoken replies
   always show), `SpeechPlaybackProgress`, `SpokenWordTiming` (Apple's spoken ranges or the played audio fraction → characters revealed,
   always on a word boundary), `LiveCaptionTranscript` (finished sentences + the spoken part of the current one, newest 600 characters).
 - **`ScreenAnnotationLayerView.swift`** (~190 lines) — Draws annotations with the Elf's pen (Annotation Orange with a light edge, fading
-  in), labels on orange pills, and `ScreenNoteCard` notes.
+  in), labels as white words on `elfPenLabel` pills, and `ScreenNoteCard` notes.
 - **`CompanionEventBus.swift`** (~580 lines) — `CompanionEvent`, `CompanionEventBus`, and `ScreenGuidanceOverlayModel` (overlay state +
   display-timing rules; every hide goes through an injectable `DelayedActionScheduler`, the real clock by default, so tests fire hides by
   hand); heard text (throttled to 50 ms) and the dictation pill phases; `HeardTextDisplay` (pure: the newest six words apart).
@@ -235,7 +236,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   (`provideTextBeforeSpeechForCurrentTake`), heard-text updates, committed text for typing as you speak (`TranscriptionSessionOptions`
   for Dictate takes), transcript finalization, the persisted shortcut choice and shortcut parsing (the fn and right Option presets,
   matching an explicit option, `conflicts(with:)`), contextual keyterms (a Dictate take's snippet phrases after the user's words), and
-  live audio-level reporting for waveform feedback.
+  live audio-level reporting for the listening dot.
 - **`CaptureFirstAudioBuffer.swift`** (~100 lines) — Copies of the microphone's buffers while the speech service connects (locked, at
   most 30 s; `append` says when a buffer couldn't wait, and the first drop is logged), handed to the session in order when it attaches;
   afterwards buffers go straight through. The recording fallback keeps one for its stream.
@@ -473,11 +474,13 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   redrawn at display size, scaled to fit), `CollapsibleScreenshotRow`, `ScreenshotViewerSheet` (Original / With marks).
 - **`Notepad.swift`** (~245 lines) — Pure notepad model: `NotepadTagParser` (`[NOTEPAD:...]` / `[NOTEPAD_LINE:...]`), `SavedNotepad`
   (plain-text and markdown copies, history text), `NotepadBlock` (markdown lines → headings, lists, quotes, code, rules).
-- **`NotepadViews.swift`** (~390 lines) — `NotepadContentView` (rendered, selectable lines; the `.chatReply` style draws chat replies;
-  links open only http(s)/mailto), `NotepadCopyButton` (Copy / Copy as Markdown), `FloatingNotepadView` (the window's content: close,
-  title, copy, scrolling lines), `SavedNotepadCard` (the notepad in chat).
-- **`NotepadPanelManager.swift`** (~275 lines) — The floating notepad `NSPanel` driven by `.notepadOpened` / `.notepadLineWritten`;
-  placement, growth and closing.
+- **`NotepadViews.swift`** (~430 lines) — `NotepadContentView` (rendered, selectable lines; numbered steps as outlined circles in the
+  notepad's own style, "1." text in the `.chatReply` style that draws chat replies; links open only http(s)/mailto), `NotepadCopyButton`
+  (Copy / Copy as Markdown), `FloatingNotepadView` (the window's content: the card — close, title, copy, scrolling lines — with its own
+  shadow and the room around it for that shadow), `SavedNotepadCard` (the notepad in chat).
+- **`NotepadPanelManager.swift`** (~320 lines) — The floating notepad `NSPanel` (no system shadow) driven by `.notepadOpened` /
+  `.notepadLineWritten`; closing and the header drag; `NotepadWindowPlacement` (pure: the card's frame and the window around it, opening
+  place and growth).
 - **`UserScreenInk.swift`** (~350 lines) — Drawing on screen while holding push-to-talk: `UserInkStroke`, `UserScreenInkRecorder` (active
   mouse tap while the keys are held), `UserInkScreenshotRenderer` (burns ink into the sent screenshot), `UserInkDescriber` (circle / line /
   spot note in model coordinates).

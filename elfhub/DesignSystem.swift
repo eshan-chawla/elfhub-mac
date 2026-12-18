@@ -217,7 +217,7 @@ enum DS {
         // ── Overlay (on the user's screen) ───────────────────────────
 
         /// The Elf's pen: the pointer, circles, arrows, highlights, notes and
-        /// the listening bars on the user's screen. Annotation Orange — the
+        /// the listening dot on the user's screen. Annotation Orange — the
         /// one warm thing on screen, so the eye goes straight to it.
         static let elfPen = annotate
         /// The light outer edge every mark gets, so it reads on any

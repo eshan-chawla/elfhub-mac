@@ -40,7 +40,7 @@ final class CompanionManager: ObservableObject {
         }
     }
     /// The microphone level while push-to-talk records, for the overlay's
-    /// waveform only. Not @Published: it changes many times a second, and
+    /// listening dot only. Not @Published: it changes many times a second, and
     /// publishing it redrew every view that watches the manager.
     private let audioPowerLevelSubject = CurrentValueSubject<CGFloat, Never>(0)
     @Published private(set) var hasAccessibilityPermission = false
@@ -2733,7 +2733,7 @@ final class CompanionManager: ObservableObject {
                     submitDraftText: { [weak self] finalTranscript in
                         self?.handleFinalTranscript(finalTranscript)
                     },
-                    // What's heard so far shows under the pill's waveform.
+                    // What's heard so far shows under the pill's label.
                     onHeardTextUpdate: { [weak self] heardText in
                         self?.companionEventBus.emit(.heardTextUpdated(heardText))
                     }
@@ -2743,7 +2743,7 @@ final class CompanionManager: ObservableObject {
             // Cancel the pending start task in case the user released the shortcut
             // before the async startPushToTalk had a chance to begin recording.
             // Without this, a quick press-and-release drops the release event and
-            // leaves the waveform overlay stuck on screen indefinitely. Once the
+            // leaves the listening pill stuck on screen indefinitely. Once the
             // microphone is on, the start carries on instead: what it caught
             // while speech recognition connected is still transcribed.
             if !buddyDictationManager.hasMicrophoneStartedForCurrentTake {

@@ -100,7 +100,8 @@ One entry per test file, with what it covers.
   draining, tap reuse, pass-through without callbacks, and mode switches)
 - `VisualSnapshotTests` (renders screens offscreen to PNGs — the Elf's pen on white, dark and orange backgrounds, every onboarding step, the
   main Elf's page, a side Elf's Work view, the Elf settings sheet, the main window's pages (`MainAppView(…,
-  showsPagesBeforeSetupForSnapshots:)`), the menu bar panel, the About window's content (`about`), the notepad and the status pill,
+  showsPagesBeforeSetupForSnapshots:)`), the menu bar panel, the About window's content (`about`), the notepad (a numbered
+  note, and numbered steps beside a chat reply's) and the status pill (its states, and on white, blue, orange and dark grounds),
   the "Screen agent" card folded and open
   (with Replay), a run trace's replay on a click step and a drag step and Settings' list of replays (`computerUseRunReplay`, from a
   throwaway store with drawn screens), Usage & limits with sample usage and the chart's hover readout (`usage-and-cost`,
@@ -160,7 +161,10 @@ One entry per test file, with what it covers.
   its field, a search field with its magnifier still 32 pt, a `DSTextField` named for VoiceOver by its label or by the name given
   to `init(unlabelled:…)`, an empty field's example in the tertiary colour (checked in colour and by drawing the field offscreen:
   plainly lighter than the same words typed, in light and dark), the neutral badge's edge, a tooltip's 240 pt limit, keycaps and fact
-  lists (identical facts keep a row each; VoiceOver reads each fact alone, never its tick — read from SwiftUI's Accessibility tree))
+  lists (identical facts keep a row each; VoiceOver reads each fact alone, never its tick — read from SwiftUI's Accessibility tree), the
+  listening dot's scale following the microphone and resting under Reduce Motion, the status pill and the caption panel solid night in
+  both appearances (drawn offscreen), the notepad's shadow faded out before its window's edge (drawn offscreen, and visible below the
+  card), numbered circles only in the notepad's own text style)
 - `WelcomeScreenTests` (the welcome shows only before setup has begun — never mid-setup or once done, and for a saved step that is no
   step —, its arrival stands still under Reduce Motion, keeps each part's beat and plays only the first time in a launch, the footer's
   "Step n of 7" counts the steps after the welcome)
@@ -576,7 +580,9 @@ One entry per test file, with what it covers.
   `subtitleInfo`)
 - `ChatTitleTests` (when a chat gets a generated title, never over a renamed one, old chats load, the small request, cleaning answers,
   rename keeps the chat's place, date groups, search, which chats the sidebar lists: Recents, All chats, none when folded)
-- `NotepadTests` (notepad tags, blocks, copies, replies as markdown and safe links, lines in step with speech, prompt, chat history)
+- `NotepadTests` (notepad tags, blocks, copies, replies as markdown and safe links, lines in step with speech, prompt, chat history, the
+  header drag, the window as the card plus its shadow's room, the card opening at the screen's top right and growing downward, the view
+  asking for the card plus that room)
 - `SpokenConfirmationParserTests` (any no wins, verb restatement, a bare okay or continue is a yes)
 - `ScreenActionApprovalTests` (when a step asks in each mode, allow-everything asks only a background task's first step and is never saved,
   a minute to answer, where the popup sits)

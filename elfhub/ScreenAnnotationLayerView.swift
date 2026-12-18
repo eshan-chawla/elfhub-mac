@@ -94,14 +94,15 @@ struct ScreenAnnotationShapeView: View {
     @ViewBuilder
     private func annotationLabel(atLocalPoint localPoint: CGPoint) -> some View {
         if let annotationLabel = placedAnnotation.label, !annotationLabel.isEmpty {
-            // A short label beside the mark: white text on an orange pill.
+            // A short label beside the mark: white words on the pen's label
+            // orange, which reaches 4.5 to 1 where the pen's own orange doesn't.
             Text(annotationLabel)
                 .font(DS.Typography.interface(size: 12, weight: .semibold))
                 .foregroundColor(DS.Colors.textOnNight)
                 .fixedSize()
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
-                .background(Capsule().fill(annotationColor))
+                .background(Capsule().fill(DS.Colors.elfPenLabel))
                 .overlay(Capsule().strokeBorder(DS.Colors.elfPenEdge, lineWidth: 1))
                 .opacity(strokeDrawProgress)
                 // A zero-size frame aligned bottom-leading pins the label's
@@ -157,9 +158,10 @@ struct ScreenAnnotationShapeView: View {
 // MARK: - Note card
 
 /// A longer note an Elf leaves on the screen: a small white card with an
-/// orange left edge, rounded corners and a soft shadow, in Inter. It's the
-/// same in light and dark appearance, since it sits on whatever the screen
-/// shows. Text appears whole — no typing effect on text people read.
+/// orange left edge, rounded corners and a soft shadow, set in the
+/// interface font (SF Pro). It's the same in light and dark appearance,
+/// since it sits on whatever the screen shows. Text appears whole — no
+/// typing effect on text people read.
 struct ScreenNoteCard: View {
     let noteText: String
 
