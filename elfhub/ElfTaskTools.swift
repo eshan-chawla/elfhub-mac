@@ -224,6 +224,14 @@ private struct AnswerTaskTool: MainElfOnlyTool {
               let answeredTask = scheduler.task(withShortIdentifier: shortIdentifier) else {
             return .failure("give the task id and the answer.")
         }
+        // A hands-free sentence never gives a task the screen (key, click or typing does).
+        guard TaskRequest.wordsMayAnswer(
+            taskIsWaitingForTheScreen: answeredTask.isWaitingForTheScreen,
+            taskHoldsAScreenGrant: answeredTask.screenGrantedForNextRun,
+            userWordsMayAuthorizeScreenEffects: context.userWordsMayAuthorizeScreenEffects
+        ) else {
+            return .failure("that question gives the task the user's screen, and a hands-free sentence can't answer it. tell the user to answer it by holding the push-to-talk key, typing, or in the task's card.")
+        }
         // An answer is the user's, never one the elf made up.
         guard TaskRequest.answerComesFromTheUser(answer: answer, userUtterance: context.userUtterance) else {
             return .failure("that isn't what the user said. ask them, and pass on their words.")
@@ -277,6 +285,13 @@ enum TaskRequest {
     /// The user asked for work to be done or handed off.
     static func userAskedForBackgroundWork(userUtterance: String) -> Bool {
         UtteranceWords.words(in: userUtterance).contains { backgroundWorkWords.contains($0) }
+    }
+
+    /// Whether this turn's words may answer the task's question: a hands-free
+    /// turn's never answer one that gives the task the screen — a request
+    /// for it, or a question parked with an unused yes the next run would use.
+    static func wordsMayAnswer(taskIsWaitingForTheScreen: Bool, taskHoldsAScreenGrant: Bool, userWordsMayAuthorizeScreenEffects: Bool) -> Bool {
+        userWordsMayAuthorizeScreenEffects || !(taskIsWaitingForTheScreen || taskHoldsAScreenGrant)
     }
 
     /// The answer passed to a task is in the user's words: one of its

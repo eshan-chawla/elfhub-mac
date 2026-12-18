@@ -144,6 +144,25 @@ struct HandsFreeWiringTests {
         #expect(CompanionManager.handsFreeEndingForOverlay(shouldMountOverlay: false, isOverlayMounted: false) == nil)
     }
 
+    @Test func aHandsFreeTurnsToolsKnowItsWordsAuthorizeNothing() {
+        let elfsDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("elfs-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: elfsDirectory) }
+        let elfManager = ElfManager(elfsDirectory: elfsDirectory, deletedFolderDisposal: .removePermanently)
+        func toolContext(userWordsMayAuthorizeScreenEffects: Bool) -> ElfToolContext {
+            CompanionTurnPipeline.turnToolContext(
+                elf: elfManager.mainElf,
+                conversationIdentifier: nil,
+                userText: "yes, go ahead",
+                promptCarriesReadText: false,
+                chatHasReadOutsideContent: false,
+                userWordsMayAuthorizeScreenEffects: userWordsMayAuthorizeScreenEffects,
+                turnEffectLedger: ElfTurnEffectLedger()
+            )
+        }
+        #expect(!toolContext(userWordsMayAuthorizeScreenEffects: false).userWordsMayAuthorizeScreenEffects)
+        #expect(toolContext(userWordsMayAuthorizeScreenEffects: true).userWordsMayAuthorizeScreenEffects)
+    }
+
     @Test func aHandsFreeTurnIsNeverHandedToABackgroundTask() {
         // A task's worker would take its instruction as the user's words for consent.
         #expect(!CompanionManager.mayHandSpokenTurnToABackgroundTask(cameFromHandsFree: true))

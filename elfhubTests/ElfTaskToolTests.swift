@@ -22,14 +22,17 @@ struct ElfTaskToolTests {
         let elfsDirectory: URL
     }
 
-    private func makeFixture(savedConversations: [ChatConversation] = []) throws -> Fixture {
+    private func makeFixture(
+        savedConversations: [ChatConversation] = [],
+        workerToolCall: (name: String, arguments: [String: Any]) = ("ask_user", ["question": "which month?"])
+    ) throws -> Fixture {
         let elfsDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("elfs-\(UUID().uuidString)", isDirectory: true)
         let elfManager = ElfManager(elfsDirectory: elfsDirectory, deletedFolderDisposal: .removePermanently)
         try elfManager.renameElf(withIdentifier: "main", to: "Pip")
         try elfManager.createElf(identity: .init(name: "Juniper", aliases: ["June"]))
         // Workers ask a question straight away, so tasks stay put for the test.
         let provider = ScriptedLanguageModelProvider(scriptedResponses: (1...6).map { _ in
-            ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("ask_user", ["question": "which month?"])])
+            ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall(workerToolCall.name, workerToolCall.arguments)])
         })
         let scheduler = ElfTaskScheduler(elfManager: elfManager, languageModelProviderForWorker: { _ in provider })
         let toolRegistry = ElfToolRegistry(tools: ElfFileTools.allTools + ElfTaskTools.tools(
@@ -45,9 +48,10 @@ struct ElfTaskToolTests {
         turnEffectLedger: ElfTurnEffectLedger? = nil,
         userUtterance: String = "have Juniper find flights, in May",
         conversationIdentifier: UUID? = nil,
-        influencedBy: Set<ElfChangeLogEntry.Influence> = []
+        influencedBy: Set<ElfChangeLogEntry.Influence> = [],
+        userWordsMayAuthorizeScreenEffects: Bool = true
     ) -> ElfToolContext {
-        ElfToolContext(
+        let context = ElfToolContext(
             elf: fixture.elfManager.mainElf,
             changeLog: ElfChangeLog(home: fixture.elfManager.mainElf.home),
             origin: .turn(conversationIdentifier: conversationIdentifier),
@@ -55,6 +59,8 @@ struct ElfTaskToolTests {
             influencedBy: influencedBy,
             turnEffectLedger: turnEffectLedger ?? ElfTurnEffectLedger()
         )
+        context.userWordsMayAuthorizeScreenEffects = userWordsMayAuthorizeScreenEffects
+        return context
     }
 
     private func run(_ toolName: String, _ arguments: [String: Any], _ fixture: Fixture, context: ElfToolContext? = nil) async throws -> ElfToolOutcome {
@@ -123,6 +129,57 @@ struct ElfTaskToolTests {
         await fixture.scheduler.waitUntilIdle()
         _ = try await run("cancel_task", ["id": shortIdentifier], fixture)
         #expect(fixture.scheduler.task(withIdentifier: waitingTask.id)?.status == .cancelled)
+    }
+
+    @Test func aHandsFreeYesNeverGivesATaskTheScreen() async throws {
+        // A sentence heard without a key held may be the room: a task's (or a
+        // scheduled run's) request_screen is answered only by key, click or typing.
+        let fixture = try makeFixture(workerToolCall: ("request_screen", ["reason": "export the sheet from Numbers"]))
+        defer { try? FileManager.default.removeItem(at: fixture.elfsDirectory) }
+        _ = try await run("assign_task", ["elf": "Juniper", "instruction": "export the sheet"], fixture)
+        await fixture.scheduler.waitUntilIdle()
+        let waitingTask = try #require(fixture.scheduler.tasks.first)
+        #expect(waitingTask.isWaitingForTheScreen)
+        let shortIdentifier = ElfStatusBlock.shortTaskIdentifier(waitingTask.id)
+
+        let handsFreeContext = toolContext(fixture, userUtterance: "yes, go ahead", userWordsMayAuthorizeScreenEffects: false)
+        let handsFreeOutcome = try await run("answer_task", ["id": shortIdentifier, "answer": "yes, go ahead"], fixture, context: handsFreeContext)
+        #expect(handsFreeOutcome.isFailure)
+        #expect(handsFreeOutcome.resultText.contains("hands-free"))
+        let stillWaitingTask = try #require(fixture.scheduler.task(withIdentifier: waitingTask.id))
+        #expect(stillWaitingTask.status == .needsInput)
+        #expect(stillWaitingTask.isWaitingForTheScreen)
+        #expect(!stillWaitingTask.screenGrantedForNextRun)
+
+        // The same words with the key held (or typed) still answer it.
+        let heldKeyContext = toolContext(fixture, userUtterance: "yes, go ahead")
+        let heldKeyOutcome = try await run("answer_task", ["id": shortIdentifier, "answer": "yes, go ahead"], fixture, context: heldKeyContext)
+        #expect(!heldKeyOutcome.isFailure)
+        _ = try await run("cancel_task", ["id": shortIdentifier], fixture)
+        await fixture.scheduler.waitUntilIdle()
+    }
+
+    @Test func aHandsFreeAnswerStillAnswersAPlainQuestion() async throws {
+        let fixture = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.elfsDirectory) }
+        _ = try await run("assign_task", ["elf": "Juniper", "instruction": "find flights"], fixture)
+        await fixture.scheduler.waitUntilIdle()
+        let waitingTask = try #require(fixture.scheduler.tasks.first)
+        let shortIdentifier = ElfStatusBlock.shortTaskIdentifier(waitingTask.id)
+        let handsFreeContext = toolContext(fixture, userUtterance: "May", userWordsMayAuthorizeScreenEffects: false)
+        let answerOutcome = try await run("answer_task", ["id": shortIdentifier, "answer": "May"], fixture, context: handsFreeContext)
+        #expect(!answerOutcome.isFailure)
+        await fixture.scheduler.waitUntilIdle()
+        _ = try await run("cancel_task", ["id": shortIdentifier], fixture)
+    }
+
+    @Test func aQuestionThatResumesAScreenGrantIsNotAnsweredHandsFree() {
+        // A task parked with an unused yes to the screen (at a spend limit)
+        // would use the screen after any answer.
+        #expect(!TaskRequest.wordsMayAnswer(taskIsWaitingForTheScreen: false, taskHoldsAScreenGrant: true, userWordsMayAuthorizeScreenEffects: false))
+        #expect(!TaskRequest.wordsMayAnswer(taskIsWaitingForTheScreen: true, taskHoldsAScreenGrant: false, userWordsMayAuthorizeScreenEffects: false))
+        #expect(TaskRequest.wordsMayAnswer(taskIsWaitingForTheScreen: false, taskHoldsAScreenGrant: false, userWordsMayAuthorizeScreenEffects: false))
+        #expect(TaskRequest.wordsMayAnswer(taskIsWaitingForTheScreen: true, taskHoldsAScreenGrant: true, userWordsMayAuthorizeScreenEffects: true))
     }
 
     @Test func mainSearchesSavedChats() async throws {

@@ -246,7 +246,8 @@ One entry per test file, with what it covers.
   sentence gives the consent gate no words, so "send it" brings the card where held-key words don't; it never answers a card, empty
   words and words after the mode ended make no turn and cancel nothing, it's never handed to a background task; who holds the
   microphone (another take, Dictate, a run, a push-to-talk start pending); a spend-limit stop shows the hands-free line; losing the
-  overlay ends the mode; the audio ring hands chunks over in order and drops whole ones when full)
+  overlay ends the mode; the audio ring hands chunks over in order and drops whole ones when full; a hands-free turn's tool context
+  says its words authorize nothing)
 - `HandsFreeTakeTests` (a hands-free sentence through push-to-talk's take with a fake speech service: set up at once so early audio
   waits, exactly the audio handed in reaches the service, the words are submitted; cancelled sentences submit nothing and one cancelled
   before connecting never connects; nothing after the take is sent)
@@ -462,7 +463,8 @@ One entry per test file, with what it covers.
 - `ElfTaskResumeBriefTests` (no earlier run gives nil, lines listed by run, the cut-off sentence, older lines counted past 60)
 - `ElfTaskToolTests` (assign by name, alias or yourself, unknown elf, no double assignment on restart, check/answer/cancel by short id,
   search chats, only main has them, task tags, roster; `inAChatThatReadOutsideContentEarlierTheUsersYesStillAssigns`: the chat's mark
-  leaves the turn's own reading empty, so "yes, send it to Juniper" assigns)
+  leaves the turn's own reading empty, so "yes, send it to Juniper" assigns; a hands-free yes never gives a task the screen (nor
+  answers a question parked with an unused screen grant), held-key words still do, and it still answers a plain question)
 - `ElfTaskReportingTests` (when to report, budget line, run lines, status block, chat search, classifier shortcuts (including schedule
   requests staying in the foreground) and lenient reading)
 - `ElfImporterTests` (export then import, unique names, switches reset, model matching, chats under new ids and marked as imported,

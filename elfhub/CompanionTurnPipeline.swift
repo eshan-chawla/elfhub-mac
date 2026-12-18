@@ -262,9 +262,10 @@ final class CompanionTurnPipeline {
         promptCarriesReadText: Bool,
         chatHasReadOutsideContent: Bool,
         userMessageQuotesOutsideText: Bool = false,
+        userWordsMayAuthorizeScreenEffects: Bool = true,
         turnEffectLedger: ElfTurnEffectLedger
     ) -> ElfToolContext {
-        ElfToolContext(
+        let toolContext = ElfToolContext(
             elf: elf,
             changeLog: ElfChangeLog(home: elf.home),
             origin: .turn(conversationIdentifier: conversationIdentifier),
@@ -283,6 +284,8 @@ final class CompanionTurnPipeline {
             chatHasReadOutsideContent: chatHasReadOutsideContent,
             turnEffectLedger: turnEffectLedger
         )
+        toolContext.userWordsMayAuthorizeScreenEffects = userWordsMayAuthorizeScreenEffects
+        return toolContext
     }
 
     func clearConversationHistory() {
@@ -977,6 +980,7 @@ final class CompanionTurnPipeline {
                 promptCarriesReadText: !elfPromptContext.preloadedNotes.isEmpty || mainElfStatusUpdate?.carriesElfWrittenText == true,
                 chatHasReadOutsideContent: conversationIdentifier.map(conversationHasReadOutsideContent) ?? false,
                 userMessageQuotesOutsideText: quotesOutsideText,
+                userWordsMayAuthorizeScreenEffects: userWordsMayAuthorizeScreenEffects,
                 turnEffectLedger: turnEffectLedger
             )
         }

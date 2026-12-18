@@ -1351,9 +1351,11 @@
   a turn — screen on request unchanged; words that arrive after the mode ended are dropped. Its words never answer a consent card ("Answer
   the card with … held, or click it."), and they **authorize no consequential screen step**: a hands-free turn gives the screen agent's
   consent gate no words of the user's (`CompanionTurnPipeline.userWordsForScreenConsent`, `userWordsMayAuthorizeScreenEffects: false`), so
-  "send it" or "delete those" always brings the card, answered only by key or click; such a turn is never handed to a background task.
-  **Others' turns at the microphone**: a push-to-talk press and a Dictate take pause the mode (closing its microphone, throwing away a
-  sentence under way), and so does a run on the screen; it resumes when they're done (`refreshHandsFreeMicrophonePause`, deciding through
+  "send it" or "delete those" always brings the card, answered only by key or click; such a turn is never handed to a background task, and
+  its tools (`ElfToolContext.userWordsMayAuthorizeScreenEffects`) can't answer a task's or a scheduled run's request_screen, nor a
+  question parked with an unused yes to the screen (`TaskRequest.wordsMayAnswer`): those are answered by key, click or typing. **Others'
+  turns at the microphone**: a push-to-talk press and a Dictate take pause the mode (closing its microphone, throwing away a sentence
+  under way), and so does a run on the screen; it resumes when they're done (`refreshHandsFreeMicrophonePause`, deciding through
   `CompanionManager.handsFreeMicrophoneIsNeededElsewhere`, which also counts a push-to-talk start still pending; a press refused at its
   spend limit or let go before its take started decides at once). **Ending by itself**: two quiet minutes (no sentence that became a turn
   and no Elf speech; counted while listening and while paused, never while hearing a sentence or while one is being transcribed — sound
