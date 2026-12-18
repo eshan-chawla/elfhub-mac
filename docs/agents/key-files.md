@@ -128,10 +128,11 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   until the capability check says otherwise).
 - **`OnDeviceModelAssistant.swift`** (~495 lines) — Ollama status / list / pull (with progress) / delete / use, `OnDeviceModelCatalog` of
   recommended models, Ollama wire-format parsing, and Apple speech-model pre-download.
-- **`ChatConversationStore.swift`** (~870 lines) — `ChatConversation` / `StoredChatMessage` (typed or spoken, optional screenshot;
+- **`ChatConversationStore.swift`** (~1015 lines) — `ChatConversation` / `StoredChatMessage` (typed or spoken, optional screenshot;
   `ChatTitleSource`; `hasReadOutsideContent`, kept by `save` once set, set on an imported Elf's merged chat) and the on-device JSON
   store (save, rename in place, mark read outside content, delete, delete all, saving and screenshot toggles, screenshot files and size,
-  reveal in Finder, history turns for the model).
+  reveal in Finder, history turns for the model); a reply's `keptLesson` and the lesson files beside the chat
+  (`Lessons/<conversation id>/<lesson id>/`, in memory while "Save chats" is off; size for the total cap; removed with the chat).
 - **`ChatTitleGenerator.swift`** (~175 lines) — Chat titles and the chat list's organizing, pure: `ChatTitleSettings` ("Name chats
   automatically", on by default), `ChatTitleGenerator` (when a main chat gets a title, the small request, cleaning the model's answer),
   `ChatListDateGroup` (Today / Yesterday / Previous 7 days / Earlier) and `ChatListSearch`.
@@ -140,7 +141,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`OverlayWindow.swift`** (~410 lines) — `OverlayWindow` (click-through, per screen), `OverlayWindowManager` (mount/unmount, rebuild on
   display changes), `ScreenGuidanceOverlayView`, and `PointerAtTargetView` (pointer appears at its target with a pulse, element ring and
   label).
-- **`CompanionTurnPipeline.swift`** (~1995 lines) — One turn shared by voice and chat (capture → model w/ tools or tags → decode → normalize
+- **`CompanionTurnPipeline.swift`** (~2060 lines) — One turn shared by voice and chat (capture → model w/ tools or tags → decode → normalize
   → placement → history) + `CompanionPromptBuilder`; the turn's model picked through the fallback list and admitted
   (`SpendLimitRouting.admitTurn`, the one notifying spend-limit check) at its start, before the turn takes or sends a screenshot, and again
   before each restart (`admitRestart`: a stop found then gives back the failure): a failed attempt starts over on the next model only when
@@ -162,10 +163,11 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   question's and the reply's own screenshot for chat); `turnMayGoWithoutAHeldCapture` / `heldScreenCaptures` (a failed held capture doesn't
   fail a turn whose Elf looks on request); `turnToolContext` (the turn's `ElfToolContext`, with `chatHasReadOutsideContent` from its chat; a
   turn that reads any marks its chat).
-- **`StreamingSpeechPlayer.swift`** (~540 lines) — Sentence-queue speech player with next-sentence prefetch, on-device fallback, follow-up
-  utterances and per-sentence start actions, `onUtteranceFinished` for an utterance that ended on its own; `StreamingReplyPresenter`
-  (live captions + speech + notepad lines while streaming, `.replySpeechOpened` for a spoken reply; holds speech around hand-overs with
-  spoken updates off) and `NotepadItemRevealer`.
+- **`StreamingSpeechPlayer.swift`** (~625 lines) — Sentence-queue speech player with next-sentence prefetch, on-device fallback, follow-up
+  utterances and per-sentence start actions, `onUtteranceFinished` for an utterance that ended on its own, `onSentencePlayed` and
+  `onUtteranceEnded` for a lesson's recording; `StreamingReplyPresenter` (live captions + speech + notepad lines while streaming,
+  `.replySpeechOpened` for a spoken reply; holds speech around hand-overs with spoken updates off; its `speechRecording`) and
+  `NotepadItemRevealer`.
 - **`SpeakableMarkdown.swift`** (~100 lines) — `SpeakableMarkdownFilter`: stateful, one per reply; strips markdown marks (emphasis,
   headings, list and quote marks, code ticks, link syntax), skips fenced code (saying "(the code is in the chat)" once) and
   reads table rows as cells joined by commas. `StreamingReplyPresenter` applies it before speech and captions,
@@ -501,13 +503,26 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`UserScreenInk.swift`** (~350 lines) — Drawing on screen while holding push-to-talk: `UserInkStroke`, `UserScreenInkRecorder` (active
   mouse tap while the keys are held), `UserInkScreenshotRenderer` (burns ink into the sent screenshot), `UserInkDescriber` (circle / line /
   spot note in model coordinates).
-- **`SavedScreenGuidance.swift`** (~160 lines) — A reply's pointer and marks (`SavedScreenGuidance`) and the user's own drawing
-  (`SavedUserInk`) saved as display-local vector data — never a second image — and rebuilt for the overlay's views.
-- **`TextChatView.swift`** (~2265 lines) — `TextChatViewModel` (active conversation, exchange recording for typed and voice turns,
+- **`SavedScreenGuidance.swift`** (~170 lines) — A reply's pointer and marks (`SavedScreenGuidance`) and the user's own drawing
+  (`SavedUserInk`) saved as display-local vector data — never a second image — and rebuilt for the overlay's views;
+  `displayLocalShape` (also used by lessons).
+- **`SavedLesson.swift`** (~475 lines) — Lessons (Show S5): `SavedLesson` / `SavedLessonMark` / `SavedLessonSentence` (what's kept),
+  `SavedLessonLimits` (12 MB a lesson, 200 MB in all), `SavedLessonTextTiming`, the held material (`ReplyLessonScreen`,
+  `ReplySpeechRecording`, `LessonSentenceMaterial`, `ReplyLessonMaterial`), `SavedLessonKeeper` (masks again, compacts audio, caps)
+  and `SavedLessonAudioCompressor` (AVFoundation: compressed audio kept, WAV → raw AAC).
+- **`SavedLessonReplay.swift`** (~250 lines) — `SavedLessonReplayTimeline` (the stored sentences through `ScreenMarkTimeline`),
+  `SavedLessonReplayPlayer` (play / pause / stop on the stored durations, each sentence's kept clip) and `LessonReplayAudioOutput`
+  (`AVAudioPlayer` from the stored bytes). No model, voice or network.
+- **`SavedLessonViews.swift`** (~265 lines) — `KeepLessonRow` ("Keep as lesson" and why it couldn't be kept) and
+  `SavedLessonReplayCard` (the replay inside the reply, with Remove).
+- **`TextChatViewModel+Lessons.swift`** (~155 lines) — `ReplyLessonOffer`; holding the last five replies' material, keeping (both
+  caps, save, record on the reply), removing and reading a lesson's files.
+- **`TextChatView.swift`** (~2310 lines) — `TextChatViewModel` (active conversation, exchange recording for typed and voice turns,
   open/new/delete via `ChatConversationStore`, the spend-limit notice and when it's replaced or taken down, the model switch notice and
   its button), the chat UI (recent-chats menu in the compact window, model-setup banner in the main window,
   `LanguageModelSwitchNoticeBanner` above the chat whose turn switched, `SpendLimitNoticeBanner` above any open chat),
-  `ChatConversationSidebarList` (the main window's sidebar), spoken-question markers and collapsible saved-screenshot rows with the in-app
+  `ChatConversationSidebarList` (the main window's sidebar), spoken-question markers, a reply's lesson section (Keep as lesson or the
+  replay card) and collapsible saved-screenshot rows with the in-app
   viewer sheet.
 - **`TextChatWindowManager.swift`** (~53 lines) — Owns the compact chat `NSWindow`, sharing the app's single `TextChatViewModel`.
 - **`SpeechSynthesisProvider.swift`** (~450 lines) — `SpeechOutputMode`, `ElfSpeechChoice` (an elf's own voice or main's),

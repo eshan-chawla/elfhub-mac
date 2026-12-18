@@ -20,6 +20,15 @@ One entry per test file, with what it covers.
   screenshot rule, a stand-in reader driving the tracker, a note borrowing another mark's element, the poll schedule (fast while
   moving, slow when still, nothing read while the screen is away), a window moved to another display, polling stopping when marks are
   dismissed or Secure Event Input comes on, the overlay drawing a followed mark moved, clipped and on its display)
+- `SavedLessonTests` (Show S5: only the injected masker's output is stored, never the capture as it came; no screenshot → can't be
+  kept; marks, cues and audio kept; sentences without audio timed by their words; a voice-off reply split from its text; the per-lesson
+  cap refused and the stated caps; a spoken reply's presenter recording each sentence's audio, a stopped reply keeping only what
+  played, Apple's voice leaving none; WAV turned into much smaller AAC, non-audio left out; the folder beside the chat and reload;
+  "Save chats" off writes nothing and replays from memory, turning it on writes them; deleting the chat (on disk or in memory) and all
+  chats deletes lessons; removing one keeps the chat; the total cap; older chats still read; `.elf` export leaves lessons out; replay
+  whole before playing, marks drawn as their sentences are said with the kept clips, pause, stop, silent replay by timing, Reduce
+  Motion whole at the sentence's start; the replay files name no model, voice or network; the lesson screen from placed marks; the
+  chat's Keep as lesson, waiting for speech, nothing drawn, no screenshot, only the last five replies held)
 - `ScreenMarkTimelineTests` (Show S2: cues from tags and `with_words`, whole-word matching, marks waiting for their sentence and drawn as
   it is said, sharing a sentence in turn, already-said sentences whole, an interruption pausing the pen until the next turn ends or
   5 s pass, labels and notes appearing whole with no animation,

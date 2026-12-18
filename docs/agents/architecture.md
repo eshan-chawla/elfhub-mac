@@ -1118,6 +1118,39 @@
   elfhub's marks); both have a Before / After switch (`BeforeAfterPicker`), and clicking opens `ScreenshotViewerSheet` over the chat
   with the same switch. Saving, screenshots and deletion are in Settings › Privacy and permissions. One `TextChatViewModel` (owned by
   `CompanionManager`) backs both the main window's Chat section (with a conversation list) and the compact chat window.
+- **Lessons** (Show S5; `SavedLesson.swift`, `SavedLessonReplay.swift`, `SavedLessonViews.swift`, `TextChatViewModel+Lessons.swift`):
+  a reply that drew on the screen can be kept as a lesson — the user's choice, "Keep as lesson" under the reply (`KeepLessonRow`),
+  never automatic. `CompanionTurnPipeline` hands the chat `TurnResult.lessonScreen` (`ReplyLessonScreen.make`: the guidance
+  capture's `imageData` — the masked, privacy-filtered image the model saw, never `comparisonImageData` — with the reply's pointer and
+  marks on that display, display-local, each `SavedLessonMark` keeping its label, emphasis and `spokenCue`; nil when nothing was drawn
+  or for models without vision), whatever "Save screenshots with chats" says. A spoken reply's `StreamingReplyPresenter` keeps a
+  `ReplySpeechRecording`: every sentence it queues (held sentences left unsaid aren't), and, through
+  `StreamingSpeechPlayer.enqueue(…onSentencePlayed:)`, the `PreparedSpeech` each played with — an audio voice's bytes (ElevenLabs,
+  OpenAI-compatible, on-device model); Apple's voice speaks straight to the speakers, so its sentences have no audio; the recording
+  finishes when the utterance ends (`startUtterance(using:onUtteranceEnded:)`, said through or stopped). `CompanionManager` puts it
+  on `TurnResult.replySpeechRecording`. `TextChatViewModel.completeExchange` holds both (`ReplyLessonMaterial`) in memory for the
+  last `maximumRepliesHoldingLessonMaterial` (5) replies that drew; deleting the chat lets them go; nothing is held after a relaunch.
+  The button waits for the reply to finish speaking (`ReplyLessonOffer.waitingForSpeech`). Keeping (`SavedLessonKeeper.makeLesson`)
+  runs the screenshot through the personal-number masker again (`defaultScreenshotMasker`, following the user's switch; only its
+  output is stored), turns each sentence's audio compact with AVFoundation alone (`SavedLessonAudioCompressor`: compressed audio such
+  as ElevenLabs' MP3 is kept as made; uncompressed WAV becomes a raw AAC stream, `.aac`, 32 kbit/s a channel — an `.m4a`'s 32 KB
+  header would outweigh a sentence), and times each sentence by its audio's length, or by its words (`SavedLessonTextTiming`, 2.5
+  words a second, at least 1 s) when no audio was kept (voice off, Apple's voice, a sentence cut off). Caps
+  (`SavedLessonLimits`): 12 MB a lesson, 200 MB for all lessons on disk and in memory; over either, the reply says why
+  (`SavedLessonKeeper.KeepFailure.explanation`) and nothing already kept is removed. A reply whose marks had no screenshot says a
+  lesson can't be kept for it. The lesson is saved on the reply (`StoredChatMessage.keptLesson`, decoded with `try?`, never sent to a
+  model, cleared by `ElfExporter.conversationWithOnlyExchanges`) and its files under
+  `Conversations/Lessons/<conversation id>/<lesson id>/` (`screenshot.jpg`, `sentence-N.<ext>`;
+  `ChatConversationStore.saveLessonFiles`), or in memory for the session while "Save chats" is off (written out if it's turned on);
+  `deleteConversation` and `deleteAllConversations` remove them, and the replay card's Remove (asks first) removes one.
+  `SavedLessonReplayCard` replays inside the reply: the screenshot, the marks through the overlay's own `ScreenAnnotationShapeView`
+  (Annotation Orange — what an Elf drew) and `PointerAtTargetView` in static mode, play / pause / stop and the sentence being said.
+  `SavedLessonReplayPlayer` keeps the clock by the stored durations (about 30 ticks a second; tests drive `advance(bySeconds:)`),
+  starts each sentence's kept clip as the sentence starts (`LessonReplayAudioOutput`, `AVAudioPlayer` from the stored bytes), and
+  `SavedLessonReplayTimeline` feeds the stored sentences to a fresh `ScreenMarkTimeline` with every mark placed at the start, so each
+  mark is drawn as its sentence is said (Reduce Motion: whole as it starts); before playing and after the end every mark shows whole.
+  Replay sends nothing: no model, voice service or network (`SavedLessonTests.replayCodeReachesNoModelVoiceOrNetwork` keeps the
+  replay files free of them).
 - **Screen Capture**: ScreenCaptureKit (macOS 14.2+). Before a screenshot leaves the Mac, privacy-blocklisted apps and a browser showing a
   private website are left out (`PrivateWebsiteList`) and personal numbers are blacked out (`ScreenshotSensitiveContentMasker`). While
   the private-website guard is on, screenshots and screen-agent zooms also omit browsers whose pages Accessibility couldn't check.
