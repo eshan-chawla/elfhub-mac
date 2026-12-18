@@ -309,12 +309,14 @@ final class ConnectorStore: ObservableObject {
         return addedServer
     }
 
-    /// Whether a local command is still exactly what was added: its launch fingerprint matches the one the Keychain
-    /// kept at Add (checked on load and again before every start). An address server has none to check.
+    /// Whether a local command is still exactly what was added: its interpreter read from the script now is the one
+    /// shown, and its launch fingerprint (interpreter included) matches the one the Keychain kept at Add (checked on
+    /// load and again before every start). An address server has none to check.
     func launchMatchesWhatWasAdded(_ server: ConnectorServer) -> Bool {
         guard let localCommand = server.localCommand else { return true }
         let keptFingerprint = secretStorage.secret(forKeychainAccount: ConnectorServer.launchFingerprintKeychainAccount(forServerIdentifier: server.id))
-        return keptFingerprint == localCommand.launchFingerprint
+        let commandAsItIsNow = localCommand.withInterpreterReadNow
+        return commandAsItIsNow.interpreterText == localCommand.interpreterText && keptFingerprint == commandAsItIsNow.launchFingerprint
     }
 
     func environmentSecret(forServerIdentifier serverIdentifier: UUID, variableName: String) -> String? {

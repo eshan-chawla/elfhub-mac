@@ -29,7 +29,8 @@ nonisolated struct ConnectorLocalCommand: Codable, Equatable, Sendable {
     var searchPath: String
     var environmentVariables: [ConnectorLocalEnvironmentVariable]
     /// A script's interpreter as found at Add (its `#!` line; through /usr/bin/env, the program found in the PATH),
-    /// shown on the card. Display only: when it runs, /usr/bin/env still finds it through the PATH.
+    /// shown on the card. It is in the launch fingerprint and read again from the script on load and before every
+    /// start, so what is shown is what runs; when it runs, /usr/bin/env still finds it through the PATH.
     var interpreterText: String?
 
     /// The command line exactly as it runs: the executable's path and each argument in single quotes.
@@ -37,9 +38,10 @@ nonisolated struct ConnectorLocalCommand: Codable, Equatable, Sendable {
         ConnectorCommandLine.displayText(executablePath: executablePath, arguments: arguments)
     }
 
-    /// SHA-256 (hex) of everything that decides what runs: the executable's path, each argument, the PATH, and each
-    /// variable's name, kind and plain value. Kept in the Keychain at Add, so a Connectors.json edited outside elfhub
-    /// (even one that keeps its display text consistent) is caught on load and before every start.
+    /// SHA-256 (hex) of everything that decides what runs: the executable's path, each argument, the PATH, each
+    /// variable's name, kind and plain value, and the script's interpreter shown. Kept in the Keychain at Add, so a
+    /// Connectors.json edited outside elfhub (even one that keeps its display text consistent), or a script whose
+    /// interpreter changed, is caught on load and before every start.
     var launchFingerprint: String {
         var fingerprintedData = Data()
         func appendField(_ text: String) {
@@ -56,6 +58,7 @@ nonisolated struct ConnectorLocalCommand: Codable, Equatable, Sendable {
             appendField(variable.isSecret ? "secret" : "plain")
             appendField(variable.value ?? "")
         }
+        appendField(interpreterText ?? "")
         return SHA256.hash(data: fingerprintedData).map { String(format: "%02x", $0) }.joined()
     }
 
@@ -69,6 +72,13 @@ nonisolated struct ConnectorLocalCommand: Codable, Equatable, Sendable {
             }
         }
         return nil
+    }
+
+    /// The same command with its interpreter read again from the script now (what would run if it started now).
+    var withInterpreterReadNow: ConnectorLocalCommand {
+        var commandAsItIsNow = self
+        commandAsItIsNow.interpreterText = ConnectorScriptInterpreter.interpreterText(ofExecutableAt: executablePath, searchPath: searchPath)
+        return commandAsItIsNow
     }
 
     /// The add card's note when it downloads an unpinned package each time it starts.

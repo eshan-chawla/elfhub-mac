@@ -335,6 +335,36 @@ struct ConnectorLocalCommandTests {
         #expect(fixture.secretStorage.secret(forKeychainAccount: ConnectorServer.launchFingerprintKeychainAccount(forServerIdentifier: addedServer.id)) == nil)
     }
 
+    @Test func theInterpreterShownIsCoveredByTheLaunchFingerprint() async throws {
+        let fixture = try LocalConnectorFixture()
+        defer { fixture.cleanUp() }
+        // The script itself is the command: its #! line names /bin/sh.
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fixture.scriptURL.path)
+        let draft = try ConnectorLocalCommandDraft.make(
+            serverIdentifier: UUID(), commandText: ConnectorCommandLine.quoted(fixture.scriptURL.path), searchPath: LocalConnectorFixture.searchPath,
+            environmentVariables: [], workingFoldersRootURL: fixture.workingFoldersRootURL
+        ).get()
+        #expect(draft.command.interpreterText == "/bin/sh")
+        let addedServer = try fixture.services.add(try await fixture.services.previewLocalServer(name: "Script", draft: draft))
+        func reloadedServer() throws -> ConnectorServer {
+            try #require(ConnectorStore(fileURL: fixture.services.store.fileURL, secretStorage: fixture.secretStorage).server(withIdentifier: addedServer.id))
+        }
+        #expect(try reloadedServer().addressProblem == nil)
+
+        // The interpreter shown, edited in the file: caught on load.
+        try rewriteStoredCommand(in: fixture) { $0.interpreterText = "/usr/bin/true" }
+        #expect(try reloadedServer().addressProblem == ConnectorServer.changedOutsideElfhubProblem)
+        try rewriteStoredCommand(in: fixture) { $0.interpreterText = "/bin/sh" }
+        #expect(try reloadedServer().addressProblem == nil)
+
+        // The script's #! line changed on disk: caught on load and before it starts.
+        let scriptText = try String(contentsOf: fixture.scriptURL, encoding: .utf8)
+        try scriptText.replacingOccurrences(of: "#!/bin/sh", with: "#!/bin/zsh").write(to: fixture.scriptURL, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fixture.scriptURL.path)
+        #expect(try reloadedServer().addressProblem == ConnectorServer.changedOutsideElfhubProblem)
+        #expect(throws: ElfToolFailure.self) { try fixture.services.localClient(for: addedServer, in: ConnectorLocalRun()) }
+    }
+
     @Test func aVariableNamedPATHOrHoldingAnEqualsSignInTheFileIsRefusedOnLoad() async throws {
         for badName in ["PATH", "A=B"] {
             let fixture = try LocalConnectorFixture()
