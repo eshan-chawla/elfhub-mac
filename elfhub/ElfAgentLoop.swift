@@ -188,16 +188,16 @@ enum ElfAgentLoop {
         return LanguageModelProviderWebSearch(maximumSearchesPerRequest: providerWebSearchesPerRequest)
     }
 
-    /// Adds the assistant's turn, continuing the previous assistant message
-    /// when the server paused it (one turn, not two in a row). A turn with
-    /// nothing but blank text (or nothing at all) said nothing and isn't
-    /// added: providers refuse an empty reply. Anything else in it — a
-    /// search Claude ran itself, thinking — is kept.
     /// The user's words to the screen agent as one text block, or none.
     private static func usersWordsBlocks(_ usersWords: [String]) -> [LanguageModelContentBlock] {
         usersWords.isEmpty ? [] : [.text(ScreenAgentSteering.messageTextForTheModel(usersWords))]
     }
 
+    /// Adds the assistant's turn, continuing the previous assistant message
+    /// when the server paused it (one turn, not two in a row). A turn with
+    /// nothing but blank text (or nothing at all) said nothing and isn't
+    /// added: providers refuse an empty reply. Anything else in it — a
+    /// search Claude ran itself, thinking — is kept.
     private static func appendAssistantContent(_ assistantContent: [LanguageModelContentBlock], to messages: inout [LanguageModelMessage]) {
         guard !assistantContent.allSatisfy(\.isBlankText) else { return }
         if let lastMessage = messages.last, lastMessage.role == .assistant {

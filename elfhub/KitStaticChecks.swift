@@ -275,6 +275,16 @@ nonisolated enum KitStaticChecks {
         actWrapperPathPattern,
     ].joined(separator: "|")
 
+    /// Shutting down, restarting, logging out or sleeping the Mac from a
+    /// script: `shutdown` run as a command, or osascript, launchctl or
+    /// pmset with a word that leaves the session on the same line (AppleScript's
+    /// `shut down`, `restart`, `log out`, `sleep` or their raw events,
+    /// `launchctl bootout` or `reboot`, `pmset sleepnow`). Only elfhub's own
+    /// kits leave the session, by a screen step the user's words name.
+    private static let leavesTheSessionPattern =
+        #"(?:^|[;&|(`\s/])shutdown\s+-|"#
+        + #"\b(?:osascript|launchctl|pmset)\b[^\n;&|]{0,400}?(?i:\b(?:shut\s?down|restart|reboot|log\s?out|logout|sleep|sleepnow|bootout|aevt(?:rsdn|rrst|rlgo|logo|slep))\b)"#
+
     private static let rules: [Rule] = [
         // Never.
         Rule(downloadPipedIntoAnInterpreterPattern, "runs code it downloads", blocksUse: true),
@@ -297,6 +307,7 @@ nonisolated enum KitStaticChecks {
         Rule(#"\brm\s++"# + optionLettersHolding("r", lettersPattern: "[a-zA-Z]") + #"("?(/|~|\$HOME|\$\{HOME\})"?)(\s|/?\*|$)"#,
              "deletes a whole disk or home folder", blocksUse: true),
         Rule(reachesIntoElfhubsOwnDataPattern, "reaches into elfhub's own data", blocksUse: true),
+        Rule(leavesTheSessionPattern, "shuts down, restarts, logs out or sleeps the Mac", blocksUse: true),
         // Worth a look.
         Rule(#"\b(curl|wget|nc|ncat|netcat|telnet|ssh|scp|sftp|ftp|rsync)\b"#, "uses the network", blocksUse: false),
         Rule(#"\brm\s+-[a-zA-Z]*r"#, "deletes folders", blocksUse: false),

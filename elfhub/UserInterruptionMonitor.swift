@@ -130,6 +130,10 @@ final class UserInterruptionMonitor {
     var onEscapePressed: (() -> Void)?
     /// Called when the user physically uses the mouse/keyboard while acting.
     var onUserTookControl: (() -> Void)?
+    /// Whether this input goes to elfhub's own key window while the user is
+    /// addressing the run (typing to it in the chat): not taking over. Set
+    /// by the coordinator for each step; nil counts no input as that.
+    var isInputForElfhubWhileAddressingTheRun: ((_ eventType: CGEventType, _ coreGraphicsLocation: CGPoint) -> Bool)?
 
     private(set) var activeMonitoringMode: MonitoringMode?
     private var installedEventTap: InterruptionEventTap?
@@ -279,6 +283,16 @@ final class UserInterruptionMonitor {
                 onEscapePressed?()
                 // Swallow it: this Esc was meant for elfhub, not the app.
                 return nil
+            }
+            // Typing to the run in elfhub's own chat (or clicking there) is
+            // the user talking to it, not taking over. While elfhub holds
+            // modifier keys their presses are still swallowed: a "w" would
+            // reach the chat as ⌘W.
+            if isInputForElfhubWhileAddressingTheRun?(eventType, event.location) == true {
+                if Self.shouldSwallowUsersEvent(eventType: eventType, isHoldingModifierKeys: ScreenActionSynthesizer.isHoldingModifierKeys) {
+                    return nil
+                }
+                return Unmanaged.passUnretained(event)
             }
             if eventType == .mouseMoved || eventType == .leftMouseDragged {
                 if let mouseLocationWhenMonitoringStarted,

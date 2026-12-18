@@ -1745,6 +1745,25 @@ struct KitPageCodeRunnerTests {
         #expect(!KitPageCodeRules.mayRunPageCodeAgainAutomatically("input.value = x;"))
     }
 
+    /// A property name built at run time can't be read from the text, so
+    /// it counts as changing the page (it needs Full, and never runs twice).
+    @Test func aComputedPropertyNameCountsAsChangingThePage() {
+        let computedNames = [
+            "element[\"cl\" + \"ick\"](); return 1;",
+            "element['cli' +'ck'](); return 1;",
+            "element[`cl${\"ick\"}`](); return 1;",
+            "input[\"val\" + \"ue\"] = \"x\"; return 1;",
+            "const pressName = \"cl\" + \"ick\"; element[pressName](); return 1;",
+        ]
+        for pageCode in computedNames {
+            #expect(KitPageCodeRules.pageCodeMayChangeThePage(pageCode), "\(pageCode)")
+            #expect(!KitPageCodeRules.mayRunPageCodeAgainAutomatically(pageCode), "\(pageCode)")
+        }
+        // Reading by an index still reads.
+        #expect(!KitPageCodeRules.pageCodeMayChangeThePage("return rows[index + 1].textContent + rows[0].textContent;"))
+        #expect(!KitPageCodeRules.pageCodeMayChangeThePage("return row.querySelector(\"a[href]\").href;"))
+    }
+
     @Test func comparingAValueDoesNotChangeThePage() {
         #expect(!KitPageCodeRules.pageCodeMayChangeThePage("if (input.value === \"x\") { return 1; }"))
         #expect(!KitPageCodeRules.pageCodeMayChangeThePage("if (a.value==b) { return 1; }"))

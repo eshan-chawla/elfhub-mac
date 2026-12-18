@@ -1399,8 +1399,10 @@
   words from that chat (`TextChatViewModel.canSendDraft`, `CompanionManager.takeUsersWordsForTheRunningScreenAgent(_:from:)`); a
   message that isn't taken keeps its draft. Spoken: a push-to-talk press while a sub-task takes words doesn't stop the turn
   (`currentTakeAddressesTheScreenAgent`; no ink, no held screenshot) and its transcript goes to the run; if the sub-task ended
-  meanwhile it's a new turn as before. Routing (`ScreenAgentSteering.route`): "stop", "cancel", "halt", "abort", "never mind" (not
-  negated, not a noun) stop everything as Esc does; with a card up, a yes or no by the card's own rules (`SpokenConfirmationParser`)
+  meanwhile it's a new turn as before. Routing (`ScreenAgentSteering.route`): a message that just says "stop", "cancel", "halt",
+  "abort" or "never mind" (the stop word with at most four words in all, the others filler such as "that", "now", "please", "ok";
+  `isStopRequest`, not negated) stops everything as Esc does, while a longer one or one with other words ("stop after three",
+  "click Cancel", "cancel my subscription") steers; with a card up, a yes or no by the card's own rules (`SpokenConfirmationParser`)
   answers it as before, and anything else steers the run and leaves the card waiting — words never answer a card otherwise. While the
   user holds push-to-talk (and up to 20 s for its transcript) or types in the composer (until 5 s of quiet), the run's next call waits
   (`ScreenActionCoordinator.waitWhileTheUserAddressesTheRun`, at most 2 minutes, counted like an approval card's time, the pill says
@@ -1415,8 +1417,23 @@
   need to ask", "yes to everything" name nothing and never change the mode, so no card is skipped. Each message shows on its
   sub-task's record ("You told it", `SavedScreenAgentSubtask.usersWords`) and in the pill ("Told the screen agent: …"), and the Elf
   gets them with the report (`reportNoteForTheElf`). Steering words are the user's own and mark nothing as outside content. Known
-  gaps: a `wait` (up to 300 s) isn't cut short by words — they're read when it ends (Esc still ends it); pressing push-to-talk while
-  a step is being done still stops that step as taking over.
+  gap: a `wait` (up to 300 s) isn't cut short by words — they're read when it ends (Esc still ends it).
+  Review fixes (A7): a push-to-talk press that addresses the run while a step is being done stops only that step
+  (`noteUserStartedSpeakingToTheRun` sets `stopRequestedBecauseUserSpokeToTheRun`; also when push-to-talk is down as a step starts):
+  `ComputerUseActionOutcome.gaveWayToTheUsersWords(mayHavePartlyHappened:)` answers "Not executed: the user spoke, step not done"
+  (`ScreenAgentSteering.stepNotDoneBecauseTheUserSpokeText`), or "Stopped partway…" with a fresh look when events had gone out, and
+  the run goes on after the words (not a failure, no step). Every pointer or key step (`stepPostsKeyOrPointerEvents`; element, menu,
+  open and clipboard steps post no events) first waits up to 0.5 s for the user's modifier keys to come up
+  (`ScreenActionSynthesizer.waitUntilNoModifierKeyIsHeld`, `CGEventSource.flagsState(.combinedSessionState)`) and posts nothing if
+  one stays down (`modifierKeysHeldReason`, not done; kits' `KitScreenActionExecutor.modifierKeysHeldRefusal`); synthesized mouse
+  events set their modifier flags explicitly (`setModifierFlagsExplicitly`: exactly the keys elfhub holds, never the HID state's).
+  Focusing the composer of the chat whose run takes words counts as addressing the run (`TextChatViewModel.composerFocusChanged`,
+  also when elfhub's window becomes key with it focused), and while the user addresses the run the step's
+  `UserInterruptionMonitor` lets through keys that go to elfhub's key window and clicks over it
+  (`isInputForElfhubWhileAddressingTheRun` → `ScreenActionCoordinator.usersInputGoesToElfhubWhileAddressingTheRun`; still
+  swallowed while elfhub holds modifier keys) instead of taking over. A take that spoke to the run and ended with no transcript
+  (nothing heard, an error, a tap too quick to record) releases the hold at once (`CompanionManager.takeEndedWithoutWordsForTheRun`,
+  `noteUsersTakeEndedWithoutWords`).
 - **Long sub-tasks** (phase 1 of the computer-use plan): the screen agent also has `wait_until` (`ComputerUseStepCommand.waitUntil`:
   1–200 characters of text, `appears` or `gone`, 1–300 s; the window's text — a browser page's text through the extension, else the
   Accessibility titles and values, never a secure field — is checked at once and every second, counted as waiting like `wait`, and
@@ -1531,27 +1548,36 @@
   menu's, the Dock's) or a loginwindow button (its shut down and log out dialogs, the Force Quit window) is named too
   (`systemCommand(of:targetElementFacts:chosenMenuItemFacts:)`, `ResolvedScreenAction.systemCommand`): a menu item by its shortcut
   in any language (`AccessibilityElementFacts.menuItemShortcut` from AXMenuItemCmdChar/Modifiers/Glyph, `MenuItemShortcut`; ⌘Q,
-  ⌃⌘Q, ⇧⌘Q, ⌥⇧⌘Q, ⌥⌘⎋), else by its title (English and German), Shut Down, Restart and Sleep only in the Apple menu, which is the
+  ⌃⌘Q, ⇧⌘Q, ⌥⇧⌘Q, ⌥⌘⎋), else, only when it has no shortcut, by its title (English and German; "Vollbildmodus beenden", ⌃⌘F, is
+  no quit), Shut Down, Restart and Sleep only in the Apple menu, which is the
   menu bar's first menu whatever its title (`isInTheAppleMenu`; a menu path's item is read from the front app's menu bar,
   `MenuBarCommandPerformer.chosenMenuItemFactsInFrontmostApplication`). "Lock Screen" is a close-or-quit title. The user's words
   must name the Mac itself: "log me out of …" and "sign out of …" don't, reboot and restart need "my Mac" or "the computer", "lock"
   is the verb and not "lock screen settings" or "… wallpaper", ⌘Tab needs "switch apps" or "switch to <an open app>"
   (`ScreenActionConsentContext.runningApplicationNames`), and a bare "Quit" title adds no phrase. A card with a step that asks in
   every mode is answered only by that step's own verb (`ResolvedScreenAction.everyModeConfirmationVerbKeywords`; the card and voice
-  say `PendingScreenActionConsent.spokenYesPhrase`: "yes, lock", "yes, log out", "yes, switch"). Return (or a typed new line) in
-  Spotlight or Alfred asks in every mode (`ConsentPolicy.runsWhatIsTypedInALauncher`, "yes, run"). A click or press on a menu item
+  say `PendingScreenActionConsent.spokenYesPhrase`: "yes, lock", "yes, log out", "yes, switch"). The Dock's Quit is named by the app
+  its icon is (`AccessibilityElementFacts.dockItemTitle`, read from the menu's `AXDockItem`), so "quit Notes" names it. Return with
+  any keys held (⌘, ⌥, ⌃, ⇧; or a typed new line) in a launcher (Spotlight, Alfred, Raycast, LaunchBar;
+  `ConsentPolicy.launcherBundleIdentifiers`), and any click or press_control on an element a launcher owns, asks in every mode
+  (`ConsentPolicy.runsWhatIsTypedInALauncher`, "yes, run"). A click or press on a menu item
   needs what choosing it needs (`AppAccessLevelPolicy.minimumLevel(for: ResolvedScreenAction)`; Reload… and Clean Up… are not
   view-only). A pointer step with no element read is judged in the app whose window is at the point
-  (`WindowOwnerAtPoint`, CGWindowList front to back, elfhub's own overlay skipped; `windowOwnerBundleIdentifierAtTargetPoint`), and
-  refused while any app is below Full when none is found (`unknownApplicationRefusalText`). Web apps (`….app.…`,
+  (`WindowOwnerAtPoint`, CGWindowList front to back, elfhub's own overlay skipped; `windowOwnerBundleIdentifierAtTargetPoint`; only
+  an app's own layer-0 window counts — when the topmost window there is on another layer, the Dock, the menu bar, a notification or
+  a floating panel, the app is unknown), and refused while any app is below Full when none is found (`unknownApplicationRefusalText`). Web apps (`….app.…`,
   `com.apple.Safari.WebApp.…`) take their browser's level unless set themselves. A kit page command that presses or changes its page
   (`KitPageCodeRules.pageCodeMayChangeThePage`) is refused before it starts unless the browser it would use is at Full
-  (`KitCommandRunner`, `KitPageCodeRunner.browserItWouldUse`); one that only reads runs at any level. A kit that is neither built-in
+  (`KitCommandRunner`, `KitPageCodeRunner.browserItWouldUse`); one that only reads runs at any level. A property name built at run
+  time (a string joined inside brackets, a template literal in them, any bracket access called at once: `el["cl" + "ick"]()`,
+  `el[name]()`) counts as changing the page. A kit that is neither built-in
   nor official (`KitActSession.kitMayLeaveTheSession`, from `KitCommandRunner.kitMayLeaveTheSession(trust:)`) may not press ⇧⌘Q,
   ⌥⇧⌘Q or ⌃⌘Q or click Shut Down, Restart or Log Out (`KitScreenActionExecutor.thirdPartyKitLeavesTheSessionRefusal`; a kit's
-  click doesn't say its menu, so any menu item so titled counts). Known gaps: a Terminal command (`osascript`, `shutdown`) is the
-  A2 terminal card's (after Reach merges); a title in a language other than English or German with no shortcut (Shut Down, Restart,
-  Sleep, the Dock's Quit) isn't recognised.
+  click doesn't say its menu, so any menu item so titled counts). A checked kit's script that runs `shutdown`, or osascript,
+  launchctl or pmset with a word that leaves the session (shut down, restart, reboot, log out, sleep, bootout or their AppleScript
+  events) on the same line, is blocked by `KitStaticChecks` ("shuts down, restarts, logs out or sleeps the Mac"). Known gaps: a
+  Terminal command (`osascript`, `shutdown`) the screen agent types is the A2 terminal card's (after Reach merges); a title in a
+  language other than English or German with no shortcut (Shut Down, Restart, Sleep, the Dock's Quit) isn't recognised.
 - **Awake during a run, safe when it sleeps anyway** (`ComputerUseWakeGuard.swift`): `beginComputerUseRun` holds one IOKit assertion
   (`kIOPMAssertionTypePreventUserIdleDisplaySleep`, "elfhub is working on your screen" — no display or idle system sleep) for the whole
   run, foreground or background — steps, waits, approval cards, the model's thinking — and `finishComputerUseRun` releases it (a newer
@@ -1820,7 +1846,8 @@
     `python3 -m json.tool < f`) or makes executable with `chmod` (`+x`, `u+x`, `ug=rwx`, an odd octal digit, after any options,
     the file anywhere among its files; not `600` / `644`; `chmod +x *` isn't caught); matched by file name only, so
     `jq . data.json` runs nothing), sudo / administrator
-    rights, base64 / xxd, eval and `sh -c` where a command starts (the line's start, or after a space, `;`, `&`, `|`, `(` or a
+    rights, shutting down, restarting, logging out or sleeping the Mac (`shutdown`, or osascript, launchctl or pmset with such a
+    word on the same line), base64 / xxd, eval and `sh -c` where a command starts (the line's start, or after a space, `;`, `&`, `|`, `(` or a
     backtick, as the shell runs what is between backticks; for `sh -c` whatever options come first: `-ce`, `-euo pipefail -c`,
     `--norc -c`; folders and options end at a backtick as at `(`), `source` / `.` where a command starts (the line's start, or
     after `;`, `&`, `|`, `(`, `{` or a backtick; also after `if`, `elif`, `while`, `until`, `! `, `then`, `do`, `else`; not before

@@ -670,8 +670,6 @@ final class KitCommandRunner {
         UntrustedContentFence.fenced(String(checkReason.prefix(maximumCheckReasonCharacters)), describedAs: "what the check said")
     }
 
-    /// Why a kit's commands can't run (never checked, or didn't pass), or
-    /// nil when they can.
     /// Only elfhub's own kits as shipped and official kits as added may log
     /// out, lock the screen, shut down or restart.
     static func kitMayLeaveTheSession(trust: KitTrust) -> Bool {
@@ -681,6 +679,8 @@ final class KitCommandRunner {
         }
     }
 
+    /// Why a kit's commands can't run (never checked, or didn't pass), or
+    /// nil when they can.
     static func reasonItCantRun(trust: KitTrust, kitSlug: String) -> String? {
         switch trust {
         case .elfhubsOwn, .fromOfficialRegistry, .passedCheck:

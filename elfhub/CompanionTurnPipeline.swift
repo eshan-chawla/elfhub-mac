@@ -773,7 +773,7 @@ final class CompanionTurnPipeline {
         var screenWork: ScreenWorkForTurn?
         // What the user says to this turn's screen agent while it works
         // (typed in this chat or spoken), judged with the turn's words.
-        let screenAgentSteeringForTurn = ScreenAgentSteering(originalUserWords: userText, conversationIdentifier: conversationIdentifier)
+        let screenAgentSteeringForTurn = ScreenAgentSteering(conversationIdentifier: conversationIdentifier)
         defer {
             if activeScreenAgentSteering === screenAgentSteeringForTurn {
                 activeScreenAgentSteering = nil

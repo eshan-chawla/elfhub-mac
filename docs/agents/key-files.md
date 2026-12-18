@@ -228,7 +228,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   (transcript, first reply text, first speech, first screen action) as log lines and signposts; a Dictate take has its own instance
   (key pressed → microphone ready → first heard text → transcript → cleanup → text inserted).
 - **`UserInterruptionMonitor.swift`** (~315 lines) — Esc and physical-input takeover detection (active tap while acting and a listen-only
-  Esc tap at other times). The stopped tap passes events through until two polls in a row see no new event or the 400-poll cap is reached.
+  Esc tap at other times); input to elfhub's own key window while the user addresses the run isn't taking over
+  (`isInputForElfhubWhileAddressingTheRun`). The stopped tap passes events through until two polls in a row see no new event or the
+  400-poll cap is reached.
   The next step in the same mode reuses it. `CoreGraphicsInterruptionEventTap` is the real tap behind `InterruptionEventTap`.
 - **`CompanionScreenCaptureUtility.swift`** (~480 lines) — ScreenCaptureKit capture of the display under the cursor (or a given display,
   `captureDisplayAsJPEG`, and a full-resolution zoom of part of it, `captureZoomedRegionAsJPEG`), sized by `ModelVisionProfile`, excluding
@@ -611,8 +613,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ScreenAgentSteering.swift`** (~190 lines) — The user's words to a running screen agent (Act A7): `ScreenAgentSteering`, one
   foreground turn's inbox (`receive`, taking words only while a sub-task runs; `takeWordsForTheModel`, each once;
   `receivedWords` for consent; `messageTextForTheModel`, `stepNotDoneForTheUsersWordsText`, `noteText`, `reportNoteForTheElf`), and
-  routing (`route`: "stop" / "cancel" / "never mind" stop as Esc does, a card's own yes or no, else steering; typed words only from the
-  turn's chat).
+  routing (`route`: a message that just says "stop" / "cancel" / "never mind" stops as Esc does, a card's own yes or no, else
+  steering; typed words only from the turn's chat).
 - **`ScreenAgentRunViews.swift`** (~385 lines) — The "Screen agent" card (`ScreenAgentRunCard(run:isLive:)`) under a reply and on a
   background task: collapsed to "Screen agent · N sub-tasks · X of Y steps · Z s active · waited W (· asked N times)" in the style of
   `CollapsibleScreenshotRow`; open, in `SavedNotepadCard` styling, each sub-task — the Elf's wording in quotes, context and "done when",
@@ -847,7 +849,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   different voice per side Elf) and `ElevenLabsVoicePicker`.
 - **`ElevenLabsVoicePresets.json`** (~45 lines) — The Recommended ElevenLabs voices, the main Elf's default and the side-Elf rotation — edit
   to change the defaults (source and date in its `_about`).
-- **`ScreenActionCoordinator.swift`** (~2655 lines) — Owns screen-action preferences and the newest-turn token (`beginTurn`); resolves
+- **`ScreenActionCoordinator.swift`** (~2785 lines) — Owns screen-action preferences and the newest-turn token (`beginTurn`); resolves
   actions against real UI (`ResolvedScreenAction`), hands back a step on elfhub's own window or keys while elfhub has the keyboard
   (`usersStepReasonForOwnWindow`), applies `ConsentPolicy`, re-resolves each action right before it fires (approval bound
   to the shown target, fresh approval when riskier), previews then fires (AX first, then events) with stop support, restores the pointer,

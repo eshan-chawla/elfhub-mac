@@ -183,6 +183,8 @@ final class ComputerUseSession: ComputerUseStepExecutor {
     /// the click may have landed or the text be half typed.
     static let stoppedWhileFiringResultText = "Stopped by the user while this step was being done: it may have happened. Look before doing it again."
     static let notExecutedAfterRunEndedText = "Not executed: this run on the screen has ended."
+    /// The run trace's reason for a step that gave way to push-to-talk.
+    static let gaveWayToTheUsersWordsTraceReason = "the user spoke to the run"
     /// Told to the model when the guard ends the run (in the last result and
     /// in the system prompt of its final round).
     static let runEndedInstruction = "this sub-task's steps are over: don't take any more. call report_back now with what you did, what's left, and what you found."
@@ -1080,6 +1082,22 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             round.ending = .stopNow(spokenReason: nil)
             round.results.append((toolCall, partlyRepeatedNote + "Not executed: the user stopped this.", nil, true))
             recordActionStep(recordLine: recordLineWithoutTypedText, outcome: .stoppedByUser)
+        case let .gaveWayToTheUsersWords(mayHavePartlyHappened):
+            // Not a failure and not a step: the round's later calls wait for
+            // the user's words, which are read before the model goes on.
+            round.yieldedToTheUsersWords = true
+            if mayHavePartlyHappened {
+                round.needsFreshScreenshot = true
+            }
+            let resultText = mayHavePartlyHappened
+                ? ScreenAgentSteering.stepStoppedPartwayForTheUsersWordsText
+                : ScreenAgentSteering.stepNotDoneBecauseTheUserSpokeText
+            round.results.append((toolCall, partlyRepeatedNote + resultText, nil, true))
+            recordActionStep(
+                recordLine: recordLineWithoutTypedText,
+                outcome: mayHavePartlyHappened ? .stoppedWhileFiring : .stoppedByUser,
+                outcomeReason: Self.gaveWayToTheUsersWordsTraceReason
+            )
         case .stoppedWhileFiring:
             // Typed or clipboard text only as its length.
             stepStoppedWhileFiring = ComputerUseRunTraceStep.recordLineWithoutTypedText(of: action)

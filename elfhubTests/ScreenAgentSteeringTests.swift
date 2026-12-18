@@ -130,10 +130,15 @@ struct ScreenAgentSteeringTests {
     // MARK: - Routing
 
     @Test func stopWordsStopAtOnce() {
-        for words in ["stop", "cancel that", "ok stop now", "never mind", "abort"] {
+        for words in ["stop", "cancel that", "stop now please", "ok stop now", "never mind", "abort", "please stop", "Stop it!"] {
             #expect(ScreenAgentSteering.route(words, cardAnswer: nil, runTakesWords: true) == .stopsTheRun, "\(words)")
         }
-        for words in ["don't stop, use safari instead", "take the bus stop on the map", "only the first three"] {
+        // A stop word inside an instruction steers: it names a button, a thing to cancel or when to stop.
+        for words in [
+            "stop after three", "click Cancel", "cancel my subscription", "don't stop, use safari instead",
+            "take the bus stop on the map", "only the first three", "never mind the header, do the footer",
+            "press cancel on the dialog",
+        ] {
             #expect(ScreenAgentSteering.route(words, cardAnswer: nil, runTakesWords: true) == .steersTheRun, "\(words)")
         }
         // A card that's up doesn't keep "stop" from stopping.
@@ -141,7 +146,7 @@ struct ScreenAgentSteeringTests {
     }
 
     @Test func wordsWhileACardIsUpDontAnswerIt() {
-        let steering = ScreenAgentSteering(originalUserWords: "write back to Sam", conversationIdentifier: nil)
+        let steering = ScreenAgentSteering(conversationIdentifier: nil)
         steering.beginAcceptingWords()
         // Not an answer: steers the run, the card stays.
         #expect(ScreenAgentSteering.route("use the work account instead", from: .spoken, steering: steering, pendingCardVerbKeywords: ["send"]) == .steersTheRun)
@@ -155,7 +160,7 @@ struct ScreenAgentSteeringTests {
 
     @Test func spokenAndTypedWordsBothRoute() {
         let chatIdentifier = UUID()
-        let steering = ScreenAgentSteering(originalUserWords: "fill in the form", conversationIdentifier: chatIdentifier)
+        let steering = ScreenAgentSteering(conversationIdentifier: chatIdentifier)
         // No sub-task running: as before.
         #expect(ScreenAgentSteering.route("use safari", from: .spoken, steering: steering, pendingCardVerbKeywords: nil) == .handledAsBefore)
         steering.beginAcceptingWords()
@@ -167,7 +172,7 @@ struct ScreenAgentSteeringTests {
     }
 
     @Test func theInboxTakesWordsOnlyWhileASubtaskRuns() {
-        let steering = ScreenAgentSteering(originalUserWords: "fill in the form", conversationIdentifier: nil)
+        let steering = ScreenAgentSteering(conversationIdentifier: nil)
         #expect(!steering.receive("use safari"))
         steering.beginAcceptingWords()
         var notes: [String] = []
@@ -219,6 +224,27 @@ struct ScreenAgentSteeringTests {
         #expect(await coordinator.waitWhileTheUserAddressesTheRun() == 0)
     }
 
+    /// A push-to-talk take that ends with no words (nothing heard, a quick
+    /// tap, an error) lets the run go on at once, not after the wait for
+    /// words runs out; typing to it isn't ended by that.
+    @Test func aTakeThatEndsWithoutWordsReleasesTheHoldAtOnce() {
+        #expect(CompanionManager.takeEndedWithoutWordsForTheRun(takeAddressesTheScreenAgent: true, isDictationInProgress: false))
+        #expect(!CompanionManager.takeEndedWithoutWordsForTheRun(takeAddressesTheScreenAgent: true, isDictationInProgress: true))
+        #expect(!CompanionManager.takeEndedWithoutWordsForTheRun(takeAddressesTheScreenAgent: false, isDictationInProgress: false))
+
+        let coordinator = ScreenActionCoordinator(preferences: UserDefaults(suiteName: "steering-\(UUID().uuidString)")!)
+        let runIdentifier = coordinator.beginComputerUseRun()
+        defer { coordinator.finishComputerUseRun(runIdentifier, didTryToAct: false) }
+        coordinator.noteUserStartedSpeakingToTheRun()
+        coordinator.noteUserStoppedSpeakingToTheRun()
+        coordinator.noteUsersTakeEndedWithoutWords()
+        #expect(coordinator.userAddressingTheRun == nil)
+
+        coordinator.noteUserIsTypingToTheRun()
+        coordinator.noteUsersTakeEndedWithoutWords()
+        #expect(coordinator.userAddressingTheRun?.kind == .typing)
+    }
+
     // MARK: - The run's conversation
 
     private func describe(_ message: LanguageModelMessage) -> String {
@@ -263,7 +289,7 @@ struct ScreenAgentSteeringTests {
             reportBack(),
             reportBack(),
         ])
-        let steering = ScreenAgentSteering(originalUserWords: "open the report in Chrome", conversationIdentifier: nil)
+        let steering = ScreenAgentSteering(conversationIdentifier: nil)
         steering.beginAcceptingWords()
         let screen = FakeComputerUseScreen()
         // The user speaks while the first click is done.
@@ -314,7 +340,7 @@ struct ScreenAgentSteeringTests {
     }
 
     @Test func aRoundThatOnlyGaveWayIsNeitherAStepNorAFailure() async {
-        let steering = ScreenAgentSteering(originalUserWords: "tidy the notes", conversationIdentifier: nil)
+        let steering = ScreenAgentSteering(conversationIdentifier: nil)
         steering.beginAcceptingWords()
         steering.receive("only the first three")
         let screen = FakeComputerUseScreen()

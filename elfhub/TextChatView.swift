@@ -55,6 +55,29 @@ final class TextChatViewModel: ObservableObject {
             companionManager.screenActionCoordinator.noteUserIsTypingToTheRun()
         }
     }
+    /// The composer got (or lost) the focus. Focusing it while this chat's
+    /// screen agent works means the user is about to type to it: its next
+    /// step waits, and their clicks and keys in the chat aren't taking over
+    /// (not only once the draft changes).
+    func composerFocusChanged(isFocused: Bool) {
+        guard Self.focusingTheComposerAddressesTheRun(
+            isFocused: isFocused,
+            isResponding: isResponding,
+            isComputerUseRunActive: isComputerUseRunActive,
+            runTakesTypedWordsFromThisChat: companionManager.runningScreenAgentTakesTypedWords(inConversationIdentifier: activeConversation.id)
+        ) else { return }
+        companionManager.screenActionCoordinator.noteUserIsTypingToTheRun()
+    }
+
+    nonisolated static func focusingTheComposerAddressesTheRun(
+        isFocused: Bool,
+        isResponding: Bool,
+        isComputerUseRunActive: Bool,
+        runTakesTypedWordsFromThisChat: Bool
+    ) -> Bool {
+        isFocused && isResponding && isComputerUseRunActive && runTakesTypedWordsFromThisChat
+    }
+
     /// The elf picked for the next message, if any (else: by name, or main).
     @Published var composerElfSelection = ChatComposerElfSelection()
     /// Shown above the chat whose turn moved to a fallback model (or back),
@@ -1311,6 +1334,14 @@ struct TextChatView: View {
                 .foregroundColor(DS.Colors.textPrimary)
                 .lineLimit(1...8)
                 .focused($isComposerFocused)
+                .onChange(of: isComposerFocused) { _, isFocused in
+                    viewModel.composerFocusChanged(isFocused: isFocused)
+                }
+                // Back in elfhub's window with the composer still focused: the
+                // same as focusing it again.
+                .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
+                    viewModel.composerFocusChanged(isFocused: isComposerFocused)
+                }
                 .onSubmit { viewModel.sendDraft() }
 
             HStack(spacing: 8) {

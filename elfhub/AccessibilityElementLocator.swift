@@ -66,6 +66,9 @@ struct AccessibilityElementFacts: Equatable, Sendable {
     /// The title of the menu bar menu a menu item is in ("View"); nil for a
     /// context menu or the Dock's.
     var menuBarMenuTitle: String? = nil
+    /// For an item in a Dock icon's menu: that icon's title, the app the
+    /// menu belongs to (its Quit quits that app).
+    var dockItemTitle: String? = nil
 }
 
 // MARK: - Locator
@@ -193,8 +196,28 @@ enum AccessibilityElementLocator {
                 facts.isInTheAppleMenu = menuBarPlace.isFirstMenu
                 facts.menuBarMenuTitle = menuBarPlace.menuTitle
             }
+            if owningApplicationBundleIdentifier?.caseInsensitiveCompare(ConsentPolicy.dockBundleIdentifier) == .orderedSame {
+                facts.dockItemTitle = dockItemTitle(ofMenuItem: element)
+            }
         }
         return facts
+    }
+
+    /// For an item in a Dock icon's menu: that icon's title (the app's
+    /// name), from the Dock item the menu hangs off.
+    nonisolated private static func dockItemTitle(ofMenuItem element: AXUIElement) -> String? {
+        var currentElement = element
+        for _ in 0..<8 {
+            var parentReference: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(currentElement, kAXParentAttribute as CFString, &parentReference) == .success,
+                  let parentReference, CFGetTypeID(parentReference) == AXUIElementGetTypeID() else { return nil }
+            let parentElement = parentReference as! AXUIElement
+            if stringAttribute(kAXRoleAttribute, of: parentElement) == "AXDockItem" {
+                return stringAttribute(kAXTitleAttribute, of: parentElement).flatMap { $0.isEmpty ? nil : $0 }
+            }
+            currentElement = parentElement
+        }
+        return nil
     }
 
     nonisolated private static func numberAttribute(_ attributeName: String, of element: AXUIElement) -> Int? {

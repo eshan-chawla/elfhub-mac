@@ -106,12 +106,18 @@ protocol KitScreenControlling: AnyObject {
     func accessLevel(ofApplication bundleIdentifier: String) -> AppAccessLevel
     /// The app's name, for a level refusal.
     func applicationName(ofApplication bundleIdentifier: String) -> String
+    /// Waits up to half a second until the user holds no modifier key;
+    /// false when one still is, and the step then posts nothing.
+    func waitUntilNoModifierKeyIsHeld() async -> Bool
 }
 
 extension KitScreenControlling {
     func applicationName(ofApplication bundleIdentifier: String) -> String {
         ScreenCapturePrivacyBlocklist.displayName(forBundleIdentifier: bundleIdentifier)
     }
+
+    /// Fakes hold no modifier key unless they say so.
+    func waitUntilNoModifierKeyIsHeld() async -> Bool { true }
 }
 
 // MARK: - The executor
@@ -120,6 +126,8 @@ extension KitScreenControlling {
 final class KitScreenActionExecutor {
     let controller: KitScreenControlling
     let pollIntervalInSeconds: Double
+    /// A modifier key stayed down through the step's half-second wait.
+    static let modifierKeysHeldRefusal = "a modifier key (⌘, ⌃, ⌥, ⇧ or fn) was held down, so nothing was pressed: try again once it's up."
     /// Why a kit that is neither built-in nor official may not log out,
     /// lock the screen, shut down or restart.
     static let thirdPartyKitLeavesTheSessionRefusal = "only elfhub's built-in and official kits may log out, lock the screen, shut down or restart the Mac; this kit can't."
@@ -620,6 +628,15 @@ final class KitScreenActionExecutor {
         if let stoppedReason = session.reasonItCantGoOn() {
             return stoppedReason
         }
+        // A modifier key the user holds would ride along on the click or the
+        // keys: the step waits for it (half a second at most), then posts
+        // nothing. The other lines are read after the wait.
+        guard await controller.waitUntilNoModifierKeyIsHeld() else {
+            return Self.modifierKeysHeldRefusal
+        }
+        if let stoppedReason = session.reasonItCantGoOn() {
+            return stoppedReason
+        }
         if let readingRefusal = refusalBeforeReading(in: applicationBundleIdentifier) {
             return readingRefusal
         }
@@ -984,6 +1001,10 @@ final class AccessibilityKitScreenController: KitScreenControlling {
 
     func postKeyCombo(_ comboString: String) async -> Bool {
         await ScreenActionSynthesizer.performKeyCombo(comboString: comboString)
+    }
+
+    func waitUntilNoModifierKeyIsHeld() async -> Bool {
+        await ScreenActionSynthesizer.waitUntilNoModifierKeyIsHeld()
     }
 
     func typeText(_ text: String, shouldContinue: () -> Bool) async -> Bool {

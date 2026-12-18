@@ -175,10 +175,15 @@ enum ComputerUseActionOutcome: Equatable {
     /// A high-impact step the user didn't approve on a card, held once for
     /// the screen agent to check (HighImpactStepCheck): nothing fired.
     case heldForCheck(effect: ConsentSensitiveEffect?)
+    /// The user pressed push-to-talk to speak to the run while this step was
+    /// being done: only the step stopped (the run goes on, and the model may
+    /// do it again once it has read their words). `mayHavePartlyHappened`
+    /// when events had already gone out (text half typed).
+    case gaveWayToTheUsersWords(mayHavePartlyHappened: Bool)
 
     var endsTheRun: Bool {
         switch self {
-        case .performed, .notPerformed, .heldForCheck: return false
+        case .performed, .notPerformed, .heldForCheck, .gaveWayToTheUsersWords: return false
         case .declinedByUser, .approvalTimedOut, .stoppedByUser, .userTookOver, .stoppedWhileFiring, .handedToUser, .waitingForTheMouse:
             return true
         }
@@ -368,11 +373,13 @@ struct ResolvedScreenAction {
         requiresExplicitConfirmation && (systemCommand != nil || runsWhatIsTypedInALauncher)
     }
 
-    /// Return in Spotlight or Alfred (ConsentPolicy.runsWhatIsTypedInALauncher).
+    /// Return or a click that runs something in a launcher
+    /// (ConsentPolicy.runsWhatIsTypedInALauncher).
     var runsWhatIsTypedInALauncher: Bool {
         ConsentPolicy.runsWhatIsTypedInALauncher(
             action,
-            targetApplicationBundleIdentifier: targetElementFacts?.owningApplicationBundleIdentifier ?? frontmostApplicationBundleIdentifier
+            targetApplicationBundleIdentifier: targetElementFacts?.owningApplicationBundleIdentifier ?? frontmostApplicationBundleIdentifier,
+            targetElementOwnerBundleIdentifier: targetElementFacts?.owningApplicationBundleIdentifier
         )
     }
 
@@ -585,6 +592,9 @@ final class ScreenActionCoordinator: ObservableObject {
         ScreenActionSynthesizer.restorePointerIfUntouched(to: originalPointerLocation)
     }
     private var isFiringComputerUseRunStep = false
+    /// Push-to-talk went down to speak to the run while this step was being
+    /// done: the step stops (it gives way to the words), the run doesn't.
+    private var stopRequestedBecauseUserSpokeToTheRun = false
     /// The run in progress; an older run finishing late can't end it.
     private var currentComputerUseRunIdentifier: UUID?
     /// When the run's last step ended (or the user last okayed one): input
@@ -868,6 +878,19 @@ final class ScreenActionCoordinator: ObservableObject {
         case performed
         case notPerformed
         case refusedOwnWindow(reason: String, partiallyTyped: Bool)
+        /// A modifier key stayed down through the wait: nothing was posted.
+        case modifierKeysHeld
+        /// A stop came while it waited for the keys: nothing was posted.
+        case stoppedBeforeAnyEvent
+
+        /// Whether nothing of the step went out.
+        var postedNothing: Bool {
+            switch self {
+            case .modifierKeysHeld, .stoppedBeforeAnyEvent: return true
+            case let .refusedOwnWindow(_, partiallyTyped): return !partiallyTyped
+            case .performed, .notPerformed: return false
+            }
+        }
     }
 
     /// Why a paste can't go now (Secure Event Input on, or the focused
@@ -892,6 +915,14 @@ final class ScreenActionCoordinator: ObservableObject {
     }
 
     private func perform(_ resolvedAction: ResolvedScreenAction) async -> ScreenActionDelivery {
+        // The user's own modifier keys (push-to-talk's ⌃⌥, a ⇧ held while they
+        // work) would turn a click into a ⌃⌥-click or a letter into a
+        // shortcut: a pointer or key step waits for them, and posts nothing
+        // if one stays down.
+        if Self.stepPostsKeyOrPointerEvents(resolvedAction.action) {
+            guard await waitUntilNoModifierKeyIsHeld() else { return .modifierKeysHeld }
+            if isStopRequested { return .stoppedBeforeAnyEvent }
+        }
         var ownWindowRefusal: String?
         var hasStartedTyping = false
         let didPerform = await perform(
@@ -1253,6 +1284,13 @@ final class ScreenActionCoordinator: ObservableObject {
     func noteUserStartedSpeakingToTheRun(now: Date = Date()) {
         guard isComputerUseRunActive else { return }
         userAddressingTheRun = UserAddressingTheRun(kind: .speaking(keysReleasedAt: nil), startedAt: now, lastActivityAt: now)
+        // A step being done now stops, never with the push-to-talk keys
+        // riding on it, and the model reads the words before going on. Only
+        // that step: the run waits for the words, then carries on.
+        if isFiringComputerUseRunStep, isRunningActions, !isStopRequested {
+            stopRequestedBecauseUserSpokeToTheRun = true
+            isStopRequested = true
+        }
     }
 
     /// Push-to-talk came up: holding it isn't taking over (as for an
@@ -1278,6 +1316,14 @@ final class ScreenActionCoordinator: ObservableObject {
 
     /// The words arrived (or won't): the run goes on. When they reached
     /// the run, the keys and clicks that sent them aren't taking over.
+    /// A push-to-talk take to the run ended with no words (nothing heard,
+    /// a quick tap, an error): the run goes on at once. Typing to it isn't
+    /// ended by this.
+    func noteUsersTakeEndedWithoutWords() {
+        guard case .speaking = userAddressingTheRun?.kind else { return }
+        userAddressingTheRun = nil
+    }
+
     func noteUserFinishedAddressingTheRun(wordsReachedTheRun: Bool, now: Date = Date()) {
         userAddressingTheRun = nil
         if wordsReachedTheRun {
@@ -1827,8 +1873,15 @@ final class ScreenActionCoordinator: ObservableObject {
         guard turnToken == currentTurnToken, !Task.isCancelled else { return (.stoppedByUser, nil) }
         isStopRequested = false
         stopRequestedBecauseUserTookControl = false
+        stopRequestedBecauseUserSpokeToTheRun = false
         isRunningActions = true
         isFiringComputerUseRunStep = true
+        // Push-to-talk went down (or its words are on the way) after this
+        // step was checked: it gives way before anything is posted.
+        if case .speaking = userAddressingTheRun?.kind {
+            stopRequestedBecauseUserSpokeToTheRun = true
+            isStopRequested = true
+        }
         emitCompanionEvent?(.actionsStarted(summary: stepDescription))
         userInterruptionMonitor.onEscapePressed = { [weak self] in
             self?.handleEscapeWhileActing()
@@ -1837,6 +1890,9 @@ final class ScreenActionCoordinator: ObservableObject {
             guard let self, self.isRunningActions, !self.isStopRequested else { return }
             self.stopRequestedBecauseUserTookControl = true
             self.stopRunningActions(spokenReason: "okay, you've got it.")
+        }
+        userInterruptionMonitor.isInputForElfhubWhileAddressingTheRun = { [weak self] eventType, coreGraphicsLocation in
+            self?.usersInputGoesToElfhubWhileAddressingTheRun(eventType: eventType, coreGraphicsLocation: coreGraphicsLocation) ?? false
         }
         // An element step never uses the pointer or keys, so the user's own
         // input doesn't stop it (Esc still does); it's noticed at the next
@@ -1869,8 +1925,13 @@ final class ScreenActionCoordinator: ObservableObject {
         }
         if isStopRequested || Task.isCancelled || turnToken != currentTurnToken {
             recordAuditEntry(for: resolvedAction, approvalProvenance: approvalProvenance, outcome: .stoppedByUser)
-            // Nothing fired: a takeover pauses the run; Esc or a newer turn stops it.
-            let tookOverBeforeFiring = stopRequestedBecauseUserTookControl && !Task.isCancelled && turnToken == currentTurnToken
+            // Nothing fired: the user speaking to the run lets it go on after
+            // their words; a takeover pauses the run; Esc or a newer turn stops it.
+            let isStillThisTurn = !Task.isCancelled && turnToken == currentTurnToken
+            if stopRequestedBecauseUserSpokeToTheRun && isStillThisTurn {
+                return (.gaveWayToTheUsersWords(mayHavePartlyHappened: false), nil)
+            }
+            let tookOverBeforeFiring = stopRequestedBecauseUserTookControl && isStillThisTurn
             return (tookOverBeforeFiring ? .userTookOver : .stoppedByUser, nil)
         }
 
@@ -1891,11 +1952,34 @@ final class ScreenActionCoordinator: ObservableObject {
             )
             return (.handedToUser(reason: screenUnavailability.reason), nil)
         }
-        if isStopRequested {
+        let isStillThisTurn = !Task.isCancelled && turnToken == currentTurnToken
+        if isStopRequested && stopRequestedBecauseUserSpokeToTheRun && isStillThisTurn {
+            // Push-to-talk stopped only this step. One done in full before the
+            // stop landed is a performed step like any other.
+            if delivery != .performed {
+                recordAuditEntry(
+                    for: resolvedAction,
+                    approvalProvenance: approvalProvenance,
+                    outcome: delivery.postedNothing ? .stoppedByUser : .stoppedWhileFiring
+                )
+                return (.gaveWayToTheUsersWords(mayHavePartlyHappened: !delivery.postedNothing), nil)
+            }
+        } else if isStopRequested && delivery.postedNothing {
+            // Stopped while it waited for the keys: nothing fired.
+            recordAuditEntry(for: resolvedAction, approvalProvenance: approvalProvenance, outcome: .stoppedByUser)
+            let tookOverBeforeFiring = stopRequestedBecauseUserTookControl && isStillThisTurn
+            return (tookOverBeforeFiring ? .userTookOver : .stoppedByUser, nil)
+        } else if isStopRequested {
             // The stop landed after the events may already have been posted,
             // so the model is told it may have happened, never "not executed".
             recordAuditEntry(for: resolvedAction, approvalProvenance: approvalProvenance, outcome: .stoppedWhileFiring)
             return (.stoppedWhileFiring, nil)
+        }
+        if delivery == .modifierKeysHeld {
+            // The user kept a modifier key down: nothing was posted, and the
+            // model may try again.
+            recordAuditEntry(for: resolvedAction, approvalProvenance: approvalProvenance, outcome: .notPerformed)
+            return (.notPerformed(reason: Self.modifierKeysHeldReason), nil)
         }
         if case let .refusedOwnWindow(reason, partiallyTyped) = delivery {
             recordAuditEntry(
@@ -2093,6 +2177,49 @@ final class ScreenActionCoordinator: ObservableObject {
     var ownWindowHasKeyboardFocus: () -> Bool = {
         NSApp.keyWindow != nil
             || NSWorkspace.shared.frontmostApplication?.processIdentifier == ProcessInfo.processInfo.processIdentifier
+    }
+
+    /// Waits up to half a second until the user holds no modifier key; false
+    /// when one is still held (the step then posts nothing). Replaced in tests.
+    var waitUntilNoModifierKeyIsHeld: @MainActor () async -> Bool = {
+        await ScreenActionSynthesizer.waitUntilNoModifierKeyIsHeld()
+    }
+
+    /// Whether a step posts key or pointer events (a click may still be an
+    /// Accessibility press, but can fall back to a real one), so it first
+    /// waits for the user's modifier keys to come up. Element steps, menu
+    /// items, opening an app or a site and the clipboard post none.
+    nonisolated static func stepPostsKeyOrPointerEvents(_ action: CompanionScreenAction) -> Bool {
+        switch action {
+        case .click, .doubleClick, .tripleClick, .rightClick, .scroll, .drag, .moveMouse, .type, .key, .withModifierKeys:
+            return true
+        case .pressElement, .setElementText, .chooseMenuItem, .openApplication, .openWebsite, .writeClipboard:
+            return false
+        }
+    }
+
+    /// Why a step wasn't done when a modifier key stayed down, for the model.
+    nonisolated static let modifierKeysHeldReason =
+        "a modifier key (⌘, ⌃, ⌥, ⇧ or fn) was held down, so nothing was pressed. take a screenshot and try the step again."
+
+    /// Whether elfhub's key window covers this Core Graphics global point. Replaced in tests.
+    var ownKeyWindowContainsPoint: (_ coreGraphicsGlobalPoint: CGPoint) -> Bool = { coreGraphicsGlobalPoint in
+        guard let keyWindow = NSApp.keyWindow else { return false }
+        return keyWindow.frame.contains(GlobalCoordinateSpaceConversion.appKitPoint(fromCoreGraphicsGlobalPoint: coreGraphicsGlobalPoint))
+    }
+
+    /// Whether the user's input during a step goes to elfhub's own key
+    /// window while they address the run (they focused the chat's composer
+    /// or are typing there): keys while elfhub has the keyboard, a click or
+    /// a move over its key window. Such input isn't taking over.
+    func usersInputGoesToElfhubWhileAddressingTheRun(eventType: CGEventType, coreGraphicsLocation: CGPoint) -> Bool {
+        guard userAddressingTheRun != nil else { return false }
+        switch eventType {
+        case .keyDown, .keyUp, .flagsChanged:
+            return ownWindowHasKeyboardFocus()
+        default:
+            return ownKeyWindowContainsPoint(coreGraphicsLocation)
+        }
     }
 
     /// Whether a window of elfhub's that takes mouse events is the top window at the point. Replaced in tests.

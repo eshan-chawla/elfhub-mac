@@ -149,6 +149,29 @@ struct AppAccessLevelTargetTests {
         ])
     }
 
+    /// Only apps' own windows (layer 0) say whose the point is: the Dock, the
+    /// menu bar, a notification or a floating panel on top of it means the
+    /// app can't be told, which is refused while any app is lowered.
+    @Test func aWindowAboveTheAppsLayerAtThePointLeavesTheAppUnknown() {
+        let ownProcess: pid_t = 900
+        let windows: [WindowOwnerAtPoint.WindowListEntry] = [
+            .init(ownerProcessIdentifier: ownProcess, bounds: CGRect(x: 0, y: 0, width: 2000, height: 2000), alpha: 1, layer: 25),
+            // The Dock along the bottom, on its own layer.
+            .init(ownerProcessIdentifier: 610, bounds: CGRect(x: 0, y: 800, width: 1440, height: 100), alpha: 1, layer: 20),
+            .init(ownerProcessIdentifier: 502, bounds: CGRect(x: 0, y: 0, width: 1440, height: 900), alpha: 1, layer: 0),
+        ]
+        #expect(WindowOwnerAtPoint.owningProcess(at: CGPoint(x: 100, y: 100), in: windows, ownProcessIdentifier: ownProcess) == 502)
+        // Over the Dock: not Notes beneath it, and not the Dock either.
+        #expect(WindowOwnerAtPoint.owningProcess(at: CGPoint(x: 100, y: 850), in: windows, ownProcessIdentifier: ownProcess) == nil)
+        let windowInfo: [[String: Any]] = [[
+            kCGWindowOwnerPID as String: 610,
+            kCGWindowAlpha as String: 1.0,
+            kCGWindowLayer as String: 20,
+            kCGWindowBounds as String: ["X": 0.0, "Y": 800.0, "Width": 1440.0, "Height": 100.0],
+        ]]
+        #expect(WindowOwnerAtPoint.entries(fromWindowInfo: windowInfo).first?.layer == 20)
+    }
+
     // MARK: - Web apps
 
     @Test func webAppsInheritTheirBrowsersLevelUnlessSetThemselves() {

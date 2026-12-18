@@ -181,6 +181,37 @@ struct SystemCommandTargetTests {
         #expect(Self.resolved(Self.click, target: Self.menuItem("Sichern", shortcut: "cmd+s")).systemCommand == nil)
     }
 
+    /// A title only says what an item does when it has no shortcut: an item
+    /// whose shortcut is no system command is no system command, whatever
+    /// its title ends with ("Vollbildmodus beenden" is ⌃⌘F, leaving full screen).
+    @Test func aMenuItemWithAnOrdinaryShortcutIsNotJudgedByItsTitle() {
+        let leaveFullScreen = Self.menuItem("Vollbildmodus beenden", shortcut: "ctrl+cmd+f", menuBarMenuTitle: "Darstellung")
+        let clicked = Self.resolved(Self.click, target: leaveFullScreen, applicationName: "Notizen")
+        #expect(clicked.systemCommand == nil)
+        #expect(!Self.asksWithEverythingAllowed(clicked))
+        let chosen = Self.resolved(
+            .chooseMenuItem(path: ["Darstellung", "Vollbildmodus beenden"]),
+            chosenMenuItem: leaveFullScreen,
+            applicationName: "Notizen"
+        )
+        #expect(chosen.systemCommand == nil)
+        #expect(!Self.asksWithEverythingAllowed(chosen))
+        // Without a shortcut, the title still tells.
+        #expect(Self.resolved(Self.click, target: Self.menuItem("Beenden", in: "com.apple.dock")).systemCommand == .quitApplication)
+    }
+
+    /// The Dock's Quit quits the app whose icon the menu belongs to: "quit
+    /// Notes" names it, though the menu is the Dock's.
+    @Test func theDocksQuitIsNamedByTheAppItBelongsTo() {
+        var docksQuit = Self.menuItem("Quit", in: "com.apple.dock")
+        docksQuit.dockItemTitle = "Notes"
+        let quitNotes = Self.resolved(Self.click, target: docksQuit, frontmost: "com.apple.Safari", userUtterance: "quit Notes", applicationName: "Dock")
+        #expect(quitNotes.systemCommand == .quitApplication)
+        #expect(!quitNotes.requiresExplicitConfirmation)
+        let quitSafari = Self.resolved(Self.click, target: docksQuit, frontmost: "com.apple.Safari", userUtterance: "quit Safari", applicationName: "Dock")
+        #expect(quitSafari.requiresExplicitConfirmation)
+    }
+
     @Test func aMenuItemsShortcutIsReadFromItsAccessibilityAttributes() {
         // AXMenuItemCmdModifiers: 0 is ⌘ alone; shift 1, option 2, control 4, no ⌘ 8.
         #expect(MenuItemShortcut.canonicalCombo(commandCharacter: "Q", modifiers: 0, glyph: nil) == "cmd+q")
@@ -285,5 +316,39 @@ struct SystemCommandTargetTests {
             #expect(!Self.resolved(.type(text: "Notes"), frontmost: launcher).asksInEveryMode, "\(launcher)")
         }
         #expect(!Self.resolved(.key(comboString: "return"), frontmost: "com.apple.Notes").asksInEveryMode)
+    }
+
+    /// Any Return combo, and any click or pressed control on a launcher's
+    /// own element, runs what's in it: asked on the card in every mode, in
+    /// Spotlight, Alfred, Raycast and LaunchBar.
+    @Test func everyWayOfRunningSomethingInALauncherAsksInEveryMode() {
+        let launchers = ["com.apple.Spotlight", "com.runningwithcrayons.Alfred", "com.raycast.macos", "at.obdev.LaunchBar"]
+        for launcher in launchers {
+            for combo in ["return", "cmd+return", "opt+return", "ctrl+return", "shift+return", "cmd+shift+enter", "keypad_enter"] {
+                let pressReturn = Self.resolved(.key(comboString: combo), frontmost: launcher, userUtterance: "log out", applicationName: "Launcher")
+                #expect(pressReturn.asksInEveryMode, "\(launcher) \(combo)")
+                #expect(Self.asksWithEverythingAllowed(pressReturn), "\(launcher) \(combo)")
+            }
+            let result = Self.button("Log Out", in: launcher)
+            let pointerAndElementSteps: [CompanionScreenAction] = [
+                Self.click,
+                .doubleClick(screenshotPixel: Self.point, label: nil, screenNumber: nil),
+                .tripleClick(screenshotPixel: Self.point, label: nil, screenNumber: nil),
+                .rightClick(screenshotPixel: Self.point, label: nil, screenNumber: nil),
+                .pressElement(identifier: "c1", title: "Log Out"),
+                .withModifierKeys(["cmd"], Self.click),
+            ]
+            for step in pointerAndElementSteps {
+                // The launcher's element, even with another app in front.
+                let clickInTheLauncher = Self.resolved(step, target: result, frontmost: "com.apple.Notes", userUtterance: "log out", applicationName: "Launcher")
+                #expect(clickInTheLauncher.asksInEveryMode, "\(launcher) \(step)")
+                #expect(Self.asksWithEverythingAllowed(clickInTheLauncher), "\(launcher) \(step)")
+            }
+            // Typing alone runs nothing.
+            #expect(!Self.resolved(.type(text: "Notes"), frontmost: launcher).asksInEveryMode, "\(launcher)")
+        }
+        // A click on another app's element while a launcher is in front isn't the launcher's.
+        #expect(!Self.resolved(Self.click, target: Self.button("Bold", in: "com.apple.Notes"), frontmost: "com.raycast.macos").asksInEveryMode)
+        #expect(!Self.resolved(.key(comboString: "cmd+return"), frontmost: "com.apple.Notes").asksInEveryMode)
     }
 }

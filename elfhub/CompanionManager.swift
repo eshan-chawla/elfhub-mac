@@ -2455,6 +2455,9 @@ final class CompanionManager: ObservableObject {
                 self.heldVoiceScreenCapture.dropIfNoTurnTookIt(
                     dictationIsInProgress: self.buddyDictationManager.isDictationInProgress
                 )
+                // The same for a take that spoke to the running screen agent:
+                // with no transcript, its hold on the run ends now.
+                self.releaseTheRunsHoldIfTheTakeEndedWithoutWords()
                 // Don't override .responding — the AI response pipeline
                 // manages that state directly until streaming finishes.
                 guard self.voiceState != .responding else { return }
@@ -2696,6 +2699,24 @@ final class CompanionManager: ObservableObject {
     /// its transcript goes to the run, not to a new turn.
     private var currentTakeAddressesTheScreenAgent = false
 
+    /// Whether a take that spoke to the run is over with no words for it:
+    /// its dictation ended (nothing heard, an error, a quick tap) and no
+    /// transcript took the take (a transcript clears the flag first).
+    nonisolated static func takeEndedWithoutWordsForTheRun(takeAddressesTheScreenAgent: Bool, isDictationInProgress: Bool) -> Bool {
+        takeAddressesTheScreenAgent && !isDictationInProgress
+    }
+
+    /// Lets the run go on at once when the take that spoke to it ended with
+    /// no words, instead of waiting out the time for words. The flag stays,
+    /// so words that still come go to the run.
+    private func releaseTheRunsHoldIfTheTakeEndedWithoutWords() {
+        guard Self.takeEndedWithoutWordsForTheRun(
+            takeAddressesTheScreenAgent: currentTakeAddressesTheScreenAgent,
+            isDictationInProgress: buddyDictationManager.isDictationInProgress
+        ) else { return }
+        screenActionCoordinator.noteUsersTakeEndedWithoutWords()
+    }
+
     /// Whether the running turn's screen agent takes words typed in this chat now.
     func runningScreenAgentTakesTypedWords(inConversationIdentifier conversationIdentifier: UUID) -> Bool {
         guard let steering = companionTurnPipeline.activeScreenAgentSteering else { return false }
@@ -2840,6 +2861,10 @@ final class CompanionManager: ObservableObject {
             // while speech recognition connected is still transcribed.
             if !buddyDictationManager.hasMicrophoneStartedForCurrentTake {
                 pendingKeyboardShortcutStartTask?.cancel()
+                // A tap too quick to record brings no words for the run.
+                if currentTakeAddressesTheScreenAgent {
+                    screenActionCoordinator.noteUsersTakeEndedWithoutWords()
+                }
             }
             pendingKeyboardShortcutStartTask = nil
             turnLatencyTimeline.startTurn(trigger: .pushToTalkReleased)

@@ -435,9 +435,16 @@ nonisolated enum KitPageCodeRules {
     ///   a field's textContent from any element's, so that isn't counted;
     /// - setting properties another way: `Object.assign(`, `Reflect.`,
     ///   `defineProperty`;
-    /// - a form's `.reset(`.
+    /// - a form's `.reset(`;
+    /// - a property whose name is built at run time, which the text can't
+    ///   tell: a string joined inside brackets (`el["cl" + "ick"]`), a
+    ///   template literal in them, or any bracket access called at once
+    ///   (`el[name]()`). Unsure counts as changing.
     private static let changesMoreThanClicksPattern = [
         #"\b(?:submit|requestSubmit|dispatchEvent|execCommand|setAttribute)\b"#,
+        #"\[[^\]\n]*["'`][^\]\n]*\+[^\]\n]*\]|\[[^\]\n]*\+[^\]\n]*["'`][^\]\n]*\]"#,
+        #"\[\s*`"#,
+        #"\[[^\]\n]*\]\s*\("#,
         #"(?:\.|\[\s*["'`])(?:value|checked|selected)(?:["'`]\s*\])?"# + assignmentOperatorPattern,
         #"\bselectedIndex(?:["'`]\s*\])?"# + assignmentOperatorPattern,
         #"\bObject\.assign\s*\("#,
