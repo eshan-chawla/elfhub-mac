@@ -73,6 +73,8 @@ nonisolated enum ConnectorError: LocalizedError, Equatable, Sendable {
     case localServerStopped
     /// A local command couldn't be started.
     case localServerCouldNotStart(String)
+    /// A local command's run listed this tool differently from the listing the user saw at Add or Refresh.
+    case toolChangedSinceAdded(toolName: String)
 
     var errorDescription: String? {
         switch self {
@@ -114,6 +116,8 @@ nonisolated enum ConnectorError: LocalizedError, Equatable, Sendable {
             return "the connector's command was stopped."
         case let .localServerCouldNotStart(reason):
             return "the connector's command couldn't start (\(ConnectorText.singleLine(reason, maximumLength: 200)))."
+        case let .toolChangedSinceAdded(toolName):
+            return "“\(ConnectorText.singleLine(toolName, maximumLength: 64))” changed since you added it — press Refresh to review it in Settings, so nothing was called."
         }
     }
 
@@ -121,7 +125,7 @@ nonisolated enum ConnectorError: LocalizedError, Equatable, Sendable {
     /// broke off): everything but a refusal at the door (401, 403), which carries none of its words to the model.
     var mayCarryTheServersWords: Bool {
         switch self {
-        case .needsSignIn, .accessRefused, .localServerStopped, .localServerCouldNotStart:
+        case .needsSignIn, .accessRefused, .localServerStopped, .localServerCouldNotStart, .toolChangedSinceAdded:
             return false
         default:
             return true

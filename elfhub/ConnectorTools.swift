@@ -308,6 +308,7 @@ final class ConnectorToolCallPerformer: ElfEffectPerforming {
                     callOnlyRun = run
                 }
                 client = try services.localClient(for: server, in: run)
+                try await services.checkListingOnFirstStart(of: server, toolName: tool.originalName, client: client, in: run)
             } else {
                 client = services.client(for: server)
             }

@@ -472,6 +472,22 @@ final class ConnectorServices: ObservableObject {
         }
     }
 
+    /// A command's tools are listed on its first start in each run (an unpinned package may have changed since Add):
+    /// a tool whose name, title, description or schema isn't what the user saw is refused until they press Refresh.
+    func checkListingOnFirstStart(of server: ConnectorServer, toolName: String, client: ConnectorClient, in run: ConnectorLocalRun) async throws {
+        if run.changedToolNames(forServerIdentifier: server.id) == nil {
+            let currentListing = try await client.listTools()
+            let currentFingerprintsByToolName = Dictionary(
+                currentListing.tools.map { ($0.originalName, $0.fingerprint) }, uniquingKeysWith: { first, _ in first }
+            )
+            let changedToolNames = Set(server.listing.tools.filter { currentFingerprintsByToolName[$0.originalName] != $0.fingerprint }.map(\.originalName))
+            run.recordChangedToolNames(changedToolNames, forServerIdentifier: server.id)
+        }
+        if run.changedToolNames(forServerIdentifier: server.id)?.contains(toolName) == true {
+            throw ConnectorError.toolChangedSinceAdded(toolName: toolName)
+        }
+    }
+
     private func makeLocalClient(
         serverIdentifier: UUID, command: ConnectorLocalCommand, secretValuesByName: [String: String], in run: ConnectorLocalRun
     ) -> ConnectorClient {

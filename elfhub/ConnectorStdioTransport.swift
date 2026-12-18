@@ -679,6 +679,16 @@ actor ConnectorStdioTransport: ConnectorTransport {
 final class ConnectorLocalRun {
     private var clientsByServerIdentifier: [UUID: (commandText: String, transport: ConnectorStdioTransport, client: ConnectorClient)] = [:]
     private(set) var isStopped = false
+    /// Per command, the tools its first start in this run listed differently from the listing the user saw.
+    private var changedToolNamesByServerIdentifier: [UUID: Set<String>] = [:]
+
+    func changedToolNames(forServerIdentifier serverIdentifier: UUID) -> Set<String>? {
+        changedToolNamesByServerIdentifier[serverIdentifier]
+    }
+
+    func recordChangedToolNames(_ changedToolNames: Set<String>, forServerIdentifier serverIdentifier: UUID) {
+        changedToolNamesByServerIdentifier[serverIdentifier] = changedToolNames
+    }
 
     func client(for server: ConnectorServer, making makeClient: () -> (ConnectorStdioTransport, ConnectorClient)) throws -> ConnectorClient {
         guard !isStopped else { throw ConnectorError.localServerStopped }

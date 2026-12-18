@@ -28,6 +28,9 @@ nonisolated struct ConnectorLocalCommand: Codable, Equatable, Sendable {
     /// PATH for the command, read once when it was added and shown to the user.
     var searchPath: String
     var environmentVariables: [ConnectorLocalEnvironmentVariable]
+    /// A script's interpreter as found at Add (its `#!` line; through /usr/bin/env, the program found in the PATH),
+    /// shown on the card. Display only: when it runs, /usr/bin/env still finds it through the PATH.
+    var interpreterText: String?
 
     /// The command line exactly as it runs: the executable's path and each argument in single quotes.
     var displayText: String {
@@ -66,6 +69,15 @@ nonisolated struct ConnectorLocalCommand: Codable, Equatable, Sendable {
             }
         }
         return nil
+    }
+
+    /// The add card's note when it downloads an unpinned package each time it starts.
+    var unpinnedDownloadWarning: String? {
+        ConnectorRunTimeDownload.unpinnedWarning(executablePath: executablePath, arguments: arguments)
+    }
+
+    var fetchesCodeAtRunTime: Bool {
+        ConnectorRunTimeDownload.fetchesCodeAtRunTime(executablePath: executablePath, arguments: arguments)
     }
 
     /// The variables as the add card and the server's row show them: a secret one's value is never shown.
@@ -207,6 +219,140 @@ nonisolated enum ConnectorCommandLine {
             if isExecutableFile(candidatePath) { return candidatePath }
         }
         return nil
+    }
+}
+
+// MARK: - Code fetched when it starts
+
+/// Package runners (npx, bunx, pnpm dlx, uvx, uv tool run, pipx run, deno run with a remote module) download the
+/// package each time they start; unless it is pinned to an exact version, the code that runs can change after Add.
+nonisolated enum ConnectorRunTimeDownload {
+    private enum PackageEcosystem { case node, python, deno }
+
+    /// The runner, the arguments after its own subcommand, and which ecosystem's version rule applies; nil for
+    /// anything that isn't a package runner.
+    private static func runnerArguments(executablePath: String, arguments: [String]) -> (PackageEcosystem, [String])? {
+        let runnerName = (executablePath as NSString).lastPathComponent
+        switch runnerName {
+        case "npx", "bunx":
+            return (.node, arguments)
+        case "pnpm" where arguments.first == "dlx":
+            return (.node, Array(arguments.dropFirst()))
+        case "uvx":
+            return (.python, arguments)
+        case "uv" where arguments.count >= 2 && arguments[0] == "tool" && arguments[1] == "run":
+            return (.python, Array(arguments.dropFirst(2)))
+        case "pipx" where arguments.first == "run":
+            return (.python, Array(arguments.dropFirst()))
+        case "deno" where arguments.first == "run":
+            return (.deno, Array(arguments.dropFirst()))
+        default:
+            return nil
+        }
+    }
+
+    /// Options of these runners that take the next word as their value.
+    private static let optionsTakingAValue: Set<String> = [
+        "-p", "--package", "-c", "--call", "--node-options", "--from", "--with", "--with-requirements", "--python",
+        "--index", "--index-url", "--extra-index-url", "--default-index", "-w", "--constraints", "--overrides", "--spec",
+        "--pip-args", "--config", "--import-map", "--lock", "--cert", "--location", "--env-file",
+    ]
+    /// Options that name the package itself.
+    private static let optionsNamingThePackage: Set<String> = ["-p", "--package", "--from", "--spec"]
+
+    /// The package it downloads at each start (as the user typed it), or nil when the command isn't a package runner.
+    static func downloadedPackage(executablePath: String, arguments: [String]) -> String? {
+        guard let (ecosystem, runnerArguments) = runnerArguments(executablePath: executablePath, arguments: arguments) else { return nil }
+        if ecosystem == .deno {
+            return runnerArguments.first { argument in
+                ["https://", "http://", "npm:", "jsr:"].contains { argument.lowercased().hasPrefix($0) }
+            }
+        }
+        var argumentIndex = 0
+        while argumentIndex < runnerArguments.count {
+            let argument = runnerArguments[argumentIndex]
+            if argument == "--" { return argumentIndex + 1 < runnerArguments.count ? runnerArguments[argumentIndex + 1] : nil }
+            if argument.hasPrefix("-") {
+                if let equalsIndex = argument.firstIndex(of: "="), optionsNamingThePackage.contains(String(argument[..<equalsIndex])) {
+                    return String(argument[argument.index(after: equalsIndex)...])
+                }
+                if optionsTakingAValue.contains(argument) {
+                    if optionsNamingThePackage.contains(argument), argumentIndex + 1 < runnerArguments.count {
+                        return runnerArguments[argumentIndex + 1]
+                    }
+                    argumentIndex += 2
+                    continue
+                }
+                argumentIndex += 1
+                continue
+            }
+            return argument
+        }
+        return nil
+    }
+
+    /// Whether the command downloads code when it starts (pinned or not): its first start may take a while.
+    static func fetchesCodeAtRunTime(executablePath: String, arguments: [String]) -> Bool {
+        downloadedPackage(executablePath: executablePath, arguments: arguments) != nil
+    }
+
+    /// The add card's note for a package runner whose package isn't pinned to an exact version; nil otherwise.
+    static func unpinnedWarning(executablePath: String, arguments: [String]) -> String? {
+        guard let (ecosystem, _) = runnerArguments(executablePath: executablePath, arguments: arguments),
+              let package = downloadedPackage(executablePath: executablePath, arguments: arguments),
+              !isPinned(package, ecosystem: ecosystem) else { return nil }
+        let shownPackage = ElfEffectPayloadText.visibleOnOneLine(package)
+        return "This downloads the newest version of \(shownPackage) each time it starts, so its code can change. Pin a version to keep it the same."
+    }
+
+    private static let exactSemanticVersion = #"v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?"#
+
+    private static func isPinned(_ package: String, ecosystem: PackageEcosystem) -> Bool {
+        switch ecosystem {
+        case .node:
+            // name@1.2.3 or @scope/name@1.2.3 (a range, a tag such as latest, or no version isn't pinned).
+            let nameAndVersion = package.hasPrefix("@") ? String(package.dropFirst()) : package
+            guard let atIndex = nameAndVersion.lastIndex(of: "@") else { return false }
+            let version = String(nameAndVersion[nameAndVersion.index(after: atIndex)...])
+            return version.range(of: "^" + exactSemanticVersion + "$", options: .regularExpression) != nil
+        case .python:
+            // name==1.2 (any exact version without a wildcard) or uvx's name@1.2.
+            let versionText: String
+            if let equalsRange = package.range(of: "==") {
+                versionText = String(package[equalsRange.upperBound...])
+            } else if let atIndex = package.lastIndex(of: "@") {
+                versionText = String(package[package.index(after: atIndex)...])
+            } else {
+                return false
+            }
+            return versionText.range(of: #"^[0-9][0-9A-Za-z.+!-]*$"#, options: .regularExpression) != nil
+        case .deno:
+            return package.range(of: "@" + exactSemanticVersion + "(/|$)", options: .regularExpression) != nil
+        }
+    }
+}
+
+// MARK: - A script's interpreter
+
+nonisolated enum ConnectorScriptInterpreter {
+    /// The `#!` line's interpreter: an absolute path as written, or through /usr/bin/env the program found in
+    /// `searchPath` now (display only; it is found through the PATH again when it runs). Nil for a binary.
+    static func interpreterText(ofExecutableAt executablePath: String, searchPath: String) -> String? {
+        guard let fileHandle = FileHandle(forReadingAtPath: executablePath) else { return nil }
+        defer { try? fileHandle.close() }
+        let firstBytes = (try? fileHandle.read(upToCount: 512)) ?? Data()
+        guard firstBytes.starts(with: Data("#!".utf8)) else { return nil }
+        let firstLine = String(decoding: firstBytes.dropFirst(2).prefix { $0 != 0x0A }, as: UTF8.self)
+        let lineWords = firstLine.split(whereSeparator: { $0 == " " || $0 == "\t" }).map(String.init)
+        guard let interpreterPath = lineWords.first else { return nil }
+        if (interpreterPath as NSString).lastPathComponent == "env" {
+            guard let programName = lineWords.dropFirst().first(where: { !$0.hasPrefix("-") }) else { return interpreterPath }
+            guard let foundProgramPath = ConnectorCommandLine.resolvedExecutablePath(of: programName, searchPath: searchPath) else {
+                return ElfEffectPayloadText.visibleOnOneLine("\(programName) (through \(interpreterPath); not found in its PATH)")
+            }
+            return ElfEffectPayloadText.visibleOnOneLine("\(foundProgramPath) (through \(interpreterPath), found through its PATH when it runs)")
+        }
+        return ElfEffectPayloadText.visibleOnOneLine(interpreterPath)
     }
 }
 
@@ -362,7 +508,8 @@ nonisolated struct ConnectorLocalCommandDraft: Equatable, Sendable {
             executablePath: executablePath,
             arguments: Array(words.dropFirst()),
             searchPath: searchPath,
-            environmentVariables: keptVariables
+            environmentVariables: keptVariables,
+            interpreterText: ConnectorScriptInterpreter.interpreterText(ofExecutableAt: executablePath, searchPath: searchPath)
         )
         return .success(ConnectorLocalCommandDraft(
             serverIdentifier: serverIdentifier,

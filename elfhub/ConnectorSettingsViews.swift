@@ -276,6 +276,12 @@ private struct ConnectorPreviewCard: View {
                 Text("It runs on your Mac with your access.")
                     .font(DS.Typography.interface(size: 11))
                     .foregroundColor(DS.Colors.textSecondary)
+                if let unpinnedDownloadWarning = localCommandDraft.command.unpinnedDownloadWarning {
+                    Text(verbatim: unpinnedDownloadWarning)
+                        .font(DS.Typography.interface(size: 11))
+                        .foregroundColor(DS.Colors.destructiveText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 ConnectorLocalCommandSummaryView(command: localCommandDraft.command, workingFolderPath: localCommandDraft.workingFolderURL.path)
             } else {
                 Text(verbatim: "\(preview.name) · \(URL(string: preview.address)?.host ?? preview.address)")
@@ -311,6 +317,13 @@ private struct ConnectorLocalCommandSummaryView: View {
                 .font(DS.Typography.mono(size: 11))
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
+            if let interpreterText = command.interpreterText {
+                Text(verbatim: "Interpreter: " + interpreterText)
+                    .font(DS.Typography.mono(size: 11))
+                    .foregroundColor(DS.Colors.textSecondary)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             ForEach(Array(command.environmentDisplayLines.enumerated()), id: \.offset) { _, environmentLine in
                 Text(verbatim: environmentLine)
                     .font(DS.Typography.mono(size: 11))
