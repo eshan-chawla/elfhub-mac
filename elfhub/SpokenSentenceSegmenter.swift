@@ -21,6 +21,11 @@ import Foundation
 struct SpokenSentenceSegment: Equatable {
     let text: String
     let notepadItemsToShowFirst: [NotepadItem]
+    /// Whether the text begins where a line of the reply begins. A piece cut
+    /// at a full stop starts mid-line, so a ``` at its start is text inside
+    /// that line (a table cell, a card's JSON), never a code fence: the
+    /// markdown filter opens or closes fences only at a real line start.
+    var startsAtLineStart: Bool = true
 }
 
 struct SpokenSentenceSegmenter {
@@ -186,6 +191,7 @@ struct SpokenSentenceSegmenter {
         guard speakableText.count > emittedSpeakableCharacterCount else { return [] }
 
         let unemittedText = String(speakableText.dropFirst(emittedSpeakableCharacterCount))
+        let speakableCharacters = Array(speakableText)
         var segments: [SpokenSentenceSegment] = []
         var consumedCharacterCount = 0
         var sentenceStartOffset = 0
@@ -218,6 +224,10 @@ struct SpokenSentenceSegmenter {
                         notepadItemsToShowFirst: takeNotepadItems(
                             from: notepadItemsWithPositions,
                             before: emittedSpeakableCharacterCount + sentenceEndOffset
+                        ),
+                        startsAtLineStart: Self.pieceStartsAtLineStart(
+                            speakableCharacters: speakableCharacters,
+                            pieceStartOffset: emittedSpeakableCharacterCount + sentenceStartOffset
                         )
                     ))
                     sentenceStartOffset = sentenceEndOffset
@@ -236,6 +246,10 @@ struct SpokenSentenceSegmenter {
                     notepadItemsToShowFirst: takeNotepadItems(
                         from: notepadItemsWithPositions,
                         before: emittedSpeakableCharacterCount + unemittedCharacters.count
+                    ),
+                    startsAtLineStart: Self.pieceStartsAtLineStart(
+                        speakableCharacters: speakableCharacters,
+                        pieceStartOffset: emittedSpeakableCharacterCount + consumedCharacterCount
                     )
                 ))
             }
@@ -244,5 +258,23 @@ struct SpokenSentenceSegmenter {
 
         emittedSpeakableCharacterCount += consumedCharacterCount
         return segments
+    }
+
+    /// Whether a piece's first visible character is the first visible
+    /// character of its line in the reply: only spaces or tabs between it
+    /// and the line break before it (or the start of the reply).
+    private static func pieceStartsAtLineStart(speakableCharacters: [Character], pieceStartOffset: Int) -> Bool {
+        var firstVisibleOffset = pieceStartOffset
+        while firstVisibleOffset < speakableCharacters.count, speakableCharacters[firstVisibleOffset].isWhitespace {
+            firstVisibleOffset += 1
+        }
+        var lookBackOffset = firstVisibleOffset - 1
+        while lookBackOffset >= 0 {
+            let character = speakableCharacters[lookBackOffset]
+            if character.isNewline { return true }
+            if !character.isWhitespace { return false }
+            lookBackOffset -= 1
+        }
+        return true
     }
 }

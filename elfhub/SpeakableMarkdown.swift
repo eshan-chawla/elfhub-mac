@@ -28,6 +28,10 @@ struct SpeakableMarkdownFilter {
 
     /// The fence mark (``` or ~~~) that opened the code block we are inside, if any.
     private var openFenceMark: String?
+    /// Whether that block is a reply card (```elfhub-table): its JSON may
+    /// hold ``` inside a string, so it closes only on a line that is
+    /// exactly ```, the way the Elf is told to close a card.
+    private var isInsideReplyCard = false
 
     /// Marks that open a line and are not spoken: headings, quotes, bullets, numbered items.
     private static let lineLeadingMarkPattern = #"^\s*(?:#{1,6}\s+|(?:>\s?)+|[-*+]\s+|\d{1,2}[.)]\s+)"#
@@ -44,10 +48,14 @@ struct SpeakableMarkdownFilter {
 
     /// The text to speak and caption for `sentence`; empty when nothing is
     /// left to say (a table separator, the inside of a code block).
-    mutating func speakableText(fromMarkdown sentence: String) -> String {
+    /// `startsAtLineStart` is false for a piece the sentence splitter cut
+    /// mid-line (`SpokenSentenceSegment.startsAtLineStart`): its first line
+    /// is the rest of a line, so a ``` there is never a fence.
+    mutating func speakableText(fromMarkdown sentence: String, startsAtLineStart: Bool = true) -> String {
         var speakableLines: [String] = []
-        for line in sentence.components(separatedBy: "\n") {
-            if let speakableLine = speakableLine(fromMarkdownLine: line) {
+        for (lineIndex, line) in sentence.components(separatedBy: "\n").enumerated() {
+            let isAtLineStart = lineIndex > 0 || startsAtLineStart
+            if let speakableLine = speakableLine(fromMarkdownLine: line, isAtLineStart: isAtLineStart) {
                 speakableLines.append(speakableLine)
             }
         }
@@ -55,12 +63,16 @@ struct SpeakableMarkdownFilter {
     }
 
     /// Nil when the line says nothing aloud.
-    private mutating func speakableLine(fromMarkdownLine line: String) -> String? {
+    private mutating func speakableLine(fromMarkdownLine line: String, isAtLineStart: Bool) -> String? {
         let trimmedLine = line.trimmingCharacters(in: .whitespaces)
 
-        if let fenceMark = Self.fenceMark(startingLine: trimmedLine) {
+        if isAtLineStart, let fenceMark = Self.fenceMark(startingLine: trimmedLine) {
             if let openFenceMark {
-                if fenceMark == openFenceMark { self.openFenceMark = nil }
+                let closesTheBlock = isInsideReplyCard ? trimmedLine == "```" : fenceMark == openFenceMark
+                if closesTheBlock {
+                    self.openFenceMark = nil
+                    isInsideReplyCard = false
+                }
                 return nil
             }
             // A block that closes on its own line (```code```) never opens a fence.
@@ -69,6 +81,7 @@ struct SpeakableMarkdownFilter {
             openFenceMark = fenceMark
             // A card (```elfhub-table) is JSON: never read out, only mentioned.
             if let replyCardKind = ReplyCardKind.kind(fromFenceOpeningLine: trimmedLine) {
+                isInsideReplyCard = true
                 return replyCardKind.spokenMention
             }
             return Self.codeBlockAnnouncement

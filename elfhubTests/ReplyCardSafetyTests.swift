@@ -176,6 +176,53 @@ struct ReplyCardSpeechTests {
         #expect(spokenPieces[1] == "That's the trend.")
     }
 
+    /// The real path: the sentence splitter cuts a card's JSON at a full
+    /// stop inside a cell, so a piece starts mid-line with ```. That's text
+    /// in the JSON, never a fence, and the card stays silent to its end.
+    @Test func fenceMarksInsideACardCellNeverCloseTheCardEarly() {
+        let replyMarkdown = """
+        Here's the plan you asked for.
+        ```elfhub-table
+        {"columns": ["Step"],
+         "rows": [["The first one comes first. ```x```. Step two."],
+         ["Step three is something to read aloud"]]}
+        ```
+        That's all for now, thanks for asking.
+        """
+        var sentenceSegmenter = SpokenSentenceSegmenter()
+        var speakableFilter = SpeakableMarkdownFilter()
+        let spokenSegments = sentenceSegmenter.append(replyMarkdown) + sentenceSegmenter.finish()
+        #expect(spokenSegments.contains { !$0.startsAtLineStart && $0.text.hasPrefix("```x```") })
+        let spokenPieces = spokenSegments
+            .map { speakableFilter.speakableText(fromMarkdown: $0.text, startsAtLineStart: $0.startsAtLineStart) }
+            .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        let spokenText = spokenPieces.joined(separator: " ")
+        #expect(!spokenText.contains("Step"))
+        #expect(!spokenText.contains("first"))
+        #expect(!spokenText.contains("{"))
+        #expect(spokenText.contains(ReplyCardKind.table.spokenMention))
+        #expect(spokenText.hasSuffix("That's all for now, thanks for asking."))
+    }
+
+    @Test func insideACardOnlyALineThatIsExactlyThreeBackticksClosesIt() {
+        var speakableFilter = SpeakableMarkdownFilter()
+        let spokenText = speakableFilter.speakableText(fromMarkdown: """
+        ```elfhub-checklist
+        ```not the end
+        {"items": ["Read this aloud"]}
+        ```
+        After the card.
+        """)
+        #expect(spokenText == "\(ReplyCardKind.checklist.spokenMention)\nAfter the card.")
+    }
+
+    @Test func aPieceCutMidLineNeverOpensAFence() {
+        var speakableFilter = SpeakableMarkdownFilter()
+        let spokenPiece = speakableFilter.speakableText(fromMarkdown: "```elfhub-table is how cards start.", startsAtLineStart: false)
+        #expect(!spokenPiece.contains(ReplyCardKind.table.spokenMention))
+        #expect(speakableFilter.speakableText(fromMarkdown: "The next sentence is spoken.") == "The next sentence is spoken.")
+    }
+
     @Test func captionsSkipCardsToo() {
         let captionText = SpeakableMarkdownFilter.captionText(
             fromMarkdown: "Done.\n```elfhub-question\n{\"question\": \"Which?\"}\n```"
