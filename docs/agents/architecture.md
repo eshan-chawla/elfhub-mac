@@ -863,9 +863,20 @@
   `CompanionManager.outsideTools(for:role:)` adds `ElfWebTools` only for `.backgroundWorker` (`offersWebTools`; the pipeline's
   `elfToolsForTurn` passes the turn's role, the scheduler `.backgroundWorker`), `fetch_page` and `web_search` are available only to that
   role and refuse a call outside a `.task` origin ("the web is only for background tasks. hand this to a background task instead."), and
-  the model's own search (`ElfAgentLoop.providerWebSearch`) runs only in a `.task` origin. Foreground prompts say so
-  (`ElfPromptAssembler.foregroundWebRuleForMainElf`: hand it to a background task with assign_task; `…WithItsWebOff` when the user
-  switched the main Elf's web off: another Elf, or say it's off; `…ForSideElf`), and a side Elf's request that needs the web is long
+  the model's own search (`ElfAgentLoop.providerWebSearch`) runs only in a `.task` origin. **Elfs hand off at once**: every foreground
+  prompt, with or without other Elfs, carries a hand-off rule (`ElfPromptAssembler.foregroundHandOffRuleForMainElf`): answer from
+  what it knows, its notes and a look at the screen; screen work as before (the rule doesn't name hand_to_screen_agent, which the screen prompt names only when offered); anything needing the web,
+  several files or many steps goes to `assign_task` (the Elf whose skills fit, else "yourself"), with a few words on who's on it, then
+  stop (`…WithItsWebOff` when the user switched the main Elf's web off: web work only to another Elf, or say it's off). A side Elf the
+  user talks to gets `start_background_task` (`ElfTaskTools.sideElfHandOffTool`: always itself, the same user-words gate, idempotent
+  through the turn's ledger, its result not fed back) and the same rule (`…ForSideElf`, `…ForSideElfWithItsWebOff`,
+  `…ForSideElfWithoutTools` on a model that can't call tools, `ElfPromptContext.offersSideElfHandOffTool`). Neither tool's result goes
+  back to the model, so a hand-off takes one round (the main Elf's round cap is unchanged). Every hand-off — a side Elf's long request
+  (`turnResultIfHandedToBackgroundTask`), `assign_task`, `start_background_task` — takes `CompanionManager
+  .conversationHandOffForBackgroundTask`: the chat's last 3 exchanges, each side cut to 4,000 characters (`ElfTaskConversationHandOff`),
+  stored as the task's `conversationExcerpt`, and the chat's outside-content mark, which the task carries as `influencedBy` (`.file`
+  for a read of unknown kind, plus what the handing turn itself read; assigning itself still needs only the turn's own reading). A side
+  Elf's request that needs the web is also long
   (`ElfTaskClassifier`'s web words — look up, find out, research, latest news — after the schedule check, and not for "my …", an app
   named after in/using, or "how do I …"). A worker whose Elf has folders and the web without both allowed is told to pick one
   (`webOrFoldersRuleForWorkers`). Page watches read pages for the

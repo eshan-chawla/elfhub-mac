@@ -14,7 +14,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   app only); `@NSApplicationDelegateAdaptor` with `CompanionAppDelegate` creates
   `MenuBarPanelManager` and starts `CompanionManager`. `MainWindowPresenter` brings the main window forward from AppKit.
   `LaunchAtLoginSetting` handles opt-in launch at login (`SMAppService`).
-- **`CompanionManager.swift`** (~3115 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
+- **`CompanionManager.swift`** (~3180 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
   mounting, the event bus, the model store, chat store + shared `TextChatViewModel`, `OnDeviceModelAssistant`, `GuidedTutorialController`,
   speech output (`StreamingSpeechPlayer`), the speech-recognition choice, and onboarding completion; delegates each turn to
   `CompanionTurnPipeline`; sets up a background task's screen work (`screenAccessForBackgroundTask`: the worker hands it to the screen
@@ -513,11 +513,12 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ElfManager.swift`** (~285 lines) — The roster of Elfs (`Elfs`: main first, then by name; every visible folder in `Elfs/` is an elf;
   `reloadRoster`; `mainElf`), `createElf` / `renameElf` / `deleteElf` (names checked with `ElfNameRules`; main can't be deleted; deleted
   Elfs go to the Trash), `ElfManagerError`, and the main elf's prompt (`promptContext()`, read off the main actor).
-- **`ElfPromptAssembler.swift`** (~300 lines) — The elf's part of every system prompt per role (`ElfPromptRole`: main foreground = the
+- **`ElfPromptAssembler.swift`** (~355 lines) — The elf's part of every system prompt per role (`ElfPromptRole`: main foreground = the
   manager, a side elf called by name, a background worker with its task): `ElfPromptAssembler.elfSections` (identity → soul → the
   user's settings → profile → skills index + bodies → own notes index (50) → roster of other Elfs (main only, `ElfRosterEntry`) →
-  foreground web rule (`foregroundWebRuleForMainElf` / `…WithItsWebOff` / `ForSideElf`: the web is for background tasks; a worker
-  with folders and the web, `webOrFoldersRuleForWorkers`) → `writingRules` →
+  hand-off rule (`foregroundHandOffRuleForMainElf` / `…WithItsWebOff` / `…ForSideElf` (+ `…WithItsWebOff`, `…WithoutTools`): answer
+  from what it knows, hand the web, several files or many steps to a background task, then stop; a worker with folders and the web,
+  `webOrFoldersRuleForWorkers`) → `writingRules` →
   `screenContentSafetyRule`) and `ElfPromptContext` (the data, read from a home with `reading(home:)`).
 - **`ElfChangeLog.swift`** (~400 lines) — Every change an elf's tools make — in its folder, or (by absolute path) in a folder the user
   granted, never inside elfhub's own data — made and recorded (hub edits and imports can use it later): `.elfhub/changes.jsonl`
@@ -653,7 +654,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `invalidatesEarlierGuidance`; "couldn't capture the screen: …" when it fails, "couldn't look: <reason>" when the screen is locked.
 - **`ElfScreenHolder.swift`** (~40 lines) — Which elf holds the screen (may point, annotate, act): whoever the user is talking to; one at a
   time; Esc returns it to main (`CompanionManager.elfScreenHolder`, `.screenHolderChanged` → the pill says "Juniper is acting: …").
-- **`ElfTask.swift`** (~365 lines) — Background tasks: `ElfTask` (elf, instruction, context from main, chat excerpt, `scheduledRunNote`
+- **`ElfTask.swift`** (~365 lines) — Background tasks: `ElfTask` (elf, instruction, context from main, chat excerpt
+  (`ElfTaskConversationHandOff`: last 3 exchanges, 4,000 characters a side, and the chat's mark), `scheduledRunNote`
   (what a schedule adds to its run, such as a watch's fenced texts; never the instruction), status, progress notes, pending question,
   answers, result, budget use, reported), `ElfTaskStatusMachine` (queued → running → needsInput ⇄ queued → done / failed / cancelled),
   `ElfTaskOrigin` (`.chat`, or `.schedule(identifier:revision:)` for a run a schedule queued; `ElfTask.origin` loads as `.chat` when
@@ -718,9 +720,10 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   by its steps and hand-overs); a model that can't use tools falls back to main's (`workerConfiguration`); only `finish_task` finishes a
   task (a worker that only talks is nudged twice, then stops as failed); listed files are checked; deleting an elf stops and forgets its
   tasks first (`cancelAndForgetTasks`); App Nap held off but the Mac may sleep; Esc never cancels tasks.
-- **`ElfTaskTools.swift`** (~280 lines) — The main elf's manager tools (main foreground only): `assign_task` (by name or alias, or
+- **`ElfTaskTools.swift`** (~370 lines) — The main elf's manager tools (main foreground only): `assign_task` (by name or alias, or
   "yourself" for a background copy; idempotent across a fallback restart; after reading a file, page or an elf's report it needs the user's
-  own words, `TaskRequest`; reports go to the chat it came from), `list_tasks`, `check_task` (both mark the turn file-influenced),
+  own words, `TaskRequest`; reports go to the chat it came from; takes the chat's excerpt and mark, `handOff`), a side elf's
+  `start_background_task` (`sideElfHandOffTool`: always itself, side foreground only, the same checks), `list_tasks`, `check_task` (both mark the turn file-influenced),
   `cancel_task`, `answer_task` (short task ids; the answer must be in the user's words), and `search_chats` (`ChatConversationSearch`).
 - **`ElfTaskReporting.swift`** (~242 lines) — `ElfTaskBudgetLine` (a task's rounds, tokens and cost in one line), `ElfTaskRunSummary`
   (run lines from the journal), `ElfTaskReportPlanner` (speak now when the user is idle, else mention next turn),

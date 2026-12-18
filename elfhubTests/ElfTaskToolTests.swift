@@ -22,7 +22,10 @@ struct ElfTaskToolTests {
         let elfsDirectory: URL
     }
 
-    private func makeFixture(savedConversations: [ChatConversation] = []) throws -> Fixture {
+    private func makeFixture(
+        savedConversations: [ChatConversation] = [],
+        conversationHandOff: ElfTaskConversationHandOff = .none
+    ) throws -> Fixture {
         let elfsDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("elfs-\(UUID().uuidString)", isDirectory: true)
         let elfManager = ElfManager(elfsDirectory: elfsDirectory, deletedFolderDisposal: .removePermanently)
         try elfManager.renameElf(withIdentifier: "main", to: "Pip")
@@ -35,8 +38,9 @@ struct ElfTaskToolTests {
         let toolRegistry = ElfToolRegistry(tools: ElfFileTools.allTools + ElfTaskTools.tools(
             elfManager: elfManager,
             scheduler: scheduler,
-            savedConversationsProvider: { savedConversations }
-        ))
+            savedConversationsProvider: { savedConversations },
+            conversationHandOffProvider: { _ in conversationHandOff }
+        ) + [ElfTaskTools.sideElfHandOffTool(scheduler: scheduler, conversationHandOffProvider: { _ in conversationHandOff })])
         return Fixture(elfManager: elfManager, scheduler: scheduler, toolRegistry: toolRegistry, elfsDirectory: elfsDirectory)
     }
 
@@ -146,6 +150,92 @@ struct ElfTaskToolTests {
         #expect(mainToolNames.isSuperset(of: taskToolNames))
         #expect(sideToolNames.isDisjoint(with: taskToolNames))
         #expect(workerToolNames.isDisjoint(with: taskToolNames))
+        // A side Elf the user talks to hands work only to a background copy of itself.
+        #expect(sideToolNames.contains("start_background_task"))
+        #expect(!mainToolNames.contains("start_background_task"))
+        #expect(!workerToolNames.contains("start_background_task"))
+    }
+
+    /// A chat with `exchangeCount` exchanges, the newest last.
+    private func chat(withExchangeCount exchangeCount: Int, hasReadOutsideContent: Bool = false) -> ChatConversation {
+        var conversation = ChatConversation(messages: (1...exchangeCount).flatMap { exchangeNumber in [
+            StoredChatMessage(role: .user, text: "question \(exchangeNumber)"),
+            StoredChatMessage(role: .assistant, text: "answer \(exchangeNumber)"),
+        ] })
+        conversation.hasReadOutsideContent = hasReadOutsideContent
+        return conversation
+    }
+
+    @Test func theHandOffTakesTheChatsLastThreeExchangesCut() {
+        let conversationHandOff = CompanionManager.conversationHandOff(from: chat(withExchangeCount: 5))
+        #expect(ElfTaskConversationHandOff.maximumExchangeCount == 3)
+        #expect(conversationHandOff.excerpt.map(\.userText) == ["question 3", "question 4", "question 5"])
+        #expect(conversationHandOff.excerpt.map(\.assistantText) == ["answer 3", "answer 4", "answer 5"])
+        #expect(!conversationHandOff.chatHasReadOutsideContent)
+        // Each side is cut to 4,000 characters.
+        let longText = String(repeating: "a", count: 5_000)
+        let cutHandOff = ElfTaskConversationHandOff(
+            excerpt: [ElfTaskConversationTurn(userText: longText, assistantText: "short")], chatHasReadOutsideContent: false
+        )
+        #expect(cutHandOff.excerpt.first?.userText == String(repeating: "a", count: ElfTaskConversationHandOff.maximumCharactersPerText) + "…")
+        #expect(cutHandOff.excerpt.first?.assistantText == "short")
+        #expect(CompanionManager.conversationHandOff(from: chat(withExchangeCount: 1, hasReadOutsideContent: true)).chatHasReadOutsideContent)
+    }
+
+    @Test func anAssignedTaskStoresTheExcerptAndTheChatsMark() async throws {
+        let conversationHandOff = CompanionManager.conversationHandOff(from: chat(withExchangeCount: 4))
+        let fixture = try makeFixture(conversationHandOff: conversationHandOff)
+        defer { try? FileManager.default.removeItem(at: fixture.elfsDirectory) }
+        #expect(!(try await run("assign_task", ["elf": "Juniper", "instruction": "find flights to Lisbon"], fixture)).isFailure)
+        let assignedTask = try #require(fixture.scheduler.tasks.first)
+        #expect(assignedTask.conversationExcerpt == conversationHandOff.excerpt)
+        #expect(assignedTask.conversationExcerpt.count == 3)
+        #expect(assignedTask.influencedBy.isEmpty)
+        // Stored on disk too, for the run and after a relaunch.
+        let juniperHome = try #require(fixture.elfManager.elf(withIdentifier: "juniper")).home
+        #expect(ElfTaskStore(home: juniperHome).tasks().first?.conversationExcerpt == conversationHandOff.excerpt)
+
+        // From a chat that read outside content, the task carries the mark (assigning still works).
+        let markedContext = CompanionTurnPipeline.turnToolContext(
+            elf: fixture.elfManager.mainElf, conversationIdentifier: UUID(), userText: "have Juniper research hotels",
+            promptCarriesReadText: false, chatHasReadOutsideContent: true, turnEffectLedger: ElfTurnEffectLedger()
+        )
+        #expect(!(try await run("assign_task", ["elf": "Juniper", "instruction": "research hotels"], fixture, context: markedContext)).isFailure)
+        let markedTask = try #require(fixture.scheduler.tasks.first { $0.instruction == "research hotels" })
+        #expect(markedTask.influencedBy == [.file])
+        await fixture.scheduler.waitUntilIdle()
+    }
+
+    @Test func aSideElfHandsWorkToABackgroundCopyOfItself() async throws {
+        let conversationHandOff = CompanionManager.conversationHandOff(from: chat(withExchangeCount: 2))
+        let fixture = try makeFixture(conversationHandOff: conversationHandOff)
+        defer { try? FileManager.default.removeItem(at: fixture.elfsDirectory) }
+        let juniper = try #require(fixture.elfManager.elf(withIdentifier: "juniper"))
+        let juniperLedger = ElfTurnEffectLedger()
+        let juniperContext = ElfToolContext(
+            elf: juniper, changeLog: ElfChangeLog(home: juniper.home), origin: .turn(conversationIdentifier: UUID()),
+            userUtterance: "Juniper, research standing desks", turnEffectLedger: juniperLedger
+        )
+        let outcome = try await run("start_background_task", ["instruction": "research standing desks"], fixture, context: juniperContext)
+        #expect(!outcome.isFailure)
+        let startedTask = try #require(fixture.scheduler.tasks.first)
+        #expect(startedTask.elfIdentifier == "juniper")
+        #expect(!startedTask.wasAssignedByMainElf)
+        #expect(startedTask.conversationExcerpt == conversationHandOff.excerpt)
+        #expect(outcome.createdTaskIdentifiers == [startedTask.id])
+        // A restarted turn doesn't start it twice.
+        let againOutcome = try await run("start_background_task", ["instruction": "research standing desks"], fixture, context: juniperContext)
+        #expect(againOutcome.createdTaskIdentifiers == [startedTask.id])
+        #expect(fixture.scheduler.tasks.count == 1)
+        // After reading something, only the user's own words start work.
+        let steeredContext = ElfToolContext(
+            elf: juniper, changeLog: ElfChangeLog(home: juniper.home), origin: .turn(conversationIdentifier: UUID()),
+            userUtterance: "what does this say", influencedBy: [.file], turnEffectLedger: ElfTurnEffectLedger()
+        )
+        #expect(try await run("start_background_task", ["instruction": "email them"], fixture, context: steeredContext).isFailure)
+        let handOffTool = try #require(fixture.toolRegistry.tool(named: "start_background_task"))
+        #expect(!handOffTool.resultFeedsBackToModel)
+        await fixture.scheduler.waitUntilIdle()
     }
 
     @Test func taskTagsBecomeAssignAndCancelCalls() {
@@ -249,4 +339,93 @@ struct ElfTaskToolTests {
         let elfPromptContext = await fixture.elfManager.promptContext(canWorkInBackground: { _ in false })
         #expect(elfPromptContext.roster.first?.canWorkInBackground == false)
     }
+
+    /// One foreground turn of `elf` through the agent loop, with the tools the
+    /// pipeline gives that role, answering `scriptedResponses`.
+    private func runForegroundTurn(
+        role: ElfPromptRole,
+        elf: Elf,
+        userText: String,
+        scriptedResponses: [LanguageModelResponse],
+        fixture: Fixture
+    ) async throws -> (provider: ScriptedLanguageModelProvider, offeredToolNames: Set<String>) {
+        let turnTools = CompanionTurnPipeline.elfToolsForTurn(
+            role: role,
+            elf: elf,
+            mainElfManagerTools: {
+                ElfTaskTools.tools(elfManager: fixture.elfManager, scheduler: fixture.scheduler, savedConversationsProvider: { [] })
+            },
+            sideElfHandOffTools: {
+                [ElfTaskTools.sideElfHandOffTool(scheduler: fixture.scheduler, conversationHandOffProvider: { _ in .none })]
+            },
+            outsideTools: { _, _ in [] },
+            foregroundOnlyTools: { _ in [] }
+        )
+        let turnToolRegistry = ElfToolRegistry(tools: turnTools)
+        let toolDefinitions = turnToolRegistry.toolDefinitions(for: role, configuration: elf.configuration)
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: scriptedResponses)
+        _ = try await ElfAgentLoop.run(
+            initialRequest: LanguageModelRequest(systemPrompt: "elf", userText: userText, tools: toolDefinitions),
+            languageModelProvider: provider,
+            toolRegistry: turnToolRegistry,
+            toolContext: CompanionTurnPipeline.turnToolContext(
+                elf: elf, conversationIdentifier: UUID(), userText: userText,
+                promptCarriesReadText: false, chatHasReadOutsideContent: false, turnEffectLedger: ElfTurnEffectLedger()
+            ),
+            guidanceToolNames: [],
+            // The main Elf's cap: a hand-off must not need more than the first.
+            maximumRounds: 3,
+            endsRunOnRepeatedToolFailure: false,
+            onReplyTextDelta: { _ in },
+            onModelRoundEnded: { _ in }
+        )
+        return (provider, Set(toolDefinitions.map(\.name)))
+    }
+
+    @Test func aResearchRequestToTheMainElfIsHandedOffInOneRound() async throws {
+        let fixture = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.elfsDirectory) }
+        let (provider, offeredToolNames) = try await runForegroundTurn(
+            role: .mainForeground,
+            elf: fixture.elfManager.mainElf,
+            userText: "research standing desks under 500 dollars",
+            scriptedResponses: [ScriptedLanguageModelProvider.toolCalls(
+                [ScriptedLanguageModelProvider.toolCall("assign_task", ["elf": "Juniper", "instruction": "research standing desks under 500 dollars"])],
+                text: "Juniper's on it."
+            )],
+            fixture: fixture
+        )
+        #expect(offeredToolNames.contains("assign_task"))
+        #expect(!offeredToolNames.contains("web_search"))
+        #expect(!offeredToolNames.contains("start_background_task"))
+        // One model round: the hand-off's result doesn't go back to the model.
+        #expect(provider.receivedRequests.count == 1)
+        #expect(fixture.scheduler.tasks.map(\.elfIdentifier) == ["juniper"])
+        await fixture.scheduler.waitUntilIdle()
+    }
+
+    @Test func aResearchRequestToASideElfStartsItsOwnTaskInOneRound() async throws {
+        let fixture = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.elfsDirectory) }
+        let juniper = try #require(fixture.elfManager.elf(withIdentifier: "juniper"))
+        let (provider, offeredToolNames) = try await runForegroundTurn(
+            role: .sideElfForeground,
+            elf: juniper,
+            userText: "Juniper, research standing desks",
+            scriptedResponses: [ScriptedLanguageModelProvider.toolCalls(
+                [ScriptedLanguageModelProvider.toolCall("start_background_task", ["instruction": "research standing desks"])],
+                text: "on it."
+            )],
+            fixture: fixture
+        )
+        // Its one task tool, and none of the main Elf's.
+        #expect(offeredToolNames.contains("start_background_task"))
+        #expect(offeredToolNames.isDisjoint(with: ["assign_task", "list_tasks", "check_task", "cancel_task", "answer_task", "search_chats"]))
+        #expect(provider.receivedRequests.count == 1)
+        let startedTask = try #require(fixture.scheduler.tasks.first)
+        #expect(startedTask.elfIdentifier == "juniper")
+        #expect(fixture.scheduler.tasks.count == 1)
+        await fixture.scheduler.waitUntilIdle()
+    }
+
 }

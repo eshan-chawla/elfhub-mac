@@ -439,7 +439,9 @@ One entry per test file, with what it covers.
 - `ElfTaskResumeBriefTests` (no earlier run gives nil, lines listed by run, the cut-off sentence, older lines counted past 60)
 - `ElfTaskToolTests` (assign by name, alias or yourself, unknown elf, no double assignment on restart, check/answer/cancel by short id,
   search chats, only main has them, task tags, roster; `inAChatThatReadOutsideContentEarlierTheUsersYesStillAssigns`: the chat's mark
-  leaves the turn's own reading empty, so "yes, send it to Juniper" assigns)
+  leaves the turn's own reading empty, so "yes, send it to Juniper" assigns; the hand-off's last 3 exchanges cut to 4,000 characters, stored
+  on the task with the chat's mark; a side Elf's `start_background_task` (itself only, once per turn, the user-words gate); a research
+  request to the main Elf or a side Elf handed off in one model round with the role's tools and no web)
 - `ElfTaskReportingTests` (when to report, budget line, run lines, status block (a question with its task's title), the roster row
   preferring a task waiting on the user (`taskToShowOnTheRoster`), chat search, classifier shortcuts (including schedule
   requests staying in the foreground and requests needing the web going to the background, but not "my …", an app or "how do I"; titles with quotes escaped) and lenient reading)
@@ -589,7 +591,8 @@ One entry per test file, with what it covers.
 - `ElfChangeLogTests` (undo of create / modify / delete / rename, refused when changed, force, undo of undo, pruning, backups once per
   content)
 - `ElfPromptAssemblerTests` (prompt order and content per role, notes index, roster only for main, the foreground web rule for main and
-  side Elfs and not for workers, the main Elf with its web off not told "yourself", the worker's web-or-folders rule, the context
+  side Elfs and not for workers, the main Elf with its web off not told "yourself", the hand-off rule with and without a roster, a side Elf's (with its web off, or
+  without tools), the worker's web-or-folders rule, the context
   reading the switches)
 - `ElfTests` (elf.json, skills, home and path safety, size caps, the elf's prompt, exports, the roster, the per-elf editor, aliases, starter
   Elfs, naming the main elf)

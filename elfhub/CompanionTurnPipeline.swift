@@ -170,6 +170,8 @@ final class CompanionTurnPipeline {
     /// The user's folders (and, for a background worker only, the web), for
     /// the elf answering, given the turn's role — when it may use them.
     private let outsideToolsProvider: (Elf, ElfPromptRole) -> [ElfTool]
+    /// A side elf's start_background_task, for a turn it answers.
+    private let sideElfHandOffToolsProvider: () -> [ElfTool]
     /// Tools only the Elf answering the user gets (the schedule tool), never
     /// a background worker, which shares `outsideToolsProvider`.
     private let foregroundOnlyToolsProvider: (Elf) -> [ElfTool]
@@ -214,6 +216,7 @@ final class CompanionTurnPipeline {
         elfForToolsProvider: @escaping () -> Elf? = { nil },
         mainElfManagerToolsProvider: @escaping () -> [ElfTool] = { [] },
         outsideToolsProvider: @escaping (Elf, ElfPromptRole) -> [ElfTool] = { _, _ in [] },
+        sideElfHandOffToolsProvider: @escaping () -> [ElfTool] = { [] },
         foregroundOnlyToolsProvider: @escaping (Elf) -> [ElfTool] = { _ in [] },
         sideElfThreadHistoryProvider: @escaping (Elf) -> [LanguageModelHistoryTurn] = { _ in [] },
         mainElfStatusProvider: @escaping () -> ElfMainStatusUpdate? = { nil },
@@ -241,6 +244,7 @@ final class CompanionTurnPipeline {
         self.elfForToolsProvider = elfForToolsProvider
         self.mainElfManagerToolsProvider = mainElfManagerToolsProvider
         self.outsideToolsProvider = outsideToolsProvider
+        self.sideElfHandOffToolsProvider = sideElfHandOffToolsProvider
         self.foregroundOnlyToolsProvider = foregroundOnlyToolsProvider
         self.sideElfThreadHistoryProvider = sideElfThreadHistoryProvider
         self.mainElfStatusProvider = mainElfStatusProvider
@@ -821,6 +825,7 @@ final class CompanionTurnPipeline {
                 role: elfTurnSetup.role,
                 elf: elfToolContextForTurn,
                 mainElfManagerTools: mainElfManagerToolsProvider,
+                sideElfHandOffTools: sideElfHandOffToolsProvider,
                 outsideTools: outsideToolsProvider,
                 foregroundOnlyTools: foregroundOnlyToolsProvider
             )
@@ -915,6 +920,7 @@ final class CompanionTurnPipeline {
             elfPromptContext.preloadedNotes = ElfPromptBudget.preloadedNotes(home: elfToolContextForTurn.home)
         }
         elfPromptContext.looksAtScreenOnRequest = offersLookAtScreen
+        elfPromptContext.offersSideElfHandOffTool = elfToolDefinitions.contains { $0.name == "start_background_task" }
         elfPromptContext.kits = kitsForTurn?.kits ?? []
         elfPromptContext.offersKitSavingTools = kitToolOffer?.offersSavingTools ?? false
         elfPromptContext.learnsKitCommandsAutomatically = kitsForTurn?.learnsCommandsAutomatically ?? true
@@ -1549,13 +1555,17 @@ final class CompanionTurnPipeline {
         role: ElfPromptRole,
         elf: Elf?,
         mainElfManagerTools: () -> [ElfTool],
+        sideElfHandOffTools: () -> [ElfTool] = { [] },
         outsideTools: (Elf, ElfPromptRole) -> [ElfTool],
         foregroundOnlyTools: (Elf) -> [ElfTool]
     ) -> [ElfTool] {
         var turnTools = ElfFileTools.allTools
-        // The main elf also manages its elfs (tasks) and searches chats.
+        // The main elf also manages its elfs (tasks) and searches chats; a
+        // side elf hands longer work to a background copy of itself.
         if role == .mainForeground {
             turnTools += mainElfManagerTools()
+        } else if role == .sideElfForeground {
+            turnTools += sideElfHandOffTools()
         }
         if let elf {
             turnTools += outsideTools(elf, role)

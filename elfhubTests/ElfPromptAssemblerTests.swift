@@ -73,19 +73,50 @@ struct ElfPromptAssemblerTests {
         #expect(!promptText(role: .mainForeground).contains("your elfs"))
     }
 
-    @Test func foregroundElfsAreToldTheWebIsForBackgroundTasks() {
+    @Test func theMainElfIsToldToHandOffWithOrWithoutOtherElfs() {
+        let rule = ElfPromptAssembler.foregroundHandOffRuleForMainElf
+        // Without other Elfs there's no roster section, but the rule is there.
         let mainPromptText = promptText(role: .mainForeground)
-        #expect(mainPromptText.contains(ElfPromptAssembler.foregroundWebRuleForMainElf))
-        #expect(ElfPromptAssembler.foregroundWebRuleForMainElf.contains("assign_task"))
-        // With other Elfs too, the rule is there.
-        #expect(promptText(role: .mainForeground, roster: [researcherRosterEntry]).contains(ElfPromptAssembler.foregroundWebRuleForMainElf))
-        let sidePromptText = promptText(role: .sideElfForeground)
-        #expect(sidePromptText.contains(ElfPromptAssembler.foregroundWebRuleForSideElf))
-        #expect(!sidePromptText.contains(ElfPromptAssembler.foregroundWebRuleForMainElf))
-        // A background session has the web, so it isn't told otherwise.
+        #expect(!mainPromptText.contains("your elfs"))
+        #expect(mainPromptText.contains(rule))
+        #expect(promptText(role: .mainForeground, roster: [researcherRosterEntry]).contains(rule))
+        // Answer from what it knows; screen work as today; the web, several files or many steps to assign_task, then stop.
+        #expect(rule.contains("answer from what you know, your notes and a look at the screen"))
+        #expect(rule.contains("do screen work as you usually would"))
+        // The screen part of the prompt names hand_to_screen_agent only when it's offered.
+        #expect(!rule.contains("hand_to_screen_agent"))
+        #expect(rule.contains("needs the web"))
+        #expect(rule.contains("several files or many steps"))
+        #expect(rule.contains("assign_task — to the Elf whose skills fit, else to yourself"))
+        #expect(rule.contains("say in a few words who's on it, and stop there"))
+        // A background session has the web, so it isn't told any of this.
         let workerPromptText = promptText(role: .backgroundWorker(taskInstruction: "find flights"))
-        #expect(!workerPromptText.contains(ElfPromptAssembler.foregroundWebRuleForMainElf))
-        #expect(!workerPromptText.contains(ElfPromptAssembler.foregroundWebRuleForSideElf))
+        #expect(!workerPromptText.contains(rule))
+        #expect(!workerPromptText.contains(ElfPromptAssembler.foregroundHandOffRuleForSideElf))
+    }
+
+    @Test func aSideElfIsToldToHandOffToABackgroundCopyOfItself() {
+        let sidePromptText = promptText(role: .sideElfForeground)
+        let rule = ElfPromptAssembler.foregroundHandOffRuleForSideElf
+        #expect(sidePromptText.contains(rule))
+        #expect(!sidePromptText.contains(ElfPromptAssembler.foregroundHandOffRuleForMainElf))
+        // Only the tool it has: never assign_task.
+        #expect(rule.contains("start_background_task"))
+        #expect(!rule.contains("assign_task"))
+        #expect(rule.contains("several files or many steps"))
+        var webOffContext = ElfPromptContext.starter
+        webOffContext.elfHasTheWeb = false
+        let webOffPromptText = ElfPromptAssembler.elfSections(role: .sideElfForeground, context: webOffContext, ownNotePaths: [], roster: [])
+            .joined(separator: "\n\n")
+        #expect(webOffPromptText.contains(ElfPromptAssembler.foregroundHandOffRuleForSideElfWithItsWebOff))
+        #expect(!webOffPromptText.contains(rule))
+        // On a model without tools there's no start_background_task to promise.
+        var withoutToolsContext = ElfPromptContext.starter
+        withoutToolsContext.offersSideElfHandOffTool = false
+        let withoutToolsPromptText = ElfPromptAssembler.elfSections(role: .sideElfForeground, context: withoutToolsContext, ownNotePaths: [], roster: [])
+            .joined(separator: "\n\n")
+        #expect(withoutToolsPromptText.contains(ElfPromptAssembler.foregroundHandOffRuleForSideElfWithoutTools))
+        #expect(!ElfPromptAssembler.foregroundHandOffRuleForSideElfWithoutTools.contains("start_background_task"))
     }
 
     @Test func aMainElfWhoseWebIsOffIsNotToldToHandWebWorkToItself() {
@@ -93,15 +124,11 @@ struct ElfPromptAssemblerTests {
         elfPromptContext.elfHasTheWeb = false
         let mainPromptText = ElfPromptAssembler.elfSections(role: .mainForeground, context: elfPromptContext, ownNotePaths: [], roster: [])
             .joined(separator: "\n\n")
-        #expect(!mainPromptText.contains(ElfPromptAssembler.foregroundWebRuleForMainElf))
-        #expect(mainPromptText.contains(ElfPromptAssembler.foregroundWebRuleForMainElfWithItsWebOff))
-        #expect(!ElfPromptAssembler.foregroundWebRuleForMainElfWithItsWebOff.contains("yourself"))
-    }
-
-    @Test func aSideElfIsPromisedNoHandOffItCannotMake() {
-        // A side Elf has no assign_task in the foreground.
-        #expect(!ElfPromptAssembler.foregroundWebRuleForSideElf.contains("assign_task"))
-        #expect(!ElfPromptAssembler.foregroundWebRuleForSideElf.contains("reports back"))
+        let webOffRule = ElfPromptAssembler.foregroundHandOffRuleForMainElfWithItsWebOff
+        #expect(!mainPromptText.contains(ElfPromptAssembler.foregroundHandOffRuleForMainElf))
+        #expect(mainPromptText.contains(webOffRule))
+        #expect(webOffRule.contains("work that needs the web (looking things up, the latest news, prices) goes only to another Elf whose skills fit"))
+        #expect(webOffRule.contains("say your web is off"))
     }
 
     @Test func aWorkerThatHasFoldersAndTheWebIsToldToPickOne() {

@@ -589,7 +589,10 @@ final class CompanionManager: ObservableObject {
             return ElfTaskTools.tools(
                 elfManager: self.elfManager,
                 scheduler: self.elfTaskScheduler,
-                savedConversationsProvider: { [weak self] in self?.chatConversationStore.conversations ?? [] }
+                savedConversationsProvider: { [weak self] in self?.chatConversationStore.conversations ?? [] },
+                conversationHandOffProvider: { [weak self] originConversationIdentifier in
+                    self?.conversationHandOffForBackgroundTask(originConversationIdentifier: originConversationIdentifier) ?? .none
+                }
             ) + MainElfMemoryTools.tools(
                 conversationTitleProvider: { [weak self] conversationIdentifier in
                     self?.chatConversationStore.conversations.first { $0.id == conversationIdentifier }?.title
@@ -597,6 +600,15 @@ final class CompanionManager: ObservableObject {
             )
         },
         outsideToolsProvider: { [weak self] elf, turnRole in self?.outsideTools(for: elf, role: turnRole) ?? [] },
+        sideElfHandOffToolsProvider: { [weak self] in
+            guard let self else { return [] }
+            return [ElfTaskTools.sideElfHandOffTool(
+                scheduler: self.elfTaskScheduler,
+                conversationHandOffProvider: { [weak self] originConversationIdentifier in
+                    self?.conversationHandOffForBackgroundTask(originConversationIdentifier: originConversationIdentifier) ?? .none
+                }
+            )]
+        },
         foregroundOnlyToolsProvider: { [weak self] elf in
             guard let self else { return [] }
             return [ScheduleTool(
@@ -847,6 +859,24 @@ final class CompanionManager: ObservableObject {
     /// holds back a long request's background work when the turn's own model
     /// could still answer, so the turn ends with the foreground stop (its
     /// reply text, voice, banner and pill).
+    /// What a task handed off from a chat takes from it: what was said just
+    /// before in the chat the request came from (the elf's own chat when
+    /// the user talked to it, else the one open), and that chat's
+    /// outside-content mark. One place for every hand-off: a side elf's long
+    /// request, assign_task and a side elf's start_background_task.
+    func conversationHandOffForBackgroundTask(originConversationIdentifier: UUID?) -> ElfTaskConversationHandOff {
+        let originConversation = originConversationIdentifier.flatMap { chatConversationStore.conversation(withIdentifier: $0) }
+            ?? textChatViewModel.activeConversation
+        return Self.conversationHandOff(from: originConversation)
+    }
+
+    static func conversationHandOff(from originConversation: ChatConversation) -> ElfTaskConversationHandOff {
+        let recentExchanges = originConversation
+            .historyTurns(maximumTurnCount: ElfTaskConversationHandOff.maximumExchangeCount)
+            .map { ElfTaskConversationTurn(userText: $0.userText, assistantText: $0.assistantText) }
+        return ElfTaskConversationHandOff(excerpt: recentExchanges, chatHasReadOutsideContent: originConversation.hasReadOutsideContent)
+    }
+
     private func turnResultIfHandedToBackgroundTask(
         speakingElf: Elf?,
         userText: String,
@@ -885,19 +915,14 @@ final class CompanionManager: ObservableObject {
            case .stopped(let spendLimitReachedError) = providerConfigurationStore.spendLimitCheckTellingTheUserAtAStop(for: workerSelection) {
             throw spendLimitReachedError
         }
-        // What was said just before, in the chat the request came from (the
-        // elf's own chat when the user talked to it).
-        let originConversation = originConversationIdentifier.flatMap { chatConversationStore.conversation(withIdentifier: $0) }
-            ?? textChatViewModel.activeConversation
-        let recentExchanges = originConversation
-            .historyTurns(maximumTurnCount: 3)
-            .map { ElfTaskConversationTurn(userText: $0.userText, assistantText: $0.assistantText) }
+        let conversationHandOff = conversationHandOffForBackgroundTask(originConversationIdentifier: originConversationIdentifier)
         do {
             try elfTaskScheduler.enqueue(
                 elfIdentifier: speakingElf.id,
                 instruction: userText,
-                conversationExcerpt: recentExchanges,
-                originConversationIdentifier: originConversationIdentifier
+                conversationExcerpt: conversationHandOff.excerpt,
+                originConversationIdentifier: originConversationIdentifier,
+                influencedBy: conversationHandOff.taskInfluence(addingTurnInfluence: [])
             )
         } catch {
             return nil

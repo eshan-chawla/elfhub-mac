@@ -271,6 +271,47 @@ nonisolated struct ElfTaskConversationTurn: Codable, Equatable, Sendable {
     var assistantText: String
 }
 
+/// What a task takes from the chat it was handed off from: the last few
+/// exchanges, so it knows what "that" and "the second one" mean, and
+/// whether that chat read outside content (a page, a file, the screen),
+/// which the task then carries as its own mark.
+nonisolated struct ElfTaskConversationHandOff: Equatable, Sendable {
+    /// The last exchanges, oldest first.
+    var excerpt: [ElfTaskConversationTurn]
+    var chatHasReadOutsideContent: Bool
+
+    /// How much of the chat a task takes: its last 3 exchanges, each side
+    /// cut to 4,000 characters (a pasted document stays in the chat; the
+    /// task keeps the gist and its own instruction).
+    static let maximumExchangeCount = 3
+    static let maximumCharactersPerText = 4_000
+
+    static let none = ElfTaskConversationHandOff(excerpt: [], chatHasReadOutsideContent: false)
+
+    init(excerpt: [ElfTaskConversationTurn], chatHasReadOutsideContent: Bool) {
+        self.excerpt = Array(excerpt.suffix(Self.maximumExchangeCount)).map { exchange in
+            ElfTaskConversationTurn(
+                userText: Self.textCutToTheLimit(exchange.userText),
+                assistantText: Self.textCutToTheLimit(exchange.assistantText)
+            )
+        }
+        self.chatHasReadOutsideContent = chatHasReadOutsideContent
+    }
+
+    /// The mark a task handed off from this chat starts with: what the turn
+    /// that handed it off read, and a read of an unknown kind (counted as
+    /// a file, like an Elf's report in the prompt) when the chat read some
+    /// before.
+    func taskInfluence(addingTurnInfluence turnInfluence: Set<ElfChangeLogEntry.Influence>) -> Set<ElfChangeLogEntry.Influence> {
+        chatHasReadOutsideContent ? turnInfluence.union([.file]) : turnInfluence
+    }
+
+    private static func textCutToTheLimit(_ text: String) -> String {
+        guard text.count > maximumCharactersPerText else { return text }
+        return String(text.prefix(maximumCharactersPerText)) + "…"
+    }
+}
+
 /// An elf's tasks on disk, in .elfhub/tasks/ — which elf tools can't reach
 /// and exports never include.
 nonisolated struct ElfTaskStore {

@@ -6,7 +6,10 @@
 //  a background copy of itself), listing, checking, cancelling and
 //  answering tasks, and searching the chats saved on this Mac. Only the
 //  main elf, answering the user, has them — side elfs and workers never
-//  assign work (no elf-to-elf chains).
+//  assign work to another elf (no elf-to-elf chains). A side elf the user
+//  is talking to has one tool of its own here: handing work to a
+//  background copy of itself. Either way a task takes the last exchanges
+//  of the chat it came from, and that chat's outside-content mark.
 //
 
 import Foundation
@@ -15,16 +18,71 @@ enum ElfTaskTools {
     static func tools(
         elfManager: ElfManager,
         scheduler: ElfTaskScheduler,
-        savedConversationsProvider: @escaping () -> [ChatConversation]
+        savedConversationsProvider: @escaping () -> [ChatConversation],
+        conversationHandOffProvider: @escaping (UUID?) -> ElfTaskConversationHandOff = { _ in .none }
     ) -> [ElfTool] {
         [
-            AssignTaskTool(elfManager: elfManager, scheduler: scheduler),
+            AssignTaskTool(elfManager: elfManager, scheduler: scheduler, conversationHandOffProvider: conversationHandOffProvider),
             ListTasksTool(elfManager: elfManager, scheduler: scheduler),
             CheckTaskTool(elfManager: elfManager, scheduler: scheduler),
             CancelTaskTool(elfManager: elfManager, scheduler: scheduler),
             AnswerTaskTool(elfManager: elfManager, scheduler: scheduler),
             SearchChatsTool(savedConversationsProvider: savedConversationsProvider),
         ]
+    }
+
+    /// A side elf's own hand-off, for the turn the user is talking to it in.
+    static func sideElfHandOffTool(
+        scheduler: ElfTaskScheduler,
+        conversationHandOffProvider: @escaping (UUID?) -> ElfTaskConversationHandOff
+    ) -> ElfTool {
+        HandOffToABackgroundCopyTool(scheduler: scheduler, conversationHandOffProvider: conversationHandOffProvider)
+    }
+
+    /// Queues a task handed off in a foreground turn, once per turn for the
+    /// same elf and instruction (a turn restarted on the fallback model
+    /// returns the task it made), with the excerpt and mark of the chat it
+    /// came from. Returns the queued task, or the identifier of the one
+    /// this turn already made.
+    static func handOff(
+        to assignedElf: Elf,
+        instruction: String,
+        contextFromMain: String,
+        wasAssignedByMainElf: Bool,
+        scheduler: ElfTaskScheduler,
+        conversationHandOffProvider: (UUID?) -> ElfTaskConversationHandOff,
+        context: ElfToolContext
+    ) throws -> (task: ElfTask?, alreadyAssignedTaskIdentifier: UUID?) {
+        let assignmentKey = assignedElf.id + "|" + instruction.lowercased()
+        if let alreadyAssignedTaskIdentifier = context.turnEffectLedger.assignedTaskIdentifier(forKey: assignmentKey) {
+            return (nil, alreadyAssignedTaskIdentifier)
+        }
+        try Task.checkCancellation()
+        var originConversationIdentifier: UUID?
+        if case let .turn(conversationIdentifier) = context.origin {
+            originConversationIdentifier = conversationIdentifier
+        }
+        var conversationHandOff = conversationHandOffProvider(originConversationIdentifier)
+        // The turn's own view of the chat counts too (it's read live).
+        conversationHandOff.chatHasReadOutsideContent = conversationHandOff.chatHasReadOutsideContent || context.chatHasReadOutsideContent
+        let handedOffTask = try scheduler.enqueue(
+            elfIdentifier: assignedElf.id,
+            instruction: instruction,
+            contextFromMain: contextFromMain,
+            conversationExcerpt: conversationHandOff.excerpt,
+            originConversationIdentifier: originConversationIdentifier,
+            wasAssignedByMainElf: wasAssignedByMainElf,
+            influencedBy: conversationHandOff.taskInfluence(addingTurnInfluence: context.influencedBy)
+        )
+        context.turnEffectLedger.recordAssignedTask(handedOffTask.id, forKey: assignmentKey)
+        return (handedOffTask, nil)
+    }
+
+    /// After reading a file, a page or an elf's report, only the user's own
+    /// words can start work: text the elf read can't assign it.
+    static func refusalUnlessTheUserAskedForBackgroundWork(context: ElfToolContext) -> String? {
+        guard !context.influencedBy.isEmpty, !TaskRequest.userAskedForBackgroundWork(userUtterance: context.userUtterance) else { return nil }
+        return "only the user can ask for that — they didn't ask for background work. if it would help, offer it."
     }
 
     /// Words that mean "a background copy of you".
@@ -70,6 +128,7 @@ extension MainElfOnlyTool {
 private struct AssignTaskTool: MainElfOnlyTool {
     let elfManager: ElfManager
     let scheduler: ElfTaskScheduler
+    let conversationHandOffProvider: (UUID?) -> ElfTaskConversationHandOff
     let group = ElfToolGroup.tasks
     let resultFeedsBackToModel = false
     let definition = LanguageModelToolDefinition(
@@ -97,30 +156,21 @@ private struct AssignTaskTool: MainElfOnlyTool {
             let knownNamesText = otherElfNames.isEmpty ? "you have no other Elfs yet; use \"yourself\"." : "your Elfs are " + otherElfNames.joined(separator: ", ") + ", or \"yourself\"."
             return .failure("there's no Elf called \(requestedElfName). " + knownNamesText)
         }
-        // After reading a file, a page or an elf's report, only the user's
-        // own words can start work: text the elf read can't assign it.
-        if !context.influencedBy.isEmpty, !TaskRequest.userAskedForBackgroundWork(userUtterance: context.userUtterance) {
-            return .failure("only the user can ask for that — they didn't ask for background work. if it would help, offer it.")
-        }
-        // A turn restarted on the fallback model returns the task it made.
-        let assignmentKey = assignedElf.id + "|" + instruction.lowercased()
-        if let alreadyAssignedTaskIdentifier = context.turnEffectLedger.assignedTaskIdentifier(forKey: assignmentKey) {
-            return ElfToolOutcome(resultText: "already assigned.", createdTaskIdentifiers: [alreadyAssignedTaskIdentifier])
-        }
-        try Task.checkCancellation()
+        if let refusal = ElfTaskTools.refusalUnlessTheUserAskedForBackgroundWork(context: context) { return .failure(refusal) }
         do {
-            var originConversationIdentifier: UUID?
-            if case let .turn(conversationIdentifier) = context.origin {
-                originConversationIdentifier = conversationIdentifier
-            }
-            let assignedTask = try scheduler.enqueue(
-                elfIdentifier: assignedElf.id,
+            let handOffResult = try ElfTaskTools.handOff(
+                to: assignedElf,
                 instruction: instruction,
                 contextFromMain: arguments.string("context") ?? "",
-                originConversationIdentifier: originConversationIdentifier,
-                wasAssignedByMainElf: true
+                wasAssignedByMainElf: true,
+                scheduler: scheduler,
+                conversationHandOffProvider: conversationHandOffProvider,
+                context: context
             )
-            context.turnEffectLedger.recordAssignedTask(assignedTask.id, forKey: assignmentKey)
+            if let alreadyAssignedTaskIdentifier = handOffResult.alreadyAssignedTaskIdentifier {
+                return ElfToolOutcome(resultText: "already assigned.", createdTaskIdentifiers: [alreadyAssignedTaskIdentifier])
+            }
+            guard let assignedTask = handOffResult.task else { return .failure("couldn't assign it.") }
             let assigneeName = assignedElf.id == ElfManager.mainElfIdentifier ? "a background copy of you" : assignedElf.configuration.identity.name
             return ElfToolOutcome(
                 resultText: "assigned task \(ElfStatusBlock.shortTaskIdentifier(assignedTask.id)) to \(assigneeName).",
@@ -129,6 +179,61 @@ private struct AssignTaskTool: MainElfOnlyTool {
             )
         } catch {
             return .failure("couldn't assign it: \(error.localizedDescription)")
+        }
+    }
+}
+
+/// A side elf the user is talking to hands longer work to a background
+/// copy of itself, in the same round: it never assigns another elf.
+private struct HandOffToABackgroundCopyTool: ElfTool {
+    let scheduler: ElfTaskScheduler
+    let conversationHandOffProvider: (UUID?) -> ElfTaskConversationHandOff
+    let group = ElfToolGroup.tasks
+    let resultFeedsBackToModel = false
+    let definition = LanguageModelToolDefinition(
+        name: "start_background_task",
+        description: "Hand longer work (anything that needs the web, several files or many steps) to a background copy of you. It reports back when done; tell the user in a few words that you're on it.",
+        inputSchema: [
+            "type": "object",
+            "properties": [
+                "instruction": ["type": "string", "description": "what to do, as the user asked it"],
+                "context": ["type": "string", "description": "anything from the conversation it needs to know"],
+            ],
+            "required": ["instruction"],
+        ]
+    )
+
+    func isAvailable(for role: ElfPromptRole, configuration: ElfConfiguration) -> Bool {
+        role == .sideElfForeground
+    }
+
+    func run(argumentsJSON: String, context: ElfToolContext) async throws -> ElfToolOutcome {
+        let arguments = ElfToolArguments(argumentsJSON: argumentsJSON)
+        guard let instruction = arguments.string("instruction")?.trimmingCharacters(in: .whitespacesAndNewlines), !instruction.isEmpty else {
+            return .failure("give the instruction.")
+        }
+        if let refusal = ElfTaskTools.refusalUnlessTheUserAskedForBackgroundWork(context: context) { return .failure(refusal) }
+        do {
+            let handOffResult = try ElfTaskTools.handOff(
+                to: context.elf,
+                instruction: instruction,
+                contextFromMain: arguments.string("context") ?? "",
+                wasAssignedByMainElf: false,
+                scheduler: scheduler,
+                conversationHandOffProvider: conversationHandOffProvider,
+                context: context
+            )
+            if let alreadyAssignedTaskIdentifier = handOffResult.alreadyAssignedTaskIdentifier {
+                return ElfToolOutcome(resultText: "already started.", createdTaskIdentifiers: [alreadyAssignedTaskIdentifier])
+            }
+            guard let startedTask = handOffResult.task else { return .failure("couldn't start it.") }
+            return ElfToolOutcome(
+                resultText: "started task \(ElfStatusBlock.shortTaskIdentifier(startedTask.id)) in the background.",
+                chatNotes: ["working on \"\(instruction)\" in the background"],
+                createdTaskIdentifiers: [startedTask.id]
+            )
+        } catch {
+            return .failure("couldn't start it: \(error.localizedDescription)")
         }
     }
 }
