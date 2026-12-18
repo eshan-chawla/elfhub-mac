@@ -320,6 +320,23 @@ final class ScreenWorkForTurn {
     }
 
     /// Runs one sub-task, or says why it can't. Throws only on cancellation.
+    /// marked_area from the hand-over's arguments, in display points of the
+    /// screenshot the Elf saw last; nil without one, or when it isn't on it.
+    func markedArea(fromArgumentsJSON argumentsJSON: String) -> ScreenAgentMarkedArea? {
+        let parsedArguments = (try? JSONSerialization.jsonObject(with: Data(argumentsJSON.utf8))) as? [String: Any]
+        guard let markedAreaObject = parsedArguments?["marked_area"] as? [String: Any],
+              let areaX = (markedAreaObject["x"] as? NSNumber)?.doubleValue,
+              let areaY = (markedAreaObject["y"] as? NSNumber)?.doubleValue,
+              let areaWidth = (markedAreaObject["width"] as? NSNumber)?.doubleValue,
+              let areaHeight = (markedAreaObject["height"] as? NSNumber)?.doubleValue,
+              let elfCapture = captureShownToElf ?? screenLook?.latestCaptureShownToElf else { return nil }
+        return ScreenAgentMarkedAreaConversion.markedArea(
+            fromModelRect: CGRect(x: areaX, y: areaY, width: areaWidth, height: areaHeight),
+            elfCapture: elfCapture,
+            elfConvention: screenLook?.coordinateConvention ?? .imagePixels
+        )
+    }
+
     func handOver(_ subtask: ScreenAgentSubtask, toolContext: ElfToolContext, resuming pausedRun: PausedScreenAgentRun? = nil) async throws -> ElfToolOutcome {
         lastFinishedSubtaskRecording = nil
         newestSubtaskWasPaused = false
@@ -751,6 +768,15 @@ struct HandToScreenAgentTool: ElfTool {
                 "task": ["type": "string", "description": "what to do, concretely"],
                 "context": ["type": "string", "description": "what you already know that helps: what the user wants, where things are, values to type"],
                 "done_when": ["type": "string", "description": "how it will know the sub-task is finished"],
+                "marked_area": [
+                    "type": "object",
+                    "description": "when the user drew around something on the screen and the sub-task is about it: that area, in your screenshot's coordinates",
+                    "properties": [
+                        "x": ["type": "number"], "y": ["type": "number"],
+                        "width": ["type": "number"], "height": ["type": "number"],
+                    ],
+                    "required": ["x", "y", "width", "height"],
+                ],
                 "save_as": KitSaveRequest.saveAsSchema,
                 "resume": ["type": "boolean", "description": "true to carry on the sub-task paused in this chat (the user took over, didn't answer an approval, or steps or time ran out), when the user says continue; task is then just continue"],
             ],
@@ -781,9 +807,10 @@ struct HandToScreenAgentTool: ElfTool {
         if parsedArgumentsForResume?["resume"] as? Bool == true {
             return try await screenWork.resumePausedRun(toolContext: context)
         }
-        guard let subtask = ScreenAgentSubtask(argumentsJSON: argumentsJSON) else {
+        guard var subtask = ScreenAgentSubtask(argumentsJSON: argumentsJSON) else {
             return .failure(Self.missingTaskReason)
         }
+        subtask.markedArea = screenWork.markedArea(fromArgumentsJSON: argumentsJSON)
         var handoverOutcome = try await screenWork.handOver(subtask, toolContext: context)
         // save_as: the steps that did it become a kit command, once the
         // agent reported it done and the kit passes its check.

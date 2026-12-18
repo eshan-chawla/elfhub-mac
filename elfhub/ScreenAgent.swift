@@ -22,6 +22,9 @@ nonisolated struct ScreenAgentSubtask: Equatable, Sendable {
     var task: String
     var contextFromElf: String
     var doneWhen: String
+    /// The area the user drew around, from the Elf's marked_area (set by
+    /// the hand-over, which knows the Elf's screenshot); nil without one.
+    var markedArea: ScreenAgentMarkedArea?
 
     /// nil when `task` is missing or empty. Longer fields are cut, not refused.
     init?(argumentsJSON: String) {
@@ -257,7 +260,11 @@ enum ScreenAgentPrompt {
         subtask: ScreenAgentSubtask,
         interfaceDescription: String?,
         limits: ComputerUseRunLimits,
-        requestBudget: ComputerUseRequestBudget
+        requestBudget: ComputerUseRequestBudget,
+        /// The agent's first screenshot and its model's coordinates, for
+        /// where the user's marked area is on it.
+        firstCapture: CompanionScreenCapture? = nil,
+        coordinateConvention: ModelCoordinateConvention = .imagePixels
     ) -> String {
         var lines = ["sub-task: \(subtask.task)"]
         if !subtask.contextFromElf.isEmpty {
@@ -265,6 +272,11 @@ enum ScreenAgentPrompt {
         }
         if !subtask.doneWhen.isEmpty {
             lines.append("done when: \(subtask.doneWhen)")
+        }
+        if let firstCapture, let markedAreaLine = ScreenAgentMarkedAreaConversion.promptLine(
+            for: subtask.markedArea, on: firstCapture, agentConvention: coordinateConvention
+        ) {
+            lines.append(markedAreaLine)
         }
         let activeTimeLeft = ComputerUseRequestBudget.durationDescription(seconds: requestBudget.activeSecondsLeft)
         let waitingLeft = ComputerUseRequestBudget.durationDescription(seconds: requestBudget.waitingSecondsLeft)
@@ -486,7 +498,9 @@ enum ScreenAgentRunner {
                 subtask: subtask,
                 interfaceDescription: interfaceDescription,
                 limits: limits,
-                requestBudget: requestBudget
+                requestBudget: requestBudget,
+                firstCapture: firstCapture,
+                coordinateConvention: coordinateConvention
             )
             // Another model can't read the paused conversation's thinking:
             // it starts fresh, told what was already done and kept.
