@@ -366,6 +366,10 @@ final class CompanionTurnPipeline {
         /// model reads all of `userText`, but consent and the tools judge only
         /// the user's own words (`ServicesQuote.usersOwnWords`).
         quotesOutsideText: Bool = false,
+        /// False for a hands-free sentence: words heard without a key held
+        /// (the room, a television) authorize no consequential screen step,
+        /// so the card always shows (`userWordsForScreenConsent`).
+        userWordsMayAuthorizeScreenEffects: Bool = true,
         onReplyTextDelta: @escaping @MainActor @Sendable (String) -> Void,
         onModelRoundEnded: @escaping @MainActor (_ calledToolNames: [String]) -> Void = { _ in },
         onSpeechHeldForScreenWorkDecided: @escaping @MainActor (_ holdsSpeechForScreenWork: Bool) -> Void = { _ in },
@@ -495,6 +499,7 @@ final class CompanionTurnPipeline {
                     ),
                     userText: userText,
                     quotesOutsideText: quotesOutsideText,
+                    userWordsMayAuthorizeScreenEffects: userWordsMayAuthorizeScreenEffects,
                     screenCaptures: screenCaptures,
                     pendingHeldCaptureForFirstLook: pendingHeldCaptureForFirstLook,
                     userInkStrokes: userInkStrokes,
@@ -720,6 +725,7 @@ final class CompanionTurnPipeline {
         languageModelProvider: LanguageModelProvider,
         userText: String,
         quotesOutsideText: Bool,
+        userWordsMayAuthorizeScreenEffects: Bool,
         screenCaptures capturedScreenCaptures: [CompanionScreenCapture],
         pendingHeldCaptureForFirstLook: PendingHeldScreenCapture?,
         userInkStrokes: [UserInkStroke],
@@ -799,7 +805,10 @@ final class CompanionTurnPipeline {
             screenWork = makeScreenWorkForTurn(
                 elfTurnConfiguration: turnConfiguration,
                 elfPrimaryConfiguration: turnPrimaryConfiguration,
-                userText: usersOwnWords,
+                userText: Self.userWordsForScreenConsent(
+                    usersOwnWords: usersOwnWords,
+                    userWordsMayAuthorizeScreenEffects: userWordsMayAuthorizeScreenEffects
+                ),
                 requestedDisplayID: heldCaptureDisplayID,
                 // This attempt's model, so a fallback gets screenshots at
                 // its own size — and none when it can't see.
@@ -1173,6 +1182,14 @@ final class CompanionTurnPipeline {
             elfIdentifier: elfToolContextForTurn?.id,
             guidanceScreenshotJPEGData: savedTurnScreenshots.replyScreenshotJPEGData
         )
+    }
+
+    /// The words the screen agent's consent gate may judge as the user's:
+    /// none for a hands-free sentence, so its "send it" or "delete those"
+    /// never lets a consequential step through without the card (which only
+    /// a key or a click answers).
+    static func userWordsForScreenConsent(usersOwnWords: String, userWordsMayAuthorizeScreenEffects: Bool) -> String {
+        userWordsMayAuthorizeScreenEffects ? usersOwnWords : ""
     }
 
     /// What one request shares across the sub-tasks its Elf hands to the

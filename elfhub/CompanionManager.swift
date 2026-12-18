@@ -2766,7 +2766,7 @@ final class CompanionManager: ObservableObject {
     /// consent, the utterance answers that prompt (see SpokenConfirmationParser:
     /// any "no" wins, and a consequential action needs its verb said back);
     /// otherwise it's a new request.
-    private func handleFinalTranscript(_ finalTranscript: String) {
+    private func handleFinalTranscript(_ finalTranscript: String, cameFromHandsFree: Bool = false) {
         turnLatencyTimeline.mark(.transcriptReady)
         companionLogger.info("Companion received a transcript of \(finalTranscript.count, privacy: .public) characters: \(finalTranscript, privacy: .private)")
         CompanionEarcon.requestAccepted.play()
@@ -2798,7 +2798,7 @@ final class CompanionManager: ObservableObject {
             }
         }
 
-        sendTranscriptToClaudeWithScreenshot(transcript: finalTranscript)
+        sendTranscriptToClaudeWithScreenshot(transcript: finalTranscript, cameFromHandsFree: cameFromHandsFree)
     }
 
     /// A typed message while an action waits for a yes or no (a typed run
@@ -3048,25 +3048,53 @@ final class CompanionManager: ObservableObject {
         }
     }
 
+    enum HandsFreeTranscriptHandling: Equatable {
+        /// Nothing heard, or the mode ended meanwhile: no turn.
+        case drop
+        /// A card waits for a yes: a sentence never answers it.
+        case refuseToAnswerTheCard
+        case takeAsATurn
+    }
+
+    /// Pure: what a hands-free sentence's words become.
+    static func handsFreeTranscriptHandling(transcript: String, isHandsFreeOn: Bool, hasPendingConsent: Bool) -> HandsFreeTranscriptHandling {
+        guard isHandsFreeOn, !transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return .drop }
+        return hasPendingConsent ? .refuseToAnswerTheCard : .takeAsATurn
+    }
+
+    /// Pure: a hands-free turn is answered in the turn, never handed to a
+    /// background task, whose worker would judge its instruction as the
+    /// user's words for consent.
+    static func mayHandSpokenTurnToABackgroundTask(cameFromHandsFree: Bool) -> Bool {
+        !cameFromHandsFree
+    }
+
     /// A hands-free sentence's words: a turn, as push-to-talk's would be —
     /// except that they never answer a card waiting for a yes (that stays
-    /// the key's, the card's or a typed answer).
+    /// the key's or a click), and authorize no consequential screen step.
     private func handleHandsFreeTranscript(_ finalTranscript: String) {
-        guard screenActionCoordinator.pendingConsent == nil else {
+        switch Self.handsFreeTranscriptHandling(
+            transcript: finalTranscript,
+            isHandsFreeOn: handsFreeSession.isOn,
+            hasPendingConsent: screenActionCoordinator.pendingConsent != nil
+        ) {
+        case .drop:
+            heldVoiceScreenCapture.drop()
+        case .refuseToAnswerTheCard:
             heldVoiceScreenCapture.drop()
             companionEventBus.emit(.hintRequested("Answer the card with \(pushToTalkShortcutOption.displayText) held, or click it."))
-            return
+        case .takeAsATurn:
+            // The user is there: the quiet minutes start over.
+            handsFreeSession.noteSentenceBecameATurn()
+            handleFinalTranscript(finalTranscript, cameFromHandsFree: true)
         }
-        // The user is there: the quiet minutes start over.
-        handsFreeSession.noteSentenceBecameATurn()
-        handleFinalTranscript(finalTranscript)
     }
 
     // MARK: - Turn Paths
 
     /// Voice path: push-to-talk transcript → streamed, spoken reply with
     /// guidance. Speech starts after the first sentence arrives.
-    private func sendTranscriptToClaudeWithScreenshot(transcript: String) {
+    private func sendTranscriptToClaudeWithScreenshot(transcript: String, cameFromHandsFree: Bool = false) {
         currentResponseTask?.cancel()
         // One turn at a time: a typed reply still streaming is stopped (and
         // kept as interrupted) so the two never share the voice and history.
@@ -3124,7 +3152,8 @@ final class CompanionManager: ObservableObject {
                 // A long request to a side elf becomes a background task:
                 // the elf says it's on it, and the turn ends there.
                 let turnResult: CompanionTurnPipeline.TurnResult
-                if let backgroundTaskTurnResult = try await turnResultIfHandedToBackgroundTask(
+                if Self.mayHandSpokenTurnToABackgroundTask(cameFromHandsFree: cameFromHandsFree),
+                   let backgroundTaskTurnResult = try await turnResultIfHandedToBackgroundTask(
                     speakingElf: speakingElf,
                     userText: transcript,
                     originConversationIdentifier: recordedVoiceExchange.conversationIdentifier
@@ -3139,6 +3168,7 @@ final class CompanionManager: ObservableObject {
                     isSpokenTurn: true,
                     speakingElf: speakingElf,
                     conversationIdentifier: recordedVoiceExchange.conversationIdentifier,
+                    userWordsMayAuthorizeScreenEffects: !cameFromHandsFree,
                     onReplyTextDelta: { [textChatViewModel, turnLatencyTimeline] replyTextDelta in
                         turnLatencyTimeline.mark(.firstReplyText)
                         streamingReplyPresenter.receive(replyTextDelta: replyTextDelta)

@@ -1,0 +1,71 @@
+//
+//  HandsFreeWiringTests.swift
+//  elfhubTests
+//
+//  What CompanionManager decides around hands-free, as pure decisions (the
+//  shared CompanionManager and the real microphone are never touched): a
+//  hands-free sentence's words authorize no consequential screen step, so the
+//  card always shows and only a key or a click answers it.
+//
+
+import CoreGraphics
+import Foundation
+import Testing
+@testable import elfhub
+
+@MainActor
+struct HandsFreeWiringTests {
+
+    private func sendButtonClick(consentWords: String) -> ScreenActionConsentDecision {
+        ConsentPolicy.evaluate(ScreenActionConsentContext(
+            action: .click(screenshotPixel: CGPoint(x: 10, y: 10), label: "send button", screenNumber: nil),
+            targetElementFacts: AccessibilityElementFacts(
+                frameInCoreGraphicsGlobalCoordinates: CGRect(x: 100, y: 100, width: 80, height: 24),
+                role: "AXButton",
+                subrole: nil,
+                title: "Send",
+                isSecureTextField: false,
+                isDefaultButton: false,
+                owningApplicationBundleIdentifier: "com.example.app"
+            ),
+            frontmostApplicationBundleIdentifier: "com.example.app",
+            isTargetApplicationPrivacyBlocked: false,
+            userUtterance: consentWords
+        ))
+    }
+
+    // MARK: Consent
+
+    @Test func aHandsFreeSentenceAuthorizesNoConsequentialStep() {
+        let spokenWords = "send it to Sam and delete those drafts"
+        let pushToTalkConsentWords = CompanionTurnPipeline.userWordsForScreenConsent(
+            usersOwnWords: spokenWords, userWordsMayAuthorizeScreenEffects: true
+        )
+        let handsFreeConsentWords = CompanionTurnPipeline.userWordsForScreenConsent(
+            usersOwnWords: spokenWords, userWordsMayAuthorizeScreenEffects: false
+        )
+        #expect(pushToTalkConsentWords == spokenWords)
+        #expect(handsFreeConsentWords.isEmpty)
+        #expect(ConsentPolicy.authorizedEffects(fromUserUtterance: handsFreeConsentWords).isEmpty)
+        // Held-key words that name the effect let a Send click through with a
+        // preview; the same words heard hands-free always bring the card.
+        #expect(sendButtonClick(consentWords: pushToTalkConsentWords) == .proceedWithPreview)
+        guard case .requiresExplicitConfirmation = sendButtonClick(consentWords: handsFreeConsentWords) else {
+            Issue.record("a hands-free sentence must bring the card")
+            return
+        }
+    }
+
+    @Test func aHandsFreeSentenceIsNeverAnsweredAsTheCard() {
+        #expect(CompanionManager.handsFreeTranscriptHandling(transcript: "yes, send it", isHandsFreeOn: true, hasPendingConsent: true)
+            == .refuseToAnswerTheCard)
+        #expect(CompanionManager.handsFreeTranscriptHandling(transcript: "what's this?", isHandsFreeOn: true, hasPendingConsent: false)
+            == .takeAsATurn)
+    }
+
+    @Test func aHandsFreeTurnIsNeverHandedToABackgroundTask() {
+        // A task's worker would take its instruction as the user's words for consent.
+        #expect(!CompanionManager.mayHandSpokenTurnToABackgroundTask(cameFromHandsFree: true))
+        #expect(CompanionManager.mayHandSpokenTurnToABackgroundTask(cameFromHandsFree: false))
+    }
+}
