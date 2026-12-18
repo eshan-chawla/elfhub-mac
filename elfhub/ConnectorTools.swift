@@ -26,7 +26,9 @@ nonisolated enum ConnectorTools {
     @MainActor
     static func tools(services: ConnectorServices, gate: ElfEffectApprovalGate, elf: Elf) -> [ElfTool] {
         guard elf.configuration.capabilities.isConnectorsEnabled(isMainElf: elf.id == ElfManager.mainElfIdentifier) else { return [] }
-        let allTools = ConnectorToolNaming.modelToolNames(for: services.store.servers).map { namedTool in
+        // A server whose address no longer passes the rule (a file edited by hand) is turned off.
+        let usableServers = services.store.servers.filter { $0.addressProblem == nil }
+        let allTools = ConnectorToolNaming.modelToolNames(for: usableServers).map { namedTool in
             ConnectorToolCallTool(namedTool: namedTool, gate: gate)
         }
         return toolsWithinTheBudget(allTools)
@@ -258,6 +260,9 @@ final class ConnectorToolCallPerformer: ElfEffectPerforming {
         }
         guard let server = services.store.server(withIdentifier: payload.serverIdentifier), server.address == payload.serverAddress else {
             return "that connector was removed, so nothing was called."
+        }
+        if let addressProblem = server.addressProblem {
+            return "that connector is turned off (\(addressProblem)), so nothing was called."
         }
         guard let listedTool = server.listing.tools.first(where: { $0.originalName == payload.toolName }) else {
             return "that connector no longer lists “\(payload.toolName)”, so nothing was called."

@@ -489,6 +489,61 @@ struct ConnectorToolsTests {
         #expect(ElfEffectAlwaysAllowStore(home: fixture.juniper.home).entries().count == 1)
     }
 
+    // MARK: Connectors.json
+
+    @Test func anUnreadableConnectorsFileIsKeptAsideAndNeverWrittenOver() throws {
+        let folderURL = FileManager.default.temporaryDirectory.appendingPathComponent("connectors-file-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folderURL) }
+        let fileURL = folderURL.appendingPathComponent("Connectors.json")
+        let unreadableBytes = Data(#"[{"id": "not a uuid", "name": 3"#.utf8)
+        try unreadableBytes.write(to: fileURL)
+
+        let store = ConnectorStore(fileURL: fileURL, secretStorage: InMemoryServiceAccountSecretStorage())
+        #expect(store.servers.isEmpty)
+        #expect(store.loadProblem != nil)
+        let asideFiles = try FileManager.default.contentsOfDirectory(atPath: folderURL.path).filter { $0.hasPrefix("Connectors.unreadable-") && $0.hasSuffix(".json") }
+        #expect(asideFiles.count == 1)
+        #expect(try Data(contentsOf: folderURL.appendingPathComponent(try #require(asideFiles.first))) == unreadableBytes)
+
+        let emptyListing = ConnectorToolListing(tools: [], excludedTools: [], wasCutShort: false)
+        #expect(throws: ElfToolFailure.self) {
+            try store.add(name: "Weather", address: "https://connector.example.com/mcp", token: nil, listing: emptyListing)
+        }
+        #expect(try Data(contentsOf: fileURL) == unreadableBytes, "nothing is saved until the user chooses")
+
+        store.startOver()
+        #expect(store.loadProblem == nil)
+        try store.add(name: "Weather", address: "https://connector.example.com/mcp", token: nil, listing: emptyListing)
+        #expect(ConnectorStore(fileURL: fileURL, secretStorage: InMemoryServiceAccountSecretStorage()).servers.map(\.name) == ["Weather"])
+        #expect(try Data(contentsOf: folderURL.appendingPathComponent(try #require(asideFiles.first))) == unreadableBytes, "the copy stays")
+    }
+
+    @Test func aLoadedServerWhoseAddressFailsTheRuleIsTurnedOff() async throws {
+        let fixture = try ConnectorFixture()
+        defer { fixture.cleanUp() }
+        let goodServer = try await fixture.services.addServer(name: "Weather", address: "https://connector.example.com/mcp", token: nil)
+        // A file edited by hand: the address no longer passes the rule.
+        var editedServer = goodServer
+        editedServer.address = "http://connector.example.com/mcp"
+        let jsonEncoder = JSONEncoder()
+        jsonEncoder.dateEncodingStrategy = .iso8601
+        try jsonEncoder.encode([editedServer]).write(to: fixture.services.store.fileURL)
+
+        let reloadedServices = ConnectorServices(
+            store: ConnectorStore(fileURL: fixture.services.store.fileURL, secretStorage: fixture.secretStorage),
+            exchanger: fixture.server,
+            clientVersion: "9.9"
+        )
+        let reloadedServer = try #require(reloadedServices.store.servers.first)
+        #expect(reloadedServer.addressProblem != nil)
+        #expect(ConnectorTools.tools(services: reloadedServices, gate: fixture.gate, elf: fixture.juniper).isEmpty)
+        await #expect(throws: ElfToolFailure.self) {
+            try await reloadedServices.refreshListing(ofServerIdentifier: reloadedServer.id)
+        }
+        #expect(!fixture.server.requests.contains { $0.url?.scheme == "http" }, "the turned-off server is never contacted")
+    }
+
     // MARK: How much of a turn connector tools take
 
     @Test func aToolsDescriptionIsCutAtAThousandCharacters() async throws {

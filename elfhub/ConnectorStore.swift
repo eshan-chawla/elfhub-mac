@@ -62,6 +62,15 @@ nonisolated struct ConnectorServer: Codable, Equatable, Identifiable, Sendable {
     }
 
     var hostText: String { URL(string: address)?.host ?? address }
+
+    /// Why this server is turned off, or nil: every loaded address is checked again with `ConnectorAddressRule`,
+    /// so a file edited by hand can't point a connector at plain http or put a key in its address.
+    var addressProblem: String? {
+        switch ConnectorAddressRule.validatedURL(from: address) {
+        case .success: return nil
+        case let .failure(problem): return problem.reason
+        }
+    }
 }
 
 @MainActor
@@ -72,11 +81,47 @@ final class ConnectorStore: ObservableObject {
     let fileURL: URL
     private let secretStorage: ServiceAccountSecretStorage
     @Published private(set) var servers: [ConnectorServer] = []
+    /// Connectors.json was there but couldn't be read: a copy was kept aside, nothing is saved (so the file is never
+    /// written over) and Settings shows this until the user chooses Start over or Read again.
+    @Published private(set) var loadProblem: String?
 
     init(fileURL: URL = ConnectorStore.defaultFileURL, secretStorage: ServiceAccountSecretStorage) {
         self.fileURL = fileURL
         self.secretStorage = secretStorage
-        servers = Self.readServers(from: fileURL)
+        loadServersFromFile()
+    }
+
+    /// Reads Connectors.json; one that exists but doesn't decode is copied aside as Connectors.unreadable-<date>.json.
+    private func loadServersFromFile() {
+        switch Self.readServers(from: fileURL) {
+        case let .success(readServers):
+            servers = readServers
+            loadProblem = nil
+        case let .failure(readProblem):
+            servers = []
+            let asideFileURL = fileURL.deletingLastPathComponent().appendingPathComponent("Connectors.unreadable-\(Self.asideFileDateText()).json")
+            try? FileManager.default.copyItem(at: fileURL, to: asideFileURL)
+            loadProblem = "Connectors.json couldn't be read (\(readProblem)). A copy was kept as \(asideFileURL.lastPathComponent)."
+        }
+    }
+
+    /// The user chose to start with no connectors: saving works again (the copy kept aside stays).
+    func startOver() {
+        loadProblem = nil
+        servers = []
+        save()
+    }
+
+    /// The user fixed the file by hand: read it again.
+    func readAgain() {
+        loadServersFromFile()
+    }
+
+    private static func asideFileDateText() -> String {
+        let dateFormatter = DateFormatter()
+        dateFormatter.locale = Locale(identifier: "en_US_POSIX")
+        dateFormatter.dateFormat = "yyyy-MM-dd-HHmmss"
+        return dateFormatter.string(from: Date())
     }
 
     nonisolated static var defaultFileURL: URL {
@@ -100,6 +145,9 @@ final class ConnectorStore: ObservableObject {
     /// Adds a server with the listing the user is about to see. The token goes only to the Keychain.
     @discardableResult
     func add(name: String, address: String, token: String?, listing: ConnectorToolListing) throws -> ConnectorServer {
+        guard loadProblem == nil else {
+            throw ElfToolFailure("Connectors.json couldn't be read; choose Start over or Read again in Settings first.")
+        }
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty else { throw ElfToolFailure("give the connector a name.") }
         guard trimmedName.count <= Self.maximumNameCharacters else { throw ElfToolFailure("a connector's name can be at most \(Self.maximumNameCharacters) characters.") }
@@ -145,6 +193,8 @@ final class ConnectorStore: ObservableObject {
     }
 
     private func save() {
+        // An unreadable file is never written over until the user chooses.
+        guard loadProblem == nil else { return }
         let jsonEncoder = JSONEncoder()
         jsonEncoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         jsonEncoder.dateEncodingStrategy = .iso8601
@@ -153,11 +203,17 @@ final class ConnectorStore: ObservableObject {
         try? encodedServers.write(to: fileURL, options: .atomic)
     }
 
-    private static func readServers(from fileURL: URL) -> [ConnectorServer] {
-        guard let storedData = try? Data(contentsOf: fileURL) else { return [] }
+    /// No file is no servers; a file that can't be read or decoded is a problem, never an empty list.
+    private static func readServers(from fileURL: URL) -> Result<[ConnectorServer], ElfToolFailure> {
+        guard FileManager.default.fileExists(atPath: fileURL.path) else { return .success([]) }
+        guard let storedData = try? Data(contentsOf: fileURL) else { return .failure(ElfToolFailure("it couldn't be opened")) }
         let jsonDecoder = JSONDecoder()
         jsonDecoder.dateDecodingStrategy = .iso8601
-        return (try? jsonDecoder.decode([ConnectorServer].self, from: storedData)) ?? []
+        do {
+            return .success(try jsonDecoder.decode([ConnectorServer].self, from: storedData))
+        } catch {
+            return .failure(ElfToolFailure("it isn't a list of connectors elfhub understands"))
+        }
     }
 }
 
@@ -221,6 +277,9 @@ final class ConnectorServices: ObservableObject {
     /// The user pressed Refresh.
     func refreshListing(ofServerIdentifier serverIdentifier: UUID) async throws {
         guard let server = store.server(withIdentifier: serverIdentifier) else { return }
+        if let addressProblem = server.addressProblem {
+            throw ElfToolFailure("this connector is turned off: \(addressProblem)")
+        }
         do {
             let listing = try await client(for: server).listTools()
             let droppedToolNames = dropAlwaysAllowOfChangedTools(serverIdentifier: serverIdentifier, newListing: listing)

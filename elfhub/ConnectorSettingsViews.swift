@@ -37,6 +37,22 @@ struct ConnectorSettingsSection: View {
                     .foregroundColor(DS.Colors.textSecondary)
                 SettingsInfoButton(explanation: Self.connectorsInfo)
             }
+            if let loadProblem = connectorStore.loadProblem {
+                VStack(alignment: .leading, spacing: DS.Spacing.sm) {
+                    Text(loadProblem)
+                        .font(DS.Typography.interface(size: 11))
+                        .foregroundColor(DS.Colors.destructiveText)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: DS.Spacing.sm) {
+                        Button("Read again") { connectorStore.readAgain() }
+                            .dsSecondaryButtonStyle(size: .small)
+                            .pointerCursor()
+                        Button("Start over") { connectorStore.startOver() }
+                            .dsSecondaryButtonStyle(size: .small)
+                            .pointerCursor()
+                    }
+                }
+            }
             ForEach(connectorStore.servers) { server in
                 ConnectorServerRow(
                     server: server,
@@ -130,7 +146,7 @@ private struct ConnectorServerRow: View {
                                 .font(DS.Typography.interface(size: 13))
                             Text(summaryText)
                                 .font(DS.Typography.interface(size: 11))
-                                .foregroundColor(server.needsSignIn ? DS.Colors.destructiveText : DS.Colors.textSecondary)
+                                .foregroundColor(server.needsSignIn || server.addressProblem != nil ? DS.Colors.destructiveText : DS.Colors.textSecondary)
                         }
                     }
                 }
@@ -157,6 +173,7 @@ private struct ConnectorServerRow: View {
     }
 
     private var summaryText: String {
+        if let addressProblem = server.addressProblem { return "Turned off: \(addressProblem)" }
         let toolCountText = server.listing.tools.count == 1 ? "1 tool" : "\(server.listing.tools.count) tools"
         if server.needsSignIn { return "\(server.hostText) · needs sign-in" }
         return "\(server.hostText) · \(toolCountText)"
