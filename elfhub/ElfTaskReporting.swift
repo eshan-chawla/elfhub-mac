@@ -141,6 +141,38 @@ nonisolated enum ElfTaskRunSummary {
     }
 }
 
+/// What a task's row in its Elf's Work tab offers, in the order shown.
+nonisolated enum ElfTaskRowAction: Equatable, Sendable {
+    /// Stop a session that's waiting, working or asking.
+    case stop
+    /// Answer the question it asked.
+    case answer
+    /// "Continue…": the user's own follow-up reopens a finished session.
+    case continueSession
+    /// "Delete…": removes a finished session and its journal.
+    case delete
+}
+
+/// Which actions a task's row offers, from the task alone, so it can be
+/// tested without the view. A session still under way can only be stopped
+/// (or answered when it asks); a finished one can be continued or deleted.
+/// Kit repairs are app-made and never continued (continueTask refuses
+/// them too), but a finished one can be deleted.
+nonisolated enum ElfTaskRowActions {
+    static func available(for elfTask: ElfTask) -> [ElfTaskRowAction] {
+        guard elfTask.status.isFinished else {
+            if elfTask.status == .needsInput, elfTask.pendingQuestion != nil {
+                return [.stop, .answer]
+            }
+            return [.stop]
+        }
+        if elfTask.kitRepairCommand != nil {
+            return [.delete]
+        }
+        return [.continueSession, .delete]
+    }
+}
+
 nonisolated enum ElfTaskReportPlanner {
     static func plan(
         isVoiceIdle: Bool,

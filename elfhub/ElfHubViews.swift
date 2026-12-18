@@ -763,6 +763,23 @@ struct ElfTaskRow: View {
     /// Read from the journal once, when Details opens.
     @State private var runLines: [String] = []
     @State private var isShowingScreenWork = false
+    /// "Continue…" swaps the row's buttons for a field the user types their
+    /// follow-up into.
+    @State private var isWritingFollowUp = false
+    @State private var followUpDraft = ""
+    @State private var continueErrorMessage: String?
+    @FocusState private var isFollowUpFieldFocused: Bool
+    @State private var isConfirmingDelete = false
+    @State private var deleteErrorMessage: String?
+
+    /// What this row offers for the task's state (ElfTaskRowActions).
+    private var rowActions: [ElfTaskRowAction] {
+        ElfTaskRowActions.available(for: elfTask)
+    }
+
+    private var isFollowUpDraftEmpty: Bool {
+        followUpDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 
     private var statusText: String {
         switch elfTask.status {
@@ -785,7 +802,7 @@ struct ElfTaskRow: View {
                 Spacer()
                 // One state, one tone, everywhere — always with its word.
                 DSStatusBadge(text: statusText, tone: elfTask.status.statusTone)
-                if !elfTask.status.isFinished {
+                if rowActions.contains(.stop) {
                     Button("Stop") { elfTaskScheduler.cancel(taskIdentifier: elfTask.id) }
                         .pointerCursor()
                         .help("Stop this task")
@@ -823,7 +840,7 @@ struct ElfTaskRow: View {
                     .font(DS.Typography.interface(size: 11))
                     .foregroundColor(DS.Colors.destructiveText)
             }
-            if elfTask.status == .needsInput, let pendingQuestion = elfTask.pendingQuestion {
+            if rowActions.contains(.answer), let pendingQuestion = elfTask.pendingQuestion {
                 Text(pendingQuestion)
                     .font(DS.Typography.interface(size: 12))
                     .foregroundColor(DS.Colors.textPrimary)
@@ -886,8 +903,102 @@ struct ElfTaskRow: View {
                 }
                 .pointerCursor()
             }
+            if rowActions.contains(.continueSession) || rowActions.contains(.delete) {
+                finishedSessionActions
+            }
         }
         .padding(.vertical, 4)
+        .confirmationDialog("Delete “\(elfTask.displayTitle)”?", isPresented: $isConfirmingDelete) {
+            Button("Delete", role: .destructive) { deleteTask() }
+        } message: {
+            Text("Its result and record go. Files it saved stay in the Elf's folder.")
+        }
+    }
+
+    /// A finished session's own actions: "Continue…" (the one emphasised
+    /// button) opens a field for the user's follow-up, and "Delete…" asks
+    /// first. While the field is open it replaces both, so the row still
+    /// has one main action: sending.
+    @ViewBuilder
+    private var finishedSessionActions: some View {
+        if isWritingFollowUp {
+            HStack(spacing: 8) {
+                TextField("What to do next", text: $followUpDraft, prompt: DS.fieldPrompt("Add two more sources"))
+                    .dsFieldChrome()
+                    .focused($isFollowUpFieldFocused)
+                    .onSubmit { sendFollowUp() }
+                    .onExitCommand { stopWritingFollowUp() }
+                    .onAppear { isFollowUpFieldFocused = true }
+                Button("Continue") { sendFollowUp() }
+                    .dsSecondaryButtonStyle(size: .small)
+                    .disabled(isFollowUpDraftEmpty)
+                    .help("Send this to the Elf; it carries on from where the task ended")
+                Button("Cancel") { stopWritingFollowUp() }
+                    .dsGhostButtonStyle(size: .small)
+            }
+        } else {
+            HStack(spacing: 8) {
+                if rowActions.contains(.continueSession) {
+                    Button("Continue…") { startWritingFollowUp() }
+                        .dsSecondaryButtonStyle(size: .small)
+                        .help("Ask this Elf to carry on from where this task ended")
+                }
+                if rowActions.contains(.delete) {
+                    Button("Delete…") { isConfirmingDelete = true }
+                        .dsGhostButtonStyle(size: .small)
+                        .help("Delete this task and its record")
+                }
+            }
+        }
+        if let continueErrorMessage {
+            Text(continueErrorMessage)
+                .font(DS.Typography.interface(size: 11))
+                .foregroundColor(DS.Colors.destructiveText)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        if let deleteErrorMessage {
+            Text(deleteErrorMessage)
+                .font(DS.Typography.interface(size: 11))
+                .foregroundColor(DS.Colors.destructiveText)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func startWritingFollowUp() {
+        followUpDraft = ""
+        continueErrorMessage = nil
+        isWritingFollowUp = true
+    }
+
+    private func stopWritingFollowUp() {
+        followUpDraft = ""
+        isWritingFollowUp = false
+    }
+
+    /// The typed words are the user's own (continueTaskFromTheWorkTab). An
+    /// empty field closes like Esc; a refusal is shown under the row and
+    /// keeps what was typed.
+    private func sendFollowUp() {
+        guard !isFollowUpDraftEmpty else {
+            stopWritingFollowUp()
+            return
+        }
+        do {
+            try elfTaskScheduler.continueTaskFromTheWorkTab(taskIdentifier: elfTask.id, typedFollowUp: followUpDraft)
+            continueErrorMessage = nil
+            stopWritingFollowUp()
+        } catch {
+            continueErrorMessage = error.localizedDescription
+        }
+    }
+
+    private func deleteTask() {
+        do {
+            try elfTaskScheduler.deleteFinishedTask(taskIdentifier: elfTask.id)
+            deleteErrorMessage = nil
+        } catch {
+            deleteErrorMessage = error.localizedDescription
+        }
     }
 
     /// Opening Details reads the task's journal once, so a render never

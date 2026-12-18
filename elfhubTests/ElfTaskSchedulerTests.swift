@@ -1238,6 +1238,55 @@ struct ElfTaskSchedulerTests {
         }
         #expect(scheduler.task(withIdentifier: waitingTask.id) != nil)
     }
+
+    @Test func aFollowUpTypedInTheWorkTabCountsAsTheUsersOwnWordsWithNoOutsideMark() async throws {
+        let (scheduler, provider, elfManager, cleanUp) = try makeScheduler(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([finishCall("TAP flies direct.")]),
+            ScriptedLanguageModelProvider.toolCalls([finishCall("Two more sources agree.")]),
+        ])
+        defer { cleanUp() }
+        // The session itself was handed off by a turn that read a page.
+        let elfTask = try scheduler.enqueue(elfIdentifier: "juniper", instruction: "find flights", influencedBy: [.web])
+        await scheduler.waitUntilIdle()
+
+        let continuedTask = try scheduler.continueTaskFromTheWorkTab(
+            taskIdentifier: elfTask.id,
+            typedFollowUp: "  add two more sources from https://example.org/fares  "
+        )
+        let followUpMessage = try #require(continuedTask.sessionMessages.last)
+        #expect(followUpMessage.kind == .followUp)
+        #expect(followUpMessage.text == "add two more sources from https://example.org/fares")
+        #expect(followUpMessage.usersOwnWords == "add two more sources from https://example.org/fares")
+        #expect(followUpMessage.influencedBy.isEmpty)
+        // The session keeps its own earlier mark; the typed words add none.
+        #expect(continuedTask.influencedBy == [.web])
+        #expect(ElfTaskScheduler.wordsThatCountAsTheUsersOwn(in: continuedTask)
+            == "find flights\n\nadd two more sources from https://example.org/fares")
+        await scheduler.waitUntilIdle()
+        #expect(scheduler.task(withIdentifier: elfTask.id)?.status == .done)
+        #expect(provider.receivedRequests.count == 2)
+        let events = try journalEvents(of: elfTask.id, elfManager: elfManager)
+        #expect(events.contains(.followUpAdded(summary: "add two more sources from https://example.org/fares")))
+    }
+
+    @Test func aWorkTabFollowUpIsRefusedLikeAnyContinue() async throws {
+        let (scheduler, _, _, cleanUp) = try makeScheduler(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([finishCall("Fixed the selector.")]),
+            ScriptedLanguageModelProvider.toolCalls([finishCall("TAP flies direct.")]),
+        ])
+        defer { cleanUp() }
+        let repairTask = try scheduler.enqueue(elfIdentifier: "juniper", instruction: "repair it", kitRepairCommand: "linkedin/list-pending-invitations")
+        await scheduler.waitUntilIdle()
+        #expect(throws: ElfTaskError.kitRepairCannotBeContinued) {
+            _ = try scheduler.continueTaskFromTheWorkTab(taskIdentifier: repairTask.id, typedFollowUp: "try again")
+        }
+        let finishedTask = try scheduler.enqueue(elfIdentifier: "juniper", instruction: "find flights")
+        await scheduler.waitUntilIdle()
+        #expect(throws: ElfTaskError.emptyFollowUp) {
+            _ = try scheduler.continueTaskFromTheWorkTab(taskIdentifier: finishedTask.id, typedFollowUp: "   ")
+        }
+        #expect(scheduler.task(withIdentifier: finishedTask.id)?.status == .done)
+    }
 }
 
 /// Gives each session its own scripted model, so two sessions running at

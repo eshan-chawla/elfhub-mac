@@ -488,4 +488,34 @@ struct ElfTaskReportingTests {
     @Test func runLinesAreEmptyWithoutAJournal() {
         #expect(ElfTaskRunSummary.lines(from: []).isEmpty)
     }
+
+    // MARK: Work tab actions
+
+    private func task(withStatus status: ElfTaskStatus, pendingQuestion: String? = nil, kitRepairCommand: String? = nil) -> ElfTask {
+        var elfTask = ElfTask(elfIdentifier: "juniper", instruction: "find flights", kitRepairCommand: kitRepairCommand)
+        elfTask.status = status
+        elfTask.pendingQuestion = pendingQuestion
+        return elfTask
+    }
+
+    @Test func anUnfinishedSessionCanOnlyBeStoppedOrAnswered() {
+        #expect(ElfTaskRowActions.available(for: task(withStatus: .queued)) == [.stop])
+        #expect(ElfTaskRowActions.available(for: task(withStatus: .running)) == [.stop])
+        #expect(ElfTaskRowActions.available(for: task(withStatus: .needsInput, pendingQuestion: "which month?")) == [.stop, .answer])
+        // A wait for the screen has no question to answer here.
+        #expect(ElfTaskRowActions.available(for: task(withStatus: .needsInput)) == [.stop])
+    }
+
+    @Test func aFinishedSessionCanBeContinuedOrDeleted() {
+        for finishedStatus in [ElfTaskStatus.done, .failed, .cancelled] {
+            #expect(ElfTaskRowActions.available(for: task(withStatus: finishedStatus)) == [.continueSession, .delete])
+        }
+    }
+
+    @Test func aFinishedKitRepairCanBeDeletedButNotContinued() {
+        let repairTask = task(withStatus: .done, kitRepairCommand: "linkedin/list-pending-invitations")
+        #expect(ElfTaskRowActions.available(for: repairTask) == [.delete])
+        let unfinishedRepairTask = task(withStatus: .running, kitRepairCommand: "linkedin/list-pending-invitations")
+        #expect(ElfTaskRowActions.available(for: unfinishedRepairTask) == [.stop])
+    }
 }

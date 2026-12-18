@@ -253,6 +253,22 @@ final class ElfTaskScheduler: ObservableObject {
         return task(withIdentifier: taskIdentifier) ?? continuedTask
     }
 
+    /// "Continue…" in a task's row in its Elf's Work tab. The user typed
+    /// these words into elfhub themselves, so they are both the follow-up
+    /// and the user's own words, with no outside mark: nothing the Elf read
+    /// stands between the user and the field. The report goes where the
+    /// session's reports went before.
+    @discardableResult
+    func continueTaskFromTheWorkTab(taskIdentifier: UUID, typedFollowUp: String) throws -> ElfTask {
+        let trimmedTypedFollowUp = typedFollowUp.trimmingCharacters(in: .whitespacesAndNewlines)
+        return try continueTask(
+            taskIdentifier: taskIdentifier,
+            followUp: trimmedTypedFollowUp,
+            usersOwnWords: trimmedTypedFollowUp,
+            influencedBy: []
+        )
+    }
+
     /// More work for a task the same turn handed off that hasn't started yet
     /// (still queued): a follow-up session message with its mark and the
     /// user's own words, read by its first run. Nil when the task has
