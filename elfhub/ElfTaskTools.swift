@@ -323,6 +323,13 @@ enum ElfTaskTools {
         return summaryLine
     }
 
+    /// The same line with the task's own words (title, question, result) left
+    /// out and `standInWords` in their place.
+    static func summaryLineWithoutItsWords(for elfTask: ElfTask, elfManager: ElfManager, standInWords: String) -> String {
+        let elfName = elfIdentifierDisplayName(elfTask.elfIdentifier, elfManager: elfManager)
+        return "- task \(ElfStatusBlock.shortTaskIdentifier(elfTask.id)) · \(elfName) · \(elfTask.status.rawValue) · \(standInWords)"
+    }
+
     private static func elfIdentifierDisplayName(_ elfIdentifier: String, elfManager: ElfManager) -> String {
         elfIdentifier == ElfManager.mainElfIdentifier ? "you (in the background)" : elfName(forIdentifier: elfIdentifier, in: elfManager)
     }

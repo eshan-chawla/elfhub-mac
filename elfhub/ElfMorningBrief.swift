@@ -69,11 +69,14 @@ nonisolated struct ElfMorningBriefDraft {
     var repeatChoice: ElfScheduleRepeatChoice = .weekdays
     /// Off by default (R5): only the user's own tick lets its runs search Messages.
     var includesMessages = false
+    /// The Elf has one already (`ElfMorningBrief.existingBrief`): one per Elf.
+    var hasMorningBriefAlready = false
 
     /// The repeats the sheet offers; a brief is for every morning or every working morning.
     static let repeatChoices: [ElfScheduleRepeatChoice] = [.weekdays, .daily]
 
     func validated() -> Result<ElfSchedule, ElfScheduleDraftError> {
+        guard !hasMorningBriefAlready else { return .failure(.morningBriefAlreadyExists) }
         guard existingScheduleCount < ElfScheduleRunner.maximumSchedulesPerElf else { return .failure(.tooManySchedules) }
         let timing: ElfScheduleTiming = repeatChoice == .daily
             ? .daily(hour: hour, minute: minute)
@@ -97,6 +100,11 @@ nonisolated struct ElfMorningBriefDraft {
 @MainActor
 enum ElfMorningBrief {
     nonisolated static let openTasksToolName = "list_open_tasks"
+
+    /// The Elf's Morning brief, when it has one: the button opens its Edit sheet rather than make a second.
+    nonisolated static func existingBrief(among schedules: [ElfSchedule], elfIdentifier: String) -> ElfSchedule? {
+        schedules.first { $0.elfIdentifier == elfIdentifier && $0.template == .morningBrief }
+    }
 
     nonisolated static var title: String {
         String(localized: "morning-brief.title", defaultValue: "Morning brief", comment: "The Morning brief schedule's name on the Scheduled card")
@@ -180,9 +188,20 @@ enum ElfMorningBrief {
             }()
             let openTasks = scheduler.tasks.filter { !$0.status.isFinished && $0.id != ownTaskIdentifier }
             guard !openTasks.isEmpty else { return ElfToolOutcome(resultText: "no open tasks.") }
-            // A task's question and title are an Elf's words, which may carry what it read.
+            // A task's question and title are an Elf's words, which may carry what it read:
+            // the brief's run carries what each listed task read (the web, a connector, Mac data).
             context.influencedBy.insert(.file)
-            return ElfToolOutcome(resultText: openTasks.map { ElfTaskTools.summaryLine(for: $0, elfManager: elfManager) }.joined(separator: "\n"))
+            for openTask in openTasks {
+                context.influencedBy.formUnion(openTask.influencedBy)
+            }
+            // A task with Messages ticked may have its words from Messages: a brief without its own tick doesn't read them.
+            let briefIncludesMessages = ownTaskIdentifier.flatMap { scheduler.task(withIdentifier: $0) }?.includesMessages ?? false
+            let summaryLines = openTasks.map { openTask in
+                openTask.includesMessages && !briefIncludesMessages
+                    ? ElfTaskTools.summaryLineWithoutItsWords(for: openTask, elfManager: elfManager, standInWords: "a task that reads Messages")
+                    : ElfTaskTools.summaryLine(for: openTask, elfManager: elfManager)
+            }
+            return ElfToolOutcome(resultText: summaryLines.joined(separator: "\n"))
         }
     }
 }

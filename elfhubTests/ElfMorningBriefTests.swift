@@ -409,6 +409,70 @@ struct ElfMorningBriefTests {
         }
     }
 
+    /// The open tasks a brief lists carry their marks into its run, and a task
+    /// with Messages ticked keeps its words out of a brief without the tick.
+    @Test func theOpenTasksToolCarriesTheListedTasksMarksAndHidesMessagesTasksWithoutTheTick() async throws {
+        for briefIncludesMessages in [false, true] {
+            let (elfManager, cleanUp) = try makeElfManager()
+            defer { cleanUp() }
+            try elfManager.createElf(identity: .init(name: "Juniper"))
+            let juniperHome = try #require(elfManager.elf(withIdentifier: "juniper")).home
+            var webTask = ElfTask(elfIdentifier: "juniper", instruction: "compare hotel prices", title: "Hotel prices")
+            webTask.status = .needsInput
+            webTask.pendingQuestion = "Which dates?"
+            webTask.influencedBy = [.web, .connector]
+            var messagesTask = ElfTask(elfIdentifier: "juniper", instruction: "answer Sam", title: "Reply to Sam", includesMessages: true)
+            messagesTask.status = .needsInput
+            messagesTask.pendingQuestion = "Sam asks about the lease: say yes?"
+            messagesTask.influencedBy = [.macData]
+            try ElfTaskStore(home: juniperHome).save(webTask)
+            try ElfTaskStore(home: juniperHome).save(messagesTask)
+            var briefRun = ElfTask(
+                elfIdentifier: ElfManager.mainElfIdentifier, instruction: ElfMorningBrief.instruction, title: ElfMorningBrief.title,
+                includesMessages: briefIncludesMessages, scheduleTemplate: .morningBrief
+            )
+            briefRun.status = .needsInput
+            try ElfTaskStore(home: elfManager.mainElf.home).save(briefRun)
+            let scheduler = ElfTaskScheduler(elfManager: elfManager, languageModelProviderForWorker: { _ in nil })
+            scheduler.loadTasksAndResumeInterruptedOnes()
+
+            let toolContext = ElfToolContext(
+                elf: elfManager.mainElf, changeLog: ElfChangeLog(home: elfManager.mainElf.home), origin: .task(taskIdentifier: briefRun.id),
+                userUtterance: ElfMorningBrief.instruction, turnEffectLedger: ElfTurnEffectLedger()
+            )
+            let listing = try await ElfMorningBrief.OpenTasksTool(elfManager: elfManager, scheduler: scheduler)
+                .run(argumentsJSON: "{}", context: toolContext).resultText
+            #expect(listing.contains("Hotel prices") && listing.contains("Which dates?"))
+            #expect(!listing.contains(ElfMorningBrief.title), "never its own run")
+            #expect(toolContext.influencedBy.isSuperset(of: [.file, .web, .connector, .macData]))
+            if briefIncludesMessages {
+                #expect(listing.contains("Reply to Sam") && listing.contains("the lease"))
+            } else {
+                #expect(!listing.contains("Reply to Sam"))
+                #expect(!listing.contains("lease"))
+                #expect(listing.contains("a task that reads Messages"))
+            }
+        }
+    }
+
+    // MARK: One per Elf
+
+    @Test func anElfHasOneMorningBriefAndTheButtonFindsIt() throws {
+        let brief = try makeDraft().validated().get()
+        let ordinarySchedule = ElfSchedule(
+            elfIdentifier: ElfManager.mainElfIdentifier, title: "Prices", instruction: "check prices", kind: .task,
+            timing: .daily(hour: 8, minute: 0), timeZoneIdentifier: Self.losAngeles.identifier
+        )
+        #expect(ElfMorningBrief.existingBrief(among: [ordinarySchedule], elfIdentifier: ElfManager.mainElfIdentifier) == nil)
+        #expect(ElfMorningBrief.existingBrief(among: [ordinarySchedule, brief], elfIdentifier: ElfManager.mainElfIdentifier)?.id == brief.id)
+        #expect(ElfMorningBrief.existingBrief(among: [brief], elfIdentifier: "juniper") == nil)
+        // A second one is refused even if the sheet is reached.
+        var secondDraft = makeDraft()
+        secondDraft.hasMorningBriefAlready = true
+        #expect(secondDraft.validated() == .failure(.morningBriefAlreadyExists))
+        #expect(ElfScheduleDraftError.morningBriefAlreadyExists.message == "This Elf already has a Morning brief. Edit it instead.")
+    }
+
     // MARK: Like any schedule
 
     @Test func aBriefIsPausedEditedAndDeletedLikeAnySchedule() async throws {

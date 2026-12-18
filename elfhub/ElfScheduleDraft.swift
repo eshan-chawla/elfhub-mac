@@ -38,6 +38,8 @@ nonisolated enum ElfScheduleDraftError: Error, Equatable {
     case watchTargetRefused(ElfScheduleWatchProblem)
     case tooManySchedules
     case holdsASecret
+    /// An Elf has one Morning brief: the button opens it instead.
+    case morningBriefAlreadyExists
 
     var message: String {
         switch self {
@@ -49,6 +51,7 @@ nonisolated enum ElfScheduleDraftError: Error, Equatable {
         case .watchTargetRefused(let problem): Self.wording(for: problem)
         case .holdsASecret: "That has a key, password, or a card, health or insurance number in it. Leave it out."
         case .tooManySchedules: "This Elf already has \(ElfScheduleRunner.maximumSchedulesPerElf) schedules. Delete some first."
+        case .morningBriefAlreadyExists: "This Elf already has a Morning brief. Edit it instead."
         }
     }
 

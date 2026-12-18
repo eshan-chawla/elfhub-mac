@@ -314,6 +314,8 @@ struct ElfSchedulesSection: View {
 
     @State private var isShowingAddSheet = false
     @State private var isShowingMorningBriefSheet = false
+    /// The Elf's existing Morning brief, opened in its Edit sheet by the button (one per Elf).
+    @State private var existingMorningBriefBeingEdited: ElfSchedule?
 
     init(
         elfIdentifier: String,
@@ -343,8 +345,14 @@ struct ElfSchedulesSection: View {
                 Spacer()
                 // The template is the main Elf's: its brief reads the calendar, reminders and every Elf's open tasks.
                 if elfIdentifier == ElfManager.mainElfIdentifier {
-                    Button("Morning brief…") { isShowingMorningBriefSheet = true }
-                        .dsGhostButtonStyle(size: .small)
+                    Button("Morning brief…") {
+                        if let existingBrief = ElfMorningBrief.existingBrief(among: ownSchedules, elfIdentifier: elfIdentifier) {
+                            existingMorningBriefBeingEdited = existingBrief
+                        } else {
+                            isShowingMorningBriefSheet = true
+                        }
+                    }
+                    .dsGhostButtonStyle(size: .small)
                 }
                 Button("Add…") { isShowingAddSheet = true }
                     .dsSecondaryButtonStyle(size: .small)
@@ -395,6 +403,9 @@ struct ElfSchedulesSection: View {
         }
         .sheet(isPresented: $isShowingMorningBriefSheet) {
             ElfMorningBriefSheet(elfIdentifier: elfIdentifier, elfScheduleRunner: elfScheduleRunner)
+        }
+        .sheet(item: $existingMorningBriefBeingEdited) { existingBrief in
+            ElfScheduleEditSheet(schedule: existingBrief, elfScheduleRunner: elfScheduleRunner)
         }
     }
 }

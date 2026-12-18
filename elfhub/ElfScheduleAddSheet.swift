@@ -230,9 +230,11 @@ struct ElfMorningBriefSheet: View {
         self.elfIdentifier = elfIdentifier
         self.elfScheduleRunner = elfScheduleRunner
         let ownScheduleCount = elfScheduleRunner.schedules.filter { $0.elfIdentifier == elfIdentifier }.count
-        _draft = State(initialValue: ElfMorningBriefDraft(
+        var initialDraft = ElfMorningBriefDraft(
             elfIdentifier: elfIdentifier, timeZone: .current, now: Date(), existingScheduleCount: ownScheduleCount
-        ))
+        )
+        initialDraft.hasMorningBriefAlready = ElfMorningBrief.existingBrief(among: elfScheduleRunner.schedules, elfIdentifier: elfIdentifier) != nil
+        _draft = State(initialValue: initialDraft)
     }
 
     /// The time picker works in a Date; this reads and writes only the hour and minute.
@@ -300,6 +302,7 @@ struct ElfMorningBriefSheet: View {
         var draftToValidate = draft
         draftToValidate.now = Date()
         draftToValidate.existingScheduleCount = elfScheduleRunner.schedules.filter { $0.elfIdentifier == elfIdentifier }.count
+        draftToValidate.hasMorningBriefAlready = ElfMorningBrief.existingBrief(among: elfScheduleRunner.schedules, elfIdentifier: elfIdentifier) != nil
         switch draftToValidate.validated() {
         case .failure(let problem):
             errorMessage = problem.message
