@@ -201,7 +201,7 @@ struct OnDeviceVoiceModelSection: View {
                 .help("Delete this download")
                 .accessibilityLabel("Delete this download")
             } else {
-                Button(store.activeModelIdentifier(forKind: kind) == nil ? "Download & use" : "Download") {
+                Button(store.activeModelIdentifier(forKind: kind) == nil ? "Download and use" : "Download") {
                     let usesWhenDownloaded = store.activeModelIdentifier(forKind: kind) == nil
                     store.download(repositoryIdentifier: repositoryIdentifier, kind: kind, displayName: displayName) {
                         if usesWhenDownloaded { choose(repositoryIdentifier) }

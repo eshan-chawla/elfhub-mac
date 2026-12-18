@@ -2,7 +2,7 @@
 //  ServiceAccountTests.swift
 //  elfhubTests
 //
-//  Settings › Providers & keys: a key is saved once per service and every layer
+//  Settings › Providers and keys: a key is saved once per service and every layer
 //  that service powers uses it; keys older builds saved in several places
 //  become one account; removing an account removes the key everywhere.
 //  Every store here keeps keys in memory, so the user's Keychain is never
@@ -274,7 +274,7 @@ struct ServiceAccountTests {
 
         providerConfigurationStore.delete(id: mistralModel.id)
         let mistralAccount = ServiceAccountStore.shared.accounts.first { ServiceAccountStore.shared.key(for: $0) == keyForThisTest }
-        #expect(mistralAccount != nil, "the key stays in Providers & keys for other models")
+        #expect(mistralAccount != nil, "the key stays in Providers and keys for other models")
         if let mistralAccount {
             try ServiceAccountStore.shared.removeAccount(withIdentifier: mistralAccount.id)
         }

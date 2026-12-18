@@ -231,7 +231,7 @@ struct VisualSnapshotTests {
                 size: NSSize(width: 360, height: 470),
                 appearanceName: appearanceName
             )
-            // Settings › Tools & capabilities shows the chosen "Before acting" mode's short line.
+            // Settings › Tools and capabilities shows the chosen "Before acting" mode's short line.
             try await writeSnapshot(
                 of: VStack(alignment: .leading, spacing: 16) {
                     ScreenActionModeControls(
@@ -785,7 +785,7 @@ struct VisualSnapshotTests {
                 size: NSSize(width: 760, height: 680),
                 appearanceName: appearanceName
             )
-            // Settings › Usage & limits on made-up usage, in the Settings column's width and button style.
+            // Settings › Usage and limits on made-up usage, in the Settings column's width and button style.
             try await writeSnapshot(
                 of: Self.usagePageForSnapshot(
                     usageLedger: Self.sampleUsageLedger(),
@@ -1094,8 +1094,8 @@ struct VisualSnapshotTests {
         Calendar.current.date(byAdding: .day, value: -daysAgo, to: Date()) ?? Date()
     }
 
-    /// A ledger with a few weeks of made-up usage, for the Usage & limits page.
-    /// Settings › Usage & limits in the Settings column's width and button style.
+    /// A ledger with a few weeks of made-up usage, for the Usage and limits page.
+    /// Settings › Usage and limits in the Settings column's width and button style.
     private static func usagePageForSnapshot(
         usageLedger: LanguageModelUsageLedger,
         speechUsageLedger: SpeechServiceUsageLedger,

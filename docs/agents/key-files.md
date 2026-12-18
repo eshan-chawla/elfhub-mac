@@ -86,13 +86,13 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ModelsSettingsView.swift`** (~120 lines) — `ModelsSettingsTab` (Language model · Speech-to-text · Voice, with `initialTab`: the first
   layer that needs setup) and `ModelsSettingsContent`, the Models page: a segmented picker above one `ModelLayerCard`, set once on appear.
 - **`MainAppSettingsViews.swift`** (~1020 lines) — `SettingsCategory` (eight pages, in order: General — startup, sounds, error reports,
-  updates, with Tutorial and setup (Replay the tutorial, Redo onboarding…) under More; Models (`ModelsSettingsContent`, ModelsSettingsView.swift); Providers & keys (`ProvidersAndKeysSettingsContent`);
-  Usage & limits (`UsageAndLimitsSettingsContent`, hosting `UsageAndLimitsPage` with `requestedSpendLimitScopeToEdit`);
-  Tools & capabilities — acting on your screen (Take actions with only the chosen "Before acting" mode's short line (all three behind its ⓘ),
+  updates, with Tutorial and setup (Replay the tutorial, Redo onboarding…) under More; Models (`ModelsSettingsContent`, ModelsSettingsView.swift); Providers and keys (`ProvidersAndKeysSettingsContent`);
+  Usage and limits (`UsageAndLimitsSettingsContent`, hosting `UsageAndLimitsPage` with `requestedSpendLimitScopeToEdit`);
+  Tools and capabilities — acting on your screen (Take actions with only the chosen "Before acting" mode's short line (all three behind its ⓘ),
   the model for screen work (`ScreenAgentModelSettingsRow`), spoken stop, the browser extension (`BrowserExtensionSettingsRow`), the pending
   consent card; under More: steps per task, speak updates, show marks, "Record screen agent runs" (`RunTraceRecordingSettingsRow`)), web search and the Elfs' reach; Kits
   (`KitsSettingsContent`, KitsSettingsView.swift); Controls —
-  input mode, keys, live captions, task reports; Privacy & permissions — macOS permissions, chats (incl. "Name chats automatically") and
+  input mode, keys, live captions, task reports; Privacy and permissions — macOS permissions, chats (incl. "Name chats automatically") and
   memory, screenshots (personal numbers, private websites, blocked apps), action log, run traces (`RunTraceStorageSettingsSection`:
   Replays… (`ComputerUseRunTraceListSheet`), space used, Show in Finder, Delete all traces…); delete buttons are red-labelled and set
   apart at the right edge, `dsDestructiveSecondaryButtonStyle`) and `SettingsCategoryPage` (sets `usesSettingsListStyle`; one
@@ -172,7 +172,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   captions; the chat keeps the markdown.
 - **`SpokenSentenceSegmenter.swift`** (~240 lines) — Pure streaming text → speakable sentences (tag stripping, held-back partial tags,
   silent elf blocks never spoken, short-sentence joining, `endOfModelRound` flush), each carrying the notepad items to show as it starts.
-- **`SpokenStopListener.swift`** (~230 lines) — Saying “stop” while a run acts, no push-to-talk (Settings › Tools & capabilities, off by
+- **`SpokenStopListener.swift`** (~230 lines) — Saying “stop” while a run acts, no push-to-talk (Settings › Tools and capabilities, off by
   default): the microphone runs only while `isComputerUseRunActive` (checked again when push-to-talk finishes, so a spoken yes to a card
   doesn't end it, and when the setting or input mode changes), with echo cancellation without ducking other audio and on-device
   `SFSpeechRecognizer` only; each session numbered so late results are ignored, restarted only after a normal end and at most 3 times a run,
@@ -218,7 +218,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`SpokenConfirmationParser.swift`** (~95 lines) — Pure reading of a spoken answer to a pending action: confirmed / declined / needs the
   verb said back / unrelated (a new request).
 - **`ComputerUseAuditLog.swift`** (~210 lines) — Local JSONL log of every screen action decision and outcome (target, consent decision,
-  approval provenance; typed text only as a length), size-capped, toggle/reveal/delete in Settings › Privacy & permissions.
+  approval provenance; typed text only as a length), size-capped, toggle/reveal/delete in Settings › Privacy and permissions.
 - **`CompanionTurnLatencyTimeline.swift`** (~80 lines) — `companionLogger` (unified log, private user text) and per-turn latency milestones
   (transcript, first reply text, first speech, first screen action) as log lines and signposts; a Dictate take has its own instance
   (key pressed → microphone ready → first heard text → transcript → cleanup → text inserted).
@@ -545,7 +545,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   the screen agent; when a tool ends the run, steps that started while the reply arrived finish and count, through
   `finishRound(looksAtTheScreen: false)` with no screenshot after them, and the round's other screen calls never run; the result counts
   those and says whether a started one failed), offers the model's own web search (`providerWebSearch`: the user picked it in Settings ›
-  Tools & capabilities, web on, a model that has it, replacing the stand-in web_search, no user folders in the run unless the elf allows
+  Tools and capabilities, web on, a model that has it, replacing the stand-in web_search, no user folders in the run unless the elf allows
   both; decided once per run so the tools never change mid-turn; a search it ran counts as using the web and its results may be opened with
   fetch_page), sends a turn the server paused back to continue, collects guidance calls from every round (answered "shown"; all dropped when
   a tool's outcome `invalidatesEarlierGuidance`, that round's answered "not shown", `guidanceWasInvalidated`; before the Elf saw any
@@ -746,8 +746,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   (`ElfToolContext.beginUsing`).
 - **`WebSearchProvider.swift`** (~390 lines) — Web search for Elfs, run from this Mac: `WebSearchServicePreset` (DuckDuckGo with no key —
   the default —, the model's own search, Firecrawl with a key or the user's own server, Brave, Tavily, Exa with a key in the Keychain — one
-  per service, `WebSearchSettings.keychainAccountName` — or their SearXNG server), `WebSearchSettings` (Settings › Tools & capabilities; nil
-  = off; `setup` → `WebSearchSetup`: the provider and whether the model's own search comes first, with DuckDuckGo standing in),
+  per service, `WebSearchSettings.keychainAccountName` — or their SearXNG server), `WebSearchSettings` (Settings › Tools and capabilities;
+  nil = off; `setup` → `WebSearchSetup`: the provider and whether the model's own search comes first, with DuckDuckGo standing in),
   `ConfiguredWebSearchProvider` (each service's request and answer; eight results), `DuckDuckGoResultsPage` (one pass over its plain results
   page: title links and snippets, redirects unwrapped, ads and duplicates left out).
 - **`ElfFolderTools.swift`** (~270 lines) — The user's folders an elf was granted (`ElfFolderGrant` in its `access.json`, this Mac only,
@@ -785,7 +785,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ElfHubViews.swift`** (~2023 lines) — The Elfs hub (a side elf's page has Chat / Work / Settings tabs, `ElfPageTab`; the Work tab
   has a Scheduled card, `ElfSchedulesSection`): `ElfsSidebarSection` (collapsible list of Elfs, main first, a badge with each elf's
   active tasks, "+" → `NewElfSheet`, a starter elf, or "Import .elf…" via `ElfImportPicker` → `ElfImportPreviewSheet`), `ElfHubPage`
-  (one elf's page: identity incl. other names, how it answers, model & voice (main: Settings › Models; side Elfs: pickers for this
+  (one elf's page: identity incl. other names, how it answers, model and voice (main: Settings › Models; side Elfs: pickers for this
   Mac's models and voices), tasks (status, question with an answer field, result, Stop), soul.md and user.md editors, skills, home
   folder, export panel, delete for side Elfs) and `ElfCommittingTextField` (saves on Return or blur, not per keystroke).
 - **`OnDeviceComputeProfile.swift`** (~80 lines) — This Mac's chip and memory, and the `ComputeTier` on-device speech models are recommended
@@ -1016,7 +1016,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `toggleState(fromAccessibilityValue:)`, `pageChain` (every web area among a node's own parents up to the application, within 256
   nodes), `readablePageAddress(fromAccessibilityValue:)` (an AXURL that tells the page, else nil).
 - **`ElfhubEntryPoint.swift`** (~30 lines) — `@main`: `elfhub act …` runs `KitActCommandLine` and exits; otherwise `elfhubApp.main()`.
-- **`BrowserExtensionSettingsRow.swift`** (~105 lines) — Settings › Tools & capabilities › Acting on your screen › "Browser
+- **`BrowserExtensionSettingsRow.swift`** (~105 lines) — Settings › Tools and capabilities › Acting on your screen › "Browser
   extension": status badge, description, `BrowserExtensionBrowserList`, and once set up Show folder and Remove.
 - **`BrowserExtensionBridge.swift`** (~885 lines) — the app end of the extension's native messaging: `NativeMessageFraming` (pure:
   4-byte little-endian length + JSON, `IncrementalDecoder`, a declared length over 8 MB refused), `ChromiumBrowserList` (the
@@ -1098,7 +1098,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   distributed lock notifications, `CGSessionCopyCurrentDictionary`; nothing in the unit-test host) and `InertComputerUseWakeGuard` (the
   test host's, via `ComputerUseWakeGuards.forThisProcess`).
 - **`ComputerUseFeedbackSettings.swift`** (~25 lines) — `ComputerUseFeedbackSettings`: the two "quiet screen work" switches
-  (`speaksUpdatesWhileActing`, `showsMarksWhileActing`), both read as on unless set off; Settings › Tools & capabilities › Acting on
+  (`speaksUpdatesWhileActing`, `showsMarksWhileActing`), both read as on unless set off; Settings › Tools and capabilities › Acting on
   your screen has a row for each (`SpeakUpdatesWhileActingSettingsRow`, `ShowMarksWhileActingSettingsRow`).
 - **`ComputerUseRunTrace.swift`** (~1010 lines) — Run traces, for replaying a screen agent sub-task: `ComputerUseRunTraceSettings`
   (`recordsComputerUseRunTraces`, off by default), `ComputerUseRunTrace` / `ComputerUseRunTraceStep` (Codable, decoded field by field
@@ -1150,7 +1150,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   and total, each at most `largestLimitDollars`, $1,000,000), private-network hosts marked free (read back only for identities that
   `canBeMarkedFree`), limit notices already shown (this month's only; `forgetNoticesShown` for Reset usage) and the month whose
   unreadable usage the user accepted; `shared` uses a throwaway suite in the test host.
-- **`UsagePageModel.swift`** (~475 lines) — The pure data of Settings › Usage & limits: `UsagePeriod` (this month, last month, 7 days,
+- **`UsagePageModel.swift`** (~475 lines) — The pure data of Settings › Usage and limits: `UsagePeriod` (this month, last month, 7 days,
   today, all time and their day ranges), `UsagePageModel.build` (one pass over both ledgers' entries: `UsageMonthHeader`,
   `UsageProviderCard` per provider with use or a limit, free ones last (no limit), its `UsageModelRow`s, month dollars as the gate adds
   them, unpriced rows, requests without token counts, the not-counted warning from this month's unpriced use, its `chartSeries`,
@@ -1182,11 +1182,11 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   or a downloaded model, every property and session passed through, each buffer counted as free on this Mac).
 - **`SpeechServicePrices.json`** — dated speech-to-text (per hour) and voice (per million characters) prices with their sources; edit it
   to correct a price, not the code.
-- **`LanguageModelUsageViews.swift`** (~285 lines) — The pieces of Usage & limits other screens share: number formatting
+- **`LanguageModelUsageViews.swift`** (~285 lines) — The pieces of Usage and limits other screens share: number formatting
   (`LanguageModelUsageFormatting`), `UsageAmountText` (the one reading of a typed amount, for limits and prices, and its preview), and
   the price sheets for a model without a price (`LanguageModelPriceEditorSheet` per million tokens; `SpeechServicePriceEditorSheet` per
   hour of audio or per million characters).
-- **`UsageAndLimitsViews.swift`** (~1580 lines) — Settings › Usage & limits: `UsageAndLimitsPage` (month header against the total
+- **`UsageAndLimitsViews.swift`** (~1580 lines) — Settings › Usage and limits: `UsageAndLimitsPage` (month header against the total
   limit, unreadable-usage banner, saving-suspended note, page-level period picker, Reset usage…, the page's words and its small
   decisions as statics: the editor's opening, Reset, which cards offer Check balance), `UsageSpendChart` (`buckets(from:calendar:)`,
   Swift Charts stacked bars in the chart colours with a rounded top cap, legend, hover readout), `UsageProviderCardView` (limit meter,
@@ -1198,7 +1198,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   use, usages, importing older builds' keys), `ServiceAccountMigration` and `ServiceAccountKeyCheck` ("Check key").
 - **`ServiceAccountViews.swift`** (~230 lines) — `AccountKeyPicker` (the key control every editor uses), `AccountAddGroup` (the groups of
   the Add a key grid), `ServiceAccountRemovalFallback`.
-- **`ProvidersAndKeysSettingsView.swift`** (~690 lines) — Settings › Providers & keys: `ProviderKeyRow` / `ProviderKeyRows` (keys
+- **`ProvidersAndKeysSettingsView.swift`** (~690 lines) — Settings › Providers and keys: `ProviderKeyRow` / `ProviderKeyRows` (keys
   grouped one row per provider, each with its `usageProviderIdentity`, On this Mac for a host there), `ProviderMonthSpendLine` (the
   month's spend and limit line, and a reached total limit), `ProvidersAndKeysSettingsContent` (the ChatGPT sign-in, each provider's keys
   with what uses them, its month spend and Set limit…, per-row Check balance on press, Add another key, the key editor and removal flow,
@@ -1237,7 +1237,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ProviderAccountBalance.swift`** (~420 lines) — What's left on the user's accounts, for providers whose API reports it with an ordinary
   key: `ProviderAccountBalanceService` (OpenRouter `GET /api/v1/key` — the key's limit or spend; DeepSeek `GET /user/balance`; ElevenLabs
   `GET /v1/user/subscription` — characters left; matched by preset or address), `ProviderAccountBalanceParsing` (pure),
-  `ProviderAccountBalanceAccounts` (one per saved key of those services, listing what uses it; shown on Settings › Providers & keys) and
+  `ProviderAccountBalanceAccounts` (one per saved key of those services, listing what uses it; shown on Settings › Providers and keys) and
   `ProviderAccountBalanceChecker` (asks only when the user presses Check, never in the unit-test host). Anthropic, OpenAI and Gemini need
   admin keys for this, and OpenRouter's account credits a management key, so they aren't asked.
 - **`LanguageModelPrices.json`** (~130 lines) — Prices per million tokens (input, cache write, cache read, output, long-prompt cards) and web
@@ -1268,11 +1268,11 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   cloud tick is judged against: the chosen model when the work starts from it, else the Elf's own, never a fallback answering for it) and
   `ProviderConfigurationStore.screenAgentSelection(elfTurnConfiguration:elfPrimaryConfiguration:excludingConfigurationIdentifiers:)` /
   `screenAgentConfiguration(elfTurnConfiguration:elfPrimaryConfiguration:)` (looks the choice up, then the fallback list's models that can
-  act on the screen). Chosen in Settings › Tools & capabilities, "Model for screen work" (a remembered model that was removed or can no
+  act on the screen). Chosen in Settings › Tools and capabilities, "Model for screen work" (a remembered model that was removed or can no
   longer act shows as the default).
 - **`ScreenActionPanelControls.swift`** (~290 lines) — Small SwiftUI controls (action mode toggle, the Ask first / Auto / Allow all picker —
   "Allow all" only after a warning — with a line on what each does, and the consent card) embedded in `CompanionPanelView` and Settings ›
-  Tools & capabilities.
+  Tools and capabilities.
 - **`ScreenActionApprovalPanel.swift`** (~270 lines) — The approval popup: `ScreenActionApprovalPanelManager` (follows `pendingConsent`, a
   key-able non-activating floating panel on the target's screen, closed before an approved step fires), `ScreenActionApprovalPanelPlacement`
   (pure: bottom center, top center when the target is low) and `ScreenActionApprovalPopupView` (the asking Elf, what it wants to do, a
@@ -1291,7 +1291,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   initials on a rounded square), `ElfAvatarPictureButtons` (Choose / Change / Remove picture, in onboarding and every Elf's settings) and
   `PersonAvatar` (circle).
 - **`ScreenCapturePrivacyBlocklist.swift`** (~179 lines) — Apps (password managers, Keychain, Passwords) whose windows are excluded from
-  every screenshot at capture time; editable in Settings › Privacy & permissions.
+  every screenshot at capture time; editable in Settings › Privacy and permissions.
 - **`OpenAppOrWebsite.swift`** (~135 lines) — The direct route during a run: `open_app_or_website` (offered beside the screen steps)
   opens an app by name (`ApplicationLocator`: the Applications folders and one level down, any case) or an http(s) address in the
   browser in front (so a run in Chrome stays in Chrome; otherwise the default browser) — `CompanionScreenAction.openApplication` /
@@ -1299,14 +1299,14 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   the step works in; a website the user didn't name asks first, and the card shows the whole address).
 - **`PrivateWebsiteList.swift`** (~270 lines) — A guard switch (`isGuardEnabled`, "Keep private websites private", on by default; off skips
   every check below) and private websites (banks, payments, patient portals — `mychart.<hospital>.org` by name —, password vaults, plus any
-  the user adds; Settings › Privacy & permissions, `PrivateWebsiteListEditor`): while any browser on screen (in front or not) has one open
+  the user adds; Settings › Privacy and permissions, `PrivateWebsiteListEditor`): while any browser on screen (in front or not) has one open
   in a window, all that browser's windows are left out of every screenshot (the label says so), the page in front isn't read through
   Accessibility, and acting there is the user's step (`ConsentPolicy`, `isTargetWebsitePrivate`). The hosts come from every web area of each
   window (`AccessibilityElementLocator.pageHostsScanInWindows`, ≤0.3 s, Chromium's `AXManualAccessibility` asked first). Screenshots
   and the screen-agent controls list also leave out unchecked browsers. Frames compared while
   the screen settles skip these checks and are never sent.
 - **`ScreenshotSensitiveContentMasker.swift`** (~185 lines) — Blacks out personal numbers before a screenshot (or zoom) leaves the Mac — on
-  by default, Settings › Privacy & permissions (`PersonalNumberMaskingSettingsSection`): on-device text recognition (Vision, `.fast`:
+  by default, Settings › Privacy and permissions (`PersonalNumberMaskingSettingsSection`): on-device text recognition (Vision, `.fast`:
   ~0.05–0.15 s; `.accurate` loads a model for up to a minute on first use) and `SensitiveIdentifierDetector` (pure: card numbers passing the
   Luhn check, US SSN, Canadian SIN with checksum, Ontario health card, whatever follows a health/patient/birth-date label; phone, order
   numbers, prices and plain dates left alone); the image label tells the model black boxes hide them. The controls list beside a run's

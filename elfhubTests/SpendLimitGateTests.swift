@@ -232,7 +232,7 @@ struct SpendLimitGateTests {
         #expect(collector.notices[0].id == "2026-12|unknown")
         #expect(collector.notices[0].actions == [.openUsageAndLimits])
         #expect(collector.notices[0].chatMessage
-            == "elfhub couldn't read all of this month's usage, so it can't check your spend limits. Open Usage & limits to choose.")
+            == "elfhub couldn't read all of this month's usage, so it can't check your spend limits. Open Usage and limits to choose.")
     }
 
     @Test func messagesNameTheLimitAndHowToRaiseIt() {
@@ -260,12 +260,12 @@ struct SpendLimitGateTests {
 
         let unknownError = SpendLimitReachedError(stopReason: .monthSpendUnknown(scope: .total))
         #expect(unknownError.errorDescription
-            == "elfhub couldn't read all of this month's usage, so it can't check your spend limits. Open Usage & limits to choose.")
+            == "elfhub couldn't read all of this month's usage, so it can't check your spend limits. Open Usage and limits to choose.")
         #expect(unknownError.shortReason == "this month's usage couldn't all be read, so spend limits can't be checked")
-        #expect(unknownError.pillText == "This month's usage couldn't be read. Open Usage & limits in Settings.")
+        #expect(unknownError.pillText == "This month's usage couldn't be read. Open Usage and limits in Settings.")
         #expect(unknownError.spokenText == "I couldn't check your spend limits, so I didn't send that.")
         #expect(unknownError.speechToTextRefusal
-            == "This month's usage couldn't be read, so speech-to-text is off. Open Usage & limits in Settings.")
+            == "This month's usage couldn't be read, so speech-to-text is off. Open Usage and limits in Settings.")
         #expect(unknownError.dictationCleanupNote == "This month's usage couldn't be read. Typed as heard.")
         #expect(unknownError.voiceSkippedPillText == "Not spoken: this month's usage couldn't be read.")
     }

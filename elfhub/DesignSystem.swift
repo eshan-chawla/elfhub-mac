@@ -194,7 +194,7 @@ enum DS {
         static let violetSoft = Color(lightHex: "#F1EFFC", darkHex: "#221C3D")
 
         // ── Chart series ─────────────────────────────────────────────
-        // Only for the Usage & limits spend chart: one colour per provider, in this
+        // Only for the Usage and limits spend chart: one colour per provider, in this
         // fixed order (slot 1 is the biggest all-time spender), and a neutral
         // "Other" for the rest. Validated with the dataviz palette validator on the
         // card surfaces (#FFFFFF light, #161C24 dark): light has no fails (a
@@ -394,7 +394,7 @@ enum DS {
         /// Pills, badges and people's avatars.
         static let pill: CGFloat = .infinity
 
-        /// The rounded top of a chart's bar (Usage & limits): smaller than `small`, as the bars are at most 24 pt wide.
+        /// The rounded top of a chart's bar (Usage and limits): smaller than `small`, as the bars are at most 24 pt wide.
         static let chartBarCap: CGFloat = 4
         /// A chart's colour key, the small square beside a series' name.
         static let chartSwatch: CGFloat = 2

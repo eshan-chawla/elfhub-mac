@@ -11,8 +11,8 @@
 //    sheet, SupportViews.swift), then Settings last. There is no Quit button and no separate
 //    home page.
 //  - Settings (the sidebar's Settings row, or ⌘, from the app menu) swaps
-//    the sidebar to its categories (General, Models, Providers & keys, Usage & limits, Tools & capabilities,
-//    Kits, Controls, Privacy & permissions) with a "Back to …" row naming where the user came
+//    the sidebar to its categories (General, Models, Providers and keys, Usage and limits, Tools and capabilities,
+//    Kits, Controls, Privacy and permissions) with a "Back to …" row naming where the user came
 //    from; Esc and ⌘[ go back too (see MainAppSettingsViews.swift).
 //  - Before setup has begun the whole window is the blue welcome
 //    (WelcomeScreenView.swift). After "Set up your Elf", until setup is

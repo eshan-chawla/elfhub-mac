@@ -2,7 +2,7 @@
 //  ProvidersAndKeysSettingsView.swift
 //  elfhub
 //
-//  Settings › Providers & keys — one row per provider with its keys, what uses
+//  Settings › Providers and keys — one row per provider with its keys, what uses
 //  each, a balance check for that row only (on press) and Add another key;
 //  "Add a key" and "Add custom endpoint" sit at the foot. The key editor and the
 //  removal flow are the ones the page always had; `AccountKeyPicker`,
@@ -107,7 +107,7 @@ enum ProviderKeyRows {
     }
 }
 
-// MARK: - Settings › Providers & keys
+// MARK: - Settings › Providers and keys
 
 struct ProvidersAndKeysSettingsContent: View {
     @ObservedObject var companionManager: CompanionManager

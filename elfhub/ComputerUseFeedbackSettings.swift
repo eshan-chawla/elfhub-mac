@@ -2,7 +2,7 @@
 //  ComputerUseFeedbackSettings.swift
 //  elfhub
 //
-//  The two switches in Settings › Tools & capabilities › Acting on your
+//  The two switches in Settings › Tools and capabilities › Acting on your
 //  screen that make screen work quieter: whether the Elf speaks updates
 //  while it works, and whether the pointer and marks are drawn while it
 //  works. Both are on by default, which is how screen work behaved before

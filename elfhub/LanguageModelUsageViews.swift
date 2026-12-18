@@ -2,7 +2,7 @@
 //  LanguageModelUsageViews.swift
 //  elfhub
 //
-//  The pieces of Settings › Usage & limits shared with other screens: how token
+//  The pieces of Settings › Usage and limits shared with other screens: how token
 //  counts and dollars are written (`LanguageModelUsageFormatting`, also used
 //  by the spend-limit and balance lines), how a typed amount is read
 //  (`UsageAmountText`, for limits and prices alike), and the two sheets that give a

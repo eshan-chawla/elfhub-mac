@@ -64,7 +64,7 @@ final class CompanionManager: ObservableObject {
     /// action) into the local unified log.
     private let turnLatencyTimeline = CompanionTurnLatencyTimeline()
     private var escapeStopActivationCancellable: AnyCancellable?
-    /// "Stop" said out loud while a run acts (Settings › Tools & capabilities, off by default).
+    /// "Stop" said out loud while a run acts (Settings › Tools and capabilities, off by default).
     private let spokenStopListener = SpokenStopListener()
     private var spokenStopListeningCancellable: AnyCancellable?
 
@@ -100,7 +100,7 @@ final class CompanionManager: ObservableObject {
     /// Models UI can read/edit it.
     let providerConfigurationStore = ProviderConfigurationStore()
     private var providerConfigurationStoreCancellable: AnyCancellable?
-    /// Rebuilds speech recognition when a saved key changes (Settings › Providers & keys).
+    /// Rebuilds speech recognition when a saved key changes (Settings › Providers and keys).
     private var serviceAccountStoreCancellable: AnyCancellable?
 
     /// Text chats, saved only on this Mac.
@@ -890,7 +890,7 @@ final class CompanionManager: ObservableObject {
     /// asked to show; MainAppView switches to it and clears the request.
     @Published var requestedMainAppSection: MainAppSection?
 
-    /// The spend limit a "Raise limit" button asked to change; the Usage &
+    /// The spend limit a "Raise limit" button asked to change; the Usage and
     /// limits page opens that limit's editor and clears the request.
     @Published var requestedSpendLimitScopeToEdit: SpendLimitScope?
 
@@ -974,7 +974,7 @@ final class CompanionManager: ObservableObject {
     // MARK: - Spend Limits
 
     /// Takes down a notice about a limit whose value changed (raised,
-    /// lowered or removed in Settings › Usage & limits).
+    /// lowered or removed in Settings › Usage and limits).
     private var spendLimitsChangeSubscription: AnyCancellable?
 
     /// Spend-limit notices (close to a limit, at it, or a month that couldn't

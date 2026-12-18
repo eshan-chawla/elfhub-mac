@@ -5,7 +5,7 @@
 //  A run trace: one screen agent sub-task kept step by step, with the
 //  screenshot before and after each step, so the user can replay what the
 //  screen agent did and see where each click landed. Off by default
-//  (Settings › Tools & capabilities › "Record screen agent runs").
+//  (Settings › Tools and capabilities › "Record screen agent runs").
 //
 //  Privacy: traces stay in ~/Library/Application Support/elfhub/RunTraces,
 //  apart from chats and Elfs (an .elf export never holds them; deleting

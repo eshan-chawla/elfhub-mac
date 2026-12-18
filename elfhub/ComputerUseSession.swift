@@ -169,7 +169,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
     /// when recording is off, and then nothing extra is captured.
     private let traceRecorder: ComputerUseRunTraceRecorder?
 
-    /// How long this run may go (Settings › Tools & capabilities when it started).
+    /// How long this run may go (Settings › Tools and capabilities when it started).
     var limits: ComputerUseRunLimits { loopGuard.limits }
     /// Steps taken so far (waits don't count), from the loop guard.
     var stepsTaken: Int { loopGuard.stepsTaken }

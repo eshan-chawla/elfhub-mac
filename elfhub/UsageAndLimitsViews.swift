@@ -2,7 +2,7 @@
 //  UsageAndLimitsViews.swift
 //  elfhub
 //
-//  Settings › Usage & limits: what each provider cost, by day and by model,
+//  Settings › Usage and limits: what each provider cost, by day and by model,
 //  against the monthly spend limits. From the top: this month against the
 //  total limit (or Set total limit…, the page's one primary action); a note
 //  when usage isn't being saved and a banner when some of this month's usage

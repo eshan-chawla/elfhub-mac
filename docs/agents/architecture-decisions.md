@@ -6,17 +6,17 @@
 **Desktop-first, no server**: Every request goes from the app straight to the user's chosen API (with their key from the Keychain, or their
 ChatGPT sign-in: `auth.openai.com` for sign-in, renewal, signing keys and sign-out, `api.openai.com` for models and replies) or to a server
 on their Mac. The ChatGPT sign-in's loopback listener binds only to `127.0.0.1` and runs only during a sign-in. Elfs with the web on (side
-Elfs by default, main only if switched on) also send their search words to the web search picked in Settings › Tools & capabilities
+Elfs by default, main only if switched on) also send their search words to the web search picked in Settings › Tools and capabilities
 (`WebSearchSettings`: DuckDuckGo with no key by default, Firecrawl, Brave, Tavily, Exa, the user's SearXNG or Firecrawl server, or off) —
 or, when the user picked "the model's own search" and the elf runs on Claude with the user's key, search inside the model call with Claude's
 web search tool (`web_search_20260209`, run by Anthropic, `ElfAgentLoop.providerWebSearch`; Elfs on other models use DuckDuckGo; the ChatGPT
 plan's and Gemini's own search aren't wired yet) — and fetch the pages they were led to (`FetchPageURLPolicy`; hosts resolved and checked so
 nothing on the user's network is reached). The main Elf's memory and chat titles send chat text to that same chosen model in the background
-(both switchable in Settings › Privacy & permissions). Nothing else is contacted — no account or analytics — except the update check below,
-the balance check the user presses in Settings › Providers & keys (OpenRouter, DeepSeek, ElevenLabs, with the key already saved for them),
-Hugging Face when the user presses Download on an on-device speech or voice model (anonymously: `OnDeviceVoiceModelStore` never sends a
-Hugging Face token), and the official kit registry on GitHub (once a day while "Keep official kits up to date" is on, the default, and when
-the user presses Browse, Add or Update in Settings › Kits). "Get a key" / "Get Ollama" links open in the user's browser; the app never
+(both switchable in Settings › Privacy and permissions). Nothing else is contacted — no account or analytics — except the update check
+below, the balance check the user presses in Settings › Providers and keys (OpenRouter, DeepSeek, ElevenLabs, with the key already saved for
+them), Hugging Face when the user presses Download on an on-device speech or voice model (anonymously: `OnDeviceVoiceModelStore` never sends
+a Hugging Face token), and the official kit registry on GitHub (once a day while "Keep official kits up to date" is on, the default, and
+when the user presses Browse, Add or Update in Settings › Kits). "Get a key" / "Get Ollama" links open in the user's browser; the app never
 fetches them. Scheduled tasks the user made send their work to that same model in the background; reminders never call a language model
 (a reminder's text goes only to the voice the user chose, which may be a cloud voice).
 
@@ -93,7 +93,7 @@ action needs its verb said back, "yes, send it"). Most precise channel first: na
 is inserted with Accessibility (`AccessibilityElementActions`, never in web content), else tagged synthetic events; key combos are strict
 (unknown keys refused), follow the current keyboard layout (`UCKeyTranslate`) and press real modifier keys; the pointer returns where the
 user left it if they didn't move it. Every decision and outcome goes to the local action log (`ComputerUseAuditLog`, `ActionLog.jsonl`,
-never typed text; Settings › Privacy & permissions). Typing clears modifier flags and yields between characters.
+never typed text; Settings › Privacy and permissions). Typing clears modifier flags and yields between characters.
 Accessibility omits elfhub's own windows, so a pointer step that would land on one is the user's step.
 Typing and key presses are also the user's step while elfhub has the keyboard.
 The overlay passes clicks through and cannot become the key window. Hit testing skips a click-through window if AppKit returns it.
@@ -121,7 +121,7 @@ re-publishes the account's changes). Saved choices from earlier builds keep load
 model request is recorded when its response or error returns, before the next request; the disk save comes later and doesn't matter),
 with no reservations. Reserving would need a reply's cost before it exists — output tokens, tool rounds and web searches are only known
 afterwards — so any reservation would be a guess that either stops requests the user could afford or still lets the limit be crossed.
-The cost is that a limit can be crossed by what was already admitted (the Usage & limits page says so: "A turn under way can go over a
+The cost is that a limit can be crossed by what was already admitted (the Usage and limits page says so: "A turn under way can go over a
 limit.", and its ⓘ says how each kind of request is checked): each running background task's current request, one screen-agent step, one
 memory request, and an admitted turn's remaining rounds. A turn's rounds are bounded the way `CompanionTurnPipeline` sets its
 `maximumRounds`: the Elf's own rounds (`CompanionTurnPipeline.mainElfMaximumModelRounds`, 3, or `sideElfMaximumModelRounds`, 4), plus
@@ -148,8 +148,8 @@ is never dropped), and reminders (which never call a model) fall back to the sys
 month per limit and limit value, so raising a limit re-arms them, in the chat and the pill, never as a macOS notification, which would need
 a new permission. A usage file this build can't read is never written over: unreadable entries are kept value for value, an unreadable file
 is copied aside first, and that month is unknown, which stops limited requests until the user counts what's readable or resets — a guess
-either way would be wrong. Providers & keys shows each provider's month spend beside its key (and "at least" while the month is unknown) so
-a limit is found where the key is, but the page that explains and edits limits is Usage & limits.
+either way would be wrong. Providers and keys shows each provider's month spend beside its key (and "at least" while the month is unknown)
+so a limit is found where the key is, but the page that explains and edits limits is Usage and limits.
 
 **Fallback models**: when a model can't answer, the turn (or background work) goes to the user's own list in Settings › Models, in its
 order (`LanguageModelFallbackChain`); a fallback is only ever a model the user already set up, making the requests it already makes.

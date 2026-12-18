@@ -300,7 +300,7 @@ struct SpeechToTextLayerSection: View {
     @ObservedObject var companionManager: CompanionManager
     @ObservedObject var onDeviceModelAssistant: OnDeviceModelAssistant
     @ObservedObject private var onDeviceVoiceModelStore = OnDeviceVoiceModelLayers.shared.store
-    /// Keys are saved once per service (Settings › Providers & keys).
+    /// Keys are saved once per service (Settings › Providers and keys).
     @ObservedObject private var serviceAccountStore: ServiceAccountStore = .shared
 
     /// The provider whose inline editor is open, or nil when just listing.
@@ -311,7 +311,7 @@ struct SpeechToTextLayerSection: View {
     /// one push-to-talk uses.
     @State private var isAddingNewChoice = false
     @State private var isShowingAddPicker = false
-    /// The provider waiting for "Remove" to be confirmed (its key stays in Providers & keys).
+    /// The provider waiting for "Remove" to be confirmed (its key stays in Providers and keys).
     @State private var choicePendingRemoval: TranscriptionProviderChoice?
 
     var body: some View {
@@ -363,8 +363,8 @@ struct SpeechToTextLayerSection: View {
             }
         } message: {
             Text(choicePendingRemoval == companionManager.transcriptionProviderChoice
-                 ? "Push-to-talk switches to Apple's speech recognition. Its key stays in Settings › Providers & keys."
-                 : "Its key stays in Settings › Providers & keys.")
+                 ? "Push-to-talk switches to Apple's speech recognition. Its key stays in Settings › Providers and keys."
+                 : "Its key stays in Settings › Providers and keys.")
         }
         .sheet(item: $speechEndpointSheetRequest) { openedSheetRequest in
             AddSpeechEndpointSheet(
@@ -586,7 +586,7 @@ struct SpeechToTextLayerSection: View {
         isAddingNewChoice = false
     }
 
-    /// Takes the row out of this layer; its key stays in Settings › Providers & keys.
+    /// Takes the row out of this layer; its key stays in Settings › Providers and keys.
     private func remove(_ transcriptionProviderChoice: TranscriptionProviderChoice) {
         switch transcriptionProviderChoice {
         case .assemblyAI:
@@ -976,7 +976,7 @@ struct OnDeviceLanguageModelAssistantView: View {
 struct TextToSpeechLayerSection: View {
     @ObservedObject var companionManager: CompanionManager
     @ObservedObject private var onDeviceVoiceModelStore = OnDeviceVoiceModelLayers.shared.store
-    /// Keys are saved once per service (Settings › Providers & keys).
+    /// Keys are saved once per service (Settings › Providers and keys).
     @ObservedObject private var serviceAccountStore: ServiceAccountStore = .shared
 
     @State private var selectedSystemVoiceIdentifier = SystemVoiceSettings.selectedVoiceIdentifier ?? ""
@@ -989,7 +989,7 @@ struct TextToSpeechLayerSection: View {
     /// voice in use.
     @State private var isAddingNewMode = false
     @State private var isShowingAddPicker = false
-    /// The voice waiting for "Remove" to be confirmed (its key stays in Providers & keys).
+    /// The voice waiting for "Remove" to be confirmed (its key stays in Providers and keys).
     @State private var modePendingRemoval: SpeechOutputMode?
 
     var body: some View {
@@ -1049,8 +1049,8 @@ struct TextToSpeechLayerSection: View {
             }
         } message: {
             Text(modePendingRemoval == companionManager.speechOutputMode
-                 ? "Your Elf switches to Apple's voices. Its key stays in Settings › Providers & keys."
-                 : "Its key stays in Settings › Providers & keys.")
+                 ? "Your Elf switches to Apple's voices. Its key stays in Settings › Providers and keys."
+                 : "Its key stays in Settings › Providers and keys.")
         }
         .sheet(item: $speechEndpointSheetRequest) { openedSheetRequest in
             AddSpeechEndpointSheet(
@@ -1243,7 +1243,7 @@ struct TextToSpeechLayerSection: View {
         }
     }
 
-    /// Takes the voice out of this layer; its key stays in Settings › Providers & keys.
+    /// Takes the voice out of this layer; its key stays in Settings › Providers and keys.
     private func remove(_ speechOutputMode: SpeechOutputMode) {
         switch speechOutputMode {
         case .elevenLabs:

@@ -105,7 +105,7 @@ One entry per test file, with what it covers.
   note, and numbered steps beside a chat reply's) and the status pill (its states, and on white, blue, orange and dark grounds),
   the "Screen agent" card folded and open
   (with Replay), a run trace's replay on a click step and a drag step and Settings' list of replays (`computerUseRunReplay`, from a
-  throwaway store with drawn screens), Usage & limits with sample usage and the chart's hover readout (`usage-and-cost`,
+  throwaway store with drawn screens), Usage and limits with sample usage and the chart's hover readout (`usage-and-cost`,
   `usage-chart-readout`), every shared control on the page, night and blue (`shared-controls`) and the Scheduled card's rows from a
   throwaway roster (`scheduled-rows`), the sheets and rows that hold text fields — the add-model sheet at each step, the add-a-schedule
   form, the new-Elf sheet, the voice chooser, the private-websites editor and the sidebar's full chat list (`sheetsWithTextFields`) —
@@ -296,7 +296,7 @@ One entry per test file, with what it covers.
   list; Apple's recognition and downloaded models counted as free on this Mac, ending at the answer, an error or the cancel, and the
   wrapper passing the provider's properties through) — also holds `SettableClock`
 - `UsageProviderIdentityTests` (each model setup's provider — services, custom hosts, on this Mac, ChatGPT plan —, saved as one string
-  with unknown ones kept, lining up with Providers & keys rows, price list names and always-free providers, provider-scoped model keys,
+  with unknown ones kept, lining up with Providers and keys rows, price list names and always-free providers, provider-scoped model keys,
   Gemini behind a proxy has no list price)
 - `UsageLedgerFileStorageTests` (a model entry with a newer build's category or pricing source and a speech entry with a new layer
   written back value for value after a record and save, marking only their month; an undated one marking every month; entries that
@@ -442,7 +442,7 @@ One entry per test file, with what it covers.
 - `ElfTaskSchedulerTests` (one per elf and three overall, a full run with summary and files, a long summary kept whole, ask and answer,
   budgets, cancel, no screen/task tools for workers, non-tool elf on main's model; a run at a spend limit paused as needs-input with
   `questionAtSpendLimit`, never failed or reported as an error, journalled as asking, and done once answered; an unreadable month's
-  question naming Usage & limits; a repair the user asked for pausing at a limit like any task; a screen agent's spend-limit reason
+  question naming Usage and limits; a repair the user asked for pausing at a limit like any task; a screen agent's spend-limit reason
   asked about in whole sentences; the questions about the screen starting with a capital and saying "I" like the spend-limit one)
 - `ElfScheduleTests` (daily time kept across spring forward and fall back, skipped and repeated times, weekdays, once, weekly on a leap day,
   store round trip beside a run log and a stray file, run log kept to 100 with a damaged line skipped, delete, never exported, older files
@@ -577,9 +577,9 @@ One entry per test file, with what it covers.
   `aChatThatReadOutsideContentKeepsSayingSoAcrossSavesAndRelaunches`: `hasReadOutsideContent` false for older files, kept when an
   older copy is saved again and across a relaunch, only on the chat marked)
 - `UserScreenInkTests` (stroke recording, ink into screenshot pixels and image, mark description, modifier safety net)
-- `MainAppNavigationTests` (Settings and Back, the eight pages in order, no text naming a page by its old name, the Back row naming where it
-  returns, elf pages and falling back to main when an elf is gone, page subtitles of at most 80 characters with their longer text behind
-  `subtitleInfo`)
+- `MainAppNavigationTests` (Settings and Back, the eight pages in order, no text naming a page by an old name, the "&" spellings of four
+  pages included, the Back row naming where it returns, elf pages and falling back to main when an elf is gone, page subtitles of at most
+  80 characters with their longer text behind `subtitleInfo`)
 - `ChatTitleTests` (when a chat gets a generated title, never over a renamed one, old chats load, the small request, cleaning answers,
   rename keeps the chat's place, date groups, search, which chats the sidebar lists: Recents, All chats, none when folded)
 - `NotepadTests` (notepad tags, blocks, copies, replies as markdown and safe links, lines in step with speech, prompt, chat history, the

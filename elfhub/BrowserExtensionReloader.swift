@@ -2,7 +2,7 @@
 //  BrowserExtensionReloader.swift
 //  elfhub
 //
-//  The Reload button in Settings › Tools & capabilities › Browser
+//  The Reload button in Settings › Tools and capabilities › Browser
 //  extension: elfhub writes the extension's files again, then reloads the
 //  extension in each browser it's connected from, so a new version takes
 //  effect without a trip to the browser's extensions page. An extension

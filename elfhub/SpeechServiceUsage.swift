@@ -4,7 +4,7 @@
 //
 //  How many seconds of speech-to-text and how many characters of voice
 //  elfhub's speech services used, and about what they cost, in the same
-//  per-provider shape as `LanguageModelUsageLedger`, so Settings › Usage &
+//  per-provider shape as `LanguageModelUsageLedger`, so Settings › Usage and
 //  limits can add a provider's models, speech and voice together.
 //
 //  The speech and voice clients send a `SpeechServiceUsageReport` (a count,

@@ -137,7 +137,7 @@ struct ScreenActionModeControls: View {
                     if usesSettingsListStyle {
                         Text(isAccessibilityGranted
                              ? "Let your Elfs click, type and scroll for you, step by step."
-                             : "Needs the Accessibility permission (Privacy & permissions).")
+                             : "Needs the Accessibility permission (Privacy and permissions).")
                             .font(SettingsRowMetrics.detailFont(usesSettingsListStyle: true))
                             .foregroundColor(SettingsRowMetrics.detailColor(usesSettingsListStyle: true))
                     } else {

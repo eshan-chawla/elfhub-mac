@@ -2,7 +2,7 @@
 //  UsageAndLimitsPageTests.swift
 //  elfhubTests
 //
-//  Settings › Usage & limits beyond its data (`UsagePageModelTests`): the page's words, how a typed amount is read for
+//  Settings › Usage and limits beyond its data (`UsagePageModelTests`): the page's words, how a typed amount is read for
 //  limits and prices alike, a limit asked for from elsewhere, Reset, when Check balance is offered, how the chart stacks
 //  its bars, and that the page and the spend-limit gate agree when this month's usage couldn't all be read.
 //  Ledgers read throwaway folders and stores throwaway suites, never the real usage files or settings.

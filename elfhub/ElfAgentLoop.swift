@@ -21,7 +21,7 @@
 //  round's text goes to the same reply; cancellation (Esc) is checked
 //  before every round and every tool.
 //
-//  When the user picked "the model's own search" in Settings › Tools & capabilities, an
+//  When the user picked "the model's own search" in Settings › Tools and capabilities, an
 //  elf with the web on searches inside the model call (Claude's web search
 //  tool, run by Anthropic) when its model has one, instead of the stand-in
 //  web_search. That's decided once per run so every
@@ -151,7 +151,7 @@ enum ElfAgentLoop {
     static let providerWebSearchesPerRequest = 5
 
     /// The model's own web search for this run, or nil. Only when the user
-    /// picked it in Settings › Tools & capabilities, the elf has the web on (its web tools
+    /// picked it in Settings › Tools and capabilities, the elf has the web on (its web tools
     /// are in the registry and the switch is still on), the model can
     /// search, and the run can't also reach the user's folders — unless the
     /// elf allows both: what the server searches can't be stopped halfway

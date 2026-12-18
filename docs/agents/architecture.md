@@ -21,9 +21,8 @@
   bug report, a feature request or a question (`SupportRequestKind`, each its own issue title, label and template), then email the
   developers and the website's report form, each opened in the user's browser or mail app, links in `SupportLinks.published`, rows
   without a link hidden); no home page; Settings (the sidebar row, or ⌘, / the app menu's "Settings…" — `OpenSettingsMenuItem` in
-  `elfhubApp.swift`, replacing the empty SwiftUI Settings scene's item) swaps the sidebar to its categories (General, Models, Providers &
-  keys,
-  Usage & limits, Tools & capabilities, Kits, Controls, Privacy & permissions — the sidebar's Settings row and ⌘, open General;
+  `elfhubApp.swift`, replacing the empty SwiftUI Settings scene's item) swaps the sidebar to its categories (General, Models, Providers and
+  keys, Usage and limits, Tools and capabilities, Kits, Controls, Privacy and permissions — the sidebar's Settings row and ⌘, open General;
   model-setup links open Models) with a full-width "Back to chat / <Elf> / the tutorial" row (`MainAppNavigation.settingsBackTitle`), Esc
   and ⌘[ going back
   too; the title bar is part of the content (`MainWindowChrome.swift`, `MainWindowPresenter.applyContentTitleBar`:
@@ -47,11 +46,11 @@
   `SettingsTextLengthTests` (with the test helper `SettingsTextScanner`) enforces 1 and 2 on the Swift sources (every `elfhub/*.swift` but
   onboarding and the Elf pages) for the whole app, strictly: any over-long text fails, with no per-file allowance left; it also fails if a
   counted component or label is renamed or no longer found (every key of `limitsByComponentAndLabel` must have a scanned text), and
-  `explanationsThatMustSurvive` pins every long explanation word for word. Privacy & permissions follows it too: each disclosure row (chat
+  `explanationsThatMustSurvive` pins every long explanation word for word. Privacy and permissions follows it too: each disclosure row (chat
   history, screenshots, chat names, action log, personal-number masking, memory, private websites) shows a short line that keeps what stays
   on this Mac, what is never captured and where text goes, with its original text word for word in the ⓘ (chat names shows only the current
   state's sentence; the memory row is shared with onboarding, which shows the same short line and ⓘ).
-  General and Tools & capabilities follow it: Tutorial and Onboarding sit under General's More; Tools' Acting on your screen shows the
+  General and Tools and capabilities follow it: Tutorial and Onboarding sit under General's More; Tools' Acting on your screen shows the
   chosen
   "Before acting" mode's `ScreenActionModeControls.shortExplanation(for:)` (the menu bar panel keeps `explanation(for:)`; the ⓘ holds all
   three, each after its mode name), the web search card the chosen service's `WebSearchServicePreset.shortExplanation` (ⓘ: `explanation`),
@@ -95,12 +94,12 @@
   and a `TextEditor` to try it in — elfhub's own text view, so the in-app insert path; "Turn off Dictate" or Continue; a note instead
   in text-only mode) → 7 Browser (optional: `BrowserExtensionBrowserList`, one Install per Chromium browser on this Mac — see Browser
   pages › Setup; Continue works either way) → 8 Your data (`OnboardingDataOnThisMacCard`: save chats (on), save screenshots (off),
-  action log (on), the same settings as Settings › Privacy & permissions — and a "Start the tutorial" checkbox checked by default) →
+  action log (on), the same settings as Settings › Privacy and permissions — and a "Start the tutorial" checkbox checked by default) →
   `CompanionManager.completeOnboarding(startTutorial:)`. Settings › General › "Redo onboarding…" (`CompanionManager.redoOnboarding`,
   after a confirmation, for testing) shows all eight steps again from the welcome, as a new user sees them; nothing is reset, so each
   step opens filled in with the current Elf, models, voices, shortcut and data choices, and Finish marks onboarding done again (the
   overlay is unmounted meanwhile). The step is remembered (`OnboardingPane.resumeStepDefaultsKey`, cleared at Finish), so Screen
-  Recording's "Quit & reopen" (`WindowPositionManager.quitAndReopenApp`) picks up where setup was. Each step starts with its Fraunces
+  Recording's "Quit and reopen" (`WindowPositionManager.quitAndReopenApp`) picks up where setup was. Each step starts with its Fraunces
   heading (`OnboardingStepHeading`) — nothing above it — and ends with Back, "Step n of 7" (`numberedStepCount`, every step after the
   welcome) and one primary button. People who finished onboarding
   before naming existed and still have an Elf called "elf" get a one-time `NameYourElfCard` above the chat (`ElfNamingPrompt`) with the
@@ -119,7 +118,7 @@
   image's label (screen + coordinate space) next to the image; requests default to 8192 output tokens so thinking never truncates a reply.
   Every request body (and every raw block, item or tool input kept for replay) is serialized with sorted keys
   (`LanguageModelWireFormatSupport.requestBodyData(for:)`), so the same request is always the same bytes and the prompt cache reads it.
-  **Usage & limits** (Settings › Usage & limits): every provider reports `LanguageModelUsage` the same way
+  **Usage and limits** (Settings › Usage and limits): every provider reports `LanguageModelUsage` the same way
   (`inputTokens` = input neither read from nor written to the cache; Claude as reported, OpenAI-compatible — `stream_options.include_usage`
   asked only of `ProviderConfigurationStore.presetIdentifiersThatReportUsageWhenAsked`, usage read from any chunk that carries it,
   `prompt_tokens_details.cached_tokens` / DeepSeek's `prompt_cache_hit_tokens` and OpenRouter's `cost` —, the Responses API and Gemini's
@@ -135,7 +134,7 @@
   Gemini, xAI, Groq, Mistral, DeepSeek (peak-hour prices, so up to twice the bill) and Together, with a `sources` list of where and when
   the newer prices were read; cache-write and cache-read rates, long-prompt rate cards, Claude's web search per thousand; exact or
   dated/suffixed model ids, longest match, `PriceListModelMatching`), OpenRouter's reported cost, free on this Mac, nothing extra on the
-  ChatGPT plan, else unknown. Pricing goes by `UsageProviderIdentity` (the Providers & keys kind — a service or a custom host — plus
+  ChatGPT plan, else unknown. Pricing goes by `UsageProviderIdentity` (the Providers and keys kind — a service or a custom host — plus
   ChatGPT plan, on this Mac and other custom endpoints; `UsageProviderIdentity.forLanguageModel`), and a price list is found by the
   identity's `priceListName`, so a Gemini-format model behind a proxy (a custom host) has no list price, like Claude behind one — a price
   the user sets for such a model (`LanguageModelUserPrices`) applies when shown. Usage entries and user prices are keyed by provider and
@@ -175,7 +174,7 @@
   `onAccepted`, which runs after the 2xx check and before the cancellation check (a sentence the service made is billed even if playback
   was stopped; a refused one is not); Apple's voice (`SystemSpeechSynthesisProvider.prepareSpeech`, "apple-on-device") and a downloaded
   voice model (`OnDeviceVoiceModelLayers.makeSpeechProvider`, after each sentence is synthesized) report under "On this Mac", free.
-  **The Usage & limits page** (`UsageAndLimitsPage`, `UsageAndLimitsViews.swift`) builds `UsagePageModel` once per render from both
+  **The Usage and limits page** (`UsageAndLimitsPage`, `UsageAndLimitsViews.swift`) builds `UsagePageModel` once per render from both
   ledgers, the limits and the user's prices, and asks the gate's own rule whether this month is unknown
   (`SpendLimitGate.hasUnreadableUsage` and `isMonthSpendUnknown`, read once, never per card). This month's total is said once, in the
   header: "December: $12.40 of $50.00" (its ⓘ says what's counted) with a meter — ink below 80%, the warning colour with an icon and "N%
@@ -210,7 +209,7 @@
   after). Typed amounts, limits and prices alike, are read by `UsageAmountText` ("$", spaces and "'" ignored; a single "." or a "," not
   followed by exactly three digits is the decimal point; with both, the last one is). The add sheet's model lists and capability check
   aren't counted.
-  **Providers & keys** (`ProvidersAndKeysSettingsContent`) shows the same month beside each provider's key: `ProviderMonthSpendLine`
+  **Providers and keys** (`ProvidersAndKeysSettingsContent`) shows the same month beside each provider's key: `ProviderMonthSpendLine`
   ("$3.20 this month · limit $10.00", "· no limit", "at least $3.20 …" while the month is unknown, and "· total limit reached" on every
   paid row once the total is reached, by the gate's own `hasReached`, so a row never says only "no limit" while the total stops its
   requests; `ProviderMonthSpendLine.text(for:monthSpend:limits:)`) from one `SpendLimitGate.monthSpend()` snapshot
@@ -218,8 +217,8 @@
   card, and Set limit… (`SpendLimitEditorSheet`) for the row's `usageProviderIdentity`; a host marked free shows no line, and the
   ChatGPT plan section shows none. A key for a host on this Mac (`LanguageModelPricing.isHostOnThisMac`, the senders' own test: loopback
   or `.local`) is On this Mac, as an OpenAI-compatible model or a speech server there is counted, so it shows no line and offers no
-  limit that couldn't apply (nor a $0 card on Usage & limits); a Claude- or Gemini-format setup at such an address is still counted
-  under its host, and its card and limit are on Usage & limits.
+  limit that couldn't apply (nor a $0 card on Usage and limits); a Claude- or Gemini-format setup at such an address is still counted
+  under its host, and its card and limit are on Usage and limits.
   **Spend limits, checked** (`SpendLimitGate`; model requests below, speech and voice in the next paragraph): `check(_:)` /
   `check(languageModel:)` return `.allowed` without adding anything up when no limit applies to the provider or the total. Otherwise
   `monthSpend()` adds this local calendar month (`Calendar.current` read at each check, as the ledgers file entries and the page reads
@@ -259,9 +258,9 @@
   limit (`failExchange`, the error's `errorDescription`); a voice turn says it in the system voice (`spokenErrorUtterance` → `spokenText`);
   on every stopped turn (`CompanionManager.showSpendLimitStopIfALimitStoppedTheTurn`) the chat banner shows `SpendLimitNotice(stoppedBy:)`
   — `SpendLimitNoticeBanner` above whichever chat is open (`TextChatViewModel.spendLimitNotice`, shared by the main window, an Elf's
-  page and the compact chat), gauge in the warning colour, Raise limit (or Open Usage & limits for an unreadable month) and Switch
+  page and the compact chat), gauge in the warning colour, Raise limit (or Open Usage and limits for an unreadable month) and Switch
   model, closed by its xmark or by pressing a button — and its `pillText` shows at the next quiet moment. The gate's own notices
-  (`onNotice`, set in `CompanionManager.start` outside the test host) show the same way. Raise limit opens Settings › Usage & limits
+  (`onNotice`, set in `CompanionManager.start` outside the test host) show the same way. Raise limit opens Settings › Usage and limits
   with `requestedSpendLimitScopeToEdit`; Switch model opens Settings › Models, or — when a side Elf answered on its own model
   (`CompanionManager.elfIdentifierAnsweringOnItsOwnModel`, read from the stop's `stoppedConfigurationIdentifier`, never picked again) —
   that Elf's chat with its settings open, where its model is chosen (`.switchElfModel`, `requestedElfSettings`). The banner holds one
@@ -275,8 +274,8 @@
   the user (`ProviderConfigurationStore.spendLimitCheckTellingTheUserAtAStop(for:)`, or the wrapper's own check): a background task's
   run (`ElfTaskScheduler.run`, a scheduled task once queued too, and
   a repair the user asked for) that gets a `SpendLimitReachedError` pauses as needs-input with `questionAtSpendLimit` ("OpenAI's monthly
-  spend limit is reached, so I've paused. Raise it in Settings › Usage & limits, then tell me to go on."; for a month that couldn't all be
-  read: "…so I've paused. Open Usage & limits in Settings to choose, then tell me to go on."), its notes kept and the run journalled as
+  spend limit is reached, so I've paused. Raise it in Settings › Usage and limits, then tell me to go on."; for a month that couldn't all be
+  read: "…so I've paused. Open Usage and limits in Settings to choose, then tell me to go on."), its notes kept and the run journalled as
   asking; the user's answer runs it again. A yes to the screen that run never used (no hand-over) is kept with its own date for the next
   run, so it still runs out as before. A due scheduled task, and a watch at the point it would call the model, is skipped with the reason
   (`LiveElfScheduleFiring`'s `spendLimitStopReason`: CompanionManager checks the Elf's worker pick,
@@ -503,7 +502,7 @@
   eligibility, in today's words; on the next message when this Mac is offline; after a sign-in; when the limit is raised or the month ends);
   the pill line says the same as a sentence with a capital and a full stop. A cause the user can fix gets one plain secondary button
   (`action`, `actionTitle`): Manage usage (the plan's usage limit; ChatGPT's page in the browser), Sign in (the plan's sign-in; Models on
-  the plan's panel), Fix key (Providers & keys), Raise limit or Open Usage & limits (the spend-limit banner's own action), Open Models
+  the plan's panel), Fix key (Providers and keys), Raise limit or Open Usage and limits (the spend-limit banner's own action), Open Models
   (`cloudFallbacksNotAllowed`: only unticked cloud fallbacks were left for a private model); pressing it opens that place
   (`CompanionManager.openPage(for:)`) and closes the banner. Only a mid-turn switch `restartsTheReply` (the voice and typed handlers then
   start a fresh reply). `LanguageModelSwitchAnnouncements` (memory only) tells a switch once per (the turn's primary, fallback,
@@ -654,7 +653,7 @@
   Scribe's batch under `scribe_v3` (a send refused for its keyterms isn't counted, its resend is). A take sent again from its recording
   therefore counts twice, its streamed seconds and its upload, as both are billed; a silent take is neither sent nor counted. Apple's
   recognition and downloaded models count as free on this Mac (`OnThisMacTranscriptionUsageCountingProvider`, from the factory).
-- **Providers & keys (keys saved once)**: every API key is a `ServiceAccount` of its service (`ServiceAccountProvider`: Anthropic, OpenAI,
+- **Providers and keys (keys saved once)**: every API key is a `ServiceAccount` of its service (`ServiceAccountProvider`: Anthropic, OpenAI,
   Gemini, OpenRouter, Mistral, xAI, Groq, DeepSeek, Together, ElevenLabs, AssemblyAI, Firecrawl, Brave, Tavily, Exa, or a custom
   endpoint by host), with a name ("OpenRouter · Work"); the key is only in the Keychain (`service-account-<uuid>`), the rest in
   UserDefaults (`serviceAccounts.v1`). Every layer the service can power uses it: a model through
@@ -667,8 +666,8 @@
   that it's set up and which account it picked (`ServiceAccountStore.slotSelections`); `ServiceAccountResolver` picks the chosen
   account, else the service's first, never another service's. A saved key alone never adds a row to a layer: Whisper and the
   OpenAI-compatible voice show once their endpoint is saved, the others once set up. Removing a model or a layer row keeps the key;
-  only removing the account in Settings › Providers & keys deletes it (speech recognition and a voice left without a key go back to Apple's,
-  `ServiceAccountRemovalFallback`). The page shows one row per provider (`ProviderKeyRows`: provider order, custom hosts last by
+  only removing the account in Settings › Providers and keys deletes it (speech recognition and a voice left without a key go back to
+  Apple's, `ServiceAccountRemovalFallback`). The page shows one row per provider (`ProviderKeyRows`: provider order, custom hosts last by
   host; `ProvidersAndKeysSettingsContent`): each key with what uses it, rename / replace / check / remove, Add another key, and
   "Check balance" on OpenRouter, DeepSeek and ElevenLabs rows, which asks only that row's keys and only when pressed (never on
   appear). Its foot has Add a key and "Add custom endpoint", a menu that opens the language-model
@@ -682,8 +681,8 @@
   (`legacyKeychainAccountNames`: replacing the key updates them, removing the account deletes them) and items already imported are
   skipped. A Keychain that refuses a key (locked, access denied) is told and changes nothing: adding, replacing and removing throw
   `ServiceAccountStoreError` (the editor, `AccountKeyPicker` and the model editor show it and stay open), a refused import is skipped
-  and retried next launch. The Providers & keys page shows a refusal at the row the user acted on and clears it when the Add picker opens or
-  the page appears again. A model with no saved account (its migration mapping not stored yet) uses the account of its own service
+  and retried next launch. The Providers and keys page shows a refusal at the row the user acted on and clears it when the Add picker opens
+  or the page appears again. A model with no saved account (its migration mapping not stored yet) uses the account of its own service
   whose old names include its own old key name (`account(forLanguageModel:)`), so two models on one service keep their own keys; never
   another service's. Check key (`ServiceAccountKeyCheck`, the user's own press; every service goes through one request function, so
   tests stub it and the unit-test host reaches no service) says what each service answered: OpenRouter is asked `GET /api/v1/key` (its
@@ -1062,7 +1061,7 @@
   (`ChatListSearch`: every word in the title or a message, case and accents ignored) and a right-click Rename… (inline, Return or click
   away saves, Esc cancels) and Delete chat… (asks first, as the hover trash does). A main chat starts titled with its first message
   (`ChatConversation.titleSource` `.firstMessage`); after its first reply one small request (64 output tokens, low effort, `.other`
-  usage) asks the chosen model for a 2–5 word title fixing speech slips (`ChatTitleGenerator`; Settings › Privacy & permissions "Name
+  usage) asks the chosen model for a 2–5 word title fixing speech slips (`ChatTitleGenerator`; Settings › Privacy and permissions "Name
   chats automatically", on by default, `ChatTitleSettings`; never in the unit-test host; never over a title the user typed —
   `.userRenamed`; `ChatConversationStore.renameConversation` keeps the chat's place and updated time). A side Elf's page opens on that
   chat (`ElfPageTab`: Chat / Work = its tasks, the files in its folder (`ElfFilesSection`, from `ElfHome.fileEntries()`) and its
@@ -1098,7 +1097,7 @@
   question's. The user's own drawing is stored the same way (`SavedUserInk` on the question). In chat, the question gets a collapsed
   "Screenshot" row (after = the user's drawing) and a reply with marks a collapsed "Screenshot with marks" row (after = drawing +
   elfhub's marks); both have a Before / After switch (`BeforeAfterPicker`), and clicking opens `ScreenshotViewerSheet` over the chat
-  with the same switch. Saving, screenshots and deletion are in Settings › Privacy & permissions. One `TextChatViewModel` (owned by
+  with the same switch. Saving, screenshots and deletion are in Settings › Privacy and permissions. One `TextChatViewModel` (owned by
   `CompanionManager`) backs both the main window's Chat section (with a conversation list) and the compact chat window.
 - **Screen Capture**: ScreenCaptureKit (macOS 14.2+). Before a screenshot leaves the Mac, privacy-blocklisted apps and a browser showing a
   private website are left out (`PrivateWebsiteList`) and personal numbers are blacked out (`ScreenshotSensitiveContentMasker`). While
@@ -1214,7 +1213,7 @@
   phrases, and a tone for the kind of app (`DictationToneCategory`) to the user's own chosen model, or the Ollama model on this Mac
   picked under "Clean up with" (`DictationCleanupModelChoice`, `DictationCleanupOnThisMac`: Ollama's OpenAI-compatible API on
   localhost, warmed at key-down with an empty generate and `keep_alive` at most every 30 s, 15 s + 1 s per 20 words to answer), in one
-  foreground request (counted as "Dictation" in Usage & limits, never from the unit-test host); a doubtful answer types the words as
+  foreground request (counted as "Dictation" in Usage and limits, never from the unit-test host); a doubtful answer types the words as
   heard with a note in the pill (also refused as an answer: over 30% of its words of 3+ letters not said, from 4 such words; or the
   words began with a question word and the answer does not begin with the same word). "Words to recognize" (Settings › Models ›
   Speech-to-text, `TranscriptionVocabularyStore`, on this Mac only) go first in every speech service's keyterms, for push-to-talk too.
@@ -1319,7 +1318,7 @@
   points → captured once more, still moving → refused); its centre becomes that capture's pixel (another display → refused) and it is
   then an ordinary click through the same step path (consent, snapping, receipt, the trace's click, one step)
   (`BrowserPageElementClicking.swift`); Claude 5 models on the Claude API use Claude's `computer_toolset_20260801`, others the extended
-  `perform_screen_action`; limits from `ComputerUseRunLimits` — Settings › Tools & capabilities "Steps per task"
+  `perform_screen_action`; limits from `ComputerUseRunLimits` — Settings › Tools and capabilities "Steps per task"
   (`ComputerUseStepLimitSettingsRow`, 15 by default, or 30 / 50 / 100 / 250), 12 s of active time per step (3 minutes at 15), all
   pooled per request across its sub-tasks (`ComputerUseRequestBudget`) and enforced by each sub-task's `ComputerUseLoopGuard`; active
   time is the app's own time on the screen — each call's time minus its waits and approval cards, plus the settle-and-look after a
@@ -1402,7 +1401,7 @@
   went away while it was taken or while the report was written; `finishComputerUseRun` doesn't put the pointer back
   (`restorePointerIfUntouched`) while the screen is unavailable. The unit-test host gets `InertComputerUseWakeGuard` (no assertion, no
   observers); tests inject a fake.
-- **Quiet screen work** (`ComputerUseFeedbackSettings`; two switches under Settings › Tools & capabilities › Acting on your screen,
+- **Quiet screen work** (`ComputerUseFeedbackSettings`; two switches under Settings › Tools and capabilities › Acting on your screen,
   both on by default, with both on nothing differs from before). "Show pointer and marks while acting" off: `ScreenActionCoordinator`
   (`showsMarksWhileActing`, read live, wired in `wireScreenActionCoordinator`) skips the pointer preview and its 350 ms pause before each
   fired step (`previewTargetBeforeFiring`); the approval card's preview and a user's-step preview stay, as they are part of a question —
@@ -1427,7 +1426,7 @@
   aloud (past the once-per-card rule), so the yes doesn't seem ignored. The spoken stop's "stopped." (`spokenStopListener.onStopHeard`)
   follows `silencesSpokenUpdatesNow`. A background
   task's first-step card goes silent the same way; the finished-task report keeps its own setting. The Elf's side: see Text-to-Speech.
-- **Run traces** (`ComputerUseRunTrace.swift`): with "Record screen agent runs" on (Settings › Tools & capabilities › Acting on your
+- **Run traces** (`ComputerUseRunTrace.swift`): with "Record screen agent runs" on (Settings › Tools and capabilities › Acting on your
   screen; `ComputerUseRunTraceSettings`, key `recordsComputerUseRunTraces`, off by default), `ScreenAgentRunner.runSubtask` makes one
   `ComputerUseRunTraceRecorder` per sub-task and passes it to `ComputerUseSession(traceRecorder:)`; off, there is no recorder, no extra
   capture and no file. The trace's id is the `SavedScreenAgentSubtask.id` (from `beginSubtaskRecord`) plus the run's id, with the Elf's
@@ -1451,7 +1450,7 @@
   is logged, never failing the run); after each trace, whole traces go oldest first until under 1 GB; frames left without a
   `trace.json` (elfhub quit mid-run) are removed when traces are listed, sized or pruned, except the trace a recorder is writing
   (`beginRecording` / `endRecording`); the test host uses a throwaway folder named with the process id. Traces live apart from chats
-  and Elfs (no `.elf` export holds them; deleting chats leaves them); Settings › Privacy & permissions › Run traces shows the space
+  and Elfs (no `.elf` export holds them; deleting chats leaves them); Settings › Privacy and permissions › Run traces shows the space
   used (read off the main actor, refreshed on `tracesDidChangeNotification`), Show in Finder and Delete all traces… (off the main
   actor). A refused call's model-given name and reason are cut to 200 characters. `SavedScreenAgentSubtask.hasTrace` (default false)
   says a trace was kept.
@@ -1466,7 +1465,7 @@
   before, then its after, then the next step, 1.5 s a frame, skipping sides with no screenshot; stepping by hand pauses; playing from
   the end starts over. ← / → step, space plays or pauses, Esc closes. "Replay" shows on a sub-task in `ScreenAgentRunCard` (chats and
   task rows) only when `hasTrace` and the store still has the trace (`ComputerUseRunReplayAvailability`, checked off the main actor,
-  again on `tracesDidChangeNotification`); the trace is loaded off the main actor when pressed. Settings › Privacy & permissions › Run
+  again on `tracesDidChangeNotification`); the trace is loaded off the main actor when pressed. Settings › Privacy and permissions › Run
   traces › "Replays…" (`ComputerUseRunTraceListSheet`) lists every trace newest first (Elf, sub-task, steps, date, size) with Replay
   and Delete… (asks first), so runs whose chat wasn't saved can still be replayed.
 - **Browser pages** (read_page / click_element's source; `ExtensionBrowserPageSource.swift`, `BrowserExtensionBridge.swift`):
@@ -1508,7 +1507,7 @@
     reconnects are limited to one per 10 s. page_map.js lists elements in document order, each open shadow root's right where its host
     sits. Requests carry a uuid id and are matched to their responses; a closed connection fails its pending requests at once. Sockets
     are read and written on one serial queue; state lives on the main actor (`connections`, `connectedBrowserNames` for Settings).
-  - Setup (`BrowserExtensionSetup`; onboarding step 6 and Settings › Tools & capabilities › Acting on your screen › "Browser
+  - Setup (`BrowserExtensionSetup`; onboarding step 6 and Settings › Tools and capabilities › Acting on your screen › "Browser
     extension", `BrowserExtensionSettingsRow`, both showing `BrowserExtensionBrowserList`): the installed Chromium browsers (Launch
     Services, looked up when the list appears and when elfhub comes back to the front; never in the unit-test host), each with
     "Connected" (a bridge connection from that bundle identifier, `BrowserExtensionBrowserStatus`) and Manage (opens its extensions
@@ -1860,7 +1859,7 @@
   - **Code stays out of the chat**: Elfs say what a command does and returns, never its code, unless the user asks; Settings › Kits
     shows each command's code read only ("View code", `KitCommandCodeSheet`; COMMAND.md for kinds without code).
   - **Reloading the extension** (`BrowserExtensionReloader`, a Reload button on each connected browser and beside the "reload" notice in
-    Settings › Tools & capabilities › Browser extension): writes the files again, asks each connected extension of 1.6.0 or later to
+    Settings › Tools and capabilities › Browser extension): writes the files again, asks each connected extension of 1.6.0 or later to
     reload itself ("reload" → `chrome.runtime.reload()`), else runs the Chrome kit's `reload-extension` (Chrome's Reload button, DOM id
     `dev-reload-button`, only on unpacked extensions; the first one found when there are several), else says to reload it by hand, and
     waits up to 15 s for it to connect again with the shipped version.

@@ -47,7 +47,7 @@ struct SpendLimitReachedError: LocalizedError, Equatable {
         }
     }
 
-    static let unknownChatText = "elfhub couldn't read all of this month's usage, so it can't check your spend limits. Open Usage & limits to choose."
+    static let unknownChatText = "elfhub couldn't read all of this month's usage, so it can't check your spend limits. Open Usage and limits to choose."
 
     /// Finishes "elfhub didn't …" sentences such as "…because \(shortReason)".
     var shortReason: String {
@@ -67,7 +67,7 @@ struct SpendLimitReachedError: LocalizedError, Equatable {
         switch (stopReason, providerName) {
         case (.limitReached, let name?): return "\(name) is at its spend limit. Raise it in Settings."
         case (.limitReached, nil): return "Your monthly spend limit is reached. Raise it in Settings."
-        case (.monthSpendUnknown, _): return "This month's usage couldn't be read. Open Usage & limits in Settings."
+        case (.monthSpendUnknown, _): return "This month's usage couldn't be read. Open Usage and limits in Settings."
         }
     }
 
@@ -84,7 +84,7 @@ struct SpendLimitReachedError: LocalizedError, Equatable {
         switch (stopReason, providerName) {
         case (.limitReached, let name?): return "\(name) is at its spend limit, so speech-to-text is off. Raise it in Settings."
         case (.limitReached, nil): return "Your monthly spend limit is reached, so speech-to-text is off. Raise it in Settings."
-        case (.monthSpendUnknown, _): return "This month's usage couldn't be read, so speech-to-text is off. Open Usage & limits in Settings."
+        case (.monthSpendUnknown, _): return "This month's usage couldn't be read, so speech-to-text is off. Open Usage and limits in Settings."
         }
     }
 
@@ -343,7 +343,7 @@ final class SpendLimitGate {
     }
 
     /// The month's spend is unknown while some of its usage couldn't be read and the user hasn't chosen to count from
-    /// what's readable. The gate stops limited requests on it and Usage & limits shows its banner on it, so both ask here.
+    /// what's readable. The gate stops limited requests on it and Usage and limits shows its banner on it, so both ask here.
     static func isMonthSpendUnknown(hasUnreadableUsage: Bool, unreadableUsageAcknowledgedMonthKey: String?, monthKey: String) -> Bool {
         hasUnreadableUsage && unreadableUsageAcknowledgedMonthKey != monthKey
     }

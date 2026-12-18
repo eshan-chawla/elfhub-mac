@@ -118,7 +118,7 @@ struct GuidedTutorialPane: View {
                         .pointerCursor()
                 }
                 if tutorialStep == .screenActions {
-                    Button("Open Settings › Tools & capabilities") { onSelectSection(.settings(.tools)) }
+                    Button("Open Settings › Tools and capabilities") { onSelectSection(.settings(.tools)) }
                         .dsSecondaryButtonStyle()
                 }
                 Spacer()

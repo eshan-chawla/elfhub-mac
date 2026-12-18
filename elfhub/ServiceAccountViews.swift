@@ -3,7 +3,7 @@
 //  elfhub
 //
 //  `AccountKeyPicker`, the one key control every model, speech, voice and web
-//  search editor uses (Settings › Providers & keys is in
+//  search editor uses (Settings › Providers and keys is in
 //  ProvidersAndKeysSettingsView.swift): a key field when the service has no
 //  key yet, "Uses your OpenAI key (…a1b2)" when it has one, and a picker
 //  when it has several.
@@ -105,8 +105,8 @@ struct AccountKeyPicker: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Text(kind.provider.capabilities.count > 1
-                 ? "Saved once in your Keychain (Settings › Providers & keys) and used for \(kind.provider.capabilitiesSummary)."
-                 : "Saved once in your Keychain (Settings › Providers & keys).")
+                 ? "Saved once in your Keychain (Settings › Providers and keys) and used for \(kind.provider.capabilitiesSummary)."
+                 : "Saved once in your Keychain (Settings › Providers and keys).")
                 .font(DS.Typography.interface(size: 10))
                 .foregroundColor(DS.Colors.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -141,7 +141,7 @@ struct AccountKeyPicker: View {
             Spacer(minLength: 4)
             Menu("Change") {
                 Button("Add another \(kind.displayName) key…") { isAddingAnotherKey = true }
-                Button("Manage keys in Providers & keys…") {
+                Button("Manage keys in Providers and keys…") {
                     CompanionManager.shared.showMainWindow(section: .settings(.providersAndKeys))
                 }
             }

@@ -1,6 +1,6 @@
 import Foundation
 
-// The data behind Settings › Usage & limits, as plain values: what each provider cost in a chosen period, in which models,
+// The data behind Settings › Usage and limits, as plain values: what each provider cost in a chosen period, in which models,
 // which of that use had no price, and the stacked chart's bars. Pure: no ledgers, stores or clocks are read here, the page
 // hands in the entries and settings once per render, so a view body never adds up a month per row.
 // The costing is the same as `SpendLimitGate.monthSpend()`: an unpriced entry adds nothing, and an always-free or

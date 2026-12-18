@@ -302,7 +302,7 @@ final class OnDeviceVoiceModelStore: ObservableObject {
     }
 
     /// Downloads a model in the background. `onFinished` runs on success
-    /// (e.g. "Download & use" switches the layer to it then).
+    /// (e.g. "Download and use" switches the layer to it then).
     func download(
         repositoryIdentifier: String,
         kind: OnDeviceVoiceModelKind,

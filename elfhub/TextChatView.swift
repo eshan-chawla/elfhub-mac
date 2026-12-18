@@ -1508,7 +1508,7 @@ struct ChatConversationSidebarList: View {
                     if mainConversations.isEmpty {
                         Text(chatConversationStore.isSavingChatsEnabled
                              ? "Your chats — typed or spoken — show up here."
-                             : "Saving chats is off (Settings › Privacy & permissions).")
+                             : "Saving chats is off (Settings › Privacy and permissions).")
                             .font(DS.Typography.interface(size: 11))
                             .foregroundColor(DS.Colors.sidebarTextMuted)
                             .fixedSize(horizontal: false, vertical: true)
@@ -1722,10 +1722,10 @@ private struct LanguageModelSwitchNoticeBanner: View {
     private static func buttonHelpText(for action: LanguageModelSwitchNoticeAction) -> String {
         switch action {
         case .manageChatGPTUsage: return "Open ChatGPT's usage settings in your browser"
-        case .fixKey: return "Open Settings › Providers & keys"
+        case .fixKey: return "Open Settings › Providers and keys"
         case .signInToChatGPT: return "Sign in to ChatGPT in Settings › Models"
-        case .spendLimit(.raiseLimit): return "Change this limit in Settings › Usage & limits"
-        case .spendLimit(.openUsageAndLimits): return "Open Settings › Usage & limits"
+        case .spendLimit(.raiseLimit): return "Change this limit in Settings › Usage and limits"
+        case .spendLimit(.openUsageAndLimits): return "Open Settings › Usage and limits"
         case .spendLimit(.switchModel), .spendLimit(.switchElfModel): return "Choose another model"
         case .openModelSettings: return "Allow a cloud fallback in Settings › Models"
         }
@@ -1785,7 +1785,7 @@ private struct LanguageModelSwitchNoticeBanner: View {
 // MARK: - Spend Limit Notice
 
 /// A spend limit's notice, or the limit that stopped a turn: which limit, where spend stands, and the way out. The
-/// first action ("Raise limit", or "Open Usage & limits" when this month couldn't be read) is the banner's one
+/// first action ("Raise limit", or "Open Usage and limits" when this month couldn't be read) is the banner's one
 /// emphasized button; at a limit a plain "Switch model" follows (a side Elf's own model when it answered on one). The
 /// gauge is in the warning colour, and the words carry the meaning. Stays until closed, a button is pressed, or it no
 /// longer holds.
@@ -1811,16 +1811,16 @@ private struct SpendLimitNoticeBanner: View {
         switch action {
         case .raiseLimit: return "Raise limit"
         case .switchModel, .switchElfModel: return "Switch model"
-        case .openUsageAndLimits: return "Open Usage & limits"
+        case .openUsageAndLimits: return "Open Usage and limits"
         }
     }
 
     private static func buttonHelpText(for action: SpendLimitNotice.Action) -> String {
         switch action {
-        case .raiseLimit: return "Change this limit in Settings › Usage & limits"
+        case .raiseLimit: return "Change this limit in Settings › Usage and limits"
         case .switchModel: return "Choose another model in Settings › Models"
         case .switchElfModel: return "Choose another model in this Elf's settings"
-        case .openUsageAndLimits: return "Open Settings › Usage & limits"
+        case .openUsageAndLimits: return "Open Settings › Usage and limits"
         }
     }
 

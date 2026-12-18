@@ -62,7 +62,7 @@ struct InputModePicker: View {
         switch companionManager.interactionInputMode {
         case .voice: return "Push-to-talk active"
         case .textOnly: return "Chat only — mic off"
-        case .both: return "Push-to-talk + chat"
+        case .both: return "Push-to-talk and chat"
         }
     }
 
@@ -266,7 +266,7 @@ struct PermissionRow: View {
         }
         if let onQuitAndReopen {
             Button(action: onQuitAndReopen) {
-                PermissionPillLabel(title: "Quit & reopen")
+                PermissionPillLabel(title: "Quit and reopen")
             }
             .buttonStyle(.plain)
             .pointerCursor()
@@ -275,7 +275,7 @@ struct PermissionRow: View {
     }
 }
 
-/// The small outlined pill on a permission row (Grant, Find app, Quit &
+/// The small outlined pill on a permission row (Grant, Find app, Quit and
 /// reopen). Secondary on purpose: the step's own Continue stays the one
 /// primary action, however many permissions are missing. Darkens on hover.
 struct PermissionPillLabel: View {

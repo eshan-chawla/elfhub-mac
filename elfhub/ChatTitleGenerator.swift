@@ -6,7 +6,7 @@
 //  with the first thing the user said — for a spoken question that's the raw
 //  transcript, recognition slips included ("Circle the pire straight"). After
 //  the first reply, one small request asks the user's own model for a 2–5
-//  word title that fixes those slips. On by default; Settings › Privacy &
+//  word title that fixes those slips. On by default; Settings › Privacy and
 //  permissions switches it off. A title the user typed is never replaced, and
 //  each chat is titled once. Side Elfs' chats keep their Elf's name.
 //

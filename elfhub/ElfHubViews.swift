@@ -1068,7 +1068,7 @@ private struct ElfModelAndVoiceSummarySection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            LayerFieldLabel(text: "Model & voice")
+            LayerFieldLabel(text: "Model and voice")
             if elfEditor.isMainElf {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text("Uses your language model and voice from Settings › Models.")

@@ -465,7 +465,7 @@ final class ElfTaskScheduler: ObservableObject {
             ElfPromptContext.reading(home: workingElfHome, role: .backgroundWorker(taskInstruction: taskInstruction), isMainElf: workingElfIsMainElf)
         }.value
         // A run with the screen gets time for every step and wait chosen in
-        // Settings › Tools & capabilities; its screen work ends a little
+        // Settings › Tools and capabilities; its screen work ends a little
         // before the run, so the worker can still read the last report.
         let runStartedAt = Date()
         let runDeadlineWithoutScreen = runStartedAt.addingTimeInterval(Self.maximumDurationPerRunInSeconds)
@@ -745,10 +745,10 @@ final class ElfTaskScheduler: ObservableObject {
     static func questionAtSpendLimit(_ spendLimitReachedError: SpendLimitReachedError) -> String {
         switch spendLimitReachedError.stopReason {
         case .limitReached:
-            return spendLimitReachedError.shortReasonStartingWithACapital + ", so I've paused. Raise it in Settings › Usage & limits, then tell me to go on."
+            return spendLimitReachedError.shortReasonStartingWithACapital + ", so I've paused. Raise it in Settings › Usage and limits, then tell me to go on."
         case .monthSpendUnknown:
             // The short reason already says "so spend limits can't be checked": the question names its own remedy.
-            return "This month's usage couldn't all be read, so I've paused. Open Usage & limits in Settings to choose, then tell me to go on."
+            return "This month's usage couldn't all be read, so I've paused. Open Usage and limits in Settings to choose, then tell me to go on."
         }
     }
 

@@ -182,7 +182,7 @@ final class CompanionTurnPipeline {
     /// Told which tasks a delivered status block reported.
     private let onMainElfStatusDelivered: ([UUID]) -> Void
     /// Whether the user wants the pointer and marks shown while screen work
-    /// runs (Settings › Tools & capabilities). Read once at the start of
+    /// runs (Settings › Tools and capabilities). Read once at the start of
     /// each turn, so one turn is never half one way and half the other.
     private let showsMarksWhileActing: () -> Bool
     /// Whether the user wants spoken updates while screen work runs (the

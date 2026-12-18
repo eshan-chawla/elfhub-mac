@@ -435,7 +435,7 @@ struct LanguageModelFallbackTests {
 
         // "Fix the key": until the keys change.
         recordAtTheMomentOfFailure(httpError(401))
-        #expect(noticeMessage(after: httpError(401)).hasSuffix(" Fix the key in Settings › Providers & keys."))
+        #expect(noticeMessage(after: httpError(401)).hasSuffix(" Fix the key in Settings › Providers and keys."))
         clock.currentDate = failedAt.addingTimeInterval(86_400)
         #expect(store.activeCooldown(for: fallbackTestGemini) != nil)
         ServiceAccountStore.shared.objectWillChange.send()
@@ -990,7 +990,7 @@ struct LanguageModelFallbackSwitchTests {
         #expect(message(.outage(.offline))
             == "This Mac seems to be offline — answering with Claude. elfhub will try Gemini again on your next message.")
         #expect(message(.keyRejected)
-            == "Gemini didn't accept its key — answering with Claude. Fix the key in Settings › Providers & keys.")
+            == "Gemini didn't accept its key — answering with Claude. Fix the key in Settings › Providers and keys.")
         #expect(message(.spendLimitReached(sampleSpendLimitReachedError()), original: "OpenAI")
             == "OpenAI's monthly spend limit is reached — answering with Claude. elfhub will use OpenAI again when you raise the limit or the month ends.")
         let totalLimitReachedError = SpendLimitReachedError(stopReason: .limitReached(
@@ -1000,7 +1000,7 @@ struct LanguageModelFallbackSwitchTests {
             == "Your monthly spend limit is reached — answering with Claude. elfhub will use OpenAI again when you raise the limit or the month ends.")
         let unknownMonthError = SpendLimitReachedError(stopReason: .monthSpendUnknown(scope: .provider(.service(.openAI))))
         #expect(message(.spendLimitReached(unknownMonthError), original: "OpenAI")
-            == "This month's usage couldn't all be read, so spend limits can't be checked — answering with Claude. Open Usage & limits to choose.")
+            == "This month's usage couldn't all be read, so spend limits can't be checked — answering with Claude. Open Usage and limits to choose.")
         #expect(message(.notReady) == "Gemini isn't set up — answering with Claude.")
         #expect(message(.chatGPTPlanUnavailable(.usageTemporarilyUnavailable), original: "ChatGPT plan", isChatGPTPlan: true)
             .hasSuffix("elfhub will try ChatGPT again in a few minutes."))
@@ -1089,7 +1089,7 @@ struct LanguageModelFallbackSwitchTests {
             original: "OpenAI"
         )
         #expect(unknownMonthNotice.action == .spendLimit(.openUsageAndLimits))
-        #expect(unknownMonthNotice.actionTitle == "Open Usage & limits")
+        #expect(unknownMonthNotice.actionTitle == "Open Usage and limits")
         let cloudNotice = LanguageModelSwitchNotice.cloudFallbacksNotAllowed(originalModelName: "Ollama")
         #expect(cloudNotice.action == .openModelSettings)
         #expect(cloudNotice.actionTitle == "Open Models")

@@ -88,7 +88,7 @@ extension LanguageModelFallbackSwitch {
 enum LanguageModelSwitchNoticeAction: Equatable {
     /// ChatGPT's own usage settings, in the browser.
     case manageChatGPTUsage
-    /// Settings › Providers & keys.
+    /// Settings › Providers and keys.
     case fixKey
     /// The ChatGPT plan's panel in Settings › Models.
     case signInToChatGPT
@@ -153,7 +153,7 @@ enum LanguageModelSwitchNotice: Equatable {
             case .keyRejected:
                 return .fixKey
             case .spendLimitReached(let spendLimitReachedError):
-                // Raise limit, or Open Usage & limits when this month couldn't be read: the stop banner's first button.
+                // Raise limit, or Open Usage and limits when this month couldn't be read: the stop banner's first button.
                 let stopBannerFirstAction = SpendLimitNotice(stoppedBy: spendLimitReachedError).actions.first
                 return stopBannerFirstAction.map(LanguageModelSwitchNoticeAction.spendLimit)
             case .chatGPTPlanUnavailable, .rateLimited, .outage, .notReady:
@@ -173,7 +173,7 @@ enum LanguageModelSwitchNotice: Equatable {
         case .fixKey: return "Fix key"
         case .signInToChatGPT: return "Sign in"
         case .spendLimit(.raiseLimit): return "Raise limit"
-        case .spendLimit(.openUsageAndLimits): return "Open Usage & limits"
+        case .spendLimit(.openUsageAndLimits): return "Open Usage and limits"
         case .spendLimit(.switchModel), .spendLimit(.switchElfModel): return "Switch model"
         case .openModelSettings: return "Open Models"
         }
@@ -248,7 +248,7 @@ enum LanguageModelSwitchNotice: Equatable {
         case .keyRejected:
             return (
                 "\(originalName) didn't accept its key",
-                " Fix the key in Settings › Providers & keys.",
+                " Fix the key in Settings › Providers and keys.",
                 "\(originalName) didn't accept its key"
             )
         case .spendLimitReached(let spendLimitReachedError):
@@ -258,7 +258,7 @@ enum LanguageModelSwitchNotice: Equatable {
             case .limitReached:
                 messageTail = " elfhub will use \(originalName) again when you raise the limit or the month ends."
             case .monthSpendUnknown:
-                messageTail = " Open Usage & limits to choose."
+                messageTail = " Open Usage and limits to choose."
             }
             return (causeStartingWithACapital, messageTail, causeStartingWithACapital)
         case .notReady:

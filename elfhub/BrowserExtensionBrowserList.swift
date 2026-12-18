@@ -4,7 +4,7 @@
 //
 //  The Chromium browsers installed on this Mac, each with whether elfhub's
 //  extension is connected from it and an Install button. Shown in
-//  onboarding's Browser step and in Settings › Tools & capabilities ›
+//  onboarding's Browser step and in Settings › Tools and capabilities ›
 //  "Browser extension".
 //
 //  Install writes the files (BrowserExtensionSetup, with that browser's host
@@ -103,7 +103,7 @@ struct BrowserExtensionBrowserList: View {
                 noticeText(couldNotOpenPageText)
             }
             if !hasAccessibilityPermission && installedBrowsers.contains(where: \.supportsAutomaticSetup) {
-                detailText("Set up for me needs Accessibility (Settings › Privacy & permissions); Install works without it.")
+                detailText("Set up for me needs Accessibility (Settings › Privacy and permissions); Install works without it.")
             }
 
             if hasLookedForBrowsers && installedBrowsers.isEmpty {

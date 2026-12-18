@@ -42,7 +42,7 @@ enum GuidedTutorialStep: String, CaseIterable, Identifiable {
         case .textChat:
             return "Open a chat in the sidebar and send a message. Chats are saved only on this Mac."
         case .screenActions:
-            return "In Settings › Tools & capabilities you can let your Elfs click and type for you. They always show where they'll act first, ask before anything risky, and stop the moment you press Esc or touch the mouse."
+            return "In Settings › Tools and capabilities you can let your Elfs click and type for you. They always show where they'll act first, ask before anything risky, and stop the moment you press Esc or touch the mouse."
         }
     }
 

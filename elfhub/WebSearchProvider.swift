@@ -3,7 +3,7 @@
 //  elfhub
 //
 //  Web search for elfs, run from this Mac through the service the user
-//  picks in Settings › Tools & capabilities: DuckDuckGo (no key, the default), Firecrawl,
+//  picks in Settings › Tools and capabilities: DuckDuckGo (no key, the default), Firecrawl,
 //  Brave, Tavily or Exa with their key (kept in the Keychain), Firecrawl or
 //  SearXNG on their own server — or "the model's own search", where an elf
 //  whose model can search (Claude with the user's key) does it inside the
@@ -118,7 +118,7 @@ struct WebSearchSetup {
     let prefersModelsOwnSearch: Bool
 }
 
-/// The service picked in Settings › Tools & capabilities, and the addresses of the
+/// The service picked in Settings › Tools and capabilities, and the addresses of the
 /// user's own SearXNG or Firecrawl server.
 enum WebSearchSettings {
     private static let presetDefaultsKey = "webSearchServicePreset"

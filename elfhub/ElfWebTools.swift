@@ -4,7 +4,7 @@
 //
 //  The web for elfs that have it (side elfs by default; the main elf
 //  only when switched on): web_search through the service picked in
-//  Settings › Tools & capabilities (or the model's own search — see ElfAgentLoop), and
+//  Settings › Tools and capabilities (or the model's own search — see ElfAgentLoop), and
 //  fetch_page, which opens only pages the elf was led to (FetchPageURLPolicy)
 //  and reads them as plain text. Opening a page marks the turn or task as
 //  web-influenced, so files it then writes carry a warning, and it can't

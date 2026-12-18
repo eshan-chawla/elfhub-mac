@@ -10,7 +10,7 @@
 //  usage APIs need an admin key), and OpenRouter's account credits need a
 //  management key, so those aren't asked.
 //
-//  Checked only when the user presses Check in Settings › Providers & keys, never in
+//  Checked only when the user presses Check in Settings › Providers and keys, never in
 //  the background, and never from the unit-test host (keys live in the
 //  Keychain every build shares).
 //

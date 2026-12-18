@@ -28,7 +28,7 @@ struct UsageProviderIdentity: Hashable, Codable, Sendable {
         UsageProviderIdentity(storageKey: customHostStorageKeyPrefix + host.lowercased())
     }
 
-    /// The identity of a Providers & keys row; a custom endpoint without a host can't be told apart.
+    /// The identity of a Providers and keys row; a custom endpoint without a host can't be told apart.
     init(serviceAccountKind: ServiceAccountKind) {
         if serviceAccountKind.provider != .customEndpoint {
             self = .service(serviceAccountKind.provider)
@@ -39,7 +39,7 @@ struct UsageProviderIdentity: Hashable, Codable, Sendable {
         }
     }
 
-    /// The Providers & keys row this identity lines up with; nil for the three specials and unknown keys.
+    /// The Providers and keys row this identity lines up with; nil for the three specials and unknown keys.
     var serviceAccountKind: ServiceAccountKind? {
         if storageKey.hasPrefix(Self.customHostStorageKeyPrefix) {
             let host = String(storageKey.dropFirst(Self.customHostStorageKeyPrefix.count))

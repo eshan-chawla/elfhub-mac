@@ -4,7 +4,7 @@
 //
 //  Which model the screen agent (the sub-agent that does the clicking and
 //  typing) uses. The user may pick a faster, cheaper model for it in
-//  Settings › Tools & capabilities; with no pick it uses the Elf's own model.
+//  Settings › Tools and capabilities; with no pick it uses the Elf's own model.
 //  Which of those is first is the pure `configuration(...)`; the store
 //  extension looks things up and goes on through the fallback list, keeping
 //  only models that can act on the screen.

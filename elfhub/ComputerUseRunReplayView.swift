@@ -7,7 +7,7 @@
 //  left, its screenshot before and after it on the right, with a marker on
 //  where it clicked, dragged or scrolled — and plays it like a slideshow.
 //  Opened from "Replay" on a sub-task in the "Screen agent" card (in chats
-//  and on task rows) and from Settings › Privacy & permissions › Run traces
+//  and on task rows) and from Settings › Privacy and permissions › Run traces
 //  › "Replays…", which lists every trace kept on this Mac.
 //
 //  Everything read from the screen or written by the model (receipts,

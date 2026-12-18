@@ -39,7 +39,7 @@ final class ProviderConfigurationStore: ObservableObject {
     /// watch this store also refresh when the sign-in changes.
     private var chatGPTPlanAccountChangeSubscription: AnyCancellable?
     private var chatGPTPlanSignInCompletedSubscription: AnyCancellable?
-    /// Readiness depends on the saved keys too (Settings › Providers & keys).
+    /// Readiness depends on the saved keys too (Settings › Providers and keys).
     private var serviceAccountChangeSubscription: AnyCancellable?
     /// Views that watch this store show the fallback list too.
     private var fallbackListChangeSubscription: AnyCancellable?
@@ -168,7 +168,7 @@ final class ProviderConfigurationStore: ObservableObject {
         persist()
     }
 
-    /// Removes a model. Its key stays in Settings › Providers & keys for other
+    /// Removes a model. Its key stays in Settings › Providers and keys for other
     /// models and layers; only removing the account deletes it.
     func delete(id: UUID) {
         configurations.removeAll { $0.id == id }
@@ -343,7 +343,7 @@ final class ProviderConfigurationStore: ObservableObject {
     // MARK: - Building the live provider
 
     /// Builds a provider for one of the stored configurations, with its key.
-    /// Every request it makes is counted in Settings › Usage & limits
+    /// Every request it makes is counted in Settings › Usage and limits
     /// (`UsageRecordingLanguageModelProvider`) and, by default, checked
     /// against the spend limits before it is sent. A foreground turn passes
     /// `.checkedOnceByCaller`: it checked at its start, and is never stopped
@@ -539,7 +539,7 @@ final class ProviderConfigurationStore: ObservableObject {
 // MARK: - Local server discovery
 
 /// Talks to providers outside a chat turn: listing models (Add a model's
-/// Continue, and "Check key" in Settings › Providers & keys).
+/// Continue, and "Check key" in Settings › Providers and keys).
 enum LocalModelServerDiscovery {
 
     /// The model-list request for a kind (its own route and auth header); nil

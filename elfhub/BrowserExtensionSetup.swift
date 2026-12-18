@@ -2,7 +2,7 @@
 //  BrowserExtensionSetup.swift
 //  elfhub
 //
-//  Onboarding's Browser step and Settings › Tools & capabilities › "Browser
+//  Onboarding's Browser step and Settings › Tools and capabilities › "Browser
 //  extension" › Install. Writes what a Chromium browser needs to let elfhub's
 //  extension reach elfhub, all under the user's ~/Library/Application Support:
 //    - the extension's files (elfhub/BrowserExtension), which the user loads
@@ -349,7 +349,7 @@ nonisolated enum BrowserExtensionDescriptions {
 
     static let onboardingStep = "Add elfhub's extension to your browsers so your Elf reads web pages straight from the page — faster and more complete than reading the screen. Clicks still ask you first. Kits you add can also run their page commands on their own sites."
 
-    static let automaticSetupNote = "Set up for me lets elfhub load it for you in a few seconds (Chrome, Brave, Vivaldi): it turns on Developer mode and the extension's “Allow User Scripts” switch, which kits' page commands need. Or install it by hand: elfhub opens the browser on its extensions page and copies the folder's path for you to paste. You can do this later in Settings › Tools & capabilities."
+    static let automaticSetupNote = "Set up for me lets elfhub load it for you in a few seconds (Chrome, Brave, Vivaldi): it turns on Developer mode and the extension's “Allow User Scripts” switch, which kits' page commands need. Or install it by hand: elfhub opens the browser on its extensions page and copies the folder's path for you to paste. You can do this later in Settings › Tools and capabilities."
 
     static let noBrowserFound = "elfhub didn't find a browser it can add the extension to on this Mac. Open your browser once, then press Show folder again."
 
