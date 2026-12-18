@@ -376,6 +376,30 @@ struct BrandSourceLintTests {
         )
     }
 
+    /// The Elf's pen (its line, bold and dashed emphasis, a note's edge)
+    /// takes its widths from `DS.Pen`; only the label's hairline edge is
+    /// written in place.
+    @Test func theElfsPenTakesItsWidthsFromTheDesignSystem() throws {
+        let repositoryRootURL = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let penSource = try String(
+            contentsOf: repositoryRootURL.appendingPathComponent("elfhub/ScreenAnnotationLayerView.swift"),
+            encoding: .utf8
+        )
+        let lineWidthExpression = try NSRegularExpression(pattern: #"lineWidth:\s*([0-9][0-9.]*)"#)
+        let writtenLineWidths = lineWidthExpression
+            .matches(in: penSource, range: NSRange(penSource.startIndex..., in: penSource))
+            .compactMap { Range($0.range(at: 1), in: penSource).map { String(penSource[$0]) } }
+        #expect(writtenLineWidths.allSatisfy { $0 == "1" })
+        #expect(penSource.range(of: #"dash:\s*\["#, options: .regularExpression) == nil)
+        #expect(penSource.range(of: #"\?\s*[0-9.]+\s*:\s*[0-9.]+"#, options: .regularExpression) == nil)
+        #expect(DS.Pen.lineWidth == 2.5)
+        #expect(DS.Pen.boldLineWidth == 4)
+        #expect(DS.Pen.dashPattern == [8, 7])
+        #expect(DS.Pen.noteEdgeWidth == 3)
+        #expect(DS.Pen.boldNoteEdgeWidth == 6)
+    }
+
+
     /// The user's ink is burned into the screenshot with a CGColor written in
     /// UserScreenInk.swift (allowed above); it must stay the overlay's ink.
     @MainActor

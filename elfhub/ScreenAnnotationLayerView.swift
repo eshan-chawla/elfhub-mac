@@ -37,11 +37,11 @@ struct ScreenAnnotationShapeView: View {
     /// A follow-up can make a mark stand out with a heavier or dashed line;
     /// never another colour (the pen is Annotation Orange only).
     private var strokeLineWidth: CGFloat {
-        placedAnnotation.emphasis == .bold ? 4 : 2.5
+        placedAnnotation.emphasis == .bold ? DS.Pen.boldLineWidth : DS.Pen.lineWidth
     }
 
     private var strokeDashPattern: [CGFloat] {
-        placedAnnotation.emphasis == .dashed ? [8, 7] : []
+        placedAnnotation.emphasis == .dashed ? DS.Pen.dashPattern : []
     }
 
     var body: some View {
@@ -119,7 +119,7 @@ struct ScreenAnnotationShapeView: View {
     private func drawnStroke(_ path: Path) -> some View {
         ZStack {
             path.trim(from: 0, to: drawnFraction)
-                .stroke(DS.Colors.elfPenEdge, style: StrokeStyle(lineWidth: strokeLineWidth + 3, lineCap: .round, lineJoin: .round, dash: strokeDashPattern))
+                .stroke(DS.Colors.elfPenEdge, style: StrokeStyle(lineWidth: strokeLineWidth + DS.Pen.edgeExtraWidth, lineCap: .round, lineJoin: .round, dash: strokeDashPattern))
             path.trim(from: 0, to: drawnFraction)
                 .stroke(annotationColor, style: StrokeStyle(lineWidth: strokeLineWidth, lineCap: .round, lineJoin: .round, dash: strokeDashPattern))
         }
@@ -212,14 +212,14 @@ struct ScreenNoteCard: View {
             .lineSpacing(2)
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .padding(.leading, 3)
+            .padding(.leading, DS.Pen.noteEdgeWidth)
             .frame(maxWidth: 360, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
             .background(DS.Colors.overlayNoteSurface)
             .overlay(alignment: .leading) {
                 Rectangle()
                     .fill(DS.Colors.elfPen)
-                    .frame(width: isEmphasized ? 6 : 3)
+                    .frame(width: isEmphasized ? DS.Pen.boldNoteEdgeWidth : DS.Pen.noteEdgeWidth)
             }
             .clipShape(RoundedRectangle(cornerRadius: DS.CornerRadius.medium, style: .continuous))
             .dsOverlayShadow(.panel)

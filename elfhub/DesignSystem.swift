@@ -378,6 +378,21 @@ enum DS {
         static let xxxl: CGFloat = 32
     }
 
+    // MARK: - The Elf's pen
+
+    /// How an Elf's marks are drawn. Never a colour beside Annotation
+    /// Orange: a mark stands out by weight (bold) or a dashed line.
+    enum Pen {
+        static let lineWidth: CGFloat = 2.5
+        static let boldLineWidth: CGFloat = 4
+        /// The light edge under the line, this much wider than it.
+        static let edgeExtraWidth: CGFloat = 3
+        static let dashPattern: [CGFloat] = [8, 7]
+        /// A note card's orange edge, and a bold note's.
+        static let noteEdgeWidth: CGFloat = 3
+        static let boldNoteEdgeWidth: CGFloat = 6
+    }
+
     // MARK: - Corner Radii
 
     /// The bigger the thing, the rounder. Always drawn with `.continuous`
