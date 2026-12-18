@@ -221,6 +221,8 @@ One entry per test file, with what it covers.
   exact chat, pill and spoken copy, nothing added up without limits, the month following a time-zone change while the app runs and rolling
   over at local midnight, a quiet check (`raisingNotices: false`) raising and recording no reached, approaching or unknown notice so the
   next notifying check still raises it); support in `SpendLimitTestSupport.swift`
+- `SpendLimitTestSupport` (a helper, not a test: `makeSpendLimitTestGate(today:languageModelUsageFileContents:)` builds a gate on
+  throwaway ledgers and a throwaway limits store, and `sampleSpendLimitReachedError()` a stop to show)
 - `UsagePageModelTests` (the periods' days, a provider's models and speech added up, unpriced speech and voice warned only under a limit,
   a price the user set counting, a private-network host markable free and then $0, requests without token counts shown for paid
   providers only, other custom endpoints' own card, a limit with no use still a card, card order, month dollars agreeing with the spend
@@ -596,6 +598,8 @@ One entry per test file, with what it covers.
 - `LanguageModelFallbackTriggerTests` (failure → trigger table, every 5xx an outage, no fallback for refusals and bad requests, restart
   rule, cooldown lengths and clearing, a plan problem cooling every ChatGPT plan model and any other failure only its own; helper
   `httpError` in `LanguageModelFallbackTestSupport`)
+- `LanguageModelFallbackTestSupport` (a helper, not a test: the fallback suites' fixtures — `httpError`, sample model setups and stops,
+  `fallbackEntry`, `selectForTest`, `makeSwitch` and `fallbackSwitchTestIdentifier`)
 - `LanguageModelFallbackChainTests` (the primary first, the list in order past models at their spend limit, the first stop standing when all
   are at it, cooling models and a signed-out plan primary tried last, a non-plan primary without a key keeping its error, not-ready and
   missing entries never used, the cloud tick for models on this Mac or the network, an Ollama "-cloud" / ":cloud" model counting as cloud,
@@ -947,4 +951,6 @@ One entry per test file, with what it covers.
   `explanationsThatMustSurvive` is still a string literal of the app word for word; the Models page's short speech-recognition language
   line is at most 14 words for every provider and language; so are the General and Tools short lines: each safety mode's, each web search
   service's, the browser extension row's and the screen agent model's; and the Dictate pickers' and snippets' short lines)
+- `SettingsTextScanner` (a helper, not a test: the pure Swift-source reader `SettingsTextLengthTests` uses to find the Settings
+  components' labelled string literals and decode them as Swift does)
 - `elfhubTests` (the Xcode template's placeholder test)
