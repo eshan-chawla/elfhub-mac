@@ -25,7 +25,7 @@ final class ConnectorFixture {
 
     let actionLog: ComputerUseAuditLog
 
-    init(server: StandInConnectorServer = .modernServer(), callDeadlineSeconds: Double = ConnectorClient.callDeadlineSeconds) throws {
+    init(server: StandInConnectorServer = .modernServer(), callDeadlineSeconds: Double = ConnectorTestDeadlines.generousSeconds) throws {
         folderURL = FileManager.default.temporaryDirectory.appendingPathComponent("connectors-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
         elfManager = ElfManager(elfsDirectory: folderURL.appendingPathComponent("Elfs", isDirectory: true), deletedFolderDisposal: .removePermanently)
@@ -41,6 +41,7 @@ final class ConnectorFixture {
             exchanger: server,
             clientVersion: "9.9",
             callDeadlineSeconds: callDeadlineSeconds,
+            remoteListingDeadlineSeconds: ConnectorTestDeadlines.generousSeconds,
             alwaysAllowStoresProvider: { elfManager.elfs.map { ElfEffectAlwaysAllowStore(home: $0.home) } }
         )
         gate.register(ConnectorToolCallPerformer(services: services))

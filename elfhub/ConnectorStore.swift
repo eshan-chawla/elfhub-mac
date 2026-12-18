@@ -471,6 +471,8 @@ final class ConnectorServices: ObservableObject {
     private let exchanger: ConnectorHTTPExchanging
     private let clientVersion: String
     private let callDeadlineSeconds: Double
+    /// How long a remote server's listing waits (a test's longer one, so a busy test run isn't taken for a slow server).
+    private let remoteListingDeadlineSeconds: Double
     /// Every Elf's Always allow list, so a tool that changed at a Refresh loses its Always allow everywhere.
     private let alwaysAllowStoresProvider: @MainActor () -> [ElfEffectAlwaysAllowStore]
     /// One client per server for the app's life (a legacy server's session lives in it); dropped when the server changes.
@@ -497,6 +499,7 @@ final class ConnectorServices: ObservableObject {
         exchanger: ConnectorHTTPExchanging,
         clientVersion: String,
         callDeadlineSeconds: Double = ConnectorClient.callDeadlineSeconds,
+        remoteListingDeadlineSeconds: Double = ConnectorClient.listingDeadlineSeconds,
         alwaysAllowStoresProvider: @escaping @MainActor () -> [ElfEffectAlwaysAllowStore] = { [] },
         loginShellPathReader: ConnectorLoginShellPathReading = ConnectorFixedLoginShellPathReader(fixedPath: nil),
         localWorkingFoldersRootURL: URL = ConnectorServices.defaultLocalWorkingFoldersRootURL,
@@ -521,6 +524,7 @@ final class ConnectorServices: ObservableObject {
         self.exchanger = exchanger
         self.clientVersion = clientVersion
         self.callDeadlineSeconds = callDeadlineSeconds
+        self.remoteListingDeadlineSeconds = remoteListingDeadlineSeconds
         self.alwaysAllowStoresProvider = alwaysAllowStoresProvider
         self.loginShellPathReader = loginShellPathReader
         self.localWorkingFoldersRootURL = localWorkingFoldersRootURL
@@ -750,7 +754,7 @@ final class ConnectorServices: ObservableObject {
         }
         return try run.client(for: server) {
             let transport = makeLocalTransport(serverIdentifier: server.id, command: localCommand, secretValuesByName: secretValuesByName)
-            return (transport, makeClient(transport: transport))
+            return (transport, ConnectorClient(transport: transport, clientVersion: clientVersion, callDeadlineSeconds: callDeadlineSeconds))
         }
     }
 
@@ -921,6 +925,9 @@ final class ConnectorServices: ObservableObject {
     }
 
     private func makeClient(transport: ConnectorTransport) -> ConnectorClient {
-        ConnectorClient(transport: transport, clientVersion: clientVersion, callDeadlineSeconds: callDeadlineSeconds)
+        ConnectorClient(
+            transport: transport, clientVersion: clientVersion,
+            listingDeadlineSeconds: remoteListingDeadlineSeconds, callDeadlineSeconds: callDeadlineSeconds
+        )
     }
 }

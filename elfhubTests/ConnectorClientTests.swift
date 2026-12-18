@@ -13,6 +13,13 @@ import Foundation
 import Testing
 @testable import elfhub
 
+/// Deadlines for tests whose stand-in answers at once: the whole suite runs at once and keeps the main actor busy for
+/// about a minute, so the app's 30 s listing deadline could pass before a quick answer is read. A test about a
+/// deadline passes its own short one.
+enum ConnectorTestDeadlines {
+    static let generousSeconds: Double = 600
+}
+
 /// A connector server in memory: records every request and answers with `respond`.
 final class StandInConnectorServer: ConnectorHTTPExchanging, @unchecked Sendable {
     struct Reply {
@@ -239,10 +246,11 @@ final class StandInSessionCounter: @unchecked Sendable {
 struct ConnectorClientTests {
     private let endpointURL = URL(string: "https://connector.example.com/mcp")!
 
-    private func client(_ server: StandInConnectorServer, token: String? = nil, callDeadlineSeconds: Double = ConnectorClient.callDeadlineSeconds) -> ConnectorClient {
+    private func client(_ server: StandInConnectorServer, token: String? = nil, callDeadlineSeconds: Double = ConnectorTestDeadlines.generousSeconds) -> ConnectorClient {
         ConnectorClient(
             transport: ConnectorHTTPTransport(endpointURL: endpointURL, bearerToken: token, exchanger: server),
             clientVersion: "9.9",
+            listingDeadlineSeconds: ConnectorTestDeadlines.generousSeconds,
             callDeadlineSeconds: callDeadlineSeconds
         )
     }
@@ -547,7 +555,8 @@ struct ConnectorClientTests {
         _ = try await client(ownServer, token: "secret-token-1").listTools()
         _ = try await ConnectorClient(
             transport: ConnectorHTTPTransport(endpointURL: URL(string: "https://other.example.com/mcp")!, bearerToken: nil, exchanger: otherServer),
-            clientVersion: "9.9"
+            clientVersion: "9.9",
+            listingDeadlineSeconds: ConnectorTestDeadlines.generousSeconds
         ).listTools()
         #expect(ownServer.requests.allSatisfy { $0.value(forHTTPHeaderField: "Authorization") == "Bearer secret-token-1" })
         #expect(ownServer.requests.allSatisfy { $0.url == endpointURL && !($0.url?.absoluteString.contains("secret") ?? true) })
@@ -672,7 +681,8 @@ struct ConnectorClientTests {
                 secretStorage: InMemoryServiceAccountSecretStorage()
             ),
             exchanger: server,
-            clientVersion: "9.9"
+            clientVersion: "9.9",
+            remoteListingDeadlineSeconds: ConnectorTestDeadlines.generousSeconds
         )
         defer { try? FileManager.default.removeItem(at: services.store.fileURL) }
         let addedServer = try await services.addServer(name: "Old", address: "https://connector.example.com/mcp", token: nil)
