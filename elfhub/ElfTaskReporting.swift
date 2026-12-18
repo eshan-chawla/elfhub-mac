@@ -212,7 +212,7 @@ extension ElfStatusBlock {
         }
         for askingTask in tasksWaitingForAnswers {
             guard let pendingQuestion = askingTask.pendingQuestion else { continue }
-            newsLines.append("- \(elfNameForIdentifier(askingTask.elfIdentifier)) asks (task \(shortTaskIdentifier(askingTask.id))): \(quoted(pendingQuestion))")
+            newsLines.append("- \(elfNameForIdentifier(askingTask.elfIdentifier)) asks about \"\(askingTask.displayTitle)\" (task \(shortTaskIdentifier(askingTask.id))): \(quoted(pendingQuestion))")
         }
         let referenceLines = runningTasks.map { runningTask in
             "- \(elfNameForIdentifier(runningTask.elfIdentifier)) is working on \"\(runningTask.displayTitle)\" (task \(shortTaskIdentifier(runningTask.id)))."

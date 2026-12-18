@@ -36,11 +36,11 @@ struct ElfFolderGrantTests {
         return Fixture(home: home, grantedFolder: grantedFolder, outsideFolder: outsideFolder, rootDirectory: rootDirectory)
     }
 
-    private func toolContext(_ fixture: Fixture) -> ElfToolContext {
+    private func toolContext(_ fixture: Fixture, origin: ElfChangeLogEntry.Origin = .turn(conversationIdentifier: nil)) -> ElfToolContext {
         ElfToolContext(
             elf: Elf(id: "juniper", home: fixture.home, configuration: fixture.home.readConfiguration()),
             changeLog: ElfChangeLog(home: fixture.home),
-            origin: .turn(conversationIdentifier: nil),
+            origin: origin,
             userUtterance: "update my trip plan",
             turnEffectLedger: ElfTurnEffectLedger()
         )
@@ -151,6 +151,37 @@ struct ElfFolderGrantTests {
         #expect(try await run("write_user_file", ["path": binaryFileURL.path, "content": "x"], fixture).isFailure)
         let gitConfigPath = fixture.grantedFolder.appendingPathComponent(".git/config").path
         #expect(try await run("write_user_file", ["path": gitConfigPath, "content": "x"], fixture).isFailure)
+    }
+
+    @Test func aBackgroundSessionReplacesAUserFileOnlyAfterReadingIt() async throws {
+        let fixture = try makeFixture(allowsWriting: true)
+        defer { try? FileManager.default.removeItem(at: fixture.rootDirectory) }
+        let planPath = fixture.grantedFolder.appendingPathComponent("plan.md").path
+        let firstSessionContext = toolContext(fixture, origin: .task(taskIdentifier: UUID()))
+        let unreadOutcome = try await run("write_user_file", ["path": planPath, "content": "new plan"], fixture, context: firstSessionContext)
+        #expect(unreadOutcome.isFailure)
+        #expect(unreadOutcome.resultText.hasSuffix("plan.md changed since you last read it, or you haven't read it in this run (another session or the user may be working on it). read it again, then write it in a later step."))
+        #expect(try String(contentsOfFile: planPath, encoding: .utf8) == "itinerary")
+
+        // Read in one round, written in the next.
+        _ = try await run("read_user_file", ["path": planPath], fixture, context: firstSessionContext)
+        firstSessionContext.turnEffectLedger.promotePendingReads()
+        #expect(!(try await run("write_user_file", ["path": planPath, "content": "new plan"], fixture, context: firstSessionContext)).isFailure)
+        #expect(try String(contentsOfFile: planPath, encoding: .utf8) == "new plan")
+        // It may write over its own write again.
+        #expect(!(try await run("write_user_file", ["path": planPath, "content": "newer plan"], fixture, context: firstSessionContext)).isFailure)
+
+        // A second session that never read it can't overwrite it.
+        let secondSessionContext = toolContext(fixture, origin: .task(taskIdentifier: UUID()))
+        #expect(try await run("write_user_file", ["path": planPath, "content": "other plan"], fixture, context: secondSessionContext).isFailure)
+        // Changed behind the first session's back: refused for it too.
+        try Data("the user's edit".utf8).write(to: URL(fileURLWithPath: planPath))
+        #expect(try await run("write_user_file", ["path": planPath, "content": "newest plan"], fixture, context: firstSessionContext).isFailure)
+        #expect(try String(contentsOfFile: planPath, encoding: .utf8) == "the user's edit")
+        // A new file can be made without reading, and a foreground turn is unchanged.
+        let newFilePath = fixture.grantedFolder.appendingPathComponent("packing.md").path
+        #expect(!(try await run("write_user_file", ["path": newFilePath, "content": "socks"], fixture, context: secondSessionContext)).isFailure)
+        #expect(!(try await run("write_user_file", ["path": planPath, "content": "from the chat"], fixture)).isFailure)
     }
 
     @Test func removingAGrantStopsToolsAlreadyHanded() async throws {

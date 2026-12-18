@@ -357,6 +357,14 @@ final class ElfTaskScheduler: ObservableObject {
         return Array(oldestQueuedTasksFirst.prefix(roomForMoreTasks))
     }
 
+    /// The one task an Elf's roster row shows, now that an Elf may have
+    /// several: one waiting on the user's answer first (the newest such),
+    /// else its newest unfinished task.
+    nonisolated static func taskToShowOnTheRoster(forElfIdentifier elfIdentifier: String, among allTasks: [ElfTask]) -> ElfTask? {
+        let unfinishedTasksOfTheElf = allTasks.filter { $0.elfIdentifier == elfIdentifier && !$0.status.isFinished }
+        return unfinishedTasksOfTheElf.last { $0.status == .needsInput } ?? unfinishedTasksOfTheElf.last
+    }
+
     private func startTasksThatHaveRoom() {
         // A run that waited queued may belong to a schedule that has changed.
         let queuedScheduledTasksToRefuse = tasks.filter {

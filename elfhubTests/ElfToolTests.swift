@@ -99,7 +99,7 @@ struct ElfToolTests {
         let (_, home, cleanUp) = try makeToolContext()
         defer { cleanUp() }
         let sessionToolContext = makeSessionToolContext(home: home)
-        _ = try await runTool("read_file", ["path": "user.md"], in: sessionToolContext)
+        try await readInAnEarlierRound("user.md", in: sessionToolContext)
         let writeOutcome = try await runTool("write_file", ["path": "user.md", "content": "# user\n\n- metric"], in: sessionToolContext)
         #expect(writeOutcome.isFailure)
         #expect(writeOutcome.resultText == "user.md is kept by the main Elf in conversation; write what you found under files/ and mention it in your summary.")
@@ -254,6 +254,18 @@ struct ElfToolTests {
         )
     }
 
+    /// Reads a file the way a run must before it changes it: read_file in
+    /// one model round, the change in a later one (`promotePendingReads` is
+    /// what the agent loop does as the next round starts).
+    @discardableResult
+    private func readInAnEarlierRound(_ path: String, page: Int? = nil, in toolContext: ElfToolContext) async throws -> ElfToolOutcome {
+        var arguments: [String: Any] = ["path": path]
+        if let page { arguments["page"] = page }
+        let readOutcome = try await runTool("read_file", arguments, in: toolContext)
+        toolContext.turnEffectLedger.promotePendingReads()
+        return readOutcome
+    }
+
     /// Changes a file behind the session's back, as another session or the user would.
     private func writeOnDisk(_ fileText: String, at relativePath: String, in home: ElfHome) throws {
         let fileURL = home.directory.appendingPathComponent(relativePath)
@@ -268,7 +280,7 @@ struct ElfToolTests {
         let sessionToolContext = makeSessionToolContext(home: home)
         let writeOutcome = try await runTool("write_file", ["path": "files/plan.md", "content": "my plan"], in: sessionToolContext)
         #expect(writeOutcome.isFailure)
-        #expect(writeOutcome.resultText == "files/plan.md changed since you last read it, or you haven't read it in this run (another session or the user may be working on it). read it again, then write.")
+        #expect(writeOutcome.resultText == "files/plan.md changed since you last read it, or you haven't read it in this run (another session or the user may be working on it). read it again, then write it in a later step.")
         #expect(text(at: "files/plan.md", in: home) == "the user's plan")
         #expect(sessionToolContext.changeLog.entries().isEmpty)
     }
@@ -278,7 +290,7 @@ struct ElfToolTests {
         defer { cleanUp() }
         try writeOnDisk("the user's plan", at: "files/plan.md", in: home)
         let sessionToolContext = makeSessionToolContext(home: home)
-        _ = try await runTool("read_file", ["path": "files/plan.md"], in: sessionToolContext)
+        try await readInAnEarlierRound("files/plan.md", in: sessionToolContext)
         let writeOutcome = try await runTool("write_file", ["path": "files/plan.md", "content": "my plan"], in: sessionToolContext)
         #expect(!writeOutcome.isFailure)
         #expect(text(at: "files/plan.md", in: home) == "my plan")
@@ -286,7 +298,7 @@ struct ElfToolTests {
         // Only the second page of a long file read still counts as having seen it.
         let longText = String(repeating: "a", count: ElfFileTools.readPageCharacterCount) + "the end"
         try writeOnDisk(longText, at: "files/long.md", in: home)
-        _ = try await runTool("read_file", ["path": "files/long.md", "page": 2], in: sessionToolContext)
+        try await readInAnEarlierRound("files/long.md", page: 2, in: sessionToolContext)
         #expect(!(try await runTool("write_file", ["path": "files/long.md", "content": "short now"], in: sessionToolContext)).isFailure)
         #expect(text(at: "files/long.md", in: home) == "short now")
     }
@@ -296,14 +308,14 @@ struct ElfToolTests {
         defer { cleanUp() }
         try writeOnDisk("first draft", at: "files/plan.md", in: home)
         let sessionToolContext = makeSessionToolContext(home: home)
-        _ = try await runTool("read_file", ["path": "files/plan.md"], in: sessionToolContext)
+        try await readInAnEarlierRound("files/plan.md", in: sessionToolContext)
         try writeOnDisk("another session's draft", at: "files/plan.md", in: home)
         let refusedOutcome = try await runTool("write_file", ["path": "files/plan.md", "content": "my plan"], in: sessionToolContext)
         #expect(refusedOutcome.isFailure)
         #expect(refusedOutcome.resultText.hasPrefix("files/plan.md changed since you last read it"))
         #expect(text(at: "files/plan.md", in: home) == "another session's draft")
         // Read again, it may write.
-        _ = try await runTool("read_file", ["path": "files/plan.md"], in: sessionToolContext)
+        try await readInAnEarlierRound("files/plan.md", in: sessionToolContext)
         #expect(!(try await runTool("write_file", ["path": "files/plan.md", "content": "my plan"], in: sessionToolContext)).isFailure)
         #expect(text(at: "files/plan.md", in: home) == "my plan")
     }
@@ -331,6 +343,95 @@ struct ElfToolTests {
         #expect(text(at: "files/report.md", in: home) == "first findings")
     }
 
+    @Test func aReadCountsOnlyFromTheNextModelRound() async throws {
+        let (_, home, cleanUp) = try makeToolContext()
+        defer { cleanUp() }
+        try writeOnDisk("the user's plan", at: "files/plan.md", in: home)
+        let sessionToolContext = makeSessionToolContext(home: home)
+        // Read and write in the same round: the write was made before the model saw the file.
+        _ = try await runTool("read_file", ["path": "files/plan.md"], in: sessionToolContext)
+        let sameRoundOutcome = try await runTool("write_file", ["path": "files/plan.md", "content": "my plan"], in: sessionToolContext)
+        #expect(sameRoundOutcome.isFailure)
+        #expect(text(at: "files/plan.md", in: home) == "the user's plan")
+        // The next round has seen it.
+        sessionToolContext.turnEffectLedger.promotePendingReads()
+        #expect(!(try await runTool("write_file", ["path": "files/plan.md", "content": "my plan"], in: sessionToolContext)).isFailure)
+        #expect(text(at: "files/plan.md", in: home) == "my plan")
+    }
+
+    @Test func aNonTextFileCanBeMovedOrDeletedAfterReadingIt() async throws {
+        let (_, home, cleanUp) = try makeToolContext()
+        defer { cleanUp() }
+        let pdfLikeBytes = Data([0x25, 0x50, 0x44, 0x46, 0x2D, 0xFF, 0xFE, 0x00, 0xC3])
+        try pdfLikeBytes.write(to: home.filesDirectory.appendingPathComponent("scan.pdf"))
+        let sessionToolContext = makeSessionToolContext(home: home)
+        #expect(try await runTool("rename_file", ["from": "files/scan.pdf", "to": "files/old/scan.pdf"], in: sessionToolContext).isFailure)
+        let readOutcome = try await readInAnEarlierRound("files/scan.pdf", in: sessionToolContext)
+        #expect(!readOutcome.isFailure)
+        #expect(readOutcome.resultText == "files/scan.pdf isn't a text file, so it can't be shown, but you may now move or delete it in a later step.")
+        #expect(!(try await runTool("rename_file", ["from": "files/scan.pdf", "to": "files/old/scan.pdf"], in: sessionToolContext)).isFailure)
+        #expect(try Data(contentsOf: home.filesDirectory.appendingPathComponent("old/scan.pdf")) == pdfLikeBytes)
+        // A file that isn't there is still "no text file".
+        #expect(try await runTool("read_file", ["path": "files/missing.md"], in: sessionToolContext).resultText == "there's no text file at files/missing.md.")
+    }
+
+    @Test func aSessionReplacesASkillOnlyAfterReadingIt() async throws {
+        let (_, home, cleanUp) = try makeToolContext()
+        defer { cleanUp() }
+        try home.writeSkill(ElfSkill(name: "Deploying", description: "how we ship", body: "run make deploy"))
+        let sessionToolContext = ElfToolContext(
+            elf: Elf(id: "main", home: home, configuration: home.readConfiguration()),
+            changeLog: ElfChangeLog(home: home),
+            origin: .task(taskIdentifier: UUID()),
+            userUtterance: "update the deploying skill with the new step",
+            turnEffectLedger: ElfTurnEffectLedger()
+        )
+        let refusedOutcome = try await runTool("save_skill", ["name": "Deploying", "body": "run make release"], in: sessionToolContext)
+        #expect(refusedOutcome.isFailure)
+        #expect(refusedOutcome.resultText == "skills/deploying/SKILL.md changed since you last read it, or you haven't read it in this run (another session or the user may be working on it). read it again, then save it in a later step.")
+        #expect(home.readSkills().first?.body.contains("run make deploy") == true)
+        _ = try await runTool("load_skill", ["name": "Deploying"], in: sessionToolContext)
+        sessionToolContext.turnEffectLedger.promotePendingReads()
+        #expect(!(try await runTool("save_skill", ["name": "Deploying", "body": "run make release"], in: sessionToolContext)).isFailure)
+        #expect(home.readSkills().first?.body.contains("run make release") == true)
+    }
+
+    @Test func aFolderOrAnUnreadableFileGetsItsOwnRefusal() async throws {
+        let (_, home, cleanUp) = try makeToolContext()
+        defer { cleanUp() }
+        try FileManager.default.createDirectory(at: home.filesDirectory.appendingPathComponent("notes.md"), withIntermediateDirectories: true)
+        let sessionToolContext = makeSessionToolContext(home: home)
+        let folderOutcome = try await runTool("write_file", ["path": "files/notes.md", "content": "x"], in: sessionToolContext)
+        #expect(folderOutcome.resultText == "files/notes.md is a folder, not a file.")
+        let lockedFileURL = home.filesDirectory.appendingPathComponent("locked.md")
+        try writeOnDisk("private", at: "files/locked.md", in: home)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: lockedFileURL.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: lockedFileURL.path) }
+        let lockedOutcome = try await runTool("delete_file", ["path": "files/locked.md"], in: sessionToolContext)
+        #expect(lockedOutcome.resultText == "files/locked.md can't be read, so it can't be changed safely.")
+    }
+
+    @Test func aReadUnderOneSpellingCountsForTheSameFileUnderAnother() async throws {
+        let (_, home, cleanUp) = try makeToolContext()
+        defer { cleanUp() }
+        try writeOnDisk("the user's plan", at: "files/Plan.md", in: home)
+        let diskIgnoresCase = FileManager.default.fileExists(atPath: home.filesDirectory.appendingPathComponent("plan.md").path)
+        let sessionToolContext = makeSessionToolContext(home: home)
+        let readOutcome = try await readInAnEarlierRound("Files/Plan.md", in: sessionToolContext)
+        let writeOutcome = try await runTool("write_file", ["path": "./files/plan.md", "content": "my plan"], in: sessionToolContext)
+        if diskIgnoresCase {
+            // One file: the read counts, and it is replaced.
+            #expect(!readOutcome.isFailure)
+            #expect(!writeOutcome.isFailure)
+            #expect(text(at: "files/Plan.md", in: home) == "my plan")
+        } else {
+            // Two different files: Files/ doesn't exist, and files/plan.md is a new file beside Plan.md.
+            #expect(readOutcome.isFailure)
+            #expect(!writeOutcome.isFailure)
+            #expect(text(at: "files/Plan.md", in: home) == "the user's plan")
+        }
+    }
+
     @Test func aForegroundTurnStillReplacesAnUnreadFile() async throws {
         let (toolContext, home, cleanUp) = try makeToolContext()
         defer { cleanUp() }
@@ -349,20 +450,20 @@ struct ElfToolTests {
 
         let refusedDelete = try await runTool("delete_file", ["path": "files/notes.md"], in: sessionToolContext)
         #expect(refusedDelete.isFailure)
-        #expect(refusedDelete.resultText == "files/notes.md changed since you last read it, or you haven't read it in this run (another session or the user may be working on it). read it again, then delete it.")
+        #expect(refusedDelete.resultText == "files/notes.md changed since you last read it, or you haven't read it in this run (another session or the user may be working on it). read it again, then delete it in a later step.")
         let refusedMove = try await runTool("rename_file", ["from": "files/notes.md", "to": "files/old/notes.md"], in: sessionToolContext)
         #expect(refusedMove.isFailure)
-        #expect(refusedMove.resultText == "files/notes.md changed since you last read it, or you haven't read it in this run (another session or the user may be working on it). read it again, then move it.")
+        #expect(refusedMove.resultText == "files/notes.md changed since you last read it, or you haven't read it in this run (another session or the user may be working on it). read it again, then move it in a later step.")
         #expect(text(at: "files/notes.md", in: home) == "notes")
 
         // Read, then changed behind its back: still refused.
-        _ = try await runTool("read_file", ["path": "files/notes.md"], in: sessionToolContext)
+        try await readInAnEarlierRound("files/notes.md", in: sessionToolContext)
         try writeOnDisk("someone else's notes", at: "files/notes.md", in: home)
         #expect(try await runTool("delete_file", ["path": "files/notes.md"], in: sessionToolContext).isFailure)
         #expect(try await runTool("rename_file", ["from": "files/notes.md", "to": "files/old/notes.md"], in: sessionToolContext).isFailure)
 
         // Read as it is now: it may move it, and then delete it where it went.
-        _ = try await runTool("read_file", ["path": "files/notes.md"], in: sessionToolContext)
+        try await readInAnEarlierRound("files/notes.md", in: sessionToolContext)
         #expect(!(try await runTool("rename_file", ["from": "files/notes.md", "to": "files/old/notes.md"], in: sessionToolContext)).isFailure)
         #expect(text(at: "files/old/notes.md", in: home) == "someone else's notes")
         #expect(!(try await runTool("delete_file", ["path": "files/old/notes.md"], in: sessionToolContext)).isFailure)

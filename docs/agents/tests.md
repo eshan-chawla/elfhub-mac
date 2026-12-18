@@ -197,7 +197,8 @@ One entry per test file, with what it covers.
   the model, a late on-device piece reporting nothing after cancel)
 - `OnDeviceVoiceModelTests` (compute tiers, best picks, catalog integrity, pasted repos, voices, store choices, audio conversion)
 - `ElfFolderGrantTests` (only granted folders, no `..` or links out, writes need the switch, undoable writes, folders-or-web, grants never
-  exported)
+  exported; a background session's `write_user_file` over an existing file only after `read_user_file` in an earlier round, refused
+  for a second session or after the user's edit)
 - `WebSearchProviderTests` (each service's request and answer incl. DuckDuckGo's results page and Firecrawl, no provider without a key,
   DuckDuckGo by default, off, the model's own search with DuckDuckGo standing in)
 - `ComputerUseProviderTests` (the computer toolset only direct and on models that take it, results echo `toolset_name` with the screenshot,
@@ -439,7 +440,8 @@ One entry per test file, with what it covers.
 - `ElfTaskToolTests` (assign by name, alias or yourself, unknown elf, no double assignment on restart, check/answer/cancel by short id,
   search chats, only main has them, task tags, roster; `inAChatThatReadOutsideContentEarlierTheUsersYesStillAssigns`: the chat's mark
   leaves the turn's own reading empty, so "yes, send it to Juniper" assigns)
-- `ElfTaskReportingTests` (when to report, budget line, run lines, status block, chat search, classifier shortcuts (including schedule
+- `ElfTaskReportingTests` (when to report, budget line, run lines, status block (a question with its task's title), the roster row
+  preferring a task waiting on the user (`taskToShowOnTheRoster`), chat search, classifier shortcuts (including schedule
   requests staying in the foreground and requests needing the web going to the background) and lenient reading)
 - `ElfImporterTests` (export then import, unique names, switches reset (the web arrives off), model matching, chats under new ids and marked as imported,
   preview writes nothing)
@@ -458,7 +460,8 @@ One entry per test file, with what it covers.
   steps naming role, app and site while the report keeps the short ones, a step kept in memory until the record change after it writes both,
   a task's runs upserted by id and closed as interrupted when requeued)
 - `ElfTaskSchedulerTests` (several of one Elf's tasks start together, three overall oldest first, a scheduled run beside a chat task
-  of the same Elf, two sessions of one Elf at once where only the one that read the file may replace it, a full run with summary and files, a long summary kept whole, ask and answer,
+  of the same Elf, two sessions of one Elf at once where only the one that read the file may replace it, a read and a write in one
+  round refused and the next round's write allowed, a full run with summary and files, a long summary kept whole, ask and answer,
   budgets, cancel, no screen/task tools for workers, non-tool elf on main's model; a run at a spend limit paused as needs-input with
   `questionAtSpendLimit`, never failed or reported as an error, journalled as asking, and done once answered; an unreadable month's
   question naming Usage and limits; a repair the user asked for pausing at a limit like any task; a screen agent's spend-limit reason
@@ -580,7 +583,9 @@ One entry per test file, with what it covers.
 - `ElfToolTests` (writes through the change log, read-only soul, reserved paths, skills only via save_skill when asked, user.md read-only to
   the file tools (`userNotesAreReadOnlyForTheFileTools`), paging, influence, size caps, same-content no-op; read before replace: a
   session refused over a file it hasn't read or that changed since, with the exact words, allowed after reading any page, creating a new
-  file or replacing its own write, a second session's unread overwrite refused, delete and rename alike, foreground turns unchanged; a background session refused user.md with "user.md is kept by the main Elf in conversation…")
+  file or replacing its own write, a second session's unread overwrite refused, delete and rename alike, a read counting only from the
+  next model round, a non-text file movable after reading it, a skill replaced only after load_skill, a folder's and an unreadable
+  file's own refusals, a read under one spelling counting under another (on the disk's own case rules), foreground turns unchanged; a background session refused user.md with "user.md is kept by the main Elf in conversation…")
 - `ElfChangeLogTests` (undo of create / modify / delete / rename, refused when changed, force, undo of undo, pruning, backups once per
   content)
 - `ElfPromptAssemblerTests` (prompt order and content per role, notes index, roster only for main, the foreground web rule for main and

@@ -529,12 +529,13 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   any other tool, and the kit tool running a command, counts as changing something), `ElfTurnEffectLedger`
   (every file change of the turn, reported as it happens so an Esc-stopped reply still shows it; a restarted turn doesn't repeat writes or
   task assignments; whether the turn called a tool that may change something, recorded as each call starts; which files' content the
-  turn or run has seen, by SHA-256, for read before replace),
+  turn or run has seen, by SHA-256, for read before replace — reads count from the next model round, `promotePendingReads`),
   `ElfToolRegistry` and `SkillSaveRequest` (did the user's own words ask to save a skill).
 - **`ElfFileTools.swift`** (~495 lines) — The elf's tools on its own folder: `list_files`, `read_file` (pages of 20,000 characters; marks
   the turn as file-influenced), `write_file` / `delete_file` / `rename_file` (only files/…, never user.md, which the file tools read only;
-  through the change log; a background session changes an existing file only after seeing its current content in that run,
-  `refusalToChangeAFileNotSeenInThisRun`), `load_skill`, `save_skill` (only when the user asked and it learns skills).
+  through the change log; a background session changes an existing file only after seeing its current content in an earlier round
+  of that run, `refusalToChangeAFileNotSeenInThisRun`, also used by `write_user_file`; a non-text file read is recorded so it can be
+  moved), `load_skill`, `save_skill` (only when the user asked and it learns skills; a session updates a skill only after loading it).
 - **`ElfAgentLoop.swift`** (~680 lines) — Lets the model use its tools within one turn: runs the elf's tool calls (`hand_to_screen_agent`
   among them in action mode) and feeds results back for another round, hands a run's screen calls to its `ComputerUseStepExecutor` (only the
   screen agent's run has one; Elf turns and background workers pass none) — each one starting as soon as the provider announces it complete
@@ -704,7 +705,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   outside effect, newest 60, older counted) a resumed task is given from its journal, plus the check-first sentence after a run cut off
   by an effect; nil with no earlier run.
 - **`ElfTaskScheduler.swift`** (~985 lines) — Runs background tasks (`ElfTaskScheduler`, owned by `CompanionManager`): three in all, oldest
-  first, several of them the same elf's (`tasksToStart`); each run is `ElfAgentLoop` as `.backgroundWorker` with the elf's file/skill tools plus `ElfWorkerTools` (`report_progress`,
+  first, several of them the same elf's (`tasksToStart`; the roster row shows one, a task waiting on the user first,
+  `taskToShowOnTheRoster`); each run is `ElfAgentLoop` as `.backgroundWorker` with the elf's file/skill tools plus `ElfWorkerTools` (`report_progress`,
   `ask_user`, `request_screen`, `finish_task`; no pointing or task tools; a run the user said yes to the screen for gets
   `hand_to_screen_agent` instead of `request_screen` and never sees the screen itself — the screen agent's last report decides whether a run
   that didn't finish parks with a question, `questionAfterScreenWorkStopped`, and a hand-over refused at a spend limit ends the run and
@@ -757,7 +759,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   page: title links and snippets, redirects unwrapped, ads and duplicates left out).
 - **`ElfFolderTools.swift`** (~270 lines) — The user's folders an elf was granted (`ElfFolderGrant` in its `access.json`, this Mac only,
   never exported; "Your folders it can use" card): `list_user_folder`, `read_user_file`, `write_user_file` (only for folders that allow
-  changes; backed up in the change log by absolute path, undoable); every path judged where it really lands (no `..` or links out) and never
+  changes; backed up in the change log by absolute path, undoable; a background session replaces a file only after reading it, keyed
+  by its resolved path); every path judged where it really lands (no `..` or links out) and never
   inside elfhub's own data or the elf's folder; too-broad folders (disk, home, Library) can't be granted (`grantProblem`); only plain text
   files up to 256 KB are replaced, never in hidden folders; grants are read each time a tool runs; a task uses folders or the web unless the
   elf allows both (kept across a task's runs).

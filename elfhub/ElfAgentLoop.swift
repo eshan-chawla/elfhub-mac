@@ -252,6 +252,9 @@ enum ElfAgentLoop {
         for roundNumber in 1...max(1, maximumRounds) {
             try Task.checkCancellation()
             if let budget, Date() >= budget.deadline { throw ElfAgentLoopError.budgetExceeded }
+            // Files read in the round before: the model has seen them now
+            // (read before replace).
+            toolContext?.turnEffectLedger.promotePendingReads()
             // The tools stay defined on the last round (providers refuse a
             // conversation with tool calls but no tools); the model is told
             // to answer instead.

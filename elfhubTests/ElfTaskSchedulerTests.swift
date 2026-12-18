@@ -148,6 +148,30 @@ struct ElfTaskSchedulerTests {
         #expect(hotelsWriteResult?.hasPrefix("files/report.md changed since you last read it") == true)
     }
 
+    @Test func aReadAndAWriteInTheSameRoundDoNotCountAsHavingSeenTheFile() async throws {
+        let (scheduler, _, elfManager, cleanUp) = try makeScheduler(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([
+                ScriptedLanguageModelProvider.toolCall("read_file", ["path": "files/plan.md"]),
+                ScriptedLanguageModelProvider.toolCall("write_file", ["path": "files/plan.md", "content": "written unseen"]),
+            ]),
+            ScriptedLanguageModelProvider.toolCalls([
+                ScriptedLanguageModelProvider.toolCall("write_file", ["path": "files/plan.md", "content": "written after reading"]),
+            ]),
+            ScriptedLanguageModelProvider.toolCalls([finishCall("updated the plan.")]),
+        ])
+        defer { cleanUp() }
+        let juniperHome = try #require(elfManager.elf(withIdentifier: "juniper")).home
+        try Data("the user's plan".utf8).write(to: juniperHome.filesDirectory.appendingPathComponent("plan.md"))
+        let elfTask = try scheduler.enqueue(elfIdentifier: "juniper", instruction: "update my plan")
+        await scheduler.waitUntilIdle()
+        let writeResults = ElfTaskJournal(store: ElfTaskStore(home: juniperHome), taskIdentifier: elfTask.id).entries().compactMap { journalEntry -> Bool? in
+            guard case let .toolFinished(toolName, succeeded, _) = journalEntry.event, toolName == "write_file" else { return nil }
+            return succeeded
+        }
+        #expect(writeResults == [false, true])
+        #expect(try String(contentsOf: juniperHome.filesDirectory.appendingPathComponent("plan.md"), encoding: .utf8) == "written after reading")
+    }
+
     @Test func aTaskRunsToTheEndWithItsSummaryAndFiles() async throws {
         let (scheduler, _, elfManager, cleanUp) = try makeScheduler(scriptedResponses: [
             ScriptedLanguageModelProvider.toolCalls([

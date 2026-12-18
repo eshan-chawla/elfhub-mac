@@ -51,7 +51,7 @@ struct ElfTaskReportingTests {
         #expect(statusBlock?.contains("Juniper finished \"find flights\": «TAP has a direct flight on the 3rd.»") == true)
         #expect(statusBlock?.contains("files/flights.md") == true)
         #expect(statusBlock?.contains("Writer is working on \"draft the post\"") == true)
-        #expect(statusBlock?.contains("Juniper asks (task \(askingTask.id.uuidString.prefix(8).lowercased())): «which area?»") == true)
+        #expect(statusBlock?.contains("Juniper asks about \"book a hotel\" (task \(askingTask.id.uuidString.prefix(8).lowercased())): «which area?»") == true)
         #expect(ElfStatusBlock.text(unreportedFinishedTasks: [], runningTasks: [], tasksWaitingForAnswers: [], elfNameForIdentifier: { $0 }) == nil)
     }
 
@@ -114,6 +114,21 @@ struct ElfTaskReportingTests {
         // A reminder about it is still made in the foreground, by the schedule tool.
         #expect(ElfTaskClassifier.shortcutKind(for: "remind me tomorrow to look up the train times") == .quick)
         #expect(ElfTaskClassifier.classificationInstruction.contains("needs the web"))
+    }
+
+    @Test func theRosterShowsATaskWaitingOnTheUserBeforeANewerRunningOne() {
+        var askingTask = ElfTask(elfIdentifier: "juniper", instruction: "book a hotel", createdAt: Date(timeIntervalSince1970: 100))
+        askingTask.status = .needsInput
+        var runningTask = ElfTask(elfIdentifier: "juniper", instruction: "find flights", createdAt: Date(timeIntervalSince1970: 200))
+        runningTask.status = .running
+        var otherElfsTask = ElfTask(elfIdentifier: "writer", instruction: "draft", createdAt: Date(timeIntervalSince1970: 300))
+        otherElfsTask.status = .needsInput
+        var finishedTask = ElfTask(elfIdentifier: "juniper", instruction: "old", createdAt: Date(timeIntervalSince1970: 400))
+        finishedTask.status = .done
+        let allTasks = [askingTask, runningTask, otherElfsTask, finishedTask]
+        #expect(ElfTaskScheduler.taskToShowOnTheRoster(forElfIdentifier: "juniper", among: allTasks)?.id == askingTask.id)
+        #expect(ElfTaskScheduler.taskToShowOnTheRoster(forElfIdentifier: "juniper", among: [runningTask, finishedTask])?.id == runningTask.id)
+        #expect(ElfTaskScheduler.taskToShowOnTheRoster(forElfIdentifier: "atlas", among: allTasks) == nil)
     }
 
     @Test func scheduleRequestsToASideElfStayInTheForeground() {

@@ -454,7 +454,7 @@ struct MainElfCaptainPage: View {
             ForEach(sideElfs) { sideElf in
                 ElfRosterStatusRow(
                     elf: sideElf,
-                    currentTask: elfTaskScheduler.tasks.last { $0.elfIdentifier == sideElf.id && !$0.status.isFinished },
+                    currentTask: ElfTaskScheduler.taskToShowOnTheRoster(forElfIdentifier: sideElf.id, among: elfTaskScheduler.tasks),
                     onOpen: { onOpenElf(sideElf.id) }
                 )
             }

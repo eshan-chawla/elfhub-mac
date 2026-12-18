@@ -199,11 +199,18 @@ enum ElfToolsThatOnlyRead {
 final class ElfTurnEffectLedger {
     private var writtenContentSHA256ByPath: [String: String] = [:]
     /// The SHA-256 of each file's whole content as this turn or run last saw
-    /// it — read with read_file (any page) or written by itself — keyed by
-    /// the path as the disk compares it. A background session may replace,
-    /// delete or move a file that exists only while the file still holds
-    /// this content (`ElfFileTools.refusalToChangeAFileNotSeenInThisRun`).
+    /// it — read (any page, in an earlier model round) or written by itself —
+    /// keyed by the path as the disk compares it: home-relative for the
+    /// Elf's own files, the resolved absolute path for the user's folders.
+    /// A background session may replace, delete or move a file that exists
+    /// only while the file still holds this content
+    /// (`ElfFileTools.refusalToChangeAFileNotSeenInThisRun`).
     private var lastSeenContentSHA256ByFoldedPath: [String: String] = [:]
+    /// Files read in the current model round. The model sees what a read
+    /// returned only in its next round, so a write it asked for in the same
+    /// round as the read was decided without the file's content; these count
+    /// as seen once the next round starts (`promotePendingReads`).
+    private var contentSHA256ReadThisRoundByFoldedPath: [String: String] = [:]
     private var assignedTaskIdentifierByKey: [String: UUID] = [:]
     private var createdScheduleIdentifierByKey: [String: UUID] = [:]
     /// Every file change this turn made, across a fallback restart, in order.
@@ -263,8 +270,25 @@ final class ElfTurnEffectLedger {
         recordSeen(path: path, contentSHA256: contentSHA256)
     }
 
+    /// Content this turn knows without a read (it wrote or moved the file
+    /// itself): seen at once.
     func recordSeen(path: String, contentSHA256: String) {
-        lastSeenContentSHA256ByFoldedPath[ElfHome.foldedAsTheDiskCompares(path)] = contentSHA256
+        let foldedPath = ElfHome.foldedAsTheDiskCompares(path)
+        lastSeenContentSHA256ByFoldedPath[foldedPath] = contentSHA256
+        // An older read in the same round mustn't replace it at the next round.
+        contentSHA256ReadThisRoundByFoldedPath[foldedPath] = nil
+    }
+
+    /// A file a tool read for the model: seen from the next model round on.
+    func recordRead(path: String, contentSHA256: String) {
+        contentSHA256ReadThisRoundByFoldedPath[ElfHome.foldedAsTheDiskCompares(path)] = contentSHA256
+    }
+
+    /// Called as each model round starts: what the last round read, the
+    /// model has now seen.
+    func promotePendingReads() {
+        lastSeenContentSHA256ByFoldedPath.merge(contentSHA256ReadThisRoundByFoldedPath) { _, readContentSHA256 in readContentSHA256 }
+        contentSHA256ReadThisRoundByFoldedPath.removeAll()
     }
 
     func lastSeenContentSHA256(path: String) -> String? {
@@ -273,7 +297,9 @@ final class ElfTurnEffectLedger {
 
     /// The file is gone from this path (deleted or moved by this turn).
     func forgetSeen(path: String) {
-        lastSeenContentSHA256ByFoldedPath[ElfHome.foldedAsTheDiskCompares(path)] = nil
+        let foldedPath = ElfHome.foldedAsTheDiskCompares(path)
+        lastSeenContentSHA256ByFoldedPath[foldedPath] = nil
+        contentSHA256ReadThisRoundByFoldedPath[foldedPath] = nil
     }
 
     func recordPageWasOutOfSight(forCommand commandReference: KitCommandReference) {
