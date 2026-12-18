@@ -59,16 +59,34 @@ nonisolated struct MacDataToolSwitches: Equatable, Sendable {
     }
 }
 
+/// What the line under a switch offers to do about it.
+nonisolated enum MacDataAccessFix: Equatable, Sendable {
+    /// macOS hasn't been asked (or its answer was reset): ask now.
+    case allowAccess
+    case openSystemSettings
+}
+
 /// What a switch says when macOS hasn't given full access, and where to fix it.
 nonisolated enum MacDataAccessText {
     static func problem(for group: MacDataToolGroup, status: MacDataAccessStatus) -> String? {
         switch status {
-        case .granted, .notDetermined:
+        case .granted:
             return nil
+        case .notDetermined:
+            // After `tccutil reset`, or a switch turned on before a reset: asked only when the user presses the button.
+            return "elfhub hasn't been allowed to use \(group.displayName) yet."
         case .denied, .writeOnly:
             return "\(group.displayName) access is off for elfhub. Turn on Full Access in System Settings."
         case .restricted:
             return "\(group.displayName) access is blocked on this Mac by a profile or Screen Time."
+        }
+    }
+
+    static func fix(for status: MacDataAccessStatus) -> MacDataAccessFix? {
+        switch status {
+        case .granted: return nil
+        case .notDetermined: return .allowAccess
+        case .denied, .writeOnly, .restricted: return .openSystemSettings
         }
     }
 

@@ -175,7 +175,11 @@ struct MacDataToolsTests {
         #expect(problem.contains("System Settings"))
         #expect(MacDataAccessText.problem(for: .reminders, status: .writeOnly) != nil)
         #expect(MacDataAccessText.problem(for: .calendar, status: .granted) == nil)
-        #expect(MacDataAccessText.problem(for: .calendar, status: .notDetermined) == nil)
+        #expect(MacDataAccessText.fix(for: .denied) == .openSystemSettings)
+        #expect(MacDataAccessText.fix(for: .granted) == nil)
+        // A switch that's on while access was never asked (or was reset) says so and offers to ask now.
+        #expect(MacDataAccessText.problem(for: .calendar, status: .notDetermined) == "elfhub hasn't been allowed to use Calendar yet.")
+        #expect(MacDataAccessText.fix(for: .notDetermined) == .allowAccess)
         #expect(MacDataAccessText.systemSettingsAddress(for: .reminders).absoluteString.contains("Privacy_Reminders"))
     }
 

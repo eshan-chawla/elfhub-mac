@@ -159,10 +159,21 @@ private struct MacDataGroupSwitchRow: View {
                         .foregroundColor(DS.Colors.destructiveText)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
-                    Button("Open System Settings") {
-                        NSWorkspace.shared.open(MacDataAccessText.systemSettingsAddress(for: group))
+                    switch MacDataAccessText.fix(for: macDataServices.accessStatus(for: group)) {
+                    case .allowAccess:
+                        Button("Allow access") {
+                            Task { @MainActor in await macDataServices.requestAccessIfNeeded(for: group) }
+                        }
+                        .dsSecondaryButtonStyle(size: .small)
+                        .help("Ask macOS for access now")
+                    case .openSystemSettings:
+                        Button("Open System Settings") {
+                            NSWorkspace.shared.open(MacDataAccessText.systemSettingsAddress(for: group))
+                        }
+                        .dsSecondaryButtonStyle(size: .small)
+                    case nil:
+                        EmptyView()
                     }
-                    .dsSecondaryButtonStyle(size: .small)
                 }
                 .padding(.leading, usesSettingsListStyle ? 0 : 24)
                 .padding(.bottom, usesSettingsListStyle ? 10 : 0)
