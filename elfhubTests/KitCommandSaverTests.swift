@@ -164,7 +164,7 @@ struct KitCommandSaverTests {
         return reason
     }
 
-    @Test(.timeLimit(.minutes(1))) func aSecondSaveIntoTheSameKitWaitsForTheFirst() async throws {
+    @Test(.timeLimit(.minutes(5))) func aSecondSaveIntoTheSameKitWaitsForTheFirst() async throws {
         let (library, rootURL, cleanUp) = Self.makeLibrary()
         defer { cleanUp() }
         // "numbers" already holds a checked command "tidy" (saved with a reviewer that passes).
@@ -188,7 +188,7 @@ struct KitCommandSaverTests {
         #expect(library.trust(forKitSlug: "numbers").allowsRunning)
     }
 
-    @Test(.timeLimit(.minutes(1))) func puttingASaveBackTouchesOnlyItsCommandTheKitFileAndTheCheck() async throws {
+    @Test(.timeLimit(.minutes(5))) func puttingASaveBackTouchesOnlyItsCommandTheKitFileAndTheCheck() async throws {
         let (library, rootURL, cleanUp) = Self.makeLibrary()
         defer { cleanUp() }
         // "numbers" holds checked commands "tidy" and "greet" (run.sh "echo one\n").
@@ -233,7 +233,7 @@ struct KitCommandSaverTests {
         #expect(relativePaths == [".audit.json", "KIT.md", "commands/greet/COMMAND.md", "commands/greet/run.sh"])
     }
 
-    @Test(.timeLimit(.minutes(1))) func savesWaitingForAKitGoInTheOrderTheyCameAndAStoppedOneWritesNothing() async throws {
+    @Test(.timeLimit(.minutes(5))) func savesWaitingForAKitGoInTheOrderTheyCameAndAStoppedOneWritesNothing() async throws {
         let (library, rootURL, cleanUp) = Self.makeLibrary()
         defer { cleanUp() }
         await Self.saveCheckedCommands([("tidy", "echo tidy\n")], library: library, rootURL: rootURL)
@@ -265,7 +265,7 @@ struct KitCommandSaverTests {
         #expect(((try? FileManager.default.contentsOfDirectory(atPath: rootURL.appendingPathComponent("Imports").path)) ?? []).isEmpty)
     }
 
-    @Test(.timeLimit(.minutes(1))) func aSaveThatWaitedForANewKitThatWasPutBackMakesItUnderItsName() async throws {
+    @Test(.timeLimit(.minutes(5))) func aSaveThatWaitedForANewKitThatWasPutBackMakesItUnderItsName() async throws {
         let (library, rootURL, cleanUp) = Self.makeLibrary()
         defer { cleanUp() }
         let gate = GatedKitReview(laterVerdict: "pass")
@@ -282,7 +282,7 @@ struct KitCommandSaverTests {
         #expect(library.readKit(slug: "numbers")?.name == "Numbers")
     }
 
-    @Test(.timeLimit(.minutes(1))) func aRefusedSaveThatCouldntBePutBackTellsTheElfSo() async throws {
+    @Test(.timeLimit(.minutes(5))) func aRefusedSaveThatCouldntBePutBackTellsTheElfSo() async throws {
         let (library, rootURL, cleanUp) = Self.makeLibrary()
         defer { cleanUp() }
         await Self.saveCheckedCommands([("tidy", "echo tidy\n")], library: library, rootURL: rootURL)
@@ -318,7 +318,7 @@ struct KitCommandSaverTests {
             notes: "", commands: []).markdown
     }
 
-    @Test(.timeLimit(.minutes(1))) func aSaveThatJoinsARunningCheckIsNeverReportedSavedForFilesThatWerentChecked() async throws {
+    @Test(.timeLimit(.minutes(5))) func aSaveThatJoinsARunningCheckIsNeverReportedSavedForFilesThatWerentChecked() async throws {
         let (library, rootURL, cleanUp) = Self.makeLibrary()
         defer { cleanUp() }
         // "numbers/tidy" written with library.writeCommand, never checked.
@@ -514,7 +514,7 @@ struct KitCommandSaverTests {
         #expect(KitCommandAuthorship.isElfWritten(reference, library: library))
     }
 
-    @Test(.timeLimit(.minutes(1))) func aNoteWaitingBehindAnElfsSaveNeverWritesTheOldCodeBackOrMarksIt() async throws {
+    @Test(.timeLimit(.minutes(5))) func aNoteWaitingBehindAnElfsSaveNeverWritesTheOldCodeBackOrMarksIt() async throws {
         let (library, rootURL, cleanUp) = Self.makeLibrary()
         defer { cleanUp() }
         let scriptURL = try Self.addImportedTrelloKit(

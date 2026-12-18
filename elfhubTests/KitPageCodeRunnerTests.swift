@@ -1456,7 +1456,7 @@ struct KitPageCodeRunnerTests {
         #expect(channel.openTabRequests.count == 1)
     }
 
-    @Test(.timeLimit(.minutes(1))) func aRunStoppedWhileItsTabIsOpeningStillClosesThatTab() async {
+    @Test(.timeLimit(.minutes(5))) func aRunStoppedWhileItsTabIsOpeningStillClosesThatTab() async {
         let channel = FakeKitPageCodeChannel(clock: PageTestClock())
         channel.holdsOpenTabUntilReleased = true
         let stopSignal = KitRunStopSignal()
@@ -1471,7 +1471,7 @@ struct KitPageCodeRunnerTests {
         #expect(channel.closedTabIdentifiers == [42])
     }
 
-    @Test(.timeLimit(.minutes(1))) func aRunCancelledWhileItsTabIsOpeningStillClosesThatTab() async {
+    @Test(.timeLimit(.minutes(5))) func aRunCancelledWhileItsTabIsOpeningStillClosesThatTab() async {
         let channel = FakeKitPageCodeChannel(clock: PageTestClock())
         channel.holdsOpenTabUntilReleased = true
         let runTask = Task { await Self.run(channel, command: Self.pageCommand(pageAddress: Self.invitationsAddress)) }
@@ -1485,7 +1485,7 @@ struct KitPageCodeRunnerTests {
         #expect(channel.closedTabIdentifiers == [42])
     }
 
-    @Test(.timeLimit(.minutes(1))) func aRunStoppedWhileItsTabFailsToOpenClosesNothing() async {
+    @Test(.timeLimit(.minutes(5))) func aRunStoppedWhileItsTabFailsToOpenClosesNothing() async {
         let channel = FakeKitPageCodeChannel(clock: PageTestClock())
         channel.holdsOpenTabUntilReleased = true
         let stopSignal = KitRunStopSignal()
@@ -1499,7 +1499,7 @@ struct KitPageCodeRunnerTests {
         #expect(channel.sentRequestTypes == ["openTab"])
     }
 
-    @Test(.timeLimit(.minutes(1))) func aRunStoppedWhileItsTabOpensWithoutATabIdentifierClosesNothing() async {
+    @Test(.timeLimit(.minutes(5))) func aRunStoppedWhileItsTabOpensWithoutATabIdentifierClosesNothing() async {
         let channel = FakeKitPageCodeChannel(clock: PageTestClock())
         channel.holdsOpenTabUntilReleased = true
         channel.openTabAnswersWithoutTabIdentifier = true
@@ -1514,7 +1514,7 @@ struct KitPageCodeRunnerTests {
         #expect(channel.sentRequestTypes == ["openTab"])
     }
 
-    @Test(.timeLimit(.minutes(1))) func cancellingTheTaskStopsAPageCommandThatIsWaitingForItsPage() async {
+    @Test(.timeLimit(.minutes(5))) func cancellingTheTaskStopsAPageCommandThatIsWaitingForItsPage() async {
         let channel = FakeKitPageCodeChannel(clock: PageTestClock())
         channel.connectionCount = 2                                             // several profiles: the page opens in front…
         channel.addressShownAfterOpening = "https://login.example.com/sign-in"  // …and never arrives
@@ -1526,7 +1526,7 @@ struct KitPageCodeRunnerTests {
         #expect(pauseCount == 1)
     }
 
-    @Test(.timeLimit(.minutes(1))) func cancellingTheTaskWhileItsCodeRunsStopsAPageCommand() async {
+    @Test(.timeLimit(.minutes(5))) func cancellingTheTaskWhileItsCodeRunsStopsAPageCommand() async {
         let channel = FakeKitPageCodeChannel(clock: PageTestClock())
         channel.waitsUntilCancelled = true
         let runTask = Task { await Self.run(channel) }
@@ -1537,7 +1537,7 @@ struct KitPageCodeRunnerTests {
         #expect(result.summary == "stopped.")
     }
 
-    @Test(.timeLimit(.minutes(1))) func cancellingTheTaskStopsAnInspectionThatIsWaitingForItsPage() async {
+    @Test(.timeLimit(.minutes(5))) func cancellingTheTaskStopsAnInspectionThatIsWaitingForItsPage() async {
         let clock = PageTestClock()
         let channel = FakeKitPageCodeChannel(clock: clock)
         channel.connectionCount = 2                                             // several profiles: the page opens in front…

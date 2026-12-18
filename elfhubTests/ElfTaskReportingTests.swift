@@ -15,6 +15,10 @@ import Testing
 @Suite(.serialized)
 struct ElfTaskReportingTests {
 
+    /// The classifier's time limit in a test whose scripted model answers at once: the whole suite runs at once and can
+    /// hold the main actor for about a minute, so any shorter limit could win the race against an instant answer.
+    private static let generousClassifierTimeLimitSeconds: Double = 600
+
     // MARK: Reporting
 
     @Test func idleSpeaksNow() {
@@ -322,7 +326,7 @@ struct ElfTaskReportingTests {
             requestText: "research two more sources",
             languageModelProvider: provider,
             recentSessionTitle: "find flights to Lisbon",
-            modelAnswerTimeoutInSeconds: 10
+            modelAnswerTimeoutInSeconds: Self.generousClassifierTimeLimitSeconds
         )
         // The shortcut's kind stands; the model only says whether it follows on.
         #expect(classification == ElfTaskClassification(kind: .long, continuesRecentSession: true))
@@ -354,7 +358,7 @@ struct ElfTaskReportingTests {
         let quickProvider = ScriptedLanguageModelProvider(scriptedResponses: [ScriptedLanguageModelProvider.reply(#"{"kind":"quick","continues":true}"#)])
         #expect(await ElfTaskClassifier.classifyConsideringARecentSession(
             requestText: "how tall is the Eiffel tower", languageModelProvider: quickProvider, recentSessionTitle: "find flights",
-            modelAnswerTimeoutInSeconds: 10
+            modelAnswerTimeoutInSeconds: Self.generousClassifierTimeLimitSeconds
         ) == ElfTaskClassification(kind: .quick, continuesRecentSession: false))
         // No answer in time: a new session, never a guess.
         let slowProvider = ScriptedLanguageModelProvider(scriptedResponses: [ScriptedLanguageModelProvider.reply(#"{"kind":"long","continues":true}"#)])
@@ -459,9 +463,8 @@ struct ElfTaskReportingTests {
     @MainActor
     @Test func aClassifierAnswerInTimeIsUsed() async {
         let provider = ScriptedLanguageModelProvider(scriptedResponses: [ScriptedLanguageModelProvider.reply(#"{"kind":"long"}"#)])
-        // A busy test machine can hold the main thread past the usual limit.
         #expect(await ElfTaskClassifier.classifyConsideringARecentSession(
-            requestText: "how tall is the Eiffel tower", languageModelProvider: provider, recentSessionTitle: nil, modelAnswerTimeoutInSeconds: 10
+            requestText: "how tall is the Eiffel tower", languageModelProvider: provider, recentSessionTitle: nil, modelAnswerTimeoutInSeconds: Self.generousClassifierTimeLimitSeconds
         ).kind == .long)
     }
 

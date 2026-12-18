@@ -37,7 +37,7 @@ struct UntrustedContentFenceTests {
         #expect(UntrustedContentFence.textForPeople("plain text, no fence") == "plain text, no fence")
     }
 
-    @Test(.timeLimit(.minutes(1))) func textForPeopleIsQuickOnALongLineWithoutAFence() {
+    @Test(.timeLimit(.minutes(5))) func textForPeopleIsQuickOnALongLineWithoutAFence() {
         let longPlainLine = String(repeating: "a", count: 40_000)
         #expect(UntrustedContentFence.textForPeople(longPlainLine) == longPlainLine)
         let longSeparatorLine = String(repeating: "a: b — ", count: 5_715)

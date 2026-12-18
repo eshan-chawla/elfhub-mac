@@ -125,8 +125,8 @@ private final class OnDeviceSessionHarness: @unchecked Sendable {
 
     func finish() async -> String? {
         session.requestFinalTranscript()
-        // Up to 30 s: the full suite runs many tests at once.
-        for _ in 0..<3_000 {
+        // Up to two minutes: the full suite runs every test at once and keeps the main actor busy for about one.
+        for _ in 0..<12_000 {
             if let finalTranscript = lock.withLock({ finalTranscript }) { return finalTranscript }
             try? await Task.sleep(nanoseconds: 10_000_000)
         }

@@ -695,8 +695,10 @@ struct ElfPageLoadTests {
         let probeRequests: [String]
     }
 
+    /// Up to two minutes only as a guard: the page sets its title as soon as WebKit runs it, but the whole suite runs at
+    /// once and can keep the main actor (where the title is read) busy for about a minute.
     private func waitForTitle(of webView: WKWebView) async throws {
-        let deadline = Date().addingTimeInterval(10)
+        let deadline = Date().addingTimeInterval(120)
         while webView.title == "waiting" || webView.title == nil || webView.title == "", Date() < deadline {
             try await Task.sleep(for: .milliseconds(50))
         }
@@ -749,7 +751,7 @@ struct ElfPageLoadTests {
 
     /// The same page with no sandbox at all: no content rules, no
     /// Content-Security-Policy, no navigation policy.
-    private func loadProbingPageWithoutTheSandbox() async throws -> ProbeOutcome {
+    private func loadProbingPageWithoutTheSandbox(waitingForProbeKinds expectedProbeKinds: Set<String>) async throws -> ProbeOutcome {
         let pngData = try Self.onePixelPNGData()
         let pageServer = UnguardedTestPageSchemeHandler(filesByPath: [
             "/files/probe.html": (Data(Self.probingPageHTML.utf8), "text/html"),
@@ -769,9 +771,14 @@ struct ElfPageLoadTests {
         await loadFinishedWaiter.waitForLoad()
         try await waitForTitle(of: webView)
         let pageTitle = webView.title ?? ""
-        // Room for the form, the beacon and `location = …`, sent after the
-        // title, and anything else fired late, to arrive at the probe.
-        try await Task.sleep(for: .milliseconds(1_500))
+        // Until the form, the beacon and `location = …`, sent after the title,
+        // and the rest have reached the probe: nothing blocks them here, so
+        // the wait ends when they arrive (two minutes only guard against a
+        // probe that is never reached, on a main actor the suite keeps busy).
+        let probeDeadline = Date().addingTimeInterval(120)
+        while !Self.probeKinds(of: probeSchemeHandler.requestedAddresses).isSuperset(of: expectedProbeKinds), Date() < probeDeadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
         return ProbeOutcome(title: pageTitle, probeRequests: probeSchemeHandler.requestedAddresses)
     }
 
@@ -813,15 +820,16 @@ struct ElfPageLoadTests {
     /// The same page with no sandbox reaches the probe, so the test above
     /// sees the sandbox at work, not a probe that never answers.
     @Test func withoutTheSandboxTheProbeIsReached() async throws {
-        let outcome = try await loadProbingPageWithoutTheSandbox()
+        // WebKit sends no beacon, preconnect or DNS prefetch to a scheme an
+        // app answers, so those can't reach the probe here; the sandbox run
+        // still tries them and sees none.
+        let expectedProbeKinds: Set<String> = ["image", "fetch", "frame", "form", "worker", "location"]
+        let outcome = try await loadProbingPageWithoutTheSandbox(waitingForProbeKinds: expectedProbeKinds)
         #expect(outcome.title.contains("beside=loaded"))
         #expect(outcome.title.contains("probe=loaded"))
         #expect(outcome.title.contains("fetchbeside=loaded"))
         let reachedProbeKinds = Self.probeKinds(of: outcome.probeRequests)
-        // WebKit sends no beacon, preconnect or DNS prefetch to a scheme an
-        // app answers, so those can't reach the probe here; the sandbox run
-        // still tries them and sees none.
-        for expectedKind in ["image", "fetch", "frame", "form", "worker", "location"] {
+        for expectedKind in expectedProbeKinds.sorted() {
             #expect(reachedProbeKinds.contains(expectedKind), "without the sandbox, \(expectedKind) didn't reach the probe: \(reachedProbeKinds.sorted())")
         }
     }

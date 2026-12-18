@@ -687,7 +687,7 @@ struct KitAuditTests {
         #expect(library.readAuditRecord(forKitSlug: "notes") == nil)
     }
 
-    @Test(.timeLimit(.minutes(1))) func withoutAClearVerdictNothingIsSaved() async throws {
+    @Test(.timeLimit(.minutes(5))) func withoutAClearVerdictNothingIsSaved() async throws {
         let (library, cleanUp) = Self.makeLibrary()
         defer { cleanUp() }
         try Self.addKit(script: "echo saved\n", to: library)
@@ -749,7 +749,7 @@ struct KitAuditTests {
         #expect(findings == [KitAuditFinding(path: "notes", lineNumber: 0, problem: "is too large to check", blocksUse: true)])
     }
 
-    @Test(.timeLimit(.minutes(1))) func aCheckJoinedWhileItRunsIsNotTheAnswerForFilesChangedSince() async throws {
+    @Test(.timeLimit(.minutes(5))) func aCheckJoinedWhileItRunsIsNotTheAnswerForFilesChangedSince() async throws {
         let (library, cleanUp) = Self.makeLibrary()
         defer { cleanUp() }
         try Self.addKit(script: "echo one\n", to: library)
@@ -780,7 +780,7 @@ struct KitAuditTests {
         #expect(library.trust(forKitSlug: "notes") == .failedCheck(secondRecord))
     }
 
-    @Test(.timeLimit(.minutes(1))) func aCheckJoinedWhileItRunsAnswersForUnchangedFilesWithoutASecondReview() async throws {
+    @Test(.timeLimit(.minutes(5))) func aCheckJoinedWhileItRunsAnswersForUnchangedFilesWithoutASecondReview() async throws {
         let (library, cleanUp) = Self.makeLibrary()
         defer { cleanUp() }
         try Self.addKit(script: "echo one\n", to: library)
@@ -803,7 +803,7 @@ struct KitAuditTests {
         #expect(reviewAnswers.reviewCount == 1)
     }
 
-    @Test(.timeLimit(.minutes(1))) func aCallerArrivingAfterTheFilesChangedTwiceGetsTheVerdictForWhatItCouldHaveRead() async throws {
+    @Test(.timeLimit(.minutes(5))) func aCallerArrivingAfterTheFilesChangedTwiceGetsTheVerdictForWhatItCouldHaveRead() async throws {
         let (library, cleanUp) = Self.makeLibrary()
         defer { cleanUp() }
         try Self.addKit(script: "echo one\n", to: library)

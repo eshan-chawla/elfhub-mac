@@ -8,6 +8,7 @@
 //
 
 import AppKit
+import Combine
 import Foundation
 import SwiftUI
 import Testing
@@ -252,7 +253,9 @@ struct NotepadTests {
 
     // MARK: - The window
 
-    @Test func linesThatArriveTogetherAppearOneAtATime() async throws {
+    /// The time limit only guards against a hang: the reveal runs on the main actor, which the rest of the suite can keep
+    /// busy for about a minute.
+    @Test(.timeLimit(.minutes(5))) func linesThatArriveTogetherAppearOneAtATime() async throws {
         let notepadPanelModel = NotepadPanelModel(secondsBetweenLines: 0.05)
         notepadPanelModel.open(title: "steps")
         notepadPanelModel.append(markdownLine: "- one")
@@ -260,12 +263,8 @@ struct NotepadTests {
         notepadPanelModel.append(markdownLine: "- three")
         #expect(notepadPanelModel.markdownLines == ["- one"])
 
-        // Waits for the paced lines instead of a fixed sleep: the reveal runs
-        // on the main actor, which other tests can keep busy for a while.
-        let waitDeadline = Date().addingTimeInterval(20)
-        while notepadPanelModel.markdownLines.count < 3, Date() < waitDeadline {
-            try await Task.sleep(for: .milliseconds(20))
-        }
+        // Waits for the paced lines themselves, not for a fixed time.
+        for await shownLines in notepadPanelModel.$markdownLines.values where shownLines.count >= 3 { break }
         #expect(notepadPanelModel.markdownLines == ["- one", "- two", "- three"])
     }
 

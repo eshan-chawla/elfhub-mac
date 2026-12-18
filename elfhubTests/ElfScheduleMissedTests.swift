@@ -32,7 +32,7 @@ private final class FakeClock {
 }
 
 @MainActor
-@Suite(.timeLimit(.minutes(1))) struct ElfScheduleMissedTests {
+@Suite(.timeLimit(.minutes(5))) struct ElfScheduleMissedTests {
 
     private static let newYork = TimeZone(identifier: "America/New_York")!
 

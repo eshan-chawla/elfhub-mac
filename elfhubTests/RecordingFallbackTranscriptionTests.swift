@@ -189,7 +189,7 @@ struct RecordingFallbackTranscriptionTests {
         uploadSession.appendAudioBuffer(audioBuffer)
         uploadSession.requestFinalTranscript()
         var reportedMessage: String?
-        for _ in 0..<3_000 where reportedMessage == nil {
+        for _ in 0..<12_000 where reportedMessage == nil {
             reportedMessage = reportedErrors.first
             if reportedMessage == nil { try? await Task.sleep(nanoseconds: 10_000_000) }
         }
@@ -619,7 +619,7 @@ final class FallbackHarness: @unchecked Sendable {
 
     /// The stream has opened and been handed at least this much audio.
     func waitUntilTheStreamReceived(seconds expectedSeconds: Double) async -> Bool {
-        for _ in 0..<3_000 {
+        for _ in 0..<12_000 {
             if innerSession.receivedAudioSeconds >= expectedSeconds - 0.001 { return true }
             try? await Task.sleep(nanoseconds: 10_000_000)
         }
@@ -627,7 +627,7 @@ final class FallbackHarness: @unchecked Sendable {
     }
 
     func waitForOutcome() async -> TakeOutcome? {
-        for _ in 0..<3_000 {
+        for _ in 0..<12_000 {
             if let finalTranscript = lock.withLock({ finalTranscript }) { return .transcript(finalTranscript) }
             if let message = reportedErrors.first { return .error(message) }
             try? await Task.sleep(nanoseconds: 10_000_000)
@@ -636,7 +636,7 @@ final class FallbackHarness: @unchecked Sendable {
     }
 
     func waitForReportedError() async -> String? {
-        for _ in 0..<3_000 {
+        for _ in 0..<12_000 {
             if let message = reportedErrors.first { return message }
             try? await Task.sleep(nanoseconds: 10_000_000)
         }
@@ -644,8 +644,8 @@ final class FallbackHarness: @unchecked Sendable {
     }
 
     func waitForFinalTranscript() async -> String? {
-        // Up to 30 s: the full suite runs many tests at once.
-        for _ in 0..<3_000 {
+        // Up to two minutes: the full suite runs every test at once and keeps the main actor busy for about one.
+        for _ in 0..<12_000 {
             if let finalTranscript = lock.withLock({ finalTranscript }) { return finalTranscript }
             try? await Task.sleep(nanoseconds: 10_000_000)
         }
@@ -761,7 +761,7 @@ final class HandFiredDeadline: @unchecked Sendable {
     }
 
     func waitUntilScheduled() async -> Bool {
-        for _ in 0..<3_000 {
+        for _ in 0..<12_000 {
             if lock.withLock({ scheduledWorkItem }) != nil { return true }
             try? await Task.sleep(nanoseconds: 10_000_000)
         }
@@ -842,7 +842,7 @@ final class LiveStreamFallbackHarness: @unchecked Sendable {
     /// The live session the take made is freed: nothing (its open task, the
     /// take) holds it any more.
     func waitUntilTheStreamIsFreed() async -> Bool {
-        for _ in 0..<3_000 {
+        for _ in 0..<12_000 {
             if lock.withLock({ madeStreamSession }) == nil { return true }
             try? await Task.sleep(nanoseconds: 10_000_000)
         }
@@ -925,7 +925,7 @@ final class LiveStreamFallbackHarness: @unchecked Sendable {
 
     /// The take, once `start` has returned it.
     func waitForTheStartedSession() async -> RecordingFallbackTranscriptionSession? {
-        for _ in 0..<3_000 {
+        for _ in 0..<12_000 {
             if let startedSession = lock.withLock({ startedSession }) { return startedSession }
             try? await Task.sleep(nanoseconds: 10_000_000)
         }
@@ -933,7 +933,7 @@ final class LiveStreamFallbackHarness: @unchecked Sendable {
     }
 
     func waitForTranscriptUpdate(_ expectedTranscriptText: String) async -> Bool {
-        for _ in 0..<3_000 {
+        for _ in 0..<12_000 {
             if lock.withLock({ latestTranscriptUpdate }) == expectedTranscriptText { return true }
             try? await Task.sleep(nanoseconds: 10_000_000)
         }
@@ -941,7 +941,7 @@ final class LiveStreamFallbackHarness: @unchecked Sendable {
     }
 
     func waitForOutcome() async -> TakeOutcome? {
-        for _ in 0..<3_000 {
+        for _ in 0..<12_000 {
             if let finalTranscript = lock.withLock({ finalTranscript }) { return .transcript(finalTranscript) }
             if let message = reportedErrors.first { return .error(message) }
             try? await Task.sleep(nanoseconds: 10_000_000)
@@ -1097,7 +1097,7 @@ final class LiveSessionUnderTest: @unchecked Sendable {
     }
 
     func waitForTheOpenToEnd() async -> OpenOutcome? {
-        for _ in 0..<3_000 {
+        for _ in 0..<12_000 {
             if let openOutcome = lock.withLock({ openOutcome }) { return openOutcome }
             try? await Task.sleep(nanoseconds: 10_000_000)
         }
@@ -1109,7 +1109,7 @@ final class LiveSessionUnderTest: @unchecked Sendable {
     /// the session is let go, and it's freed only once the work it queued
     /// for that close (which holds it) has run.
     func waitUntilTheSocketsCloseHasBeenHandled() async -> Bool {
-        for _ in 0..<3_000 where !fakeSocket.cancellationWasDelivered {
+        for _ in 0..<12_000 where !fakeSocket.cancellationWasDelivered {
             try? await Task.sleep(nanoseconds: 10_000_000)
         }
         guard fakeSocket.cancellationWasDelivered else { return false }
@@ -1119,7 +1119,7 @@ final class LiveSessionUnderTest: @unchecked Sendable {
             openedSession = nil
             cancelOpenedSession = nil
         }
-        for _ in 0..<3_000 where letGoSession != nil {
+        for _ in 0..<12_000 where letGoSession != nil {
             try? await Task.sleep(nanoseconds: 10_000_000)
         }
         return letGoSession == nil

@@ -138,7 +138,7 @@ private final class CannedUploadAnswers: @unchecked Sendable {
 }
 
 @MainActor
-@Suite(.timeLimit(.minutes(1))) struct SpeechToTextUsageCountingTests {
+@Suite(.timeLimit(.minutes(5))) struct SpeechToTextUsageCountingTests {
 
     private func makeTally(
         billing: SpeechToTextSessionTally.Billing,
@@ -151,7 +151,7 @@ private final class CannedUploadAnswers: @unchecked Sendable {
 
     /// The reports once at least `expectedCount` are in (sessions report from their own queues).
     private func waitForReports(_ reports: CapturedSpeechUsageReports, count expectedCount: Int) async -> [SpeechServiceUsageReport] {
-        for _ in 0..<3_000 {
+        for _ in 0..<12_000 {
             if reports.all.count >= expectedCount { return reports.all }
             try? await Task.sleep(nanoseconds: 10_000_000)
         }
@@ -646,7 +646,7 @@ private final class CapturedTranscripts: @unchecked Sendable {
     var all: [String] { lock.withLock { capturedTexts } }
 
     func waitForFirst() async -> String? {
-        for _ in 0..<3_000 {
+        for _ in 0..<12_000 {
             if let firstText = all.first { return firstText }
             try? await Task.sleep(nanoseconds: 10_000_000)
         }
