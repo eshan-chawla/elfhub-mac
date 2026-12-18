@@ -191,6 +191,29 @@ struct ElementActionTests {
         #expect(notesPress.consentDecision == .proceedWithPreview)
     }
 
+    /// "Don't Save" in a save sheet throws the user's changes away: pressed
+    /// on a dialog of an app behind the user's, it is a delete the user
+    /// didn't ask for, so it asks — as Discard and Move to Trash do.
+    @Test func dontSaveOnABackgroundDialogIsADelete() {
+        let textEdit = ComputerUseRunApplication(processIdentifier: 504, bundleIdentifier: "com.apple.TextEdit", name: "TextEdit")
+        for buttonTitle in ["Don’t Save", "Don't Save", "Do not save", "Discard", "Delete Draft", "Move to Trash"] {
+            let (dialogButton, _) = registered(title: buttonTitle, application: textEdit)
+            guard case let .resolved(press) = resolve(.pressElement(identifier: "c7", title: buttonTitle), dialogButton, userUtterance: "close the report"),
+                  case .requiresExplicitConfirmation = press.consentDecision else {
+                Issue.record("pressing \(buttonTitle) should ask")
+                continue
+            }
+            #expect(press.consequentialEffect == .delete, "\(buttonTitle)")
+        }
+        // "Save" itself isn't one.
+        let (saveButton, _) = registered(title: "Save", application: textEdit)
+        guard case let .resolved(savePress) = resolve(.pressElement(identifier: "c8", title: "Save"), saveButton, userUtterance: "close the report") else {
+            Issue.record("Save should resolve")
+            return
+        }
+        #expect(savePress.consequentialEffect == nil)
+    }
+
     @Test func aStaleElementIsRefused() async {
         // Listed as "Save", now "Delete": nothing is done.
         let (changedButton, handle) = registered(title: "Save", liveTitle: "Delete")

@@ -77,7 +77,11 @@ enum ConsentPolicy {
     /// Words that, on a button/menu title, mean the action has that effect.
     static let targetTitleKeywordsByEffect: [ConsentSensitiveEffect: [String]] = [
         .send: ["send", "post", "publish", "reply", "tweet", "share", "message"],
-        .delete: ["delete", "remove", "trash", "erase", "discard", "clear all", "empty trash", "uninstall", "revert", "revert to"],
+        // "Don't Save" throws a document's changes away (macOS writes it
+        // with a curly apostrophe); "move to trash" and "delete draft" are
+        // named for clarity, though "trash" and "delete" already match them.
+        .delete: ["delete", "remove", "trash", "erase", "discard", "clear all", "empty trash", "uninstall", "revert", "revert to",
+                  "don't save", "don’t save", "dont save", "do not save", "delete draft", "move to trash"],
         .purchase: ["buy", "purchase", "pay", "checkout", "check out", "place order", "subscribe", "order now"],
         .submit: ["submit", "confirm", "sign up", "register", "apply", "accept", "agree"],
         .closeOrQuit: ["quit", "close", "log out", "sign out", "shut down", "restart", "sleep", "force quit"]
