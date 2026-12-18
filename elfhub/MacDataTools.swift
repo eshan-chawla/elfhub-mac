@@ -89,6 +89,7 @@ enum MacDataTools {
     static let maximumListedItems = 50
     /// The longest range one find covers.
     static let maximumFindRangeInDays = 366
+    static let repeatingEventCalendarMoveText = "a repeating event can't be moved to another calendar here; the user can move it in Calendar."
     static let eventHasInviteesText = "This event has invitees; change it in Calendar so they're told the way you choose."
 
     /// The groups the user switched on, with full access; each tool also
@@ -405,6 +406,10 @@ private struct ChangeCalendarEventTool: ElfTool {
             if let calendarName = arguments.string("calendar") {
                 guard let calendar = MacDataTools.writableCollection(named: calendarName, in: dataSource.calendars()) else {
                     return .failure(ElfToolFailure("that calendar can't be changed or isn't there."))
+                }
+                // Moving one occurrence of a repeating event to another calendar would split the series.
+                if calendar.identifier != before.calendarIdentifier, before.recurrence != nil {
+                    return .failure(ElfToolFailure(MacDataTools.repeatingEventCalendarMoveText))
                 }
                 after.calendarIdentifier = calendar.identifier
                 after.calendarTitle = MacDataTools.singleLine(calendar.title)

@@ -544,6 +544,20 @@ struct MacDataToolsTests {
         _ = try await deleting.value
     }
 
+    /// One occurrence of a repeating event isn't moved to another calendar.
+    @Test func aRepeatingEventIsNotMovedToAnotherCalendar() async throws {
+        let fixture = try MacDataFixture()
+        defer { fixture.cleanUp() }
+        var repeatingFields = try fixture.addDentistEvent().fields
+        repeatingFields.recurrence = MacDataRecurrence(frequency: .weekly, interval: 1)
+        let repeatingEvent = try fixture.calendarDataSource.createEvent(repeatingFields)
+        let outcome = try await run(MacDataTools.changeEventToolName, ["action": "change", "id": repeatingEvent.reference.token, "calendar": "Work"],
+                                    fixture: fixture, context: fixture.foregroundContext()).value
+        #expect(outcome.isFailure)
+        #expect(outcome.resultText.contains("can't be moved to another calendar"))
+        #expect(fixture.gate.waitingCards.isEmpty)
+    }
+
     // MARK: Dates
 
     @Test func datesAreReadInTheUsersTimeZone() throws {
