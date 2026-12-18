@@ -1239,6 +1239,30 @@ struct ElfTaskSchedulerTests {
         #expect(scheduler.task(withIdentifier: waitingTask.id) != nil)
     }
 
+    @Test func aFollowUpJoinedToAQueuedTaskKeepsItsPlaceInTheQueue() async throws {
+        let (scheduler, provider, _, cleanUp) = try makeScheduler(scriptedResponses: (1...5).map { index in
+            ScriptedLanguageModelProvider.toolCalls([finishCall("done \(index)")])
+        })
+        defer { cleanUp() }
+        provider.responseDelayInSeconds = 0.3
+        // Three run at once; the fourth and fifth wait, oldest first.
+        for index in 1...3 {
+            _ = try scheduler.enqueue(elfIdentifier: "juniper", instruction: "research \(index)")
+        }
+        let fourthTask = try scheduler.enqueue(elfIdentifier: "juniper", instruction: "research 4")
+        let fifthTask = try scheduler.enqueue(elfIdentifier: "juniper", instruction: "research 5")
+        #expect(scheduler.task(withIdentifier: fourthTask.id)?.status == .queued)
+        let joinedTask = try #require(scheduler.addFollowUpToQueuedTask(
+            taskIdentifier: fourthTask.id, followUp: "and hotels", usersOwnWords: "and hotels"
+        ))
+        #expect(joinedTask.lastActivityAt == fourthTask.lastActivityAt)
+        let queuedTasks = scheduler.tasks.filter { $0.status == .queued }
+        #expect(ElfTaskScheduler.tasksToStart(queuedTasks: queuedTasks, runningTasks: [], maximumConcurrentTasks: 1).map(\.id)
+            == [fourthTask.id])
+        #expect(queuedTasks.map(\.id).contains(fifthTask.id))
+        await scheduler.waitUntilIdle()
+    }
+
     // MARK: Task files from before sessions
 
     /// Writes a task file as builds before sessions saved it (no session

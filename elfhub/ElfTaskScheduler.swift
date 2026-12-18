@@ -284,12 +284,16 @@ final class ElfTaskScheduler: ObservableObject {
         let trimmedFollowUp = followUp.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedFollowUp.isEmpty else { return nil }
         queuedTask.materializeRebuiltSession()
+        // The queue runs by last activity: more work joining a task that
+        // waits keeps its place rather than sending it to the back.
+        let lastActivityBeforeTheFollowUp = queuedTask.lastActivityAt
         queuedTask.appendSessionMessage(
             .followUp,
             text: trimmedFollowUp,
             influencedBy: influencedBy,
             usersOwnWords: usersOwnWords?.trimmingCharacters(in: .whitespacesAndNewlines)
         )
+        queuedTask.lastActivityAt = lastActivityBeforeTheFollowUp
         queuedTask.influencedBy.formUnion(influencedBy)
         try? journal(forTask: queuedTask)?.append(.followUpAdded(summary: trimmedFollowUp))
         store(queuedTask)
