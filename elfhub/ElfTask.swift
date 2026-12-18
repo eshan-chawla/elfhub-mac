@@ -357,9 +357,42 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         lastActivityAt = date
         let trimmedText = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedText.isEmpty else { return }
+        // A file from before sessions keeps the conversation rebuilt from what it has; a new task starts with its
+        // instruction, which this append is.
+        if sessionMessages.isEmpty && kind != .instruction {
+            sessionMessages = sessionMessagesOrTheirRebuild
+        }
         sessionMessages.append(ElfTaskSessionMessage(
             kind: kind, text: trimmedText, date: date, influencedBy: influencedBy, usersOwnWords: usersOwnWords
         ))
+    }
+
+    /// What a stopped task's session says about how it ended.
+    static let stoppedBeforeFinishingText = "it was stopped before it finished."
+
+    /// The session's conversation: its own messages, or for a task saved
+    /// before sessions, what its file still has — the instruction, the
+    /// answers (each "question → answer", so they keep the task's mark: the
+    /// question is the Elf's), and how it ended or the question it waits on.
+    var sessionMessagesOrTheirRebuild: [ElfTaskSessionMessage] {
+        guard sessionMessages.isEmpty else { return sessionMessages }
+        var rebuiltMessages = [ElfTaskSessionMessage(kind: .instruction, text: instruction, date: createdAt)]
+        for answer in answers {
+            rebuiltMessages.append(ElfTaskSessionMessage(kind: .answer, text: answer, date: createdAt, influencedBy: influencedBy))
+        }
+        if let result {
+            rebuiltMessages.append(ElfTaskSessionMessage(kind: .result, text: result.summary, date: createdAt, influencedBy: influencedBy))
+        } else if status == .failed || status == .cancelled {
+            rebuiltMessages.append(ElfTaskSessionMessage(
+                kind: .couldNotFinish,
+                text: failureReason ?? Self.stoppedBeforeFinishingText,
+                date: createdAt,
+                influencedBy: influencedBy
+            ))
+        } else if status == .needsInput, let pendingQuestion {
+            rebuiltMessages.append(ElfTaskSessionMessage(kind: .question, text: pendingQuestion, date: createdAt, influencedBy: influencedBy))
+        }
+        return rebuiltMessages.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }
 
     /// Moves the task to a new status, or throws when that move isn't allowed.

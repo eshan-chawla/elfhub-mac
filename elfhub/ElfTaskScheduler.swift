@@ -90,7 +90,7 @@ final class ElfTaskScheduler: ObservableObject {
     static let noModelForBackgroundWorkReason = "background work needs a language model that can use tools. pick one in Settings › Models."
 
     /// What a stopped task's session says about how it ended.
-    static let stoppedBeforeFinishingText = "it was stopped before it finished."
+    static let stoppedBeforeFinishingText = ElfTask.stoppedBeforeFinishingText
 
     /// What a task asks after the user stopped it on the screen.
     static let stoppedOnTheScreenQuestion = "You stopped me while I was using your screen. Should I carry on another way, or leave it there?"

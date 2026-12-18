@@ -197,6 +197,24 @@ struct ElfTaskTests {
         #expect(decodedBudgetUsage == budgetUsage)
     }
 
+    @Test func anOldFilesRebuiltConversationIsKeptWhenItsFirstNewMessageArrives() throws {
+        let olderTaskJSON = #"""
+        {"id":"6B1C5A3E-0000-4000-8000-000000000009","elfIdentifier":"juniper","instruction":"find flights","status":"needsInput",
+         "answers":["which month? → May"],"pendingQuestion":"direct only?","influencedBy":["web"],"createdAt":100}
+        """#
+        var olderTask = try JSONDecoder().decode(ElfTask.self, from: Data(olderTaskJSON.utf8))
+        #expect(olderTask.sessionMessages.isEmpty)
+        olderTask.appendSessionMessage(.answer, text: "yes, direct", influencedBy: [])
+        #expect(olderTask.sessionMessages.map(\.kind) == [.instruction, .answer, .question, .answer])
+        #expect(olderTask.sessionMessages.map(\.text) == ["find flights", "which month? → May", "direct only?", "yes, direct"])
+        // The rebuilt messages keep the marks the memory gave them.
+        #expect(olderTask.sessionMessages.map(\.influencedBy) == [[], [.web], [.web], []])
+        // A new task's first message is its instruction, never doubled.
+        var newTask = makeTask()
+        newTask.appendSessionMessage(.instruction, text: newTask.instruction, influencedBy: [])
+        #expect(newTask.sessionMessages.map(\.kind) == [.instruction])
+    }
+
     // MARK: Continuing and deleting sessions
 
     @Test func onlyAFinishedSessionCanBeContinuedAndOnlyByAContinue() throws {

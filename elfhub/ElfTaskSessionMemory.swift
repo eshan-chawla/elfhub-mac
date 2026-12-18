@@ -111,28 +111,10 @@ enum ElfTaskSessionMemory {
     }
 
     /// The session's conversation: its own messages, or for a task saved
-    /// before sessions, what its file still has — the instruction, the
-    /// answers (each "question → answer", so they keep the task's mark: the
-    /// question is the Elf's), and how it ended.
+    /// before sessions its rebuild (`ElfTask.sessionMessagesOrTheirRebuild`,
+    /// which the task also keeps once a new message arrives).
     static func sessionMessages(of elfTask: ElfTask) -> [ElfTaskSessionMessage] {
-        guard elfTask.sessionMessages.isEmpty else { return elfTask.sessionMessages }
-        var rebuiltMessages = [ElfTaskSessionMessage(kind: .instruction, text: elfTask.instruction, date: elfTask.createdAt)]
-        for answer in elfTask.answers {
-            rebuiltMessages.append(ElfTaskSessionMessage(kind: .answer, text: answer, date: elfTask.createdAt, influencedBy: elfTask.influencedBy))
-        }
-        if let result = elfTask.result {
-            rebuiltMessages.append(ElfTaskSessionMessage(kind: .result, text: result.summary, date: elfTask.createdAt, influencedBy: elfTask.influencedBy))
-        } else if elfTask.status == .failed || elfTask.status == .cancelled {
-            rebuiltMessages.append(ElfTaskSessionMessage(
-                kind: .couldNotFinish,
-                text: elfTask.failureReason ?? ElfTaskScheduler.stoppedBeforeFinishingText,
-                date: elfTask.createdAt,
-                influencedBy: elfTask.influencedBy
-            ))
-        } else if elfTask.status == .needsInput, let pendingQuestion = elfTask.pendingQuestion {
-            rebuiltMessages.append(ElfTaskSessionMessage(kind: .question, text: pendingQuestion, date: elfTask.createdAt, influencedBy: elfTask.influencedBy))
-        }
-        return rebuiltMessages.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        elfTask.sessionMessagesOrTheirRebuild
     }
 
     // MARK: History
