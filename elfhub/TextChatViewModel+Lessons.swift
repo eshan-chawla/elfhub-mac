@@ -40,11 +40,42 @@ extension TextChatViewModel {
 
     /// Keeps the reply's lesson: masks the screenshot again, compacts the
     /// audio, checks both caps, stores the files and saves the chat. Says why
-    /// under the reply when it can't.
+    /// under the reply when it can't. Keeps run one at a time, each after
+    /// the one before has stored its files, so two can never both pass the
+    /// total cap against the same free space.
     func keepLesson(
         forReplyWithIdentifier replyIdentifier: UUID,
-        screenshotMasker: (Data) async -> Data = SavedLessonKeeper.defaultScreenshotMasker,
-        audioCompressor injectedAudioCompressor: ((Data) async -> CompactLessonAudio?)? = nil
+        screenshotMasker: @escaping (Data) async -> Data = SavedLessonKeeper.defaultScreenshotMasker,
+        audioCompressor injectedAudioCompressor: ((Data) async -> CompactLessonAudio?)? = nil,
+        maximumTotalSizeInBytes: Int64 = SavedLessonLimits.maximumTotalSizeInBytes
+    ) async {
+        guard lessonOffer(forReplyWithIdentifier: replyIdentifier) == .available,
+              let lessonMaterial = lessonMaterialByReplyIdentifier[replyIdentifier] else { return }
+        lessonNoticeByReplyIdentifier[replyIdentifier] = nil
+        replyIdentifiersKeepingLesson.insert(replyIdentifier)
+        defer { replyIdentifiersKeepingLesson.remove(replyIdentifier) }
+
+        let previousLessonKeep = lessonKeepingQueueTail
+        let thisLessonKeep = Task { [weak self] in
+            await previousLessonKeep?.value
+            await self?.keepHeldLesson(
+                lessonMaterial,
+                replyIdentifier: replyIdentifier,
+                screenshotMasker: screenshotMasker,
+                injectedAudioCompressor: injectedAudioCompressor,
+                maximumTotalSizeInBytes: maximumTotalSizeInBytes
+            )
+        }
+        lessonKeepingQueueTail = thisLessonKeep
+        await thisLessonKeep.value
+    }
+
+    private func keepHeldLesson(
+        _ lessonMaterial: ReplyLessonMaterial,
+        replyIdentifier: UUID,
+        screenshotMasker: (Data) async -> Data,
+        injectedAudioCompressor: ((Data) async -> CompactLessonAudio?)?,
+        maximumTotalSizeInBytes: Int64
     ) async {
         // With "Save chats" off, no voice audio may touch the disk, not even
         // a work file to transcode it: it's kept in memory as it came.
@@ -52,11 +83,6 @@ extension TextChatViewModel {
         let audioCompressor = injectedAudioCompressor ?? { audioData in
             await SavedLessonAudioCompressor.compactAudio(from: audioData, mayWriteTemporaryFiles: mayWriteTemporaryFiles)
         }
-        guard lessonOffer(forReplyWithIdentifier: replyIdentifier) == .available,
-              let lessonMaterial = lessonMaterialByReplyIdentifier[replyIdentifier] else { return }
-        lessonNoticeByReplyIdentifier[replyIdentifier] = nil
-        replyIdentifiersKeepingLesson.insert(replyIdentifier)
-        defer { replyIdentifiersKeepingLesson.remove(replyIdentifier) }
 
         let keepResult = await SavedLessonKeeper.makeLesson(
             screen: lessonMaterial.screen,
@@ -86,10 +112,11 @@ extension TextChatViewModel {
         }
         guard SavedLessonLimits.fitsInTotal(
             newLessonSizeInBytes: keptLessonFiles.lesson.sizeInBytes,
-            storedLessonsSizeInBytes: chatConversationStore.lessonStorageSizeInBytes()
+            storedLessonsSizeInBytes: chatConversationStore.lessonStorageSizeInBytes(),
+            maximumTotalSizeInBytes: maximumTotalSizeInBytes
         ) else {
             lessonNoticeByReplyIdentifier[replyIdentifier] = SavedLessonKeeper.KeepFailure
-                .noRoomLeft(maximumTotalSizeInBytes: SavedLessonLimits.maximumTotalSizeInBytes)
+                .noRoomLeft(maximumTotalSizeInBytes: maximumTotalSizeInBytes)
                 .explanation
             return
         }

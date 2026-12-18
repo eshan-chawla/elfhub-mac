@@ -115,6 +115,8 @@ final class TextChatViewModel: ObservableObject {
     @Published var replyIdentifiersKeepingLesson: Set<UUID> = []
     /// Why a reply's lesson wasn't kept, shown under it.
     @Published var lessonNoticeByReplyIdentifier: [UUID: String] = [:]
+    /// The last keep asked for; the next one waits for it.
+    var lessonKeepingQueueTail: Task<Void, Never>?
 
     init(companionManager: CompanionManager, chatConversationStore: ChatConversationStore) {
         self.companionManager = companionManager

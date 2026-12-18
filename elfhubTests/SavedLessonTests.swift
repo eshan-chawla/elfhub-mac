@@ -1131,6 +1131,40 @@ struct SavedLessonTests {
         #expect(textChatViewModel.lessonOffer(forReplyWithIdentifier: replyIdentifier) == .none)
     }
 
+    @Test func twoKeepsAtOnceCantBothPassTheTotalCap() async throws {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        let chatConversationStore = isolatedChatStorage.makeStore()
+        let textChatViewModel = TextChatViewModel(companionManager: CompanionManager.shared, chatConversationStore: chatConversationStore)
+        let firstReplyIdentifier = completeReplyThatDrew(in: textChatViewModel, screenshotJPEGData: unmaskedScreenshotJPEGData).assistantMessageIdentifier
+        let secondReplyIdentifier = completeReplyThatDrew(in: textChatViewModel, screenshotJPEGData: unmaskedScreenshotJPEGData).assistantMessageIdentifier
+        let maskedScreenshotJPEGData = self.maskedScreenshotJPEGData
+        // Each lesson is only its screenshot here; the total cap fits one.
+        let totalCapForOneLesson = Int64(maskedScreenshotJPEGData.count) + 1
+        var keepTasks: [Task<Void, Never>] = []
+        for replyIdentifier in [firstReplyIdentifier, secondReplyIdentifier] {
+            keepTasks.append(Task {
+                await textChatViewModel.keepLesson(
+                    forReplyWithIdentifier: replyIdentifier,
+                    screenshotMasker: { _ in
+                        // Both keeps are under way before either stores its files.
+                        await Task.yield()
+                        return maskedScreenshotJPEGData
+                    },
+                    audioCompressor: Self.twoSecondAudioCompressor,
+                    maximumTotalSizeInBytes: totalCapForOneLesson
+                )
+            })
+        }
+        for keepTask in keepTasks { await keepTask.value }
+
+        let keptLessonCount = textChatViewModel.activeConversation.messages.filter { $0.keptLesson != nil }.count
+        #expect(keptLessonCount == 1)
+        #expect(chatConversationStore.lessonStorageSizeInBytes() <= totalCapForOneLesson)
+        let refusedNotice = SavedLessonKeeper.KeepFailure.noRoomLeft(maximumTotalSizeInBytes: totalCapForOneLesson).explanation
+        #expect([firstReplyIdentifier, secondReplyIdentifier].compactMap { textChatViewModel.lessonNotice(forReplyWithIdentifier: $0) } == [refusedNotice])
+    }
+
     @Test func onlyTheLastFewRepliesHoldTheirMaterial() {
         let isolatedChatStorage = IsolatedChatStorage()
         defer { isolatedChatStorage.removeEverything() }
