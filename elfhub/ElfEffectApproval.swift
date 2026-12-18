@@ -26,7 +26,11 @@
 //   - A background run that needs a yes parks on the card and waits for the
 //     user (ElfTaskScheduler); it never times out into running.
 //   - A card is answered only by a click or typed text — never by the
-//     model, and never by a spoken sentence (ElfEffectApprovalAnswerSource).
+//     model, and never by a spoken sentence (ElfEffectApprovalAnswerSource),
+//     except a kind that names its own verb (a terminal line's "run", a
+//     protected save's "save"): there a spoken yes that says that verb
+//     answers Allow (once, never Always allow), as the screen's own card is
+//     answered (A2).
 //
 
 import Foundation
@@ -74,6 +78,13 @@ protocol ElfEffectKindDefinition {
     /// Whether a stored pattern covers this payload. The feature's own rule:
     /// never a prefix match, so "git status" can't cover "git status && …".
     static func pattern(_ pattern: AlwaysAllowPattern, covers payload: Payload) -> Bool
+    /// The verb a spoken yes must say to answer the card ("run"); empty (the
+    /// default) when no spoken words answer it.
+    static var spokenYesVerbKeywords: [String] { get }
+}
+
+extension ElfEffectKindDefinition {
+    static var spokenYesVerbKeywords: [String] { [] }
 }
 
 /// A feature's offer of "Always allow" before it's stored: the pattern and its label.
@@ -354,21 +365,25 @@ nonisolated enum ElfEffectApprovalAnswer: String, Codable, Equatable, Sendable {
     var allows: Bool { self != .dontAllow }
 }
 
-/// How the user answered. Only these two ever answer a card: there is no
-/// case for the model, and none for a spoken sentence (nor a key: the card
-/// has no keyboard shortcut, so an accidental Return can't approve it) — push-to-talk words
-/// while a card waits are turned away (`CompanionManager.handleFinalTranscript`),
-/// and a hands-free mode must never add one (the hook it would use is
-/// `ElfEffectApprovalGate.spokenWordsAnswerNoCard`).
+/// How the user answered. There is no case for the model, and none for a
+/// key (the card has no keyboard shortcut, so an accidental Return can't
+/// approve it). A spoken sentence answers only a kind that names its own
+/// verb, and only when it says it (`spokenYesNamingItsVerb`, push-to-talk
+/// in `CompanionManager.handleFinalTranscript`); other push-to-talk words
+/// while a card waits are turned away, and a hands-free mode must never
+/// add one (the hook it would use is `ElfEffectApprovalGate.spokenWordsAnswerNoCard`).
 nonisolated enum ElfEffectApprovalAnswerSource: String, Codable, Equatable, Sendable {
     case click
     case typedText
+    /// Push-to-talk words naming the kind's verb ("yes, run it"); never Always allow.
+    case spokenYesNamingItsVerb
 
     /// How the action log names who approved it.
     var approvalProvenance: ScreenActionApprovalProvenance {
         switch self {
         case .click: return .userClickedConfirm
         case .typedText: return .userTypedYes
+        case .spokenYesNamingItsVerb: return .userSaidYes
         }
     }
 }
@@ -478,6 +493,8 @@ nonisolated struct ElfEffectPerformanceResult: Equatable, Sendable {
     /// Sent, but no full answer came back (a timeout, a stop, an answer cut off): it may have happened, so the
     /// Elf is told to check before trying again and the action log says so. Only meaningful when `happened` is false.
     var mayHaveHappened = false
+    /// Files it changed through the Elf's change list (a protected save), for the chat and Undo.
+    var fileChanges: [ElfChangeLogEntry] = []
 }
 
 /// Carries out one kind of effect from its approved request, exactly as
@@ -499,16 +516,45 @@ protocol ElfEffectPerforming: AnyObject {
 @MainActor
 struct ElfEffectKindHandler {
     let runsCommands: Bool
+    let spokenYesVerbKeywords: [String]
     /// The card's text for a stored payload (hidden characters made visible); nil when it doesn't decode.
     let shownText: (ElfEffectStructuredPayload) -> String?
     let plainWords: (ElfEffectStructuredPayload) -> String?
     let patternCovers: (_ encodedPattern: Data, ElfEffectStructuredPayload) -> Bool
-    let preconditionFailure: (ElfEffectStructuredPayload, Elf) async -> String?
-    let perform: (ElfEffectStructuredPayload, ElfEffectApprovalRequest, Elf) async -> ElfEffectPerformanceResult
+    private(set) var preconditionFailure: (ElfEffectStructuredPayload, Elf) async -> String?
+    private(set) var perform: (ElfEffectStructuredPayload, ElfEffectApprovalRequest, Elf) async -> ElfEffectPerformanceResult
 
     init<Performer: ElfEffectPerforming>(performer: Performer) {
         typealias Definition = Performer.Definition
+        self.init(definition: Definition.self)
+        // The gate keeps its performers for as long as it lives.
+        preconditionFailure = { structuredPayload, elf in
+            guard let payload = structuredPayload.decoded(as: Definition.Payload.self) else { return "its details couldn't be read." }
+            return await performer.preconditionFailure(for: payload, elf: elf)
+        }
+        perform = { structuredPayload, approvedRequest, elf in
+            guard let payload = structuredPayload.decoded(as: Definition.Payload.self) else {
+                return ElfEffectPerformanceResult(happened: false, resultText: "its details couldn't be read, so nothing was done.")
+            }
+            return await performer.perform(payload, approvedRequest: approvedRequest, elf: elf)
+        }
+    }
+
+    /// A kind carried out by a screen step of its own (a terminal line's
+    /// Return): shown, matched and answered like any card, but nothing here
+    /// performs it — the step does, once it's allowed (`askBeforeAScreenStep`).
+    init<Definition: ElfEffectKindDefinition>(definitionCarriedOutByAScreenStep definition: Definition.Type) {
+        self.init(definition: definition)
+        preconditionFailure = { _, _ in nil }
+        perform = { _, _, _ in
+            ElfEffectPerformanceResult(happened: false, resultText: "this is done by the screen agent's own step, once allowed.")
+        }
+    }
+
+    /// The definition's pure parts; `preconditionFailure` and `perform` are set by the caller.
+    private init<Definition: ElfEffectKindDefinition>(definition: Definition.Type) {
         runsCommands = Definition.runsCommands
+        spokenYesVerbKeywords = Definition.spokenYesVerbKeywords
         shownText = { structuredPayload in
             structuredPayload.decoded(as: Definition.Payload.self).map { ElfEffectPayloadText.visible(Definition.displayText(for: $0)) }
         }
@@ -522,17 +568,8 @@ struct ElfEffectKindHandler {
                   let payload = structuredPayload.decoded(as: Definition.Payload.self) else { return false }
             return Definition.pattern(pattern, covers: payload)
         }
-        // The gate keeps its performers for as long as it lives.
-        preconditionFailure = { structuredPayload, elf in
-            guard let payload = structuredPayload.decoded(as: Definition.Payload.self) else { return "its details couldn't be read." }
-            return await performer.preconditionFailure(for: payload, elf: elf)
-        }
-        perform = { structuredPayload, approvedRequest, elf in
-            guard let payload = structuredPayload.decoded(as: Definition.Payload.self) else {
-                return ElfEffectPerformanceResult(happened: false, resultText: "its details couldn't be read, so nothing was done.")
-            }
-            return await performer.perform(payload, approvedRequest: approvedRequest, elf: elf)
-        }
+        preconditionFailure = { _, _ in nil }
+        perform = { _, _, _ in ElfEffectPerformanceResult(happened: false, resultText: ElfEffectApprovalGate.nothingCarriesThisOutText) }
     }
 }
 

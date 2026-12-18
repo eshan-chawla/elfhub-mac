@@ -14,7 +14,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   app only); `@NSApplicationDelegateAdaptor` with `CompanionAppDelegate` creates
   `MenuBarPanelManager` and starts `CompanionManager`. `MainWindowPresenter` brings the main window forward from AppKit.
   `LaunchAtLoginSetting` handles opt-in launch at login (`SMAppService`).
-- **`CompanionManager.swift`** (~3,435 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
+- **`CompanionManager.swift`** (~3,490 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
   mounting, the event bus, the model store, chat store + shared `TextChatViewModel`, `OnDeviceModelAssistant`, `GuidedTutorialController`,
   speech output (`StreamingSpeechPlayer`), the speech-recognition choice, and onboarding completion; delegates each turn to
   `CompanionTurnPipeline`; sets up a background task's screen work (`screenAccessForBackgroundTask`: the worker hands it to the screen
@@ -849,7 +849,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ElfResultPageViews.swift`** (~240 lines) — `ElfResultPageView` (a page's sections with the reply card views, updating in
   place, and the page's "Undo last change"), `ElfTaskTellControl` ("Tell it…" for a running task, on its row and page), `ElfResultPageQuestionView` (the parked question with the Work tab's answer field) and `ChatTaskResultPageCard`
   (under the reply that started a task: title, state, question, page).
-- **`ElfEffectApproval.swift`** (~580 lines) — The approval card's pure parts: `ElfEffectKind`, `ElfEffectKindDefinition` (a feature's
+- **`ElfEffectApproval.swift`** (~620 lines) — The approval card's pure parts: `ElfEffectKind`, `ElfEffectKindDefinition` (a feature's
   Codable payload, its payload-free plain words, the card's text rendered from the payload, `runsCommands`, its Always allow pattern and
   matcher), `ElfEffectStructuredPayload`, `ElfEffectAlwaysAllowProposal` / `ElfEffectAlwaysAllowOffer` (an encoded pattern and its label),
   `ElfEffectRequestRefusal`, `ElfEffectPayloadText` (hidden characters shown as ⟨U+XXXX⟩, found in every string of a payload),
@@ -857,11 +857,13 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `ElfEffectApprovalPolicy` (allow without asking / ask / park; when Always allow may apply or be remembered),
   `ElfEffectApprovalTypedAnswer` (exact "allow", "yes", "don't allow", "no" or "always allow", foreground cards only),
   `ElfEffectPerforming` (precondition and perform on the decoded payload), `ElfEffectKindHandler` and `ElfEffectApprovalCard`.
-- **`ElfEffectApprovalGate.swift`** (~275 lines) — `ElfEffectApprovalGate` (owned by `CompanionManager`, passed to the scheduler): the
+- **`ElfEffectApprovalGate.swift`** (~400 lines) — `ElfEffectApprovalGate` (owned by `CompanionManager`, passed to the scheduler): the
   waiting cards, `register(_:)` per performer, `refusal(for:)` (no handler, text or plain words not what the payload renders to, a
   command hiding characters), Always allow by the kind's matcher (`isAlwaysAllowed`), `carryOut(_:in:)` for tools (asks and waits in a
   foreground turn, parks a background run), answers from the card only, carries out the approved request through the registered performer
-  after its precondition, one action-log entry each without the payload, the pill events.
+  after its precondition, one action-log entry each without the payload, the pill events; `registerScreenStepKind` and
+  `askBeforeAScreenStep` for a card a screen step waits on (A2: terminal lines, Save dialogs; with its own timeout), and
+  `answerBySpokenWords` for a kind that names its verb.
 - **`ElfEffectAlwaysAllowStore.swift`** (~75 lines) — Always allow per Mac, per Elf, per kind and stored pattern, in
   `.elfhub/always-allow.json` (never exported): list, check through the kind's matcher, allow, revoke; posts a change notification.
 - **`MacDataSources.swift`** (~425 lines) — Calendar and Reminders values (`MacCalendarEventFields`, `MacCalendarEventReference` with
@@ -977,7 +979,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   nil = off; `setup` → `WebSearchSetup`: the provider and whether the model's own search comes first, with DuckDuckGo standing in),
   `ConfiguredWebSearchProvider` (each service's request and answer; eight results), `DuckDuckGoResultsPage` (one pass over its plain results
   page: title links and snippets, redirects unwrapped, ads and duplicates left out).
-- **`ElfFolderTools.swift`** (~270 lines) — The user's folders an elf was granted (`ElfFolderGrant` in its `access.json`, this Mac only,
+- **`ElfFolderTools.swift`** (~325 lines) — The user's folders an elf was granted (`ElfFolderGrant` in its `access.json`, this Mac only,
   never exported; "Your folders it can use" card): `list_user_folder`, `read_user_file`, `write_user_file` (only for folders that allow
   changes; backed up in the change log by absolute path, undoable; a background session replaces a file only after reading it, keyed
   by its resolved path); every path judged where it really lands (no `..` or links out) and never
@@ -1044,7 +1046,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   different voice per side Elf) and `ElevenLabsVoicePicker`.
 - **`ElevenLabsVoicePresets.json`** (~45 lines) — The Recommended ElevenLabs voices, the main Elf's default and the side-Elf rotation — edit
   to change the defaults (source and date in its `_about`).
-- **`ScreenActionCoordinator.swift`** (~3010 lines) — Owns screen-action preferences and the newest-turn token (`beginTurn`); resolves
+- **`ScreenActionCoordinator.swift`** (~3,180 lines) — Owns screen-action preferences and the newest-turn token (`beginTurn`); resolves
   actions against real UI (`ResolvedScreenAction`), hands back a step on elfhub's own window or keys while elfhub has the keyboard
   (`usersStepReasonForOwnWindow`), applies `ConsentPolicy`, re-resolves each action right before it fires (approval bound
   to the shown target, fresh approval when riskier), previews then fires (AX first, then events) with stop support, restores the pointer,
@@ -1058,6 +1060,14 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `ComputerUseWakeGuarding` from begin to finish; `screenBecameUnavailable(reason:)` / `screenUnavailability` refuse every later step as
   the user's step (checked with the session state before each step and before firing), drop a waiting card and end
   `waitInComputerUseRun`.
+- **`TerminalCommandApproval.swift`** (~380 lines) — A2's terminal lines: `TerminalApplications` (terminals and editors with a
+  terminal panel), `TerminalCommandRules` (which steps press Return or type a line break, the prompt line at the caret or unreadable,
+  the refusal texts), `TerminalCommandEffect` (the `terminal-command` card kind, exact-text Always allow, spoken verb "run"),
+  `LiveTerminalCommandLineReader` / `NoTerminalCommandLineReader` (the test host's), and `ScreenStepEffect` (a step's card payload).
+- **`ProtectedSavePlaces.swift`** (~440 lines) — A2's protected saves: `ProtectedSavePlaces` (where a saved file runs or unlocks
+  things later), `ProtectedSave` and `ProtectedSaveDiff` (the card's path and every changed line), `ProtectedSaveEffect` (the
+  `protected-save` kind, no Always allow), `ProtectedSavePerformer` (saves through `ElfChangeLog` only while the file is as it was),
+  `SaveDialogRules` and `LiveSaveDialogDestinationReader` / `NoSaveDialogDestinationReader` (a Save dialog's destination).
 - **`UntrustedContentFence.swift`** (~45 lines) — The one fence for outside text in tool results: `makeMarker()` (8 random hex characters)
   and `fenced(_:describedAs:marker:)`, which labels the text as content, not instructions; `textForPeople(_:)` shows fenced text
   plain on the user's cards (never for a model).

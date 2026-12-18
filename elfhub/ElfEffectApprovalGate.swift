@@ -59,6 +59,12 @@ final class ElfEffectApprovalGate: ObservableObject {
         handlersByKind[Performer.Definition.kind] = ElfEffectKindHandler(performer: performer)
     }
 
+    /// A kind a screen step carries out itself once allowed (a terminal
+    /// line's Return): only shown, matched and answered here.
+    func registerScreenStepKind<Definition: ElfEffectKindDefinition>(_ definition: Definition.Type) {
+        handlersByKind[Definition.kind] = ElfEffectKindHandler(definitionCarriedOutByAScreenStep: definition)
+    }
+
     /// Whether the user's own "Always allow" covers this payload, by the
     /// kind's own matcher against each stored pattern of that kind.
     func isAlwaysAllowed(_ structuredPayload: ElfEffectStructuredPayload, home: ElfHome) -> Bool {
@@ -89,6 +95,84 @@ final class ElfEffectApprovalGate: ObservableObject {
     static let nothingCarriesThisOutText = "nothing in elfhub can carry this out yet."
 
     var hasWaitingCard: Bool { !waitingCards.isEmpty }
+
+    /// The newest waiting card whose kind a spoken yes may answer, with the
+    /// verb that yes must say ("run"); nil when no such card waits.
+    func newestCardAnsweredBySpokenVerb() -> (card: ElfEffectApprovalCard, verbKeywords: [String])? {
+        guard let newestCard = waitingCards.last,
+              let verbKeywords = handlersByKind[newestCard.request.kind]?.spokenYesVerbKeywords,
+              !verbKeywords.isEmpty else { return nil }
+        return (newestCard, verbKeywords)
+    }
+
+    /// What the pill says when a spoken answer to such a card didn't say its verb.
+    static func spokenYesNeedsItsVerbHint(verb: String) -> String {
+        "Say “yes, \(verb)”, or answer the card in elfhub."
+    }
+
+    /// Push-to-talk words to the newest card whose kind names its own verb:
+    /// a yes that says it ("yes, run it") allows it once, a no doesn't, and a
+    /// yes without it ("yes") answers nothing and asks for the verb.
+    /// Anything else isn't an answer (the card keeps waiting).
+    func answerBySpokenWords(_ spokenWords: String) -> ElfEffectSpokenAnswerOutcome {
+        guard let (answerableCard, verbKeywords) = newestCardAnsweredBySpokenVerb() else { return .notAnAnswer }
+        switch SpokenConfirmationParser.interpret(spokenWords, requiredVerbKeywords: verbKeywords) {
+        case .confirmed:
+            answer(requestIdentifier: answerableCard.id, with: .allowOnce, source: .spokenYesNamingItsVerb)
+            return .answered
+        case .declined:
+            answer(requestIdentifier: answerableCard.id, with: .dontAllow, source: .spokenYesNamingItsVerb)
+            return .answered
+        case .needsVerbRestatement:
+            return .needsItsVerb(verbKeywords.first ?? "yes")
+        case .unrelated:
+            return .notAnAnswer
+        }
+    }
+
+    // MARK: Asking before a screen step
+
+    /// Asks on the card before a screen step that has one of its own (a
+    /// terminal line before Return, a save into a protected place through a
+    /// Save dialog), in every mode. Never parks: the screen work is the
+    /// user's own request, and the card times out like the screen's own
+    /// card (`timeoutSeconds`), which pauses the run. "Always allow", where
+    /// the kind offers it and nothing outside steered the turn, lets it go
+    /// without a card. What's allowed is carried out by the step itself.
+    func askBeforeAScreenStep(
+        _ request: ElfEffectApprovalRequest,
+        home: ElfHome,
+        timeoutSeconds: TimeInterval
+    ) async -> ElfEffectScreenStepAnswer {
+        if let refusalReason = refusal(for: request) {
+            return .refused(reason: refusalReason)
+        }
+        let isAlwaysAllowedByTheUser = isAlwaysAllowed(request.structuredPayload, home: home)
+        let decision = ElfEffectApprovalPolicy.decide(request, isBackgroundRun: false, isAlwaysAllowedByTheUser: isAlwaysAllowedByTheUser)
+        if decision == .allowWithoutAsking {
+            return .allowed(approvalProvenance: .alwaysAllowedByUser)
+        }
+        let card = ElfEffectApprovalCard(request: request, waitingTaskIdentifier: nil)
+        let timeoutRecord = ScreenStepCardTimeoutRecord()
+        let timeoutTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(max(0, timeoutSeconds) * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            timeoutRecord.timedOut = true
+            self?.resolveCard(requestIdentifier: card.id, with: nil)
+        }
+        defer { timeoutTask.cancel() }
+        guard let (answer, answerSource) = await waitForTheUsersAnswer(on: card) else {
+            return timeoutRecord.timedOut ? .timedOut : .stopped
+        }
+        guard answer.allows else { return .notAllowed }
+        // A spoken yes is never Always allow.
+        if answerSource != .spokenYesNamingItsVerb,
+           ElfEffectApprovalPolicy.remembersAlwaysAllow(after: answer, for: request),
+           let alwaysAllowOffer = request.alwaysAllowOffer {
+            try? ElfEffectAlwaysAllowStore(home: home).allow(kind: request.kind, offer: alwaysAllowOffer)
+        }
+        return .allowed(approvalProvenance: answerSource.approvalProvenance)
+    }
 
     // MARK: Asking
 
@@ -280,6 +364,37 @@ final class ElfEffectApprovalGate: ObservableObject {
         guard performanceResult.happened else {
             return ElfToolOutcome(resultText: "the user allowed it, but it couldn't be done: \(performanceResult.resultText)", isFailure: true)
         }
-        return ElfToolOutcome(resultText: "allowed, and done: \(performanceResult.resultText)")
+        return ElfToolOutcome(
+            resultText: "allowed, and done: \(performanceResult.resultText)",
+            fileChanges: performanceResult.fileChanges,
+            chatNotes: performanceResult.fileChanges.map(ElfFileTools.chatNote(for:))
+        )
     }
+}
+
+/// What push-to-talk words did to a card answered by its verb.
+nonisolated enum ElfEffectSpokenAnswerOutcome: Equatable, Sendable {
+    case answered
+    /// A yes without the verb: nothing answered; say it with the verb.
+    case needsItsVerb(String)
+    case notAnAnswer
+}
+
+/// How a screen step's card was answered (`ElfEffectApprovalGate.askBeforeAScreenStep`).
+nonisolated enum ElfEffectScreenStepAnswer: Equatable, Sendable {
+    /// Allowed on the card (or by the user's own "Always allow"): the step goes on.
+    case allowed(approvalProvenance: ScreenActionApprovalProvenance)
+    case notAllowed
+    /// Nobody answered in time: the run pauses, as for the screen's own card.
+    case timedOut
+    /// The turn was stopped while the card waited.
+    case stopped
+    /// It couldn't be put on a card at all: the user's step.
+    case refused(reason: String)
+}
+
+/// Whether a screen step's card was dropped by its time running out.
+@MainActor
+private final class ScreenStepCardTimeoutRecord {
+    var timedOut = false
 }

@@ -1,0 +1,442 @@
+//
+//  ProtectedSavePlaces.swift
+//  elfhub
+//
+//  A2: places where a saved file runs code or unlocks things later — SSH,
+//  GnuPG, cloud and Kubernetes credentials, keychains, launch agents and
+//  daemons, shell startup files, git settings and hooks, saved logins and
+//  /etc. A save there by an Elf's folder tool (write_user_file, inside a
+//  folder the user granted) or by the screen agent through a Save dialog
+//  (when the dialog's destination can be read) asks on the approval card
+//  first (ElfEffectApprovalGate, kind `protected-save`), in every mode:
+//  never a refusal (the user's decision), and never "Always allow".
+//
+//  Places are known by their names wherever they are (a dotfiles folder's
+//  .zshrc is the startup file it's linked from), case-insensitively, as
+//  the disk compares; a path is judged both as written and where it really
+//  lands. The Elf's own folder can't reach any of them (its tools stay
+//  inside it), so only the user's granted folders and Save dialogs ask.
+//
+
+import AppKit
+import ApplicationServices
+import Foundation
+
+nonisolated enum ProtectedSavePlaces {
+    /// Folders whose files run or unlock things, anywhere in a path.
+    static let protectedFolderNames: [String: String] = [
+        ".ssh": "SSH keys and settings",
+        ".gnupg": "GnuPG keys",
+        ".aws": "AWS credentials",
+        ".kube": "Kubernetes settings",
+    ]
+
+    /// Two folders in a row whose files run or unlock things.
+    static let protectedFolderPairs: [(parent: String, child: String, description: String)] = [
+        (".config", "gcloud", "Google Cloud credentials"),
+        ("library", "keychains", "keychains"),
+        ("library", "launchagents", "launch agents (they run at login)"),
+        ("library", "launchdaemons", "launch daemons (they run at startup)"),
+        (".git", "hooks", "git hooks (git runs them)"),
+    ]
+
+    /// Files that run or unlock things, by name, anywhere.
+    static let protectedFileNames: [String: String] = [
+        ".zshrc": "a shell startup file (it runs in every new terminal)",
+        ".zprofile": "a shell startup file (it runs in every new terminal)",
+        ".zshenv": "a shell startup file (it runs in every new terminal)",
+        ".zlogin": "a shell startup file (it runs in every new terminal)",
+        ".zlogout": "a shell startup file (it runs when a terminal closes)",
+        ".bashrc": "a shell startup file (it runs in every new terminal)",
+        ".bash_profile": "a shell startup file (it runs in every new terminal)",
+        ".bash_login": "a shell startup file (it runs in every new terminal)",
+        ".bash_logout": "a shell startup file (it runs when a terminal closes)",
+        ".profile": "a shell startup file (it runs in every new terminal)",
+        ".gitconfig": "git settings (they can run commands)",
+        ".netrc": "saved logins",
+    ]
+
+    /// What the protected place is, in plain words, or nil for an ordinary
+    /// path. Judged on the path as written and where it really lands.
+    static func protectedPlace(forPath path: String) -> String? {
+        let expandedPath = (path as NSString).expandingTildeInPath
+        if let protectedPlace = protectedPlace(forPathComponents: URL(fileURLWithPath: expandedPath).standardizedFileURL.pathComponents) {
+            return protectedPlace
+        }
+        let resolvedPath = ElfHome.resolvedPath(of: URL(fileURLWithPath: expandedPath))
+        return protectedPlace(forPathComponents: URL(fileURLWithPath: resolvedPath).pathComponents)
+    }
+
+    static func protectedPlace(forPathComponents pathComponents: [String]) -> String? {
+        let foldedComponents = pathComponents.map { $0.lowercased() }
+        // /etc is /private/etc on a Mac.
+        if foldedComponents.count >= 2, foldedComponents[0] == "/", foldedComponents[1] == "etc" {
+            return "system settings in /etc"
+        }
+        if foldedComponents.count >= 3, foldedComponents[0] == "/", foldedComponents[1] == "private", foldedComponents[2] == "etc" {
+            return "system settings in /etc"
+        }
+        for foldedComponent in foldedComponents.dropLast() {
+            if let description = protectedFolderNames[foldedComponent] { return description }
+        }
+        for componentIndex in foldedComponents.indices.dropLast() {
+            let parentComponent = foldedComponents[componentIndex]
+            let childComponent = foldedComponents[componentIndex + 1]
+            // The pair must hold the file: the child can't be the file itself.
+            guard componentIndex + 1 < foldedComponents.count - 1 else { continue }
+            if let protectedPair = protectedFolderPairs.first(where: { $0.parent == parentComponent && $0.child == childComponent }) {
+                return protectedPair.description
+            }
+        }
+        guard let fileName = foldedComponents.last else { return nil }
+        if let description = protectedFileNames[fileName] { return description }
+        // A repository's own git settings can run commands too.
+        if fileName == "config", foldedComponents.dropLast().last == ".git" {
+            return "a repository's git settings (they can run commands)"
+        }
+        return nil
+    }
+
+    /// For a Save dialog whose full folder path can't be read: its file name
+    /// and the folder's name alone.
+    static func protectedPlace(forFileName fileName: String?, folderName: String?) -> String? {
+        let foldedFileName = fileName?.lowercased()
+        let foldedFolderName = folderName?.lowercased()
+        if let foldedFileName, let description = protectedFileNames[foldedFileName] { return description }
+        if let foldedFolderName, let description = protectedFolderNames[foldedFolderName] { return description }
+        if let foldedFolderName, let protectedPair = protectedFolderPairs.first(where: { $0.child == foldedFolderName && $0.child != "hooks" }) {
+            return protectedPair.description
+        }
+        if foldedFolderName == "etc" { return "system settings in /etc" }
+        return nil
+    }
+}
+
+/// A save into a protected place, as the card shows it and as it runs.
+nonisolated struct ProtectedSave: Codable, Equatable, Sendable {
+    /// The file's full path; for a Save dialog whose folder path can't be
+    /// read, nil (the card names the file and folder instead).
+    let path: String?
+    /// A Save dialog's file name and folder name, as the dialog shows them.
+    let dialogFileName: String?
+    let dialogFolderName: String?
+    /// The app whose Save dialog it is; nil for an Elf's folder tool.
+    let dialogApplicationName: String?
+    /// What the place is ("SSH keys and settings").
+    let protectedPlace: String
+    /// The whole new text of an Elf's save; nil for a Save dialog (the app writes it).
+    let newText: String?
+    /// The file's content when the card was made (nil: there was no file):
+    /// the save goes ahead only while it is still exactly that.
+    let previousContentSHA256: String?
+    /// What the card shows of the change: every added and removed line.
+    let diffSummary: String
+    /// Who makes the change, for the change list (an Elf's save only).
+    let origin: ElfChangeLogEntry.Origin?
+
+    /// A save by an Elf's folder tool, with its diff from the file as it is now.
+    /// `previousContent` is the file's bytes as they are now (nil: no file).
+    static func elfSave(path: String, protectedPlace: String, previousContent: Data?, newText: String, origin: ElfChangeLogEntry.Origin) -> ProtectedSave {
+        let previousText = previousContent.flatMap { String(data: $0, encoding: .utf8) }
+        return ProtectedSave(
+            path: path,
+            dialogFileName: nil,
+            dialogFolderName: nil,
+            dialogApplicationName: nil,
+            protectedPlace: protectedPlace,
+            newText: newText,
+            previousContentSHA256: previousContent.map { ElfChangeLog.sha256(of: $0) },
+            diffSummary: ProtectedSaveDiff.summary(previousText: previousText, newText: newText),
+            origin: origin
+        )
+    }
+
+    /// A save through an app's Save dialog.
+    static func dialogSave(_ destination: SaveDialogDestination, protectedPlace: String) -> ProtectedSave {
+        ProtectedSave(
+            path: destination.fullPath,
+            dialogFileName: destination.fileName,
+            dialogFolderName: destination.folderName,
+            dialogApplicationName: destination.applicationName,
+            protectedPlace: protectedPlace,
+            newText: nil,
+            previousContentSHA256: nil,
+            diffSummary: "\(destination.applicationName) writes the file; elfhub can't see what it will hold before it's saved.",
+            origin: nil
+        )
+    }
+}
+
+/// Every added and removed line of a save, for its card.
+nonisolated enum ProtectedSaveDiff {
+    static func summary(previousText: String?, newText: String) -> String {
+        let newLines = lines(of: newText)
+        guard let previousText else {
+            let lineWord = newLines.count == 1 ? "line" : "lines"
+            return "A new file, \(newLines.count) \(lineWord):\n" + newLines.map { "+ " + $0 }.joined(separator: "\n")
+        }
+        let previousLines = lines(of: previousText)
+        let lineDifference = newLines.difference(from: previousLines)
+        var removedLines: [(offset: Int, line: String)] = []
+        var addedLines: [(offset: Int, line: String)] = []
+        for change in lineDifference {
+            switch change {
+            case let .remove(offset, line, _): removedLines.append((offset, line))
+            case let .insert(offset, line, _): addedLines.append((offset, line))
+            }
+        }
+        guard !removedLines.isEmpty || !addedLines.isEmpty else { return "No change to its text." }
+        let countLine = "\(addedLines.count) \(addedLines.count == 1 ? "line" : "lines") added, \(removedLines.count) removed:"
+        let shownChanges = removedLines.sorted { $0.offset < $1.offset }.map { "− line \($0.offset + 1): " + $0.line }
+            + addedLines.sorted { $0.offset < $1.offset }.map { "+ line \($0.offset + 1): " + $0.line }
+        return countLine + "\n" + shownChanges.joined(separator: "\n")
+    }
+
+    private static func lines(of text: String) -> [String] {
+        guard !text.isEmpty else { return [] }
+        return text.split(omittingEmptySubsequences: false, whereSeparator: { $0 == "\n" }).map(String.init)
+    }
+}
+
+/// The approval card's kind for a save into a protected place.
+nonisolated enum ProtectedSaveEffect: ElfEffectKindDefinition {
+    typealias Payload = ProtectedSave
+    /// Never offered: each save into such a place is asked about.
+    struct AlwaysAllowPattern: Codable, Equatable, Sendable {}
+
+    static let kind = ElfEffectKind(rawValue: "protected-save")
+    /// The text is shown with its hidden characters as code points, not refused.
+    static let runsCommands = false
+    // No spoken answer (spokenYesVerbKeywords stays empty): only the card's
+    // buttons or typed words allow a save that runs or unlocks things later.
+
+    static func plainWords(for payload: ProtectedSave) -> String {
+        "Save a file where it can run or unlock things later"
+    }
+
+    static func displayText(for payload: ProtectedSave) -> String {
+        let placeLine: String
+        if let path = payload.path {
+            placeLine = "Save to " + ElfEffectPayloadText.visibleOnOneLine(path)
+        } else {
+            let fileName = ElfEffectPayloadText.visibleOnOneLine(payload.dialogFileName ?? "a file")
+            let folderName = ElfEffectPayloadText.visibleOnOneLine(payload.dialogFolderName ?? "a folder")
+            placeLine = "Save “\(fileName)” in the folder “\(folderName)”"
+        }
+        let applicationPart = payload.dialogApplicationName.map { " from " + ElfEffectPayloadText.visibleOnOneLine($0) } ?? ""
+        return placeLine + applicationPart + " — " + payload.protectedPlace + ".\n" + payload.diffSummary
+    }
+
+    static func alwaysAllowOffer(for payload: ProtectedSave) -> ElfEffectAlwaysAllowProposal<AlwaysAllowPattern>? { nil }
+
+    static func pattern(_ pattern: AlwaysAllowPattern, covers payload: ProtectedSave) -> Bool { false }
+}
+
+/// Carries out an Elf's approved save into a protected place, exactly the
+/// text its card showed, through the Elf's change list (undoable).
+@MainActor
+final class ProtectedSavePerformer: ElfEffectPerforming {
+    typealias Definition = ProtectedSaveEffect
+
+    /// Checked when the user allowed it (a parked task's card may be answered
+    /// much later): the folder is still granted for writing, the path still
+    /// lands where it did, and the file still holds what the diff was made from.
+    func preconditionFailure(for payload: ProtectedSave, elf: Elf) async -> String? {
+        guard let path = payload.path, payload.newText != nil else {
+            return "a Save dialog's save is done by the screen agent's own step."
+        }
+        let currentAccess = (grants: elf.home.readFolderGrants(), forbiddenFolders: [elf.home.directory])
+        guard let resolvedURL = try? ElfFolderTools.resolvedURL(
+            forUserPath: path,
+            grants: currentAccess.grants,
+            forWriting: true,
+            forbiddenFolders: currentAccess.forbiddenFolders
+        ), resolvedURL.path == path else {
+            return "that folder isn't shared with the Elf for changes any more."
+        }
+        if (try? URL(fileURLWithPath: path).resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true {
+            return "the file became a link to somewhere else."
+        }
+        let currentContentSHA256 = (try? Data(contentsOf: resolvedURL)).map { ElfChangeLog.sha256(of: $0) }
+        guard currentContentSHA256 == payload.previousContentSHA256 else {
+            return "the file changed since the card was shown, so the change shown there no longer fits it."
+        }
+        return nil
+    }
+
+    func perform(_ payload: ProtectedSave, approvedRequest: ElfEffectApprovalRequest, elf: Elf) async -> ElfEffectPerformanceResult {
+        guard let path = payload.path, let newText = payload.newText, let origin = payload.origin else {
+            return ElfEffectPerformanceResult(happened: false, resultText: "a Save dialog's save is done by the screen agent's own step.")
+        }
+        do {
+            let fileChange = try ElfChangeLog(home: elf.home).recordWrite(
+                path: path,
+                newText: newText,
+                origin: origin,
+                influencedBy: approvedRequest.outsideContentReadThisTurn
+            )
+            return ElfEffectPerformanceResult(happened: true, resultText: "saved \(path).", fileChanges: [fileChange])
+        } catch {
+            return ElfEffectPerformanceResult(happened: false, resultText: "couldn't save it: \(error.localizedDescription)")
+        }
+    }
+}
+
+// MARK: - Save dialogs
+
+/// Where a Save dialog would save, as far as Accessibility can tell.
+nonisolated struct SaveDialogDestination: Codable, Equatable, Sendable {
+    let applicationName: String
+    /// The name field's text.
+    let fileName: String?
+    /// The folder's full path, when the dialog says it.
+    let folderPath: String?
+    /// The folder's name, as its "Where" menu shows it.
+    let folderName: String?
+
+    var fullPath: String? {
+        guard let folderPath, let fileName, !fileName.isEmpty else { return nil }
+        return URL(fileURLWithPath: folderPath, isDirectory: true).appendingPathComponent(fileName).path
+    }
+
+    /// The protected place this save would write into, or nil.
+    var protectedPlace: String? {
+        if let fullPath, let protectedPlace = ProtectedSavePlaces.protectedPlace(forPath: fullPath) {
+            return protectedPlace
+        }
+        // A protected folder, whatever the file's name.
+        if let folderPath, let protectedPlace = ProtectedSavePlaces.protectedPlace(forPath: (folderPath as NSString).appendingPathComponent("file")) {
+            return protectedPlace
+        }
+        return ProtectedSavePlaces.protectedPlace(forFileName: fileName, folderName: folderName)
+    }
+}
+
+nonisolated enum SaveDialogRules {
+    /// Steps that may press a Save dialog's Save: Return (any keys held), or
+    /// a click or press on a window's default button.
+    static func mayCommitASaveDialog(_ resolvedAction: ResolvedScreenAction) -> Bool {
+        if TerminalCommandRules.pressesReturn(resolvedAction.action) { return true }
+        switch resolvedAction.action.withoutModifierKeys {
+        case .click, .doubleClick, .pressElement:
+            return resolvedAction.targetElementFacts?.isDefaultButton == true
+        default:
+            return false
+        }
+    }
+
+    /// A Save dialog's Save into a protected place with no card behind it.
+    static let noCardReason = "a save into that place goes ahead only after the user allowed it on its card, so it wasn't saved."
+
+    /// The destination changed between the card and the moment of saving.
+    static let changedDestinationReason = "the Save dialog's name or folder changed after the user's card, so it wasn't saved. look again; a new card shows where it would go."
+}
+
+/// Reads a Save dialog's destination for a step that may press its Save.
+@MainActor
+protocol SaveDialogDestinationReading: AnyObject {
+    /// The destination when the step's window is a Save dialog, else nil.
+    func destination(forStep resolvedAction: ResolvedScreenAction) async -> SaveDialogDestination?
+}
+
+/// The unit-test host's reader: never a Save dialog.
+@MainActor
+final class NoSaveDialogDestinationReader: SaveDialogDestinationReading {
+    func destination(forStep resolvedAction: ResolvedScreenAction) async -> SaveDialogDestination? { nil }
+}
+
+/// Reads the dialog through Accessibility: the window of the focused
+/// element (for Return) or of the element at the step's point, which is a
+/// Save dialog when it holds the standard name field.
+@MainActor
+final class LiveSaveDialogDestinationReader: SaveDialogDestinationReading {
+    /// The identifier AppKit's Save panel gives its name field.
+    nonisolated static let saveAsNameFieldIdentifier = "saveAsNameTextField"
+    nonisolated private static let messagingTimeoutInSeconds: Float = 0.5
+
+    func destination(forStep resolvedAction: ResolvedScreenAction) async -> SaveDialogDestination? {
+        let coreGraphicsTargetPoint = resolvedAction.coreGraphicsTargetPoint
+        let frontmostName = NSWorkspace.shared.frontmostApplication?.localizedName
+        return await Task.detached(priority: .userInitiated) {
+            Self.readSynchronously(coreGraphicsTargetPoint: coreGraphicsTargetPoint, frontmostName: frontmostName)
+        }.value
+    }
+
+    nonisolated private static func readSynchronously(coreGraphicsTargetPoint: CGPoint?, frontmostName: String?) -> SaveDialogDestination? {
+        guard AXIsProcessTrusted() else { return nil }
+        let systemWideElement = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(systemWideElement, messagingTimeoutInSeconds)
+        var stepElement: AXUIElement?
+        if let coreGraphicsTargetPoint {
+            var hitElement: AXUIElement?
+            if AXUIElementCopyElementAtPosition(systemWideElement, Float(coreGraphicsTargetPoint.x), Float(coreGraphicsTargetPoint.y), &hitElement) == .success {
+                stepElement = hitElement
+            }
+        } else {
+            var focusedElementValue: CFTypeRef?
+            if AXUIElementCopyAttributeValue(systemWideElement, kAXFocusedUIElementAttribute as CFString, &focusedElementValue) == .success,
+               let focusedElementValue, CFGetTypeID(focusedElementValue) == AXUIElementGetTypeID() {
+                stepElement = (focusedElementValue as! AXUIElement)
+            }
+        }
+        guard let stepElement else { return nil }
+        AXUIElementSetMessagingTimeout(stepElement, messagingTimeoutInSeconds)
+        var windowValue: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(stepElement, kAXWindowAttribute as CFString, &windowValue) == .success,
+              let windowValue, CFGetTypeID(windowValue) == AXUIElementGetTypeID() else { return nil }
+        let dialogWindow = windowValue as! AXUIElement
+        var applicationName = frontmostName ?? "the app"
+        var owningProcessIdentifier: pid_t = 0
+        if AXUIElementGetPid(stepElement, &owningProcessIdentifier) == .success,
+           let owningApplication = NSRunningApplication(processIdentifier: owningProcessIdentifier),
+           let owningName = owningApplication.localizedName {
+            applicationName = owningName
+        }
+        var nameFieldText: String?
+        var folderName: String?
+        var folderPath: String?
+        var visitedElementCount = 0
+        func visit(_ element: AXUIElement, depth: Int) {
+            guard depth < 12, visitedElementCount < 600 else { return }
+            visitedElementCount += 1
+            let identifier = stringAttribute(element, "AXIdentifier")
+            let role = stringAttribute(element, kAXRoleAttribute as String)
+            if identifier == saveAsNameFieldIdentifier, nameFieldText == nil {
+                nameFieldText = stringAttribute(element, kAXValueAttribute as String) ?? ""
+            }
+            if role == kAXPopUpButtonRole as String, folderName == nil {
+                // The "Where" menu: its value is the folder's name, its URL (when given) the folder.
+                if let urlValue = urlAttribute(element, kAXURLAttribute as String), urlValue.isFileURL {
+                    folderPath = urlValue.path
+                    folderName = stringAttribute(element, kAXValueAttribute as String)
+                } else if let popUpValue = stringAttribute(element, kAXValueAttribute as String), !popUpValue.isEmpty,
+                          (stringAttribute(element, kAXDescriptionAttribute as String) ?? "").lowercased().contains("where")
+                            || (stringAttribute(element, kAXTitleAttribute as String) ?? "").lowercased().contains("where") {
+                    folderName = popUpValue
+                }
+            }
+            var childrenValue: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &childrenValue) == .success,
+                  let children = childrenValue as? [AXUIElement] else { return }
+            for child in children { visit(child, depth: depth + 1) }
+        }
+        visit(dialogWindow, depth: 0)
+        // Only a Save dialog has the name field.
+        guard nameFieldText != nil else { return nil }
+        return SaveDialogDestination(applicationName: applicationName, fileName: nameFieldText, folderPath: folderPath, folderName: folderName)
+    }
+
+    nonisolated private static func stringAttribute(_ element: AXUIElement, _ attributeName: String) -> String? {
+        var attributeValue: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, attributeName as CFString, &attributeValue) == .success else { return nil }
+        return attributeValue as? String
+    }
+
+    nonisolated private static func urlAttribute(_ element: AXUIElement, _ attributeName: String) -> URL? {
+        var attributeValue: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, attributeName as CFString, &attributeValue) == .success else { return nil }
+        if let urlValue = attributeValue as? URL { return urlValue }
+        if let addressValue = attributeValue as? String { return URL(string: addressValue) }
+        return nil
+    }
+}

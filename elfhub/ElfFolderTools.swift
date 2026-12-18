@@ -32,12 +32,14 @@ enum ElfFolderTools {
     static let listedEntryLimit = 200
 
     /// The folder tools for these grants: none without grants, and
-    /// write_user_file only when a folder allows writing.
-    static func tools(grants: [ElfFolderGrant]) -> [ElfTool] {
+    /// write_user_file only when a folder allows writing. A save into a
+    /// protected place asks on `protectedSaveGate`'s card (A2); without one
+    /// it isn't saved.
+    static func tools(grants: [ElfFolderGrant], protectedSaveGate: ElfEffectApprovalGate? = nil) -> [ElfTool] {
         guard !grants.isEmpty else { return [] }
         var folderTools: [ElfTool] = [ListUserFolderTool(grants: grants), ReadUserFileTool(grants: grants)]
         if grants.contains(where: \.allowsWriting) {
-            folderTools.append(WriteUserFileTool(grants: grants))
+            folderTools.append(WriteUserFileTool(grants: grants, protectedSaveGate: protectedSaveGate))
         }
         return folderTools
     }
@@ -208,6 +210,8 @@ private struct WriteUserFileTool: UserFolderTool {
     /// The grants when the tools were handed out; the tools read the
     /// current ones each time they run.
     let grants: [ElfFolderGrant]
+    /// Where a save into a protected place asks first (A2).
+    let protectedSaveGate: ElfEffectApprovalGate?
     let group = ElfToolGroup.userFolders
     let resultFeedsBackToModel = false
     let definition = LanguageModelToolDefinition(
@@ -233,8 +237,13 @@ private struct WriteUserFileTool: UserFolderTool {
         } catch {
             return .failure(ElfFolderTools.notGrantedMessage)
         }
-        // Hidden folders (.git and the like) are tools' business, not an elf's.
-        if fileURL.pathComponents.contains(where: { $0.hasPrefix(".") }) {
+        // A place where a saved file runs or unlocks things later (.ssh, a
+        // shell startup file, launch agents…) asks on the approval card,
+        // judged as written and where it really lands (A2).
+        let protectedPlace = ProtectedSavePlaces.protectedPlace(forPath: fileURL.path)
+            ?? ProtectedSavePlaces.protectedPlace(forPath: (requestedPath as NSString).expandingTildeInPath)
+        // Other hidden folders (.git and the like) are tools' business, not an elf's.
+        if protectedPlace == nil, fileURL.pathComponents.contains(where: { $0.hasPrefix(".") }) {
             return .failure("Elfs don't change hidden files or folders (like .git).")
         }
         // Only text files it can keep a full backup of: a large or non-text
@@ -266,6 +275,9 @@ private struct WriteUserFileTool: UserFolderTool {
             return .failure("that's too long (the limit is \(ElfHome.fileByteLimit) bytes).")
         }
         try Task.checkCancellation()
+        if let protectedPlace {
+            return try await saveIntoProtectedPlace(fileURL: fileURL, protectedPlace: protectedPlace, newText: newText, context: context)
+        }
         do {
             let fileChange = try context.changeLog.recordWrite(
                 path: fileURL.path,
@@ -279,5 +291,34 @@ private struct WriteUserFileTool: UserFolderTool {
         } catch {
             return .failure("couldn't save it: \(error.localizedDescription)")
         }
+    }
+
+    /// Shows the save on the approval card (the path, what the place is and
+    /// every changed line) and saves exactly that text once the user allows
+    /// it — never on its own, in any mode; a background run parks on the card.
+    @MainActor
+    private func saveIntoProtectedPlace(fileURL: URL, protectedPlace: String, newText: String, context: ElfToolContext) async throws -> ElfToolOutcome {
+        guard let protectedSaveGate else {
+            return .failure("saving into \(protectedPlace) needs the user's OK on a card, which can't be shown here, so it wasn't saved.")
+        }
+        let protectedSave = ProtectedSave.elfSave(
+            path: fileURL.path,
+            protectedPlace: protectedPlace,
+            previousContent: try? Data(contentsOf: fileURL),
+            newText: newText,
+            origin: context.origin
+        )
+        let request: ElfEffectApprovalRequest
+        do {
+            request = try ElfEffectApprovalRequest.make(ProtectedSaveEffect.self, payload: protectedSave, offersAlwaysAllow: false, context: context)
+        } catch {
+            return .failure(error.localizedDescription)
+        }
+        let outcome = try await protectedSaveGate.carryOut(request, in: context)
+        for fileChange in outcome.fileChanges {
+            context.turnEffectLedger.recordSeen(path: fileURL.path, contentSHA256: ElfChangeLog.sha256(of: Data(newText.utf8)))
+            context.turnEffectLedger.recordFileChange(fileChange)
+        }
+        return outcome
     }
 }

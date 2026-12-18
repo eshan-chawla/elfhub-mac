@@ -166,6 +166,10 @@ protocol ComputerUseScreen: AnyObject {
     /// The display `capture` shows, in Core Graphics global coordinates
     /// (top-left origin), to turn a page element's frame into its pixels.
     func coreGraphicsDisplayBounds(of capture: CompanionScreenCapture) -> CGRect
+    /// The Elf's tool context the run works for, so a terminal line or a
+    /// protected save can ask on the approval card in its name (A2). A
+    /// screen that never acts for real ignores it.
+    func useForApprovalCards(_ toolContext: ElfToolContext)
     /// The text of the window in front, for wait_until: the page's in a
     /// browser (through the extension), else the window's controls' titles
     /// and values (never a password field's); nil when it can't be read.
@@ -247,6 +251,7 @@ protocol ComputerUseScreen: AnyObject {
 extension ComputerUseScreen {
     /// The clock waits are measured by (a test screen has its own).
     var now: Date { Date() }
+    func useForApprovalCards(_ toolContext: ElfToolContext) {}
     func currentScreenUnavailability() -> ComputerUseScreenUnavailability? { nil }
     /// A screen whose text can't be read: wait_until is refused there.
     func currentWindowText() async -> String? { nil }
@@ -2772,6 +2777,13 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
     let browserPageSource: BrowserPageSource
     /// The only way this screen captures or reads the window in front.
     private let capturer: ComputerUseScreenCapturer
+    /// The Elf's tool context a terminal line or a protected save asks on
+    /// the approval card for (set by the screen agent as its run starts).
+    private var approvalCardContext: ElfToolContext?
+
+    func useForApprovalCards(_ toolContext: ElfToolContext) {
+        approvalCardContext = toolContext
+    }
 
     init(
         screenActionCoordinator: ScreenActionCoordinator,
@@ -2985,7 +2997,8 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
             stepDescription: stepDescription,
             registeredElement: action.elementIdentifier.flatMap { elementRegistry.element(for: $0) },
             highImpactContext: highImpactContext,
-            runApplication: runApplication
+            runApplication: runApplication,
+            approvalCardContext: approvalCardContext
         )
         noteRunsOwnStep(action, performance: stepPerformance)
         return stepPerformance
@@ -3062,7 +3075,8 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
             stepDescription: stepDescription,
             highImpactContext: highImpactContext,
             runApplication: runApplication,
-            recheckBrowserClickAfterAsking: recheckAfterAsking
+            recheckBrowserClickAfterAsking: recheckAfterAsking,
+            approvalCardContext: approvalCardContext
         )
         noteRunsOwnStep(action, performance: stepPerformance)
         return stepPerformance
@@ -3085,7 +3099,8 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
             stepDescription: stepDescription,
             highImpactContext: highImpactContext,
             runApplication: runApplication,
-            browserElementTarget: target
+            browserElementTarget: target,
+            approvalCardContext: approvalCardContext
         )
     }
 

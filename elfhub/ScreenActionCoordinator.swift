@@ -325,6 +325,10 @@ struct ResolvedScreenAction {
     var browserElementDelivery: (@MainActor () async -> BrowserElementStepDelivery)? = nil
     /// A menu path step: the item found at that path, when it was read.
     var chosenMenuItemFacts: AccessibilityElementFacts? = nil
+    /// What the user allowed on the approval card for this step (a terminal
+    /// line, a Save dialog's destination): checked again at the moment of
+    /// delivery, and nothing is posted unless it's still exactly that (A2).
+    var screenStepEffectAllowedOnItsCard: ScreenStepEffect? = nil
     /// A pointer step with no element read at its point: the app whose
     /// window is there (WindowOwnerAtPoint), for app levels.
     var windowOwnerBundleIdentifierAtTargetPoint: String? = nil
@@ -969,6 +973,12 @@ final class ScreenActionCoordinator: ObservableObject {
             guard await waitUntilNoModifierKeyIsHeld() else { return .modifierKeysHeld }
             if isStopRequested { return .stoppedBeforeAnyEvent }
         }
+        // The last look before the keys go: a line a terminal would run is
+        // still exactly the one allowed on its card (A2), and a Save dialog
+        // still saves where its card said.
+        if let deliveryRefusal = await refusalOfWhatTheStepWouldRunOrSave(resolvedAction) {
+            return .refusedWithReason(reason: deliveryRefusal.reason, isUsersStep: deliveryRefusal.isUsersStep)
+        }
         var ownWindowRefusal: String?
         var hasStartedTyping = false
         let didPerform = await perform(
@@ -1082,7 +1092,7 @@ final class ScreenActionCoordinator: ObservableObject {
                 }
                 guard canDeliver() else { return false }
             }
-            let didPressKeyCombo = await ScreenActionSynthesizer.performKeyCombo(comboString: comboString)
+            let didPressKeyCombo = await postKeyCombo(comboString)
             if !didPressKeyCombo {
                 // In a run the model hears about it in the step's result
                 // and can try another way.
@@ -1140,6 +1150,77 @@ final class ScreenActionCoordinator: ObservableObject {
             return await MenuBarCommandPerformer.chooseInFrontmostApplication(path: path)
         }
         return true
+    }
+
+    // MARK: - Terminal lines and protected saves (A2)
+
+    /// Why the step mustn't be delivered now, read at the moment of
+    /// delivery: a Return into a terminal whose line isn't the one allowed on
+    /// its card (or can't be read), a typed or pasted line break into a
+    /// terminal, or a Save dialog whose protected destination changed since
+    /// its card. Nil to go on.
+    private func refusalOfWhatTheStepWouldRunOrSave(_ resolvedAction: ResolvedScreenAction) async -> (reason: String, isUsersStep: Bool)? {
+        let action = resolvedAction.action
+        let pressesReturn = TerminalCommandRules.pressesReturn(action)
+        let addsALineBreak = TerminalCommandRules.typesALineBreak(action)
+            || (ComputerUseClipboardRules.isPaste(action) && (clipboardTextForPaste().map(TerminalCommandRules.containsALineBreak) ?? false))
+        if pressesReturn || addsALineBreak {
+            switch await terminalCommandLineReader.readLineReturnWouldRun() {
+            case .notATerminal:
+                break
+            case .unreadable:
+                return pressesReturn ? (TerminalCommandRules.unreadableLineReason, true) : (TerminalCommandRules.lineBreakReason, false)
+            case let .line(currentLine):
+                if addsALineBreak { return (TerminalCommandRules.lineBreakReason, false) }
+                guard case let .terminalCommand(allowedLine)? = resolvedAction.screenStepEffectAllowedOnItsCard else {
+                    return (TerminalCommandRules.noCardReason, false)
+                }
+                if allowedLine != currentLine { return (TerminalCommandRules.changedLineReason, false) }
+                return nil
+            }
+        }
+        if case let .protectedSave(allowedSave)? = resolvedAction.screenStepEffectAllowedOnItsCard {
+            let currentDestination = await saveDialogDestinationReader.destination(forStep: resolvedAction)
+            let currentSave = currentDestination.flatMap { destination in
+                destination.protectedPlace.map { ProtectedSave.dialogSave(destination, protectedPlace: $0) }
+            }
+            if currentSave != allowedSave { return (SaveDialogRules.changedDestinationReason, false) }
+        } else if SaveDialogRules.mayCommitASaveDialog(resolvedAction),
+                  let destination = await saveDialogDestinationReader.destination(forStep: resolvedAction),
+                  destination.protectedPlace != nil {
+            // A save into a protected place with no card behind it.
+            return (SaveDialogRules.noCardReason, false)
+        }
+        return nil
+    }
+
+    /// What the step would run or save that asks on the approval card in
+    /// every mode: the line in front of a Return in a terminal, or a Save
+    /// dialog's protected destination. `.unreadable` when it's a terminal
+    /// whose line can't be read.
+    enum ScreenStepEffectCheck: Equatable {
+        case none
+        case unreadableTerminalLine
+        case asksOnTheCard(ScreenStepEffect)
+    }
+
+    func screenStepEffectCheck(for resolvedAction: ResolvedScreenAction) async -> ScreenStepEffectCheck {
+        if TerminalCommandRules.pressesReturn(resolvedAction.action) {
+            switch await terminalCommandLineReader.readLineReturnWouldRun() {
+            case .notATerminal:
+                break
+            case .unreadable:
+                return .unreadableTerminalLine
+            case let .line(terminalCommandLine):
+                return .asksOnTheCard(.terminalCommand(terminalCommandLine))
+            }
+        }
+        if SaveDialogRules.mayCommitASaveDialog(resolvedAction),
+           let destination = await saveDialogDestinationReader.destination(forStep: resolvedAction),
+           let protectedPlace = destination.protectedPlace {
+            return .asksOnTheCard(.protectedSave(ProtectedSave.dialogSave(destination, protectedPlace: protectedPlace)))
+        }
+        return .none
     }
 
     // MARK: - Multi-step runs (computer use)
@@ -1515,7 +1596,10 @@ final class ScreenActionCoordinator: ObservableObject {
         /// browser_click: finds and hit-tests its element again after any
         /// card (the user took time); a reason means it changed, and
         /// nothing fires.
-        recheckBrowserClickAfterAsking: (@MainActor () async -> String?)? = nil
+        recheckBrowserClickAfterAsking: (@MainActor () async -> String?)? = nil,
+        /// The Elf's tool context the run works for: a terminal line or a
+        /// protected save asks on the approval card in its name (A2).
+        approvalCardContext: ElfToolContext? = nil
     ) async -> ComputerUseStepPerformance {
         // How long the card waited for the user, returned with every
         // outcome (the run's time budget leaves it out).
@@ -1705,6 +1789,61 @@ final class ScreenActionCoordinator: ObservableObject {
             if let recheckRefusal {
                 recordAuditEntry(for: resolvedAction, approvalProvenance: runApproval.approvalProvenance, outcome: .screenChanged)
                 return performance(.notPerformed(reason: recheckRefusal))
+            }
+        }
+
+        // A Return in a terminal runs the line in front of it, and a Save
+        // dialog's Save may write where things run later: that line or that
+        // place is shown on the approval card first, in every mode, and the
+        // card stands in for the step's own (A2).
+        switch await screenStepEffectCheck(for: resolvedAction) {
+        case .none:
+            break
+        case .unreadableTerminalLine:
+            recordAuditEntry(for: resolvedAction, approvalProvenance: runApproval.approvalProvenance, outcome: .handedToUser)
+            return performance(.handedToUser(reason: TerminalCommandRules.unreadableLineReason))
+        case let .asksOnTheCard(screenStepEffect):
+            guard let askOnTheApprovalCardBeforeAStep else {
+                recordAuditEntry(for: resolvedAction, approvalProvenance: runApproval.approvalProvenance, outcome: .handedToUser)
+                return performance(.handedToUser(reason: TerminalCommandRules.noApprovalCardReason))
+            }
+            let cardAskedAt = Date()
+            let cardAnswer = await askOnTheApprovalCardBeforeAStep(screenStepEffect, approvalCardContext)
+            approvalWaitSeconds += Date().timeIntervalSince(cardAskedAt)
+            guard turnToken == currentTurnToken, !Task.isCancelled else { return performance(.stoppedByUser) }
+            switch cardAnswer {
+            case let .allowed(approvalProvenance):
+                askedForApproval = approvalProvenance != .alwaysAllowedByUser
+                // Clicking Allow isn't taking over.
+                if computerUseRunLastStepEndedAt != nil {
+                    computerUseRunLastStepEndedAt = computerUseRunClock()
+                }
+                var allowedAction = resolvedAction
+                allowedAction.screenStepEffectAllowedOnItsCard = screenStepEffect
+                let firedStep = await fireActionInComputerUseRun(
+                    allowedAction,
+                    approvalProvenance: approvalProvenance,
+                    stepDescription: stepDescription,
+                    turnToken: turnToken
+                )
+                var firedStepPerformance = performance(firedStep.outcome, receipt: firedStep.receipt)
+                if case .handedToUser = firedStep.outcome {
+                    firedStepPerformance.screenUnavailability = screenUnavailability
+                }
+                return firedStepPerformance
+            case .notAllowed:
+                askedForApproval = true
+                recordAuditEntry(for: resolvedAction, approvalProvenance: runApproval.approvalProvenance, outcome: .declinedOrDropped)
+                return performance(.declinedByUser)
+            case .timedOut:
+                askedForApproval = true
+                recordAuditEntry(for: resolvedAction, approvalProvenance: runApproval.approvalProvenance, outcome: .declinedOrDropped)
+                return performance(.approvalTimedOut)
+            case .stopped:
+                return performance(.stoppedByUser)
+            case let .refused(reason):
+                recordAuditEntry(for: resolvedAction, approvalProvenance: runApproval.approvalProvenance, outcome: .handedToUser)
+                return performance(.handedToUser(reason: reason + " — your step"))
             }
         }
 
@@ -2296,6 +2435,34 @@ final class ScreenActionCoordinator: ObservableObject {
     /// words. Replaced in tests.
     var applicationDisplayName: (String) -> String = { bundleIdentifier in
         ScreenCapturePrivacyBlocklist.displayName(forBundleIdentifier: bundleIdentifier)
+    }
+
+    /// Reads the line a Return would run in a terminal (A2). The unit-test
+    /// host's never finds a terminal; tests put in their own.
+    var terminalCommandLineReader: TerminalCommandLineReading = CompanionManager.isRunningUnitTests
+        ? NoTerminalCommandLineReader()
+        : LiveTerminalCommandLineReader()
+
+    /// Reads where a Save dialog would save (A2). The unit-test host's never
+    /// finds a dialog; tests put in their own.
+    var saveDialogDestinationReader: SaveDialogDestinationReading = CompanionManager.isRunningUnitTests
+        ? NoSaveDialogDestinationReader()
+        : LiveSaveDialogDestinationReader()
+
+    /// Asks on the approval card before a screen step that has one of its own
+    /// (a terminal line, a protected save), for the Elf whose tool context it
+    /// is (set by CompanionManager through ElfEffectApprovalGate; tests put
+    /// in their own). Nil: no card can be shown, so such a step is the user's.
+    var askOnTheApprovalCardBeforeAStep: (@MainActor (ScreenStepEffect, ElfToolContext?) async -> ElfEffectScreenStepAnswer)?
+
+    /// Presses a key combo. Replaced in tests, which never post real events.
+    var postKeyCombo: @MainActor (String) async -> Bool = { comboString in
+        await ScreenActionSynthesizer.performKeyCombo(comboString: comboString)
+    }
+
+    /// The clipboard's text, for a paste into a terminal. Replaced in tests.
+    var clipboardTextForPaste: @MainActor () -> String? = {
+        ComputerUsePasteboards.forThisProcess().string()
     }
 
     /// Whether keys would go to elfhub: it is the frontmost app, or one of its non-activating panels is key. Replaced in tests.

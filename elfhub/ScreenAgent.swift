@@ -453,6 +453,8 @@ enum ScreenAgentRunner {
         // Screen text read back to the agent counts for the Elf's turn at once
         // (the hand-over marks it too, but only once the sub-task is over).
         computerUseSession.onReadScreenText = { toolContext.influencedBy.insert(.screen) }
+        // A terminal line or a protected save asks on the approval card in this Elf's name (A2).
+        screen.useForApprovalCards(toolContext)
         // The user's clipboard is put back when the sub-task ends, however it ends.
         let clipboardKeeper = ComputerUseClipboardKeeper(pasteboard: clipboardPasteboard)
         computerUseSession.clipboardKeeper = clipboardKeeper

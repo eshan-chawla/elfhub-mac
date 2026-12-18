@@ -957,6 +957,14 @@ One entry per test file, with what it covers.
   header drag, the window opening at the screen's top right and growing downward, the view asking for exactly its card, with no room
   around it)
 - `SpokenConfirmationParserTests` (any no wins, verb restatement, a bare okay or continue is a yes)
+- `TerminalCommandApprovalTests` (A2: Return, every Return combo, ⌃M and ⌃J in each terminal wait for the approval card even with
+  everything allowed; an editor asks only with its terminal panel focused; an unreadable line is the user's step; a line changed by
+  the moment of pressing, a timed-out or stopped card press nothing; hidden characters shown; Always allow exact text only and not
+  after the screen was read; a spoken yes must say "run", a spoken no declines, neither sets Always allow; an unanswered card times out)
+- `ProtectedSavePlacesTests` (A2: which paths are protected and which aren't; a Save dialog judged by path or names; the diff lists
+  every changed line; write_user_file into `.ssh` waits for the card and saves exactly it, never by voice; Don't allow saves nothing; a
+  file changed after the card isn't overwritten; a background run parks; ordinary paths unchanged, other hidden folders still refused;
+  no gate, no save; a Save dialog into a protected place waits, and saves only while its destination is unchanged)
 - `ScreenActionApprovalTests` (when a step asks in each mode, allow-everything asks only a background task's first step and is never saved,
   the one-shot action paths are neither declared nor called in the source (comments aside),
   a minute to answer, where the popup sits)

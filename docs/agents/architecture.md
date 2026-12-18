@@ -2187,7 +2187,38 @@
   its icon is (`AccessibilityElementFacts.dockItemTitle`, read from the menu's `AXDockItem`), so "quit Notes" names it. Return with
   any keys held (⌘, ⌥, ⌃, ⇧; or a typed new line) in a launcher (Spotlight, Alfred, Raycast, LaunchBar;
   `ConsentPolicy.launcherBundleIdentifiers`), and any click or press_control on an element a launcher owns, asks in every mode
-  (`ConsentPolicy.runsWhatIsTypedInALauncher`, "yes, run"). A click or press on a menu item
+  (`ConsentPolicy.runsWhatIsTypedInALauncher`, "yes, run").
+  **Terminal lines (A2)** (`TerminalCommandApproval.swift`): any Return combo, ⌃M or ⌃J the screen agent would press is checked by
+  `ScreenActionCoordinator.screenStepEffectCheck` before any other consent: `terminalCommandLineReader`
+  (`LiveTerminalCommandLineReader`: the focused element through Accessibility, off the main thread) reads the line it would run when
+  keys go to a terminal (`TerminalApplications.terminalBundleIdentifiers`: Terminal, iTerm2, Warp, Ghostty, kitty, Alacritty,
+  WezTerm, Hyper) or to an editor's terminal panel (VS Code, Cursor, VSCodium, Windsurf — only a text area labelled "terminal"
+  has the focus). `TerminalCommandRules.promptLine` takes the caret's line and calls it unreadable when there's no value or caret,
+  the caret is out of range, text follows the caret's line, or the line before ends with `\`; unreadable hands the step to the user
+  ("I can't read the command — your step"), nothing pressed. A read line asks on the R1 approval card in every mode, mode and the
+  step's own card aside (`askOnTheApprovalCardBeforeAStep` → `ElfEffectApprovalGate.askBeforeAScreenStep`, in the name of the run's
+  Elf: `ComputerUseScreen.useForApprovalCards`, set by `ScreenAgent.run`; timeout `pendingConsentTimeoutSeconds`; no Elf context →
+  the user's step) with kind `terminal-command` (`TerminalCommandEffect`: the line with hidden characters as ⟨U+XXXX⟩, the app, the
+  window's folder when it says one; registered with `registerScreenStepKind`, since the coordinator itself presses the key). Allowed,
+  the step fires with `screenStepEffectAllowedOnItsCard` and `perform(_:)`, after the modifier wait, reads the line again and presses
+  only when it's exactly the allowed one (else `changedLineReason`); a Return in a terminal with no card behind it, and a typed or
+  pasted line break into a terminal, are never delivered. Always allow is "Run exactly “…” in a terminal", matched by unicode
+  scalars (never a prefix or case-folded compare), and never after outside content (the run's screen read counts). The card is
+  answered by its buttons, typed words, or a push-to-talk yes that says "run" (`spokenYesVerbKeywords`,
+  `ElfEffectApprovalGate.answerBySpokenWords`, ahead of `spokenWordsAnswerNoCard` in `handleFinalTranscript`; a yes without it shows
+  "Say “yes, run”…"); a spoken answer never sets Always allow. Typed card answers in the run's chat reach the card, not the run
+  (`takeUsersWordsForTheRunningScreenAgent`). Kit commands are untouched.
+  **Protected saves (A2)** (`ProtectedSavePlaces.swift`): `ProtectedSavePlaces.protectedPlace(forPath:)` names a place where a file
+  runs or unlocks things later (`.ssh`, `.gnupg`, `.aws`, `.config/gcloud`, `.kube`, `Library/Keychains`, `Library/LaunchAgents`,
+  `Library/LaunchDaemons`, shell startup files, `.gitconfig`, `.netrc`, `.git/hooks`, `.git/config`, `/etc`), anywhere in the path and
+  where it really lands. `write_user_file` into one (granted folders included; such names skip the hidden-folder refusal) builds a
+  `protected-save` request (`ProtectedSaveEffect`: the path, the place and `ProtectedSaveDiff.summary`, every added and removed line;
+  no Always allow, no spoken answer) and `carryOut`s it on the gate handed to `ElfFolderTools.tools(grants:protectedSaveGate:)` (without
+  one it isn't saved); `ProtectedSavePerformer` saves through `ElfChangeLog` only while the folder is still granted for writing, the path
+  resolves the same, it isn't a link and the file's SHA-256 is what it was. A Save dialog's Save (Return, or a click or press on its
+  default button; `SaveDialogRules.mayCommitASaveDialog`) whose destination (`LiveSaveDialogDestinationReader`: the dialog with a
+  `saveAsNameTextField`, its name and the "Where" folder) is protected asks on the card in every mode, and saves only while the
+  destination reads the same at delivery (`changedDestinationReason`). A click or press on a menu item
   needs what choosing it needs (`AppAccessLevelPolicy.minimumLevel(for: ResolvedScreenAction)`; Reload… and Clean Up… are not
   view-only). A pointer step with no element read is judged in the app whose window is at the point
   (`WindowOwnerAtPoint`, CGWindowList front to back, elfhub's own overlay skipped; `windowOwnerBundleIdentifierAtTargetPoint`; only

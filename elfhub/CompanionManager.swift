@@ -514,6 +514,7 @@ final class CompanionManager: ObservableObject {
     /// it: only in a background session (`role` is `.backgroundWorker`), so
     /// a foreground turn never has it.
     func outsideTools(for elf: Elf, role: ElfPromptRole) -> [ElfTool] {
+        // A save into a protected place through a granted folder asks on the approval card (A2).
         let webAndFolderTools = Self.outsideTools(for: elf, role: role, makeWebTools: { [webPageFetcher] in
             let webSearchSetup = WebSearchSettings.currentSetup()
             return ElfWebTools.tools(
@@ -521,7 +522,7 @@ final class CompanionManager: ObservableObject {
                 webSearchProvider: webSearchSetup.provider,
                 prefersModelsOwnSearch: webSearchSetup.prefersModelsOwnSearch
             )
-        })
+        }, protectedSaveGate: effectApprovalGate)
         // Calendar, Reminders, Contacts and Messages, for groups the user switched on (each tool
         // also checks the Elf's own switch), in the foreground and background alike — except
         // Messages, which a background run keeps only with the user's tick (ElfTaskScheduler).
@@ -549,8 +550,13 @@ final class CompanionManager: ObservableObject {
 
     /// `outsideTools(for:role:)` with the web tools made by `makeWebTools`
     /// (called only when they're offered), so tests can check the rule.
-    static func outsideTools(for elf: Elf, role: ElfPromptRole, makeWebTools: () -> [ElfTool]) -> [ElfTool] {
-        var outsideTools = ElfFolderTools.tools(grants: elf.home.readFolderGrants())
+    static func outsideTools(
+        for elf: Elf,
+        role: ElfPromptRole,
+        makeWebTools: () -> [ElfTool],
+        protectedSaveGate: ElfEffectApprovalGate? = nil
+    ) -> [ElfTool] {
+        var outsideTools = ElfFolderTools.tools(grants: elf.home.readFolderGrants(), protectedSaveGate: protectedSaveGate)
         if offersWebTools(role: role, isWebEnabled: elf.configuration.capabilities.isWebEnabled) {
             outsideTools += makeWebTools()
         }
@@ -2766,6 +2772,27 @@ final class CompanionManager: ObservableObject {
         effectApprovalGate.register(CalendarChangePerformer(dataSource: macDataServices.calendarDataSource, changeLog: macDataServices.changeLog))
         effectApprovalGate.register(ReminderChangePerformer(dataSource: macDataServices.remindersDataSource, changeLog: macDataServices.changeLog))
         effectApprovalGate.register(ConnectorToolCallPerformer(services: connectorServices))
+        // A2: a terminal line before Return (pressed by the screen agent's own
+        // step), and a save into a place that runs or unlocks things later.
+        effectApprovalGate.registerScreenStepKind(TerminalCommandEffect.self)
+        effectApprovalGate.register(ProtectedSavePerformer())
+        screenActionCoordinator.askOnTheApprovalCardBeforeAStep = { [weak self] screenStepEffect, toolContext in
+            guard let self else { return .stopped }
+            guard let toolContext else {
+                return .refused(reason: TerminalCommandRules.noApprovalCardReason)
+            }
+            let request: ElfEffectApprovalRequest
+            do {
+                request = try screenStepEffect.approvalRequest(context: toolContext)
+            } catch {
+                return .refused(reason: error.localizedDescription)
+            }
+            return await self.effectApprovalGate.askBeforeAScreenStep(
+                request,
+                home: toolContext.elf.home,
+                timeoutSeconds: self.screenActionCoordinator.pendingConsentTimeoutSeconds
+            )
+        }
     }
 
     private func wireScreenActionCoordinator() {
@@ -2842,6 +2869,13 @@ final class CompanionManager: ObservableObject {
             }
         }
 
+        // A card whose kind names its own verb (a terminal line's "run") is
+        // answered by a spoken yes that says it, or a spoken no (A2).
+        if answerEffectApprovalCardBySpokenVerb(finalTranscript) {
+            heldVoiceScreenCapture.drop()
+            return
+        }
+
         // Spoken words never answer an approval card (ElfEffectApprovalGate.spokenWordsAnswerNoCard),
         // and they don't start a turn that would drop it: the card waits for a click or typed answer.
         // A hands-free mode must go through this same check.
@@ -2853,6 +2887,21 @@ final class CompanionManager: ObservableObject {
         }
 
         sendTranscriptToClaudeWithScreenshot(transcript: finalTranscript)
+    }
+
+    /// Push-to-talk words to the newest card whose kind names its own verb
+    /// (ElfEffectApprovalGate.answerBySpokenWords); a yes without the verb
+    /// shows what to say. False when they weren't for such a card.
+    func answerEffectApprovalCardBySpokenVerb(_ spokenWords: String) -> Bool {
+        switch effectApprovalGate.answerBySpokenWords(spokenWords) {
+        case .answered:
+            return true
+        case let .needsItsVerb(verb):
+            companionEventBus.emit(.effectApprovalWaiting(summary: ElfEffectApprovalGate.spokenYesNeedsItsVerbHint(verb: verb)))
+            return true
+        case .notAnAnswer:
+            return false
+        }
     }
 
     // MARK: - The user's words to a running screen agent (ScreenAgentSteering)
@@ -2892,11 +2941,20 @@ final class CompanionManager: ObservableObject {
     /// by its own rules), or no sub-task running — handled as before.
     func takeUsersWordsForTheRunningScreenAgent(_ usersWords: String, from wordsSource: ScreenAgentSteering.WordsSource) -> Bool {
         let steering = companionTurnPipeline.activeScreenAgentSteering
+        // An approval card waiting for the run (a terminal line, A2) is
+        // answered by its own rules, never steered past: typed, its exact
+        // answers; spoken, its verb.
+        if effectApprovalGate.hasWaitingCard, case .typed = wordsSource,
+           ElfEffectApprovalTypedAnswer.interpret(usersWords, cardOffersAlwaysAllow: true) != nil {
+            screenActionCoordinator.noteUserFinishedAddressingTheRun(wordsReachedTheRun: true)
+            return false
+        }
         let route = ScreenAgentSteering.route(
             usersWords,
             from: wordsSource,
             steering: steering,
             pendingCardVerbKeywords: screenActionCoordinator.pendingConsent?.requiredConfirmationVerbKeywords
+                ?? effectApprovalGate.newestCardAnsweredBySpokenVerb()?.verbKeywords
         )
         switch route {
         case .handledAsBefore, .answersTheCard:
