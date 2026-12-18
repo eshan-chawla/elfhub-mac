@@ -5,8 +5,8 @@
 
 **Desktop-first, no server**: Every request goes from the app straight to the user's chosen API (with their key from the Keychain, or their
 ChatGPT sign-in: `auth.openai.com` for sign-in, renewal, signing keys and sign-out, `api.openai.com` for models and replies) or to a server
-on their Mac. The ChatGPT sign-in's loopback listener binds only to `127.0.0.1` and runs only during a sign-in. Elfs with the web on (side
-Elfs by default, main only if switched on) also send their search words to the web search picked in Settings › Tools and capabilities
+on their Mac. The ChatGPT sign-in's loopback listener binds only to `127.0.0.1` and runs only during a sign-in. Elfs with the web on (every Elf
+by default, the main Elf included, unless the user switched it off; only in background sessions) also send their search words to the web search picked in Settings › Tools and capabilities
 (`WebSearchSettings`: DuckDuckGo with no key by default, Firecrawl, Brave, Tavily, Exa, the user's SearXNG or Firecrawl server, or off) —
 or, when the user picked "the model's own search" and the elf runs on Claude with the user's key, search inside the model call with Claude's
 web search tool (`web_search_20260209`, run by Anthropic, `ElfAgentLoop.providerWebSearch`; Elfs on other models use DuckDuckGo; the ChatGPT
@@ -407,3 +407,36 @@ nothing on. Chrome lets no app add an extension silently (off-store installs are
 controls by DOM id (`devMode`, `loadUnpacked`), which no language changes; the open panel by role (a sheet, dialog or modal window of
 the browser's other than the page's own — macOS draws the panel in its own service process, so its window may show neither buttons nor
 a nesting); Go to Folder (⌘⇧G), the path, Return, Return.
+
+**Task sessions: multi-step work runs in the background, and side Elfs stay as profiles** (decided 2026-12-12): the user compared
+handing work to side Elfs with the main Elf running its own sessions, and kept both. Side Elfs are shareable profiles — persona, soul,
+skills, preset knowledge in `files/`, model and voice — that people build, export and publish (a tutor Elf for 10th graders), and they
+adapt to their user, so a session simply runs as its Elf and the profile needs no change. What changed is how work runs. A foreground
+turn answers or hands off within one model round, so the voice reply stays fast; anything needing the web, several files or many steps
+runs as a task session that reports back when done. Sessions are the existing `ElfTask` and `.elfhub/tasks/` (no rename, so old files
+keep loading; the UI still says "task"). Several run at once, even for one Elf, because a background copy of the main Elf and a
+scheduled run shouldn't wait behind each other; each task still has one run at a time, which its journal assumes. A finished session
+can be continued rather than started over because research is usually followed up ("add two more sources"), and starting over would
+redo the work. It continues from compact state — its own text-only messages, the journal's brief and where things stand — never a
+full transcript or a screenshot, so a continue costs little and carries no image of the user's screen forward. Only the user's own
+words continue one (typed in the Work tab, through the same gate as a hand-off, or a side Elf's follow-up in the chat the session came
+from), since a continue starts paid background work. Kit repairs are app-made, so they are never continued. Sessions age out from
+their last activity, and the user can delete a finished one; one whose run is still closing waits, so its journal can't come back.
+
+**The web runs only in background sessions, and screen work only in the foreground**: a web search or a page read takes seconds and
+often several rounds, which a spoken turn can't wait for, and what a page says is the most likely place for an injected instruction;
+in a session it lands in a run nobody is waiting on, is fenced, marks the task, and can only reach the user through a report. So no
+foreground turn — main or side Elf — gets web_search, fetch_page or the model's own search, and both tools also refuse outside a
+`.task` origin. Every Elf, the main Elf included, may use the web there unless the user switches it off (imported Elfs arrive with it
+off). Screen work is the opposite: the user should watch it and its approval cards are live, so it stays in the foreground (a session
+gets the screen only through `request_screen` and the user's yes). Background runs never write `user.md`: several sessions of one Elf
+can run at once, and whole-file writes would overwrite each other, and a run that read the web shouldn't edit what every Elf knows
+about the user. It stays with the foreground main Elf (`remember`, `forget`) and the memory keeper; a session writes under `files/`
+and says what it found in its summary.
+
+**Read before replace**: with several sessions running at once, and the user editing the same files, a run that replaced a file it had
+never seen (or had seen before someone else changed it) would silently throw away their work. So a background session may replace,
+delete or move an existing file only when its run has seen the file's current content — read it in an earlier model round, or written
+it itself — and the file's SHA-256 still matches; otherwise the tool says to read it again. A read counts only from the next round,
+because the model sees a result only then. New files are always allowed, and foreground turns are unchanged: the user is there, and
+every change has Undo.

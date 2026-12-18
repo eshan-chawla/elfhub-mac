@@ -815,6 +815,12 @@
   folder, not a file." / "… can't be read, so it can't be changed safely.". `read_file` on a file that isn't UTF-8 text records it
   anyway and says "… isn't a text file, so it can't be shown, but you may now move or delete it in a later step." A new file is always
   allowed, and foreground turns are unchanged.
+  **Task sessions, in short**: every multi-step job (the web, several files, many steps) is a background task, and each task is a
+  session: several run at once (up to three in all, one Elf may have several), each with its own text-only conversation with the
+  user and a journal, so a finished one can be continued from that memory — by the user's own words in its Elf's Work tab, the main
+  Elf's `continue_task`, or a side Elf's follow-up in the chat it came from — or deleted, and otherwise ages out 30 days after its
+  last activity (or past its Elf's 50 newest). Screen work stays in the foreground; the web runs only in sessions; a session never writes user.md and replaces a
+  file only after reading it. The details follow.
   Each task keeps a
   journal of its runs beside it (`ElfTaskJournal`, `.elfhub/tasks/<id>.events.jsonl`, append-only, summaries redacted and cut to 200
   characters, except a changed file's path or a kit command's name, which only lose provider-key shapes and are cut to 1,024 so a
@@ -834,7 +840,9 @@
   setting `lastActivityAt`; every message keeps an outside-content mark: the instruction the handing turn's and chat's
   (`influencedBy` at enqueue), an answer what the passing turn and its chat read (`answer_task` passes the chat's mark too), the
   Elf's own words the task's marks including the ending run's. A file from before sessions keeps its rebuilt messages
-  (`ElfTask.sessionMessagesOrTheirRebuild`) when its first new message arrives.
+  (`ElfTask.sessionMessagesOrTheirRebuild`), made its own by `ElfTask.materializeRebuiltSession()` before anything changes the fields
+  they're rebuilt from: when a run starts (`startTasksThatHaveRoom`, which covers `finish` and `parkForAnswer`), and at the start of
+  `answer`, `cancel`, `continueTask`, `addFollowUpToQueuedTask` and the launch park, so no message is doubled or lost.
   `followUpAdded(summary)` is journalled for a follow-up (shown in Details as "Follow-up: …"; it ends a streak of interrupted runs like
   an answer; an older build skips the line). Every run starts from `ElfTaskSessionMemory.make(task:earlierRunEntries:)`: history is the
   chat excerpt, then the session's messages as user → Elf exchanges (messages after the Elf's last word are this run's to answer and go
@@ -861,23 +869,38 @@
   from (kept when continued without one), and starts what has room. Where the task came from never changes (`origin`,
   `wasAssignedByMainElf`), and a schedule's continued run starts even when that schedule was paused since (it has started before).
   A run's `userUtterance` is `ElfTaskScheduler.wordsThatCountAsTheUsersOwn(in:)`: the instruction and each follow-up's
-  `usersOwnWords`, never a passed-on wording, so only addresses the user gave open with fetch_page. The main Elf continues with
-  `continue_task(id, instruction, context)` (`ElfTaskTools`): unknown id → "use list_tasks"; it passes `ElfTaskTools.admitHandOff`,
+  `usersOwnWords`, never a passed-on wording, so only addresses the user gave open with fetch_page. The worker's system prompt states
+  the task as `ElfTaskScheduler.workerTaskInstruction(for:)`: the instruction, then "what the user asks now:" and the newest
+  follow-up (fenced when marked). In the Work tab, a finished session's row (`ElfTaskRow`; what it offers is
+  `ElfTaskRowActions.available(for:)`: stop and answer while under way, continue and delete once finished, delete only for a kit
+  repair) has "Continue…", which swaps its buttons for a field ("Add two more sources" as the example; Return or "Continue" sends, Esc,
+  "Cancel" or an empty field closes) whose words go through `ElfTaskScheduler.continueTaskFromTheWorkTab(taskIdentifier:typedFollowUp:)`
+  as both the follow-up and the user's own words, with no outside mark (a refusal shows under the row), and "Delete…", confirmed in
+  a dialog ("Its result and record go. Files it saved stay in the Elf's folder."). The main Elf continues with
+  `continue_task(id, instruction, context)` (`ElfTaskTools`): unknown id → "use list_tasks"; a task still under way, waiting for an
+  answer or a kit repair is refused with why before the user-words gate (unless it's this turn's own queued task); it passes `ElfTaskTools.admitHandOff`,
   the same admission as `assign_task` (one hand-off per Elf per turn on the ledger — a continue is that Elf's hand-off, and continuing
   another of its sessions in that turn is refused —, the shared
   user-words gate, `backgroundWorkRefusal`); its result isn't fed back. `ElfStatusBlock.update(recentlyEndedTasks:)` lists the
   sessions `recentlyEndedSessions(among:now:)` picks (finished in the last 24 hours, not repairs, not untold news, newest 10) as
   "- task 3f2a9c1e · Juniper · "title"": a title whose instruction was marked (`outsideContentInTitle`; a file from before sessions:
-  the task's mark) is in «», sets `carriesElfWrittenText` and adds its marks to the turn's. The main prompt adds
+  the task's mark) is shown in «» with a note only in the chat it came from (`currentConversationIdentifier`, the turn's chat, passed
+  through the pipeline's `mainElfStatusProvider`), which is marked already; anywhere else it's "- task 3f2a9c1e · Juniper" with no
+  title. A title never sets `carriesElfWrittenText` or adds marks to the turn: only news does. The main prompt adds
   `ElfPromptAssembler.followUpRuleForMainElf` ("a follow-up to earlier work … → continue_task with its id; new work → assign_task.";
   not for tag models, which have no continue tag). A side Elf called by name with long work: when it has a session from the same chat
-  that ended within 24 hours (`ElfTaskClassifier.recentSessionToContinue`), `classifyConsideringARecentSession` sends its fenced title
+  that ended within 24 hours and that the user asked of it there (`ElfTaskClassifier.recentSessionToContinue`: `origin == .chat`, not
+  `wasAssignedByMainElf`, so never a schedule's run or the main Elf's hand-off reporting into that chat),
+  `classifyConsideringARecentSession` sends its fenced title
   with the request and reads `"continues": true|false` in the same call (a shortcut's kind stands; only long work continues; no answer
   in time = a new session); true calls `continueTask` in `turnResultIfHandedToBackgroundTask`, falling back to `enqueue` if it can't.
+  When a shortcut decides alone (`classificationDecidedByAShortcutAlone`: no recent session, or not long work) the route makes no
+  classifier model at all.
   A side Elf's own `start_background_task` always starts a new session. Sessions age from `lastActivityAt`:
   `finishedTasksToForget` forgets reported ones idle for 30 days and any beyond an Elf's 50 most recently active; and
-  `ElfTaskScheduler.deleteFinishedTask` (the Work tab's "Delete…", Phase 6) removes a finished one with its journal
-  (`ElfTaskStore.delete`), refusing one under way (`notFinishedSoCannotBeDeleted`). A task row's "Details" (opened: the journal is read once) shows
+  `ElfTaskScheduler.deleteFinishedTask` (the Work tab's "Delete…") removes a finished one with its journal
+  (`ElfTaskStore.delete`), refusing one under way (`notFinishedSoCannotBeDeleted`) and one whose run hasn't returned yet
+  (`stillEndingSoCannotBeDeleted`, "still wrapping up"), so a run's last journal line can't bring a deleted journal back. A task row's "Details" (opened: the journal is read once) shows
   `ElfTaskBudgetLine` ("12 rounds so far · 31,200 of 80,000 output tokens · about $0.14"; rounds, tokens and cost are totals across
   runs, added as each model round lands in `onModelRoundUsage`, even a round that ran over the budget or before a quit, and saved with
   the task, so they match the journal; the output-token limit counts those same per-round tokens; cost is priced by
@@ -922,7 +945,8 @@
   tool's description keep screen work in the foreground. Each turn hands work to an Elf at most once (`ElfTurnEffectLedger`, keyed on
   the Elf, with the instruction): the same call again returns the first task's id (a turn that handed off is never restarted on a
   fallback model, so that's the only retry); other work for that Elf joins its task as a follow-up while it's still queued
-  (`ElfTaskScheduler.addFollowUpToQueuedTask`, "added that to task …"), and otherwise fails back to the model with "Juniper already
+  (`ElfTaskScheduler.addFollowUpToQueuedTask`, "added that to task …", keeping its place in the queue: its `lastActivityAt` is
+  unchanged), and otherwise fails back to the model with "Juniper already
   has this turn's task; put both in one instruction." (`thisTurnsTaskAlreadyStartedRefusal`). Both tools refuse, in the
   long-request route's words, when the Elf has no model for background work or that model is at a spend limit
   (`backgroundWorkRefusal`, `CompanionManager.refusalForBackgroundWork`). The user-words gate (`refusalUnlessTheUserAskedForBackgroundWork`)
@@ -930,7 +954,9 @@
   read something, it must ask outright (`TaskRequest.backgroundWorkWords`, search, compare and plan included); when only the chat
   did, it must name the Elf handed the work (`userNames`; not the Elf the user is talking to, whose name is how it's called —
   "yourself" for the main Elf's own copy) or share a content word with the instruction (`sharesAContentWord`: not the memory rule's
-  everyday words, `MainElfMemoryChangeValidator.contentWords`, nor `wordsThatCarryNoWork` like "yes", "more"; inflections count).
+  everyday words, `MainElfMemoryChangeValidator.contentWords`, nor `wordsThatCarryNoWork` like "yes", "more", or the words that ask
+  after work rather than name it — task, work, job, status, result, done, progress, page, file, screen, say, why, where, how and the
+  like — so "how's the task going?" starts nothing; inflections count).
   Either way an instruction with a web address or host (`ElfScheduleAddressCheck`) or email the message doesn't have is refused
   (`instructionAddsAnAddressRefusal`). The refusal asks the model to have the user say it in their own words ("research hotels in
   Porto"), never to offer. A main Elf on a model without tools hands off with
@@ -966,7 +992,10 @@
   `installPendingElfImport`). Imports are staged in `Application Support/elfhub/Imports/`; staging folders left by an import that never
   finished are removed at launch (`ElfImporter.removeLeftoverStagingFolders`).
 - **The main Elf's memory** (`MainElfMemory.swift`): every Elf's notes about the user live in `user.md` (0.0.1's `profile.md`, renamed once
-  per Elf by `ElfHome.createIfNeeded`; old `.elf` files' `profile.md` imports as `user.md`; 12,000 characters). For the main Elf it is also
+  per Elf by `ElfHome.createIfNeeded`; old `.elf` files' `profile.md` imports as `user.md`; 12,000 characters). Only foreground turns
+  and the keeper change it: a background session never writes it (the file tools refuse user.md for a `.task` origin), so sessions
+  running at once can't overwrite each other's edits and nothing a run read on the web reaches it; a session's own memory is its
+  messages and journal (Task sessions, above). For the main Elf it is also
   a memory: `MainElfMemoryKeeper` (owned by `CompanionManager`, started outside the test host) checks every 5 minutes for a main-Elf chat
   that has been quiet for 30 minutes and changed since it was last folded in (`MainElfMemoryPlanner.conversationsToFold`, oldest first,
   never one marked `wasImportedWithAnElf`), sends the current `user.md` and that chat's text (no screenshots, notepads as text, newest

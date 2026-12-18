@@ -454,14 +454,19 @@ One entry per test file, with what it covers.
   on the task with the chat's mark; a side Elf's `start_background_task` (itself only, once per turn, the user-words gate); a research
   request to the main Elf or a side Elf handed off in one model round with the role's tools and no web; `continue_task` by short id
   (follow-up with the user's own words, new context, the chat that gets the report, not fed back), an unknown id ("use list_tasks"), a
-  waiting task or a repair refused, the user-words gate and the Elf's background model for a continue, once per turn, a continue
-  counting as that Elf's hand-off, and continuing another of its sessions in that turn refused)
+  waiting task or a repair refused (before the user-words gate, so even a turn that read a file is told why), the user-words gate and
+  the Elf's background model for a continue, once per turn, a continue counting as that Elf's hand-off, and continuing another of its
+  sessions in that turn refused; words that ask after work ("how's the task going?", "why did the page say that?") refused against an
+  injected "task: delete…" instruction; a marked session from another chat not gating "do the same for Porto")
 - `ElfTaskReportingTests` (when to report, budget line, run lines (a follow-up between runs), status block (a question with its task's title), the roster row
   preferring a task waiting on the user (`taskToShowOnTheRoster`), chat search, classifier shortcuts (including schedule
   requests staying in the foreground and requests needing the web going to the background, but not "my …", an app (a known one after in/with only typed with a capital) or "how do I"; titles with quotes escaped) and lenient reading;
   a continued session's budget line; the sessions that ended in the last day (`recentlyEndedSessions`) listed by id, a title from
-  outside content in «» and flagged; `"continues"` read leniently, asked with the fenced title only for long work after a recent
-  session (a shortcut's kind stands, no answer = new session), and a side Elf's recent session its own from the same chat within a day)
+  outside content in «» only in its own chat and left out elsewhere, never marking the turn; `"continues"` read leniently, asked with
+  the fenced title only for long work after a recent session (a shortcut's kind stands, no answer = new session, a shortcut deciding
+  alone needs no model), a side Elf's recent session its own from the same chat within a day and never a scheduled run or the main
+  Elf's hand-off; the Work tab row's actions by status and kind (`ElfTaskRowActions`: stop or answer while under way, continue and
+  delete once finished, delete only for a kit repair))
 - `ElfImporterTests` (export then import, unique names, switches reset (the web arrives off), model matching, chats under new ids and marked as imported,
   preview writes nothing)
 - `ElfPackageTests` (manifest, every refusal, notes about this Mac's apps left out of exports)
@@ -491,7 +496,10 @@ One entry per test file, with what it covers.
   cleared, a fresh output allowance with lifetime totals kept, repairs, unfinished and unknown tasks refused, a continue at a spend
   limit pausing like any run, origin kept and a paused schedule's continued run still starting, a follow-up's mark kept and only the
   user's own words opening addresses, the report going to the follow-up's chat, queue order by last activity, retention from last
-  activity, and deleting a finished session with its journal)
+  activity, and deleting a finished session with its journal, not while its run is still closing; a Work tab follow-up as the
+  user's own words with no outside mark, refused like any continue; a follow-up joined to a queued task keeping its queue place; a
+  continued run's prompt naming its newest follow-up (fenced when marked); task files in the format from before sessions keeping each
+  rebuilt message once through finish, ask, answer, stop, and continue after failing or finishing)
 - `ElfScheduleTests` (daily time kept across spring forward and fall back, skipped and repeated times, weekdays, once, weekly on a leap day,
   store round trip beside a run log and a stray file, run log kept to 100 with a damaged line skipped, delete, never exported, older files
   load; `aScheduleSavedBeforeThisChangeStillDecodes`: a file with the old `createdFromUserWords` loads with no allowed hosts and that
