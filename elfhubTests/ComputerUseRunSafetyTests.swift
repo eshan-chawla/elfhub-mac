@@ -48,6 +48,32 @@ struct ComputerUseRunSafetyTests {
         #expect(!ScreenActionCoordinator.userTookOverBetweenSteps(secondsSinceLastPhysicalInput: 3.95, secondsSinceLastStep: 4))
     }
 
+    /// The user types and clicks during their turn at a secret field: when
+    /// the run picks up (the page moved on, Continue, "go on"), that input is
+    /// theirs, not a takeover. A turn that ends without picking up (stopped,
+    /// ten minutes) forgives nothing.
+    @Test func theUsersOwnInputDuringTheirTurnIsntATakeoverOnceTheRunPicksUp() {
+        for resumesTheRun in [true, false] {
+            let coordinator = ScreenActionCoordinator(preferences: UserDefaults(suiteName: "users-turn-\(UUID().uuidString)")!)
+            var clockNow = Date(timeIntervalSince1970: 1_000)
+            coordinator.computerUseRunClock = { clockNow }
+            // The user's last input, on the same pretend clock.
+            var lastPhysicalInputAt = Date(timeIntervalSince1970: 0)
+            coordinator.secondsSinceLastPhysicalInput = { clockNow.timeIntervalSince(lastPhysicalInputAt) }
+            let runIdentifier = coordinator.beginComputerUseRun(watchesForTakeoverFromStart: true)
+            defer { coordinator.finishComputerUseRun(runIdentifier, didTryToAct: false) }
+            #expect(!coordinator.userUsedMouseOrKeyboardSinceLastComputerUseStep())
+            let turnIdentifier = coordinator.beginUsersTurn(text: "Your turn: enter the password in shop.example")
+            // Thirty seconds of typing the password and clicking Sign in.
+            clockNow = clockNow.addingTimeInterval(30)
+            lastPhysicalInputAt = clockNow.addingTimeInterval(-1)
+            #expect(coordinator.userUsedMouseOrKeyboardSinceLastComputerUseStep())
+            coordinator.endUsersTurn(turnIdentifier, resumesTheRun: resumesTheRun)
+            #expect(coordinator.userUsedMouseOrKeyboardSinceLastComputerUseStep() == !resumesTheRun, "resumes \(resumesTheRun)")
+            #expect(coordinator.pendingUsersTurn == nil)
+        }
+    }
+
     @Test func anOlderRunsCleanUpCantEndANewerRun() {
         let screenActionCoordinator = ScreenActionCoordinator()
         let olderRunIdentifier = screenActionCoordinator.beginComputerUseRun()

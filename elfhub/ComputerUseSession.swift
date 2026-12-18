@@ -188,10 +188,11 @@ protocol ComputerUseScreen: AnyObject {
     func appAccessLevelRefusalForBrowserClick(inBrowser browserBundleIdentifier: String?) -> String?
     /// A secret field is the user's turn: shows its words with a Continue
     /// button until `endUsersTurn`; `usersTurnWasContinued` is true once
-    /// the user pressed it.
+    /// the user pressed it. `resumesTheRun` (moved on, Continue, "go on"):
+    /// the user's own keys and clicks during it aren't a takeover.
     func beginUsersTurn(text: String) -> UUID
     func usersTurnWasContinued(_ turnIdentifier: UUID) -> Bool
-    func endUsersTurn(_ turnIdentifier: UUID)
+    func endUsersTurn(_ turnIdentifier: UUID, resumesTheRun: Bool)
     /// A wait between looks during the user's turn, which leaves the pill
     /// saying whose turn it is (`wait` shows "waiting …").
     func waitDuringTheUsersTurn(seconds: Double) async throws
@@ -246,7 +247,7 @@ extension ComputerUseScreen {
     func appAccessLevelRefusalForBrowserClick(inBrowser browserBundleIdentifier: String?) -> String? { nil }
     func beginUsersTurn(text: String) -> UUID { UUID() }
     func usersTurnWasContinued(_ turnIdentifier: UUID) -> Bool { false }
-    func endUsersTurn(_ turnIdentifier: UUID) {}
+    func endUsersTurn(_ turnIdentifier: UUID, resumesTheRun: Bool) {}
     func waitDuringTheUsersTurn(seconds: Double) async throws {
         try await wait(seconds: seconds)
     }
@@ -1651,7 +1652,14 @@ final class ComputerUseSession: ComputerUseStepExecutor {
     private func waitForTheUsersTurn(text usersTurnText: String, check: @MainActor () async -> UsersTurnCheck) async -> UsersTurnEnding {
         onUsersTurn(usersTurnText)
         let turnIdentifier = screen.beginUsersTurn(text: usersTurnText)
-        defer { screen.endUsersTurn(turnIdentifier) }
+        let usersTurnEnding = await lookUntilTheUsersTurnEnds(turnIdentifier, check: check)
+        // Picked up: what the user typed and clicked in their turn is theirs.
+        let resumesTheRun = usersTurnEnding == .movedOn || usersTurnEnding == .saidToGoOn
+        screen.endUsersTurn(turnIdentifier, resumesTheRun: resumesTheRun)
+        return usersTurnEnding
+    }
+
+    private func lookUntilTheUsersTurnEnds(_ turnIdentifier: UUID, check: @MainActor () async -> UsersTurnCheck) async -> UsersTurnEnding {
         let startedAt = screen.now
         let steeringWordCountAtStart = steering?.receivedWords.count ?? 0
         var isFirstLook = true
@@ -2904,8 +2912,8 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
         screenActionCoordinator.usersTurnWasContinued(turnIdentifier)
     }
 
-    func endUsersTurn(_ turnIdentifier: UUID) {
-        screenActionCoordinator.endUsersTurn(turnIdentifier)
+    func endUsersTurn(_ turnIdentifier: UUID, resumesTheRun: Bool) {
+        screenActionCoordinator.endUsersTurn(turnIdentifier, resumesTheRun: resumesTheRun)
     }
 
     func waitDuringTheUsersTurn(seconds: Double) async throws {

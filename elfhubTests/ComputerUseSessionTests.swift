@@ -301,8 +301,10 @@ final class FakeComputerUseScreen: ComputerUseScreen {
         usersTurnChecks += 1
         return usersTurnContinuedAfterChecks.map { usersTurnChecks >= $0 } ?? false
     }
-    func endUsersTurn(_ turnIdentifier: UUID) {
+    private(set) var usersTurnResumes: [Bool] = []
+    func endUsersTurn(_ turnIdentifier: UUID, resumesTheRun: Bool) {
         usersTurnEndedCount += 1
+        usersTurnResumes.append(resumesTheRun)
     }
     /// The focused element at each look during a pointer step's user's
     /// turn, in order; the last one stays. [nil]: can't tell (the run

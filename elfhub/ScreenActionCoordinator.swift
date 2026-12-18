@@ -1153,7 +1153,7 @@ final class ScreenActionCoordinator: ObservableObject {
         // only input after a step counts as taking over. A background
         // task's run starts on its own, so the user's input counts from
         // the start.
-        computerUseRunLastStepEndedAt = watchesForTakeoverFromStart ? Date() : nil
+        computerUseRunLastStepEndedAt = watchesForTakeoverFromStart ? computerUseRunClock() : nil
         computerUseRunLastFocusChangingStepEndedAt = nil
         computerUseRunInputState = ComputerUseRunInputState()
         isComputerUseRunActive = true
@@ -1467,13 +1467,22 @@ final class ScreenActionCoordinator: ObservableObject {
     }
 
     private func userTookOverSinceLastComputerUseStep() -> Bool {
-        guard let computerUseRunLastStepEndedAt, let anyInputEventType = CGEventType(rawValue: ~0) else { return false }
-        let secondsSinceLastPhysicalInput = CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: anyInputEventType)
+        guard let computerUseRunLastStepEndedAt else { return false }
         return Self.userTookOverBetweenSteps(
-            secondsSinceLastPhysicalInput: secondsSinceLastPhysicalInput,
-            secondsSinceLastStep: Date().timeIntervalSince(computerUseRunLastStepEndedAt)
+            secondsSinceLastPhysicalInput: secondsSinceLastPhysicalInput(),
+            secondsSinceLastStep: computerUseRunClock().timeIntervalSince(computerUseRunLastStepEndedAt)
         )
     }
+
+    /// How long ago the user last used the mouse or keyboard (the system's
+    /// own count). Replaced in tests.
+    var secondsSinceLastPhysicalInput: () -> Double = {
+        guard let anyInputEventType = CGEventType(rawValue: ~0) else { return .greatestFiniteMagnitude }
+        return CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: anyInputEventType)
+    }
+
+    /// The clock the takeover check and the user's turn read. Replaced in tests.
+    var computerUseRunClock: () -> Date = { Date() }
 
     /// One action of a multi-step run, resolved against the screen as it is
     /// now and judged like any other: the user's own step ends the run; an
@@ -1612,7 +1621,7 @@ final class ScreenActionCoordinator: ObservableObject {
             computerUseRunInputState.userHandedOverTheMouse = true
             // Clicking "Go ahead" isn't taking over.
             if computerUseRunLastStepEndedAt != nil {
-                computerUseRunLastStepEndedAt = Date()
+                computerUseRunLastStepEndedAt = computerUseRunClock()
             }
         }
         // While the user has handed over the mouse, a pointer, key or menu
@@ -1775,7 +1784,7 @@ final class ScreenActionCoordinator: ObservableObject {
             runApproval.recordApproval(approvalProvenance, applicationBundleIdentifier: dropApplicationBundleIdentifier)
             // Clicking Confirm or holding push-to-talk to answer isn't taking over.
             if computerUseRunLastStepEndedAt != nil {
-                computerUseRunLastStepEndedAt = Date()
+                computerUseRunLastStepEndedAt = computerUseRunClock()
             }
 
             // A browser click: its element, found and hit-tested again.
@@ -1994,7 +2003,7 @@ final class ScreenActionCoordinator: ObservableObject {
             userInterruptionMonitor.stop()
             isRunningActions = false
             isFiringComputerUseRunStep = false
-            computerUseRunLastStepEndedAt = isElementStep ? elementStepStartedAt : Date()
+            computerUseRunLastStepEndedAt = isElementStep ? elementStepStartedAt : computerUseRunClock()
         }
 
         await previewTargetBeforeFiring(of: resolvedAction)
@@ -2959,10 +2968,16 @@ extension ScreenActionCoordinator {
         continuedUsersTurnIdentifiers.contains(turnIdentifier)
     }
 
-    func endUsersTurn(_ turnIdentifier: UUID) {
+    /// `resumesTheRun`: the page moved on, or the user pressed Continue or
+    /// said "go on". The keys and clicks of their turn (the password, Sign
+    /// in) are theirs then, not a takeover, so the run goes on.
+    func endUsersTurn(_ turnIdentifier: UUID, resumesTheRun: Bool) {
         continuedUsersTurnIdentifiers.remove(turnIdentifier)
         if pendingUsersTurn?.id == turnIdentifier {
             pendingUsersTurn = nil
+        }
+        if resumesTheRun {
+            forgiveTheUsersInputSoFar(now: computerUseRunClock())
         }
     }
 

@@ -943,6 +943,7 @@ struct ScreenAgentBrowserStepTests {
                 #expect(screen.browserElementStepActions.isEmpty)
                 #expect(screen.browserStepActionLogEntries.last?.outcome == .handedToUser)
                 #expect(screen.usersTurnEndedCount == 1)
+                #expect(screen.usersTurnResumes == [true])
             }
         }
     }
@@ -1009,6 +1010,7 @@ struct ScreenAgentBrowserStepTests {
         #expect(session.pauseReason == .waitingForTheUsersTurn)
         #expect(screen.now.timeIntervalSince(startedAt) >= BrowserStepRules.usersTurnTimeoutSeconds)
         #expect(screen.now.timeIntervalSince(startedAt) < BrowserStepRules.usersTurnTimeoutSeconds + 5)
+        #expect(screen.usersTurnResumes == [false])
         #expect(results(stepResult).first?.resultText.contains("4242") == false)
         #expect(lane.filledTexts.isEmpty)
         #expect(screen.performedActions.isEmpty)
