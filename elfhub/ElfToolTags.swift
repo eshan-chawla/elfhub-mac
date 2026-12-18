@@ -132,6 +132,15 @@ nonisolated enum ElfToolTags {
     - stop a task: [CANCEL_TASK:task id]
     """
 
+    /// Added to the reply when an [ASSIGN_TASK] tag started nothing, so a
+    /// reply that said someone is on it doesn't stand uncorrected.
+    static func lineWhenAHandOffIsRefused(_ refusal: String) -> String {
+        let reasonForTheUser = refusal == ElfTaskTools.backgroundWorkNeedsTheUsersOwnAskRefusal
+            ? "after reading your notes or other text, I start background work only when you ask for it outright, such as \"look into it in the background\"."
+            : refusal
+        return "I didn't start that in the background: " + reasonForTheUser
+    }
+
     /// What models without tool calling are told about the tags. No Elf
     /// changes user.md with a tag; the main Elf's own notes about the user
     /// change through remember, forget and the memory keeper.

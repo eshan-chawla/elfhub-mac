@@ -250,6 +250,39 @@ struct ElfTaskToolTests {
         #expect(!SpokenSentenceSegmenter.speakableText(fromPartialResponse: responseText).contains("ASSIGN"))
     }
 
+    @Test func aRefusedTaskTagSaysInTheReplyThatNothingStarted() async throws {
+        let fixture = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.elfsDirectory) }
+        // A model without tools sees its notes in the prompt, so its turn has read a file.
+        func tagTurnContext(userText: String) -> ElfToolContext {
+            CompanionTurnPipeline.turnToolContext(
+                elf: fixture.elfManager.mainElf, conversationIdentifier: UUID(), userText: userText,
+                promptReadTextInfluence: [.file], chatHasReadOutsideContent: false, turnEffectLedger: ElfTurnEffectLedger()
+            )
+        }
+        let refusedLine = try await CompanionTurnPipeline.runElfTags(
+            replyText: "a copy of me is on it. [ASSIGN_TASK:yourself:find the latest news on Swift]",
+            userText: "what's the latest news on Swift?",
+            toolRegistry: fixture.toolRegistry,
+            context: tagTurnContext(userText: "what's the latest news on Swift?")
+        )
+        #expect(refusedLine == ElfToolTags.lineWhenAHandOffIsRefused(ElfTaskTools.backgroundWorkNeedsTheUsersOwnAskRefusal))
+        #expect(refusedLine == "I didn't start that in the background: after reading your notes or other text, I start background work only when you ask for it outright, such as \"look into it in the background\".")
+        #expect(fixture.scheduler.tasks.isEmpty)
+        // Another reason is said as it is.
+        #expect(ElfToolTags.lineWhenAHandOffIsRefused("there's no Elf called Gandalf.") == "I didn't start that in the background: there's no Elf called Gandalf.")
+        // Asked outright, the tag starts it and the reply says nothing more.
+        let acceptedLine = try await CompanionTurnPipeline.runElfTags(
+            replyText: "on it. [ASSIGN_TASK:yourself:research the latest news on Swift]",
+            userText: "research the latest news on Swift in the background",
+            toolRegistry: fixture.toolRegistry,
+            context: tagTurnContext(userText: "research the latest news on Swift in the background")
+        )
+        #expect(acceptedLine == nil)
+        #expect(fixture.scheduler.tasks.count == 1)
+        await fixture.scheduler.waitUntilIdle()
+    }
+
     @Test func mainIsToldAboutItsElfs() async throws {
         let fixture = try makeFixture()
         defer { try? FileManager.default.removeItem(at: fixture.elfsDirectory) }

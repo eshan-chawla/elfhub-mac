@@ -93,7 +93,7 @@ enum ElfTaskTools {
         return .started(handedOffTask)
     }
 
-    static let backgroundWorkNeedsTheUsersOwnAskRefusal = "only the user can ask for that — they didn't ask for background work. if it would help, offer it."
+    nonisolated static let backgroundWorkNeedsTheUsersOwnAskRefusal = "only the user can ask for that — they didn't ask for background work. if it would help, offer it."
 
     /// After reading a file, a page or an elf's report — in this turn, or
     /// earlier in the chat (that text is still in the history the model

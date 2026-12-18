@@ -73,6 +73,18 @@ nonisolated enum ElfPromptAssembler {
     /// couldn't use it either, so web work goes to another elf or is
     /// declined.
     static let foregroundHandOffRuleForMainElfWithItsWebOff = "you don't use the web while you talk with the user, and you don't do long work in this reply. answer from what you know, your notes and a look at the screen, and do screen work as you usually would. work that needs several files or many steps: hand it with assign_task — to the Elf whose skills fit, else to yourself. the user switched your own web off, so work that needs the web (looking things up, the latest news, prices) goes only to another Elf whose skills fit; if none does, say your web is off (the user can switch it on in your page). say in a few words who's on it, and stop there."
+    /// The main elf on a model that can't call tools hands work off with the
+    /// [ASSIGN_TASK] tag instead. Its prompt carries its notes, so its turns
+    /// have always read text: the tag starts work only when the user's own
+    /// message asks for it outright (`ElfTaskTools.handOff`), and a refused
+    /// tag is said in the reply.
+    static let handOffTagOnlyWhenAskedOutright = "a hand-off starts only when the user's own message asks for it outright (\"look into it in the background\", \"have Juniper research it\"), since you've read your notes and maybe other text; if they didn't, offer it instead and don't say anyone is on it."
+    static let foregroundHandOffRuleForMainElfWithTaskTags = foregroundHandOffRuleForMainElf
+        .replacingOccurrences(of: "hand it with assign_task", with: "hand it off with [ASSIGN_TASK:elf name:what to do]")
+        + " " + handOffTagOnlyWhenAskedOutright
+    static let foregroundHandOffRuleForMainElfWithItsWebOffWithTaskTags = foregroundHandOffRuleForMainElfWithItsWebOff
+        .replacingOccurrences(of: "hand it with assign_task", with: "hand it off with [ASSIGN_TASK:elf name:what to do]")
+        + " " + handOffTagOnlyWhenAskedOutright
     /// A side elf hands longer work to a background copy of itself with
     /// start_background_task (its only task tool); screen work stays in the
     /// foreground, as the main elf's does.
@@ -93,6 +105,9 @@ nonisolated enum ElfPromptAssembler {
     private static func handOffRule(role: ElfPromptRole, context: ElfPromptContext) -> String? {
         switch role {
         case .mainForeground:
+            if context.mainElfHandsOffWithTaskTags {
+                return context.elfHasTheWeb ? foregroundHandOffRuleForMainElfWithTaskTags : foregroundHandOffRuleForMainElfWithItsWebOffWithTaskTags
+            }
             return context.elfHasTheWeb ? foregroundHandOffRuleForMainElf : foregroundHandOffRuleForMainElfWithItsWebOff
         case .sideElfForeground:
             guard context.offersSideElfHandOffTool else { return foregroundHandOffRuleForSideElfWithoutTools }
@@ -195,6 +210,9 @@ nonisolated struct ElfPromptContext: Equatable, Sendable {
     /// Whether a side elf's turn offers start_background_task (its model
     /// calls tools).
     var offersSideElfHandOffTool = true
+    /// Whether the main elf's turn hands work off with the [ASSIGN_TASK]
+    /// tag (its model can't call tools).
+    var mainElfHandsOffWithTaskTags = false
     /// The Elf's own web switch (on unless the user switched it off).
     var elfHasTheWeb = true
     /// Whether the user shared any of their folders with the Elf.

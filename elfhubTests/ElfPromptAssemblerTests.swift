@@ -136,6 +136,27 @@ struct ElfPromptAssemblerTests {
         #expect(webOffRule.contains("say your web is off"))
     }
 
+    @Test func aMainElfWithoutToolsIsToldToHandOffWithTheTagAndOnlyWhenAskedOutright() {
+        var elfPromptContext = ElfPromptContext.starter
+        elfPromptContext.mainElfHandsOffWithTaskTags = true
+        let mainPromptText = ElfPromptAssembler.elfSections(role: .mainForeground, context: elfPromptContext, ownNotePaths: [], roster: [])
+            .joined(separator: "\n\n")
+        let tagRule = ElfPromptAssembler.foregroundHandOffRuleForMainElfWithTaskTags
+        #expect(mainPromptText.contains(tagRule))
+        #expect(!mainPromptText.contains(ElfPromptAssembler.foregroundHandOffRuleForMainElf))
+        #expect(tagRule.contains("[ASSIGN_TASK:elf name:what to do]"))
+        #expect(!tagRule.contains("assign_task"))
+        #expect(tagRule.contains("only when the user's own message asks for it outright"))
+        #expect(tagRule.contains("don't say anyone is on it"))
+        elfPromptContext.elfHasTheWeb = false
+        let webOffPromptText = ElfPromptAssembler.elfSections(role: .mainForeground, context: elfPromptContext, ownNotePaths: [], roster: [])
+            .joined(separator: "\n\n")
+        let webOffTagRule = ElfPromptAssembler.foregroundHandOffRuleForMainElfWithItsWebOffWithTaskTags
+        #expect(webOffPromptText.contains(webOffTagRule))
+        #expect(webOffTagRule.contains("[ASSIGN_TASK:elf name:what to do]") && !webOffTagRule.contains("assign_task"))
+        #expect(webOffTagRule.contains("only when the user's own message asks for it outright"))
+    }
+
     @Test func aWorkerThatHasFoldersAndTheWebIsToldToPickOne() {
         func workerPromptText(hasUserFolderGrants: Bool, elfHasTheWeb: Bool, allowsBoth: Bool) -> String {
             var elfPromptContext = ElfPromptContext.starter

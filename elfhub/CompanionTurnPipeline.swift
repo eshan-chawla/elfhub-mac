@@ -286,6 +286,34 @@ final class CompanionTurnPipeline {
         )
     }
 
+    /// Runs the tags of a model without tool calling through the same tools
+    /// (the change itself is recorded in the turn's ledger). Returns the
+    /// line the reply gets when a hand-off tag started nothing, or nil.
+    static func runElfTags(
+        replyText: String,
+        userText: String,
+        toolRegistry: ElfToolRegistry,
+        context: ElfToolContext
+    ) async throws -> String? {
+        let tagInvocations = ElfToolTags.invocations(
+            fromResponseText: replyText,
+            userAskedToSaveSkill: SkillSaveRequest.userAskedToSaveSkill(userUtterance: userText)
+        )
+        var refusedHandOffLines: [String] = []
+        for tagInvocation in tagInvocations {
+            try Task.checkCancellation()
+            let (toolName, toolArguments) = tagInvocation.toolNameAndArguments
+            guard let elfTool = toolRegistry.tool(named: toolName),
+                  let argumentsData = try? JSONSerialization.data(withJSONObject: toolArguments) else { continue }
+            let toolOutcome = try await elfTool.run(argumentsJSON: String(decoding: argumentsData, as: UTF8.self), context: context)
+            if case .assignTask = tagInvocation, toolOutcome.isFailure {
+                let refusedLine = ElfToolTags.lineWhenAHandOffIsRefused(toolOutcome.resultText)
+                if !refusedHandOffLines.contains(refusedLine) { refusedHandOffLines.append(refusedLine) }
+            }
+        }
+        return refusedHandOffLines.isEmpty ? nil : refusedHandOffLines.joined(separator: " ")
+    }
+
     /// What read text the prompt carries: preloaded notes are the Elf's own
     /// files, and an Elf's report carries what its task read.
     static func promptReadTextInfluence(
@@ -936,6 +964,8 @@ final class CompanionTurnPipeline {
         }
         elfPromptContext.looksAtScreenOnRequest = offersLookAtScreen
         elfPromptContext.offersSideElfHandOffTool = elfToolDefinitions.contains { $0.name == "start_background_task" }
+        let includesTaskTags = usesElfFileTags && elfTurnSetup.role == .mainForeground && !mainElfManagerToolsProvider().isEmpty
+        elfPromptContext.mainElfHandsOffWithTaskTags = includesTaskTags
         elfPromptContext.kits = kitsForTurn?.kits ?? []
         elfPromptContext.offersKitSavingTools = kitToolOffer?.offersSavingTools ?? false
         elfPromptContext.learnsKitCommandsAutomatically = kitsForTurn?.learnsCommandsAutomatically ?? true
@@ -945,7 +975,7 @@ final class CompanionTurnPipeline {
             handsScreenWorkToScreenAgent: screenWork != nil,
             elfPromptContext: elfPromptContext,
             includesElfFileTags: usesElfFileTags,
-            includesTaskTags: usesElfFileTags && elfTurnSetup.role == .mainForeground && !mainElfManagerToolsProvider().isEmpty,
+            includesTaskTags: includesTaskTags,
             looksAtScreenOnRequest: offersLookAtScreen,
             showsMarksWhileActing: showsMarksWhileActingForThisTurn,
             speaksUpdatesWhileActing: speaksUpdatesWhileActingForThisTurn,
@@ -1057,24 +1087,19 @@ final class CompanionTurnPipeline {
         let toolCalls = agentLoopResult.guidanceToolCalls
         // Tag-using models: their file tags run through the same tools, and
         // never reach guidance decoding or speech.
+        var lineForRefusedHandOffs: String?
         if usesElfFileTags, let elfToolContext {
-            let tagInvocations = ElfToolTags.invocations(
-                fromResponseText: agentLoopResult.replyText,
-                userAskedToSaveSkill: SkillSaveRequest.userAskedToSaveSkill(userUtterance: userText)
+            lineForRefusedHandOffs = try await Self.runElfTags(
+                replyText: agentLoopResult.replyText, userText: userText, toolRegistry: elfToolRegistry, context: elfToolContext
             )
-            for tagInvocation in tagInvocations {
-                try Task.checkCancellation()
-                let (toolName, toolArguments) = tagInvocation.toolNameAndArguments
-                guard let elfTool = elfToolRegistry.tool(named: toolName),
-                      let argumentsData = try? JSONSerialization.data(withJSONObject: toolArguments) else { continue }
-                // The change itself is recorded in the turn's ledger.
-                _ = try await elfTool.run(
-                    argumentsJSON: String(decoding: argumentsData, as: UTF8.self),
-                    context: elfToolContext
-                )
-            }
         }
         var replyText = usesElfFileTags ? ElfToolTags.textWithoutElfTags(agentLoopResult.replyText) : agentLoopResult.replyText
+        // A hand-off tag that started nothing says so, after what the reply said.
+        if let lineForRefusedHandOffs {
+            let replyTextDelta = (replyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : " ") + lineForRefusedHandOffs
+            onReplyTextDelta(replyTextDelta)
+            replyText += replyTextDelta
+        }
         // The Mac went to sleep during screen work: the hand-over ended the
         // Elf's run, and the turn finishes here with a fixed reply instead
         // of a model request the sleep would cut off.
