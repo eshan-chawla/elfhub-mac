@@ -399,6 +399,76 @@ struct ScreenMarksTests {
         #expect(pageWatch.applicationActivated(processIdentifier: 77) == false)
     }
 
+    @Test func anotherWindowOfTheSameAppComingForwardTakesTheMarksDown() {
+        var pageWatch = ScreenMarkPageWatch(elfhubProcessIdentifier: 1)
+        pageWatch.marksPlaced(frontmostProcessIdentifier: 50, frontmostWindowIdentifier: 500)
+        #expect(pageWatch.frontmostWindowChanged(processIdentifier: 50, windowIdentifier: 500) == false)
+        // elfhub's own windows (typing a follow-up) don't count.
+        #expect(pageWatch.frontmostWindowChanged(processIdentifier: 1, windowIdentifier: 900) == false)
+        #expect(pageWatch.frontmostWindowChanged(processIdentifier: 50, windowIdentifier: 501) == true)
+    }
+
+    @Test func marksPlacedOverElfhubBelongToTheNextWindowBroughtForward() {
+        var pageWatch = ScreenMarkPageWatch(elfhubProcessIdentifier: 1)
+        pageWatch.marksPlaced(frontmostProcessIdentifier: 1, frontmostWindowIdentifier: 900)
+        #expect(pageWatch.frontmostWindowChanged(processIdentifier: 50, windowIdentifier: 500) == false)
+        #expect(pageWatch.frontmostWindowChanged(processIdentifier: 50, windowIdentifier: 501) == true)
+    }
+
+    @Test func anotherSpaceTakesTheMarksDown() {
+        var pageWatch = ScreenMarkPageWatch(elfhubProcessIdentifier: 1)
+        #expect(pageWatch.activeSpaceChanged() == false)
+        pageWatch.marksPlaced(frontmostProcessIdentifier: 50, frontmostWindowIdentifier: 500)
+        #expect(pageWatch.activeSpaceChanged() == true)
+    }
+
+    @Test func thePageTrackerTakesMarksDownOnAnotherSpaceOrWindow() async {
+        let companionEventBus = CompanionEventBus()
+        let activeSpaceChanges = PassthroughSubject<Void, Never>()
+        var marksOnScreen: [PlacedAnnotation] = []
+        var frontmostWindow: (processIdentifier: pid_t, windowIdentifier: CGWindowID)? = (50, 500)
+        var leftPageIdentifiers: [[String]] = []
+        var requestedWaits: [TimeInterval] = []
+        let subscription = companionEventBus.events.sink { event in
+            if case let .screenMarksLeftTheirPage(markIdentifiers) = event { leftPageIdentifiers.append(markIdentifiers) }
+        }
+        defer { subscription.cancel() }
+        let pageTracker = ScreenMarkPageTracker(
+            companionEventBus: companionEventBus,
+            marksOnScreen: { marksOnScreen },
+            elfhubProcessIdentifier: 1,
+            frontmostProcessIdentifier: { 50 },
+            activatedApplicationProcessIdentifiers: PassthroughSubject<pid_t, Never>().eraseToAnyPublisher(),
+            activeSpaceChanges: activeSpaceChanges.eraseToAnyPublisher(),
+            frontmostWindow: { frontmostWindow },
+            // Tests check the window by hand.
+            sleep: { seconds in
+                requestedWaits.append(seconds)
+                try? await Task.sleep(nanoseconds: 3_600_000_000_000)
+            }
+        )
+        pageTracker.start()
+        defer { pageTracker.stop() }
+        marksOnScreen = [placedMark("a")]
+        companionEventBus.emit(.guidancePlaced(pointer: nil, annotations: marksOnScreen, markEdits: .none))
+        await letEventsArrive()
+        #expect(pageTracker.isWatchingTheFrontmostWindow)
+        #expect(requestedWaits == [ScreenMarkPageTracker.frontmostWindowCheckIntervalSeconds])
+        pageTracker.checkFrontmostWindow()
+        #expect(leftPageIdentifiers.isEmpty)
+        frontmostWindow = (50, 501)
+        pageTracker.checkFrontmostWindow()
+        #expect(leftPageIdentifiers == [["a"]])
+        #expect(!pageTracker.isWatchingTheFrontmostWindow)
+
+        companionEventBus.emit(.guidancePlaced(pointer: nil, annotations: marksOnScreen, markEdits: .none))
+        await letEventsArrive()
+        activeSpaceChanges.send(())
+        await letEventsArrive()
+        #expect(leftPageIdentifiers == [["a"], ["a"]])
+        #expect(ScreenMarkPageTracker.frontmostWindowCheckIntervalSeconds == 0.5)
+    }
+
     @Test func thePageTrackerTakesEveryMarkDownWhenAnotherAppComesForward() async {
         let companionEventBus = CompanionEventBus()
         let activatedApplications = PassthroughSubject<pid_t, Never>()

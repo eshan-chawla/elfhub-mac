@@ -313,24 +313,53 @@ enum ScreenMarkSummary {
 
 // MARK: - Page watch (no permission needed)
 
-/// Marks belong to the app they were drawn over. When another app comes to
-/// the front, their page is gone. Bringing elfhub itself forward (to type a
-/// follow-up) doesn't count. Marks drawn while elfhub was in front belong to
-/// the next app brought forward.
+/// Marks belong to the window they were drawn over. When another app or
+/// another window of the same app comes to the front, or the user moves to
+/// another Space, their page is gone. Bringing elfhub itself forward (to
+/// type a follow-up) doesn't count. Marks drawn while elfhub was in front
+/// belong to the next app and window brought forward.
 struct ScreenMarkPageWatch: Equatable {
     let elfhubProcessIdentifier: pid_t
     private(set) var marksApplicationProcessIdentifier: pid_t?
+    private(set) var marksWindowIdentifier: CGWindowID?
     private(set) var hasMarksOnScreen = false
 
     init(elfhubProcessIdentifier: pid_t) {
         self.elfhubProcessIdentifier = elfhubProcessIdentifier
     }
 
-    mutating func marksPlaced(frontmostProcessIdentifier: pid_t?) {
+    mutating func marksPlaced(frontmostProcessIdentifier: pid_t?, frontmostWindowIdentifier: CGWindowID? = nil) {
         hasMarksOnScreen = true
         if let frontmostProcessIdentifier, frontmostProcessIdentifier != elfhubProcessIdentifier {
+            if frontmostProcessIdentifier != marksApplicationProcessIdentifier {
+                marksWindowIdentifier = nil
+            }
             marksApplicationProcessIdentifier = frontmostProcessIdentifier
+            if let frontmostWindowIdentifier {
+                marksWindowIdentifier = frontmostWindowIdentifier
+            }
         }
+    }
+
+    /// True when the front window is no longer the marks' window.
+    mutating func frontmostWindowChanged(processIdentifier frontmostProcessIdentifier: pid_t, windowIdentifier: CGWindowID) -> Bool {
+        guard hasMarksOnScreen, frontmostProcessIdentifier != elfhubProcessIdentifier else { return false }
+        guard let marksApplicationProcessIdentifier else {
+            marksApplicationProcessIdentifier = frontmostProcessIdentifier
+            marksWindowIdentifier = windowIdentifier
+            return false
+        }
+        guard frontmostProcessIdentifier == marksApplicationProcessIdentifier else { return true }
+        guard let marksWindowIdentifier else {
+            marksWindowIdentifier = windowIdentifier
+            return false
+        }
+        return windowIdentifier != marksWindowIdentifier
+    }
+
+    /// True when marks were up: another Space is another page.
+    func activeSpaceChanged() -> Bool {
+        hasMarksOnScreen
     }
 
     /// True when the marks on screen left their page.
@@ -346,21 +375,36 @@ struct ScreenMarkPageWatch: Equatable {
     mutating func marksCleared() {
         hasMarksOnScreen = false
         marksApplicationProcessIdentifier = nil
+        marksWindowIdentifier = nil
     }
 }
 
-/// Takes the marks down when another app comes to the front. Listens to the
-/// bus for marks placed and dismissed, and to the system's app activations;
-/// tells the overlay through the bus (`.screenMarksLeftTheirPage`). Reads
-/// nothing from the screen.
+/// Takes the marks down when another app or window comes to the front or
+/// the user moves to another Space. Listens to the bus for marks placed and
+/// dismissed, to the system's app activations and Space changes, and while
+/// marks are up checks which window is in front every
+/// `frontmostWindowCheckIntervalSeconds` (the window list's numbers only: no
+/// titles, no pixels, no permission); tells the overlay through the bus
+/// (`.screenMarksLeftTheirPage`).
 @MainActor
 final class ScreenMarkPageTracker {
+    /// How often the front window is checked while marks are up.
+    static let frontmostWindowCheckIntervalSeconds: TimeInterval = 0.5
+
+    typealias FrontmostWindow = (processIdentifier: pid_t, windowIdentifier: CGWindowID)
+
     private let companionEventBus: CompanionEventBus
     private let marksOnScreen: @MainActor () -> [PlacedAnnotation]
     private let frontmostProcessIdentifier: @MainActor () -> pid_t?
     private let activatedApplicationProcessIdentifiers: AnyPublisher<pid_t, Never>
+    private let activeSpaceChanges: AnyPublisher<Void, Never>
+    private let frontmostWindow: @MainActor () -> FrontmostWindow?
+    private let sleep: (TimeInterval) async -> Void
     private var pageWatch: ScreenMarkPageWatch
     private var subscriptions: [AnyCancellable] = []
+    private var frontmostWindowWatchTask: Task<Void, Never>?
+
+    var isWatchingTheFrontmostWindow: Bool { frontmostWindowWatchTask != nil }
 
     init(
         companionEventBus: CompanionEventBus,
@@ -369,13 +413,45 @@ final class ScreenMarkPageTracker {
         frontmostProcessIdentifier: @escaping @MainActor () -> pid_t? = { NSWorkspace.shared.frontmostApplication?.processIdentifier },
         /// Nil for the system's app activations (a default argument can't
         /// reach the main actor).
-        activatedApplicationProcessIdentifiers: AnyPublisher<pid_t, Never>? = nil
+        activatedApplicationProcessIdentifiers: AnyPublisher<pid_t, Never>? = nil,
+        /// Nil for the system's Space changes.
+        activeSpaceChanges: AnyPublisher<Void, Never>? = nil,
+        /// Nil for the front window from the system's window list.
+        frontmostWindow: (@MainActor () -> FrontmostWindow?)? = nil,
+        sleep: @escaping (TimeInterval) async -> Void = { seconds in
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+        }
     ) {
         self.companionEventBus = companionEventBus
         self.marksOnScreen = marksOnScreen
         self.frontmostProcessIdentifier = frontmostProcessIdentifier
         self.activatedApplicationProcessIdentifiers = activatedApplicationProcessIdentifiers ?? Self.systemActivatedApplications()
+        self.activeSpaceChanges = activeSpaceChanges ?? Self.systemActiveSpaceChanges()
+        self.frontmostWindow = frontmostWindow ?? { Self.systemFrontmostWindow() }
+        self.sleep = sleep
         self.pageWatch = ScreenMarkPageWatch(elfhubProcessIdentifier: elfhubProcessIdentifier)
+    }
+
+    static func systemActiveSpaceChanges() -> AnyPublisher<Void, Never> {
+        NSWorkspace.shared.notificationCenter
+            .publisher(for: NSWorkspace.activeSpaceDidChangeNotification)
+            .map { _ in () }
+            .eraseToAnyPublisher()
+    }
+
+    /// The front app's frontmost ordinary window, from the window list (its
+    /// number and owner only).
+    static func systemFrontmostWindow() -> FrontmostWindow? {
+        guard let frontmostProcessIdentifier = NSWorkspace.shared.frontmostApplication?.processIdentifier,
+              let windowInfoList = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+                as? [[String: Any]] else { return nil }
+        for windowInfo in windowInfoList {
+            guard (windowInfo[kCGWindowLayer as String] as? Int) == 0,
+                  (windowInfo[kCGWindowOwnerPID as String] as? pid_t) == frontmostProcessIdentifier,
+                  let windowNumber = windowInfo[kCGWindowNumber as String] as? CGWindowID else { continue }
+            return (frontmostProcessIdentifier, windowNumber)
+        }
+        return nil
     }
 
     static func systemActivatedApplications() -> AnyPublisher<pid_t, Never> {
@@ -397,15 +473,42 @@ final class ScreenMarkPageTracker {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] activatedProcessIdentifier in self?.applicationActivated(activatedProcessIdentifier) }
             .store(in: &subscriptions)
+        activeSpaceChanges
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in self?.activeSpaceChanged() }
+            .store(in: &subscriptions)
+    }
+
+    func stop() {
+        subscriptions.removeAll()
+        stopWatchingTheFrontmostWindow()
+    }
+
+    /// One check of the front window (the watch calls it every 0.5 s).
+    func checkFrontmostWindow() {
+        guard let currentFrontmostWindow = frontmostWindow(),
+              pageWatch.frontmostWindowChanged(
+                processIdentifier: currentFrontmostWindow.processIdentifier,
+                windowIdentifier: currentFrontmostWindow.windowIdentifier
+              ) else { return }
+        takeTheMarksDown()
     }
 
     private func handle(_ event: CompanionEvent) {
         switch event {
         case let .guidancePlaced(_, annotations, markEdits):
             guard !annotations.isEmpty || !markEdits.isEmpty else { return }
-            pageWatch.marksPlaced(frontmostProcessIdentifier: frontmostProcessIdentifier())
+            let currentFrontmostWindow = frontmostWindow()
+            pageWatch.marksPlaced(
+                frontmostProcessIdentifier: frontmostProcessIdentifier(),
+                frontmostWindowIdentifier: currentFrontmostWindow?.processIdentifier == frontmostProcessIdentifier()
+                    ? currentFrontmostWindow?.windowIdentifier
+                    : nil
+            )
+            startWatchingTheFrontmostWindow()
         case .allGuidanceDismissed:
             pageWatch.marksCleared()
+            stopWatchingTheFrontmostWindow()
         default:
             break
         }
@@ -413,9 +516,41 @@ final class ScreenMarkPageTracker {
 
     private func applicationActivated(_ activatedProcessIdentifier: pid_t) {
         guard pageWatch.applicationActivated(processIdentifier: activatedProcessIdentifier) else { return }
+        takeTheMarksDown()
+    }
+
+    private func activeSpaceChanged() {
+        guard pageWatch.activeSpaceChanged() else { return }
+        takeTheMarksDown()
+    }
+
+    private func takeTheMarksDown() {
         let markIdentifiers = marksOnScreen().compactMap(\.markIdentifier)
         pageWatch.marksCleared()
+        stopWatchingTheFrontmostWindow()
         guard !markIdentifiers.isEmpty else { return }
         companionEventBus.emit(.screenMarksLeftTheirPage(markIdentifiers: markIdentifiers))
+    }
+
+    private func startWatchingTheFrontmostWindow() {
+        guard frontmostWindowWatchTask == nil else { return }
+        frontmostWindowWatchTask = Task { [weak self, sleep] in
+            while !Task.isCancelled {
+                await sleep(Self.frontmostWindowCheckIntervalSeconds)
+                guard !Task.isCancelled, let self else { return }
+                // Marks taken down another way (Esc, all erased): stop.
+                guard !self.marksOnScreen().isEmpty else {
+                    self.pageWatch.marksCleared()
+                    self.stopWatchingTheFrontmostWindow()
+                    return
+                }
+                self.checkFrontmostWindow()
+            }
+        }
+    }
+
+    private func stopWatchingTheFrontmostWindow() {
+        frontmostWindowWatchTask?.cancel()
+        frontmostWindowWatchTask = nil
     }
 }
