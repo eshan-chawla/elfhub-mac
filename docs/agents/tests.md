@@ -589,7 +589,8 @@ One entry per test file, with what it covers.
   turning saving on writes them, deleting a chat or every chat deletes them, older and unreadable attachment lists, a files-only
   message's title, the history names files but never carries their content, delivery notes, `.elf` exports leave files out; a pending
   image's thumbnail made once at intake, chips asking the disk once per file, a kept image's thumbnail made off the main thread,
-  deleting a chat forgets its thumbnails)
+  deleting a chat forgets its thumbnails; "Try again" with a file no longer kept sends nothing, says so and never overwrites the
+  composer's words)
 - `AttachedDocumentTextReaderTests` (text, Markdown and CSV lines and rows, non-UTF-8 text, a PDF page by page, a PDF with no text, a
   non-PDF, RTF and Word paragraphs — all made in the test; the budget: whole, stopped at page N, cut inside the first page, stopped at
   row N, no room for the fence, personal numbers hidden, a fence that can't be closed early)

@@ -306,4 +306,44 @@ struct ChatAttachmentStoreTests {
 
         #expect(chatConversationStore.attachmentStore.cachedThumbnail(for: pendingImageAttachment.attachment, inConversationWithIdentifier: conversation.id) == nil)
     }
+
+    // MARK: - Try again and failed turns
+
+    private func savedQuestionWithAFailedReply(
+        attachment: ChatAttachment,
+        in chatConversationStore: ChatConversationStore
+    ) -> (conversation: ChatConversation, failedReplyIdentifier: UUID) {
+        var conversation = ChatConversation()
+        let exchangeIdentifiers = conversation.appendExchange(userText: "what does this say?", inputSource: .typed, attachments: [attachment])
+        conversation.messages[1].text = "The model couldn't be reached."
+        conversation.messages[1].isError = true
+        chatConversationStore.save(conversation)
+        return (conversation, exchangeIdentifiers.assistantMessageIdentifier)
+    }
+
+    @Test func tryAgainSaysPlainlyWhenAFileIsNoLongerKeptAndLeavesTheComposersWords() throws {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        let chatConversationStore = isolatedChatStorage.makeStore()
+        chatConversationStore.setSavingChatsEnabled(true)
+        // The question's file was never kept (the chat wasn't saved, and elfhub quit since).
+        let lostAttachment = makePendingTextAttachment(named: "budget.txt").attachment
+        let (conversation, failedReplyIdentifier) = savedQuestionWithAFailedReply(attachment: lostAttachment, in: chatConversationStore)
+        let textChatViewModel = TextChatViewModel(companionManager: CompanionManager.shared, chatConversationStore: chatConversationStore)
+        textChatViewModel.openConversation(withIdentifier: conversation.id)
+        textChatViewModel.draft = "something I was typing"
+
+        textChatViewModel.retryQuestion(beforeFailedReplyWithIdentifier: failedReplyIdentifier)
+
+        #expect(!textChatViewModel.isResponding, "nothing is sent without its file")
+        #expect(textChatViewModel.draft == "something I was typing", "the composer's own words stay")
+        #expect(textChatViewModel.attachmentIntakeNotice?.contains("budget.txt") == true)
+        #expect(textChatViewModel.attachmentIntakeNotice?.contains("no longer kept") == true)
+
+        // With an empty composer, the question waits there to be sent again.
+        textChatViewModel.draft = ""
+        textChatViewModel.retryQuestion(beforeFailedReplyWithIdentifier: failedReplyIdentifier)
+        #expect(!textChatViewModel.isResponding)
+        #expect(textChatViewModel.draft == "what does this say?")
+    }
 }

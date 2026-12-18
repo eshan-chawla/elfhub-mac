@@ -324,6 +324,13 @@ final class TextChatViewModel: ObservableObject {
         draft = ""
         pendingAttachments = []
         attachmentIntakeNotice = nil
+        send(userText: trimmed, attachments: attachmentsToSend)
+    }
+
+    /// Sends a message: the composer's (`sendDraft`), or a question asked
+    /// again ("Try again"), which leaves the composer as it is.
+    private func send(userText trimmed: String, attachments attachmentsToSend: [PendingChatAttachment]) {
+        guard !isResponding, !trimmed.isEmpty || !attachmentsToSend.isEmpty else { return }
 
         // Who answers is decided now, so the reply is theirs from the start.
         // In an elf's own chat, that elf answers.
@@ -881,28 +888,54 @@ final class TextChatViewModel: ObservableObject {
     }
 
     /// "Try again" under a failed reply: asks the same question again, as a
-    /// new message, in the chat that's open.
+    /// new message, in the chat that's open, with its files while they're
+    /// kept (in memory or beside the chat). The composer is left as it is.
+    /// A file no longer kept (the chat wasn't saved, and elfhub quit since)
+    /// is never dropped quietly: nothing is sent, the composer says so, and
+    /// the question waits there to be sent again — only when the composer is
+    /// empty, never over what the user is typing.
     func retryQuestion(beforeFailedReplyWithIdentifier failedReplyIdentifier: UUID) {
         guard !isResponding,
               let failedReplyIndex = activeConversation.messages.firstIndex(where: { $0.id == failedReplyIdentifier }),
               let questionMessage = activeConversation.messages[..<failedReplyIndex].last(where: { $0.role == .user }) else { return }
-        draft = questionMessage.text
-        // Its files go again when they're still kept (in memory or beside the chat).
-        pendingAttachments = questionMessage.attachments.compactMap { attachment in
-            chatConversationStore.attachmentStore.data(for: attachment, inConversationWithIdentifier: activeConversation.id).map { attachmentData in
-                PendingChatAttachment(
-                    attachment: ChatAttachment(
-                        displayName: attachment.displayName,
-                        kind: attachment.kind,
-                        byteCount: attachmentData.count,
-                        fileExtension: (attachment.storedFileName as NSString).pathExtension
-                    ),
-                    data: attachmentData,
-                    originalFileURL: nil
-                )
+        let attachmentStore = chatConversationStore.attachmentStore
+        var keptAttachments: [PendingChatAttachment] = []
+        var namesOfAttachmentsNoLongerKept: [String] = []
+        for attachment in questionMessage.attachments {
+            guard let attachmentData = attachmentStore.data(for: attachment, inConversationWithIdentifier: activeConversation.id) else {
+                namesOfAttachmentsNoLongerKept.append(attachment.displayName)
+                continue
             }
+            keptAttachments.append(PendingChatAttachment(
+                attachment: ChatAttachment(
+                    displayName: attachment.displayName,
+                    kind: attachment.kind,
+                    byteCount: attachmentData.count,
+                    fileExtension: (attachment.storedFileName as NSString).pathExtension
+                ),
+                data: attachmentData,
+                originalFileURL: nil,
+                thumbnail: attachmentStore.cachedThumbnail(for: attachment, inConversationWithIdentifier: activeConversation.id)
+            ))
         }
-        sendDraft()
+        guard namesOfAttachmentsNoLongerKept.isEmpty else {
+            let composerIsEmpty = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && pendingAttachments.isEmpty
+            if composerIsEmpty {
+                draft = questionMessage.text
+                pendingAttachments = keptAttachments
+            }
+            attachmentIntakeNotice = Self.noticeForAttachmentsNoLongerKept(named: namesOfAttachmentsNoLongerKept)
+            return
+        }
+        send(userText: questionMessage.text, attachments: keptAttachments)
+    }
+
+    /// "“budget.txt” is no longer kept on this Mac…", for "Try again".
+    static func noticeForAttachmentsNoLongerKept(named attachmentNames: [String]) -> String {
+        let quotedNames = attachmentNames.map { "“\($0)”" }.joined(separator: ", ")
+        let verb = attachmentNames.count == 1 ? "is" : "are"
+        let pronoun = attachmentNames.count == 1 ? "it" : "them"
+        return "\(quotedNames) \(verb) no longer kept on this Mac (this chat wasn't saved), so the question wasn't sent again. Attach \(pronoun) again to send \(pronoun)."
     }
 
     /// Where a failed reply's "Model settings" button leads.
