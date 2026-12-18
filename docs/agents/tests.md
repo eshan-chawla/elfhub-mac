@@ -23,12 +23,21 @@ One entry per test file, with what it covers.
 - `SavedLessonTests` (Show S5: only the injected masker's output is stored, never the capture as it came; no screenshot → can't be
   kept; marks, cues and audio kept; sentences without audio timed by their words; a voice-off reply split from its text; the per-lesson
   cap refused and the stated caps; a spoken reply's presenter recording each sentence's audio, a stopped reply keeping only what
-  played, Apple's voice leaving none; WAV turned into much smaller AAC, non-audio left out; the folder beside the chat and reload;
+  played, Apple's voice leaving none; WAV turned into much smaller AAC while chats are saved (work folder removed) and kept untranscoded
+  with nothing written while they aren't (also through Keep as lesson), leftover work folders removed, the compacted AAC decoding to
+  its full second from its bytes, ADTS told from MP3, non-audio left out; the folder beside the chat and reload;
   "Save chats" off writes nothing and replays from memory, turning it on writes them; deleting the chat (on disk or in memory) and all
-  chats deletes lessons; removing one keeps the chat; the total cap; older chats still read; `.elf` export leaves lessons out; replay
-  whole before playing, marks drawn as their sentences are said with the kept clips, pause, stop, silent replay by timing, Reduce
-  Motion whole at the sentence's start; the replay files name no model, voice or network; the lesson screen from placed marks; the
-  chat's Keep as lesson, waiting for speech, nothing drawn, no screenshot, only the last five replies held)
+  chats deletes lessons; removing one keeps the chat; orphaned lesson folders removed at launch (only ours, none of chats on disk with
+  Save chats off); the total cap; older chats still read; only the lesson's own file names decoded or read; `.elf` export leaves
+  lessons out; replay whole before playing, marks drawn as their sentences are said with the kept clips, a sentence waiting for its
+  clip to finish (an early clip waiting for the stored time, a clip that can't start or never says so not holding it), the next clip
+  prepared ahead, clips played with their file type, pause, stop, silent replay by timing, Reduce Motion whole at the sentence's
+  start, a new run identifier per play from the start, a mark whose words weren't said whole at once, a repeated sentence its own
+  (live unchanged), long tick gaps clamped, labels readable at the card's scale; one replay at a time (starting or resuming stops the
+  other; stopping the active one); a whole replay reading only the lesson's own files once and playing only their bytes; the replay
+  files name no model, voice or network; the lesson screen from placed marks; the chat's Keep as lesson, waiting for speech, nothing
+  drawn, no screenshot, Delete all chats letting go of held lessons and the chat on screen, keeping for a deleted chat doing nothing
+  and saying so, two keeps at once with room for one, only the last five replies held)
 - `ScreenMarkTimelineTests` (Show S2: cues from tags and `with_words`, whole-word matching, marks waiting for their sentence and drawn as
   it is said, sharing a sentence in turn, already-said sentences whole, an interruption pausing the pen until the next turn ends or
   5 s pass, labels and notes appearing whole with no animation,

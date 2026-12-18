@@ -506,17 +506,22 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`SavedScreenGuidance.swift`** (~170 lines) — A reply's pointer and marks (`SavedScreenGuidance`) and the user's own drawing
   (`SavedUserInk`) saved as display-local vector data — never a second image — and rebuilt for the overlay's views;
   `displayLocalShape` (also used by lessons).
-- **`SavedLesson.swift`** (~475 lines) — Lessons (Show S5): `SavedLesson` / `SavedLessonMark` / `SavedLessonSentence` (what's kept),
-  `SavedLessonLimits` (12 MB a lesson, 200 MB in all), `SavedLessonTextTiming`, the held material (`ReplyLessonScreen`,
-  `ReplySpeechRecording`, `LessonSentenceMaterial`, `ReplyLessonMaterial`), `SavedLessonKeeper` (masks again, compacts audio, caps)
-  and `SavedLessonAudioCompressor` (AVFoundation: compressed audio kept, WAV → raw AAC).
-- **`SavedLessonReplay.swift`** (~250 lines) — `SavedLessonReplayTimeline` (the stored sentences through `ScreenMarkTimeline`),
-  `SavedLessonReplayPlayer` (play / pause / stop on the stored durations, each sentence's kept clip) and `LessonReplayAudioOutput`
-  (`AVAudioPlayer` from the stored bytes). No model, voice or network.
-- **`SavedLessonViews.swift`** (~265 lines) — `KeepLessonRow` ("Keep as lesson" and why it couldn't be kept) and
-  `SavedLessonReplayCard` (the replay inside the reply, with Remove).
-- **`TextChatViewModel+Lessons.swift`** (~155 lines) — `ReplyLessonOffer`; holding the last five replies' material, keeping (both
-  caps, save, record on the reply), removing and reading a lesson's files.
+- **`SavedLesson.swift`** (~615 lines) — Lessons (Show S5): `SavedLesson` / `SavedLessonMark` / `SavedLessonSentence` (what's kept;
+  decoding accepts only `SavedLessonFileNames`), `SavedLessonLimits` (12 MB a lesson, 200 MB in all), `SavedLessonTextTiming`, the
+  held material (`ReplyLessonScreen`, `ReplySpeechRecording`, `LessonSentenceMaterial`, `ReplyLessonMaterial`), `SavedLessonKeeper`
+  (masks again, compacts audio, caps) and `SavedLessonAudioCompressor` (AVFoundation, measured in memory: compressed audio kept, WAV →
+  raw AAC only while chats are saved, ADTS recognised, file type hints, leftover work folders removed at launch).
+- **`SavedLessonReplay.swift`** (~460 lines) — `LessonFileReading` and `SavedLessonFiles` (a lesson's own files, read once),
+  `SavedLessonReplayTimeline` (the stored sentences through `ScreenMarkTimeline`), `LessonAudioClip` / `LessonReplayAudioOutput`
+  (`AVAudioPlayer` from the stored bytes, next clip prepared, finish reported), `SavedLessonReplayCoordinator` (one replay at a time)
+  and `SavedLessonReplayPlayer` (play / pause / stop, sentences moving on when their time and clip are both done, run identifier).
+  No model, voice or network.
+- **`SavedLessonViews.swift`** (~335 lines) — `KeepLessonRow` ("Keep as lesson" and why it couldn't be kept) and
+  `SavedLessonReplayCard` (the replay inside the reply from its `SavedLessonFiles`, readable labels, with Remove; stopped when its
+  window hides, `WindowHiddenObserver`).
+- **`TextChatViewModel+Lessons.swift`** (~225 lines) — `ReplyLessonOffer`; holding the last five replies' material, keeping (one at a
+  time, chat still in the store, both caps, save, record on the reply), dropping all on Delete all chats, removing a lesson, and
+  `ChatLessonFileReader`.
 - **`TextChatView.swift`** (~2310 lines) — `TextChatViewModel` (active conversation, exchange recording for typed and voice turns,
   open/new/delete via `ChatConversationStore`, the spend-limit notice and when it's replaced or taken down, the model switch notice and
   its button), the chat UI (recent-chats menu in the compact window, model-setup banner in the main window,
