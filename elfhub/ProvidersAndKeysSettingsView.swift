@@ -546,13 +546,11 @@ struct ProvidersAndKeysSettingsContent: View {
             onCancel: { cancelEditing() }
         ) {
             VStack(alignment: .leading, spacing: 10) {
-                VStack(alignment: .leading, spacing: 6) {
-                    LayerFieldLabel(text: "Name")
+                DSLabelledField(label: "Name") {
                     TextField("Name", text: $nameInput, prompt: DS.fieldPrompt(kind.displayName))
                         .dsFieldChrome()
                 }
-                VStack(alignment: .leading, spacing: 6) {
-                    LayerFieldLabel(text: isAdding ? "Key" : "Replace the key")
+                DSLabelledField(label: isAdding ? "Key" : "Replace the key") {
                     SecureField(isAdding ? "Key" : "Replace the key", text: $keyInput, prompt: DS.fieldPrompt(nil))
                         .dsFieldChrome()
                 }

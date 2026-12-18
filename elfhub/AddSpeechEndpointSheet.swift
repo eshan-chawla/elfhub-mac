@@ -398,7 +398,7 @@ private struct AddSpeechEndpointConnectStepFields: View {
                 .foregroundColor(DS.Colors.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            AddLanguageModelLabeledField(label: "Address") {
+            DSLabelledField(label: "Address") {
                 TextField("Address", text: addressInputBinding, prompt: DS.fieldPrompt(addressExample))
                     .dsFieldChrome()
                     .autocorrectionDisabled()
@@ -455,7 +455,7 @@ private struct AddSpeechEndpointConnectStepFields: View {
                 onChooseAccount: { chosenAccountIdentifier in draft.chosenAccountIdentifier = chosenAccountIdentifier }
             )
         } else {
-            AddLanguageModelLabeledField(label: "API key") {
+            DSLabelledField(label: "API key") {
                 SecureField("API key", text: $draft.keyInput, prompt: DS.fieldPrompt(nil))
                     .dsFieldChrome()
             }
@@ -494,7 +494,7 @@ private struct AddSpeechEndpointPickModelStepFields: View {
             modelIdentifierEntry
 
             if draft.layer == .voice {
-                AddLanguageModelLabeledField(label: "Voice") {
+                DSLabelledField(label: "Voice") {
                     TextField("Voice", text: $draft.voiceName, prompt: DS.fieldPrompt("alloy"))
                         .dsFieldChrome()
                         .autocorrectionDisabled()
@@ -564,7 +564,7 @@ private struct AddSpeechEndpointPickModelStepFields: View {
     @ViewBuilder
     private var modelIdentifierEntry: some View {
         if draft.detectedModelIdentifiers.isEmpty || draft.isTypingModelIdentifier {
-            AddLanguageModelLabeledField(label: "Model ID") {
+            DSLabelledField(label: "Model ID") {
                 TextField("Model ID", text: $draft.modelIdentifier, prompt: DS.fieldPrompt(nil))
                     .dsFieldChrome()
                     .autocorrectionDisabled()

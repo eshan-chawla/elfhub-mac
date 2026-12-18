@@ -606,13 +606,11 @@ struct ElfScheduleEditSheet: View {
                 .font(DS.Typography.interface(size: 18, weight: .semibold))
                 .foregroundColor(DS.Colors.textPrimary)
 
-            VStack(alignment: .leading, spacing: 6) {
-                LayerFieldLabel(text: "Name")
+            DSLabelledField(label: "Name") {
                 TextField("Name", text: $draft.title, prompt: DS.fieldPrompt(nil))
                     .dsFieldChrome()
             }
-            VStack(alignment: .leading, spacing: 6) {
-                LayerFieldLabel(text: wordsFieldLabel)
+            DSLabelledField(label: wordsFieldLabel) {
                 TextField(wordsFieldLabel, text: $draft.text, prompt: DS.fieldPrompt(nil), axis: .vertical)
                     .lineLimit(2...5)
                     .dsFieldChrome(isMultiline: true)

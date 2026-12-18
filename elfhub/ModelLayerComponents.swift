@@ -820,8 +820,7 @@ struct OnDeviceLanguageModelAssistantView: View {
     }
 
     private var customModelRow: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            LayerFieldLabel(text: "Any other Ollama model")
+        DSLabelledField(label: "Any other Ollama model") {
             HStack(spacing: 6) {
                 TextField("Any other Ollama model", text: $customModelNameInput, prompt: DS.fieldPrompt("llava:7b"))
                     .dsFieldChrome()

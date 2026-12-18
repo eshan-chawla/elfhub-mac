@@ -1190,6 +1190,7 @@ private struct DSFieldChromeModifier: ViewModifier {
     let isProminent: Bool
     let hasError: Bool
     let isMultiline: Bool
+    let hasSearchGlyph: Bool
     let callersFocusState: FocusState<Bool>.Binding?
 
     @FocusState private var ownFocusState: Bool
@@ -1204,13 +1205,31 @@ private struct DSFieldChromeModifier: ViewModifier {
         focusStateBinding.wrappedValue
     }
 
+    /// The field's text, with the magnifier before it when this is a search field.
+    @ViewBuilder
+    private func fieldWithItsGlyph(_ styledField: some View) -> some View {
+        if hasSearchGlyph {
+            HStack(spacing: 6) {
+                // Decorative: the field's own title names it for VoiceOver.
+                Image(systemName: "magnifyingglass")
+                    .font(DS.Typography.interface(size: 12, weight: .medium))
+                    .foregroundColor(DSFieldChrome.promptColor)
+                    .accessibilityHidden(true)
+                styledField
+            }
+        } else {
+            styledField
+        }
+    }
+
     func body(content: Content) -> some View {
         let fieldHeight = DSFieldChrome.height(isProminent: isProminent)
-        return content
+        let styledField = content
             .textFieldStyle(.plain)
             .font(DS.Typography.body)
             .foregroundColor(DSFieldChrome.typedTextColor(isEnabled: isEnabled))
             .focused(focusStateBinding)
+        return fieldWithItsGlyph(styledField)
             .padding(.horizontal, 10)
             .padding(.vertical, DSFieldChrome.verticalPadding(isMultiline: isMultiline))
             .frame(minHeight: fieldHeight, maxHeight: isMultiline ? nil : fieldHeight)
@@ -1242,17 +1261,21 @@ extension View {
     /// a field that needs more than `DSTextField` gives (no label above it, a
     /// secure field, its own submit handling). Pass `focusState` when the
     /// caller reads or sets the field's focus, in place of `.focused(...)`.
-    /// Pass `isMultiline` for a `TextField(axis: .vertical)`.
+    /// Pass `isMultiline` for a `TextField(axis: .vertical)`. Pass
+    /// `hasSearchGlyph` for a search field: it takes no label above it and is
+    /// named by a magnifier before its text and by its accessibility label.
     func dsFieldChrome(
         isProminent: Bool = false,
         hasError: Bool = false,
         isMultiline: Bool = false,
+        hasSearchGlyph: Bool = false,
         focusState: FocusState<Bool>.Binding? = nil
     ) -> some View {
         modifier(DSFieldChromeModifier(
             isProminent: isProminent,
             hasError: hasError,
             isMultiline: isMultiline,
+            hasSearchGlyph: hasSearchGlyph,
             callersFocusState: focusState
         ))
     }
@@ -1307,18 +1330,19 @@ struct DSLabelledField<FieldContent: View>: View {
 /// and says what to do underneath. What the empty field shows is an example of
 /// what to type (`DS.fieldPrompt`), never the label.
 struct DSTextField: View {
+    /// Drawn above the field; nil only for a field made with `init(unlabelled:…)`.
     let label: String?
-    /// What VoiceOver calls the field when no label is drawn above it.
-    let accessibilityName: String
+    /// What VoiceOver calls the field: its label, or the name its caller gave when it has none.
+    let voiceOverName: String
     let example: String?
     @Binding var text: String
     var errorMessage: String? = nil
     var isProminent: Bool = false
     var onSubmit: () -> Void = {}
 
+    /// A field with its label above it; the label is also its name for VoiceOver.
     init(
-        label: String?,
-        accessibilityName: String = "",
+        label: String,
         example: String?,
         text: Binding<String>,
         errorMessage: String? = nil,
@@ -1326,7 +1350,26 @@ struct DSTextField: View {
         onSubmit: @escaping () -> Void = {}
     ) {
         self.label = label
-        self.accessibilityName = accessibilityName
+        self.voiceOverName = label
+        self.example = example
+        self._text = text
+        self.errorMessage = errorMessage
+        self.isProminent = isProminent
+        self.onSubmit = onSubmit
+    }
+
+    /// A field whose row or sentence already names it, so no label is drawn:
+    /// its name for VoiceOver is required, so a field no one can name cannot be written.
+    init(
+        unlabelled voiceOverName: String,
+        example: String?,
+        text: Binding<String>,
+        errorMessage: String? = nil,
+        isProminent: Bool = false,
+        onSubmit: @escaping () -> Void = {}
+    ) {
+        self.label = nil
+        self.voiceOverName = voiceOverName
         self.example = example
         self._text = text
         self.errorMessage = errorMessage
@@ -1339,7 +1382,7 @@ struct DSTextField: View {
             if let label {
                 DSFieldLabel(label)
             }
-            TextField(label ?? accessibilityName, text: $text, prompt: DS.fieldPrompt(example))
+            TextField(voiceOverName, text: $text, prompt: DS.fieldPrompt(example))
                 .onSubmit(onSubmit)
                 .dsFieldChrome(isProminent: isProminent, hasError: errorMessage != nil)
             if let errorMessage {

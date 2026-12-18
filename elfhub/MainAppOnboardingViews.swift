@@ -842,7 +842,7 @@ struct NameYourElfCard: View {
             }
             HStack(alignment: .center, spacing: 10) {
                 ElfAvatar(elf: elfManager.mainElf, displayedName: nameDraft, size: 32)
-                DSTextField(label: nil, accessibilityName: "Name", example: "Juniper", text: $nameDraft, onSubmit: saveName)
+                DSTextField(unlabelled: "Name", example: "Juniper", text: $nameDraft, onSubmit: saveName)
                     .frame(maxWidth: 240)
                 Button("Suggest another") {
                     nameDraft = ElfNameSuggestions.suggestion(after: nameDraft, otherElfNames: otherElfNames)

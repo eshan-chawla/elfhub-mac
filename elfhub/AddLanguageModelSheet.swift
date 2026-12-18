@@ -539,7 +539,8 @@ private struct AddLanguageModelChooseStep: View {
         let searchOutcome = LanguageModelAddSearch.outcome(forSearchText: searchText)
         VStack(alignment: .leading, spacing: 10) {
             TextField("Search, or paste a URL or key", text: $searchText, prompt: DS.fieldPrompt("Search, or paste a URL or key"))
-                .dsFieldChrome(focusState: $isSearchFieldFocused)
+                .accessibilityLabel("Search models, or paste a URL or key")
+                .dsFieldChrome(hasSearchGlyph: true, focusState: $isSearchFieldFocused)
                 .autocorrectionDisabled()
                 .onSubmit { chooseFirstSearchResult(in: searchOutcome) }
                 .onAppear { isSearchFieldFocused = true }
@@ -655,7 +656,7 @@ private struct AddLanguageModelConnectStepFields: View {
             }
 
             if draft.showsAddressField {
-                AddLanguageModelLabeledField(label: "Address") {
+                DSLabelledField(label: "Address") {
                     AddLanguageModelAddressField(draft: $draft, onFieldEdited: onFieldEdited)
                 }
             }
@@ -790,7 +791,7 @@ private struct AddLanguageModelPickModelStepFields: View {
     @ViewBuilder
     private var modelIdentifierEntry: some View {
         if draft.detectedModelIdentifiers.isEmpty || isShowingModelIdentifierField {
-            AddLanguageModelLabeledField(label: "Model ID") {
+            DSLabelledField(label: "Model ID") {
                 TextField("Model ID", text: modelIdentifierBinding, prompt: DS.fieldPrompt(nil))
                     .dsFieldChrome()
                     .autocorrectionDisabled()
@@ -847,7 +848,7 @@ private struct AddLanguageModelPickModelStepFields: View {
 
     private var advancedOptionFields: some View {
         VStack(alignment: .leading, spacing: 12) {
-            AddLanguageModelLabeledField(label: "Name") {
+            DSLabelledField(label: "Name") {
                 TextField("Name", text: displayNameBinding, prompt: DS.fieldPrompt(nil))
                     .dsFieldChrome()
             }
@@ -863,7 +864,8 @@ private struct AddLanguageModelPickModelStepFields: View {
             .font(DS.Typography.interface(size: 12))
             .foregroundColor(DS.Colors.textSecondary)
 
-            AddLanguageModelLabeledField(label: "API format") {
+            VStack(alignment: .leading, spacing: 6) {
+                LayerFieldLabel(text: "API format")
                 Picker("API format", selection: apiFormatBinding) {
                     // The ChatGPT plan has its own sign-in, not an address to point at.
                     ForEach(LanguageModelProviderKind.allCases.filter { $0 != .chatGPTPlan }) { kind in
@@ -876,13 +878,14 @@ private struct AddLanguageModelPickModelStepFields: View {
             }
 
             if draft.showsAddressField {
-                AddLanguageModelLabeledField(label: "Address") {
+                DSLabelledField(label: "Address") {
                     AddLanguageModelAddressField(draft: $draft, onFieldEdited: onFieldEdited)
                 }
             }
 
             if draft.configuration.kind != .anthropic {
-                AddLanguageModelLabeledField(label: "Screen coordinates") {
+                VStack(alignment: .leading, spacing: 6) {
+                    LayerFieldLabel(text: "Screen coordinates")
                     Picker("Screen coordinates", selection: $draft.configuration.coordinateConvention) {
                         ForEach(ModelCoordinateConvention.allCases) { coordinateConvention in
                             Text(coordinateConvention.displayLabel).tag(coordinateConvention)
@@ -993,7 +996,7 @@ private struct AddLanguageModelKeyField: View {
             } else {
                 // Before the address has a host there's no service to file a key
                 // under; what's typed here moves into the key picker once it does.
-                AddLanguageModelLabeledField(label: "API key") {
+                DSLabelledField(label: "API key") {
                     SecureField("API key", text: keyInput, prompt: DS.fieldPrompt(nil))
                         .dsFieldChrome()
                 }
@@ -1020,19 +1023,6 @@ private struct AddLanguageModelKeyField: View {
             Text("Uses the key you entered (\(ServiceAccountResolver.keyEnding(trimmedKeyInput))).")
                 .font(DS.Typography.interface(size: 11))
                 .foregroundColor(DS.Colors.textTertiary)
-        }
-    }
-}
-
-/// A field under its label; shared with `AddSpeechEndpointSheet` so both sheets look alike.
-struct AddLanguageModelLabeledField<FieldContent: View>: View {
-    let label: String
-    @ViewBuilder let field: () -> FieldContent
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            LayerFieldLabel(text: label)
-            field()
         }
     }
 }

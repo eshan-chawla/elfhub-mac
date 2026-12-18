@@ -252,19 +252,13 @@ struct ErrorReportView: View {
                 Spacer(minLength: 0)
             }
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Title")
-                    .font(DS.Typography.smallMedium)
-                    .foregroundColor(DS.Colors.textSecondary)
+            DSLabelledField(label: "Title") {
                 TextField("Title", text: $titleText, prompt: DS.fieldPrompt(nil))
                     .dsFieldChrome()
                     .onSubmit(openOnGitHubIfReady)
             }
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Issue")
-                    .font(DS.Typography.smallMedium)
-                    .foregroundColor(DS.Colors.textSecondary)
+            DSLabelledField(label: "Issue") {
                 // Literal characters: the issue is posted as written, so "<!--" and
                 // "-->" must not be drawn as arrows.
                 TextEditor(text: $bodyText)

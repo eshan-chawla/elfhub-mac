@@ -380,6 +380,29 @@ struct BrandDesignSystemTests {
         return strongestDifference
     }
 
+    /// A search field is the brand field with a magnifier before its text: no taller than any other field.
+    @Test func aSearchFieldWithItsMagnifierIsStillThirtyTwoPointsTall() {
+        let fieldWidth: CGFloat = 300
+        let searchFieldHeight = NSHostingView(
+            rootView: TextField("Search", text: .constant(""), prompt: DS.fieldPrompt("Search"))
+                .dsFieldChrome(hasSearchGlyph: true)
+                .frame(width: fieldWidth)
+        ).fittingSize.height
+        #expect(searchFieldHeight == 32)
+    }
+
+    /// Every `DSTextField` can be named for VoiceOver: by its label when it has one, otherwise by the name its
+    /// caller must give (the initialiser without a label asks for it, so an unnamed field cannot be written).
+    @Test func aTextFieldIsNamedForVoiceOverByItsLabelOrByTheNameItsCallerGives() {
+        let labelledField = DSTextField(label: "What it's for (optional)", example: nil, text: .constant(""))
+        #expect(labelledField.label == "What it's for (optional)")
+        #expect(labelledField.voiceOverName == "What it's for (optional)")
+
+        let fieldWithoutALabel = DSTextField(unlabelled: "When I say", example: "my email", text: .constant(""))
+        #expect(fieldWithoutALabel.label == nil)
+        #expect(fieldWithoutALabel.voiceOverName == "When I say")
+    }
+
     @Test func aLabelSitsSixPointsAboveItsField() {
         let labelHeight = NSHostingView(rootView: DSFieldLabel("Name").fixedSize()).fittingSize.height
         let labelledFieldHeight = NSHostingView(

@@ -1985,13 +1985,16 @@
   and a 13 pt word; neutral has a 1 pt edge), `DSKeycap` (keys, JetBrains Mono, text as given), `DSFactList`, `DSTextField` /
   `dsFieldChrome()` (32 pt, 38 prominent, `isMultiline:` for a `TextField(axis: .vertical)`: 32 pt at least, growing with its lines;
   `focusState:` in place of `.focused(…)` for a field whose caller reads or sets its focus; every text field in the app wears it, never
-  `.roundedBorder`), `DSFieldLabel` / `DSLabelledField` (13 pt medium, muted, 6 pt above its field; a field is labelled by visible
-  text, never by its placeholder alone), `dsCard()`; what an empty field shows is an example of what to type, drawn by
+  `.roundedBorder`), `DSFieldLabel` / `DSLabelledField` (13 pt medium, muted, 6 pt above its field: the one label of every text field,
+  by visible text and never by its placeholder alone; `LayerFieldLabel`, 12 pt semibold, only heads a section or names a picker or
+  toggle group), a search field takes no label but `hasSearchGlyph: true` (a magnifier before its text) and an `.accessibilityLabel`,
+  `dsCard()`; what an empty field shows is an example of what to type, drawn by
   `DS.fieldPrompt(_:)` as the field's `prompt:` in the tertiary colour (`DSFieldChrome.promptColor`: the field's own foreground colour
   would colour the example as dark as typed text, and a verbatim example never turns an address into a link), never the field's name;
   the `TextField`'s title stays that name for VoiceOver, a field for a secret and a field with no example evident pass `nil` (empty;
-  `DSTextField(label:accessibilityName:example:text:)` and `ElfCommittingTextField(fieldName:example:)` do the same), and the lint
-  (`BrandSourceLintTests`) fails a `TextField` or `SecureField` outside `DesignSystem.swift` without a `prompt:`;
+  `DSTextField(label:example:text:)` and `ElfCommittingTextField(fieldName:example:)` do the same; a `DSTextField` with no label is made
+  with `init(unlabelled:…)`, which asks for its VoiceOver name), and the lint (`BrandSourceLintTests`) fails a `TextField` outside
+  `DesignSystem.swift` without `DS.fieldPrompt(` and a `SecureField` without `DS.fieldPrompt(nil)`;
   `DSButtonKind.destructiveSecondary` (secondary with a red label: the first click toward something destructive, which then confirms with
   `.danger`); `InUseBadge` (`ModelLayerComponents.swift`: the one "In use" marker on the Models page — on the provider row in use in each
   layer (`ModelProviderRow`, with a blue edge) and on the on-device model in use). The interface is quiet and neutral, in the spirit of

@@ -103,9 +103,11 @@ struct BrandSourceLintTests {
             ruleName: "Field without an example",
             // A field's title is its name, and a field with no `prompt:` draws that title inside itself in its
             // own text colour, as a name and as dark as typed text. `prompt: DS.fieldPrompt(...)` draws an
-            // example in the tertiary colour instead, or nothing when it is `nil`.
+            // example in the tertiary colour instead, or nothing when it is `nil`: and a secret's field never
+            // shows an example, so a `SecureField` carries `DS.fieldPrompt(nil)`.
             patterns: [
-                #"\b(TextField|SecureField)\((?![^\n]*\bprompt:)"#,
+                #"\bTextField\((?![^\n]*DS\.fieldPrompt\()"#,
+                #"\bSecureField\((?![^\n]*DS\.fieldPrompt\(nil\))"#,
             ]
         ),
         SourceLintRule(
@@ -200,6 +202,9 @@ struct BrandSourceLintTests {
             ("Field without an example", "TextField(\"Name\", text: $name)"),
             ("Field without an example", "SecureField(\"API key\", text: keyInput)"),
             ("Field without an example", "TextField(\"Reminder\", text: $draft.text, axis: .vertical)"),
+            ("Field without an example", "TextField(\"Name\", text: $name, prompt: Text(\"Juniper\"))"),
+            ("Field without an example", "SecureField(\"API key\", text: keyInput, prompt: DS.fieldPrompt(\"sk-example\"))"),
+            ("Field without an example", "SecureField(\"Key\", text: $keyInput, prompt: Text(\"paste your key\"))"),
             ("Raw colour", "Color(white: 0.5)"),
             ("Raw colour", "NSColor(white: 0.5, alpha: 1)"),
             ("Named colour", "NSColor.white"),

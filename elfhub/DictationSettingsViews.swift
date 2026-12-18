@@ -132,9 +132,9 @@ struct DictationSnippetsRow: View {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach($editedSnippets) { $editedSnippet in
                         HStack(alignment: .top, spacing: 8) {
-                            DSTextField(label: nil, accessibilityName: "When I say", example: "my email", text: $editedSnippet.trigger)
+                            DSTextField(unlabelled: "When I say", example: "my email", text: $editedSnippet.trigger)
                                 .frame(width: 160)
-                            DSTextField(label: nil, accessibilityName: "Type this", example: "name@example.com", text: $editedSnippet.expansion)
+                            DSTextField(unlabelled: "Type this", example: "name@example.com", text: $editedSnippet.expansion)
                             Button {
                                 editedSnippets.removeAll { $0.id == editedSnippet.id }
                             } label: {

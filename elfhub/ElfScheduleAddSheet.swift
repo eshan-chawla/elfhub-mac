@@ -75,22 +75,19 @@ struct ElfScheduleAddSheet: View {
                 .labelsHidden()
                 .pointerCursor()
             }
-            VStack(alignment: .leading, spacing: 6) {
-                LayerFieldLabel(text: "Name")
+            DSLabelledField(label: "Name") {
                 TextField("Name", text: $draft.title, prompt: DS.fieldPrompt(nil))
                     .dsFieldChrome()
             }
             if draft.kind == .watch {
                 watchFields
-                VStack(alignment: .leading, spacing: 6) {
-                    LayerFieldLabel(text: "What to do when it changes (optional)")
+                DSLabelledField(label: "What to do when it changes (optional)") {
                     TextField("What to do when it changes (optional)", text: $draft.watchInstruction, prompt: DS.fieldPrompt(nil), axis: .vertical)
                         .lineLimit(2...5)
                         .dsFieldChrome(isMultiline: true)
                 }
             } else {
-                VStack(alignment: .leading, spacing: 6) {
-                    LayerFieldLabel(text: draft.kind == .reminder ? "Reminder" : "What to do")
+                DSLabelledField(label: draft.kind == .reminder ? "Reminder" : "What to do") {
                     TextField(draft.kind == .reminder ? "Reminder" : "What to do", text: $draft.text, prompt: DS.fieldPrompt(nil), axis: .vertical)
                         .lineLimit(2...5)
                         .dsFieldChrome(isMultiline: true)
