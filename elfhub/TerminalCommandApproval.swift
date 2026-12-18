@@ -15,9 +15,10 @@
 //     can't be read reliably (no text, no caret, a line continued from the
 //     one before, text after it) nothing is pressed: it's the user's step.
 //   - The card shows the exact line with hidden characters made visible,
-//     the app and the working folder when the window says it. "Always
-//     allow" covers exactly that line's text, nothing like it (patterns are
-//     the command tool's, A3). A spoken yes must name "run".
+//     the app and the working folder when the window says it. It never
+//     offers "Always allow": a screen step has always seen the screen, so
+//     Always allow could never apply (patterns are the command tool's, A3).
+//     A spoken yes must name "run".
 //   - Return is sent only while the line is still exactly the one shown
 //     (read again at the moment of pressing, ScreenActionCoordinator), and a
 //     typed or pasted line break into a terminal is refused: it would run
@@ -227,7 +228,7 @@ nonisolated enum TerminalCommandRules {
 nonisolated enum TerminalCommandEffect: ElfEffectKindDefinition {
     typealias Payload = TerminalCommandLine
 
-    /// "Always allow" for one exact line, never a pattern (those are A3's).
+    /// Kept so a pattern an older build stored still decodes; it covers nothing (see `pattern(_:covers:)`).
     struct AlwaysAllowPattern: Codable, Equatable, Sendable {
         let exactCommandLineText: String
     }
@@ -254,16 +255,15 @@ nonisolated enum TerminalCommandEffect: ElfEffectKindDefinition {
         return placeLine + ", Return would run this line:\n" + shownLine
     }
 
+    /// Never offered: the screen agent read the screen to get here, and Always allow applies only where nothing
+    /// outside steered the turn, so it could never apply to a terminal line.
     static func alwaysAllowOffer(for payload: TerminalCommandLine) -> ElfEffectAlwaysAllowProposal<AlwaysAllowPattern>? {
-        ElfEffectAlwaysAllowProposal(
-            pattern: AlwaysAllowPattern(exactCommandLineText: payload.commandLineText),
-            label: "Run exactly “\(ElfEffectPayloadText.visibleOnOneLine(payload.commandLineText))” in a terminal"
-        )
+        nil
     }
 
-    /// Exactly the same text, character for character: never a prefix or a pattern.
+    /// No stored pattern lets a line run without its card.
     static func pattern(_ pattern: AlwaysAllowPattern, covers payload: TerminalCommandLine) -> Bool {
-        pattern.exactCommandLineText.unicodeScalars.elementsEqual(payload.commandLineText.unicodeScalars)
+        false
     }
 }
 
@@ -367,13 +367,13 @@ nonisolated enum ScreenStepEffect: Equatable, Sendable {
 }
 
 extension ScreenStepEffect {
-    /// The card's request, in the name of the Elf whose run it is: Always
-    /// allow (exact text) for a terminal line, never for a protected save.
+    /// The card's request, in the name of the Elf whose run it is. Neither
+    /// kind offers Always allow: a screen step has always seen the screen.
     @MainActor
     func approvalRequest(context: ElfToolContext) throws -> ElfEffectApprovalRequest {
         switch self {
         case let .terminalCommand(terminalCommandLine):
-            return try ElfEffectApprovalRequest.make(TerminalCommandEffect.self, payload: terminalCommandLine, offersAlwaysAllow: true, context: context)
+            return try ElfEffectApprovalRequest.make(TerminalCommandEffect.self, payload: terminalCommandLine, offersAlwaysAllow: false, context: context)
         case let .protectedSave(protectedSave):
             return try ElfEffectApprovalRequest.make(ProtectedSaveEffect.self, payload: protectedSave, offersAlwaysAllow: false, context: context)
         }

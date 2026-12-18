@@ -291,44 +291,29 @@ struct TerminalCommandApprovalTests {
         #expect(fixture.gate.refusal(for: request) == nil)
     }
 
-    @Test func alwaysAllowCoversTheExactTextOnly() throws {
+    /// A screen step has always seen the screen, so Always allow could never apply to a terminal line: it isn't offered,
+    /// and even a pattern stored for the kind covers nothing.
+    @Test func aTerminalLineIsNeverOfferedAlwaysAllowAndNoStoredPatternSkipsItsCard() async throws {
         let fixture = try EffectApprovalFixture()
         defer { fixture.cleanUp() }
         fixture.gate.registerScreenStepKind(TerminalCommandEffect.self)
-        let allowedLine = Self.line("$ git status")
-        let offer = try #require(TerminalCommandEffect.alwaysAllowOffer(for: allowedLine))
-        try ElfEffectAlwaysAllowStore(home: fixture.juniper.home).allow(kind: TerminalCommandEffect.kind, offer: try ElfEffectAlwaysAllowOffer(proposal: offer))
-        func isAlwaysAllowed(_ text: String) throws -> Bool {
-            fixture.gate.isAlwaysAllowed(try ElfEffectStructuredPayload(encoding: Self.line(text), kind: TerminalCommandEffect.kind), home: fixture.juniper.home)
-        }
-        #expect(try isAlwaysAllowed("$ git status"))
-        #expect(try !isAlwaysAllowed("$ git status && rm -rf ~"))
-        #expect(try !isAlwaysAllowed("$ git statu"))
-        #expect(try !isAlwaysAllowed("$ git status "))
-        #expect(try !isAlwaysAllowed("$ GIT STATUS"))
-        #expect(offer.label == "Run exactly “$ git status” in a terminal")
-    }
-
-    @Test func anAlwaysAllowedLineRunsWithoutACardOnlyInACleanTurn() async throws {
-        let fixture = try EffectApprovalFixture()
-        defer { fixture.cleanUp() }
-        fixture.gate.registerScreenStepKind(TerminalCommandEffect.self)
-        let allowedLine = Self.line("$ git status")
-        let offer = try #require(TerminalCommandEffect.alwaysAllowOffer(for: allowedLine))
-        try ElfEffectAlwaysAllowStore(home: fixture.juniper.home).allow(kind: TerminalCommandEffect.kind, offer: try ElfEffectAlwaysAllowOffer(proposal: offer))
-        let cleanRequest = try ScreenStepEffect.terminalCommand(allowedLine).approvalRequest(context: fixture.foregroundContext())
-        let cleanAnswer = await fixture.gate.askBeforeAScreenStep(cleanRequest, home: fixture.juniper.home, timeoutSeconds: 5)
-        #expect(cleanAnswer == .allowed(approvalProvenance: .alwaysAllowedByUser))
-        #expect(fixture.gate.waitingCards.isEmpty)
-        // After reading the screen's text, the card comes back (review focus 1).
-        let steeredRequest = try ScreenStepEffect.terminalCommand(allowedLine).approvalRequest(context: fixture.foregroundContext(influencedBy: [.screen]))
-        let steeredAsk = Task { @MainActor in
-            await fixture.gate.askBeforeAScreenStep(steeredRequest, home: fixture.juniper.home, timeoutSeconds: 5)
+        let line = Self.line("$ git status")
+        #expect(TerminalCommandEffect.alwaysAllowOffer(for: line) == nil)
+        let request = try ScreenStepEffect.terminalCommand(line).approvalRequest(context: fixture.foregroundContext())
+        #expect(request.alwaysAllowOffer == nil)
+        // A pattern written for the exact line (by an older build, say) doesn't cover it.
+        let storedProposal = ElfEffectAlwaysAllowProposal(
+            pattern: TerminalCommandEffect.AlwaysAllowPattern(exactCommandLineText: "$ git status"), label: "Run exactly “$ git status” in a terminal"
+        )
+        try ElfEffectAlwaysAllowStore(home: fixture.juniper.home).allow(kind: TerminalCommandEffect.kind, offer: try ElfEffectAlwaysAllowOffer(proposal: storedProposal))
+        #expect(!fixture.gate.isAlwaysAllowed(try ElfEffectStructuredPayload(encoding: line, kind: TerminalCommandEffect.kind), home: fixture.juniper.home))
+        let ask = Task { @MainActor in
+            await fixture.gate.askBeforeAScreenStep(request, home: fixture.juniper.home, timeoutSeconds: 60)
         }
         let card = try await fixture.waitForWaitingCard()
         #expect(!card.offersAlwaysAllow)
-        fixture.gate.answer(requestIdentifier: card.id, with: .dontAllow, source: .click)
-        #expect(await steeredAsk.value == .notAllowed)
+        fixture.gate.answer(requestIdentifier: card.id, with: .allowAlways, source: .click)
+        #expect(await ask.value == .allowed(approvalProvenance: .userClickedConfirm))
     }
 
     @Test func aSpokenYesMustNameRun() async throws {
@@ -337,7 +322,7 @@ struct TerminalCommandApprovalTests {
         fixture.gate.registerScreenStepKind(TerminalCommandEffect.self)
         let request = try ScreenStepEffect.terminalCommand(Self.line("$ make deploy")).approvalRequest(context: fixture.foregroundContext())
         let ask = Task { @MainActor in
-            await fixture.gate.askBeforeAScreenStep(request, home: fixture.juniper.home, timeoutSeconds: 5)
+            await fixture.gate.askBeforeAScreenStep(request, home: fixture.juniper.home, timeoutSeconds: 60)
         }
         let card = try await fixture.waitForWaitingCard()
         #expect(fixture.gate.answerBySpokenWords("yes") == .needsItsVerb("run"))
@@ -356,7 +341,7 @@ struct TerminalCommandApprovalTests {
         fixture.gate.registerScreenStepKind(TerminalCommandEffect.self)
         let request = try ScreenStepEffect.terminalCommand(Self.line("$ ls")).approvalRequest(context: fixture.foregroundContext())
         let ask = Task { @MainActor in
-            await fixture.gate.askBeforeAScreenStep(request, home: fixture.juniper.home, timeoutSeconds: 5)
+            await fixture.gate.askBeforeAScreenStep(request, home: fixture.juniper.home, timeoutSeconds: 60)
         }
         _ = try await fixture.waitForWaitingCard()
         #expect(fixture.gate.answerBySpokenWords("no, don't run it") == .answered)
