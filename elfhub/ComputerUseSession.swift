@@ -106,10 +106,17 @@ protocol ComputerUseScreen: AnyObject {
     /// The display `capture` shows, in Core Graphics global coordinates
     /// (top-left origin), to turn a page element's frame into its pixels.
     func coreGraphicsDisplayBounds(of capture: CompanionScreenCapture) -> CGRect
+    /// The text of the window in front, for wait_until: the page's in a
+    /// browser (through the extension), else the window's controls' titles
+    /// and values (never a password field's); nil when it can't be read.
+    /// Only checked against, never sent to the model.
+    func currentWindowText() async -> String?
 }
 
 extension ComputerUseScreen {
     func currentScreenUnavailability() -> ComputerUseScreenUnavailability? { nil }
+    /// A screen whose text can't be read: wait_until is refused there.
+    func currentWindowText() async -> String? { nil }
 }
 
 @MainActor
@@ -293,7 +300,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             sentImageSize: latestCapture.sentImageSize
         )
         switch stepCommand {
-        case .wait, .readPage:
+        case .wait, .waitUntil, .readPage:
             break
         default:
             round.didSomethingOtherThanWait = true
@@ -415,6 +422,59 @@ final class ComputerUseSession: ComputerUseStepExecutor {
                 recordWaitStep(outcome: .stoppedByUser, secondsWaited: secondsWaitedBeforeStopping)
             }
 
+        case let .waitUntil(text, untilGone, timeoutSeconds):
+            let waitRecordLine = untilGone ? "wait until text is gone" : "wait until text appears"
+            func recordWaitUntilStep(outcome: ComputerUseRunTraceStep.Outcome, outcomeReason: String? = nil, secondsWaited: Double) {
+                traceRecorder?.recordStep(
+                    kind: .wait,
+                    recordLine: waitRecordLine,
+                    outcome: outcome,
+                    outcomeReason: outcomeReason,
+                    secondsWaited: secondsWaited,
+                    screenshotTheModelSaw: latestCapture,
+                    hasBeforeFrame: false,
+                    awaitsAfterFrame: false
+                )
+            }
+            // The whole timeout must fit the request's waiting and deadline,
+            // as a wait of that length would.
+            if let waitRefusal = requestBudget.refusalForWait(seconds: timeoutSeconds, now: Date()) {
+                round.aStepFailed = true
+                round.results.append((toolCall, "Error: " + waitRefusal, nil, true))
+                recordWaitUntilStep(outcome: .refused, outcomeReason: waitRefusal, secondsWaited: 0)
+                break
+            }
+            let waitOutcome = await waitUntilWindowText(contains: text, untilGone: untilGone, timeoutSeconds: timeoutSeconds)
+            requestBudget.recordWait(seconds: waitOutcome.secondsWaited)
+            secondsWaitedInThisCall = waitOutcome.secondsWaited
+            let secondsText = "\(Int(waitOutcome.secondsWaited)) s"
+            switch waitOutcome.ending {
+            case .conditionMet:
+                round.results.append((toolCall, (untilGone ? "gone after " : "appeared after ") + secondsText + ".", nil, false))
+                round.needsFreshScreenshot = true
+                round.waited = true
+                recordWaitUntilStep(outcome: .performed, secondsWaited: waitOutcome.secondsWaited)
+            case .timedOut:
+                round.results.append((toolCall, (untilGone ? "still there after " : "still not there after ") + secondsText + ".", nil, false))
+                round.needsFreshScreenshot = true
+                round.waited = true
+                recordWaitUntilStep(outcome: .performed, secondsWaited: waitOutcome.secondsWaited)
+            case .unreadable:
+                round.aStepFailed = true
+                let unreadableReason = "the text of the window in front can't be read here; use wait with a number of seconds instead."
+                round.results.append((toolCall, "Error: " + unreadableReason, nil, true))
+                recordWaitUntilStep(outcome: .refused, outcomeReason: unreadableReason, secondsWaited: waitOutcome.secondsWaited)
+            case let .screenUnavailable(unavailability):
+                screenUnavailabilityThatEndedTheRun = unavailability
+                round.ending = .stopNow(spokenReason: unavailability.reason)
+                round.results.append((toolCall, "Not executed: " + unavailability.reason, nil, true))
+                recordWaitUntilStep(outcome: .usersStep, outcomeReason: unavailability.reason, secondsWaited: waitOutcome.secondsWaited)
+            case .stoppedByUser:
+                round.ending = .stopNow(spokenReason: nil)
+                round.results.append((toolCall, Self.notExecutedAfterRunEndedText, nil, true))
+                recordWaitUntilStep(outcome: .stoppedByUser, secondsWaited: waitOutcome.secondsWaited)
+            }
+
         case .readPage:
             // Asleep, locked or another user's: the page isn't read (it's
             // on the screen too); the user's step, as for a screenshot.
@@ -472,6 +532,40 @@ final class ComputerUseSession: ComputerUseStepExecutor {
                 approvalWaitSeconds: &approvalWaitSecondsInThisCall,
                 traceCaptureSeconds: &traceCaptureSecondsInThisCall
             )
+        }
+    }
+
+    private enum WaitUntilEnding {
+        case conditionMet
+        case timedOut
+        case unreadable
+        case screenUnavailable(ComputerUseScreenUnavailability)
+        case stoppedByUser
+    }
+
+    /// Checks the window's text at once, then after each second, until the
+    /// text is there (or gone) or the timeout. Seconds are counted as waited
+    /// (the checks themselves are quick), so the request's waiting pool
+    /// is charged for the time asked to pass.
+    private func waitUntilWindowText(contains searchedText: String, untilGone: Bool, timeoutSeconds: Double) async -> (ending: WaitUntilEnding, secondsWaited: Double) {
+        var secondsWaited: Double = 0
+        while true {
+            if Task.isCancelled { return (.stoppedByUser, secondsWaited) }
+            if let screenUnavailability = screen.currentScreenUnavailability() {
+                return (.screenUnavailable(screenUnavailability), secondsWaited)
+            }
+            guard let windowText = await screen.currentWindowText() else { return (.unreadable, secondsWaited) }
+            let textIsThere = windowText.range(of: searchedText, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+            if textIsThere != untilGone { return (.conditionMet, secondsWaited) }
+            guard secondsWaited < timeoutSeconds else { return (.timedOut, secondsWaited) }
+            do {
+                try await screen.wait(seconds: 1)
+                secondsWaited += 1
+            } catch let screenUnavailableError as ComputerUseScreenUnavailableError {
+                return (.screenUnavailable(screenUnavailableError.unavailability), secondsWaited)
+            } catch {
+                return (.stoppedByUser, secondsWaited)
+            }
         }
     }
 
@@ -1257,6 +1351,23 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
 
     func coreGraphicsDisplayBounds(of capture: CompanionScreenCapture) -> CGRect {
         CGDisplayBounds(capture.displayID)
+    }
+
+    func currentWindowText() async -> String? {
+        guard currentScreenUnavailability() == nil else { return nil }
+        // A browser's page through the extension (never a private website's).
+        if case let .page(pageMap) = await readBrowserPage() {
+            let pageTexts = [pageMap.pageTitle ?? "", pageMap.mainText] + pageMap.headings + pageMap.elements.compactMap(\.name)
+            return pageTexts.joined(separator: "\n")
+        }
+        // Any other window: its controls' titles and values, never a
+        // password field's (the snapshot leaves blocked apps and private
+        // websites out).
+        guard let snapshot = await capturer.snapshotOfFrontmostWindow() else { return nil }
+        let windowTexts = [snapshot.windowTitle ?? ""] + snapshot.elements.flatMap { element in
+            [element.title, element.isSecureTextField ? nil : element.value].compactMap { $0 }
+        }
+        return windowTexts.joined(separator: "\n")
     }
 
     func describeInterface(on capture: CompanionScreenCapture) async -> String? {

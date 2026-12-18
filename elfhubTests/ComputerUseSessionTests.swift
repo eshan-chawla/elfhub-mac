@@ -158,6 +158,17 @@ final class FakeComputerUseScreen: ComputerUseScreen {
     var interfaceDescriptionToReturn: String?
     func describeInterface(on capture: CompanionScreenCapture) async -> String? { interfaceDescriptionToReturn }
 
+    /// The window's text at each of wait_until's checks, in order (the last
+    /// one stays); none means the window's text can't be read.
+    var windowTextsByCheck: [String] = []
+    var windowTextCheckCount = 0
+    func currentWindowText() async -> String? {
+        guard !windowTextsByCheck.isEmpty else { return nil }
+        let windowText = windowTextsByCheck[min(windowTextCheckCount, windowTextsByCheck.count - 1)]
+        windowTextCheckCount += 1
+        return windowText
+    }
+
     /// What read_page finds; a pretend screen isn't a browser.
     var browserPageReadingToReturn = BrowserPageReading.notRead(reason: BrowserPageReadingRules.notABrowserReason)
     var browserPageReadCount = 0

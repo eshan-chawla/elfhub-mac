@@ -26,6 +26,9 @@ enum ComputerUseStepCommand: Equatable {
     case zoom(regionInScreenshotPixels: CGRect)
     /// Wait for something to load.
     case wait(seconds: Double)
+    /// Wait until `text` shows up in (or, `untilGone`, leaves) the window or
+    /// page in front, checked once a second, for at most `timeoutSeconds`.
+    case waitUntil(text: String, untilGone: Bool, timeoutSeconds: Double)
     /// Say where the pointer is.
     case cursorPosition
     /// Read the whole page in the browser in front (read_page); it acts on
@@ -57,6 +60,7 @@ enum ComputerUseToolCallTranslator {
             || toolCall.toolName == GuidanceToolDefinitions.openAppOrWebsiteToolName
             || toolCall.toolName == GuidanceToolDefinitions.readPageToolName
             || toolCall.toolName == GuidanceToolDefinitions.clickElementToolName
+            || toolCall.toolName == GuidanceToolDefinitions.waitUntilToolName
     }
 
     static func command(
@@ -74,6 +78,13 @@ enum ComputerUseToolCallTranslator {
         }
         if toolCall.toolName == GuidanceToolDefinitions.readPageToolName {
             return .readPage
+        }
+        if toolCall.toolName == GuidanceToolDefinitions.waitUntilToolName {
+            return waitUntilCommand(
+                text: stepReader.string(named: "text"),
+                until: stepReader.string(named: "until"),
+                timeoutSeconds: stepReader.number(named: "timeout_seconds")
+            )
         }
         if toolCall.toolName == GuidanceToolDefinitions.clickElementToolName {
             guard let elementNumber = stepReader.wholeNumber(named: "number"), elementNumber >= 1 else {
@@ -263,6 +274,23 @@ enum ComputerUseToolCallTranslator {
         return .act(.key(comboString: comboString), repeatCount: repeatCount)
     }
 
+    static let maximumWaitUntilTextCharacters = 200
+
+    private static func waitUntilCommand(text: String?, until: String?, timeoutSeconds: Double?) -> ComputerUseStepCommand {
+        let trimmedText = (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedText.isEmpty, trimmedText.count <= maximumWaitUntilTextCharacters else {
+            return .refuse(reason: "wait_until needs the text to wait for, up to \(maximumWaitUntilTextCharacters) characters.")
+        }
+        let untilWord = (until ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard untilWord == "appears" || untilWord == "gone" else {
+            return .refuse(reason: "wait_until's until is appears or gone.")
+        }
+        guard let timeoutSeconds, timeoutSeconds >= 1, timeoutSeconds <= maximumWaitInSeconds else {
+            return .refuse(reason: "wait_until's timeout_seconds is between 1 and \(Int(maximumWaitInSeconds)).")
+        }
+        return .waitUntil(text: trimmedText, untilGone: untilWord == "gone", timeoutSeconds: timeoutSeconds.rounded(.down))
+    }
+
     private static func waitCommand(seconds: Double?) -> ComputerUseStepCommand {
         guard let seconds, seconds > 0, seconds <= maximumWaitInSeconds else {
             return .refuse(reason: "wait between 1 and \(Int(maximumWaitInSeconds)) seconds at a time; you get a fresh screenshot after it.")
@@ -392,6 +420,26 @@ extension GuidanceToolDefinitions {
                 "seconds": ["type": "number", "description": "wait: how many seconds, up to 300. use it only when the screenshot shows something still loading, downloading, installing, building or writing its answer, instead of checking again and again — not after every step, since a fresh screenshot already comes once the screen settles; it doesn't use up your steps and you get a fresh screenshot after it"],
             ],
             "required": ["action"],
+        ]
+    )
+}
+
+extension GuidanceToolDefinitions {
+    static let waitUntilToolName = "wait_until"
+
+    /// Offered beside the screen steps in every round of a run (a tool list
+    /// that changed between rounds would break the prompt cache).
+    static let waitUntilToolDefinition = LanguageModelToolDefinition(
+        name: waitUntilToolName,
+        description: "Wait until a word or phrase appears in (or is gone from) the window or page in front, checked once a second, instead of guessing how long to wait. Use it when you know what will show when the thing is done (\"Download complete\", \"Exporting…\" gone). It's a wait, not a step; you get a fresh screenshot after it.",
+        inputSchema: [
+            "type": "object",
+            "properties": [
+                "text": ["type": "string", "description": "the text to look for, as it will show (case doesn't matter)"],
+                "until": ["type": "string", "enum": ["appears", "gone"]],
+                "timeout_seconds": ["type": "integer", "description": "the longest to wait, 1 to \(Int(ComputerUseRunLimits.maximumSingleWaitInSeconds))"],
+            ],
+            "required": ["text", "until", "timeout_seconds"],
         ]
     )
 }
