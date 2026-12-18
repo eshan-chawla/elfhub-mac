@@ -278,6 +278,37 @@ struct PausedScreenAgentRunTests {
         #expect(store.latest(forChat: chatIdentifier)?.id == pausedRun.id)
     }
 
+    /// After a refused hand-over the reply's history still says the newest
+    /// sub-task is paused, as the chat says when it's reopened.
+    @Test func historyAfterARefusedHandOverMatchesTheReopenedChat() async throws {
+        let (toolContext, home) = try makeToolContext(chatIdentifier: chatIdentifier)
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let store = PausedScreenAgentRunStore()
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [clickRound("c1"), clickRound("c2", x: 300)])
+        let screenWork = makeScreenWork(provider: provider, screen: FakeComputerUseScreen(), store: store, totalSteps: 1)
+        _ = try await HandToScreenAgentTool(screenWork: screenWork).run(argumentsJSON: #"{"task":"fill in the form"}"#, context: toolContext)
+        _ = try await HandToScreenAgentTool(screenWork: screenWork).run(argumentsJSON: #"{"resume":true}"#, context: toolContext)
+
+        let liveHistoryText = CompanionTurnPipeline.assistantTextForHistory(
+            spokenText: "i ran out of steps.",
+            notepad: nil,
+            fileChanges: [],
+            screenStepDescriptions: screenWork.performedStepDescriptions,
+            screenAgentFindings: screenWork.savedRun?.subtasks.map(\.findings) ?? [],
+            screenAgentRunWasPaused: screenWork.newestSubtaskWasPaused
+        )
+        let reopenedHistoryText = CompanionTurnPipeline.assistantTextForHistory(
+            spokenText: "i ran out of steps.",
+            notepad: nil,
+            fileChanges: [],
+            screenStepDescriptions: screenWork.performedStepDescriptions,
+            screenAgentFindings: screenWork.savedRun?.subtasks.map(\.findings) ?? [],
+            screenAgentRunWasPaused: screenWork.savedRun?.subtasks.last?.ending == .paused
+        )
+        #expect(screenWork.newestSubtaskWasPaused)
+        #expect(liveHistoryText == reopenedHistoryText)
+    }
+
     @Test func resumingWithNothingPausedSaysSo() async throws {
         let (toolContext, home) = try makeToolContext(chatIdentifier: chatIdentifier)
         defer { try? FileManager.default.removeItem(at: home.directory) }

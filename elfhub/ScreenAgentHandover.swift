@@ -350,7 +350,6 @@ final class ScreenWorkForTurn {
     /// Runs one sub-task, or says why it can't. Throws only on cancellation.
     func handOver(_ subtask: ScreenAgentSubtask, toolContext: ElfToolContext, resuming pausedRun: PausedScreenAgentRun? = nil) async throws -> ElfToolOutcome {
         lastFinishedSubtaskRecording = nil
-        newestSubtaskWasPaused = false
         stopReasonForStartedSubtask = nil
         // Refusals come before anything is prepared or counted, so a
         // refused hand-over costs nothing.
@@ -396,6 +395,10 @@ final class ScreenWorkForTurn {
         }
 
         handoverCount += 1
+        // Only an accepted hand-over replaces the newest sub-task: after a
+        // refused one the history still says the last one is paused, as
+        // the saved record does when the chat is reopened.
+        newestSubtaskWasPaused = false
         if let pausedRun {
             // Taken out as it resumes; kept again only if it pauses again.
             pausedRunStore?.remove(pausedRun.id)
