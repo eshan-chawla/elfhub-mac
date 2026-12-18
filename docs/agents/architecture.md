@@ -1506,7 +1506,9 @@
   `UntrustedContentFence`, and only the provider's schema from `ConnectorSchemaForModel.sanitized` (an enum kept only with ≤ 20 values
   of ≤ 40 characters from `[A-Za-z0-9 _.-]`, or numbers). A call
   becomes a `ConnectorToolCallEffect` card (server, address, tool, pretty-printed sorted arguments; the payload carries the tool's
-  `fingerprint`, a SHA-256 of its name, description and schema; Always allow = that server's tool with that fingerprint, and a Refresh
+  `fingerprint`, a SHA-256 of its name, title, description, schema and `annotations.readOnlyHint` when sent
+  (`isMarkedReadOnlyByItsServer`; a tool without a title or hint keeps its older fingerprint); Always allow = that server's tool with that
+  fingerprint, and a Refresh
   that finds it changed revokes it in every Elf (`alwaysAllowStoresProvider`) and marks the row "Changed since you allowed it");
   `ConnectorToolCallPerformer` checks the Elf's switch, the server (its address still passing), the tool and its fingerprint, calls
   with the server's own token, and returns the answer fenced (text; structured content when there's no text; images, audio and binary
@@ -1541,10 +1543,17 @@
   isn't counted; `signInTookTooLong`). Credentials (access and refresh tokens, expiry, registration) are one Keychain item,
   `connector-oauth-<id>`; an add card's sign-in stays in memory until Add (Cancel revokes it). `ConnectorHTTPTransport` takes a
   `ConnectorBearerTokenSource`: the token is renewed 60 s before expiry and once after a 401 (then retried once), at most once a
-  minute per connector (within it the kept token is used, and a 401 fails the call for now), and an `expires_in` of 60 s or less
-  counts as 60 s; a refresh refused with invalid_grant/invalid_client/unauthorized_client deletes the credentials and the connector
+  minute per connector (within it the kept token is used, and a 401 fails the call for now), and an `expires_in` shorter than the
+  margin plus a minute counts as 120 s (`shortestTokenLifetimeSeconds`), so a fresh token isn't renewed at once; a refresh refused
+  with invalid_grant/invalid_client/unauthorized_client deletes the credentials and the connector
   shows "needs sign-in". Each sign-in kept, sign out and forget starts a new sign-in generation: a renewal that was waiting on the
-  token endpoint keeps its answer only if the generation is unchanged, else revokes the tokens it brought and keeps nothing. Sign out
+  token endpoint keeps its answer only if the generation is unchanged, else revokes the tokens it brought in a detached task nobody
+  waits for, keeps nothing and hands back the connector's current sign-in (`cancelled` when there is none — never "needs sign-in",
+  so a connector signed out and in again meanwhile stays signed in). A sign-in records the generation when it starts: one bumped by
+  sign out, Remove or the add card's discard before the browser's return stops it, and after the code exchange revokes the new tokens
+  in the background, writes nothing to the Keychain and throws `cancelled`; Remove forgets the sign-in of every address connector,
+  not only a signed-in one. A probe or revocation answer that isn't read has its body stream ended at once
+  (`endUnreadBody`), so its request is cancelled rather than left open. Sign out
   and Remove call the revocation endpoint when offered and delete the tokens; Start over after an unreadable Connectors.json
   (`ConnectorServices.startOver`) deletes a lost connector's `connector-oauth-<id>` and `connector-oauth-client-<id>` too, then
   revokes its tokens (best effort). Everything goes through the connectors' exchanger (no redirects, tested for the metadata and token
@@ -1581,7 +1590,8 @@
   newline-delimited JSON-RPC: lines over 8 MB or 16 MB read for one answer fail it (`answerTooLarge`) and stop the command, stderr is
   kept only to its last 16 KB in memory (`ConnectorStandardErrorTail`; never logged) and only a cleaned excerpt leaves the transport
   (`ConnectorStandardErrorCleaner`: the connector's own secret values, also one cut at the tail's start, `sk-…`, `ghp_…`, `xox…-`,
-  `AKIA…`, `Bearer …`, the value of a `password=`/`pwd=`/`secret=` pair of any length (`db_password:`, `client_secret=` and JSON keys
+  `AKIA…` and `ASIA…`, the user and password in an address (`scheme://[hidden]@host`), `Bearer …`, the value of a
+  `password=`/`pwd=`/`secret=` pair of any length (`db_password:`, `client_secret=` and JSON keys
   too; the key stays), hex runs and base64 runs with letters and digits of 24+ characters, and personal numbers removed from the whole tail,
   then its last 300 characters), shown fenced when it exits (`localServerExited`, with its exit code or signal), a timed-out or stopped request sends `notifications/cancelled`,
   a server's ping gets an empty result and other requests an error, and a command that exits is started again on the next request (a
@@ -1597,8 +1607,11 @@
   calls `ConnectorLocalProcessRegistry.terminateEveryProcessNow()`. The registry keeps a group until it's entirely gone and records the
   running ones (leader pid, start time, boot time) in ConnectorProcesses-<bundle id>.json in the data folder (the published app and a
   dev build share that folder), in a part of its own named by its owner (`ConnectorProcessOwner`: elfhub's pid and start time, plus
-  when the part was saved), read and written under a flock on the `.lock` file beside it. At the next launch
-  `terminateLeftoversFromALastRun()` skips every part whose elfhub is still running, and for a crashed one's (same boot only) kills a
+  when the part was saved), read and written under a flock on the `.lock` file beside it; the registry writes its part under the
+  same lock that took its snapshot, and reading `runningProcessIdentifiers` writes only when a group ended. At the next launch
+  `terminateLeftoversFromALastRun()` skips every part whose elfhub is still running (`ConnectorProcessOwner.isRunning`: same start
+  time; when sysctl fails, `ConnectorProcessStartTimeLookup.kernelDidNotSay`, kill(pid, 0) decides, EPERM counting as alive),
+  and for a crashed one's (same boot only) kills a
   group only when `ConnectorLeftoverGroup.mayBeKilled`: its leader still has its recorded start time, or, the leader gone, every
   member (`ConnectorProcessInformation.processesInGroup`, KERN_PROC_PGRP) started between the recorded leader's start and the part's
   last write (the earlier of its saved time and the file's modification time); any other entry is dropped, and the crashed parts

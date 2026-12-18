@@ -764,7 +764,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ContactsAndMessagesSources.swift`** (~585 lines) — `ContactsDataSource` / `MessagesDataSource`, `MacContact`, `MacMessage`, the
   in-memory stand-ins, `MessagesSearchMatching`, `MessagesOneTimeCodeFilter`, `MessagesAttributedBodyDecoder`, and
   `MessagesDatabaseDataSource` (chat.db read-only through SQLite, Full Disk Access check).
-- **`ConnectorProtocol.swift`** (~545 lines) — MCP versions, `ConnectorProtocolEra`, `ConnectorError`, header value encoding,
+- **`ConnectorProtocol.swift`** (~595 lines) — MCP versions, `ConnectorProtocolEra`, `ConnectorError`, header value encoding,
   `x-mcp-header` checks, `ConnectorToolDescription` / `ConnectorToolListing`, `ConnectorToolCatalog` (caps, exclusions),
   `ConnectorSchemaForModel` (provider schema), `ConnectorToolCallResult` (reading and cutting an answer).
 - **`ConnectorTransport.swift`** (~580 lines) — `ConnectorTransport` protocol, `ConnectorHTTPTransport` (Streamable HTTP: headers,
@@ -782,7 +782,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ConnectorLocalCommand.swift`** (~530 lines) — a connector that is a command on this Mac: `ConnectorLocalCommand` (path,
   arguments, PATH, variables, launch fingerprint), `ConnectorRunTimeDownload` (unpinned package runners), `ConnectorScriptInterpreter`, `ConnectorCommandLine` (shell-like splitting without a shell, single-quoted display, finding the
   executable), `ConnectorLocalEnvironment` (the environment built from nothing), the login shell PATH reader, `ConnectorLocalCommandDraft`.
-- **`ConnectorStdioTransport.swift`** (~1075 lines) — `ConnectorChildProcess` (posix_spawn in its own process group, pipes, stderr tail,
+- **`ConnectorStdioTransport.swift`** (~1130 lines) — `ConnectorChildProcess` (posix_spawn in its own process group, pipes, stderr tail,
   close-input/SIGTERM/SIGKILL), `ConnectorStandardErrorCleaner`, `ConnectorLocalProcessRegistry` (quit, the per-bundle crash
   record with a locked part per running elfhub, the next launch's cleanup), `ConnectorProcessOwner`, `ConnectorLeftoverGroup` (when a
   crashed elfhub's group may be killed), `ConnectorProcessInformation` (a process's start time, a group's members, the boot time), `ConnectorStdioTransport` (newline-delimited JSON-RPC, limits,
@@ -791,7 +791,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   (`ConnectorPreviewCard`) with the tools before Add, server rows with their tools as plain text, Refresh and Remove, an unreadable
   Connectors.json's Read again / Start over, "Sign in with your browser" (with an optional pasted client ID and "I trust this
   sign-in page") and Sign out, and a pre-fingerprint command's "Review and save again".
-- **`ConnectorSignIn.swift`** (~1130 lines) — a connector's browser sign-in (R8): `ConnectorAuthenticationChallenge` (WWW-Authenticate),
+- **`ConnectorSignIn.swift`** (~1160 lines) — a connector's browser sign-in (R8): `ConnectorAuthenticationChallenge` (WWW-Authenticate),
   `ConnectorSignInAddressRule`, `ConnectorSignInDiscovery`, the resource and authorization server metadata checks, client
   registration, PKCE, the authorization request and its return's checks, token requests and answers, `ConnectorSignInCredentials`,
   `ConnectorBearerTokenSource`, `ConnectorSignInNetworkBudget` and `ConnectorSignInService` (the flow, Keychain storage, request
