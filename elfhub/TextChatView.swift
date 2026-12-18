@@ -294,6 +294,9 @@ final class TextChatViewModel: ObservableObject {
                     onElfFileChanged: { fileChange, elfIdentifier in
                         self.recordFileChange(fileChange, elfIdentifier: elfIdentifier, for: recordedExchange)
                     },
+                    onTaskHandedOff: { taskIdentifier in
+                        self.recordStartedTask(taskIdentifier, for: recordedExchange)
+                    },
                     onScreenAgentProgress: { screenAgentProgress in
                         self.recordScreenAgentProgress(screenAgentProgress, for: recordedExchange)
                     },
@@ -615,6 +618,14 @@ final class TextChatViewModel: ObservableObject {
                 [SavedElfFileChange(changeEntryIdentifier: fileChange.id, elfIdentifier: elfIdentifier, note: ElfFileTools.chatNote(for: fileChange))],
                 assistantMessageIdentifier: recordedExchange.assistantMessageIdentifier
             )
+        }
+    }
+
+    /// Shows a task's page under the reply as soon as the turn hands it off,
+    /// so a reply stopped with Esc, or one that failed, still shows it.
+    func recordStartedTask(_ taskIdentifier: UUID, for recordedExchange: RecordedExchange) {
+        updateConversation(withIdentifier: recordedExchange.conversationIdentifier, savingToDisk: true) { conversation in
+            conversation.recordStartedTasks([taskIdentifier], assistantMessageIdentifier: recordedExchange.assistantMessageIdentifier)
         }
     }
 

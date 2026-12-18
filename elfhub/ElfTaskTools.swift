@@ -182,6 +182,8 @@ enum ElfTaskTools {
             ) else {
                 return .refused(thisTurnsTaskAlreadyStartedRefusal(for: assignedElf, context: context))
             }
+            // Already this turn's (its reply shows it); recorded again so the reply keeps it whatever path made it.
+            context.turnEffectLedger.recordAssignedTask(joinedTask.id, forKey: assignedElf.id)
             return .addedToThisTurnsTask(joinedTask)
         }
         return .admitted(conversationHandOff, originConversationIdentifier: originConversationIdentifier)

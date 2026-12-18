@@ -354,9 +354,15 @@ final class ElfTurnEffectLedger {
     /// reply that started them shows their result pages (`StoredChatMessage.startedTaskIdentifiers`).
     private(set) var handedOffTaskIdentifiers: [UUID] = []
 
+    /// Hears each task as this turn first hands it off or continues it, so
+    /// the reply records it at once: a reply stopped with Esc or one that
+    /// failed still shows the page of the work it started.
+    var onTaskHandedOff: ((UUID) -> Void)?
+
     func recordAssignedTask(_ taskIdentifier: UUID, forKey assignmentKey: String, instruction: String? = nil) {
         if !handedOffTaskIdentifiers.contains(taskIdentifier) {
             handedOffTaskIdentifiers.append(taskIdentifier)
+            onTaskHandedOff?(taskIdentifier)
         }
         assignedTaskIdentifierByKey[assignmentKey] = taskIdentifier
         if let instruction {

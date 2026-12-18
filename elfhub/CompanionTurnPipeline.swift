@@ -429,6 +429,7 @@ final class CompanionTurnPipeline {
         onModelRoundEnded: @escaping @MainActor (_ calledToolNames: [String]) -> Void = { _ in },
         onSpeechHeldForScreenWorkDecided: @escaping @MainActor (_ holdsSpeechForScreenWork: Bool) -> Void = { _ in },
         onElfFileChanged: @escaping @MainActor (_ fileChange: ElfChangeLogEntry, _ elfIdentifier: String) -> Void = { _, _ in },
+        onTaskHandedOff: @escaping @MainActor (_ taskIdentifier: UUID) -> Void = { _ in },
         onScreenAgentProgress: @escaping @MainActor (ScreenAgentProgress) -> Void = { _ in },
         onLanguageModelSwitched: @escaping @MainActor (LanguageModelSwitchNotice) -> Void = { _ in }
     ) async throws -> TurnResult {
@@ -444,6 +445,8 @@ final class CompanionTurnPipeline {
         let turnEffectLedger = ElfTurnEffectLedger(onFileChanged: { fileChange in
             if let elfForTools { onElfFileChanged(fileChange, elfForTools.id) }
         })
+        // Each hand-off is recorded on the reply as it's made, so a stopped or failed reply still shows its page.
+        turnEffectLedger.onTaskHandedOff = { taskIdentifier in onTaskHandedOff(taskIdentifier) }
         // This turn replaces whatever the previous one was doing on screen,
         // and only this turn's actions may run from now on.
         let screenActionTurnToken = screenActionCoordinator.beginTurn()

@@ -21,6 +21,23 @@ struct ElfResultPageTests {
 
     // MARK: Helpers
 
+    @MainActor private struct IsolatedChatStorage {
+        let storageDirectoryURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("elfhub-result-page-tests-\(UUID().uuidString)", isDirectory: true)
+        let userDefaultsSuiteName = "elfhub-result-page-tests-\(UUID().uuidString)"
+
+        var userDefaults: UserDefaults { UserDefaults(suiteName: userDefaultsSuiteName)! }
+
+        func makeStore() -> ChatConversationStore {
+            ChatConversationStore(storageDirectoryURL: storageDirectoryURL, userDefaults: userDefaults)
+        }
+
+        func removeEverything() {
+            try? FileManager.default.removeItem(at: storageDirectoryURL)
+            userDefaults.removePersistentDomain(forName: userDefaultsSuiteName)
+        }
+    }
+
     private func makeHome() throws -> (home: ElfHome, cleanUp: () -> Void) {
         let homeDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("elf-page-\(UUID().uuidString)", isDirectory: true)
         let home = ElfHome(directory: homeDirectory)
@@ -509,6 +526,79 @@ struct ElfResultPageTests {
     }
 
     // MARK: The chat reply that started the task
+
+    @Test func aStoppedOrFailedReplyStillShowsThePagesOfTheWorkItHandedOff() throws {
+        // The ledger tells each hand-off as it happens, once, so the reply records it before the turn ends.
+        let ledger = ElfTurnEffectLedger()
+        var toldTaskIdentifiers: [UUID] = []
+        ledger.onTaskHandedOff = { toldTaskIdentifiers.append($0) }
+        let handedOffTaskIdentifier = UUID()
+        ledger.recordAssignedTask(handedOffTaskIdentifier, forKey: "juniper", instruction: "research hotels")
+        ledger.recordAssignedTask(handedOffTaskIdentifier, forKey: "juniper")
+        #expect(toldTaskIdentifiers == [handedOffTaskIdentifier])
+
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        let chatConversationStore = isolatedChatStorage.makeStore()
+        chatConversationStore.setSavingChatsEnabled(true)
+        let textChatViewModel = TextChatViewModel(companionManager: CompanionManager.shared, chatConversationStore: chatConversationStore)
+        func savedReply(_ recordedExchange: TextChatViewModel.RecordedExchange) throws -> StoredChatMessage {
+            let savedConversation = try #require(chatConversationStore.conversation(withIdentifier: recordedExchange.conversationIdentifier))
+            return try #require(savedConversation.messages.first { $0.id == recordedExchange.assistantMessageIdentifier })
+        }
+
+        // Stopped with Esc after handing work off.
+        let stoppedExchange = textChatViewModel.beginExchange(userText: "research hotels in Porto", inputSource: .typed)
+        textChatViewModel.recordStartedTask(handedOffTaskIdentifier, for: stoppedExchange)
+        textChatViewModel.saveInterruptedExchange(stoppedExchange, rawReplyTextSoFar: "on it")
+        #expect(try savedReply(stoppedExchange).startedTaskIdentifiers == [handedOffTaskIdentifier])
+
+        // Failed after handing work off.
+        let failedTaskIdentifier = UUID()
+        let failedExchange = textChatViewModel.beginExchange(userText: "research flights to Porto", inputSource: .typed)
+        textChatViewModel.recordStartedTask(failedTaskIdentifier, for: failedExchange)
+        textChatViewModel.failExchange(failedExchange, with: URLError(.badServerResponse))
+        #expect(try savedReply(failedExchange).startedTaskIdentifiers == [failedTaskIdentifier])
+    }
+
+    @Test func workThatJoinedThisTurnsQueuedTaskKeepsThatTaskOnTheReply() async throws {
+        let elfsDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("elfs-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: elfsDirectory) }
+        let elfManager = ElfManager(elfsDirectory: elfsDirectory, deletedFolderDisposal: .removePermanently)
+        try elfManager.createElf(identity: .init(name: "Juniper"))
+        try elfManager.createElf(identity: .init(name: "Rowan"))
+        let slowProvider = ScriptedLanguageModelProvider(scriptedResponses: [])
+        slowProvider.responseDelayInSeconds = 30
+        let scheduler = ElfTaskScheduler(elfManager: elfManager, languageModelProviderForWorker: { _ in slowProvider })
+        // Every slot is taken, so Juniper's task waits in the queue.
+        for busyNumber in 1...ElfTaskScheduler.maximumConcurrentTasks {
+            _ = try scheduler.enqueue(elfIdentifier: "rowan", instruction: "busy work \(busyNumber)")
+        }
+        let juniper = try #require(elfManager.elf(withIdentifier: "juniper"))
+        let ledger = ElfTurnEffectLedger()
+        var toldTaskIdentifiers: [UUID] = []
+        ledger.onTaskHandedOff = { toldTaskIdentifiers.append($0) }
+        let turnContext = ElfToolContext(
+            elf: elfManager.mainElf,
+            changeLog: ElfChangeLog(home: elfManager.mainElf.home),
+            origin: .turn(conversationIdentifier: nil),
+            userUtterance: "have Juniper research hotels and flights in Porto",
+            turnEffectLedger: ledger
+        )
+        func handOff(_ instruction: String) throws -> ElfTaskTools.HandOffOutcome {
+            try ElfTaskTools.handOff(
+                to: juniper, instruction: instruction, contextFromMain: "", wasAssignedByMainElf: true, scheduler: scheduler,
+                conversationHandOffProvider: { _ in .none }, backgroundWorkRefusal: { _ in nil }, context: turnContext
+            )
+        }
+        guard case let .started(startedTask) = try handOff("research hotels in Porto") else { Issue.record("not started"); return }
+        guard case let .addedToQueuedTask(joinedTask) = try handOff("research flights to Porto") else { Issue.record("not joined"); return }
+        #expect(joinedTask.id == startedTask.id)
+        #expect(ledger.handedOffTaskIdentifiers == [startedTask.id])
+        #expect(toldTaskIdentifiers == [startedTask.id])
+        for elfTask in scheduler.tasks { scheduler.cancel(taskIdentifier: elfTask.id) }
+        await scheduler.waitUntilIdle()
+    }
 
     @Test func theReplyThatHandedWorkOffKeepsTheTaskAndExportsDropIt() throws {
         let ledger = ElfTurnEffectLedger()

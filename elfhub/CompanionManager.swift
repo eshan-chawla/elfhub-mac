@@ -3010,6 +3010,9 @@ final class CompanionManager: ObservableObject {
                     onElfFileChanged: { [textChatViewModel] fileChange, elfIdentifier in
                         textChatViewModel.recordFileChange(fileChange, elfIdentifier: elfIdentifier, for: recordedVoiceExchange)
                     },
+                    onTaskHandedOff: { [textChatViewModel] taskIdentifier in
+                        textChatViewModel.recordStartedTask(taskIdentifier, for: recordedVoiceExchange)
+                    },
                     onScreenAgentProgress: { [textChatViewModel] screenAgentProgress in
                         textChatViewModel.recordScreenAgentProgress(screenAgentProgress, for: recordedVoiceExchange)
                     },
@@ -3114,6 +3117,7 @@ final class CompanionManager: ObservableObject {
         conversationIdentifier: UUID? = nil,
         onTextChunk: @escaping @MainActor @Sendable (String) -> Void,
         onElfFileChanged: @escaping @MainActor (_ fileChange: ElfChangeLogEntry, _ elfIdentifier: String) -> Void = { _, _ in },
+        onTaskHandedOff: @escaping @MainActor (_ taskIdentifier: UUID) -> Void = { _ in },
         onScreenAgentProgress: @escaping @MainActor (ScreenAgentProgress) -> Void = { _ in },
         onLanguageModelSwitched: @escaping @MainActor (LanguageModelSwitchNotice) -> Void = { _ in }
     ) async throws -> CompanionTurnPipeline.TurnResult {
@@ -3176,6 +3180,7 @@ final class CompanionManager: ObservableObject {
                     streamingReplyPresenter.holdsSpeechForScreenWork = holdsSpeechForScreenWorkThisTurn
                 },
                 onElfFileChanged: onElfFileChanged,
+                onTaskHandedOff: onTaskHandedOff,
                 onScreenAgentProgress: onScreenAgentProgress,
                 onLanguageModelSwitched: { [weak self] switchNotice in
                     guard let self else { return }
