@@ -28,6 +28,13 @@ final class ClaudeAPI {
     static let anthropicVersionHeaderValue = "2023-06-01"
     /// Beta enabling `fallbacks: "default"` (server-side retry on refusal).
     static let serverSideFallbackBetaHeaderValue = "server-side-fallback-2026-07-01"
+    /// Beta adding `thinking.block_binding.prefix_mismatch_behavior` and the
+    /// response's `input_transformations` (Claude's check on edited history).
+    static let thinkingBindingControlsBetaHeaderValue = "thinking-binding-controls-2026-08-01"
+    /// The part of the 400 Claude sends when a replayed thinking block's
+    /// history changed. Claude's docs say to match only this sentence: the
+    /// rest of the message can change.
+    static let thinkingBoundToADifferentConversationErrorSentence = "The block is bound to a different conversation"
 
     private let messagesEndpointURL: URL
     /// The user's own key; nil only for Anthropic-compatible endpoints that
@@ -76,6 +83,42 @@ final class ClaudeAPI {
 
     var isDirectToAnthropic: Bool {
         apiKey != nil && (messagesEndpointURL.host?.hasSuffix("anthropic.com") ?? false)
+    }
+
+    /// Whether this model checks that the conversation before each thinking
+    /// block sent back is unchanged since the block was written (Claude's
+    /// "preserved thinking" prefix check). Left unset, a failed check is a
+    /// 400 on some of these models and, on others, stale reasoning the model
+    /// reads and is billed for; so these models always get the setting.
+    static func modelChecksEditedThinkingHistory(_ modelIdentifier: String) -> Bool {
+        let lowercasedModel = modelIdentifier.lowercased()
+        let historyCheckingModelPrefixes = [
+            "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5",
+            "claude-fable-5-1", "claude-fable-5-2", "claude-mythos-5-1", "claude-mythos-5-2",
+        ]
+        return historyCheckingModelPrefixes.contains { lowercasedModel.hasPrefix($0) }
+    }
+
+    /// Every beta one request needs. The history-check controls go only to
+    /// Claude's own API (another Anthropic-compatible endpoint may reject
+    /// the setting) and only for the models that run the check.
+    static func betaNames(model: String, isDirectToAnthropic: Bool, requestsServerSideFallback: Bool) -> [String] {
+        var betaNames: [String] = []
+        if requestsServerSideFallback {
+            betaNames.append(serverSideFallbackBetaHeaderValue)
+        }
+        if isDirectToAnthropic, modelChecksEditedThinkingHistory(model) {
+            betaNames.append(thinkingBindingControlsBetaHeaderValue)
+        }
+        return betaNames
+    }
+
+    /// Whether Claude refused the request because a thinking block sent back
+    /// no longer matches the conversation before it. Then the same request
+    /// is sent once more with that thinking dropped, as Claude's docs advise.
+    static func isThinkingBoundToADifferentConversationError(_ error: Error) -> Bool {
+        guard case let LanguageModelProviderError.httpError(statusCode, responseBody) = error, statusCode == 400 else { return false }
+        return responseBody.contains(thinkingBoundToADifferentConversationErrorSentence)
     }
 
     /// Whether this model accepts `output_config.effort`. Sending it to a
@@ -190,6 +233,26 @@ final class ClaudeAPI {
         _ languageModelRequest: LanguageModelRequest,
         onStreamEvent: @MainActor @Sendable (LanguageModelStreamEvent) -> Void
     ) async throws -> LanguageModelResponse {
+        do {
+            return try await streamMessagesOnce(languageModelRequest, onStreamEvent: onStreamEvent)
+        } catch where Self.isThinkingBoundToADifferentConversationError(error)
+            && !languageModelRequest.dropsThinkingThatNoLongerMatchesItsHistory {
+            // The history before some thinking changed (it shouldn't: the
+            // conversation only grows). Claude's docs say to send it once
+            // more with that thinking dropped; the response then lists what
+            // was dropped, and the loop that owns the conversation keeps
+            // dropping for its later rounds.
+            print("⚠️ Claude found this conversation's history changed; sending it again without the thinking that no longer matches")
+            var requestDroppingStaleThinking = languageModelRequest
+            requestDroppingStaleThinking.dropsThinkingThatNoLongerMatchesItsHistory = true
+            return try await streamMessagesOnce(requestDroppingStaleThinking, onStreamEvent: onStreamEvent)
+        }
+    }
+
+    private func streamMessagesOnce(
+        _ languageModelRequest: LanguageModelRequest,
+        onStreamEvent: @MainActor @Sendable (LanguageModelStreamEvent) -> Void
+    ) async throws -> LanguageModelResponse {
         let startTime = Date()
         let requestsServerSideFallback = Self.shouldRequestServerSideFallback(
             model: model,
@@ -197,10 +260,11 @@ final class ClaudeAPI {
             usesComputerToolset: languageModelRequest.usesAnthropicComputerToolset && Self.supportsComputerToolset(model: model)
         )
 
-        var betaNames: [String] = []
-        if requestsServerSideFallback {
-            betaNames.append(Self.serverSideFallbackBetaHeaderValue)
-        }
+        let betaNames = Self.betaNames(
+            model: model,
+            isDirectToAnthropic: isDirectToAnthropic,
+            requestsServerSideFallback: requestsServerSideFallback
+        )
         var request = makeAPIRequest(betaNames: betaNames)
         var body = Self.buildRequestBody(
             model: model,
@@ -261,8 +325,12 @@ final class ClaudeAPI {
         }
         let usage = streamAccumulator.usage
         print("🌐 Claude usage: \(usage.inputTokens) input (\(usage.cacheReadInputTokens) from cache, \(usage.cacheCreationInputTokens) cached now), \(usage.outputTokens) output")
+        let droppedThinkingBlocks = streamAccumulator.droppedThinkingBlocks
+        if !droppedThinkingBlocks.isEmpty {
+            print("⚠️ Claude dropped \(droppedThinkingBlocks.count) earlier thinking block(s): \(droppedThinkingBlocks.map { "\($0.messagePath) (\($0.reason))" }.joined(separator: ", "))")
+        }
 
-        return LanguageModelResponse(
+        var response = LanguageModelResponse(
             text: streamAccumulator.accumulatedText,
             toolCalls: streamAccumulator.toolCalls,
             assistantContent: streamAccumulator.assistantContentBlocks,
@@ -272,6 +340,8 @@ final class ClaudeAPI {
             providerWebSearchCount: streamAccumulator.providerWebSearchCount,
             providerWebSearchResultURLs: streamAccumulator.providerWebSearchResultURLs
         )
+        response.droppedThinkingBlocks = droppedThinkingBlocks
+        return response
     }
 
     static func normalizedStopReason(fromAnthropicStopReason anthropicStopReason: String) -> LanguageModelStopReason {
@@ -324,6 +394,18 @@ final class ClaudeAPI {
             }
             if let reasoningEffort = request.reasoningEffort, supportsReasoningEffort(model: model) {
                 body["output_config"] = ["effort": reasoningEffort.rawValue]
+            }
+            // These models think adaptively by default, so naming it changes
+            // nothing else; it is what lets the history check's setting be
+            // sent. A changed history fails loudly unless the conversation
+            // already met one, whose stale thinking is then dropped.
+            if modelChecksEditedThinkingHistory(model) {
+                body["thinking"] = [
+                    "type": "adaptive",
+                    "block_binding": [
+                        "prefix_mismatch_behavior": request.dropsThinkingThatNoLongerMatchesItsHistory ? "drop_block" : "error",
+                    ],
+                ] as [String: Any]
             }
         } else {
             body["system"] = request.systemPrompt
@@ -492,6 +574,10 @@ struct AnthropicStreamAccumulator {
     private(set) var usage = LanguageModelUsage()
     /// Set when the server sends an `error` event mid-stream (e.g. overloaded).
     private(set) var streamErrorMessage: String?
+    /// Earlier thinking Claude dropped from this request, from
+    /// `input_transformations` (message_start; after a server-side fallback
+    /// the final message_delta carries the list that counts).
+    private(set) var droppedThinkingBlocks: [LanguageModelDroppedThinkingBlock] = []
     /// Content blocks keyed by their stream index, in arrival order.
     private var contentBlocksByIndex: [Int: [String: Any]] = [:]
     private var contentBlockOrder: [Int] = []
@@ -584,6 +670,10 @@ struct AnthropicStreamAccumulator {
                 usage.cacheCreationInputTokens = reportedUsage["cache_creation_input_tokens"] as? Int ?? usage.cacheCreationInputTokens
                 usage.outputTokens = reportedUsage["output_tokens"] as? Int ?? usage.outputTokens
             }
+            if let message = event["message"] as? [String: Any],
+               let inputTransformations = message["input_transformations"] as? [[String: Any]] {
+                droppedThinkingBlocks = Self.droppedThinkingBlocks(in: inputTransformations)
+            }
             return .none
 
         case "message_delta":
@@ -592,6 +682,14 @@ struct AnthropicStreamAccumulator {
             }
             if let reportedUsage = event["usage"] as? [String: Any], let outputTokens = reportedUsage["output_tokens"] as? Int {
                 usage.outputTokens = outputTokens
+            }
+            // Sent again only after a server-side fallback, with the serving
+            // model's entries; the docs don't pin where on the event, so
+            // either place is read.
+            let deltaInputTransformations = (event["input_transformations"] as? [[String: Any]])
+                ?? ((event["delta"] as? [String: Any])?["input_transformations"] as? [[String: Any]])
+            if let deltaInputTransformations {
+                droppedThinkingBlocks = Self.droppedThinkingBlocks(in: deltaInputTransformations)
             }
             return .none
 
@@ -607,6 +705,17 @@ struct AnthropicStreamAccumulator {
 
         default:
             return .none
+        }
+    }
+
+    /// The `thinking_dropped` entries; any other type (a block let through
+    /// because the setting was unset, or one added later) is ignored, as
+    /// Claude's docs advise.
+    private static func droppedThinkingBlocks(in inputTransformations: [[String: Any]]) -> [LanguageModelDroppedThinkingBlock] {
+        inputTransformations.compactMap { inputTransformation in
+            guard inputTransformation["type"] as? String == "thinking_dropped",
+                  let messagePath = inputTransformation["path"] as? String else { return nil }
+            return LanguageModelDroppedThinkingBlock(messagePath: messagePath, reason: inputTransformation["reason"] as? String ?? "")
         }
     }
 

@@ -241,6 +241,11 @@ enum ElfAgentLoop {
         // Set when a run on the screen was stopped by its guard: from then on
         // the model only sums up, without acting.
         var isComputerUseSummaryRound = false
+        // Set once Claude reports thinking it dropped because the history
+        // before it changed: the rest of this conversation drops such
+        // thinking instead of failing (the setting isn't kept between
+        // requests, so every later round has to carry it).
+        var dropsThinkingThatNoLongerMatchesItsHistory = initialRequest.dropsThinkingThatNoLongerMatchesItsHistory
         let providerWebSearch = providerWebSearch(
             toolRegistry: toolRegistry,
             toolContext: toolContext,
@@ -286,6 +291,7 @@ enum ElfAgentLoop {
             )
             roundRequest.providerWebSearch = providerWebSearch
             roundRequest.usesAnthropicComputerToolset = initialRequest.usesAnthropicComputerToolset
+            roundRequest.dropsThinkingThatNoLongerMatchesItsHistory = dropsThinkingThatNoLongerMatchesItsHistory
             // A chat turn that works on the screen counts as screen work.
             roundRequest.usageCategory = computerUseExecutor != nil && initialRequest.usageCategory == .chat
                 ? .screenWork
@@ -330,6 +336,9 @@ enum ElfAgentLoop {
             }
             // The round was billed whatever happens next (a cancel, the budget).
             onModelRoundUsage(roundResponse.usage, roundResponse.pricedRequest)
+            if roundResponse.droppedThinkingBlocks.contains(where: \.isFromChangedHistory) {
+                dropsThinkingThatNoLongerMatchesItsHistory = true
+            }
             // From here on, any way out of the round first stops the steps
             // that started while the reply arrived (they run in their own
             // tasks, which the turn's cancellation doesn't reach by itself).

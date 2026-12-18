@@ -174,6 +174,13 @@ struct LanguageModelRequest {
     var usesAnthropicComputerToolset = false
     /// What the request is for, recorded with its tokens (never sent).
     var usageCategory: LanguageModelUsageCategory = .chat
+    /// Claude found this conversation's earlier messages changed since some
+    /// of its thinking was written: drop that stale thinking instead of
+    /// failing the request (`prefix_mismatch_behavior: "drop_block"`). Set by
+    /// the loop that owns the conversation once a response reports such a
+    /// drop, and kept for the rest of it; otherwise a changed history fails
+    /// loudly ("error"), as Claude's docs advise. Only Claude reads it.
+    var dropsThinkingThatNoLongerMatchesItsHistory = false
 
     init(
         systemPrompt: String,
@@ -338,7 +345,26 @@ struct LanguageModelResponse {
     /// What this response cost, set by the usage-recording wrapper with the
     /// same pricing the usage ledger uses; nil when nothing priced it.
     var pricedRequest: LanguageModelRequestPricing? = nil
+    /// Earlier thinking Claude dropped before the model read this request
+    /// (its `input_transformations`): the model worked without that
+    /// reasoning. Empty for every other provider.
+    var droppedThinkingBlocks: [LanguageModelDroppedThinkingBlock] = []
 
+}
+
+/// One earlier thinking block Claude left out of a request, and why.
+struct LanguageModelDroppedThinkingBlock: Equatable, Sendable {
+    /// Claude's reason when the conversation before the block changed since
+    /// it was written — elfhub's own doing, unlike a model switch
+    /// ("model_binding_mismatch") or another account's block.
+    static let changedHistoryReason = "prefix_binding_mismatch"
+
+    /// Where the block sat in the request, e.g. "messages.7.content.0".
+    let messagePath: String
+    /// Claude's reason, kept as sent ("prefix_binding_mismatch", …).
+    let reason: String
+
+    var isFromChangedHistory: Bool { reason == Self.changedHistoryReason }
 }
 
 // MARK: - Provider protocol

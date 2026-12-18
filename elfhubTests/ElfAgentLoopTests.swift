@@ -222,6 +222,28 @@ struct ElfAgentLoopTests {
         )
     }
 
+    @Test func laterRoundsDropStaleThinkingOnceTheAPIFindsTheHistoryChanged() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        // Another model's blocks dropped (a switch) isn't a changed history.
+        var roundAfterAModelSwitch = ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("list_files", [:])])
+        roundAfterAModelSwitch.droppedThinkingBlocks = [
+            LanguageModelDroppedThinkingBlock(messagePath: "messages.1.content.0", reason: "model_binding_mismatch"),
+        ]
+        var roundWithAChangedHistory = ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("list_files", [:])])
+        roundWithAChangedHistory.droppedThinkingBlocks = [
+            LanguageModelDroppedThinkingBlock(messagePath: "messages.1.content.0", reason: "prefix_binding_mismatch"),
+        ]
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            roundAfterAModelSwitch,
+            roundWithAChangedHistory,
+            ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("list_files", [:])]),
+            ScriptedLanguageModelProvider.reply("metric it is."),
+        ])
+        _ = try await runLoop(provider: provider, toolContext: toolContext, maximumRounds: 5)
+        #expect(provider.receivedRequests.map(\.dropsThinkingThatNoLongerMatchesItsHistory) == [false, false, true, true])
+    }
+
     @Test func stopsWhenTheModelAnswersWithoutTools() async throws {
         let (toolContext, home) = try makeToolContext()
         defer { try? FileManager.default.removeItem(at: home.directory) }
