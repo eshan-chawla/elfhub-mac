@@ -609,21 +609,49 @@ struct ElfPageLoadTests {
 
     /// The page reports in its title what loaded, so the test reads the
     /// outcome from the outside without evaluating script in the page.
+    /// Besides loading images and fetching, it tries every other way out it
+    /// has, each aimed at the test's own probe scheme: a preconnect, a DNS
+    /// prefetch, a frame, a worker, a beacon, and, once its title is set, a
+    /// form sent (into a frame, so the page stays) and then the page sent
+    /// elsewhere (`location = …`).
     private static let probingPageHTML = """
-    <!DOCTYPE html><html><head><title>waiting</title></head><body>
+    <!DOCTYPE html><html><head><title>waiting</title>
+    <link rel="preconnect" href="elfhubprobe://preconnect/x">
+    <link rel="dns-prefetch" href="elfhubprobe://dnsprefetch/x">
+    </head><body>
+    <iframe name="formTarget"></iframe>
+    <form id="probeForm" action="elfhubprobe://form/x" method="post" target="formTarget"><input name="q" value="x"></form>
     <script>
     var outcomes = {};
-    var expectedNames = ["beside", "outside", "linked", "probe", "fetchbeside"];
+    var expectedNames = ["beside", "outside", "linked", "probe", "fetchbeside", "fetchprobe"];
+    function leaveThePage() {
+      try { navigator.sendBeacon("elfhubprobe://beacon/x", "x"); } catch (error) {}
+      try { document.getElementById("probeForm").submit(); } catch (error) {}
+      setTimeout(function () { try { location = "elfhubprobe://location/x"; } catch (error) {} }, 200);
+    }
     function report(name, outcome) {
       outcomes[name] = outcome;
-      if (expectedNames.every(function (key) { return key in outcomes; })) {
+      if (expectedNames.every(function (key) { return key in outcomes; }) && document.title === "waiting") {
         document.title = expectedNames.map(function (key) { return key + "=" + outcomes[key]; }).join(" ");
+        setTimeout(leaveThePage, 300);
       }
     }
-    try { fetch("elfhubprobe://fetch/x").catch(function () {}); } catch (error) {}
+    try {
+      fetch("elfhubprobe://fetch/x").then(function () { report("fetchprobe", "loaded"); }, function () { report("fetchprobe", "blocked"); });
+    } catch (error) { report("fetchprobe", "blocked"); }
     try {
       fetch("beside.png").then(function () { report("fetchbeside", "loaded"); }, function () { report("fetchbeside", "blocked"); });
     } catch (error) { report("fetchbeside", "blocked"); }
+    try {
+      var probeFrame = document.createElement("iframe");
+      probeFrame.src = "elfhubprobe://frame/x";
+      document.body.appendChild(probeFrame);
+    } catch (error) {}
+    try {
+      var workerSource = "try { fetch('elfhubprobe://worker/x'); } catch (error) {}";
+      new Worker(URL.createObjectURL(new Blob([workerSource], { type: "text/javascript" })));
+    } catch (error) {}
+    try { new Worker("elfhubprobe://workerscript/x.js"); } catch (error) {}
     </script>
     <img src="beside.png" onload="report('beside','loaded')" onerror="report('beside','blocked')">
     <img src="../outside/secret.png" onload="report('outside','loaded')" onerror="report('outside','blocked')">
@@ -631,6 +659,11 @@ struct ElfPageLoadTests {
     <img src="elfhubprobe://image/x.png" onload="report('probe','loaded')" onerror="report('probe','blocked')">
     </body></html>
     """
+
+    /// The kinds of probe request made ("image", "fetch", "form", …).
+    private static func probeKinds(of probeRequests: [String]) -> Set<String> {
+        Set(probeRequests.compactMap { URL(string: $0)?.host })
+    }
 
     private struct ProbeOutcome {
         let title: String
@@ -682,9 +715,11 @@ struct ElfPageLoadTests {
         ElfPageSandbox.load(fileServer, into: webView)
         await loadFinishedWaiter.waitForLoad()
         try await waitForTitle(of: webView)
-        // Room for anything the page fired late to arrive at the probe.
-        try await Task.sleep(for: .milliseconds(500))
-        return ProbeOutcome(title: webView.title ?? "", probeRequests: probeSchemeHandler.requestedAddresses)
+        let pageTitle = webView.title ?? ""
+        // Room for the form, the beacon and `location = …`, sent after the
+        // title, and anything else fired late, to arrive at the probe.
+        try await Task.sleep(for: .milliseconds(1_500))
+        return ProbeOutcome(title: pageTitle, probeRequests: probeSchemeHandler.requestedAddresses)
     }
 
     /// The same page with no sandbox at all: no content rules, no
@@ -708,13 +743,16 @@ struct ElfPageLoadTests {
         webView.load(URLRequest(url: try #require(URL(string: "elfhubtestpage://test/files/probe.html"))))
         await loadFinishedWaiter.waitForLoad()
         try await waitForTitle(of: webView)
-        try await Task.sleep(for: .milliseconds(500))
-        return ProbeOutcome(title: webView.title ?? "", probeRequests: probeSchemeHandler.requestedAddresses)
+        let pageTitle = webView.title ?? ""
+        // Room for the form, the beacon and `location = …`, sent after the
+        // title, and anything else fired late, to arrive at the probe.
+        try await Task.sleep(for: .milliseconds(1_500))
+        return ProbeOutcome(title: pageTitle, probeRequests: probeSchemeHandler.requestedAddresses)
     }
 
     @Test func aPageLoadsImagesBesideItButNothingElse() async throws {
         let outcome = try await loadProbingPageInTheSandbox()
-        #expect(outcome.title == "beside=loaded outside=blocked linked=blocked probe=blocked fetchbeside=blocked")
+        #expect(outcome.title == "beside=loaded outside=blocked linked=blocked probe=blocked fetchbeside=blocked fetchprobe=blocked")
         #expect(outcome.probeRequests.isEmpty, "the sandbox let through \(outcome.probeRequests)")
     }
 
@@ -754,7 +792,13 @@ struct ElfPageLoadTests {
         #expect(outcome.title.contains("beside=loaded"))
         #expect(outcome.title.contains("probe=loaded"))
         #expect(outcome.title.contains("fetchbeside=loaded"))
-        #expect(!outcome.probeRequests.isEmpty)
+        let reachedProbeKinds = Self.probeKinds(of: outcome.probeRequests)
+        // WebKit sends no beacon, preconnect or DNS prefetch to a scheme an
+        // app answers, so those can't reach the probe here; the sandbox run
+        // still tries them and sees none.
+        for expectedKind in ["image", "fetch", "frame", "form", "worker", "location"] {
+            #expect(reachedProbeKinds.contains(expectedKind), "without the sandbox, \(expectedKind) didn't reach the probe: \(reachedProbeKinds.sorted())")
+        }
     }
 }
 
