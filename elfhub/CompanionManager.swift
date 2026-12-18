@@ -2192,10 +2192,17 @@ final class CompanionManager: ObservableObject {
         if shouldMountOverlay {
             overlayWindowManager.mountOverlay(overlayModel: screenGuidanceOverlayModel)
         } else if overlayWindowManager.isOverlayMounted {
-            // Without the overlay there's no pill to show hands-free on.
-            handsFreeSession.end(.indicatorUnavailable)
+            if let handsFreeEnding = Self.handsFreeEndingForOverlay(shouldMountOverlay: shouldMountOverlay, isOverlayMounted: true) {
+                handsFreeSession.end(handsFreeEnding)
+            }
             overlayWindowManager.unmountOverlay()
         }
+    }
+
+    /// Pure: without the overlay there's no pill to show hands-free on, so
+    /// unmounting it ends the mode.
+    static func handsFreeEndingForOverlay(shouldMountOverlay: Bool, isOverlayMounted: Bool) -> HandsFreeEndReason? {
+        !shouldMountOverlay && isOverlayMounted ? .indicatorUnavailable : nil
     }
 
     /// Mirrors the model store into this object so views observing only the

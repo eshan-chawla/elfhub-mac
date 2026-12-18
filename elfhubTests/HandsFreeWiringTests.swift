@@ -135,6 +135,15 @@ struct HandsFreeWiringTests {
         #expect(audioRing.drainChunks().isEmpty)
     }
 
+    @Test func losingTheOverlayEndsTheMode() {
+        // No overlay, no pill to show the mode on.
+        #expect(CompanionManager.handsFreeEndingForOverlay(shouldMountOverlay: false, isOverlayMounted: true) == .indicatorUnavailable)
+        #expect(CompanionManager.handsFreeEndingForOverlay(shouldMountOverlay: true, isOverlayMounted: true) == nil)
+        #expect(CompanionManager.handsFreeEndingForOverlay(shouldMountOverlay: true, isOverlayMounted: false) == nil)
+        // Never mounted: the mode can't have started (it needs the overlay), so nothing to end.
+        #expect(CompanionManager.handsFreeEndingForOverlay(shouldMountOverlay: false, isOverlayMounted: false) == nil)
+    }
+
     @Test func aHandsFreeTurnIsNeverHandedToABackgroundTask() {
         // A task's worker would take its instruction as the user's words for consent.
         #expect(!CompanionManager.mayHandSpokenTurnToABackgroundTask(cameFromHandsFree: true))
