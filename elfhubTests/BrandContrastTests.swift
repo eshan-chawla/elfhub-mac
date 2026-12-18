@@ -218,6 +218,54 @@ struct BrandContrastTests {
         }
     }
 
+    /// The rest of the labels on night, blue and the soft violet: the quiet words on the status pill and the
+    /// captions, a keycap on night, the inverted button (night on white), the welcome's words on both ends of its
+    /// blue ground, and the violet badge. The translucent ones are measured once blended over night.
+    @Test func labelsOnNightBlueAndVioletReachFourPointFiveToOne() {
+        for colorScheme in Self.colorSchemesUnderTest {
+            let labelsOnBackgrounds: [((name: String, color: Color), (name: String, color: Color))] = [
+                (
+                    ("textOnNightMuted", colorBlended(DS.Colors.textOnNightMuted, over: DS.Colors.night, colorScheme: colorScheme)),
+                    ("night", DS.Colors.night)
+                ),
+                (
+                    ("textOnNight", DS.Colors.textOnNight),
+                    ("keycapFillOnNight over night", colorBlended(DS.Colors.keycapFillOnNight, over: DS.Colors.night, colorScheme: colorScheme))
+                ),
+                (("night", DS.Colors.night), ("white", Color.white)),
+                (("textOnNight", DS.Colors.textOnNight), ("welcomeGroundTop", DS.Colors.welcomeGroundTop)),
+                (("textOnNight", DS.Colors.textOnNight), ("welcomeGroundBottom", DS.Colors.welcomeGroundBottom)),
+                (("violet", DS.Colors.violet), ("violetSoft", DS.Colors.violetSoft)),
+            ]
+            for (label, background) in labelsOnBackgrounds {
+                expectContrast(label, on: background, atLeast: Self.minimumContrastForText, colorScheme: colorScheme)
+            }
+        }
+    }
+
+    /// The main Elf's "Main" tag takes its row's label colour, on its own tint laid over the row's fill, in every
+    /// state the row takes.
+    @Test func theMainTagReadsAtFourPointFiveToOneOnEveryFillItsRowTakes() {
+        let rowStates: [(name: String, state: SidebarRowState)] = [
+            ("resting", .resting),
+            ("hovered", .hovered),
+            ("selected", .selected),
+            ("currentArea", .currentArea),
+        ]
+        for colorScheme in Self.colorSchemesUnderTest {
+            for (stateName, rowState) in rowStates {
+                let rowFill = colorBlended(rowState.fillColor, over: DS.Colors.sidebar, colorScheme: colorScheme)
+                let tagTint = MainElfSidebarRow.mainTagTint(isSelected: rowState == .selected)
+                expectContrast(
+                    ("the Main tag's words when \(stateName)", rowState.labelColor),
+                    on: ("its tint over the row when \(stateName)", colorBlended(tagTint, over: rowFill, colorScheme: colorScheme)),
+                    atLeast: Self.minimumContrastForText,
+                    colorScheme: colorScheme
+                )
+            }
+        }
+    }
+
     // MARK: - Shapes and rings
 
     @Test func theFocusRingReachesThreeToOneOnThePageAndOnQuietPanels() {

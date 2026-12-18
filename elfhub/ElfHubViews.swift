@@ -37,6 +37,11 @@ struct MainElfSidebarRow: View {
         elfTaskScheduler.tasks.filter { $0.wasAssignedByMainElf && !$0.status.isFinished }.count
     }
 
+    /// The "Main" tag's tint: stronger on the selected row, so it holds its shape on the soft blue.
+    static func mainTagTint(isSelected: Bool) -> Color {
+        DS.Colors.contrastTint.opacity(isSelected ? 0.22 : 0.1)
+    }
+
     var body: some View {
         SidebarRowButton(isSelected: isSelected, action: onOpenChat) { rowState in
             HStack(spacing: 8) {
@@ -51,7 +56,7 @@ struct MainElfSidebarRow: View {
                     .foregroundColor(rowState.labelColor)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 1)
-                    .background(Capsule().fill(DS.Colors.contrastTint.opacity(isSelected ? 0.22 : 0.1)))
+                    .background(Capsule().fill(Self.mainTagTint(isSelected: isSelected)))
                 Spacer()
                 if handedOutTaskCount > 0 {
                     SidebarTaskCountBadge(taskCount: handedOutTaskCount, isOnSelectedRow: isSelected)

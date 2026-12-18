@@ -3,7 +3,7 @@
 //  elfhub
 //
 //  The main window's title bar is part of its content: no grey strip and no
-//  title text, the dark sidebar running up behind the close / minimize /
+//  title text, the sidebar running up behind the close / minimize /
 //  zoom buttons, and the top band of each column holding what belongs there
 //  (the brand in the sidebar, the chat's title in the chat). The window is
 //  set up for this in MainWindowPresenter (elfhubApp.swift); the views here

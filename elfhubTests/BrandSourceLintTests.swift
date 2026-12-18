@@ -37,6 +37,10 @@ struct BrandSourceLintTests {
                 #"Color\(white:"#,
                 #"NSColor\((srgbRed|deviceRed|red):"#,
                 #"CGColor\(srgbRed:"#,
+                // The system's own colours, which follow its palette rather than the brand's.
+                #"Color\(nsColor:"#,
+                #"NSColor\.system[A-Z]"#,
+                #"NSColor\(calibrated"#,
             ],
             allowedFileReasons: [
                 "UserScreenInk.swift": "the ink burned into a screenshot; pinned to DS.Colors.overlayUserInk below",
@@ -51,16 +55,20 @@ struct BrandSourceLintTests {
                 #"NSColor\.(white|black)\b"#,
                 // Ends at a word boundary rather than `\)`, so `.white.opacity(0.6)` is caught too.
                 #"\.foregroundColor\(\.(white|black|secondary|primary)\b"#,
-                #"\.(foregroundStyle|fill|stroke)\(\.(white|black)\b"#,
+                #"\.(foregroundStyle|fill|stroke|strokeBorder|background|tint|border)\(\.(white|black)\b"#,
                 // A ternary's branch (`isOn ? .white : .black`) or a labelled argument (`color: .black`).
                 #"[?:]\s*\.(white|black)\b"#,
-            ],
-            allowedFileReasons: [
-                "ChatGPTPlanViews.swift": "ChatGPT's own sign-in button, drawn in OpenAI's colours",
             ],
             allowedLineReasons: [
                 (fileName: "CompanionStatusPillView.swift", lineContains: ".init(color: .black",
                  reason: "an opacity mask's stop, not a colour anyone sees"),
+                // ChatGPT's own sign-in button, drawn in OpenAI's colours: its label, fill and edge.
+                (fileName: "ChatGPTPlanViews.swift", lineContains: ".foregroundColor(.white)",
+                 reason: "the label of ChatGPT's own sign-in button, in OpenAI's colours"),
+                (fileName: "ChatGPTPlanViews.swift", lineContains: ".fill(Color.black.opacity(isHovered",
+                 reason: "the fill of ChatGPT's own sign-in button, in OpenAI's colours"),
+                (fileName: "ChatGPTPlanViews.swift", lineContains: ".stroke(Color.white.opacity(0.2)",
+                 reason: "the edge of ChatGPT's own sign-in button, in OpenAI's colours"),
             ]
         ),
         SourceLintRule(
@@ -75,8 +83,20 @@ struct BrandSourceLintTests {
             ruleName: "Off-scale size",
             patterns: [
                 #"interface\(size: ([0-9]+(?:\.[0-9]+)?)"#,
+                // JetBrains Mono keeps to the same steps (code 13, keys 11 and 12, dense panels 10 and 11).
+                #"\bmono\(size: ([0-9]+(?:\.[0-9]+)?)"#,
+                #"literalMono\(size: ([0-9]+(?:\.[0-9]+)?)"#,
             ],
             allowedCapturedValues: ["10", "11", "12", "13", "14", "15", "18"]
+        ),
+        SourceLintRule(
+            ruleName: "Off-scale display size",
+            // Fraunces is set at three sizes only, `DS.Typography.DisplaySize`.
+            patterns: [
+                #"dsDisplayHeading\(size: ([0-9]+(?:\.[0-9]+)?)"#,
+                #"fraunces\(size: ([0-9]+(?:\.[0-9]+)?)"#,
+            ],
+            allowedCapturedValues: ["24", "30", "40"]
         ),
         SourceLintRule(
             ruleName: "Raw radius",
@@ -123,7 +143,10 @@ struct BrandSourceLintTests {
             ruleName: "Raw timing",
             patterns: [
                 // With or without arguments (`.easeOut`, `.spring(response: 0.3)`), except the progress bar's `.progressViewStyle(.linear)`.
-                #"(?<!progressViewStyle\()\.(easeOut|easeIn|easeInOut|linear|spring|snappy|smooth|bouncy|interactiveSpring|timingCurve)\b"#,
+                #"(?<!progressViewStyle\()\.(easeOut|easeIn|easeInOut|linear|spring|snappy|smooth|bouncy|interactiveSpring|interpolatingSpring|timingCurve)\b"#,
+                // SwiftUI's own default animation: no animation given at all, or `.default`.
+                #"withAnimation\s*(\(\s*\))?\s*\{"#,
+                #"\.animation\(\.default\b"#,
             ]
         ),
     ]
@@ -185,7 +208,12 @@ struct BrandSourceLintTests {
         let violationDescriptions = try violations(of: sourceLintRule, in: appSourceFileURLs)
         #expect(
             violationDescriptions.isEmpty,
-            "\(ruleName) outside DesignSystem.swift (\(violationDescriptions.count)):\n\(violationDescriptions.joined(separator: "\n"))"
+            """
+            \(ruleName) outside DesignSystem.swift (\(violationDescriptions.count)):
+            \(violationDescriptions.joined(separator: "\n"))
+            Use a DS token from DesignSystem.swift instead. If the line really must write its own (AppKit bridging that \
+            needs an NSColor, say), add a narrow allow-list entry with its reason to this rule in BrandSourceLintTests.
+            """
         )
     }
 
@@ -228,6 +256,28 @@ struct BrandSourceLintTests {
             ("Named colour", ".foregroundColor(isOn ? .white : DS.Colors.textPrimary)"),
             ("Named colour", ".foregroundColor(isOn ? DS.Colors.textPrimary : .black)"),
             ("Named colour", "gradientStop(color: .black, location: 0)"),
+            ("Named colour", ".strokeBorder(.white, lineWidth: 1)"),
+            ("Named colour", ".background(.black)"),
+            ("Named colour", ".tint(.white)"),
+            ("Named colour", ".border(.black, width: 1)"),
+            ("Raw colour", "Color(hex: \"#1F1E4A\")"),
+            ("Raw colour", "NSColor(srgbRed: 0.1, green: 0.1, blue: 0.3, alpha: 1)"),
+            ("Raw colour", "Color(nsColor: .windowBackgroundColor)"),
+            ("Raw colour", "NSColor.systemBlue"),
+            ("Raw colour", "NSColor(calibratedRed: 0.1, green: 0.1, blue: 0.3, alpha: 1)"),
+            ("Raw colour", "NSColor(calibratedWhite: 0.5, alpha: 1)"),
+            ("Raw font", "Font.system(size: 13)"),
+            ("Raw font", ".font(.system(size: 13, weight: .medium))"),
+            ("Raw shadow", ".shadow(radius: 4)"),
+            ("Off-scale size", ".font(DS.Typography.interface(size: 16))"),
+            ("Off-scale size", ".font(DS.Typography.mono(size: 16))"),
+            ("Off-scale size", ".font(DS.Typography.literalMono(size: 9))"),
+            ("Off-scale display size", ".dsDisplayHeading(size: 28)"),
+            ("Off-scale display size", "DS.Typography.fraunces(size: 20)"),
+            ("Raw timing", ".animation(.interpolatingSpring(stiffness: 170, damping: 15), value: isOn)"),
+            ("Raw timing", "withAnimation {"),
+            ("Raw timing", "withAnimation() {"),
+            ("Raw timing", ".animation(.default, value: isOn)"),
         ]
         for (ruleName, sourceLine) in linesEachRuleMustFlag {
             let sourceLintRule = try #require(Self.sourceLintRules.first { $0.ruleName == ruleName })
@@ -256,6 +306,14 @@ struct BrandSourceLintTests {
             ".fill(DS.Colors.surface1)",
             ".foregroundColor(isOn ? DS.Colors.textOnAccent : DS.Colors.textPrimary)",
             "let title: String = isOn ? \"On\" : \"Off\"",
+            ".background(DS.Colors.surface1)",
+            ".tint(DS.Colors.accent)",
+            "withAnimation(DS.Motion.animation(DS.Motion.fast, reduceMotion: reduceMotion)) {",
+            ".font(DS.Typography.mono(size: 11, weight: .medium))",
+            ".font(DS.Typography.literalMono(size: 12))",
+            ".dsDisplayHeading(size: DS.Typography.DisplaySize.mainViewTitle)",
+            ".dsDisplayHeading(size: 30)",
+            "Image(nsImage: chatGPTLogo)",
         ]
         for sourceLine in linesNoRuleMayFlag {
             for sourceLintRule in Self.sourceLintRules {

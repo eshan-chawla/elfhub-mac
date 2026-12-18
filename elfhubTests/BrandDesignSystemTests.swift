@@ -861,10 +861,10 @@ struct BrandDesignSystemTests {
     }
 
     @Test func avatarFillsAreStableAndRespectTheUsersPick() {
-        let firstFill = ElfAvatarAppearance.fillIndex(forElfIdentifier: "juniper", avatarColorIndex: nil)
-        let secondFill = ElfAvatarAppearance.fillIndex(forElfIdentifier: "juniper", avatarColorIndex: nil)
-        #expect(firstFill == secondFill)
-        #expect((0..<ElfAvatarAppearance.fillCount).contains(firstFill))
+        // Written out, not compared with a second call: a fill from a per-launch hash (`hashValue`) would match itself
+        // within one run. These are FNV-1a of the id's bytes, modulo the six fills, the same on every launch and Mac.
+        #expect(ElfAvatarAppearance.fillIndex(forElfIdentifier: "juniper", avatarColorIndex: nil) == 2)
+        #expect(ElfAvatarAppearance.fillIndex(forElfIdentifier: "wren", avatarColorIndex: nil) == 3)
         #expect(ElfAvatarAppearance.fillIndex(forElfIdentifier: "juniper", avatarColorIndex: 4) == 4)
         #expect(ElfAvatarAppearance.fillIndex(forElfIdentifier: "juniper", avatarColorIndex: 7) == 1)
         #expect(ElfAvatarAppearance.fillIndex(forElfIdentifier: "juniper", avatarColorIndex: -1) == 5)
