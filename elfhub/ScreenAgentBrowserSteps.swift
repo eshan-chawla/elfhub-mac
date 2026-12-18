@@ -612,11 +612,12 @@ nonisolated enum BrowserStepRules {
     }
 
     /// browser_click's label for the gate (ConsentPolicy reads it when the
-    /// element's own title says less): the element's name, and a button's
-    /// form, so a "Continue" in a "Pay with card" form is known as a payment.
+    /// element's own title says less): the element's name, and a submit
+    /// button's form, so a "Continue" in a "Pay with card" form is known as a
+    /// payment. Only a submit button: an "Apply coupon" button there isn't.
     static func clickLabel(of element: BrowserLaneNumberedElement, hidesPersonalNumbers: Bool) -> String? {
         let cleanedName = element.name.map { AccessibilitySnapshotFormatter.cleanedScreenText($0, hidesPersonalNumbers: hidesPersonalNumbers) }
-        guard element.role == "button",
+        guard element.role == "button", element.isSubmitButton,
               let formContext = element.formContext.map({ AccessibilitySnapshotFormatter.cleanedScreenText($0, hidesPersonalNumbers: hidesPersonalNumbers) }),
               !formContext.isEmpty else { return cleanedName }
         return (cleanedName ?? "") + " (in the form “\(formContext)”)"

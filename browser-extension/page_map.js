@@ -956,8 +956,11 @@
     return shortened(element.getAttribute("title") || element.getAttribute("placeholder"), MAXIMUM_NAME_LENGTH);
   }
 
-  // The name of the form a button is in: its label, title, legend or first heading (never a field's value), so elfhub
-  // knows a "Continue" in a "Pay with card" form as a payment. Null when the button is in no form or the form has no name.
+  // The name of the part of a form a control is in (never a field's value), so elfhub knows a "Continue" in a "Pay with
+  // card" form as a payment: the form's own label or title, else the legend of the nearest fieldset around the control,
+  // else the nearest heading before it within its own section (the closest container around it, up to the form, that has
+  // one), so a page-wide form names each part by its own heading, not the page's first. Null when the control is in no
+  // form or nothing names its part.
   function formContextOf(element) {
     const form = element.closest("form");
     if (!form) return null;
@@ -967,9 +970,73 @@
     if (labelledByText) return labelledByText.slice(0, MAXIMUM_NAME_LENGTH);
     const title = shortened(form.getAttribute("title"), MAXIMUM_NAME_LENGTH);
     if (title) return title;
-    const namingElement = form.querySelector("legend") || form.querySelector("h1, h2, h3, h4");
-    const namingText = namingElement ? shortened(namingElement.innerText || namingElement.textContent, MAXIMUM_NAME_LENGTH) : "";
-    return namingText || null;
+    const fieldset = element.closest("fieldset");
+    if (fieldset && fieldset !== form && formContains(form, fieldset)) {
+      const legend = fieldset.querySelector("legend");
+      const legendText = legend ? shortened(legend.innerText || legend.textContent, MAXIMUM_NAME_LENGTH) : "";
+      if (legendText) return legendText;
+    }
+    for (let section = element.parentElement; section; section = section.parentElement) {
+      const headings = Array.from(section.querySelectorAll("legend, h1, h2, h3, h4, h5, h6"));
+      const headingsBefore = headings.filter((heading) => comesBefore(heading, element));
+      for (let headingIndex = headingsBefore.length - 1; headingIndex >= 0; headingIndex -= 1) {
+        const headingText = shortened(headingsBefore[headingIndex].innerText || headingsBefore[headingIndex].textContent, MAXIMUM_NAME_LENGTH);
+        if (headingText) return headingText;
+      }
+      if (section === form) break;
+    }
+    return null;
+  }
+
+  function formContains(form, element) {
+    for (let ancestor = element; ancestor; ancestor = ancestor.parentElement) if (ancestor === form) return true;
+    return false;
+  }
+
+  // Whether `first` comes before `second` in the document (true when the page can't say).
+  function comesBefore(first, second) {
+    if (typeof first.compareDocumentPosition !== "function") return true;
+    return (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+  }
+
+  // A button that submits its form when pressed: a <button> with no type or type "submit", or an input of type submit or
+  // image, inside a form. Only such a button takes its form's name as what it does.
+  function isSubmitButton(element) {
+    if (!element.closest("form")) return false;
+    const tagName = element.tagName.toLowerCase();
+    const typeAttribute = (element.getAttribute("type") || "").toLowerCase();
+    if (tagName === "button") return typeAttribute === "" || typeAttribute === "submit";
+    return tagName === "input" && (typeAttribute === "submit" || typeAttribute === "image");
+  }
+
+  // The button Return in one of a form's fields presses: its first submit button (the browser's default button).
+  function defaultSubmitButtonOf(form) {
+    try {
+      return form.querySelector("button:not([type]), button[type=submit], input[type=submit], input[type=image]");
+    } catch (error) {
+      return null;
+    }
+  }
+
+  // A price or a recurring charge: "$9.99", "9,99 €", "/month", "per year".
+  const PRICE_PATTERN = /[$€£¥₹₩₽]\s?\d|\d[\d.,]*\s?(?:€|\$|£|¥|₹|₩|₽|zł|руб|usd|eur|gbp|chf|pln|jpy|inr)(?![\p{L}])|\/\s?(?:mo|month|yr|year)\b|\bper (?:month|year)\b|\ba (?:month|year)\b/iu;
+  // Buttons whose words commit money only with money around them (a free "Subscribe" to a channel, a "Transfer" of a file).
+  const NEEDS_MONEY_AROUND_PATTERN = /subscri|abonn|suscri|abbona|assin|订阅|訂閱|定期購入|सदस्यता|구독|подпис|subskry|اشتراك|transfer|wire|überweis|virement|bonifico|overmak|overboek|振込|送金|转账|轉帳|ट्रांसफर|이체|перев|przelew|تحويل/i;
+  const PRICE_SEARCH_ANCESTOR_COUNT = 3;
+  const PRICE_SEARCH_MAXIMUM_TEXT_LENGTH = 600;
+
+  // Whether a price shows next to a control that commits money only with money around it: in its own name or in the
+  // short text of its nearest containers (a pricing card's). Only for such controls, so the outline stays quick.
+  function hasPriceNearby(element, name) {
+    if (!NEEDS_MONEY_AROUND_PATTERN.test(name || "")) return false;
+    if (PRICE_PATTERN.test(name || "")) return true;
+    let ancestor = element.parentElement;
+    for (let level = 0; ancestor && level < PRICE_SEARCH_ANCESTOR_COUNT; level += 1, ancestor = ancestor.parentElement) {
+      const ancestorText = collapseWhitespace(ancestor.textContent || "");
+      if (ancestorText.length > PRICE_SEARCH_MAXIMUM_TEXT_LENGTH) break;
+      if (PRICE_PATTERN.test(ancestorText)) return true;
+    }
+    return false;
   }
 
   function randomToken() {
@@ -1028,6 +1095,18 @@
       if (description.role === "button") {
         const formContext = formContextOf(element);
         if (formContext) description.formContext = formContext;
+        if (isSubmitButton(element)) description.submitButton = true;
+      }
+      if ((description.role === "button" || description.role === "link") && hasPriceNearby(element, name)) {
+        description.priceNearby = true;
+      }
+      // A field in a form: Return there presses the form's default button, named with its part of the form.
+      if (TYPED_TEXT_FIELD_TAGS.includes(tagName) && element.closest("form")) {
+        const defaultSubmitButton = defaultSubmitButtonOf(element.closest("form"));
+        const submitName = defaultSubmitButton ? accessibleName(defaultSubmitButton) : "";
+        if (submitName) description.formSubmitName = shortened(submitName, MAXIMUM_NAME_LENGTH);
+        const fieldFormContext = formContextOf(defaultSubmitButton || element);
+        if (fieldFormContext) description.formContext = fieldFormContext;
       }
       const address = tagName === "a" ? absoluteWebAddress(element) : undefined;
       if (address) description.href = address;

@@ -489,7 +489,7 @@ struct BrowserExtensionBrowserLaneTests {
         }
     }
 
-    /// A button's form name is kept (personal numbers hidden) for the gate; a link's or field's never.
+    /// A button's or field's form name is kept (personal numbers hidden) for the gate; a link's never.
     @Test func aButtonsFormNameIsKeptForTheGate() async throws {
         let channel = readyChannel()
         var payload = Self.outlinePayload
@@ -500,12 +500,23 @@ struct BrowserExtensionBrowserLaneTests {
              "formContext": "Pay with card", "rect": ["x": 10, "y": 60, "width": 60, "height": 20]],
             ["number": 3, "role": "button", "name": "Go", "tagName": "button", "formContext": "Card 4242 4242 4242 4242",
              "rect": ["x": 10, "y": 100, "width": 60, "height": 20]],
+            ["number": 4, "role": "button", "name": "Pay now", "tagName": "button", "formContext": "Pay with card", "submitButton": true,
+             "rect": ["x": 10, "y": 140, "width": 60, "height": 20]],
+            ["number": 5, "role": "textbox", "name": "Coupon", "tagName": "input", "fieldType": "text", "formContext": "Pay with card",
+             "formSubmitName": "Pay now", "rect": ["x": 10, "y": 180, "width": 160, "height": 20]],
+            ["number": 6, "role": "button", "name": "Subscribe", "tagName": "button", "priceNearby": true,
+             "rect": ["x": 10, "y": 220, "width": 60, "height": 20]],
         ]
         channel.answersByType["numberedOutline"] = .success(payload)
         let outline = try await Self.client(channel, hidesPersonalNumbers: true).numberedOutline(on: FakeBrowserLaneChannel.connectionIdentifier)
         #expect(outline.elements[0].formContext == "Pay with card")
         #expect(outline.elements[1].formContext == nil)
         #expect(outline.elements[2].formContext?.contains("4242 4242") == false)
+        // Which button submits its form, which button Return in a field presses, and a price next to a button.
+        #expect(outline.elements.map(\.isSubmitButton) == [false, false, false, true, false, false])
+        #expect(outline.elements[4].formContext == "Pay with card")
+        #expect(outline.elements[4].formSubmitName == "Pay now")
+        #expect(outline.elements.map(\.hasPriceNearby) == [false, false, false, false, false, true])
     }
 
     // MARK: Small guards

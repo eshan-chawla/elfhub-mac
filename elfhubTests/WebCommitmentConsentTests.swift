@@ -135,6 +135,7 @@ struct WebCommitmentConsentTests {
     @Test func aButtonsFormNamesItsCommitment() {
         var continueButton = ScreenAgentBrowserStepTests.element(number: 1, role: "button", name: "Continue", tagName: "button")
         continueButton.formContext = "Pay with card"
+        continueButton.isSubmitButton = true
         let label = BrowserStepRules.clickLabel(of: continueButton, hidesPersonalNumbers: false)
         #expect(label == "Continue (in the form “Pay with card”)")
         #expect(WebCommitmentConsent.commitment(of: click(label), targetElementFacts: webButton("Continue")) == .pay)
@@ -146,6 +147,17 @@ struct WebCommitmentConsentTests {
         // A personal number in the form's name is hidden like the name's.
         var newsletterButton = ScreenAgentBrowserStepTests.element(number: 3, role: "button", name: "Go", tagName: "button")
         newsletterButton.formContext = "Card 4242 4242 4242 4242"
+        newsletterButton.isSubmitButton = true
         #expect(BrowserStepRules.clickLabel(of: newsletterButton, hidesPersonalNumbers: true)?.contains("4242 4242") == false)
+    }
+
+    /// Only a button that submits its form takes the form's name as what it does: a "Show details" or "Apply
+    /// coupon" button (type "button") inside a payment form is an ordinary button.
+    @Test func onlyASubmitButtonTakesItsFormsName() {
+        var applyCouponButton = ScreenAgentBrowserStepTests.element(number: 1, role: "button", name: "Apply coupon", tagName: "button")
+        applyCouponButton.formContext = "Pay with card"
+        let label = BrowserStepRules.clickLabel(of: applyCouponButton, hidesPersonalNumbers: false)
+        #expect(label == "Apply coupon")
+        #expect(WebCommitmentConsent.commitment(of: click(label), targetElementFacts: webButton("Apply coupon")) == nil)
     }
 }

@@ -373,8 +373,8 @@ struct BrowserLaneJavaScriptTests {
         #expect(try json(harness, "wrongHostOutline") as? [String: Bool] == ["wrongHost": true])
     }
 
-    /// A button's form is named in the outline (its label, legend or first heading), so a "Continue" in a "Pay with card"
-    /// form is known as a payment; a link's isn't, nor a field's, and a form with no name says nothing.
+    /// A button's form is named in the outline (its label, legend or heading), so a "Continue" in a "Pay with card"
+    /// form is known as a payment; a link's isn't, and a form with no name says nothing. A field's is its form's too.
     @Test func aButtonsFormNameIsInTheOutline() throws {
         let harness = try harness(fieldsJavaScript: """
             (() => {
@@ -394,7 +394,50 @@ struct BrowserLaneJavaScriptTests {
         let outline = try #require(try json(harness, "outline") as? [String: Any])
         let elements = try #require(outline["elements"] as? [[String: Any]])
         #expect(elements.map { $0["name"] as? String } == ["Continue", "Next", "Go", "Help", "Name on card"])
-        #expect(elements.map { $0["formContext"] as? String } == ["Pay with card", "Shipping address", nil, nil, nil])
+        #expect(elements.map { $0["formContext"] as? String } == ["Pay with card", "Shipping address", nil, nil, "Pay with card"])
+        #expect(elements.map { $0["submitButton"] as? Bool } == [true, true, true, nil, nil])
+    }
+
+    /// A page-wide form (one form around the whole page) names each button by its own part: the nearest fieldset's
+    /// legend or the nearest heading before it in its own section, never the page's first heading. Only a submit
+    /// button is marked as one, a field says which button Return presses (the form's first submit button), and a
+    /// subscribe button says whether a price shows next to it.
+    @Test func aPageWideFormNamesEachButtonByItsOwnSection() throws {
+        let harness = try harness(fieldsJavaScript: """
+            (() => {
+              const pageForm = makeField("form", {});
+              const searchHeading = makeField("h2", {}, { textContent: "Search", parentElement: pageForm });
+              const searchButton = makeField("button", { type: "submit" }, { textContent: "Search", parentElement: pageForm });
+              const newsletterSection = makeField("div", {}, { parentElement: pageForm });
+              const newsletterHeading = makeField("h3", {}, { textContent: "Newsletter", parentElement: newsletterSection });
+              const signUpButton = makeField("button", { type: "button" }, { textContent: "Sign up", parentElement: newsletterSection });
+              newsletterSection.descendants = [newsletterHeading, signUpButton];
+              const paymentFieldset = makeField("fieldset", {}, { parentElement: pageForm });
+              const paymentLegend = makeField("legend", {}, { textContent: "Pay with card", parentElement: paymentFieldset });
+              const continueButton = makeField("button", {}, { textContent: "Continue", parentElement: paymentFieldset });
+              const cardNameField = makeField("input", { "aria-label": "Name on card" }, { parentElement: paymentFieldset });
+              paymentFieldset.descendants = [paymentLegend, continueButton, cardNameField];
+              pageForm.descendants = [searchHeading, searchButton, newsletterSection, newsletterHeading, signUpButton,
+                                      paymentFieldset, paymentLegend, continueButton, cardNameField];
+              const documentOrder = pageForm.descendants;
+              for (const element of documentOrder) {
+                element.compareDocumentPosition = (other) => (documentOrder.indexOf(other) > documentOrder.indexOf(element) ? 4 : 2);
+              }
+              const pricingCard = makeField("div", {}, { textContent: "Pro plan  $9.99 / month  Subscribe" });
+              const paidSubscribe = makeField("button", {}, { textContent: "Subscribe", parentElement: pricingCard });
+              const channelRow = makeField("div", {}, { textContent: "Cooking channel  1.2M subscribers  Subscribe" });
+              const freeSubscribe = makeField("button", {}, { textContent: "Subscribe", parentElement: channelRow });
+              return [searchButton, signUpButton, continueButton, cardNameField, paidSubscribe, freeSubscribe];
+            })()
+            """)
+        try harness.runScript("globalThis.outline = elfhubReadNumberedOutline('shop.example.com');")
+        let outline = try #require(try json(harness, "outline") as? [String: Any])
+        let elements = try #require(outline["elements"] as? [[String: Any]])
+        #expect(elements.map { $0["name"] as? String } == ["Search", "Sign up", "Continue", "Name on card", "Subscribe", "Subscribe"])
+        #expect(elements.map { $0["formContext"] as? String } == ["Search", "Newsletter", "Pay with card", "Search", nil, nil])
+        #expect(elements.map { $0["submitButton"] as? Bool } == [true, nil, true, nil, nil, nil])
+        #expect(elements[3]["formSubmitName"] as? String == "Search")
+        #expect(elements.map { $0["priceNearby"] as? Bool } == [nil, nil, nil, nil, true, nil])
     }
 
     /// While a secret field is the user's turn, the page says only true or false for it (there, holding something,

@@ -56,9 +56,20 @@ nonisolated struct BrowserLaneNumberedElement: Equatable, Sendable {
     var frameOrigin: String? = nil
     /// Its name had a personal number elfhub hid, so it isn't sent back as the name to expect.
     var nameHadPersonalNumbers = false
-    /// The name of the form a button is in (its label, legend or first
-    /// heading), so a "Continue" in a "Pay with card" form is known as a payment.
+    /// The name of the part of a form a button or field is in (the form's
+    /// label, else the nearest fieldset legend or heading in its own section),
+    /// so a "Continue" in a "Pay with card" form is known as a payment. A
+    /// field's is the part its form's default button is in.
     var formContext: String? = nil
+    /// A button that submits its form: only such a button takes the form's
+    /// name as what it does.
+    var isSubmitButton = false
+    /// A field in a form: the name of the button Return there presses (the
+    /// form's first submit button).
+    var formSubmitName: String? = nil
+    /// A price shows next to a button or link whose words commit money only
+    /// with money around them ("Subscribe", "Transfer").
+    var hasPriceNearby = false
 }
 
 nonisolated enum BrowserLaneSensitiveField: String, Equatable, Sendable {
@@ -315,12 +326,23 @@ nonisolated enum BrowserLaneRules {
                 frameOrigin: shownText(frameOrigin, hidesPersonalNumbers: hidesPersonalNumbers),
                 nameHadPersonalNumbers: name != nameAsThePageGaveIt
             )
-            if role == "button" {
+            // A button's form, or a field's (the part its form's default button is in); a link's form says
+            // nothing about where it goes.
+            let isFormField = ["input", "textarea", "select"].contains(tagName)
+            if role == "button" || isFormField {
                 numberedElement.formContext = shownText(
                     ExtensionPageMapBuilder.shortText(fields["formContext"] as? String),
                     hidesPersonalNumbers: hidesPersonalNumbers
                 )
             }
+            numberedElement.isSubmitButton = role == "button" && fields["submitButton"] as? Bool == true
+            if isFormField {
+                numberedElement.formSubmitName = shownText(
+                    ExtensionPageMapBuilder.shortText(fields["formSubmitName"] as? String),
+                    hidesPersonalNumbers: hidesPersonalNumbers
+                )
+            }
+            numberedElement.hasPriceNearby = fields["priceNearby"] as? Bool == true
             elements.append(numberedElement)
         }
         let headings = ((payload["headings"] as? [Any]) ?? []).compactMap {
