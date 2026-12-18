@@ -244,6 +244,52 @@ struct ElfAgentLoopTests {
         #expect(provider.receivedRequests.map(\.dropsThinkingThatNoLongerMatchesItsHistory) == [false, false, true, true])
     }
 
+    @Test func aRoundCutOffAfterReportingUsageIsCountedOnceWithItsPrice() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let ledgerFolder = FileManager.default.temporaryDirectory.appendingPathComponent("elfhub-loop-usage-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: ledgerFolder) }
+        let usageLedger = LanguageModelUsageLedger(storageDirectoryURL: ledgerFolder, priceList: .bundled)
+        let claudeConfiguration = ProviderConfiguration(kind: .anthropic, displayName: "claude-opus-5-5", baseURL: "https://api.anthropic.com",
+                                                        model: "claude-opus-5-5", supportsVision: true, presetIdentifier: "anthropic")
+        var firstRound = ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("list_files", [:])])
+        firstRound.usage = LanguageModelUsage(inputTokens: 1_000, outputTokens: 50)
+        let scriptedProvider = ScriptedLanguageModelProvider(scriptedResponses: [firstRound])
+        scriptedProvider.reportsUsageWhileStreaming = true
+        // The second round reports its usage so far, then is stopped.
+        let cutOffUsage = LanguageModelUsage(inputTokens: 1_200, outputTokens: 30, cacheReadInputTokens: 900)
+        scriptedProvider.streamEventsBeforeError = [.usageReported(cutOffUsage, providerWebSearchCount: 0)]
+        scriptedProvider.errorToThrowOnRequestNumber = (requestNumber: 2, error: CancellationError())
+        let recordingProvider = UsageRecordingLanguageModelProvider(wrapping: scriptedProvider, configuration: claudeConfiguration, usageLedger: usageLedger)
+
+        var reportedRounds: [(usage: LanguageModelUsage?, pricing: LanguageModelRequestPricing?)] = []
+        await #expect(throws: CancellationError.self) {
+            _ = try await ElfAgentLoop.run(
+                initialRequest: LanguageModelRequest(
+                    systemPrompt: "you're an elf",
+                    userText: "list my files",
+                    tools: ElfToolRegistry.standard().toolDefinitions(for: .mainForeground, configuration: toolContext.elf.configuration)
+                ),
+                languageModelProvider: recordingProvider,
+                toolRegistry: ElfToolRegistry.standard(),
+                toolContext: toolContext,
+                guidanceToolNames: [],
+                maximumRounds: 3,
+                onReplyTextDelta: { _ in },
+                onModelRoundEnded: { _ in },
+                onModelRoundUsage: { roundUsage, roundPricing, _ in
+                    reportedRounds.append((roundUsage, roundPricing))
+                }
+            )
+        }
+        #expect(reportedRounds.map(\.usage) == [firstRound.usage, cutOffUsage])
+        #expect(reportedRounds.allSatisfy { ($0.pricing?.costInDollars ?? 0) > 0 })
+        // The ledger kept each round once, as the loop did.
+        let ledgerTotals = LanguageModelUsageSummary.summarizing(usageLedger.entries, userPricesByModelKey: [:]).totals
+        #expect(ledgerTotals.requests == 2)
+        #expect(ledgerTotals.inputTokens == 2_200)
+    }
+
     @Test func stopsWhenTheModelAnswersWithoutTools() async throws {
         let (toolContext, home) = try makeToolContext()
         defer { try? FileManager.default.removeItem(at: home.directory) }

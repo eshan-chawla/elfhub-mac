@@ -239,6 +239,12 @@ enum LanguageModelStreamEvent: Equatable {
     /// reads it, to count a request that ends without an answer (stopped,
     /// refused, broken mid-stream), which the provider bills all the same.
     case usageReported(LanguageModelUsage, providerWebSearchCount: Int)
+    /// Sent once by `UsageRecordingLanguageModelProvider`, just before it
+    /// throws, when a request failed after reporting usage (stopped, broken
+    /// mid-stream): what it recorded for that cut-off round, priced. A
+    /// response that arrives never gets it, so nothing counts it twice; the
+    /// agent loop passes it to `onModelRoundUsage`.
+    case cutOffRoundUsage(LanguageModelUsage, pricing: LanguageModelRequestPricing?)
 }
 
 /// Decides when a provider's stream loop should send `.usageReported`: only

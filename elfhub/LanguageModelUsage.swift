@@ -719,6 +719,10 @@ final class UsageRecordingLanguageModelProvider: LanguageModelProvider {
                     latestReportedUsage.providerWebSearchCount = providerWebSearchCount
                 case .textDelta, .toolCallCompleted:
                     latestReportedUsage.didForwardOutput = true
+                case .cutOffRoundUsage:
+                    // Only this wrapper sends it, after the stream; a nested
+                    // one's is passed on as it came.
+                    break
                 }
                 onStreamEvent(streamEvent)
             }
@@ -730,6 +734,14 @@ final class UsageRecordingLanguageModelProvider: LanguageModelProvider {
                     configuration: configuration,
                     category: request.usageCategory
                 )
+                // The caller's own count of the round (a screen sub-task's
+                // record) gets the same numbers the ledger just kept.
+                onStreamEvent(.cutOffRoundUsage(reportedUsage, pricing: usageLedger.requestPricing(
+                    of: reportedUsage,
+                    webSearchCount: latestReportedUsage.providerWebSearchCount,
+                    configuration: configuration,
+                    userPricesByModelKey: userPricesByModelKey()
+                )))
             } else if latestReportedUsage.didForwardOutput {
                 // OpenAI-style streams report usage only in their last chunk, so a stop or
                 // drop mid-reply has no counts, yet the provider bills the input. Count

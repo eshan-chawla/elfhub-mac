@@ -306,6 +306,7 @@ enum ElfAgentLoop {
             let streamedRound = StreamedComputerUseRound()
             let mayStartStepsWhileStreaming = computerUseExecutor.map { !$0.hasEnded } == true && roundNumber < lastRoundNumber
             let roundResponse: LanguageModelResponse
+            let cutOffRoundUsage = CutOffRoundUsageBox()
             do {
                 roundResponse = try await withTaskCancellationHandler {
                     try await languageModelProvider.streamResponse(roundRequest) { streamEvent in
@@ -315,6 +316,9 @@ enum ElfAgentLoop {
                         case .usageReported:
                             // Not output: the usage-recording wrapper counts it.
                             return
+                        case let .cutOffRoundUsage(usage, pricing):
+                            cutOffRoundUsage.usage = usage
+                            cutOffRoundUsage.pricing = pricing
                         case let .toolCallCompleted(completedToolCall):
                             // The run ends with this call (report_back): a
                             // step after it would act once the report is
@@ -336,6 +340,11 @@ enum ElfAgentLoop {
                 // Esc or a failed reply: steps already started stop before
                 // their next event, and nothing more starts.
                 await streamedRound.stopStartedSteps()
+                // A round cut off after the provider reported usage was
+                // billed all the same: counted once, here, as the ledger did.
+                if let usage = cutOffRoundUsage.usage {
+                    onModelRoundUsage(usage, cutOffRoundUsage.pricing, [])
+                }
                 throw error
             }
             // The round was billed whatever happens next (a cancel, the budget).
@@ -724,4 +733,12 @@ final class CancellableStepTaskList: @unchecked Sendable {
         lock.unlock()
         for task in tasksToCancel { task.cancel() }
     }
+}
+
+/// What the usage-recording wrapper said a cut-off round used, kept until
+/// the round's error is caught. The stream closure runs on the main actor.
+@MainActor
+private final class CutOffRoundUsageBox {
+    var usage: LanguageModelUsage?
+    var pricing: LanguageModelRequestPricing?
 }
