@@ -170,6 +170,43 @@ struct ElfSchedulePageTests {
         #expect(ElfTaskReportText.report(for: continuedRun, elfName: "Juniper") == "Juniper finished “Morning prices”. On its page: added sources.")
     }
 
+    @Test func aRunResumedAfterARelaunchReportsChangesMadeBeforeTheRestart() async throws {
+        let (elfManager, cleanUp) = try makeElfManager()
+        defer { cleanUp() }
+        let juniperHome = try #require(elfManager.elf(withIdentifier: "juniper")).home
+        let schedule = makeSchedule()
+        try ElfScheduleStore(home: juniperHome).save(schedule)
+        let schedulePagePath = ElfHome.schedulePagePath(scheduleIdentifier: schedule.id)
+        let pageWriter = ElfResultPageWriter(home: juniperHome)
+        // An earlier run left the page with one section.
+        try pageWriter.apply(.add(sectionIdentifier: "prices", markdown: "120"), pagePath: schedulePagePath, influencedBy: [])
+        // A run began from that page, changed it, and elfhub quit before it finished.
+        var interruptedRun = ElfTask(
+            elfIdentifier: "juniper", instruction: schedule.instruction, title: schedule.title,
+            origin: .schedule(identifier: schedule.id, revision: schedule.revision)
+        )
+        interruptedRun.status = .running
+        interruptedRun.budgetUsage.startedAt = Date()
+        interruptedRun.resultPageAtRunStart = try #require(juniperHome.readResultPage(atPath: schedulePagePath)).sectionFingerprints
+        try ElfTaskStore(home: juniperHome).save(interruptedRun)
+        try pageWriter.apply(.replace(sectionIdentifier: "prices", markdown: "110"), pagePath: schedulePagePath, influencedBy: [])
+        try pageWriter.apply(.add(sectionIdentifier: "news", markdown: "a new hotel opened"), pagePath: schedulePagePath, influencedBy: [])
+
+        // The relaunch reads the run back and resumes it; it changes nothing more.
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [finishCall("done.")])
+        let scheduler = ElfTaskScheduler(elfManager: elfManager, languageModelProviderForWorker: { _ in provider })
+        scheduler.loadTasksAndResumeInterruptedOnes()
+        await scheduler.waitUntilIdle()
+
+        let resumedRun = try #require(scheduler.task(withIdentifier: interruptedRun.id))
+        #expect(resumedRun.status == .done)
+        #expect(resumedRun.resultPageChanges == ElfResultPageChanges(added: ["news"], changed: ["prices"], removed: []))
+        // And the changes it found are kept in its file.
+        let reloadedRun = try #require(ElfTaskStore(home: juniperHome).tasks().first { $0.id == interruptedRun.id })
+        #expect(reloadedRun.resultPageChanges == resumedRun.resultPageChanges)
+        #expect(reloadedRun.resultPageAtRunStart == resumedRun.resultPageAtRunStart)
+    }
+
     // MARK: Deleting and exporting
 
     @Test func deletingAScheduleDeletesItsPageAndItsWholeHistory() throws {

@@ -303,7 +303,6 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         max(0, budgetUsage.outputTokens - outputTokensAtLastContinuation)
     }
 
-    /// The schedule that queued this task, when one did.
     /// A scheduled run's page (its schedule's) as this run began: what its
     /// report is told against. Nil until the run starts; cleared when the
     /// session is continued, so the next run starts from the page as it is then.
@@ -313,6 +312,7 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
     /// report is then its summary) and for every other task.
     var resultPageChanges: ElfResultPageChanges?
 
+    /// The schedule that queued this task, when one did.
     var scheduleIdentifier: UUID? {
         if case .schedule(let identifier, _) = origin { return identifier }
         return nil
@@ -469,6 +469,7 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         case progressNotes, pendingQuestion, isWaitingForTheScreen, screenGrantedAt, answers, result, failureReason, budgetUsage
         case reportedToUser, createdAt, usedResources, influencedBy, wasAssignedByMainElf, screenAgentRuns, kitRepairCommand, title, origin, scheduledRunNote
         case sessionMessages, lastActivityAt, outputTokensAtLastContinuation
+        case resultPageAtRunStart, resultPageChanges
     }
 
     /// Fields missing from older files get their defaults.
@@ -515,6 +516,9 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         sessionMessages = decodedSessionMessages
         lastActivityAt = (try? container.decodeIfPresent(Date.self, forKey: .lastActivityAt)) ?? createdAt
         outputTokensAtLastContinuation = (try? container.decodeIfPresent(Int.self, forKey: .outputTokensAtLastContinuation)) ?? 0
+        // Kept so a run resumed after a relaunch reports against the page as it began; unreadable, it's as if unset.
+        resultPageAtRunStart = (try? container.decodeIfPresent([ElfResultPageSectionFingerprint].self, forKey: .resultPageAtRunStart)) ?? nil
+        resultPageChanges = (try? container.decodeIfPresent(ElfResultPageChanges.self, forKey: .resultPageChanges)) ?? nil
     }
 
     /// Reads past one element of a list without keeping it.
