@@ -598,13 +598,12 @@ nonisolated final class ConnectorLocalProcessRegistry: @unchecked Sendable {
 
     /// At launch: the groups an elfhub that isn't running any more (it crashed) left running are killed — never a
     /// running elfhub's (its process id alive with its recorded start time), only from the same boot, and only a group
-    /// whose leader is the very process recorded (same start time), or whose leader is gone while the group still
-    /// exists (a group id isn't reused while it has members, so that is still the recorded one). Returns the groups
-    /// killed; the crashed elfhubs' parts are dropped.
+    /// that is provably the recorded one (`ConnectorLeftoverGroup.mayBeKilled`); any other entry is just dropped.
+    /// Returns the groups killed; the crashed elfhubs' parts are dropped.
     @discardableResult
     func terminateLeftoversFromALastRun() -> [pid_t] {
         var killedGroups: [pid_t] = []
-        withLockedRecord { record, _ in
+        withLockedRecord { record, fileModifiedAtSeconds in
             var keptOwnerParts: [Record.OwnerPart] = []
             for ownerPart in record.ownerParts {
                 if ownerPart.owner == owner || ownerPart.owner.isStillRunning {
@@ -612,21 +611,47 @@ nonisolated final class ConnectorLocalProcessRegistry: @unchecked Sendable {
                     continue
                 }
                 guard let recordedBootTime = ownerPart.bootTimeSeconds, recordedBootTime == ConnectorProcessInformation.bootTimeSeconds() else { continue }
+                // The latest a group member of that elfhub's can have started: when its part was last written.
+                let recordWrittenAtSeconds = [ownerPart.savedAtSeconds, fileModifiedAtSeconds].compactMap { $0 }.min()
                 for entry in ownerPart.entries where entry.processGroupIdentifier > 1 {
                     let processGroupIdentifier = entry.processGroupIdentifier
-                    let leaderIsAlive = kill(processGroupIdentifier, 0) == 0 || errno == EPERM
-                    if leaderIsAlive {
-                        guard let recordedStartTime = entry.leaderStartTimeSeconds,
-                              ConnectorProcessInformation.startTimeSeconds(of: processGroupIdentifier) == recordedStartTime else { continue }
-                    } else {
-                        guard kill(-processGroupIdentifier, 0) == 0 else { continue }
-                    }
-                    if kill(-processGroupIdentifier, SIGKILL) == 0 { killedGroups.append(processGroupIdentifier) }
+                    let mayBeKilled = ConnectorLeftoverGroup.mayBeKilled(
+                        recordedLeaderStartTimeSeconds: entry.leaderStartTimeSeconds,
+                        leaderStartTimeSecondsNow: ConnectorProcessInformation.startTimeSeconds(of: processGroupIdentifier),
+                        members: ConnectorProcessInformation.processesInGroup(processGroupIdentifier),
+                        recordWrittenAtSeconds: recordWrittenAtSeconds
+                    )
+                    if mayBeKilled, kill(-processGroupIdentifier, SIGKILL) == 0 { killedGroups.append(processGroupIdentifier) }
                 }
             }
             record.ownerParts = keptOwnerParts
         }
         return killedGroups
+    }
+}
+
+/// Whether a group a crashed elfhub recorded is provably still its own, so it may be killed at the next launch.
+nonisolated enum ConnectorLeftoverGroup {
+    struct Member: Equatable, Sendable {
+        let processIdentifier: pid_t
+        let startTimeSeconds: Double
+    }
+
+    /// While the leader runs: only when it is the very process recorded (same start time; a group id is its leader's
+    /// process id, so it can't name another group while the leader lives). Once the leader is gone: only when every
+    /// member started between the recorded leader's start and the record's last write (each was started by the
+    /// recorded command while elfhub still recorded it); anything else is left alone and its entry dropped.
+    static func mayBeKilled(
+        recordedLeaderStartTimeSeconds: Double?, leaderStartTimeSecondsNow: Double?, members: [Member], recordWrittenAtSeconds: Double?
+    ) -> Bool {
+        guard let recordedLeaderStartTimeSeconds else { return false }
+        if let leaderStartTimeSecondsNow {
+            return leaderStartTimeSecondsNow == recordedLeaderStartTimeSeconds
+        }
+        guard let recordWrittenAtSeconds, !members.isEmpty else { return false }
+        return members.allSatisfy { member in
+            member.startTimeSeconds >= recordedLeaderStartTimeSeconds && member.startTimeSeconds <= recordWrittenAtSeconds
+        }
     }
 }
 
@@ -640,6 +665,27 @@ nonisolated enum ConnectorProcessInformation {
         guard sysctl(&managementInformationBase, 4, &processInformation, &informationSize, nil, 0) == 0, informationSize > 0 else { return nil }
         let startTime = processInformation.kp_proc.p_un.__p_starttime
         return Double(startTime.tv_sec) + Double(startTime.tv_usec) / 1_000_000
+    }
+
+    /// Every process in a process group, with its start time (KERN_PROC_PGRP); empty when the group has none or the
+    /// kernel couldn't list it (then nothing is killed).
+    static func processesInGroup(_ processGroupIdentifier: pid_t) -> [ConnectorLeftoverGroup.Member] {
+        var managementInformationBase: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PGRP, processGroupIdentifier]
+        var listSize = 0
+        guard sysctl(&managementInformationBase, 4, nil, &listSize, nil, 0) == 0, listSize > 0 else { return [] }
+        let entryStride = MemoryLayout<kinfo_proc>.stride
+        // Room for a few more, in case the group grew between the two calls.
+        let capacity = listSize / entryStride + 8
+        var processList = [kinfo_proc](repeating: kinfo_proc(), count: capacity)
+        listSize = capacity * entryStride
+        guard sysctl(&managementInformationBase, 4, &processList, &listSize, nil, 0) == 0 else { return [] }
+        return processList.prefix(listSize / entryStride).map { processInformation in
+            let startTime = processInformation.kp_proc.p_un.__p_starttime
+            return ConnectorLeftoverGroup.Member(
+                processIdentifier: processInformation.kp_proc.p_pid,
+                startTimeSeconds: Double(startTime.tv_sec) + Double(startTime.tv_usec) / 1_000_000
+            )
+        }
     }
 
     static func bootTimeSeconds() -> Double? {

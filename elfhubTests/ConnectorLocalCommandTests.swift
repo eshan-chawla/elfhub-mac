@@ -695,6 +695,40 @@ struct ConnectorLocalCommandTests {
         #expect(!FileManager.default.fileExists(atPath: recordFileURL.path))
     }
 
+    @Test func aGroupWhoseLeaderIsGoneIsKilledOnlyWhenEveryMemberStartedWhileTheCrashedElfhubRecordedIt() {
+        typealias Member = ConnectorLeftoverGroup.Member
+        func mayBeKilled(leaderNow: Double?, members: [Member], writtenAt: Double? = 2_000, recordedLeader: Double? = 1_000) -> Bool {
+            ConnectorLeftoverGroup.mayBeKilled(
+                recordedLeaderStartTimeSeconds: recordedLeader, leaderStartTimeSecondsNow: leaderNow, members: members, recordWrittenAtSeconds: writtenAt
+            )
+        }
+        // The leader still runs: it is the recorded one only with the same start time.
+        #expect(mayBeKilled(leaderNow: 1_000, members: [Member(processIdentifier: 500, startTimeSeconds: 1_000)]))
+        #expect(!mayBeKilled(leaderNow: 1_500, members: [Member(processIdentifier: 500, startTimeSeconds: 1_500)]))
+        #expect(!mayBeKilled(leaderNow: 1_000, members: [], recordedLeader: nil))
+        // The leader is gone: every member must have started between the leader and the record's last write.
+        #expect(mayBeKilled(leaderNow: nil, members: [Member(processIdentifier: 501, startTimeSeconds: 1_200), Member(processIdentifier: 502, startTimeSeconds: 2_000)]))
+        #expect(!mayBeKilled(leaderNow: nil, members: [Member(processIdentifier: 501, startTimeSeconds: 1_200), Member(processIdentifier: 503, startTimeSeconds: 2_500)]),
+                "one started after the record was written: not provably the crashed elfhub's")
+        #expect(!mayBeKilled(leaderNow: nil, members: [Member(processIdentifier: 501, startTimeSeconds: 900)]), "one older than the recorded leader")
+        #expect(!mayBeKilled(leaderNow: nil, members: []), "an empty group has nothing to kill")
+        #expect(!mayBeKilled(leaderNow: nil, members: [Member(processIdentifier: 501, startTimeSeconds: 1_200)], writtenAt: nil))
+        #expect(!mayBeKilled(leaderNow: nil, members: [Member(processIdentifier: 501, startTimeSeconds: 1_200)], recordedLeader: nil))
+    }
+
+    @Test func aGroupsMembersAreListedWithTheirStartTimes() async throws {
+        let registry = ConnectorLocalProcessRegistry(recordFileURL: nil)
+        let command = try ConnectorChildProcess.launch(
+            executablePath: "/bin/sleep", arguments: ["300"], environment: [:], workingDirectoryPath: NSTemporaryDirectory(), registry: registry
+        )
+        let members = ConnectorProcessInformation.processesInGroup(command.processIdentifier)
+        #expect(members.map(\.processIdentifier) == [command.processIdentifier])
+        #expect(members.first?.startTimeSeconds == command.startTimeSeconds)
+        registry.terminateEveryProcessNow()
+        try await Self.waitUntilExited(command)
+        #expect(ConnectorProcessInformation.processesInGroup(command.processIdentifier).isEmpty)
+    }
+
     @Test func aSecondElfhubLeavesTheFirstOnesCommandsAloneAndCleansUpOnlyACrashedOnes() async throws {
         #expect(ConnectorLocalProcessRegistry.recordFileName(forBundleIdentifier: "com.elfhub.os.dev") == "ConnectorProcesses-com.elfhub.os.dev.json")
         #expect(ConnectorLocalProcessRegistry.recordFileName(forBundleIdentifier: "com.elfhub.os") != ConnectorLocalProcessRegistry.recordFileName(forBundleIdentifier: "com.elfhub.os.dev"))
