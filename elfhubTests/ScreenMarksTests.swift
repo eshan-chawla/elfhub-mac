@@ -33,6 +33,16 @@ struct ScreenMarksTests {
 
     // MARK: - Identifiers
 
+    @Test func aNameUsedTwiceInOneReplyIsGivenToTheFirstMarkAndTheRepeatsAreRenamed() {
+        let annotations = (1...3).map { _ in
+            ScreenAnnotation(shape: .circle(center: .zero, radius: 4), label: nil, screenNumber: nil, markIdentifier: "save")
+        } + [ScreenAnnotation(shape: .circle(center: .zero, radius: 4), label: nil, screenNumber: nil, markIdentifier: "save-2")]
+        let identified = ScreenMarkIdentifiers.assigningIdentifiers(to: annotations, identifiersOnScreen: ["save-3"])
+        // "save-2" is the reply's own name for its fourth mark and "save-3" is
+        // on screen, so the repeats take the next free numbers.
+        #expect(identified.map(\.markIdentifier) == ["save", "save-4", "save-5", "save-2"])
+    }
+
     @Test func requestedIdentifiersAreSanitizedIntoShortSlugs() {
         #expect(ScreenMarkIdentifiers.sanitized("Save Arrow") == "save-arrow")
         #expect(ScreenMarkIdentifiers.sanitized("  #total_1 ") == "total_1")

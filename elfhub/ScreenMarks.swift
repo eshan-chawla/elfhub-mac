@@ -105,15 +105,29 @@ enum ScreenMarkIdentifiers {
 
     /// Every mark gets a name: the model's (sanitized), or the lowest
     /// "mark-N" not used on screen or elsewhere in this reply, so a
-    /// fresh mark is never mistaken for an edit of one already up.
+    /// fresh mark is never mistaken for an edit of one already up. A name
+    /// the reply gives twice goes to its first mark; the repeats become
+    /// "save-2", "save-3", … (the next free), so each can be named back.
     static func assigningIdentifiers(to annotations: [ScreenAnnotation], identifiersOnScreen: Set<String>) -> [ScreenAnnotation] {
         let requestedIdentifiers = annotations.compactMap { sanitized($0.markIdentifier) }
         var identifiersInUse = identifiersOnScreen.union(requestedIdentifiers)
+        var identifiersGivenInThisReply: Set<String> = []
         var nextAutomaticNumber = 1
         return annotations.map { annotation in
             var identifiedAnnotation = annotation
-            if let requestedIdentifier = sanitized(annotation.markIdentifier) {
+            if let requestedIdentifier = sanitized(annotation.markIdentifier),
+               !identifiersGivenInThisReply.contains(requestedIdentifier) {
+                identifiersGivenInThisReply.insert(requestedIdentifier)
                 identifiedAnnotation.markIdentifier = requestedIdentifier
+            } else if let repeatedIdentifier = sanitized(annotation.markIdentifier) {
+                var repeatNumber = 2
+                while identifiersInUse.contains(renamedRepeat(of: repeatedIdentifier, number: repeatNumber)) {
+                    repeatNumber += 1
+                }
+                let renamedIdentifier = renamedRepeat(of: repeatedIdentifier, number: repeatNumber)
+                identifiersInUse.insert(renamedIdentifier)
+                identifiersGivenInThisReply.insert(renamedIdentifier)
+                identifiedAnnotation.markIdentifier = renamedIdentifier
             } else {
                 while identifiersInUse.contains(automaticIdentifierPrefix + String(nextAutomaticNumber)) {
                     nextAutomaticNumber += 1
@@ -124,6 +138,12 @@ enum ScreenMarkIdentifiers {
             }
             return identifiedAnnotation
         }
+    }
+
+    /// "save" → "save-2", kept within the length limit.
+    private static func renamedRepeat(of repeatedIdentifier: String, number repeatNumber: Int) -> String {
+        let suffix = "-" + String(repeatNumber)
+        return String(repeatedIdentifier.prefix(maximumIdentifierLength - suffix.count)) + suffix
     }
 }
 
