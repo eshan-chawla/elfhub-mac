@@ -499,6 +499,13 @@ One entry per test file, with what it covers.
   never followed on a real URLSession with a redirecting URLProtocol stub, a closed 2025-11-25 stream resumed with Last-Event-ID (its
   ping and elicitation answered, at most 3 resumes), a legacy session ended with DELETE (after an add's listing and on Remove),
   https or this Mac's http only, the unit-test host's refusing exchanger).
+- `ConnectorLocalCommandTests` (a /bin/sh MCP server written into a temporary folder: the command split like a shell would and
+  shown exactly as it runs before and after adding, a secret variable only in the in-memory Keychain and deleted on Remove, an
+  unknown command, PATH or a bad name refused, the login shell PATH first, a hand-edited command turned off; never started by loading
+  or offering its tools, started on a run's first call, answering, and gone when the run ends; a parked card answered later runs it
+  once; Stop (and a server ignoring SIGTERM) and quit end it; its environment has none of the host's variables (a fake
+  ELFHUB_TEST_SECRET and OPENAI_API_KEY set in the test process), only PATH, HOME, LANG and the user's own, in its own folder; stderr
+  kept to 16 KB with its end shown fenced; a crash reported with its exit code; an oversized line refused; an older server initialized).
 - `ConnectorToolsTests` (adding lists the tools and keeps the token only in the in-memory Keychain, never in the file; removing deletes
   it; a 401 or an http address isn't added; namespaced names and clashes; the server's description and schema fenced, none in the
   provider's schema; every call on the card with its exact arguments, Don't allow calls nothing, a background call parks; Always allow

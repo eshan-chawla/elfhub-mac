@@ -310,6 +310,14 @@ an error's too — are fenced and mark the turn, and a call that went out withou
 since the server may have acted. Always allow is pinned to a hash of the tool as listed, so a server can't keep an allowance while
 changing what the tool does. A server's tools are offered only after the user pressed Add on the card that lists them, and an
 unreadable Connectors.json is never written over (the user's connectors aren't silently lost).
+A local command (R7) runs as the user with no sandbox, so what runs is exactly what the user read: the line is split without a
+shell (no expansion that could differ from what's shown) and shown with its resolved path and every argument quoted, before listing
+and on the add card, and a stored command that no longer matches its shown text is turned off. It runs only while an Elf that uses it
+works and stops with that turn or task, so a server isn't a background process the user forgot about, and its environment is built
+from nothing because elfhub's own environment can carry keys (and a child would inherit every variable). The login shell PATH is read
+once at add time and shown rather than at each start, so a later change to the user's shell files can't change what runs unseen. Its
+stderr may hold anything, so only its end is kept, in memory, and shown fenced. The stdio spec's `server/discover` probe is used
+instead of the HTTP status fallback, since stdio has no status codes.
 **Dictation**: the Dictate key (`FocusedFieldDictationController`, `FocusedFieldTextInserter`) is, with kit commands (below), one of the
 two ways elfhub types into another app outside the consent gate, and it can be, because the words are the user's own, typed where the user
 already is, on the user's own key: no Elf chooses what or where. So the gate's question ("did the user ask elfhub to do this?") is

@@ -1517,6 +1517,31 @@
   until the user picks Start over or Read again (`loadProblem`, shown in Settings), and a loaded server whose address fails the rule is
   turned off. Connector tools aren't in
   `ElfToolsThatOnlyRead`. The unit-test host gets a temporary file, in-memory secrets and `ConnectorRefusingExchanger`.
+- **Connectors: a command on this Mac (Reach R7)** (`ConnectorLocalCommand.swift`, `ConnectorStdioTransport.swift`): the add form's
+  "Command on this Mac" takes a command line and environment variables (a variable ticked Secret keeps its value only in the
+  Keychain, `connector-env-<id>-<NAME>`). `ConnectorCommandLine.words` splits it as a shell would without running one (quotes,
+  backslashes, a leading `~`; no variables or globs; control characters refused), the executable is found in the PATH shown, and the
+  form shows it exactly as it runs (`displayText`: the path and each argument in single quotes, the variables with secrets hidden,
+  `PATH=…` and the folder) before "List its tools", and the add card again, with "It runs on your Mac with your access."
+  `ConnectorServer.localCommand` keeps it; `address` holds the display text (a hand-edited file whose command doesn't match is turned
+  off) and `hostText` is "this Mac". The PATH is the user's login shell PATH (`ConnectorUsersLoginShellPathReader`: their account's
+  shell, `-l -i -c`, a clean environment, 5 s, between markers), read once when the user picks a command, then the standard folders
+  (`ConnectorLocalEnvironment.searchPath`); the environment is built from nothing (PATH, HOME, LANG=en_US.UTF-8, TMPDIR and
+  the user's variables; PATH can't be set), never elfhub's own. `ConnectorChildProcess` starts it with posix_spawn in its
+  own process group, only stdin/stdout/stderr inherited (`POSIX_SPAWN_CLOEXEC_DEFAULT`), signals at their defaults, in
+  Application Support/elfhub/Connectors/<id>/ (removed with the connector only while empty). `ConnectorStdioTransport` speaks
+  newline-delimited JSON-RPC: lines over 8 MB or 16 MB read for one answer fail it (`answerTooLarge`) and stop the command, stderr is
+  kept only to its last 16 KB in memory (`ConnectorStandardErrorTail`; never logged) and its last 300 characters are shown fenced
+  when it exits (`localServerExited`, with its exit code or signal), a timed-out or stopped request sends `notifications/cancelled`,
+  a server's ping gets an empty result and other requests an error, and a command that exits is started again on the next request (a
+  legacy session re-initialized). `ConnectorClient` probes a stdio server with `server/discover` first (15 s): an answer or a
+  recognized modern error means 2026-07-28, any other error, a crash or no answer means initialize. It starts only on an Elf's call:
+  each `ElfToolContext` has a `ConnectorLocalRun`; `ConnectorToolCallTool` attaches it to its card's id while the gate carries the
+  call out, the performer uses that run's client (a card answered after its run ended gets a run of its own, stopped after the
+  call), and the turn's (`CompanionTurnPipeline`) and task's (`ElfTaskScheduler`) defers call `stopSoon()` (Stop included): close
+  input, 2 s, SIGTERM to the group, 2 s, SIGKILL. Add and Refresh run it in a run of their own, stopped after the listing; quitting
+  calls `ConnectorLocalProcessRegistry.terminateEveryProcessNow()`. Nothing starts it at launch or when its tools are offered. The
+  unit-test host reads no login shell (`ConnectorFixedLoginShellPathReader`) and uses a temporary folder.
 - **Point · Annotate · Act**: An Elf embeds `[POINT:...]` and annotation (`[HIGHLIGHT|CIRCLE|ARROW|UNDERLINE|NOTE:...]`) tags, or calls
   `point_at` / `annotate`. `TagGuidanceDecoder` turns them into `ScreenGuidanceCommand`s; `ScreenGuidanceCoordinateNormalizer` converts
   the model's coordinate convention (pixels / 0–999 / 0–1000) to screenshot pixels; `ScreenGuidancePlacement` maps them to screen
