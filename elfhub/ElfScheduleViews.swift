@@ -305,6 +305,7 @@ struct ElfSchedulesSection: View {
     let onOpenGeneralSettings: () -> Void
 
     @State private var isShowingAddSheet = false
+    @State private var isShowingMorningBriefSheet = false
 
     init(
         elfIdentifier: String,
@@ -332,6 +333,11 @@ struct ElfSchedulesSection: View {
             HStack {
                 LayerFieldLabel(text: "Scheduled")
                 Spacer()
+                // The template is the main Elf's: its brief reads the calendar, reminders and every Elf's open tasks.
+                if elfIdentifier == ElfManager.mainElfIdentifier {
+                    Button("Morning brief…") { isShowingMorningBriefSheet = true }
+                        .dsGhostButtonStyle(size: .small)
+                }
                 Button("Add…") { isShowingAddSheet = true }
                     .dsSecondaryButtonStyle(size: .small)
             }
@@ -378,6 +384,9 @@ struct ElfSchedulesSection: View {
                 elfHome: elfHome,
                 elfScheduleRunner: elfScheduleRunner
             )
+        }
+        .sheet(isPresented: $isShowingMorningBriefSheet) {
+            ElfMorningBriefSheet(elfIdentifier: elfIdentifier, elfScheduleRunner: elfScheduleRunner)
         }
     }
 }

@@ -463,6 +463,12 @@ One entry per test file, with what it covers.
   answer still to act on listed, fenced when it was passed on after outside content; where things stand the newest note when the last run didn't finish; the order of the first message with the
   brief last and whole; the Elf's own words fenced; outside-content marks fenced on both sides; an old file rebuilt from instruction,
   answers and result, each with the task's mark; files from the journal without deleted ones; every bound, no fence cut in half)
+- `ElfMorningBriefTests` (W6: one click and a time make an ordinary task schedule for the main Elf with the fixed instruction and
+  no model call, 7:30 on weekdays by default, limited at 50; an older or unknown template reads as none; the Messages tick is off by
+  default and never in an export; a brief run fired from its schedule carries the template and is offered exactly its worker tools,
+  its page, the reading Mac data tools, `list_open_tasks` and the read-only connector tool — no file tools, changes, sends, screen,
+  kits, web or Messages; Messages with the tick, web_search and fetch_page (never inspect_page) when its schedule has a typed host;
+  `list_open_tasks` lists unfinished tasks only, background workers only, reads only; paused, edited and deleted like any schedule)
 - `ElfSchedulePageTests` (a schedule's runs share one page edited in place, the second run's report lists only what changed and the
   third says nothing changed; the difference section by section, a mark-only change not news; a continued run reports against the page
   as continued; deleting a schedule deletes its page and history; a run of a deleted schedule can't write it back; never exported; a

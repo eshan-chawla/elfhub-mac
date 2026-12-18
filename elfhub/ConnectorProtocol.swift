@@ -232,6 +232,10 @@ nonisolated struct ConnectorToolDescription: Codable, Equatable, Sendable, Ident
     /// The server's input schema as it sent it (JSON, at most `maximumSchemaBytes`).
     let inputSchemaJSON: Data
     let parameterHeaders: [ConnectorParameterHeader]
+    /// The server's own `annotations.readOnlyHint`: true when it says the tool only reads. A claim, never a
+    /// guarantee — it only narrows what a Morning brief is offered (`ElfMorningBrief.toolsForRun`), and every call
+    /// still asks on its approval card. Nil in a listing kept before it was read (a Refresh reads it).
+    var isMarkedReadOnlyByItsServer: Bool? = nil
 
     var id: String { originalName }
 
@@ -337,12 +341,18 @@ nonisolated enum ConnectorToolCatalog {
             ? String(rawDescription.prefix(maximumDescriptionCharacters)) + "…"
             : rawDescription
         let rawTitle = (rawTool["title"] as? String).map { ConnectorText.singleLine($0, maximumLength: 120) }
+        // Only a JSON true or false counts: a number or a string is no answer.
+        let readOnlyHintValue = (rawTool["annotations"] as? [String: Any])?["readOnlyHint"]
+        let isMarkedReadOnlyByItsServer: Bool? = (readOnlyHintValue as? NSNumber).flatMap { hintNumber in
+            CFGetTypeID(hintNumber) == CFBooleanGetTypeID() ? hintNumber.boolValue : nil
+        }
         return .success(ConnectorToolDescription(
             originalName: name,
             title: rawTitle?.isEmpty == false ? rawTitle : nil,
             description: description,
             inputSchemaJSON: inputSchemaJSON,
-            parameterHeaders: parameterHeaders
+            parameterHeaders: parameterHeaders,
+            isMarkedReadOnlyByItsServer: isMarkedReadOnlyByItsServer
         ))
     }
 }

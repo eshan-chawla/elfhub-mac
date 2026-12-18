@@ -206,6 +206,7 @@ enum ElfToolsThatOnlyRead {
         MacDataTools.findRemindersToolName,
         ContactsAndMessagesTools.lookUpContactToolName,
         ContactsAndMessagesTools.findMessagesToolName,
+        ElfMorningBrief.openTasksToolName,
     ]
 
     /// Whether calling `toolName` with `argumentsJSON` may change something

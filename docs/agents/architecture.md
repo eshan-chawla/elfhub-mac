@@ -1220,6 +1220,24 @@
   each scheduled run's chat report (`ChatTaskResultPageCard`) and in the run's Work tab row. `ElfScheduleStore.delete` removes the
   page and its whole history; a write or Undo needs the schedule's record (`ElfHome.resultPageOwnerExists`), so a run still working
   after a delete can't write it back. A run's own task page is never made, and deleting a run leaves its schedule's page.
+  **The Morning brief** (W6, `ElfMorningBrief.swift`): the main Elf's Scheduled card has "Morning brief…" beside Add…, which opens
+  `ElfMorningBriefSheet` (When: Weekdays or Every day, Time 7:30 by default, the "Include Messages" tick off by default, shown only
+  while Messages is on, as R5 defines). Add saves `ElfMorningBriefDraft.validated()` through `ElfScheduleRunner.add`: an ordinary
+  `.task` schedule for the main Elf made by hand with no model call, titled "Morning brief", whose instruction is elfhub's own fixed
+  text (`ElfMorningBrief.instruction`, a localizable string: write today's brief on this schedule's page from today's calendar, due
+  reminders, open tasks and the connector tools that only read; read and write only the page), with no typed hosts and
+  `template: .morningBrief` (`ElfScheduleTemplate`; an unknown one reads as none). It is paused, run now, edited (the template and its
+  tool limits stay), deleted (with its page) and counted toward the 50 like any schedule, and never exported. `LiveElfScheduleFiring`
+  passes the template to the queued task (`ElfTask.scheduleTemplate`, kept so a continued run is limited the same way), and the
+  scheduler's run then never uses the screen (a grant is refused) and builds its tools through `workerToolRegistry`'s
+  `morningBriefRunTools`, which keeps only `ElfMorningBrief.toolsForRun`'s allow list: report_progress, ask_user, finish_task,
+  update_result_page (its schedule's page), the Mac data tools in `ElfToolsThatOnlyRead` (find_messages only with the tick),
+  `list_open_tasks` (`ElfMorningBrief.OpenTasksTool`: unfinished tasks of every Elf but this run, background workers only, marks the
+  run `.file`), connector tools whose server marks them `readOnlyHint` true (`ConnectorToolDescription.isMarkedReadOnlyByItsServer`,
+  read from the listing; a listing kept before it was read needs a Refresh; each call still asks on its approval card, which parks
+  the run), and web_search and fetch_page only when its schedule allows the web (a host typed into it or into a follow-up to the
+  run, `addressHostsTheUserGave`) — no file or skill tools, no user folders, no changes, no sends, no kits, no inspect_page, no
+  model's own search without web tools. The run fills the schedule's page and its report lists only what changed, as for any schedule.
 - **Error reports** (`ErrorReporting.swift`, `ErrorReportPanel.swift`): when a voice turn, a typed chat or a background task run fails
   (`CompanionManager`'s voice catch, `TextChatViewModel`'s typed catch, `ElfTaskScheduler.onTaskRunFailedWithError`),
   `ErrorReportPresenter.offerReport` offers to file it — only errors that look like elfhub's bug (`ErrorReportEligibility`: a request the

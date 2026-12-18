@@ -54,6 +54,10 @@ nonisolated struct ElfSchedule: Codable, Equatable, Identifiable, Sendable {
     /// only with it. Set only on the Scheduled card's form (never by an Elf);
     /// schedules are never exported, so it never travels.
     var includesMessages: Bool
+    /// The template the user made it from on the Scheduled card (the Morning
+    /// brief), else nil. It decides which tools the schedule's runs are offered
+    /// (`ElfMorningBrief.toolsForRun`), so an edit keeps it.
+    var template: ElfScheduleTemplate?
 
     var timeZone: TimeZone { TimeZone(identifier: timeZoneIdentifier) ?? .current }
 
@@ -71,7 +75,8 @@ nonisolated struct ElfSchedule: Codable, Equatable, Identifiable, Sendable {
         createdAt: Date = Date(),
         nextDueAt: Date? = nil,
         originConversationIdentifier: UUID? = nil,
-        includesMessages: Bool = false
+        includesMessages: Bool = false,
+        template: ElfScheduleTemplate? = nil
     ) {
         self.id = id
         self.elfIdentifier = elfIdentifier
@@ -87,6 +92,7 @@ nonisolated struct ElfSchedule: Codable, Equatable, Identifiable, Sendable {
         self.nextDueAt = nextDueAt
         self.originConversationIdentifier = originConversationIdentifier
         self.includesMessages = includesMessages
+        self.template = template
     }
 
     // Files from older builds lack the newer fields; they get their defaults.
@@ -108,6 +114,8 @@ nonisolated struct ElfSchedule: Codable, Equatable, Identifiable, Sendable {
         nextDueAt = try container.decodeIfPresent(Date.self, forKey: .nextDueAt)
         originConversationIdentifier = try container.decodeIfPresent(UUID.self, forKey: .originConversationIdentifier)
         includesMessages = (try? container.decodeIfPresent(Bool.self, forKey: .includesMessages)) ?? false
+        // A template this build doesn't know (a newer build's) reads as none rather than losing the schedule.
+        template = (try? container.decodeIfPresent(ElfScheduleTemplate.self, forKey: .template)) ?? nil
     }
 }
 

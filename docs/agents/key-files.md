@@ -728,18 +728,25 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   with confirmation, the last run's task), `ElfScheduleEditSheet`, and the pure `ElfScheduleRowText` (timing, next, last-run and
   lateness wording) and `ElfScheduleEditDraft` (which also adds the hosts of addresses typed in the edit to `allowedAddressHosts`); the
   Missed line with Dismiss and the notifications-off notice (read by `refreshNotificationPermission`); the card's "Add…" button opens
-  `ElfScheduleAddSheet`.
+  `ElfScheduleAddSheet`, and on the main Elf's card "Morning brief…" opens `ElfMorningBriefSheet`.
 - **`ElfScheduleDraft.swift`** (~215 lines) — `ElfScheduleDraft` (the Add form as a value; `validated()` gives an `ElfSchedule` or an
   `ElfScheduleDraftError`), `ElfScheduleTypedAddresses` (hosts of the http(s) addresses typed in a form) and the draft's kind and
   target choices.
-- **`ElfScheduleAddSheet.swift`** (~200 lines) — The Add form's sheet: kind, name, words or watch target, When; saves through
-  `ElfScheduleRunner.add` for the Elf whose card it is on.
+- **`ElfScheduleAddSheet.swift`** (~310 lines) — The Add form's sheet: kind, name, words or watch target, When; saves through
+  `ElfScheduleRunner.add` for the Elf whose card it is on. `ElfMorningBriefSheet`: the Morning brief template (When, Time, the
+  Include Messages tick; Add saves `ElfMorningBriefDraft.validated()` with no model call).
+- **`ElfMorningBrief.swift`** (~165 lines) — The Morning brief (W6): `ElfScheduleTemplate`, `ElfMorningBriefDraft` (7:30 on weekdays,
+  Messages off; an ordinary `.task` schedule for the main Elf with the fixed title and instruction, localizable), and
+  `ElfMorningBrief` (`title`, `instruction`, `toolsForRun`: the allow list a brief's run keeps — report_progress, ask_user, finish_task,
+  update_result_page, the Mac data tools that only read, connector tools whose server marks them read-only, `list_open_tasks`, and
+  web_search / fetch_page only when its schedule allows the web — and `OpenTasksTool`, `list_open_tasks`).
 - **`ElfScheduleFiring.swift`** (~200 lines) — `LiveElfScheduleFiring` (a reminder: notification plus `presentReminder`, never a model;
   a task: `ElfTaskScheduler.enqueue` with the schedule's origin and revision; a watch: reads its target, then `.checkedNoChange` /
   `.checkFailed` with no model, or a task whose `scheduledRunNote` holds the fenced texts and whose pending reading is saved),
   `ElfReminderAnnouncement` and `ElfReminderText` (the spoken line and notification, with " (it was due at 15:00)" when late).
 - **`ElfSchedule.swift`** (~345 lines) — Schedules: `ElfScheduleTiming` (once, daily, weekdays, weekly), `ElfScheduleKind` (reminder,
-  task, watch), `ElfSchedule` (older files load with `isPaused` false, `revision` 1), `ElfSchedulePlanner.nextDueDate` (walks days in
+  task, watch), `ElfSchedule` (older files load with `isPaused` false, `revision` 1; `template` nil, or one it doesn't know),
+  `ElfSchedulePlanner.nextDueDate` (walks days in
   the schedule's time zone, so 8:00 stays 8:00 across daylight-saving changes; a skipped time runs after the gap, a repeated one once),
   run records (`ElfScheduleRunOutcome` incl. `checkedNoChange` and `checkFailed`, `ElfScheduleSkipReason`) and `ElfScheduleStore`
   (`.elfhub/schedules/<id>.json` plus `<id>.runs.jsonl`, newest 100 kept; and `<id>.missed.json`, an `ElfScheduleUndeliveredNotice`;
@@ -820,8 +827,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ContactsAndMessagesSources.swift`** (~585 lines) — `ContactsDataSource` / `MessagesDataSource`, `MacContact`, `MacMessage`, the
   in-memory stand-ins, `MessagesSearchMatching`, `MessagesOneTimeCodeFilter`, `MessagesAttributedBodyDecoder`, and
   `MessagesDatabaseDataSource` (chat.db read-only through SQLite, Full Disk Access check).
-- **`ConnectorProtocol.swift`** (~545 lines) — MCP versions, `ConnectorProtocolEra`, `ConnectorError`, header value encoding,
-  `x-mcp-header` checks, `ConnectorToolDescription` / `ConnectorToolListing`, `ConnectorToolCatalog` (caps, exclusions),
+- **`ConnectorProtocol.swift`** (~595 lines) — MCP versions, `ConnectorProtocolEra`, `ConnectorError`, header value encoding,
+  `x-mcp-header` checks, `ConnectorToolDescription` (with the server's `readOnlyHint`, `isMarkedReadOnlyByItsServer`) /
+  `ConnectorToolListing`, `ConnectorToolCatalog` (caps, exclusions),
   `ConnectorSchemaForModel` (provider schema), `ConnectorToolCallResult` (reading and cutting an answer).
 - **`ConnectorTransport.swift`** (~580 lines) — `ConnectorTransport` protocol, `ConnectorHTTPTransport` (Streamable HTTP: headers,
   token, session id, JSON or SSE answer, a closed legacy stream resumed, its ping and requests answered, DELETE at session end,

@@ -201,7 +201,8 @@ final class ElfTaskScheduler: ObservableObject {
         scheduledRunNote: String? = nil,
         usedResources: Set<ElfOutsideResource> = [],
         influencedBy: Set<ElfChangeLogEntry.Influence> = [],
-        includesMessages: Bool = false
+        includesMessages: Bool = false,
+        scheduleTemplate: ElfScheduleTemplate? = nil
     ) throws -> ElfTask {
         guard elfManager.elf(withIdentifier: elfIdentifier) != nil else { throw ElfManagerError.unknownElf(elfIdentifier) }
         var newTask = ElfTask(
@@ -215,7 +216,8 @@ final class ElfTaskScheduler: ObservableObject {
             title: title,
             origin: origin,
             scheduledRunNote: scheduledRunNote,
-            includesMessages: includesMessages
+            includesMessages: includesMessages,
+            scheduleTemplate: scheduleTemplate
         )
         newTask.usedResources = usedResources
         newTask.influencedBy = influencedBy
@@ -776,18 +778,31 @@ final class ElfTaskScheduler: ObservableObject {
         return elfsOutsideTools.filter { $0.group != .web }
     }
 
+    /// What a Morning brief's run is offered on top of the reading tools it
+    /// keeps (`ElfMorningBrief.toolsForRun`): the open tasks, and whether its
+    /// schedule allows the web.
+    struct MorningBriefRunTools {
+        let openTasksTool: ElfTool
+        let allowsWeb: Bool
+    }
+
     /// `offersResultPage` is false for a kit repair, which reports by a short
-    /// title and never shows a command's code (`UpdateResultPageTool`).
+    /// title and never shows a command's code (`UpdateResultPageTool`). A
+    /// Morning brief's run (`morningBriefRunTools`) keeps only the tools that
+    /// read, and its page.
     static func workerToolRegistry(
         session: ElfWorkerSession,
         outsideTools: [ElfTool] = [],
         mayRequestScreen: Bool = true,
-        offersResultPage: Bool = true
+        offersResultPage: Bool = true,
+        morningBriefRunTools: MorningBriefRunTools? = nil
     ) -> ElfToolRegistry {
         let resultPageTools: [ElfTool] = offersResultPage ? [UpdateResultPageTool()] : []
-        return ElfToolRegistry(
-            tools: ElfFileTools.allTools + ElfWorkerTools.tools(session: session, mayRequestScreen: mayRequestScreen) + resultPageTools + outsideTools
-        )
+        let workerTools = ElfFileTools.allTools + ElfWorkerTools.tools(session: session, mayRequestScreen: mayRequestScreen) + resultPageTools + outsideTools
+        guard let morningBriefRunTools else { return ElfToolRegistry(tools: workerTools) }
+        return ElfToolRegistry(tools: ElfMorningBrief.toolsForRun(
+            workerTools + [morningBriefRunTools.openTasksTool], allowsWeb: morningBriefRunTools.allowsWeb
+        ))
     }
 
     /// What a worker is told about its page on each run: the sections it
@@ -889,10 +904,14 @@ final class ElfTaskScheduler: ObservableObject {
         // Kept for a run a spend limit stops before it hands anything over: the user's yes then still counts for the next
         // run, which needs it within the same few minutes.
         let screenGrantedAtWhenThisRunStarted = runningTask.screenGrantedAt
+        // A Morning brief reads and writes only its page: it never uses the screen.
+        let runsAsMorningBrief = runningTask.scheduleTemplate == .morningBrief
         if let screenGrantedAt = runningTask.screenGrantedAt {
             runningTask.screenGrantedAt = nil
             store(runningTask)
-            if Self.isScreenGrantStillValid(grantedAt: screenGrantedAt, now: Date()) {
+            if runsAsMorningBrief {
+                screenUnavailableReason = "a morning brief doesn't use the screen."
+            } else if Self.isScreenGrantStillValid(grantedAt: screenGrantedAt, now: Date()) {
                 switch await screenAccessForWorker(workingElf, runningTask, languageModelProvider, Self.screenWorkDeadline(runDeadline: runDeadlineWithScreen)) {
                 case let .granted(grantedScreenAccess):
                     screenAccess = grantedScreenAccess
@@ -933,6 +952,15 @@ final class ElfTaskScheduler: ObservableObject {
         elfPromptContext.learnsKitCommandsAutomatically = kitsForTurn?.learnsCommandsAutomatically ?? true
 
         let systemPrompt = (elfPromptContext.promptSections + [Self.workerInstructions]).joined(separator: "\n\n")
+        // A schedule's instruction was written by the model: its run opens
+        // only addresses on the hosts the user gave when it was made, or
+        // typed in a follow-up to this run.
+        let scheduledRunAddressHosts: Set<String>? = runningTask.scheduleIdentifier.map {
+            Self.addressHostsTheUserGave(
+                forScheduledRunOf: runningTask,
+                hostsGivenToTheSchedule: ElfScheduleStore(home: workingElf.home).allowedAddressHosts(ofScheduleIdentifier: $0)
+            )
+        }
         // With the screen, the worker hands screen work to the screen agent
         // and reads its reports.
         let workerToolRegistry = Self.workerToolRegistry(
@@ -952,7 +980,14 @@ final class ElfTaskScheduler: ObservableObject {
             // A repair reaches pages through its kit tools, which bring the
             // browser forward themselves: it never asks for the screen.
             mayRequestScreen: screenAccess == nil && runningTask.kitRepairCommand == nil,
-            offersResultPage: runningTask.kitRepairCommand == nil
+            offersResultPage: runningTask.kitRepairCommand == nil,
+            // The web only when its schedule allows it: an address the user typed into it, or into a follow-up.
+            morningBriefRunTools: runsAsMorningBrief
+                ? MorningBriefRunTools(
+                    openTasksTool: ElfMorningBrief.OpenTasksTool(elfManager: elfManager, scheduler: self),
+                    allowsWeb: !(scheduledRunAddressHosts ?? []).isEmpty
+                )
+                : nil
         )
         let turnEffectLedger = ElfTurnEffectLedger(onFileChanged: { fileChange in
             try? taskJournal?.append(.outsideEffect(kind: .fileChange, summary: "\(fileChange.operation.rawValue) \(fileChange.path)"))
@@ -966,15 +1001,7 @@ final class ElfTaskScheduler: ObservableObject {
             origin: .task(taskIdentifier: taskIdentifier),
             // The task and what the user said with each follow-up, never a passed-on wording.
             userUtterance: Self.wordsThatCountAsTheUsersOwn(in: runningTask),
-            // A schedule's instruction was written by the model: its run opens
-            // only addresses on the hosts the user gave when it was made, or
-            // typed in a follow-up to this run.
-            addressHostsTheUserGave: runningTask.scheduleIdentifier.map {
-                Self.addressHostsTheUserGave(
-                    forScheduledRunOf: runningTask,
-                    hostsGivenToTheSchedule: ElfScheduleStore(home: workingElf.home).allowedAddressHosts(ofScheduleIdentifier: $0)
-                )
-            },
+            addressHostsTheUserGave: scheduledRunAddressHosts,
             // What earlier runs of this task read and used still counts.
             influencedBy: runningTask.influencedBy,
             turnEffectLedger: turnEffectLedger
