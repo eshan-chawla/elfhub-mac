@@ -322,6 +322,17 @@ struct ReplyCardParserTests {
         #expect(chartCard.plainText == "Visits\n\tVisits\nMon\t3")
     }
 
+    /// A cell with a tab, a line break or a quote is quoted, so it stays one
+    /// cell when pasted into a spreadsheet.
+    @Test func copiedCellsWithTabsLineBreaksOrQuotesAreQuoted() {
+        let tableCard = ReplyCard.table(ReplyCardTable(
+            title: nil,
+            columns: ["Name", "Note"],
+            rows: [["a\tb", "line one\nline two"], ["say \"hi\"", "plain"]]
+        ))
+        #expect(tableCard.plainText == "Name\tNote\n\"a\tb\"\t\"line one\nline two\"\n\"say \"\"hi\"\"\"\tplain")
+    }
+
     // MARK: - Names and the cache
 
     /// Each segment keeps its name while the reply streams, so the chat

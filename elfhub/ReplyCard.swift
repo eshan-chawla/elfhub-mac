@@ -305,7 +305,8 @@ nonisolated enum ReplyCard: Equatable, Sendable, Codable {
     }
 
     /// The card as plain text, for Copy: a table's cells separated by tabs
-    /// so it pastes into a spreadsheet, ticks written as [x] and [ ].
+    /// so it pastes into a spreadsheet (a cell holding a tab, a line break
+    /// or a quote is quoted), ticks written as [x] and [ ].
     var plainText: String {
         var plainLines: [String] = []
         switch self {
@@ -356,9 +357,15 @@ nonisolated enum ReplyCard: Equatable, Sendable, Codable {
         return plainLines.joined(separator: "\n")
     }
 
-    /// Cells joined by tabs.
+    /// Cells joined by tabs, a cell that holds a tab, a line break or a
+    /// quote wrapped in quotes (its quotes doubled), as spreadsheets read it,
+    /// so one cell never spills into the next column or row.
     static func tabSeparatedLine(_ cellTexts: [String]) -> String {
-        cellTexts.joined(separator: "\t")
+        cellTexts.map { cellText in
+            let needsQuoting = cellText.contains { $0 == "\t" || $0 == "\"" || $0.isNewline }
+            guard needsQuoting else { return cellText }
+            return "\"" + cellText.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+        }.joined(separator: "\t")
     }
 }
 
