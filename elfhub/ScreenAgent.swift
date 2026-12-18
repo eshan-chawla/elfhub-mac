@@ -219,6 +219,7 @@ enum ScreenAgentPrompt {
             "do the sub-task and nothing beyond it. if it needs a password, a login or a payment, or it isn't clear what's wanted, stop and report back.",
             "report_back: status done, partly_done or could_not; update = what you did and how things stand now, in a sentence or two; findings = facts you read on the screen that the Elf will need (names, numbers, what's on the page), only what's relevant.",
             reportBackAloneRule,
+            workingNotesRule,
             screenContentSafetyRule,
         ].joined(separator: "\n\n")
     }
@@ -276,6 +277,9 @@ enum ScreenAgentPrompt {
     /// Steps in the same reply as report_back may never run (the sub-task
     /// ends with the report), so it goes out on its own.
     static let reportBackAloneRule = "call report_back on its own, in a reply with no steps, after you've seen your last step's result: a step in the same reply as report_back may not be carried out."
+
+    /// The agent's notes for a long sub-task: neither is a step.
+    static let workingNotesRule = "for a long sub-task: remember keeps a fact you read (a name, a number, a row) for later and for your report; update_plan writes down your plan. neither is a step or touches the screen; use them only when the sub-task has many parts."
 
     /// Sent when the agent replies with words only: nobody reads them, so
     /// it's reminded that only a report gets back to the Elf.
@@ -368,6 +372,7 @@ enum ScreenAgentRunner {
         )
         computerUseSession.onStepPerformed = onStepPerformed
         let reportBackRecord = ReportBackRecord()
+        let workingNotesRecord = ScreenAgentWorkingNotesRecord()
 
         let usesAnthropicComputerToolset = languageModelProvider.supportsAnthropicComputerToolset
         let firstScreenshot = LanguageModelImage(
@@ -379,7 +384,8 @@ enum ScreenAgentRunner {
         )
         let interfaceDescription = await screen.describeInterface(on: firstCapture)
         let screenToolDefinitions = (usesAnthropicComputerToolset ? [] : [GuidanceToolDefinitions.computerUseStepToolDefinition])
-            + [GuidanceToolDefinitions.openAppOrWebsiteToolDefinition, GuidanceToolDefinitions.readPageToolDefinition, GuidanceToolDefinitions.clickElementToolDefinition, ReportBackTool.toolDefinition]
+            + [GuidanceToolDefinitions.openAppOrWebsiteToolDefinition, GuidanceToolDefinitions.readPageToolDefinition, GuidanceToolDefinitions.clickElementToolDefinition, ReportBackTool.toolDefinition,
+               ScreenAgentRememberTool.toolDefinition, ScreenAgentUpdatePlanTool.toolDefinition]
         var initialRequest = LanguageModelRequest(
             systemPrompt: ScreenAgentPrompt.systemPrompt(coordinateConvention: coordinateConvention),
             userText: ScreenAgentPrompt.firstUserText(
@@ -431,7 +437,11 @@ enum ScreenAgentRunner {
             loopResult = try await ElfAgentLoop.run(
                 initialRequest: initialRequest,
                 languageModelProvider: languageModelProvider,
-                toolRegistry: ElfToolRegistry(tools: [ReportBackTool(record: reportBackRecord)]),
+                toolRegistry: ElfToolRegistry(tools: [
+                    ReportBackTool(record: reportBackRecord),
+                    ScreenAgentRememberTool(record: workingNotesRecord),
+                    ScreenAgentUpdatePlanTool(record: workingNotesRecord),
+                ]),
                 toolContext: toolContext,
                 guidanceToolNames: [],
                 // Every step and wait, the summing-up round, and room for
@@ -490,7 +500,7 @@ enum ScreenAgentRunner {
             var interruptedReport = ScreenAgentReport(
                 status: computerUseSession.performedStepDescriptions.isEmpty ? .couldNot : .partlyDone,
                 update: "",
-                findings: "",
+                findings: workingNotesRecord.notes.findingsAddingFacts(to: ""),
                 performedStepDescriptions: computerUseSession.performedStepDescriptions,
                 ending: ending,
                 stepsLeftForRequest: stepsLeftForRequest()
@@ -519,7 +529,7 @@ enum ScreenAgentRunner {
             report = ScreenAgentReport(
                 status: .couldNot,
                 update: loopResult.replyText,
-                findings: "",
+                findings: workingNotesRecord.notes.findingsAddingFacts(to: ""),
                 performedStepDescriptions: computerUseSession.performedStepDescriptions,
                 ending: spokenReason.map { ScreenAgentReport.Ending.usersStep(reason: $0) } ?? .stoppedByUser,
                 stepsLeftForRequest: stepsLeftForRequest()
@@ -551,7 +561,8 @@ enum ScreenAgentRunner {
             report = ScreenAgentReport(
                 status: correctedStatus,
                 update: correctedUpdate,
-                findings: reportBackRecord.findings,
+                // What it kept along the way goes with what it wrote.
+                findings: workingNotesRecord.notes.findingsAddingFacts(to: reportBackRecord.findings),
                 performedStepDescriptions: computerUseSession.performedStepDescriptions,
                 ending: outOfStepsReason.map { ScreenAgentReport.Ending.outOfSteps(reason: $0) } ?? .reported,
                 stepsLeftForRequest: stepsLeftForRequest()
@@ -560,7 +571,7 @@ enum ScreenAgentRunner {
             report = ScreenAgentReport(
                 status: .partlyDone,
                 update: loopResult.replyText,
-                findings: "",
+                findings: workingNotesRecord.notes.findingsAddingFacts(to: ""),
                 performedStepDescriptions: computerUseSession.performedStepDescriptions,
                 ending: outOfStepsReason.map { ScreenAgentReport.Ending.outOfSteps(reason: $0) } ?? .didNotReport,
                 stepsLeftForRequest: stepsLeftForRequest()
