@@ -895,6 +895,41 @@ struct ComputerUseSessionTests {
         #expect(ComputerUseUsersTurnRules.hasMovedOn(start: loginPage, now: passwordManager, secureFieldWasFocusedDuringTheTurn: true) == false)
     }
 
+    /// A focused element that can't be read, or one outside a web page (the
+    /// address bar, an extension's popup), says nothing about the page: the
+    /// user's turn keeps waiting, never "moved on".
+    @Test func anUnreadableOrNonWebFocusKeepsThePointerUsersTurnWaiting() async {
+        let loginPage = ComputerUseUsersTurnFocus(applicationBundleIdentifier: "com.google.Chrome", applicationName: "Chrome", webPageHost: "login.example", focusedFieldIsSecure: false)
+        var inThePasswordField = loginPage
+        inThePasswordField.focusedFieldIsSecure = true
+        var addressBarOrPopup = loginPage
+        addressBarOrPopup.webPageHost = nil
+        var unreadable = addressBarOrPopup
+        unreadable.focusedElementIsReadable = false
+        var anotherSite = loginPage
+        anotherSite.webPageHost = "dashboard.example"
+        for now in [addressBarOrPopup, unreadable] {
+            #expect(!ComputerUseUsersTurnRules.hasMovedOn(start: loginPage, now: now, secureFieldWasFocusedDuringTheTurn: false))
+            #expect(!ComputerUseUsersTurnRules.hasMovedOn(start: loginPage, now: now, secureFieldWasFocusedDuringTheTurn: true))
+        }
+        #expect(ComputerUseUsersTurnRules.hasMovedOn(start: loginPage, now: anotherSite, secureFieldWasFocusedDuringTheTurn: false))
+
+        // Through the run: in the field, then the address bar, then unreadable — still the user's turn until Continue.
+        let screen = FakeComputerUseScreen()
+        screen.scriptedOutcomes = [.handedToUser(reason: "that's a password field, so please fill it in yourself.")]
+        screen.usersTurnFocusStates = [loginPage, inThePasswordField, addressBarOrPopup, unreadable, unreadable]
+        screen.usersTurnContinuedAfterChecks = 6
+        let session = makeSession(screen: screen)
+        let stepResult = await session.runStep([toolsetCall("a", "left_click", #"{"coordinate":[100,200]}"#)])
+        #expect(stepResult.ending == nil)
+        let resultText = stepResult.resultBlocks.compactMap { resultBlock -> String? in
+            if case let .computerToolResult(computerToolResult) = resultBlock { return computerToolResult.resultText }
+            return nil
+        }.joined()
+        #expect(resultText.contains("the user said to go on"))
+        #expect(screen.usersTurnFocusReadCount == 6)
+    }
+
     /// Push-to-talk during a step stops only that step: the run goes on,
     /// the round's later calls wait for the words, and it's no failure.
     @Test func aStepThatGaveWayToTheUsersWordsKeepsTheRunGoing() async {

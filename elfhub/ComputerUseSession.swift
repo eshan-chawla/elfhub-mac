@@ -60,6 +60,9 @@ struct ComputerUseUsersTurnFocus: Equatable {
     var applicationName: String?
     var webPageHost: String?
     var focusedFieldIsSecure: Bool
+    /// Accessibility answered for the focused element (false: nothing can
+    /// be told from it, so the turn keeps waiting).
+    var focusedElementIsReadable = true
 }
 
 /// How a pointer step's password field becomes the user's turn (pure).
@@ -70,11 +73,16 @@ enum ComputerUseUsersTurnRules {
         reason.hasPrefix("that's a password field") || reason.hasPrefix("secure keyboard entry is on right now")
     }
 
-    /// Moved on: in the same app, another page, or the user went into a
-    /// secure field and has left it. Another app in front (a password
-    /// manager) is still the user's turn.
+    /// Moved on: in the same app, another web page, or the user went into
+    /// a secure field and has left it. Another app in front (a password
+    /// manager) is still the user's turn, and so is a focus that tells
+    /// nothing about the page: one Accessibility can't read, or one outside
+    /// a web page while the turn began on one (the address bar, an
+    /// extension's popup, a non-web page).
     static func hasMovedOn(start: ComputerUseUsersTurnFocus, now: ComputerUseUsersTurnFocus, secureFieldWasFocusedDuringTheTurn: Bool) -> Bool {
+        guard now.focusedElementIsReadable else { return false }
         guard now.applicationBundleIdentifier == start.applicationBundleIdentifier else { return false }
+        if start.webPageHost != nil && now.webPageHost == nil { return false }
         if now.webPageHost != start.webPageHost { return true }
         return secureFieldWasFocusedDuringTheTurn && !now.focusedFieldIsSecure
     }
@@ -2962,7 +2970,8 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
             applicationBundleIdentifier: frontmostApplication.bundleIdentifier,
             applicationName: frontmostApplication.localizedName,
             webPageHost: focusedFacts?.webPageHost,
-            focusedFieldIsSecure: focusedFacts?.isSecureTextField == true
+            focusedFieldIsSecure: focusedFacts?.isSecureTextField == true,
+            focusedElementIsReadable: focusedFacts != nil
         )
     }
 
