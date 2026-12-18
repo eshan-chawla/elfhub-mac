@@ -85,6 +85,14 @@ enum AccessibilityElementLocator {
         }.value
     }
 
+    /// One element's facts read now, synchronously (call off the main
+    /// thread): how press_control and set_text check the element they
+    /// registered before acting on it. Nil for elfhub's own UI.
+    nonisolated static func elementFactsSynchronously(of element: AXUIElement) -> AccessibilityElementFacts? {
+        guard AXIsProcessTrusted() else { return nil }
+        return makeElementFacts(for: element)
+    }
+
     // MARK: - Synchronous lookups (background)
 
     nonisolated private static func lookUpElementFactsSynchronously(

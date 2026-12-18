@@ -54,6 +54,14 @@ nonisolated struct AccessibilityWalkEntry<Node> {
     let parentEntryIndex: Int?
 }
 
+/// One control of a window with the node it was read from (for acting on
+/// it later by id) and whether it is web content.
+nonisolated struct AccessibilityWalkedControl<Node> {
+    let element: AccessibilitySnapshotElement
+    let node: Node
+    let isInsideWebArea: Bool
+}
+
 /// read_page's walk of one page: its web area first, then everything under it.
 nonisolated struct AccessibilityPageWalkResult<Node> {
     let entries: [AccessibilityWalkEntry<Node>]
@@ -161,6 +169,38 @@ nonisolated struct AccessibilityTreeWalker<Node> {
             skippedNode: nil
         )
         return AccessibilityTreeWalkResult(elements: wholeWindowWalk.elements, wasTruncated: wholeWindowWalk.wasTruncated)
+    }
+
+    /// The run's app window, front or not (press_control and set_text name
+    /// its controls by id): the controls list's plain walk and limits, each
+    /// control kept with the node it was read from and whether it sits
+    /// inside a web area (a page, an Electron app's UI), where Accessibility
+    /// presses can report success without running the page's own handlers.
+    nonisolated func walkWindowKeepingNodes(windowNode: Node) -> (controls: [AccessibilityWalkedControl<Node>], wasTruncated: Bool) {
+        let walk = walkEntries(
+            startingAt: windowNode,
+            depthLimit: Self.plainWalkDepthLimit,
+            elementLimit: Self.plainWalkElementLimit,
+            deadline: currentTime() + Self.plainWalkTimeLimitInSeconds,
+            skippedNode: nil
+        )
+        // A parent always comes before its children, so one pass knows
+        // whether any ancestor was a web area.
+        var entryIsInsideWebArea: [Bool] = []
+        var controls: [AccessibilityWalkedControl<Node>] = []
+        for entry in walk.entries {
+            let ancestorIsWebArea = entry.parentEntryIndex.map { parentEntryIndex in
+                entryIsInsideWebArea[parentEntryIndex] || walk.entries[parentEntryIndex].role == "AXWebArea"
+            } ?? false
+            entryIsInsideWebArea.append(ancestorIsWebArea)
+            guard let element = entry.element else { continue }
+            controls.append(AccessibilityWalkedControl(
+                element: element,
+                node: entry.node,
+                isInsideWebArea: ancestorIsWebArea || entry.role == "AXWebArea"
+            ))
+        }
+        return (controls, walk.wasTruncated)
     }
 
     /// click_element: the window's page as it is now, found the same way

@@ -130,6 +130,9 @@ protocol ComputerUseScreen: AnyObject {
     /// The display the latest screenshot is of (a run follows its app's
     /// window); nil when this screen doesn't follow.
     var currentDisplayIdentifier: CGDirectDisplayID? { get }
+    /// The control an id names in the latest controls list (press_control,
+    /// set_text), or nil when it isn't in that list.
+    func registeredElement(for identifier: String) -> AccessibilityRegisteredElement?
 }
 
 extension ComputerUseScreen {
@@ -146,6 +149,7 @@ extension ComputerUseScreen {
     }
     func menuPathRefusal(for path: [String]) async -> (text: String, listsScreenText: Bool)? { nil }
     var currentDisplayIdentifier: CGDirectDisplayID? { nil }
+    func registeredElement(for identifier: String) -> AccessibilityRegisteredElement? { nil }
 }
 
 @MainActor
@@ -1365,6 +1369,10 @@ struct ComputerUseScreenCapturer {
     /// displays connected now. A run never follows in tests unless told to.
     var frontmostWindowFrameToFollow: @MainActor () async -> CGRect? = { nil }
     var connectedDisplays: @MainActor () -> [ComputerUseDisplay] = { [] }
+    /// The app in front, and the run's own app window read with a handle
+    /// for each control (front or not). Tests read none.
+    var frontmostRunApplication: @MainActor () -> ComputerUseRunApplication? = { nil }
+    var snapshotOfApplicationWindow: @MainActor (_ application: ComputerUseRunApplication, _ isInFront: Bool) async -> AccessibilityApplicationWindowSnapshot? = { _, _ in nil }
 
     /// CompanionScreenCaptureUtility, AccessibilitySnapshotter and Task.sleep.
     static let live = ComputerUseScreenCapturer(
@@ -1392,6 +1400,12 @@ struct ComputerUseScreenCapturer {
         },
         connectedDisplays: {
             ComputerUseDisplayChoice.connectedDisplays()
+        },
+        frontmostRunApplication: {
+            AccessibilitySnapshotter.frontmostRunApplication()
+        },
+        snapshotOfApplicationWindow: { application, isInFront in
+            await AccessibilitySnapshotter.snapshot(ofApplication: application, isInFront: isInFront)
         }
     )
 }
@@ -1463,7 +1477,43 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
     /// The window's controls read at the same moment as a screenshot, for
     /// that screenshot — reading them alongside the capture (its privacy
     /// checks take a moment) instead of after it saves up to 0.3 s a step.
-    private var interfaceSnapshotForCapture: (capturedImageData: Data, snapshot: AccessibilitySnapshot?)?
+    private var interfaceSnapshotForCapture: (capturedImageData: Data, snapshot: AccessibilityApplicationWindowSnapshot?)?
+
+    /// The controls of the latest list the model was shown, by id, for
+    /// press_control and set_text.
+    let elementRegistry = AccessibilityElementRegistry()
+    /// The app this run works in (AccessibilityRunApplicationWindow).
+    private(set) var runApplication: ComputerUseRunApplication?
+
+    func registeredElement(for identifier: String) -> AccessibilityRegisteredElement? {
+        elementRegistry.element(for: identifier)
+    }
+
+    /// The controls to list beside a screenshot: the run's own app window
+    /// with ids (front or not), or — for a browser, or when it can't be read
+    /// that way — the window in front as before, without ids.
+    private func readInterfaceSnapshot() async -> AccessibilityApplicationWindowSnapshot? {
+        let frontmostApplication = capturer.frontmostRunApplication()
+        runApplication = AccessibilityRunApplicationWindow.runApplication(
+            current: runApplication,
+            frontmost: frontmostApplication,
+            userIsWorkingAlongside: screenActionCoordinator.computerUseRunInputState.userIsWorkingAlongside,
+            mayRead: { application in
+                AccessibilityRunApplicationWindow.refusalReason(
+                    for: application,
+                    ownProcessIdentifier: ProcessInfo.processInfo.processIdentifier,
+                    isPrivacyBlocked: ScreenCapturePrivacyBlocklist.shared.isBlocked(bundleIdentifier: application.bundleIdentifier)
+                ) == nil
+            }
+        )
+        if let runApplication, !AccessibilityElementLocator.isBrowser(bundleIdentifier: runApplication.bundleIdentifier),
+           let windowSnapshot = await capturer.snapshotOfApplicationWindow(runApplication, runApplication == frontmostApplication) {
+            return windowSnapshot
+        }
+        return await capturer.snapshotOfFrontmostWindow().map { snapshot in
+            AccessibilityApplicationWindowSnapshot(snapshot: snapshot, controls: [], isInFront: true)
+        }
+    }
 
     func captureScreen() async throws -> CompanionScreenCapture {
         try throwIfScreenIsUnavailable()
@@ -1473,7 +1523,7 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
             displays: capturer.connectedDisplays(),
             pinnedDisplayIdentifier: displayID
         )
-        async let interfaceSnapshot = capturer.snapshotOfFrontmostWindow()
+        async let interfaceSnapshot = readInterfaceSnapshot()
         let sentCapture = try await capturer.captureDisplay(displayID, visionProfile, true)
         let snapshotForSentCapture = await interfaceSnapshot
         // Checked again once both are in, so a dropped capture's controls
@@ -1654,7 +1704,7 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
 
     func describeInterface(on capture: CompanionScreenCapture) async -> String? {
         if let interfaceSnapshotForCapture, interfaceSnapshotForCapture.capturedImageData == capture.imageData {
-            return interfaceSnapshotForCapture.snapshot.flatMap { Self.promptText(for: $0, on: capture, convention: coordinateConvention) }
+            return interfaceSnapshotForCapture.snapshot.flatMap { promptTextRegisteringIdentifiers(for: $0, on: capture) }
         }
         // A capture this screen didn't take (the run's first): its controls
         // are read now, or nil when they can't be (or none are on this screen).
@@ -1662,18 +1712,27 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
         // or another user's, and dropped if it went away during the read
         // (they could be the lock screen's).
         guard screenActionCoordinator.currentScreenUnavailability() == nil,
-              let snapshot = await capturer.snapshotOfFrontmostWindow(),
+              let windowSnapshot = await readInterfaceSnapshot(),
               screenActionCoordinator.currentScreenUnavailability() == nil else { return nil }
-        return Self.promptText(for: snapshot, on: capture, convention: coordinateConvention)
+        return promptTextRegisteringIdentifiers(for: windowSnapshot, on: capture)
     }
 
-    private static func promptText(for snapshot: AccessibilitySnapshot, on capture: CompanionScreenCapture, convention: ModelCoordinateConvention) -> String? {
+    /// The list the model is shown; its controls become the ones the ids
+    /// name (none resolve after a list without ids).
+    private func promptTextRegisteringIdentifiers(for windowSnapshot: AccessibilityApplicationWindowSnapshot, on capture: CompanionScreenCapture) -> String? {
+        var snapshot = windowSnapshot.snapshot
+        if windowSnapshot.controls.isEmpty {
+            elementRegistry.clear()
+        } else {
+            snapshot.elementIdentifiers = elementRegistry.register(windowSnapshot.controls)
+        }
         let promptText = AccessibilitySnapshotFormatter.promptText(
             for: snapshot,
             screenCapture: capture,
-            convention: convention,
+            convention: coordinateConvention,
             fenceMarker: AccessibilitySnapshotFormatter.makeFenceMarker(),
-            hidesPersonalNumbers: ScreenshotSensitiveContentMasker.isEnabled
+            hidesPersonalNumbers: ScreenshotSensitiveContentMasker.isEnabled,
+            introduction: windowSnapshot.isInFront ? nil : AccessibilityRunApplicationWindow.notInFrontIntroduction
         )
         return promptText.isEmpty ? nil : promptText
     }

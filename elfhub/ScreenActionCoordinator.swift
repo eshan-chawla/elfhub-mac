@@ -98,6 +98,13 @@ enum ScreenActionApprovalProvenance: String, Codable {
     case allowedEverythingWithoutAsking
 }
 
+/// How the user's own mouse and keyboard stand during a run.
+struct ComputerUseRunInputState: Equatable {
+    /// The user used the mouse or keyboard during or between the run's
+    /// element steps: they're working alongside it, in their own app.
+    var userIsWorkingAlongside = false
+}
+
 /// Identifies one turn, so only the newest turn's actions may run.
 typealias ScreenActionTurnToken = UUID
 
@@ -454,6 +461,10 @@ final class ScreenActionCoordinator: ObservableObject {
     /// from the user after this means they've taken over.
     private var computerUseRunLastStepEndedAt: Date?
     private var computerUseRunLastFocusChangingStepEndedAt: Date?
+
+    /// Whether the user is using their mouse and keyboard alongside the
+    /// run's steps; the run's controls list then keeps reading its own app.
+    private(set) var computerUseRunInputState = ComputerUseRunInputState()
 
     /// True from the start of a multi-step run to its end, including while
     /// the model thinks between steps — so Esc is watched the whole time.
