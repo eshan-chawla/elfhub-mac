@@ -582,7 +582,7 @@ final class ConnectorServices: ObservableObject {
 
     /// The add card's "Sign in with your browser": signs in (tokens kept in memory until Add), then lists the tools.
     func previewServerSigningIn(
-        name: String, address: String, pastedClientIdentifier: String? = nil, pastedClientSecret: String? = nil
+        name: String, address: String, pastedClientIdentifier: String? = nil, pastedClientSecret: String? = nil, trustsSignInPage: Bool = false
     ) async throws -> ConnectorServerPreview {
         let keptName = try ConnectorStore.validatedName(name)
         let validatedURL = try ConnectorAddressRule.validatedURL(from: address).get()
@@ -592,7 +592,7 @@ final class ConnectorServices: ObservableObject {
         let serverIdentifier = UUID()
         try await signInService.signIn(
             serverIdentifier: serverIdentifier, serverURL: validatedURL, keepsUntilAdd: true,
-            pastedClientIdentifier: pastedClientIdentifier, pastedClientSecret: pastedClientSecret
+            pastedClientIdentifier: pastedClientIdentifier, pastedClientSecret: pastedClientSecret, trustsSignInPage: trustsSignInPage
         )
         let listingClient = makeClient(endpointURL: validatedURL, tokenSource: signInService.tokenSource(forServerIdentifier: serverIdentifier))
         let listing: ConnectorToolListing
@@ -616,12 +616,14 @@ final class ConnectorServices: ObservableObject {
     }
 
     /// A server's row: "Sign in with your browser" after it needs sign-in, then its tools are listed again.
-    func signIn(serverIdentifier: UUID, pastedClientIdentifier: String? = nil, pastedClientSecret: String? = nil) async throws {
+    func signIn(
+        serverIdentifier: UUID, pastedClientIdentifier: String? = nil, pastedClientSecret: String? = nil, trustsSignInPage: Bool = false
+    ) async throws {
         guard let server = store.server(withIdentifier: serverIdentifier), server.localCommand == nil,
               let serverURL = URL(string: server.address) else { return }
         try await signInService.signIn(
             serverIdentifier: serverIdentifier, serverURL: serverURL, keepsUntilAdd: false,
-            pastedClientIdentifier: pastedClientIdentifier, pastedClientSecret: pastedClientSecret
+            pastedClientIdentifier: pastedClientIdentifier, pastedClientSecret: pastedClientSecret, trustsSignInPage: trustsSignInPage
         )
         // A token typed into the Token field would be sent instead: the sign-in replaces it.
         store.setToken(nil, forServerIdentifier: serverIdentifier)

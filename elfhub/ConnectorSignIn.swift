@@ -51,6 +51,8 @@ nonisolated enum ConnectorSignInError: Error, LocalizedError, Equatable {
     case issuerMismatch
     case pkceNotSupported
     case needsClientIdentifier(redirectURI: String)
+    case pastedClientIssuerChanged(host: String)
+    case issuerNotSentBack(host: String)
     case callbackPortTaken
     case stateMismatch
     case issuerParameterMismatch
@@ -78,6 +80,10 @@ nonisolated enum ConnectorSignInError: Error, LocalizedError, Equatable {
             return "the service doesn't offer the secure sign-in elfhub needs (PKCE with S256)."
         case let .needsClientIdentifier(redirectURI):
             return "this service doesn't let apps register themselves. Paste a client ID from its developer settings, registered with the redirect URI \(redirectURI)."
+        case let .pastedClientIssuerChanged(host):
+            return "this service's sign-in moved to \(host). Paste its client ID again."
+        case let .issuerNotSentBack(host):
+            return "\(host) doesn't say which sign-in sent your browser back, so another site could pose as it (a mix-up). If you trust \(host)'s sign-in page, tick “I trust this sign-in page” and sign in again."
         case .callbackPortTaken:
             return "port \(ConnectorSignInConstants.callbackPort) on this Mac is in use, and your client ID is registered with it. Close what uses it and try again."
         case .stateMismatch:
@@ -332,7 +338,8 @@ nonisolated struct ConnectorAuthorizationServerMetadata: Sendable {
 
 /// How elfhub is known to the service: registered by elfhub (DCR) or a client ID the user pasted.
 nonisolated struct ConnectorClientRegistration: Codable, Equatable, Sendable {
-    /// The issuer it was registered with (nil for a pasted one, which the user tied to the service themselves).
+    /// The issuer it was registered with; for a pasted one, the issuer of its first successful sign-in (nil before),
+    /// so a later sign-in that names another issuer asks for a fresh paste instead of sending this client ID there.
     var issuer: String?
     var clientIdentifier: String
     var clientSecret: String?
@@ -340,6 +347,9 @@ nonisolated struct ConnectorClientRegistration: Codable, Equatable, Sendable {
     /// none, client_secret_basic or client_secret_post.
     var tokenEndpointAuthenticationMethod: String
     var isPastedByTheUser: Bool
+    /// A pasted client whose service doesn't send `iss` back: the user ticked "I trust this sign-in page" (kept with
+    /// the client, so per server, in the Keychain).
+    var trustsSignInPageWithoutIssuer: Bool? = nil
 }
 
 nonisolated enum ConnectorClientRegistrationRequest {
@@ -770,9 +780,11 @@ final class ConnectorSignInService {
     /// The whole sign-in, after the user pressed "Sign in with your browser". `keepsUntilAdd`: an add card's sign-in,
     /// kept in memory until Add. `pastedClientIdentifier`: from the service's developer settings, when it has no
     /// self-registration.
+    /// `trustsSignInPage`: the user ticked "I trust this sign-in page" for a pasted client whose service doesn't send
+    /// its issuer back.
     func signIn(
         serverIdentifier: UUID, serverURL: URL, keepsUntilAdd: Bool,
-        pastedClientIdentifier: String? = nil, pastedClientSecret: String? = nil
+        pastedClientIdentifier: String? = nil, pastedClientSecret: String? = nil, trustsSignInPage: Bool = false
     ) async throws {
         let connectorIsOnThisMac = ConnectorAddressRule.isThisMac(host: serverURL.host ?? "")
         let challenge = try await askForChallenge(serverURL: serverURL)
@@ -782,7 +794,7 @@ final class ConnectorSignInService {
         let scope = serverMetadata.requestedScope(challengeScope: challenge.scope, resourceScopes: resourceMetadata.scopesSupported)
 
         let trimmedPastedIdentifier = pastedClientIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let pastedClient: ConnectorClientRegistration? = trimmedPastedIdentifier.flatMap { pastedIdentifier in
+        let freshlyPastedClient: ConnectorClientRegistration? = trimmedPastedIdentifier.flatMap { pastedIdentifier in
             guard !pastedIdentifier.isEmpty else { return nil }
             let trimmedSecret = pastedClientSecret?.trimmingCharacters(in: .whitespacesAndNewlines)
             let keptSecret = trimmedSecret?.isEmpty == false ? trimmedSecret : nil
@@ -792,9 +804,23 @@ final class ConnectorSignInService {
                 issuer: nil, clientIdentifier: pastedIdentifier, clientSecret: keptSecret,
                 redirectURI: ConnectorSignInConstants.fixedRedirectURI, tokenEndpointAuthenticationMethod: authenticationMethod, isPastedByTheUser: true
             )
-        } ?? self.pastedClient(forServerIdentifier: serverIdentifier)
+        }
+        var pastedClient = freshlyPastedClient
+        if pastedClient == nil, let keptPastedClient = self.pastedClient(forServerIdentifier: serverIdentifier) {
+            // A client ID is registered with one service: one whose sign-in moved elsewhere is never sent there.
+            if let keptIssuer = keptPastedClient.issuer, keptIssuer != serverMetadata.issuer {
+                throw ConnectorSignInError.pastedClientIssuerChanged(host: Self.hostText(ofIssuer: serverMetadata.issuer))
+            }
+            pastedClient = keptPastedClient
+        }
+        if trustsSignInPage { pastedClient?.trustsSignInPageWithoutIssuer = true }
         guard pastedClient != nil || serverMetadata.registrationEndpoint != nil else {
             throw ConnectorSignInError.needsClientIdentifier(redirectURI: ConnectorSignInConstants.fixedRedirectURI)
+        }
+        // A pasted client comes back on the fixed port, where any sign-in using that client ID could land: the return
+        // must say which service sent it (RFC 9207 `iss`, promised by the metadata), unless the user trusts the page.
+        if let pastedClient, !serverMetadata.sendsIssuerInTheCallback, pastedClient.trustsSignInPageWithoutIssuer != true {
+            throw ConnectorSignInError.issuerNotSentBack(host: Self.hostText(ofIssuer: serverMetadata.issuer))
         }
 
         let callbackListener: LoopbackOAuthCallbackListener
@@ -846,9 +872,12 @@ final class ConnectorSignInService {
             throw ConnectorSignInError.tokenRefused(errorCode)
         }
         let tokenAnswer = try ConnectorTokenAnswer.validated(from: answerObject).get()
+        var keptRegistration = registration
+        // A pasted client is tied to the issuer of its first successful sign-in.
+        if keptRegistration.isPastedByTheUser && keptRegistration.issuer == nil { keptRegistration.issuer = serverMetadata.issuer }
         var signedInCredentials = ConnectorSignInCredentials(
             resource: resourceMetadata.resource, issuer: serverMetadata.issuer, tokenEndpoint: serverMetadata.tokenEndpoint,
-            revocationEndpoint: serverMetadata.revocationEndpoint, registration: registration, accessToken: tokenAnswer.accessToken,
+            revocationEndpoint: serverMetadata.revocationEndpoint, registration: keptRegistration, accessToken: tokenAnswer.accessToken,
             refreshToken: nil, expiresAt: nil, grantedScope: scope
         )
         signedInCredentials.apply(tokenAnswer)
@@ -858,8 +887,12 @@ final class ConnectorSignInService {
         } else {
             pendingCredentialsByServerIdentifier[serverIdentifier] = nil
             keep(signedInCredentials, forServerIdentifier: serverIdentifier)
-            if registration.isPastedByTheUser { keepPastedClient(registration, forServerIdentifier: serverIdentifier) }
+            if keptRegistration.isPastedByTheUser { keepPastedClient(keptRegistration, forServerIdentifier: serverIdentifier) }
         }
+    }
+
+    private static func hostText(ofIssuer issuer: String) -> String {
+        URL(string: issuer)?.host ?? issuer
     }
 
     /// An unauthenticated request to the server for its 401 and challenge (where to sign in, which scope).

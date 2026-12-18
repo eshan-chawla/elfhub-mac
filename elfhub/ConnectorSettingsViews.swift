@@ -44,7 +44,10 @@ struct ConnectorSettingsSection: View {
     @State private var isSigningIn = false
     @State private var pastedClientIdentifier = ""
     @State private var pastedClientSecret = ""
-    static let pastedClientInfo = "elfhub registers itself with services that allow it. Some don't: then create an app (an OAuth client) in the service's developer settings with the redirect URI http://127.0.0.1:47819/callback, and paste its client ID here (and its client secret, if it gave one; kept only in your Keychain). Sign-in tokens are kept only in your Keychain and sent only to this connector's address."
+    /// The service doesn't send its issuer back: the form offers "I trust this sign-in page" (unticked).
+    @State private var offersSignInPageTrust = false
+    @State private var trustsSignInPage = false
+    static let pastedClientInfo = "elfhub registers itself with services that allow it. Some don't: then create an app (an OAuth client) in the service's developer settings with the redirect URI http://127.0.0.1:47819/callback, and paste its client ID here (and its client secret, if it gave one; kept only in your Keychain). A pasted client ID stays tied to the sign-in service it first worked with: if that moves, paste it again. A service that doesn't say which sign-in sent your browser back is refused unless you tick “I trust this sign-in page”. Sign-in tokens are kept only in your Keychain and sent only to this connector's address."
 
     static let connectorsInfo = "A connector is a server that gives Elfs extra tools (it speaks the Model Context Protocol). elfhub only lists a connector's tools and calls them: Elfs whose own Connectors switch is on (the main Elf to begin with; side Elfs and imported Elfs start with it off) see each tool, and every call shows you its exact arguments and runs only if you allow it, until you choose Always allow for that tool. After an Elf read a page, a file or a connector's answer in that chat, it asks again. A token is kept only in your Keychain. Addresses must start with https (http only for a server on this Mac). A command on this Mac runs with your access: it's shown exactly as it will run, starts only while an Elf that uses it is working, stops when that Elf's turn or task ends (or when you press Stop, or quit elfhub), and gets a clean environment (a PATH, your home folder, a language and the variables you give it, a secret one's value kept in your Keychain), never elfhub's own keys. It runs in an empty folder of its own. A command changed outside elfhub is turned off. A package runner such as npx or uvx downloads its package each time it starts unless you pin a version, so its tools are listed again when an Elf first uses it and any that changed are refused until you press Refresh. Only a cleaned end of its error output (no secrets, tokens or personal numbers) is ever shown. A server that asks you to sign in opens its sign-in page in your browser; its tokens are kept only in your Keychain, renewed when they expire and deleted when you sign out or remove it."
 
@@ -169,6 +172,11 @@ struct ConnectorSettingsSection: View {
                 SecureField("Client secret", text: $pastedClientSecret, prompt: DS.fieldPrompt(nil))
                     .dsFieldChrome()
             }
+            if offersSignInPageTrust {
+                Toggle("I trust this sign-in page", isOn: $trustsSignInPage)
+                    .toggleStyle(.checkbox)
+                    .pointerCursor()
+            }
             Button(isSigningIn ? "Waiting for your browser…" : "Sign in with your browser", action: signInFromAddForm)
                 .dsSecondaryButtonStyle(size: .small)
                 .disabled(isSigningIn || newServerName.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -184,9 +192,12 @@ struct ConnectorSettingsSection: View {
             do {
                 pendingPreview = try await connectorServices.previewServerSigningIn(
                     name: newServerName, address: newServerAddress,
-                    pastedClientIdentifier: pastedClientIdentifier, pastedClientSecret: pastedClientSecret
+                    pastedClientIdentifier: pastedClientIdentifier, pastedClientSecret: pastedClientSecret, trustsSignInPage: trustsSignInPage
                 )
                 offersBrowserSignIn = false
+            } catch let signInError as ConnectorSignInError {
+                if case .issuerNotSentBack = signInError { offersSignInPageTrust = true }
+                addProblemText = "Not signed in: " + signInError.localizedDescription
             } catch let failure as ElfToolFailure {
                 addProblemText = "Not signed in: " + failure.reason
             } catch {
@@ -331,6 +342,8 @@ struct ConnectorSettingsSection: View {
             newCommandServerIdentifier = UUID()
             pastedClientIdentifier = ""
             pastedClientSecret = ""
+            offersSignInPageTrust = false
+            trustsSignInPage = false
         } catch let failure as ElfToolFailure {
             addProblemText = "Not added: " + failure.reason
         } catch {
@@ -466,6 +479,13 @@ private struct ConnectorServerRow: View {
     @State private var isRefreshing = false
     @State private var refreshProblemText: String?
     @State private var isSigningIn = false
+    /// The row's sign-in needs a (fresh) client ID: its fields are shown.
+    @State private var offersClientFields = false
+    @State private var pastedClientIdentifier = ""
+    @State private var pastedClientSecret = ""
+    /// The service doesn't send its issuer back: "I trust this sign-in page" is offered (unticked).
+    @State private var offersSignInPageTrust = false
+    @State private var trustsSignInPage = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Spacing.sm) {
@@ -515,6 +535,10 @@ private struct ConnectorServerRow: View {
                 Text(refreshProblemText)
                     .font(DS.Typography.interface(size: 11))
                     .foregroundColor(DS.Colors.destructiveText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if server.needsSignIn && (offersClientFields || offersSignInPageTrust) {
+                signInChoices
             }
             if isExpanded {
                 toolList
@@ -542,14 +566,51 @@ private struct ConnectorServerRow: View {
         .padding(.leading, DS.Spacing.lg)
     }
 
-    /// The row's sign-in uses the client ID kept from the add card, if the user pasted one there.
+    /// A client ID to paste (the service needs one, or its sign-in moved) and the trust tick, once a sign-in asked.
+    private var signInChoices: some View {
+        VStack(alignment: .leading, spacing: DS.Spacing.sm) {
+            if offersClientFields {
+                HStack(spacing: DS.Spacing.sm) {
+                    TextField("Client ID", text: $pastedClientIdentifier, prompt: DS.fieldPrompt("elfhub-desktop"))
+                        .dsFieldChrome()
+                    SecureField("Client secret", text: $pastedClientSecret, prompt: DS.fieldPrompt(nil))
+                        .dsFieldChrome()
+                    SettingsInfoButton(explanation: ConnectorSettingsSection.pastedClientInfo)
+                }
+            }
+            if offersSignInPageTrust {
+                Toggle("I trust this sign-in page", isOn: $trustsSignInPage)
+                    .toggleStyle(.checkbox)
+                    .pointerCursor()
+            }
+        }
+        .padding(.leading, DS.Spacing.lg)
+    }
+
+    /// The row's sign-in uses the client ID kept from the add card, if the user pasted one there (or one pasted here).
     private func signIn() {
         isSigningIn = true
         refreshProblemText = nil
         Task {
             defer { isSigningIn = false }
             do {
-                try await connectorServices.signIn(serverIdentifier: server.id)
+                try await connectorServices.signIn(
+                    serverIdentifier: server.id,
+                    pastedClientIdentifier: offersClientFields ? pastedClientIdentifier : nil,
+                    pastedClientSecret: offersClientFields ? pastedClientSecret : nil,
+                    trustsSignInPage: trustsSignInPage
+                )
+                offersClientFields = false
+                offersSignInPageTrust = false
+                pastedClientIdentifier = ""
+                pastedClientSecret = ""
+            } catch let signInError as ConnectorSignInError {
+                switch signInError {
+                case .needsClientIdentifier, .pastedClientIssuerChanged: offersClientFields = true
+                case .issuerNotSentBack: offersSignInPageTrust = true
+                default: break
+                }
+                refreshProblemText = "Not signed in: " + signInError.localizedDescription
             } catch {
                 refreshProblemText = "Not signed in: " + error.localizedDescription
             }

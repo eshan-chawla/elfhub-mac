@@ -17,11 +17,14 @@ import Testing
 /// A whole stand-in service: one MCP server and its authorization server, with what each was sent.
 final class StandInSignInService: @unchecked Sendable {
     let serverAddress: String
-    let issuer: String
+    /// The authorization server's issuer (a test may move it).
+    var issuer: String
     private let lock = NSLock()
     private var issuedAccessTokens: [String] = []
     private var refreshCount = 0
     var advertisesRegistration = true
+    /// Whether its metadata says the browser's return carries `iss` (RFC 9207).
+    var advertisesIssuerParameter = true
     var protectedResourceMetadataAtWellKnownOnly = false
     var metadataIssuer: String?
     var authorizationServerAddress: String?
@@ -104,9 +107,9 @@ final class StandInSignInService: @unchecked Sendable {
                 "token_endpoint": issuer + "/token",
                 "revocation_endpoint": issuer + "/revoke",
                 "code_challenge_methods_supported": ["S256"],
-                "authorization_response_iss_parameter_supported": true,
                 "scopes_supported": ["files:read", "offline_access"],
             ]
+            if advertisesIssuerParameter { metadata["authorization_response_iss_parameter_supported"] = true }
             if advertisesRegistration { metadata["registration_endpoint"] = issuer + "/register" }
             return StandInConnectorServer.json(metadata)
         }
@@ -396,6 +399,72 @@ struct ConnectorSignInTests {
         #expect(StandInSignInService.formPairs(of: tokenRequest)["client_secret"] == nil, "client_secret_basic: in the header, not the form")
         #expect(tokenRequest.value(forHTTPHeaderField: "Authorization")?.hasPrefix("Basic ") == true)
         #expect(fixture.secretStorage.secret(forKeychainAccount: ConnectorSignInService.pastedClientKeychainAccount(forServerIdentifier: addedServer.id))?.contains("pasted-secret") == true)
+    }
+
+    @Test func aPastedClientIsTiedToItsIssuerAndASignInThatMovedAsksForAFreshPaste() async throws {
+        let service = StandInSignInService()
+        service.advertisesRegistration = false
+        let fixture = try ConnectorSignInFixture(service: service)
+        defer { fixture.cleanUp() }
+        let preview = try await fixture.services.previewServerSigningIn(name: "Files", address: service.serverAddress, pastedClientIdentifier: "pasted-client")
+        let addedServer = try fixture.services.add(preview)
+        let pastedClient = try #require(fixture.services.signInService.pastedClient(forServerIdentifier: addedServer.id))
+        #expect(pastedClient.issuer == "https://auth.example.com", "the issuer of its first sign-in is kept with it")
+
+        // The service's resource now names another authorization server.
+        await fixture.services.signOut(serverIdentifier: addedServer.id)
+        service.issuer = "https://login.example.org"
+        fixture.browser.callbackQuery = { query in ["code": "code-456", "state": query["state"] ?? "", "iss": "https://login.example.org"] }
+        let openedBefore = fixture.browser.openedAddresses.count
+        await #expect(throws: ConnectorSignInError.pastedClientIssuerChanged(host: "login.example.org")) {
+            try await fixture.services.signIn(serverIdentifier: addedServer.id)
+        }
+        #expect(ConnectorSignInError.pastedClientIssuerChanged(host: "login.example.org").localizedDescription
+            == "this service's sign-in moved to login.example.org. Paste its client ID again.")
+        #expect(fixture.browser.openedAddresses.count == openedBefore, "the browser never opened with the old client ID")
+
+        // A fresh paste signs in, and is tied to the new issuer.
+        try await fixture.services.signIn(serverIdentifier: addedServer.id, pastedClientIdentifier: "new-pasted-client")
+        #expect(fixture.services.signInService.pastedClient(forServerIdentifier: addedServer.id)?.issuer == "https://login.example.org")
+        #expect(fixture.services.signInService.isSignedIn(serverIdentifier: addedServer.id))
+    }
+
+    @Test func aPastedClientWhoseServiceDoesntSendItsIssuerBackSignsInOnlyWhenTheUserTrustsThePage() async throws {
+        let service = StandInSignInService()
+        service.advertisesRegistration = false
+        service.advertisesIssuerParameter = false
+        let fixture = try ConnectorSignInFixture(service: service)
+        defer { fixture.cleanUp() }
+        await #expect(throws: ConnectorSignInError.issuerNotSentBack(host: "auth.example.com")) {
+            _ = try await fixture.services.previewServerSigningIn(name: "Files", address: service.serverAddress, pastedClientIdentifier: "pasted-client")
+        }
+        #expect(fixture.browser.openedAddresses.isEmpty, "refused before the browser opens")
+
+        let preview = try await fixture.services.previewServerSigningIn(
+            name: "Files", address: service.serverAddress, pastedClientIdentifier: "pasted-client", trustsSignInPage: true
+        )
+        let addedServer = try fixture.services.add(preview)
+        #expect(fixture.services.signInService.pastedClient(forServerIdentifier: addedServer.id)?.trustsSignInPageWithoutIssuer == true, "kept for this server")
+        // The row's sign-in later uses the kept trust.
+        await fixture.services.signOut(serverIdentifier: addedServer.id)
+        try await fixture.services.signIn(serverIdentifier: addedServer.id)
+        #expect(fixture.services.signInService.isSignedIn(serverIdentifier: addedServer.id))
+
+        // A return that names another issuer is still refused.
+        await fixture.services.signOut(serverIdentifier: addedServer.id)
+        fixture.browser.callbackQuery = { query in ["code": "c", "state": query["state"] ?? "", "iss": "https://evil.example.com"] }
+        await #expect(throws: ConnectorSignInError.issuerParameterMismatch) {
+            try await fixture.services.signIn(serverIdentifier: addedServer.id)
+        }
+    }
+
+    @Test func aRegisteredClientDoesntNeedTheIssuerSentBack() async throws {
+        let service = StandInSignInService()
+        service.advertisesIssuerParameter = false
+        let fixture = try ConnectorSignInFixture(service: service)
+        defer { fixture.cleanUp() }
+        let addedServer = try await fixture.addSignedInServer()
+        #expect(fixture.services.signInService.isSignedIn(serverIdentifier: addedServer.id))
     }
 
     // MARK: Using, renewing and signing out
