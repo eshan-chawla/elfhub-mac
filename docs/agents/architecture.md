@@ -114,6 +114,14 @@
   `LanguageModelHTTPStreaming.openStream`, which a provider can tell not to retry an error that waiting won't fix), reports a normalized
   `LanguageModelStopReason` (output-limit cut-offs are logged, mid-stream Claude `error` events throw `streamFailed`), and sends each
   image's label (screen + coordinate space) next to the image; requests default to 8192 output tokens so thinking never truncates a reply.
+  **Preserved thinking** (`ClaudeAPI`): on the models that check that replayed thinking belongs to an unchanged history
+  (`modelChecksEditedThinkingHistory`: Fable 5.1/5.2, Mythos 5.1/5.2, Opus 5.5, Sonnet 5.5, Haiku 5.5) a direct request sends adaptive
+  thinking with `block_binding.prefix_mismatch_behavior: "error"` under the `thinking-binding-controls-2026-08-01` beta, as Claude's docs
+  advise; a 400 "The block is bound to a different conversation" is sent once more with `"drop_block"`, and `ElfAgentLoop` keeps
+  `drop_block` (`LanguageModelRequest.dropsThinkingThatNoLongerMatchesItsHistory`) for that conversation's later rounds once a response
+  reports a `prefix_binding_mismatch` drop. The dropped blocks (`input_transformations`, from `message_start` and a fallback's final
+  `message_delta`) come back as `LanguageModelResponse.droppedThinkingBlocks`, are logged, and are counted on the screen agent's card.
+  Never sent through a proxy or to older models.
   Every request body (and every raw block, item or tool input kept for replay) is serialized with sorted keys
   (`LanguageModelWireFormatSupport.requestBodyData(for:)`), so the same request is always the same bytes and the prompt cache reads it.
   **Usage and limits** (Settings › Usage and limits): every provider reports `LanguageModelUsage` the same way
@@ -1301,7 +1309,10 @@
   sub-task, a deadline, capped hand-overs, the steps done, closed for the turn once the user stops it or a step is theirs) and one
   `ComputerUseRunApproval` (so Ask first asks once per app for the request, not per sub-task); the Elf gets one extra model round per
   hand-over it may make; the steps and the "Screen agent" card (`ScreenAgentRunCard`: every sub-task, its model, report, step receipts,
-  ending and use of the budget) show live under the reply (`onScreenAgentProgress`). Actions go through `ScreenActionCoordinator` →
+  ending and use of the budget, and each sub-task's tokens, share read from the cache, estimated cost and "lost its earlier reasoning N
+  times" when Claude dropped stale thinking — `ScreenAgentRunWording.usageText`) show live under the reply (`onScreenAgentProgress`).
+  A screenshot of a display the run is pinned to while the mouse is on another is labelled "the screen the task is on" and isn't taken
+  for the cursor screen (`CompanionScreenCaptureUtility.screenDescription`). Actions go through `ScreenActionCoordinator` →
   `ConsentPolicy` → `ScreenActionSynthesizer`, judged only against the user's own words, never the Elf's sub-task. The screen agent
   never sees the user's words (only the Elf's task, context and done-when, its budget and the controls): the Elf's hand-over
   instructions tell it to put the exact names, values and limits into the hand-over. The screen agent acts **step by step** (computer
@@ -1342,7 +1353,8 @@
   (`ComputerUseLiveScreen.waitingSummary`), Esc ends a wait at once, and the step-by-step prompt tells the model to wait for loading,
   downloads, builds or an AI's answer instead of screenshotting again and again; a sub-task gets `limits.maximumModelRounds` rounds
   plus two, and a background task run with the screen gets a round per hand-over (`maximumHandovers`) and the run's whole time on top
-  of its own); the pill shows "step N of <limit> · …"; a run asks once and again for another app (a drag counts where it drops) or
+  of its own); the pill shows "Step N of <request's steps> · …", counted across the request's sub-tasks
+  (`ComputerUseRequestBudget.stepsUsed`), so a second sub-task's first step after 7 of 40 reads "Step 8 of 40"; a run asks once and again for another app (a drag counts where it drops) or
   anything consequential (`ScreenActionExecutionMode.stepNeedsApproval`); every question shows the approval popup
   (`ScreenActionApprovalPanelManager`, `ScreenActionApprovalPopupView`: a non-activating floating panel over every app, bottom center
   of the target's screen or top center when the target is low, made key so Return goes ahead and Esc cancels, Return and clicks only
@@ -1439,7 +1451,8 @@
   screen; `ComputerUseRunTraceSettings`, key `recordsComputerUseRunTraces`, off by default), `ScreenAgentRunner.runSubtask` makes one
   `ComputerUseRunTraceRecorder` per sub-task and passes it to `ComputerUseSession(traceRecorder:)`; off, there is no recorder, no extra
   capture and no file. The trace's id is the `SavedScreenAgentSubtask.id` (from `beginSubtaskRecord`) plus the run's id, with the Elf's
-  name, the model, the sub-task, start and finish, the ending and reason (Task 2's sleep or lock is `.usersStep` with why), the
+  name, the model, the sub-task, start and finish, the ending and reason (Task 2's sleep or lock is `.usersStep` with why), its
+  `usageTotals` (tokens, cache share, cost and dropped thinking, as on the sub-task's record), the
   display's size and scale and the screenshot size. Each step (actions, waits, screenshot calls, refused / declined / user's-step /
   failed / stopped ones with their reason) keeps its round, time, kind, the receipt's record line, the target in screenshot pixels —
   where the click really landed (`ComputerUseStepPerformance.resolvedTargetScreenshotPixel`, from the resolved action's AppKit point),

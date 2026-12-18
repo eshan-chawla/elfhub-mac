@@ -200,6 +200,10 @@ One entry per test file, with what it covers.
   exported)
 - `WebSearchProviderTests` (each service's request and answer incl. DuckDuckGo's results page and Firecrawl, no provider without a key,
   DuckDuckGo by default, off, the model's own search with DuckDuckGo standing in)
+- `ClaudeAPIRequestTests` (preserved thinking's history check: a direct request on a model that runs it asks for "error" under the
+  thinking-binding-controls beta, one whose history changed asks for "drop_block", older models and other endpoints get neither, every
+  model that runs it is listed, the dropped blocks read from `message_start` and replaced by a fallback's final `message_delta`, unknown
+  entry types ignored, and only "bound to a different conversation" is sent again)
 - `ComputerUseProviderTests` (the computer toolset only direct and on models that take it, results echo `toolset_name` with the screenshot,
   images after tool messages for other providers, Gemini's function responses before a result's screenshot, no fallback during a run)
 - `ComputerUseToolCallTranslatorTests` (toolset members and perform_screen_action to steps, in each coordinate convention, refusals, zoom
@@ -454,7 +458,9 @@ One entry per test file, with what it covers.
   budget — and closed as stopped on Esc before the error goes on, nothing recorded when the screen agent can't start, the reply's record
   saved to disk as it changes and closed when the exchange is interrupted, completed or failed, exports drop it and the step list, recorded
   steps naming role, app and site while the report keeps the short ones, a step kept in memory until the record change after it writes both,
-  a task's runs upserted by id and closed as interrupted when requeued)
+  a task's runs upserted by id and closed as interrupted when requeued, a sub-task adding up its rounds' tokens, cost and dropped thinking
+  (each stale block once), cache share as cached over all input, older records and traces without totals still decoding, and the card
+  saying tokens, cache share, cost and when the agent lost its earlier reasoning)
 - `ElfTaskSchedulerTests` (one per elf and three overall, a full run with summary and files, a long summary kept whole, ask and answer,
   budgets, cancel, no screen/task tools for workers, non-tool elf on main's model; a run at a spend limit paused as needs-input with
   `questionAtSpendLimit`, never failed or reported as an error, journalled as asking, and done once answered; an unreadable month's
@@ -540,6 +546,8 @@ One entry per test file, with what it covers.
   refused before any capture with the reason as a sentence and not to hand over again,
   `ScreenWorkForTurn.unavailableAtSpendLimit(screenAgentConfiguration:spendLimitCheck:)` on the setup's own configuration, the turn's
   run going on and a background task's ending on it)
+- `ScreenAgentWordingTests` (the pill counts steps across the request's sub-tasks, a pinned display the mouse isn't on is "the screen the
+  task is on" and not the cursor screen, "1 hand-over left" is singular, a stopped report lists no hand-overs left)
 - `ScreenAgentTests` (a sub-task needs a task and long fields are cut, the report is short and quoted so it can't break out, step names and
   reasons cut and stripped of quote marks, hand-overs left when known, which endings close screen work for the turn; the runner starts a
   fresh conversation without the Elf's name, counts as screen work, reports its steps and steps left, still reports when out of steps,
@@ -565,7 +573,8 @@ One entry per test file, with what it covers.
   `sameToolKeptFailing`, and only `CompanionTurnPipeline`'s one call passes `endsRunOnRepeatedToolFailure: false` (read from the source: the
   pipeline has no test seam); a worker's round that said nothing isn't sent back before its reminder but one with only its own search is, a
   paused turn that came back empty isn't sent as an empty message, and with an empty text block beside a call each Claude body's messages
-  are a byte prefix of the next — with `ScriptedLanguageModelProvider`)
+  are a byte prefix of the next, and later rounds drop stale thinking once a response says the history before it changed — with
+  `ScriptedLanguageModelProvider`)
 - `ScreenLookToolTests` (the screen on request: no image with the message without ink, the inked screenshot always attached and counted
   as shown, models without tool calling still get it and their prompt is unchanged, the Elf's prompt says how to look (and to look before
   answering when the question needs the screen), background workers never look, the first look returns the held capture and later ones
@@ -581,7 +590,7 @@ One entry per test file, with what it covers.
 - `ElfPromptAssemblerTests` (prompt order and content per role, notes index, roster only for main)
 - `ElfTests` (elf.json, skills, home and path safety, size caps, the elf's prompt, exports, the roster, the per-elf editor, aliases, starter
   Elfs, naming the main elf)
-- `GuidanceToolAndSpeechTests` (Elfs offered only pointing and annotating, the prompt hands over instead of acting and mentions no acting
+- `GuidanceToolAndSpeechTests` (Elfs offered only pointing and annotating, a step call from an Elf decodes to nothing, the prompt hands over instead of acting and mentions no acting
   without it, tag models never told about action tags, tags kept for the newest screen the Elf saw, pointing placed on it or nowhere)
 - `DesktopFirstTests` (chat storage, catalog, Ollama parsing, shortcut, tutorial)
 - `CursorScreenCaptureTests` (cursor-screen selection, prefetch reuse from the key-up display id)
@@ -603,6 +612,7 @@ One entry per test file, with what it covers.
   around it)
 - `SpokenConfirmationParserTests` (any no wins, verb restatement, a bare okay or continue is a yes)
 - `ScreenActionApprovalTests` (when a step asks in each mode, allow-everything asks only a background task's first step and is never saved,
+  the one-shot action paths stay out of the source,
   a minute to answer, where the popup sits)
 - `ScreenActionExecutionTests` (strict/layout-aware key combos, approved-target matching, confirmation verbs, AX channel choice, a step
   landing on elfhub's own window or keys while elfhub has the keyboard handed back before ConsentPolicy; a fresh check before firing,

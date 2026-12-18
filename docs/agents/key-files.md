@@ -323,17 +323,22 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`DictationSettingsViews.swift`** (~600 lines) — Settings › Controls › "Dictate into any app" rows (with "When to type", "Clean up
   with" `DictationCleanupModelPicker`, and `DictationSnippetsRow`), onboarding's Dictate controls, the fn-key warning row, and the menu
   bar panel's `LastDictationRow`.
-- **`ClaudeAPI.swift`** (~630 lines) — Claude Messages client (direct with the user's key), SSE streaming, prompt-cache breakpoints, effort,
+- **`ClaudeAPI.swift`** (~775 lines) — Claude Messages client (direct with the user's key), SSE streaming, prompt-cache breakpoints, effort,
+  preserved thinking's history check on the models that run it (`modelChecksEditedThinkingHistory`: adaptive thinking with
+  `block_binding.prefix_mismatch_behavior` "error" under `thinking-binding-controls-2026-08-01`, direct only; one resend with "drop_block"
+  after "bound to a different conversation"; the dropped blocks read from `input_transformations`),
   the web search server tool (direct only, `webSearchToolType`) and the computer toolset (`computer_toolset_20260801`, direct and Claude 5
   models only, members it doesn't carry out switched off in `configs`, `toolset_name` kept on calls and echoed on results, no server-side
   fallback with it), joined `anthropic-beta` values, `AnthropicStreamAccumulator` (text deltas, tool calls — each announced the moment its
   block completes, so screen steps can start early —, verbatim content blocks, usage, stream errors, refusal / fallback handling), TLS
   warmup.
-- **`LanguageModelProvider.swift`** (~580 lines) — Provider-agnostic protocol + normalized request/response model (capabilities, content
+- **`LanguageModelProvider.swift`** (~640 lines) — Provider-agnostic protocol + normalized request/response model (capabilities, content
   blocks incl. `computerToolResult` — a screen step's text, screenshot, error flag and toolset name; each provider puts the image where it
   can, tool definitions/calls, delta stream events, reasoning effort, stop reason, usage), `LanguageModelRetryPolicy` and
   `LanguageModelHTTPStreaming.openStream` (retries before anything streams).; `LanguageModelURLSession.shared` (the one session every model
-  request uses; offline fails at once); `LanguageModelProviderError.declined` (a filter stopped the reply before any text).
+  request uses; offline fails at once); `LanguageModelProviderError.declined` (a filter stopped the reply before any text);
+  `LanguageModelDroppedThinkingBlock` (earlier thinking Claude dropped, and why) and the request's
+  `dropsThinkingThatNoLongerMatchesItsHistory`.
 - **`AnthropicLanguageModelProvider.swift`** (~29 lines) — Adapts `ClaudeAPI` to `LanguageModelProvider`.
 - **`OpenAICompatibleLanguageModelProvider.swift`** (~355 lines) — `/chat/completions` provider (OpenAI, OpenRouter, Groq, Mistral, xAI,
   Ollama, LM Studio, llama.cpp, vLLM…) with tools; `OpenAIStreamAccumulator` stitches streamed tool calls.
@@ -595,11 +600,12 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   the Elf or the screen is `Text(verbatim:)` — never markdown or links. `ScreenAgentRunWording` holds the words. A sub-task whose run
   trace is still kept shows "Replay" (checked off the main actor and on `tracesDidChangeNotification`; `runTraceStore:` defaults to
   `.shared`), which opens `ComputerUseRunReplayView` in a sheet.
-- **`ScreenAgentHandover.swift`** (~905 lines) — How an Elf hands screen work over: `HandToScreenAgentTool` (`hand_to_screen_agent`:
+- **`ScreenAgentHandover.swift`** (~1000 lines) — How an Elf hands screen work over: `HandToScreenAgentTool` (`hand_to_screen_agent`:
   task, context, done_when; `ElfToolGroup.screen`, its result feeds back; no task → "say what to do in task.") and `ScreenWorkForTurn`,
   what one request shares across its sub-tasks — one `requestBudget` of steps, active time, waits and approval cards with a deadline
   (each sub-task gets at most `maximumStepsPerSubtask` = 25 of the steps left; `stepsLeftForRequest` reads it), at most
-  `maximumHandovers` (max(5, ceil(steps / 25) + 2); each report's last line says how many are left), the steps done and their apps, the
+  `maximumHandovers` (max(5, ceil(steps / 25) + 2); each report's last line says how many are left — "1 hand-over left", and "no
+  hand-overs left this turn" after a stop or the user's step), the steps done and their apps, the
   step left waiting for approval, whether it tried to act, every report in order (`reports`; `lastReport` for the scheduler), and
   `isClosedForThisTurn` once the user stopped it or the next step is theirs. `handOver` refuses before preparing or counting anything
   (screen work over, no steps left, the request out of active time or past its deadline — "this request's time on the screen is used
@@ -630,7 +636,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   and history keep the short `performedStepDescriptions`), `Ending` (reported / didNotReport / outOfSteps / stoppedByUser / usersStep /
   modelFailed / interrupted; nil while it runs; `Ending.recordedEnding(for:)` maps a report's ending) and reason, its steps, active
   time, waits and approval cards — differences on the shared budget, so they're right even when Esc ends it — and `hasTrace`, set when
-  the sub-task's run trace was written (its id is the trace's; `runTraceStore`, `recordsRunTraces` injectable); both types decode field
+  the sub-task's run trace was written (its id is the trace's; `runTraceStore`, `recordsRunTraces` injectable), and `usageTotals`
+  (`ScreenAgentUsageTotals`: its rounds' tokens, cache reads and writes, the cost `pricedRequest` gives them, and the earlier thinking
+  Claude dropped, each block counted once; written with the record's next change, and on the run trace too); both types decode field
   by field with defaults, an unknown ending reading as interrupted. It's sent through `onScreenAgentProgress` (`ScreenAgentProgress`:
   `.stepPerformed` for the flat step list, `.runChanged` with the whole record when a sub-task starts, after each step and when it
   ends) and `onRunChanged` (set by `ElfTaskScheduler`); `handOver`'s catch closes the open sub-task as stopped by the user (or
@@ -815,7 +823,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   different voice per side Elf) and `ElevenLabsVoicePicker`.
 - **`ElevenLabsVoicePresets.json`** (~45 lines) — The Recommended ElevenLabs voices, the main Elf's default and the side-Elf rotation — edit
   to change the defaults (source and date in its `_about`).
-- **`ScreenActionCoordinator.swift`** (~1960 lines) — Owns screen-action preferences and the newest-turn token (`beginTurn`); resolves
+- **`ScreenActionCoordinator.swift`** (~1725 lines) — Owns screen-action preferences and the newest-turn token (`beginTurn`); resolves
   actions against real UI (`ResolvedScreenAction`), hands back a step on elfhub's own window or keys while elfhub has the keyboard
   (`usersStepReasonForOwnWindow`), applies `ConsentPolicy`, re-resolves each action right before it fires (approval bound
   to the shown target, fresh approval when riskier), previews then fires (AX first, then events) with stop support, restores the pointer,
