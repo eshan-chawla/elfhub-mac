@@ -518,15 +518,24 @@ nonisolated enum WindowOwnerAtPoint {
         let ownerProcessIdentifier: pid_t
         let bounds: CGRect
         let alpha: Double
+        /// The window's layer: 0 for apps' ordinary windows; the Dock, the
+        /// menu bar, status items, notifications and floating panels sit on
+        /// higher ones.
+        var layer: Int = 0
     }
 
     /// The owner of the frontmost visible window holding the point (the
     /// list is front to back), never elfhub's own (its overlay covers every
-    /// screen and lets clicks through).
+    /// screen and lets clicks through). Only an app's ordinary window
+    /// (layer 0) counts: when the topmost one there is on another layer (the
+    /// Dock, the menu bar, a notification, a floating panel), the app the
+    /// step reaches can't be told, and nil is returned.
     static func owningProcess(at coreGraphicsPoint: CGPoint, in windows: [WindowListEntry], ownProcessIdentifier: pid_t) -> pid_t? {
-        windows.first { window in
+        let topmostWindowAtThePoint = windows.first { window in
             window.ownerProcessIdentifier != ownProcessIdentifier && window.alpha > 0 && window.bounds.contains(coreGraphicsPoint)
-        }?.ownerProcessIdentifier
+        }
+        guard let topmostWindowAtThePoint, topmostWindowAtThePoint.layer == 0 else { return nil }
+        return topmostWindowAtThePoint.ownerProcessIdentifier
     }
 
     /// CGWindowListCopyWindowInfo's dictionaries as entries, in order.
@@ -537,7 +546,8 @@ nonisolated enum WindowOwnerAtPoint {
                   let boundsDictionary = windowDictionary[kCGWindowBounds as String] as? NSDictionary,
                   let bounds = CGRect(dictionaryRepresentation: boundsDictionary) else { return nil }
             let alpha = (windowDictionary[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1
-            return WindowListEntry(ownerProcessIdentifier: ownerProcessIdentifier, bounds: bounds, alpha: alpha)
+            let layer = (windowDictionary[kCGWindowLayer as String] as? NSNumber)?.intValue ?? 0
+            return WindowListEntry(ownerProcessIdentifier: ownerProcessIdentifier, bounds: bounds, alpha: alpha, layer: layer)
         }
     }
 
