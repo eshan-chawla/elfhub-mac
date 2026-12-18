@@ -1170,14 +1170,27 @@ final class CompanionManager: ObservableObject {
     /// gate's own notice covers.
     private func showSpendLimitStopIfALimitStoppedTheTurn(_ turnError: Error, speakingElf: Elf?) {
         guard let spendLimitReachedError = turnError as? SpendLimitReachedError else { return }
-        // Hands-free would only send more sentences into the same stop.
-        handsFreeSession.end(.spendLimit(refusalText: spendLimitReachedError.pillText))
+        // Hands-free would only send more sentences into the same stop. Its
+        // line (which names the limit) is the one the pill shows, once the
+        // turn is quiet, so the notice's line doesn't cover it.
+        let handsFreeEnding: HandsFreeEndReason? = handsFreeSession.isOn
+            ? .spendLimit(refusalText: spendLimitReachedError.pillText)
+            : nil
+        if let handsFreeEnding {
+            handsFreeSession.end(handsFreeEnding, announcesReason: false)
+        }
         let stoppedTurnNotice = SpendLimitNotice(
             stoppedBy: spendLimitReachedError,
             elfIdentifierAnsweringOnItsOwnModel: elfIdentifierAnsweringOnItsOwnModel(speakingElf, stoppedBy: spendLimitReachedError)
         )
         textChatViewModel.showSpendLimitNotice(stoppedTurnNotice)
-        showTaskReportHintWhenIdle(stoppedTurnNotice.pillText)
+        showTaskReportHintWhenIdle(Self.pillLineAfterSpendLimitStop(noticePillText: stoppedTurnNotice.pillText, handsFreeEnding: handsFreeEnding))
+    }
+
+    /// Pure: the pill's line after a turn stopped at a spend limit — the
+    /// hands-free ending (which names the limit) when it ended the mode.
+    static func pillLineAfterSpendLimitStop(noticePillText: String, handsFreeEnding: HandsFreeEndReason?) -> String {
+        handsFreeEnding?.pillText ?? noticePillText
     }
 
     /// The side Elf whose own model the stop is for, read from the stop

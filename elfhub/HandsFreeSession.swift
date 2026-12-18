@@ -347,8 +347,9 @@ final class HandsFreeSession: ObservableObject {
     }
 
     /// Ends the mode: the microphone closes, then the indicator goes out and
-    /// the pill says why.
-    func end(_ reason: HandsFreeEndReason) {
+    /// the pill says why — unless the caller shows that line itself
+    /// (`announcesReason: false`), so it isn't covered by another.
+    func end(_ reason: HandsFreeEndReason, announcesReason: Bool = true) {
         guard isOn else { return }
         // A sentence being heard, or one whose words are still being
         // transcribed, is dropped: no turn after a lock, sleep or the switch.
@@ -359,7 +360,9 @@ final class HandsFreeSession: ObservableObject {
         stopQuietTimer = nil
         resetHearing()
         state = .off
-        companionEventBus.emit(.hintRequested(reason.pillText))
+        if announcesReason {
+            companionEventBus.emit(.hintRequested(reason.pillText))
+        }
     }
 
     // MARK: Pausing for another take

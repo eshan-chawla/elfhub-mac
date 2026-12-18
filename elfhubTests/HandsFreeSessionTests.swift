@@ -606,6 +606,16 @@ struct HandsFreeSessionTests {
         harness.expectIndicatorMatchesTheMode()
     }
 
+    @Test func anEndingCanLeaveItsLineToTheCaller() {
+        // A turn stopped at a spend limit says it once, in its own pill line.
+        let harness = Harness()
+        _ = harness.session.start()
+        let hintsBefore = harness.hints.count
+        harness.session.end(.spendLimit(refusalText: "OpenAI is at its spend limit."), announcesReason: false)
+        #expect(!harness.session.isOn)
+        #expect(harness.hints.count == hintsBefore)
+    }
+
     @Test func textOnlyModeEndsIt() {
         let harness = Harness()
         _ = harness.session.start()

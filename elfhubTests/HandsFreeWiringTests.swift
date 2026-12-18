@@ -94,6 +94,15 @@ struct HandsFreeWiringTests {
         #expect(CompanionManager.handsFreeMicrophoneIsNeededElsewhere(pushToTalkStarting))
     }
 
+    @Test func aSpendLimitStopSaysHandsFreeEndedAndWhichLimit() {
+        let noticeLine = "OpenAI is at its monthly spend limit. Raise it in Usage and limits."
+        let handsFreeEnding = HandsFreeEndReason.spendLimit(refusalText: "OpenAI is at its monthly spend limit.")
+        let lineWithHandsFree = CompanionManager.pillLineAfterSpendLimitStop(noticePillText: noticeLine, handsFreeEnding: handsFreeEnding)
+        #expect(lineWithHandsFree == handsFreeEnding.pillText)
+        #expect(lineWithHandsFree.contains("OpenAI is at its monthly spend limit"))
+        #expect(CompanionManager.pillLineAfterSpendLimitStop(noticePillText: noticeLine, handsFreeEnding: nil) == noticeLine)
+    }
+
     @Test func aHandsFreeTurnIsNeverHandedToABackgroundTask() {
         // A task's worker would take its instruction as the user's words for consent.
         #expect(!CompanionManager.mayHandSpokenTurnToABackgroundTask(cameFromHandsFree: true))
