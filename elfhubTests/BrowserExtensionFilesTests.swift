@@ -242,7 +242,8 @@ struct BrowserExtensionFilesTests {
         let pageMap = try #require(BrowserExtensionFiles.files["page_map.js"])
         // Only while the browser window is the one in front, and never in a tab named by id.
         #expect(serviceWorker.contains("|| request.type === \"numberedOutline\" || request.type === \"locate\" || request.type === \"fill\";"))
-        #expect(serviceWorker.contains("return browserLaneAnswer(request.type, await runInActiveTab("))
+        #expect(serviceWorker.contains("const activeTab = await activeTabOfLastFocusedWindow();\n  throwIfTheRequestExpired(requestExpiry);"))
+        #expect(serviceWorker.contains("return browserLaneAnswer(request.type, await runInTab(activeTab, readNumberedOutlineInPage, [request.expectedHost], requestExpiry));"))
         #expect(!serviceWorker.contains("runInTab(await requestedTab(request), readNumberedOutlineInPage"))
         // Every one names the site elfhub checked, which the page checks before it reads, scrolls or fills.
         #expect(serviceWorker.contains("if (typeof request.expectedHost !== \"string\" || request.expectedHost === \"\") {\n    throw new Error(\"no site given\");"))
