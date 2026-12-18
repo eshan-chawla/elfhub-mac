@@ -347,17 +347,25 @@ final class StreamingSpeechPlayer {
 /// them as they're said), the reply's text as an unspoken caption when the
 /// voice is off, and notepad lines shown as the sentence after them starts —
 /// or as soon as they arrive when the voice is off. Tags never reach speech
-/// or captions.
+/// or captions. In a spoken turn (`replyCardPlace` `.screen`), each
+/// checklist, table, chart or picture card opens on screen once its fence
+/// closes, after the sentences queued before it (its mention among them).
 @MainActor
 final class StreamingReplyPresenter {
     private let companionEventBus: CompanionEventBus
     private let streamingSpeechPlayer: StreamingSpeechPlayer
     private let speaksReply: Bool
     private let notepadItemRevealer: NotepadItemRevealer
+    /// Where this reply's cards are shown: on screen for a spoken turn, in
+    /// the chat for a typed one. Decides what the voice says for a card.
+    private let replyCardPlace: ReplyCardPlace
+    /// Hands this reply's on-screen cards out once each; nil when its cards
+    /// stay in the chat.
+    private let replyCardScreenRevealer: ReplyCardScreenRevealer?
     private var sentenceSegmenter = SpokenSentenceSegmenter()
     /// One per presenter, so each reply starts outside any code fence. Speech
     /// and the player's live captions both read the sentences it returns.
-    private var speakableMarkdownFilter = SpeakableMarkdownFilter()
+    private var speakableMarkdownFilter: SpeakableMarkdownFilter
     private var rawReplyText = ""
 
     /// On when spoken updates are off and the Elf may hand screen work over
@@ -376,15 +384,24 @@ final class StreamingReplyPresenter {
     private var hasHandedOverScreenWork = false
 
     /// Pass nil as the speech provider for caption-only (voice off).
+    /// `replyCardFileLocator` is where a picture card on screen may find its
+    /// file (the speaking Elf's folder).
     init(
         companionEventBus: CompanionEventBus,
         streamingSpeechPlayer: StreamingSpeechPlayer,
-        speechProvider: SpeechSynthesisProvider?
+        speechProvider: SpeechSynthesisProvider?,
+        replyCardPlace: ReplyCardPlace = .chat,
+        replyCardFileLocator: ReplyCardFileLocator = .none
     ) {
         self.companionEventBus = companionEventBus
         self.streamingSpeechPlayer = streamingSpeechPlayer
         self.speaksReply = speechProvider != nil
         self.notepadItemRevealer = NotepadItemRevealer(companionEventBus: companionEventBus)
+        self.replyCardPlace = replyCardPlace
+        self.speakableMarkdownFilter = SpeakableMarkdownFilter(replyCardPlace: replyCardPlace)
+        self.replyCardScreenRevealer = replyCardPlace == .screen
+            ? ReplyCardScreenRevealer(companionEventBus: companionEventBus, replyCardFileLocator: replyCardFileLocator)
+            : nil
         if let speechProvider {
             streamingSpeechPlayer.startUtterance(using: speechProvider)
         }
@@ -398,7 +415,7 @@ final class StreamingReplyPresenter {
         // Spoken replies are captioned by the player as they're said, so the
         // text never runs ahead of the voice; unspoken ones show as written.
         if !speaksReply {
-            let unspokenCaption = Self.captionWithoutMarkdownMarks(
+            let unspokenCaption = captionWithoutMarkdownMarks(
                 SpokenSentenceSegmenter.speakableText(fromPartialResponse: rawReplyText)
             )
             if !unspokenCaption.isEmpty {
@@ -406,6 +423,11 @@ final class StreamingReplyPresenter {
             }
         }
         present(sentenceSegmenter.append(replyTextDelta))
+        // A card can only become whole when a fence arrives, so the reply is
+        // looked through again only then, not on every word.
+        if replyTextDelta.contains("`") {
+            presentNewlyCompletedScreenCards()
+        }
     }
 
     /// A model round ended and another may follow: speak what was held
@@ -427,6 +449,7 @@ final class StreamingReplyPresenter {
     /// used for the final caption.
     func finish(finalSpokenText: String) {
         present(sentenceSegmenter.finish())
+        presentNewlyCompletedScreenCards()
         // The last round is the Elf's answer (its closing summary after
         // screen work): what's still held is said.
         speak(sentencesHeldFromLastEndedRound + heldSpokenSentenceSegments)
@@ -435,7 +458,7 @@ final class StreamingReplyPresenter {
         if speaksReply {
             streamingSpeechPlayer.finishUtterance()
         }
-        let finalCaption = Self.captionWithoutMarkdownMarks(finalSpokenText)
+        let finalCaption = captionWithoutMarkdownMarks(finalSpokenText)
         if !speaksReply && !finalCaption.isEmpty {
             companionEventBus.emit(.unspokenCaptionAvailable(finalCaption))
         }
@@ -444,6 +467,10 @@ final class StreamingReplyPresenter {
     /// The turn failed or was interrupted: stop any partial speech, but keep
     /// every notepad line already written — the chat saves them too.
     func abandon() {
+        // Cards not yet on screen stay only in the chat: after Esc nothing
+        // new appears (even from sentences whose start actions run as speech
+        // is cut off below).
+        replyCardScreenRevealer?.stopRevealing()
         // Held sentences are never said after Esc; their notepad lines are
         // shown with the rest below.
         heldSpokenSentenceSegments.removeAll()
@@ -498,8 +525,25 @@ final class StreamingReplyPresenter {
 
     /// A caption shown as written: its markdown marks removed with a filter
     /// of its own, since the whole text so far is filtered again each time.
-    private static func captionWithoutMarkdownMarks(_ caption: String) -> String {
-        SpeakableMarkdownFilter.captionText(fromMarkdown: caption)
+    private func captionWithoutMarkdownMarks(_ caption: String) -> String {
+        SpeakableMarkdownFilter.captionText(fromMarkdown: caption, replyCardPlace: replyCardPlace)
+    }
+
+    /// Cards that have just become whole open on screen: with the voice on,
+    /// as speech reaches them (after the sentences already queued, so the
+    /// mention comes first); otherwise now. With speech held for screen work
+    /// they open now too: the held words may never be said.
+    private func presentNewlyCompletedScreenCards() {
+        guard let replyCardScreenRevealer else { return }
+        let newlyCompletedCards = replyCardScreenRevealer.takeNewlyCompletedCards(inReplyMarkdown: rawReplyText)
+        guard !newlyCompletedCards.isEmpty else { return }
+        if speaksReply && !holdsSpeechForScreenWork {
+            streamingSpeechPlayer.enqueue(sentence: "", onSentenceStarted: {
+                replyCardScreenRevealer.reveal(newlyCompletedCards)
+            })
+        } else {
+            replyCardScreenRevealer.reveal(newlyCompletedCards)
+        }
     }
 
     private func present(_ spokenSentenceSegments: [SpokenSentenceSegment]) {

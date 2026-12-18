@@ -1907,7 +1907,7 @@ enum CompanionPromptBuilder {
     /// here is a valid card (tested), so a model that copies one gets a card.
     /// A model that ignores this writes markdown.
     static let replyCardInstructions = """
-    cards: your reply shows in the chat, so besides markdown you can add a card when it shows something better than sentences: a plan with ticked steps, a checklist, a table, a chart, the files you made, a question with options, or the sources you used. most replies need none; never use one for a single fact. when your reply is spoken, a card is only mentioned, never read out, so say what matters in words too. if you aren't sure how, write plain markdown instead.
+    cards: your reply shows in the chat, so besides markdown you can add a card when it shows something better than sentences: a plan with ticked steps, a checklist, a table, a chart, the files you made, a question with options, the sources you used, or a picture from your folder. most replies need none; never use one for a single fact. when your reply is spoken, a card is only mentioned, never read out, so say what matters in words too; when the user spoke to you, a checklist, table, chart or picture card also opens on their screen, where it stays until they close it. if you aren't sure how, write plain markdown instead.
 
     how: a card is a fenced block named for its kind, holding one JSON object, with each fence on its own line. write your words around it as usual, never inside a notepad line. the kinds, each with an example:
     ```elfhub-plan
@@ -1931,7 +1931,10 @@ enum CompanionPromptBuilder {
     ```elfhub-source
     {"sources": [{"title": "Release notes", "url": "https://example.com/notes", "note": "section 2"}]}
     ```
-    rules: a chart's style is "bar" or "line", and each series has one number per label, labels all different. at most \(ReplyCardLimits.maximumChartSeries) series and \(ReplyCardLimits.maximumChartPoints) labels; a table at most \(ReplyCardLimits.maximumTableColumns) columns and \(ReplyCardLimits.maximumTableRows) rows; a plan or checklist at most \(ReplyCardLimits.maximumListItems) items. anything bigger goes in markdown. a files card names paths in your own folder, as your file tools write them; other paths show as plain text. a source card shows its address, which opens only if the user clicks it. a question card only shows the question: the user answers by replying.
+    ```elfhub-image
+    {"title": "The chart I saved", "path": "files/sales-chart.png", "note": "made from your sales sheet"}
+    ```
+    rules: a chart's style is "bar" or "line", and each series has one number per label, labels all different. at most \(ReplyCardLimits.maximumChartSeries) series and \(ReplyCardLimits.maximumChartPoints) labels; a table at most \(ReplyCardLimits.maximumTableColumns) columns and \(ReplyCardLimits.maximumTableRows) rows; a plan or checklist at most \(ReplyCardLimits.maximumListItems) items. anything bigger goes in markdown. a files card names paths in your own folder, as your file tools write them; other paths show as plain text. a source card shows its address, which opens only if the user clicks it. a question card only shows the question: the user answers by replying. a picture card shows a png, jpeg, gif, heic, tiff, webp or bmp file in your own folder, named as your file tools write it; never a web address (nothing is downloaded for a card).
     """
 
     /// For an Elf that may hand screen work to the screen agent: it sees the

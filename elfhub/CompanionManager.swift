@@ -79,6 +79,12 @@ final class CompanionManager: ObservableObject {
     let overlayWindowManager = OverlayWindowManager()
     /// The floating notepad elfhub writes explanations into while it speaks.
     let notepadPanelManager = NotepadPanelManager()
+    /// A spoken reply's checklist, table, chart and picture cards, floating
+    /// on screen until the user closes them or presses Esc. Driven only by
+    /// `companionEventBus` events; new cards open beside the notepad.
+    lazy var screenCardPanelManager = ScreenCardPanelManager(otherOccupiedWindowFrames: { [weak self] in
+        self?.notepadPanelManager.notepadWindowFrame.map { [$0] } ?? []
+    })
     /// Offers to file an unexpected error as a GitHub issue (redacted, the
     /// user reads and edits it, nothing sent without them).
     let errorReportPresenter = ErrorReportPresenter()
@@ -2013,6 +2019,7 @@ final class CompanionManager: ObservableObject {
         showNextElfImportIfReady()
         showNextKitImportIfReady()
         notepadPanelManager.startListening(to: companionEventBus)
+        screenCardPanelManager.startListening(to: companionEventBus)
         errorReportPresenter.currentSetupDescription = { [weak self] in
             guard let self else { return (nil, nil) }
             let activeConfiguration = providerConfigurationStore.activeConfiguration
@@ -2139,16 +2146,19 @@ final class CompanionManager: ObservableObject {
     }
 
     /// Whether Esc should be watched: only while there is something to stop —
-    /// guidance on screen, a voice turn listening / thinking / talking, or a
-    /// typed reply streaming. When idle, no tap runs at all.
+    /// guidance on screen, a voice turn listening / thinking / talking, a
+    /// typed reply streaming, or a card on screen (Esc closes them all).
+    /// When idle, no tap runs at all.
     static func shouldListenForEscape(
         hasVisibleGuidance: Bool,
         voiceState: CompanionVoiceState,
         isChatReplyStreaming: Bool,
         isComputerUseRunActive: Bool = false,
-        isDictationTakeActive: Bool = false
+        isDictationTakeActive: Bool = false,
+        hasScreenCards: Bool = false
     ) -> Bool {
         hasVisibleGuidance || voiceState != .idle || isChatReplyStreaming || isComputerUseRunActive || isDictationTakeActive
+            || hasScreenCards
     }
 
     /// While elfhub is busy or showing guidance, Esc stops everything (see
@@ -2196,6 +2206,7 @@ final class CompanionManager: ObservableObject {
             .map { activePointer, activeAnnotations, activeUserInkStrokes in
                 activePointer != nil || !activeAnnotations.isEmpty || !activeUserInkStrokes.isEmpty
             }
+            .combineLatest(screenCardPanelManager.screenCardsController.$cardStack.map { !$0.openCards.isEmpty })
         // A multi-step run keeps Esc watched between steps too, while the
         // model thinks and nothing is speaking or pointing.
         escapeStopActivationCancellable = hasVisibleGuidancePublisher
@@ -2204,14 +2215,16 @@ final class CompanionManager: ObservableObject {
                 textChatViewModel.$isResponding,
                 screenActionCoordinator.$isComputerUseRunActive.combineLatest(focusedFieldDictationController.$isTakeActive)
             )
-            .map { hasVisibleGuidance, voiceState, isChatReplyStreaming, runAndDictationActivity in
+            .map { guidanceAndCards, voiceState, isChatReplyStreaming, runAndDictationActivity in
+                let (hasVisibleGuidance, hasScreenCards) = guidanceAndCards
                 let (isComputerUseRunActive, isDictationTakeActive) = runAndDictationActivity
                 return Self.shouldListenForEscape(
                     hasVisibleGuidance: hasVisibleGuidance,
                     voiceState: voiceState,
                     isChatReplyStreaming: isChatReplyStreaming,
                     isComputerUseRunActive: isComputerUseRunActive,
-                    isDictationTakeActive: isDictationTakeActive
+                    isDictationTakeActive: isDictationTakeActive,
+                    hasScreenCards: hasScreenCards
                 )
             }
             .removeDuplicates()
@@ -2293,6 +2306,7 @@ final class CompanionManager: ObservableObject {
         buddyDictationManager.cancelCurrentDictation()
         overlayWindowManager.unmountOverlay()
         notepadPanelManager.closeNotepad()
+        screenCardPanelManager.closeAllCards()
         escapeStopMonitor.stop()
         screenActionCoordinator.stopRunningActions(spokenReason: nil)
         BrowserExtensionBridge.shared.stop()
@@ -2865,10 +2879,15 @@ final class CompanionManager: ObservableObject {
             // Decided once, here: this turn's reply, action lines and consent prompts all follow it.
             let voiceCheckForThisTurn = decideVoiceForTurn(withToken: responseIdentifier, answeredBy: speakingElf)
             defer { endVoiceDecision(forTurnToken: responseIdentifier) }
+            // A spoken reply's checklist, table, chart and picture cards
+            // also open on screen; a picture only from the speaking Elf's folder.
+            let screenCardFileLocator = ReplyCardFileLocator(elf: speakingElf ?? elfManager.mainElf, attachmentsFolderURL: nil)
             var streamingReplyPresenter = StreamingReplyPresenter(
                 companionEventBus: companionEventBus,
                 streamingSpeechPlayer: streamingSpeechPlayer,
-                speechProvider: speechProviderForTurn(answeredBy: speakingElf)
+                speechProvider: speechProviderForTurn(answeredBy: speakingElf),
+                replyCardPlace: .screen,
+                replyCardFileLocator: screenCardFileLocator
             )
             // Kept for the presenter a fallback model's answer gets.
             var holdsSpeechForScreenWork = false
@@ -2938,7 +2957,9 @@ final class CompanionManager: ObservableObject {
                         streamingReplyPresenter = StreamingReplyPresenter(
                             companionEventBus: self.companionEventBus,
                             streamingSpeechPlayer: self.streamingSpeechPlayer,
-                            speechProvider: self.speechProviderForTurn(answeredBy: speakingElf)
+                            speechProvider: self.speechProviderForTurn(answeredBy: speakingElf),
+                            replyCardPlace: .screen,
+                            replyCardFileLocator: screenCardFileLocator
                         )
                         streamingReplyPresenter.holdsSpeechForScreenWork = holdsSpeechForScreenWork
                     }

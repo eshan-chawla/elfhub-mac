@@ -363,8 +363,8 @@ struct FloatingNotepadView: View {
 
 /// Shows an open hand over the header so it reads as something you can
 /// grab. Only sets the cursor: it never takes clicks (the header's drag
-/// gesture moves the window).
-private struct NotepadHeaderOpenHandCursor: NSViewRepresentable {
+/// gesture moves the window). Cards on screen use it too.
+struct NotepadHeaderOpenHandCursor: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView {
         OpenHandCursorView()
     }

@@ -572,6 +572,31 @@ nonisolated struct ElfHome: Equatable, Sendable {
         return ElfHomeReplyCardFile(fileURL: resolvedFileURL, opensWithDefaultApp: opensWithDefaultApp)
     }
 
+    /// Pictures a picture card may show, by extension: plain raster images.
+    /// SVG (which can hold script) and PDF are left out.
+    static let replyCardImageFileExtensions: Set<String> = [
+        "png", "jpg", "jpeg", "gif", "heic", "heif", "tif", "tiff", "webp", "bmp",
+    ]
+
+    /// Bigger than any picture worth a glance; past it the card shows its
+    /// path as text instead of reading the file into memory.
+    static let maximumReplyCardImageByteCount = 25 * 1024 * 1024
+
+    /// The bytes of a picture card's file, already judged reachable by
+    /// `replyCardFile(forCardPath:)`: only a local, regular file with a
+    /// picture's extension, within the size limit. Read here because only
+    /// `ElfHome` touches an Elf's folder.
+    static func replyCardImageData(of replyCardFile: ElfHomeReplyCardFile) -> Data? {
+        let fileURL = replyCardFile.fileURL
+        guard fileURL.isFileURL,
+              replyCardImageFileExtensions.contains(fileURL.pathExtension.lowercased()),
+              let fileAttributes = try? FileManager.default.attributesOfItem(atPath: fileURL.path),
+              fileAttributes[.type] as? FileAttributeType == .typeRegular,
+              let fileByteCount = fileAttributes[.size] as? Int,
+              fileByteCount <= maximumReplyCardImageByteCount else { return nil }
+        return try? Data(contentsOf: fileURL)
+    }
+
     /// Kinds that run something or open somewhere else when opened (a
     /// .command runs in Terminal, a .webloc opens a page, an .svg or .html
     /// can run script in a browser), named so that a type the system files

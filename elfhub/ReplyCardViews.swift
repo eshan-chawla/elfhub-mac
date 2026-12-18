@@ -5,13 +5,18 @@
 //  How reply cards look (ReplyCard.swift has the kinds and the parser).
 //  The frame, headings, ticks and buttons follow the design system; what the
 //  Elf wrote inside is its content, always drawn as plain text: no HTML, no
-//  links inside the text, no images, and nothing is ever fetched. A files
-//  card opens only files `ElfHome` allows (`ReplyCardFileLocator`), checked
-//  again at each click; a source card opens its address only when clicked.
+//  links inside the text, no images inside the text, and nothing is ever
+//  fetched. A files card opens only files `ElfHome` allows
+//  (`ReplyCardFileLocator`), checked again at each click; a picture card
+//  shows only a picture file `ElfHome` reads from the same places; a source
+//  card opens its address only when clicked. Cards on screen
+//  (ScreenCardPanelManager.swift) draw the same content inside their own
+//  window (`ReplyCardContentView`).
 //
 
 import AppKit
 import Charts
+import ImageIO
 import SwiftUI
 
 // MARK: - A reply with cards
@@ -46,9 +51,9 @@ struct ReplyCardView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if let cardTitle {
+            if let cardTitle = replyCard.title {
                 HStack(spacing: 6) {
-                    Image(systemName: kindSymbolName)
+                    Image(systemName: replyCard.kind.symbolName)
                         .font(DS.Typography.interface(size: 11, weight: .medium))
                         .foregroundColor(DS.Colors.textTertiary)
                         .accessibilityHidden(true)
@@ -58,7 +63,7 @@ struct ReplyCardView: View {
                     )
                 }
             }
-            cardContent
+            ReplyCardContentView(replyCard: replyCard, fileLocator: fileLocator)
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -79,36 +84,23 @@ struct ReplyCardView: View {
         }
     }
 
-    private var cardTitle: String? {
-        switch replyCard {
-        case let .plan(plan): return plan.title
-        case let .checklist(checklist): return checklist.title
-        case let .table(table): return table.title
-        case let .chart(chart): return chart.title
-        case let .files(files): return files.title
-        case .question, .source: return nil
-        }
-    }
+}
 
-    private var kindSymbolName: String {
-        switch replyCard.kind {
-        case .plan: return "list.bullet.clipboard"
-        case .checklist: return "checklist"
-        case .table: return "tablecells"
-        case .chart: return "chart.bar.xaxis"
-        case .files: return "doc.on.doc"
-        case .question: return "questionmark.bubble"
-        case .source: return "link"
-        }
-    }
+/// What a card holds, without its frame or title: the chat's card draws it
+/// inside its quiet frame, a card on screen inside its own window.
+/// `onToggleChecklistItem` makes a checklist's items tickable (on screen
+/// only: in the chat a checklist shows what the Elf wrote).
+struct ReplyCardContentView: View {
+    let replyCard: ReplyCard
+    let fileLocator: ReplyCardFileLocator
+    var onToggleChecklistItem: ((Int) -> Void)? = nil
 
-    @ViewBuilder
-    private var cardContent: some View {
+    var body: some View {
         switch replyCard {
         case let .plan(plan):
             ReplyCardPlanView(plan: plan)
         case let .checklist(checklist):
-            ReplyCardChecklistView(checklist: checklist)
+            ReplyCardChecklistView(checklist: checklist, onToggleItem: onToggleChecklistItem)
         case let .table(table):
             ReplyCardTableView(table: table)
         case let .chart(chart):
@@ -119,6 +111,8 @@ struct ReplyCardView: View {
             ReplyCardQuestionView(question: question)
         case let .source(sources):
             ReplyCardSourcesView(sources: sources)
+        case let .image(image):
+            ReplyCardImageView(image: image, fileLocator: fileLocator)
         }
     }
 }
@@ -193,21 +187,58 @@ private struct ReplyCardPlanView: View {
 
 private struct ReplyCardChecklistView: View {
     let checklist: ReplyCardChecklist
+    /// Set on screen: each box becomes a button that ticks or unticks it.
+    let onToggleItem: ((Int) -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(checklist.items.indices, id: \.self) { itemIndex in
                 let item = checklist.items[itemIndex]
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Image(systemName: item.isDone ? "checkmark.square.fill" : "square")
-                        .font(DS.Typography.interface(size: 13, weight: .medium))
-                        .foregroundColor(item.isDone ? DS.Colors.success : DS.Colors.textTertiary)
+                    if let onToggleItem {
+                        ReplyCardTickBox(isDone: item.isDone, itemText: item.text) {
+                            onToggleItem(itemIndex)
+                        }
+                    } else {
+                        Image(systemName: item.isDone ? "checkmark.square.fill" : "square")
+                            .font(DS.Typography.interface(size: 13, weight: .medium))
+                            .foregroundColor(item.isDone ? DS.Colors.success : DS.Colors.textTertiary)
+                    }
                     ReplyCardText(text: item.text, color: item.isDone ? DS.Colors.textSecondary : DS.Colors.textPrimary)
                 }
-                .accessibilityElement(children: .combine)
+                .accessibilityElement(children: onToggleItem == nil ? .combine : .contain)
                 .accessibilityLabel("\(item.isDone ? "Done" : "Not done"): \(item.text)")
             }
         }
+    }
+}
+
+/// A checklist box the user can tick on a card on screen. The tick changes
+/// in place, with no animation; hovering darkens the empty box so it reads
+/// as something to click.
+private struct ReplyCardTickBox: View {
+    let isDone: Bool
+    let itemText: String
+    let onToggle: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: onToggle) {
+            Image(systemName: isDone ? "checkmark.square.fill" : "square")
+                .font(DS.Typography.interface(size: 13, weight: .medium))
+                .foregroundColor(boxColor)
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .pointerCursor()
+        .help(isDone ? "Untick" : "Tick")
+        .accessibilityLabel(isDone ? "Untick \(itemText)" : "Tick \(itemText)")
+    }
+
+    private var boxColor: Color {
+        if isDone { return DS.Colors.success }
+        return isHovered ? DS.Colors.textSecondary : DS.Colors.textTertiary
     }
 }
 
@@ -442,6 +473,84 @@ private struct ReplyCardFileRow: View {
         reachableFile = fileLocator.reachableFile(forCardPath: fileEntry.path)
         guard let reachableFile else { return }
         NSWorkspace.shared.activateFileViewerSelecting([reachableFile.fileURL])
+    }
+}
+
+// MARK: - Picture
+
+/// A picture from a file the card may reach (`ReplyCardFileLocator`, which
+/// asks `ElfHome`): the Elf's folder or the chat's attachments. Read when
+/// the card appears, off the main thread, and drawn from a thumbnail no
+/// larger than the card needs; never loaded from an address. Under it, where
+/// it came from, worked out from where the file really is. A path that can't
+/// be shown stays as text.
+private struct ReplyCardImageView: View {
+    let image: ReplyCardImage
+    let fileLocator: ReplyCardFileLocator
+
+    private struct LoadedPicture {
+        let thumbnail: CGImage
+        let sourceLine: String
+    }
+
+    @State private var loadedPicture: LoadedPicture?
+    @State private var hasLookedForThePicture = false
+
+    /// The tallest a picture is drawn; the box keeps this height while it
+    /// loads, so the card doesn't jump.
+    static let pictureHeight: CGFloat = 240
+    /// Enough pixels for the card on a Retina screen, and no more: a huge
+    /// file is never decoded whole.
+    private static let thumbnailMaximumPixelSize = 1200
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let loadedPicture {
+                Image(decorative: loadedPicture.thumbnail, scale: 1)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+                    .frame(maxWidth: .infinity, maxHeight: Self.pictureHeight)
+                    .clipShape(RoundedRectangle(cornerRadius: DS.CornerRadius.medium, style: .continuous))
+                    .accessibilityLabel(image.title ?? "Picture")
+                Text(verbatim: loadedPicture.sourceLine)
+                    .font(DS.Typography.micro)
+                    .foregroundColor(DS.Colors.textTertiary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            } else if hasLookedForThePicture {
+                ReplyCardText(text: image.path, font: DS.Typography.small, color: DS.Colors.textSecondary)
+                    .help("Only pictures in this Elf's folder are shown here")
+            } else {
+                Color.clear
+                    .frame(height: Self.pictureHeight)
+            }
+            if let note = image.note {
+                ReplyCardText(text: note, font: DS.Typography.micro, color: DS.Colors.textSecondary)
+            }
+        }
+        .task(id: image.path) {
+            let cardPath = image.path
+            let fileLocator = self.fileLocator
+            let pictureThumbnail = await Task.detached(priority: .userInitiated) { () -> (CGImage, String)? in
+                guard let reachableImage = fileLocator.reachableImage(forCardPath: cardPath),
+                      let thumbnail = Self.thumbnail(fromImageData: reachableImage.imageData) else { return nil }
+                return (thumbnail, reachableImage.sourceLine(forCardPath: cardPath))
+            }.value
+            loadedPicture = pictureThumbnail.map { LoadedPicture(thumbnail: $0.0, sourceLine: $0.1) }
+            hasLookedForThePicture = true
+        }
+    }
+
+    /// A thumbnail decoded from the file's bytes (never from a URL).
+    nonisolated private static func thumbnail(fromImageData imageData: Data) -> CGImage? {
+        guard let imageSource = CGImageSourceCreateWithData(imageData as CFData, nil) else { return nil }
+        let thumbnailOptions: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: thumbnailMaximumPixelSize,
+        ]
+        return CGImageSourceCreateThumbnailAtIndex(imageSource, 0, thumbnailOptions as CFDictionary)
     }
 }
 

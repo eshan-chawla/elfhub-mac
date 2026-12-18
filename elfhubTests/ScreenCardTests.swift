@@ -1,0 +1,595 @@
+//
+//  ScreenCardTests.swift
+//  elfhubTests
+//
+//  Cards on screen (S4): a checklist, table, chart or picture from a spoken
+//  reply opens as a floating card that stays where the user dragged it until
+//  they close it or press Esc, at most a few at a time (the oldest closes
+//  first). Cards are driven only by CompanionEventBus events. A picture comes
+//  only from a file the Elf may reach, never from the web.
+//
+
+import AppKit
+import Combine
+import Foundation
+import Testing
+@testable import elfhub
+
+// MARK: - Helpers
+
+private enum ScreenCardSamples {
+    static let checklistCard = ReplyCard.checklist(ReplyCardChecklist(
+        title: "Packing",
+        items: [
+            ReplyCardChecklistItem(text: "Passport", isDone: true),
+            ReplyCardChecklistItem(text: "Charger", isDone: false),
+            ReplyCardChecklistItem(text: "Tickets", isDone: false),
+        ]
+    ))
+    static let tableCard = ReplyCard.table(ReplyCardTable(title: "Plans", columns: ["Plan", "Price"], rows: [["Basic", 4]]))
+
+    static func screenReplyCard(_ replyCard: ReplyCard = checklistCard) -> ScreenReplyCard {
+        ScreenReplyCard(id: UUID(), replyCard: replyCard, fileLocator: .none)
+    }
+
+    static let laptopScreen = CGRect(x: 0, y: 0, width: 1440, height: 875)
+    static let displayToTheRight = CGRect(x: 1440, y: 0, width: 1920, height: 1055)
+}
+
+// MARK: - The cards' own model
+
+struct ScreenCardStackTests {
+
+    @Test func aDraggedCardStaysWhereItWasDraggedUntilClosed() throws {
+        var cardStack = ScreenCardStack()
+        let draggedCard = ScreenCardSamples.screenReplyCard()
+        cardStack.open(draggedCard, windowFrame: CGRect(x: 1000, y: 500, width: 420, height: 300), maximumWindowHeight: 600)
+        cardStack.moveCard(withIdentifier: draggedCard.id, toOrigin: CGPoint(x: 200, y: 150))
+
+        // Other cards come and go, its content grows, a checklist item is ticked:
+        // it stays where the user put it (it grows from its top edge).
+        let otherCard = ScreenCardSamples.screenReplyCard(ScreenCardSamples.tableCard)
+        cardStack.open(otherCard, windowFrame: CGRect(x: 1000, y: 100, width: 420, height: 200), maximumWindowHeight: 600)
+        cardStack.closeCard(withIdentifier: otherCard.id)
+        cardStack.resizeCard(withIdentifier: draggedCard.id, toHeight: 340)
+        cardStack.toggleChecklistItem(atIndex: 1, inCardWithIdentifier: draggedCard.id)
+
+        let openCard = try #require(cardStack.openCard(withIdentifier: draggedCard.id))
+        #expect(openCard.windowFrame == CGRect(x: 200, y: 110, width: 420, height: 340))
+
+        cardStack.closeCard(withIdentifier: draggedCard.id)
+        #expect(cardStack.openCards.isEmpty)
+    }
+
+    @Test func aCardNeverGrowsPastItsTallestHeight() throws {
+        var cardStack = ScreenCardStack()
+        let card = ScreenCardSamples.screenReplyCard()
+        cardStack.open(card, windowFrame: CGRect(x: 0, y: 500, width: 420, height: 100), maximumWindowHeight: 300)
+        cardStack.resizeCard(withIdentifier: card.id, toHeight: 900)
+        #expect(try #require(cardStack.openCard(withIdentifier: card.id)).windowFrame.height == 300)
+    }
+
+    @Test func openingPastTheCapClosesTheOldestFirst() {
+        var cardStack = ScreenCardStack()
+        let openedCards = (0..<(ScreenCardStack.maximumOpenCards + 2)).map { _ in ScreenCardSamples.screenReplyCard() }
+        var closedToMakeRoom: [UUID] = []
+        for openedCard in openedCards {
+            closedToMakeRoom += cardStack.open(openedCard, windowFrame: .zero, maximumWindowHeight: 600)
+        }
+        #expect(cardStack.openCards.count == ScreenCardStack.maximumOpenCards)
+        #expect(closedToMakeRoom == [openedCards[0].id, openedCards[1].id])
+        #expect(cardStack.openCards.map(\.id) == openedCards.suffix(ScreenCardStack.maximumOpenCards).map(\.id))
+    }
+
+    @Test func theCapIsAFewCards() {
+        #expect(ScreenCardStack.maximumOpenCards == 3)
+    }
+
+    @Test func closeAllClosesEveryCard() {
+        var cardStack = ScreenCardStack()
+        cardStack.open(ScreenCardSamples.screenReplyCard(), windowFrame: .zero, maximumWindowHeight: 600)
+        cardStack.open(ScreenCardSamples.screenReplyCard(ScreenCardSamples.tableCard), windowFrame: .zero, maximumWindowHeight: 600)
+        cardStack.closeAllCards()
+        #expect(cardStack.openCards.isEmpty)
+    }
+
+    @Test func tickingAChecklistItemFlipsOnlyThatItemAndOnlyOnThisCard() throws {
+        var cardStack = ScreenCardStack()
+        let card = ScreenCardSamples.screenReplyCard()
+        cardStack.open(card, windowFrame: .zero, maximumWindowHeight: 600)
+        cardStack.toggleChecklistItem(atIndex: 1, inCardWithIdentifier: card.id)
+        cardStack.toggleChecklistItem(atIndex: 0, inCardWithIdentifier: card.id)
+        cardStack.toggleChecklistItem(atIndex: 9, inCardWithIdentifier: card.id)
+
+        let openCard = try #require(cardStack.openCard(withIdentifier: card.id))
+        guard case let .checklist(tickedChecklist) = openCard.screenReplyCard.replyCard else {
+            Issue.record("the card stopped being a checklist")
+            return
+        }
+        #expect(tickedChecklist.items.map(\.isDone) == [false, true, false])
+        #expect(tickedChecklist.items.map(\.text) == ["Passport", "Charger", "Tickets"])
+        // The card that came with the reply is untouched: ticks stay on screen.
+        guard case let .checklist(originalChecklist) = card.replyCard else { return }
+        #expect(originalChecklist.items.map(\.isDone) == [true, false, false])
+    }
+
+    @Test func ticksApplyOnlyToChecklists() throws {
+        var cardStack = ScreenCardStack()
+        let tableCard = ScreenCardSamples.screenReplyCard(ScreenCardSamples.tableCard)
+        cardStack.open(tableCard, windowFrame: .zero, maximumWindowHeight: 600)
+        cardStack.toggleChecklistItem(atIndex: 0, inCardWithIdentifier: tableCard.id)
+        #expect(try #require(cardStack.openCard(withIdentifier: tableCard.id)).screenReplyCard == tableCard)
+    }
+
+    @Test func aTickedChecklistWritesBackAsAChecklistCard() throws {
+        let checklist = ReplyCardChecklist(title: nil, items: [ReplyCardChecklistItem(id: "a", text: "One", isDone: false)])
+        let tickedChecklist = checklist.togglingItem(atIndex: 0)
+        #expect(tickedChecklist.items == [ReplyCardChecklistItem(id: "a", text: "One", isDone: true)])
+        let writtenBlock = try ReplyCardWriter.fencedMarkdown(for: .checklist(tickedChecklist))
+        #expect(ReplyCardParser.segments(fromReplyMarkdown: writtenBlock) == [.card(.checklist(tickedChecklist))])
+    }
+}
+
+// MARK: - Where a card opens
+
+struct ScreenCardPlacementTests {
+
+    private let cardSize = CGSize(width: 420, height: 300)
+
+    @Test func theFirstCardOpensAtTheTopRightOfTheScreenItIsShownOn() {
+        let windowFrame = ScreenCardPlacement.initialWindowFrame(
+            windowSize: cardSize,
+            visibleScreenFrame: ScreenCardSamples.laptopScreen,
+            occupiedWindowFrames: [],
+            screenEdgeInset: 24
+        )
+        #expect(windowFrame == CGRect(x: 1440 - 420 - 24, y: 875 - 24 - 300, width: 420, height: 300))
+    }
+
+    @Test func aNewCardNeverOpensOnTopOfTheNotepadOrAnotherCard() {
+        let notepadFrame = CGRect(x: 1440 - 380 - 24, y: 875 - 24 - 200, width: 380, height: 200)
+        let firstCardFrame = ScreenCardPlacement.initialWindowFrame(
+            windowSize: cardSize,
+            visibleScreenFrame: ScreenCardSamples.laptopScreen,
+            occupiedWindowFrames: [notepadFrame],
+            screenEdgeInset: 24
+        )
+        #expect(!firstCardFrame.intersects(notepadFrame))
+        #expect(ScreenCardSamples.laptopScreen.contains(firstCardFrame))
+
+        let secondCardFrame = ScreenCardPlacement.initialWindowFrame(
+            windowSize: cardSize,
+            visibleScreenFrame: ScreenCardSamples.laptopScreen,
+            occupiedWindowFrames: [notepadFrame, firstCardFrame],
+            screenEdgeInset: 24
+        )
+        #expect(!secondCardFrame.intersects(notepadFrame))
+        #expect(!secondCardFrame.intersects(firstCardFrame))
+        #expect(ScreenCardSamples.laptopScreen.contains(secondCardFrame))
+    }
+
+    @Test func aCardOpensOnTheDisplayItIsShownOnAndStaysInsideIt() {
+        let windowFrame = ScreenCardPlacement.initialWindowFrame(
+            windowSize: cardSize,
+            visibleScreenFrame: ScreenCardSamples.displayToTheRight,
+            occupiedWindowFrames: [CGRect(x: 1000, y: 500, width: 420, height: 300)],
+            screenEdgeInset: 24
+        )
+        #expect(ScreenCardSamples.displayToTheRight.contains(windowFrame))
+        let rightColumnLeft: CGFloat = 1440 + 1920 - 420 - 24
+        #expect(windowFrame.minX == rightColumnLeft)
+    }
+
+    @Test func whenNoRoomIsLeftTheCardStillOpensInsideTheScreen() {
+        let fullScreenWindow = ScreenCardSamples.laptopScreen
+        let windowFrame = ScreenCardPlacement.initialWindowFrame(
+            windowSize: cardSize,
+            visibleScreenFrame: ScreenCardSamples.laptopScreen,
+            occupiedWindowFrames: [fullScreenWindow],
+            screenEdgeInset: 24
+        )
+        #expect(ScreenCardSamples.laptopScreen.contains(windowFrame))
+    }
+
+    @Test func aCardTallerThanTheScreenIsHeldToItsTallestHeight() {
+        let windowFrame = ScreenCardPlacement.initialWindowFrame(
+            windowSize: CGSize(width: 420, height: 5000),
+            visibleScreenFrame: ScreenCardSamples.laptopScreen,
+            occupiedWindowFrames: [],
+            screenEdgeInset: 24
+        )
+        #expect(ScreenCardSamples.laptopScreen.contains(windowFrame))
+    }
+}
+
+// MARK: - Driven by events
+
+@MainActor
+struct ScreenCardsControllerTests {
+
+    private func makeController() -> (controller: ScreenCardsController, companionEventBus: CompanionEventBus) {
+        let companionEventBus = CompanionEventBus()
+        let controller = ScreenCardsController(
+            placementEnvironment: {
+                ScreenCardPlacementEnvironment(visibleScreenFrame: ScreenCardSamples.laptopScreen, otherOccupiedWindowFrames: [])
+            },
+            estimatedWindowSize: { _ in CGSize(width: 420, height: 200) }
+        )
+        controller.startListening(to: companionEventBus)
+        return (controller, companionEventBus)
+    }
+
+    @Test func aCardShownOnScreenEventOpensACard() {
+        let (controller, companionEventBus) = makeController()
+        let shownCard = ScreenCardSamples.screenReplyCard()
+        companionEventBus.emit(.replyCardShownOnScreen(shownCard))
+        #expect(controller.cardStack.openCards.map(\.id) == [shownCard.id])
+        #expect(ScreenCardSamples.laptopScreen.contains(controller.cardStack.openCards[0].windowFrame))
+    }
+
+    @Test func escClosesEveryCard() {
+        let (controller, companionEventBus) = makeController()
+        companionEventBus.emit(.replyCardShownOnScreen(ScreenCardSamples.screenReplyCard()))
+        companionEventBus.emit(.replyCardShownOnScreen(ScreenCardSamples.screenReplyCard(ScreenCardSamples.tableCard)))
+        companionEventBus.emit(.allGuidanceDismissed)
+        #expect(controller.cardStack.openCards.isEmpty)
+        #expect(!controller.hasOpenCards)
+    }
+
+    @Test func turnsComingAndGoingLeaveCardsWhereTheyAre() throws {
+        let (controller, companionEventBus) = makeController()
+        let shownCard = ScreenCardSamples.screenReplyCard()
+        companionEventBus.emit(.replyCardShownOnScreen(shownCard))
+        controller.moveCard(withIdentifier: shownCard.id, toOrigin: CGPoint(x: 40, y: 60))
+        companionEventBus.emit(.turnFinished)
+        companionEventBus.emit(.speechFinished)
+        companionEventBus.emit(.turnStarted(primaryFocusScreenFrame: nil))
+        companionEventBus.emit(.notepadOpened(title: "Notes"))
+        let openCard = try #require(controller.cardStack.openCard(withIdentifier: shownCard.id))
+        #expect(openCard.windowFrame.origin == CGPoint(x: 40, y: 60))
+    }
+
+    @Test func theCapHoldsWhenEventsKeepComing() {
+        let (controller, companionEventBus) = makeController()
+        let shownCards = (0..<5).map { _ in ScreenCardSamples.screenReplyCard() }
+        for shownCard in shownCards {
+            companionEventBus.emit(.replyCardShownOnScreen(shownCard))
+        }
+        #expect(controller.cardStack.openCards.map(\.id) == shownCards.suffix(ScreenCardStack.maximumOpenCards).map(\.id))
+    }
+
+    @Test func theSameCardShownTwiceOpensOnce() {
+        let (controller, companionEventBus) = makeController()
+        let shownCard = ScreenCardSamples.screenReplyCard()
+        companionEventBus.emit(.replyCardShownOnScreen(shownCard))
+        companionEventBus.emit(.replyCardShownOnScreen(shownCard))
+        #expect(controller.cardStack.openCards.count == 1)
+    }
+
+    @Test func theCloseButtonClosesOnlyItsCard() {
+        let (controller, companionEventBus) = makeController()
+        let firstCard = ScreenCardSamples.screenReplyCard()
+        let secondCard = ScreenCardSamples.screenReplyCard(ScreenCardSamples.tableCard)
+        companionEventBus.emit(.replyCardShownOnScreen(firstCard))
+        companionEventBus.emit(.replyCardShownOnScreen(secondCard))
+        controller.closeCard(withIdentifier: firstCard.id)
+        #expect(controller.cardStack.openCards.map(\.id) == [secondCard.id])
+    }
+
+    @Test func withNoScreenNothingOpens() {
+        let companionEventBus = CompanionEventBus()
+        let controller = ScreenCardsController(placementEnvironment: { nil }, estimatedWindowSize: { _ in .zero })
+        controller.startListening(to: companionEventBus)
+        companionEventBus.emit(.replyCardShownOnScreen(ScreenCardSamples.screenReplyCard()))
+        #expect(controller.cardStack.openCards.isEmpty)
+    }
+
+    @Test func escIsWatchedWhileACardIsOnScreen() {
+        #expect(CompanionManager.shouldListenForEscape(
+            hasVisibleGuidance: false,
+            voiceState: .idle,
+            isChatReplyStreaming: false,
+            hasScreenCards: true
+        ))
+        #expect(!CompanionManager.shouldListenForEscape(
+            hasVisibleGuidance: false,
+            voiceState: .idle,
+            isChatReplyStreaming: false,
+            hasScreenCards: false
+        ))
+    }
+}
+
+// MARK: - Which cards go on screen, and when
+
+struct ScreenReplyCardFinderTests {
+
+    @Test func onlyWholeChecklistTableChartAndPictureCardsGoOnScreen() {
+        let replyMarkdown = """
+        Here you go.
+        ```elfhub-checklist
+        {"items": ["Passport"]}
+        ```
+        ```elfhub-plan
+        {"steps": ["Pack"]}
+        ```
+        ```elfhub-table
+        {"columns": ["A"], "rows": [["1"]]}
+        ```
+        ```elfhub-chart
+        {"labels": ["Mon"], "series": [{"values": [1]}]}
+        ```
+        ```elfhub-image
+        {"path": "files/photo.png"}
+        ```
+        ```elfhub-source
+        {"url": "https://example.com"}
+        ```
+        ```elfhub-table
+        {"columns": ["broken"
+        ```
+        """
+        let foundKinds = ScreenReplyCardFinder.cardsShownOnScreen(inReplyMarkdown: replyMarkdown).map(\.replyCard.kind)
+        #expect(foundKinds == [.checklist, .table, .chart, .image])
+    }
+
+    @Test func aCardStillStreamingIsNotShownYet() {
+        let found = ScreenReplyCardFinder.cardsShownOnScreen(inReplyMarkdown: "```elfhub-table\n{\"columns\": [\"A\"], \"rows\": []}\n")
+        #expect(found.isEmpty)
+    }
+
+    @Test func eachCardHasANameThatStaysTheSameWhileTheReplyGrows() {
+        let replyStart = "Here.\n```elfhub-checklist\n{\"items\": [\"Passport\"]}\n```"
+        let firstNames = ScreenReplyCardFinder.cardsShownOnScreen(inReplyMarkdown: replyStart).map(\.segmentIdentifier)
+        let laterNames = ScreenReplyCardFinder.cardsShownOnScreen(inReplyMarkdown: replyStart + "\nMore words.\n").map(\.segmentIdentifier)
+        #expect(firstNames == laterNames)
+        #expect(firstNames.count == 1)
+    }
+
+    @Test func eachKindKnowsWhetherItGoesOnScreen() {
+        let kindsShownOnScreen = Set(ReplyCardKind.allCases.filter(\.isShownOnScreen))
+        #expect(kindsShownOnScreen == [.checklist, .table, .chart, .image])
+    }
+}
+
+private final class SilentSpeechSynthesisProvider: SpeechSynthesisProvider {
+    private(set) var playedSentences: [String] = []
+    var isPlaying: Bool { false }
+
+    func prepareSpeech(for sentence: String) async throws -> PreparedSpeech {
+        .onDeviceVoiceText(sentence)
+    }
+
+    func playPreparedSpeech(
+        _ preparedSpeech: PreparedSpeech,
+        onPlaybackProgress: @escaping @MainActor (SpeechPlaybackProgress) -> Void
+    ) async {
+        if case let .onDeviceVoiceText(sentence) = preparedSpeech {
+            playedSentences.append(sentence)
+        }
+    }
+
+    func stopPlayback() {}
+}
+
+@MainActor
+struct ScreenCardPresenterTests {
+
+    private static let replyWithChecklist = "Here's your list.\n```elfhub-checklist\n{\"title\": \"Packing\", \"items\": [\"Passport\", \"Charger\"]}\n```\nHave a good trip."
+
+    private func waitUntil(_ condition: @MainActor () -> Bool) async {
+        for _ in 0..<1000 where !condition() {
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+    }
+
+    private func presentReply(
+        _ replyMarkdown: String,
+        replyCardPlace: ReplyCardPlace,
+        speechProvider: SpeechSynthesisProvider?
+    ) async -> (shownCards: [ScreenReplyCard], streamingSpeechPlayer: StreamingSpeechPlayer) {
+        let companionEventBus = CompanionEventBus()
+        var shownCards: [ScreenReplyCard] = []
+        let eventSubscription = companionEventBus.events.sink { companionEvent in
+            if case let .replyCardShownOnScreen(screenReplyCard) = companionEvent {
+                shownCards.append(screenReplyCard)
+            }
+        }
+        defer { eventSubscription.cancel() }
+        let streamingSpeechPlayer = StreamingSpeechPlayer(onDeviceFallbackProvider: SilentSpeechSynthesisProvider())
+        let streamingReplyPresenter = StreamingReplyPresenter(
+            companionEventBus: companionEventBus,
+            streamingSpeechPlayer: streamingSpeechPlayer,
+            speechProvider: speechProvider,
+            replyCardPlace: replyCardPlace,
+            replyCardFileLocator: .none
+        )
+        // Streamed a few characters at a time, as a model does.
+        var remainingText = Substring(replyMarkdown)
+        while !remainingText.isEmpty {
+            streamingReplyPresenter.receive(replyTextDelta: String(remainingText.prefix(7)))
+            remainingText = remainingText.dropFirst(7)
+        }
+        streamingReplyPresenter.finish(finalSpokenText: replyMarkdown)
+        await waitUntil { !streamingSpeechPlayer.isSpeaking }
+        return (shownCards, streamingSpeechPlayer)
+    }
+
+    @Test func aSpokenTurnsChecklistGoesOnScreenOnce() async {
+        let presented = await presentReply(Self.replyWithChecklist, replyCardPlace: .screen, speechProvider: nil)
+        #expect(presented.shownCards.map(\.replyCard.kind) == [.checklist])
+    }
+
+    @Test func withTheVoiceOnTheCardOpensAfterItsMentionIsSaid() async {
+        let speechProvider = SilentSpeechSynthesisProvider()
+        let presented = await presentReply(Self.replyWithChecklist, replyCardPlace: .screen, speechProvider: speechProvider)
+        #expect(presented.shownCards.count == 1)
+        #expect(speechProvider.playedSentences.contains { $0.contains("(the checklist is on screen)") })
+        #expect(!speechProvider.playedSentences.joined().contains("Passport"))
+    }
+
+    @Test func aTypedTurnsCardStaysInTheChat() async {
+        let presented = await presentReply(Self.replyWithChecklist, replyCardPlace: .chat, speechProvider: nil)
+        #expect(presented.shownCards.isEmpty)
+    }
+
+    @Test func aStoppedReplyShowsNoMoreCards() async {
+        let companionEventBus = CompanionEventBus()
+        var shownCardCount = 0
+        let eventSubscription = companionEventBus.events.sink { companionEvent in
+            if case .replyCardShownOnScreen = companionEvent { shownCardCount += 1 }
+        }
+        defer { eventSubscription.cancel() }
+        let speechProvider = SilentSpeechSynthesisProvider()
+        let streamingSpeechPlayer = StreamingSpeechPlayer(onDeviceFallbackProvider: speechProvider)
+        let streamingReplyPresenter = StreamingReplyPresenter(
+            companionEventBus: companionEventBus,
+            streamingSpeechPlayer: streamingSpeechPlayer,
+            speechProvider: speechProvider,
+            replyCardPlace: .screen,
+            replyCardFileLocator: .none
+        )
+        streamingReplyPresenter.receive(replyTextDelta: "```elfhub-table\n{\"columns\": [\"A\"], \"rows\": [[\"1\"]]}\n")
+        streamingReplyPresenter.abandon()
+        streamingReplyPresenter.receive(replyTextDelta: "```\n")
+        await waitUntil { !streamingSpeechPlayer.isSpeaking }
+        #expect(shownCardCount == 0)
+    }
+}
+
+// MARK: - What the voice says
+
+struct ScreenCardSpeechTests {
+
+    @Test func aCardShownOnScreenIsMentionedAsOnScreenAndTheRestAsInTheChat() {
+        var speakableFilter = SpeakableMarkdownFilter(replyCardPlace: .screen)
+        #expect(speakableFilter.speakableText(fromMarkdown: "```elfhub-table\n{}\n```") == "(the table is on screen)")
+        #expect(speakableFilter.speakableText(fromMarkdown: "```elfhub-image\n{}\n```") == "(the picture is on screen)")
+        #expect(speakableFilter.speakableText(fromMarkdown: "```elfhub-plan\n{}\n```") == "(the plan is in the chat)")
+        #expect(ReplyCardPlace.screen.place(forCardOfKind: .source) == .chat)
+        #expect(ReplyCardPlace.screen.place(forCardOfKind: .chart) == .screen)
+        #expect(ReplyCardPlace.chat.place(forCardOfKind: .chart) == .chat)
+    }
+}
+
+// MARK: - Pictures come only from the Elf's folder or the chat's attachments
+
+struct ReplyCardImageTests {
+
+    private static func pngData() throws -> Data {
+        let bitmap = try #require(NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: 2, pixelsHigh: 2, bitsPerSample: 8, samplesPerPixel: 4,
+            hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        ))
+        return try #require(bitmap.representation(using: .png, properties: [:]))
+    }
+
+    private func makeHomeWithPictures() throws -> (home: ElfHome, testFolderURL: URL) {
+        let testFolderURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("elfhub-screen-card-tests-\(UUID().uuidString)", isDirectory: true)
+        let homeFolderURL = testFolderURL.appendingPathComponent("elf", isDirectory: true)
+        let outsideFolderURL = testFolderURL.appendingPathComponent("outside", isDirectory: true)
+        let fileManager = FileManager.default
+        try fileManager.createDirectory(at: homeFolderURL.appendingPathComponent("files"), withIntermediateDirectories: true)
+        try fileManager.createDirectory(at: homeFolderURL.appendingPathComponent(".elfhub"), withIntermediateDirectories: true)
+        try fileManager.createDirectory(at: outsideFolderURL, withIntermediateDirectories: true)
+        let pngData = try Self.pngData()
+        try pngData.write(to: homeFolderURL.appendingPathComponent("files/photo.png"))
+        try pngData.write(to: homeFolderURL.appendingPathComponent(".elfhub/photo.png"))
+        try pngData.write(to: outsideFolderURL.appendingPathComponent("photo.png"))
+        try Data("<svg/>".utf8).write(to: homeFolderURL.appendingPathComponent("files/page.svg"))
+        try Data("notes".utf8).write(to: homeFolderURL.appendingPathComponent("files/notes.txt"))
+        try fileManager.createSymbolicLink(
+            at: homeFolderURL.appendingPathComponent("files/escape"),
+            withDestinationURL: outsideFolderURL
+        )
+        return (ElfHome(directory: homeFolderURL), testFolderURL)
+    }
+
+    @Test func aPictureCardParsesAndWritesBack() throws {
+        let block = "```elfhub-image\n{\"title\": \"The chart I made\", \"path\": \"files/photo.png\", \"note\": \"from your sales sheet\"}\n```"
+        let segments = ReplyCardParser.segments(fromReplyMarkdown: block)
+        let expectedCard = ReplyCard.image(ReplyCardImage(title: "The chart I made", path: "files/photo.png", note: "from your sales sheet"))
+        #expect(segments == [.card(expectedCard)])
+        #expect(ReplyCardParser.segments(fromReplyMarkdown: try ReplyCardWriter.fencedMarkdown(for: expectedCard)) == [.card(expectedCard)])
+        #expect(try JSONDecoder().decode(ReplyCard.self, from: JSONEncoder().encode(expectedCard)) == expectedCard)
+        #expect(expectedCard.plainText.contains("files/photo.png"))
+        // A plain string is the path too; a card with no path is text.
+        #expect(ReplyCardParser.segments(fromReplyMarkdown: "```elfhub-image\n{\"title\": \"x\"}\n```").first?.isCard == false)
+    }
+
+    @Test func aPictureInTheElfsFolderIsShownWithWhereItCameFrom() throws {
+        let (home, testFolderURL) = try makeHomeWithPictures()
+        defer { try? FileManager.default.removeItem(at: testFolderURL) }
+        let reachableImage = try #require(
+            ReplyCardFileLocator(elfHome: home, attachmentsFolderURL: nil).reachableImage(forCardPath: "files/photo.png")
+        )
+        #expect(reachableImage.origin == .elfFolder)
+        #expect(reachableImage.imageData == (try Self.pngData()))
+        #expect(reachableImage.sourceLine(forCardPath: "files/photo.png") == "From this Elf's folder · files/photo.png")
+    }
+
+    @Test func aPictureAmongTheChatsAttachmentsSaysSo() throws {
+        let (_, testFolderURL) = try makeHomeWithPictures()
+        defer { try? FileManager.default.removeItem(at: testFolderURL) }
+        let attachmentsFolderURL = testFolderURL.appendingPathComponent("attachments", isDirectory: true)
+        try FileManager.default.createDirectory(at: attachmentsFolderURL, withIntermediateDirectories: true)
+        try Self.pngData().write(to: attachmentsFolderURL.appendingPathComponent("scan.png"))
+        let reachableImage = try #require(
+            ReplyCardFileLocator(elfHome: nil, attachmentsFolderURL: attachmentsFolderURL).reachableImage(forCardPath: "scan.png")
+        )
+        #expect(reachableImage.origin == .chatAttachments)
+        #expect(reachableImage.sourceLine(forCardPath: "scan.png") == "From this chat's attachments · scan.png")
+    }
+
+    @Test(arguments: [
+        "https://example.com/photo.png",    // the web: never fetched
+        "http://example.com/photo.png",
+        "file:///tmp/photo.png",
+        "/tmp/photo.png",                   // an absolute path
+        "~/Pictures/photo.png",
+        "../outside/photo.png",             // climbing out
+        "files/escape/photo.png",           // a link that leads out
+        ".elfhub/photo.png",                // the app's own files
+        "files/page.svg",                   // can carry script
+        "files/notes.txt",                  // not a picture
+        "files/missing.png",
+        "",
+    ])
+    func aPictureFromAnywhereElseIsRefused(cardPath: String) throws {
+        let (home, testFolderURL) = try makeHomeWithPictures()
+        defer { try? FileManager.default.removeItem(at: testFolderURL) }
+        #expect(ReplyCardFileLocator(elfHome: home, attachmentsFolderURL: nil).reachableImage(forCardPath: cardPath) == nil)
+    }
+
+    /// Nothing about a card is fetched: no view builds a URL from what the
+    /// Elf wrote or loads an image from one.
+    @Test func noCardViewEverLoadsAPictureFromAnAddress() throws {
+        let repositoryRootURL = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        for sourceFileName in ["ReplyCardViews.swift", "ScreenCardPanelManager.swift", "ScreenCards.swift"] {
+            let sourceText = try String(contentsOf: repositoryRootURL.appendingPathComponent("elfhub/\(sourceFileName)"), encoding: .utf8)
+            for forbiddenCall in ["AsyncImage", "URL(string", "NSImage(contentsOf", "Data(contentsOf", "URLSession", "FileManager"] {
+                #expect(!sourceText.contains(forbiddenCall), "\(sourceFileName) uses \(forbiddenCall)")
+            }
+        }
+    }
+}
+
+// MARK: - Nothing moves by itself
+
+struct ScreenCardMotionTests {
+
+    @Test func cardWindowsAppearAndCloseWithoutAnimation() {
+        #expect(ScreenCardPanelStyle.windowAnimationBehavior == .none)
+    }
+
+    /// Cards appear and go in place, with no fade or slide, and a tick
+    /// changes in place too: Reduce Motion or not, nothing animates.
+    @Test func cardViewsNeverAnimate() throws {
+        let repositoryRootURL = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let sourceText = try String(contentsOf: repositoryRootURL.appendingPathComponent("elfhub/ScreenCardPanelManager.swift"), encoding: .utf8)
+        for animatingCall in ["withAnimation", ".animation(", ".transition("] {
+            #expect(!sourceText.contains(animatingCall), "ScreenCardPanelManager.swift uses \(animatingCall)")
+        }
+    }
+}

@@ -89,7 +89,7 @@ struct SpeakableMarkdownFilter {
             // A card (```elfhub-table) is JSON: never read out, only mentioned.
             if let replyCardKind = ReplyCardKind.kind(fromFenceOpeningLine: trimmedLine) {
                 isInsideReplyCard = true
-                return replyCardKind.spokenMention(shownIn: replyCardPlace)
+                return replyCardKind.spokenMention(shownIn: replyCardPlace.place(forCardOfKind: replyCardKind))
             }
             return Self.codeBlockAnnouncement
         }

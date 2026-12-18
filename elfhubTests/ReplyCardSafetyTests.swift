@@ -194,8 +194,10 @@ struct ReplyCardSpeechTests {
                 let spokenMention = cardKind.spokenMention(shownIn: cardPlace)
                 #expect(spokenMention.hasSuffix(cardPlace.spokenPhrase + ")"))
                 #expect(spokenMention.count < 40)
+                // A spoken reply puts only some kinds on screen; the rest are said to be in the chat.
                 var speakableFilter = SpeakableMarkdownFilter(replyCardPlace: cardPlace)
-                #expect(speakableFilter.speakableText(fromMarkdown: "```\(cardKind.fenceName)") == spokenMention)
+                #expect(speakableFilter.speakableText(fromMarkdown: "```\(cardKind.fenceName)")
+                    == cardKind.spokenMention(shownIn: cardPlace.place(forCardOfKind: cardKind)))
             }
         }
         #expect(ReplyCardKind.table.spokenMention(shownIn: .screen) == "(the table is on screen)")
