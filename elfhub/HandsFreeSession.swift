@@ -245,7 +245,8 @@ final class HandsFreeSession: ObservableObject {
 
     let configuration: HandsFreeConfiguration
     private let microphone: HandsFreeMicrophone
-    private let utteranceSink: HandsFreeUtteranceSink
+    /// Weak: CompanionManager is the sink and owns the session.
+    private weak var utteranceSink: HandsFreeUtteranceSink?
     private let companionEventBus: CompanionEventBus
     private let screenWatcher: ComputerUseWakeGuarding
     private let currentUptimeSeconds: () -> TimeInterval
@@ -353,7 +354,7 @@ final class HandsFreeSession: ObservableObject {
         guard isOn else { return }
         // A sentence being heard, or one whose words are still being
         // transcribed, is dropped: no turn after a lock, sleep or the switch.
-        utteranceSink.cancelUtterance()
+        utteranceSink?.cancelUtterance()
         microphone.close()
         screenWatcher.stopWatching()
         stopQuietTimer?()
@@ -372,7 +373,7 @@ final class HandsFreeSession: ObservableObject {
     func pause() {
         guard state == .listening || state == .hearingSpeech else { return }
         if state == .hearingSpeech {
-            utteranceSink.cancelUtterance()
+            utteranceSink?.cancelUtterance()
         }
         microphone.close()
         resetHearing()
@@ -475,7 +476,7 @@ final class HandsFreeSession: ObservableObject {
         case .off, .hearingSpeech:
             return
         case .listening:
-            guard utteranceSink.isReadyForUtterance else { return }
+            guard utteranceSink?.isReadyForUtterance ?? true else { return }
         case .paused:
             break
         }
@@ -489,7 +490,7 @@ final class HandsFreeSession: ObservableObject {
     private func hear(_ buffer: AVAudioPCMBuffer) {
         guard state == .listening || state == .hearingSpeech else { return }
         if state == .hearingSpeech {
-            utteranceSink.appendUtteranceAudio(buffer)
+            utteranceSink?.appendUtteranceAudio(buffer)
         } else {
             preRoll.append(buffer)
         }
@@ -511,7 +512,7 @@ final class HandsFreeSession: ObservableObject {
     }
 
     private func beginUtterance() {
-        guard isUtteranceAllowedNow(), utteranceSink.isReadyForUtterance else {
+        guard isUtteranceAllowedNow(), let utteranceSink, utteranceSink.isReadyForUtterance else {
             // Not now: forget it, so nothing of it is sent later either.
             resetHearing()
             return
@@ -534,7 +535,7 @@ final class HandsFreeSession: ObservableObject {
     private func finishUtterance() {
         guard state == .hearingSpeech else { return }
         state = .listening
-        utteranceSink.finishUtterance()
+        utteranceSink?.finishUtterance()
     }
 
     static func firstChannelSamples(of buffer: AVAudioPCMBuffer) -> [Float] {

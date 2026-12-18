@@ -705,6 +705,24 @@ struct HandsFreeSessionTests {
         }
     }
 
+    @Test func theSessionDoesntKeepItsSinkAlive() {
+        // CompanionManager is the sink and owns the session: no cycle.
+        var sink: FakeHandsFreeUtteranceSink? = FakeHandsFreeUtteranceSink()
+        weak var weakSink = sink
+        let log = HandsFreeTestLog()
+        let session = HandsFreeSession(
+            microphone: FakeHandsFreeMicrophone(log: log),
+            utteranceSink: sink!,
+            companionEventBus: CompanionEventBus(),
+            screenWatcher: FakeComputerUseWakeGuard()
+        )
+        sink = nil
+        #expect(weakSink == nil)
+        // With its sink gone, a sentence goes nowhere and nothing breaks.
+        session.end(.turnedOffByUser)
+        #expect(!session.isOn)
+    }
+
     @Test func startingWhileOnChangesNothing() {
         let harness = Harness()
         _ = harness.session.start()

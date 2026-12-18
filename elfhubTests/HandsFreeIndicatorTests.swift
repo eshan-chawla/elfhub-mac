@@ -132,9 +132,11 @@ struct HandsFreeIndicatorTests {
     @Test func aSessionDrivesTheOverlayThroughTheBus() async {
         let (companionEventBus, overlayModel) = makeOverlayModel()
         let log = HandsFreeTestLog()
+        // Kept here: the session holds its sink weakly.
+        let utteranceSink = FakeHandsFreeUtteranceSink()
         let session = HandsFreeSession(
             microphone: FakeHandsFreeMicrophone(log: log),
-            utteranceSink: FakeHandsFreeUtteranceSink(),
+            utteranceSink: utteranceSink,
             companionEventBus: companionEventBus,
             screenWatcher: FakeComputerUseWakeGuard(),
             startRepeatingTimer: { _, _ in {} }
