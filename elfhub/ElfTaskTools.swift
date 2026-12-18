@@ -528,6 +528,14 @@ private struct ContinueTaskTool: MainElfOnlyTool {
                     influencedBy: conversationHandOff.taskInfluence(addingTurnInfluence: context.influencedBy)
                 )
                 context.turnEffectLedger.recordAssignedTask(reopenedTask.id, forKey: workingElf.id, instruction: instruction)
+                // Its reports now go to this chat, and its title shows here: a title from outside content
+                // brings its mark along, so this chat counts as having read it (the pipeline records the
+                // turn's reading on the chat). The chat it came from keeps its own marks.
+                let titleMark = ElfStatusBlock.outsideContentInTitle(of: continuedTask)
+                if let originConversationIdentifier, continuedTask.originConversationIdentifier != originConversationIdentifier,
+                   !titleMark.isEmpty {
+                    context.influencedBy.formUnion(titleMark)
+                }
                 let workerName = workingElf.id == ElfManager.mainElfIdentifier ? "a background copy of you" : workingElf.configuration.identity.name
                 // A title from outside content is named only in the chat the session came from
                 // (as it was before this continue moved its reports here), else by its id.
