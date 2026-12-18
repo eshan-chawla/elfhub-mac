@@ -339,6 +339,8 @@ final class ConnectorServices: ObservableObject {
     /// Application Support/elfhub/Connectors/: one empty folder per local command, its working folder.
     let localWorkingFoldersRootURL: URL
     private let localLimits: ConnectorStdioLimits
+    /// Where the commands it starts are tracked for quitting (the app's one; a test's own).
+    let processRegistry: ConnectorLocalProcessRegistry
     /// The run (turn or task) whose card is being carried out, by the card's id, so the call uses that run's command.
     private var localRunsByApprovalRequestIdentifier: [UUID: ConnectorLocalRun] = [:]
 
@@ -350,7 +352,8 @@ final class ConnectorServices: ObservableObject {
         alwaysAllowStoresProvider: @escaping @MainActor () -> [ElfEffectAlwaysAllowStore] = { [] },
         loginShellPathReader: ConnectorLoginShellPathReading = ConnectorFixedLoginShellPathReader(fixedPath: nil),
         localWorkingFoldersRootURL: URL = ConnectorServices.defaultLocalWorkingFoldersRootURL,
-        localLimits: ConnectorStdioLimits = .standard
+        localLimits: ConnectorStdioLimits = .standard,
+        processRegistry: ConnectorLocalProcessRegistry = .shared
     ) {
         self.store = store
         self.exchanger = exchanger
@@ -360,6 +363,7 @@ final class ConnectorServices: ObservableObject {
         self.loginShellPathReader = loginShellPathReader
         self.localWorkingFoldersRootURL = localWorkingFoldersRootURL
         self.localLimits = localLimits
+        self.processRegistry = processRegistry
     }
 
     nonisolated static var defaultLocalWorkingFoldersRootURL: URL {
@@ -507,7 +511,8 @@ final class ConnectorServices: ObservableObject {
                 executablePath: command.executablePath,
                 arguments: command.arguments,
                 environment: ConnectorLocalEnvironment.environment(searchPath: command.searchPath, userVariables: userVariables),
-                workingFolderURL: ConnectorLocalCommandDraft.workingFolderURL(root: localWorkingFoldersRootURL, serverIdentifier: serverIdentifier)
+                workingFolderURL: ConnectorLocalCommandDraft.workingFolderURL(root: localWorkingFoldersRootURL, serverIdentifier: serverIdentifier),
+                registry: processRegistry
             ),
             limits: localLimits
         )

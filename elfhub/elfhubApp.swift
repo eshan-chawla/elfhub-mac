@@ -90,6 +90,8 @@ final class CompanionAppDelegate: NSObject, NSApplicationDelegate {
         print("🎯 elfhub: Version \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "unknown")")
 
         UserDefaults.standard.register(defaults: ["NSInitialToolTipDelay": 0])
+        // Connector commands a crashed elfhub left running (same boot, same processes) are stopped first.
+        ConnectorLocalProcessRegistry.shared.terminateLeftoversFromALastRun()
 
         menuBarPanelManager = MenuBarPanelManager(companionManager: companionManager)
         companionManager.start()

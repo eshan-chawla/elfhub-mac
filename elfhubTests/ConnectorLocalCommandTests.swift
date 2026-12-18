@@ -22,7 +22,9 @@ nonisolated struct StandInStdioServerBehaviour {
     /// discover answers "method not found" and the server waits for initialize (an older server).
     var speaksOnlyTheLegacyHandshake = false
     /// What tools/call does: answer, crash, hang, or answer with one line too long.
-    enum CallBehaviour { case answer, crashWithExitCode3, hang, answerWithAnOversizedLine }
+    /// spawnAChildThenCrashOnce: the first call starts a long-lived child in the command's group (its pid in
+    /// child.txt) and exits with code 3; later calls answer.
+    enum CallBehaviour { case answer, crashWithExitCode3, hang, answerWithAnOversizedLine, spawnAChildThenCrashOnce }
     var callBehaviour = CallBehaviour.answer
     /// It writes this many lines of noise to standard error when it starts, then "the very last words".
     var standardErrorNoiseLines = 0
@@ -41,6 +43,8 @@ nonisolated enum StandInStdioServer {
             callBranch = #"echo "boom: the server fell over" >&2; exit 3"#
         case .hang:
             callBranch = ":"
+        case .spawnAChildThenCrashOnce:
+            callBranch = #"if [ -f crashed.txt ]; then printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"hello after a restart"}]}}\n' "$id"; else touch crashed.txt; sleep 300 </dev/null >/dev/null 2>&1 & echo $! > child.txt; exit 3; fi"#
         case .answerWithAnOversizedLine:
             callBranch = #"printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"' "$id"; head -c 20000 /dev/zero | tr '\000' 'a'; printf '"}]}}\n'"#
         }
@@ -90,6 +94,8 @@ final class LocalConnectorFixture {
     let elfManager: ElfManager
     let gate: ElfEffectApprovalGate
     let secretStorage = InMemoryServiceAccountSecretStorage()
+    /// This test's own registry: the app's shared one is never touched.
+    let processRegistry = ConnectorLocalProcessRegistry(recordFileURL: nil)
     let services: ConnectorServices
     static let searchPath = "/usr/bin:/bin"
 
@@ -109,7 +115,8 @@ final class LocalConnectorFixture {
             clientVersion: "9.9",
             loginShellPathReader: ConnectorFixedLoginShellPathReader(fixedPath: nil),
             localWorkingFoldersRootURL: workingFoldersRootURL,
-            localLimits: limits
+            localLimits: limits,
+            processRegistry: processRegistry
         )
         gate.register(ConnectorToolCallPerformer(services: services))
     }
@@ -446,7 +453,7 @@ struct ConnectorLocalCommandTests {
         // The run ends (the turn's defer): it stops.
         turnContext.connectorLocalRun.stopSoon()
         #expect(await LocalConnectorFixture.waitUntilGone(runProcess))
-        #expect(ConnectorLocalProcessRegistry.shared.runningProcessIdentifiers.isDisjoint(with: [runProcess]))
+        #expect(fixture.processRegistry.runningProcessIdentifiers.isDisjoint(with: [runProcess]))
     }
 
     @Test func aParkedCardAnsweredLaterRunsTheCommandOnceAndStopsIt() async throws {
@@ -502,10 +509,97 @@ struct ConnectorLocalCommandTests {
         let turnContext = fixture.context()
         _ = try await fixture.sayHelloTool().run(argumentsJSON: "{}", context: turnContext)
         let runProcess = try #require(fixture.startedProcessIdentifiers(of: addedServer).dropFirst(startedBefore).first)
-        #expect(ConnectorLocalProcessRegistry.shared.runningProcessIdentifiers.contains(runProcess))
-        ConnectorLocalProcessRegistry.shared.terminateEveryProcessNow()
+        #expect(fixture.processRegistry.runningProcessIdentifiers.contains(runProcess))
+        fixture.processRegistry.terminateEveryProcessNow()
         #expect(await LocalConnectorFixture.waitUntilGone(runProcess, seconds: 2))
         turnContext.connectorLocalRun.stopSoon()
+    }
+
+    // MARK: Orphans
+
+    private func childProcessIdentifier(in fixture: LocalConnectorFixture, of server: ConnectorServer) throws -> pid_t {
+        let childText = try String(contentsOf: fixture.workingFolderURL(of: server).appendingPathComponent("child.txt"), encoding: .utf8)
+        return try #require(pid_t(childText.trimmingCharacters(in: .whitespacesAndNewlines)))
+    }
+
+    @Test func aCrashedCommandsChildIsKilledBeforeItStartsAgainInTheSameRun() async throws {
+        let fixture = try LocalConnectorFixture(behaviour: .init(callBehaviour: .spawnAChildThenCrashOnce))
+        defer { fixture.cleanUp() }
+        let addedServer = try await fixture.addServer()
+        try fixture.alwaysAllowSayHello(on: addedServer)
+        let turnContext = fixture.context()
+        let crashOutcome = try await fixture.sayHelloTool().run(argumentsJSON: "{}", context: turnContext)
+        #expect(crashOutcome.resultText.contains("exit code 3"), "\(crashOutcome.resultText)")
+        let orphanedChild = try childProcessIdentifier(in: fixture, of: addedServer)
+        #expect(!LocalConnectorFixture.processIsGone(orphanedChild), "the child outlives its crashed parent")
+
+        // The next call in the same run (allowed on its card: the crash's output marked the turn) starts the command
+        // again: the old group goes first, and it answers.
+        let payload = ConnectorToolCallEffect.Payload(
+            serverIdentifier: addedServer.id, serverName: addedServer.name, serverAddress: addedServer.address,
+            toolName: "say_hello", toolFingerprint: try #require(addedServer.listing.tools.first).fingerprint, argumentsJSON: "{}"
+        )
+        let request = try ElfEffectApprovalRequest.make(ConnectorToolCallEffect.self, payload: payload, offersAlwaysAllow: false, context: turnContext)
+        fixture.services.attach(turnContext.connectorLocalRun, toApprovalRequestIdentifier: request.id)
+        let restartResult = await ConnectorToolCallPerformer(services: fixture.services).perform(payload, approvedRequest: request, elf: fixture.juniper)
+        #expect(restartResult.resultText.contains("hello after a restart"), "\(restartResult.resultText)")
+        #expect(await LocalConnectorFixture.waitUntilGone(orphanedChild, seconds: 3))
+        let startedInTheRun = fixture.startedProcessIdentifiers(of: addedServer).count
+        #expect(startedInTheRun == 3, "listing at Add, the crashed start and the restart")
+        turnContext.connectorLocalRun.stopSoon()
+    }
+
+    @Test func quittingKillsAChildLeftBehindByACommandThatAlreadyExited() async throws {
+        let fixture = try LocalConnectorFixture(behaviour: .init(callBehaviour: .spawnAChildThenCrashOnce))
+        defer { fixture.cleanUp() }
+        let addedServer = try await fixture.addServer()
+        try fixture.alwaysAllowSayHello(on: addedServer)
+        let turnContext = fixture.context()
+        _ = try await fixture.sayHelloTool().run(argumentsJSON: "{}", context: turnContext)
+        let orphanedChild = try childProcessIdentifier(in: fixture, of: addedServer)
+        #expect(!LocalConnectorFixture.processIsGone(orphanedChild))
+        fixture.processRegistry.terminateEveryProcessNow()
+        #expect(await LocalConnectorFixture.waitUntilGone(orphanedChild, seconds: 3))
+        turnContext.connectorLocalRun.stopSoon()
+    }
+
+    @Test func stoppingTheRunKillsAChildLeftBehindByACommandThatAlreadyExited() async throws {
+        let fixture = try LocalConnectorFixture(behaviour: .init(callBehaviour: .spawnAChildThenCrashOnce))
+        defer { fixture.cleanUp() }
+        let addedServer = try await fixture.addServer()
+        try fixture.alwaysAllowSayHello(on: addedServer)
+        let turnContext = fixture.context()
+        _ = try await fixture.sayHelloTool().run(argumentsJSON: "{}", context: turnContext)
+        let orphanedChild = try childProcessIdentifier(in: fixture, of: addedServer)
+        await turnContext.connectorLocalRun.stop()
+        #expect(await LocalConnectorFixture.waitUntilGone(orphanedChild, seconds: 3))
+    }
+
+    @Test func aLaunchAfterACrashKillsOnlyTheCommandsItRecorded() async throws {
+        let recordFileURL = FileManager.default.temporaryDirectory.appendingPathComponent("connector-processes-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: recordFileURL) }
+        let crashedRunRegistry = ConnectorLocalProcessRegistry(recordFileURL: recordFileURL)
+        let leftOverCommand = try ConnectorChildProcess.launch(
+            executablePath: "/bin/sleep", arguments: ["300"], environment: [:], workingDirectoryPath: NSTemporaryDirectory(),
+            registry: crashedRunRegistry
+        )
+        #expect(FileManager.default.fileExists(atPath: recordFileURL.path), "the running group is recorded")
+
+        // A record naming the same process id with another start time (a reused id) is left alone.
+        let recordText = try String(contentsOf: recordFileURL, encoding: .utf8)
+        let recordWithAnotherStartTime = try #require(recordText.range(of: #""startTimeSeconds":[0-9.e+]+"#, options: .regularExpression))
+        try recordText.replacingCharacters(in: recordWithAnotherStartTime, with: #""startTimeSeconds":12345"#).write(to: recordFileURL, atomically: true, encoding: .utf8)
+        #expect(ConnectorLocalProcessRegistry(recordFileURL: recordFileURL).terminateLeftoversFromALastRun().isEmpty)
+        #expect(!leftOverCommand.hasExited(), "a process that isn't the recorded one is never killed")
+
+        // The true record: the next launch kills it.
+        crashedRunRegistry.pruneEndedGroups()
+        let killedGroups = ConnectorLocalProcessRegistry(recordFileURL: recordFileURL).terminateLeftoversFromALastRun()
+        #expect(killedGroups == [leftOverCommand.processIdentifier])
+        let deadline = Date().addingTimeInterval(3)
+        while !leftOverCommand.hasExited() && Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
+        #expect(leftOverCommand.hasExited())
+        #expect(!FileManager.default.fileExists(atPath: recordFileURL.path))
     }
 
     // MARK: Its environment
@@ -596,3 +690,4 @@ struct ConnectorLocalCommandTests {
         #expect(!ConnectorError.localServerCouldNotStart("no such file").leavesTheCallUncertain)
     }
 }
+

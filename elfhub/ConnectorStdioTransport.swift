@@ -27,7 +27,11 @@ import Foundation
 /// A command started with posix_spawn: its own process group, only stdin/stdout/stderr inherited, signals at their
 /// defaults, the given environment and working folder.
 nonisolated final class ConnectorChildProcess: @unchecked Sendable {
+    /// Its process id, which is also its process group's id (it leads a group of its own).
     let processIdentifier: pid_t
+    /// When it started (from the kernel), so a later launch can tell it from another process that got the same id.
+    let startTimeSeconds: Double?
+    private let registry: ConnectorLocalProcessRegistry
     private let lock = NSLock()
     private var inputFileDescriptor: Int32
     private let outputFileDescriptor: Int32
@@ -36,14 +40,22 @@ nonisolated final class ConnectorChildProcess: @unchecked Sendable {
     /// Writes go through one queue, so a command that stops reading blocks only that queue, never the caller.
     private let inputWritingQueue = DispatchQueue(label: "elfhub.connector.stdin")
 
-    private init(processIdentifier: pid_t, inputFileDescriptor: Int32, outputFileDescriptor: Int32, errorFileDescriptor: Int32) {
+    private init(
+        processIdentifier: pid_t, inputFileDescriptor: Int32, outputFileDescriptor: Int32, errorFileDescriptor: Int32,
+        registry: ConnectorLocalProcessRegistry
+    ) {
         self.processIdentifier = processIdentifier
+        self.startTimeSeconds = ConnectorProcessInformation.startTimeSeconds(of: processIdentifier)
+        self.registry = registry
         self.inputFileDescriptor = inputFileDescriptor
         self.outputFileDescriptor = outputFileDescriptor
         self.errorFileDescriptor = errorFileDescriptor
     }
 
-    static func launch(executablePath: String, arguments: [String], environment: [String: String], workingDirectoryPath: String) throws -> ConnectorChildProcess {
+    static func launch(
+        executablePath: String, arguments: [String], environment: [String: String], workingDirectoryPath: String,
+        registry: ConnectorLocalProcessRegistry = .shared
+    ) throws -> ConnectorChildProcess {
         var inputPipe: [Int32] = [-1, -1]
         var outputPipe: [Int32] = [-1, -1]
         var errorPipe: [Int32] = [-1, -1]
@@ -105,9 +117,10 @@ nonisolated final class ConnectorChildProcess: @unchecked Sendable {
             processIdentifier: processIdentifier,
             inputFileDescriptor: inputPipe[1],
             outputFileDescriptor: outputPipe[0],
-            errorFileDescriptor: errorPipe[0]
+            errorFileDescriptor: errorPipe[0],
+            registry: registry
         )
-        ConnectorLocalProcessRegistry.shared.register(childProcess)
+        registry.register(childProcess)
         return childProcess
     }
 
@@ -253,14 +266,14 @@ nonisolated final class ConnectorChildProcess: @unchecked Sendable {
         if let reapedExitStatus { return reapedExitStatus }
         var waitStatus: Int32 = 0
         let waitResult = waitpid(processIdentifier, &waitStatus, WNOHANG)
+        // Reaping doesn't take it off the registry: a child it started may still run in its group, and quitting must
+        // reach that too. The registry lets go once the whole group is gone.
         if waitResult == processIdentifier {
             reapedExitStatus = waitStatus
-            ConnectorLocalProcessRegistry.shared.unregister(processIdentifier: processIdentifier)
             return waitStatus
         }
         if waitResult < 0 && errno == ECHILD {
             reapedExitStatus = 0
-            ConnectorLocalProcessRegistry.shared.unregister(processIdentifier: processIdentifier)
             return 0
         }
         return nil
@@ -293,6 +306,19 @@ nonisolated final class ConnectorChildProcess: @unchecked Sendable {
         if await waitUntilGone(seconds: terminateSeconds) { return }
         signalProcessGroup(SIGKILL)
         _ = await waitUntilGone(seconds: 1)
+        registry.pruneEndedGroups()
+    }
+
+    /// Whether it exited and nothing of its group is left.
+    func isEntirelyGone() -> Bool {
+        hasExited() && !processGroupIsAlive()
+    }
+
+    /// Before a crashed command is started again: whatever its group left behind is killed at once (its input closed).
+    func killWhatIsLeftOfItsGroupNow() {
+        closeInputNow()
+        signalProcessGroup(SIGKILL)
+        _ = hasExited()
     }
 
     /// Waits until it exited and its group is empty.
@@ -351,37 +377,134 @@ nonisolated final class ConnectorStandardErrorTail: @unchecked Sendable {
     }
 }
 
-/// Every local command elfhub started that hasn't been reaped, so quitting stops them all.
+/// Every local command elfhub started whose process group isn't gone yet (its leader may have exited while a child
+/// it started still runs), so quitting stops them all. Their group ids and start times are also written to a small
+/// file, so a launch after a crash can stop the ones left running (`terminateLeftoversFromALastRun`).
 nonisolated final class ConnectorLocalProcessRegistry: @unchecked Sendable {
-    static let shared = ConnectorLocalProcessRegistry()
+    static let shared = ConnectorLocalProcessRegistry(recordFileURL: defaultRecordFileURL)
 
     private let lock = NSLock()
     private var processesByIdentifier: [pid_t: ConnectorChildProcess] = [:]
+    private let recordFileURL: URL?
+
+    /// `recordFileURL`: where the running groups are written (nil keeps none, for a throwaway registry).
+    init(recordFileURL: URL?) {
+        self.recordFileURL = recordFileURL
+    }
+
+    static var defaultRecordFileURL: URL {
+        if CompanionManager.isRunningUnitTests {
+            return FileManager.default.temporaryDirectory
+                .appendingPathComponent("elfhub-tests-connector-processes-\(ProcessInfo.processInfo.processIdentifier).json")
+        }
+        return ConnectorStore.defaultFileURL.deletingLastPathComponent().appendingPathComponent("ConnectorProcesses.json")
+    }
 
     func register(_ childProcess: ConnectorChildProcess) {
         lock.lock()
         processesByIdentifier[childProcess.processIdentifier] = childProcess
         lock.unlock()
+        pruneEndedGroups()
     }
 
-    func unregister(processIdentifier: pid_t) {
+    /// Lets go of every command whose leader exited and whose group is empty, and writes the record again.
+    func pruneEndedGroups() {
         lock.lock()
-        processesByIdentifier[processIdentifier] = nil
+        let trackedProcesses = Array(processesByIdentifier.values)
         lock.unlock()
+        let endedProcessIdentifiers = trackedProcesses.filter { $0.isEntirelyGone() }.map(\.processIdentifier)
+        lock.lock()
+        for endedProcessIdentifier in endedProcessIdentifiers { processesByIdentifier[endedProcessIdentifier] = nil }
+        let remainingProcesses = Array(processesByIdentifier.values)
+        lock.unlock()
+        saveRecord(of: remainingProcesses)
     }
 
     var runningProcessIdentifiers: Set<pid_t> {
+        pruneEndedGroups()
         lock.lock()
         defer { lock.unlock() }
         return Set(processesByIdentifier.keys)
     }
 
-    /// elfhub is quitting: every command it started is stopped now.
+    /// elfhub is quitting: every command it started, and whatever their groups still hold, is stopped now.
     func terminateEveryProcessNow() {
         lock.lock()
         let runningProcesses = Array(processesByIdentifier.values)
         lock.unlock()
         for runningProcess in runningProcesses { runningProcess.terminateNowForQuit() }
+        pruneEndedGroups()
+    }
+
+    // MARK: After a crash
+
+    private struct Record: Codable {
+        struct Entry: Codable {
+            let processGroupIdentifier: Int32
+            let startTimeSeconds: Double?
+        }
+        let bootTimeSeconds: Double?
+        let entries: [Entry]
+    }
+
+    private func saveRecord(of runningProcesses: [ConnectorChildProcess]) {
+        guard let recordFileURL else { return }
+        if runningProcesses.isEmpty {
+            try? FileManager.default.removeItem(at: recordFileURL)
+            return
+        }
+        let record = Record(
+            bootTimeSeconds: ConnectorProcessInformation.bootTimeSeconds(),
+            entries: runningProcesses.map { Record.Entry(processGroupIdentifier: $0.processIdentifier, startTimeSeconds: $0.startTimeSeconds) }
+        )
+        guard let recordData = try? JSONEncoder().encode(record) else { return }
+        try? FileManager.default.createDirectory(at: recordFileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? recordData.write(to: recordFileURL, options: .atomic)
+    }
+
+    /// At launch: the groups a crashed elfhub left running are killed — only from the same boot, and only a group whose
+    /// leader is the very process recorded (same start time), or whose leader is gone while the group still exists
+    /// (a group id isn't reused while it has members, so that is still the recorded one). Returns the groups killed.
+    @discardableResult
+    func terminateLeftoversFromALastRun() -> [pid_t] {
+        guard let recordFileURL, let recordData = try? Data(contentsOf: recordFileURL) else { return [] }
+        try? FileManager.default.removeItem(at: recordFileURL)
+        guard let record = try? JSONDecoder().decode(Record.self, from: recordData),
+              let recordedBootTime = record.bootTimeSeconds, recordedBootTime == ConnectorProcessInformation.bootTimeSeconds() else { return [] }
+        var killedGroups: [pid_t] = []
+        for entry in record.entries where entry.processGroupIdentifier > 1 {
+            let processGroupIdentifier = entry.processGroupIdentifier
+            let leaderIsAlive = kill(processGroupIdentifier, 0) == 0 || errno == EPERM
+            if leaderIsAlive {
+                guard let recordedStartTime = entry.startTimeSeconds,
+                      ConnectorProcessInformation.startTimeSeconds(of: processGroupIdentifier) == recordedStartTime else { continue }
+            } else {
+                guard kill(-processGroupIdentifier, 0) == 0 else { continue }
+            }
+            if kill(-processGroupIdentifier, SIGKILL) == 0 { killedGroups.append(processGroupIdentifier) }
+        }
+        return killedGroups
+    }
+}
+
+/// What the kernel says about a process and the machine (sysctl).
+nonisolated enum ConnectorProcessInformation {
+    /// When the process started, in seconds since 1970 (microsecond precision), or nil when there's no such process.
+    static func startTimeSeconds(of processIdentifier: pid_t) -> Double? {
+        var processInformation = kinfo_proc()
+        var informationSize = MemoryLayout<kinfo_proc>.stride
+        var managementInformationBase: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, processIdentifier]
+        guard sysctl(&managementInformationBase, 4, &processInformation, &informationSize, nil, 0) == 0, informationSize > 0 else { return nil }
+        let startTime = processInformation.kp_proc.p_un.__p_starttime
+        return Double(startTime.tv_sec) + Double(startTime.tv_usec) / 1_000_000
+    }
+
+    static func bootTimeSeconds() -> Double? {
+        var bootTime = timeval()
+        var bootTimeSize = MemoryLayout<timeval>.stride
+        var managementInformationBase: [Int32] = [CTL_KERN, KERN_BOOTTIME]
+        guard sysctl(&managementInformationBase, 2, &bootTime, &bootTimeSize, nil, 0) == 0 else { return nil }
+        return Double(bootTime.tv_sec) + Double(bootTime.tv_usec) / 1_000_000
     }
 }
 
@@ -408,6 +531,7 @@ nonisolated struct ConnectorStdioLaunch: Sendable {
     let arguments: [String]
     let environment: [String: String]
     let workingFolderURL: URL
+    var registry: ConnectorLocalProcessRegistry = .shared
 }
 
 /// Newline-delimited JSON-RPC over a command's standard input and output. Started on the first message, stopped by
@@ -419,6 +543,8 @@ actor ConnectorStdioTransport: ConnectorTransport {
     private let launch: ConnectorStdioLaunch
     private let limits: ConnectorStdioLimits
     private var childProcess: ConnectorChildProcess?
+    /// Every command this transport started (one per restart): `stop()` makes sure each group is gone.
+    private var startedProcesses: [ConnectorChildProcess] = []
     private var standardErrorTail: ConnectorStandardErrorTail?
     private var processGeneration = 0
     private var currentProcessHasEnded = false
@@ -495,20 +621,29 @@ actor ConnectorStdioTransport: ConnectorTransport {
     func stop() async {
         isStopped = true
         failEveryPendingAnswer(with: ConnectorError.localServerStopped)
-        guard let childProcess else { return }
-        await childProcess.terminate(gracefulSeconds: limits.gracefulShutdownSeconds, terminateSeconds: limits.terminateSeconds)
+        if let childProcess {
+            await childProcess.terminate(gracefulSeconds: limits.gracefulShutdownSeconds, terminateSeconds: limits.terminateSeconds)
+        }
+        // An earlier start's group (a command that crashed and was started again) may have left a child behind.
+        for startedProcess in startedProcesses where !startedProcess.isEntirelyGone() {
+            await startedProcess.terminate(gracefulSeconds: 0, terminateSeconds: limits.terminateSeconds)
+        }
     }
 
     // MARK: Starting
 
     private func startProcess() throws {
+        // A command that exited may have left a child in its group: it goes before the new one starts.
+        childProcess?.killWhatIsLeftOfItsGroupNow()
         try? FileManager.default.createDirectory(at: launch.workingFolderURL, withIntermediateDirectories: true)
         let launchedProcess = try ConnectorChildProcess.launch(
             executablePath: launch.executablePath,
             arguments: launch.arguments,
             environment: launch.environment,
-            workingDirectoryPath: launch.workingFolderURL.path
+            workingDirectoryPath: launch.workingFolderURL.path,
+            registry: launch.registry
         )
+        startedProcesses.append(launchedProcess)
         processGeneration += 1
         let generation = processGeneration
         childProcess = launchedProcess
