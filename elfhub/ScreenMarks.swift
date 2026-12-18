@@ -187,9 +187,11 @@ struct ScreenMarkBoard: Equatable {
         let marksBefore = marks
         let identifiedNewMarks = Self.identified(newMarks, identifiersOnScreen: Set(markIdentifiers))
         let identifiersOnScreen = Set(markIdentifiers)
+        // Only an edit of a mark still up refers to it: erasing or
+        // restyling one already gone keeps nothing.
         let refersToMarksOnScreen = edits.keepsOtherMarks
-            || !edits.erasedMarkIdentifiers.isEmpty
-            || !edits.emphasisChanges.isEmpty
+            || edits.erasedMarkIdentifiers.contains { identifiersOnScreen.contains($0) }
+            || edits.emphasisChanges.contains { identifiersOnScreen.contains($0.markIdentifier) }
             || identifiedNewMarks.contains { identifiersOnScreen.contains($0.markIdentifier ?? "") }
 
         if !identifiedNewMarks.isEmpty && !refersToMarksOnScreen {

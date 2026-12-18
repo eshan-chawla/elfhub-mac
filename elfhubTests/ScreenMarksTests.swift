@@ -169,6 +169,16 @@ struct ScreenMarksTests {
         #expect(GuidanceToolDefinitions.shownResultText(for: keepingCall).contains("the oldest ones this reply didn't change come down"))
     }
 
+    @Test func erasingOrRestylingAMarkThatIsGoneDoesNotKeepTheOthers() {
+        var board = ScreenMarkBoard()
+        board.apply(newMarks: [placedMark("first")], edits: .none)
+        var edits = ScreenMarkEdits(erasedMarkIdentifiers: ["long-gone"])
+        edits.addEmphasisChange(ofMarkIdentifier: "also-gone", emphasisName: "bold")
+        board.apply(newMarks: [placedMark("second")], edits: edits)
+        // Nothing on screen was referred to: the new mark replaces the old.
+        #expect(board.marks.map(\.markIdentifier) == ["second"])
+    }
+
     @Test func marksWithoutAnIdentifierStillGetOneOnTheBoard() {
         var board = ScreenMarkBoard()
         board.apply(newMarks: [placedMark(nil), placedMark(nil)], edits: .none)
