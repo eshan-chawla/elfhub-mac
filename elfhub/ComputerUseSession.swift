@@ -865,16 +865,10 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         /// text for the model.
         func recordPerformedRepetitions(_ repetitionCount: Int, receiptOfLastPress: ComputerUseStepReceipt?) -> String {
             round.performedActions.append(action)
-            // Without a receipt, the action's own description, typed
-            // text only as its length.
-            let receipt: ComputerUseStepReceipt
-            if let receiptOfLastPress {
-                receipt = receiptOfLastPress
-            } else if case let .type(typedText) = action.withoutModifierKeys {
-                receipt = ComputerUseStepReceipt(actionDescription: "type \(typedText.count) characters")
-            } else {
-                receipt = ComputerUseStepReceipt(actionDescription: action.humanReadableDescription)
-            }
+            // Without a receipt, the action's own description, typed or
+            // clipboard text only as its length.
+            let receipt = receiptOfLastPress
+                ?? ComputerUseStepReceipt(actionDescription: ComputerUseRunTraceStep.recordLineWithoutTypedText(of: action))
             if !round.countedAsStep {
                 loopGuard.countRoundAsStep()
                 round.countedAsStep = true
@@ -909,11 +903,8 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             // Remembered for the history: a later "continue" then knows
             // which step was waiting for the user's okay.
             // Typed text only as its length, as for performed steps.
-            if case let .type(typedText) = action.withoutModifierKeys {
-                stepLeftWaitingForApproval = "type \(typedText.count) characters"
-            } else {
-                stepLeftWaitingForApproval = action.humanReadableDescription
-            }
+            // Typed or clipboard text only as its length.
+            stepLeftWaitingForApproval = ComputerUseRunTraceStep.recordLineWithoutTypedText(of: action)
             round.ending = .stopNow(spokenReason: nil)
             if lastOutcome == .approvalTimedOut {
                 // Not a no: the run pauses at this step.
@@ -935,11 +926,8 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             round.results.append((toolCall, partlyRepeatedNote + "Not executed: the user stopped this.", nil, true))
             recordActionStep(recordLine: recordLineWithoutTypedText, outcome: .stoppedByUser)
         case .stoppedWhileFiring:
-            if case let .type(typedText) = action.withoutModifierKeys {
-                stepStoppedWhileFiring = "type \(typedText.count) characters"
-            } else {
-                stepStoppedWhileFiring = action.humanReadableDescription
-            }
+            // Typed or clipboard text only as its length.
+            stepStoppedWhileFiring = ComputerUseRunTraceStep.recordLineWithoutTypedText(of: action)
             round.ending = .stopNow(spokenReason: nil)
             round.results.append((toolCall, partlyRepeatedNote + Self.stoppedWhileFiringResultText, nil, true))
             recordActionStep(recordLine: recordLineWithoutTypedText, outcome: .stoppedWhileFiring)
@@ -948,11 +936,8 @@ final class ComputerUseSession: ComputerUseStepExecutor {
                 // Refused because the Mac slept or locked: once it's
                 // back, "continue" picks up at this step.
                 screenUnavailabilityThatEndedTheRun = lastScreenUnavailability
-                if case let .type(typedText) = action.withoutModifierKeys {
-                    stepLeftWaitingForApproval = "type \(typedText.count) characters"
-                } else {
-                    stepLeftWaitingForApproval = action.humanReadableDescription
-                }
+                // Typed or clipboard text only as its length.
+                stepLeftWaitingForApproval = ComputerUseRunTraceStep.recordLineWithoutTypedText(of: action)
             }
             round.ending = .stopNow(spokenReason: reason)
             round.results.append((toolCall, partlyRepeatedNote + "Not executed: " + reason, nil, true))

@@ -184,6 +184,53 @@ struct ComputerUseClipboardTests {
         #expect(ComputerUseToolCallTranslator.isComputerUseCall(readCall))
     }
 
+    /// Review fix: a write_clipboard that waited on the card, timed out, was
+    /// stopped mid-step or handed to the user keeps only its length in the
+    /// step the history and a fresh start's notes name.
+    @Test func aClipboardWriteThatDidntFinishKeepsOnlyItsLength() async {
+        let secretText = "account 12345678 for Sam"
+        let writeCall = LanguageModelToolCall(toolCallIdentifier: "w", toolName: GuidanceToolDefinitions.writeClipboardToolName, argumentsJSON: #"{"text":"account 12345678 for Sam"}"#)
+        let outcomes: [ComputerUseActionOutcome] = [.declinedByUser, .approvalTimedOut, .stoppedWhileFiring, .handedToUser(reason: "the screen locked.")]
+        for outcome in outcomes {
+            let screen = FakeComputerUseScreen()
+            screen.scriptedOutcomes = [outcome]
+            if case .handedToUser = outcome {
+                screen.performThrough = { _, _, _ in
+                    ComputerUseStepPerformance(
+                        outcome: outcome,
+                        receipt: nil,
+                        approvalWaitSeconds: 0,
+                        askedForApproval: false,
+                        screenUnavailability: .screenLocked
+                    )
+                }
+            }
+            let session = ComputerUseSession(
+                screen: screen,
+                firstCapture: FakeComputerUseScreen.capture(imageData: FakeComputerUseScreen.jpegData(withBoxAt: nil)),
+                coordinateConvention: .imagePixels,
+                limits: .standard
+            )
+            _ = await session.runStep([writeCall])
+            let namedSteps = [session.stepLeftWaitingForApproval, session.stepStoppedWhileFiring].compactMap { $0 }
+            #expect(!namedSteps.isEmpty, "\(outcome) should name the step")
+            for namedStep in namedSteps {
+                #expect(!namedStep.contains("12345678"), "\(outcome): \(namedStep)")
+                #expect(namedStep == "put \(secretText.count) characters on the clipboard")
+            }
+        }
+        // Performed without a receipt: the history's step keeps only the length too.
+        let screen = FakeComputerUseScreen()
+        let session = ComputerUseSession(
+            screen: screen,
+            firstCapture: FakeComputerUseScreen.capture(imageData: FakeComputerUseScreen.jpegData(withBoxAt: nil)),
+            coordinateConvention: .imagePixels,
+            limits: .standard
+        )
+        _ = await session.runStep([writeCall])
+        #expect(session.performedStepDescriptions == ["put \(secretText.count) characters on the clipboard"])
+    }
+
     @Test func readClipboardInARunUsesNoStepAndMarksTheTurn() async throws {
         let screen = FakeComputerUseScreen()
         let session = ComputerUseSession(
