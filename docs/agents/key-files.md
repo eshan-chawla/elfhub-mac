@@ -499,7 +499,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`SystemVoiceChooser.swift`** (~545 lines) — The Apple voice chooser: `SystemVoiceOption` / `SystemVoiceCatalog` (installed voices for
   the user's language, most natural → standard → novelty (hidden unless asked), one entry per name and region, search, selected voice always
   listed), `SystemVoicePreviewPlayer` (per-voice sample), and `SystemVoiceChooserSheet` (refreshes when voices finish downloading).
-- **`Elf.swift`** (~245 lines) — `Elf`, `ElfConfiguration` (elf.json: identity incl. aliases, behaviour, preferred models; tolerant
+- **`Elf.swift`** (~300 lines) — `Elf`, `ElfConfiguration` (elf.json: identity incl. aliases, behaviour, preferred models; tolerant
   decoding) and the per-Mac `ElfLocalSettings` / `ElfVoiceSelection`.
 - **`ElfSkill.swift`** (~300 lines) — `ElfSkill` in the agentskills.io / Hermes `skills/<slug>/SKILL.md` layout, `SkillFrontmatterParser`
   (the YAML subset skills use: plain, quoted and `>`/`|` block values; unknown keys kept verbatim), slugs, and `ElfLegacySkillMigration` for
@@ -764,7 +764,21 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ContactsAndMessagesSources.swift`** (~585 lines) — `ContactsDataSource` / `MessagesDataSource`, `MacContact`, `MacMessage`, the
   in-memory stand-ins, `MessagesSearchMatching`, `MessagesOneTimeCodeFilter`, `MessagesAttributedBodyDecoder`, and
   `MessagesDatabaseDataSource` (chat.db read-only through SQLite, Full Disk Access check).
-- **`ContactsFrameworkDataSource.swift`** (~90 lines) — the real Contacts: access request, lookup by name fetching only the asked-for keys.
+- **`ConnectorProtocol.swift`** (~480 lines) — MCP versions, `ConnectorProtocolEra`, `ConnectorError`, header value encoding,
+  `x-mcp-header` checks, `ConnectorToolDescription` / `ConnectorToolListing`, `ConnectorToolCatalog` (caps, exclusions),
+  `ConnectorSchemaForModel` (provider schema), `ConnectorToolCallResult` (reading and cutting an answer).
+- **`ConnectorTransport.swift`** (~400 lines) — `ConnectorTransport` protocol, `ConnectorHTTPTransport` (Streamable HTTP: headers,
+  token, session id, JSON or SSE answer, 401/403, size and deadline), `ConnectorAddressRule`, `ConnectorURLSessionExchanger` (no
+  redirects, own line splitter), `ConnectorRefusingExchanger` for the unit-test host.
+- **`ConnectorClient.swift`** (~190 lines) — `ConnectorClient`: tools/list with paging, tools/call, the 2026-07-28 request and the
+  initialize fallback for older servers.
+- **`ConnectorStore.swift`** (~215 lines) — `ConnectorServer`, `ConnectorStore` (Connectors.json, tokens in the Keychain),
+  `ConnectorServices` (add, refresh, remove, a client per server).
+- **`ConnectorTools.swift`** (~240 lines) — `ConnectorToolNaming`, `ConnectorToolCallTool`, `ConnectorToolCallEffect` (the card and
+  its Always allow), `ConnectorToolCallPerformer`.
+- **`ConnectorSettingsViews.swift`** (~205 lines) — Settings › Tools and capabilities › Connectors: add form, server rows with their
+  tools as plain text, Refresh and Remove.
+- **`ContactsFrameworkDataSource.swift`** (~115 lines) — the real Contacts: access request, lookup by name fetching only the asked-for keys.
 - **`ContactsAndMessagesTools.swift`** (~295 lines) — `ContactsAndMessagesTools` (limits, the tools' offer, `messagesToolNames`) and the
   `look_up_contact` and `find_messages` tools.
 - **`ElfEffectApprovalCardView.swift`** (~150 lines) — `ElfEffectApprovalCardView` (the card in the chat and on a parked task's row: plain
@@ -856,7 +870,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   elf's own parts — `ElfImportValidator.elfFolderTopLevelNames`, judged where they really land — removes any access.json or `.elfhub/` as a
   backstop, keeps soul, notes, tone, language, description and aliases within the editor's limits, switches the web and folders off, binds
   the matching model, moves into `Elfs/`, chats as ordinary exchanges with new ids).
-- **`ElfHubViews.swift`** (~2205 lines) — The Elfs hub (a side elf's page has Chat / Work / Settings tabs, `ElfPageTab`; the Work tab
+- **`ElfHubViews.swift`** (~2260 lines) — The Elfs hub (a side elf's page has Chat / Work / Settings tabs, `ElfPageTab`; the Work tab
   has a Scheduled card, `ElfSchedulesSection`): `ElfsSidebarSection` (collapsible list of Elfs, main first, a badge with each elf's
   active tasks, "+" → `NewElfSheet`, a starter elf, or "Import .elf…" via `ElfImportPicker` → `ElfImportPreviewSheet`), `ElfHubPage`
   (one elf's page: identity incl. other names, how it answers, model and voice (main: Settings › Models; side Elfs: pickers for this

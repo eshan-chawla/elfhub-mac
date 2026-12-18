@@ -280,6 +280,29 @@ typedstream's layout instead of unarchiving, so a file another app writes never 
 Messages only with the user's per-task or per-schedule tick, set only by the user's click and never carried by an export, an import or
 an Elf's continue, so a task an Elf hands out can't decide on its own to read the user's messages.
 
+
+**Connectors: a hand-written client that only lists and calls tools (Reach R6)**: a connector is a Model Context Protocol server the
+user adds (Settings › Tools and capabilities › Connectors). The client is written by hand on URLSession (no SDK package) and does two
+things, `tools/list` and `tools/call`; it declares no client capabilities, so a server can't ask for sampling, roots or elicitation,
+and a result asking for more input (`resultType: "input_required"`) is declined with nothing more sent. Resources and prompts would be
+more outside text reaching a model with no card in front of it, so they're left out. It speaks the current revision, 2026-07-28
+(stateless: the version, `clientCapabilities: {}` and client info in each request's `_meta`, and `MCP-Protocol-Version`, `Mcp-Method`,
+`Mcp-Name` and `Mcp-Param-*` headers), and falls back, as the spec's backward-compatibility section says, to the initialize handshake
+and a session id (2025-11-25, 2025-06-18, 2025-03-26) when the modern request gets a plain 400/404/405 or a version error naming only
+those; the pre-2025 HTTP+SSE transport isn't spoken. A tool list is fetched only when the user adds a server or presses Refresh, and
+the stored list — what the user read — is what Elfs get, so a server can't swap a tool's description in later. Its descriptions and
+schemas are someone else's words: they reach the model only inside the outside-content fence, and the schema the provider gets is cut
+to structural keywords (type, properties, required, items, enum, bounds, anyOf; an outside `$ref` or a property name a provider
+rejects leaves the tool out). A tool with an invalid `x-mcp-header` is left out, as the spec says. Every call is an effect on the R1
+approval card with its exact arguments; "Always allow" covers one tool on one server (any arguments) and, as for every card, never
+applies after the turn, its chat or the run read outside content — a connector's own answer marks the turn `.connector`, so a second
+call in that turn asks again. Tokens live in the Keychain (`connector-token-<id>`, not a `ServiceAccount`, since it isn't a model
+provider's key) and go only in the Authorization header to their own server; redirects are refused, so a request never carries it
+elsewhere, and an address can't hold a query, a fragment or credentials (a key there would end up in Connectors.json). https only, and
+http only on this Mac (localhost, 127.0.0.1, ::1): a plain-http server elsewhere would expose the token and the arguments on the
+network. A 401 reads "needs sign-in" (browser sign-in is R8's), and an imported Elf arrives with connectors off. Limits: 20 servers, 50
+tools each (20 pages), 16 KB a schema, 2,000 characters a description, 32 KB of arguments, 20,000 characters of answer (cut with a
+note), 8 MB read, 30 s to list and 120 s to call. A local command (R7) is meant to be a second `ConnectorTransport`.
 **Dictation**: the Dictate key (`FocusedFieldDictationController`, `FocusedFieldTextInserter`) is, with kit commands (below), one of the
 two ways elfhub types into another app outside the consent gate, and it can be, because the words are the user's own, typed where the user
 already is, on the user's own key: no Elf chooses what or where. So the gate's question ("did the user ask elfhub to do this?") is

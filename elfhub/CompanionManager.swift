@@ -101,6 +101,8 @@ final class CompanionManager: ObservableObject {
     /// Calendar, Reminders, Contacts and Messages: the stores (EventKit, Contacts and the Messages database in the app, memory in the
     /// unit-test host), their access and the change log with Undo.
     let macDataServices = MacDataServices.makeForThisProcess()
+    /// The connector servers the user added (Settings › Tools and capabilities › Connectors).
+    let connectorServices = ConnectorServices.makeForThisProcess()
 
     /// Which model the next turn uses: one of the user's own providers (a
     /// cloud API with their key, or a model on this Mac). Exposed so the
@@ -525,7 +527,10 @@ final class CompanionManager: ObservableObject {
             contactsDataSource: macDataServices.contactsDataSource,
             messagesDataSource: macDataServices.messagesDataSource
         )
-        return webAndFolderTools + macDataTools
+        // Connector tools, for every server the user added (each tool checks the Elf's own switch);
+        // every call asks on the approval card, and a background run parks on it.
+        let connectorTools = ConnectorTools.tools(services: connectorServices, gate: effectApprovalGate)
+        return webAndFolderTools + macDataTools + connectorTools
     }
 
     /// `outsideTools(for:role:)` with the web tools made by `makeWebTools`
@@ -2734,6 +2739,7 @@ final class CompanionManager: ObservableObject {
         // Calendar and Reminders changes are carried out only through their cards.
         effectApprovalGate.register(CalendarChangePerformer(dataSource: macDataServices.calendarDataSource, changeLog: macDataServices.changeLog))
         effectApprovalGate.register(ReminderChangePerformer(dataSource: macDataServices.remindersDataSource, changeLog: macDataServices.changeLog))
+        effectApprovalGate.register(ConnectorToolCallPerformer(services: connectorServices))
     }
 
     private func wireScreenActionCoordinator() {

@@ -1475,6 +1475,29 @@
   it, and a continue that isn't the Work tab's clears it. Schedules and tasks live in `.elfhub/`, never exported; a schedule file
   copied into another Elf's folder isn't loaded. The unit-test host uses `InMemoryContactsDataSource` / `InMemoryMessagesDataSource`;
   tests read a database they make in a temporary folder.
+- **Connectors (Reach R6)** (`ConnectorProtocol.swift`, `ConnectorTransport.swift`, `ConnectorClient.swift`, `ConnectorStore.swift`,
+  `ConnectorTools.swift`, `ConnectorSettingsViews.swift`): remote MCP servers the user adds in Settings › Tools and capabilities ›
+  Connectors (name, address, optional token; `ConnectorSettingsSection`). `ConnectorServices.addServer` checks the address
+  (`ConnectorAddressRule`: https, http only for localhost/127.0.0.1/::1, no credentials, query or fragment), lists the tools with
+  `ConnectorClient.listTools` and only then stores the server (`ConnectorStore`, Application Support/elfhub/Connectors.json; the token
+  in the Keychain under `connector-token-<id>` through `ServiceAccountSecretStorage`); the row opens to show every tool and its
+  description as plain text, the tools left out and why, Refresh and Remove (which deletes the token). `ConnectorClient` tries the
+  2026-07-28 request first (`_meta` with the version, empty client capabilities and client info; headers `MCP-Protocol-Version`,
+  `Mcp-Method`, `Mcp-Name`, `Mcp-Param-*` from `x-mcp-header`, values base64-wrapped when not plain ASCII) and falls back to
+  `initialize` + `notifications/initialized` + `Mcp-Session-Id` (re-initialized once on a 404) for older servers; `tools/list` follows
+  `nextCursor` up to 20 pages; `ConnectorToolCatalog` keeps at most 50 tools and leaves out (and names) a tool with a bad name, no
+  object schema, a schema over 16 KB, an outside `$ref`, a property name providers reject, a bad `x-mcp-header` or a duplicate name.
+  `ConnectorHTTPTransport` posts JSON-RPC, reads a JSON or event-stream answer (other messages skipped), maps 401 to `needsSignIn`
+  (with `resource_metadata` kept for R8) and 403 to `accessRefused`, never follows a redirect (`ConnectorURLSessionExchanger`), and
+  stops at 8 MB and its deadline (30 s to list, 120 s to call). `ConnectorTools.tools` makes one `ConnectorToolCallTool` per listed tool
+  (group `connectors`, offered while the Elf's `connectorsEnabled` is on: nil = on, imported Elfs off; Elf page "Can use your
+  connectors"), named `<server>__<tool>` (`ConnectorToolNaming`: `[A-Za-z0-9_-]`, ≤ 64, a letter first, `_2`… on a clash), its own
+  description and full schema inside `UntrustedContentFence`, the provider's schema from `ConnectorSchemaForModel.sanitized`. A call
+  becomes a `ConnectorToolCallEffect` card (server, address, tool, pretty-printed sorted arguments; Always allow = that server's
+  tool); `ConnectorToolCallPerformer` checks the Elf's switch, the server and the tool are still there, calls with the server's own
+  token, and returns the answer fenced (text; structured content when there's no text; images, audio and binary files named only;
+  20,000 characters at most) with influence `.connector`; a 401 marks the server "needs sign-in". Connector tools aren't in
+  `ElfToolsThatOnlyRead`. The unit-test host gets a temporary file, in-memory secrets and `ConnectorRefusingExchanger`.
 - **Point · Annotate · Act**: An Elf embeds `[POINT:...]` and annotation (`[HIGHLIGHT|CIRCLE|ARROW|UNDERLINE|NOTE:...]`) tags, or calls
   `point_at` / `annotate`. `TagGuidanceDecoder` turns them into `ScreenGuidanceCommand`s; `ScreenGuidanceCoordinateNormalizer` converts
   the model's coordinate convention (pixels / 0–999 / 0–1000) to screenshot pixels; `ScreenGuidancePlacement` maps them to screen

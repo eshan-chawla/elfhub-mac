@@ -268,6 +268,13 @@ private struct ToolsAndCapabilitiesSettingsContent: View {
             MacDataSettingsSection(macDataServices: companionManager.macDataServices)
         }
 
+        SettingsSection(
+            title: "Connectors",
+            caption: "Servers that give Elfs extra tools. Every call asks you first."
+        ) {
+            ConnectorSettingsSection(connectorServices: companionManager.connectorServices)
+        }
+
         SettingsSection(title: "What your Elfs reach") {
             ElfsReachSettingsSection()
         }

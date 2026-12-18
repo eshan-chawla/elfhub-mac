@@ -1705,6 +1705,15 @@ private struct ElfBehaviourSection: View {
                 )
             )
             SettingsToggleRow(
+                iconName: "point.3.connected.trianglepath.dotted",
+                title: "Can use your connectors",
+                detail: "Asks before every call. Add connectors in Settings.",
+                isOn: Binding(
+                    get: { elfEditor.elf.configuration.capabilities.isConnectorsEnabled },
+                    set: { isConnectorsEnabled in try? elfEditor.updateCapabilities { $0.connectorsEnabled = isConnectorsEnabled } }
+                )
+            )
+            SettingsToggleRow(
                 iconName: "books.vertical",
                 title: "Learn skills from our work",
                 detail: "Lets your Elf save how things are done at work (tools, steps, conventions) as skills.",

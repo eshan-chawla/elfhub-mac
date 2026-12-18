@@ -66,6 +66,9 @@ nonisolated struct ElfConfiguration: Codable, Equatable, Sendable {
         /// The Contacts and Messages tool groups (ContactsAndMessagesTools), the same way.
         var contactsEnabled: Bool?
         var messagesEnabled: Bool?
+        /// The tools of the connector servers the user added (ConnectorTools). nil: on for
+        /// every Elf the user makes; an imported Elf arrives with false.
+        var connectorsEnabled: Bool?
 
         init(
             webEnabled: Bool? = nil,
@@ -73,7 +76,8 @@ nonisolated struct ElfConfiguration: Codable, Equatable, Sendable {
             calendarEnabled: Bool? = nil,
             remindersEnabled: Bool? = nil,
             contactsEnabled: Bool? = nil,
-            messagesEnabled: Bool? = nil
+            messagesEnabled: Bool? = nil,
+            connectorsEnabled: Bool? = nil
         ) {
             self.webEnabled = webEnabled
             self.allowsWebAndUserFoldersTogether = allowsWebAndUserFoldersTogether
@@ -81,6 +85,7 @@ nonisolated struct ElfConfiguration: Codable, Equatable, Sendable {
             self.remindersEnabled = remindersEnabled
             self.contactsEnabled = contactsEnabled
             self.messagesEnabled = messagesEnabled
+            self.connectorsEnabled = connectorsEnabled
         }
 
         init(from decoder: Decoder) throws {
@@ -91,6 +96,7 @@ nonisolated struct ElfConfiguration: Codable, Equatable, Sendable {
             remindersEnabled = try? container.decodeIfPresent(Bool.self, forKey: .remindersEnabled)
             contactsEnabled = try? container.decodeIfPresent(Bool.self, forKey: .contactsEnabled)
             messagesEnabled = try? container.decodeIfPresent(Bool.self, forKey: .messagesEnabled)
+            connectorsEnabled = try? container.decodeIfPresent(Bool.self, forKey: .connectorsEnabled)
         }
 
         var isWebEnabled: Bool {
@@ -111,6 +117,10 @@ nonisolated struct ElfConfiguration: Codable, Equatable, Sendable {
 
         var isMessagesEnabled: Bool {
             messagesEnabled ?? true
+        }
+
+        var isConnectorsEnabled: Bool {
+            connectorsEnabled ?? true
         }
     }
 

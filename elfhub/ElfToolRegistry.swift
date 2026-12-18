@@ -34,6 +34,8 @@ nonisolated enum ElfToolGroup: String, Codable, CaseIterable, Sendable {
     case schedules
     /// The user's Calendar, Reminders, Contacts and Messages (MacDataTools, ContactsAndMessagesTools), each group switched on by the user.
     case macData
+    /// Tools on the connector servers the user added (ConnectorTools); every call asks on the approval card.
+    case connectors
 }
 
 @MainActor

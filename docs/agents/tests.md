@@ -491,6 +491,17 @@ One entry per test file, with what it covers.
   run parks and the answer performs; Undo restores, recreates a deleted event, and refuses once the item changed since; date parsing;
   the R4 review fixes: invitees refused, all-day last day and Undo, line breaks shown, no calendar move for a repeating event,
   undetermined access offers Allow access, one-off Always allow, account names, switch off forgets changes, blank-looking characters).
+- `ConnectorClientTests` (a stand-in server, never a real one: the 2026-07-28 request's `_meta` and headers, the initialize fallback
+  with its session and version header, a version error naming older versions, a version elfhub doesn't speak, a lost session renewed
+  once, cursor paging, the 50-tool and 20-page caps, tools left out and why, long descriptions cut, tools/call's `Mcp-Name` and
+  `Mcp-Param-*` headers and base64 values, structured content and isError, images/audio/files named only, an event-stream answer,
+  input_required declined, a long answer cut, 401 = needs sign-in, the call deadline, the token only to its own server, no redirects,
+  https or this Mac's http only, the unit-test host's refusing exchanger).
+- `ConnectorToolsTests` (adding lists the tools and keeps the token only in the in-memory Keychain, never in the file; removing deletes
+  it; a 401 or an http address isn't added; namespaced names and clashes; the server's description and schema fenced, none in the
+  provider's schema; every call on the card with its exact arguments, Don't allow calls nothing, a background call parks; Always allow
+  for one tool on one server only; after web or connector content the card comes back; each server gets only its own token; a 401 on a
+  call marks needs sign-in; imported Elfs off and a switched-off Elf's approved call doesn't run; non-object arguments refused).
 - `ContactsAndMessagesToolsTests` (Contacts through the stand-in: only the asked-for fields for at most 5 people, never a listing,
   offered only with switch, Elf and access, emails and phones refused by memory; Messages through a chat.db the test makes in a
   temporary folder: words and conversation search, attributedBody decoded, reactions left out, unreadable counted, one-time codes left
