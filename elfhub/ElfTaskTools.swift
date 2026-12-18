@@ -532,9 +532,14 @@ private struct ContinueTaskTool: MainElfOnlyTool {
                 )
                 context.turnEffectLedger.recordAssignedTask(reopenedTask.id, forKey: workingElf.id, instruction: instruction)
                 let workerName = workingElf.id == ElfManager.mainElfIdentifier ? "a background copy of you" : workingElf.configuration.identity.name
+                // A title from outside content is named only in the chat the session came from
+                // (as it was before this continue moved its reports here), else by its id.
+                let sessionNameInTheNote = ElfStatusBlock.titleShown(for: continuedTask, inConversation: originConversationIdentifier) == .hidden
+                    ? "task \(ElfStatusBlock.shortTaskIdentifier(reopenedTask.id))"
+                    : "\"\(reopenedTask.displayTitle)\""
                 return ElfToolOutcome(
                     resultText: "continued task \(ElfStatusBlock.shortTaskIdentifier(reopenedTask.id)) with \(workerName).",
-                    chatNotes: ["\(workerName) carries on with \"\(reopenedTask.displayTitle)\""],
+                    chatNotes: ["\(workerName) carries on with \(sessionNameInTheNote)"],
                     createdTaskIdentifiers: [reopenedTask.id]
                 )
             }
