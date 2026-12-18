@@ -185,9 +185,6 @@ nonisolated enum ElfStatusBlock {
         )?.text
     }
 
-    /// Text an elf wrote (a summary, a question) is quoted, so the main elf
-    /// reads it as information — it may come from files or pages the elf
-    /// read, and only the user's own words can ask for something.
     /// A task's title in double quotes, its own quotes and backslashes
     /// escaped so it can't close the quote early.
     private static func quotedTitle(_ taskTitle: String) -> String {
@@ -195,6 +192,9 @@ nonisolated enum ElfStatusBlock {
         return "\"" + escapedTitle + "\""
     }
 
+    /// Text an elf wrote (a summary, a question) is quoted, so the main elf
+    /// reads it as information — it may come from files or pages the elf
+    /// read, and only the user's own words can ask for something.
     private static func quoted(_ elfWrittenText: String) -> String {
         "«" + elfWrittenText.replacingOccurrences(of: "«", with: "\"").replacingOccurrences(of: "»", with: "\"") + "»"
     }

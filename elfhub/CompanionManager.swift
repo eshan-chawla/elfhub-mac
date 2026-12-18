@@ -851,14 +851,6 @@ final class CompanionManager: ObservableObject {
         return .refuseALongRequest(backgroundWorkSpendLimitReachedError)
     }
 
-    /// When the user calls a side elf by name with something long ("Juniper,
-    /// research flights to Lisbon"), the elf takes it on as a background
-    /// task and says so; returns that short reply, or nil to answer the turn
-    /// as usual (quick questions, and screen work — done in the foreground,
-    /// step by step when action mode is on). Throws the spend limit that
-    /// holds back a long request's background work when the turn's own model
-    /// could still answer, so the turn ends with the foreground stop (its
-    /// reply text, voice, banner and pill).
     /// What a task handed off from a chat takes from it: what was said just
     /// before in the chat the request came from (the elf's own chat when
     /// the user talked to it, else the one open), and that chat's
@@ -881,6 +873,14 @@ final class CompanionManager: ObservableObject {
         )
     }
 
+    /// When the user calls a side elf by name with something long ("Juniper,
+    /// research flights to Lisbon"), the elf takes it on as a background
+    /// task and says so; returns that short reply, or nil to answer the turn
+    /// as usual (quick questions, and screen work — done in the foreground,
+    /// step by step when action mode is on). Throws the spend limit that
+    /// holds back a long request's background work when the turn's own model
+    /// could still answer, so the turn ends with the foreground stop (its
+    /// reply text, voice, banner and pill).
     private func turnResultIfHandedToBackgroundTask(
         speakingElf: Elf?,
         userText: String,

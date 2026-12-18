@@ -1206,6 +1206,46 @@ struct ElfAgentLoopTests {
         #expect(freshCaptureCount == 0)
         #expect(loopResult.toolOutcomes.last?.resultText == ElfAgentLoop.lookSkippedOnFinalRoundReason)
     }
+
+    @Test func aLoopRunInsideARoundDoesNotCountTheRoundsReadsAsSeen() async throws {
+        let home = ElfHome(directory: FileManager.default.temporaryDirectory.appendingPathComponent("elf-\(UUID().uuidString)", isDirectory: true))
+        try home.createIfNeeded()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        try Data("the user's plan".utf8).write(to: home.filesDirectory.appendingPathComponent("plan.md"))
+        let sessionToolContext = ElfToolContext(
+            elf: Elf(id: "main", home: home, configuration: home.readConfiguration()),
+            changeLog: ElfChangeLog(home: home),
+            origin: .task(taskIdentifier: UUID()),
+            userUtterance: "update my plan",
+            turnEffectLedger: ElfTurnEffectLedger()
+        )
+        // One round: read, a nested loop (two rounds of its own), then the write.
+        let outerProvider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([
+                ScriptedLanguageModelProvider.toolCall("read_file", ["path": "files/plan.md"]),
+                ScriptedLanguageModelProvider.toolCall("nested_loop", [:]),
+                ScriptedLanguageModelProvider.toolCall("write_file", ["path": "files/plan.md", "content": "written unseen"]),
+            ]),
+            ScriptedLanguageModelProvider.reply("ok."),
+        ])
+        var writeSucceeded: [Bool] = []
+        _ = try await ElfAgentLoop.run(
+            initialRequest: LanguageModelRequest(systemPrompt: "worker", userText: "update my plan"),
+            languageModelProvider: outerProvider,
+            toolRegistry: ElfToolRegistry(tools: ElfFileTools.allTools + [NestedAgentLoopTool()]),
+            toolContext: sessionToolContext,
+            guidanceToolNames: [],
+            maximumRounds: 3,
+            onReplyTextDelta: { _ in },
+            onModelRoundEnded: { _ in },
+            onToolFinished: { toolName, toolOutcome in
+                if toolName == "write_file" { writeSucceeded.append(!toolOutcome.isFailure) }
+            }
+        )
+        #expect(writeSucceeded == [false])
+        #expect(try String(contentsOf: home.filesDirectory.appendingPathComponent("plan.md"), encoding: .utf8) == "the user's plan")
+    }
+
 }
 
 /// Stands in for hand_to_screen_agent: answers with a screenshot, and may
@@ -1252,70 +1292,30 @@ private struct RunEndingTestTool: ElfTool {
     func run(argumentsJSON: String, context: ElfToolContext) async throws -> ElfToolOutcome {
         ElfToolOutcome(resultText: "done", endsTheRun: true)
     }
+}
 
-    /// Runs a whole agent loop of its own with the context it's handed, as
-    /// hand_to_screen_agent does with a worker's context.
-    private struct NestedAgentLoopTool: ElfTool {
-        let group = ElfToolGroup.screen
-        let resultFeedsBackToModel = true
-        let definition = LanguageModelToolDefinition(name: "nested_loop", description: "runs a loop inside this round", inputSchema: ["type": "object"])
-        func isAvailable(for role: ElfPromptRole, configuration: ElfConfiguration) -> Bool { true }
-        func run(argumentsJSON: String, context: ElfToolContext) async throws -> ElfToolOutcome {
-            let nestedProvider = ScriptedLanguageModelProvider(scriptedResponses: [
-                ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("list_files", [:])]),
-                ScriptedLanguageModelProvider.reply("done on the screen."),
-            ])
-            _ = try await ElfAgentLoop.run(
-                initialRequest: LanguageModelRequest(systemPrompt: "screen agent", userText: "do it"),
-                languageModelProvider: nestedProvider,
-                toolRegistry: ElfToolRegistry.standard(),
-                toolContext: context,
-                guidanceToolNames: [],
-                maximumRounds: 3,
-                onReplyTextDelta: { _ in },
-                onModelRoundEnded: { _ in }
-            )
-            return ElfToolOutcome(resultText: "the screen agent finished.")
-        }
-    }
-
-    @Test func aLoopRunInsideARoundDoesNotCountTheRoundsReadsAsSeen() async throws {
-        let home = ElfHome(directory: FileManager.default.temporaryDirectory.appendingPathComponent("elf-\(UUID().uuidString)", isDirectory: true))
-        try home.createIfNeeded()
-        defer { try? FileManager.default.removeItem(at: home.directory) }
-        try Data("the user's plan".utf8).write(to: home.filesDirectory.appendingPathComponent("plan.md"))
-        let sessionToolContext = ElfToolContext(
-            elf: Elf(id: "main", home: home, configuration: home.readConfiguration()),
-            changeLog: ElfChangeLog(home: home),
-            origin: .task(taskIdentifier: UUID()),
-            userUtterance: "update my plan",
-            turnEffectLedger: ElfTurnEffectLedger()
-        )
-        // One round: read, a nested loop (two rounds of its own), then the write.
-        let outerProvider = ScriptedLanguageModelProvider(scriptedResponses: [
-            ScriptedLanguageModelProvider.toolCalls([
-                ScriptedLanguageModelProvider.toolCall("read_file", ["path": "files/plan.md"]),
-                ScriptedLanguageModelProvider.toolCall("nested_loop", [:]),
-                ScriptedLanguageModelProvider.toolCall("write_file", ["path": "files/plan.md", "content": "written unseen"]),
-            ]),
-            ScriptedLanguageModelProvider.reply("ok."),
+/// Runs a whole agent loop of its own with the context it's handed, as
+/// hand_to_screen_agent does with a worker's context.
+private struct NestedAgentLoopTool: ElfTool {
+    let group = ElfToolGroup.screen
+    let resultFeedsBackToModel = true
+    let definition = LanguageModelToolDefinition(name: "nested_loop", description: "runs a loop inside this round", inputSchema: ["type": "object"])
+    func isAvailable(for role: ElfPromptRole, configuration: ElfConfiguration) -> Bool { true }
+    func run(argumentsJSON: String, context: ElfToolContext) async throws -> ElfToolOutcome {
+        let nestedProvider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("list_files", [:])]),
+            ScriptedLanguageModelProvider.reply("done on the screen."),
         ])
-        var writeSucceeded: [Bool] = []
         _ = try await ElfAgentLoop.run(
-            initialRequest: LanguageModelRequest(systemPrompt: "worker", userText: "update my plan"),
-            languageModelProvider: outerProvider,
-            toolRegistry: ElfToolRegistry(tools: ElfFileTools.allTools + [NestedAgentLoopTool()]),
-            toolContext: sessionToolContext,
+            initialRequest: LanguageModelRequest(systemPrompt: "screen agent", userText: "do it"),
+            languageModelProvider: nestedProvider,
+            toolRegistry: ElfToolRegistry.standard(),
+            toolContext: context,
             guidanceToolNames: [],
             maximumRounds: 3,
             onReplyTextDelta: { _ in },
-            onModelRoundEnded: { _ in },
-            onToolFinished: { toolName, toolOutcome in
-                if toolName == "write_file" { writeSucceeded.append(!toolOutcome.isFailure) }
-            }
+            onModelRoundEnded: { _ in }
         )
-        #expect(writeSucceeded == [false])
-        #expect(try String(contentsOf: home.filesDirectory.appendingPathComponent("plan.md"), encoding: .utf8) == "the user's plan")
+        return ElfToolOutcome(resultText: "the screen agent finished.")
     }
-
 }
