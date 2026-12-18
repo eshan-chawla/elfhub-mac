@@ -259,6 +259,38 @@ struct BrowserLaneJavaScriptTests {
         let filledAnswer = try #require(try filled.get() as? [String: Any])
         #expect(Set(filledAnswer.keys) == ["filled", "holdsTheText", "role", "name", "url", "documentToken"])
     }
+
+    // MARK: Expiry
+
+    @Test func aLaneRequestPastItsExpiryDoesNothingInThePage() throws {
+        let harness = try ExtensionJavaScriptHarness()
+        // Passed to executeScript by name, so the loader doesn't pick them up as calls.
+        try harness.loadServiceWorkerFunctions(["readNumberedOutlineInPage", "locateNumberedElementInPage", "fillNumberedElementInPage"])
+        try harness.runScript("""
+            globalThis.testExpiry = { expired: false };
+            globalThis.functionsRunInThePage = [];
+            globalThis.chrome = {
+              tabs: { query: async () => [{ id: 7, url: "https://shop.example.com/checkout" }] },
+              scripting: { executeScript: async (details) => {
+                // The request runs out of time while page_map.js goes in.
+                if (details.files) { testExpiry.expired = true; return [{}]; }
+                functionsRunInThePage.push(details.func.name);
+                return [{ result: { filled: true, url: "https://shop.example.com/checkout" } }];
+              } },
+            };
+            """)
+        let requestsJSON = [
+            #"{ "type": "numberedOutline", "expectedHost": "shop.example.com" }"#,
+            #"{ "type": "locate", "expectedHost": "shop.example.com", "elementNumber": 1, "outlineToken": "t" }"#,
+            #"{ "type": "fill", "expectedHost": "shop.example.com", "elementNumber": 1, "outlineToken": "t", "text": "Ada" }"#,
+        ]
+        for requestJSON in requestsJSON {
+            try harness.runScript("testExpiry.expired = false;")
+            let outcome = try harness.callAsyncFunction("answerBrowserLaneRequest", argumentsJSON: "[\(requestJSON), testExpiry]")
+            #expect(outcome.failureMessage == "the request timed out", "\(outcome)")
+        }
+        #expect(try harness.readJSON("functionsRunInThePage") == "[]")
+    }
 }
 
 private extension Result where Failure == ExtensionJavaScriptThrow {

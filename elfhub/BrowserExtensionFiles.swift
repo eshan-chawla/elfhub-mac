@@ -1813,7 +1813,7 @@ async function runInActiveTab(functionToCall, functionArguments) {
   return await runInTab(await activeTabOfLastFocusedWindow(), functionToCall, functionArguments);
 }
 
-// `requestExpiry` (optional; a page command's whole-page load and an outline pass handleRequest's mark): checked once
+// `requestExpiry` (optional; a page command's whole-page load, an outline and the browser lane pass handleRequest's mark): checked once
 // page_map.js is in, which waits for the page's document, so a request that timed out meanwhile never scrolls the page.
 async function runInTab(chosenTab, functionToCall, functionArguments, requestExpiry) {
   if (!chosenTab || chosenTab.id === undefined) {
@@ -1897,24 +1897,29 @@ function browserLaneAnswer(requestType, pageAnswer) {
 
 // Only in the active tab of the focused window (answerRequest checks the focus first), never in a tab named by id, and
 // only on the site elfhub checked (never a private website), which the page checks again before it reads, scrolls or fills.
-async function answerBrowserLaneRequest(request) {
+// `requestExpiry`: handleRequest's mark; a request whose time ran out while page_map.js went in never reaches the page.
+async function answerBrowserLaneRequest(request, requestExpiry) {
   if (typeof request.expectedHost !== "string" || request.expectedHost === "") {
     throw new Error("no site given");
   }
+  const activeTab = await activeTabOfLastFocusedWindow();
+  throwIfTheRequestExpired(requestExpiry);
   if (request.type === "numberedOutline") {
-    return browserLaneAnswer(request.type, await runInActiveTab(readNumberedOutlineInPage, [request.expectedHost]));
+    return browserLaneAnswer(request.type, await runInTab(activeTab, readNumberedOutlineInPage, [request.expectedHost], requestExpiry));
   }
   const elementNumber = Number(request.elementNumber);
   if (!Number.isInteger(elementNumber) || elementNumber < 1 || typeof request.outlineToken !== "string") {
     throw new Error(BROWSER_LANE_ELEMENT_GONE_ERROR);
   }
   if (request.type === "locate") {
-    return browserLaneAnswer(request.type, await runInActiveTab(locateNumberedElementInPage, [elementNumber, request.outlineToken, request.expectedHost]));
+    return browserLaneAnswer(request.type, await runInTab(activeTab, locateNumberedElementInPage,
+      [elementNumber, request.outlineToken, request.expectedHost], requestExpiry));
   }
   if (typeof request.text !== "string" || request.text.length > BROWSER_LANE_FILL_MAXIMUM_CHARACTERS) {
     throw new Error("refused: too long");
   }
-  return browserLaneAnswer(request.type, await runInActiveTab(fillNumberedElementInPage, [elementNumber, request.outlineToken, request.text, request.expectedHost]));
+  return browserLaneAnswer(request.type, await runInTab(activeTab, fillNumberedElementInPage,
+    [elementNumber, request.outlineToken, request.text, request.expectedHost], requestExpiry));
 }
 
 // Runs inside each frame of the page (the extension's isolated world, not the command's): what the fields page_map.js
@@ -2433,7 +2438,7 @@ async function answerRequest(request, requestExpiry) {
     return await runInActiveTab(readPageMapInPage, []);
   }
   if (request.type === "numberedOutline" || request.type === "locate" || request.type === "fill") {
-    return await answerBrowserLaneRequest(request);
+    return await answerBrowserLaneRequest(request, requestExpiry);
   }
   if (request.type === "scrollIntoView") {
     if (typeof request.elementId !== "string" || request.elementId.length === 0) {
