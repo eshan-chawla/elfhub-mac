@@ -33,11 +33,13 @@ struct CompanionStatusPillView: View {
         .padding(.vertical, 9)
         .background(
             // Night, the igloo's doorway: solid, the same in light and dark,
-            // and readable over anything on screen.
-            Capsule(style: .continuous)
+            // and readable over anything on screen. Circular ends: a capsule's
+            // continuous corners overshoot its height, which shows as ticks at
+            // its ends once it is outlined.
+            Capsule(style: .circular)
                 .fill(DS.Colors.night)
                 .overlay(
-                    Capsule(style: .continuous)
+                    Capsule(style: .circular)
                         .strokeBorder(DS.Colors.hairlineOnNight, lineWidth: 1)
                 )
                 .dsOverlayShadow(.panel)

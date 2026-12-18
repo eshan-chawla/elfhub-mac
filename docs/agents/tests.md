@@ -170,9 +170,10 @@ One entry per test file, with what it covers.
   Accessibility, the fact list's VoiceOver check is a known issue there, not a failure)
 - `BrandContrastTests` (the brand's colour pairs are readable in light and dark, from the resolved colours themselves: the three text
   colours reach 4.5 to 1 on the page, cards and quiet panels; labels reach it on the fills and tints they sit on — white on `accent`,
-  `accentHover`, `destructive`, night and `elfPenLabel`, `accentSubtleText` on `accentSubtle`, and the success, warning and destructive text
-  on their soft fills; a sidebar row's label reaches it and its icon 3 to 1 on every fill the row takes; text on a hovered list row on each
-  surface the list sits on; the focus ring reaches 3 to 1 on the page and quiet panels; white initials on every avatar fill)
+  `accentHover`, `destructive`, night and `elfPenLabel`, `accentSubtleText` on `accentSubtle`, and the success, warning and destructive
+  text on their soft fills; a sidebar row's label reaches it and its icon 3 to 1 on every fill the row takes; text on a hovered list row
+  on each surface the list sits on; a model row's pills ("sees screen", "needs key", "not used yet") on the page, cards and quiet
+  panels; the focus ring reaches 3 to 1 on the page and quiet panels; white initials on every avatar fill)
 - `WelcomeScreenTests` (the welcome shows only before setup has begun — never mid-setup or once done, and for a saved step that is no
   step —, its arrival stands still under Reduce Motion, keeps each part's beat and plays only the first time in a launch, the footer's
   "Step n of 7" counts the steps after the welcome)

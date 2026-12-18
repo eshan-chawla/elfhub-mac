@@ -408,8 +408,9 @@ struct PointerAtTargetView: View {
             .padding(.vertical, 5)
             // A note beside a mark: white words on the pen's label orange.
             // White on the pen's own orange is only 3.56 to 1; this is 5.2.
-            .background(Capsule().fill(DS.Colors.elfPenLabel))
-            .overlay(Capsule().strokeBorder(DS.Colors.elfPenEdge, lineWidth: 1))
+            // Circular ends, so the outline shows no ticks where it turns.
+            .background(Capsule(style: .circular).fill(DS.Colors.elfPenLabel))
+            .overlay(Capsule(style: .circular).strokeBorder(DS.Colors.elfPenEdge, lineWidth: 1))
             .dsOverlayShadow(.mark)
             .fixedSize(horizontal: false, vertical: true)
             .frame(width: labelBubbleMaximumWidth, alignment: placesBubbleOnLeft ? .trailing : .leading)

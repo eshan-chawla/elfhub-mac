@@ -114,6 +114,38 @@ struct BrandContrastTests {
         }
     }
 
+    /// The small pills on Settings › Models' rows ("sees screen", "needs key", "not used yet") take their tone's colours
+    /// from `ModelProviderRowBadge` itself, and sit on the page, on cards and on quiet panels.
+    @Test func aModelRowsPillReadsAtFourPointFiveToOneOnEverySurfaceItSitsOn() {
+        let surfaces: [(name: String, color: Color)] = [
+            ("background", DS.Colors.background),
+            ("surface1", DS.Colors.surface1),
+            ("surface2", DS.Colors.surface2),
+        ]
+        let badgeTones: [(name: String, tone: ModelProviderRowBadge.Tone)] = [
+            ("positive", .positive),
+            ("neutral", .neutral),
+            ("warning", .warning),
+        ]
+        for colorScheme in Self.colorSchemesUnderTest {
+            for (toneName, badgeTone) in badgeTones {
+                let statusTone = ModelProviderRowBadge(text: "sees screen", tone: badgeTone).statusTone
+                for surface in surfaces {
+                    let pillFill = (
+                        name: "the \(toneName) pill's fill on \(surface.name)",
+                        color: colorBlended(statusTone.backgroundColor, over: surface.color, colorScheme: colorScheme)
+                    )
+                    expectContrast(
+                        ("the \(toneName) pill's words", statusTone.textColor),
+                        on: pillFill,
+                        atLeast: Self.minimumContrastForText,
+                        colorScheme: colorScheme
+                    )
+                }
+            }
+        }
+    }
+
     /// A translucent colour laid over an opaque one, as the screen blends it, as one opaque colour. The row fills are
     /// washes over the sidebar, so contrast is measured against what they look like once blended.
     private func colorBlended(_ overlayColor: Color, over baseColor: Color, colorScheme: ColorScheme) -> Color {

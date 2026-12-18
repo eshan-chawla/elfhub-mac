@@ -268,6 +268,56 @@ struct BrandSourceLintTests {
         }
     }
 
+    /// Every capsule that is outlined, written as `Capsule()` or `Capsule(style: .continuous)` with a stroke on its
+    /// own line or one of the next two. Continuous corners overshoot a pill's height, which shows as small ticks at
+    /// its ends once it has an edge; `Capsule(style: .circular)` doesn't.
+    private static func outlinedCapsulesWithoutCircularEnds(inSourceText sourceText: String, fileName: String) -> [String] {
+        let sourceLines = sourceText.components(separatedBy: "\n")
+        var outlinedCapsuleDescriptions: [String] = []
+        for (lineIndex, lineText) in sourceLines.enumerated() {
+            if lineText.trimmingCharacters(in: .whitespaces).hasPrefix("//") { continue }
+            guard lineText.contains("Capsule()") || lineText.contains("Capsule(style: .continuous)") else { continue }
+            let linesThatMayOutlineIt = sourceLines[lineIndex..<min(lineIndex + 3, sourceLines.count)]
+            if linesThatMayOutlineIt.contains(where: { $0.contains(".stroke(") || $0.contains(".strokeBorder(") }) {
+                outlinedCapsuleDescriptions.append("\(fileName):\(lineIndex + 1): \(lineText.trimmingCharacters(in: .whitespaces))")
+            }
+        }
+        return outlinedCapsuleDescriptions
+    }
+
+    @Test func everyOutlinedCapsuleHasCircularEnds() throws {
+        // The forms that showed ticks, and the ones that don't.
+        let capsulesThatMustBeFlagged = [
+            ".overlay(Capsule().strokeBorder(DS.Colors.elfPenEdge, lineWidth: 1))",
+            ".overlay(Capsule().stroke(DS.Colors.borderSubtle, lineWidth: 0.8))",
+            "Capsule(style: .continuous)\n    .fill(DS.Colors.night)\n    .overlay(Capsule(style: .circular).strokeBorder(DS.Colors.hairlineOnNight))",
+        ]
+        for sourceText in capsulesThatMustBeFlagged {
+            #expect(!Self.outlinedCapsulesWithoutCircularEnds(inSourceText: sourceText, fileName: "Sample.swift").isEmpty, "should flag: \(sourceText)")
+        }
+        let capsulesToLeaveAlone = [
+            ".overlay(Capsule(style: .circular).strokeBorder(DS.Colors.elfPenEdge, lineWidth: 1))",
+            ".background(Capsule().fill(DS.Colors.success.opacity(0.12)))",
+            "Capsule(style: .continuous)\n    .fill(DS.Colors.textSecondary.opacity(0.1))\n)\n.contentShape(Capsule(style: .continuous))",
+        ]
+        for sourceText in capsulesToLeaveAlone {
+            #expect(Self.outlinedCapsulesWithoutCircularEnds(inSourceText: sourceText, fileName: "Sample.swift").isEmpty, "should leave alone: \(sourceText)")
+        }
+
+        // DesignSystem.swift is read too: its badge was the first to need circular ends.
+        let repositoryRootURL = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let designSystemFileURL = repositoryRootURL.appendingPathComponent("elfhub/DesignSystem.swift")
+        var outlinedCapsuleDescriptions: [String] = []
+        for fileURL in try Self.appSourceFileURLs() + [designSystemFileURL] {
+            let sourceText = try String(contentsOf: fileURL, encoding: .utf8)
+            outlinedCapsuleDescriptions += Self.outlinedCapsulesWithoutCircularEnds(inSourceText: sourceText, fileName: fileURL.lastPathComponent)
+        }
+        #expect(
+            outlinedCapsuleDescriptions.isEmpty,
+            "Outlined capsules without circular ends; write Capsule(style: .circular):\n\(outlinedCapsuleDescriptions.joined(separator: "\n"))"
+        )
+    }
+
     /// The user's ink is burned into the screenshot with a CGColor written in
     /// UserScreenInk.swift (allowed above); it must stay the overlay's ink.
     @MainActor

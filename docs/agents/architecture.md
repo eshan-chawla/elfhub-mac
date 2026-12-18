@@ -2053,10 +2053,13 @@
     never go missing, and `inverted` and `invertedOutline` add a white 2 pt ring of their own (`DSButtonKind.drawsOwnFocusRing`), since the
     system's blue ring would vanish on blue. `DSIconButtonStyle` (its tooltip is also its accessibility label), `DSTooltipLabel` (night, 13
     pt, 6 pt corners, at most 240 pt wide), `DSStatusBadge` (`DSStatusTone`: a 6 pt dot and a 13 pt medium word on the tone's soft fill; the
-    neutral tone adds a 1 pt `borderSubtle` edge so it stays a pill on a quiet-panel row), `DSKeycap` (JetBrains Mono 11 medium, 6 pt
+    neutral tone adds a 1 pt `borderSubtle` edge so it stays a pill on a quiet-panel row; the small lowercase pills on model rows, "sees
+    screen", "needs key", `ModelProviderBadgeView`, take the same tone colours without a dot), `DSKeycap` (JetBrains Mono 11 medium, 6 pt
     corners, on `surface1` with a `borderStrong` outline, or white on `keycapFillOnNight` when `isOnNight`; its text is drawn as given, so
     "Esc" is never "ESC", and the lint fails a key written in lowercase) and `DSFactList` (one fact to a row, each led by a small check mark
-    in the text colour; VoiceOver reads the fact alone, never the tick).
+    in the text colour; VoiceOver reads the fact alone, never the tick). Every outlined capsule (badges, the status pill, the Elf's labels,
+    the permission pills) has circular ends, `Capsule(style: .circular)`: continuous corners overshoot a pill's height and show as ticks
+    at its ends once outlined (`BrandSourceLintTests` fails one written otherwise).
   - **Fields**: every labelled form field wears `dsFieldChrome()`, never `.roundedBorder` (`DSTextField` adds its label and an error line);
     the exceptions are the chat composer, the sidebar's chat search (`ChatListSearchField`, which draws its own magnifier), the chat rename
     field in the sidebar (all in `TextChatView.swift`, each styled for its place) and the `TextEditor`s, which draw their own box. The

@@ -102,8 +102,9 @@ struct ScreenAnnotationShapeView: View {
                 .fixedSize()
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
-                .background(Capsule().fill(DS.Colors.elfPenLabel))
-                .overlay(Capsule().strokeBorder(DS.Colors.elfPenEdge, lineWidth: 1))
+                // Circular ends, so the outline shows no ticks where it turns.
+                .background(Capsule(style: .circular).fill(DS.Colors.elfPenLabel))
+                .overlay(Capsule(style: .circular).strokeBorder(DS.Colors.elfPenEdge, lineWidth: 1))
                 .opacity(strokeDrawProgress)
                 // A zero-size frame aligned bottom-leading pins the label's
                 // bottom-left corner to the anchor point (position() places

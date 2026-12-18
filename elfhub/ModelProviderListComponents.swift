@@ -25,11 +25,13 @@ struct ModelProviderRowBadge: Identifiable {
 
     var id: String { text }
 
-    var color: Color {
+    /// The status badge's tone whose colours the pill takes: the tone's words on its soft fill (and the neutral
+    /// tone's edge), the pairs `BrandContrastTests` pins at 4.5 to 1.
+    var statusTone: DSStatusTone {
         switch tone {
-        case .positive: return DS.Colors.success
-        case .neutral: return DS.Colors.textTertiary
-        case .warning: return DS.Colors.warning
+        case .positive: return .success
+        case .neutral: return .neutral
+        case .warning: return .warning
         }
     }
 }
@@ -124,11 +126,17 @@ struct ModelProviderBadgeView: View {
     var body: some View {
         Text(badge.text)
             .font(DS.Typography.interface(size: 10, weight: .medium))
-            .foregroundColor(badge.color)
+            .foregroundColor(badge.statusTone.textColor)
             .lineLimit(1)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
-            .background(Capsule().fill(badge.color.opacity(0.12)))
+            // Circular ends, so the neutral pill's edge shows no ticks where it turns.
+            .background(Capsule(style: .circular).fill(badge.statusTone.backgroundColor))
+            .overlay {
+                if let edgeColor = badge.statusTone.edgeColor {
+                    Capsule(style: .circular).strokeBorder(edgeColor, lineWidth: 1)
+                }
+            }
     }
 }
 

@@ -288,9 +288,11 @@ struct PermissionPillLabel: View {
             .foregroundColor(isHovered ? DS.Colors.textPrimary : DS.Colors.textSecondary)
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
-            .background(Capsule().fill(isHovered ? DS.Colors.contrastTint.opacity(0.06) : Color.clear))
-            .overlay(Capsule().stroke(isHovered ? DS.Colors.borderStrong : DS.Colors.borderSubtle, lineWidth: 0.8))
-            .contentShape(Capsule())
+            // Circular ends, so the outline shows no ticks where it turns, and an
+            // edge drawn inside the pill, so its ends aren't cut off.
+            .background(Capsule(style: .circular).fill(isHovered ? DS.Colors.contrastTint.opacity(0.06) : Color.clear))
+            .overlay(Capsule(style: .circular).strokeBorder(isHovered ? DS.Colors.borderStrong : DS.Colors.borderSubtle, lineWidth: 0.8))
+            .contentShape(Capsule(style: .circular))
             .onHover { isHovered = $0 }
     }
 }
