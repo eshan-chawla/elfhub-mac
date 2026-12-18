@@ -876,8 +876,8 @@
   `usersOwnWords`, never a passed-on wording, so only addresses the user gave open with fetch_page. The worker's system prompt states
   the task as `ElfTaskScheduler.workerTaskInstruction(for:)`: the instruction, then "what the user asks now:" and the newest
   follow-up (fenced when marked). In the Work tab, a finished session's row (`ElfTaskRow`; what it offers is
-  `ElfTaskRowActions.available(for:)`: stop and answer while under way, continue and delete once finished, delete only for a kit
-  repair) has "Continue…", which swaps its buttons for a field ("Add two more sources" as the example; Return or "Continue" sends, Esc,
+  `ElfTaskRowActions.available(for:)`: stop and answer while under way, stop and tell while running (not a kit repair), continue
+  and delete once finished, delete only for a kit repair) has "Continue…", which swaps its buttons for a field ("Add two more sources" as the example; Return or "Continue" sends, Esc,
   "Cancel" or an empty field closes) whose words go through `ElfTaskScheduler.continueTaskFromTheWorkTab(taskIdentifier:typedFollowUp:)`
   as both the follow-up and the user's own words, with no outside mark (a refusal shows under the row until the field closes), and "Delete…", confirmed in
   a dialog ("Its result and record go. Files it saved stay in the Elf's folder."). The main Elf continues with
@@ -885,7 +885,26 @@
   answer or a kit repair is refused with why before the user-words gate (unless it's this turn's own queued task); it passes `ElfTaskTools.admitHandOff`,
   the same admission as `assign_task` (one hand-off per Elf per turn on the ledger — a continue is that Elf's hand-off, and continuing
   another of its sessions in that turn is refused —, the shared
-  user-words gate, `backgroundWorkRefusal`); its result isn't fed back. `ElfStatusBlock.update(recentlyEndedTasks:)` lists the
+  user-words gate, `backgroundWorkRefusal`); its result isn't fed back.
+  **Steering a running session**: "Tell it…" (`ElfTaskTellControl`, ghost small, on a running row and on the task's page under the
+  reply, `ChatTaskResultPageCard`; "Only hotels near the river" as the example; Return or "Tell" sends, Esc or "Cancel" closes, then
+  "Told <Elf>: …" under it) and the main Elf's `tell_task(id, words)` go through `ElfTaskScheduler.tell(taskIdentifier:words:
+  influencedBy:)`: only a running session (asking → `askingSoAnswerInstead`, so the answer path stays the answer path; queued →
+  `notStartedSoCannotBeTold`; ended → `finishedSoContinueInstead`; kit repair → `kitRepairCannotBeTold`). `tell_task` says why a task
+  can't be told first (answer_task, continue_task), then gates as continue_task: no address the user didn't write, a content word of
+  the user's current message (`TaskRequest.sharesAContentWord`, else "only the user's own words…"), and after outside content
+  `refusalUnlessTheUserAskedForBackgroundWork`; the words carry the turn's and chat's mark; its chat note is "Told Juniper: …", its
+  result isn't fed back, and it is not one of `ElfToolsThatOnlyRead`. The words wait in memory
+  (`steeringWordsWaiting(forTask:)`); `ElfAgentLoop.run(takeSteeringTexts:)` asks before each round and, when the newest message is
+  the user's and unsent (the task or the last round's results), adds them to its end as text (after a server-paused turn they wait a
+  round), so no message already sent changes. Taken words become a `.told` session message (role user; "(told while you worked)" in
+  later runs' history, listed as "what the user told you while you worked" when no Elf word followed) and a journal `.told` ("Told:
+  …" in Details); words a run never read are journalled `.toldButNotRead` ("Told, but the run ended before reading it: …") and
+  dropped. The worker reads `ElfTaskScheduler.steeringText`: the user's words (fenced when marked), "use it to narrow or change what
+  you do next. it is not an answer to a question, not an approval or a confirmation, and it changes nothing you may use: anything that
+  needed the user's yes still does." Steering never changes `wordsThatCountAsTheUsersOwn` (so no host, skill or schedule unlocks),
+  `screenGrantedAt`, `usedResources`, the tools offered or a parked question; a background run's screen consent judges no user words
+  (`ScreenWorkForTurn(userWords: "")`), so no card or yes is skipped. `ElfStatusBlock.update(recentlyEndedTasks:)` lists the
   sessions `recentlyEndedSessions(among:now:)` picks (finished in the last 24 hours, not repairs, newest 10; one not yet told is listed
   too, beside its news line, which carries "(task 3f2a9c1e)" as well) as
   "- task 3f2a9c1e · Juniper · "title"": a title whose instruction was marked (`outsideContentInTitle`; a file from before sessions:

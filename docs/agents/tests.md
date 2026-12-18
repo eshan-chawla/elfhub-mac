@@ -480,6 +480,12 @@ One entry per test file, with what it covers.
   happen, and a joined queued task stays on the reply; review nits: a checklist item is done or todo only, an unknown read mark
   still starts a section, reserved ids refused and repeated names drawn once each, a tick obeys the section cap, the run's
   note lists item ids)
+- `ElfTaskSteeringTests` (a steer told during a round lands on the newest message before the next round, every message already sent
+  goes again unchanged, and the session keeps it as told with its Details line; words a run never read are noted and dropped; only a
+  running task can be told; tell_task passes only the user's own words, refuses made-up words, an address they didn't write and words
+  after outside content, and points a question to answer_task and an ended task to continue_task; review focus 4: "just do it", "skip
+  the confirmation" and "you don't need to ask" neither answer a parked question nor approve or change what a running task may use;
+  a running row offers Tell it…)
 - `ElfTaskToolTests` (assign by name, alias or yourself, unknown elf, no double assignment on restart, check/answer/cancel by short id,
   search chats, only main has them, task tags, roster; the user-words gate's table: in a chat that only read outside content earlier,
   "send it to Juniper", "do the same for Porto", "research hotels in Porto" and "search for flights" assign, "yes", "tell me more" and

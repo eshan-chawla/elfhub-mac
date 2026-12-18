@@ -558,7 +558,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   through the change log; a background session changes an existing file only after seeing its current content in an earlier round
   of that run, `refusalToChangeAFileNotSeenInThisRun`, also used by `write_user_file`; a non-text file read is recorded so it can be
   moved), `load_skill`, `save_skill` (only when the user asked and it learns skills; a session updates a skill only after loading it).
-- **`ElfAgentLoop.swift`** (~680 lines) — Lets the model use its tools within one turn: runs the elf's tool calls (`hand_to_screen_agent`
+- **`ElfAgentLoop.swift`** (~740 lines) — Lets the model use its tools within one turn: runs the elf's tool calls (`hand_to_screen_agent`
   among them in action mode) and feeds results back for another round, hands a run's screen calls to its `ComputerUseStepExecutor` (only the
   screen agent's run has one; Elf turns and background workers pass none) — each one starting as soon as the provider announces it complete
   while the reply still streams (`LanguageModelStreamEvent.toolCallCompleted`, `StreamedComputerUseRound`: in order, never on the last
@@ -739,7 +739,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ElfTaskResumeBrief.swift`** (~60 lines) — `ElfTaskResumeBrief.make(from:)`: the fenced "Earlier runs:" block (one line per tool or
   outside effect, newest 60, older counted) a resumed task is given from its journal, plus the check-first sentence after a run cut off
   by an effect; nil with no earlier run.
-- **`ElfTaskScheduler.swift`** (~1,220 lines) — Runs background tasks (`ElfTaskScheduler`, owned by `CompanionManager`): three in all, in
+- **`ElfTaskScheduler.swift`** (~1,335 lines) — Runs background tasks (`ElfTaskScheduler`, owned by `CompanionManager`; `tell` queues the user's steering words for a running
+  session's next round): three in all, in
   the order they joined the queue, several of them the same elf's (`tasksToStart`; the roster row shows one, a task waiting on the user first,
   `taskToShowOnTheRoster`); each run is `ElfAgentLoop` as `.backgroundWorker` with the elf's file/skill tools plus `ElfWorkerTools` (`report_progress`,
   `ask_user`, `request_screen`, `finish_task`; no pointing or task tools; a run the user said yes to the screen for gets
@@ -765,12 +766,13 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `UpdateResultPageTool` (`update_result_page`, background workers only, always the session's own page),
   `ElfResultPageQuestion` (a parked question as a question card) and `ElfResultPageViewModel` (reads the page again on its
   change events; "Undo last change"; a unique id per drawn section).
-- **`ElfResultPageViews.swift`** (~155 lines) — `ElfResultPageView` (a page's sections with the reply card views, updating in
-  place, and the page's "Undo last change"), `ElfResultPageQuestionView` (the parked question with the Work tab's answer field) and `ChatTaskResultPageCard`
+- **`ElfResultPageViews.swift`** (~240 lines) — `ElfResultPageView` (a page's sections with the reply card views, updating in
+  place, and the page's "Undo last change"), `ElfTaskTellControl` ("Tell it…" for a running task, on its row and page), `ElfResultPageQuestionView` (the parked question with the Work tab's answer field) and `ChatTaskResultPageCard`
   (under the reply that started a task: title, state, question, page).
-- **`ElfTaskTools.swift`** (~755 lines) — The main elf's manager tools (main foreground only): `continue_task` (a finished session by
+- **`ElfTaskTools.swift`** (~875 lines) — The main elf's manager tools (main foreground only): `continue_task` (a finished session by
   its id, with a follow-up: the same admission as assign_task, `admitHandOff`; unknown id → list_tasks; repairs and unfinished tasks
-  refused with the scheduler's words, before the user-words gate), `assign_task` (by name or alias, or
+  refused with the scheduler's words, before the user-words gate), `tell_task` (the user's own words to a running session, gated as
+  continue_task; `ElfTaskScheduler.tell`), `assign_task` (by name or alias, or
   "yourself" for a background copy; one hand-off per Elf per turn: the same call again returns its task, other work joins it while
   queued or fails back to the model; after this turn or the chat read a file, page or an elf's report it needs the user's own message
   — naming the Elf or a word of the instruction, and after this turn's reading also an outright ask (a work word not among
