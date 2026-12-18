@@ -141,11 +141,12 @@ struct AppAccessLevelTests {
             of: Self.resolved(click, targetApplication: Self.notes, frontmostApplication: Self.mail),
             runApplicationBundleIdentifier: Self.chrome
         ) == [Self.notes])
-        // Nothing under the pointer read: the app in front.
+        // Nothing under the pointer read and no window found there: no app
+        // (AppAccessLevelTargetTests: refused while any app is lowered).
         #expect(AppAccessLevelPolicy.judgedApplicationBundleIdentifiers(
             of: Self.resolved(click, frontmostApplication: Self.mail),
             runApplicationBundleIdentifier: Self.chrome
-        ) == [Self.mail])
+        ).isEmpty)
         // A drag: where it starts and where it drops.
         #expect(AppAccessLevelPolicy.judgedApplicationBundleIdentifiers(
             of: Self.resolved(.drag(fromScreenshotPixel: Self.point, toScreenshotPixel: Self.point, screenNumber: nil),

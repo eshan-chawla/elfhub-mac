@@ -129,14 +129,23 @@ enum AppAccessLevelPolicy {
         level.allows(atLeast: minimumLevel(for: action))
     }
 
+    /// Items in those menus that change more than the view: reloading a
+    /// page (it can send a form again) and Finder's Clean Up (it moves the
+    /// icons).
+    static let viewMenuItemPrefixesThatChangeMoreThanTheView = ["reload", "force reload", "clean up"]
+
     /// A View, Window or Help item that doesn't send, delete, close, quit,
-    /// buy, submit or paste.
-    private static func menuItemOnlyChangesTheView(_ path: [String]) -> Bool {
+    /// buy, submit, paste, reload or clean up.
+    static func menuItemOnlyChangesTheView(_ path: [String]) -> Bool {
         guard let menuTitle = path.first, path.count >= 2,
               menusThatOnlyChangeTheView.contains(MenuBarPathResolver.comparableTitle(menuTitle)) else { return false }
         let hasConsequentialEffect = path.contains { ConsentPolicy.sensitiveEffect(forTargetText: $0) != nil }
         let isPaste = ComputerUseClipboardRules.isPaste(.chooseMenuItem(path: path))
-        return !hasConsequentialEffect && !isPaste
+        let changesMoreThanTheView = path.dropFirst().contains { itemTitle in
+            let comparableItemTitle = MenuBarPathResolver.comparableTitle(itemTitle)
+            return viewMenuItemPrefixesThatChangeMoreThanTheView.contains { comparableItemTitle.hasPrefix($0) }
+        }
+        return !hasConsequentialEffect && !isPaste && !changesMoreThanTheView
     }
 
     /// The lowest level at which a kit's screen step may run: waits,
@@ -169,13 +178,16 @@ enum AppAccessLevelPolicy {
         case .pressElement, .setElementText:
             judgedApplications = [resolvedAction.targetElementFacts?.owningApplicationBundleIdentifier
                 ?? resolvedAction.frontmostApplicationBundleIdentifier]
+        // A pointer step: the element's app, else the app whose window is
+        // at the point (never just the app in front: the window under the
+        // pointer may be another app's).
         case .click, .doubleClick, .tripleClick, .rightClick, .scroll, .moveMouse:
             judgedApplications = [resolvedAction.targetElementFacts?.owningApplicationBundleIdentifier
-                ?? resolvedAction.frontmostApplicationBundleIdentifier]
+                ?? resolvedAction.windowOwnerBundleIdentifierAtTargetPoint]
         case .drag:
             judgedApplications = [
-                resolvedAction.targetElementFacts?.owningApplicationBundleIdentifier ?? resolvedAction.frontmostApplicationBundleIdentifier,
-                resolvedAction.dragDropTargetElementFacts?.owningApplicationBundleIdentifier,
+                resolvedAction.targetElementFacts?.owningApplicationBundleIdentifier ?? resolvedAction.windowOwnerBundleIdentifierAtTargetPoint,
+                resolvedAction.dragDropTargetElementFacts?.owningApplicationBundleIdentifier ?? resolvedAction.windowOwnerBundleIdentifierAtDragEndPoint,
             ]
         // Keys, typing, the clipboard and menus go to the focused element's
         // app (the app in front), and the run works in its own app: both
@@ -194,24 +206,75 @@ enum AppAccessLevelPolicy {
         return uniqueApplications
     }
 
+    /// The lowest level for a resolved step: a click or a pressed control
+    /// on a menu item (in the menu bar, a context menu or the Dock's menu)
+    /// needs what choosing that item needs, so the Click level's menu limit
+    /// can't be passed by clicking the item.
+    static func minimumLevel(for resolvedAction: ResolvedScreenAction) -> AppAccessLevel {
+        let actionLevel = minimumLevel(for: resolvedAction.action)
+        switch resolvedAction.action.withoutModifierKeysForLevels {
+        case .click, .doubleClick, .tripleClick, .rightClick, .pressElement:
+            guard let targetElementFacts = resolvedAction.targetElementFacts,
+                  targetElementFacts.role == ConsentPolicy.menuItemRole else { return actionLevel }
+            let menuItemPath = [targetElementFacts.menuBarMenuTitle, targetElementFacts.title].compactMap { $0 }
+            let menuItemLevel: AppAccessLevel = menuItemPath.count == 2 && menuItemOnlyChangesTheView(menuItemPath) ? .click : .full
+            return menuItemLevel.strictnessOrder > actionLevel.strictnessOrder ? menuItemLevel : actionLevel
+        case let .chooseMenuItem(path):
+            // The item found in the menu bar, by its real title, when it was read.
+            guard let chosenTitle = resolvedAction.chosenMenuItemFacts?.title, let menuTitle = path.first else { return actionLevel }
+            let chosenItemLevel: AppAccessLevel = menuItemOnlyChangesTheView([menuTitle, chosenTitle]) ? .click : .full
+            return chosenItemLevel.strictnessOrder > actionLevel.strictnessOrder ? chosenItemLevel : actionLevel
+        default:
+            return actionLevel
+        }
+    }
+
     /// Why the step can't run at its apps' levels, or nil when it may.
     static func refusal(
         for resolvedAction: ResolvedScreenAction,
         runApplicationBundleIdentifier: String?,
         levelOfApplication: (String) -> AppAccessLevel,
-        applicationName: (String) -> String
+        applicationName: (String) -> String,
+        anyApplicationIsBelowFull: Bool = false
     ) -> String? {
-        let neededLevel = minimumLevel(for: resolvedAction.action)
+        let neededLevel = minimumLevel(for: resolvedAction)
         let judgedApplications = judgedApplicationBundleIdentifiers(
             of: resolvedAction,
             runApplicationBundleIdentifier: runApplicationBundleIdentifier
         )
+        // A pointer step whose app can't be told while some app is lowered:
+        // it might be that app.
+        if anyApplicationIsBelowFull, isPointerStep(resolvedAction.action),
+           pointerStepHasAnUnknownApplication(resolvedAction) {
+            return unknownApplicationRefusalText
+        }
         let strictestApplication = judgedApplications
             .map { (bundleIdentifier: $0, level: levelOfApplication($0)) }
             .min { $0.level.strictnessOrder < $1.level.strictnessOrder }
         guard let strictestApplication, !strictestApplication.level.allows(atLeast: neededLevel) else { return nil }
         return refusalText(applicationName: applicationName(strictestApplication.bundleIdentifier), level: strictestApplication.level)
     }
+
+    private static func isPointerStep(_ action: CompanionScreenAction) -> Bool {
+        switch action.withoutModifierKeysForLevels {
+        case .click, .doubleClick, .tripleClick, .rightClick, .scroll, .moveMouse, .drag: return true
+        default: return false
+        }
+    }
+
+    private static func pointerStepHasAnUnknownApplication(_ resolvedAction: ResolvedScreenAction) -> Bool {
+        let startApplication = resolvedAction.targetElementFacts?.owningApplicationBundleIdentifier
+            ?? resolvedAction.windowOwnerBundleIdentifierAtTargetPoint
+        if startApplication == nil { return true }
+        if case .drag = resolvedAction.action.withoutModifierKeysForLevels {
+            return (resolvedAction.dragDropTargetElementFacts?.owningApplicationBundleIdentifier
+                ?? resolvedAction.windowOwnerBundleIdentifierAtDragEndPoint) == nil
+        }
+        return false
+    }
+
+    static let unknownApplicationRefusalText = "elfhub couldn't tell which app is at that spot, and some apps are limited"
+        + refusalMarker + " (any app might be one of them)."
 
     /// The part every level refusal shares, so a kit's repair can tell one
     /// from a failure of the script itself.
@@ -270,12 +333,34 @@ final class AppAccessLevelStore: ObservableObject {
         levelsByBundleIdentifier = storedLevels.compactMapValues(AppAccessLevel.init(rawValue:))
     }
 
-    /// Full unless the user set the app lower (bundle ids compare without case).
+    /// Full unless the user set the app lower (bundle ids compare without
+    /// case). A web app (a Chromium browser's `….app.…`, Safari's
+    /// `com.apple.Safari.WebApp.…`) has its browser's level unless it was
+    /// set itself.
     func level(forBundleIdentifier bundleIdentifier: String?) -> AppAccessLevel {
         guard let bundleIdentifier else { return .full }
-        return levelsByBundleIdentifier.first { storedBundleIdentifier, _ in
+        if let ownLevel = storedLevel(forBundleIdentifier: bundleIdentifier) { return ownLevel }
+        if let browserBundleIdentifier = Self.browserBundleIdentifier(ofWebApp: bundleIdentifier) {
+            return storedLevel(forBundleIdentifier: browserBundleIdentifier) ?? .full
+        }
+        return .full
+    }
+
+    private func storedLevel(forBundleIdentifier bundleIdentifier: String) -> AppAccessLevel? {
+        levelsByBundleIdentifier.first { storedBundleIdentifier, _ in
             storedBundleIdentifier.caseInsensitiveCompare(bundleIdentifier) == .orderedSame
-        }?.value ?? .full
+        }?.value
+    }
+
+    /// The browser a web app belongs to, or nil for an ordinary app.
+    static func browserBundleIdentifier(ofWebApp bundleIdentifier: String) -> String? {
+        let lowercasedIdentifier = bundleIdentifier.lowercased()
+        if lowercasedIdentifier.hasPrefix("com.apple.safari.webapp.") { return "com.apple.Safari" }
+        // Chrome, Edge, Brave and other Chromium browsers: "<browser id>.app.<app id>".
+        guard let appMarkerRange = bundleIdentifier.range(of: ".app.", options: .caseInsensitive),
+              appMarkerRange.upperBound < bundleIdentifier.endIndex else { return nil }
+        let browserBundleIdentifier = String(bundleIdentifier[..<appMarkerRange.lowerBound])
+        return AccessibilityElementLocator.isBrowser(bundleIdentifier: browserBundleIdentifier) ? browserBundleIdentifier : nil
     }
 
     func setLevel(_ level: AppAccessLevel, forBundleIdentifier bundleIdentifier: String) {
@@ -285,7 +370,9 @@ final class AppAccessLevelStore: ObservableObject {
         for matchingStoredIdentifier in matchingStoredIdentifiers {
             levelsByBundleIdentifier.removeValue(forKey: matchingStoredIdentifier)
         }
-        if level != .full {
+        // Full is the default, so it isn't stored; a web app's full is
+        // stored, since it would otherwise take its browser's level.
+        if level != .full || Self.browserBundleIdentifier(ofWebApp: bundleIdentifier) != nil {
             levelsByBundleIdentifier[bundleIdentifier] = level
         }
         preferences.set(levelsByBundleIdentifier.mapValues(\.rawValue), forKey: Self.levelsKey)
@@ -294,6 +381,7 @@ final class AppAccessLevelStore: ObservableObject {
     /// The apps below full, sorted by bundle identifier.
     var limitedApplications: [(bundleIdentifier: String, level: AppAccessLevel)] {
         levelsByBundleIdentifier
+            .filter { $0.value != .full }
             .map { (bundleIdentifier: $0.key, level: $0.value) }
             .sorted { $0.bundleIdentifier < $1.bundleIdentifier }
     }
@@ -390,5 +478,48 @@ struct AppAccessLevelEditor: View {
         }
         guard appAccessLevelStore.level(forBundleIdentifier: selectedBundleIdentifier) == .full else { return }
         appAccessLevelStore.setLevel(.lookOnly, forBundleIdentifier: selectedBundleIdentifier)
+    }
+}
+
+
+/// The app whose window is at a point, from the window list.
+nonisolated enum WindowOwnerAtPoint {
+    struct WindowListEntry: Equatable {
+        let ownerProcessIdentifier: pid_t
+        let bounds: CGRect
+        let alpha: Double
+    }
+
+    /// The owner of the frontmost visible window holding the point (the
+    /// list is front to back), never elfhub's own (its overlay covers every
+    /// screen and lets clicks through).
+    static func owningProcess(at coreGraphicsPoint: CGPoint, in windows: [WindowListEntry], ownProcessIdentifier: pid_t) -> pid_t? {
+        windows.first { window in
+            window.ownerProcessIdentifier != ownProcessIdentifier && window.alpha > 0 && window.bounds.contains(coreGraphicsPoint)
+        }?.ownerProcessIdentifier
+    }
+
+    /// CGWindowListCopyWindowInfo's dictionaries as entries, in order.
+    static func entries(fromWindowInfo windowInfo: [[String: Any]]) -> [WindowListEntry] {
+        windowInfo.compactMap { windowDictionary in
+            guard let ownerProcessIdentifier = (windowDictionary[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value
+                    ?? (windowDictionary[kCGWindowOwnerPID as String] as? Int).map(pid_t.init),
+                  let boundsDictionary = windowDictionary[kCGWindowBounds as String] as? NSDictionary,
+                  let bounds = CGRect(dictionaryRepresentation: boundsDictionary) else { return nil }
+            let alpha = (windowDictionary[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1
+            return WindowListEntry(ownerProcessIdentifier: ownerProcessIdentifier, bounds: bounds, alpha: alpha)
+        }
+    }
+
+    /// The bundle id of the app whose window is at the point now, or nil.
+    @MainActor
+    static func bundleIdentifier(atCoreGraphicsGlobalPoint coreGraphicsPoint: CGPoint) -> String? {
+        guard let windowInfo = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]],
+              let owningProcess = owningProcess(
+                  at: coreGraphicsPoint,
+                  in: entries(fromWindowInfo: windowInfo),
+                  ownProcessIdentifier: ProcessInfo.processInfo.processIdentifier
+              ) else { return nil }
+        return NSRunningApplication(processIdentifier: owningProcess)?.bundleIdentifier
     }
 }

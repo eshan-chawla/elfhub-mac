@@ -314,6 +314,11 @@ struct ResolvedScreenAction {
     var elementHandle: AccessibilityActionableElement? = nil
     /// A menu path step: the item found at that path, when it was read.
     var chosenMenuItemFacts: AccessibilityElementFacts? = nil
+    /// A pointer step with no element read at its point: the app whose
+    /// window is there (WindowOwnerAtPoint), for app levels.
+    var windowOwnerBundleIdentifierAtTargetPoint: String? = nil
+    /// The same for where a drag lets go.
+    var windowOwnerBundleIdentifierAtDragEndPoint: String? = nil
 
     /// The quit, lock, log out, … this step would do, or nil.
     var systemCommand: SystemCommand? {
@@ -1782,7 +1787,8 @@ final class ScreenActionCoordinator: ObservableObject {
             for: resolvedAction,
             runApplicationBundleIdentifier: runApplication?.bundleIdentifier,
             levelOfApplication: { [appAccessLevelOfApplication] bundleIdentifier in appAccessLevelOfApplication(bundleIdentifier) },
-            applicationName: applicationDisplayName
+            applicationName: applicationDisplayName,
+            anyApplicationIsBelowFull: anyApplicationIsBelowFull()
         ).map(Self.appAccessLevelRefusalForTheScreenAgent)
     }
 
@@ -1923,6 +1929,11 @@ final class ScreenActionCoordinator: ObservableObject {
         /// shortcut: a quit or log out is known by it in any language.
         readChosenMenuItemFacts: @MainActor ([String]) async -> AccessibilityElementFacts? = { path in
             await MenuBarCommandPerformer.chosenMenuItemFactsInFrontmostApplication(path: path)
+        },
+        /// The app whose window is at a point, for a pointer step with no
+        /// element read there (app levels).
+        readWindowOwnerAtPoint: @MainActor (CGPoint) -> String? = { coreGraphicsPoint in
+            WindowOwnerAtPoint.bundleIdentifier(atCoreGraphicsGlobalPoint: coreGraphicsPoint)
         }
     ) async -> ResolvedScreenAction {
         var coreGraphicsTargetPoint: CGPoint?
@@ -2028,6 +2039,12 @@ final class ScreenActionCoordinator: ObservableObject {
             openedApplicationBundleIdentifier: openedApplicationBundleIdentifier
         )
         resolvedAction.chosenMenuItemFacts = chosenMenuItemFacts
+        if targetElementFacts == nil, let coreGraphicsTargetPoint {
+            resolvedAction.windowOwnerBundleIdentifierAtTargetPoint = readWindowOwnerAtPoint(coreGraphicsTargetPoint)
+        }
+        if dragDropTargetElementFacts == nil, let coreGraphicsDragEndPoint {
+            resolvedAction.windowOwnerBundleIdentifierAtDragEndPoint = readWindowOwnerAtPoint(coreGraphicsDragEndPoint)
+        }
         return resolvedAction
     }
 
@@ -2040,6 +2057,11 @@ final class ScreenActionCoordinator: ObservableObject {
     /// lowered it). Replaced in tests.
     var appAccessLevelOfApplication: (String?) -> AppAccessLevel = { bundleIdentifier in
         AppAccessLevelStore.shared.level(forBundleIdentifier: bundleIdentifier)
+    }
+
+    /// Whether the user set any app below full. Replaced in tests.
+    var anyApplicationIsBelowFull: () -> Bool = {
+        !AppAccessLevelStore.shared.limitedApplications.isEmpty
     }
 
     /// An app's name, for level refusals and for "quit Notes" in the user's
