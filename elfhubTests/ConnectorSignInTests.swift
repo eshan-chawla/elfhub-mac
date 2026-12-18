@@ -289,6 +289,21 @@ struct ConnectorSignInTests {
         }
     }
 
+    @Test func theResourceMetadataMustNameExactlyThisServer() {
+        let serverURL = URL(string: "https://mcp.example.com/tools/mcp")!
+        func isAccepted(_ resource: String) -> Bool {
+            (try? ConnectorProtectedResourceMetadata.validated(
+                from: ["resource": resource, "authorization_servers": ["https://auth.example.com"]], serverURL: serverURL, connectorIsOnThisMac: false
+            ).get()) != nil
+        }
+        #expect(isAccepted("https://mcp.example.com/tools/mcp"))
+        #expect(isAccepted("https://mcp.example.com/tools/mcp/"), "a trailing slash aside")
+        #expect(isAccepted("https://MCP.example.com:443/tools/mcp"), "the same origin written differently")
+        #expect(!isAccepted("https://mcp.example.com/tools"), "a parent path is another resource")
+        #expect(!isAccepted("https://mcp.example.com"))
+        #expect(!isAccepted("https://mcp.example.com/tools/mcp/more"))
+    }
+
     @Test func aTokenAnswerThatIsntBearerIsRefused() {
         #expect(throws: ConnectorSignInError.notABearerToken) {
             try ConnectorTokenAnswer.validated(from: ["access_token": "a", "token_type": "DPoP"]).get()

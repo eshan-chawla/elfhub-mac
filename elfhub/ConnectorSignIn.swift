@@ -249,13 +249,8 @@ nonisolated struct ConnectorProtectedResourceMetadata: Sendable {
         guard let resourceText = jsonObject["resource"] as? String, let resourceURL = URL(string: resourceText) else {
             return .failure(.metadataInvalid("no resource"))
         }
-        // It must describe this server: same origin, and the server's path at or under its path.
-        var resourcePath = resourceURL.path
-        while resourcePath.hasSuffix("/") { resourcePath.removeLast() }
-        var serverPath = serverURL.path
-        while serverPath.hasSuffix("/") { serverPath.removeLast() }
-        guard ConnectorSignInAddressRule.haveTheSameOrigin(resourceURL, serverURL),
-              serverPath == resourcePath || serverPath.hasPrefix(resourcePath + "/") else {
+        // It must name exactly this server (RFC 9728 §3.3): the same canonical address, a trailing slash aside.
+        guard ConnectorSignInAddressRule.canonicalResource(resourceURL) == ConnectorSignInAddressRule.canonicalResource(serverURL) else {
             return .failure(.metadataInvalid("it describes another server"))
         }
         guard let authorizationServerTexts = jsonObject["authorization_servers"] as? [String],
