@@ -34,6 +34,9 @@ nonisolated enum ElfTaskJournalEvent: Codable, Equatable, Sendable {
     case screenGranted
     case usage(inputTokens: Int, outputTokens: Int, estimatedCostInUSD: Double?)
     case runEnded(reason: ElfTaskRunEndReason)
+    /// The user asked more of a session that had ended (continue_task). A
+    /// build from before this event skips its line (`entries()`).
+    case followUpAdded(summary: String)
 }
 
 nonisolated struct ElfTaskJournalEntry: Codable, Equatable, Sendable {
@@ -146,7 +149,7 @@ nonisolated struct ElfTaskJournal {
         for journalEntry in entries.reversed() {
             switch journalEntry.event {
             case .runEnded(reason: .interrupted): interruptedRunCount += 1
-            case .runEnded, .answerReceived: return interruptedRunCount
+            case .runEnded, .answerReceived, .followUpAdded: return interruptedRunCount
             default: continue
             }
         }
@@ -192,6 +195,8 @@ nonisolated struct ElfTaskJournal {
             }
         case .questionAsked(let question):
             return .questionAsked(question: cleanedSummary(question))
+        case .followUpAdded(let summary):
+            return .followUpAdded(summary: cleanedSummary(summary))
         case .runEnded(.failed(let failureMessage)):
             return .runEnded(reason: .failed(cleanedSummary(failureMessage)))
         default:

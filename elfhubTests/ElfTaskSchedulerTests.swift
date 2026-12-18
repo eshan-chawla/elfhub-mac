@@ -780,6 +780,71 @@ struct ElfTaskSchedulerTests {
         #expect(lastRequestUserText(provider).contains("Your last run stopped unexpectedly after: ran linkedin/send. Check whether that happened before doing it again."))
     }
 
+    // MARK: Session messages
+
+    @Test func aSessionKeepsItsInstructionQuestionAnswerAndResultInOrder() async throws {
+        let (scheduler, _, _, cleanUp) = try makeScheduler(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("ask_user", ["question": "which month?"])]),
+            ScriptedLanguageModelProvider.toolCalls([finishCall("May works.")]),
+        ])
+        defer { cleanUp() }
+        let elfTask = try scheduler.enqueue(elfIdentifier: "juniper", instruction: "find flights", influencedBy: [.file])
+        #expect(scheduler.task(withIdentifier: elfTask.id)?.sessionMessages.map(\.kind) == [.instruction])
+        await scheduler.waitUntilIdle()
+        let activityWhenAsked = try #require(scheduler.task(withIdentifier: elfTask.id)?.lastActivityAt)
+        try scheduler.answer(taskIdentifier: elfTask.id, answer: "May")
+        await scheduler.waitUntilIdle()
+        let finishedTask = try #require(scheduler.task(withIdentifier: elfTask.id))
+        #expect(finishedTask.sessionMessages.map(\.kind) == [.instruction, .question, .answer, .result])
+        #expect(finishedTask.sessionMessages.map(\.text) == ["find flights", "which month?", "May", "May works."])
+        // The instruction keeps the mark of the chat it was handed off from.
+        #expect(finishedTask.sessionMessages.first?.influencedBy == [.file])
+        #expect(finishedTask.lastActivityAt > activityWhenAsked)
+        #expect(finishedTask.lastActivityAt == finishedTask.sessionMessages.last?.date)
+    }
+
+    @Test func aRunThatReadAPageMarksWhatTheElfSaysNext() async throws {
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("fetch_page", ["url": "https://example.com/a"])]),
+            ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("ask_user", ["question": "update the config?"])]),
+        ])
+        let elfsDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("elfs-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: elfsDirectory) }
+        let elfManager = ElfManager(elfsDirectory: elfsDirectory, deletedFolderDisposal: .removePermanently)
+        try elfManager.createElf(identity: .init(name: "Juniper"))
+        let scheduler = ElfTaskScheduler(
+            elfManager: elfManager,
+            languageModelProviderForWorker: { _ in provider },
+            outsideToolsForElf: { _, _ in ElfWebTools.tools(pageFetcher: OnePageFetcher(), webSearchProvider: nil) }
+        )
+        let elfTask = try scheduler.enqueue(elfIdentifier: "juniper", instruction: "read https://example.com/a and tell me")
+        await scheduler.waitUntilIdle()
+        let askingTask = try #require(scheduler.task(withIdentifier: elfTask.id))
+        #expect(askingTask.sessionMessages.map(\.kind) == [.instruction, .question])
+        #expect(askingTask.sessionMessages.first?.influencedBy == [])
+        #expect(askingTask.sessionMessages.last?.influencedBy.contains(.web) == true)
+    }
+
+    @Test func aRunThatStopsWithoutFinishingOrIsCancelledSaysSoInTheSession() async throws {
+        let (scheduler, _, _, cleanUp) = try makeScheduler(scriptedResponses: [
+            ScriptedLanguageModelProvider.reply("Sure! I'll start."),
+            ScriptedLanguageModelProvider.reply("Working on it."),
+            ScriptedLanguageModelProvider.reply("Still working."),
+            ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("ask_user", ["question": "which month?"])]),
+        ])
+        defer { cleanUp() }
+        let failingTask = try scheduler.enqueue(elfIdentifier: "juniper", instruction: "find flights")
+        await scheduler.waitUntilIdle()
+        let failedTask = try #require(scheduler.task(withIdentifier: failingTask.id))
+        #expect(failedTask.sessionMessages.map(\.kind) == [.instruction, .couldNotFinish])
+        #expect(failedTask.sessionMessages.last?.text == failedTask.failureReason)
+
+        let waitingTask = try scheduler.enqueue(elfIdentifier: "juniper", instruction: "find hotels")
+        await scheduler.waitUntilIdle()
+        scheduler.cancel(taskIdentifier: waitingTask.id)
+        #expect(scheduler.task(withIdentifier: waitingTask.id)?.sessionMessages.map(\.kind) == [.instruction, .question, .couldNotFinish])
+    }
+
     @Test func aTaskParkedAtLaunchTellsTheUser() async throws {
         let (scheduler, provider, elfManager, cleanUp) = try makeScheduler(scriptedResponses: [])
         defer { cleanUp() }
@@ -800,6 +865,9 @@ struct ElfTaskSchedulerTests {
 
         #expect(tasksThatNeedInput.map(\.id) == [interruptedTwiceTask.id])
         #expect(provider.receivedRequests.isEmpty)
+        let parkedMessage = try #require(scheduler.task(withIdentifier: interruptedTwiceTask.id)?.sessionMessages.last)
+        #expect(parkedMessage.kind == .question)
+        #expect(parkedMessage.text == ElfTaskStore.questionAfterRepeatedInterruptions)
     }
 }
 

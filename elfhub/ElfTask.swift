@@ -89,6 +89,78 @@ nonisolated struct ElfTaskBudgetUsage: Codable, Equatable, Sendable {
     }
 }
 
+/// One message of a task session's own conversation with the user, text
+/// only (a session never keeps screenshots or images): what it was asked,
+/// what it asked and was told, and how each run ended. A continued session
+/// starts from these (ElfTaskSessionMemory).
+nonisolated struct ElfTaskSessionMessage: Codable, Equatable, Sendable {
+    enum Role: String, Codable, Sendable {
+        case user
+        case elf
+    }
+
+    enum Kind: String, Codable, Sendable {
+        /// The task as it was handed over.
+        case instruction
+        /// More work asked of a session that had ended (continue_task).
+        case followUp
+        /// A question the Elf asked; the session waited for the answer.
+        case question
+        /// The user's answer to that question.
+        case answer
+        /// The Elf's finish_task summary.
+        case result
+        /// Why a run ended without finishing (failed, out of budget, stopped).
+        case couldNotFinish
+
+        var role: Role {
+            switch self {
+            case .instruction, .followUp, .answer: return .user
+            case .question, .result, .couldNotFinish: return .elf
+            }
+        }
+    }
+
+    let kind: Kind
+    let text: String
+    let date: Date
+    /// Outside content (a page, a file, the screen) read before this text
+    /// was written: by the turn that handed the task over or passed the
+    /// words on, or by the session before the Elf wrote it. Marked text is
+    /// never shown to a model as the user's own words.
+    let influencedBy: Set<ElfChangeLogEntry.Influence>
+
+    var role: Role { kind.role }
+
+    init(kind: Kind, text: String, date: Date, influencedBy: Set<ElfChangeLogEntry.Influence> = []) {
+        self.kind = kind
+        self.text = text
+        self.date = date
+        self.influencedBy = influencedBy
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case kind, text, date, influencedBy
+    }
+
+    /// A mark this build can't read still counts: an unknown kind of
+    /// outside content (or a damaged list) is read as a file, as the
+    /// pipeline counts read text of unknown kind — never as no mark.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        kind = try container.decode(Kind.self, forKey: .kind)
+        text = try container.decode(String.self, forKey: .text)
+        date = try container.decode(Date.self, forKey: .date)
+        if !container.contains(.influencedBy) || (try? container.decodeNil(forKey: .influencedBy)) == true {
+            influencedBy = []
+        } else if let influenceNames = try? container.decode([String].self, forKey: .influencedBy) {
+            influencedBy = Set(influenceNames.map { ElfChangeLogEntry.Influence(rawValue: $0) ?? .file })
+        } else {
+            influencedBy = [.file]
+        }
+    }
+}
+
 /// Where a task came from: the user's chat, or one of an Elf's schedules
 /// (with the version of the schedule it was queued under).
 nonisolated enum ElfTaskOrigin: Codable, Equatable, Hashable, Sendable {
@@ -148,6 +220,13 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
     /// What a schedule adds to its run, such as a watch's old and new text (already fenced as content). Kept apart
     /// from `instruction`, which counts as the user's own words: links in it unlock fetch_page and it can match skills.
     var scheduledRunNote: String?
+    /// The session's own conversation with the user, oldest first: empty in
+    /// a file from before sessions (ElfTaskSessionMemory then rebuilds it
+    /// from `instruction`, `answers` and `result`).
+    var sessionMessages: [ElfTaskSessionMessage]
+    /// When the session last changed hands: made, asked, answered, ended or
+    /// continued. A file from before sessions counts from `createdAt`.
+    var lastActivityAt: Date
 
     /// The schedule that queued this task, when one did.
     var scheduleIdentifier: UUID? {
@@ -206,6 +285,22 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         self.title = title
         self.origin = origin
         self.scheduledRunNote = scheduledRunNote
+        self.sessionMessages = []
+        self.lastActivityAt = createdAt
+    }
+
+    /// Adds a message to the session's conversation (a blank one says
+    /// nothing and is left out) and counts it as the session's latest activity.
+    mutating func appendSessionMessage(
+        _ kind: ElfTaskSessionMessage.Kind,
+        text: String,
+        influencedBy: Set<ElfChangeLogEntry.Influence>,
+        at date: Date = Date()
+    ) {
+        lastActivityAt = date
+        let trimmedText = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedText.isEmpty else { return }
+        sessionMessages.append(ElfTaskSessionMessage(kind: kind, text: trimmedText, date: date, influencedBy: influencedBy))
     }
 
     /// Moves the task to a new status, or throws when that move isn't allowed.
@@ -230,6 +325,7 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         case id, elfIdentifier, instruction, contextFromMain, conversationExcerpt, originConversationIdentifier, status
         case progressNotes, pendingQuestion, isWaitingForTheScreen, screenGrantedAt, answers, result, failureReason, budgetUsage
         case reportedToUser, createdAt, usedResources, influencedBy, wasAssignedByMainElf, screenAgentRuns, kitRepairCommand, title, origin, scheduledRunNote
+        case sessionMessages, lastActivityAt
     }
 
     /// Fields missing from older files get their defaults.
@@ -262,6 +358,24 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         // A missing or unreadable origin is a chat's, never a reason to drop the task.
         origin = (try? container.decodeIfPresent(ElfTaskOrigin.self, forKey: .origin)) ?? .chat
         scheduledRunNote = try container.decodeIfPresent(String.self, forKey: .scheduledRunNote)
+        // A message of a kind a later build added is dropped, never the task.
+        var decodedSessionMessages: [ElfTaskSessionMessage] = []
+        if var messagesContainer = try? container.nestedUnkeyedContainer(forKey: .sessionMessages) {
+            while !messagesContainer.isAtEnd {
+                if let sessionMessage = try? messagesContainer.decode(ElfTaskSessionMessage.self) {
+                    decodedSessionMessages.append(sessionMessage)
+                } else if (try? messagesContainer.decode(SkippedElement.self)) == nil {
+                    break
+                }
+            }
+        }
+        sessionMessages = decodedSessionMessages
+        lastActivityAt = (try? container.decodeIfPresent(Date.self, forKey: .lastActivityAt)) ?? createdAt
+    }
+
+    /// Reads past one element of a list without keeping it.
+    private struct SkippedElement: Decodable {
+        init(from decoder: Decoder) throws {}
     }
 }
 
@@ -383,6 +497,9 @@ nonisolated struct ElfTaskStore {
                 interruptedTask.status = .needsInput
                 interruptedTask.pendingQuestion = Self.questionAfterRepeatedInterruptions
                 interruptedTask.isWaitingForTheScreen = false
+                interruptedTask.appendSessionMessage(
+                    .question, text: Self.questionAfterRepeatedInterruptions, influencedBy: interruptedTask.influencedBy
+                )
                 for runIndex in interruptedTask.screenAgentRuns.indices {
                     interruptedTask.screenAgentRuns[runIndex].closeOpenSubtasks(as: .interrupted, at: Date())
                 }

@@ -301,6 +301,20 @@ struct ElfTaskReportingTests {
         }
     }
 
+    @Test func runLinesShowAFollowUpBetweenRuns() {
+        let entries = [
+            journalEntry(.runStarted(runNumber: 1)),
+            journalEntry(.runEnded(reason: .finished)),
+            journalEntry(.followUpAdded(summary: "add two more sources")),
+            journalEntry(.runStarted(runNumber: 2)),
+        ]
+        #expect(ElfTaskRunSummary.lines(from: entries) == [
+            "Run 1: finished",
+            "Follow-up: add two more sources",
+            "Run 2: running",
+        ])
+    }
+
     @Test func runLinesAreEmptyWithoutAJournal() {
         #expect(ElfTaskRunSummary.lines(from: []).isEmpty)
     }

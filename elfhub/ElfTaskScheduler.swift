@@ -86,6 +86,9 @@ final class ElfTaskScheduler: ObservableObject {
     /// is then cancelled, never run).
     private let scheduledTaskMayStart: (ElfTask) -> Bool
 
+    /// What a stopped task's session says about how it ended.
+    static let stoppedBeforeFinishingText = "it was stopped before it finished."
+
     /// What a task asks after the user stopped it on the screen.
     static let stoppedOnTheScreenQuestion = "You stopped me while I was using your screen. Should I carry on another way, or leave it there?"
 
@@ -184,6 +187,8 @@ final class ElfTaskScheduler: ObservableObject {
         )
         newTask.usedResources = usedResources
         newTask.influencedBy = influencedBy
+        // The instruction keeps the mark of what the handing turn and its chat read.
+        newTask.appendSessionMessage(.instruction, text: instruction, influencedBy: influencedBy, at: newTask.createdAt)
         store(newTask)
         startTasksThatHaveRoom()
         return task(withIdentifier: newTask.id) ?? newTask
@@ -261,8 +266,14 @@ final class ElfTaskScheduler: ObservableObject {
     /// The user's answer to a task's question: it goes back in the queue.
     /// `usersOwnWords` is what the user actually said when someone else
     /// (the main elf) passes the answer on — a screen request is granted
-    /// only by those words, never by the passed-on answer.
-    func answer(taskIdentifier: UUID, answer: String, usersOwnWords: String? = nil) throws {
+    /// only by those words, never by the passed-on answer. `influencedBy` is
+    /// what the passing turn read, kept as the answer's mark in the session.
+    func answer(
+        taskIdentifier: UUID,
+        answer: String,
+        usersOwnWords: String? = nil,
+        influencedBy: Set<ElfChangeLogEntry.Influence> = []
+    ) throws {
         guard var answeredTask = task(withIdentifier: taskIdentifier) else { throw ElfTaskError.unknownTask }
         try answeredTask.move(to: .queued)
         let taskJournal = journal(forTask: answeredTask)
@@ -282,6 +293,7 @@ final class ElfTaskScheduler: ObservableObject {
         }
         answeredTask.pendingQuestion = nil
         answeredTask.isWaitingForTheScreen = false
+        answeredTask.appendSessionMessage(.answer, text: answer, influencedBy: influencedBy)
         store(answeredTask)
         startTasksThatHaveRoom()
     }
@@ -295,6 +307,7 @@ final class ElfTaskScheduler: ObservableObject {
             return
         }
         try? cancelledTask.move(to: .cancelled)
+        cancelledTask.appendSessionMessage(.couldNotFinish, text: Self.stoppedBeforeFinishingText, influencedBy: cancelledTask.influencedBy)
         store(cancelledTask)
         onTaskFinished?(cancelledTask)
     }
@@ -657,6 +670,8 @@ final class ElfTaskScheduler: ObservableObject {
             )
             runningTask = task(withIdentifier: taskIdentifier) ?? runningTask
             runningTask.progressNotes = workerSession.progressNotes
+            // What this run read marks what the Elf says as it ends (the defer above keeps it too).
+            runningTask.influencedBy.formUnion(toolContext.influencedBy)
             // Stop pressed while the last round's tools ran: it's stopped.
             if taskIdentifiersBeingCancelled.remove(taskIdentifier) != nil {
                 runEndReason = .stopped
@@ -713,6 +728,7 @@ final class ElfTaskScheduler: ObservableObject {
         } catch {
             runningTask = task(withIdentifier: taskIdentifier) ?? runningTask
             runningTask.progressNotes = workerSession.progressNotes
+            runningTask.influencedBy.formUnion(toolContext.influencedBy)
             if taskIdentifiersBeingCancelled.remove(taskIdentifier) != nil {
                 runEndReason = .stopped
                 finish(&runningTask, as: .cancelled, failureReason: nil)
@@ -776,6 +792,7 @@ final class ElfTaskScheduler: ObservableObject {
         try? parkedTask.move(to: .needsInput)
         parkedTask.pendingQuestion = question
         parkedTask.isWaitingForTheScreen = isAskingForTheScreen
+        parkedTask.appendSessionMessage(.question, text: question, influencedBy: parkedTask.influencedBy)
         try? journal(forTask: parkedTask)?.append(.questionAsked(question: question))
         store(parkedTask)
         onTaskNeedsInput?(parkedTask)
@@ -829,6 +846,15 @@ final class ElfTaskScheduler: ObservableObject {
         }
         guard (try? finishedTask.move(to: finalStatus)) != nil else { return }
         finishedTask.failureReason = failureReason
+        if finalStatus == .done, let finishedResult = finishedTask.result {
+            finishedTask.appendSessionMessage(.result, text: finishedResult.summary, influencedBy: finishedTask.influencedBy)
+        } else {
+            finishedTask.appendSessionMessage(
+                .couldNotFinish,
+                text: failureReason ?? Self.stoppedBeforeFinishingText,
+                influencedBy: finishedTask.influencedBy
+            )
+        }
         store(finishedTask)
         onTaskFinished?(finishedTask)
     }

@@ -127,6 +127,8 @@ nonisolated enum ElfTaskRunSummary {
                 }
             case let .outsideEffect(_, summary):
                 runLines.append("  · \(summary)")
+            case let .followUpAdded(summary):
+                runLines.append("Follow-up: \(summary)")
             default:
                 break
             }
