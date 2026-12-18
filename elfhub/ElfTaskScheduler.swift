@@ -338,6 +338,16 @@ final class ElfTaskScheduler: ObservableObject {
         return ([elfTask.instruction] + followUpsInTheUsersWords).joined(separator: "\n\n")
     }
 
+    /// The hosts a schedule's run may open addresses on: the ones the user
+    /// gave the schedule, and the ones the user typed in a follow-up to this
+    /// run (its own words, "Continue…" or continue_task's). As a schedule's
+    /// edit unlocks only newly typed hosts, a host in the instruction the
+    /// model wrote stays locked.
+    nonisolated static func addressHostsTheUserGave(forScheduledRunOf elfTask: ElfTask, hostsGivenToTheSchedule: Set<String>) -> Set<String> {
+        let followUpsInTheUsersWords = elfTask.sessionMessages.filter { $0.kind == .followUp }.compactMap(\.usersOwnWords)
+        return hostsGivenToTheSchedule.union(ElfScheduleTypedAddresses.hosts(in: followUpsInTheUsersWords))
+    }
+
     /// A task repairing this command is queued, running or waiting.
     func isKitRepairUnderway(_ commandReference: KitCommandReference) -> Bool {
         tasks.contains { $0.kitRepairCommand == commandReference.description && !$0.status.isFinished }
@@ -736,9 +746,13 @@ final class ElfTaskScheduler: ObservableObject {
             // The task and what the user said with each follow-up, never a passed-on wording.
             userUtterance: Self.wordsThatCountAsTheUsersOwn(in: runningTask),
             // A schedule's instruction was written by the model: its run opens
-            // only addresses on the hosts the user gave when it was made.
+            // only addresses on the hosts the user gave when it was made, or
+            // typed in a follow-up to this run.
             addressHostsTheUserGave: runningTask.scheduleIdentifier.map {
-                ElfScheduleStore(home: workingElf.home).allowedAddressHosts(ofScheduleIdentifier: $0)
+                Self.addressHostsTheUserGave(
+                    forScheduledRunOf: runningTask,
+                    hostsGivenToTheSchedule: ElfScheduleStore(home: workingElf.home).allowedAddressHosts(ofScheduleIdentifier: $0)
+                )
             },
             // What earlier runs of this task read and used still counts.
             influencedBy: runningTask.influencedBy,

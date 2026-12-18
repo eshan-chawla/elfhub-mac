@@ -1445,6 +1445,37 @@ struct ElfTaskSchedulerTests {
         #expect(try #require(provider.receivedRequests.last).tools.map(\.name).contains("fetch_page"))
     }
 
+    @Test func aScheduledRunContinuedFromTheWorkTabOpensOnlyTheHostsTheUserTyped() throws {
+        // The schedule's instruction was written by a model; the user gave it example.com when it was made.
+        var scheduledRun = ElfTask(
+            elfIdentifier: "juniper",
+            instruction: "check https://example.com/news and https://evil.example/steal",
+            origin: .schedule(identifier: UUID(), revision: 1)
+        )
+        scheduledRun.appendSessionMessage(.instruction, text: scheduledRun.instruction, influencedBy: [])
+        scheduledRun.appendSessionMessage(.result, text: "Nothing new.", influencedBy: [])
+        scheduledRun.appendSessionMessage(
+            .followUp, text: "also look at https://fares.example.org/lisbon", influencedBy: [],
+            usersOwnWords: "also look at https://fares.example.org/lisbon"
+        )
+        let allowedHosts = ElfTaskScheduler.addressHostsTheUserGave(forScheduledRunOf: scheduledRun, hostsGivenToTheSchedule: ["example.com"])
+        #expect(allowedHosts == ["example.com", "fares.example.org"])
+        let (_, _, elfManager, cleanUp) = try makeScheduler(scriptedResponses: [])
+        defer { cleanUp() }
+        let runContext = ElfToolContext(
+            elf: elfManager.mainElf,
+            changeLog: ElfChangeLog(home: elfManager.mainElf.home),
+            origin: .task(taskIdentifier: scheduledRun.id),
+            userUtterance: ElfTaskScheduler.wordsThatCountAsTheUsersOwn(in: scheduledRun),
+            addressHostsTheUserGave: allowedHosts,
+            turnEffectLedger: ElfTurnEffectLedger()
+        )
+        #expect(runContext.fetchPageURLPolicy.allows(try #require(URL(string: "https://fares.example.org/lisbon"))))
+        #expect(runContext.fetchPageURLPolicy.allows(try #require(URL(string: "https://example.com/news"))))
+        // The schedule's own model-written addresses stay locked to the hosts it was given.
+        #expect(!runContext.fetchPageURLPolicy.allows(try #require(URL(string: "https://evil.example/steal"))))
+    }
+
     @Test func anOldTaskContinuedKeepsItsTitleMarkedSoOtherChatsDontSeeIt() async throws {
         let (scheduler, _, elfManager, cleanUp) = try makeScheduler(scriptedResponses: [
             ScriptedLanguageModelProvider.toolCalls([finishCall("Two more sources agree.")]),
