@@ -143,6 +143,7 @@ struct HandsFreeSessionTests {
         var utteranceIsAllowed = true
         var voiceInputIsEnabled = true
         var indicatorSurfaceIsAvailable = true
+        var microphoneIsNeededElsewhere = false
         private var eventSubscription: AnyCancellable?
 
         init(configuration: HandsFreeConfiguration = .standard) {
@@ -175,6 +176,7 @@ struct HandsFreeSessionTests {
             session.stopReplyVoiceForUserSpeech = { [weak self] in self?.replyStopCount += 1 }
             session.isVoiceInputEnabled = { [weak self] in self?.voiceInputIsEnabled ?? false }
             session.isIndicatorSurfaceAvailable = { [weak self] in self?.indicatorSurfaceIsAvailable ?? false }
+            session.isMicrophoneNeededElsewhere = { [weak self] in self?.microphoneIsNeededElsewhere ?? true }
         }
 
         /// The rule every step must keep: the mode is on exactly when its
@@ -628,6 +630,25 @@ struct HandsFreeSessionTests {
         harness.clock.advance(bySeconds: 121)
         #expect(!harness.session.isOn)
         #expect(harness.hints.last == HandsFreeEndReason.quietTooLong.pillText)
+        harness.expectIndicatorMatchesTheMode()
+    }
+
+    @Test func startingWhileSomethingElseHoldsTheMicrophoneStartsPaused() {
+        // A run on the screen listening for a spoken "stop", say.
+        let harness = Harness()
+        harness.microphoneIsNeededElsewhere = true
+        #expect(harness.session.start() == .started)
+        #expect(harness.session.state == .paused)
+        #expect(harness.microphone.openCount == 0)
+        #expect(harness.indicatorIsOn)
+        // Still held: it stays paused.
+        harness.session.resume()
+        #expect(harness.session.state == .paused)
+        #expect(harness.microphone.openCount == 0)
+        harness.microphoneIsNeededElsewhere = false
+        harness.session.resume()
+        #expect(harness.session.state == .listening)
+        #expect(harness.microphone.isOpen)
         harness.expectIndicatorMatchesTheMode()
     }
 

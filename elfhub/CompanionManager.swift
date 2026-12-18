@@ -2829,9 +2829,13 @@ final class CompanionManager: ObservableObject {
             // an afterlife dictation session.
             guard interactionInputMode.isVoiceInputEnabled else { return }
             // Push-to-talk takes the microphone from hands-free (a sentence
-            // it was hearing is thrown away); the mode resumes afterwards.
+            // it was hearing is thrown away, which also ends its take); the
+            // mode resumes afterwards — at once when the press starts nothing.
             handsFreeSession.pause()
-            guard !buddyDictationManager.isDictationInProgress else { return }
+            guard !buddyDictationManager.isDictationInProgress else {
+                refreshHandsFreeMicrophonePause()
+                return
+            }
 
             // The last Dictate take's field is no longer watched for corrections (a refused press ends the watch too).
             focusedFieldDictationController.stopWatchingCorrections()
@@ -2841,6 +2845,7 @@ final class CompanionManager: ObservableObject {
             // starts nothing, so push-to-talk stays idle.
             if let speechToTextRefusalPillText = speechToTextSpendLimitCheckForKeyDown().speechToTextRefusalPillText {
                 companionEventBus.emit(.hintRequested(speechToTextRefusalPillText))
+                refreshHandsFreeMicrophonePause()
                 return
             }
 
@@ -2922,6 +2927,10 @@ final class CompanionManager: ObservableObject {
                 }
             }
             buddyDictationManager.stopPushToTalkFromKeyboardShortcut()
+            // A press let go before its take started leaves nothing that
+            // would resume hands-free later: decided now (a take finishing
+            // keeps it paused until the take ends).
+            refreshHandsFreeMicrophonePause()
         case .none:
             break
         }
@@ -2981,6 +2990,10 @@ final class CompanionManager: ObservableObject {
         handsFreeSession.isIndicatorSurfaceAvailable = { [weak self] in
             self?.overlayWindowManager.isOverlayMounted ?? false
         }
+        handsFreeSession.isMicrophoneNeededElsewhere = { [weak self] in
+            guard let self else { return true }
+            return Self.handsFreeMicrophoneIsNeededElsewhere(self.handsFreeMicrophoneClaims)
+        }
         return handsFreeSession
     }()
 
@@ -3021,12 +3034,34 @@ final class CompanionManager: ObservableObject {
             .sink { [weak self] _ in self?.refreshHandsFreeMicrophonePause() }
     }
 
+    /// What else may want the microphone hands-free holds.
+    struct HandsFreeMicrophoneClaims: Equatable {
+        /// A push-to-talk take (recording or finishing), not hands-free's own.
+        var isAnotherVoiceTakeActive = false
+        var isDictateTakeActive = false
+        /// A run on the screen, whose spoken "stop" listens.
+        var isComputerUseRunActive = false
+        /// The push-to-talk key is down and its take is still starting.
+        var isPushToTalkStartPending = false
+    }
+
+    /// Pure: whether hands-free must keep its microphone closed.
+    static func handsFreeMicrophoneIsNeededElsewhere(_ claims: HandsFreeMicrophoneClaims) -> Bool {
+        claims.isAnotherVoiceTakeActive || claims.isDictateTakeActive || claims.isComputerUseRunActive || claims.isPushToTalkStartPending
+    }
+
+    private var handsFreeMicrophoneClaims: HandsFreeMicrophoneClaims {
+        HandsFreeMicrophoneClaims(
+            isAnotherVoiceTakeActive: buddyDictationManager.isDictationInProgress && !buddyDictationManager.isHandsFreeTakeInProgress,
+            isDictateTakeActive: focusedFieldDictationController.isTakeActive,
+            isComputerUseRunActive: screenActionCoordinator.isComputerUseRunActive,
+            isPushToTalkStartPending: pendingKeyboardShortcutStartTask != nil
+        )
+    }
+
     private func refreshHandsFreeMicrophonePause() {
         guard handsFreeSession.isOn else { return }
-        let somethingElseNeedsTheMicrophone = (buddyDictationManager.isDictationInProgress && !buddyDictationManager.isHandsFreeTakeInProgress)
-            || focusedFieldDictationController.isTakeActive
-            || screenActionCoordinator.isComputerUseRunActive
-        if somethingElseNeedsTheMicrophone {
+        if Self.handsFreeMicrophoneIsNeededElsewhere(handsFreeMicrophoneClaims) {
             handsFreeSession.pause()
         } else {
             handsFreeSession.resume()

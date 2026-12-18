@@ -238,6 +238,10 @@ final class HandsFreeSession: ObservableObject {
     var isVoiceInputEnabled: () -> Bool = { true }
     /// Whether the overlay that shows the pill is on screen.
     var isIndicatorSurfaceAvailable: () -> Bool = { true }
+    /// Something else holds the microphone (a push-to-talk or Dictate take,
+    /// a run on the screen listening for "stop"): the mode starts, or stays,
+    /// paused.
+    var isMicrophoneNeededElsewhere: () -> Bool = { false }
 
     let configuration: HandsFreeConfiguration
     private let microphone: HandsFreeMicrophone
@@ -308,10 +312,16 @@ final class HandsFreeSession: ObservableObject {
 
         resetHearing()
         lastActivityUptimeSeconds = currentUptimeSeconds()
-        // Indicator on first (the state's didSet), then the microphone.
-        state = .listening
         echoCancellingRequested = configuration.echoHandling == .cancelEchoElseRequireHeadphones
-        if let refusal = openMicrophoneUnderTheEchoPlan() {
+        if isMicrophoneNeededElsewhere() {
+            // On and shown, its microphone closed until the other take or
+            // run is done (CompanionManager resumes it).
+            state = .paused
+        } else {
+            // Indicator on first (the state's didSet), then the microphone.
+            state = .listening
+        }
+        if state == .listening, let refusal = openMicrophoneUnderTheEchoPlan() {
             state = .off
             if let pillText = refusal.pillText {
                 companionEventBus.emit(.hintRequested(pillText))
@@ -367,7 +377,7 @@ final class HandsFreeSession: ObservableObject {
     }
 
     func resume() {
-        guard state == .paused else { return }
+        guard state == .paused, !isMicrophoneNeededElsewhere() else { return }
         resetHearing()
         lastActivityUptimeSeconds = currentUptimeSeconds()
         state = .listening

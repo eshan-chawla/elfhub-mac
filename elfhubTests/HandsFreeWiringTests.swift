@@ -69,6 +69,27 @@ struct HandsFreeWiringTests {
         #expect(CompanionManager.handsFreeTranscriptHandling(transcript: "", isHandsFreeOn: true, hasPendingConsent: true) == .drop)
     }
 
+    // MARK: Who holds the microphone
+
+    @Test func theMicrophoneGoesBackToHandsFreeOnlyWhenNothingElseNeedsIt() {
+        let nothingElse = CompanionManager.HandsFreeMicrophoneClaims()
+        #expect(!CompanionManager.handsFreeMicrophoneIsNeededElsewhere(nothingElse))
+        var pushToTalkTake = nothingElse
+        pushToTalkTake.isAnotherVoiceTakeActive = true
+        #expect(CompanionManager.handsFreeMicrophoneIsNeededElsewhere(pushToTalkTake))
+        var dictateTake = nothingElse
+        dictateTake.isDictateTakeActive = true
+        #expect(CompanionManager.handsFreeMicrophoneIsNeededElsewhere(dictateTake))
+        var runOnTheScreen = nothingElse
+        runOnTheScreen.isComputerUseRunActive = true
+        #expect(CompanionManager.handsFreeMicrophoneIsNeededElsewhere(runOnTheScreen))
+        // The key is down and push-to-talk is still starting: its own
+        // microphone is about to open, so hands-free mustn't reopen in between.
+        var pushToTalkStarting = nothingElse
+        pushToTalkStarting.isPushToTalkStartPending = true
+        #expect(CompanionManager.handsFreeMicrophoneIsNeededElsewhere(pushToTalkStarting))
+    }
+
     @Test func aHandsFreeTurnIsNeverHandedToABackgroundTask() {
         // A task's worker would take its instruction as the user's words for consent.
         #expect(!CompanionManager.mayHandSpokenTurnToABackgroundTask(cameFromHandsFree: true))
