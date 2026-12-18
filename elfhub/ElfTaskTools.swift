@@ -19,10 +19,16 @@ enum ElfTaskTools {
         elfManager: ElfManager,
         scheduler: ElfTaskScheduler,
         savedConversationsProvider: @escaping () -> [ChatConversation],
-        conversationHandOffProvider: @escaping (UUID?) -> ElfTaskConversationHandOff = { _ in .none }
+        conversationHandOffProvider: @escaping (UUID?) -> ElfTaskConversationHandOff = { _ in .none },
+        backgroundWorkRefusal: @escaping (Elf) -> String? = { _ in nil }
     ) -> [ElfTool] {
         [
-            AssignTaskTool(elfManager: elfManager, scheduler: scheduler, conversationHandOffProvider: conversationHandOffProvider),
+            AssignTaskTool(
+                elfManager: elfManager,
+                scheduler: scheduler,
+                conversationHandOffProvider: conversationHandOffProvider,
+                backgroundWorkRefusal: backgroundWorkRefusal
+            ),
             ListTasksTool(elfManager: elfManager, scheduler: scheduler),
             CheckTaskTool(elfManager: elfManager, scheduler: scheduler),
             CancelTaskTool(elfManager: elfManager, scheduler: scheduler),
@@ -34,10 +40,16 @@ enum ElfTaskTools {
     /// A side elf's own hand-off, for the turn the user is talking to it in.
     static func sideElfHandOffTool(
         scheduler: ElfTaskScheduler,
-        conversationHandOffProvider: @escaping (UUID?) -> ElfTaskConversationHandOff
+        conversationHandOffProvider: @escaping (UUID?) -> ElfTaskConversationHandOff,
+        backgroundWorkRefusal: @escaping (Elf) -> String? = { _ in nil }
     ) -> ElfTool {
-        HandOffToABackgroundCopyTool(scheduler: scheduler, conversationHandOffProvider: conversationHandOffProvider)
+        HandOffToABackgroundCopyTool(
+            scheduler: scheduler, conversationHandOffProvider: conversationHandOffProvider, backgroundWorkRefusal: backgroundWorkRefusal
+        )
     }
+
+    /// The same words the scheduler fails a task with when there's no model.
+    static var noModelForBackgroundWorkReason: String { ElfTaskScheduler.noModelForBackgroundWorkReason }
 
     /// What a hand-off came to.
     enum HandOffOutcome {
@@ -61,6 +73,7 @@ enum ElfTaskTools {
         wasAssignedByMainElf: Bool,
         scheduler: ElfTaskScheduler,
         conversationHandOffProvider: (UUID?) -> ElfTaskConversationHandOff,
+        backgroundWorkRefusal: (Elf) -> String?,
         context: ElfToolContext
     ) throws -> HandOffOutcome {
         let assignmentKey = assignedElf.id
@@ -78,6 +91,10 @@ enum ElfTaskTools {
         if let refusal = refusalUnlessTheUserAskedForBackgroundWork(
             context: context, chatHasReadOutsideContent: conversationHandOff.chatHasReadOutsideContent
         ) {
+            return .refused(refusal)
+        }
+        // As the long-request route: no task that would only fail or pause at once.
+        if let refusal = backgroundWorkRefusal(assignedElf) {
             return .refused(refusal)
         }
         let handedOffTask = try scheduler.enqueue(
@@ -149,6 +166,7 @@ private struct AssignTaskTool: MainElfOnlyTool {
     let elfManager: ElfManager
     let scheduler: ElfTaskScheduler
     let conversationHandOffProvider: (UUID?) -> ElfTaskConversationHandOff
+    let backgroundWorkRefusal: (Elf) -> String?
     let group = ElfToolGroup.tasks
     let resultFeedsBackToModel = false
     let definition = LanguageModelToolDefinition(
@@ -184,6 +202,7 @@ private struct AssignTaskTool: MainElfOnlyTool {
                 wasAssignedByMainElf: true,
                 scheduler: scheduler,
                 conversationHandOffProvider: conversationHandOffProvider,
+                backgroundWorkRefusal: backgroundWorkRefusal,
                 context: context
             )
             let assignedTask: ElfTask
@@ -212,6 +231,7 @@ private struct AssignTaskTool: MainElfOnlyTool {
 private struct HandOffToABackgroundCopyTool: ElfTool {
     let scheduler: ElfTaskScheduler
     let conversationHandOffProvider: (UUID?) -> ElfTaskConversationHandOff
+    let backgroundWorkRefusal: (Elf) -> String?
     let group = ElfToolGroup.tasks
     let resultFeedsBackToModel = false
     let definition = LanguageModelToolDefinition(
@@ -244,6 +264,7 @@ private struct HandOffToABackgroundCopyTool: ElfTool {
                 wasAssignedByMainElf: false,
                 scheduler: scheduler,
                 conversationHandOffProvider: conversationHandOffProvider,
+                backgroundWorkRefusal: backgroundWorkRefusal,
                 context: context
             )
             let startedTask: ElfTask

@@ -556,6 +556,19 @@ final class CompanionManager: ObservableObject {
         return nil
     }
 
+    /// Why a hand-off to this elf can't start now, as the long-request route
+    /// decides it: no model that can work in the background, or that model
+    /// is at a spend limit (in the same words the turn's own stop uses).
+    /// Nil when it can start.
+    private func refusalForBackgroundWork(of workingElf: Elf) -> String? {
+        guard let workerSelection = workerSelectionForBackgroundWork(of: workingElf) else {
+            return ElfTaskTools.noModelForBackgroundWorkReason
+        }
+        // The same check and words as the long-request route (`longRequestHandOffAtSpendLimit`).
+        guard case .stopped(let spendLimitReachedError) = workerSelection.answeringSpendLimitCheck else { return nil }
+        return spendLimitReachedError.localizedDescription
+    }
+
     private func workerConfigurationForBackgroundWork(of workingElf: Elf) -> ProviderConfiguration? {
         workerSelectionForBackgroundWork(of: workingElf)?.answering
     }
@@ -592,7 +605,8 @@ final class CompanionManager: ObservableObject {
                 savedConversationsProvider: { [weak self] in self?.chatConversationStore.conversations ?? [] },
                 conversationHandOffProvider: { [weak self] originConversationIdentifier in
                     self?.conversationHandOffForBackgroundTask(originConversationIdentifier: originConversationIdentifier) ?? .none
-                }
+                },
+                backgroundWorkRefusal: { [weak self] assignedElf in self?.refusalForBackgroundWork(of: assignedElf) }
             ) + MainElfMemoryTools.tools(
                 conversationTitleProvider: { [weak self] conversationIdentifier in
                     self?.chatConversationStore.conversations.first { $0.id == conversationIdentifier }?.title
@@ -606,7 +620,8 @@ final class CompanionManager: ObservableObject {
                 scheduler: self.elfTaskScheduler,
                 conversationHandOffProvider: { [weak self] originConversationIdentifier in
                     self?.conversationHandOffForBackgroundTask(originConversationIdentifier: originConversationIdentifier) ?? .none
-                }
+                },
+                backgroundWorkRefusal: { [weak self] handingElf in self?.refusalForBackgroundWork(of: handingElf) }
             )]
         },
         foregroundOnlyToolsProvider: { [weak self] elf in

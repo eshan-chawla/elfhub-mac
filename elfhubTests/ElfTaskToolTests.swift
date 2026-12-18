@@ -24,7 +24,8 @@ struct ElfTaskToolTests {
 
     private func makeFixture(
         savedConversations: [ChatConversation] = [],
-        conversationHandOff: ElfTaskConversationHandOff = .none
+        conversationHandOff: ElfTaskConversationHandOff = .none,
+        backgroundWorkRefusal: @escaping (Elf) -> String? = { _ in nil }
     ) throws -> Fixture {
         let elfsDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("elfs-\(UUID().uuidString)", isDirectory: true)
         let elfManager = ElfManager(elfsDirectory: elfsDirectory, deletedFolderDisposal: .removePermanently)
@@ -39,8 +40,11 @@ struct ElfTaskToolTests {
             elfManager: elfManager,
             scheduler: scheduler,
             savedConversationsProvider: { savedConversations },
-            conversationHandOffProvider: { _ in conversationHandOff }
-        ) + [ElfTaskTools.sideElfHandOffTool(scheduler: scheduler, conversationHandOffProvider: { _ in conversationHandOff })])
+            conversationHandOffProvider: { _ in conversationHandOff },
+            backgroundWorkRefusal: backgroundWorkRefusal
+        ) + [ElfTaskTools.sideElfHandOffTool(
+            scheduler: scheduler, conversationHandOffProvider: { _ in conversationHandOff }, backgroundWorkRefusal: backgroundWorkRefusal
+        )])
         return Fixture(elfManager: elfManager, scheduler: scheduler, toolRegistry: toolRegistry, elfsDirectory: elfsDirectory)
     }
 
@@ -281,6 +285,27 @@ struct ElfTaskToolTests {
         #expect(acceptedLine == nil)
         #expect(fixture.scheduler.tasks.count == 1)
         await fixture.scheduler.waitUntilIdle()
+    }
+
+    @Test func aHandOffIsRefusedWhenItsElfHasNoModelForBackgroundWorkOrIsAtASpendLimit() async throws {
+        let spendLimitText = sampleAnthropicSpendLimitReachedError().localizedDescription
+        let fixture = try makeFixture(backgroundWorkRefusal: { elf in
+            elf.id == "juniper" ? spendLimitText : ElfTaskTools.noModelForBackgroundWorkReason
+        })
+        defer { try? FileManager.default.removeItem(at: fixture.elfsDirectory) }
+        let atLimitOutcome = try await run("assign_task", ["elf": "Juniper", "instruction": "find flights"], fixture)
+        #expect(atLimitOutcome.isFailure)
+        #expect(atLimitOutcome.resultText == spendLimitText)
+        let noModelOutcome = try await run("assign_task", ["elf": "yourself", "instruction": "tidy my notes"], fixture)
+        #expect(noModelOutcome.resultText == ElfTaskTools.noModelForBackgroundWorkReason)
+        #expect(ElfTaskTools.noModelForBackgroundWorkReason == ElfTaskScheduler.noModelForBackgroundWorkReason)
+        let juniper = try #require(fixture.elfManager.elf(withIdentifier: "juniper"))
+        let juniperContext = ElfToolContext(
+            elf: juniper, changeLog: ElfChangeLog(home: juniper.home), origin: .turn(conversationIdentifier: UUID()),
+            userUtterance: "Juniper, research standing desks", turnEffectLedger: ElfTurnEffectLedger()
+        )
+        #expect(try await run("start_background_task", ["instruction": "research standing desks"], fixture, context: juniperContext).resultText == spendLimitText)
+        #expect(fixture.scheduler.tasks.isEmpty)
     }
 
     @Test func mainIsToldAboutItsElfs() async throws {

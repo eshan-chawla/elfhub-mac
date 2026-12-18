@@ -86,6 +86,8 @@ final class ElfTaskScheduler: ObservableObject {
     /// is then cancelled, never run).
     private let scheduledTaskMayStart: (ElfTask) -> Bool
 
+    static let noModelForBackgroundWorkReason = "background work needs a language model that can use tools. pick one in Settings › Models."
+
     /// What a stopped task's session says about how it ended.
     static let stoppedBeforeFinishingText = "it was stopped before it finished."
 
@@ -447,7 +449,7 @@ final class ElfTaskScheduler: ObservableObject {
         }
         guard let languageModelProvider = languageModelProviderForWorker(workingElf) else {
             taskIdentifiersBeingCancelled.remove(taskIdentifier)
-            finish(&runningTask, as: .failed, failureReason: "background work needs a language model that can use tools. pick one in Settings › Models.")
+            finish(&runningTask, as: .failed, failureReason: Self.noModelForBackgroundWorkReason)
             return
         }
 
