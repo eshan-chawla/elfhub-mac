@@ -73,10 +73,14 @@ on this Mac (`SpeechActivityDetector`, energy and zero-crossing rate, no model a
 own turn detection, because streaming the whole time would send everything the room says; only a detected sentence (and 0.8 s
 before it, held in memory) goes out, checked against the spend limit first. The indicator is tied to the state itself (the didSet
 emits the event the pill and the glyph follow; the pill can't hide while the mode is on) instead of each caller remembering to show
-it. Echo: the system's voice processing is asked for, with ducking at its minimum (the Elf's voice is "other audio" to it); whether
-it keeps a reply on the speakers from interrupting itself is acoustic and decided by the in-app check, so `HandsFreeEchoHandling` can
-require headphones instead, and without voice processing the mode already asks for them. A hands-free sentence never answers a
-consent card: a stray "yes" from the room mustn't approve a screen step. It can't start from an Elf, a link or a Shortcut, and is
+it. Echo: replies play through `StreamingSpeechPlayer`'s own engine, so the system's voice processing on the microphone may have no
+reference for them and a reply on the speakers could come back as the user's turn; headphones are required by default
+(`HandsFreeEchoHandling.requireHeadphones`) until the user's in-app check shows otherwise, and Bluetooth counts as speakers unless it
+reports a headphone source (the conservative reading). The speakers path (voice processing, ducking at its minimum) stays in code
+behind that one setting. A hands-free sentence never answers a consent card and authorizes no consequential screen step: words heard
+without a key held may be the room or a television, so a stray "yes" or "send it" mustn't approve one; the card always shows and only
+a key or a click answers it. The noise floor is the quietest moment of the last few seconds, not a slow drift, so a steady fan is
+learned as the room instead of reading as speech forever. It can't start from an Elf, a link or a Shortcut, and is
 off at every launch.
 
 **Global Push-To-Talk Shortcut**: Background push-to-talk uses a listen-only `CGEvent` tap instead of an AppKit global monitor so

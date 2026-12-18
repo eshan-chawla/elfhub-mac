@@ -225,18 +225,28 @@ One entry per test file, with what it covers.
   warnings, reading answers, the missing-key message; v3 Live by default and v2 as a choice, a long take committed at a pause after 20 s
   or at 30 s, `previous_text` cut to the end of what came before and sent only when given)
 - `SpeechActivityDetectorTests` (synthetic buffers, never the microphone: silence and a quiet room start nothing, a cough or a short
-  "mm" starts nothing, a voice starts an utterance within half a second, a 0.9 s pause ends it and a breath doesn't, the 30 s cap,
-  speech over a playing reply must be clearer, reset; the pre-roll keeps only the newest audio)
+  "mm" starts nothing, a voice starts an utterance within half a second, a 0.9 s pause ends it and a breath doesn't, the 30 s cap and
+  the quiet gap after it, speech over a playing reply must be clearer, reset; at 48 kHz: steady pink noise and a hum starting
+  mid-session start nothing, a fan's low rumble is learned as the room within seconds, speech over a fan is still heard and ends; the
+  pre-roll keeps only the newest audio)
 - `HandsFreeSessionTests` (fake microphone, counting speech-to-text sink, hand-driven clock and lock watcher: the indicator on before
   the microphone opens and off after it closes, through every path; off until started; refused in text-only mode, without the overlay,
-  while locked, at a spend limit (saying which), when the microphone won't open; asks for headphones without echo cancelling on
-  speakers, starts on headphones, the headphones-only setting; silence and a cough send nothing, a sentence sends only its pre-roll,
-  speech and closing pause; no sentence while another take, a run or a card holds it, or while the service is busy; speaking over a
-  reply stops it, its faint echo doesn't; two quiet minutes end it, speech or the Elf speaking restart the clock, never mid-sentence;
-  lock and sleep end it (a sentence under way is thrown away); a spend limit at a sentence's start ends it unsent; pause and resume)
+  while locked, at a spend limit (saying which), when the microphone won't open; headphones only by default, speakers only with the
+  echo-cancelling setting, taking the headphones off ends it (checked on the quiet clock, before each sentence and on resume), only a
+  headphone source counts as headphones; started paused while something else holds the microphone; silence and a cough send nothing, a
+  sentence sends only its pre-roll, speech and closing pause; no sentence while another take, a run or a card holds it, or while the
+  service is busy; speaking over a playing reply stops its voice, with nothing playing it stops nothing, its faint echo doesn't; two
+  quiet minutes end it, only a sentence that became a turn or the Elf speaking restart the clock, never mid-sentence or while one is
+  transcribed, and it runs while paused; lock and sleep end it (a sentence under way or being transcribed is thrown away); a spend
+  limit at a sentence's start ends it unsent; an ending can leave its line to the caller; its sink isn't kept alive; pause and resume)
 - `HandsFreeIndicatorTests` (the pill shows the mode whenever nothing else is shown, Esc never hides it, exactly one orange dot in
   every phase while on and none while off; the menu bar glyph's dot, tooltip and VoiceOver label; a session drives the overlay
-  through the bus)
+  through the bus; the pill moves to a screen that is still there when displays change)
+- `HandsFreeWiringTests` (CompanionManager's hands-free decisions, pure, without the shared manager or a microphone: a hands-free
+  sentence gives the consent gate no words, so "send it" brings the card where held-key words don't; it never answers a card, empty
+  words and words after the mode ended make no turn and cancel nothing, it's never handed to a background task; who holds the
+  microphone (another take, Dictate, a run, a push-to-talk start pending); a spend-limit stop shows the hands-free line; losing the
+  overlay ends the mode; the audio ring hands chunks over in order and drops whole ones when full)
 - `HandsFreeTakeTests` (a hands-free sentence through push-to-talk's take with a fake speech service: set up at once so early audio
   waits, exactly the audio handed in reaches the service, the words are submitted; cancelled sentences submit nothing and one cancelled
   before connecting never connects; nothing after the take is sent)

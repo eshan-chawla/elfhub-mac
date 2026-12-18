@@ -1323,36 +1323,54 @@
   or a run is active; `DictationCorrectionLearner` (ported from OpenWhispr's correctionLearner.js) finds the words the user fixed and
   adds them to Words to recognize, with a note in the pill when no Elf is using it.
 - **Hands-free** (`HandsFreeSession.swift`, `SpeechActivityDetector.swift`, `HandsFreeVoiceProcessingMicrophone.swift`): the one named
-  exception to the microphone being open only while a push-to-talk or Dictate take runs (and spoken stop during a run). **Starting**:
-  only the user's switch in the menu bar panel (`HandsFreeModeToggleRow` → `CompanionManager.setHandsFreeModeOn`); off at every launch,
-  never by an Elf, a link or a Shortcut. A start is refused in text-only mode, without the overlay (no pill to show it on), while the
-  screen is locked or another user is in front, and at the speech-to-text spend limit (the pill says which). **The indicator**:
-  `HandsFreeSession.state` is the mode's only record, and its didSet emits `CompanionEvent.handsFreeModeChanged(isOn:)` whenever "on"
-  changes; turning on sets the state before the microphone opens, turning off closes the microphone before the state. The overlay
-  model's `statusPillPhase` is the turn's phase, or `.handsFree` ("Hands-free on", the orange listening dot) whenever that is hidden,
-  so Esc, a turn's end or a hint timing out never hide it; any other phase gets the orange dot after its words
-  (`CompanionStatusPillView.showsTrailingHandsFreeDot`). The menu bar glyph gets the same dot (`MenuBarHandsFreeDotView`), its tooltip and
-  VoiceOver label say hands-free is on. **Listening**: `HandsFreeVoiceProcessingMicrophone` (its own `AVAudioEngine`; first channel,
-  copied, to the main actor in order) feeds `SpeechActivityDetector` on this Mac (20 ms windows; level over an adaptive noise floor plus a
-  low zero-crossing rate: 0.3 s of voice starts a sentence, 0.9 s of quiet ends it, 30 s at most; while a reply plays a window needs
-  22 dB over the floor and −35 dBFS instead of 12 dB and −50 dBFS). Nothing is sent while it listens; the last 0.8 s stays in memory
-  (`AudioPreRollBuffer`). **A sentence**: at its start the speech-to-text spend limit is checked (a stop ends the mode, saying which
-  limit); a sentence is refused (forgotten, nothing sent) during a push-to-talk or Dictate take, a run on the screen, a card waiting
-  for a yes, or while the last sentence is still being transcribed. Otherwise it stops a reply as a push-to-talk press does (speech,
-  the streaming reply, `turnStarted`), and `BuddyDictationManager.startHandsFreeTake` opens push-to-talk's take with the pre-roll; each
-  buffer goes in (`appendHandsFreeAudio`) until the sentence ends, then the held screenshot is taken as at key-up and
-  `finishHandsFreeTake` asks for the words, which `handleFinalTranscript` makes a turn — screen on request unchanged. Its words never
-  answer a consent card ("Answer the card with … held, or click it."). **Others' turns at the microphone**: a push-to-talk press and a
-  Dictate take pause the mode (closing its microphone, throwing away a sentence under way), and so does a run on the screen; it resumes
-  when they're done (`refreshHandsFreeMicrophonePause`). **Ending by itself**: two quiet minutes (no sentence and no Elf speech, counted
-  only while listening), the screen locking, the Mac or its display sleeping or another user taking over (the lock watcher of
-  `ComputerUseWakeGuard`), the speech-to-text spend limit at a sentence, a turn stopped at a spend limit, text-only mode, the overlay
-  unmounting and the microphone stopping; the pill says why (`HandsFreeEndReason.pillText`). **Speakers** (call 14): the microphone asks
-  for the system's voice processing (`AVAudioInputNode.setVoiceProcessingEnabled`, which per the SDK takes out audio played from the
-  device; only while the engine is stopped, both IO nodes together, rendering to the device — the mixer plays silence) with other-audio
-  ducking at its minimum so the Elf's voice isn't turned down. Without it, `HandsFreeEchoPlan` lets the mode start only on headphones
-  (the built-in headphone source or a Bluetooth output) and otherwise asks for them. `HandsFreeConfiguration.echoHandling =
-  .requireHeadphones` is the switch the in-app check can choose if speakers still trigger it.
+  exception to the microphone being open only while a push-to-talk or Dictate take runs (and spoken stop during a run). **Starting**: only
+  the user's switch in the menu bar panel (`HandsFreeModeToggleRow` → `CompanionManager.setHandsFreeModeOn`); off at every launch, never
+  by an Elf, a link or a Shortcut. A start is refused in text-only mode, without the overlay (no pill to show it on), while the screen is
+  locked or another user is in front, at the speech-to-text spend limit (the pill says which) and, by default, when replies would play on
+  speakers. While something else holds the microphone (a push-to-talk or Dictate take, a run on the screen) it starts paused
+  (`isMicrophoneNeededElsewhere`). **The indicator**: `HandsFreeSession.state` is the mode's only record, and its didSet emits
+  `CompanionEvent.handsFreeModeChanged(isOn:)` whenever "on" changes; turning on sets the state before the microphone opens, turning off
+  closes the microphone before the state. The overlay model's `statusPillPhase` is the turn's phase, or `.handsFree` ("Hands-free on", the
+  orange listening dot) whenever that is hidden, so Esc, a turn's end or a hint timing out never hide it; any other phase gets the orange
+  dot after its words (`CompanionStatusPillView.showsTrailingHandsFreeDot`). The pill's screen is always a current one: turning the mode
+  on and every display change (`ScreenGuidanceOverlayModel.screensChanged`, from `OverlayWindowManager`) move it off a screen that is
+  gone. The menu bar glyph gets the same dot (`MenuBarHandsFreeDotView`), its tooltip and VoiceOver label say hands-free is on.
+  **Listening**: `HandsFreeVoiceProcessingMicrophone` (its own `AVAudioEngine`; the tap copies the first channel into a ring made when the
+  microphone opens, `HandsFreeAudioRing`, so the audio thread allocates nothing, and a dispatch source wakes the main actor to drain it in
+  order) feeds `SpeechActivityDetector` on this Mac (20 ms windows; level over a noise floor that is the quietest window of the last 4 s,
+  so steady sound — a fan, an air conditioner, a hum starting mid-session — becomes the room within seconds; at most 2,500 zero crossings
+  a second, measured per second at any sample rate; and a start must rise and fall like syllables, a 6 dB dip and rise: 0.3 s of voice
+  starts a sentence, 0.9 s of quiet ends it, 30 s at most, after which 0.9 s of quiet is needed before the next; while a reply plays a
+  window needs 22 dB over the floor and −35 dBFS instead of 12 dB and −50 dBFS). Nothing is sent while it listens; the last 0.8 s stays in
+  memory (`AudioPreRollBuffer`). **A sentence**: at its start the speech-to-text spend limit and the output route are checked (a stop ends
+  the mode, saying which); a sentence is refused (forgotten, nothing sent) during a push-to-talk or Dictate take, a run on the screen, a
+  card waiting for a yes, or while the last sentence is still being transcribed. Speech starting stops only a reply's voice that is
+  playing; `BuddyDictationManager.startHandsFreeTake` opens push-to-talk's take with the pre-roll; each buffer goes in
+  (`appendHandsFreeAudio`) until the sentence ends, then the held screenshot is taken as at key-up and `finishHandsFreeTake` asks for the
+  words. Only words (`CompanionManager.handsFreeTranscriptHandling`) cancel the turn in progress, as a push-to-talk press does, and become
+  a turn — screen on request unchanged; words that arrive after the mode ended are dropped. Its words never answer a consent card ("Answer
+  the card with … held, or click it."), and they **authorize no consequential screen step**: a hands-free turn gives the screen agent's
+  consent gate no words of the user's (`CompanionTurnPipeline.userWordsForScreenConsent`, `userWordsMayAuthorizeScreenEffects: false`), so
+  "send it" or "delete those" always brings the card, answered only by key or click; such a turn is never handed to a background task.
+  **Others' turns at the microphone**: a push-to-talk press and a Dictate take pause the mode (closing its microphone, throwing away a
+  sentence under way), and so does a run on the screen; it resumes when they're done (`refreshHandsFreeMicrophonePause`, deciding through
+  `CompanionManager.handsFreeMicrophoneIsNeededElsewhere`, which also counts a push-to-talk start still pending; a press refused at its
+  spend limit or let go before its take started decides at once). **Ending by itself**: two quiet minutes (no sentence that became a turn
+  and no Elf speech; counted while listening and while paused, never while hearing a sentence or while one is being transcribed — sound
+  that never becomes a turn, refused sentences included, doesn't keep it on), the screen locking, the Mac or its display sleeping or
+  another user taking over (the lock watcher of `ComputerUseWakeGuard`), the speech-to-text spend limit at a sentence, a turn stopped at a
+  spend limit (the pill shows the hands-free line, which names the limit, not the turn's notice), text-only mode, the overlay unmounting
+  (`CompanionManager.handsFreeEndingForOverlay`), the microphone stopping and replies moving to speakers; the pill says why
+  (`HandsFreeEndReason.pillText`). Ending cancels a sentence being heard or still being transcribed. **Speakers** (call 14): replies play
+  through `StreamingSpeechPlayer`'s own engine, so the microphone's voice processing may have no reference for them, and a reply could be
+  transcribed back as the user's turn: `HandsFreeConfiguration.echoHandling` defaults to `.requireHeadphones` until the user's in-app
+  check shows echo cancelling covers replies. The output counts as headphones only when its data source is the headphone source ('hdpn');
+  a Bluetooth output that doesn't report one counts as speakers. The route is checked again after every route change the microphone
+  restarts for, on each quiet-clock tick, on resume and before each sentence, and the mode ends (`.headphonesRemoved`) when replies would
+  reach the speakers. The speakers path stays behind `.cancelEchoElseRequireHeadphones`: the microphone asks for the system's voice
+  processing (`AVAudioInputNode.setVoiceProcessingEnabled`, only while the engine is stopped, both IO nodes together, rendering to the
+  device — the mixer plays silence) with other-audio ducking at its minimum so the Elf's voice isn't turned down, and `HandsFreeEchoPlan`
+  lets the mode start on speakers only when it is on.
 - **Point · Annotate · Act**: An Elf embeds `[POINT:...]` and annotation (`[HIGHLIGHT|CIRCLE|ARROW|UNDERLINE|NOTE:...]`) tags, or calls
   `point_at` / `annotate`. `TagGuidanceDecoder` turns them into `ScreenGuidanceCommand`s; `ScreenGuidanceCoordinateNormalizer` converts
   the model's coordinate convention (pixels / 0–999 / 0–1000) to screenshot pixels; `ScreenGuidancePlacement` maps them to screen

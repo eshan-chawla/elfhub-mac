@@ -30,7 +30,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   in `ElfhubEntryPoint`), `ShortcutReadiness` (open elfhub first: not started, or within 10 s of launch; finish setup first) and
   `ElfhubShortcutActions` (`askElf`, `startTask`, `runScheduleNow`; background tasks marked `.file` and `instructionCameFromAShortcut`,
   refused at a spend limit with the turn's words or past five at once; paused schedules refused; the answer or where it will appear).
-- **`CompanionManager.swift`** (~3450 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
+- **`CompanionManager.swift`** (~3540 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
   mounting, the event bus, the model store, chat store + shared `TextChatViewModel`, `OnDeviceModelAssistant`, `GuidedTutorialController`,
   speech output (`StreamingSpeechPlayer`), the speech-recognition choice, and onboarding completion; delegates each turn to
   `CompanionTurnPipeline`; sets up a background task's screen work (`screenAccessForBackgroundTask`: the worker hands it to the screen
@@ -199,19 +199,22 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   an error ends it; Speech Recognition asked for when the switch is turned on, with the reason shown when it can't work; `SpokenStopCommand`
   (pure: stop / cancel / wait / hold on among the newest words, not negated or a noun; only "stop" while elfhub is talking) → the same as
   Esc.
-- **`HandsFreeSession.swift`** (~470 lines) — Hands-free mode: `HandsFreeSession` (state machine off → listening → hearing speech →
-  listening, paused while another take or a run holds the microphone; `state`'s didSet emits `handsFreeModeChanged`, so the indicator
-  can't be off while the mode is on; the quiet clock, the lock watcher, the spend check before each sentence), the seams
-  `HandsFreeMicrophone` and `HandsFreeUtteranceSink`, `HandsFreeConfiguration` (two quiet minutes, 0.8 s pre-roll, `HandsFreeEchoHandling`),
-  `HandsFreeEchoPlan` (pure: echo cancelling, headphones, or ask for headphones), `HandsFreeStartRefusal` and `HandsFreeEndReason` with
-  their pill lines.
-- **`HandsFreeVoiceProcessingMicrophone.swift`** (~205 lines) — Hands-free's microphone: its own `AVAudioEngine` with voice processing
-  (echo cancelling) when asked, other-audio ducking at its minimum, the output side running silent; first channel copied and handed to the
-  main actor in order; restarted after a route change, else the mode ends; `isOutputLikelyHeadphones` (CoreAudio: the built-in headphone
-  source or a Bluetooth output). Never opened in the unit-test host.
-- **`SpeechActivityDetector.swift`** (~240 lines) — On-device speech detection for hands-free, pure: 20 ms windows, level over an adaptive
-  noise floor and a low zero-crossing rate (voiced) — 0.3 s of voice starts an utterance, 0.9 s of quiet ends it, 30 s at most; stricter
-  while a reply plays. `AudioPreRollBuffer`: the last moments before speech, in memory only.
+- **`HandsFreeSession.swift`** (~545 lines) — Hands-free mode: `HandsFreeSession` (state machine off → listening → hearing speech →
+  listening, paused (and started paused) while another take or a run holds the microphone; `state`'s didSet emits `handsFreeModeChanged`,
+  so the indicator can't be off while the mode is on; the quiet clock (turns and the Elf's speech only, running while paused), the lock
+  watcher, the spend and route checks before each sentence, the route re-checked after changes; its sink held weakly), the seams
+  `HandsFreeMicrophone` and `HandsFreeUtteranceSink`, `HandsFreeConfiguration` (two quiet minutes, 0.8 s pre-roll, `HandsFreeEchoHandling`,
+  headphones only by default), `HandsFreeEchoPlan` (pure: echo cancelling, headphones, or ask for headphones), `HandsFreeStartRefusal`
+  and `HandsFreeEndReason` with their pill lines.
+- **`HandsFreeVoiceProcessingMicrophone.swift`** (~330 lines) — Hands-free's microphone: its own `AVAudioEngine` with voice processing
+  (echo cancelling) when asked, other-audio ducking at its minimum, the output side running silent; the first channel copied into
+  `HandsFreeAudioRing` (made when it opens; the audio thread allocates nothing) and drained on the main actor in order; restarted after a
+  route change (reported so the session re-checks the route), else the mode ends; `isOutputLikelyHeadphones` (CoreAudio: only the
+  headphone data source; Bluetooth alone counts as speakers). Never opened in the unit-test host.
+- **`SpeechActivityDetector.swift`** (~310 lines) — On-device speech detection for hands-free, pure: 20 ms windows, level over a noise
+  floor that is the quietest window of the last 4 s (steady sound becomes the room), at most 2,500 zero crossings a second (voiced, any
+  sample rate) and syllable-like rise and fall at a start — 0.3 s of voice starts an utterance, 0.9 s of quiet ends it, 30 s at most and
+  then a quiet gap before the next; stricter while a reply plays. `AudioPreRollBuffer`: the last moments before speech, in memory only.
 - **`SpeechAnalyzerTranscriptionProvider.swift`** (~250 lines) — On-device transcription with SpeechAnalyzer/SpeechTranscriber (macOS 26+),
   incl. model download (also ahead of time, `prepareModelInBackground`, at launch and on onboarding's Dictate step) and format conversion.
 - **`CompanionStatusPillView.swift`** (~280 lines) — Top-center status pill, solid night — a small status only (`ListeningDotView`, an
@@ -225,7 +228,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   always on a word boundary), `LiveCaptionTranscript` (finished sentences + the spoken part of the current one, newest 600 characters).
 - **`ScreenAnnotationLayerView.swift`** (~190 lines) — Draws annotations with the Elf's pen (Annotation Orange with a light edge, fading
   in), labels as white words on `elfPenLabel` pills, and `ScreenNoteCard` notes.
-- **`CompanionEventBus.swift`** (~580 lines) — `CompanionEvent`, `CompanionEventBus`, and `ScreenGuidanceOverlayModel` (overlay state +
+- **`CompanionEventBus.swift`** (~660 lines) — `CompanionEvent`, `CompanionEventBus`, and `ScreenGuidanceOverlayModel` (overlay state +
   display-timing rules; every hide goes through an injectable `DelayedActionScheduler`, the real clock by default, so tests fire hides by
   hand); heard text (throttled to 50 ms) and the dictation pill phases; `HeardTextDisplay` (pure: the newest six words apart);
   `isHandsFreeModeOn` and `shownStatusPillPhase` (pure: hands-free fills the pill whenever the turn leaves it hidden).
