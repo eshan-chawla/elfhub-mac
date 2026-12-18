@@ -49,6 +49,8 @@ nonisolated struct BrowserLaneNumberedElement: Equatable, Sendable {
     let isDisabled: Bool
     /// In the page's viewport, CSS pixels, when the outline was read.
     let viewportRect: CGRect
+    /// Its name had a personal number elfhub hid, so it isn't sent back as the name to expect.
+    var nameHadPersonalNumbers = false
 }
 
 nonisolated enum BrowserLaneSensitiveField: String, Equatable, Sendable {
@@ -240,9 +242,22 @@ nonisolated enum BrowserLaneRules {
         }
     }
 
+    /// The text as elfhub returns it: with personal numbers (card, social
+    /// security, health card numbers…) hidden while that's switched on, as in
+    /// screenshots and inspect_page's outlines.
+    static func shownText(_ text: String?, hidesPersonalNumbers: Bool) -> String? {
+        guard hidesPersonalNumbers, let text else { return text }
+        return SensitiveIdentifierDetector.textHidingPersonalNumbers(text)
+    }
+
     /// A numbered outline from the extension's answer, or nil when the answer
     /// isn't one. Anything but the listed fields (a value, say) is never read.
-    static func numberedOutline(fromPayload payload: [String: Any], connectionIdentifier: UUID, pageHost: String) -> BrowserLaneNumberedOutline? {
+    /// Every text it carries (names, headings, title, address, link
+    /// addresses) has its personal numbers hidden when
+    /// `hidesPersonalNumbers`.
+    static func numberedOutline(
+        fromPayload payload: [String: Any], connectionIdentifier: UUID, pageHost: String, hidesPersonalNumbers: Bool
+    ) -> BrowserLaneNumberedOutline? {
         guard let viewport = payload["viewport"] as? [String: Any],
               let viewportWidth = ExtensionPageMapBuilder.numberValue(viewport["width"]),
               let viewportHeight = ExtensionPageMapBuilder.numberValue(viewport["height"]),
@@ -256,33 +271,39 @@ nonisolated enum BrowserLaneRules {
                   let number = (fields["number"] as? NSNumber)?.intValue ?? fields["number"] as? Int, number >= 1,
                   let viewportRect = ExtensionPageMapBuilder.rect(from: fields["rect"]) else { continue }
             let role = (fields["role"] as? String ?? "").lowercased()
-            let name = ExtensionPageMapBuilder.shortText(fields["name"] as? String)
+            let nameAsThePageGaveIt = ExtensionPageMapBuilder.shortText(fields["name"] as? String)
+            let name = shownText(nameAsThePageGaveIt, hidesPersonalNumbers: hidesPersonalNumbers)
             let tagName = (fields["tagName"] as? String ?? "").lowercased()
             let fieldType = (fields["fieldType"] as? String)?.lowercased()
             // elfhub classifies a field again from its name and type, so a field the extension missed (or an older
             // extension's answer) is still the user's step.
             let sensitiveField = (fields["sensitiveField"] as? String).flatMap(BrowserLaneSensitiveField.init(rawValue:))
-                ?? sensitiveFieldFromItsName(role: role, tagName: tagName, fieldType: fieldType, name: name)
+                ?? sensitiveFieldFromItsName(role: role, tagName: tagName, fieldType: fieldType, name: nameAsThePageGaveIt)
             elements.append(BrowserLaneNumberedElement(
                 number: number,
                 role: role,
                 name: name,
                 tagName: tagName,
                 fieldType: fieldType,
-                linkAddress: role == "link" ? AccessibilitySnapshotter.webAddressText(from: fields["href"] as? String) : nil,
+                linkAddress: role == "link"
+                    ? shownText(AccessibilitySnapshotter.webAddressText(from: fields["href"] as? String), hidesPersonalNumbers: hidesPersonalNumbers)
+                    : nil,
                 sensitiveField: sensitiveField,
                 isFillable: fields["fillable"] as? Bool == true && fields["sensitiveField"] == nil && sensitiveField == nil,
                 isChecked: fields["checked"] as? Bool,
                 isDisabled: fields["disabled"] as? Bool == true,
-                viewportRect: viewportRect
+                viewportRect: viewportRect,
+                nameHadPersonalNumbers: name != nameAsThePageGaveIt
             ))
         }
-        let headings = ((payload["headings"] as? [Any]) ?? []).compactMap { ExtensionPageMapBuilder.shortText($0 as? String) }
+        let headings = ((payload["headings"] as? [Any]) ?? []).compactMap {
+            shownText(ExtensionPageMapBuilder.shortText($0 as? String), hidesPersonalNumbers: hidesPersonalNumbers)
+        }
         return BrowserLaneNumberedOutline(
             connectionIdentifier: connectionIdentifier,
             pageHost: pageHost,
-            pageAddress: pageAddress,
-            pageTitle: ExtensionPageMapBuilder.shortText(payload["title"] as? String),
+            pageAddress: shownText(pageAddress, hidesPersonalNumbers: hidesPersonalNumbers) ?? "",
+            pageTitle: shownText(ExtensionPageMapBuilder.shortText(payload["title"] as? String), hidesPersonalNumbers: hidesPersonalNumbers),
             headings: headings,
             elements: elements,
             isTruncated: payload["truncated"] as? Bool == true,
@@ -379,15 +400,18 @@ final class BrowserLaneClient {
     private let channel: BrowserLaneExtensionChannel
     private let isPrivateHost: (String?) -> Bool
     private let displayBackingScaleFactorAtPoint: (CGPoint) -> Double?
+    private let hidesPersonalNumbers: () -> Bool
 
     init(
         channel: BrowserLaneExtensionChannel,
         isPrivateHost: @escaping (String?) -> Bool,
-        displayBackingScaleFactorAtPoint: @escaping (CGPoint) -> Double?
+        displayBackingScaleFactorAtPoint: @escaping (CGPoint) -> Double?,
+        hidesPersonalNumbers: @escaping () -> Bool
     ) {
         self.channel = channel
         self.isPrivateHost = isPrivateHost
         self.displayBackingScaleFactorAtPoint = displayBackingScaleFactorAtPoint
+        self.hidesPersonalNumbers = hidesPersonalNumbers
     }
 
     /// The page in front's controls, numbered. Refused before asking when
@@ -401,7 +425,8 @@ final class BrowserLaneClient {
         guard let outline = BrowserLaneRules.numberedOutline(
             fromPayload: payload,
             connectionIdentifier: connectionIdentifier,
-            pageHost: returnedHost
+            pageHost: returnedHost,
+            hidesPersonalNumbers: hidesPersonalNumbers()
         ) else { throw BrowserLaneError.unexpectedAnswer }
         return outline
     }
@@ -443,17 +468,18 @@ final class BrowserLaneClient {
             viewportOrigin: placement.origin,
             pointsPerCSSPixel: placement.pointsPerCSSPixel
         )
+        let hidesNumbers = hidesPersonalNumbers()
         return BrowserLaneLocation(
             elementNumber: elementNumber,
             role: (payload["role"] as? String ?? "").lowercased(),
-            name: ExtensionPageMapBuilder.shortText(payload["name"] as? String),
+            name: BrowserLaneRules.shownText(ExtensionPageMapBuilder.shortText(payload["name"] as? String), hidesPersonalNumbers: hidesNumbers),
             viewportRect: viewportRect,
             isInViewport: payload["isInViewport"] as? Bool == true,
             isCovered: payload["isCovered"] as? Bool == true,
             viewportSizeInCSSPixels: viewportSize,
             windowMetrics: windowMetrics,
             devicePixelRatio: devicePixelRatio,
-            pageAddress: pageAddress,
+            pageAddress: BrowserLaneRules.shownText(pageAddress, hidesPersonalNumbers: hidesNumbers) ?? "",
             frameInCoreGraphicsGlobalCoordinates: screenFrame,
             centrePointInCoreGraphicsGlobalCoordinates: CGPoint(x: screenFrame.midX, y: screenFrame.midY),
             isHorizontalPlacementCertain: placement.isHorizontalPlacementCertain
@@ -485,21 +511,24 @@ final class BrowserLaneClient {
         guard payload["filled"] as? Bool == true, let pageAddress = payload["url"] as? String else {
             throw BrowserLaneError.unexpectedAnswer
         }
+        let hidesNumbers = hidesPersonalNumbers()
         return BrowserLaneFillResult(
             elementNumber: elementNumber,
             role: (payload["role"] as? String ?? "").lowercased(),
-            name: ExtensionPageMapBuilder.shortText(payload["name"] as? String),
+            name: BrowserLaneRules.shownText(ExtensionPageMapBuilder.shortText(payload["name"] as? String), hidesPersonalNumbers: hidesNumbers),
             fieldHoldsTheText: payload["holdsTheText"] as? Bool == true,
-            pageAddress: pageAddress
+            pageAddress: BrowserLaneRules.shownText(pageAddress, hidesPersonalNumbers: hidesNumbers) ?? ""
         )
     }
 
     // MARK: Checks before and after
 
     /// The role and name the outline gave element N, so the page refuses an element it reused for something else
-    /// ("element changed"). Nothing when the number isn't in the outline (the page still checks what it remembers).
+    /// ("element changed"). Nothing when the number isn't in the outline, and no name when elfhub hid a personal
+    /// number in it (the page still checks what it remembers).
     private static func expectedIdentityFields(elementNumber: Int, in outline: BrowserLaneNumberedOutline) -> [String: Any] {
         guard let listedElement = outline.elements.first(where: { $0.number == elementNumber }) else { return [:] }
+        if listedElement.nameHadPersonalNumbers { return ["expectedRole": listedElement.role] }
         return ["expectedRole": listedElement.role, "expectedName": listedElement.name ?? ""]
     }
 
@@ -564,7 +593,8 @@ extension BrowserExtensionBridge {
         BrowserLaneClient(
             channel: self,
             isPrivateHost: { host in PrivateWebsiteList.shared.isPrivate(host: host) },
-            displayBackingScaleFactorAtPoint: { point in BrowserLaneScreenGeometry.displayBackingScaleFactor(atCoreGraphicsGlobalPoint: point) }
+            displayBackingScaleFactorAtPoint: { point in BrowserLaneScreenGeometry.displayBackingScaleFactor(atCoreGraphicsGlobalPoint: point) },
+            hidesPersonalNumbers: { ScreenshotSensitiveContentMasker.isEnabled }
         )
     }
 

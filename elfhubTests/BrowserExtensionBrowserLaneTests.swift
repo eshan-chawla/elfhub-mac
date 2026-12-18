@@ -50,11 +50,14 @@ struct BrowserExtensionBrowserLaneTests {
 
     private nonisolated static let pageAddress = "https://shop.example.com/checkout"
 
-    private static func client(_ channel: FakeBrowserLaneChannel, privateHosts: Set<String> = [], backingScale: Double? = 2) -> BrowserLaneClient {
+    private static func client(
+        _ channel: FakeBrowserLaneChannel, privateHosts: Set<String> = [], backingScale: Double? = 2, hidesPersonalNumbers: Bool = true
+    ) -> BrowserLaneClient {
         BrowserLaneClient(
             channel: channel,
             isPrivateHost: { host in host.map { privateHosts.contains($0) } ?? false },
-            displayBackingScaleFactorAtPoint: { _ in backingScale }
+            displayBackingScaleFactorAtPoint: { _ in backingScale },
+            hidesPersonalNumbers: { hidesPersonalNumbers }
         )
     }
 
@@ -328,6 +331,56 @@ struct BrowserExtensionBrowserLaneTests {
         #expect(fillRequest.fields["text"] as? String == "grace@example.com")
         #expect(fillRequest.fields["expectedHost"] as? String == "shop.example.com")
         #expect(fillRequest.fields["outlineToken"] as? String == "outline-1")
+    }
+
+    // MARK: Personal numbers
+
+    @Test func personalNumbersAreHiddenInEveryOutlineTextElfhubReturns() async throws {
+        let numberedAddress = "https://shop.example.com/orders/4111111111111111?ssn=123-45-6789"
+        let channel = readyChannel()
+        channel.answersByType["ping"] = Self.ping(url: numberedAddress)
+        var payload = Self.outlinePayload
+        payload["url"] = numberedAddress
+        payload["title"] = "Order for card 4111 1111 1111 1111"
+        payload["headings"] = ["SSN 123-45-6789"]
+        payload["elements"] = [
+            ["number": 1, "role": "button", "name": "Pay with 4111 1111 1111 1111", "tagName": "button",
+             "rect": ["x": 10, "y": 20, "width": 300, "height": 30]],
+            ["number": 2, "role": "link", "name": "Receipt", "tagName": "a", "href": "https://shop.example.com/receipt/4111111111111111",
+             "rect": ["x": 10, "y": 60, "width": 60, "height": 20]],
+        ]
+        channel.answersByType["numberedOutline"] = .success(payload)
+        let outline = try await Self.client(channel).numberedOutline(on: FakeBrowserLaneChannel.connectionIdentifier)
+        #expect(outline.pageHost == "shop.example.com")
+        let outlineWords = String(describing: outline)
+        #expect(!outlineWords.contains("4111") && !outlineWords.contains("123-45-6789"), "\(outlineWords)")
+        #expect(outline.elements[0].name == "Pay with [hidden]")
+        #expect(outline.elements[1].linkAddress == "https://shop.example.com/receipt/[hidden]")
+
+        channel.answersByType["locate"] = .success([
+            "rect": ["x": 100, "y": 200, "width": 40, "height": 20],
+            "isInViewport": true, "isCovered": false, "role": "button", "name": "Pay with 4111 1111 1111 1111",
+            "viewport": ["width": 1200, "height": 700],
+            "window": ["screenX": 50, "screenY": 30, "outerWidth": 1200, "outerHeight": 787],
+            "devicePixelRatio": 2, "url": numberedAddress, "documentToken": "document-1",
+        ])
+        let location = try await Self.client(channel).locate(elementNumber: 1, in: outline)
+        #expect(!String(describing: location).contains("4111"))
+        // A name elfhub hid isn't sent back as the one to expect: the page checks what it remembers.
+        let locateRequest = try #require(channel.sentRequests.first { $0.type == "locate" })
+        #expect(locateRequest.fields["expectedName"] == nil)
+        #expect(locateRequest.fields["expectedRole"] as? String == "button")
+
+        channel.answersByType["fill"] = .success([
+            "filled": true, "holdsTheText": true, "role": "textbox", "name": "Card ending 4111 1111 1111 1111",
+            "url": numberedAddress, "documentToken": "document-1",
+        ])
+        let fillResult = try await Self.client(channel).fill(elementNumber: 2, in: outline, text: "Ada")
+        #expect(!String(describing: fillResult).contains("4111"))
+
+        // With hiding switched off (Settings), the outline is as the page gave it.
+        let shownOutline = try await Self.client(channel, hidesPersonalNumbers: false).numberedOutline(on: FakeBrowserLaneChannel.connectionIdentifier)
+        #expect(shownOutline.elements[0].name == "Pay with 4111 1111 1111 1111")
     }
 
     // MARK: Locate and the screen
