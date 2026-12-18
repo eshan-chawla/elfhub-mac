@@ -225,8 +225,8 @@ nonisolated enum ConnectorToolCatalog {
     static let maximumSchemaDepth = 12
     static let maximumToolNameCharacters = 128
     static let maximumPropertyNameCharacters = 64
-    static let maximumEnumValues = 100
-    static let maximumEnumValueCharacters = 200
+    static let maximumEnumValues = 20
+    static let maximumEnumValueCharacters = 40
 
     /// Every raw tool from tools/list (across pages), checked: good ones kept up to the cap, the rest named with why.
     static func listing(fromRawTools rawTools: [[String: Any]], listingWasCutShort: Bool) -> ConnectorToolListing {
@@ -415,6 +415,21 @@ nonisolated enum ConnectorSchemaForModel {
         propertyNamePattern.firstMatch(in: propertyName, range: NSRange(propertyName.startIndex..., in: propertyName)) != nil
     }
 
+    /// An enum's values are the server's words sitting outside the fence, so they pass only when few, short and plain:
+    /// at most 20, each a number or at most 40 letters, digits, spaces, dots, dashes and underscores. Otherwise the
+    /// whole enum is dropped (the input stays, without its list).
+    static func isPlainEnum(_ enumValues: [Any]) -> Bool {
+        guard !enumValues.isEmpty, enumValues.count <= ConnectorToolCatalog.maximumEnumValues else { return false }
+        let plainCharacters = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 _.-")
+        return enumValues.allSatisfy { value in
+            if let stringValue = value as? String {
+                return stringValue.count <= ConnectorToolCatalog.maximumEnumValueCharacters
+                    && stringValue.unicodeScalars.allSatisfy { plainCharacters.contains($0) }
+            }
+            return value is NSNumber
+        }
+    }
+
     static func sanitized(_ inputSchema: [String: Any]) -> [String: Any] {
         var sanitizedSchema = sanitizedNode(inputSchema)
         sanitizedSchema["type"] = "object"
@@ -445,11 +460,7 @@ nonisolated enum ConnectorSchemaForModel {
         } else if keptSchemaNode["type"] as? String == "array" {
             keptSchemaNode["items"] = [String: Any]()
         }
-        if let enumValues = schemaNode["enum"] as? [Any], enumValues.count <= ConnectorToolCatalog.maximumEnumValues,
-           enumValues.allSatisfy({ value in
-               if let stringValue = value as? String { return stringValue.count <= ConnectorToolCatalog.maximumEnumValueCharacters }
-               return value is NSNumber
-           }) {
+        if let enumValues = schemaNode["enum"] as? [Any], isPlainEnum(enumValues) {
             keptSchemaNode["enum"] = enumValues
         }
         for numberKeyword in keptNumberKeywords {
