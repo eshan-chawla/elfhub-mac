@@ -257,6 +257,16 @@ it (a hands-free mode must keep the `spokenWordsAnswerNoCard` check), no time li
 hidden rather than greyed after outside content, "always allow" typed where it isn't offered counts as Allow once, only approved effects
 are logged, and payloads never go in the action log or a notification.
 
+**Calendar and Reminders go through tool groups and the approval card**: the user's calendar holds other people's words (an
+invitation's title and notes), so a find's result is outside content like a page: fenced, marking the turn, which also withholds Always
+allow. Two switches (Settings and the Elf) because the Settings switch is where macOS's full-access prompt belongs (asked only then, never
+at launch), while the Elf's own lets the user keep a side Elf or an imported one away from their data. A change carries the item as it
+was when asked and runs only while it still is, so a late approval (a parked background card) can't overwrite an edit made meanwhile;
+undo has the same rule. Always allow exists only for adding to one named calendar or list: adding is the one change that can't destroy
+anything, and a calendar's identifier is a narrow, exact matcher; changing, completing and deleting always ask. Repeating events change
+one occurrence at a time, and the tools don't change an existing item's repeating, because a series-wide change is easy to misjudge on
+a card. EventKit full access is the only access level used (write-only can't check "unchanged since").
+
 **Dictation**: the Dictate key (`FocusedFieldDictationController`, `FocusedFieldTextInserter`) is, with kit commands (below), one of the
 two ways elfhub types into another app outside the consent gate, and it can be, because the words are the user's own, typed where the user
 already is, on the user's own key: no Elf chooses what or where. So the gate's question ("did the user ask elfhub to do this?") is

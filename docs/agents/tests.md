@@ -484,6 +484,11 @@ One entry per test file, with what it covers.
   on a foreground card ("go to settings", "continue", "should I always allow cookies?" don't), the Always allow store's round-trip of
   patterns, revocation, per-Elf file in `.elfhub/` and an unreadable file; hidden characters shown as code points and found anywhere in a
   payload, a command kind refusing them, a command pattern not covering a chained command, the card naming what Always allow covers)
+- `MacDataToolsTests` (Calendar and Reminders through the in-memory stores: tools only with the Settings switch, the Elf's capability
+  and full access; imported Elfs off; denied access text; finds fenced, masked, marking `macData`; adding, changing, deleting events and
+  adding or completing reminders ask on the card with the exact item from → to and perform exactly it; Don't allow leaves the store as it
+  was; Always allow only for adding to one calendar, and never after a find; a change after the card isn't overwritten; a background
+  run parks and the answer performs; Undo restores, recreates a deleted event, and refuses once the item changed since; date parsing).
 - `ElfEffectApprovalGateTests` (end to end through `ElfAgentLoop` with a test-only tool: a foreground card runs exactly the shown payload
   once allowed with one action-log entry without it, Don't allow runs nothing and says so, typed Always allow sticks for the next clean
   turn, model text can't answer it, Stop drops it, a tainted turn or marked chat asks again; the pill's events and phase; a background task

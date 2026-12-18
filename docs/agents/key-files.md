@@ -749,6 +749,18 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   after its precondition, one action-log entry each without the payload, the pill events.
 - **`ElfEffectAlwaysAllowStore.swift`** (~75 lines) — Always allow per Mac, per Elf, per kind and stored pattern, in
   `.elfhub/always-allow.json` (never exported): list, check through the kind's matcher, allow, revoke; posts a change notification.
+- **`MacDataSources.swift`** (~370 lines) — Calendar and Reminders values (`MacCalendarEventFields`, `MacCalendarEventReference` with
+  its `token`, `MacReminderFields`, `MacDataRecurrence`, `MacDataAccessStatus`), the `CalendarDataSource` / `RemindersDataSource`
+  protocols, the in-memory stand-ins used by the unit-test host, and `MacDataDateFormats` (reads the model's dates, writes result times).
+- **`MacDataTools.swift`** (~610 lines) — `MacDataToolGroup`, `MacDataToolSwitches`, `MacDataAccessText`, `MacDataTools.tools` and
+  the four tools (`find_calendar_events`, `change_calendar_event`, `find_reminders`, `change_reminder`), `MacDataResultText`.
+- **`MacDataEffects.swift`** (~480 lines) — `CalendarChangeEffect` / `ReminderChangeEffect` (payloads, card text, Always allow for one
+  calendar or list), their performers, `MacDataChangeLog` and `MacDataUndoAction` (Undo while unchanged since).
+- **`EventKitMacDataSource.swift`** (~315 lines) — the real stores through EventKit (`EventKitMacDataSource` for events,
+  `EventKitRemindersDataSource` for reminders): full-access requests, one occurrence per change, recurrence rules on create.
+- **`MacDataSettingsViews.swift`** (~225 lines) — `MacDataServices` (the stores, access and change log CompanionManager owns) and
+  Settings › Tools and capabilities' Calendar and Reminders section (switches, access problem with Open System Settings, recent changes
+  with Undo).
 - **`ElfEffectApprovalCardView.swift`** (~150 lines) — `ElfEffectApprovalCardView` (the card in the chat and on a parked task's row: plain
   words, the payload with hidden characters shown, Allow / Always allow with what it covers / Don't allow) and the Elf page's
   `ElfAlwaysAllowedSection` ("Stop allowing", reloaded on appear, on activation and on every change).

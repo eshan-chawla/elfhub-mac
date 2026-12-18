@@ -1400,6 +1400,32 @@
   "effect", kind, Elf and payload length, provenance `userClickedConfirm` / `userTypedYes` / `alwaysAllowedByUser`, never the payload).
   Always allow lives in `.elfhub/always-allow.json` (`ElfEffectAlwaysAllowStore`, per Elf, per kind and pattern, never exported); the Elf
   page's "Always allowed" list (`ElfAlwaysAllowedSection`, shown only when there is one) takes one back.
+- **Calendar and Reminders (Mac data)** (`MacDataSources.swift`, `MacDataTools.swift`, `MacDataEffects.swift`,
+  `EventKitMacDataSource.swift`, `MacDataSettingsViews.swift`): two tool groups (`MacDataToolGroup`; Contacts and Messages join it in R5),
+  each with its own switch in Settings › Tools and capabilities › Calendar and Reminders (`MacDataToolSwitches`, UserDefaults
+  `macDataCalendarToolsEnabled` / `macDataRemindersToolsEnabled`, off by default) and on the Elf
+  (`ElfConfiguration.Capabilities.calendarEnabled` / `remindersEnabled`, nil = on; `ElfImporter.capabilitiesForImportedElf` sets both
+  off with the web). `CompanionManager.outsideTools(for:role:)` adds `MacDataTools.tools(...)` for foreground turns and background
+  runs alike: a group's tools only while its switch is on and EventKit reports full access; each tool's `isAvailable` checks the Elf's
+  capability. Turning a switch on asks macOS for full access (`requestFullAccessToEvents` / `ToReminders`, usage strings in Info.plist;
+  hardened runtime needs `com.apple.security.personal-information.calendars`), never at launch; denied, write-only or restricted access
+  shows under the switch with "Open System Settings" (`MacDataAccessText`). Tools: `find_calendar_events` (from/to in the user's time,
+  default today plus 7 days, at most a year; text; calendar), `find_reminders` (text, list, due_before, include_completed) — no card,
+  results one line per item (at most 50) inside `UntrustedContentFence`, each field cleaned (`AccessibilitySnapshotFormatter
+  .cleanedLongScreenText`: no brackets, no invisible characters, personal numbers hidden while masking is on), marking the turn
+  `influencedBy .macData`; both are in `ElfToolsThatOnlyRead`. `change_calendar_event` (create, change, delete) and `change_reminder`
+  (create, change, complete, delete) build the structured payload (`CalendarChangeEffect` / `ReminderChangeEffect`: the fields, and
+  for a change or delete the item as it was when asked) and go through the approval card; the card lists the item (title,
+  calendar/list, start/end or due in the payload's own time zone, location, notes, repeats, done) and, for a change, only the changed
+  lines "from → to"; a change or delete of a repeating event touches one occurrence (`span .thisEvent`, said on the card); existing
+  items' repeating isn't changed. Always allow is offered only for adding to one calendar or list (the pattern is its identifier).
+  The performers (`CalendarChangePerformer`, `ReminderChangePerformer`) run only while access holds, the calendar can be changed and
+  the item still equals the card's "before" ("changed since you were asked"), write exactly the stored payload, and record the change
+  in `MacDataChangeLog` (Application Support/elfhub/MacDataChanges.json, newest 100; a throwaway file in the unit-test host). Settings
+  lists the last five with Undo, which removes an added item, restores a changed one or recreates a deleted one (an occurrence comes back
+  as a single event), only while the item is still what the change made (`MacDataUndoError.changedSince`). The current date and time zone
+  are in each tool's description (rebuilt each turn). The unit-test host uses `InMemoryCalendarDataSource` /
+  `InMemoryRemindersDataSource` (`MacDataServices.makeForThisProcess`), never EventKit.
 - **Point · Annotate · Act**: An Elf embeds `[POINT:...]` and annotation (`[HIGHLIGHT|CIRCLE|ARROW|UNDERLINE|NOTE:...]`) tags, or calls
   `point_at` / `annotate`. `TagGuidanceDecoder` turns them into `ScreenGuidanceCommand`s; `ScreenGuidanceCoordinateNormalizer` converts
   the model's coordinate convention (pixels / 0–999 / 0–1000) to screenshot pixels; `ScreenGuidancePlacement` maps them to screen
