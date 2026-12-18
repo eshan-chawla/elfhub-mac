@@ -60,8 +60,17 @@ is cached in memory (`BuddyPushToTalkShortcut.currentShortcutOption`) because th
 provider, not the session). Creating and invalidating a URLSession per session corrupts the OS connection pool and causes "Socket is not
 connected" errors after a few rapid reconnections.
 
-**Guidance Lifetime**: `ScreenGuidanceOverlayModel` keeps the pointer up ≥3 s and until speech ends + 1 s; annotations linger 8 s after
-speech; everything clears on the next turn or Esc. Esc stops everything, not just marks (`CompanionManager.stopEverythingOnEscape`): a
+**Guidance Lifetime**: `ScreenGuidanceOverlayModel` keeps the pointer up ≥3 s and until speech ends + 1 s; the pointer clears on the next
+turn or Esc. An Elf's marks last (Show S1, `ScreenMarks.swift`): they have no timer and outlive the turn until their page changes, Esc, or
+a next reply's marks replace them. Why: a drawn explanation is read after it's said, and a follow-up ("make that arrow point at the other
+button") needs the mark still there, so the next turn starting leaves them up. Every mark has an id (`ScreenMarkIdentifiers`: the
+model's, sanitized, or the lowest free "mark-N"), and `ScreenMarkBoard` applies a reply's marks: new marks replace the ones up unless the
+reply refers to them — draws one again by its id (moved in place), erases or restyles one, or keeps the others (`keep_other_marks`,
+`[KEEP_MARKS]`), when they merge, at most six on screen. A reply with no marks leaves them alone. Their page changes when another app
+comes forward (`ScreenMarkPageTracker`, from the system's app activations, no permission needed; elfhub itself coming forward to type a
+follow-up doesn't count). A follow-up can't recolour a mark — what an Elf draws is Annotation Orange only — so it offers emphasis (bold
+or dashed) and the tool answers that colours aren't available (`GuidanceToolDefinitions.shownResultText`). Marks stay declarative: no
+model-written drawing code runs. The user's ink still goes 8 s after the reply. Esc stops everything, not just marks (`CompanionManager.stopEverythingOnEscape`): a
 push-to-talk recording is dropped unsent, a voice or typed reply that is thinking or streaming is cancelled (saved as interrupted: the text
 that streamed stays in its bubble, the screen steps already taken stay listed under it — `StoredChatMessage.screenSteps` and the screen
 agent's record `StoredChatMessage.screenAgentRun`, reported live through `runTurn(onScreenAgentProgress:)` /

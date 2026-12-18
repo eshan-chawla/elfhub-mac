@@ -57,6 +57,12 @@ final class CompanionManager: ObservableObject {
         audioPowerLevelPublisher: audioPowerLevelSubject.eraseToAnyPublisher()
     )
 
+    /// Takes the Elf's lasting marks down when another app comes forward.
+    private lazy var screenMarkPageTracker = ScreenMarkPageTracker(
+        companionEventBus: companionEventBus,
+        marksOnScreen: { [weak self] in self?.screenGuidanceOverlayModel.marksOnBoard ?? [] }
+    )
+
     /// Watches for Esc while elfhub is listening, thinking, talking or showing
     /// guidance, so the user can stop all of it (see `stopEverythingOnEscape`).
     private let escapeStopMonitor = UserInterruptionMonitor()
@@ -615,7 +621,8 @@ final class CompanionManager: ObservableObject {
         },
         onTurnAdmittedUnderSpendLimits: { [weak self] admittedConfiguration in
             self?.takeDownSpendLimitStopOutdatedByTurn(admittedOn: admittedConfiguration)
-        }
+        },
+        marksOnScreenProvider: { [weak self] in self?.screenGuidanceOverlayModel.marksOnBoard ?? [] }
     )
 
     // MARK: Importing .elf files
@@ -1949,6 +1956,7 @@ final class CompanionManager: ObservableObject {
         bindShortcutTransitions()
         wireScreenActionCoordinator()
         bindEscapeStop()
+        screenMarkPageTracker.start()
         bindElfNamesForDictation()
         bindSpendLimitNotices()
         bindLanguageModelSwitchNoticeActions()

@@ -1254,7 +1254,16 @@
 - **Point · Annotate · Act**: An Elf embeds `[POINT:...]` and annotation (`[HIGHLIGHT|CIRCLE|ARROW|UNDERLINE|NOTE:...]`) tags, or calls
   `point_at` / `annotate`. `TagGuidanceDecoder` turns them into `ScreenGuidanceCommand`s; `ScreenGuidanceCoordinateNormalizer` converts
   the model's coordinate convention (pixels / 0–999 / 0–1000) to screenshot pixels; `ScreenGuidancePlacement` maps them to screen
-  points and refines them with Accessibility (`AccessibilityElementLocator`). **The screen on request**: the turn holds the screenshot
+  points and refines them with Accessibility (`AccessibilityElementLocator`). **Marks that last** (`ScreenMarks.swift`): every mark
+  has an id — `annotate`'s `id`, or `#id` after a tag's name (`[ARROW#save:…]`), else `CompanionTurnPipeline.identifyingMarks` gives
+  the lowest "mark-N" not on screen — and stays up after the reply until its page changes, Esc, or a next reply's marks replace it
+  (`ScreenMarkBoard` in `ScreenGuidanceOverlayModel`; see Guidance Lifetime in `architecture-decisions.md`). A follow-up draws a mark
+  again by its id to move it, erases one (`erase: true`, `[ERASE:id]`), gives one emphasis (`emphasis` bold / dashed / normal,
+  `[EMPHASIS:id:bold]`; never a colour: a colour argument is answered "colours aren't available", `shownResultText`) or keeps the
+  others (`keep_other_marks`, `[KEEP_MARKS]`); these come as `ScreenMarkEdits` on `.guidancePlaced`. While marks are up, the user's
+  message carries `ScreenMarkSummary.promptNote` (each mark's id, kind and label, and how to change them; only for a model that sees),
+  and the history keeps "(marks you drew: …)" (`historyNote`). `ScreenMarkPageTracker` emits `.screenMarksLeftTheirPage` when another
+  app comes forward (`ScreenMarkPageWatch`, pure; elfhub itself doesn't count). **The screen on request**: the turn holds the screenshot
   taken when the request ended (`ScreenLookForTurn.heldCaptures`, in memory, dropped with the turn unless shown). An Elf whose model
   sees images and calls tools, answering in the foreground (`CompanionTurnPipeline.offersLookAtScreen`; background workers never), gets
   no screenshot with the message: it calls `look_at_screen` (`LookAtScreenTool`, no arguments, `ScreenLookTool.swift`) — the first look

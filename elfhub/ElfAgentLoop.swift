@@ -420,7 +420,7 @@ enum ElfAgentLoop {
                     toolResultBlocks.append(.toolResult(
                         toolCallIdentifier: toolCall.toolCallIdentifier,
                         toolName: toolCall.toolName,
-                        resultText: reasonThisRoundsGuidanceIsNotShown ?? guidanceToolResultText
+                        resultText: reasonThisRoundsGuidanceIsNotShown ?? GuidanceToolDefinitions.shownResultText(for: toolCall)
                     ))
                     continue
                 }

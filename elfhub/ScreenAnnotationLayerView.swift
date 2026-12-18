@@ -25,7 +25,16 @@ struct ScreenAnnotationShapeView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let annotationColor = DS.Colors.elfPen
-    private let strokeLineWidth: CGFloat = 2.5
+
+    /// A follow-up can make a mark stand out with a heavier or dashed line;
+    /// never another colour (the pen is Annotation Orange only).
+    private var strokeLineWidth: CGFloat {
+        placedAnnotation.emphasis == .bold ? 4 : 2.5
+    }
+
+    private var strokeDashPattern: [CGFloat] {
+        placedAnnotation.emphasis == .dashed ? [8, 7] : []
+    }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -63,7 +72,7 @@ struct ScreenAnnotationShapeView: View {
                 drawnStroke(Self.linePath(from: localStart, to: localEnd))
 
             case let .note(anchor, text):
-                ScreenNoteCard(noteText: text)
+                ScreenNoteCard(noteText: text, isEmphasized: placedAnnotation.emphasis == .bold)
                     .opacity(strokeDrawProgress)
                 .position(anchorForNote(anchor.overlayLocalPoint(inScreenFrame: screenFrame), text: text))
             }
@@ -84,8 +93,8 @@ struct ScreenAnnotationShapeView: View {
     /// mark reads on any background (orange content included), fading in.
     private func drawnStroke(_ path: Path) -> some View {
         ZStack {
-            path.stroke(DS.Colors.elfPenEdge, style: StrokeStyle(lineWidth: strokeLineWidth + 3, lineCap: .round, lineJoin: .round))
-            path.stroke(annotationColor, style: StrokeStyle(lineWidth: strokeLineWidth, lineCap: .round, lineJoin: .round))
+            path.stroke(DS.Colors.elfPenEdge, style: StrokeStyle(lineWidth: strokeLineWidth + 3, lineCap: .round, lineJoin: .round, dash: strokeDashPattern))
+            path.stroke(annotationColor, style: StrokeStyle(lineWidth: strokeLineWidth, lineCap: .round, lineJoin: .round, dash: strokeDashPattern))
         }
         .dsOverlayShadow(.mark)
         .opacity(strokeDrawProgress)
@@ -165,6 +174,8 @@ struct ScreenAnnotationShapeView: View {
 /// typing effect on text people read.
 struct ScreenNoteCard: View {
     let noteText: String
+    /// A follow-up made it stand out: a heavier orange edge.
+    var isEmphasized: Bool = false
 
     var body: some View {
         Text(noteText)
@@ -180,7 +191,7 @@ struct ScreenNoteCard: View {
             .overlay(alignment: .leading) {
                 Rectangle()
                     .fill(DS.Colors.elfPen)
-                    .frame(width: 3)
+                    .frame(width: isEmphasized ? 6 : 3)
             }
             .clipShape(RoundedRectangle(cornerRadius: DS.CornerRadius.medium, style: .continuous))
             .dsOverlayShadow(.panel)

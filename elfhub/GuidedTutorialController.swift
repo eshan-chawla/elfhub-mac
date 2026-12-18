@@ -155,7 +155,7 @@ final class GuidedTutorialController: ObservableObject {
     private func handle(_ companionEvent: CompanionEvent) {
         guard isActive else { return }
         switch companionEvent {
-        case let .guidancePlaced(pointer, annotations):
+        case let .guidancePlaced(pointer, annotations, _):
             if pointer != nil || !annotations.isEmpty {
                 markCompleted(.pointing)
             }

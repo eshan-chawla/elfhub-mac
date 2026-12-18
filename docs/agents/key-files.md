@@ -199,7 +199,12 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`GuidanceDecoders.swift`** (~315 lines) — `PointTagParser`, `TagGuidanceDecoder`, `GuidanceToolDefinitions` (an Elf's guidance tools:
   `point_at` and `annotate` only — `toolNames` is those two; `screenActionToolName` stays for the screen agent's step tool) and
   `ToolCallGuidanceDecoder`.
-- **`ScreenAnnotationParsing.swift`** (~197 lines) — Pure parser for annotation tags.
+- **`ScreenAnnotationParsing.swift`** (~250 lines) — Pure parser for annotation tags, with a mark's `#id` and the edit tags
+  (`[ERASE:id]`, `[EMPHASIS:id:style]`, `[KEEP_MARKS]`).
+- **`ScreenMarks.swift`** (~330 lines) — Marks that last (Show S1): `ScreenMarkEmphasis` (normal, bold, dashed; never a colour),
+  `ScreenMarkEdits`, `ScreenMarkIdentifiers` (sanitized ids, the lowest free "mark-N"), `ScreenMarkBoard` (a reply's marks replace the
+  ones up unless it refers to them; moves, erasures, emphasis, keep; at most six), `ScreenMarkSummary` (the prompt and history notes),
+  `ScreenMarkPageWatch` (pure) and `ScreenMarkPageTracker` (another app coming forward takes the marks down).
 - **`ScreenshotGeometry.swift`** (~235 lines) — `ModelCoordinateConvention`, `ModelVisionProfile`, per-model capture sizing and coordinate
   conversion.
 - **`ScreenGuidancePlacement.swift`** (~116 lines) — Places pointer/annotations on real screens with Accessibility refinement (element ring,

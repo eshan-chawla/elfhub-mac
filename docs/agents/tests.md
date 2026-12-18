@@ -13,6 +13,10 @@ One entry per test file, with what it covers.
 - `ScreenshotGeometryTests` (also a Core Graphics point to a screenshot pixel and back on a Retina display with a non-zero origin, nil
   off the captured display)
 - `ScreenAnnotationParsingTests`
+- `ScreenMarksTests` (Show S1: ids sanitized and assigned, the board replacing, moving, erasing, restyling and keeping marks, at most
+  six, `#id` and the edit tags parsed and never spoken, the annotate tool's id / erase / emphasis / keep and its answer to a colour, the
+  prompt and history notes, marks outliving the turn and its timers until Esc, a follow-up moving the mark it names, marks whose page
+  changed taken down, the app-switch page watch and tracker)
 - `ConsentPolicyTests`
 - `EscapeStopTests` (when the Esc tap runs)
 - `DictationShortcutTests` (right Option by default and matched only by the right-hand key, the fn preset, matching an explicit shortcut,

@@ -14,6 +14,13 @@
 //    [UNDERLINE:x1,y1,x2,y2]         line under text
 //    [NOTE:x,y:text]                 a short note card on screen
 //
+//  Any of them may carry the mark's name after the tag's name, so a later
+//  reply can change it: [ARROW#save:x1,y1,x2,y2:label]. Edits of marks
+//  already on screen (Show S1):
+//    [ERASE:id]                      take that mark down
+//    [EMPHASIS:id:bold|dashed|normal] make it stand out (never a colour)
+//    [KEEP_MARKS]                    this reply's marks join the ones up
+//
 //  Annotations are visual only — they never touch the user's apps — so they
 //  are not gated by action mode.
 //
@@ -27,6 +34,8 @@ struct ScreenAnnotationParseResult: Equatable {
     /// Annotations in the order the model emitted them, capped.
     let annotations: [ScreenAnnotation]
     let wasCappedToMaximum: Bool
+    /// What the reply asked of the marks already on screen.
+    var markEdits: ScreenMarkEdits = .none
 }
 
 enum ScreenAnnotationParser {
@@ -39,6 +48,11 @@ enum ScreenAnnotationParser {
     private static let separatorPattern = #"\s*,\s*"#
     /// Optional ":label" then optional ":screenN".
     private static let labelAndScreenSuffixPattern = #"(?::([^\]:]+?))?(?::screen(\d+))?\]"#
+    /// Optional "#name" right after the tag's name (capture group 1).
+    private static let markIdentifierPattern = #"(?:#([^:\]]{1,48}))?"#
+    private static let eraseTagPattern = try? NSRegularExpression(pattern: #"\[ERASE:([^\]]+)\]"#)
+    private static let emphasisTagPattern = try? NSRegularExpression(pattern: #"\[EMPHASIS:([^\]:]+):([^\]]+)\]"#)
+    private static let keepMarksTagPattern = try? NSRegularExpression(pattern: #"\[KEEP_MARKS\]"#)
 
     static func parseScreenAnnotations(from responseText: String) -> ScreenAnnotationParseResult {
         var matchedRanges: [NSRange] = []
@@ -81,6 +95,8 @@ enum ScreenAnnotationParser {
             into: &locatedAnnotations, ranges: &matchedRanges
         )
 
+        let markEdits = collectMarkEdits(in: responseText, fullRange: fullRange, ranges: &matchedRanges)
+
         let orderedAnnotations = locatedAnnotations
             .sorted { $0.location < $1.location }
             .map { $0.annotation }
@@ -88,8 +104,31 @@ enum ScreenAnnotationParser {
         return ScreenAnnotationParseResult(
             spokenText: ScreenActionParser.stripRanges(matchedRanges, from: responseText),
             annotations: Array(orderedAnnotations.prefix(maximumAnnotationsPerResponse)),
-            wasCappedToMaximum: orderedAnnotations.count > maximumAnnotationsPerResponse
+            wasCappedToMaximum: orderedAnnotations.count > maximumAnnotationsPerResponse,
+            markEdits: markEdits
         )
+    }
+
+    /// [ERASE:id], [EMPHASIS:id:style] and [KEEP_MARKS], in that order of
+    /// kind; an emphasis that isn't one of the styles (a colour) is dropped.
+    private static func collectMarkEdits(in text: String, fullRange: NSRange, ranges matchedRanges: inout [NSRange]) -> ScreenMarkEdits {
+        var markEdits = ScreenMarkEdits()
+        for match in eraseTagPattern?.matches(in: text, range: fullRange) ?? [] {
+            markEdits.addErasure(ofMarkIdentifier: ScreenActionParser.stringGroup(match, at: 1, in: text))
+            matchedRanges.append(match.range)
+        }
+        for match in emphasisTagPattern?.matches(in: text, range: fullRange) ?? [] {
+            markEdits.addEmphasisChange(
+                ofMarkIdentifier: ScreenActionParser.stringGroup(match, at: 1, in: text),
+                emphasisName: ScreenActionParser.stringGroup(match, at: 2, in: text)?.trimmingCharacters(in: .whitespaces)
+            )
+            matchedRanges.append(match.range)
+        }
+        for match in keepMarksTagPattern?.matches(in: text, range: fullRange) ?? [] {
+            markEdits.keepsOtherMarks = true
+            matchedRanges.append(match.range)
+        }
+        return markEdits
     }
 
     // MARK: - Family Matchers
@@ -103,17 +142,22 @@ enum ScreenAnnotationParser {
         ranges matchedRanges: inout [NSRange],
         makeShape: (CGPoint, CGPoint) -> ScreenAnnotationShape
     ) {
-        let pattern = #"\["# + tagName + ":" + coordinatePattern + labelAndScreenSuffixPattern
+        let pattern = #"\["# + tagName + markIdentifierPattern + ":" + coordinatePattern + labelAndScreenSuffixPattern
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return }
 
         for match in regex.matches(in: text, range: fullRange) {
-            guard let coordinates = doubleGroups(match, indices: 1...4, in: text) else { continue }
-            let (label, screenNumber) = labelAndScreenNumber(match, labelIndex: 5, screenIndex: 6, in: text)
+            guard let coordinates = doubleGroups(match, indices: 2...5, in: text) else { continue }
+            let (label, screenNumber) = labelAndScreenNumber(match, labelIndex: 6, screenIndex: 7, in: text)
             let shape = makeShape(
                 CGPoint(x: coordinates[0], y: coordinates[1]),
                 CGPoint(x: coordinates[2], y: coordinates[3])
             )
-            locatedAnnotations.append((match.range.location, ScreenAnnotation(shape: shape, label: label, screenNumber: screenNumber)))
+            locatedAnnotations.append((match.range.location, ScreenAnnotation(
+                shape: shape,
+                label: label,
+                screenNumber: screenNumber,
+                markIdentifier: markIdentifier(match, in: text)
+            )))
             matchedRanges.append(match.range)
         }
     }
@@ -125,18 +169,23 @@ enum ScreenAnnotationParser {
         into locatedAnnotations: inout [(location: Int, annotation: ScreenAnnotation)],
         ranges matchedRanges: inout [NSRange]
     ) {
-        let pattern = #"\[CIRCLE:"# + coordinatePattern + labelAndScreenSuffixPattern
+        let pattern = #"\[CIRCLE"# + markIdentifierPattern + ":" + coordinatePattern + labelAndScreenSuffixPattern
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return }
 
         for match in regex.matches(in: text, range: fullRange) {
-            guard let coordinates = doubleGroups(match, indices: 1...3, in: text),
+            guard let coordinates = doubleGroups(match, indices: 2...4, in: text),
                   coordinates[2] > 0 else { continue }
-            let (label, screenNumber) = labelAndScreenNumber(match, labelIndex: 4, screenIndex: 5, in: text)
+            let (label, screenNumber) = labelAndScreenNumber(match, labelIndex: 5, screenIndex: 6, in: text)
             let shape = ScreenAnnotationShape.circle(
                 center: CGPoint(x: coordinates[0], y: coordinates[1]),
                 radius: CGFloat(coordinates[2])
             )
-            locatedAnnotations.append((match.range.location, ScreenAnnotation(shape: shape, label: label, screenNumber: screenNumber)))
+            locatedAnnotations.append((match.range.location, ScreenAnnotation(
+                shape: shape,
+                label: label,
+                screenNumber: screenNumber,
+                markIdentifier: markIdentifier(match, in: text)
+            )))
             matchedRanges.append(match.range)
         }
     }
@@ -149,20 +198,30 @@ enum ScreenAnnotationParser {
     ) {
         // Note text may contain ":" (e.g. "todo: fix"), so it is matched lazily
         // up to an optional trailing ":screenN" and the closing bracket.
-        let pattern = #"\[NOTE:"# + numberPattern + separatorPattern + numberPattern + #":([^\]]+?)(?::screen(\d+))?\]"#
+        let pattern = #"\[NOTE"# + markIdentifierPattern + ":" + numberPattern + separatorPattern + numberPattern + #":([^\]]+?)(?::screen(\d+))?\]"#
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return }
 
         for match in regex.matches(in: text, range: fullRange) {
-            guard let coordinates = doubleGroups(match, indices: 1...2, in: text),
-                  let noteText = ScreenActionParser.stringGroup(match, at: 3, in: text) else { continue }
-            let screenNumber = ScreenActionParser.intGroup(match, at: 4, in: text)
+            guard let coordinates = doubleGroups(match, indices: 2...3, in: text),
+                  let noteText = ScreenActionParser.stringGroup(match, at: 4, in: text) else { continue }
+            let screenNumber = ScreenActionParser.intGroup(match, at: 5, in: text)
             let shape = ScreenAnnotationShape.note(anchor: CGPoint(x: coordinates[0], y: coordinates[1]), text: noteText)
-            locatedAnnotations.append((match.range.location, ScreenAnnotation(shape: shape, label: nil, screenNumber: screenNumber)))
+            locatedAnnotations.append((match.range.location, ScreenAnnotation(
+                shape: shape,
+                label: nil,
+                screenNumber: screenNumber,
+                markIdentifier: markIdentifier(match, in: text)
+            )))
             matchedRanges.append(match.range)
         }
     }
 
     // MARK: - Helpers
+
+    /// The "#name" after the tag's name, as a mark identifier.
+    private static func markIdentifier(_ match: NSTextCheckingResult, in text: String) -> String? {
+        ScreenMarkIdentifiers.sanitized(ScreenActionParser.stringGroup(match, at: 1, in: text))
+    }
 
     private static func doubleGroups(_ match: NSTextCheckingResult, indices: ClosedRange<Int>, in text: String) -> [Double]? {
         var values: [Double] = []
