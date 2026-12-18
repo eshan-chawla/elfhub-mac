@@ -536,8 +536,10 @@ nonisolated struct ElfResultPageHistory {
     }
 
     /// Keeps the page as it was before a change, then drops the oldest
-    /// versions beyond the count and the bytes.
-    func record(previousText: String) throws {
+    /// versions beyond the count and the bytes. An edit that leaves the page
+    /// as it was keeps nothing, so Undo always steps back over a real change.
+    func record(previousText: String, replacedBy newText: String) throws {
+        guard previousText != newText else { return }
         try FileManager.default.createDirectory(at: directoryURL, withIntermediateDirectories: true)
         let newestNumber = versionFileURLs().last.flatMap { Int($0.deletingPathExtension().lastPathComponent) } ?? 0
         let versionFileName = String(format: "%010d", newestNumber + 1) + Self.versionFileExtension
@@ -592,7 +594,7 @@ nonisolated struct ElfResultPageWriter {
         let pageURL = home.directory.appendingPathComponent(pagePath)
         let previousText = (try? String(contentsOf: pageURL, encoding: .utf8)) ?? ""
         let editedPage = try ElfResultPageEditor.applying(edit, to: ElfResultPage(fileText: previousText), influencedBy: influencedBy)
-        try ElfResultPageHistory(home: home, pagePath: pagePath).record(previousText: previousText)
+        try ElfResultPageHistory(home: home, pagePath: pagePath).record(previousText: previousText, replacedBy: editedPage.fileText)
         try FileManager.default.createDirectory(at: pageURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data(editedPage.fileText.utf8).write(to: pageURL, options: .atomic)
         postPageChanged(pagePath: pagePath)

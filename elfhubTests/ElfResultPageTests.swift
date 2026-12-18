@@ -373,6 +373,22 @@ struct ElfResultPageTests {
         #expect(pageHistory.versionCount() == 20)
     }
 
+    @Test func anEditThatLeavesThePageAsItWasKeepsNoVersion() throws {
+        let (home, cleanUp) = try makeHome()
+        defer { cleanUp() }
+        let taskIdentifier = UUID()
+        try saveTaskRecord(home: home, taskIdentifier: taskIdentifier)
+        let pagePath = ElfHome.resultPagePath(taskIdentifier: taskIdentifier)
+        let pageWriter = ElfResultPageWriter(home: home)
+        try pageWriter.apply(.add(sectionIdentifier: "prices", markdown: "120"), pagePath: pagePath, influencedBy: [])
+        // The same words again: the page doesn't change, so Undo has nothing new to step back over.
+        try pageWriter.apply(.replace(sectionIdentifier: "prices", markdown: "120"), pagePath: pagePath, influencedBy: [])
+        let pageHistory = ElfResultPageHistory(home: home, pagePath: pagePath)
+        #expect(pageHistory.versionCount() == 1)
+        #expect(try pageWriter.undoLastChange(pagePath: pagePath))
+        #expect(home.readResultPage(atPath: pagePath) == nil)
+    }
+
     @Test func aPagesHistoryIsCappedInBytesTooOldestFirst() throws {
         let (home, cleanUp) = try makeHome()
         defer { cleanUp() }
