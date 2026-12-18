@@ -20,6 +20,9 @@ actor ConnectorClient {
     static let callDeadlineSeconds: Double = 120
     /// How long the stdio binding's `server/discover` probe waits before taking the server for an older one.
     static let discoverDeadlineSeconds: Double = 15
+    /// A package runner (npx, uvx, …) may download its package before it answers anything: its listings, and the
+    /// discover probe, wait this long.
+    static let downloadingCommandDeadlineSeconds: Double = 120
 
     private let transport: ConnectorTransport
     private let clientVersion: String
@@ -126,7 +129,9 @@ actor ConnectorClient {
         do {
             _ = try await modernRequest(
                 method: "server/discover", params: [:], routingHeaders: [],
-                deadlineSeconds: min(Self.discoverDeadlineSeconds, listingDeadlineSeconds)
+                deadlineSeconds: listingDeadlineSeconds >= Self.downloadingCommandDeadlineSeconds
+                    ? listingDeadlineSeconds
+                    : min(Self.discoverDeadlineSeconds, listingDeadlineSeconds)
             )
             protocolEra = .modern(version: ConnectorProtocolVersions.modern)
         } catch let connectorError as ConnectorError {
@@ -135,7 +140,8 @@ actor ConnectorClient {
                 throw connectorError
             case let .serverError(code, _) where ConnectorError.isRecognizedModernError(code: code):
                 throw connectorError
-            case .localServerStopped, .localServerCouldNotStart, .answerTooLarge:
+            case .localServerStopped, .localServerCouldNotStart, .answerTooLarge, .localServerExited, .stoppedBeforeSending:
+                // A command that exited while answering the probe isn't started a second time for the handshake.
                 throw connectorError
             default:
                 _ = try await initializeLegacySession()

@@ -376,13 +376,16 @@ nonisolated enum ConnectorLocalEnvironment {
         return folders.joined(separator: ":")
     }
 
-    /// The whole environment the command gets: built from nothing, never from elfhub's own.
-    static func environment(searchPath: String, userVariables: [String: String]) -> [String: String] {
+    /// The whole environment the command gets: built from nothing, never from elfhub's own; only HOME and TMPDIR are
+    /// read from `parentEnvironment` (elfhub's, or a test's stand-in).
+    static func environment(
+        searchPath: String, userVariables: [String: String], parentEnvironment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> [String: String] {
         var environment: [String: String] = [
             "PATH": searchPath,
-            "HOME": NSHomeDirectory(),
+            "HOME": parentEnvironment["HOME"] ?? NSHomeDirectory(),
             "LANG": "en_US.UTF-8",
-            "TMPDIR": NSTemporaryDirectory(),
+            "TMPDIR": parentEnvironment["TMPDIR"] ?? NSTemporaryDirectory(),
         ]
         for (name, value) in userVariables where !namesTheUserCantSet.contains(name) {
             environment[name] = value

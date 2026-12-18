@@ -128,7 +128,7 @@ struct ConnectorSettingsSection: View {
                 )
             }
             HStack(spacing: DS.Spacing.sm) {
-                Button(isAdding ? "Listing tools…" : "List its tools", action: listServerTools)
+                Button(listButtonTitle, action: listServerTools)
                     .dsSecondaryButtonStyle(size: .small)
                     .disabled(isAdding || pendingPreview != nil || newServerName.trimmingCharacters(in: .whitespaces).isEmpty
                         || !hasWhatTheKindNeeds)
@@ -140,6 +140,15 @@ struct ConnectorSettingsSection: View {
                 }
             }
         }
+    }
+
+    /// A package runner may download its package first (up to two minutes), so its wait says so.
+    private var listButtonTitle: String {
+        guard isAdding else { return "List its tools" }
+        if newServerKind == .command, let commandDraft = try? newCommandDraftResult?.get(), commandDraft.command.fetchesCodeAtRunTime {
+            return "Downloading…"
+        }
+        return "Listing tools…"
     }
 
     private var hasWhatTheKindNeeds: Bool {

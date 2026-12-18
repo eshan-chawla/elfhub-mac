@@ -30,6 +30,8 @@ nonisolated struct StandInStdioServerBehaviour {
     var standardErrorNoiseLines = 0
     /// It ignores SIGTERM (only SIGKILL stops it).
     var ignoresTerminate = false
+    /// It exits with code 4 when asked server/discover (a command that can't start, e.g. a missing setting).
+    var exitsOnDiscover = false
 }
 
 /// A JSON-RPC server in /bin/sh, written per test into its own folder.
@@ -50,13 +52,16 @@ nonisolated enum StandInStdioServer {
         case .answerWithAnOversizedLine:
             callBranch = #"printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"' "$id"; head -c 20000 /dev/zero | tr '\000' 'a'; printf '"}]}}\n'"#
         }
-        let discoverBranch = behaviour.speaksOnlyTheLegacyHandshake
+        let discoverBranch = behaviour.exitsOnDiscover
+            ? #"echo "missing its config" >&2; exit 4"#
+            : behaviour.speaksOnlyTheLegacyHandshake
             ? #"printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32601,"message":"Method not found"}}\n' "$id""#
             : #"printf '{"jsonrpc":"2.0","id":%s,"result":{"resultType":"complete","supportedVersions":["2026-07-28"],"capabilities":{"tools":{}}}}\n' "$id""#
         return """
         #!/bin/sh
         \(behaviour.ignoresTerminate ? "trap '' TERM" : "")
         echo $$ >> started.txt
+        ls /dev/fd > fds.txt 2>/dev/null
         env > env.txt
         pwd > pwd.txt
         i=0
@@ -101,7 +106,16 @@ final class LocalConnectorFixture {
     let services: ConnectorServices
     static let searchPath = "/usr/bin:/bin"
 
-    init(behaviour: StandInStdioServerBehaviour = .init(), limits: ConnectorStdioLimits = LocalConnectorFixture.quickLimits) throws {
+    /// elfhub's environment as the fixture's services see it (no process-wide setenv in tests).
+    static let standInParentEnvironment = [
+        "HOME": "/Users/stand-in-home", "TMPDIR": "/private/tmp/stand-in-tmp/",
+        "ELFHUB_TEST_SECRET": "do-not-pass-this-on", "OPENAI_API_KEY": "sk-test-parent-key",
+    ]
+
+    init(
+        behaviour: StandInStdioServerBehaviour = .init(), limits: ConnectorStdioLimits = LocalConnectorFixture.quickLimits,
+        localListingDeadlineSeconds: Double = ConnectorClient.listingDeadlineSeconds
+    ) throws {
         folderURL = FileManager.default.temporaryDirectory.appendingPathComponent("local-connectors-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
         scriptURL = folderURL.appendingPathComponent("server.sh")
@@ -118,7 +132,9 @@ final class LocalConnectorFixture {
             loginShellPathReader: ConnectorFixedLoginShellPathReader(fixedPath: nil),
             localWorkingFoldersRootURL: workingFoldersRootURL,
             localLimits: limits,
-            processRegistry: processRegistry
+            processRegistry: processRegistry,
+            localListingDeadlineSeconds: localListingDeadlineSeconds,
+            parentEnvironment: Self.standInParentEnvironment
         )
         gate.register(ConnectorToolCallPerformer(services: services))
     }
@@ -664,12 +680,6 @@ struct ConnectorLocalCommandTests {
     // MARK: Its environment
 
     @Test func itsEnvironmentCarriesNoneOfElfhubsOwnVariables() async throws {
-        setenv("ELFHUB_TEST_SECRET", "do-not-pass-this-on", 1)
-        setenv("OPENAI_API_KEY", "sk-test-parent-key", 1)
-        defer {
-            unsetenv("ELFHUB_TEST_SECRET")
-            unsetenv("OPENAI_API_KEY")
-        }
         let fixture = try LocalConnectorFixture()
         defer { fixture.cleanUp() }
         let addedServer = try await fixture.addServer(environmentVariables: [
@@ -682,7 +692,8 @@ struct ConnectorLocalCommandTests {
         #expect(!environmentText.contains("sk-test-parent-key"))
         #expect(!environmentNames.contains { $0.hasPrefix("ELFHUB_") })
         #expect(environmentText.contains("PATH=\(LocalConnectorFixture.searchPath)\n"))
-        #expect(environmentText.contains("HOME=\(NSHomeDirectory())\n"))
+        #expect(environmentText.contains("HOME=/Users/stand-in-home\n"), "HOME comes from elfhub's own environment")
+        #expect(environmentText.contains("TMPDIR=/private/tmp/stand-in-tmp/\n"))
         #expect(environmentText.contains("LANG=en_US.UTF-8\n"))
         #expect(environmentText.contains("REGION=eu-north\n"))
         #expect(environmentText.contains("SERVICE_TOKEN=kept-in-keychain\n"), "a secret's value comes from the Keychain")
@@ -693,7 +704,61 @@ struct ConnectorLocalCommandTests {
             == fixture.workingFolderURL(of: addedServer).resolvingSymlinksInPath(), "it runs in its own folder")
     }
 
+    @Test func itInheritsNoneOfElfhubsOpenFiles() async throws {
+        // A file elfhub holds open (without close-on-exec), at a number nothing else uses.
+        let heldFileURL = FileManager.default.temporaryDirectory.appendingPathComponent("held-\(UUID().uuidString).txt")
+        FileManager.default.createFile(atPath: heldFileURL.path, contents: Data("private".utf8))
+        let openedDescriptor = open(heldFileURL.path, O_RDONLY)
+        try #require(openedDescriptor >= 0)
+        let heldDescriptor: Int32 = 211
+        try #require(dup2(openedDescriptor, heldDescriptor) == heldDescriptor)
+        close(openedDescriptor)
+        defer {
+            close(heldDescriptor)
+            try? FileManager.default.removeItem(at: heldFileURL)
+        }
+        let fixture = try LocalConnectorFixture()
+        defer { fixture.cleanUp() }
+        let addedServer = try await fixture.addServer()
+        let descriptorsText = try String(contentsOf: fixture.workingFolderURL(of: addedServer).appendingPathComponent("fds.txt"), encoding: .utf8)
+        let childDescriptors = Set(descriptorsText.split(separator: "\n").compactMap { Int32($0) })
+        #expect(childDescriptors.contains(0) && childDescriptors.contains(1) && childDescriptors.contains(2), "\(childDescriptors)")
+        #expect(!childDescriptors.contains(heldDescriptor), "\(childDescriptors)")
+        // Besides its three pipes, only the low numbers sh and ls open for themselves while listing.
+        #expect(childDescriptors.allSatisfy { $0 < 10 }, "\(childDescriptors)")
+    }
+
     // MARK: Limits and failures
+
+    @Test func aCommandThatExitsDuringTheProbeIsStartedOnceAndItsExitReported() async throws {
+        let fixture = try LocalConnectorFixture(behaviour: .init(exitsOnDiscover: true))
+        defer { fixture.cleanUp() }
+        let draft = try fixture.draft()
+        do {
+            _ = try await fixture.services.previewLocalServer(name: "Shell", draft: draft)
+            Issue.record("the listing should fail")
+        } catch let connectorError as ConnectorError {
+            #expect(connectorError.localizedDescription.contains("exit code 4"), "\(connectorError.localizedDescription)")
+            #expect(connectorError.localizedDescription.contains("missing its config"))
+        }
+        let startedText = (try? String(contentsOf: ConnectorLocalCommandDraft.workingFolderURL(root: fixture.workingFoldersRootURL, serverIdentifier: draft.serverIdentifier)
+            .appendingPathComponent("started.txt"), encoding: .utf8)) ?? ""
+        #expect(startedText.split(separator: "\n").count == 1, "not started a second time for the handshake")
+    }
+
+    @Test func aPackageRunnerGetsTheLongerFirstStartWait() throws {
+        let packageRunner = try ConnectorLocalCommandDraft.make(
+            serverIdentifier: UUID(), commandText: "/bin/sh -c true", searchPath: LocalConnectorFixture.searchPath,
+            environmentVariables: [], workingFoldersRootURL: FileManager.default.temporaryDirectory
+        ).get()
+        #expect(!packageRunner.command.fetchesCodeAtRunTime)
+        let npxCommand = ConnectorLocalCommand(
+            executablePath: "/usr/local/bin/npx", arguments: ["-y", "@modelcontextprotocol/server-everything"],
+            searchPath: LocalConnectorFixture.searchPath, environmentVariables: [], interpreterText: nil
+        )
+        #expect(npxCommand.fetchesCodeAtRunTime)
+        #expect(ConnectorClient.downloadingCommandDeadlineSeconds == 120)
+    }
 
     @Test func itsErrorOutputIsShownOnlyWithoutSecretsTokensOrPersonalNumbers() async throws {
         let fixture = try LocalConnectorFixture(behaviour: .init(callBehaviour: .crashSayingSecrets))

@@ -413,6 +413,10 @@ final class ConnectorServices: ObservableObject {
     /// data folder, never in it, so a command can't reach elfhub's own files from where it starts).
     let localWorkingFoldersRootURL: URL
     private let localLimits: ConnectorStdioLimits
+    /// How long a local command's listing waits (a package runner's waits `downloadingCommandDeadlineSeconds`).
+    private let localListingDeadlineSeconds: Double
+    /// What a command's HOME and TMPDIR are read from (elfhub's own environment; a test's stand-in).
+    private let parentEnvironment: [String: String]
     /// Where the commands it starts are tracked for quitting (the app's one; a test's own).
     let processRegistry: ConnectorLocalProcessRegistry
     /// The run (turn or task) whose card is being carried out, by the card's id, so the call uses that run's command.
@@ -427,8 +431,12 @@ final class ConnectorServices: ObservableObject {
         loginShellPathReader: ConnectorLoginShellPathReading = ConnectorFixedLoginShellPathReader(fixedPath: nil),
         localWorkingFoldersRootURL: URL = ConnectorServices.defaultLocalWorkingFoldersRootURL,
         localLimits: ConnectorStdioLimits = .standard,
-        processRegistry: ConnectorLocalProcessRegistry = .shared
+        processRegistry: ConnectorLocalProcessRegistry = .shared,
+        localListingDeadlineSeconds: Double = ConnectorClient.listingDeadlineSeconds,
+        parentEnvironment: [String: String] = ProcessInfo.processInfo.environment
     ) {
+        self.localListingDeadlineSeconds = localListingDeadlineSeconds
+        self.parentEnvironment = parentEnvironment
         self.store = store
         self.exchanger = exchanger
         self.clientVersion = clientVersion
@@ -599,7 +607,11 @@ final class ConnectorServices: ObservableObject {
         serverIdentifier: UUID, command: ConnectorLocalCommand, secretValuesByName: [String: String], in run: ConnectorLocalRun
     ) -> ConnectorClient {
         let transport = makeLocalTransport(serverIdentifier: serverIdentifier, command: command, secretValuesByName: secretValuesByName)
-        let client = makeClient(transport: transport)
+        let client = ConnectorClient(
+            transport: transport, clientVersion: clientVersion,
+            listingDeadlineSeconds: command.fetchesCodeAtRunTime ? ConnectorClient.downloadingCommandDeadlineSeconds : localListingDeadlineSeconds,
+            callDeadlineSeconds: callDeadlineSeconds
+        )
         run.adopt(transport: transport, client: client, serverIdentifier: serverIdentifier, commandText: command.displayText)
         return client
     }
@@ -613,7 +625,9 @@ final class ConnectorServices: ObservableObject {
             launch: ConnectorStdioLaunch(
                 executablePath: command.executablePath,
                 arguments: command.arguments,
-                environment: ConnectorLocalEnvironment.environment(searchPath: command.searchPath, userVariables: userVariables),
+                environment: ConnectorLocalEnvironment.environment(
+                    searchPath: command.searchPath, userVariables: userVariables, parentEnvironment: parentEnvironment
+                ),
                 workingFolderURL: ConnectorLocalCommandDraft.workingFolderURL(root: localWorkingFoldersRootURL, serverIdentifier: serverIdentifier),
                 registry: processRegistry,
                 secretValues: Array(secretValuesByName.values)
