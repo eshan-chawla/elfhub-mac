@@ -114,8 +114,6 @@ struct ElfResultPageQuestionView: View {
     }
 }
 
-/// Under the chat reply that started a task: the task's name and state, its
-/// question when it waits on one, and its page, updating as it works.
 /// "Tell it…" for a session working now: a field for the user's own words,
 /// which reach the worker before its next round (`ElfTaskScheduler.tell`).
 /// They narrow or redirect; a question is answered in its own field.
@@ -197,6 +195,8 @@ struct ElfTaskTellControl: View {
     }
 }
 
+/// Under the chat reply that started a task: the task's name and state, its
+/// question when it waits on one, and its page, updating as it works.
 struct ChatTaskResultPageCard: View {
     let taskIdentifier: UUID
     @ObservedObject var elfTaskScheduler: ElfTaskScheduler
