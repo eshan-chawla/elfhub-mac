@@ -1,7 +1,9 @@
 // elfhub browser extension: page map. Injected into the page in front (isolated world).
 // It reads. It writes a data-elfhub-id attribute so ids survive re-reads, scrolls an element into view when asked, and,
 // only while loading a whole page for elfhub, scrolls the page and presses its own "Show more", "Load more" and "View more"
-// buttons (never a link). It never types, submits or makes network requests.
+// buttons (never a link). For elfhub's browser steps it numbers the page's controls, scrolls one into the middle of the view
+// and fills a text field elfhub names by number (never a password, one-time-code or card field). It never types keys,
+// submits or makes network requests.
 (() => {
   const MAXIMUM_ELEMENT_COUNT = 1000;
   const MAXIMUM_HEADING_COUNT = 40;
@@ -734,7 +736,298 @@
     };
   }
 
+  // The browser lane, for elfhub's browser steps: a numbered outline of the page's controls, where one of them is on
+  // screen, and filling one text field. A number belongs to the latest numbered outline of this document only: its
+  // elements are kept by WeakRef in this isolated world (which lasts as long as the document), a newer outline replaces
+  // them all, and a new document starts with none, so a stale number finds nothing. Never a field's value: a field is
+  // listed by its type and label. Filling never touches a password, one-time-code or card field, or one that is hidden,
+  // disabled or read-only.
+  const NUMBERED_OUTLINE_MAXIMUM_ELEMENTS = 1000;
+  const FILL_MAXIMUM_CHARACTERS = 20000;
+  const FILLABLE_INPUT_TYPES = ["text", "search", "email", "url", "tel", "number"];
+  const TYPED_TEXT_FIELD_TAGS = ["input", "textarea", "select"];
+  // Matched against a field's describing words (its name, id, autocomplete, label, placeholder, title), lowercased with
+  // camelCase, "_", "-" and "." split into spaces.
+  const PASSWORD_WORDS_PATTERN = /\b(password|passwd|pwd)\b/;
+  const CARD_WORDS_PATTERN = /\b(card ?(number|num|no)|cc ?(number|num|no|csc|exp)|credit ?card|debit ?card|cvc2?|cvv2?|csc|cvn|card ?(code|verification|security)|security ?code|expiry|expiration|exp ?(date|month|year)|mm ?\/ ?yy(yy)?)\b/;
+  // A field whose words say it holds a one-time code, a PIN or a passcode, whatever its type.
+  const ONE_TIME_CODE_WORDS_PATTERN = /\b(otp|one ?time|2fa|mfa|totp|passcode|pin|two ?factor|2 ?step|verification ?code|auth(entication)? ?code|sms ?code|login ?code|confirmation ?code)\b/;
+  // A short number field near one of these words is taken for a one-time code too; a postal or ZIP code is not one.
+  const CODE_WORDS_PATTERN = /\b(code|otp|verification|verify)\b/;
+  const POSTAL_CODE_WORDS_PATTERN = /\b(zip|postal|post ?code|postcode)\b/;
+  const ONE_TIME_CODE_MAXIMUM_LENGTH = 8;
+
+  function describingWords(element) {
+    const words = [
+      element.getAttribute("name"), element.getAttribute("id"), element.getAttribute("autocomplete"),
+      element.getAttribute("aria-label"), element.getAttribute("placeholder"), element.getAttribute("title"),
+      textOfElementsReferencedBy(element, "aria-labelledby"), labelText(element),
+    ].filter(Boolean).join(" ");
+    return words.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().replace(/[_\-.:\[\]]+/g, " ");
+  }
+
+  function inputTypeOf(element) {
+    const typeAttribute = (element.getAttribute("type") || "").toLowerCase();
+    return typeAttribute || "text";
+  }
+
+  // Whether this is a field filling can set: a text-like input, a text area, or an element the page edits as text.
+  function isTextField(element) {
+    const tagName = element.tagName.toLowerCase();
+    if (tagName === "input") return FILLABLE_INPUT_TYPES.includes(inputTypeOf(element));
+    if (tagName === "textarea") return true;
+    if (TYPED_TEXT_FIELD_TAGS.includes(tagName)) return false;
+    return element.isContentEditable === true;
+  }
+
+  function autocompleteTokens(element) {
+    return (element.getAttribute("autocomplete") || "").toLowerCase().split(/\s+/).filter(Boolean);
+  }
+
+  // "password", "one-time code" or "card" for a field that holds one (or one the page masks), else null. Any field may
+  // be one, a text field or not.
+  function sensitiveFieldKind(element) {
+    const tagName = element.tagName.toLowerCase();
+    const tokens = autocompleteTokens(element);
+    const words = describingWords(element);
+    if ((tagName === "input" && inputTypeOf(element) === "password") || tokens.includes("current-password")
+      || tokens.includes("new-password") || isMaskedByStyle(element) || PASSWORD_WORDS_PATTERN.test(words)) {
+      return "password";
+    }
+    if (tokens.some((token) => token.startsWith("cc-")) || CARD_WORDS_PATTERN.test(words)) {
+      return "card";
+    }
+    if (tokens.includes("one-time-code") || ONE_TIME_CODE_WORDS_PATTERN.test(words)) {
+      return "one-time code";
+    }
+    const inputMode = (element.getAttribute("inputmode") || "").toLowerCase();
+    const isNumberField = inputMode === "numeric" || inputMode === "decimal"
+      || (tagName === "input" && ["number", "tel"].includes(inputTypeOf(element)));
+    const maximumLength = Number(element.getAttribute("maxlength"));
+    const isShort = Number.isFinite(maximumLength) && maximumLength >= 1 && maximumLength <= ONE_TIME_CODE_MAXIMUM_LENGTH;
+    // One box of a code split into single digits usually has no words at all.
+    if (isNumberField && maximumLength === 1) return "one-time code";
+    if (isNumberField && isShort && CODE_WORDS_PATTERN.test(words) && !POSTAL_CODE_WORDS_PATTERN.test(words)) {
+      return "one-time code";
+    }
+    return null;
+  }
+
+  function isDisabledField(element) {
+    if (element.disabled === true || element.getAttribute("aria-disabled") === "true") return true;
+    try {
+      return typeof element.matches === "function" && element.matches(":disabled");
+    } catch (error) {
+      return false;
+    }
+  }
+
+  function isReadOnlyField(element) {
+    return element.readOnly === true || element.getAttribute("aria-readonly") === "true";
+  }
+
+  // Why this field may not be filled, or null when it may: "not a text field", "password", "one-time code", "card",
+  // "hidden", "disabled" or "read-only".
+  function fillRefusal(element) {
+    // A password input isn't a field filling sets, but it is refused as what it is, so elfhub knows it's the user's step.
+    const isPasswordInput = element.tagName.toLowerCase() === "input" && inputTypeOf(element) === "password";
+    if (!isTextField(element) && !isPasswordInput) return "not a text field";
+    const sensitiveKind = sensitiveFieldKind(element);
+    if (sensitiveKind) return sensitiveKind;
+    if (!isVisible(element)) return "hidden";
+    if (isDisabledField(element)) return "disabled";
+    if (isReadOnlyField(element)) return "read-only";
+    return null;
+  }
+
+  // A control's name for the numbered outline. A form field's comes only from its label, title or placeholder, never
+  // from its text or value (what the user typed); anything else's as in the page map.
+  function numberedOutlineName(element) {
+    const tagName = element.tagName.toLowerCase();
+    const holdsTypedText = TYPED_TEXT_FIELD_TAGS.includes(tagName) || element.isContentEditable === true;
+    const isButtonInput = tagName === "input" && ["button", "submit", "reset"].includes(inputTypeOf(element));
+    if (!holdsTypedText || isButtonInput) return accessibleName(element);
+    const ariaLabel = shortened(element.getAttribute("aria-label"), MAXIMUM_NAME_LENGTH);
+    if (ariaLabel) return ariaLabel;
+    const labelledByText = textOfElementsReferencedBy(element, "aria-labelledby");
+    if (labelledByText) return labelledByText.slice(0, MAXIMUM_NAME_LENGTH);
+    const associatedLabelText = labelText(element);
+    if (associatedLabelText) return associatedLabelText.slice(0, MAXIMUM_NAME_LENGTH);
+    return shortened(element.getAttribute("title") || element.getAttribute("placeholder"), MAXIMUM_NAME_LENGTH);
+  }
+
+  function randomToken() {
+    const randomBytes = crypto.getRandomValues(new Uint8Array(16));
+    return Array.from(randomBytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  }
+
+  function isOnTheExpectedHost(expectedHost) {
+    return typeof expectedHost === "string" && expectedHost !== ""
+      && location.hostname.toLowerCase() === expectedHost.toLowerCase();
+  }
+
+  // A heading typed into an editor is the user's text, never one of the page's headings.
+  function isTypedHeading(heading) {
+    if (heading.isContentEditable === true) return true;
+    try {
+      return typeof heading.closest === "function" && heading.closest(TYPED_TEXT_HOLDER_SELECTOR) !== null;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  function readNumberedOutline(expectedHost) {
+    if (!isOnTheExpectedHost(expectedHost)) return { wrongHost: true };
+    const numberedElements = new Map();
+    const elements = [];
+    let truncated = false;
+    for (const element of elementsMatchingInDocumentOrder(document, INTERACTIVE_SELECTOR)) {
+      if (!isVisible(element)) continue;
+      const name = numberedOutlineName(element);
+      if (!qualifiesAsInteractive(element, name)) continue;
+      if (elements.length >= NUMBERED_OUTLINE_MAXIMUM_ELEMENTS) {
+        truncated = true;
+        break;
+      }
+      const number = elements.length + 1;
+      numberedElements.set(number, new WeakRef(element));
+      const tagName = element.tagName.toLowerCase();
+      const description = { number, role: roleOf(element), name, tagName, rect: rectangleOf(element) };
+      if (tagName === "input") description.fieldType = inputTypeOf(element);
+      const address = tagName === "a" ? absoluteWebAddress(element) : undefined;
+      if (address) description.href = address;
+      // Only a field holds a secret (a button labelled "Show password" doesn't).
+      const isField = TYPED_TEXT_FIELD_TAGS.includes(tagName) || element.isContentEditable === true;
+      const sensitiveKind = isField ? sensitiveFieldKind(element) : null;
+      if (sensitiveKind) description.sensitiveField = sensitiveKind;
+      if (isTextField(element) && fillRefusal(element) === null) description.fillable = true;
+      if (element.type === "checkbox" || element.type === "radio") description.checked = element.checked === true;
+      else if (element.getAttribute("aria-checked")) description.checked = element.getAttribute("aria-checked") === "true";
+      if (isDisabledField(element)) description.disabled = true;
+      elements.push(description);
+    }
+    const headings = [];
+    for (const rootNode of collectAllRoots(document, [])) {
+      for (const heading of rootNode.querySelectorAll("h1,h2,h3,h4,h5,h6,[role=heading]")) {
+        if (headings.length >= MAXIMUM_HEADING_COUNT) break;
+        if (isTypedHeading(heading)) continue;
+        const headingText = shortened(heading.innerText || heading.textContent, MAXIMUM_NAME_LENGTH);
+        if (headingText && isVisible(heading)) headings.push(headingText);
+      }
+    }
+    globalThis.elfhubNumberedElements = numberedElements;
+    globalThis.elfhubNumberedOutlineToken = randomToken();
+    return {
+      url: location.href.slice(0, MAXIMUM_ADDRESS_LENGTH),
+      title: document.title.slice(0, MAXIMUM_NAME_LENGTH),
+      viewport: { width: window.innerWidth, height: window.innerHeight },
+      devicePixelRatio: window.devicePixelRatio,
+      elements,
+      headings,
+      truncated,
+      outlineToken: globalThis.elfhubNumberedOutlineToken,
+      documentToken: documentToken(),
+    };
+  }
+
+  // The element numbered so in the latest numbered outline of this document, or null when it is gone (removed from the
+  // page, or the number is from an older outline or another document).
+  function numberedElement(number, outlineToken) {
+    if (typeof outlineToken !== "string" || outlineToken === "" || outlineToken !== globalThis.elfhubNumberedOutlineToken) {
+      return null;
+    }
+    const numberedElements = globalThis.elfhubNumberedElements;
+    const elementReference = numberedElements ? numberedElements.get(Number(number)) : undefined;
+    const element = elementReference ? elementReference.deref() : undefined;
+    if (!element || element.isConnected === false) return null;
+    return element;
+  }
+
+  // Scrolls the element into the middle of the view and says where it is: its rect in the viewport (CSS pixels), whether
+  // its centre is in view and whether something else covers it there, and what elfhub needs to place the viewport on
+  // screen (the window's position and size in screen points, the viewport's size, the device pixel ratio).
+  function locateNumberedElement(number, outlineToken, expectedHost) {
+    if (!isOnTheExpectedHost(expectedHost)) return { wrongHost: true };
+    const element = numberedElement(number, outlineToken);
+    if (!element) return { gone: true };
+    element.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+    const rectangle = rectangleOf(element);
+    const centreX = rectangle.x + rectangle.width / 2;
+    const centreY = rectangle.y + rectangle.height / 2;
+    const isInViewport = rectangle.width > 0 && rectangle.height > 0 && centreX >= 0 && centreY >= 0
+      && centreX < window.innerWidth && centreY < window.innerHeight;
+    return {
+      rect: rectangle,
+      isInViewport,
+      isCovered: isInViewport && !isOnTopAtItsCentre(element, rectangle),
+      role: roleOf(element),
+      name: numberedOutlineName(element),
+      viewport: { width: window.innerWidth, height: window.innerHeight },
+      window: { screenX: window.screenX, screenY: window.screenY, outerWidth: window.outerWidth, outerHeight: window.outerHeight },
+      devicePixelRatio: window.devicePixelRatio,
+      url: location.href.slice(0, MAXIMUM_ADDRESS_LENGTH),
+      documentToken: documentToken(),
+    };
+  }
+
+  // The page's frameworks listen for these, so a value set from here reaches them as if typed.
+  function tellThePageAFieldWasFilled(element, text) {
+    element.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertReplacementText", data: text }));
+    element.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
+  // Sets the text field's whole text: through the browser's own value setter for an input or a text area (a framework's
+  // own setter on the element is passed by, so it sees the change in the events), through the editing command for an
+  // element the page edits as text. Answers whether the field now holds that text, never what it holds.
+  function fillNumberedElement(number, outlineToken, text, expectedHost) {
+    if (typeof text !== "string" || text.length > FILL_MAXIMUM_CHARACTERS) return { refused: "too long" };
+    if (!isOnTheExpectedHost(expectedHost)) return { wrongHost: true };
+    const element = numberedElement(number, outlineToken);
+    if (!element) return { gone: true };
+    const refusal = fillRefusal(element);
+    if (refusal) return { refused: refusal };
+    const tagName = element.tagName.toLowerCase();
+    const maximumLength = Number(element.getAttribute("maxlength"));
+    if ((tagName === "input" || tagName === "textarea") && Number.isFinite(maximumLength) && maximumLength > 0
+      && text.length > maximumLength) {
+      return { refused: "longer than the field takes" };
+    }
+    element.focus();
+    let holdsTheText = false;
+    if (tagName === "input" || tagName === "textarea") {
+      const fieldPrototype = tagName === "input" ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
+      const nativeValueSetter = Object.getOwnPropertyDescriptor(fieldPrototype, "value").set;
+      nativeValueSetter.call(element, text);
+      tellThePageAFieldWasFilled(element, text);
+      holdsTheText = element.value === text;
+    } else {
+      const selection = window.getSelection();
+      const wholeText = document.createRange();
+      wholeText.selectNodeContents(element);
+      selection.removeAllRanges();
+      selection.addRange(wholeText);
+      const inserted = document.execCommand("insertText", false, text);
+      if (!inserted) {
+        element.textContent = text;
+        tellThePageAFieldWasFilled(element, text);
+      }
+      holdsTheText = collapseWhitespace(element.innerText || element.textContent) === collapseWhitespace(text);
+    }
+    return {
+      filled: true,
+      holdsTheText,
+      role: roleOf(element),
+      name: numberedOutlineName(element),
+      url: location.href.slice(0, MAXIMUM_ADDRESS_LENGTH),
+      documentToken: documentToken(),
+    };
+  }
+
   globalThis.elfhubReadPageMap = readPageMap;
+  globalThis.elfhubReadNumberedOutline = readNumberedOutline;
+  globalThis.elfhubLocateNumberedElement = locateNumberedElement;
+  globalThis.elfhubFillNumberedElement = fillNumberedElement;
+  globalThis.elfhubFillRefusal = fillRefusal;
   globalThis.elfhubScrollElementIntoView = scrollElementIntoView;
   globalThis.elfhubReadPageOutline = readPageOutline;
   globalThis.elfhubLoadWholePage = loadWholePage;

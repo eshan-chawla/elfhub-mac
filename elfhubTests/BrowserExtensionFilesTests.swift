@@ -88,8 +88,12 @@ struct BrowserExtensionFilesTests {
             // The one event it sends: "scroll", while loading a list whose tab is out of sight, where Chrome holds
             // the page's own scroll events back.
             // And, to a kit tab kept for the user, the visibility helper's own stop event (`sendVisibilityHelperStopInPage`).
+            // And, for a text field the browser lane filled (elfhub's browser step), the input and change events that tell
+            // the page's frameworks (`tellThePageAFieldWasFilled`).
             let contentsWithoutMoreButtonPresses = embeddedContents
                 .replacingOccurrences(of: "moreButton.click()", with: "")
+                .replacingOccurrences(of: "element.dispatchEvent(new InputEvent(\"input\", { bubbles: true, inputType: \"insertReplacementText\", data: text }));", with: "")
+                .replacingOccurrences(of: "element.dispatchEvent(new Event(\"change\", { bubbles: true }));", with: "")
                 .replacingOccurrences(of: "document.dispatchEvent(new CustomEvent(stopEventName))", with: "")
                 .replacingOccurrences(of: "ancestor.dispatchEvent(new Event(\"scroll\"))", with: "")
                 .replacingOccurrences(of: "document.dispatchEvent(new Event(\"scroll\", { bubbles: true }))", with: "")
@@ -233,11 +237,30 @@ struct BrowserExtensionFilesTests {
         #expect(serviceWorker.contains("const passwordValuesAfter = await passwordFieldValues(target);\n  if (passwordValuesAfter === null) {\n    throw new Error(\"couldn't check its result against the page's password fields, so it was dropped\");\n  }"))
     }
 
+    @Test func theBrowserLaneWorksOnlyInTheFocusedWindowsActiveTabOnTheSiteElfhubChecked() throws {
+        let serviceWorker = try #require(BrowserExtensionFiles.files["service_worker.js"])
+        let pageMap = try #require(BrowserExtensionFiles.files["page_map.js"])
+        // Only while the browser window is the one in front, and never in a tab named by id.
+        #expect(serviceWorker.contains("|| request.type === \"numberedOutline\" || request.type === \"locate\" || request.type === \"fill\";"))
+        #expect(serviceWorker.contains("return browserLaneAnswer(request.type, await runInActiveTab("))
+        #expect(!serviceWorker.contains("runInTab(await requestedTab(request), readNumberedOutlineInPage"))
+        // Every one names the site elfhub checked, which the page checks before it reads, scrolls or fills.
+        #expect(serviceWorker.contains("if (typeof request.expectedHost !== \"string\" || request.expectedHost === \"\") {\n    throw new Error(\"no site given\");"))
+        #expect(pageMap.contains("if (!isOnTheExpectedHost(expectedHost)) return { wrongHost: true };"))
+        #expect(pageMap.components(separatedBy: "if (!isOnTheExpectedHost(expectedHost)) return { wrongHost: true };").count == 4)
+        // A fill goes through the browser's own value setter and refuses before it touches the field.
+        #expect(pageMap.contains("const refusal = fillRefusal(element);\n    if (refusal) return { refused: refusal };"))
+        #expect(pageMap.contains("Object.getOwnPropertyDescriptor(fieldPrototype, \"value\").set"))
+        // Numbers are held by WeakRef only, replaced by each outline.
+        #expect(pageMap.contains("numberedElements.set(number, new WeakRef(element));"))
+        #expect(pageMap.contains("globalThis.elfhubNumberedElements = numberedElements;"))
+    }
+
     // MARK: The visibility helper of a kit's hidden tab
 
-    @Test func theManifestAsksForWebNavigationAndIsVersionOneTwelveZero() throws {
+    @Test func theManifestAsksForWebNavigationAndIsVersionOneThirteenZero() throws {
         let manifest = try Self.manifestDictionary()
-        #expect(manifest["version"] as? String == "1.12.0")
+        #expect(manifest["version"] as? String == "1.13.0")
         #expect((manifest["permissions"] as? [String] ?? []).contains("webNavigation"))
         // Still no content script: the helper goes in only where the service worker puts it.
         #expect(manifest["content_scripts"] == nil)

@@ -1,11 +1,14 @@
 // elfhub browser extension: service worker.
 // Talks only to elfhub's native messaging host. On its own it reads the page in front and scrolls an element
-// into view; it never types, submits or makes network requests. For a kit's page command it also opens a tab of its
-// own and closes it, loads a list or a page (scrolling, and pressing the page's own "Show more", "Load more" and
-// "View more" buttons), and runs the command's code: code elfhub checked and sends with "runPageCode", run once, on
-// the site elfhub names, through chrome.userScripts in a world of its own. Neither its result nor its error carries
-// what a password field holds. In a tab it opened hidden for a kit command it also runs its fixed visibility helper
-// (kit-tab-visibility-helper.js) in the page's own world, so the page's lists load as if it were on screen.
+// into view; it never types keys, submits or makes network requests. For elfhub's browser steps it numbers the page's
+// controls, scrolls one into the middle of the view, and fills a text field elfhub names by number (never a password,
+// one-time-code or card field), only in the focused window's active tab, on the site elfhub checked.
+// For a kit's page command it also opens a tab of its own and closes it, loads a list or a page (scrolling, and pressing
+// the page's own "Show more", "Load more" and "View more" buttons), and runs the command's code: code elfhub checked and
+// sends with "runPageCode", run once, on the site elfhub names, through chrome.userScripts in a world of its own.
+// Neither its result nor its error carries what a password field holds. In a tab it opened hidden for a kit command it also
+// runs its fixed visibility helper (kit-tab-visibility-helper.js) in the page's own world, so the page's lists load as if
+// it were on screen.
 
 const NATIVE_HOST_NAME = "com.elfhub.browser_bridge";
 const REQUEST_TIMEOUT_MILLISECONDS = 5000;
@@ -41,6 +44,10 @@ const WHOLE_PAGE_LOAD_MILLISECONDS = 15000;
 const PASSWORD_VALUE_MINIMUM_LENGTH = 4;
 // The most of a page code's error that is reported; it is checked for a password field's text whole, before the cut.
 const PAGE_CODE_ERROR_CHARACTERS = 300;
+// The browser lane (elfhub's browser steps): a number that no longer names an element in the page's latest numbered outline,
+// and the most text one fill sets.
+const BROWSER_LANE_ELEMENT_GONE_ERROR = "element gone, ask for the outline again";
+const BROWSER_LANE_FILL_MAXIMUM_CHARACTERS = 20000;
 // The sentences the wrapper's loadAll ends a list with. The page code can reach the list outcomes and write anything there,
 // so a list's reason leaves only when it is one of these, else as "it stopped".
 const LIST_LOAD_REASONS = [
@@ -579,6 +586,70 @@ function loadWholePageInPage(maximumMilliseconds, expectedHost) {
   return globalThis.elfhubLoadWholePage(maximumMilliseconds, expectedHost);
 }
 
+// The browser lane, for elfhub's browser steps (these three run inside the page and only call what page_map.js defined):
+// the page's controls numbered, one of them scrolled into view and placed, and a text field filled.
+function readNumberedOutlineInPage(expectedHost) {
+  return globalThis.elfhubReadNumberedOutline(expectedHost);
+}
+
+function locateNumberedElementInPage(elementNumber, outlineToken, expectedHost) {
+  return globalThis.elfhubLocateNumberedElement(elementNumber, outlineToken, expectedHost);
+}
+
+function fillNumberedElementInPage(elementNumber, outlineToken, text, expectedHost) {
+  return globalThis.elfhubFillNumberedElement(elementNumber, outlineToken, text, expectedHost);
+}
+
+// What a browser lane request answers for the page's answer, or the error elfhub turns into its own words. A fill's answer
+// keeps only its own fields: never the field's text.
+function browserLaneAnswer(requestType, pageAnswer) {
+  if (!pageAnswer || typeof pageAnswer !== "object") {
+    throw new Error("the page returned nothing");
+  }
+  if (pageAnswer.wrongHost === true) {
+    throw new Error("the tab in front is on another site now");
+  }
+  if (pageAnswer.gone === true) {
+    throw new Error(BROWSER_LANE_ELEMENT_GONE_ERROR);
+  }
+  if (typeof pageAnswer.refused === "string") {
+    throw new Error("refused: " + pageAnswer.refused);
+  }
+  if (requestType === "fill") {
+    return {
+      filled: pageAnswer.filled === true,
+      holdsTheText: pageAnswer.holdsTheText === true,
+      role: typeof pageAnswer.role === "string" ? pageAnswer.role : "",
+      name: typeof pageAnswer.name === "string" ? pageAnswer.name : "",
+      url: typeof pageAnswer.url === "string" ? pageAnswer.url : "",
+      documentToken: typeof pageAnswer.documentToken === "string" ? pageAnswer.documentToken : "",
+    };
+  }
+  return pageAnswer;
+}
+
+// Only in the active tab of the focused window (answerRequest checks the focus first), never in a tab named by id, and
+// only on the site elfhub checked (never a private website), which the page checks again before it reads, scrolls or fills.
+async function answerBrowserLaneRequest(request) {
+  if (typeof request.expectedHost !== "string" || request.expectedHost === "") {
+    throw new Error("no site given");
+  }
+  if (request.type === "numberedOutline") {
+    return browserLaneAnswer(request.type, await runInActiveTab(readNumberedOutlineInPage, [request.expectedHost]));
+  }
+  const elementNumber = Number(request.elementNumber);
+  if (!Number.isInteger(elementNumber) || elementNumber < 1 || typeof request.outlineToken !== "string") {
+    throw new Error(BROWSER_LANE_ELEMENT_GONE_ERROR);
+  }
+  if (request.type === "locate") {
+    return browserLaneAnswer(request.type, await runInActiveTab(locateNumberedElementInPage, [elementNumber, request.outlineToken, request.expectedHost]));
+  }
+  if (typeof request.text !== "string" || request.text.length > BROWSER_LANE_FILL_MAXIMUM_CHARACTERS) {
+    throw new Error("refused: too long");
+  }
+  return browserLaneAnswer(request.type, await runInActiveTab(fillNumberedElementInPage, [elementNumber, request.outlineToken, request.text, request.expectedHost]));
+}
+
 // Runs inside each frame of the page (the extension's isolated world, not the command's): what the fields page_map.js
 // counts as a password hold now (a password, one-time-code or card field, or one the page masks with CSS), in the
 // document and every open shadow root, so a command's result can be checked for it. Every such field is read, however
@@ -1067,7 +1138,7 @@ async function answerRequest(request, requestExpiry) {
   // The one exception: a tab this extension opened for a kit command (named by its id, which requestedTab checks),
   // so a command can run in the background without taking over the screen.
   const needsWindowInFront = request.type === "pageMap" || request.type === "scrollIntoView" || request.type === "runPageCode"
-    || request.type === "pageOutline";
+    || request.type === "pageOutline" || request.type === "numberedOutline" || request.type === "locate" || request.type === "fill";
   const isInOwnBackgroundTab = (request.type === "runPageCode" || request.type === "pageOutline") && request.tabId !== undefined;
   if (needsWindowInFront && !isInOwnBackgroundTab && !(await isBrowserWindowFocused())) {
     throw new Error("browser window not in front");
@@ -1093,6 +1164,9 @@ async function answerRequest(request, requestExpiry) {
   }
   if (request.type === "pageMap") {
     return await runInActiveTab(readPageMapInPage, []);
+  }
+  if (request.type === "numberedOutline" || request.type === "locate" || request.type === "fill") {
+    return await answerBrowserLaneRequest(request);
   }
   if (request.type === "scrollIntoView") {
     if (typeof request.elementId !== "string" || request.elementId.length === 0) {

@@ -1,0 +1,269 @@
+//
+//  BrowserLaneJavaScriptTests.swift
+//  elfhubTests
+//
+//  The extension's browser lane (page_map.js's numbered outline, locate and
+//  fill, and the service worker's answers), run in JavaScriptCore against a
+//  fake page: which fields fill refuses (password, one-time code, card,
+//  hidden, disabled, read-only), that numbers stay with their element until
+//  the outline is read again or the element leaves the page, that the outline
+//  never carries a field's value, and that a fill sets the value through the
+//  browser's own setter and tells the page.
+//
+
+import Foundation
+import JavaScriptCore
+import Testing
+@testable import elfhub
+
+@MainActor
+struct BrowserLaneJavaScriptTests {
+
+    /// A fake page: `makeField(tagName, attributes, properties)` builds a visible element (100×20 at y = its index × 30)
+    /// that matches every selector; `page(fields)` makes them the page's elements in that order. Inputs and text areas
+    /// are made from fake HTMLInputElement / HTMLTextAreaElement prototypes whose value setter records each call.
+    private static let fakePageJavaScript = """
+        if (typeof WeakRef === "undefined") globalThis.WeakRef = class { constructor(target) { this.target = target; } deref() { return this.target; } };
+        globalThis.crypto = { getRandomValues: (bytes) => { for (let index = 0; index < bytes.length; index += 1) bytes[index] = (fakeRandomCounter += 7) % 256; return bytes; } };
+        let fakeRandomCounter = 0;
+        globalThis.Node = { TEXT_NODE: 3, DOCUMENT_POSITION_FOLLOWING: 4 };
+        globalThis.CSS = { escape: (text) => text };
+        globalThis.valueSetterCalls = [];
+        globalThis.dispatchedEvents = [];
+        globalThis.scrolledIntoView = [];
+        const makeFieldPrototype = () => {
+          const fieldPrototype = {};
+          Object.defineProperty(fieldPrototype, "value", {
+            configurable: true,
+            get() { return this.storedValue === undefined ? "" : this.storedValue; },
+            set(newValue) { valueSetterCalls.push(this.label); this.storedValue = String(newValue); },
+          });
+          return fieldPrototype;
+        };
+        globalThis.HTMLInputElement = function () {};
+        HTMLInputElement.prototype = makeFieldPrototype();
+        globalThis.HTMLTextAreaElement = function () {};
+        HTMLTextAreaElement.prototype = makeFieldPrototype();
+        globalThis.Event = class { constructor(type, options) { this.type = type; this.bubbles = !!(options && options.bubbles); } };
+        globalThis.InputEvent = class extends Event { constructor(type, options) { super(type, options); this.inputType = options && options.inputType; } };
+        let fakeFieldCount = 0;
+        const makeField = (tagName, attributes = {}, properties = {}) => {
+          const lowerTagName = tagName.toLowerCase();
+          const prototype = lowerTagName === "input" ? HTMLInputElement.prototype
+            : lowerTagName === "textarea" ? HTMLTextAreaElement.prototype : Object.prototype;
+          const field = Object.create(prototype);
+          const fieldIndex = fakeFieldCount;
+          fakeFieldCount += 1;
+          Object.assign(field, {
+            label: attributes["aria-label"] || attributes.name || tagName,
+            tagName: tagName.toUpperCase(),
+            shadowRoot: null,
+            isConnected: true,
+            isContentEditable: false,
+            parentElement: null,
+            labels: [],
+            type: lowerTagName === "input" ? (attributes.type || "text") : undefined,
+            getAttribute: (attributeName) => (attributeName in attributes ? attributes[attributeName] : null),
+            hasAttribute: (attributeName) => attributeName in attributes,
+            matches: (selector) => (selector === ":disabled" ? field.disabled === true : true),
+            getRootNode: () => document,
+            getBoundingClientRect: () => (field.hiddenBySize ? { x: 0, y: 0, width: 0, height: 0 } : { x: 10, y: fieldIndex * 30, width: 100, height: 20 }),
+            scrollIntoView: (options) => { scrolledIntoView.push({ label: field.label, block: options.block }); },
+            contains: (other) => other === field,
+            focus: () => {},
+            dispatchEvent: (event) => { dispatchedEvents.push(field.label + " " + event.type + (event.bubbles ? " bubbles" : "")); return true; },
+          }, properties);
+          return field;
+        };
+        globalThis.page = (fields) => {
+          document.querySelectorAll = (selector) => (selector === "*" ? fields : []);
+          document.elementFromPoint = (pointX, pointY) => globalThis.elementOnTop || fields.find((field) => {
+            const fieldRect = field.getBoundingClientRect();
+            return pointX >= fieldRect.x && pointX < fieldRect.x + fieldRect.width && pointY >= fieldRect.y && pointY < fieldRect.y + fieldRect.height;
+          }) || null;
+        };
+        globalThis.getComputedStyle = (element) => ({
+          display: "block", visibility: "visible", overflowY: "visible",
+          getPropertyValue: (propertyName) => (propertyName === "-webkit-text-security" ? element.textSecurity || "none" : ""),
+        });
+        Object.assign(window, { innerWidth: 1200, innerHeight: 700, screenX: 50, screenY: 30, outerWidth: 1200, outerHeight: 787, devicePixelRatio: 2 });
+        document.baseURI = "https://shop.example.com/";
+        """
+
+    private func harness(fieldsJavaScript: String) throws -> ExtensionJavaScriptHarness {
+        let harness = try ExtensionJavaScriptHarness(pageAddress: "https://shop.example.com/checkout")
+        try harness.loadPageMap(fakePageJavaScript: Self.fakePageJavaScript + "\nglobalThis.fakeFields = \(fieldsJavaScript);\npage(fakeFields);\n")
+        return harness
+    }
+
+    private func json(_ harness: ExtensionJavaScriptHarness, _ expression: String) throws -> Any {
+        let jsonText = try harness.readJSON(expression)
+        return try JSONSerialization.jsonObject(with: Data(jsonText.utf8), options: [.fragmentsAllowed])
+    }
+
+    // MARK: Which fields fill refuses
+
+    @Test func passwordCodeAndCardFieldsAreRefusedAndOrdinaryOnesAreNot() throws {
+        let harness = try harness(fieldsJavaScript: """
+            [
+              makeField("INPUT", { type: "password", name: "secret" }),
+              makeField("INPUT", { type: "text", autocomplete: "new-password" }),
+              makeField("INPUT", { type: "text", "aria-label": "Password" }),
+              makeField("INPUT", { type: "text", name: "pin-ish" }, { textSecurity: "disc" }),
+              makeField("INPUT", { autocomplete: "one-time-code" }),
+              makeField("INPUT", { inputmode: "numeric", maxlength: "6", "aria-label": "Verification code" }),
+              makeField("INPUT", { inputmode: "numeric", maxlength: "1" }),
+              makeField("INPUT", { type: "text", placeholder: "Enter OTP" }),
+              makeField("INPUT", { autocomplete: "cc-number" }),
+              makeField("INPUT", { name: "cardNumber" }),
+              makeField("INPUT", { "aria-label": "CVC" }),
+              makeField("INPUT", { placeholder: "MM / YY" }),
+              makeField("INPUT", { name: "billing_cvv" }),
+              makeField("INPUT", { type: "text", "aria-label": "First name" }),
+              makeField("INPUT", { type: "email", name: "email" }),
+              makeField("INPUT", { inputmode: "numeric", maxlength: "5", "aria-label": "ZIP code" }),
+              makeField("TEXTAREA", { "aria-label": "Message" }),
+              makeField("DIV", { contenteditable: "true", "aria-label": "Reply" }, { isContentEditable: true }),
+              makeField("INPUT", { type: "text", "aria-label": "Gone" }, { hiddenBySize: true }),
+              makeField("INPUT", { type: "text", "aria-label": "Off" }, { disabled: true }),
+              makeField("INPUT", { type: "text", "aria-label": "Fixed" }, { readOnly: true }),
+              makeField("INPUT", { type: "checkbox", "aria-label": "Agree" }),
+              makeField("INPUT", { type: "hidden", name: "token" }),
+            ]
+            """)
+        try harness.runScript("globalThis.refusals = fakeFields.map((field) => elfhubFillRefusal(field));")
+        let refusals = try #require(try json(harness, "refusals") as? [Any])
+        let refusalWords = refusals.map { $0 as? String ?? "fillable" }
+        #expect(refusalWords == [
+            "password", "password", "password", "password",
+            "one-time code", "one-time code", "one-time code", "one-time code",
+            "card", "card", "card", "card", "card",
+            "fillable", "fillable", "fillable", "fillable", "fillable",
+            "hidden", "disabled", "read-only", "not a text field", "not a text field",
+        ])
+    }
+
+    // MARK: Numbers
+
+    private static let threeFieldPage = """
+        [
+          makeField("INPUT", { type: "email", "aria-label": "Email" }, { storedValue: "typed secret words" }),
+          makeField("TEXTAREA", { "aria-label": "Note" }, { storedValue: "a private draft", innerText: "a private draft", textContent: "a private draft" }),
+          makeField("BUTTON", {}, { innerText: "Pay now", textContent: "Pay now" }),
+          makeField("INPUT", { type: "password", "aria-label": "Password" }, { storedValue: "hunter2!" }),
+        ]
+        """
+
+    @Test func theOutlineNumbersEveryControlAndNeverCarriesAFieldsValue() throws {
+        let harness = try harness(fieldsJavaScript: Self.threeFieldPage)
+        try harness.runScript("globalThis.outline = elfhubReadNumberedOutline('shop.example.com');")
+        let outlineJSON = try harness.readJSON("outline")
+        let outline = try #require(try json(harness, "outline") as? [String: Any])
+        let elements = try #require(outline["elements"] as? [[String: Any]])
+        #expect(elements.map { $0["number"] as? Int } == [1, 2, 3, 4])
+        #expect(elements.map { $0["name"] as? String } == ["Email", "Note", "Pay now", "Password"])
+        #expect(elements[0]["fieldType"] as? String == "email")
+        #expect(elements[0]["fillable"] as? Bool == true)
+        #expect(elements[3]["sensitiveField"] as? String == "password")
+        #expect(elements[3]["fillable"] == nil)
+        #expect(!outlineJSON.contains("typed secret words"))
+        #expect(!outlineJSON.contains("a private draft"))
+        #expect(!outlineJSON.contains("hunter2!"))
+        #expect((outline["outlineToken"] as? String)?.isEmpty == false)
+        // Another site in the tab now: nothing is read.
+        try harness.runScript("globalThis.wrongHostOutline = elfhubReadNumberedOutline('other.example.com');")
+        #expect(try json(harness, "wrongHostOutline") as? [String: Bool] == ["wrongHost": true])
+    }
+
+    @Test func aNumberStaysWithItsElementUntilTheOutlineIsReadAgainOrItLeavesThePage() throws {
+        let harness = try harness(fieldsJavaScript: Self.threeFieldPage)
+        try harness.runScript("""
+            globalThis.WeakRef = class { constructor(target) { this.target = target; } deref() { return this.target; } };
+            globalThis.firstOutline = elfhubReadNumberedOutline('shop.example.com');
+            globalThis.located = elfhubLocateNumberedElement(3, firstOutline.outlineToken, 'shop.example.com');
+            """)
+        let located = try #require(try json(harness, "located") as? [String: Any])
+        #expect(located["name"] as? String == "Pay now")
+        #expect(located["isInViewport"] as? Bool == true)
+        #expect(located["isCovered"] as? Bool == false)
+        #expect(try json(harness, "scrolledIntoView") as? [[String: String]] == [["label": "BUTTON", "block": "center"]])
+        let window = try #require(located["window"] as? [String: Any])
+        #expect(window["screenY"] as? Int == 30 && window["outerHeight"] as? Int == 787)
+
+        // Something else on top at its centre: covered.
+        try harness.runScript("globalThis.elementOnTop = fakeFields[0]; globalThis.coveredLocation = elfhubLocateNumberedElement(3, firstOutline.outlineToken, 'shop.example.com');")
+        #expect((try json(harness, "coveredLocation") as? [String: Any])?["isCovered"] as? Bool == true)
+
+        // A newer outline makes the first one's numbers stale, though the page didn't change.
+        try harness.runScript("""
+            globalThis.secondOutline = elfhubReadNumberedOutline('shop.example.com');
+            globalThis.staleLocation = elfhubLocateNumberedElement(3, firstOutline.outlineToken, 'shop.example.com');
+            globalThis.freshLocation = elfhubLocateNumberedElement(3, secondOutline.outlineToken, 'shop.example.com');
+            """)
+        #expect(try json(harness, "staleLocation") as? [String: Bool] == ["gone": true])
+        #expect((try json(harness, "freshLocation") as? [String: Any])?["name"] as? String == "Pay now")
+
+        // The element left the page, or was let go of: gone.
+        try harness.runScript("""
+            fakeFields[2].isConnected = false;
+            globalThis.removedLocation = elfhubLocateNumberedElement(3, secondOutline.outlineToken, 'shop.example.com');
+            globalThis.WeakRef = class { constructor() {} deref() { return undefined; } };
+            globalThis.thirdOutline = elfhubReadNumberedOutline('shop.example.com');
+            globalThis.collectedLocation = elfhubLocateNumberedElement(1, thirdOutline.outlineToken, 'shop.example.com');
+            """)
+        #expect(try json(harness, "removedLocation") as? [String: Bool] == ["gone": true])
+        #expect(try json(harness, "collectedLocation") as? [String: Bool] == ["gone": true])
+    }
+
+    // MARK: Fill
+
+    @Test func aFillUsesTheNativeSetterTellsThePageAndAnswersWithoutTheText() throws {
+        let harness = try harness(fieldsJavaScript: Self.threeFieldPage)
+        try harness.runScript("""
+            globalThis.WeakRef = class { constructor(target) { this.target = target; } deref() { return this.target; } };
+            globalThis.outline = elfhubReadNumberedOutline('shop.example.com');
+            // A framework's own setter on the element is passed by: the prototype's is the one called.
+            Object.defineProperty(fakeFields[0], "value", { configurable: true, get() { return Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").get.call(this); }, set() { throw new Error("the page's own setter was used"); } });
+            globalThis.fillAnswer = elfhubFillNumberedElement(1, outline.outlineToken, 'grace@example.com', 'shop.example.com');
+            """)
+        let fillAnswerJSON = try harness.readJSON("fillAnswer")
+        let fillAnswer = try #require(try json(harness, "fillAnswer") as? [String: Any])
+        #expect(fillAnswer["filled"] as? Bool == true)
+        #expect(fillAnswer["holdsTheText"] as? Bool == true)
+        #expect(!fillAnswerJSON.contains("grace@example.com"))
+        #expect(try json(harness, "valueSetterCalls") as? [String] == ["Email"])
+        #expect(try json(harness, "dispatchedEvents") as? [String] == ["Email input bubbles", "Email change bubbles"])
+
+        // A password field is never set, nor told anything.
+        try harness.runScript("globalThis.passwordAnswer = elfhubFillNumberedElement(4, outline.outlineToken, 'guess', 'shop.example.com');")
+        #expect(try json(harness, "passwordAnswer") as? [String: String] == ["refused": "password"])
+        #expect(try json(harness, "valueSetterCalls") as? [String] == ["Email"])
+
+        // Another site in the tab now: nothing is set.
+        try harness.runScript("globalThis.wrongHostAnswer = elfhubFillNumberedElement(2, outline.outlineToken, 'hello', 'other.example.com');")
+        #expect(try json(harness, "wrongHostAnswer") as? [String: Bool] == ["wrongHost": true])
+        #expect(try json(harness, "valueSetterCalls") as? [String] == ["Email"])
+    }
+
+    @Test func theServiceWorkerTurnsThePagesAnswersIntoItsErrorsAndKeepsOnlyAFillsOwnFields() throws {
+        let harness = try ExtensionJavaScriptHarness()
+        let gone = try harness.callServiceWorkerFunction("browserLaneAnswer", argumentsJSON: #"["locate", { "gone": true }]"#)
+        #expect(gone.failureMessage == "element gone, ask for the outline again")
+        let refused = try harness.callServiceWorkerFunction("browserLaneAnswer", argumentsJSON: #"["fill", { "refused": "card" }]"#)
+        #expect(refused.failureMessage == "refused: card")
+        let wrongHost = try harness.callServiceWorkerFunction("browserLaneAnswer", argumentsJSON: #"["fill", { "wrongHost": true }]"#)
+        #expect(wrongHost.failureMessage == "the tab in front is on another site now")
+        let filled = try harness.callServiceWorkerFunction("browserLaneAnswer", argumentsJSON: #"""
+            ["fill", { "filled": true, "holdsTheText": false, "role": "textbox", "name": "Email", "url": "https://shop.example.com/", "documentToken": "d", "value": "leaked" }]
+            """#)
+        let filledAnswer = try #require(try filled.get() as? [String: Any])
+        #expect(Set(filledAnswer.keys) == ["filled", "holdsTheText", "role", "name", "url", "documentToken"])
+    }
+}
+
+private extension Result where Failure == ExtensionJavaScriptThrow {
+    var failureMessage: String? {
+        if case let .failure(thrown) = self { return thrown.message }
+        return nil
+    }
+}

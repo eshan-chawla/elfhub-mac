@@ -1,0 +1,542 @@
+//
+//  BrowserExtensionBrowserLane.swift
+//  elfhub
+//
+//  The browser lane's three requests to the extension (1.13.0 on), for the
+//  screen agent's browser steps: "numberedOutline" (the page's controls,
+//  each with a number valid until the page navigates or the outline is asked
+//  for again, never a field's value), "locate" (scroll element N into the
+//  middle of the view and say where it is on screen and whether something
+//  covers it) and "fill" (set a text field's whole text, never a password,
+//  one-time-code or card field, never a hidden, disabled or read-only one).
+//
+//  This file only talks to the extension; it never clicks and decides
+//  nothing about consent. Clicks stay real pointer clicks, and a fill is
+//  sent only for a browser step ScreenActionCoordinator allowed (A5).
+//
+//  Before asking, BrowserLaneClient checks the connection's extension
+//  version (an older one is told to reload, in words elfhub shows), pings
+//  it for the focused window and its active tab, and refuses a private
+//  website there: the extension is never asked about one. Every request
+//  names the host it checked, which the page checks again before it acts,
+//  and every answer's address is checked against the private websites
+//  again. A fill's answer never carries the field's text back.
+//
+
+import AppKit
+import Foundation
+
+// MARK: - Typed results
+
+/// One control of a numbered outline. Never a field's value: a field is
+/// described by its type, its label and whether it may be filled.
+nonisolated struct BrowserLaneNumberedElement: Equatable, Sendable {
+    let number: Int
+    /// The extension's role word ("link", "button", "textbox", "checkbox", …).
+    let role: String
+    let name: String?
+    let tagName: String
+    /// An input's type ("text", "email", "password", …); nil for other tags.
+    let fieldType: String?
+    /// A link's http(s) address.
+    let linkAddress: String?
+    /// A password, one-time-code or card field (the user's step, never filled).
+    let sensitiveField: BrowserLaneSensitiveField?
+    /// A text field fill may set (visible, enabled, not read-only, not sensitive).
+    let isFillable: Bool
+    /// A checkbox's, radio button's or switch's state.
+    let isChecked: Bool?
+    let isDisabled: Bool
+    /// In the page's viewport, CSS pixels, when the outline was read.
+    let viewportRect: CGRect
+}
+
+nonisolated enum BrowserLaneSensitiveField: String, Equatable, Sendable {
+    case password
+    case oneTimeCode = "one-time code"
+    case card
+}
+
+nonisolated struct BrowserLaneNumberedOutline: Equatable, Sendable {
+    let connectionIdentifier: UUID
+    /// The host elfhub checked (not private) and the page was on.
+    let pageHost: String
+    let pageAddress: String
+    let pageTitle: String?
+    let headings: [String]
+    let elements: [BrowserLaneNumberedElement]
+    /// The page had more controls than the extension lists (1,000).
+    let isTruncated: Bool
+    let viewportSizeInCSSPixels: CGSize
+    /// Names this outline's numbers; a newer outline (or another document) makes them stale.
+    let outlineToken: String
+    /// page_map.js's random token for the document it read.
+    let documentToken: String
+}
+
+/// The browser window's position and size in screen points (Chrome's
+/// window.screenX / screenY / outerWidth / outerHeight, top-left origin,
+/// the same as Core Graphics' global coordinates).
+nonisolated struct BrowserLaneWindowMetrics: Equatable, Sendable {
+    let screenX: Double
+    let screenY: Double
+    let outerWidth: Double
+    let outerHeight: Double
+}
+
+nonisolated struct BrowserLaneLocation: Equatable, Sendable {
+    let elementNumber: Int
+    let role: String
+    let name: String?
+    /// After scrolling, in the viewport (CSS pixels).
+    let viewportRect: CGRect
+    /// Its centre is inside the viewport.
+    let isInViewport: Bool
+    /// Something else is on top at its centre (a click there would reach that instead).
+    let isCovered: Bool
+    let viewportSizeInCSSPixels: CGSize
+    let windowMetrics: BrowserLaneWindowMetrics
+    let devicePixelRatio: Double
+    let pageAddress: String
+    /// Its frame and centre on screen (Core Graphics global coordinates), from
+    /// the window metrics and the display's scale (BrowserLaneScreenGeometry).
+    let frameInCoreGraphicsGlobalCoordinates: CGRect
+    let centrePointInCoreGraphicsGlobalCoordinates: CGPoint
+    /// The window's width matches the viewport's (no side panel): the left
+    /// edge is then certain. When false, a click should be placed with the
+    /// page's web area from Accessibility instead.
+    let isHorizontalPlacementCertain: Bool
+}
+
+/// What a fill did. Never the field's text.
+nonisolated struct BrowserLaneFillResult: Equatable, Sendable {
+    let elementNumber: Int
+    let role: String
+    let name: String?
+    /// The field reads back as the text given (a page may reformat or refuse it).
+    let fieldHoldsTheText: Bool
+    let pageAddress: String
+}
+
+/// Why the extension won't fill a field.
+nonisolated enum BrowserLaneFieldRefusal: String, Equatable, Sendable {
+    case password
+    case oneTimeCode = "one-time code"
+    case card
+    case hidden
+    case disabled
+    case readOnly = "read-only"
+    case notATextField = "not a text field"
+    case longerThanTheFieldTakes = "longer than the field takes"
+    case tooLong = "too long"
+
+    /// The user's step: a secret elfhub never types.
+    var isSensitiveField: Bool { [.password, .oneTimeCode, .card].contains(self) }
+}
+
+nonisolated enum BrowserLaneError: Error, Equatable {
+    /// The connection's extension is older than the browser lane (or said
+    /// nothing of its version): the user reloads it in Settings.
+    case extensionNeedsReload(browserName: String, version: String?)
+    case notConnected
+    /// The tab in front is on a private website: the extension wasn't asked.
+    case privateWebsite
+    case browserWindowNotInFront
+    case notAWebPage
+    /// The page is on another site than the one elfhub checked.
+    case tabMovedToAnotherSite
+    /// The number is from an older outline, another document, or the element left the page.
+    case elementGone
+    case fieldRefused(BrowserLaneFieldRefusal)
+    case noAnswer
+    case unexpectedAnswer
+    case extensionReported(String)
+
+    /// The words elfhub shows (or hands the screen agent).
+    var explanation: String {
+        switch self {
+        case let .extensionNeedsReload(browserName, version):
+            return "elfhub's extension in \(browserName) is an older version (\(version ?? "unknown")) that can't take browser steps "
+                + "(from \(BrowserLaneRules.minimumExtensionVersion)). Reload it in Settings › Tools and capabilities › Browser extension, then try again."
+        case .notConnected: return "elfhub's extension isn't connected in this browser."
+        case .privateWebsite: return BrowserPageReadingRules.keptPrivateReason
+        case .browserWindowNotInFront: return "The browser window isn't the one in front."
+        case .notAWebPage: return "The tab in front isn't a web page."
+        case .tabMovedToAnotherSite: return "The tab in front is on another site now."
+        case .elementGone: return "That element is gone; read the page's outline again."
+        case let .fieldRefused(refusal):
+            switch refusal {
+            case .password, .oneTimeCode, .card:
+                return "That's a \(refusal.rawValue) field: the user fills it in themselves."
+            case .hidden, .disabled, .readOnly:
+                return "That field is \(refusal.rawValue), so it can't be filled."
+            case .notATextField: return "That element isn't a text field."
+            case .longerThanTheFieldTakes: return "The text is longer than that field takes."
+            case .tooLong: return "The text is longer than elfhub fills in one step (\(BrowserLaneRules.fillMaximumCharacters) characters)."
+            }
+        case .noAnswer: return "The extension didn't answer."
+        case .unexpectedAnswer: return "The extension's answer wasn't what elfhub expected."
+        case let .extensionReported(words): return "The extension said: \(words)"
+        }
+    }
+}
+
+// MARK: - Rules (pure)
+
+nonisolated enum BrowserLaneRules {
+    /// The extension that answers numberedOutline, locate and fill.
+    static let minimumExtensionVersion = "1.13.0"
+    /// The most text one fill sets (the extension refuses more too).
+    static let fillMaximumCharacters = 20_000
+    /// Each request is quick; the extension gives up after 5 s and says so.
+    static let requestTimeoutSeconds = 6.0
+    static let pingTimeoutSeconds = 2.0
+
+    static let elementGoneWords = "element gone, ask for the outline again"
+    static let refusedPrefix = "refused: "
+
+    static func needsReload(extensionVersion: String?) -> Bool {
+        !KitPageCodeRules.isExtensionVersion(extensionVersion, atLeast: minimumExtensionVersion)
+    }
+
+    /// The error for the extension's own words when it answered "ok": false.
+    static func error(forExtensionWords extensionWords: String, browserName: String, extensionVersion: String?) -> BrowserLaneError {
+        if extensionWords == elementGoneWords { return .elementGone }
+        if extensionWords.hasPrefix(refusedPrefix) {
+            let refusalWords = String(extensionWords.dropFirst(refusedPrefix.count))
+            if let refusal = BrowserLaneFieldRefusal(rawValue: refusalWords) { return .fieldRefused(refusal) }
+            return .extensionReported(extensionWords)
+        }
+        switch extensionWords {
+        // An extension older than the lane doesn't know the request.
+        case "unknown request type": return .extensionNeedsReload(browserName: browserName, version: extensionVersion)
+        case "browser window not in front": return .browserWindowNotInFront
+        case "the tab in front is on another site now": return .tabMovedToAnotherSite
+        case "this page cannot be read (only http and https pages)", "no active tab": return .notAWebPage
+        case "timed out": return .noAnswer
+        default: return .extensionReported(extensionWords)
+        }
+    }
+
+    static func error(forBridgeError bridgeError: Error, browserName: String, extensionVersion: String?) -> BrowserLaneError {
+        switch bridgeError as? BrowserExtensionBridgeError {
+        case let .extensionReported(extensionWords):
+            return error(forExtensionWords: extensionWords, browserName: browserName, extensionVersion: extensionVersion)
+        case .notConnected, .connectionClosed: return .notConnected
+        case .timedOut: return .noAnswer
+        default: return .noAnswer
+        }
+    }
+
+    /// A numbered outline from the extension's answer, or nil when the answer
+    /// isn't one. Anything but the listed fields (a value, say) is never read.
+    static func numberedOutline(fromPayload payload: [String: Any], connectionIdentifier: UUID, pageHost: String) -> BrowserLaneNumberedOutline? {
+        guard let viewport = payload["viewport"] as? [String: Any],
+              let viewportWidth = ExtensionPageMapBuilder.numberValue(viewport["width"]),
+              let viewportHeight = ExtensionPageMapBuilder.numberValue(viewport["height"]),
+              let rawElements = payload["elements"] as? [Any],
+              let outlineToken = payload["outlineToken"] as? String, !outlineToken.isEmpty,
+              let documentToken = payload["documentToken"] as? String, !documentToken.isEmpty,
+              let pageAddress = payload["url"] as? String else { return nil }
+        var elements: [BrowserLaneNumberedElement] = []
+        for rawElement in rawElements {
+            guard let fields = rawElement as? [String: Any],
+                  let number = (fields["number"] as? NSNumber)?.intValue ?? fields["number"] as? Int, number >= 1,
+                  let viewportRect = ExtensionPageMapBuilder.rect(from: fields["rect"]) else { continue }
+            let role = (fields["role"] as? String ?? "").lowercased()
+            elements.append(BrowserLaneNumberedElement(
+                number: number,
+                role: role,
+                name: ExtensionPageMapBuilder.shortText(fields["name"] as? String),
+                tagName: (fields["tagName"] as? String ?? "").lowercased(),
+                fieldType: (fields["fieldType"] as? String)?.lowercased(),
+                linkAddress: role == "link" ? AccessibilitySnapshotter.webAddressText(from: fields["href"] as? String) : nil,
+                sensitiveField: (fields["sensitiveField"] as? String).flatMap(BrowserLaneSensitiveField.init(rawValue:)),
+                isFillable: fields["fillable"] as? Bool == true && fields["sensitiveField"] == nil,
+                isChecked: fields["checked"] as? Bool,
+                isDisabled: fields["disabled"] as? Bool == true,
+                viewportRect: viewportRect
+            ))
+        }
+        let headings = ((payload["headings"] as? [Any]) ?? []).compactMap { ExtensionPageMapBuilder.shortText($0 as? String) }
+        return BrowserLaneNumberedOutline(
+            connectionIdentifier: connectionIdentifier,
+            pageHost: pageHost,
+            pageAddress: pageAddress,
+            pageTitle: ExtensionPageMapBuilder.shortText(payload["title"] as? String),
+            headings: headings,
+            elements: elements,
+            isTruncated: payload["truncated"] as? Bool == true,
+            viewportSizeInCSSPixels: CGSize(width: viewportWidth, height: viewportHeight),
+            outlineToken: outlineToken,
+            documentToken: documentToken
+        )
+    }
+}
+
+// MARK: - Placing the viewport on screen (pure)
+
+nonisolated enum BrowserLaneScreenGeometry {
+    /// Where the viewport's top-left corner is on screen and how many screen
+    /// points one CSS pixel takes (the browser's zoom). The zoom is the device
+    /// pixel ratio over the display's backing scale (2 at 100 % on Retina);
+    /// without the display's scale, the window's width over the viewport's.
+    /// The browser's toolbar is what the window has above the viewport; the
+    /// viewport is taken to start at the window's left edge.
+    static func viewportPlacement(
+        windowMetrics: BrowserLaneWindowMetrics,
+        viewportSizeInCSSPixels: CGSize,
+        devicePixelRatio: Double,
+        displayBackingScaleFactor: Double?
+    ) -> (origin: CGPoint, pointsPerCSSPixel: Double, isHorizontalPlacementCertain: Bool)? {
+        guard viewportSizeInCSSPixels.width > 0, viewportSizeInCSSPixels.height > 0,
+              windowMetrics.outerWidth > 0, windowMetrics.outerHeight > 0 else { return nil }
+        let pointsPerCSSPixel: Double
+        if let displayBackingScaleFactor, displayBackingScaleFactor > 0, devicePixelRatio > 0 {
+            pointsPerCSSPixel = devicePixelRatio / displayBackingScaleFactor
+        } else {
+            pointsPerCSSPixel = windowMetrics.outerWidth / Double(viewportSizeInCSSPixels.width)
+        }
+        guard pointsPerCSSPixel.isFinite, pointsPerCSSPixel > 0 else { return nil }
+        let viewportWidthInPoints = Double(viewportSizeInCSSPixels.width) * pointsPerCSSPixel
+        let viewportHeightInPoints = Double(viewportSizeInCSSPixels.height) * pointsPerCSSPixel
+        let toolbarHeightInPoints = max(0, windowMetrics.outerHeight - viewportHeightInPoints)
+        let horizontalGapInPoints = abs(windowMetrics.outerWidth - viewportWidthInPoints)
+        return (
+            CGPoint(x: windowMetrics.screenX, y: windowMetrics.screenY + toolbarHeightInPoints),
+            pointsPerCSSPixel,
+            horizontalGapInPoints <= 2
+        )
+    }
+
+    static func screenFrame(ofViewportRect viewportRect: CGRect, viewportOrigin: CGPoint, pointsPerCSSPixel: Double) -> CGRect {
+        let scale = CGFloat(pointsPerCSSPixel)
+        return CGRect(
+            x: viewportOrigin.x + viewportRect.minX * scale,
+            y: viewportOrigin.y + viewportRect.minY * scale,
+            width: viewportRect.width * scale,
+            height: viewportRect.height * scale
+        )
+    }
+
+    /// The backing scale of the display holding this point (Core Graphics
+    /// global coordinates), or nil when none does.
+    @MainActor
+    static func displayBackingScaleFactor(atCoreGraphicsGlobalPoint point: CGPoint) -> Double? {
+        guard let primaryScreenHeight = NSScreen.screens.first?.frame.height else { return nil }
+        // NSScreen frames start at the primary display's bottom left; Core Graphics' at its top left.
+        let appKitPoint = CGPoint(x: point.x, y: primaryScreenHeight - point.y)
+        return NSScreen.screens.first { $0.frame.contains(appKitPoint) }.map { Double($0.backingScaleFactor) }
+    }
+}
+
+// MARK: - The requests
+
+/// What the browser lane needs from the bridge (faked in tests).
+@MainActor
+protocol BrowserLaneExtensionChannel: AnyObject {
+    var connections: [BrowserExtensionConnectionInfo] { get }
+    func request(_ type: String, fields: [String: Any], on connectionIdentifier: UUID, timeoutSeconds: Double) async throws -> [String: Any]
+}
+
+extension BrowserExtensionBridge: BrowserLaneExtensionChannel {}
+
+@MainActor
+final class BrowserLaneClient {
+    private let channel: BrowserLaneExtensionChannel
+    private let isPrivateHost: (String?) -> Bool
+    private let displayBackingScaleFactorAtPoint: (CGPoint) -> Double?
+
+    init(
+        channel: BrowserLaneExtensionChannel,
+        isPrivateHost: @escaping (String?) -> Bool,
+        displayBackingScaleFactorAtPoint: @escaping (CGPoint) -> Double?
+    ) {
+        self.channel = channel
+        self.isPrivateHost = isPrivateHost
+        self.displayBackingScaleFactorAtPoint = displayBackingScaleFactorAtPoint
+    }
+
+    /// The page in front's controls, numbered. Refused before asking when
+    /// the extension is too old, its window isn't focused, or its active tab
+    /// is on a private website.
+    func numberedOutline(on connectionIdentifier: UUID) async throws -> BrowserLaneNumberedOutline {
+        let connection = try connectionReadyForTheLane(connectionIdentifier)
+        let pageHost = try await checkedActiveTabHost(of: connection)
+        let payload = try await send("numberedOutline", fields: ["expectedHost": pageHost], to: connection)
+        let returnedHost = try checkedReturnedHost(payload, expectedHost: pageHost)
+        guard let outline = BrowserLaneRules.numberedOutline(
+            fromPayload: payload,
+            connectionIdentifier: connectionIdentifier,
+            pageHost: returnedHost
+        ) else { throw BrowserLaneError.unexpectedAnswer }
+        return outline
+    }
+
+    /// Scrolls element N of the outline into the middle of the view and says
+    /// where it is on screen. Nothing is clicked.
+    func locate(elementNumber: Int, in outline: BrowserLaneNumberedOutline) async throws -> BrowserLaneLocation {
+        let connection = try connectionReadyForTheLane(outline.connectionIdentifier)
+        try await checkActiveTabIsStillOn(outline.pageHost, connection: connection)
+        let payload = try await send("locate", fields: [
+            "elementNumber": elementNumber,
+            "outlineToken": outline.outlineToken,
+            "expectedHost": outline.pageHost,
+        ], to: connection)
+        _ = try checkedReturnedHost(payload, expectedHost: outline.pageHost)
+        guard payload["documentToken"] as? String == outline.documentToken else { throw BrowserLaneError.elementGone }
+        guard let viewportRect = ExtensionPageMapBuilder.rect(from: payload["rect"]),
+              let viewport = payload["viewport"] as? [String: Any],
+              let viewportWidth = ExtensionPageMapBuilder.numberValue(viewport["width"]),
+              let viewportHeight = ExtensionPageMapBuilder.numberValue(viewport["height"]),
+              let window = payload["window"] as? [String: Any],
+              let screenX = ExtensionPageMapBuilder.numberValue(window["screenX"]),
+              let screenY = ExtensionPageMapBuilder.numberValue(window["screenY"]),
+              let outerWidth = ExtensionPageMapBuilder.numberValue(window["outerWidth"]),
+              let outerHeight = ExtensionPageMapBuilder.numberValue(window["outerHeight"]),
+              let devicePixelRatio = ExtensionPageMapBuilder.numberValue(payload["devicePixelRatio"]),
+              let pageAddress = payload["url"] as? String else { throw BrowserLaneError.unexpectedAnswer }
+        let windowMetrics = BrowserLaneWindowMetrics(screenX: screenX, screenY: screenY, outerWidth: outerWidth, outerHeight: outerHeight)
+        let viewportSize = CGSize(width: viewportWidth, height: viewportHeight)
+        let windowCentre = CGPoint(x: screenX + outerWidth / 2, y: screenY + outerHeight / 2)
+        guard let placement = BrowserLaneScreenGeometry.viewportPlacement(
+            windowMetrics: windowMetrics,
+            viewportSizeInCSSPixels: viewportSize,
+            devicePixelRatio: devicePixelRatio,
+            displayBackingScaleFactor: displayBackingScaleFactorAtPoint(windowCentre)
+        ) else { throw BrowserLaneError.unexpectedAnswer }
+        let screenFrame = BrowserLaneScreenGeometry.screenFrame(
+            ofViewportRect: viewportRect,
+            viewportOrigin: placement.origin,
+            pointsPerCSSPixel: placement.pointsPerCSSPixel
+        )
+        return BrowserLaneLocation(
+            elementNumber: elementNumber,
+            role: (payload["role"] as? String ?? "").lowercased(),
+            name: ExtensionPageMapBuilder.shortText(payload["name"] as? String),
+            viewportRect: viewportRect,
+            isInViewport: payload["isInViewport"] as? Bool == true,
+            isCovered: payload["isCovered"] as? Bool == true,
+            viewportSizeInCSSPixels: viewportSize,
+            windowMetrics: windowMetrics,
+            devicePixelRatio: devicePixelRatio,
+            pageAddress: pageAddress,
+            frameInCoreGraphicsGlobalCoordinates: screenFrame,
+            centrePointInCoreGraphicsGlobalCoordinates: CGPoint(x: screenFrame.midX, y: screenFrame.midY),
+            isHorizontalPlacementCertain: placement.isHorizontalPlacementCertain
+        )
+    }
+
+    /// Sets text field N's whole text. Only for a browser step the gate
+    /// allowed (A5); the extension refuses a password, one-time-code or card
+    /// field and a hidden, disabled or read-only one. The answer never
+    /// carries the field's text.
+    func fill(elementNumber: Int, in outline: BrowserLaneNumberedOutline, text: String) async throws -> BrowserLaneFillResult {
+        // Counted as the extension counts (UTF-16), so both refuse the same text.
+        guard text.utf16.count <= BrowserLaneRules.fillMaximumCharacters else {
+            throw BrowserLaneError.fieldRefused(.tooLong)
+        }
+        if let listedElement = outline.elements.first(where: { $0.number == elementNumber }),
+           let sensitiveField = listedElement.sensitiveField {
+            throw BrowserLaneError.fieldRefused(BrowserLaneFieldRefusal(rawValue: sensitiveField.rawValue) ?? .password)
+        }
+        let connection = try connectionReadyForTheLane(outline.connectionIdentifier)
+        try await checkActiveTabIsStillOn(outline.pageHost, connection: connection)
+        let payload = try await send("fill", fields: [
+            "elementNumber": elementNumber,
+            "outlineToken": outline.outlineToken,
+            "expectedHost": outline.pageHost,
+            "text": text,
+        ], to: connection)
+        _ = try checkedReturnedHost(payload, expectedHost: outline.pageHost)
+        guard payload["filled"] as? Bool == true, let pageAddress = payload["url"] as? String else {
+            throw BrowserLaneError.unexpectedAnswer
+        }
+        return BrowserLaneFillResult(
+            elementNumber: elementNumber,
+            role: (payload["role"] as? String ?? "").lowercased(),
+            name: ExtensionPageMapBuilder.shortText(payload["name"] as? String),
+            fieldHoldsTheText: payload["holdsTheText"] as? Bool == true,
+            pageAddress: pageAddress
+        )
+    }
+
+    // MARK: Checks before and after
+
+    private func connectionReadyForTheLane(_ connectionIdentifier: UUID) throws -> BrowserExtensionConnectionInfo {
+        guard let connection = channel.connections.first(where: { $0.connectionIdentifier == connectionIdentifier }) else {
+            throw BrowserLaneError.notConnected
+        }
+        if BrowserLaneRules.needsReload(extensionVersion: connection.extensionVersion) {
+            throw BrowserLaneError.extensionNeedsReload(browserName: connection.browserName, version: connection.extensionVersion)
+        }
+        return connection
+    }
+
+    /// The active tab's host from a ping, once it is known to be a web page
+    /// that isn't private, in the focused window.
+    private func checkedActiveTabHost(of connection: BrowserExtensionConnectionInfo) async throws -> String {
+        let pingAnswer = try await send("ping", fields: [:], to: connection, timeoutSeconds: BrowserLaneRules.pingTimeoutSeconds)
+        guard pingAnswer["browserWindowFocused"] as? Bool == true else { throw BrowserLaneError.browserWindowNotInFront }
+        // Used for this check only, never kept or logged.
+        let activeTabHost = BrowserPageMapBuilder.pageHost(fromWebAreaAddress: pingAnswer["url"] as? String)
+        if isPrivateHost(activeTabHost) { throw BrowserLaneError.privateWebsite }
+        guard let activeTabHost else { throw BrowserLaneError.notAWebPage }
+        return activeTabHost
+    }
+
+    private func checkActiveTabIsStillOn(_ pageHost: String, connection: BrowserExtensionConnectionInfo) async throws {
+        let activeTabHost = try await checkedActiveTabHost(of: connection)
+        guard activeTabHost == pageHost else { throw BrowserLaneError.tabMovedToAnotherSite }
+    }
+
+    /// The answer's own address: never a private website, and still the host asked about.
+    private func checkedReturnedHost(_ payload: [String: Any], expectedHost: String) throws -> String {
+        let returnedHost = BrowserPageMapBuilder.pageHost(fromWebAreaAddress: payload["url"] as? String)
+        if isPrivateHost(returnedHost) { throw BrowserLaneError.privateWebsite }
+        guard let returnedHost else { throw BrowserLaneError.unexpectedAnswer }
+        guard returnedHost == expectedHost else { throw BrowserLaneError.tabMovedToAnotherSite }
+        return returnedHost
+    }
+
+    private func send(
+        _ type: String,
+        fields: [String: Any],
+        to connection: BrowserExtensionConnectionInfo,
+        timeoutSeconds: Double = BrowserLaneRules.requestTimeoutSeconds
+    ) async throws -> [String: Any] {
+        do {
+            return try await channel.request(type, fields: fields, on: connection.connectionIdentifier, timeoutSeconds: timeoutSeconds)
+        } catch let cancellation as CancellationError {
+            throw cancellation
+        } catch {
+            throw BrowserLaneRules.error(forBridgeError: error, browserName: connection.browserName, extensionVersion: connection.extensionVersion)
+        }
+    }
+}
+
+// MARK: - On the bridge
+
+extension BrowserExtensionBridge {
+    /// The browser lane through this bridge, with the user's private websites
+    /// and the real displays.
+    var browserLane: BrowserLaneClient {
+        BrowserLaneClient(
+            channel: self,
+            isPrivateHost: { host in PrivateWebsiteList.shared.isPrivate(host: host) },
+            displayBackingScaleFactorAtPoint: { point in BrowserLaneScreenGeometry.displayBackingScaleFactor(atCoreGraphicsGlobalPoint: point) }
+        )
+    }
+
+    func numberedOutline(on connectionIdentifier: UUID) async throws -> BrowserLaneNumberedOutline {
+        try await browserLane.numberedOutline(on: connectionIdentifier)
+    }
+
+    func locate(elementNumber: Int, in outline: BrowserLaneNumberedOutline) async throws -> BrowserLaneLocation {
+        try await browserLane.locate(elementNumber: elementNumber, in: outline)
+    }
+
+    func fill(elementNumber: Int, in outline: BrowserLaneNumberedOutline, text: String) async throws -> BrowserLaneFillResult {
+        try await browserLane.fill(elementNumber: elementNumber, in: outline, text: text)
+    }
+}

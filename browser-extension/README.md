@@ -14,8 +14,9 @@ to a page is a `data-elfhub-id` attribute on elements; the page's own scripts ca
 active tab's address and whether the window is focused at any time; elfhub uses the address only to decide whether to ask for
 the page.
 
-On its own it reads the page in front and scrolls an element into view; it never types, submits or makes network requests. For a
-kit's page command it also opens a tab of its own and closes it, loads a list or a page (scrolling, and pressing the page's own
+On its own it reads the page in front and scrolls an element into view; it never types keys, submits or makes network requests.
+For elfhub's browser steps it also fills a text field elfhub names by number (below), never a password, one-time-code or card
+field. For a kit's page command it also opens a tab of its own and closes it, loads a list or a page (scrolling, and pressing the page's own
 "Show more", "Load more" and "View more" buttons, never a link), and runs the command's code: code elfhub checked and sends with
 `runPageCode`, run once, on the site elfhub names, through `chrome.userScripts` in a world of its own. Neither its result nor
 its error carries what a password field holds. It talks only to elfhub's native messaging host (`com.elfhub.browser_bridge`).
@@ -89,6 +90,27 @@ from the extension's own world) to a tab kept for you after the command. A page 
 doesn't make the extension connect to elfhub. A run in such a tab says so (`visibilityHelper`), and elfhub skips the shown-apart
 comparison when two background runs both loaded the count the page shows. A site that records what was seen may record the loaded
 items as seen, as if you had scrolled through them.
+
+Browser lane (1.13.0), for elfhub's browser steps, in the active tab of the focused window only (never a tab named by id), and
+only on the site elfhub checked (never a private website: elfhub refuses one before asking, and every request names the host,
+which the page checks again before it reads, scrolls or fills; "the tab in front is on another site now" otherwise):
+- `numberedOutline`: the page's controls (links, buttons, inputs, selects, text areas, editors, and elements whose role makes them
+  one), each with a number, its role, its name, its tag, an input's type, a link's address, a checkbox's state and its position.
+  Never a field's value: a field's name comes only from its label, title or placeholder. Password, one-time-code and card fields
+  are marked as such, and the fields it may fill as fillable. The numbers belong to that outline of that document: the elements
+  are held weakly, a newer outline replaces them, and a number that no longer names an element answers "element gone, ask for the
+  outline again".
+- `locate`: scrolls element N into the middle of the view and answers its position in the viewport, whether its centre is in view
+  and whether something else covers it there, the window's position and size, the viewport's size and the device pixel ratio, so
+  elfhub can place it on screen. elfhub clicks it with a real pointer click, through its consent checks; the extension never clicks.
+- `fill`: sets text field N's whole text (a text, search, email, URL, phone or number input, a text area, or an element the page
+  edits as text) through the browser's own value setter (or the editing command for an editor), then sends the page the `input` and
+  `change` events its frameworks listen for. It refuses ("refused: …") a password, one-time-code or card field (by its type,
+  autocomplete, mask, or the words of its name, id, label or placeholder; a short number field near "code" or "verification", but
+  not a ZIP or postal code; a single-digit number box), a hidden, disabled or read-only field, anything that isn't a text field,
+  and text longer than the field's maxlength or 20,000 characters. Its answer says whether the field now holds that text, never
+  what it holds. elfhub sends a fill only for a browser step its consent checks allowed.
+An older extension answers these "unknown request type", and elfhub asks you to reload it in Settings.
 
 Limits in this version: the main frame only (password fields are checked in every frame); same-origin iframes are a later
 addition, and open shadow roots are included.

@@ -1,0 +1,333 @@
+//
+//  BrowserExtensionBrowserLaneTests.swift
+//  elfhubTests
+//
+//  The browser lane's requests to the extension (numberedOutline, locate,
+//  fill) with the bridge faked (never a real browser or socket): the version
+//  gate (older than 1.13.0 is told to reload, without being asked), the
+//  private-website refusal before anything is asked and again on the answer,
+//  the extension's refusals mapped to typed errors, the answers decoded
+//  without ever a field's value, and the viewport placed on screen.
+//
+
+import CoreGraphics
+import Foundation
+import Testing
+@testable import elfhub
+
+@MainActor
+private final class FakeBrowserLaneChannel: BrowserLaneExtensionChannel {
+    var connections: [BrowserExtensionConnectionInfo]
+    /// Every request sent: its type and fields.
+    private(set) var sentRequests: [(type: String, fields: [String: Any])] = []
+    /// Answers by request type; an error is thrown as the bridge would.
+    var answersByType: [String: Result<[String: Any], Error>] = [:]
+
+    init(extensionVersion: String?) {
+        connections = [BrowserExtensionConnectionInfo(
+            connectionIdentifier: Self.connectionIdentifier,
+            browserProcessIdentifier: 501,
+            browserBundleIdentifier: "com.google.Chrome",
+            browserName: "Google Chrome",
+            extensionVersion: extensionVersion,
+            browserWindowFocusedAtHello: true
+        )]
+    }
+
+    static let connectionIdentifier = UUID()
+
+    var sentTypes: [String] { sentRequests.map(\.type) }
+
+    func request(_ type: String, fields: [String: Any], on connectionIdentifier: UUID, timeoutSeconds: Double) async throws -> [String: Any] {
+        sentRequests.append((type, fields))
+        guard let answer = answersByType[type] else { throw BrowserExtensionBridgeError.timedOut }
+        return try answer.get()
+    }
+}
+
+@MainActor
+struct BrowserExtensionBrowserLaneTests {
+
+    private nonisolated static let pageAddress = "https://shop.example.com/checkout"
+
+    private static func client(_ channel: FakeBrowserLaneChannel, privateHosts: Set<String> = [], backingScale: Double? = 2) -> BrowserLaneClient {
+        BrowserLaneClient(
+            channel: channel,
+            isPrivateHost: { host in host.map { privateHosts.contains($0) } ?? false },
+            displayBackingScaleFactorAtPoint: { _ in backingScale }
+        )
+    }
+
+    private static func ping(url: String = pageAddress, focused: Bool = true) -> Result<[String: Any], Error> {
+        .success(["browserWindowFocused": focused, "url": url, "userScriptsAllowed": true])
+    }
+
+    private static let outlinePayload: [String: Any] = [
+        "url": pageAddress,
+        "title": "Checkout",
+        "viewport": ["width": 1200, "height": 700],
+        "devicePixelRatio": 2,
+        "outlineToken": "outline-1",
+        "documentToken": "document-1",
+        "headings": ["Your details"],
+        "truncated": false,
+        "elements": [
+            ["number": 1, "role": "textbox", "name": "Email", "tagName": "input", "fieldType": "email",
+             "fillable": true, "rect": ["x": 10, "y": 20, "width": 300, "height": 30],
+             // An answer that carried a value anyway is never read.
+             "value": "ada@example.com"],
+            ["number": 2, "role": "textbox", "name": "Card number", "tagName": "input", "fieldType": "text",
+             "sensitiveField": "card", "rect": ["x": 10, "y": 60, "width": 300, "height": 30]],
+            ["number": 3, "role": "link", "name": "Terms", "tagName": "a", "href": "https://shop.example.com/terms",
+             "rect": ["x": 10, "y": 100, "width": 60, "height": 20]],
+            ["number": 4, "role": "checkbox", "name": "Keep me posted", "tagName": "input", "fieldType": "checkbox",
+             "checked": true, "rect": ["x": 10, "y": 130, "width": 16, "height": 16]],
+        ],
+    ]
+
+    private func readyChannel(version: String? = "1.13.0") -> FakeBrowserLaneChannel {
+        let channel = FakeBrowserLaneChannel(extensionVersion: version)
+        channel.answersByType["ping"] = Self.ping()
+        channel.answersByType["numberedOutline"] = .success(Self.outlinePayload)
+        return channel
+    }
+
+    // MARK: Version gate
+
+    @Test func anExtensionOlderThanOneThirteenIsToldToReloadWithoutBeingAsked() async {
+        for olderVersion in ["1.12.0", "1.9.9", nil] as [String?] {
+            let channel = readyChannel(version: olderVersion)
+            await #expect(throws: BrowserLaneError.extensionNeedsReload(browserName: "Google Chrome", version: olderVersion)) {
+                _ = try await Self.client(channel).numberedOutline(on: FakeBrowserLaneChannel.connectionIdentifier)
+            }
+            #expect(channel.sentTypes.isEmpty)
+        }
+        let reloadWords = BrowserLaneError.extensionNeedsReload(browserName: "Google Chrome", version: "1.12.0").explanation
+        #expect(reloadWords.contains("Reload it in Settings › Tools and capabilities › Browser extension"))
+        #expect(reloadWords.contains("1.13.0"))
+        #expect(BrowserLaneRules.needsReload(extensionVersion: "1.13.0") == false)
+        #expect(BrowserLaneRules.needsReload(extensionVersion: "1.14.2") == false)
+    }
+
+    @Test func anExtensionThatDoesntKnowTheRequestIsToldToReload() async {
+        let channel = readyChannel()
+        channel.answersByType["numberedOutline"] = .failure(BrowserExtensionBridgeError.extensionReported("unknown request type"))
+        await #expect(throws: BrowserLaneError.extensionNeedsReload(browserName: "Google Chrome", version: "1.13.0")) {
+            _ = try await Self.client(channel).numberedOutline(on: FakeBrowserLaneChannel.connectionIdentifier)
+        }
+    }
+
+    // MARK: Private websites
+
+    @Test func aPrivateWebsiteInFrontIsRefusedBeforeTheExtensionIsAsked() async {
+        let channel = readyChannel()
+        await #expect(throws: BrowserLaneError.privateWebsite) {
+            _ = try await Self.client(channel, privateHosts: ["shop.example.com"]).numberedOutline(on: FakeBrowserLaneChannel.connectionIdentifier)
+        }
+        #expect(channel.sentTypes == ["ping"])
+    }
+
+    @Test func anAnswerFromAPrivateWebsiteIsDropped() async {
+        let channel = readyChannel()
+        var payload = Self.outlinePayload
+        payload["url"] = "https://bank.example.org/account"
+        channel.answersByType["numberedOutline"] = .success(payload)
+        await #expect(throws: BrowserLaneError.privateWebsite) {
+            _ = try await Self.client(channel, privateHosts: ["bank.example.org"]).numberedOutline(on: FakeBrowserLaneChannel.connectionIdentifier)
+        }
+    }
+
+    @Test func aFillIsNeverSentWhenTheTabMovedToAPrivateWebsite() async throws {
+        let channel = readyChannel()
+        let outline = try await Self.client(channel).numberedOutline(on: FakeBrowserLaneChannel.connectionIdentifier)
+        channel.answersByType["ping"] = Self.ping(url: "https://bank.example.org/account")
+        channel.answersByType["fill"] = .success(["filled": true, "holdsTheText": true, "url": Self.pageAddress])
+        await #expect(throws: BrowserLaneError.privateWebsite) {
+            _ = try await Self.client(channel, privateHosts: ["bank.example.org"]).fill(elementNumber: 1, in: outline, text: "Ada")
+        }
+        #expect(!channel.sentTypes.contains("fill"))
+    }
+
+    @Test func eachRequestNamesTheHostElfhubChecked() async throws {
+        let channel = readyChannel()
+        _ = try await Self.client(channel).numberedOutline(on: FakeBrowserLaneChannel.connectionIdentifier)
+        let outlineRequest = try #require(channel.sentRequests.first { $0.type == "numberedOutline" })
+        #expect(outlineRequest.fields["expectedHost"] as? String == "shop.example.com")
+    }
+
+    @Test func aWindowNotInFrontIsRefusedBeforeAsking() async {
+        let channel = readyChannel()
+        channel.answersByType["ping"] = Self.ping(focused: false)
+        await #expect(throws: BrowserLaneError.browserWindowNotInFront) {
+            _ = try await Self.client(channel).numberedOutline(on: FakeBrowserLaneChannel.connectionIdentifier)
+        }
+        #expect(channel.sentTypes == ["ping"])
+    }
+
+    // MARK: Decoding
+
+    @Test func theOutlineIsDecodedWithoutEverAFieldsValue() async throws {
+        let channel = readyChannel()
+        let outline = try await Self.client(channel).numberedOutline(on: FakeBrowserLaneChannel.connectionIdentifier)
+        #expect(outline.pageHost == "shop.example.com")
+        #expect(outline.outlineToken == "outline-1")
+        #expect(outline.headings == ["Your details"])
+        #expect(outline.elements.map(\.number) == [1, 2, 3, 4])
+        #expect(outline.elements[0].isFillable)
+        #expect(outline.elements[0].fieldType == "email")
+        #expect(outline.elements[1].sensitiveField == .card)
+        #expect(!outline.elements[1].isFillable)
+        #expect(outline.elements[2].linkAddress == "https://shop.example.com/terms")
+        #expect(outline.elements[3].isChecked == true)
+        #expect(!String(describing: outline).contains("ada@example.com"))
+    }
+
+    // MARK: Refusals
+
+    @Test func theExtensionsWordsBecomeTypedErrors() {
+        let mapped = { (words: String) in
+            BrowserLaneRules.error(forExtensionWords: words, browserName: "Google Chrome", extensionVersion: "1.13.0")
+        }
+        #expect(mapped("element gone, ask for the outline again") == .elementGone)
+        #expect(mapped("refused: password") == .fieldRefused(.password))
+        #expect(mapped("refused: one-time code") == .fieldRefused(.oneTimeCode))
+        #expect(mapped("refused: card") == .fieldRefused(.card))
+        #expect(mapped("refused: hidden") == .fieldRefused(.hidden))
+        #expect(mapped("refused: disabled") == .fieldRefused(.disabled))
+        #expect(mapped("refused: read-only") == .fieldRefused(.readOnly))
+        #expect(mapped("refused: not a text field") == .fieldRefused(.notATextField))
+        #expect(mapped("refused: longer than the field takes") == .fieldRefused(.longerThanTheFieldTakes))
+        #expect(mapped("browser window not in front") == .browserWindowNotInFront)
+        #expect(mapped("the tab in front is on another site now") == .tabMovedToAnotherSite)
+        #expect(mapped("this page cannot be read (only http and https pages)") == .notAWebPage)
+        #expect(mapped("something else") == .extensionReported("something else"))
+        #expect(BrowserLaneFieldRefusal.card.isSensitiveField && !BrowserLaneFieldRefusal.hidden.isSensitiveField)
+        #expect(BrowserLaneError.fieldRefused(.password).explanation.contains("the user fills it in themselves"))
+    }
+
+    @Test func aStaleNumberSaysToReadTheOutlineAgain() async throws {
+        let channel = readyChannel()
+        let outline = try await Self.client(channel).numberedOutline(on: FakeBrowserLaneChannel.connectionIdentifier)
+        channel.answersByType["locate"] = .failure(BrowserExtensionBridgeError.extensionReported("element gone, ask for the outline again"))
+        await #expect(throws: BrowserLaneError.elementGone) {
+            _ = try await Self.client(channel).locate(elementNumber: 1, in: outline)
+        }
+        let locateRequest = try #require(channel.sentRequests.first { $0.type == "locate" })
+        #expect(locateRequest.fields["outlineToken"] as? String == "outline-1")
+        #expect(locateRequest.fields["elementNumber"] as? Int == 1)
+    }
+
+    @Test func aSensitiveFieldIsRefusedWithoutAskingAndAPasswordRefusalFromThePageIsTyped() async throws {
+        let channel = readyChannel()
+        let outline = try await Self.client(channel).numberedOutline(on: FakeBrowserLaneChannel.connectionIdentifier)
+        await #expect(throws: BrowserLaneError.fieldRefused(.card)) {
+            _ = try await Self.client(channel).fill(elementNumber: 2, in: outline, text: "4111 1111 1111 1111")
+        }
+        #expect(!channel.sentTypes.contains("fill"))
+        // The page decides too: a field that became a password field since the outline.
+        channel.answersByType["fill"] = .failure(BrowserExtensionBridgeError.extensionReported("refused: password"))
+        await #expect(throws: BrowserLaneError.fieldRefused(.password)) {
+            _ = try await Self.client(channel).fill(elementNumber: 1, in: outline, text: "hunter2")
+        }
+    }
+
+    @Test func textLongerThanOneFillTakesIsRefusedBeforeAsking() async throws {
+        let channel = readyChannel()
+        let outline = try await Self.client(channel).numberedOutline(on: FakeBrowserLaneChannel.connectionIdentifier)
+        await #expect(throws: BrowserLaneError.fieldRefused(.tooLong)) {
+            _ = try await Self.client(channel).fill(elementNumber: 1, in: outline, text: String(repeating: "a", count: BrowserLaneRules.fillMaximumCharacters + 1))
+        }
+        #expect(!channel.sentTypes.contains("fill"))
+    }
+
+    // MARK: Fill
+
+    @Test func aFillSendsTheTextAndItsResultNeverCarriesTheFieldsText() async throws {
+        let channel = readyChannel()
+        let outline = try await Self.client(channel).numberedOutline(on: FakeBrowserLaneChannel.connectionIdentifier)
+        channel.answersByType["fill"] = .success([
+            "filled": true, "holdsTheText": true, "role": "textbox", "name": "Email",
+            "url": Self.pageAddress, "documentToken": "document-1",
+            // Even an answer that echoed the field's text is never carried.
+            "value": "grace@example.com",
+        ])
+        let fillResult = try await Self.client(channel).fill(elementNumber: 1, in: outline, text: "grace@example.com")
+        #expect(fillResult.fieldHoldsTheText)
+        #expect(fillResult.name == "Email")
+        #expect(!String(describing: fillResult).contains("grace@example.com"))
+        let fillRequest = try #require(channel.sentRequests.first { $0.type == "fill" })
+        #expect(fillRequest.fields["text"] as? String == "grace@example.com")
+        #expect(fillRequest.fields["expectedHost"] as? String == "shop.example.com")
+        #expect(fillRequest.fields["outlineToken"] as? String == "outline-1")
+    }
+
+    // MARK: Locate and the screen
+
+    @Test func locateGivesTheElementsPointOnScreen() async throws {
+        let channel = readyChannel()
+        let outline = try await Self.client(channel).numberedOutline(on: FakeBrowserLaneChannel.connectionIdentifier)
+        channel.answersByType["locate"] = .success([
+            "rect": ["x": 100, "y": 200, "width": 40, "height": 20],
+            "isInViewport": true, "isCovered": false, "role": "button", "name": "Pay",
+            "viewport": ["width": 1200, "height": 700],
+            "window": ["screenX": 50, "screenY": 30, "outerWidth": 1200, "outerHeight": 787],
+            "devicePixelRatio": 2, "url": Self.pageAddress, "documentToken": "document-1",
+        ])
+        let location = try await Self.client(channel).locate(elementNumber: 1, in: outline)
+        // 100 %: the toolbar is the 87 points above the viewport.
+        #expect(location.frameInCoreGraphicsGlobalCoordinates == CGRect(x: 150, y: 317, width: 40, height: 20))
+        #expect(location.centrePointInCoreGraphicsGlobalCoordinates == CGPoint(x: 170, y: 327))
+        #expect(location.isHorizontalPlacementCertain)
+        #expect(!location.isCovered)
+
+        // Another document since the outline: the number means nothing there.
+        var otherDocument = try #require(try channel.answersByType["locate"]?.get())
+        otherDocument["documentToken"] = "document-2"
+        channel.answersByType["locate"] = .success(otherDocument)
+        await #expect(throws: BrowserLaneError.elementGone) {
+            _ = try await Self.client(channel).locate(elementNumber: 1, in: outline)
+        }
+    }
+
+    @Test func theViewportIsPlacedAtAnyZoomAndDisplayScale() throws {
+        // 150 % on a Retina display: device pixel ratio 3, 800 CSS pixels across 1200 points.
+        let zoomed = try #require(BrowserLaneScreenGeometry.viewportPlacement(
+            windowMetrics: BrowserLaneWindowMetrics(screenX: 0, screenY: 25, outerWidth: 1200, outerHeight: 900),
+            viewportSizeInCSSPixels: CGSize(width: 800, height: 540),
+            devicePixelRatio: 3,
+            displayBackingScaleFactor: 2
+        ))
+        #expect(zoomed.pointsPerCSSPixel == 1.5)
+        #expect(zoomed.origin == CGPoint(x: 0, y: 25 + 900 - 810))
+        #expect(zoomed.isHorizontalPlacementCertain)
+        #expect(BrowserLaneScreenGeometry.screenFrame(ofViewportRect: CGRect(x: 10, y: 10, width: 20, height: 20), viewportOrigin: zoomed.origin, pointsPerCSSPixel: zoomed.pointsPerCSSPixel)
+            == CGRect(x: 15, y: 130, width: 30, height: 30))
+
+        // 100 % on a non-Retina display on the left of the main one.
+        let plain = try #require(BrowserLaneScreenGeometry.viewportPlacement(
+            windowMetrics: BrowserLaneWindowMetrics(screenX: -1920, screenY: 0, outerWidth: 1000, outerHeight: 800),
+            viewportSizeInCSSPixels: CGSize(width: 1000, height: 720),
+            devicePixelRatio: 1,
+            displayBackingScaleFactor: 1
+        ))
+        #expect(plain.origin == CGPoint(x: -1920, y: 80))
+
+        // A side panel takes width: the left edge is no longer certain.
+        let withSidePanel = try #require(BrowserLaneScreenGeometry.viewportPlacement(
+            windowMetrics: BrowserLaneWindowMetrics(screenX: 0, screenY: 0, outerWidth: 1400, outerHeight: 800),
+            viewportSizeInCSSPixels: CGSize(width: 1000, height: 720),
+            devicePixelRatio: 2,
+            displayBackingScaleFactor: 2
+        ))
+        #expect(!withSidePanel.isHorizontalPlacementCertain)
+
+        // Without the display's scale the window's width over the viewport's gives the zoom.
+        let unknownDisplay = try #require(BrowserLaneScreenGeometry.viewportPlacement(
+            windowMetrics: BrowserLaneWindowMetrics(screenX: 0, screenY: 0, outerWidth: 1200, outerHeight: 900),
+            viewportSizeInCSSPixels: CGSize(width: 800, height: 540),
+            devicePixelRatio: 3,
+            displayBackingScaleFactor: nil
+        ))
+        #expect(unknownDisplay.pointsPerCSSPixel == 1.5)
+    }
+}
