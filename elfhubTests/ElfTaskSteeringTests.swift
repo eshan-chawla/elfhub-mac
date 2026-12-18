@@ -269,6 +269,33 @@ struct ElfTaskSteeringTests {
         await stopEverything(fixture)
     }
 
+    @Test func tellTaskKeepsTheUsersOwnMessageAndTheWorkerReadsItFencedAfterOutsideContent() async throws {
+        let fixture = try makeFixture(workerResponses: [Self.reportProgress("found three hotels"), Self.finish("done.")], responseDelayInSeconds: 1)
+        defer { fixture.cleanUp() }
+        let runningTask = try await startSlowTask(fixture)
+        let usersMessage = "tell Juniper to only look at hotels near the river"
+        let toldOutcome = try await tellTask(
+            fixture, runningTask, words: "only hotels by the river",
+            context: mainTurnContext(fixture, userUtterance: usersMessage, chatHasReadOutsideContent: true)
+        )
+        #expect(!toldOutcome.isFailure, "\(toldOutcome.resultText)")
+        await fixture.scheduler.waitUntilIdle()
+
+        // The session keeps the Elf's wording and, beside it, what the user actually said.
+        let finishedTask = try #require(fixture.scheduler.task(withIdentifier: runningTask.id))
+        let toldMessage = try #require(finishedTask.sessionMessages.first { $0.kind == .told })
+        #expect(toldMessage.text == "only hotels by the river")
+        #expect(toldMessage.usersOwnWords == usersMessage)
+        // The worker reads the user's own words, fenced, since the chat had read outside content.
+        let newestMessage = try #require(fixture.provider.receivedRequests.last?.messages.last)
+        let steeringText = try #require(texts(of: newestMessage).last)
+        #expect(steeringText.contains(usersMessage))
+        #expect(!steeringText.contains("only hotels by the river"))
+        #expect(steeringText.contains("words passed on after outside content was read"))
+        // They still never count as the words the task's work or permissions rest on.
+        #expect(ElfTaskScheduler.wordsThatCountAsTheUsersOwn(in: finishedTask) == "research hotels in Porto")
+    }
+
     @Test func tellTaskPointsAQuestionToAnswerAndAFinishedTaskToContinue() async throws {
         let fixture = try makeFixture(workerResponses: [Self.askAQuestion, Self.finish("done.")])
         defer { fixture.cleanUp() }

@@ -186,7 +186,7 @@ struct ElfTaskTellControl: View {
         }
         let trimmedWords = steeringDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
-            try elfTaskScheduler.tell(taskIdentifier: elfTask.id, words: trimmedWords)
+            try elfTaskScheduler.tell(taskIdentifier: elfTask.id, words: trimmedWords, usersOwnWords: trimmedWords)
             toldNote = "Told \(elfTaskScheduler.elfName(forTask: elfTask) ?? "the Elf"): \(trimmedWords)"
             stopWritingSteeringWords()
         } catch {

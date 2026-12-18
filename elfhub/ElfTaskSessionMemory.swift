@@ -182,7 +182,8 @@ enum ElfTaskSessionMemory {
             messageText = "I couldn't finish: " + messageText
         }
         if message.kind == .told {
-            messageText = "(told while you worked) " + messageText
+            // What the user said, as the run that read it did, not the main Elf's wording of it.
+            messageText = "(told while you worked) " + cut(message.usersOwnWords ?? message.text, to: maximumCharacters)
         }
         guard !message.influencedBy.isEmpty else { return messageText }
         let sourceDescription = message.role == .user

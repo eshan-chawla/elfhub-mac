@@ -654,6 +654,7 @@ private struct TellTaskTool: MainElfOnlyTool {
             try scheduler.tell(
                 taskIdentifier: toldTask.id,
                 words: words,
+                usersOwnWords: context.userUtterance,
                 influencedBy: conversationHandOff.taskInfluence(addingTurnInfluence: context.influencedBy)
             )
         } catch let taskError as ElfTaskError {

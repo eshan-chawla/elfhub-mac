@@ -259,9 +259,16 @@ final class ElfTaskScheduler: ObservableObject {
     }
 
     /// Words the user told a running session, waiting for its worker's next
-    /// round, with the mark of what the passing turn read. In memory only: a
-    /// run that ends first notes them as not read.
-    private var steeringWordsWaitingByTaskIdentifier: [UUID: [(words: String, influencedBy: Set<ElfChangeLogEntry.Influence>)]] = [:]
+    /// round: as passed on, what the user actually said (when someone else
+    /// passed them on), and the mark of what the passing turn read. In memory
+    /// only: a run that ends first notes them as not read.
+    private struct SteeringWordsWaiting {
+        let words: String
+        let usersOwnWords: String?
+        let influencedBy: Set<ElfChangeLogEntry.Influence>
+    }
+
+    private var steeringWordsWaitingByTaskIdentifier: [UUID: [SteeringWordsWaiting]] = [:]
 
     /// The user's words for a session working now ("Tell it…" on the Work
     /// tab or its page, typed by the user; or tell_task, from the user's own
@@ -269,9 +276,16 @@ final class ElfTaskScheduler: ObservableObject {
     /// newest message, never to one already sent. They narrow or redirect
     /// only: they never answer its question (that is `answer`), never count
     /// as the words its work or permissions rest on, and change nothing it
-    /// may use or any yes it still needs.
+    /// may use or any yes it still needs. `usersOwnWords` is what the user
+    /// actually said when the main Elf passed `words` on: the worker reads
+    /// that, and the session keeps both, as a follow-up does.
     @discardableResult
-    func tell(taskIdentifier: UUID, words: String, influencedBy: Set<ElfChangeLogEntry.Influence> = []) throws -> ElfTask {
+    func tell(
+        taskIdentifier: UUID,
+        words: String,
+        usersOwnWords: String? = nil,
+        influencedBy: Set<ElfChangeLogEntry.Influence> = []
+    ) throws -> ElfTask {
         guard let toldTask = task(withIdentifier: taskIdentifier) else { throw ElfTaskError.unknownTask }
         guard toldTask.kitRepairCommand == nil else { throw ElfTaskError.kitRepairCannotBeTold }
         switch toldTask.status {
@@ -282,7 +296,12 @@ final class ElfTaskScheduler: ObservableObject {
         }
         let trimmedWords = words.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedWords.isEmpty else { throw ElfTaskError.emptyFollowUp }
-        steeringWordsWaitingByTaskIdentifier[taskIdentifier, default: []].append((trimmedWords, influencedBy))
+        let trimmedUsersOwnWords = usersOwnWords?.trimmingCharacters(in: .whitespacesAndNewlines)
+        steeringWordsWaitingByTaskIdentifier[taskIdentifier, default: []].append(SteeringWordsWaiting(
+            words: trimmedWords,
+            usersOwnWords: trimmedUsersOwnWords?.isEmpty == false ? trimmedUsersOwnWords : nil,
+            influencedBy: influencedBy
+        ))
         return toldTask
     }
 
@@ -299,13 +318,16 @@ final class ElfTaskScheduler: ObservableObject {
               !waitingSteeringWords.isEmpty else { return ([], []) }
         if var toldTask = task(withIdentifier: taskIdentifier) {
             for steeringWords in waitingSteeringWords {
-                toldTask.appendSessionMessage(.told, text: steeringWords.words, influencedBy: steeringWords.influencedBy)
+                toldTask.appendSessionMessage(
+                    .told, text: steeringWords.words, influencedBy: steeringWords.influencedBy, usersOwnWords: steeringWords.usersOwnWords
+                )
                 toldTask.influencedBy.formUnion(steeringWords.influencedBy)
                 try? journal(forTask: toldTask)?.append(.told(summary: steeringWords.words))
             }
             store(toldTask)
         }
-        let steeringTexts = waitingSteeringWords.map { Self.steeringText(words: $0.words, influencedBy: $0.influencedBy) }
+        // The worker reads what the user said, never only another Elf's wording of it.
+        let steeringTexts = waitingSteeringWords.map { Self.steeringText(words: $0.usersOwnWords ?? $0.words, influencedBy: $0.influencedBy) }
         let steeringMarks = waitingSteeringWords.reduce(into: Set<ElfChangeLogEntry.Influence>()) { $0.formUnion($1.influencedBy) }
         return (steeringTexts, steeringMarks)
     }
