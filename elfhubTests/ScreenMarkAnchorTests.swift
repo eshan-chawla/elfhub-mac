@@ -58,9 +58,27 @@ struct ScreenMarkAnchorTests {
         let anchor = ScreenMarkAnchor(elementFrameWhenPlaced: CGRect(x: 200, y: 400, width: 120, height: 30), windowTitleWhenPlaced: "Docs")
         let outcome = ScreenMarkAnchorMath.outcome(
             of: anchor,
-            reading: .found(elementFrame: CGRect(x: 200, y: 520, width: 120, height: 30), windowFrame: windowFrame, windowTitle: "Docs")
+            reading: .found(elementFrame: CGRect(x: 200, y: 520, width: 120, height: 30), visibleFrame: windowFrame, windowTitle: "Docs")
         )
         #expect(outcome == .follow(ScreenMarkAnchorPlacement(offset: CGVector(dx: 0, dy: 120), clipFrame: windowFrame)))
+    }
+
+    @Test func aMarkIsCutOffAtItsPageNotTheWholeWindow() {
+        // A page (web area or scroll area) inside the window, under a toolbar.
+        let pageFrame = CGRect(x: 100, y: 100, width: 1000, height: 600)
+        #expect(ScreenMarkAnchorMath.visibleFrame(pageContainerFrame: pageFrame, windowFrame: windowFrame) == pageFrame)
+        // A page bigger than its window is cut at the window.
+        #expect(ScreenMarkAnchorMath.visibleFrame(
+            pageContainerFrame: CGRect(x: 0, y: 0, width: 3000, height: 3000),
+            windowFrame: windowFrame
+        ) == windowFrame)
+        // No page found: the window.
+        #expect(ScreenMarkAnchorMath.visibleFrame(pageContainerFrame: nil, windowFrame: windowFrame) == windowFrame)
+        #expect(ScreenMarkAnchorMath.visibleFrame(
+            pageContainerFrame: CGRect(x: 5000, y: 5000, width: 10, height: 10),
+            windowFrame: windowFrame
+        ) == windowFrame)
+        #expect(ScreenMarkAnchorMath.pageContainerRoles == ["AXScrollArea", "AXWebArea"])
     }
 
     @Test func theElementGoneOrItsWindowRetitledMeansThePageChanged() {
@@ -68,7 +86,7 @@ struct ScreenMarkAnchorTests {
         #expect(ScreenMarkAnchorMath.outcome(of: anchor, reading: .gone) == .leftItsPage)
         #expect(ScreenMarkAnchorMath.outcome(
             of: anchor,
-            reading: .found(elementFrame: CGRect(x: 0, y: 0, width: 10, height: 10), windowFrame: windowFrame, windowTitle: "Settings")
+            reading: .found(elementFrame: CGRect(x: 0, y: 0, width: 10, height: 10), visibleFrame: windowFrame, windowTitle: "Settings")
         ) == .leftItsPage)
         #expect(ScreenMarkAnchorMath.outcome(of: anchor, reading: .unreadable) == .unchanged)
     }
@@ -220,7 +238,7 @@ struct ScreenMarkAnchorTests {
         #expect(tracker.isPolling)
 
         reader.readingsByHandle[ObjectIdentifier(elementHandle)] = .found(
-            elementFrame: CGRect(x: 200, y: 600, width: 120, height: 30), windowFrame: windowFrame, windowTitle: "Docs"
+            elementFrame: CGRect(x: 200, y: 600, width: 120, height: 30), visibleFrame: windowFrame, windowTitle: "Docs"
         )
         await tracker.pollOnce()
         #expect(eventRecorder.followedPlacements.last == ["para": ScreenMarkAnchorPlacement(offset: CGVector(dx: 0, dy: 200), clipFrame: windowFrame)])

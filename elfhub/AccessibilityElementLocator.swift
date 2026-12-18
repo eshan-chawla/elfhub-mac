@@ -593,9 +593,26 @@ nonisolated struct ScreenMarkRawElementFacts: Sendable {
 }
 
 nonisolated enum ScreenMarkRawAnchorReading: Sendable {
-    case found(coreGraphicsElementFrame: CGRect, coreGraphicsWindowFrame: CGRect, windowTitle: String?)
+    case found(
+        coreGraphicsElementFrame: CGRect,
+        coreGraphicsWindowFrame: CGRect,
+        coreGraphicsPageContainerFrame: CGRect?,
+        windowTitle: String?
+    )
     case gone
     case unreadable
+}
+
+/// A mark's element and the page it sits in (its nearest scroll area or web
+/// area, found once when the mark is placed), kept between reads.
+nonisolated final class ScreenMarkAccessibilityElements: @unchecked Sendable {
+    let element: AccessibilityElementReference
+    /// Set by `screenMarkElementFacts`; the mark is cut off at its frame.
+    var pageContainer: AccessibilityElementReference?
+
+    init(element: AccessibilityElementReference) {
+        self.element = element
+    }
 }
 
 extension AccessibilityElementLocator {
@@ -624,10 +641,10 @@ extension AccessibilityElementLocator {
     }
 
     /// Role, password-field subrole, page host, frames and window title:
-    /// nothing a field holds.
-    nonisolated static func screenMarkElementFacts(of elementReference: AccessibilityElementReference) -> ScreenMarkRawElementFacts? {
+    /// nothing a field holds. Also finds the page the element scrolls in.
+    nonisolated static func screenMarkElementFacts(of markElements: ScreenMarkAccessibilityElements) -> ScreenMarkRawElementFacts? {
         guard AXIsProcessTrusted() else { return nil }
-        let element = elementReference.element
+        let element = markElements.element.element
         AXUIElementSetMessagingTimeout(element, messagingTimeoutInSeconds)
         let subrole = stringAttribute(kAXSubroleAttribute, of: element)
         let isSecureTextField = subrole == (kAXSecureTextFieldSubrole as String)
@@ -639,6 +656,10 @@ extension AccessibilityElementLocator {
         let isOwnedByBrowser = isBrowser(bundleIdentifier: NSRunningApplication(processIdentifier: owningProcessIdentifier)?.bundleIdentifier)
         // A password field is refused without reading anything more of it.
         let enclosingWebArea = isSecureTextField || !isOwnedByBrowser ? nil : enclosingWebAreaElement(of: element)
+        markElements.pageContainer = isSecureTextField ? nil : nearestAncestor(
+            of: element,
+            withRoleIn: ScreenMarkAnchorMath.pageContainerRoles
+        ).map { AccessibilityElementReference(element: $0) }
         return ScreenMarkRawElementFacts(
             role: stringAttribute(kAXRoleAttribute, of: element),
             isSecureTextField: isSecureTextField,
@@ -652,9 +673,9 @@ extension AccessibilityElementLocator {
 
     /// The element's frame now, its window's frame and title; `.gone` once
     /// the element no longer exists (its page changed).
-    nonisolated static func screenMarkAnchorReading(of elementReference: AccessibilityElementReference) -> ScreenMarkRawAnchorReading {
+    nonisolated static func screenMarkAnchorReading(of markElements: ScreenMarkAccessibilityElements) -> ScreenMarkRawAnchorReading {
         guard AXIsProcessTrusted() else { return .unreadable }
-        let element = elementReference.element
+        let element = markElements.element.element
         AXUIElementSetMessagingTimeout(element, messagingTimeoutInSeconds)
         var positionValue: CFTypeRef?
         let positionResult = AXUIElementCopyAttributeValue(element, kAXPositionAttribute as CFString, &positionValue)
@@ -668,8 +689,30 @@ extension AccessibilityElementLocator {
         return .found(
             coreGraphicsElementFrame: elementFrame,
             coreGraphicsWindowFrame: windowFrame,
+            coreGraphicsPageContainerFrame: markElements.pageContainer.flatMap { pageContainer in
+                AXUIElementSetMessagingTimeout(pageContainer.element, messagingTimeoutInSeconds)
+                return frameAttribute(of: pageContainer.element)
+            },
             windowTitle: stringAttribute(kAXTitleAttribute, of: window)
         )
+    }
+
+    /// The element's nearest ancestor with one of these roles (itself not
+    /// included), within the web-area depth.
+    nonisolated private static func nearestAncestor(of element: AXUIElement, withRoleIn roles: Set<String>) -> AXUIElement? {
+        var currentElement = element
+        for _ in 0..<maximumAncestorDepthForWebArea {
+            var parentValue: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(currentElement, kAXParentAttribute as CFString, &parentValue) == .success,
+                  let parentValue,
+                  CFGetTypeID(parentValue) == AXUIElementGetTypeID() else { return nil }
+            currentElement = parentValue as! AXUIElement
+            AXUIElementSetMessagingTimeout(currentElement, messagingTimeoutInSeconds)
+            if let role = stringAttribute(kAXRoleAttribute, of: currentElement), roles.contains(role) {
+                return currentElement
+            }
+        }
+        return nil
     }
 
     nonisolated private static func windowElement(of element: AXUIElement) -> AXUIElement? {

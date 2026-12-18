@@ -52,8 +52,9 @@ struct ScreenMarkAnchorPlacement: Equatable {
 
 /// One read of an anchored element.
 enum ScreenMarkAnchorReading: Equatable {
-    /// AppKit global coordinates.
-    case found(elementFrame: CGRect, windowFrame: CGRect, windowTitle: String?)
+    /// AppKit global coordinates. `visibleFrame` is the part of its page
+    /// that shows (`visibleFrame(pageContainerFrame:windowFrame:)`).
+    case found(elementFrame: CGRect, visibleFrame: CGRect, windowTitle: String?)
     /// The element no longer exists: its page changed.
     case gone
     /// No answer this time (a busy app): keep the mark as it is.
@@ -92,7 +93,7 @@ enum ScreenMarkAnchorMath {
             return .unchanged
         case .gone:
             return .leftItsPage
-        case let .found(elementFrame, windowFrame, windowTitle):
+        case let .found(elementFrame, visibleFrame, windowTitle):
             // A browser's window takes the page's title: a new title is a new page.
             if let windowTitleWhenPlaced = anchor.windowTitleWhenPlaced, let windowTitle, windowTitle != windowTitleWhenPlaced {
                 return .leftItsPage
@@ -101,8 +102,20 @@ enum ScreenMarkAnchorMath {
                 dx: elementFrame.minX - anchor.elementFrameWhenPlaced.minX,
                 dy: elementFrame.minY - anchor.elementFrameWhenPlaced.minY
             )
-            return .follow(ScreenMarkAnchorPlacement(offset: offset, clipFrame: windowFrame))
+            return .follow(ScreenMarkAnchorPlacement(offset: offset, clipFrame: visibleFrame))
         }
+    }
+
+    /// What a page is, to Accessibility: the area its content scrolls in.
+    nonisolated static let pageContainerRoles: Set<String> = ["AXScrollArea", "AXWebArea"]
+
+    /// Where a following mark may show: its page (the nearest scroll or web
+    /// area) as far as it's inside the window, else the window. A mark
+    /// scrolled under a toolbar is cut off at the page's edge.
+    static func visibleFrame(pageContainerFrame: CGRect?, windowFrame: CGRect) -> CGRect {
+        guard let pageContainerFrame else { return windowFrame }
+        let visiblePageFrame = pageContainerFrame.intersection(windowFrame)
+        return visiblePageFrame.isNull || visiblePageFrame.isEmpty ? windowFrame : visiblePageFrame
     }
 
     static func translated(_ shape: PlacedAnnotationShape, by offset: CGVector) -> PlacedAnnotationShape {
@@ -234,15 +247,15 @@ final class AccessibilityScreenMarkElementReader: ScreenMarkElementReading {
         }.value
         guard let foundElement else { return nil }
         return ScreenMarkElementCandidate(
-            handle: ScreenMarkElementHandle(element: foundElement.elementReference),
+            handle: ScreenMarkElementHandle(element: ScreenMarkAccessibilityElements(element: foundElement.elementReference)),
             ownerBundleIdentifier: foundElement.ownerBundleIdentifier
         )
     }
 
     func elementFacts(of elementHandle: ScreenMarkElementHandle) async -> ScreenMarkElementFacts? {
-        guard let elementReference = elementHandle.element as? AccessibilityElementReference else { return nil }
+        guard let markElements = elementHandle.element as? ScreenMarkAccessibilityElements else { return nil }
         let rawFacts = await Task.detached(priority: .userInitiated) {
-            AccessibilityElementLocator.screenMarkElementFacts(of: elementReference)
+            AccessibilityElementLocator.screenMarkElementFacts(of: markElements)
         }.value
         guard let rawFacts else { return nil }
         return ScreenMarkElementFacts(
@@ -257,19 +270,24 @@ final class AccessibilityScreenMarkElementReader: ScreenMarkElementReading {
     }
 
     func anchorReading(of elementHandle: ScreenMarkElementHandle) async -> ScreenMarkAnchorReading {
-        guard let elementReference = elementHandle.element as? AccessibilityElementReference else { return .gone }
+        guard let markElements = elementHandle.element as? ScreenMarkAccessibilityElements else { return .gone }
         let rawReading = await Task.detached(priority: .userInitiated) {
-            AccessibilityElementLocator.screenMarkAnchorReading(of: elementReference)
+            AccessibilityElementLocator.screenMarkAnchorReading(of: markElements)
         }.value
         switch rawReading {
         case .gone:
             return .gone
         case .unreadable:
             return .unreadable
-        case let .found(coreGraphicsElementFrame, coreGraphicsWindowFrame, windowTitle):
+        case let .found(coreGraphicsElementFrame, coreGraphicsWindowFrame, coreGraphicsPageContainerFrame, windowTitle):
             return .found(
                 elementFrame: GlobalCoordinateSpaceConversion.appKitRect(fromCoreGraphicsGlobalRect: coreGraphicsElementFrame),
-                windowFrame: GlobalCoordinateSpaceConversion.appKitRect(fromCoreGraphicsGlobalRect: coreGraphicsWindowFrame),
+                visibleFrame: ScreenMarkAnchorMath.visibleFrame(
+                    pageContainerFrame: coreGraphicsPageContainerFrame.map {
+                        GlobalCoordinateSpaceConversion.appKitRect(fromCoreGraphicsGlobalRect: $0)
+                    },
+                    windowFrame: GlobalCoordinateSpaceConversion.appKitRect(fromCoreGraphicsGlobalRect: coreGraphicsWindowFrame)
+                ),
                 windowTitle: windowTitle
             )
         }
