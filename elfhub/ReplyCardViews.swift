@@ -6,8 +6,8 @@
 //  The frame, headings, ticks and buttons follow the design system; what the
 //  Elf wrote inside is its content, always drawn as plain text: no HTML, no
 //  links inside the text, no images, and nothing is ever fetched. A files
-//  card opens only files `ReplyCardFileAccess` allows, a source card opens
-//  its address only when clicked.
+//  card opens only files `ElfHome` allows (`ReplyCardFileLocator`), checked
+//  again at each click; a source card opens its address only when clicked.
 //
 
 import AppKit
@@ -15,19 +15,6 @@ import Charts
 import SwiftUI
 
 // MARK: - A reply with cards
-
-/// Where a reply's files card may find files: the folder of the Elf that
-/// wrote it, and the chat's attachments once chats have them.
-struct ReplyCardFileLocator {
-    let elfHome: ElfHome?
-    let attachmentsFolderURL: URL?
-
-    static let none = ReplyCardFileLocator(elfHome: nil, attachmentsFolderURL: nil)
-
-    func allowedFileURL(forCardPath cardPath: String) -> URL? {
-        ReplyCardFileAccess.allowedFileURL(forCardPath: cardPath, elfHome: elfHome, attachmentsFolderURL: attachmentsFolderURL)
-    }
-}
 
 /// An Elf's reply as the chat draws it: its markdown as before
 /// (`NotepadContentView`, `.chatReply`), with each card in its place. A
@@ -380,11 +367,7 @@ private struct ReplyCardFilesView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(files.files.indices, id: \.self) { fileIndex in
-                let fileEntry = files.files[fileIndex]
-                ReplyCardFileRow(
-                    fileEntry: fileEntry,
-                    allowedFileURL: fileLocator.allowedFileURL(forCardPath: fileEntry.path)
-                )
+                ReplyCardFileRow(fileEntry: files.files[fileIndex], fileLocator: fileLocator)
             }
         }
     }
@@ -392,11 +375,15 @@ private struct ReplyCardFilesView: View {
 
 /// A file the card may reach is a link: click opens it (documents, images,
 /// PDFs, media) or shows it in Finder (anything that could run); "Show in
-/// Finder" is always beside it. Any other path is plain text.
+/// Finder" is always beside it. Any other path is plain text. The disk is
+/// asked when the row appears (not on every redraw) and again at each
+/// click, so a file moved, swapped or turned into a link since is judged as
+/// it is then.
 private struct ReplyCardFileRow: View {
     let fileEntry: ReplyCardFileEntry
-    let allowedFileURL: URL?
+    let fileLocator: ReplyCardFileLocator
 
+    @State private var reachableFile: ElfHomeReplyCardFile?
     @State private var isNameHovered = false
 
     var body: some View {
@@ -406,9 +393,9 @@ private struct ReplyCardFileRow: View {
                     .font(DS.Typography.interface(size: 11, weight: .medium))
                     .foregroundColor(DS.Colors.textTertiary)
                     .accessibilityHidden(true)
-                if let allowedFileURL {
+                if let reachableFile {
                     Button {
-                        openOrReveal(allowedFileURL)
+                        openOrRevealAfterCheckingAgain()
                     } label: {
                         Text(verbatim: fileEntry.path)
                             .font(DS.Typography.small)
@@ -418,9 +405,9 @@ private struct ReplyCardFileRow: View {
                     .buttonStyle(.plain)
                     .onHover { isNameHovered = $0 }
                     .pointerCursor()
-                    .help(ReplyCardFileAccess.opensWithDefaultApp(allowedFileURL) ? "Open" : "Show in Finder")
+                    .help(reachableFile.opensWithDefaultApp ? "Open" : "Show in Finder")
                     Button("Show in Finder") {
-                        NSWorkspace.shared.activateFileViewerSelecting([allowedFileURL])
+                        revealAfterCheckingAgain()
                     }
                     .buttonStyle(DSButtonStyle(kind: .ghost, size: .small))
                     .pointerCursor()
@@ -434,14 +421,26 @@ private struct ReplyCardFileRow: View {
                     .padding(.leading, 19)
             }
         }
+        .task(id: fileEntry.path) {
+            reachableFile = fileLocator.reachableFile(forCardPath: fileEntry.path)
+        }
     }
 
-    private func openOrReveal(_ fileURL: URL) {
-        if ReplyCardFileAccess.opensWithDefaultApp(fileURL) {
-            NSWorkspace.shared.open(fileURL)
+    /// Resolved and judged again now: what opens is what the check saw.
+    private func openOrRevealAfterCheckingAgain() {
+        reachableFile = fileLocator.reachableFile(forCardPath: fileEntry.path)
+        guard let reachableFile else { return }
+        if reachableFile.opensWithDefaultApp {
+            NSWorkspace.shared.open(reachableFile.fileURL)
         } else {
-            NSWorkspace.shared.activateFileViewerSelecting([fileURL])
+            NSWorkspace.shared.activateFileViewerSelecting([reachableFile.fileURL])
         }
+    }
+
+    private func revealAfterCheckingAgain() {
+        reachableFile = fileLocator.reachableFile(forCardPath: fileEntry.path)
+        guard let reachableFile else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([reachableFile.fileURL])
     }
 }
 

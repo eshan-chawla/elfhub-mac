@@ -13,7 +13,6 @@
 //
 
 import Foundation
-import UniformTypeIdentifiers
 
 // MARK: - Kinds
 
@@ -117,7 +116,7 @@ nonisolated struct ReplyCardChart: Equatable, Sendable {
 nonisolated struct ReplyCardFileEntry: Equatable, Sendable {
     /// As the Elf wrote it: a path in its own folder ("files/report.md") or
     /// the name of a file attached to the chat. Opened only through
-    /// `ReplyCardFileAccess`.
+    /// `ReplyCardFileLocator`, which asks `ElfHome`.
     let path: String
     let note: String?
 }
@@ -576,75 +575,36 @@ nonisolated enum ReplyCardParser {
 
 // MARK: - What a files card may open
 
-/// A files card names files by the paths an Elf wrote, which may come from
-/// outside content. Only a file inside the Elf's own folder (by the same
-/// rules as its file tools: no absolute paths, no "..", no link leading out,
-/// none of the app's own files) or among the chat's attachments is ever
-/// opened or shown in Finder; any other path shows as plain text.
-nonisolated enum ReplyCardFileAccess {
+/// Where a reply's files card may find files: the folder of the Elf that
+/// wrote it, and the chat's attachments once chats have them. A files card
+/// names files by the paths an Elf wrote, which may come from outside
+/// content, so only `ElfHome` judges them (by the Elf file tools' own rules,
+/// from the disk as it is when asked); any other path shows as plain text.
+/// It holds no answers: the card asks when it appears and again at a click.
+nonisolated struct ReplyCardFileLocator: Equatable, Sendable {
+    let elfHome: ElfHome?
+    let attachmentsFolderURL: URL?
 
-    static func allowedFileURL(forCardPath cardPath: String, elfHome: ElfHome?, attachmentsFolderURL: URL?) -> URL? {
-        let trimmedPath = cardPath.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedPath.isEmpty else { return nil }
-        if let elfHome,
-           let fileURLInHome = try? elfHome.resolvedURLForElfTool(trimmedPath, access: .read),
-           FileManager.default.fileExists(atPath: fileURLInHome.path) {
-            return fileURLInHome
+    static let none = ReplyCardFileLocator(elfHome: nil, attachmentsFolderURL: nil)
+
+    init(elf: Elf?, attachmentsFolderURL: URL?) {
+        self.init(elfHome: elf?.home, attachmentsFolderURL: attachmentsFolderURL)
+    }
+
+    init(elfHome: ElfHome?, attachmentsFolderURL: URL?) {
+        self.elfHome = elfHome
+        self.attachmentsFolderURL = attachmentsFolderURL
+    }
+
+    /// The file a card path names, if the chat may reach it now.
+    func reachableFile(forCardPath cardPath: String) -> ElfHomeReplyCardFile? {
+        if let elfHome, let fileInHome = elfHome.replyCardFile(forCardPath: cardPath) {
+            return fileInHome
         }
-        if let attachmentsFolderURL,
-           let attachedFileURL = fileURL(forRelativePath: trimmedPath, insideFolder: attachmentsFolderURL),
-           FileManager.default.fileExists(atPath: attachedFileURL.path) {
-            return attachedFileURL
+        if let attachmentsFolderURL {
+            return ElfHome.replyCardFile(forCardPath: cardPath, insideFolder: attachmentsFolderURL)
         }
         return nil
-    }
-
-    /// The same containment as `ElfHome.resolvedURLInsideHome`, for a folder
-    /// that isn't an Elf's home.
-    private static func fileURL(forRelativePath relativePath: String, insideFolder folderURL: URL) -> URL? {
-        let pathComponents = relativePath.split(separator: "/").map(String.init)
-        guard !relativePath.hasPrefix("/"),
-              !relativePath.hasPrefix("~"),
-              !pathComponents.isEmpty,
-              !pathComponents.contains("..") else { return nil }
-        let resolvedFolderPath = ElfHome.resolvedPath(of: folderURL)
-        let resolvedCandidatePath = ElfHome.resolvedPath(of: folderURL.appendingPathComponent(relativePath))
-        guard resolvedCandidatePath.hasPrefix(resolvedFolderPath + "/") else { return nil }
-        return URL(fileURLWithPath: resolvedCandidatePath)
-    }
-
-    /// Kinds that run something or open somewhere else when opened (a
-    /// .command runs in Terminal, a .webloc opens a page, an .svg or .html
-    /// can run script in a browser), named so that a type the system files
-    /// under text can't slip through.
-    private static let fileExtensionsNeverOpened: Set<String> = [
-        "app", "command", "tool", "terminal", "workflow", "action", "scpt", "scptd", "applescript", "shortcut",
-        "pkg", "mpkg", "dmg", "jar", "prefpane", "plugin", "kext", "mobileconfig", "webloc", "inetloc", "fileloc",
-        "url", "html", "htm", "xhtml", "svg", "webarchive", "sh", "zsh", "bash", "py", "rb", "pl", "js",
-    ]
-
-    private static let contentTypesNeverOpened: [UTType] = [
-        .executable, .application, .applicationBundle, .script, .shellScript, .html, .internetLocation,
-        .package, .bundle, .unixExecutable, .svg,
-    ]
-
-    private static let contentTypesOpened: [UTType] = [
-        .text, .image, .pdf, .audiovisualContent, .presentation, .spreadsheet, .rtf, .json, .commaSeparatedText,
-    ]
-
-    /// Whether the file may open in its default app. Folders, apps,
-    /// packages, scripts, executables, links and web pages are only ever
-    /// shown in Finder; documents, images, PDFs and media open.
-    static func opensWithDefaultApp(_ fileURL: URL) -> Bool {
-        var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: fileURL.path, isDirectory: &isDirectory),
-              !isDirectory.boolValue,
-              !FileManager.default.isExecutableFile(atPath: fileURL.path) else { return false }
-        let fileExtension = fileURL.pathExtension.lowercased()
-        guard !fileExtensionsNeverOpened.contains(fileExtension),
-              let contentType = UTType(filenameExtension: fileExtension) else { return false }
-        if contentTypesNeverOpened.contains(where: { contentType.conforms(to: $0) }) { return false }
-        return contentTypesOpened.contains { contentType.conforms(to: $0) }
     }
 }
 

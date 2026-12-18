@@ -584,7 +584,7 @@ final class TextChatViewModel: ObservableObject {
     func replyCardFileLocator(for message: StoredChatMessage) -> ReplyCardFileLocator {
         let speakingElfIdentifier = message.speakingElfIdentifier ?? ElfManager.mainElfIdentifier
         return ReplyCardFileLocator(
-            elfHome: companionManager.elfManager.elf(withIdentifier: speakingElfIdentifier)?.home,
+            elf: companionManager.elfManager.elf(withIdentifier: speakingElfIdentifier),
             attachmentsFolderURL: nil
         )
     }

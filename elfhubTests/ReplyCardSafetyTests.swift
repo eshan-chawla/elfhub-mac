@@ -13,7 +13,7 @@ import Foundation
 import Testing
 @testable import elfhub
 
-struct ReplyCardFileAccessTests {
+struct ReplyCardFileLocatorTests {
 
     private func makeHomeWithFiles() throws -> (home: ElfHome, homeFolderURL: URL, outsideFolderURL: URL) {
         let testFolderURL = FileManager.default.temporaryDirectory
@@ -38,8 +38,10 @@ struct ReplyCardFileAccessTests {
     @Test func aFileInTheElfsFolderIsAllowed() throws {
         let (home, homeFolderURL, _) = try makeHomeWithFiles()
         defer { try? FileManager.default.removeItem(at: homeFolderURL.deletingLastPathComponent()) }
-        let allowedURL = ReplyCardFileAccess.allowedFileURL(forCardPath: "files/report.md", elfHome: home, attachmentsFolderURL: nil)
-        #expect(allowedURL?.lastPathComponent == "report.md")
+        let reachableFile = ReplyCardFileLocator(elfHome: home, attachmentsFolderURL: nil).reachableFile(forCardPath: "files/report.md")
+        #expect(reachableFile?.fileURL.lastPathComponent == "report.md")
+        #expect(reachableFile?.opensWithDefaultApp == true)
+        #expect(home.replyCardFile(forCardPath: "files/report.md") == reachableFile)
     }
 
     @Test(arguments: [
@@ -55,11 +57,12 @@ struct ReplyCardFileAccessTests {
     func aPathOutsideTheAllowedFoldersIsRefused(cardPath: String) throws {
         let (home, homeFolderURL, _) = try makeHomeWithFiles()
         defer { try? FileManager.default.removeItem(at: homeFolderURL.deletingLastPathComponent()) }
-        #expect(ReplyCardFileAccess.allowedFileURL(forCardPath: cardPath, elfHome: home, attachmentsFolderURL: nil) == nil)
+        #expect(ReplyCardFileLocator(elfHome: home, attachmentsFolderURL: nil).reachableFile(forCardPath: cardPath) == nil)
     }
 
     @Test func withoutAnElfFolderNothingIsAllowed() {
-        #expect(ReplyCardFileAccess.allowedFileURL(forCardPath: "files/report.md", elfHome: nil, attachmentsFolderURL: nil) == nil)
+        #expect(ReplyCardFileLocator.none.reachableFile(forCardPath: "files/report.md") == nil)
+        #expect(ReplyCardFileLocator(elf: nil, attachmentsFolderURL: nil) == .none)
     }
 
     @Test func aFileAmongTheChatsAttachmentsIsAllowedButNothingBesideIt() throws {
@@ -69,13 +72,10 @@ struct ReplyCardFileAccessTests {
         try FileManager.default.createDirectory(at: attachmentsFolderURL, withIntermediateDirectories: true)
         try Data("pdf".utf8).write(to: attachmentsFolderURL.appendingPathComponent("invoice.pdf"))
 
-        #expect(ReplyCardFileAccess.allowedFileURL(forCardPath: "invoice.pdf", elfHome: nil, attachmentsFolderURL: attachmentsFolderURL) != nil)
-        #expect(ReplyCardFileAccess.allowedFileURL(forCardPath: "../outside/private.txt", elfHome: nil, attachmentsFolderURL: attachmentsFolderURL) == nil)
-        #expect(ReplyCardFileAccess.allowedFileURL(
-            forCardPath: outsideFolderURL.appendingPathComponent("private.txt").path,
-            elfHome: nil,
-            attachmentsFolderURL: attachmentsFolderURL
-        ) == nil)
+        let attachmentsLocator = ReplyCardFileLocator(elfHome: nil, attachmentsFolderURL: attachmentsFolderURL)
+        #expect(attachmentsLocator.reachableFile(forCardPath: "invoice.pdf") != nil)
+        #expect(attachmentsLocator.reachableFile(forCardPath: "../outside/private.txt") == nil)
+        #expect(attachmentsLocator.reachableFile(forCardPath: outsideFolderURL.appendingPathComponent("private.txt").path) == nil)
     }
 
     @Test func documentsOpenButAppsScriptsAndFoldersAreOnlyShownInFinder() throws {
@@ -83,27 +83,43 @@ struct ReplyCardFileAccessTests {
             .appendingPathComponent("elfhub-reply-card-open-tests-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: testFolderURL) }
         try FileManager.default.createDirectory(at: testFolderURL, withIntermediateDirectories: true)
+        let home = ElfHome(directory: testFolderURL)
 
-        func makeFile(_ fileName: String, executable: Bool = false) throws -> URL {
+        func makeFile(_ fileName: String, executable: Bool = false) throws -> String {
             let fileURL = testFolderURL.appendingPathComponent(fileName)
             try Data("x".utf8).write(to: fileURL)
             if executable {
                 try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fileURL.path)
             }
-            return fileURL
+            return fileName
         }
 
         for documentName in ["notes.md", "data.csv", "photo.png", "report.pdf", "notes.txt"] {
-            #expect(ReplyCardFileAccess.opensWithDefaultApp(try makeFile(documentName)), "\(documentName) should open")
+            let reachableFile = home.replyCardFile(forCardPath: try makeFile(documentName))
+            #expect(reachableFile?.opensWithDefaultApp == true, "\(documentName) should open")
         }
         for runnableName in ["run.command", "setup.sh", "tool.py", "page.html", "link.webloc", "x.terminal", "a.scpt"] {
-            #expect(!ReplyCardFileAccess.opensWithDefaultApp(try makeFile(runnableName)), "\(runnableName) should not open")
+            let reachableFile = home.replyCardFile(forCardPath: try makeFile(runnableName))
+            #expect(reachableFile?.opensWithDefaultApp == false, "\(runnableName) should only be shown in Finder")
         }
-        #expect(!ReplyCardFileAccess.opensWithDefaultApp(try makeFile("notes-but-executable.txt", executable: true)))
+        #expect(home.replyCardFile(forCardPath: try makeFile("notes-but-executable.txt", executable: true))?.opensWithDefaultApp == false)
 
-        let folderURL = testFolderURL.appendingPathComponent("Folder.app", isDirectory: true)
-        try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
-        #expect(!ReplyCardFileAccess.opensWithDefaultApp(folderURL))
+        try FileManager.default.createDirectory(at: testFolderURL.appendingPathComponent("Folder.app", isDirectory: true), withIntermediateDirectories: true)
+        #expect(home.replyCardFile(forCardPath: "Folder.app")?.opensWithDefaultApp == false)
+    }
+
+    /// The card asks again at the click: a file swapped for a link that
+    /// leads out of the folder after the card was drawn no longer opens.
+    @Test func aFileSwappedForALinkLeadingOutIsRefusedWhenCheckedAgain() throws {
+        let (home, homeFolderURL, outsideFolderURL) = try makeHomeWithFiles()
+        defer { try? FileManager.default.removeItem(at: homeFolderURL.deletingLastPathComponent()) }
+        let fileLocator = ReplyCardFileLocator(elfHome: home, attachmentsFolderURL: nil)
+        #expect(fileLocator.reachableFile(forCardPath: "files/report.md") != nil)
+
+        let reportURL = homeFolderURL.appendingPathComponent("files/report.md")
+        try FileManager.default.removeItem(at: reportURL)
+        try FileManager.default.createSymbolicLink(at: reportURL, withDestinationURL: outsideFolderURL.appendingPathComponent("private.txt"))
+        #expect(fileLocator.reachableFile(forCardPath: "files/report.md") == nil)
     }
 }
 
@@ -313,6 +329,16 @@ struct ReplyCardViewSourceTests {
     private func replyCardViewsSource() throws -> String {
         let repositoryRootURL = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         return try String(contentsOf: repositoryRootURL.appendingPathComponent("elfhub/ReplyCardViews.swift"), encoding: .utf8)
+    }
+
+    /// Only `ElfHome` touches an Elf's folder: the card files ask it, and
+    /// never look at the disk themselves.
+    @Test func cardFilesNeverLookAtTheDiskThemselves() throws {
+        let repositoryRootURL = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        for sourceFileName in ["ReplyCard.swift", "ReplyCardViews.swift"] {
+            let sourceText = try String(contentsOf: repositoryRootURL.appendingPathComponent("elfhub/\(sourceFileName)"), encoding: .utf8)
+            #expect(!sourceText.contains("FileManager"), "\(sourceFileName) reads the disk itself")
+        }
     }
 
     /// Selection on a whole card can take a click meant for a button inside
