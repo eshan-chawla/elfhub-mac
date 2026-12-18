@@ -174,7 +174,7 @@ enum AccessibilityRunApplicationWindow {
         case .openApplication, .openWebsite, .click, .doubleClick, .rightClick, .tripleClick, .drag, .key,
              .chooseMenuItem, .pressElement:
             return true
-        case .type, .scroll, .moveMouse, .writeClipboard, .setElementText:
+        case .type, .scroll, .moveMouse, .writeClipboard, .setElementText, .fillBrowserField, .scrollBrowserElementIntoView:
             return false
         case let .withModifierKeys(_, innerAction):
             return mayBringAnotherApplicationUp(innerAction)

@@ -490,12 +490,28 @@ enum ScreenAgentRunner {
         // The apps the user set below full, told up front (a step beyond an
         // app's level is refused in ScreenActionCoordinator either way).
         let appAccessLevelsLine = screen.appAccessLevelsLine
+        // Browser steps are offered when the sub-task starts in a browser
+        // that can take them (its extension 1.13.0 on, one profile, a page
+        // that isn't private), decided once: the tool list stays the same
+        // all run for the prompt cache, and a lane that goes away answers
+        // "browser steps unavailable now" instead. A resumed conversation
+        // keeps the tools it had.
+        let offersBrowserSteps: Bool
+        if let pausedRun, resumesByAppending {
+            offersBrowserSteps = pausedRun.tools.contains { $0.name == GuidanceToolDefinitions.browserOutlineToolName }
+        } else if let browserStepLane = screen.browserStepLane {
+            offersBrowserSteps = await browserStepLane.unavailabilityReason() == nil
+        } else {
+            offersBrowserSteps = false
+        }
+        computerUseSession.offersBrowserSteps = offersBrowserSteps
         let screenToolDefinitions = (usesAnthropicComputerToolset ? [] : [GuidanceToolDefinitions.computerUseStepToolDefinition])
             + [GuidanceToolDefinitions.openAppOrWebsiteToolDefinition, GuidanceToolDefinitions.readPageToolDefinition, GuidanceToolDefinitions.clickElementToolDefinition,
                GuidanceToolDefinitions.waitUntilToolDefinition, GuidanceToolDefinitions.findControlToolDefinition,
                GuidanceToolDefinitions.readWindowTextToolDefinition,
                GuidanceToolDefinitions.chooseMenuItemToolDefinition, GuidanceToolDefinitions.pressControlToolDefinition, GuidanceToolDefinitions.setTextToolDefinition, GuidanceToolDefinitions.markHighImpactToolDefinition, GuidanceToolDefinitions.readClipboardToolDefinition, GuidanceToolDefinitions.writeClipboardToolDefinition, ReportBackTool.toolDefinition,
                ScreenAgentRememberTool.toolDefinition, ScreenAgentUpdatePlanTool.toolDefinition]
+            + (offersBrowserSteps ? GuidanceToolDefinitions.browserStepToolDefinitions : [])
         var initialRequest: LanguageModelRequest
         if let pausedRun, resumesByAppending {
             // The same model and provider: the conversation goes on exactly

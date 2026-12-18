@@ -233,6 +233,44 @@ final class FakeComputerUseScreen: ComputerUseScreen {
     func coreGraphicsDisplayBounds(of capture: CompanionScreenCapture) -> CGRect {
         CGRect(x: 0, y: 0, width: 1440, height: 900)
     }
+
+    /// Browser steps' lane (a fake one; nil: none).
+    var browserStepLane: BrowserStepLane?
+    /// Action-log entries for browser steps that ended before the gate.
+    var browserStepActionLogEntries: [ComputerUseAuditEntry] = []
+    /// Where those entries go (a real coordinator's log, say); else kept above.
+    var recordBrowserStepInActionLogThrough: ((ComputerUseAuditEntry) -> Void)?
+    func recordBrowserStepInActionLog(_ entry: ComputerUseAuditEntry) {
+        browserStepActionLogEntries.append(entry)
+        recordBrowserStepInActionLogThrough?(entry)
+    }
+    /// When set, a browser fill or scroll-to goes here (a real coordinator);
+    /// else it's the scripted outcome, and a performed one runs the
+    /// extension's part.
+    var performBrowserElementStepThrough: ((CompanionScreenAction, BrowserElementStepTarget, CompanionScreenCapture, String) async -> ComputerUseStepPerformance)?
+    private(set) var browserElementStepActions: [CompanionScreenAction] = []
+    func performBrowserElementStep(
+        _ action: CompanionScreenAction,
+        target: BrowserElementStepTarget,
+        on capture: CompanionScreenCapture,
+        stepDescription: String,
+        highImpactContext: ComputerUseHighImpactContext
+    ) async -> ComputerUseStepPerformance {
+        browserElementStepActions.append(action)
+        if let performBrowserElementStepThrough {
+            return await performBrowserElementStepThrough(action, target, capture, stepDescription)
+        }
+        let performance = await perform(action, on: capture, stepDescription: stepDescription)
+        guard performance.outcome == .performed else { return performance }
+        switch await target.deliver() {
+        case .done:
+            return performance
+        case let .refused(reason):
+            return ComputerUseStepPerformance(outcome: .notPerformed(reason: reason), approvalWaitSeconds: 0, askedForApproval: false)
+        case let .usersStep(reason):
+            return ComputerUseStepPerformance(outcome: .handedToUser(reason: reason), approvalWaitSeconds: 0, askedForApproval: false)
+        }
+    }
 }
 
 @MainActor

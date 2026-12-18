@@ -71,6 +71,10 @@ enum HighImpactStepCheck {
             return heldIdentifier == reissuedIdentifier
         case let (.setElementText(heldIdentifier, heldText), .setElementText(reissuedIdentifier, reissuedText)):
             return heldIdentifier == reissuedIdentifier && heldText == reissuedText
+        case let (.fillBrowserField(heldNumber, _, heldText), .fillBrowserField(reissuedNumber, _, reissuedText)):
+            return heldNumber == reissuedNumber && heldText == reissuedText
+        case let (.scrollBrowserElementIntoView(heldNumber, _), .scrollBrowserElementIntoView(reissuedNumber, _)):
+            return heldNumber == reissuedNumber
         case let (.key(heldCombo), .key(reissuedCombo)):
             return ConsentPolicy.canonicalKeyCombo(heldCombo) == ConsentPolicy.canonicalKeyCombo(reissuedCombo)
         case let (.type(heldText), .type(reissuedText)):

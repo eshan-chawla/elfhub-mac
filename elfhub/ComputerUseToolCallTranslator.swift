@@ -47,6 +47,16 @@ enum ComputerUseStepCommand: Equatable {
     /// mark_high_impact: the next acting step is held once for a check
     /// (HighImpactStepCheck); not a step.
     case markHighImpact(reason: String)
+    /// browser_outline: the page's numbered outline from the extension; reads only.
+    case browserOutline
+    /// browser_click: element `number` of the latest browser outline,
+    /// placed with Accessibility and checked, then a real pointer click.
+    case browserClick(number: Int)
+    /// browser_fill: field `number`'s whole text set by the extension,
+    /// judged like typing `text`.
+    case browserFill(number: Int, text: String)
+    /// browser_scroll_to: element `number` scrolled into view by the extension.
+    case browserScrollTo(number: Int)
     /// Not carried out; the reason goes back to the model as an error.
     case refuse(reason: String)
 }
@@ -79,6 +89,7 @@ enum ComputerUseToolCallTranslator {
             || toolCall.toolName == GuidanceToolDefinitions.pressControlToolName
             || toolCall.toolName == GuidanceToolDefinitions.setTextToolName
             || toolCall.toolName == GuidanceToolDefinitions.markHighImpactToolName
+            || GuidanceToolDefinitions.browserStepToolNames.contains(toolCall.toolName)
     }
 
     static func command(
@@ -156,6 +167,27 @@ enum ComputerUseToolCallTranslator {
                 return .refuse(reason: BrowserPageElementClickRules.missingNumberReason)
             }
             return .clickElement(number: elementNumber)
+        }
+        if toolCall.toolName == GuidanceToolDefinitions.browserOutlineToolName {
+            return .browserOutline
+        }
+        if GuidanceToolDefinitions.browserStepToolNames.contains(toolCall.toolName) {
+            guard let elementNumber = stepReader.wholeNumber(named: "number"), elementNumber >= 1 else {
+                return .refuse(reason: BrowserStepRules.missingNumberReason)
+            }
+            switch toolCall.toolName {
+            case GuidanceToolDefinitions.browserClickToolName:
+                return .browserClick(number: elementNumber)
+            case GuidanceToolDefinitions.browserScrollToToolName:
+                return .browserScrollTo(number: elementNumber)
+            default:
+                // Not trimmed: the field gets exactly this text (empty clears it).
+                let fieldText = stepReader.rawString(named: "text") ?? ""
+                guard fieldText.count <= BrowserStepRules.maximumFillCharacters else {
+                    return .refuse(reason: "browser_fill takes up to \(BrowserStepRules.maximumFillCharacters) characters.")
+                }
+                return .browserFill(number: elementNumber, text: fieldText)
+            }
         }
         return functionToolCommand(stepReader: stepReader)
     }

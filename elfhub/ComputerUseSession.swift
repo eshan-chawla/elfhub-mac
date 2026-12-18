@@ -149,6 +149,22 @@ protocol ComputerUseScreen: AnyObject {
     /// resume messages (AppAccessLevelStore.screenAgentPromptLine); nil when
     /// none is.
     var appAccessLevelsLine: String? { get }
+    /// The extension and Accessibility for browser steps; nil where there
+    /// are none. Whether they're offered is decided at the sub-task's start.
+    var browserStepLane: BrowserStepLane? { get }
+    /// One action-log entry for a browser step that ended before the gate
+    /// (and for browser_outline, which only reads).
+    func recordBrowserStepInActionLog(_ entry: ComputerUseAuditEntry)
+    /// browser_fill / browser_scroll_to through the gate
+    /// (ScreenActionCoordinator), judged on the outline's element; the
+    /// extension does it only once allowed.
+    func performBrowserElementStep(
+        _ action: CompanionScreenAction,
+        target: BrowserElementStepTarget,
+        on capture: CompanionScreenCapture,
+        stepDescription: String,
+        highImpactContext: ComputerUseHighImpactContext
+    ) async -> ComputerUseStepPerformance
 }
 
 extension ComputerUseScreen {
@@ -171,6 +187,21 @@ extension ComputerUseScreen {
     var appAccessLevelsLine: String? { nil }
     func perform(_ action: CompanionScreenAction, on capture: CompanionScreenCapture, stepDescription: String, highImpactContext: ComputerUseHighImpactContext) async -> ComputerUseStepPerformance {
         await perform(action, on: capture, stepDescription: stepDescription)
+    }
+    var browserStepLane: BrowserStepLane? { nil }
+    func recordBrowserStepInActionLog(_ entry: ComputerUseAuditEntry) {}
+    func performBrowserElementStep(
+        _ action: CompanionScreenAction,
+        target: BrowserElementStepTarget,
+        on capture: CompanionScreenCapture,
+        stepDescription: String,
+        highImpactContext: ComputerUseHighImpactContext
+    ) async -> ComputerUseStepPerformance {
+        ComputerUseStepPerformance(
+            outcome: .notPerformed(reason: BrowserStepRules.unavailableNowReason("this screen has no browser steps.")),
+            approvalWaitSeconds: 0,
+            askedForApproval: false
+        )
     }
 }
 
@@ -246,6 +277,13 @@ final class ComputerUseSession: ComputerUseStepExecutor {
     /// The page read_page read last, for a later step that names one of its
     /// elements; nil once a read fails (the page in front isn't that one).
     private(set) var latestBrowserPageMap: BrowserPageMap?
+    /// Whether this sub-task offers browser steps: decided at its start
+    /// (ScreenAgentRunner), never changed mid-run, so the tool list stays
+    /// the same for the prompt cache.
+    var offersBrowserSteps = false
+    /// The latest browser_outline, for later browser steps that name its
+    /// numbers; nil until one is read, and once its numbers are stale.
+    private(set) var latestBrowserOutline: BrowserLaneNumberedOutline?
     /// Told about each step as it's performed, so the chat lists the run's
     /// steps live — and a run stopped with Esc still shows how far it got.
     var onStepPerformed: (PerformedComputerUseStep) -> Void = { _ in }
@@ -465,7 +503,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             sentImageSize: latestCapture.sentImageSize
         )
         switch stepCommand {
-        case .wait, .waitUntil, .readPage, .findControl, .readWindowText, .readClipboard, .markHighImpact:
+        case .wait, .waitUntil, .readPage, .findControl, .readWindowText, .readClipboard, .markHighImpact, .browserOutline:
             break
         default:
             round.didSomethingOtherThanWait = true
@@ -819,6 +857,59 @@ final class ComputerUseSession: ComputerUseStepExecutor {
                 approvalWaitSeconds: &approvalWaitSecondsInThisCall,
                 traceCaptureSeconds: &traceCaptureSecondsInThisCall
             )
+
+        case .browserOutline:
+            let traceRecordLine = "read the page's outline"
+            if let screenUnavailability = screen.currentScreenUnavailability() {
+                endRoundBecauseScreenIsUnavailable(screenUnavailability, for: toolCall, traceKind: .readPage, traceRecordLine: traceRecordLine, round: &round)
+                break
+            }
+            // Shares read_page's rounds of only reading.
+            guard requestBudget.pageReadOnlyRoundsLeft > 0 else {
+                round.aStepFailed = true
+                round.results.append((toolCall, "Error: " + Self.noReadingRoundsLeftReason, nil, true))
+                traceRecorder?.recordStep(
+                    kind: .readPage,
+                    recordLine: traceRecordLine,
+                    outcome: .refused,
+                    outcomeReason: Self.noReadingRoundsLeftReason,
+                    screenshotTheModelSaw: latestCapture,
+                    hasBeforeFrame: false,
+                    awaitsAfterFrame: false
+                )
+                break
+            }
+            round.readThePage = true
+            await readBrowserOutline(for: toolCall, round: &round)
+
+        case let .browserClick(elementNumber):
+            await clickBrowserOutlineElement(
+                number: elementNumber,
+                for: toolCall,
+                round: &round,
+                approvalWaitSeconds: &approvalWaitSecondsInThisCall,
+                traceCaptureSeconds: &traceCaptureSecondsInThisCall
+            )
+
+        case let .browserFill(elementNumber, fillText):
+            await fillOrScrollToBrowserOutlineElement(
+                number: elementNumber,
+                fillText: fillText,
+                for: toolCall,
+                round: &round,
+                approvalWaitSeconds: &approvalWaitSecondsInThisCall,
+                traceCaptureSeconds: &traceCaptureSecondsInThisCall
+            )
+
+        case let .browserScrollTo(elementNumber):
+            await fillOrScrollToBrowserOutlineElement(
+                number: elementNumber,
+                fillText: nil,
+                for: toolCall,
+                round: &round,
+                approvalWaitSeconds: &approvalWaitSecondsInThisCall,
+                traceCaptureSeconds: &traceCaptureSecondsInThisCall
+            )
         }
     }
 
@@ -875,6 +966,10 @@ final class ComputerUseSession: ComputerUseStepExecutor {
     /// — the model's, or one taken after click_element scrolled — and what
     /// the click target is checked against. Adds the approval card's wait
     /// and the trace's own captures to the call's tallies.
+    /// `browserElementTarget`: a browser fill or scroll-to's element and
+    /// how the extension does it once the gate allows it. Returns the last
+    /// press's outcome.
+    @discardableResult
     private func performScreenAction(
         _ action: CompanionScreenAction,
         repeatCount: Int,
@@ -883,8 +978,9 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         for toolCall: LanguageModelToolCall,
         round: inout RoundInProgress,
         approvalWaitSeconds approvalWaitSecondsInThisCall: inout TimeInterval,
-        traceCaptureSeconds traceCaptureSecondsInThisCall: inout TimeInterval
-    ) async {
+        traceCaptureSeconds traceCaptureSecondsInThisCall: inout TimeInterval,
+        browserElementTarget: BrowserElementStepTarget? = nil
+    ) async -> ComputerUseActionOutcome {
         // A click aimed at something that has since changed (a
         // dialog opened over it) would land on what the model never saw.
         if let targetPixel = Self.clickTargetPixel(of: action),
@@ -907,7 +1003,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
                 awaitsAfterFrame: false,
                 typedText: ComputerUseRunTraceStep.typedText(of: action)
             )
-            return
+            return .notPerformed(reason: Self.targetChangedTraceReason)
         }
         traceCaptureSecondsInThisCall += await takeTraceFrameForEarlierStepIfNeeded()
         let traceStepStartedAt = Date()
@@ -931,18 +1027,25 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         // kind (an app's own Copy button changes it too).
         let clipboardChangeCountBeforeStep = clipboardKeeper?.prepareForStep(action)
         for _ in 0..<repeatCount {
-            let stepPerformance = await screen.perform(
-                action,
-                on: capture,
-                stepDescription: stepDescription,
-                highImpactContext: ComputerUseHighImpactContext(
-                    agentFlaggedHighImpact: highImpactCheck.agentFlaggedNextStep,
-                    holdsSoFarThisSubtask: highImpactCheck.holdsSoFar,
-                    heldStepBeingReissued: highImpactCheck.heldAction.map { HighImpactStepCheck.isSameStep($0, action) } == true
-                        ? highImpactCheck.heldStep ?? HighImpactHeldStep()
-                        : nil
-                )
+            let highImpactContext = ComputerUseHighImpactContext(
+                agentFlaggedHighImpact: highImpactCheck.agentFlaggedNextStep,
+                holdsSoFarThisSubtask: highImpactCheck.holdsSoFar,
+                heldStepBeingReissued: highImpactCheck.heldAction.map { HighImpactStepCheck.isSameStep($0, action) } == true
+                    ? highImpactCheck.heldStep ?? HighImpactHeldStep()
+                    : nil
             )
+            let stepPerformance: ComputerUseStepPerformance
+            if let browserElementTarget {
+                stepPerformance = await screen.performBrowserElementStep(
+                    action,
+                    target: browserElementTarget,
+                    on: capture,
+                    stepDescription: stepDescription,
+                    highImpactContext: highImpactContext
+                )
+            } else {
+                stepPerformance = await screen.perform(action, on: capture, stepDescription: stepDescription, highImpactContext: highImpactContext)
+            }
             requestBudget.recordApprovalWait(seconds: stepPerformance.approvalWaitSeconds, askedForApproval: stepPerformance.askedForApproval)
             approvalWaitSecondsInThisCall += stepPerformance.approvalWaitSeconds
             round.approvalWaitSeconds += stepPerformance.approvalWaitSeconds
@@ -1116,6 +1219,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             round.results.append((toolCall, partlyRepeatedNote + "Not executed: " + reason, nil, true))
             recordActionStep(recordLine: recordLineWithoutTypedText, outcome: .usersStep, outcomeReason: reason)
         }
+        return lastOutcome
     }
 
     /// click_element: element N of the latest read_page list, found again
@@ -1243,6 +1347,539 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             approvalWaitSeconds: &approvalWaitSecondsInThisCall,
             traceCaptureSeconds: &traceCaptureSecondsInThisCall
         )
+    }
+
+    // MARK: - Browser steps (browser_outline, browser_click, browser_fill, browser_scroll_to)
+
+    /// What a browser step's extension work came to, filled in by its
+    /// delivery while the gate runs it.
+    private final class BrowserStepDeliveryNotes {
+        var outlineIsStale = false
+        var stopAndReportReason: String?
+        var fieldHoldsTheText = true
+    }
+
+    /// The lane for a browser step, or nil once the call has been answered:
+    /// a sub-task that didn't offer them, or a lane that's gone (the tool
+    /// list never changes mid-run; the step says why instead).
+    private func browserStepLaneForCall(
+        actionKind: String,
+        recordLine: String,
+        traceKind: ComputerUseRunTraceStep.Kind,
+        for toolCall: LanguageModelToolCall,
+        round: inout RoundInProgress
+    ) -> BrowserStepLane? {
+        guard offersBrowserSteps else {
+            refuseBrowserStep(reason: BrowserStepRules.notOfferedReason, actionKind: actionKind, recordLine: recordLine, traceKind: traceKind, logsTheStep: false, for: toolCall, round: &round)
+            return nil
+        }
+        guard let lane = screen.browserStepLane else {
+            refuseBrowserStep(
+                reason: BrowserStepRules.unavailableNowReason("elfhub's browser extension can't be reached."),
+                actionKind: actionKind,
+                recordLine: recordLine,
+                traceKind: traceKind,
+                for: toolCall,
+                round: &round
+            )
+            return nil
+        }
+        return lane
+    }
+
+    /// A browser step that can't be done: a failed step with what to do
+    /// instead, one action-log entry (unless it never was a step: not
+    /// offered), and the trace.
+    private func refuseBrowserStep(
+        reason: String,
+        actionKind: String,
+        recordLine: String,
+        traceKind: ComputerUseRunTraceStep.Kind,
+        element: BrowserLaneNumberedElement? = nil,
+        outline: BrowserLaneNumberedOutline? = nil,
+        logsTheStep: Bool = true,
+        for toolCall: LanguageModelToolCall,
+        round: inout RoundInProgress
+    ) {
+        round.aStepFailed = true
+        round.results.append((toolCall, "Error: " + reason, nil, true))
+        if logsTheStep {
+            recordBrowserStepInActionLog(actionKind: actionKind, summary: recordLine, element: element, outline: outline, consentDecision: "refused: " + reason, outcome: .notPerformed)
+        }
+        traceRecorder?.recordStep(
+            kind: traceKind,
+            recordLine: recordLine,
+            outcome: .refused,
+            outcomeReason: reason,
+            screenshotTheModelSaw: latestCapture,
+            hasBeforeFrame: false,
+            awaitsAfterFrame: false
+        )
+    }
+
+    /// A browser step that is the user's (a private website, a secret
+    /// field): nothing is done, never typed instead, and the run ends.
+    private func handBrowserStepToUser(
+        reason: String,
+        actionKind: String,
+        recordLine: String,
+        traceKind: ComputerUseRunTraceStep.Kind,
+        element: BrowserLaneNumberedElement?,
+        outline: BrowserLaneNumberedOutline?,
+        for toolCall: LanguageModelToolCall,
+        round: inout RoundInProgress
+    ) {
+        round.ending = .stopNow(spokenReason: reason)
+        round.results.append((toolCall, "Not executed: " + reason, nil, true))
+        recordBrowserStepInActionLog(actionKind: actionKind, summary: recordLine, element: element, outline: outline, consentDecision: "user's step: " + reason, outcome: .handedToUser)
+        traceRecorder?.recordStep(
+            kind: traceKind,
+            recordLine: recordLine,
+            outcome: .usersStep,
+            outcomeReason: reason,
+            screenshotTheModelSaw: latestCapture,
+            hasBeforeFrame: false,
+            awaitsAfterFrame: false
+        )
+    }
+
+    /// The tab moved to another site before the step: nothing is done and
+    /// the run stops so the agent reports.
+    private func stopBrowserStepAndReport(
+        reason: String,
+        actionKind: String,
+        recordLine: String,
+        traceKind: ComputerUseRunTraceStep.Kind,
+        element: BrowserLaneNumberedElement?,
+        outline: BrowserLaneNumberedOutline?,
+        for toolCall: LanguageModelToolCall,
+        round: inout RoundInProgress
+    ) {
+        latestBrowserOutline = nil
+        round.ending = .summarize(reason: reason)
+        round.results.append((toolCall, "Not executed: " + reason + " " + Self.runEndedInstruction, nil, true))
+        recordBrowserStepInActionLog(actionKind: actionKind, summary: recordLine, element: element, outline: outline, consentDecision: "stopped: " + reason, outcome: .screenChanged)
+        traceRecorder?.recordStep(
+            kind: traceKind,
+            recordLine: recordLine,
+            outcome: .refused,
+            outcomeReason: reason,
+            screenshotTheModelSaw: latestCapture,
+            hasBeforeFrame: false,
+            awaitsAfterFrame: false
+        )
+    }
+
+    private func recordBrowserStepInActionLog(
+        actionKind: String,
+        summary: String,
+        element: BrowserLaneNumberedElement?,
+        outline: BrowserLaneNumberedOutline?,
+        consentDecision: String,
+        outcome: ComputerUseAuditOutcome
+    ) {
+        screen.recordBrowserStepInActionLog(BrowserStepRules.actionLogEntry(
+            actionKind: actionKind,
+            actionSummary: summary,
+            element: element,
+            pageHost: outline?.pageHost,
+            browserBundleIdentifier: outline.flatMap { screen.browserStepLane?.browserBundleIdentifier(of: $0) },
+            consentDecision: consentDecision,
+            outcome: outcome
+        ))
+    }
+
+    /// An error from the lane before the gate, answered as it means:
+    /// stale numbers drop the outline, a private website is the user's
+    /// step, another site stops the run, anything else fails the step.
+    private func answerBrowserStepError(
+        _ error: Error,
+        actionKind: String,
+        recordLine: String,
+        traceKind: ComputerUseRunTraceStep.Kind,
+        element: BrowserLaneNumberedElement?,
+        outline: BrowserLaneNumberedOutline?,
+        for toolCall: LanguageModelToolCall,
+        round: inout RoundInProgress
+    ) {
+        switch BrowserStepRules.verdict(for: error) {
+        case let .usersStep(reason):
+            handBrowserStepToUser(reason: reason, actionKind: actionKind, recordLine: recordLine, traceKind: traceKind, element: element, outline: outline, for: toolCall, round: &round)
+        case let .stopAndReport(reason):
+            stopBrowserStepAndReport(reason: reason, actionKind: actionKind, recordLine: recordLine, traceKind: traceKind, element: element, outline: outline, for: toolCall, round: &round)
+        case let .readTheOutlineAgain(reason):
+            latestBrowserOutline = nil
+            refuseBrowserStep(reason: reason, actionKind: actionKind, recordLine: recordLine, traceKind: traceKind, element: element, outline: outline, for: toolCall, round: &round)
+        case let .failedStep(reason), let .unavailableNow(reason):
+            refuseBrowserStep(reason: reason, actionKind: actionKind, recordLine: recordLine, traceKind: traceKind, element: element, outline: outline, for: toolCall, round: &round)
+        }
+    }
+
+    /// The page's address before a browser step: still the outline's site
+    /// (another site stops the run, a private website is the user's step).
+    /// Returns whether the step may go on.
+    private func browserPageIsStillTheOutlines(
+        lane: BrowserStepLane,
+        outline: BrowserLaneNumberedOutline,
+        actionKind: String,
+        recordLine: String,
+        traceKind: ComputerUseRunTraceStep.Kind,
+        element: BrowserLaneNumberedElement,
+        for toolCall: LanguageModelToolCall,
+        round: inout RoundInProgress
+    ) async -> Bool {
+        do {
+            let hostBeforeStep = try await lane.activeTabHost(of: outline)
+            guard BrowserLaneHosts.areTheSame(hostBeforeStep, outline.pageHost) else {
+                stopBrowserStepAndReport(
+                    reason: BrowserStepRules.tabChangedBeforeTheStepReason,
+                    actionKind: actionKind,
+                    recordLine: recordLine,
+                    traceKind: traceKind,
+                    element: element,
+                    outline: outline,
+                    for: toolCall,
+                    round: &round
+                )
+                return false
+            }
+            return true
+        } catch {
+            answerBrowserStepError(error, actionKind: actionKind, recordLine: recordLine, traceKind: traceKind, element: element, outline: outline, for: toolCall, round: &round)
+            return false
+        }
+    }
+
+    /// The page's address after a browser step that went through: a
+    /// private website now is the user's step; another site stops the run
+    /// so the agent reports what happened. A tab that can't be read right
+    /// now is left to the next step's check.
+    private func checkBrowserPageAfterStep(
+        lane: BrowserStepLane,
+        outline: BrowserLaneNumberedOutline,
+        for toolCall: LanguageModelToolCall,
+        round: inout RoundInProgress
+    ) async {
+        let resultIndex = round.results.count - 1
+        do {
+            let hostAfterStep = try await lane.activeTabHost(of: outline)
+            guard !BrowserLaneHosts.areTheSame(hostAfterStep, outline.pageHost) else { return }
+            latestBrowserOutline = nil
+            let reason = BrowserStepRules.movedToAnotherSiteReason(
+                host: AccessibilitySnapshotFormatter.cleanedScreenText(hostAfterStep, hidesPersonalNumbers: false)
+            )
+            round.ending = .summarize(reason: reason)
+            if resultIndex >= 0 {
+                round.results[resultIndex].text += "\n" + reason + " " + Self.runEndedInstruction
+            }
+        } catch BrowserLaneError.privateWebsite {
+            latestBrowserOutline = nil
+            round.ending = .stopNow(spokenReason: BrowserStepRules.wentToPrivateWebsiteUsersStepReason)
+            if resultIndex >= 0 {
+                round.results[resultIndex].text += "\n" + BrowserStepRules.wentToPrivateWebsiteUsersStepReason
+            }
+        } catch {
+            return
+        }
+    }
+
+    /// browser_outline: the page's numbered controls as fenced, masked
+    /// text marked as the page's own content. Reads only; one action-log
+    /// entry; the trace keeps how many elements, never their text.
+    private func readBrowserOutline(for toolCall: LanguageModelToolCall, round: inout RoundInProgress) async {
+        let actionKind = GuidanceToolDefinitions.browserOutlineToolName
+        let traceRecordLine = "read the page's outline"
+        guard offersBrowserSteps else {
+            round.results.append((toolCall, "not read: " + BrowserStepRules.notOfferedReason, nil, true))
+            traceRecorder?.recordStep(kind: .readPage, recordLine: traceRecordLine, outcome: .refused, outcomeReason: BrowserStepRules.notOfferedReason,
+                                      screenshotTheModelSaw: latestCapture, hasBeforeFrame: false, awaitsAfterFrame: false)
+            return
+        }
+        guard let lane = screen.browserStepLane else {
+            let reason = BrowserStepRules.unavailableNowReason("elfhub's browser extension can't be reached.")
+            latestBrowserOutline = nil
+            round.results.append((toolCall, "not read: " + reason, nil, true))
+            recordBrowserStepInActionLog(actionKind: actionKind, summary: traceRecordLine, element: nil, outline: nil, consentDecision: "refused: " + reason, outcome: .notPerformed)
+            traceRecorder?.recordStep(kind: .readPage, recordLine: traceRecordLine, outcome: .refused, outcomeReason: reason,
+                                      screenshotTheModelSaw: latestCapture, hasBeforeFrame: false, awaitsAfterFrame: false)
+            return
+        }
+        do {
+            let outline = try await lane.numberedOutline()
+            latestBrowserOutline = outline
+            let outlineText = BrowserStepRules.outlinePromptText(
+                for: outline,
+                fenceMarker: AccessibilitySnapshotFormatter.makeFenceMarker(),
+                hidesPersonalNumbers: ScreenshotSensitiveContentMasker.isEnabled
+            )
+            // The page's words are now in the conversation: the turn counts
+            // as having read outside content (memory, schedules).
+            onReadScreenText()
+            round.results.append((toolCall, outlineText, nil, false))
+            let recordLine = "read the page's outline (\(outline.elements.count) elements)"
+            recordBrowserStepInActionLog(actionKind: actionKind, summary: recordLine, element: nil, outline: outline, consentDecision: "read only", outcome: .performed)
+            traceRecorder?.recordStep(kind: .readPage, recordLine: recordLine, outcome: .performed,
+                                      screenshotTheModelSaw: latestCapture, hasBeforeFrame: false, awaitsAfterFrame: false)
+        } catch {
+            latestBrowserOutline = nil
+            if case let .usersStep(reason) = BrowserStepRules.verdict(for: error) {
+                handBrowserStepToUser(reason: reason, actionKind: actionKind, recordLine: traceRecordLine, traceKind: .readPage, element: nil, outline: nil, for: toolCall, round: &round)
+                return
+            }
+            let reason: String
+            switch BrowserStepRules.verdict(for: error) {
+            case let .failedStep(why), let .unavailableNow(why), let .readTheOutlineAgain(why), let .stopAndReport(why), let .usersStep(why):
+                reason = why
+            }
+            // Not read, like read_page: said why, the round goes on.
+            round.results.append((toolCall, "not read: " + reason, nil, true))
+            recordBrowserStepInActionLog(actionKind: actionKind, summary: traceRecordLine, element: nil, outline: nil, consentDecision: "refused: " + reason, outcome: .notPerformed)
+            traceRecorder?.recordStep(kind: .readPage, recordLine: traceRecordLine, outcome: .refused, outcomeReason: reason,
+                                      screenshotTheModelSaw: latestCapture, hasBeforeFrame: false, awaitsAfterFrame: false)
+        }
+    }
+
+    /// browser_click: element N of the latest outline, scrolled into view
+    /// by the extension, placed on screen with the page's web area from
+    /// Accessibility (the extension's own placing only cross-checks it),
+    /// found by Accessibility's hit test right there (inside the page, the
+    /// same role and name as the outline), then clicked with a real pointer
+    /// click through the gate like any click (consent, the mouse card,
+    /// app levels, the action log). Anything uncertain is refused.
+    private func clickBrowserOutlineElement(
+        number elementNumber: Int,
+        for toolCall: LanguageModelToolCall,
+        round: inout RoundInProgress,
+        approvalWaitSeconds approvalWaitSecondsInThisCall: inout TimeInterval,
+        traceCaptureSeconds traceCaptureSecondsInThisCall: inout TimeInterval
+    ) async {
+        let actionKind = GuidanceToolDefinitions.browserClickToolName
+        let recordLine = "click element \(elementNumber)"
+        guard let lane = browserStepLaneForCall(actionKind: actionKind, recordLine: recordLine, traceKind: .click, for: toolCall, round: &round) else { return }
+        guard let outline = latestBrowserOutline else {
+            refuseBrowserStep(reason: BrowserStepRules.noOutlineYetReason, actionKind: actionKind, recordLine: recordLine, traceKind: .click, for: toolCall, round: &round)
+            return
+        }
+        guard let element = outline.elements.first(where: { $0.number == elementNumber }) else {
+            refuseBrowserStep(reason: BrowserStepRules.noSuchElementReason(elementNumber: elementNumber), actionKind: actionKind, recordLine: recordLine,
+                              traceKind: .click, outline: outline, for: toolCall, round: &round)
+            return
+        }
+        func refuse(_ reason: String) {
+            refuseBrowserStep(reason: reason, actionKind: actionKind, recordLine: recordLine, traceKind: .click, element: element, outline: outline, for: toolCall, round: &round)
+        }
+        // A secret field is the user's, as a click on a password field is.
+        if let sensitiveField = BrowserStepRules.sensitiveField(of: element) {
+            handBrowserStepToUser(reason: BrowserStepRules.sensitiveFieldUsersStepReason(sensitiveField), actionKind: actionKind, recordLine: recordLine,
+                                  traceKind: .click, element: element, outline: outline, for: toolCall, round: &round)
+            return
+        }
+        // Asleep or locked: nothing scrolls and nothing is captured.
+        if let screenUnavailability = screen.currentScreenUnavailability() {
+            stepLeftWaitingForApproval = recordLine
+            endRoundBecauseScreenIsUnavailable(screenUnavailability, for: toolCall, traceKind: .click, traceRecordLine: recordLine, round: &round)
+            return
+        }
+        // An earlier step's after frame is taken before anything scrolls.
+        traceCaptureSecondsInThisCall += await takeTraceFrameForEarlierStepIfNeeded()
+        guard await browserPageIsStillTheOutlines(lane: lane, outline: outline, actionKind: actionKind, recordLine: recordLine,
+                                                  traceKind: .click, element: element, for: toolCall, round: &round) else { return }
+
+        let location: BrowserLaneLocation
+        do {
+            location = try await lane.locate(elementNumber: elementNumber, in: outline)
+        } catch {
+            round.needsFreshScreenshot = true
+            answerBrowserStepError(error, actionKind: actionKind, recordLine: recordLine, traceKind: .click, element: element, outline: outline, for: toolCall, round: &round)
+            return
+        }
+        // Locating may have scrolled the page: the model's screenshot is old.
+        round.needsFreshScreenshot = true
+        guard !location.isCovered else {
+            refuse(BrowserStepRules.coveredReason(elementNumber: elementNumber))
+            return
+        }
+        guard location.isInViewport else {
+            refuse(BrowserStepRules.notInViewReason(elementNumber: elementNumber))
+            return
+        }
+        let captureForClick: CompanionScreenCapture
+        do {
+            captureForClick = try await screen.captureScreen()
+        } catch let screenUnavailableError as ComputerUseScreenUnavailableError {
+            stepLeftWaitingForApproval = recordLine
+            endRoundBecauseScreenIsUnavailable(screenUnavailableError.unavailability, for: toolCall, traceKind: .click, traceRecordLine: recordLine, round: &round)
+            return
+        } catch {
+            refuse("couldn't take a screenshot (\(error.localizedDescription)).")
+            return
+        }
+        // The click's before frame in the trace is the screen as it is now.
+        traceRecorder?.recordFrameTakenBeforeNextStep(captureForClick)
+
+        guard let webArea = await lane.pageWebArea(of: outline),
+              webArea.pageHost.map({ BrowserLaneHosts.areTheSame($0, outline.pageHost) }) ?? true,
+              let accessibilityFrame = BrowserStepRules.accessibilityFrame(of: location, webAreaFrame: webArea.frameInCoreGraphicsGlobalCoordinates),
+              BrowserStepRules.placementsAgree(accessibilityFrame: accessibilityFrame, location: location) else {
+            refuse(BrowserStepRules.placementUncertainReason(elementNumber: elementNumber))
+            return
+        }
+        let clickPoint = CGPoint(x: accessibilityFrame.midX, y: accessibilityFrame.midY)
+        guard BrowserStepRules.isInsideThePage(clickPoint, webAreaFrame: webArea.frameInCoreGraphicsGlobalCoordinates) else {
+            refuse(BrowserStepRules.outsideThePageReason(elementNumber: elementNumber))
+            return
+        }
+        // Right before the click: what Accessibility finds at that point.
+        let hitElements = await lane.accessibilityElementsAtPoint(clickPoint)
+        switch BrowserStepRules.hitTestVerdict(
+            hitElements: hitElements,
+            locatedFrame: accessibilityFrame,
+            browserBundleIdentifier: lane.browserBundleIdentifier(of: outline),
+            outlineElement: element
+        ) {
+        case .matches:
+            break
+        case .outsideThePage:
+            refuse(BrowserStepRules.outsideThePageReason(elementNumber: elementNumber))
+            return
+        case .somethingElseIsThere:
+            refuse(BrowserStepRules.somethingElseIsThereReason(elementNumber: elementNumber))
+            return
+        case .elementChanged:
+            // Like an element gone: the numbers are stale, never retried.
+            latestBrowserOutline = nil
+            refuse(BrowserLaneError.elementChanged.explanation)
+            return
+        }
+        guard let targetPixel = captureForClick.screenshotPixel(
+            fromCoreGraphicsGlobalPoint: clickPoint,
+            coreGraphicsDisplayBounds: screen.coreGraphicsDisplayBounds(of: captureForClick)
+        ) else {
+            refuse(BrowserStepRules.onAnotherScreenReason(elementNumber: elementNumber))
+            return
+        }
+        let hidesPersonalNumbers = ScreenshotSensitiveContentMasker.isEnabled
+        let elementWords = BrowserStepRules.elementWords(element, hidesPersonalNumbers: hidesPersonalNumbers)
+        let outcome = await performScreenAction(
+            .click(screenshotPixel: targetPixel, label: element.name.map { AccessibilitySnapshotFormatter.cleanedScreenText($0, hidesPersonalNumbers: hidesPersonalNumbers) }, screenNumber: nil),
+            repeatCount: 1,
+            on: captureForClick,
+            actionDescription: "click " + elementWords,
+            for: toolCall,
+            round: &round,
+            approvalWaitSeconds: &approvalWaitSecondsInThisCall,
+            traceCaptureSeconds: &traceCaptureSecondsInThisCall
+        )
+        if outcome == .performed {
+            await checkBrowserPageAfterStep(lane: lane, outline: outline, for: toolCall, round: &round)
+        }
+    }
+
+    /// browser_fill (`fillText` set) or browser_scroll_to: through the gate
+    /// (ScreenActionCoordinator) judged on the outline's element — a fill
+    /// exactly as typing its text would be — then done by the extension.
+    /// A secret field is the user's step, never typed instead.
+    private func fillOrScrollToBrowserOutlineElement(
+        number elementNumber: Int,
+        fillText: String?,
+        for toolCall: LanguageModelToolCall,
+        round: inout RoundInProgress,
+        approvalWaitSeconds approvalWaitSecondsInThisCall: inout TimeInterval,
+        traceCaptureSeconds traceCaptureSecondsInThisCall: inout TimeInterval
+    ) async {
+        let isFill = fillText != nil
+        let actionKind = isFill ? GuidanceToolDefinitions.browserFillToolName : GuidanceToolDefinitions.browserScrollToToolName
+        let traceKind: ComputerUseRunTraceStep.Kind = isFill ? .type : .scroll
+        // Typed text only as its length.
+        let recordLine = fillText.map { "fill element \(elementNumber) with \($0.count) characters" } ?? "scroll to element \(elementNumber)"
+        guard let lane = browserStepLaneForCall(actionKind: actionKind, recordLine: recordLine, traceKind: traceKind, for: toolCall, round: &round) else { return }
+        guard let outline = latestBrowserOutline else {
+            refuseBrowserStep(reason: BrowserStepRules.noOutlineYetReason, actionKind: actionKind, recordLine: recordLine, traceKind: traceKind, for: toolCall, round: &round)
+            return
+        }
+        guard let element = outline.elements.first(where: { $0.number == elementNumber }) else {
+            refuseBrowserStep(reason: BrowserStepRules.noSuchElementReason(elementNumber: elementNumber), actionKind: actionKind, recordLine: recordLine,
+                              traceKind: traceKind, outline: outline, for: toolCall, round: &round)
+            return
+        }
+        if isFill {
+            // Password, one-time code, card, identity number, bank account,
+            // a payment processor's frame: the user's, and never typed instead.
+            if let sensitiveField = BrowserStepRules.sensitiveField(of: element) {
+                handBrowserStepToUser(reason: BrowserStepRules.sensitiveFieldUsersStepReason(sensitiveField), actionKind: actionKind, recordLine: recordLine,
+                                      traceKind: traceKind, element: element, outline: outline, for: toolCall, round: &round)
+                return
+            }
+            guard element.isFillable else {
+                refuseBrowserStep(reason: "element \(elementNumber) isn't a text field browser_fill can set. use browser_click for it.", actionKind: actionKind,
+                                  recordLine: recordLine, traceKind: traceKind, element: element, outline: outline, for: toolCall, round: &round)
+                return
+            }
+        }
+        if let screenUnavailability = screen.currentScreenUnavailability() {
+            stepLeftWaitingForApproval = recordLine
+            endRoundBecauseScreenIsUnavailable(screenUnavailability, for: toolCall, traceKind: traceKind, traceRecordLine: recordLine, round: &round)
+            return
+        }
+        guard await browserPageIsStillTheOutlines(lane: lane, outline: outline, actionKind: actionKind, recordLine: recordLine,
+                                                  traceKind: traceKind, element: element, for: toolCall, round: &round) else { return }
+
+        let action: CompanionScreenAction = fillText.map {
+            .fillBrowserField(elementNumber: elementNumber, fieldName: element.name, text: $0)
+        } ?? .scrollBrowserElementIntoView(elementNumber: elementNumber, elementName: element.name)
+        let deliveryNotes = BrowserStepDeliveryNotes()
+        let target = BrowserElementStepTarget(
+            elementFacts: BrowserStepRules.elementFacts(of: element, outline: outline, browserBundleIdentifier: lane.browserBundleIdentifier(of: outline)),
+            deliver: { @MainActor in
+                do {
+                    if let fillText {
+                        let fillResult = try await lane.fill(elementNumber: elementNumber, in: outline, text: fillText)
+                        deliveryNotes.fieldHoldsTheText = fillResult.fieldHoldsTheText
+                    } else {
+                        _ = try await lane.locate(elementNumber: elementNumber, in: outline)
+                    }
+                    return .done
+                } catch {
+                    switch BrowserStepRules.verdict(for: error) {
+                    case let .usersStep(reason):
+                        return .usersStep(reason: reason)
+                    case let .stopAndReport(reason):
+                        deliveryNotes.stopAndReportReason = reason
+                        return .refused(reason: reason)
+                    case let .readTheOutlineAgain(reason):
+                        deliveryNotes.outlineIsStale = true
+                        return .refused(reason: reason)
+                    case let .failedStep(reason), let .unavailableNow(reason):
+                        return .refused(reason: reason)
+                    }
+                }
+            }
+        )
+        let hidesPersonalNumbers = ScreenshotSensitiveContentMasker.isEnabled
+        let elementWords = BrowserStepRules.elementWords(element, hidesPersonalNumbers: hidesPersonalNumbers)
+        let outcome = await performScreenAction(
+            action,
+            repeatCount: 1,
+            on: latestCapture,
+            actionDescription: fillText.map { "fill \(elementWords) with \($0.count) characters" } ?? "scroll to \(elementWords)",
+            for: toolCall,
+            round: &round,
+            approvalWaitSeconds: &approvalWaitSecondsInThisCall,
+            traceCaptureSeconds: &traceCaptureSecondsInThisCall,
+            browserElementTarget: target
+        )
+        if deliveryNotes.outlineIsStale {
+            latestBrowserOutline = nil
+        }
+        if let stopAndReportReason = deliveryNotes.stopAndReportReason {
+            latestBrowserOutline = nil
+            round.ending = .summarize(reason: stopAndReportReason)
+        }
+        guard outcome == .performed else { return }
+        if isFill, !deliveryNotes.fieldHoldsTheText, let lastResultIndex = round.results.indices.last {
+            round.results[lastResultIndex].text += "\nthe field doesn't hold exactly that text now (the page may have changed or cut it): look at the screenshot."
+        }
+        await checkBrowserPageAfterStep(lane: lane, outline: outline, for: toolCall, round: &round)
     }
 
     /// A click_element that can't be done: a failed step, as any refused
@@ -1516,7 +2153,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         case let .withModifierKeys(_, innerAction):
             return clickTargetPixel(of: innerAction)
         case .scroll, .moveMouse, .type, .key, .openApplication, .openWebsite, .writeClipboard, .chooseMenuItem,
-             .pressElement, .setElementText:
+             .pressElement, .setElementText, .fillBrowserField, .scrollBrowserElementIntoView:
             return nil
         }
     }
@@ -1660,6 +2297,8 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
         self.userUsedMouseOrKeyboardSinceRunsLastStep = { [weak screenActionCoordinator] in
             screenActionCoordinator?.userUsedMouseOrKeyboardSinceLastComputerUseStep() ?? false
         }
+        // The unit-test host never talks to a real browser.
+        self.browserStepLane = CompanionManager.isRunningUnitTests ? nil : LiveBrowserStepLane()
     }
 
     /// The gate every capture of this screen passes, before it starts and
@@ -1851,6 +2490,34 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
 
     var appAccessLevelsLine: String? {
         appAccessLevelStore.screenAgentPromptLine()
+    }
+
+    /// The browser in front's extension, for browser steps (nil in the unit-test host).
+    var browserStepLane: BrowserStepLane?
+
+    func recordBrowserStepInActionLog(_ entry: ComputerUseAuditEntry) {
+        screenActionCoordinator.recordComputerUseAuditEntry(entry)
+    }
+
+    func performBrowserElementStep(
+        _ action: CompanionScreenAction,
+        target: BrowserElementStepTarget,
+        on capture: CompanionScreenCapture,
+        stepDescription: String,
+        highImpactContext: ComputerUseHighImpactContext
+    ) async -> ComputerUseStepPerformance {
+        await screenActionCoordinator.performActionInComputerUseRun(
+            action,
+            screenCapture: capture,
+            userUtterance: userUtterance,
+            steeringWords: steering?.receivedWords ?? [],
+            turnToken: turnToken,
+            runApproval: runApproval,
+            stepDescription: stepDescription,
+            highImpactContext: highImpactContext,
+            runApplication: runApplication,
+            browserElementTarget: target
+        )
     }
 
     func waitWhileTheUserAddressesTheRun() async -> TimeInterval {

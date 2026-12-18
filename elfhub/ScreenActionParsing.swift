@@ -58,6 +58,13 @@ enum CompanionScreenAction: Equatable {
     /// Set a field's text by its id (set_text): AXValue only, no keys;
     /// judged like typing; never from tags.
     case setElementText(identifier: String, text: String)
+    /// Set the whole text of text field N of the screen agent's latest
+    /// browser outline, through the browser extension (browser_fill): no
+    /// pointer, no keys; judged like typing; never from tags.
+    case fillBrowserField(elementNumber: Int, fieldName: String?, text: String)
+    /// Scroll element N of the latest browser outline into view through the
+    /// extension (browser_scroll_to): no pointer; judged like a scroll.
+    case scrollBrowserElementIntoView(elementNumber: Int, elementName: String?)
     /// A click, drag or scroll with keys held (cmd-click opens a link in a
     /// new tab, shift-click selects a range). Names are canonical: cmd,
     /// shift, opt, ctrl, fn.
@@ -131,6 +138,10 @@ enum CompanionScreenAction: Equatable {
             return "press " + (title.map { "“\($0)” " } ?? "") + "[\(identifier)]"
         case let .setElementText(identifier, text):
             return "set the text of [\(identifier)] to \"\(text)\""
+        case let .fillBrowserField(elementNumber, fieldName, text):
+            return "fill " + (fieldName.map { "“\($0)” " } ?? "") + "(element \(elementNumber)) with \"\(text)\""
+        case let .scrollBrowserElementIntoView(elementNumber, elementName):
+            return "scroll " + (elementName.map { "“\($0)” " } ?? "") + "(element \(elementNumber)) into view"
         case let .withModifierKeys(modifierNames, innerAction):
             return modifierNames.joined(separator: "+") + "+" + innerAction.humanReadableDescription
         }

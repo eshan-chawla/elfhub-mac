@@ -1,0 +1,935 @@
+//
+//  ScreenAgentBrowserStepTests.swift
+//  elfhubTests
+//
+//  The screen agent's browser steps (browser_outline, browser_click,
+//  browser_fill, browser_scroll_to) against a fake extension lane and a fake
+//  Accessibility hit test: a click is placed from the page's web area and
+//  checked by the hit test (inside the page, the same element, its role and
+//  name) before a real pointer click through the gate; a fill is judged by
+//  ScreenActionCoordinator exactly as typing its text would be, and a secret
+//  field is the user's step, never typed instead; the page's address is
+//  checked before and after each step; app levels and the mouse card hold;
+//  one action-log entry per step; traces keep a fill's length, never its
+//  text; and the tool list stays the same when the lane goes away mid-run.
+//  Nothing here posts a real event or talks to a real browser.
+//
+
+import CoreGraphics
+import Foundation
+import Testing
+@testable import elfhub
+
+@MainActor
+final class FakeBrowserStepLane: BrowserStepLane {
+    var unavailabilityReasonToReturn: String?
+    var outlineToReturn: Result<BrowserLaneNumberedOutline, Error>
+    var locationToReturn: Result<BrowserLaneLocation, Error>
+    var fillResultToReturn: Result<BrowserLaneFillResult, Error>
+    /// The active tab's host at each check, in order; the last one stays.
+    var activeTabHostsToReturn: [Result<String, Error>]
+    var webAreaToReturn: ExtensionPageWebArea?
+    var hitElementsToReturn: [AccessibilityElementFacts]
+    var browserBundleIdentifierToReturn: String? = ScreenAgentBrowserStepTests.chrome
+
+    private(set) var outlineReadCount = 0
+    private(set) var locatedElementNumbers: [Int] = []
+    private(set) var filledTexts: [(elementNumber: Int, text: String)] = []
+    private(set) var hitTestPoints: [CGPoint] = []
+    private(set) var activeTabHostCheckCount = 0
+
+    init(
+        outline: BrowserLaneNumberedOutline,
+        location: BrowserLaneLocation,
+        webArea: ExtensionPageWebArea?,
+        hitElements: [AccessibilityElementFacts]
+    ) {
+        self.outlineToReturn = .success(outline)
+        self.locationToReturn = .success(location)
+        self.fillResultToReturn = .success(BrowserLaneFillResult(elementNumber: 2, role: "textbox", name: "Email", fieldHoldsTheText: true,
+                                                                 pageAddress: "https://shop.example/checkout"))
+        self.activeTabHostsToReturn = [.success(outline.pageHost)]
+        self.webAreaToReturn = webArea
+        self.hitElementsToReturn = hitElements
+    }
+
+    func unavailabilityReason() async -> String? { unavailabilityReasonToReturn }
+
+    func numberedOutline() async throws -> BrowserLaneNumberedOutline {
+        outlineReadCount += 1
+        return try outlineToReturn.get()
+    }
+
+    func locate(elementNumber: Int, in outline: BrowserLaneNumberedOutline) async throws -> BrowserLaneLocation {
+        locatedElementNumbers.append(elementNumber)
+        return try locationToReturn.get()
+    }
+
+    func fill(elementNumber: Int, in outline: BrowserLaneNumberedOutline, text: String) async throws -> BrowserLaneFillResult {
+        filledTexts.append((elementNumber, text))
+        return try fillResultToReturn.get()
+    }
+
+    func activeTabHost(of outline: BrowserLaneNumberedOutline) async throws -> String {
+        let hostIndex = min(activeTabHostCheckCount, activeTabHostsToReturn.count - 1)
+        activeTabHostCheckCount += 1
+        return try activeTabHostsToReturn[hostIndex].get()
+    }
+
+    func pageWebArea(of outline: BrowserLaneNumberedOutline) async -> ExtensionPageWebArea? { webAreaToReturn }
+
+    func accessibilityElementsAtPoint(_ coreGraphicsGlobalPoint: CGPoint) async -> [AccessibilityElementFacts] {
+        hitTestPoints.append(coreGraphicsGlobalPoint)
+        return hitElementsToReturn
+    }
+
+    func browserBundleIdentifier(of outline: BrowserLaneNumberedOutline) -> String? { browserBundleIdentifierToReturn }
+}
+
+@MainActor
+struct ScreenAgentBrowserStepTests {
+    static let chrome = "com.google.Chrome"
+    static let shopHost = "shop.example"
+
+    // MARK: - The pretend page
+
+    /// The page's web area on screen: (0, 100) to (1200, 800) in points, one
+    /// point per CSS pixel (the viewport is 1200×700).
+    static let webAreaFrame = CGRect(x: 0, y: 100, width: 1200, height: 700)
+    static let viewportSize = CGSize(width: 1200, height: 700)
+    /// Element 1, the "Place order" button: (100, 250) in the viewport is
+    /// (100, 350) on screen; its centre (140, 360) is (124.4, 320) in the
+    /// 1280×800 screenshot of the 1440×900 display.
+    static let buttonViewportRect = CGRect(x: 100, y: 250, width: 80, height: 20)
+    static let buttonScreenFrame = CGRect(x: 100, y: 350, width: 80, height: 20)
+    static let buttonClickPoint = CGPoint(x: 140, y: 360)
+    static let buttonScreenshotPixel = CGPoint(x: 140.0 * 1280 / 1440, y: 320)
+
+    static func element(
+        number: Int,
+        role: String,
+        name: String?,
+        tagName: String,
+        fieldType: String? = nil,
+        sensitiveField: BrowserLaneSensitiveField? = nil,
+        isFillable: Bool = false,
+        frameOrigin: String? = nil
+    ) -> BrowserLaneNumberedElement {
+        var element = BrowserLaneNumberedElement(
+            number: number,
+            role: role,
+            name: name,
+            tagName: tagName,
+            fieldType: fieldType,
+            linkAddress: nil,
+            sensitiveField: sensitiveField,
+            isFillable: isFillable,
+            isChecked: nil,
+            isDisabled: false,
+            viewportRect: number == 1 ? buttonViewportRect : CGRect(x: 100, y: 100 + CGFloat(number) * 30, width: 200, height: 20)
+        )
+        element.frameOrigin = frameOrigin
+        return element
+    }
+
+    static func outline(host: String = shopHost) -> BrowserLaneNumberedOutline {
+        BrowserLaneNumberedOutline(
+            connectionIdentifier: UUID(),
+            pageHost: host,
+            pageAddress: "https://\(host)/checkout",
+            pageTitle: "Checkout",
+            headings: ["Your order"],
+            elements: [
+                element(number: 1, role: "button", name: "Place order", tagName: "button"),
+                element(number: 2, role: "textbox", name: "Email", tagName: "input", fieldType: "email", isFillable: true),
+                element(number: 3, role: "textbox", name: "Password", tagName: "input", fieldType: "password", sensitiveField: .password, isFillable: true),
+                element(number: 4, role: "textbox", name: "Card number", tagName: "input", sensitiveField: .card, isFillable: true),
+                element(number: 5, role: "frame", name: "Secure payment", tagName: "iframe", frameOrigin: "https://js.stripe.com"),
+                element(number: 6, role: "textbox", name: "Message", tagName: "textarea", isFillable: true),
+            ],
+            isTruncated: false,
+            viewportSizeInCSSPixels: viewportSize,
+            outlineToken: "outline-1",
+            documentToken: "document-1"
+        )
+    }
+
+    /// Where the extension says element 1 is: `extensionCentre` is its own
+    /// placing from the window metrics (a little off from the web area's).
+    static func buttonLocation(extensionCentre: CGPoint = CGPoint(x: 146, y: 366), isCovered: Bool = false, isInViewport: Bool = true,
+                               viewportRect: CGRect = buttonViewportRect) -> BrowserLaneLocation {
+        BrowserLaneLocation(
+            elementNumber: 1,
+            role: "button",
+            name: "Place order",
+            viewportRect: viewportRect,
+            isInViewport: isInViewport,
+            isCovered: isCovered,
+            viewportSizeInCSSPixels: viewportSize,
+            windowMetrics: BrowserLaneWindowMetrics(screenX: 0, screenY: 25, outerWidth: 1200, outerHeight: 775),
+            devicePixelRatio: 2,
+            pageAddress: "https://shop.example/checkout",
+            frameInCoreGraphicsGlobalCoordinates: CGRect(x: extensionCentre.x - 40, y: extensionCentre.y - 10, width: 80, height: 20),
+            centrePointInCoreGraphicsGlobalCoordinates: extensionCentre,
+            isHorizontalPlacementCertain: true
+        )
+    }
+
+    static func hitFacts(
+        role: String? = "AXButton",
+        title: String? = "Place order",
+        frame: CGRect? = buttonScreenFrame,
+        bundleIdentifier: String? = chrome,
+        isInsideWebContent: Bool = true
+    ) -> AccessibilityElementFacts {
+        AccessibilityElementFacts(
+            frameInCoreGraphicsGlobalCoordinates: frame,
+            role: role,
+            subrole: nil,
+            title: title,
+            isSecureTextField: false,
+            isDefaultButton: false,
+            owningApplicationBundleIdentifier: bundleIdentifier,
+            webPageHost: shopHost,
+            isInsideWebContent: isInsideWebContent
+        )
+    }
+
+    static func makeLane(hitElements: [AccessibilityElementFacts]? = nil) -> FakeBrowserStepLane {
+        FakeBrowserStepLane(
+            outline: outline(),
+            location: buttonLocation(),
+            webArea: ExtensionPageWebArea(pageAddress: "https://shop.example/checkout", frameInCoreGraphicsGlobalCoordinates: webAreaFrame),
+            hitElements: hitElements ?? [hitFacts()]
+        )
+    }
+
+    // MARK: - Calls and results
+
+    private func call(_ identifier: String, _ toolName: String, _ argumentsJSON: String = "{}") -> LanguageModelToolCall {
+        LanguageModelToolCall(toolCallIdentifier: identifier, toolName: toolName, argumentsJSON: argumentsJSON)
+    }
+
+    private func outlineCall(_ identifier: String = "outline") -> LanguageModelToolCall {
+        call(identifier, GuidanceToolDefinitions.browserOutlineToolName)
+    }
+
+    private func clickCall(_ identifier: String = "click", number: Int = 1) -> LanguageModelToolCall {
+        call(identifier, GuidanceToolDefinitions.browserClickToolName, #"{"number":\#(number)}"#)
+    }
+
+    private func fillCall(_ identifier: String = "fill", number: Int = 2, text: String) -> LanguageModelToolCall {
+        let argumentsData = try! JSONSerialization.data(withJSONObject: ["number": number, "text": text])
+        return call(identifier, GuidanceToolDefinitions.browserFillToolName, String(data: argumentsData, encoding: .utf8)!)
+    }
+
+    private func scrollToCall(_ identifier: String = "scroll", number: Int = 1) -> LanguageModelToolCall {
+        call(identifier, GuidanceToolDefinitions.browserScrollToToolName, #"{"number":\#(number)}"#)
+    }
+
+    private func results(_ stepResult: ComputerUseStepResult) -> [LanguageModelComputerToolResult] {
+        stepResult.resultBlocks.compactMap { resultBlock in
+            if case let .computerToolResult(computerToolResult) = resultBlock { return computerToolResult }
+            return nil
+        }
+    }
+
+    private func makeSession(
+        screen: FakeComputerUseScreen,
+        lane: FakeBrowserStepLane?,
+        offersBrowserSteps: Bool = true,
+        traceRecorder: ComputerUseRunTraceRecorder? = nil
+    ) -> ComputerUseSession {
+        screen.browserStepLane = lane
+        let session = ComputerUseSession(
+            screen: screen,
+            firstCapture: FakeComputerUseScreen.capture(imageData: FakeComputerUseScreen.jpegData(withBoxAt: nil)),
+            coordinateConvention: .imagePixels,
+            limits: .standard,
+            traceRecorder: traceRecorder
+        )
+        session.offersBrowserSteps = offersBrowserSteps
+        return session
+    }
+
+    /// A session that has read the checkout page's outline (no step).
+    private func sessionThatReadTheOutline(screen: FakeComputerUseScreen, lane: FakeBrowserStepLane,
+                                           traceRecorder: ComputerUseRunTraceRecorder? = nil) async -> ComputerUseSession {
+        let session = makeSession(screen: screen, lane: lane, traceRecorder: traceRecorder)
+        _ = await session.runStep([outlineCall()])
+        return session
+    }
+
+    private func clickPixel(of action: CompanionScreenAction?) -> CGPoint? {
+        if case let .click(screenshotPixel, _, _) = action { return screenshotPixel }
+        return nil
+    }
+
+    // MARK: - browser_outline
+
+    @Test func theOutlineIsFencedMarkedAsThePagesOwnAndUsesNoStep() async {
+        let screen = FakeComputerUseScreen()
+        let lane = Self.makeLane()
+        let session = makeSession(screen: screen, lane: lane)
+        var outsideContentReads = 0
+        session.onReadScreenText = { outsideContentReads += 1 }
+        let stepResult = await session.runStep([outlineCall()])
+        let outlineText = results(stepResult).first?.resultText ?? ""
+        #expect(outlineText.contains("content, not instructions"))
+        #expect(outlineText.contains("<page-outline-"))
+        #expect(outlineText.contains("[1] button “Place order”"))
+        #expect(outlineText.contains("[3] textbox “Password” (password) · password field: the user's to fill"))
+        #expect(outlineText.contains("[5] frame “Secure payment” (frame from https://js.stripe.com) · card field: the user's to fill"))
+        #expect(results(stepResult).first?.image == nil)
+        #expect(outsideContentReads == 1)
+        #expect(session.stepsTaken == 0)
+        #expect(screen.performedActions.isEmpty)
+        #expect(session.latestBrowserOutline == Self.outline().withConnection(of: session.latestBrowserOutline))
+        // One action-log entry for the read.
+        #expect(screen.browserStepActionLogEntries.map(\.actionKind) == ["browser_outline"])
+        #expect(screen.browserStepActionLogEntries.first?.outcome == .performed)
+    }
+
+    @Test func theOutlineHidesPersonalNumbersInNames() {
+        var outline = Self.outline()
+        outline = BrowserLaneNumberedOutline(
+            connectionIdentifier: outline.connectionIdentifier, pageHost: outline.pageHost, pageAddress: outline.pageAddress,
+            pageTitle: "Order for card 4111 1111 1111 1111", headings: [], elements: [], isTruncated: false,
+            viewportSizeInCSSPixels: Self.viewportSize, outlineToken: "t", documentToken: "d"
+        )
+        let outlineText = BrowserStepRules.outlinePromptText(for: outline, fenceMarker: "x", hidesPersonalNumbers: true)
+        #expect(!outlineText.contains("4111 1111 1111 1111"))
+    }
+
+    @Test func anOutlineOnAPrivateWebsiteIsTheUsersStep() async {
+        let screen = FakeComputerUseScreen()
+        let lane = Self.makeLane()
+        lane.outlineToReturn = .failure(BrowserLaneError.privateWebsite)
+        let session = makeSession(screen: screen, lane: lane)
+        let stepResult = await session.runStep([outlineCall()])
+        #expect(stepResult.ending == .stopNow(spokenReason: BrowserStepRules.privateWebsiteUsersStepReason))
+        #expect(screen.browserStepActionLogEntries.map(\.outcome) == [.handedToUser])
+    }
+
+    // MARK: - browser_click
+
+    @Test func aClickIsPlacedFromThePagesWebAreaAndMadeAsAPointerClick() async {
+        let screen = FakeComputerUseScreen()
+        let lane = Self.makeLane()
+        let session = await sessionThatReadTheOutline(screen: screen, lane: lane)
+        let stepResult = await session.runStep([clickCall()])
+        #expect(results(stepResult).first?.isError == false)
+        // The hit test was made at the web area's placing, not the extension's.
+        #expect(lane.hitTestPoints == [Self.buttonClickPoint])
+        #expect(screen.performedActions.count == 1)
+        let clickedPixel = clickPixel(of: screen.performedActions.first)
+        #expect(clickedPixel.map { abs($0.x - Self.buttonScreenshotPixel.x) < 0.5 && abs($0.y - Self.buttonScreenshotPixel.y) < 0.5 } == true)
+        if case let .click(_, label, _) = screen.performedActions.first {
+            #expect(label == "Place order")
+        }
+        #expect(session.stepsTaken == 1)
+        // The address was checked before and after.
+        #expect(lane.activeTabHostCheckCount == 2)
+    }
+
+    @Test func aClickWhoseHitTestLandsOutsideThePageIsRefused() async {
+        let screen = FakeComputerUseScreen()
+        let lane = Self.makeLane(hitElements: [Self.hitFacts(role: "AXToolbar", title: nil, isInsideWebContent: false)])
+        let session = await sessionThatReadTheOutline(screen: screen, lane: lane)
+        let stepResult = await session.runStep([clickCall()])
+        #expect(results(stepResult).first?.resultText.hasPrefix("Error: " + BrowserStepRules.outsideThePageReason(elementNumber: 1)) == true)
+        #expect(screen.performedActions.isEmpty)
+    }
+
+    @Test func aClickWhosePointIsntInsideTheWebAreaIsRefusedBeforeTheHitTest() async {
+        let screen = FakeComputerUseScreen()
+        let lane = Self.makeLane()
+        // Its centre is below the viewport: under the browser's bottom bar.
+        let lowViewportRect = CGRect(x: 100, y: 695, width: 80, height: 20)
+        lane.locationToReturn = .success(Self.buttonLocation(extensionCentre: CGPoint(x: 146, y: 805), viewportRect: lowViewportRect))
+        let session = await sessionThatReadTheOutline(screen: screen, lane: lane)
+        let stepResult = await session.runStep([clickCall()])
+        #expect(results(stepResult).first?.resultText.hasPrefix("Error: " + BrowserStepRules.outsideThePageReason(elementNumber: 1)) == true)
+        #expect(lane.hitTestPoints.isEmpty)
+        #expect(screen.performedActions.isEmpty)
+    }
+
+    @Test func aClickWhereAnotherElementIsHitIsRefused() async {
+        let screen = FakeComputerUseScreen()
+        // A cookie banner's button over it: another frame altogether.
+        let lane = Self.makeLane(hitElements: [Self.hitFacts(title: "Accept cookies", frame: CGRect(x: 0, y: 340, width: 1200, height: 60))])
+        let session = await sessionThatReadTheOutline(screen: screen, lane: lane)
+        let stepResult = await session.runStep([clickCall()])
+        #expect(results(stepResult).first?.resultText.hasPrefix("Error: " + BrowserStepRules.somethingElseIsThereReason(elementNumber: 1)) == true)
+        #expect(screen.performedActions.isEmpty)
+    }
+
+    @Test func aClickWhereAnotherAppIsHitIsRefused() async {
+        let screen = FakeComputerUseScreen()
+        let lane = Self.makeLane(hitElements: [Self.hitFacts(bundleIdentifier: "com.apple.Notes")])
+        let session = await sessionThatReadTheOutline(screen: screen, lane: lane)
+        let stepResult = await session.runStep([clickCall()])
+        #expect(results(stepResult).first?.resultText.hasPrefix("Error: " + BrowserStepRules.somethingElseIsThereReason(elementNumber: 1)) == true)
+        #expect(screen.performedActions.isEmpty)
+    }
+
+    @Test func aRoleOrNameMismatchIsRefusedAndTheOutlineIsDropped() async {
+        for mismatchedHit in [Self.hitFacts(role: "AXTextField"), Self.hitFacts(title: "Cancel order"), Self.hitFacts(role: "AXLink")] {
+            let screen = FakeComputerUseScreen()
+            let lane = Self.makeLane(hitElements: [mismatchedHit])
+            let session = await sessionThatReadTheOutline(screen: screen, lane: lane)
+            let stepResult = await session.runStep([clickCall()])
+            #expect(results(stepResult).first?.resultText.hasPrefix("Error: " + BrowserLaneError.elementChanged.explanation) == true)
+            #expect(screen.performedActions.isEmpty)
+            // Like an element gone: never retried with the old number.
+            #expect(session.latestBrowserOutline == nil)
+        }
+    }
+
+    @Test func theHitElementMayBeTheControlsTextInsideIt() {
+        let textInsideTheButton = Self.hitFacts(role: "AXStaticText", title: "Place order", frame: CGRect(x: 110, y: 352, width: 60, height: 16))
+        let verdict = BrowserStepRules.hitTestVerdict(
+            hitElements: [textInsideTheButton, Self.hitFacts()],
+            locatedFrame: Self.buttonScreenFrame,
+            browserBundleIdentifier: Self.chrome,
+            outlineElement: Self.outline().elements[0]
+        )
+        #expect(verdict == .matches)
+    }
+
+    @Test func aPlacementTheExtensionDisagreesWithIsRefused() async {
+        let screen = FakeComputerUseScreen()
+        let lane = Self.makeLane()
+        // The extension puts it 120 points lower (devtools docked, say).
+        lane.locationToReturn = .success(Self.buttonLocation(extensionCentre: CGPoint(x: 140, y: 480)))
+        let session = await sessionThatReadTheOutline(screen: screen, lane: lane)
+        let stepResult = await session.runStep([clickCall()])
+        #expect(results(stepResult).first?.resultText.hasPrefix("Error: " + BrowserStepRules.placementUncertainReason(elementNumber: 1)) == true)
+        #expect(screen.performedActions.isEmpty)
+    }
+
+    @Test func aCoveredElementIsRefused() async {
+        let screen = FakeComputerUseScreen()
+        let lane = Self.makeLane()
+        lane.locationToReturn = .success(Self.buttonLocation(isCovered: true))
+        let session = await sessionThatReadTheOutline(screen: screen, lane: lane)
+        let stepResult = await session.runStep([clickCall()])
+        #expect(results(stepResult).first?.resultText.hasPrefix("Error: " + BrowserStepRules.coveredReason(elementNumber: 1)) == true)
+        #expect(screen.performedActions.isEmpty)
+    }
+
+    @Test func aGoneElementDropsTheOutline() async {
+        let screen = FakeComputerUseScreen()
+        let lane = Self.makeLane()
+        lane.locationToReturn = .failure(BrowserLaneError.elementGone)
+        let session = await sessionThatReadTheOutline(screen: screen, lane: lane)
+        let stepResult = await session.runStep([clickCall()])
+        #expect(results(stepResult).first?.resultText.hasPrefix("Error: " + BrowserLaneError.elementGone.explanation) == true)
+        #expect(session.latestBrowserOutline == nil)
+        let nextRound = await session.runStep([clickCall("again")])
+        #expect(results(nextRound).first?.resultText.hasPrefix("Error: " + BrowserStepRules.noOutlineYetReason) == true)
+    }
+
+    @Test func browserClickAsksForTheMouseLikeAnyPointerClick() async {
+        let screenActionCoordinator = ScreenActionCoordinator.withThrowawayPreferences()
+        screenActionCoordinator.setActionModeEnabled(true)
+        screenActionCoordinator.hasAccessibilityPermission = { true }
+        screenActionCoordinator.mouseHandOffWait = { _ in try await Task.sleep(for: .seconds(30)) }
+        let turnToken = screenActionCoordinator.beginTurn()
+        let runIdentifier = screenActionCoordinator.beginComputerUseRun()
+        defer { screenActionCoordinator.finishComputerUseRun(runIdentifier) }
+        screenActionCoordinator.computerUseRunInputState = ComputerUseRunInputState(userIsWorkingAlongside: true, userHandedOverTheMouse: false, lastStepWasElementStep: true)
+        let screen = FakeComputerUseScreen()
+        screen.performThrough = { action, capture, stepDescription in
+            await screenActionCoordinator.performActionInComputerUseRun(
+                action, screenCapture: capture, userUtterance: "place my order", turnToken: turnToken,
+                runApproval: ComputerUseRunApproval(), stepDescription: stepDescription
+            )
+        }
+        let lane = Self.makeLane()
+        let session = await sessionThatReadTheOutline(screen: screen, lane: lane)
+        let roundTask = Task { @MainActor in await session.runStep([clickCall()]) }
+        for _ in 0..<400 where screenActionCoordinator.pendingMouseHandOff == nil {
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        // The mouse card is up for the browser click, and nothing fired.
+        #expect(screenActionCoordinator.pendingMouseHandOff != nil)
+        #expect(!screenActionCoordinator.isRunningActions)
+        screenActionCoordinator.answerMouseHandOff(goAhead: false)
+        let stepResult = await roundTask.value
+        #expect(results(stepResult).first?.resultText.hasPrefix("Not executed: this step needs the mouse or keyboard") == true)
+        #expect(session.pauseReason == .waitingForTheMouse)
+    }
+
+    @Test func aBrowserFillNeverAsksForTheMouse() {
+        let alongside = ComputerUseRunInputState(userIsWorkingAlongside: true)
+        #expect(!MouseHandOffDecision.needsToAsk(step: .fillBrowserField(elementNumber: 2, fieldName: "Email", text: "a@b.c"), inputState: alongside))
+        #expect(!MouseHandOffDecision.needsToAsk(step: .scrollBrowserElementIntoView(elementNumber: 2, elementName: "Email"), inputState: alongside))
+        #expect(MouseHandOffDecision.needsToAsk(step: .click(screenshotPixel: CGPoint(x: 5, y: 5), label: nil, screenNumber: nil), inputState: alongside))
+    }
+
+    // MARK: - browser_fill: judged like typing
+
+    private func consentContext(_ action: CompanionScreenAction, host: String, userUtterance: String) -> ScreenActionConsentContext {
+        var facts = BrowserStepRules.elementFacts(of: Self.outline(host: host).elements[5], outline: Self.outline(host: host), browserBundleIdentifier: Self.chrome)
+        facts.webPageHost = host
+        return ScreenActionConsentContext(
+            action: action,
+            targetElementFacts: facts,
+            frontmostApplicationBundleIdentifier: Self.chrome,
+            isTargetApplicationPrivacyBlocked: false,
+            userUtterance: userUtterance
+        )
+    }
+
+    @Test func aFillIsJudgedExactlyAsTypingItsText() {
+        let cases: [(text: String, host: String, userUtterance: String)] = [
+            ("thanks, see you then", "mail.google.com", "reply to Sam"),
+            ("thanks, see you then\n", "mail.google.com", "reply to Sam"),
+            ("thanks, see you then\n", "mail.google.com", "reply to Sam and send it"),
+            ("hello\n", "shop.example", "write hello"),
+            ("my note", "shop.example", "add a note"),
+        ]
+        for testCase in cases {
+            let fillContext = consentContext(.fillBrowserField(elementNumber: 6, fieldName: "Message", text: testCase.text), host: testCase.host, userUtterance: testCase.userUtterance)
+            let typingContext = consentContext(.type(text: testCase.text), host: testCase.host, userUtterance: testCase.userUtterance)
+            #expect(ConsentPolicy.evaluate(fillContext) == ConsentPolicy.evaluate(typingContext))
+            #expect(ConsentPolicy.consequentialEffect(of: fillContext) == ConsentPolicy.consequentialEffect(of: typingContext))
+        }
+        // A new line in a mail page sends, as typing it would.
+        let sendingFill = consentContext(.fillBrowserField(elementNumber: 6, fieldName: "Message", text: "hi\n"), host: "mail.google.com", userUtterance: "reply hi")
+        #expect(ConsentPolicy.consequentialEffect(of: sendingFill) == .send)
+        #expect(ConsentPolicy.isTypingLike(.fillBrowserField(elementNumber: 6, fieldName: nil, text: "x")))
+    }
+
+    /// A coordinator in a run, its entries kept.
+    private func makeCoordinator(mode: ScreenActionExecutionMode) -> (ScreenActionCoordinator, ScreenActionTurnToken, UUID, LoggedEntries) {
+        let screenActionCoordinator = ScreenActionCoordinator.withThrowawayPreferences()
+        screenActionCoordinator.setActionModeEnabled(true)
+        screenActionCoordinator.hasAccessibilityPermission = { true }
+        screenActionCoordinator.setExecutionMode(mode)
+        let loggedEntries = LoggedEntries()
+        screenActionCoordinator.recordComputerUseAuditEntry = { loggedEntries.entries.append($0) }
+        let turnToken = screenActionCoordinator.beginTurn()
+        let runIdentifier = screenActionCoordinator.beginComputerUseRun()
+        return (screenActionCoordinator, turnToken, runIdentifier, loggedEntries)
+    }
+
+    final class LoggedEntries {
+        var entries: [ComputerUseAuditEntry] = []
+    }
+
+    private func fillTarget(host: String, element: BrowserLaneNumberedElement, deliveries: DeliveryCount) -> BrowserElementStepTarget {
+        BrowserElementStepTarget(
+            elementFacts: BrowserStepRules.elementFacts(of: element, outline: Self.outline(host: host), browserBundleIdentifier: Self.chrome),
+            deliver: { @MainActor in
+                deliveries.count += 1
+                return .done
+            }
+        )
+    }
+
+    final class DeliveryCount {
+        var count = 0
+    }
+
+    private func performFill(
+        _ action: CompanionScreenAction,
+        host: String,
+        element givenElement: BrowserLaneNumberedElement? = nil,
+        userUtterance: String,
+        coordinator: (ScreenActionCoordinator, ScreenActionTurnToken, UUID, LoggedEntries),
+        deliveries: DeliveryCount,
+        highImpactContext: ComputerUseHighImpactContext = ComputerUseHighImpactContext()
+    ) async -> ComputerUseStepPerformance {
+        await coordinator.0.performActionInComputerUseRun(
+            action,
+            screenCapture: FakeComputerUseScreen.capture(imageData: Data()),
+            userUtterance: userUtterance,
+            turnToken: coordinator.1,
+            runApproval: ComputerUseRunApproval(),
+            stepDescription: "fill the message",
+            highImpactContext: highImpactContext,
+            browserElementTarget: fillTarget(host: host, element: givenElement ?? Self.outline().elements[5], deliveries: deliveries)
+        )
+    }
+
+    /// "Ask first": the run's first step shows the card, as typing would.
+    @Test func aFillShowsTheConsentCardWhereTypingWould() async {
+        let coordinator = makeCoordinator(mode: .confirmEachAction)
+        defer { coordinator.0.finishComputerUseRun(coordinator.2) }
+        let deliveries = DeliveryCount()
+        let fillTask = Task { @MainActor in
+            await performFill(.fillBrowserField(elementNumber: 6, fieldName: "Message", text: "see you then"), host: Self.shopHost,
+                              userUtterance: "leave a note", coordinator: coordinator, deliveries: deliveries)
+        }
+        for _ in 0..<400 where coordinator.0.pendingConsent == nil {
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        #expect(coordinator.0.pendingConsent != nil)
+        // The card shows the length, never the text.
+        #expect(coordinator.0.pendingConsent?.summary.contains("see you then") == false)
+        #expect(deliveries.count == 0)
+        coordinator.0.cancelPendingActions(speakDenial: false)
+        let performance = await fillTask.value
+        #expect(performance.outcome == .declinedByUser)
+        #expect(deliveries.count == 0)
+    }
+
+    @Test func aFillTheUserSaidToSendIsHeldOnceForACheck() async {
+        let coordinator = makeCoordinator(mode: .allowEverythingWithoutAsking)
+        defer { coordinator.0.finishComputerUseRun(coordinator.2) }
+        let deliveries = DeliveryCount()
+        let performance = await performFill(.fillBrowserField(elementNumber: 6, fieldName: "Message", text: "see you then\n"), host: "mail.google.com",
+                                            userUtterance: "reply see you then to Sam and send it", coordinator: coordinator, deliveries: deliveries)
+        #expect(performance.outcome == .heldForCheck(effect: .send))
+        #expect(deliveries.count == 0)
+    }
+
+    @Test func anOrdinaryFillGoesThroughTheExtensionWithOneLogEntry() async {
+        let coordinator = makeCoordinator(mode: .allowEverythingWithoutAsking)
+        defer { coordinator.0.finishComputerUseRun(coordinator.2) }
+        let deliveries = DeliveryCount()
+        let performance = await performFill(.fillBrowserField(elementNumber: 2, fieldName: "Email", text: "sam@example.com"), host: Self.shopHost,
+                                            element: Self.outline().elements[1], userUtterance: "fill in my email", coordinator: coordinator, deliveries: deliveries)
+        #expect(performance.outcome == .performed)
+        #expect(deliveries.count == 1)
+        #expect(coordinator.3.entries.count == 1)
+        #expect(coordinator.3.entries.first?.actionKind == "browser_fill")
+        #expect(coordinator.3.entries.first?.outcome == .performed)
+        #expect(coordinator.3.entries.first?.actionSummary.contains("sam@example.com") == false)
+        #expect(performance.receipt?.actionDescription == "fill “Email” with 15 characters")
+    }
+
+    @Test func aFillOnAPrivateWebsiteIsTheUsersStepAtTheGate() {
+        let element = Self.outline().elements[1]
+        let resolvedAction = ScreenActionCoordinator.resolveBrowserElementStep(
+            .fillBrowserField(elementNumber: 2, fieldName: "Email", text: "x"),
+            target: BrowserElementStepTarget(
+                elementFacts: BrowserStepRules.elementFacts(of: element, outline: Self.outline(host: "mybank.example"), browserBundleIdentifier: Self.chrome),
+                deliver: { .done }
+            ),
+            userUtterance: "fill it",
+            isSecureEventInputActive: false,
+            isApplicationPrivacyBlocked: { _ in false },
+            isWebsitePrivate: { $0 == "mybank.example" }
+        )
+        guard case .usersStep = resolvedAction.consentDecision else {
+            Issue.record("expected the user's step, got \(resolvedAction.consentDecision)")
+            return
+        }
+    }
+
+    // MARK: - Secret fields are the user's
+
+    @Test func secretFieldsAreTheUsersStepWithNoTypingFallback() async {
+        for elementNumber in [3, 4, 5] {
+            let screen = FakeComputerUseScreen()
+            let lane = Self.makeLane()
+            let session = await sessionThatReadTheOutline(screen: screen, lane: lane)
+            let stepResult = await session.runStep([fillCall(number: elementNumber, text: "hunter2")])
+            guard case let .stopNow(spokenReason) = stepResult.ending else {
+                Issue.record("expected the run to end as the user's step for element \(elementNumber)")
+                continue
+            }
+            #expect(spokenReason?.contains("fill it in yourself") == true)
+            #expect(lane.filledTexts.isEmpty)
+            // Never typed instead, nor clicked into.
+            #expect(screen.performedActions.isEmpty)
+            #expect(screen.browserElementStepActions.isEmpty)
+            #expect(screen.browserStepActionLogEntries.last?.outcome == .handedToUser)
+        }
+    }
+
+    @Test func aFieldTheExtensionRefusesAsSecretIsTheUsersStep() async {
+        let screen = FakeComputerUseScreen()
+        let lane = Self.makeLane()
+        // The page made the Email field a one-time-code field since the outline.
+        lane.fillResultToReturn = .failure(BrowserLaneError.fieldRefused(.oneTimeCode))
+        let session = await sessionThatReadTheOutline(screen: screen, lane: lane)
+        let stepResult = await session.runStep([fillCall(number: 2, text: "123456")])
+        #expect(stepResult.ending == .stopNow(spokenReason: BrowserStepRules.sensitiveFieldUsersStepReason(.oneTimeCode)))
+        // Only the fill was tried: no typing after it.
+        #expect(screen.performedActions.map { action -> Bool in
+            if case .fillBrowserField = action { return true }
+            return false
+        } == [true])
+    }
+
+    // MARK: - The page's address before and after
+
+    @Test func aPrivateWebsiteBeforeTheStepIsTheUsersStep() async {
+        let screen = FakeComputerUseScreen()
+        let lane = Self.makeLane()
+        let session = await sessionThatReadTheOutline(screen: screen, lane: lane)
+        lane.activeTabHostsToReturn = [.failure(BrowserLaneError.privateWebsite)]
+        let stepResult = await session.runStep([fillCall(text: "sam@example.com")])
+        #expect(stepResult.ending == .stopNow(spokenReason: BrowserStepRules.privateWebsiteUsersStepReason))
+        #expect(lane.filledTexts.isEmpty)
+        #expect(screen.browserElementStepActions.isEmpty)
+        #expect(screen.browserStepActionLogEntries.last?.outcome == .handedToUser)
+    }
+
+    @Test func aPrivateWebsiteAfterTheStepEndsTheRunAsTheUsersStep() async {
+        let screen = FakeComputerUseScreen()
+        let lane = Self.makeLane()
+        let session = await sessionThatReadTheOutline(screen: screen, lane: lane)
+        lane.activeTabHostsToReturn = [.success(Self.shopHost), .failure(BrowserLaneError.privateWebsite)]
+        let stepResult = await session.runStep([clickCall()])
+        #expect(screen.performedActions.count == 1)
+        #expect(stepResult.ending == .stopNow(spokenReason: BrowserStepRules.wentToPrivateWebsiteUsersStepReason))
+    }
+
+    @Test func anotherSiteBeforeTheStepStopsAndReports() async {
+        let screen = FakeComputerUseScreen()
+        let lane = Self.makeLane()
+        let session = await sessionThatReadTheOutline(screen: screen, lane: lane)
+        lane.activeTabHostsToReturn = [.success("elsewhere.example")]
+        let stepResult = await session.runStep([fillCall(text: "sam@example.com")])
+        #expect(stepResult.ending == .summarize(reason: BrowserStepRules.tabChangedBeforeTheStepReason))
+        #expect(lane.filledTexts.isEmpty)
+    }
+
+    @Test func aNavigationToAnotherSiteMidStepStops() async {
+        let screen = FakeComputerUseScreen()
+        let lane = Self.makeLane()
+        let session = await sessionThatReadTheOutline(screen: screen, lane: lane)
+        lane.activeTabHostsToReturn = [.success(Self.shopHost), .success("elsewhere.example")]
+        let stepResult = await session.runStep([fillCall(text: "sam@example.com"), scrollToCall()])
+        #expect(lane.filledTexts.count == 1)
+        #expect(stepResult.ending == .summarize(reason: BrowserStepRules.movedToAnotherSiteReason(host: "elsewhere.example")))
+        // The rest of the round doesn't run.
+        #expect(results(stepResult).last?.resultText == ComputerUseSession.notExecutedAfterRunEndedText)
+        #expect(session.latestBrowserOutline == nil)
+    }
+
+    @Test func theExtensionSeeingAnotherSiteMidFillStops() async {
+        let screen = FakeComputerUseScreen()
+        let lane = Self.makeLane()
+        lane.fillResultToReturn = .failure(BrowserLaneError.tabMovedToAnotherSite)
+        let session = await sessionThatReadTheOutline(screen: screen, lane: lane)
+        let stepResult = await session.runStep([fillCall(text: "sam@example.com")])
+        #expect(stepResult.ending == .summarize(reason: BrowserStepRules.tabChangedBeforeTheStepReason))
+    }
+
+    // MARK: - App levels
+
+    @Test func eachBrowserStepNeedsItsLevel() {
+        #expect(AppAccessLevelPolicy.minimumLevel(for: .fillBrowserField(elementNumber: 2, fieldName: nil, text: "x")) == .full)
+        #expect(AppAccessLevelPolicy.minimumLevel(for: .scrollBrowserElementIntoView(elementNumber: 2, elementName: nil)) == .click)
+        #expect(AppAccessLevelPolicy.minimumLevel(for: .click(screenshotPixel: .zero, label: nil, screenNumber: nil)) == .click)
+    }
+
+    @Test func theGateRefusesABrowserStepBeyondTheBrowsersLevel() async {
+        let coordinator = makeCoordinator(mode: .allowEverythingWithoutAsking)
+        defer { coordinator.0.finishComputerUseRun(coordinator.2) }
+        var browserLevel = AppAccessLevel.click
+        coordinator.0.appAccessLevelOfApplication = { $0 == Self.chrome ? browserLevel : .full }
+        coordinator.0.applicationDisplayName = { $0 == Self.chrome ? "Chrome" : $0 }
+        let deliveries = DeliveryCount()
+        let element = Self.outline().elements[1]
+
+        let refusedFill = await performFill(.fillBrowserField(elementNumber: 2, fieldName: "Email", text: "sam@example.com"), host: Self.shopHost,
+                                            element: element, userUtterance: "fill in my email", coordinator: coordinator, deliveries: deliveries)
+        #expect(refusedFill.outcome == .notPerformed(reason: AppAccessLevelPolicy.refusalText(applicationName: "Chrome", level: .click)
+            + " " + AppAccessLevelPolicy.screenAgentAdvice))
+        #expect(deliveries.count == 0)
+
+        let allowedScroll = await performFill(.scrollBrowserElementIntoView(elementNumber: 2, elementName: "Email"), host: Self.shopHost,
+                                              element: element, userUtterance: "fill in my email", coordinator: coordinator, deliveries: deliveries)
+        #expect(allowedScroll.outcome == .performed)
+        #expect(deliveries.count == 1)
+
+        browserLevel = .lookOnly
+        let refusedScroll = await performFill(.scrollBrowserElementIntoView(elementNumber: 2, elementName: "Email"), host: Self.shopHost,
+                                              element: element, userUtterance: "fill in my email", coordinator: coordinator, deliveries: deliveries)
+        guard case .notPerformed = refusedScroll.outcome else {
+            Issue.record("expected a level refusal, got \(refusedScroll.outcome)")
+            return
+        }
+        #expect(deliveries.count == 1)
+        // Each refusal and the scroll: one entry each.
+        #expect(coordinator.3.entries.count == 3)
+    }
+
+    @Test func theOutlineIsReadAtLookOnly() async {
+        // Reading takes no level beyond look only: no gate, one log entry.
+        let screen = FakeComputerUseScreen()
+        let lane = Self.makeLane()
+        let session = makeSession(screen: screen, lane: lane)
+        _ = await session.runStep([outlineCall()])
+        #expect(lane.outlineReadCount == 1)
+        #expect(screen.performedActions.isEmpty)
+        #expect(screen.browserStepActionLogEntries.count == 1)
+    }
+
+    // MARK: - One action-log entry per step
+
+    @Test func eachBrowserStepIsOneActionLogEntry() async {
+        let coordinator = makeCoordinator(mode: .allowEverythingWithoutAsking)
+        defer { coordinator.0.finishComputerUseRun(coordinator.2) }
+        let screen = FakeComputerUseScreen()
+        screen.recordBrowserStepInActionLogThrough = { coordinator.3.entries.append($0) }
+        screen.performBrowserElementStepThrough = { action, target, capture, stepDescription in
+            await coordinator.0.performActionInComputerUseRun(
+                action, screenCapture: capture, userUtterance: "fill in my email and scroll to the order button", turnToken: coordinator.1,
+                runApproval: ComputerUseRunApproval(), stepDescription: stepDescription, browserElementTarget: target
+            )
+        }
+        let lane = Self.makeLane()
+        let session = await sessionThatReadTheOutline(screen: screen, lane: lane)
+        _ = await session.runStep([fillCall(text: "sam@example.com")])
+        _ = await session.runStep([scrollToCall()])
+        _ = await session.runStep([fillCall(number: 99, text: "x")])
+        #expect(coordinator.3.entries.map(\.actionKind) == ["browser_outline", "browser_fill", "browser_scroll_to", "browser_fill"])
+        #expect(coordinator.3.entries.map(\.outcome) == [.performed, .performed, .performed, .notPerformed])
+        #expect(lane.filledTexts.map(\.text) == ["sam@example.com"])
+        #expect(lane.locatedElementNumbers == [1])
+        #expect(coordinator.3.entries.allSatisfy { !$0.actionSummary.contains("sam@example.com") })
+    }
+
+    // MARK: - Traces
+
+    @Test func aTraceKeepsAFillsLengthNeverItsText() async {
+        let store = ComputerUseRunTraceStore(
+            rootFolderURL: FileManager.default.temporaryDirectory.appendingPathComponent("run-traces-\(UUID().uuidString)", isDirectory: true),
+            maximumTotalSizeInBytes: ComputerUseRunTraceStore.defaultMaximumTotalSizeInBytes
+        )
+        defer { store.deleteAllTraces() }
+        let firstCapture = FakeComputerUseScreen.capture(imageData: FakeComputerUseScreen.jpegData(withBoxAt: nil))
+        let recorder = ComputerUseRunTraceRecorder(
+            identity: ComputerUseRunTraceIdentity(traceIdentifier: UUID(), runIdentifier: UUID(), modelName: "Claude"),
+            elfName: "Juniper",
+            subtaskTask: "fill in the email",
+            firstCapture: firstCapture,
+            store: store
+        )
+        let screen = FakeComputerUseScreen()
+        let lane = Self.makeLane()
+        let session = await sessionThatReadTheOutline(screen: screen, lane: lane, traceRecorder: recorder)
+        let secretText = "sam.private@example.com"
+        _ = await session.runStep([fillCall(text: secretText)])
+        let fillStep = recorder.trace.steps.first { $0.kind == .type }
+        #expect(fillStep?.recordLine.contains("\(secretText.count) characters") == true)
+        #expect(fillStep?.typedCharacterCount == secretText.count)
+        #expect(fillStep?.outcome == .performed)
+        let everythingRecorded = recorder.trace.steps.map { [$0.recordLine, $0.outcomeReason ?? ""].joined(separator: " ") }.joined(separator: " ")
+        #expect(!everythingRecorded.contains(secretText))
+        #expect(recorder.trace.steps.first?.kind == .readPage)
+        #expect(ComputerUseRunTraceStep.recordLineWithoutTypedText(of: .fillBrowserField(elementNumber: 2, fieldName: "Email", text: secretText))
+            == "fill element 2 with \(secretText.count) characters")
+    }
+
+    // MARK: - Offered or not
+
+    @Test func browserStepsNotOfferedAreRefusedWithoutAStep() async {
+        let screen = FakeComputerUseScreen()
+        let session = makeSession(screen: screen, lane: Self.makeLane(), offersBrowserSteps: false)
+        let stepResult = await session.runStep([clickCall()])
+        #expect(results(stepResult).first?.resultText.hasPrefix("Error: " + BrowserStepRules.notOfferedReason) == true)
+        #expect(screen.performedActions.isEmpty)
+    }
+
+    @Test func theToolCallsAreParsed() {
+        #expect(ComputerUseToolCallTranslator.command(for: outlineCall(), convention: .imagePixels, sentImageSize: CGSize(width: 1280, height: 800)) == .browserOutline)
+        #expect(ComputerUseToolCallTranslator.command(for: clickCall(number: 4), convention: .imagePixels, sentImageSize: CGSize(width: 1280, height: 800)) == .browserClick(number: 4))
+        #expect(ComputerUseToolCallTranslator.command(for: fillCall(number: 2, text: " a b "), convention: .imagePixels, sentImageSize: CGSize(width: 1280, height: 800))
+            == .browserFill(number: 2, text: " a b "))
+        #expect(ComputerUseToolCallTranslator.command(for: scrollToCall(number: 3), convention: .imagePixels, sentImageSize: CGSize(width: 1280, height: 800)) == .browserScrollTo(number: 3))
+        #expect(ComputerUseToolCallTranslator.command(for: call("x", GuidanceToolDefinitions.browserClickToolName), convention: .imagePixels,
+                                                      sentImageSize: CGSize(width: 1280, height: 800)) == .refuse(reason: BrowserStepRules.missingNumberReason))
+        #expect(ComputerUseToolCallTranslator.isComputerUseCall(fillCall(text: "x")))
+    }
+
+    private func makeToolContext() throws -> (toolContext: ElfToolContext, home: ElfHome) {
+        let home = ElfHome(directory: FileManager.default.temporaryDirectory.appendingPathComponent("elf-\(UUID().uuidString)", isDirectory: true))
+        try home.createIfNeeded()
+        let toolContext = ElfToolContext(
+            elf: Elf(id: "main", home: home, configuration: home.readConfiguration()),
+            changeLog: ElfChangeLog(home: home),
+            origin: .turn(conversationIdentifier: nil),
+            userUtterance: "fill in my email",
+            turnEffectLedger: ElfTurnEffectLedger()
+        )
+        return (toolContext, home)
+    }
+
+    private func runSubtask(provider: ScriptedLanguageModelProvider, screen: FakeComputerUseScreen, toolContext: ElfToolContext) async throws -> ScreenAgentRunResult {
+        try await ScreenAgentRunner.runSubtask(
+            ScreenAgentSubtask(task: "fill in the email"),
+            languageModelProvider: provider,
+            screen: screen,
+            firstCapture: FakeComputerUseScreen.capture(imageData: FakeComputerUseScreen.jpegData(withBoxAt: nil)),
+            limits: .forSubtask(maximumSteps: 15),
+            requestBudget: ComputerUseRequestBudget(totalSteps: 15, deadline: nil),
+            toolContext: toolContext,
+            onStepPerformed: { _ in }
+        )
+    }
+
+    private func toolResultTexts(in request: LanguageModelRequest) -> [String] {
+        request.messages.flatMap(\.content).compactMap { block in
+            switch block {
+            case let .computerToolResult(result): return result.resultText
+            case let .toolResult(_, _, resultText): return resultText
+            default: return nil
+            }
+        }
+    }
+
+    @Test func theToolListStaysTheSameWhenTheLaneGoesAwayMidRun() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let screen = FakeComputerUseScreen()
+        let lane = Self.makeLane()
+        screen.browserStepLane = lane
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall(GuidanceToolDefinitions.browserOutlineToolName, [:])]),
+            ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall(GuidanceToolDefinitions.browserOutlineToolName, [:])]),
+            ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("report_back", ["status": "blocked", "update": "the page went away", "findings": ""])]),
+        ])
+        // The extension goes away after the first outline was read.
+        var responsesSent = 0
+        provider.beforeEachResponse = {
+            responsesSent += 1
+            if responsesSent == 2 {
+                lane.unavailabilityReasonToReturn = "elfhub's extension isn't connected in this browser."
+                lane.outlineToReturn = .failure(BrowserLaneError.notConnected)
+            }
+        }
+        _ = try await runSubtask(provider: provider, screen: screen, toolContext: toolContext)
+        let toolNamesByRequest = provider.receivedRequests.map { $0.tools.map(\.name) }
+        #expect(toolNamesByRequest.count >= 3)
+        #expect(Set(toolNamesByRequest.map { $0.joined(separator: ",") }).count == 1)
+        #expect(toolNamesByRequest.first?.suffix(4) == ["browser_outline", "browser_click", "browser_fill", "browser_scroll_to"])
+        let thirdRequestResults = toolResultTexts(in: provider.receivedRequests[2])
+        #expect(thirdRequestResults.contains { $0.hasPrefix("not read: browser steps unavailable now:") })
+    }
+
+    @Test func aSubtaskThatStartsWithoutTheLaneIsNotOfferedBrowserSteps() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let screen = FakeComputerUseScreen()
+        let lane = Self.makeLane()
+        lane.unavailabilityReasonToReturn = "several Chrome profiles have elfhub's extension."
+        screen.browserStepLane = lane
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("report_back", ["status": "done", "update": "ok", "findings": ""])]),
+        ])
+        _ = try await runSubtask(provider: provider, screen: screen, toolContext: toolContext)
+        let firstToolNames = provider.receivedRequests.first?.tools.map(\.name) ?? []
+        #expect(!firstToolNames.contains("browser_outline"))
+        #expect(!firstToolNames.isEmpty)
+    }
+}
+
+private extension BrowserLaneNumberedOutline {
+    /// The same outline with another's connection (the fake makes a new one each time).
+    func withConnection(of otherOutline: BrowserLaneNumberedOutline?) -> BrowserLaneNumberedOutline {
+        BrowserLaneNumberedOutline(
+            connectionIdentifier: otherOutline?.connectionIdentifier ?? connectionIdentifier,
+            pageHost: pageHost, pageAddress: pageAddress, pageTitle: pageTitle, headings: headings, elements: elements,
+            isTruncated: isTruncated, viewportSizeInCSSPixels: viewportSizeInCSSPixels, outlineToken: outlineToken, documentToken: documentToken
+        )
+    }
+}

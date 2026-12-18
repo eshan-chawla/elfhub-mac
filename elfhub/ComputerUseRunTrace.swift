@@ -292,7 +292,8 @@ nonisolated struct ComputerUseRunTraceStep: Codable, Equatable, Sendable {
         case .writeClipboard: return .clipboard
         case .chooseMenuItem: return .menuCommand
         case .pressElement: return .click
-        case .setElementText: return .type
+        case .setElementText, .fillBrowserField: return .type
+        case .scrollBrowserElementIntoView: return .scroll
         case let .withModifierKeys(_, innerAction): return kind(of: innerAction)
         }
     }
@@ -319,7 +320,10 @@ nonisolated struct ComputerUseRunTraceStep: Codable, Equatable, Sendable {
         case "press_control": return .click
         case "set_text": return .type
         // A page element is clicked like any click.
-        case "click_element": return .click
+        case "click_element", "browser_click": return .click
+        case "browser_fill": return .type
+        case "browser_scroll_to": return .scroll
+        case "browser_outline": return .readPage
         default: return .other
         }
     }
@@ -343,7 +347,8 @@ nonisolated struct ComputerUseRunTraceStep: Codable, Equatable, Sendable {
             return startPixel
         case let .withModifierKeys(_, innerAction):
             return targetScreenshotPixel(of: innerAction)
-        case .type, .key, .openApplication, .openWebsite, .writeClipboard, .chooseMenuItem, .pressElement, .setElementText:
+        case .type, .key, .openApplication, .openWebsite, .writeClipboard, .chooseMenuItem, .pressElement, .setElementText,
+             .fillBrowserField, .scrollBrowserElementIntoView:
             return nil
         }
     }
@@ -362,6 +367,7 @@ nonisolated struct ComputerUseRunTraceStep: Codable, Equatable, Sendable {
         if case let .type(typedText) = action.withoutModifierKeys { return typedText }
         if case let .writeClipboard(clipboardText) = action.withoutModifierKeys { return clipboardText }
         if case let .setElementText(_, fieldText) = action.withoutModifierKeys { return fieldText }
+        if case let .fillBrowserField(_, _, fieldText) = action.withoutModifierKeys { return fieldText }
         return nil
     }
 
@@ -371,6 +377,7 @@ nonisolated struct ComputerUseRunTraceStep: Codable, Equatable, Sendable {
         if case let .type(typedText) = action.withoutModifierKeys { return typedText.count }
         if case let .writeClipboard(clipboardText) = action.withoutModifierKeys { return clipboardText.count }
         if case let .setElementText(_, fieldText) = action.withoutModifierKeys { return fieldText.count }
+        if case let .fillBrowserField(_, _, fieldText) = action.withoutModifierKeys { return fieldText.count }
         return nil
     }
 
@@ -385,6 +392,9 @@ nonisolated struct ComputerUseRunTraceStep: Codable, Equatable, Sendable {
         }
         if case let .setElementText(identifier, fieldText) = action.withoutModifierKeys {
             return "set the text of [\(identifier)] to \(fieldText.count) characters"
+        }
+        if case let .fillBrowserField(elementNumber, _, fieldText) = action.withoutModifierKeys {
+            return "fill element \(elementNumber) with \(fieldText.count) characters"
         }
         return action.humanReadableDescription
     }

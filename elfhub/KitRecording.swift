@@ -189,6 +189,9 @@ nonisolated enum KitRecordedStep: Equatable, Sendable {
         // A control's id lasts one sub-task's list.
         case .pressElement, .setElementText:
             return [.unrepeatable("a control pressed or filled by its id")]
+        // An outline's number lasts until the page's next outline.
+        case .fillBrowserField, .scrollBrowserElementIntoView:
+            return [.unrepeatable("a page element filled or scrolled to by its number")]
         }
     }
 }

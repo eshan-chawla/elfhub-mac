@@ -252,7 +252,8 @@ enum ConsentPolicy {
     /// pasting (⌘V, a Paste menu item): it types the clipboard's text.
     static func isTypingLike(_ action: CompanionScreenAction) -> Bool {
         switch action {
-        case .type, .writeClipboard, .setElementText: return true
+        // A browser fill sets a field's text: judged as typing that text.
+        case .type, .writeClipboard, .setElementText, .fillBrowserField: return true
         default: return ComputerUseClipboardRules.isPaste(action)
         }
     }
@@ -423,6 +424,16 @@ enum ConsentPolicy {
             if containsReturnPress && isSensitiveContext {
                 return .send
             }
+            return nil
+        // A browser fill is judged exactly as typing its text would be
+        // (a new line on a mail or chat page counts as sending), though the
+        // extension presses no key: the cautious reading.
+        case let .fillBrowserField(_, _, text):
+            var typingContext = context
+            typingContext.action = .type(text: text)
+            return consequentialEffect(of: typingContext)
+        // Bringing an element into view changes nothing, like a scroll.
+        case .scrollBrowserElementIntoView:
             return nil
         // A drag is judged where it drops (onto the Trash is a delete) and
         // by what it picks up; moving the pointer changes nothing.

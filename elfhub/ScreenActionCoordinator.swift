@@ -317,6 +317,9 @@ struct ResolvedScreenAction {
     /// press_control / set_text: the control acted on through
     /// Accessibility (no pointer, no keys).
     var elementHandle: AccessibilityActionableElement? = nil
+    /// browser_fill / browser_scroll_to: how the step is done through the
+    /// browser extension once the gate allowed it (no pointer, no keys).
+    var browserElementDelivery: (@MainActor () async -> BrowserElementStepDelivery)? = nil
     /// A menu path step: the item found at that path, when it was read.
     var chosenMenuItemFacts: AccessibilityElementFacts? = nil
     /// A pointer step with no element read at its point: the app whose
@@ -354,6 +357,12 @@ struct ResolvedScreenAction {
             return "press " + (targetName ?? listedTitle.map { "“\($0)”" } ?? "the control")
         case let .setElementText(_, text):
             return "fill " + (targetName ?? "the field") + " with \(text.count) characters"
+        // The text only as its length: the card, the receipt and the action
+        // log all say this, like set_text.
+        case let .fillBrowserField(elementNumber, _, text):
+            return "fill " + (targetName ?? "field \(elementNumber)") + " with \(text.count) characters"
+        case let .scrollBrowserElementIntoView(elementNumber, _):
+            return "scroll " + (targetName ?? "element \(elementNumber)") + " into view"
         case let .withModifierKeys(modifierNames, innerAction):
             return modifierNames.joined(separator: "+") + "+" + description(of: innerAction, targetName: targetName)
         default:
@@ -882,11 +891,14 @@ final class ScreenActionCoordinator: ObservableObject {
         case modifierKeysHeld
         /// A stop came while it waited for the keys: nothing was posted.
         case stoppedBeforeAnyEvent
+        /// A browser step the extension didn't do, with why; the user's step
+        /// for a secret field or a private website.
+        case refusedWithReason(reason: String, isUsersStep: Bool)
 
         /// Whether nothing of the step went out.
         var postedNothing: Bool {
             switch self {
-            case .modifierKeysHeld, .stoppedBeforeAnyEvent: return true
+            case .modifierKeysHeld, .stoppedBeforeAnyEvent, .refusedWithReason: return true
             case let .refusedOwnWindow(_, partiallyTyped): return !partiallyTyped
             case .performed, .notPerformed: return false
             }
@@ -915,6 +927,16 @@ final class ScreenActionCoordinator: ObservableObject {
     }
 
     private func perform(_ resolvedAction: ResolvedScreenAction) async -> ScreenActionDelivery {
+        // browser_fill / browser_scroll_to: through the extension only, once
+        // allowed; its refusal comes back in its own words.
+        if resolvedAction.action.isBrowserElementStep {
+            guard let browserElementDelivery = resolvedAction.browserElementDelivery else { return .notPerformed }
+            switch await browserElementDelivery() {
+            case .done: return .performed
+            case let .refused(reason): return .refusedWithReason(reason: reason, isUsersStep: false)
+            case let .usersStep(reason): return .refusedWithReason(reason: reason, isUsersStep: true)
+            }
+        }
         // The user's own modifier keys (push-to-talk's ⌃⌥, a ⇧ held while they
         // work) would turn a click into a ⌃⌥-click or a letter into a
         // shortcut: a pointer or key step waits for them, and posts nothing
@@ -1072,6 +1094,9 @@ final class ScreenActionCoordinator: ObservableObject {
             }
             guard canDeliver() else { return false }
             ComputerUsePasteboards.forThisProcess().setString(text)
+        case .fillBrowserField, .scrollBrowserElementIntoView:
+            // Done through the extension by perform(_ resolvedAction:).
+            return false
         case .pressElement, .setElementText:
             // Through Accessibility only: the pointer never moves and no key
             // is pressed. set_text is re-checked at the moment of setting.
@@ -1449,7 +1474,10 @@ final class ScreenActionCoordinator: ObservableObject {
         highImpactContext: ComputerUseHighImpactContext? = nil,
         /// The app the run works in (ComputerUseLiveScreen), or nil when
         /// it isn't known: after "Go ahead" its steps go to it.
-        runApplication: ComputerUseRunApplication? = nil
+        runApplication: ComputerUseRunApplication? = nil,
+        /// browser_fill / browser_scroll_to: the outline's element, judged
+        /// as it is, and how the extension does the step once allowed.
+        browserElementTarget: BrowserElementStepTarget? = nil
     ) async -> ComputerUseStepPerformance {
         // How long the card waited for the user, returned with every
         // outcome (the run's time budget leaves it out).
@@ -1511,7 +1539,7 @@ final class ScreenActionCoordinator: ObservableObject {
         // works through element steps, which leave the mouse and keyboard
         // to them: then they're working alongside it.
         if userTookOverSinceLastComputerUseStep(),
-           computerUseRunInputState.noteInputBeforeStep(isElementStep: action.isElementAction) == .userTookOver {
+           computerUseRunInputState.noteInputBeforeStep(isElementStep: action.leavesThePointerAndKeysAlone) == .userTookOver {
             speakUnlessScreenWorkIsQuiet("okay, you've got it.")
             return performance(.userTookOver)
         }
@@ -1582,6 +1610,18 @@ final class ScreenActionCoordinator: ObservableObject {
         // press_control / set_text: judged by the element itself, in its
         // own app, read again now (it may have changed or gone).
         func resolveForThisRun() async -> ElementActionResolution {
+            if action.isBrowserElementStep {
+                guard let browserElementTarget else { return .refused(reason: BrowserStepRules.noOutlineYetReason) }
+                return .resolved(Self.resolveBrowserElementStep(
+                    action,
+                    target: browserElementTarget,
+                    userUtterance: userUtterance,
+                    steeringWords: steeringWords,
+                    isSecureEventInputActive: IsSecureEventInputEnabled(),
+                    isApplicationPrivacyBlocked: { ScreenCapturePrivacyBlocklist.shared.isBlocked(bundleIdentifier: $0) },
+                    isWebsitePrivate: { PrivateWebsiteList.shared.isPrivate(host: $0) }
+                ))
+            }
             guard action.isElementAction else {
                 if let consentApplicationBundleIdentifier {
                     // Judged in the run's app, which was just brought to the front.
@@ -1897,7 +1937,7 @@ final class ScreenActionCoordinator: ObservableObject {
         // An element step never uses the pointer or keys, so the user's own
         // input doesn't stop it (Esc still does); it's noticed at the next
         // step instead, as working alongside.
-        let isElementStep = resolvedAction.action.isElementAction
+        let isElementStep = resolvedAction.action.leavesThePointerAndKeysAlone
         // The first element step after the user handed over the mouse: it's
         // theirs again, and the pill says so.
         if isElementStep && computerUseRunInputState.userHandedOverTheMouse {
@@ -1980,6 +2020,10 @@ final class ScreenActionCoordinator: ObservableObject {
             // model may try again.
             recordAuditEntry(for: resolvedAction, approvalProvenance: approvalProvenance, outcome: .notPerformed)
             return (.notPerformed(reason: Self.modifierKeysHeldReason), nil)
+        }
+        if case let .refusedWithReason(reason, isUsersStep) = delivery {
+            recordAuditEntry(for: resolvedAction, approvalProvenance: approvalProvenance, outcome: isUsersStep ? .handedToUser : .notPerformed)
+            return (isUsersStep ? .handedToUser(reason: reason) : .notPerformed(reason: reason), nil)
         }
         if case let .refusedOwnWindow(reason, partiallyTyped) = delivery {
             recordAuditEntry(
@@ -2193,7 +2237,8 @@ final class ScreenActionCoordinator: ObservableObject {
         switch action {
         case .click, .doubleClick, .tripleClick, .rightClick, .scroll, .drag, .moveMouse, .type, .key, .withModifierKeys:
             return true
-        case .pressElement, .setElementText, .chooseMenuItem, .openApplication, .openWebsite, .writeClipboard:
+        case .pressElement, .setElementText, .chooseMenuItem, .openApplication, .openWebsite, .writeClipboard,
+             .fillBrowserField, .scrollBrowserElementIntoView:
             return false
         }
     }
@@ -2289,7 +2334,9 @@ final class ScreenActionCoordinator: ObservableObject {
         // Opening an app or a website has no point to land on; an element
         // step acts on a control of the run's app (never elfhub's: its
         // window is never listed with ids).
-        case .moveMouse, .openApplication, .openWebsite, .pressElement, .setElementText:
+        // A browser fill or scroll-to goes through the extension to the
+        // browser's page, never to elfhub's window.
+        case .moveMouse, .openApplication, .openWebsite, .pressElement, .setElementText, .fillBrowserField, .scrollBrowserElementIntoView:
             return nil
         // Keys held don't change where a step lands: judged like the step
         // itself. Unwrapped here rather than with withoutModifierKeys, which
@@ -2358,7 +2405,7 @@ final class ScreenActionCoordinator: ObservableObject {
         case .type, .key, .writeClipboard, .chooseMenuItem: return true
         // An element step is judged by its own element, read when it fires.
         case .click, .doubleClick, .scroll, .rightClick, .tripleClick, .drag, .moveMouse, .openApplication, .openWebsite,
-             .pressElement, .setElementText: return false
+             .pressElement, .setElementText, .fillBrowserField, .scrollBrowserElementIntoView: return false
         case let .withModifierKeys(_, innerAction): return isKeystrokeAction(innerAction)
         }
     }
@@ -2375,7 +2422,8 @@ final class ScreenActionCoordinator: ObservableObject {
         // A drag is judged by where it starts: that's what it picks up.
         case let .drag(fromScreenshotPixel, _, screenNumber):
             return (fromScreenshotPixel, screenNumber)
-        case .type, .key, .openApplication, .openWebsite, .writeClipboard, .chooseMenuItem, .pressElement, .setElementText:
+        case .type, .key, .openApplication, .openWebsite, .writeClipboard, .chooseMenuItem, .pressElement, .setElementText,
+             .fillBrowserField, .scrollBrowserElementIntoView:
             return nil
         case let .withModifierKeys(_, innerAction):
             return targetScreenshotPixel(of: innerAction)
@@ -2453,8 +2501,10 @@ final class ScreenActionCoordinator: ObservableObject {
             return "drag from here"
         case .moveMouse:
             return "pointer"
-        case .type, .key, .openApplication, .openWebsite, .writeClipboard, .chooseMenuItem, .setElementText:
+        case .type, .key, .openApplication, .openWebsite, .writeClipboard, .chooseMenuItem, .setElementText, .fillBrowserField:
             return nil
+        case let .scrollBrowserElementIntoView(_, elementName):
+            return elementName
         case let .pressElement(_, title):
             return title
         case let .withModifierKeys(_, innerAction):
@@ -2528,6 +2578,21 @@ extension CompanionScreenAction {
         case .pressElement, .setElementText: return true
         default: return false
         }
+    }
+
+    /// browser_fill or browser_scroll_to: done through the browser extension.
+    var isBrowserElementStep: Bool {
+        switch self {
+        case .fillBrowserField, .scrollBrowserElementIntoView: return true
+        default: return false
+        }
+    }
+
+    /// Uses neither the pointer nor the keys (an element step, a browser
+    /// fill or scroll-to): the user's own input doesn't stop it, and they
+    /// count as working alongside rather than taking over.
+    var leavesThePointerAndKeysAlone: Bool {
+        isElementAction || isBrowserElementStep
     }
 
     /// The control's id, for press_control and set_text.
@@ -2626,6 +2691,44 @@ extension ScreenActionCoordinator {
         return .resolved(resolvedAction)
     }
 
+    /// The pure judgement of a browser fill or scroll-to: consent judged on
+    /// the outline's element as it is (typing for a fill, a scroll for a
+    /// scroll-to), in the browser, on the page's site.
+    static func resolveBrowserElementStep(
+        _ action: CompanionScreenAction,
+        target: BrowserElementStepTarget,
+        userUtterance: String,
+        steeringWords: [String] = [],
+        isSecureEventInputActive: Bool,
+        isApplicationPrivacyBlocked: (String?) -> Bool,
+        isWebsitePrivate: (String?) -> Bool
+    ) -> ResolvedScreenAction {
+        let elementFacts = target.elementFacts
+        let browserBundleIdentifier = elementFacts.owningApplicationBundleIdentifier
+        let consentContext = ScreenActionConsentContext(
+            action: action,
+            targetElementFacts: elementFacts,
+            frontmostApplicationBundleIdentifier: browserBundleIdentifier,
+            isTargetApplicationPrivacyBlocked: isApplicationPrivacyBlocked(browserBundleIdentifier),
+            userUtterance: userUtterance,
+            isSecureEventInputActive: isSecureEventInputActive,
+            isTargetWebsitePrivate: isWebsitePrivate(elementFacts.webPageHost),
+            steeringWords: steeringWords
+        )
+        var resolvedAction = ResolvedScreenAction(
+            action: action,
+            coreGraphicsTargetPoint: nil,
+            appKitTargetPoint: nil,
+            displayFrame: nil,
+            targetElementFacts: elementFacts,
+            frontmostApplicationBundleIdentifier: browserBundleIdentifier,
+            consentDecision: ConsentPolicy.evaluate(consentContext),
+            consequentialEffect: ConsentPolicy.consequentialEffect(of: consentContext)
+        )
+        resolvedAction.browserElementDelivery = target.deliver
+        return resolvedAction
+    }
+
     /// Presses the control or sets its text — the only things an element
     /// step does (no pointer, no keys); set_text first re-checks Secure
     /// Event Input and the field.
@@ -2696,7 +2799,8 @@ enum MouseHandOffDecision {
     static func needsToAsk(step: CompanionScreenAction, inputState: ComputerUseRunInputState) -> Bool {
         guard inputState.userIsWorkingAlongside, !inputState.userHandedOverTheMouse else { return false }
         switch step {
-        case .pressElement, .setElementText, .writeClipboard:
+        // A browser fill or scroll-to moves neither the pointer nor a key.
+        case .pressElement, .setElementText, .writeClipboard, .fillBrowserField, .scrollBrowserElementIntoView:
             return false
         default:
             return true
@@ -2745,7 +2849,8 @@ extension ScreenActionCoordinator {
     /// steps and putting text on the clipboard don't.
     static func stepGoesToTheApplicationInFront(_ action: CompanionScreenAction) -> Bool {
         switch action {
-        case .openApplication, .openWebsite, .pressElement, .setElementText, .writeClipboard:
+        case .openApplication, .openWebsite, .pressElement, .setElementText, .writeClipboard,
+             .fillBrowserField, .scrollBrowserElementIntoView:
             return false
         default:
             return true

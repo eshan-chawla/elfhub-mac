@@ -116,11 +116,12 @@ enum AppAccessLevelPolicy {
         // Bringing an app up changes nothing in it, and lets the agent look.
         case .openApplication:
             return .lookOnly
-        case .click, .doubleClick, .tripleClick, .rightClick, .scroll, .moveMouse, .pressElement, .openWebsite:
+        case .click, .doubleClick, .tripleClick, .rightClick, .scroll, .moveMouse, .pressElement, .openWebsite,
+             .scrollBrowserElementIntoView:
             return .click
         case let .chooseMenuItem(path):
             return menuItemOnlyChangesTheView(path) ? .click : .full
-        case .type, .key, .setElementText, .writeClipboard, .drag, .withModifierKeys:
+        case .type, .key, .setElementText, .writeClipboard, .drag, .withModifierKeys, .fillBrowserField:
             return .full
         }
     }
@@ -175,7 +176,8 @@ enum AppAccessLevelPolicy {
         switch resolvedAction.action.withoutModifierKeysForLevels {
         case .openApplication, .openWebsite:
             judgedApplications = [resolvedAction.openedApplicationBundleIdentifier ?? resolvedAction.frontmostApplicationBundleIdentifier]
-        case .pressElement, .setElementText:
+        // A browser step by number is judged in its browser.
+        case .pressElement, .setElementText, .fillBrowserField, .scrollBrowserElementIntoView:
             judgedApplications = [resolvedAction.targetElementFacts?.owningApplicationBundleIdentifier
                 ?? resolvedAction.frontmostApplicationBundleIdentifier]
         // A pointer step: the element's app, else the app whose window is

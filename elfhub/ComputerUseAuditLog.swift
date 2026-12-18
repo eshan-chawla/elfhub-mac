@@ -95,6 +95,8 @@ extension ComputerUseAuditEntry {
         case .chooseMenuItem: return "choose_menu_item"
         case .pressElement: return "press_control"
         case .setElementText: return "set_text"
+        case .fillBrowserField: return "browser_fill"
+        case .scrollBrowserElementIntoView: return "browser_scroll_to"
         case let .withModifierKeys(_, innerAction): return actionKindName(of: innerAction) + "_with_keys"
         }
     }

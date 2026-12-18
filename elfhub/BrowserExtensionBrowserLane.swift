@@ -12,7 +12,8 @@
 //
 //  This file only talks to the extension; it never clicks and decides
 //  nothing about consent. Clicks stay real pointer clicks, and a fill is
-//  sent only for a browser step ScreenActionCoordinator allowed (A5).
+//  sent only for a browser step ScreenActionCoordinator allowed
+//  (ScreenAgentBrowserSteps.swift).
 //
 //  Before asking, BrowserLaneClient checks the connection's extension
 //  version (an older one is told to reload, in words elfhub shows), pings
@@ -515,7 +516,7 @@ final class BrowserLaneClient {
     }
 
     /// Sets text field N's whole text. Only for a browser step the gate
-    /// allowed (A5); the extension refuses a password, one-time-code or card
+    /// allowed (browser_fill); the extension refuses a password, one-time-code or card
     /// field and a hidden, disabled or read-only one. The answer never
     /// carries the field's text.
     func fill(elementNumber: Int, in outline: BrowserLaneNumberedOutline, text: String) async throws -> BrowserLaneFillResult {
@@ -550,6 +551,14 @@ final class BrowserLaneClient {
     }
 
     // MARK: Checks before and after
+
+    /// The active tab's host, once it is known to be a web page that isn't
+    /// private, in the focused window, through an extension new enough for
+    /// the lane: a browser step's check before and after it.
+    func activeTabHost(on connectionIdentifier: UUID) async throws -> String {
+        let connection = try connectionReadyForTheLane(connectionIdentifier)
+        return try await checkedActiveTabHost(of: connection)
+    }
 
     /// The role and name the outline gave element N, so the page refuses an element it reused for something else
     /// ("element changed"). Nothing when the number isn't in the outline, and no name when elfhub hid a personal
