@@ -118,6 +118,12 @@ private final class UnusedScheduleFiring: ElfScheduleFiring {
     }
 }
 
+/// A refusal a test can change between calls.
+@MainActor
+final class StandInRefusal {
+    var reason: String?
+}
+
 @MainActor
 struct ContactsAndMessagesToolsTests {
     private let timeZone = TimeZone(identifier: "America/Los_Angeles")!
@@ -125,11 +131,12 @@ struct ContactsAndMessagesToolsTests {
     private func tools(
         switches: MacDataToolSwitches = MacDataToolSwitches(isCalendarOn: false, isRemindersOn: false, isContactsOn: true, isMessagesOn: true),
         contactsDataSource: ContactsDataSource? = nil,
-        messagesDataSource: MessagesDataSource? = nil
+        messagesDataSource: MessagesDataSource? = nil,
+        messagesRefusal: @escaping @MainActor (ElfToolContext) -> String? = { _ in nil }
     ) -> [ElfTool] {
         ContactsAndMessagesTools.tools(
             switches: switches, contactsDataSource: contactsDataSource, messagesDataSource: messagesDataSource,
-            timeZone: timeZone, now: { MessagesDatabaseFixture.now }
+            timeZone: timeZone, now: { MessagesDatabaseFixture.now }, messagesRefusal: messagesRefusal
         )
     }
 
@@ -263,6 +270,49 @@ struct ContactsAndMessagesToolsTests {
         // Read only: the file is as it was, with no journal or log beside it.
         #expect(try Data(contentsOf: databaseFixture.databaseURL) == bytesBefore)
         #expect(!FileManager.default.fileExists(atPath: databaseFixture.databaseURL.path + "-journal"))
+    }
+
+    /// The Settings switch and a task's tick are read again at every call, not only when the tools were made.
+    @Test func findMessagesChecksTheSwitchAndTheTasksTickAtEachCall() async throws {
+        let databaseFixture = try MessagesDatabaseFixture()
+        let jane = try databaseFixture.addConversation(handle: "+14155550134")
+        try databaseFixture.addMessage(chatRow: jane, text: "Dinner at Luigi's on Friday?", minutesBeforeNow: 60)
+        let refusal = StandInRefusal()
+        let findMessages = try #require(tools(
+            messagesDataSource: MessagesDatabaseDataSource(databaseURL: databaseFixture.databaseURL),
+            messagesRefusal: { _ in refusal.reason }
+        ).first)
+        let allowedOutcome = try await run(findMessages, ["text": "dinner"], context: context())
+        #expect(allowedOutcome.resultText.contains("Luigi's"))
+        refusal.reason = "Messages is switched off in Settings now, so nothing was read."
+        let refusedContext = context()
+        let refusedOutcome = try await run(findMessages, ["text": "dinner"], context: refusedContext)
+        #expect(refusedOutcome.isFailure)
+        #expect(!refusedOutcome.resultText.contains("Luigi's"))
+        #expect(!refusedContext.influencedBy.contains(.macData), "nothing was read")
+
+        let switchedOff = MacDataToolSwitches(isCalendarOn: false, isRemindersOn: false, isContactsOn: false, isMessagesOn: false)
+        let switchedOn = MacDataToolSwitches(isCalendarOn: false, isRemindersOn: false, isContactsOn: false, isMessagesOn: true)
+        let taskIdentifier = UUID()
+        #expect(ContactsAndMessagesTools.messagesRefusal(switches: switchedOff, origin: .turn(conversationIdentifier: nil), taskIncludesMessages: { _ in true }) != nil)
+        #expect(ContactsAndMessagesTools.messagesRefusal(switches: switchedOn, origin: .turn(conversationIdentifier: nil), taskIncludesMessages: { _ in false }) == nil)
+        #expect(ContactsAndMessagesTools.messagesRefusal(switches: switchedOn, origin: .task(taskIdentifier: taskIdentifier), taskIncludesMessages: { _ in false }) != nil)
+        #expect(ContactsAndMessagesTools.messagesRefusal(switches: switchedOn, origin: .task(taskIdentifier: taskIdentifier), taskIncludesMessages: { $0 == taskIdentifier }) == nil)
+    }
+
+    /// Stop reaches the read off the main thread: a stopped read ends with a cancellation, not an answer.
+    @Test func aStoppedMessagesReadEndsWithoutAnAnswer() async throws {
+        let databaseFixture = try MessagesDatabaseFixture()
+        let jane = try databaseFixture.addConversation(handle: "+14155550134")
+        try databaseFixture.addMessage(chatRow: jane, text: "Dinner at Luigi's on Friday?", minutesBeforeNow: 60)
+        let dataSource = MessagesDatabaseDataSource(databaseURL: databaseFixture.databaseURL)
+        let reading = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await dataSource.messages(matching: MacMessagesQuery(searchText: "dinner", conversation: nil, candidateLimit: 10))
+        }
+        await #expect(throws: CancellationError.self) {
+            _ = try await reading.value
+        }
     }
 
     @Test func readingAConversationByNumberCountsWhatCantBeRead() async throws {
@@ -619,7 +669,10 @@ struct ContactsAndMessagesToolsTests {
             #expect(MainElfMemoryChangeValidator.holdsSomethingMemoryNeverKeeps(privateLine), "\(privateLine)")
         }
         for ordinaryLine in ["Jane loves birthday cake", "The meeting is on May 4", "Jane prefers Main Street cafés",
-                            "born in 1990", "birthday party on 14.12.2026"] {
+                            "born in 1990", "birthday party on 14.12.2026",
+                            // A number, then ordinary words: no capitalised street name before a street word.
+                            "the 3 of us usually drive", "I only know 1 way", "we sit 2 to a table in the close",
+                            "book 4 seats at the place"] {
             #expect(!MainElfMemoryChangeValidator.holdsSomethingMemoryNeverKeeps(ordinaryLine), "\(ordinaryLine)")
         }
     }

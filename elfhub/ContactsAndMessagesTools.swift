@@ -44,7 +44,8 @@ enum ContactsAndMessagesTools {
         contactsDataSource: ContactsDataSource?,
         messagesDataSource: MessagesDataSource?,
         timeZone: TimeZone,
-        now: @escaping () -> Date
+        now: @escaping () -> Date,
+        messagesRefusal: @escaping @MainActor (ElfToolContext) -> String? = { _ in nil }
     ) -> [ElfTool] {
         let dateFormats = MacDataDateFormats(timeZone: timeZone)
         // What these read always has personal numbers hidden, whatever the screenshot setting says.
@@ -57,10 +58,25 @@ enum ContactsAndMessagesTools {
             // With Contacts on (and readable), senders show as the people they are; else masked.
             let contactsForNames = switches.isContactsOn && contactsDataSource?.accessStatus == .granted ? contactsDataSource : nil
             offeredTools.append(FindMessagesTool(
-                dataSource: messagesDataSource, contactsDataSource: contactsForNames, dateFormats: dateFormats, resultText: resultText, now: now
+                dataSource: messagesDataSource, contactsDataSource: contactsForNames, dateFormats: dateFormats, resultText: resultText, now: now,
+                messagesRefusal: messagesRefusal
             ))
         }
         return offeredTools
+    }
+
+    /// Why Messages can't be read at this call, or nil: the Settings switch is read again (it may have been turned off
+    /// since the tools were made), and a background task must still carry the user's tick for Messages.
+    static func messagesRefusal(
+        switches: MacDataToolSwitches,
+        origin: ElfChangeLogEntry.Origin,
+        taskIncludesMessages: (UUID) -> Bool
+    ) -> String? {
+        guard switches.isMessagesOn else { return "Messages is switched off in Settings now, so nothing was read." }
+        if case let .task(taskIdentifier) = origin, !taskIncludesMessages(taskIdentifier) {
+            return "this task wasn't given Messages, so nothing was read."
+        }
+        return nil
     }
 
     /// The fields the model named ("phone", "emails", "birthday", "address"), ignoring anything else.
@@ -172,6 +188,8 @@ private struct FindMessagesTool: ElfTool {
     let dateFormats: MacDataDateFormats
     let resultText: MacDataResultText
     let now: () -> Date
+    /// Checked at every call (`ContactsAndMessagesTools.messagesRefusal` in the app): the switch and a task's tick.
+    let messagesRefusal: @MainActor (ElfToolContext) -> String?
 
     let group = ElfToolGroup.macData
     let resultFeedsBackToModel = true
@@ -197,6 +215,9 @@ private struct FindMessagesTool: ElfTool {
     }
 
     func run(argumentsJSON: String, context: ElfToolContext) async throws -> ElfToolOutcome {
+        if let refusalReason = messagesRefusal(context) {
+            return .failure(refusalReason)
+        }
         let arguments = ElfToolArguments(argumentsJSON: argumentsJSON)
         let searchText = arguments.string("text")?.trimmingCharacters(in: .whitespacesAndNewlines)
         let conversation = arguments.string("with")?.trimmingCharacters(in: .whitespacesAndNewlines)

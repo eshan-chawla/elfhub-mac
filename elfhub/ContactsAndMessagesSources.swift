@@ -411,25 +411,50 @@ nonisolated final class MessagesDatabaseDataSource: MessagesDataSource, Sendable
         Int64(date.timeIntervalSinceReferenceDate * 1_000_000_000)
     }
 
+    /// Stop reaches the read: the turn's cancellation sets the query's stop flag, which SQLite's progress handler
+    /// checks between steps (SQLITE_INTERRUPT); a statement already past its last step is bounded by the deadline.
     func messages(matching query: MacMessagesQuery) async throws -> MacMessagesReadResult {
+        try Task.checkCancellation()
         let databaseURL = databaseURL
-        let deadline = Date().addingTimeInterval(queryTimeLimitSeconds)
-        return try await Task.detached(priority: .userInitiated) {
-            try Self.readMessages(matching: query, databaseURL: databaseURL, deadline: deadline)
-        }.value
+        let queryDeadline = QueryDeadline(deadline: Date().addingTimeInterval(queryTimeLimitSeconds))
+        let readingTask = Task.detached(priority: .userInitiated) {
+            try Self.readMessages(matching: query, databaseURL: databaseURL, queryDeadline: queryDeadline)
+        }
+        let readResult = try await withTaskCancellationHandler {
+            try await readingTask.value
+        } onCancel: {
+            queryDeadline.stop()
+            readingTask.cancel()
+        }
+        try Task.checkCancellation()
+        return readResult
     }
 
-    /// Kept alive for the progress handler while a statement runs: it reads the deadline.
-    private final class QueryDeadline {
+    /// Kept alive for the progress handler while a statement runs: it reads the deadline and the stop flag.
+    private nonisolated final class QueryDeadline: @unchecked Sendable {
         let deadline: Date
+        private let lock = NSLock()
+        private var isStopped = false
+
         init(deadline: Date) { self.deadline = deadline }
+
+        func stop() {
+            lock.lock()
+            isStopped = true
+            lock.unlock()
+        }
+
+        var shouldInterrupt: Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return isStopped || Date() > deadline
+        }
     }
 
-    private static func readMessages(matching query: MacMessagesQuery, databaseURL: URL, deadline: Date) throws -> MacMessagesReadResult {
+    private static func readMessages(matching query: MacMessagesQuery, databaseURL: URL, queryDeadline: QueryDeadline) throws -> MacMessagesReadResult {
         let database = try openReadOnly(databaseURL: databaseURL)
         defer { sqlite3_close_v2(database) }
-        // Past the deadline SQLite stops the statement (SQLITE_INTERRUPT) instead of scanning on.
-        let queryDeadline = QueryDeadline(deadline: deadline)
+        // Past the deadline, or once stopped, SQLite stops the statement (SQLITE_INTERRUPT) instead of scanning on.
         let unmanagedDeadline = Unmanaged.passRetained(queryDeadline)
         defer {
             sqlite3_progress_handler(database, 0, nil, nil)
@@ -438,7 +463,7 @@ nonisolated final class MessagesDatabaseDataSource: MessagesDataSource, Sendable
         sqlite3_progress_handler(database, progressHandlerStepInterval, { contextPointer in
             guard let contextPointer else { return 0 }
             let queryDeadline = Unmanaged<QueryDeadline>.fromOpaque(contextPointer).takeUnretainedValue()
-            return Date() >= queryDeadline.deadline ? 1 : 0
+            return queryDeadline.shouldInterrupt ? 1 : 0
         }, unmanagedDeadline.toOpaque())
 
         var conditions = ["m.associated_message_type = 0", "m.item_type = 0"]
@@ -477,7 +502,7 @@ nonisolated final class MessagesDatabaseDataSource: MessagesDataSource, Sendable
         ORDER BY m.date DESC
         \(rowLimitClause)
         """
-        if Date() >= deadline { return MacMessagesReadResult(messages: [], unreadableCount: 0, stoppedAtTimeLimit: true) }
+        if queryDeadline.shouldInterrupt { return MacMessagesReadResult(messages: [], unreadableCount: 0, stoppedAtTimeLimit: true) }
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(database, statementText, -1, &statement, nil) == SQLITE_OK, let statement else {
             throw MessagesDatabaseError.couldNotRead(String(cString: sqlite3_errmsg(database)))
@@ -489,7 +514,7 @@ nonisolated final class MessagesDatabaseDataSource: MessagesDataSource, Sendable
 
         var readResult = MacMessagesReadResult(messages: [], unreadableCount: 0)
         while readResult.messages.count < query.candidateLimit {
-            if Date() >= deadline {
+            if queryDeadline.shouldInterrupt {
                 readResult.stoppedAtTimeLimit = true
                 break
             }

@@ -528,7 +528,15 @@ final class CompanionManager: ObservableObject {
             remindersDataSource: macDataServices.remindersDataSource,
             gate: effectApprovalGate,
             contactsDataSource: macDataServices.contactsDataSource,
-            messagesDataSource: macDataServices.messagesDataSource
+            messagesDataSource: macDataServices.messagesDataSource,
+            // Read again at every call: the switch may be off by now, and a task must still carry the user's tick.
+            messagesRefusal: { [weak self] context in
+                ContactsAndMessagesTools.messagesRefusal(
+                    switches: MacDataToolSwitches.current(),
+                    origin: context.origin,
+                    taskIncludesMessages: { taskIdentifier in self?.elfTaskScheduler.task(withIdentifier: taskIdentifier)?.includesMessages ?? false }
+                )
+            }
         )
         // Connector tools, for every server the user added (each tool checks the Elf's own switch);
         // every call asks on the approval card, and a background run parks on it.

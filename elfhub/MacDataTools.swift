@@ -144,7 +144,8 @@ enum MacDataTools {
         messagesDataSource: MessagesDataSource? = nil,
         timeZone: TimeZone = .current,
         now: @escaping () -> Date = { Date() },
-        hidesPersonalNumbers: Bool = ScreenshotSensitiveContentMasker.isEnabled
+        hidesPersonalNumbers: Bool = ScreenshotSensitiveContentMasker.isEnabled,
+        messagesRefusal: @escaping @MainActor (ElfToolContext) -> String? = { _ in nil }
     ) -> [ElfTool] {
         let dateFormats = MacDataDateFormats(timeZone: timeZone)
         let resultText = MacDataResultText(dateFormats: dateFormats, hidesPersonalNumbers: hidesPersonalNumbers)
@@ -158,7 +159,8 @@ enum MacDataTools {
             offeredTools.append(ChangeReminderTool(dataSource: remindersDataSource, gate: gate, dateFormats: dateFormats, now: now))
         }
         offeredTools += ContactsAndMessagesTools.tools(
-            switches: switches, contactsDataSource: contactsDataSource, messagesDataSource: messagesDataSource, timeZone: timeZone, now: now
+            switches: switches, contactsDataSource: contactsDataSource, messagesDataSource: messagesDataSource, timeZone: timeZone, now: now,
+            messagesRefusal: messagesRefusal
         )
         return offeredTools
     }

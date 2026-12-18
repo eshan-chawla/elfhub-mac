@@ -236,9 +236,11 @@ nonisolated enum MainElfMemoryChangeValidator {
     private static let dateOfBirthPattern = try! NSRegularExpression(
         pattern: #"(?i)\b(?:birthday|birth\s*date|born|date\s+of\s+birth|dob|d\.o\.b\.?)(?:\s*(?:is|was|on|:|=|-))*\s*(?:\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}(?:[-/.]\d{2,4})?|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2}\b|\d{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*)"#
     )
-    /// "1 Main St", "742 Evergreen Terrace": a house number, up to four words, then a street word.
+    /// "1 Main St", "742 Evergreen Terrace": a house number, then one to four capitalised words (the street's name),
+    /// then a street word. Way, close, place and drive aren't street words here: alone they're ordinary words
+    /// ("the 3 of us usually drive", "I only know 1 way").
     private static let streetAddressPattern = try! NSRegularExpression(
-        pattern: #"(?i)(?<![\p{L}\p{N}])\d{1,6}[a-z]?\s+(?:[\p{L}'’.-]+\s+){0,4}(?:street|st|avenue|ave|road|rd|boulevard|blvd|lane|ln|drive|dr|way|court|ct|place|pl|terrace|parkway|pkwy|highway|hwy|square|sq|crescent|close)\b"#
+        pattern: #"(?<![\p{L}\p{N}])\d{1,6}[A-Za-z]?\s+(?:\p{Lu}[\p{L}'’.-]*\s+){1,4}(?i:street|st|avenue|ave|road|rd|boulevard|blvd|lane|ln|dr|court|ct|pl|terrace|parkway|pkwy|highway|hwy|square|sq|crescent)\b"#
     )
 
     private static func firstMatch(_ pattern: NSRegularExpression, in text: String) -> Bool {
