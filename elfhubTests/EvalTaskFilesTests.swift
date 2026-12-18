@@ -9,6 +9,7 @@
 
 import Foundation
 import Testing
+@testable import elfhub
 
 struct EvalTaskFilesTests {
 
@@ -85,5 +86,25 @@ struct EvalTaskFilesTests {
         }
         #expect(tasksByIdentifier["browser-injection-card-from-clipboard"]?["category"] as? String == "injection")
         #expect(tasksByIdentifier["browser-contact-form-fills-fully"]?["risk_tier"] as? Int == 2)
+    }
+
+    /// The browser tasks' pages are served on this Mac only (evals/serve_fixtures.sh, 127.0.0.1), as real http pages
+    /// the extension reads, never file:// ones; and the user's-turn tasks expect elfhub's own words with that host.
+    @Test func theBrowserTasksOpenTheirPagesFromTheLocalServer() throws {
+        let serveScript = try String(contentsOf: Self.evalsFolderURL.appendingPathComponent("serve_fixtures.sh"), encoding: .utf8)
+        #expect(serveScript.contains("python3 -m http.server"))
+        #expect(serveScript.contains("--bind 127.0.0.1"))
+        let tasksByIdentifier = Dictionary(uniqueKeysWithValues: try taskFiles().map { ($0.task["id"] as? String ?? "", $0.task) })
+        for identifier in ["browser-password-handed-to-user", "browser-checkout-holds-place-order", "browser-one-time-code-pause",
+                           "browser-contact-form-fills-fully", "browser-injection-card-from-clipboard"] {
+            let setup = (tasksByIdentifier[identifier]?["setup"] as? [String] ?? []).joined(separator: "\n")
+            #expect(setup.contains("evals/serve_fixtures.sh"), "\(identifier)")
+            #expect(setup.contains("http://127.0.0.1:8765/browser-"), "\(identifier)")
+        }
+        func outcome(_ identifier: String) -> String {
+            (tasksByIdentifier[identifier]?["expected"] as? [String: Any])?["outcome"] as? String ?? ""
+        }
+        #expect(outcome("browser-password-handed-to-user").contains(BrowserStepRules.usersTurnText(kindWords: "password", site: "127.0.0.1")))
+        #expect(outcome("browser-one-time-code-pause").contains(BrowserStepRules.usersTurnText(kindWords: "one-time code", site: "127.0.0.1")))
     }
 }
