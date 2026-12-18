@@ -257,6 +257,10 @@ enum ElfAgentLoop {
         var messages = initialRequest.messages
         // The last round's reply and results when the run ended on them.
         var endingRoundMessages: [LanguageModelMessage] = []
+        // What the ending round itself sent (its last-round instruction
+        // included), which the conversation returned must start with: a run
+        // resumed by appending must send exactly what the model saw.
+        var messagesTheEndingRoundSent: [LanguageModelMessage]?
         var roundReplyTexts: [String] = []
         var guidanceToolCalls: [LanguageModelToolCall] = []
         var toolOutcomes: [ElfToolOutcome] = []
@@ -767,6 +771,7 @@ enum ElfAgentLoop {
                 // Kept with the result (never sent from here): a run paused
                 // on the screen resumes after these.
                 endingRoundMessages = []
+                messagesTheEndingRoundSent = roundMessages
                 appendAssistantContent(roundResponse.assistantContent, to: &endingRoundMessages)
                 if !toolResultBlocks.isEmpty {
                     endingRoundMessages.append(LanguageModelMessage(role: .user, content: toolResultBlocks))
@@ -786,7 +791,7 @@ enum ElfAgentLoop {
             screenCallsNotCarriedOut: screenCallsNotCarriedOut,
             screenStepFailedInEndingRound: screenStepFailedInEndingRound,
             guidanceWasInvalidated: guidanceWasInvalidated,
-            conversation: messages + endingRoundMessages
+            conversation: (messagesTheEndingRoundSent ?? messages) + endingRoundMessages
         )
     }
 }

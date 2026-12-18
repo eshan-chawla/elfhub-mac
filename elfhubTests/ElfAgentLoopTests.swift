@@ -1312,6 +1312,42 @@ private struct ThrowingTestTool: ElfTool {
     }
 }
 
+/// The conversation a run returns (what a paused run resumes after) is
+/// what its rounds really sent: the last round's added instruction too.
+@MainActor
+struct ElfAgentLoopConversationTests {
+    @Test func theConversationIsWhatTheLastRoundSent() async throws {
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("no_such_tool", [:])]),
+            ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("no_such_tool", [:])]),
+        ])
+        let loopResult = try await ElfAgentLoop.run(
+            initialRequest: LanguageModelRequest(systemPrompt: "system", userText: "do it"),
+            languageModelProvider: provider,
+            toolRegistry: ElfToolRegistry(tools: []),
+            toolContext: nil,
+            guidanceToolNames: [],
+            maximumRounds: 2,
+            computerUseExecutor: nil,
+            lastRoundInstruction: "this is your last round: answer now.",
+            onReplyTextDelta: { _ in },
+            onModelRoundEnded: { _ in }
+        )
+        let lastSentMessages = try #require(provider.receivedRequests.last).messages
+        #expect(lastSentMessages.last.map { message in
+            message.content.contains { block in
+                if case let .text(text) = block { return text.contains("your last round") }
+                return false
+            }
+        } == true)
+        let conversationPrefix = Array(loopResult.conversation.prefix(lastSentMessages.count))
+        let request = { (messages: [LanguageModelMessage]) in LanguageModelRequest(systemPrompt: "system", messages: messages) }
+        #expect(try LanguageModelWireFormatSupport.requestBodyData(for: ClaudeAPI.buildRequestBody(model: "claude-sonnet-5-5", request: request(conversationPrefix), isDirectToAnthropic: true))
+            == LanguageModelWireFormatSupport.requestBodyData(for: ClaudeAPI.buildRequestBody(model: "claude-sonnet-5-5", request: request(lastSentMessages), isDirectToAnthropic: true)))
+        #expect(loopResult.conversation.count == lastSentMessages.count + 2)
+    }
+}
+
 private struct RunEndingTestTool: ElfTool {
     let definition = LanguageModelToolDefinition(name: "end_run", description: "ends the run", inputSchema: ["type": "object"])
     let group = ElfToolGroup.worker
