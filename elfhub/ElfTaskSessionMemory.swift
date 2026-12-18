@@ -10,7 +10,8 @@
 //  - the first message: "work on your task now", the scheduled run's note,
 //    what the main Elf passed along (fenced: its words), the user's answers, anything the user
 //    asked that no run has answered yet, then where things stand (its notes,
-//    its last summary or newest note, the files it wrote) and last the
+//    its newest note when the last run didn't finish, the files it wrote;
+//    nothing the history already holds is repeated) and last the
 //    fenced brief of its earlier runs (ElfTaskResumeBrief).
 //
 //  Text the Elf wrote that lands in a user message, and any message marked
@@ -89,10 +90,14 @@ enum ElfTaskSessionMemory {
                 cut(trimmedContext, to: maximumContextCharacters), describedAs: "what the main Elf passed along"
             ))
         }
-        if !elfTask.answers.isEmpty {
-            var answerLines = elfTask.answers.suffix(maximumAnswersListed).map { "- " + cut($0, to: maximumCharactersPerAnswer) }
-            if elfTask.answers.count > maximumAnswersListed {
-                answerLines.insert("- … \(elfTask.answers.count - maximumAnswersListed) earlier answers", at: 0)
+        // Answers already in the history (before the Elf's last word) aren't listed again: only the ones this run acts on.
+        // When earlier exchanges were left out, some answers are no longer there, so all are listed.
+        let answersInTheHistoryCount = leftOutExchangeCount > 0 ? 0 : answeredMessages.filter { $0.kind == .answer }.count
+        let answersNotInTheHistory = Array(elfTask.answers.dropFirst(min(answersInTheHistoryCount, elfTask.answers.count)))
+        if !answersNotInTheHistory.isEmpty {
+            var answerLines = answersNotInTheHistory.suffix(maximumAnswersListed).map { "- " + cut($0, to: maximumCharactersPerAnswer) }
+            if answersNotInTheHistory.count > maximumAnswersListed {
+                answerLines.insert("- … \(answersNotInTheHistory.count - maximumAnswersListed) earlier answers", at: 0)
             }
             userTextParts.append("the user's answers to your questions:\n" + answerLines.joined(separator: "\n"))
         }
@@ -176,8 +181,8 @@ enum ElfTaskSessionMemory {
 
     // MARK: Where things stand
 
-    /// The Elf's own notes, where things stand (its last summary when the
-    /// last run finished, else its newest note, else an older summary) and
+    /// The Elf's own notes, where things stand (its newest note when the
+    /// last run didn't finish; a summary is in the history) and
     /// the files the task wrote — all the Elf's words, so fenced; nil when
     /// there's none yet (a first run).
     private static func whereThingsStandSection(
@@ -193,14 +198,10 @@ enum ElfTaskSessionMemory {
             }
             sectionLines.append("your notes so far:\n" + noteLines.joined(separator: "\n"))
         }
+        // The Elf's summaries are in the history already, so they aren't repeated here: when the last run finished, its
+        // summary is the newest thing it said there; otherwise where things stand is its newest note.
         let newestElfMessage = messages.last { $0.role == .elf }
-        let lastSummary = messages.last { $0.kind == .result }?.text
-        let whereThingsStand: String?
-        if newestElfMessage?.kind == .result {
-            whereThingsStand = lastSummary
-        } else {
-            whereThingsStand = elfTask.progressNotes.last ?? lastSummary
-        }
+        let whereThingsStand = newestElfMessage?.kind == .result ? nil : elfTask.progressNotes.last
         if let whereThingsStand {
             sectionLines.append("where things stand: " + cut(whereThingsStand, to: maximumSummaryCharacters))
         }

@@ -103,15 +103,41 @@ struct ElfTaskSessionMemoryTests {
         #expect(everyBlockIsText)
     }
 
-    @Test func whereThingsStandIsTheLastSummary() throws {
+    @Test func theLastSummaryIsInTheHistoryAndNotRepeated() throws {
         var elfTask = makeTask()
         elfTask.progressNotes = ["checked TAP"]
         elfTask.appendSessionMessage(.instruction, text: "find flights", influencedBy: [])
         elfTask.appendSessionMessage(.result, text: "TAP has the cheapest flight.", influencedBy: [])
         elfTask.appendSessionMessage(.followUp, text: "add two more sources", influencedBy: [])
-        let userText = ElfTaskSessionMemory.make(task: elfTask, earlierRunEntries: []).userText
-        #expect(userText.contains("where things stand: TAP has the cheapest flight."))
-        #expect(userText.contains("- checked TAP"))
+        let sessionMemory = ElfTaskSessionMemory.make(task: elfTask, earlierRunEntries: [])
+        #expect(sessionMemory.history.last?.assistantText == "TAP has the cheapest flight.")
+        #expect(!sessionMemory.userText.contains("TAP has the cheapest flight."))
+        #expect(sessionMemory.userText.contains("- checked TAP"))
+    }
+
+    @Test func anAnswerInTheHistoryIsntListedAgainButAWaitingOneIs() {
+        var answeredTask = makeTask()
+        answeredTask.answers = ["which month? → May"]
+        answeredTask.appendSessionMessage(.instruction, text: "find flights", influencedBy: [])
+        answeredTask.appendSessionMessage(.question, text: "which month?", influencedBy: [])
+        answeredTask.appendSessionMessage(.answer, text: "May", influencedBy: [])
+        answeredTask.appendSessionMessage(.result, text: "TAP flies direct in May.", influencedBy: [])
+        answeredTask.appendSessionMessage(.followUp, text: "add hotels", influencedBy: [])
+        let answeredMemory = ElfTaskSessionMemory.make(task: answeredTask, earlierRunEntries: [])
+        #expect(answeredMemory.history.map(\.userText).contains("May"))
+        #expect(!answeredMemory.userText.contains("the user's answers to your questions"))
+
+        // An answer this run is to act on is in no history yet: it's listed.
+        var waitingTask = makeTask()
+        waitingTask.answers = ["which month? → May", "direct only? → yes"]
+        waitingTask.appendSessionMessage(.instruction, text: "find flights", influencedBy: [])
+        waitingTask.appendSessionMessage(.question, text: "which month?", influencedBy: [])
+        waitingTask.appendSessionMessage(.answer, text: "May", influencedBy: [])
+        waitingTask.appendSessionMessage(.question, text: "direct only?", influencedBy: [])
+        waitingTask.appendSessionMessage(.answer, text: "yes", influencedBy: [])
+        let waitingMemory = ElfTaskSessionMemory.make(task: waitingTask, earlierRunEntries: [])
+        #expect(waitingMemory.userText.contains("the user's answers to your questions:\n- direct only? → yes"))
+        #expect(!waitingMemory.userText.contains("which month? → May"))
     }
 
     @Test func whereThingsStandFallsBackToTheNewestNoteWhenTheLastRunDidntFinish() {
@@ -206,7 +232,10 @@ struct ElfTaskSessionMemoryTests {
         let sessionMemory = ElfTaskSessionMemory.make(task: oldTask, earlierRunEntries: [])
         #expect(sessionMemory.history.count == 1)
         #expect(sessionMemory.history[0].userText.hasPrefix("find flights\n\n"))
-        #expect(sessionMemory.userText.contains("where things stand: TAP has the cheapest flight."))
+        // Its summary and answer are in the history, so the first message doesn't repeat them.
+        #expect(sessionMemory.history[0].assistantText.contains("TAP has the cheapest flight."))
+        #expect(!sessionMemory.userText.contains("TAP has the cheapest flight."))
+        #expect(!sessionMemory.userText.contains("the user's answers to your questions"))
         #expect(sessionMemory.userText.contains("files written for this task: files/flights.md"))
 
         var oldFailedTask = makeTask(instruction: "find hotels")
