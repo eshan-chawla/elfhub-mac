@@ -6,17 +6,18 @@
 //  checklist, a table, a chart, the files it made, a question, its sources.
 //  Each card is a fenced block named for its kind (```elfhub-table) holding
 //  one JSON object. This file is pure: the card kinds, the parser that
-//  splits a reply into markdown and cards, the limits, and the two
-//  decisions about what a card may reach (which files open, which addresses
-//  open). The views are in ReplyCardViews.swift. Chat replies use the cards
-//  today; a task's result page (W2) and cards on screen (S4) reuse them.
+//  splits a reply into markdown and cards, the writer that turns a card back
+//  into its fenced block, the limits, and what a card may reach (which files,
+//  asked of ElfHome; which addresses open). The views are in
+//  ReplyCardViews.swift. Chat replies use the cards today; a task's result
+//  page (W2) and cards on screen (S4) reuse them.
 //
 
 import Foundation
 
 // MARK: - Kinds
 
-nonisolated enum ReplyCardKind: String, CaseIterable, Equatable, Sendable {
+nonisolated enum ReplyCardKind: String, CaseIterable, Equatable, Sendable, Codable {
     case plan
     case checklist
     case table
@@ -58,48 +59,122 @@ nonisolated enum ReplyCardKind: String, CaseIterable, Equatable, Sendable {
 
 // MARK: - Cards
 
-nonisolated struct ReplyCardPlanStep: Equatable, Sendable {
-    enum Status: Equatable, Sendable {
+/// A value the Elf wrote in a table cell, a column heading or a chart label,
+/// kept as written (text, a number, yes or no, or empty for null) so a card
+/// writes back exactly what it read: a number stays a number.
+nonisolated enum ReplyCardScalar: Hashable, Sendable, Codable,
+    ExpressibleByStringLiteral, ExpressibleByIntegerLiteral, ExpressibleByFloatLiteral, ExpressibleByBooleanLiteral {
+    case text(String)
+    case number(Double)
+    case yesOrNo(Bool)
+    /// JSON null, or a cell a short row didn't reach.
+    case empty
+
+    init(stringLiteral text: String) { self = .text(text) }
+    init(integerLiteral number: Int) { self = .number(Double(number)) }
+    init(floatLiteral number: Double) { self = .number(number) }
+    init(booleanLiteral isYes: Bool) { self = .yesOrNo(isYes) }
+
+    /// As the card shows it: a number without a needless ".0", yes or no
+    /// as "Yes" / "No", null as nothing.
+    var displayText: String {
+        switch self {
+        case let .text(text): return text
+        case let .number(number): return ReplyCardParser.text(forNumber: number)
+        case let .yesOrNo(isYes): return isYes ? "Yes" : "No"
+        case .empty: return ""
+        }
+    }
+
+    init(from decoder: Decoder) throws {
+        let valueContainer = try decoder.singleValueContainer()
+        if valueContainer.decodeNil() {
+            self = .empty
+        } else if let isYes = try? valueContainer.decode(Bool.self) {
+            self = .yesOrNo(isYes)
+        } else if let number = try? valueContainer.decode(Double.self) {
+            self = .number(number)
+        } else {
+            self = .text(try valueContainer.decode(String.self))
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var valueContainer = encoder.singleValueContainer()
+        switch self {
+        case let .text(text): try valueContainer.encode(text)
+        case let .number(number): try valueContainer.encode(number)
+        case let .yesOrNo(isYes): try valueContainer.encode(isYes)
+        case .empty: try valueContainer.encodeNil()
+        }
+    }
+}
+
+nonisolated struct ReplyCardPlanStep: Equatable, Sendable, Codable {
+    enum Status: String, Equatable, Sendable, Codable {
         case done
         case doing
         case todo
     }
 
+    /// The Elf's own name for the step, when it gave one, so a later update
+    /// (a result page ticking it) finds the same step; kept exactly.
+    let id: String?
     let text: String
     let status: Status
+
+    init(id: String? = nil, text: String, status: Status) {
+        self.id = id
+        self.text = text
+        self.status = status
+    }
 }
 
-nonisolated struct ReplyCardPlan: Equatable, Sendable {
+nonisolated struct ReplyCardPlan: Equatable, Sendable, Codable {
     let title: String?
     let steps: [ReplyCardPlanStep]
 }
 
-nonisolated struct ReplyCardChecklistItem: Equatable, Sendable {
+nonisolated struct ReplyCardChecklistItem: Equatable, Sendable, Codable {
+    /// The Elf's own name for the item, when it gave one; kept exactly.
+    let id: String?
     let text: String
     let isDone: Bool
+
+    init(id: String? = nil, text: String, isDone: Bool) {
+        self.id = id
+        self.text = text
+        self.isDone = isDone
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case text
+        case isDone = "done"
+    }
 }
 
-nonisolated struct ReplyCardChecklist: Equatable, Sendable {
+nonisolated struct ReplyCardChecklist: Equatable, Sendable, Codable {
     let title: String?
     let items: [ReplyCardChecklistItem]
 }
 
-nonisolated struct ReplyCardTable: Equatable, Sendable {
+nonisolated struct ReplyCardTable: Equatable, Sendable, Codable {
     let title: String?
-    let columns: [String]
+    let columns: [ReplyCardScalar]
     /// Every row has exactly one cell per column (short rows are padded
     /// with empty cells when parsed).
-    let rows: [[String]]
+    let rows: [[ReplyCardScalar]]
 }
 
-nonisolated struct ReplyCardChartSeries: Equatable, Sendable {
+nonisolated struct ReplyCardChartSeries: Equatable, Sendable, Codable {
     let name: String?
     /// One value per label of the chart, in the labels' order.
     let values: [Double]
 }
 
-nonisolated struct ReplyCardChart: Equatable, Sendable {
-    enum Style: Equatable, Sendable {
+nonisolated struct ReplyCardChart: Equatable, Sendable, Codable {
+    enum Style: String, Equatable, Sendable, Codable {
         case bar
         case line
     }
@@ -108,12 +183,20 @@ nonisolated struct ReplyCardChart: Equatable, Sendable {
     let style: Style
     /// The value axis's title ("people", "$"), when the Elf gave one.
     let valueAxisTitle: String?
-    /// The category axis, in order; no label appears twice.
-    let labels: [String]
+    /// The category axis, in order; no two labels read the same.
+    let labels: [ReplyCardScalar]
     let series: [ReplyCardChartSeries]
+
+    enum CodingKeys: String, CodingKey {
+        case title
+        case style
+        case valueAxisTitle = "unit"
+        case labels
+        case series
+    }
 }
 
-nonisolated struct ReplyCardFileEntry: Equatable, Sendable {
+nonisolated struct ReplyCardFileEntry: Equatable, Sendable, Codable {
     /// As the Elf wrote it: a path in its own folder ("files/report.md") or
     /// the name of a file attached to the chat. Opened only through
     /// `ReplyCardFileLocator`, which asks `ElfHome`.
@@ -121,28 +204,37 @@ nonisolated struct ReplyCardFileEntry: Equatable, Sendable {
     let note: String?
 }
 
-nonisolated struct ReplyCardFiles: Equatable, Sendable {
+nonisolated struct ReplyCardFiles: Equatable, Sendable, Codable {
     let title: String?
     let files: [ReplyCardFileEntry]
 }
 
-nonisolated struct ReplyCardQuestion: Equatable, Sendable {
+nonisolated struct ReplyCardQuestion: Equatable, Sendable, Codable {
     let question: String
     let options: [String]
 }
 
-nonisolated struct ReplyCardSourceEntry: Equatable, Sendable {
+nonisolated struct ReplyCardSourceEntry: Equatable, Sendable, Codable {
     let title: String?
     /// Shown as text; opened only through `ReplyCardSourceLink` when clicked.
     let address: String
     let note: String?
+
+    enum CodingKeys: String, CodingKey {
+        case title
+        case address = "url"
+        case note
+    }
 }
 
-nonisolated struct ReplyCardSources: Equatable, Sendable {
+nonisolated struct ReplyCardSources: Equatable, Sendable, Codable {
     let sources: [ReplyCardSourceEntry]
 }
 
-nonisolated enum ReplyCard: Equatable, Sendable {
+/// A card. Codable as `{"kind": "table", "card": {…}}` for anything that
+/// stores cards (a task's result page); `ReplyCardWriter` writes one back as
+/// the fenced block an Elf writes.
+nonisolated enum ReplyCard: Equatable, Sendable, Codable {
     case plan(ReplyCardPlan)
     case checklist(ReplyCardChecklist)
     case table(ReplyCardTable)
@@ -160,6 +252,38 @@ nonisolated enum ReplyCard: Equatable, Sendable {
         case .files: return .files
         case .question: return .question
         case .source: return .source
+        }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case kind
+        case card
+    }
+
+    init(from decoder: Decoder) throws {
+        let cardContainer = try decoder.container(keyedBy: CodingKeys.self)
+        switch try cardContainer.decode(ReplyCardKind.self, forKey: .kind) {
+        case .plan: self = .plan(try cardContainer.decode(ReplyCardPlan.self, forKey: .card))
+        case .checklist: self = .checklist(try cardContainer.decode(ReplyCardChecklist.self, forKey: .card))
+        case .table: self = .table(try cardContainer.decode(ReplyCardTable.self, forKey: .card))
+        case .chart: self = .chart(try cardContainer.decode(ReplyCardChart.self, forKey: .card))
+        case .files: self = .files(try cardContainer.decode(ReplyCardFiles.self, forKey: .card))
+        case .question: self = .question(try cardContainer.decode(ReplyCardQuestion.self, forKey: .card))
+        case .source: self = .source(try cardContainer.decode(ReplyCardSources.self, forKey: .card))
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var cardContainer = encoder.container(keyedBy: CodingKeys.self)
+        try cardContainer.encode(kind, forKey: .kind)
+        switch self {
+        case let .plan(plan): try cardContainer.encode(plan, forKey: .card)
+        case let .checklist(checklist): try cardContainer.encode(checklist, forKey: .card)
+        case let .table(table): try cardContainer.encode(table, forKey: .card)
+        case let .chart(chart): try cardContainer.encode(chart, forKey: .card)
+        case let .files(files): try cardContainer.encode(files, forKey: .card)
+        case let .question(question): try cardContainer.encode(question, forKey: .card)
+        case let .source(sources): try cardContainer.encode(sources, forKey: .card)
         }
     }
 
@@ -184,16 +308,16 @@ nonisolated enum ReplyCard: Equatable, Sendable {
             }
         case let .table(table):
             if let title = table.title { plainLines.append(title) }
-            plainLines.append(table.columns.joined(separator: "\t"))
+            plainLines.append(Self.tabSeparatedLine(table.columns.map(\.displayText)))
             for row in table.rows {
-                plainLines.append(row.joined(separator: "\t"))
+                plainLines.append(Self.tabSeparatedLine(row.map(\.displayText)))
             }
         case let .chart(chart):
             if let title = chart.title { plainLines.append(title) }
-            plainLines.append("\t" + chart.seriesDisplayNames.joined(separator: "\t"))
+            plainLines.append(Self.tabSeparatedLine([""] + chart.seriesDisplayNames))
             for (labelIndex, label) in chart.labels.enumerated() {
                 let valueTexts = chart.series.map { ReplyCardParser.text(forNumber: $0.values[labelIndex]) }
-                plainLines.append(([label] + valueTexts).joined(separator: "\t"))
+                plainLines.append(Self.tabSeparatedLine([label.displayText] + valueTexts))
             }
         case let .files(files):
             if let title = files.title { plainLines.append(title) }
@@ -214,11 +338,19 @@ nonisolated enum ReplyCard: Equatable, Sendable {
         }
         return plainLines.joined(separator: "\n")
     }
+
+    /// Cells joined by tabs.
+    static func tabSeparatedLine(_ cellTexts: [String]) -> String {
+        cellTexts.joined(separator: "\t")
+    }
 }
 
 extension ReplyCardChart {
     /// A series the Elf didn't name, in the legend and when copied.
     nonisolated static let unnamedSeriesName = "Value"
+
+    /// The labels as the chart shows them.
+    nonisolated var labelTexts: [String] { labels.map(\.displayText) }
 
     /// One name per series, never the same twice ("Value", "Value 2"): the
     /// chart tells its series apart by name, so two alike would merge.
@@ -235,6 +367,37 @@ extension ReplyCardChart {
             displayNames.append(displayName)
         }
         return displayNames
+    }
+}
+
+// MARK: - Writing a card back
+
+/// A card as the fenced block an Elf writes: the fence naming its kind, its
+/// object as one line of JSON (keys sorted), and the closing fence. Parsing
+/// what it writes gives back the same card, so a card can be stored, changed
+/// (a step ticked) and written into Markdown again.
+nonisolated enum ReplyCardWriter {
+
+    /// The card's object as one line of JSON.
+    static func bodyJSON(for replyCard: ReplyCard) throws -> String {
+        let jsonEncoder = JSONEncoder()
+        jsonEncoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let bodyData: Data
+        switch replyCard {
+        case let .plan(plan): bodyData = try jsonEncoder.encode(plan)
+        case let .checklist(checklist): bodyData = try jsonEncoder.encode(checklist)
+        case let .table(table): bodyData = try jsonEncoder.encode(table)
+        case let .chart(chart): bodyData = try jsonEncoder.encode(chart)
+        case let .files(files): bodyData = try jsonEncoder.encode(files)
+        case let .question(question): bodyData = try jsonEncoder.encode(question)
+        case let .source(sources): bodyData = try jsonEncoder.encode(sources)
+        }
+        return String(decoding: bodyData, as: UTF8.self)
+    }
+
+    /// The fenced block: "```elfhub-table", the JSON, "```".
+    static func fencedMarkdown(for replyCard: ReplyCard) throws -> String {
+        "```" + replyCard.kind.fenceName + "\n" + (try bodyJSON(for: replyCard)) + "\n```"
     }
 }
 
@@ -433,16 +596,37 @@ nonisolated enum ReplyCardParser {
         return String(number)
     }
 
-    /// A table cell: text, a number or a yes/no as text, an empty cell for
-    /// null; nil for anything else (a list or an object).
-    private static func cellText(_ jsonValue: Any) -> String? {
-        if let text = jsonValue as? String { return text }
-        if jsonValue is NSNull { return "" }
+    /// A table cell, column heading or chart label, kept as written: text,
+    /// a finite number, a yes/no, or empty for null; nil for anything else
+    /// (a list or an object).
+    private static func scalarValue(_ jsonValue: Any) -> ReplyCardScalar? {
+        if let text = jsonValue as? String { return .text(text) }
+        if jsonValue is NSNull { return .empty }
         if let number = jsonValue as? NSNumber {
-            if isJSONBool(number) { return number.boolValue ? "Yes" : "No" }
-            return text(forNumber: number.doubleValue)
+            if isJSONBool(number) { return .yesOrNo(number.boolValue) }
+            guard number.doubleValue.isFinite else { return nil }
+            return .number(number.doubleValue)
         }
         return nil
+    }
+
+    /// An item's own name as the Elf wrote it: text, or a whole number
+    /// (kept as its text). Nil when it gave none.
+    private static func itemIdentifier(from itemObject: [String: Any]) -> String? {
+        if let identifierText = nonEmptyText(itemObject["id"]) { return identifierText }
+        if let identifierNumber = itemObject["id"] as? NSNumber,
+           !isJSONBool(identifierNumber),
+           identifierNumber.doubleValue.isFinite,
+           identifierNumber.doubleValue.rounded() == identifierNumber.doubleValue {
+            return text(forNumber: identifierNumber.doubleValue)
+        }
+        return nil
+    }
+
+    /// Ids name items for later updates, so two items may not share one.
+    private static func hasRepeatedIdentifiers(_ identifiers: [String?]) -> Bool {
+        let givenIdentifiers = identifiers.compactMap { $0 }
+        return Set(givenIdentifiers).count != givenIdentifiers.count
     }
 
     /// A chart value: a finite number, or text that reads as one ("140").
@@ -471,8 +655,13 @@ nonisolated enum ReplyCardParser {
             }
             guard let stepObject = stepValue as? [String: Any],
                   let stepText = nonEmptyText(stepObject["text"]) else { return nil }
-            steps.append(ReplyCardPlanStep(text: stepText, status: planStepStatus(from: stepObject)))
+            steps.append(ReplyCardPlanStep(
+                id: itemIdentifier(from: stepObject),
+                text: stepText,
+                status: planStepStatus(from: stepObject)
+            ))
         }
+        guard !hasRepeatedIdentifiers(steps.map(\.id)) else { return nil }
         return ReplyCardPlan(title: nonEmptyText(bodyObject["title"]), steps: steps)
     }
 
@@ -507,8 +696,9 @@ nonisolated enum ReplyCardParser {
                   let itemText = nonEmptyText(itemObject["text"]) else { return nil }
             let doneFlag = itemObject["done"] as? NSNumber
             let isDone = doneFlag.map { isJSONBool($0) && $0.boolValue } ?? false
-            items.append(ReplyCardChecklistItem(text: itemText, isDone: isDone))
+            items.append(ReplyCardChecklistItem(id: itemIdentifier(from: itemObject), text: itemText, isDone: isDone))
         }
+        guard !hasRepeatedIdentifiers(items.map(\.id)) else { return nil }
         return ReplyCardChecklist(title: nonEmptyText(bodyObject["title"]), items: items)
     }
 
@@ -518,15 +708,15 @@ nonisolated enum ReplyCardParser {
               columnValues.count <= ReplyCardLimits.maximumTableColumns,
               let rowValues = bodyObject["rows"] as? [Any],
               rowValues.count <= ReplyCardLimits.maximumTableRows else { return nil }
-        let columns = columnValues.compactMap(cellText)
+        let columns = columnValues.compactMap(scalarValue)
         guard columns.count == columnValues.count else { return nil }
 
-        var rows: [[String]] = []
+        var rows: [[ReplyCardScalar]] = []
         for rowValue in rowValues {
             guard let cellValues = rowValue as? [Any], cellValues.count <= columns.count else { return nil }
-            let cells = cellValues.compactMap(cellText)
+            let cells = cellValues.compactMap(scalarValue)
             guard cells.count == cellValues.count else { return nil }
-            rows.append(cells + Array(repeating: "", count: columns.count - cells.count))
+            rows.append(cells + Array(repeating: ReplyCardScalar.empty, count: columns.count - cells.count))
         }
         return ReplyCardTable(title: nonEmptyText(bodyObject["title"]), columns: columns, rows: rows)
     }
@@ -538,9 +728,10 @@ nonisolated enum ReplyCardParser {
               let seriesValues = bodyObject["series"] as? [Any],
               !seriesValues.isEmpty,
               seriesValues.count <= ReplyCardLimits.maximumChartSeries else { return nil }
-        let labels = labelValues.compactMap(cellText)
+        let labels = labelValues.compactMap(scalarValue)
         // Swift Charts would merge two bars with the same label into one.
-        guard labels.count == labelValues.count, Set(labels).count == labels.count else { return nil }
+        let labelTexts = labels.map(\.displayText)
+        guard labels.count == labelValues.count, Set(labelTexts).count == labelTexts.count else { return nil }
 
         var series: [ReplyCardChartSeries] = []
         for seriesValue in seriesValues {

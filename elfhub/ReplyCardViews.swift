@@ -224,7 +224,7 @@ private struct ReplyCardTableView: View {
             Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 16, verticalSpacing: 6) {
                 GridRow {
                     ForEach(table.columns.indices, id: \.self) { columnIndex in
-                        cellText(table.columns[columnIndex], isHeader: true)
+                        cellText(table.columns[columnIndex].displayText, isHeader: true)
                     }
                 }
                 Rectangle()
@@ -234,7 +234,7 @@ private struct ReplyCardTableView: View {
                 ForEach(table.rows.indices, id: \.self) { rowIndex in
                     GridRow {
                         ForEach(table.columns.indices, id: \.self) { columnIndex in
-                            cellText(table.rows[rowIndex][columnIndex], isHeader: false)
+                            cellText(table.rows[rowIndex][columnIndex].displayText, isHeader: false)
                         }
                     }
                 }
@@ -274,15 +274,16 @@ struct ReplyCardChartView: View {
 
     var body: some View {
         let seriesDisplayNames = chart.seriesDisplayNames
+        let labelTexts = chart.labelTexts
         VStack(alignment: .leading, spacing: 8) {
             if let valueAxisTitle = chart.valueAxisTitle {
                 ReplyCardText(text: valueAxisTitle, font: DS.Typography.micro, color: DS.Colors.textTertiary)
             }
             Chart {
                 ForEach(chart.series.indices, id: \.self) { seriesIndex in
-                    ForEach(chart.labels.indices, id: \.self) { labelIndex in
+                    ForEach(labelTexts.indices, id: \.self) { labelIndex in
                         seriesMark(
-                            label: chart.labels[labelIndex],
+                            label: labelTexts[labelIndex],
                             value: chart.series[seriesIndex].values[labelIndex],
                             seriesName: seriesDisplayNames[seriesIndex]
                         )
@@ -294,7 +295,7 @@ struct ReplyCardChartView: View {
                 range: Self.seriesColors(forSeriesCount: seriesDisplayNames.count)
             )
             .chartLegend(.hidden)
-            .chartXScale(domain: chart.labels)
+            .chartXScale(domain: labelTexts)
             .chartXAxis {
                 AxisMarks { _ in
                     AxisValueLabel()

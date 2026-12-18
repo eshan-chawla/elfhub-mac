@@ -62,14 +62,16 @@ struct ReplyCardParserTests {
         #expect(onlyCard(in: replyMarkdown) == expectedCard)
     }
 
-    @Test func aTableCardParsesColumnsAndRowsAndWritesNumbersAsText() {
-        let replyMarkdown = cardFence(.table, #"{"title": "Plans", "columns": ["Plan", "Price", "Seats"], "rows": [["Basic", 4.5, 1], ["Team", "12", 10], ["Free"]]}"#)
+    @Test func aTableCardParsesColumnsAndRowsAndKeepsNumbersAsNumbers() {
+        let replyMarkdown = cardFence(.table, #"{"title": "Plans", "columns": ["Plan", "Price", "Seats"], "rows": [["Basic", 4.5, 1], ["Team", "12", true], ["Free", null]]}"#)
         let expectedCard = ReplyCard.table(ReplyCardTable(
             title: "Plans",
             columns: ["Plan", "Price", "Seats"],
-            rows: [["Basic", "4.5", "1"], ["Team", "12", "10"], ["Free", "", ""]]
+            rows: [["Basic", 4.5, 1], ["Team", "12", true], ["Free", .empty, .empty]]
         ))
         #expect(onlyCard(in: replyMarkdown) == expectedCard)
+        guard case let .table(table) = onlyCard(in: replyMarkdown) else { return }
+        #expect(table.rows.map { $0.map(\.displayText) } == [["Basic", "4.5", "1"], ["Team", "12", "Yes"], ["Free", "", ""]])
     }
 
     @Test func aBarChartCardParsesItsLabelsAndSeries() {
