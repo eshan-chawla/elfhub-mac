@@ -137,6 +137,20 @@ struct ScreenAgentHandoverTests {
         }
     }
 
+    /// When the screen agent's model can't be made, the Elf (a model) is told why in the words meant for a model,
+    /// the same helper the screen agent's own failures use, not the person-facing "Try again, or choose…".
+    @Test func aScreenAgentModelThatCantBeSetUpIsDescribedToTheElfInAModelsWords() {
+        let setupError = LanguageModelProviderError.invalidResponse
+        let screenWorkUnavailable = ScreenWorkUnavailable.screenAgentModelCouldNotBeSetUp(setupError)
+        #expect(
+            screenWorkUnavailable.reasonForElf
+                == "the screen agent's model couldn't be set up (\(LanguageModelFailureWordingForElfs.description(of: setupError)))."
+        )
+        #expect(screenWorkUnavailable.reasonForElf.contains("The model returned an invalid response."))
+        #expect(!screenWorkUnavailable.reasonForElf.contains("Try again"))
+        #expect(screenWorkUnavailable.spendLimitReachedError == nil)
+    }
+
     @Test func aHandOverRunsTheSubtaskAndReturnsItsReport() async throws {
         let (toolContext, home) = try makeToolContext()
         defer { try? FileManager.default.removeItem(at: home.directory) }

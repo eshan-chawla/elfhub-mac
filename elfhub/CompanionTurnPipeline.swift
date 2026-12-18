@@ -1225,9 +1225,7 @@ final class CompanionTurnPipeline {
                     screenAgentProvider = try providerConfigurationStore.makeProvider(for: screenAgentConfiguration)
                 } catch {
                     // The real reason (a missing key, say), so the user can fix it.
-                    return .failure(ScreenWorkUnavailable(
-                        reasonForElf: "the screen agent's model couldn't be set up (\(error.localizedDescription))."
-                    ))
+                    return .failure(ScreenWorkUnavailable.screenAgentModelCouldNotBeSetUp(error))
                 }
                 // Each sub-task starts from a fresh screenshot at the screen
                 // agent's own image size, on the display the turn is about.

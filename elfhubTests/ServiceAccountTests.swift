@@ -233,6 +233,16 @@ struct ServiceAccountTests {
         #expect(ServiceAccountResolver.keyEnding("short") == "…")
     }
 
+    /// The key editor's "Replace the key" field is empty (a secret's field shows nothing), so the caption under it
+    /// says a key is saved, by the same ending the list shows and never more of the key.
+    @Test func theKeyEditorSaysWhichKeyIsSavedByItsEndingOnly() throws {
+        let (store, _) = makeIsolatedStore()
+        let account = try store.addAccount(kind: openAIKind, key: "sk-proj-abcdefgh1234")
+        let savedKeyCaption = ProvidersAndKeysSettingsContent.savedKeyCaption(savedKeyEnding: store.keyEnding(for: account))
+        #expect(savedKeyCaption == "…1234 saved · paste a new one to replace it")
+        #expect(!savedKeyCaption.contains("abcdefgh"))
+    }
+
     // MARK: - Removing a key that's in use
 
     @Test func speechRecognitionAndTheVoiceGoBackToApplesWhenTheirKeyIsRemoved() throws {

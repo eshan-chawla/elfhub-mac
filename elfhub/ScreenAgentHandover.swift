@@ -25,6 +25,15 @@ struct ScreenWorkUnavailable: Error, Equatable {
     /// Set when the screen agent's model is at a spend limit, so a background task can pause on it instead of the
     /// worker trying again until it fails.
     var spendLimitReachedError: SpendLimitReachedError? = nil
+
+    /// The screen agent's model couldn't be made (a missing key, say). The real reason goes to the Elf, so the user
+    /// can fix it, in the words meant for a model (`LanguageModelFailureWordingForElfs`), as the screen agent's own
+    /// failures are; a failure's `localizedDescription` speaks to the person instead.
+    static func screenAgentModelCouldNotBeSetUp(_ setupError: Error) -> ScreenWorkUnavailable {
+        ScreenWorkUnavailable(
+            reasonForElf: "the screen agent's model couldn't be set up (\(LanguageModelFailureWordingForElfs.description(of: setupError)))."
+        )
+    }
 }
 
 /// What one user request shares across its sub-tasks. Made with the turn

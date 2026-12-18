@@ -532,6 +532,12 @@ struct ProvidersAndKeysSettingsContent: View {
 
     // MARK: Editor
 
+    /// The caption under "Replace the key" while a saved key is edited: its ending ("…a1b2", from
+    /// `ServiceAccountStore.keyEnding(for:)`, as the list shows it), never more of the key.
+    static func savedKeyCaption(savedKeyEnding: String) -> String {
+        "\(savedKeyEnding) saved · paste a new one to replace it"
+    }
+
     private func accountEditor(account: ServiceAccount?, kind: ServiceAccountKind) -> some View {
         let isAdding = account == nil
         let trimmedKeyInput = keyInput.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -553,6 +559,13 @@ struct ProvidersAndKeysSettingsContent: View {
                 DSLabelledField(label: isAdding ? "Key" : "Replace the key") {
                     SecureField(isAdding ? "Key" : "Replace the key", text: $keyInput, prompt: DS.fieldPrompt(nil))
                         .dsFieldChrome()
+                }
+                if let account {
+                    // The field is empty, so say which key is kept: its ending, as the list shows it.
+                    Text(Self.savedKeyCaption(savedKeyEnding: serviceAccountStore.keyEnding(for: account)))
+                        .font(DS.Typography.interface(size: 11))
+                        .foregroundColor(DS.Colors.textTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 if ServiceAccountKeyCheck.canCheck(kind) {
                     HStack(spacing: 8) {

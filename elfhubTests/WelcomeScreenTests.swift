@@ -70,6 +70,17 @@ struct WelcomeScreenTests {
         #expect(!WelcomeArrivalRecord().hasPlayed)
     }
 
+    /// Two welcomes made before either appears both start away from rest; the second to appear finds the arrival
+    /// already claimed. It must still come to rest (its words and button would otherwise stay invisible), only
+    /// without moving.
+    @Test func aWelcomeThatDidNotClaimTheArrivalStillComesToRestWithoutMoving() {
+        let arrivalRecord = WelcomeArrivalRecord()
+        let firstWelcomeOnAppear = WelcomeArrival.onAppear(claimedTheArrival: arrivalRecord.claimTheArrival())
+        let secondWelcomeOnAppear = WelcomeArrival.onAppear(claimedTheArrival: arrivalRecord.claimTheArrival())
+        #expect(firstWelcomeOnAppear == .arrivesWithItsMotion)
+        #expect(secondWelcomeOnAppear == .comesToRestWithoutMoving)
+    }
+
     @Test func theFooterCountsTheStepsAfterTheWelcome() {
         #expect(OnboardingPane.numberedStepCount == 7)
         #expect(OnboardingPane.stepPositionAccessibilityLabel(for: .yourElf) == "Step 1 of 7: Your Elf")

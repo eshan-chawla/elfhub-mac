@@ -1830,9 +1830,7 @@ final class CompanionManager: ObservableObject {
                 do {
                     screenAgentProvider = try providerConfigurationStore.makeProvider(for: screenAgentConfiguration)
                 } catch {
-                    return .failure(ScreenWorkUnavailable(
-                        reasonForElf: "the screen agent's model couldn't be set up (\(error.localizedDescription))."
-                    ))
+                    return .failure(ScreenWorkUnavailable.screenAgentModelCouldNotBeSetUp(error))
                 }
                 let isFirstHandover = backgroundScreenRun.computerUseRunIdentifier == nil
                 // Once the run has begun it is the one using the screen.

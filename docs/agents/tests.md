@@ -173,16 +173,22 @@ One entry per test file, with what it covers.
   `accentHover`, `destructive`, night and `elfPenLabel`, `accentSubtleText` on `accentSubtle`, and the success, warning and destructive
   text on their soft fills; a sidebar row's label reaches it and its icon 3 to 1 on every fill the row takes; text on a hovered list row
   on each surface the list sits on; a model row's pills ("sees screen", "needs key", "not used yet") on the page, cards and quiet
-  panels; the focus ring reaches 3 to 1 on the page and quiet panels; white initials on every avatar fill)
+  panels; the quiet words on night, white on a keycap on night, night on white (the inverted button), white on both ends of the
+  welcome's blue, violet on its soft fill, and the "Main" tag on its tint over every fill its row takes; the focus ring reaches 3 to 1
+  on the page and quiet panels; white initials on every avatar fill)
 - `WelcomeScreenTests` (the welcome shows only before setup has begun — never mid-setup or once done, and for a saved step that is no
-  step —, its arrival stands still under Reduce Motion, keeps each part's beat and plays only the first time in a launch, the footer's
-  "Step n of 7" counts the steps after the welcome)
+  step —, its arrival stands still under Reduce Motion, keeps each part's beat and plays only the first time in a launch (a welcome that
+  finds it already claimed still comes to rest, without moving), the footer's "Step n of 7" counts the steps after the welcome)
 - `BrandSourceLintTests` (every file in `elfhub/` but `DesignSystem.swift`: no raw colour (`Color(hex:)`, `Color(white:)`), named colour
-  (`Color.white`, `.foregroundColor(.white)`, `? .white`), raw font (`.font(.system(`, `NSFont.systemFont`), text size off the scale, corner
-  radius, shadow or animation timing (`.easeOut`, `.spring`…), no `.roundedBorder` text field, no `TextField` without `DS.fieldPrompt(` or
-  `SecureField` without `DS.fieldPrompt(nil)`, and no key written in lowercase (`DSKeycap("esc")`, `(esc)`); comment lines are skipped, each
-  allowed exception is named with its reason, and each form of a rule (`.cornerRadius(8)`, `.easeOut`, `Color(white:)`, `? .white`) is
-  caught by its pattern; the ink burned into screenshots is the overlay's `#1F74E3`)
+  (`Color.white`, `.foregroundColor(.white)`, `? .white`), raw font (`.font(.system(`, `NSFont.systemFont`), text size off the scale,
+  corner radius, shadow or animation timing (`.easeOut`, `.spring`…), no `.roundedBorder` text field, no `TextField` without
+  `DS.fieldPrompt(` or `SecureField` without `DS.fieldPrompt(nil)`, and no key written in lowercase (`DSKeycap("esc")`, `(esc)`);
+  comment lines are skipped, each allowed exception is named with its reason, and each form of a rule (`.cornerRadius(8)`, `.easeOut`,
+  `Color(white:)`, `? .white`) is caught by its pattern; also the system's colours (`Color(nsColor:)`, `NSColor.system…`,
+  `NSColor(calibrated…)`), named colours in `strokeBorder`, `background`, `tint` and `border`, `interpolatingSpring`, a bare
+  `withAnimation {` and `.animation(.default`, mono sizes off the scale and display sizes other than 24, 30 and 40; a failure says to
+  use a `DS` token or add an allow-list entry with its reason; every outlined capsule has circular ends; the ink burned into screenshots
+  is the overlay's `#1F74E3`)
 - `ElfAvatarPictureTests` (the main Elf always on Igloo Blue even with a saved color, side Elfs keep theirs, any picture becomes a small
   square without blowing small ones up, non-pictures refused, saved in `.elfhub/` out of the tools' reach, shown at once and removable, main
   can have one, a deleted Elf's folder never comes back)
@@ -200,10 +206,11 @@ One entry per test file, with what it covers.
   size, read_page as its own command, click_element with its number and refused without a whole number ≥ 1)
 - `ServiceAccountTests` (one key used in several places becomes one account, numbered names for different keys, imports skip what's done
   and don't bring back a removed row, legacy items collected per service and custom host, replacing updates and removing deletes the old
-  copies, the same key reused, which account a use picks, a model using its service's key, usages (a web-search key only while its search
-  is selected), kinds, what each service powers, fallbacks to Apple's, older saved models, saving a model saves the account and removing
-  it keeps the key; a server on the user's network — 10.x, 172.16–31.x, 192.168.x, not 172.32.x or a public host — needs no key to be
-  ready but sends one saved for its host, one on this Mac takes none, Claude's format always needs one)
+  copies, the same key reused, which account a use picks, a model using its service's key, usages (a web-search key only while its
+  search is selected), kinds, what each service powers, the key editor's caption naming the saved key by its ending only, fallbacks to
+  Apple's, older saved models, saving a model saves the account and removing it keeps the key; a server on the user's network — 10.x,
+  172.16–31.x, 192.168.x, not 172.32.x or a public host — needs no key to be ready but sends one saved for its host, one on this Mac
+  takes none, Claude's format always needs one)
 - `ServiceAccountKeychainFailureTests` (in `ServiceAccountTests.swift`; a Keychain that refuses a key: adding, replacing and removing
   throw and change nothing, a refused replacement still tells the views, a removal refused part-way keeps the account and its key, a
   refused import is retried next launch, a refused model save saves no model, the messages name no key)
@@ -515,11 +522,11 @@ One entry per test file, with what it covers.
 - `ElfTaskTests` (status moves, store round trip, requeue at launch, never exported, older files load, new budget fields default, a
   task without an origin is from a chat)
 - `ScreenAgentHandoverTests` (a hand-over returns the report and marks the turn screen-influenced, steps shared across sub-tasks, a
-  hand-over refused once the request's time is used up or past its deadline, a sub-task past the deadline ending out of steps, hand-overs
-  counted with the cap's own refusal and hand-overs left in each report, Esc cleanup and the steps preserved when Esc lands between
-  rounds or while a step is firing, nothing more after the user stops it, the user's step lets the Elf speak but not act,
+  hand-over refused once the request's time is used up or past its deadline, a sub-task past the deadline ending out of steps,
+  hand-overs counted with the cap's own refusal and hand-overs left in each report, Esc cleanup and the steps preserved when Esc lands
+  between rounds or while a step is firing, nothing more after the user stops it, the user's step lets the Elf speak but not act,
   consent from the user's words never the sub-task (and the screen agent's first message never holds them), the screen agent's own
-  screenshot, an unavailable screen model said plainly, a
+  screenshot, an unavailable screen model said plainly, a screen model that can't be set up told to the Elf in a model's words, a
   hand-over without a task refused, a fresh screenshot after a sub-task that only waited, the no-screenshot note when none came (an Elf
   that can look told to look first), no capture once Esc lands, a locked screen refusing the hand-over before any capture (and working
   once unlocked), no screenshot for the Elf after a sub-task a lock ended, the Mac going to sleep ending the Elf's run with no further
@@ -527,10 +534,10 @@ One entry per test file, with what it covers.
   Elf's own pointer kept up after acting — and set again by the guidance rules when its hide came due while acting — while an action
   preview's goes, with hides fired by hand; a ChatGPT-plan limit, a 429 or a 5xx before any step moving the sub-task to the next model
   under a new record and a fresh conversation, a refusal never, nor a failure after a step (the switch still told, so the next sub-task
-  moves), without a fallback, a second time, or once the screen locked; the rerun's model only when allowed, able to act and not cooling,
-  so no second ChatGPT plan model after the plan's limit (`selectionForNextSubtaskAfterModelFailure`);
-  a spend limit mid-run ending at the user's step with the short reason, closing screen work, never asking for the fallback; a screen
-  agent at a spend limit refused before any capture with the reason as a sentence and not to hand over again,
+  moves), without a fallback, a second time, or once the screen locked; the rerun's model only when allowed, able to act and not
+  cooling, so no second ChatGPT plan model after the plan's limit (`selectionForNextSubtaskAfterModelFailure`); a spend limit mid-run
+  ending at the user's step with the short reason, closing screen work, never asking for the fallback; a screen agent at a spend limit
+  refused before any capture with the reason as a sentence and not to hand over again,
   `ScreenWorkForTurn.unavailableAtSpendLimit(screenAgentConfiguration:spendLimitCheck:)` on the setup's own configuration, the turn's
   run going on and a background task's ending on it)
 - `ScreenAgentTests` (a sub-task needs a task and long fields are cut, the report is short and quoted so it can't break out, step names and

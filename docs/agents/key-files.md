@@ -622,7 +622,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   (`CompanionManager.screenAccessForBackgroundTask`, with `ElfTaskScheduler.screenWorkDeadline(runDeadline:)`, which ends screen work
   before the run so the worker can read the last report) uses it; both begin the computer-use run (Esc and takeover watched, the spoken
   stop listening) only when the first hand-over's screen agent is ready, so a turn that just answers never starts one, and a screen
-  agent model that can't be made reports the real reason ("the screen agent's model couldn't be set up (…)"). The audit record:
+  agent model that can't be made reports the real reason in a model's words ("the screen agent's model couldn't be set up (…)",
+  `ScreenWorkUnavailable.screenAgentModelCouldNotBeSetUp`). The audit record:
   `savedRun` (`SavedScreenAgentRun`: steps, active and waiting seconds allowed, start, and a `SavedScreenAgentSubtask` per hand-over —
   the Elf's task, context and done-when, the model (`ScreenAgentSetup.modelName`, from `screenAgentModelName(for:)`: "Claude ·
   claude-opus-5-5"), status, update, findings, step receipts with the role, app and site each hit (`ComputerUseStepReceipt.recordLine`,

@@ -347,7 +347,7 @@ struct VisualSnapshotTests {
                     CompanionStatusPillView(statusPillPhase: .dictating(handsFreeStopHint: "Tap Fn to stop."), audioPowerLevel: 0.5, heardText: "see you at noon")
                     CompanionStatusPillView(statusPillPhase: .transcribing, audioPowerLevel: 0)
                     CompanionStatusPillView(statusPillPhase: .hint("Turn this one on, then you're done."), audioPowerLevel: 0)
-                    CompanionStatusPillView(statusPillPhase: .acting(summary: "step 2 of 15 · clicking Share"), audioPowerLevel: 0)
+                    CompanionStatusPillView(statusPillPhase: .acting(summary: "Step 2 of 15 · clicking Share"), audioPowerLevel: 0)
                 }
                 .padding(30),
                 named: "status-pill-states",
@@ -376,7 +376,7 @@ struct VisualSnapshotTests {
                         }
                         return transcript
                     }())
-                    CompanionStatusPillView(statusPillPhase: .acting(summary: "step 2 of 15 · clicking Share"), audioPowerLevel: 0)
+                    CompanionStatusPillView(statusPillPhase: .acting(summary: "Step 2 of 15 · clicking Share"), audioPowerLevel: 0)
                 }
                 .padding(30),
                 named: "status-pill",
@@ -436,7 +436,7 @@ struct VisualSnapshotTests {
                 of: VStack(spacing: 12) {
                     CompanionStatusPillView(statusPillPhase: .listening, audioPowerLevel: 0.6, heardText: "open the share menu")
                     CompanionStatusPillView(statusPillPhase: .hint("Turn this one on, then you're done."), audioPowerLevel: 0)
-                    CompanionStatusPillView(statusPillPhase: .acting(summary: "step 2 of 15 · clicking Share"), audioPowerLevel: 0)
+                    CompanionStatusPillView(statusPillPhase: .acting(summary: "Step 2 of 15 · clicking Share"), audioPowerLevel: 0)
                     LiveCaptionPanel(transcript: captionTranscript)
                 }
                 .padding(30)

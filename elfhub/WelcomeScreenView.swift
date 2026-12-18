@@ -77,6 +77,17 @@ enum WelcomeArrival {
         if reduceMotion || !part.fades { return 1 }
         return 0
     }
+
+    /// How a welcome comes to rest when it appears. Every welcome comes to rest, so its parts can never stay
+    /// hidden; only the one that claimed this launch's arrival moves there.
+    enum OnAppear: Equatable {
+        case arrivesWithItsMotion
+        case comesToRestWithoutMoving
+    }
+
+    static func onAppear(claimedTheArrival: Bool) -> OnAppear {
+        claimedTheArrival ? .arrivesWithItsMotion : .comesToRestWithoutMoving
+    }
 }
 
 /// Whether the welcome's arrival has played in this launch of the app. It
@@ -150,7 +161,16 @@ struct WelcomeScreenView: View {
                 .frame(height: MainWindowChrome.titleBarHeight)
         }
         .onAppear {
-            if arrivalRecord.claimTheArrival() { hasArrived = true }
+            switch WelcomeArrival.onAppear(claimedTheArrival: arrivalRecord.claimTheArrival()) {
+            case .arrivesWithItsMotion:
+                hasArrived = true
+            case .comesToRestWithoutMoving:
+                // Another welcome claimed the arrival after this one was made, so this one started away from
+                // rest: put it at rest at once, with no animation.
+                var restingWithoutMotion = Transaction()
+                restingWithoutMotion.disablesAnimations = true
+                withTransaction(restingWithoutMotion) { hasArrived = true }
+            }
         }
     }
 

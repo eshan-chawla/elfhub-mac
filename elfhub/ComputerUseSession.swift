@@ -520,7 +520,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         traceCaptureSecondsInThisCall += await takeTraceFrameForEarlierStepIfNeeded()
         let traceStepStartedAt = Date()
         let captureBeforeStep = capture
-        let stepDescription = "step \(round.stepNumber) of \(loopGuard.limits.maximumSteps) · \(actionDescription)"
+        let stepDescription = "Step \(round.stepNumber) of \(loopGuard.limits.maximumSteps) · \(actionDescription)"
         var lastOutcome = ComputerUseActionOutcome.performed
         var lastReceipt: ComputerUseStepReceipt?
         // The last press that was really performed, and how many were: a
