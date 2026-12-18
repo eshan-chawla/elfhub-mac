@@ -8,7 +8,10 @@
 //  and only when the user asked; soul.md only ever by the user; user.md (the
 //  notes about the user) only by remember, forget and the memory keeper, so
 //  these tools read it and never write it. Every write goes through the
-//  change log, so the user sees it and can undo it.
+//  change log, so the user sees it and can undo it. A background session
+//  (a task's run) replaces, deletes or moves a file only after reading its
+//  current content in that run (read before replace), since several
+//  sessions of one elf may work at once.
 //
 
 import Foundation
@@ -61,6 +64,37 @@ enum ElfFileTools {
               let fileURL = try? context.elf.home.resolvedURLInsideHome(homeRelativePath),
               let currentContent = try? Data(contentsOf: fileURL) else { return false }
         return ElfChangeLog.sha256(of: currentContent) == contentSHA256
+    }
+
+    /// What a background session is told when it would replace, delete or
+    /// move a file whose current content it hasn't seen in this run.
+    /// `nextStep` is what it may do once it has read it ("write",
+    /// "delete it", "move it").
+    static func fileNotSeenInThisRunRefusal(path homeRelativePath: String, nextStep: String) -> String {
+        "\(homeRelativePath) changed since you last read it, or you haven't read it in this run (another session or the user may be working on it). read it again, then \(nextStep)."
+    }
+
+    /// Read before replace, for background sessions only: a task's run may
+    /// replace, delete or move a file that already exists only when it has
+    /// seen the file's current content in this run (read it with read_file,
+    /// any page, or wrote it itself) and the file still holds exactly that.
+    /// Several sessions of one Elf run at once, and the user may edit a file
+    /// meanwhile, so one never silently overwrites another's work. A new file
+    /// may always be created, and a foreground turn, which the user is
+    /// following, is never held back. Nil when the change may go ahead.
+    static func refusalToChangeAFileNotSeenInThisRun(
+        path homeRelativePath: String,
+        nextStep: String,
+        context: ElfToolContext
+    ) -> String? {
+        guard case .task = context.origin else { return nil }
+        guard let fileURL = try? context.elf.home.resolvedURLInsideHome(homeRelativePath),
+              FileManager.default.fileExists(atPath: fileURL.path) else { return nil }
+        guard let currentContent = try? Data(contentsOf: fileURL),
+              context.turnEffectLedger.lastSeenContentSHA256(path: homeRelativePath) == ElfChangeLog.sha256(of: currentContent) else {
+            return fileNotSeenInThisRunRefusal(path: homeRelativePath, nextStep: nextStep)
+        }
+        return nil
     }
 
     /// One line per changed file, for the chat.
@@ -182,7 +216,8 @@ private struct ReadFileTool: OwnFolderTool {
            ElfHome.foldedAsTheDiskCompares(landedPath) == ElfHome.userNotesFileName {
             fileURL = context.elf.home.mainElfHomeBesideThis.userNotesURL
         }
-        guard let fileText = try? String(contentsOf: fileURL, encoding: .utf8) else {
+        guard let fileContent = try? Data(contentsOf: fileURL),
+              let fileText = String(data: fileContent, encoding: .utf8) else {
             return .failure("there's no text file at \(requestedPath).")
         }
         // What the elf reads may steer what it writes next.
@@ -193,6 +228,9 @@ private struct ReadFileTool: OwnFolderTool {
         let header = pageCount > 1 ? "\(requestedPath) (page \(requestedPage) of \(pageCount)):" : "\(requestedPath):"
         // The Elf's own instructions (its skills and soul) are not outside text.
         let homeRelativePath = (try? context.elf.home.homeRelativePathForElfTool(requestedPath, access: .read)) ?? requestedPath
+        // Any page counts as having seen the whole file as it is now (read
+        // before replace, for background sessions).
+        context.turnEffectLedger.recordSeen(path: homeRelativePath, contentSHA256: ElfChangeLog.sha256(of: fileContent))
         let isOwnInstructions = homeRelativePath == "soul.md" || homeRelativePath.hasPrefix("skills/")
         let shownPageText = isOwnInstructions ? pageText : UntrustedContentFence.fenced(pageText, describedAs: "file contents")
         return ElfToolOutcome(resultText: header + "\n" + shownPageText)
@@ -233,6 +271,9 @@ private struct WriteFileTool: OwnFolderTool {
         let newContentSHA256 = ElfChangeLog.sha256(of: Data(newText.utf8))
         if ElfFileTools.alreadyWroteThisTurn(path: homeRelativePath, contentSHA256: newContentSHA256, context: context) {
             return ElfToolOutcome(resultText: "saved \(homeRelativePath).")
+        }
+        if let notSeenRefusal = ElfFileTools.refusalToChangeAFileNotSeenInThisRun(path: homeRelativePath, nextStep: "write", context: context) {
+            return .failure(notSeenRefusal)
         }
         try Task.checkCancellation()
         do {
@@ -276,9 +317,13 @@ private struct DeleteFileTool: OwnFolderTool {
         case let .success(writablePath): homeRelativePath = writablePath
         case let .failure(refusal): return .failure(refusal.reason)
         }
+        if let notSeenRefusal = ElfFileTools.refusalToChangeAFileNotSeenInThisRun(path: homeRelativePath, nextStep: "delete it", context: context) {
+            return .failure(notSeenRefusal)
+        }
         try Task.checkCancellation()
         do {
             let fileChange = try context.changeLog.recordDelete(path: homeRelativePath, origin: context.origin, influencedBy: context.influencedBy)
+            context.turnEffectLedger.forgetSeen(path: homeRelativePath)
             context.turnEffectLedger.recordFileChange(fileChange)
             return ElfToolOutcome(resultText: "deleted \(homeRelativePath).", fileChanges: [fileChange], chatNotes: [ElfFileTools.chatNote(for: fileChange)])
         } catch {
@@ -320,6 +365,11 @@ private struct RenameFileTool: OwnFolderTool {
         guard !FileManager.default.fileExists(atPath: try context.elf.home.resolvedURLInsideHome(writableNewPath).path) else {
             return .failure("there's already a file at \(writableNewPath).")
         }
+        // The new path is free (just checked), so only the file being moved
+        // needs to have been seen.
+        if let notSeenRefusal = ElfFileTools.refusalToChangeAFileNotSeenInThisRun(path: writableOriginalPath, nextStep: "move it", context: context) {
+            return .failure(notSeenRefusal)
+        }
         try Task.checkCancellation()
         do {
             let fileChange = try context.changeLog.recordRename(
@@ -328,6 +378,11 @@ private struct RenameFileTool: OwnFolderTool {
                 origin: context.origin,
                 influencedBy: context.influencedBy
             )
+            // What it saw moved with the file.
+            context.turnEffectLedger.forgetSeen(path: writableOriginalPath)
+            if let movedContentSHA256 = fileChange.newContentSHA256 {
+                context.turnEffectLedger.recordSeen(path: writableNewPath, contentSHA256: movedContentSHA256)
+            }
             context.turnEffectLedger.recordFileChange(fileChange)
             return ElfToolOutcome(resultText: "moved \(writableOriginalPath) to \(writableNewPath).", fileChanges: [fileChange], chatNotes: [ElfFileTools.chatNote(for: fileChange)])
         } catch {

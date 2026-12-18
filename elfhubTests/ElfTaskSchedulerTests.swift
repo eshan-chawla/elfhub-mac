@@ -96,6 +96,58 @@ struct ElfTaskSchedulerTests {
         #expect(scheduler.task(withIdentifier: scheduledRun.id)?.status == .done)
     }
 
+    @Test func twoSessionsOfOneElfNeverSilentlyOverwriteTheSameFile() async throws {
+        let elfsDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("elfs-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: elfsDirectory) }
+        let elfManager = ElfManager(elfsDirectory: elfsDirectory, deletedFolderDisposal: .removePermanently)
+        try elfManager.createElf(identity: .init(name: "Juniper"))
+        let juniperHome = try #require(elfManager.elf(withIdentifier: "juniper")).home
+        try Data("the old report".utf8).write(to: juniperHome.filesDirectory.appendingPathComponent("report.md"))
+        // The flights session reads the report before it writes; the hotels
+        // session writes over it unread. Whichever order their rounds land
+        // in, only the flights session's write may go through.
+        let flightsSessionModel = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("read_file", ["path": "files/report.md"])]),
+            ScriptedLanguageModelProvider.toolCalls([
+                ScriptedLanguageModelProvider.toolCall("write_file", ["path": "files/report.md", "content": "the report, with flights"]),
+            ]),
+            ScriptedLanguageModelProvider.toolCalls([finishCall("added the flights.", files: ["files/report.md"])]),
+        ])
+        let hotelsSessionModel = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([
+                ScriptedLanguageModelProvider.toolCall("write_file", ["path": "files/report.md", "content": "only hotels"]),
+            ]),
+            ScriptedLanguageModelProvider.toolCalls([finishCall("couldn't add the hotels.")]),
+        ])
+        flightsSessionModel.responseDelayInSeconds = 0.1
+        hotelsSessionModel.responseDelayInSeconds = 0.1
+        let sessionRoutingModel = SessionRoutingLanguageModelProvider(modelsByInstructionWords: [
+            (instructionWords: "with flights", model: flightsSessionModel),
+            (instructionWords: "with hotels", model: hotelsSessionModel),
+        ])
+        let scheduler = ElfTaskScheduler(elfManager: elfManager, languageModelProviderForWorker: { _ in sessionRoutingModel })
+        let flightsSession = try scheduler.enqueue(elfIdentifier: "juniper", instruction: "update the report with flights")
+        let hotelsSession = try scheduler.enqueue(elfIdentifier: "juniper", instruction: "update the report with hotels")
+        #expect(scheduler.task(withIdentifier: flightsSession.id)?.status == .running)
+        #expect(scheduler.task(withIdentifier: hotelsSession.id)?.status == .running)
+        await scheduler.waitUntilIdle()
+
+        #expect(try String(contentsOf: juniperHome.filesDirectory.appendingPathComponent("report.md"), encoding: .utf8) == "the report, with flights")
+        func writeFileResults(ofTask taskIdentifier: UUID) -> [Bool] {
+            ElfTaskJournal(store: ElfTaskStore(home: juniperHome), taskIdentifier: taskIdentifier).entries().compactMap { journalEntry in
+                guard case let .toolFinished(toolName, succeeded, _) = journalEntry.event, toolName == "write_file" else { return nil }
+                return succeeded
+            }
+        }
+        #expect(writeFileResults(ofTask: flightsSession.id) == [true])
+        #expect(writeFileResults(ofTask: hotelsSession.id) == [false])
+        let hotelsWriteResult = hotelsSessionModel.receivedRequests.last?.messages.last?.content.compactMap { contentBlock -> String? in
+            if case let .toolResult(_, _, resultText) = contentBlock { return resultText }
+            return nil
+        }.joined()
+        #expect(hotelsWriteResult?.hasPrefix("files/report.md changed since you last read it") == true)
+    }
+
     @Test func aTaskRunsToTheEndWithItsSummaryAndFiles() async throws {
         let (scheduler, _, elfManager, cleanUp) = try makeScheduler(scriptedResponses: [
             ScriptedLanguageModelProvider.toolCalls([
@@ -724,5 +776,29 @@ struct ElfTaskSchedulerTests {
 
         #expect(tasksThatNeedInput.map(\.id) == [interruptedTwiceTask.id])
         #expect(provider.receivedRequests.isEmpty)
+    }
+}
+
+/// Gives each session its own scripted model, so two sessions running at
+/// once each get their own replies whatever order their requests arrive
+/// in: a request goes to the model whose words are in its system prompt,
+/// which holds the task's instruction.
+private final class SessionRoutingLanguageModelProvider: LanguageModelProvider {
+    let displayName = "Scripted model per session"
+    let capabilities = ScriptedLanguageModelProvider(scriptedResponses: []).capabilities
+    private let modelsByInstructionWords: [(instructionWords: String, model: ScriptedLanguageModelProvider)]
+
+    init(modelsByInstructionWords: [(instructionWords: String, model: ScriptedLanguageModelProvider)]) {
+        self.modelsByInstructionWords = modelsByInstructionWords
+    }
+
+    func streamResponse(
+        _ request: LanguageModelRequest,
+        onStreamEvent: @MainActor @Sendable (LanguageModelStreamEvent) -> Void
+    ) async throws -> LanguageModelResponse {
+        guard let sessionModel = modelsByInstructionWords.first(where: { request.systemPrompt.contains($0.instructionWords) })?.model else {
+            return ScriptedLanguageModelProvider.reply("(no scripted model for this session)")
+        }
+        return try await sessionModel.streamResponse(request, onStreamEvent: onStreamEvent)
     }
 }

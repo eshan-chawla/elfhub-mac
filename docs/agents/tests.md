@@ -456,7 +456,7 @@ One entry per test file, with what it covers.
   steps naming role, app and site while the report keeps the short ones, a step kept in memory until the record change after it writes both,
   a task's runs upserted by id and closed as interrupted when requeued)
 - `ElfTaskSchedulerTests` (several of one Elf's tasks start together, three overall oldest first, a scheduled run beside a chat task
-  of the same Elf, a full run with summary and files, a long summary kept whole, ask and answer,
+  of the same Elf, two sessions of one Elf at once where only the one that read the file may replace it, a full run with summary and files, a long summary kept whole, ask and answer,
   budgets, cancel, no screen/task tools for workers, non-tool elf on main's model; a run at a spend limit paused as needs-input with
   `questionAtSpendLimit`, never failed or reported as an error, journalled as asking, and done once answered; an unreadable month's
   question naming Usage and limits; a repair the user asked for pausing at a limit like any task; a screen agent's spend-limit reason
@@ -576,7 +576,9 @@ One entry per test file, with what it covers.
   never look not waiting for it, no look while the screen is locked, the voice screenshot taken at key-up and dropped when no turn
   takes it)
 - `ElfToolTests` (writes through the change log, read-only soul, reserved paths, skills only via save_skill when asked, user.md read-only to
-  the file tools (`userNotesAreReadOnlyForTheFileTools`), paging, influence, size caps, same-content no-op)
+  the file tools (`userNotesAreReadOnlyForTheFileTools`), paging, influence, size caps, same-content no-op; read before replace: a
+  session refused over a file it hasn't read or that changed since, with the exact words, allowed after reading any page, creating a new
+  file or replacing its own write, a second session's unread overwrite refused, delete and rename alike, foreground turns unchanged)
 - `ElfChangeLogTests` (undo of create / modify / delete / rename, refused when changed, force, undo of undo, pruning, backups once per
   content)
 - `ElfPromptAssemblerTests` (prompt order and content per role, notes index, roster only for main)

@@ -527,11 +527,13 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   of the chat read outside content), `ElfToolsThatOnlyRead` (the allow list of tools a turn may call and still restart on the next model;
   any other tool, and the kit tool running a command, counts as changing something), `ElfTurnEffectLedger`
   (every file change of the turn, reported as it happens so an Esc-stopped reply still shows it; a restarted turn doesn't repeat writes or
-  task assignments; whether the turn called a tool that may change something, recorded as each call starts),
+  task assignments; whether the turn called a tool that may change something, recorded as each call starts; which files' content the
+  turn or run has seen, by SHA-256, for read before replace),
   `ElfToolRegistry` and `SkillSaveRequest` (did the user's own words ask to save a skill).
-- **`ElfFileTools.swift`** (~400 lines) — The elf's tools on its own folder: `list_files`, `read_file` (pages of 20,000 characters; marks
+- **`ElfFileTools.swift`** (~495 lines) — The elf's tools on its own folder: `list_files`, `read_file` (pages of 20,000 characters; marks
   the turn as file-influenced), `write_file` / `delete_file` / `rename_file` (only files/…, never user.md, which the file tools read only;
-  through the change log), `load_skill`, `save_skill` (only when the user asked and it learns skills).
+  through the change log; a background session changes an existing file only after seeing its current content in that run,
+  `refusalToChangeAFileNotSeenInThisRun`), `load_skill`, `save_skill` (only when the user asked and it learns skills).
 - **`ElfAgentLoop.swift`** (~680 lines) — Lets the model use its tools within one turn: runs the elf's tool calls (`hand_to_screen_agent`
   among them in action mode) and feeds results back for another round, hands a run's screen calls to its `ComputerUseStepExecutor` (only the
   screen agent's run has one; Elf turns and background workers pass none) — each one starting as soon as the provider announces it complete

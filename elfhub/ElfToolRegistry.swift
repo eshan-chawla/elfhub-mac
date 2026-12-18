@@ -193,9 +193,17 @@ enum ElfToolsThatOnlyRead {
 /// again is a no-op, a repeated task assignment returns the task already
 /// made, and once a tool that may change something was called, or the
 /// screen was acted on, or a kit command ran, the turn isn't restarted.
+/// It also keeps which files' content the turn (or a background task's
+/// run) has seen, for read before replace (`ElfFileTools`).
 @MainActor
 final class ElfTurnEffectLedger {
     private var writtenContentSHA256ByPath: [String: String] = [:]
+    /// The SHA-256 of each file's whole content as this turn or run last saw
+    /// it — read with read_file (any page) or written by itself — keyed by
+    /// the path as the disk compares it. A background session may replace,
+    /// delete or move a file that exists only while the file still holds
+    /// this content (`ElfFileTools.refusalToChangeAFileNotSeenInThisRun`).
+    private var lastSeenContentSHA256ByFoldedPath: [String: String] = [:]
     private var assignedTaskIdentifierByKey: [String: UUID] = [:]
     private var createdScheduleIdentifierByKey: [String: UUID] = [:]
     /// Every file change this turn made, across a fallback restart, in order.
@@ -249,8 +257,23 @@ final class ElfTurnEffectLedger {
         writtenContentSHA256ByPath[path] == contentSHA256
     }
 
+    /// A file this turn wrote holds what it wrote, so it has also seen it.
     func recordWrite(path: String, contentSHA256: String) {
         writtenContentSHA256ByPath[path] = contentSHA256
+        recordSeen(path: path, contentSHA256: contentSHA256)
+    }
+
+    func recordSeen(path: String, contentSHA256: String) {
+        lastSeenContentSHA256ByFoldedPath[ElfHome.foldedAsTheDiskCompares(path)] = contentSHA256
+    }
+
+    func lastSeenContentSHA256(path: String) -> String? {
+        lastSeenContentSHA256ByFoldedPath[ElfHome.foldedAsTheDiskCompares(path)]
+    }
+
+    /// The file is gone from this path (deleted or moved by this turn).
+    func forgetSeen(path: String) {
+        lastSeenContentSHA256ByFoldedPath[ElfHome.foldedAsTheDiskCompares(path)] = nil
     }
 
     func recordPageWasOutOfSight(forCommand commandReference: KitCommandReference) {

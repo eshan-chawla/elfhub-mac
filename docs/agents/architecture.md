@@ -801,7 +801,14 @@
   oldest first, up to three running in all (`ElfTaskScheduler.tasksToStart`, `maximumConcurrentTasks`), and several may be one Elf's
   (two background copies of the main Elf, or a scheduled run beside a chat task); each task still runs one run at a time, a schedule
   has one run at a time (`ElfScheduleRunner.activeScheduleIdentifiers`), and the screen is still used by one at a time
-  (`CompanionManager.isScreenFreeForBackgroundWork`). Each task keeps a
+  (`CompanionManager.isScreenFreeForBackgroundWork`). Read before replace: a background session (`ElfChangeLogEntry.Origin.task`)
+  may replace, delete or move an existing file (`write_file`, `delete_file`, `rename_file`'s source; its destination must be free) only
+  when its run has seen the file's current content — read it with `read_file` (any page) or written it itself — and the file's SHA-256
+  still matches (`ElfTurnEffectLedger.recordSeen` / `lastSeenContentSHA256`, one ledger per run, so a later run of the same task reads
+  again; background work never switches model mid-run); otherwise the tool fails with "files/x.md changed since you last read it, or
+  you haven't read it in this run (another session or the user may be working on it). read it again, then write." (`delete it`,
+  `move it`; `ElfFileTools.refusalToChangeAFileNotSeenInThisRun`). A new file is always allowed, and foreground turns are unchanged.
+  Each task keeps a
   journal of its runs beside it (`ElfTaskJournal`, `.elfhub/tasks/<id>.events.jsonl`, append-only, summaries redacted and cut to 200
   characters, except a changed file's path or a kit command's name, which only lose provider-key shapes and are cut to 1,024 so a
   resumed run still sees the whole path; removed with the task, never exported). The scheduler journals each run: `runStarted`
