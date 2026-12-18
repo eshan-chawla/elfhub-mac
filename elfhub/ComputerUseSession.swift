@@ -1606,6 +1606,8 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         let usersTurnEnding = await waitForTheUsersTurn(text: usersTurnText, round: &round, check: {
             do {
                 let stateNow = try await lane.usersTurnState(elementNumber: element.number, in: outline)
+                // The user in another tab (looking up the code): still their turn.
+                if stateNow.anotherTabIsActive { return .stillWaiting }
                 return usersTurnState.hasMovedOn(stateNow: stateNow) ? .movedOn : .stillWaiting
             } catch BrowserLaneError.privateWebsite {
                 return .wentToPrivateWebsite

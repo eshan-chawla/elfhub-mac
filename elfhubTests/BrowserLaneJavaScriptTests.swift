@@ -690,6 +690,48 @@ struct BrowserLaneJavaScriptTests {
         #expect(noTab?["status"] as? String == "")
     }
 
+    /// The outline and the ping name their tab, and the user's turn is asked only in the outline's tab: with
+    /// another tab active the service worker answers so without running anything in it.
+    @Test func theUsersTurnIsAskedOnlyInTheOutlinesTab() throws {
+        let harness = try ExtensionJavaScriptHarness()
+        let ping = try harness.callServiceWorkerFunction(
+            "pingAnswer", argumentsJSON: #"[{ "id": 7, "url": "https://shop.example.com/", "status": "complete" }, true, true]"#
+        ).get() as? [String: Any]
+        #expect(ping?["tabId"] as? Int == 7)
+        try harness.loadServiceWorkerFunctions(["readNumberedOutlineInPage", "usersTurnStateInPage"])
+        try harness.runScript("""
+            globalThis.activeTabIdentifier = 7;
+            globalThis.functionsRunInThePage = [];
+            globalThis.chrome = {
+              tabs: { query: async () => [{ id: activeTabIdentifier, url: "https://shop.example.com/checkout" }] },
+              scripting: { executeScript: async (details) => {
+                if (details.files) return [{}];
+                functionsRunInThePage.push(details.func.name);
+                if (details.func.name === "readNumberedOutlineInPage") {
+                  return [{ result: { url: "https://shop.example.com/checkout", elements: [], outlineToken: "t", documentToken: "d" } }];
+                }
+                return [{ result: { url: "https://shop.example.com/checkout", documentToken: "d", fieldPresent: true, hasValue: false, hasFocus: false } }];
+              } },
+            };
+            """)
+        let outline = try harness.callAsyncFunction(
+            "answerBrowserLaneRequest", argumentsJSON: #"[{ "type": "numberedOutline", "expectedHost": "shop.example.com" }, { "expired": false }]"#
+        ).get() as? [String: Any]
+        #expect(outline?["tabId"] as? Int == 7)
+        let sameTab = try harness.callAsyncFunction(
+            "answerBrowserLaneRequest",
+            argumentsJSON: #"[{ "type": "usersTurnState", "expectedHost": "shop.example.com", "elementNumber": 2, "outlineToken": "t", "tabId": 7 }, { "expired": false }]"#
+        ).get() as? [String: Any]
+        #expect(sameTab?["fieldPresent"] as? Bool == true)
+        try harness.runScript("activeTabIdentifier = 8; functionsRunInThePage = [];")
+        let otherTab = try harness.callAsyncFunction(
+            "answerBrowserLaneRequest",
+            argumentsJSON: #"[{ "type": "usersTurnState", "expectedHost": "shop.example.com", "elementNumber": 2, "outlineToken": "t", "tabId": 7 }, { "expired": false }]"#
+        ).get() as? [String: Bool]
+        #expect(otherTab == ["otherTabActive": true])
+        #expect(try harness.readJSON("functionsRunInThePage") == "[]")
+    }
+
     @Test func theServiceWorkerTurnsThePagesAnswersIntoItsErrorsAndKeepsOnlyAFillsOwnFields() throws {
         let harness = try ExtensionJavaScriptHarness()
         let gone = try harness.callServiceWorkerFunction("browserLaneAnswer", argumentsJSON: #"["locate", { "gone": true }]"#)

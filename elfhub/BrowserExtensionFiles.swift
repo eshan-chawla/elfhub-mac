@@ -2205,7 +2205,9 @@ async function answerBrowserLaneRequest(request, requestExpiry) {
   const activeTab = await activeTabOfLastFocusedWindow();
   throwIfTheRequestExpired(requestExpiry);
   if (request.type === "numberedOutline") {
-    return browserLaneAnswer(request.type, await runInTab(activeTab, readNumberedOutlineInPage, [request.expectedHost], requestExpiry));
+    const outline = browserLaneAnswer(request.type, await runInTab(activeTab, readNumberedOutlineInPage, [request.expectedHost], requestExpiry));
+    // The tab it was read in, so the user's turn at one of its secret fields is asked there only.
+    return Object.assign({}, outline, { tabId: activeTab.id });
   }
   const elementNumber = Number(request.elementNumber);
   if (!Number.isInteger(elementNumber) || elementNumber < 1 || typeof request.outlineToken !== "string") {
@@ -2216,6 +2218,10 @@ async function answerBrowserLaneRequest(request, requestExpiry) {
   const expectedRole = typeof request.expectedRole === "string" ? request.expectedRole : null;
   const expectedName = typeof request.expectedName === "string" ? request.expectedName : null;
   if (request.type === "usersTurnState") {
+    // Another tab in front (the user looking up the code): nothing is asked of it; the turn is still the user's.
+    if (Number.isInteger(request.tabId) && (!activeTab || activeTab.id !== request.tabId)) {
+      return { otherTabActive: true };
+    }
     return browserLaneAnswer(request.type, await runInTab(activeTab, usersTurnStateInPage,
       [elementNumber, request.outlineToken, request.expectedHost], requestExpiry));
   }
@@ -2699,6 +2705,8 @@ function pingAnswer(activeTab, browserWindowFocused, userScriptsAllowed) {
     url: activeTab && activeTab.url ? activeTab.url : "",
     pendingUrl: activeTab && activeTab.pendingUrl ? activeTab.pendingUrl : "",
     status: activeTab && activeTab.status ? activeTab.status : "",
+    // Which tab: the user's turn at a secret field is pinned to the tab the outline was read in.
+    tabId: activeTab && Number.isInteger(activeTab.id) ? activeTab.id : null,
     userScriptsAllowed,
   };
 }

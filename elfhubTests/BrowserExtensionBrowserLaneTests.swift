@@ -148,6 +148,37 @@ struct BrowserExtensionBrowserLaneTests {
         #expect(!channel.sentTypes.dropFirst(requestCountBefore).contains("usersTurnState"))
     }
 
+    /// The user's turn is pinned to the outline's tab: with another tab in front, the turn is still waiting —
+    /// that tab is never asked about, and its site never reads as the page moving on.
+    @Test func theUsersTurnStateIsPinnedToTheOutlinesTab() async throws {
+        let channel = readyChannel()
+        var payload = Self.outlinePayload
+        payload["tabId"] = 7
+        channel.answersByType["numberedOutline"] = .success(payload)
+        channel.answersByType["ping"] = .success(["browserWindowFocused": true, "url": Self.pageAddress, "tabId": 7])
+        channel.answersByType["usersTurnState"] = .success([
+            "url": Self.pageAddress, "documentToken": "document-1", "fieldPresent": true, "hasValue": false, "hasFocus": true,
+        ])
+        let outline = try await Self.client(channel).numberedOutline(on: FakeBrowserLaneChannel.connectionIdentifier)
+        #expect(outline.tabIdentifier == 7)
+        let sameTabState = try await Self.client(channel).usersTurnState(elementNumber: 2, in: outline)
+        #expect(!sameTabState.anotherTabIsActive)
+        #expect(channel.sentRequests.last?.type == "usersTurnState")
+        #expect(channel.sentRequests.last?.fields["tabId"] as? Int == 7)
+
+        // The user went to another tab (on another site): still their turn, nothing asked of that tab.
+        channel.answersByType["ping"] = .success(["browserWindowFocused": true, "url": "https://mail.example.org/inbox", "tabId": 8])
+        let requestCountBefore = channel.sentTypes.count
+        let otherTabState = try await Self.client(channel).usersTurnState(elementNumber: 2, in: outline)
+        #expect(otherTabState.anotherTabIsActive)
+        #expect(channel.sentTypes.dropFirst(requestCountBefore) == ["ping"])
+
+        // The extension says so itself when the tab changed between the ping and the request.
+        channel.answersByType["ping"] = .success(["browserWindowFocused": true, "url": Self.pageAddress, "tabId": 7])
+        channel.answersByType["usersTurnState"] = .success(["otherTabActive": true])
+        #expect(try await Self.client(channel).usersTurnState(elementNumber: 2, in: outline).anotherTabIsActive)
+    }
+
     @Test func anAnswerFromAPrivateWebsiteIsDropped() async {
         let channel = readyChannel()
         var payload = Self.outlinePayload

@@ -1054,6 +1054,22 @@ struct ScreenAgentBrowserStepTests {
         #expect(ScreenAgentPauseReason.waitingForTheUsersTurn.explanation == "it was the user's turn to enter something secret, and they hadn't yet")
     }
 
+    /// Another tab in front (the user checking their mail for the code) is still the user's turn: its address
+    /// never reads as the page moving on.
+    @Test func anotherTabInFrontKeepsTheUsersTurnWaiting() async {
+        let screen = FakeComputerUseScreen()
+        screen.usersTurnContinuedAfterChecks = 5
+        let lane = Self.makeLane()
+        var otherTab = FakeBrowserStepLane.turnState("https://mail.example.org/inbox", document: "mail-document", present: false)
+        otherTab.anotherTabIsActive = true
+        lane.usersTurnStatesToReturn = [.success(FakeBrowserStepLane.turnState()), .success(otherTab), .success(otherTab), .success(otherTab)]
+        let session = await sessionThatReadTheOutline(screen: screen, lane: lane)
+        let stepResult = await session.runStep([fillCall(number: 3, text: "x")])
+        #expect(stepResult.ending == nil)
+        #expect(results(stepResult).first?.resultText.contains("the user said to go on") == true)
+        #expect(lane.usersTurnStateCount == 4)
+    }
+
     /// The tab going to a private website while waiting is the user's step: the run ends there.
     @Test func aPrivateWebsiteWhileWaitingEndsTheRunAsTheUsersStep() async {
         let screen = FakeComputerUseScreen()

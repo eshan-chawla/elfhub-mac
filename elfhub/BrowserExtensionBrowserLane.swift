@@ -86,6 +86,9 @@ nonisolated struct BrowserLaneNumberedOutline: Equatable, Sendable {
     let outlineToken: String
     /// page_map.js's random token for the document it read.
     let documentToken: String
+    /// The browser's id for the tab it was read in (an extension older
+    /// than this field sends none): the user's turn is asked only there.
+    var tabIdentifier: Int? = nil
 }
 
 /// The browser window's position and size in screen points (Chrome's
@@ -374,6 +377,10 @@ nonisolated struct BrowserLaneUsersTurnState: Equatable, Sendable {
     var fieldIsPresent: Bool
     var fieldHasValue: Bool
     var fieldHasFocus: Bool
+    /// Another tab than the outline's is in front: nothing was asked, and
+    /// the turn is still the user's (the other tab's page is never read
+    /// as this one moving on).
+    var anotherTabIsActive = false
 }
 
 nonisolated enum BrowserLaneHosts {
@@ -515,12 +522,13 @@ final class BrowserLaneClient {
         let pageHost = try await checkedActiveTabHost(of: connection)
         let payload = try await send("numberedOutline", fields: ["expectedHost": pageHost], to: connection)
         let returnedHost = try checkedReturnedHost(payload, expectedHost: pageHost)
-        guard let outline = BrowserLaneRules.numberedOutline(
+        guard var outline = BrowserLaneRules.numberedOutline(
             fromPayload: payload,
             connectionIdentifier: connectionIdentifier,
             pageHost: returnedHost,
             hidesPersonalNumbers: hidesPersonalNumbers()
         ) else { throw BrowserLaneError.unexpectedAnswer }
+        outline.tabIdentifier = (payload["tabId"] as? NSNumber)?.intValue
         return outline
     }
 
@@ -637,14 +645,31 @@ final class BrowserLaneClient {
     /// and true or false for the field (there, holding something, focused).
     /// Asked only after the ping found the outline's host in front (never a
     /// private website); the answer's own address is checked again.
+    /// Pinned to the outline's tab: with another tab in front, nothing is
+    /// asked and the answer says so (the turn is still the user's).
     func usersTurnState(elementNumber: Int, in outline: BrowserLaneNumberedOutline) async throws -> BrowserLaneUsersTurnState {
+        let anotherTabIsActiveState = BrowserLaneUsersTurnState(address: "", documentToken: "", fieldIsPresent: false, fieldHasValue: false,
+                                                                fieldHasFocus: false, anotherTabIsActive: true)
         let connection = try connectionReadyForTheLane(outline.connectionIdentifier)
+        if let outlineTabIdentifier = outline.tabIdentifier {
+            let pingAnswer = try await send("ping", fields: [:], to: connection, timeoutSeconds: BrowserLaneRules.pingTimeoutSeconds)
+            if let activeTabIdentifier = (pingAnswer["tabId"] as? NSNumber)?.intValue, activeTabIdentifier != outlineTabIdentifier {
+                return anotherTabIsActiveState
+            }
+        }
         try await checkActiveTabIsStillOn(outline.pageHost, connection: connection)
-        let payload = try await send("usersTurnState", fields: [
+        var requestFields: [String: Any] = [
             "elementNumber": elementNumber,
             "outlineToken": outline.outlineToken,
             "expectedHost": outline.pageHost,
-        ], to: connection)
+        ]
+        if let outlineTabIdentifier = outline.tabIdentifier {
+            requestFields["tabId"] = outlineTabIdentifier
+        }
+        let payload = try await send("usersTurnState", fields: requestFields, to: connection)
+        if payload["otherTabActive"] as? Bool == true {
+            return anotherTabIsActiveState
+        }
         _ = try checkedReturnedHost(payload, expectedHost: outline.pageHost)
         return BrowserLaneUsersTurnState(
             address: payload["url"] as? String ?? "",
