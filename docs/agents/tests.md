@@ -711,12 +711,21 @@ One entry per test file, with what it covers.
   made for a tab is the user's while the tab is its active one and closed when another tab is in front, a still-minimized one is
   closed, a dragged-out tab is judged like any user-window tab; `closeTabOnceOpened` closes the tab of a late answer and ignores a
   failed open; `helperNotInjectedIntoAUsersOwnTab` (`addVisibilityHelperAtCommit`: only a tab recorded as opened hidden, never put in
-  front, top frame, on the site it was opened for or its subdomain, with user scripts allowed, gets one `userScripts.execute` in the
-  world `MAIN` with `injectImmediately` and the helper's file, and is remembered as holding it);
-  `aPageThatCommitsBeforeItsTabIsWrittenDownStillGetsTheHelper` (it waits for a record still being saved);
+  front, top frame, on one of the kit's sites ("www." aside, not another subdomain; the opened host alone for a record without them),
+  with a document id and user scripts allowed, gets one `userScripts.execute` in the world `MAIN` with `injectImmediately`, that
+  document's id and the helper's file, and the document is remembered as holding it); `aCommitInAnotherTabEndsBeforeAnyOtherWork`
+  (nothing read or injected, and `connectToElfhubAtStart` doesn't connect for it);
+  `theHelperGoesOnlyIntoTheDocumentThatCommittedAndIsReportedFromWhatRan` (a newer commit during the injection, Chrome's error, no
+  result for that document or a throw: not written down; the same document again isn't injected twice;
+  `pageHeldTheVisibilityHelper` by document); `aPageThatCommitsBeforeItsTabIsWrittenDownStillGetsTheHelper` (it waits for a record
+  still being saved); `aKitTabKeptForTheUserIsToldToStopTheHelper` (`closeOpenedTab` keeping a tab sends
+  `sendVisibilityHelperStopInPage` to its latest document only when it holds the helper, and forgets it as a kit tab);
   `helperReportsObservedTargetsAsVisibleWhileHidden` (kit-tab-visibility-helper.js on a fake page: visible and not hidden whatever
-  Chrome says, Chrome's own observer still called, watched targets reported in view a moment after observe and every 500 ms only
-  while the document is really hidden, unobserved ones not, the timer stopped on disconnect, never wrapped twice))
+  Chrome says, no mark on the globals, Chrome's own observer still called, watched targets reported in view a moment after observe
+  and every 500 ms only while the document is really hidden, unobserved ones not, the timer stopped on disconnect);
+  `helperGivesThePageItsOwnBackOnceItIsOnScreenOrTheCommandEnded` (on a real visibility change to visible, or the stop event: the
+  page's own getters and IntersectionObserver back, no timer, nothing reported or listening); `helperLetsGoOfElementsThePageNoLongerHas`
+  (watched elements held in WeakRefs; detached or collected ones dropped, the timer stopped with none left))
 - `BrowserExtensionBridgeTests` (suites `NativeMessageFramingTests`: round trip, split chunks, two in one chunk, over 8 MB refused;
   `BrowserExtensionBridgePeerRulesTests`: nc + Chromium parent + same uid accepted, another executable, a non-browser or Safari parent,
   another uid refused; `ChromiumBrowserListTests`; `BrowserExtensionBridgeSocketTests` over a real socket in a short /tmp path with a fake
@@ -870,8 +879,12 @@ One entry per test file, with what it covers.
   inspect_page's load_all shown apart, an inspected address in a background tab; `raiseIsTriedOnlyAfterTheHelperFellShort`: the
   shown-apart run's small window lifted only after a background run with the visibility helper stopped short, before its code runs
   and only when the extension said where the window went; `aFullListWithTheHelperIsLearnedAsWorksInBackground`: a lesson from before
-  the helper tried in the background with it, one run and no window when every list reached its page's count, background confirmed
-  after, a page without a count still compared, an older extension still shown apart, and `listCountVerdict`;
+  the helper tried in the background with it, two background runs that agree and no window when every list loaded its page's count,
+  the kit's sites sent with openTab, one run once background confirmed, a page without a count still compared, an older extension
+  still shown apart, and `listCountVerdict`; `aMisreadPageCountIsNeverLearntAsWorksInBackground`: more loaded than the page shows is
+  unknown, two background runs that disagree compared shown apart, code that may not run twice learns nothing;
+  `anOldLessonWhoseHelperRunCantTellIsComparedShownApart`; `aFailedRunHadTheHelperOnlyWhenTheExtensionSaidSo`: no lift and the lesson
+  learnt without the helper;
   `aShortListWithTheHelperStillOffersShowPage`: 20 of 31 with the helper, the small window lifted and still out of sight, the Elf
   told to offer show_page with nothing repaired or learnt, and needsShowingEvenWithTheHelper when shown got more;
   `oldLessonsStillDecode`: raw values unchanged and where each lesson sends the page)

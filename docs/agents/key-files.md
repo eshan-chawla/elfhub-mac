@@ -862,7 +862,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   (the latest map's node only, the browser still in front, the front window's web area host and frame, the element still inside that
   web area, its role and name read as read_page reads them, a hit test at its centre — itself, inside it or its 2 nearest parents —,
   `AXScrollToVisible`, off the main thread).
-- **`BrowserExtensionFiles.swift`** (~1990 lines) — `BrowserExtensionFiles`: `extensionIdentifier` (derived from the manifest's "key") and
+- **`BrowserExtensionFiles.swift`** (~2160 lines) — `BrowserExtensionFiles`: `extensionIdentifier` (derived from the manifest's "key") and
   the exact text of each file of the browser extension (`kit-tab-visibility-helper.js`, `manifest.json`, `page_map.js`, `service_worker.js`) for Setup to write to disk.
   Written by `swift scripts/extension/embed-browser-extension.swift` (`--check` writes nothing and exits 1 when it would change);
   never edited by hand; `BrowserExtensionFilesTests` fails when the two differ.
@@ -881,8 +881,10 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   document in both answers; scrollIntoView finds only a unique id, scrolls only an element not already in view and on top and answers
   rect, isOnTop, wasScrolled, role, name and viewport), `kit-tab-visibility-helper.js` (the fixed visibility helper run in the page's
   own world in a tab it opened hidden for a kit command: the page reads as visible, and its IntersectionObservers hear that what they
-  watch is in view while the tab is really hidden; no kit code, no request; added at each top-frame commit by service_worker.js's
-  `addVisibilityHelperAtCommit`, which a run's `visibilityHelper` answer reports), `README.md`.
+  watch is in view while the tab is really hidden, held weakly; no kit code, no request, no mark on the page's globals; gives the page
+  its own back once on screen or on the stop event; added once per committed document by service_worker.js's
+  `addVisibilityHelperAtCommit`, stopped by `stopVisibilityHelperIn`, and reported by `pageHeldTheVisibilityHelper` in a run's
+  `visibilityHelper` answer), `README.md`.
 - **`BrowserExtensionReloader.swift`** (~75 lines) — `BrowserExtensionReloader`: Settings' Reload button (writes the files first; ask
   the extension to reload itself from 1.6.0, else the Chrome kit's reload-extension, then wait for the shipped version to connect).
 - **`BrowserExtensionSetup.swift`** (~400 lines) — `BrowserExtensionSetup` (injectable home folder and socket path): `extensionFolder`,
@@ -988,9 +990,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   is answered, one per command, only for code an Elf's save wrote,
   an automatic one once per version of the code), `KitRepairInstruction` (the repair task's instruction with the
   code), `FixCommandTool` (`fix_command`; a hand-written, imported or edited command refused), `KitRepairWording`.
-- **`KitPageCodeRunner.swift`** (~1530 lines) — page commands' code in a web page: `KitPageBrowser`, `KitPageTab`, `KitPageConnection`,
+- **`KitPageCodeRunner.swift`** (~1580 lines) — page commands' code in a web page: `KitPageBrowser`, `KitPageTab`, `KitPageConnection`,
   `KitPagePlacement` / `KitPagePlacementLesson` / `KitListCountVerdict` / `KitPageOpening` (background tab, checked once shown apart
-  unless the visibility helper got every list to its page's count, or shown apart; shown in
+  unless the visibility helper got every list to exactly its page's count in two background runs that agree, or shown apart; shown in
   front only when the user said yes, `show_page`, and the app they were in brought back after), `KitPageCodeChannel` (the seam),
   `KitPageCodeRules` (pure: kit sites with subdomains and www., the `page:` address with URL-encoded inputs, which browser, the
   result's text, the extension's details address), `KitPageCodeRunner` (sites and private checks, the browser brought forward, the page

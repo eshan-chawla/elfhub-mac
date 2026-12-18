@@ -337,19 +337,32 @@ version first, since right after elfhub starts that gap sent a run to the front.
 **A visibility helper in the hidden tab first (1.12.0)**: the shown-apart window still pops up on the user's screen, and it can end up
 behind their windows anyway. Asked how to fix lists that don't load in a hidden tab, the user chose "both, helper first": the
 extension runs one fixed script of its own, `kit-tab-visibility-helper.js`, in the page's own world (`chrome.userScripts.execute`,
-world `MAIN`, `injectImmediately`, at `webNavigation.onCommitted` of each top-frame page load), only in a tab it opened hidden for a kit
-command and only while that page is on the site the tab was opened for. The page then reads as visible, and while the tab is really
+world `MAIN`, `injectImmediately`, at `webNavigation.onCommitted` of each top-frame page load, targeted at that commit's `documentId`),
+only in a tab it opened hidden for a kit command and only while that page is on one of the kit's own sites ("www." aside, no other
+subdomain). The page then reads as visible, and while the tab is really
 hidden its own IntersectionObservers hear that what they watch is in view (when they start watching and every 500 ms), which is what
 most lists that load as you scroll wait for. It must be the main world, because those are the page's own `document` and
 `IntersectionObserver`; it is a shipped file, not a code string, so no kit code and nothing from elfhub ever runs there, and it makes
 no request. The kit's own code and page_map.js stay in their worlds and still see the real visibility, so `loadedWhileHidden` stays
-true. A run in such a tab says so (`visibilityHelper`); when its lists reached the count the page shows, the command is learnt as working
-in the background with no window shown; when it still fell short, the shown-apart run follows, and its small window is lifted above
+true. A run in such a tab says so (`visibilityHelper`, only when the document its code ran in is one the helper ran in); when its lists
+loaded exactly the count the page shows twice over (two background runs that agree, for code that may run twice: a number near a list
+isn't always its count), the command is learnt as working in the background with no window shown; when it still fell short, the shown-apart run follows, and its small window is lifted above
 other apps' windows (AXRaise on that one window, never activating the browser; `KitPageWindowRaiser`) only when they cover more than
 half of it and only while the browser isn't the app in front: AXRaise on a window of the app in front makes it that app's key window,
 which would take the keyboard from the browser window the user types in. The browser's own windows never count as covering it, and the
 window is the one browser window whose frame and title (openTab's `windowBounds` and `windowTitle`) match, never a guess among several. Lessons
-learnt before the helper ("needsShowing") are tried once more in the background with it.
+learnt before the helper ("needsShowing") are tried once more in the background with it, and settled shown apart when that run can't tell.
+The helper doesn't outlive its command: it gives the page its own visibility and IntersectionObserver back, and stops its timer, once the
+page is really on screen (the user went to the tab) or when the extension sends its stop event (a page event from the extension's own
+world, `sendVisibilityHelperStopInPage`) to a tab kept for the user; it holds watched elements weakly and drops detached ones, and it
+leaves no mark on the page's globals (the service worker never injects twice into one document instead, so no `Symbol.for` entry).
+Because nearly every page load wakes the service worker for `webNavigation.onCommitted` (the listener must stay registered at the top
+level, which MV3 requires for a woken worker to hear the event), a commit in any tab the worker didn't open hidden ends at the first,
+synchronous check, and a worker woken only for such commits doesn't connect to elfhub at its start (which would start elfhub's bridge
+program); its other listeners and the alarm still connect.
+A side effect to know: a hidden read with the helper looks like a read on screen to the site, so a site that records what was seen (an
+invitation or message marked as seen, a feed's view counts) may record the items the list loaded as seen, as it would if the user had
+scrolled through them. The helper doesn't send anything itself; it only tells the page's own observers what they'd hear on screen.
 
 **When the page is out of sight anyway (1.9.0)**: testing 1.8.0, LinkedIn's list got 10 of 31 in the background and the same in the
 small window, which had gone behind the active app's windows (an unfocused window of a Chrome that isn't the active app does), and each

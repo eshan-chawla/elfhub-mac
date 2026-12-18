@@ -1895,10 +1895,17 @@
     scrolling boxes around the list's last item and to the page while the tab is hidden, which lets many lists load in the background.
     From 1.12.0 a tab the extension opened hidden (in the background, or in a minimized window of its own; never shown apart or in
     front) also gets its fixed visibility helper (`kit-tab-visibility-helper.js`) in the page's own world at the commit of each top-frame
-    page load on the site it was opened for (`webNavigation.onCommitted`, `userScripts.execute` with world `MAIN` and
-    `injectImmediately`, after any record of the tab still being saved; `addVisibilityHelperAtCommit`): the page reads as visible, and
-    while the tab is really hidden its IntersectionObservers hear that what they watch is in view (on observe and every 500 ms). The
-    kit's code still sees the real visibility; a run in such a tab answers `visibilityHelper: true` (`KitCommandResult.ranWithVisibilityHelper`).
+    page load on one of the kit's own sites (openTab's `siteHosts`, "www." aside, no other subdomain; the opened host alone when none
+    came) (`webNavigation.onCommitted`, `userScripts.execute` with world `MAIN`, `injectImmediately` and `documentIds: [documentId]`,
+    after any record of the tab still being saved; `addVisibilityHelperAtCommit`, which first checks the worker's in-memory
+    `KIT_TABS_OPENED_HIDDEN` and ends there for any other tab; a document is written down as holding it only when it ran there and is
+    still the tab's latest, and never gets it twice): the page reads as visible, and while the tab is really hidden its
+    IntersectionObservers hear that what they watch is in view (on observe and every 500 ms; watched elements held weakly, detached ones
+    dropped). The helper gives the page its own back, and stops its timer, once the page is really on screen or on the extension's stop
+    event, sent to a tab `closeOpenedTab` kept for the user (`stopVisibilityHelperIn`). A worker woken only for commits in other tabs
+    doesn't connect to elfhub at its start (`connectToElfhubAtStart`). The kit's code still sees the real visibility; a run answers
+    `visibilityHelper: true` only when the document its code ran in got the helper (`pageHeldTheVisibilityHelper`;
+    `KitCommandResult.ranWithVisibilityHelper`, never assumed for a failed run).
     When a run with the helper still stopped short (`KitPageCodeRules.helperFellShort`), the shown-apart run that follows asks, before
     its code runs, for its small window (where openTab's `windowBounds` says it went, with its page's `windowTitle`) to be lifted when
     other apps' ordinary windows cover more than half of it, only while the browser isn't the app in front (`KitPageWindowRaiser`:
@@ -1911,14 +1918,16 @@
     run got more or worked where the background didn't, worksInBackground when it got the same, nothing when the shown run failed or
     its window was out of sight too; cleared by `writeCommand`; an earlier "needsFront" reads as nothing); the Elf gets whichever of
     the two runs listed more (`KitPageCodeRules.betterResult`: the background's when the shown run failed or got fewer items).
-    With the visibility helper (1.12.0): a background run whose lists all finished and reached the counts their page shows
-    (`KitPageCodeRules.listCountVerdict`, `helperGotTheWholeList`) needs no shown run and is learnt as worksInBackground at once; a list
+    With the visibility helper (1.12.0): a background run whose lists all finished and loaded exactly the counts their page shows
+    (`KitPageCodeRules.listCountVerdict`: more than the page shows is unknown; `helperGotTheWholeList`) is run once more in the
+    background, for code that may run twice, and when both agree (`backgroundRunsAgree`) needs no shown run and is learnt as
+    worksInBackground; runs that don't agree are compared shown apart as before (already worksInBackground: one run); a list
     out of sight that ended below its page's count may be incomplete (and counts as the helper falling short); a shown run that then
     gets more is learnt as `needsShowingEvenWithTheHelper` (shown apart from then on), while needsShowing now means learnt without the
     helper (every lesson from before 1.12.0; raw values unchanged, so old .stats.json files still decode): `KitLibrary.pagePlacement`
     gives `.shownApartUntilTriedWithTheHelper`, which runs in the background first when the chosen browser's one connection is 1.12.0
-    or later and the code may run a second time, else shown apart. A failed background run on such an extension is taken to have had
-    the helper (it brings no answer to say). The
+    or later and the code may run a second time, else shown apart; when that background run can't tell (no count reached or missed),
+    a run shown apart settles it. A failed background run is never taken to have had the helper (it brings no answer to say). The
     whole-page run of the completeness check, and inspect_page with load_all, always open shown apart. Out of sight, a list that stops
     growing for 5 s ends there, even with a "Show more" button ("it stopped growing while the page was out of sight"; extension 1.9.0),
     instead of waiting out the command's time. A list still unfinished out of sight (even its own window behind others) isn't repaired:

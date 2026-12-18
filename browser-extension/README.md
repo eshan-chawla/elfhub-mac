@@ -78,12 +78,17 @@ This needs the `storage` and `tabGroups` permissions.
 Visibility helper (1.12.0): the one script it runs in a page's own world is its fixed `kit-tab-visibility-helper.js`, and only in
 tabs it opened hidden for a kit command (in the background, or in a minimized window of its own when no window was open) —
 never a tab of yours, never a page shown in a small window of its own or put in front. At the commit of each page load in that
-tab's top frame (`webNavigation.onCommitted`, which needs the `webNavigation` permission), while the page is on the site the tab
-was opened for, it goes in through `chrome.userScripts.execute` (world `MAIN`, `injectImmediately`). It holds no kit code and
+tab's top frame (`webNavigation.onCommitted`, which needs the `webNavigation` permission), while the page is on one of the kit's
+own sites, it goes in through `chrome.userScripts.execute` (world `MAIN`, `injectImmediately`, into that commit's document only,
+once per document). It holds no kit code and
 makes no request: the page reads as visible (`document.visibilityState` "visible", `document.hidden` false), and while the tab
 is really out of sight, the elements the page's own IntersectionObservers watch are reported to them as in view, when they start
-watching and every 500 ms, so lists that load as they're seen load in the background too. A run in such a tab says so
-(`visibilityHelper`), and elfhub skips the shown-apart comparison when the list reached the count the page shows.
+watching and every 500 ms, so lists that load as they're seen load in the background too. It gives the page its own visibility
+back, and stops, once the page is really on screen or when the extension sends its stop event (`elfhub-kit-tab-visibility-helper-stop`,
+from the extension's own world) to a tab kept for you after the command. A page load in any other tab ends at the first check, and
+doesn't make the extension connect to elfhub. A run in such a tab says so (`visibilityHelper`), and elfhub skips the shown-apart
+comparison when two background runs both loaded the count the page shows. A site that records what was seen may record the loaded
+items as seen, as if you had scrolled through them.
 
 Limits in this version: the main frame only (password fields are checked in every frame); same-origin iframes are a later
 addition, and open shadow roots are included.
