@@ -233,6 +233,31 @@ struct PausedScreenAgentRunTests {
         #expect(text(of: resumeMessage).contains("budget: you have up to 8 steps"))
     }
 
+    /// "continue" in the same request after the steps ran out is refused
+    /// (no steps left): the paused run stays, for a later request.
+    @Test func aRefusedResumeKeepsThePausedRun() async throws {
+        let (toolContext, home) = try makeToolContext(chatIdentifier: chatIdentifier)
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let store = PausedScreenAgentRunStore()
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            clickRound("c1"),
+            clickRound("c2", x: 300),
+            reportBack("done", "never asked"),
+        ])
+        let screenWork = makeScreenWork(provider: provider, screen: FakeComputerUseScreen(), store: store, totalSteps: 1)
+        _ = try await HandToScreenAgentTool(screenWork: screenWork).run(
+            argumentsJSON: #"{"task":"fill in the form","done_when":"the form is sent"}"#,
+            context: toolContext
+        )
+        let pausedRun = try #require(store.latest(forChat: chatIdentifier))
+        #expect(pausedRun.pauseReason == .outOfSteps)
+
+        let refusedOutcome = try await HandToScreenAgentTool(screenWork: screenWork).run(argumentsJSON: #"{"resume":true}"#, context: toolContext)
+
+        #expect(refusedOutcome.isFailure)
+        #expect(store.latest(forChat: chatIdentifier)?.id == pausedRun.id)
+    }
+
     @Test func resumingWithNothingPausedSaysSo() async throws {
         let (toolContext, home) = try makeToolContext(chatIdentifier: chatIdentifier)
         defer { try? FileManager.default.removeItem(at: home.directory) }

@@ -325,12 +325,11 @@ final class ScreenWorkForTurn {
               let pausedRun = pausedRunStore.latest(forChat: chatIdentifier) else {
             return .failure(HandToScreenAgentTool.nothingPausedReason)
         }
-        // Taken out as it resumes; kept again only if it pauses again.
-        pausedRunStore.remove(pausedRun.id)
+        // Taken out only once the hand-over is accepted (in handOver): a
+        // refused one leaves it for a later "continue".
         return try await handOver(pausedRun.subtask, toolContext: toolContext, resuming: pausedRun)
     }
 
-    /// Runs one sub-task, or says why it can't. Throws only on cancellation.
     /// marked_area from the hand-over's arguments, in display points of the
     /// screenshot the Elf saw last; nil without one, or when it isn't on it.
     func markedArea(fromArgumentsJSON argumentsJSON: String) -> ScreenAgentMarkedArea? {
@@ -348,6 +347,7 @@ final class ScreenWorkForTurn {
         )
     }
 
+    /// Runs one sub-task, or says why it can't. Throws only on cancellation.
     func handOver(_ subtask: ScreenAgentSubtask, toolContext: ElfToolContext, resuming pausedRun: PausedScreenAgentRun? = nil) async throws -> ElfToolOutcome {
         lastFinishedSubtaskRecording = nil
         newestSubtaskWasPaused = false
@@ -396,9 +396,12 @@ final class ScreenWorkForTurn {
         }
 
         handoverCount += 1
-        // New work replaces whatever was paused in this chat, so a later
-        // "continue" can't pick up a sub-task the Elf has moved on from.
-        if pausedRun == nil, let chatIdentifier = Self.chatIdentifier(of: toolContext) {
+        if let pausedRun {
+            // Taken out as it resumes; kept again only if it pauses again.
+            pausedRunStore?.remove(pausedRun.id)
+        } else if let chatIdentifier = Self.chatIdentifier(of: toolContext) {
+            // New work replaces whatever was paused in this chat, so a later
+            // "continue" can't pick up a sub-task the Elf has moved on from.
             pausedRunStore?.removeAll(forChat: chatIdentifier)
         }
         let budgetAtHandoverStart = RequestBudgetReading(requestBudget)
