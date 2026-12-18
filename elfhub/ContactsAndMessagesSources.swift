@@ -214,17 +214,20 @@ nonisolated enum MessagesSearchMatching {
 
 /// Which messages look like one-time codes, which elfhub never reads to a
 /// model: a message is left out whole when it holds a code-like token (4 to
-/// 8 digits, "123 456", "G-123456", or 6 to 8 capitals mixed with digits)
-/// and either a word about codes, signing in or verifying (in several
-/// languages) or a sender that is a short code (an all-digit sender of at
-/// most 6 digits). A dated "code review at 1530" is left out too: leaving
-/// out too much costs less than reading a code to a model.
+/// 8 digits, "123 456", "G-123456", or 6 to 8 letters mixed with digits,
+/// either case) and either a word about codes, passwords, signing in or
+/// verifying — matched by stem, so "codice", "kodunuz", "verificatiecode",
+/// "Sicherheitscode", "код" and "пароль" count — or a business sender: any
+/// handle that is neither a phone number nor an email (a short code like
+/// "72975", a name like "AMAZON"). A dated "code review at 1530" is left out
+/// too: leaving out too much costs less than reading a code to a model.
 nonisolated enum MessagesOneTimeCodeFilter {
     private static let codeTokenPattern = try! NSRegularExpression(pattern: #"""
-    (?<![\p{L}\p{N}])(?:[A-Z]{1,4}-)?\d{4,8}(?![\p{L}\p{N}])|(?<![\p{L}\p{N}])\d{3}[ -]\d{3}(?![\p{L}\p{N}])|(?<![\p{L}\p{N}])(?=[A-Z0-9]*\d)(?=[A-Z0-9]*[A-Z])[A-Z0-9]{6,8}(?![\p{L}\p{N}])
+    (?<![\p{L}\p{N}])(?:[A-Z]{1,4}-)?\d{4,8}(?![\p{L}\p{N}])|(?<![\p{L}\p{N}])\d{3}[ -]\d{3}(?![\p{L}\p{N}])|(?<![\p{L}\p{N}])(?=[A-Za-z0-9]*\d)(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{6,8}(?![\p{L}\p{N}])
     """#)
+    /// Stems, so a word is caught in any language that builds on them ("code" ending a word included).
     private static let codeWordPattern = try! NSRegularExpression(pattern: #"""
-    (?i)(?<![\p{L}])(?:codes?|passcode|password|otp|one[- ]?time|verification|verify|verifying|security|log[- ]?in|login|sign[- ]?in|2fa|two[- ]?factor|authenticat\p{L}*|pin|confirm\p{L}*|c[oó]digo|verificaci[oó]n|best[aä]tigung\p{L}*|kod|kode)(?![\p{L}])
+    (?i)(?<![\p{L}])(?:\p{L}*c[oó]d\p{L}*|kod\p{L}*|\p{L}*код\p{L}*|\p{L}*парол\p{L}*|passcode|password|otp|one[- ]?time|verification|verify|verifying|security|log[- ]?in|login|sign[- ]?in|2fa|two[- ]?factor|authenticat\p{L}*|pin|confirm\p{L}*|verificaci[oó]n|best[aä]tigung\p{L}*)(?![\p{L}])
     """#)
     /// Words written without spaces between them, so matched as they stand.
     private static let codeWordsWithoutSpaces = ["验证码", "驗證碼", "認証", "確認コード", "コード", "인증", "코드"]
@@ -234,13 +237,20 @@ nonisolated enum MessagesOneTimeCodeFilter {
         guard codeTokenPattern.firstMatch(in: text, range: textRange) != nil else { return false }
         if codeWordPattern.firstMatch(in: text, range: textRange) != nil { return true }
         if codeWordsWithoutSpaces.contains(where: text.contains) { return true }
-        if let senderHandle, isShortCode(senderHandle) { return true }
+        if let senderHandle, isBusinessSender(senderHandle) { return true }
         return false
     }
 
-    /// "72975": a business sender's short number.
-    static func isShortCode(_ senderHandle: String) -> Bool {
-        !senderHandle.isEmpty && senderHandle.count <= 6 && senderHandle.allSatisfy(\.isNumber)
+    /// A sender that is neither a phone number (at least seven digits, written with
+    /// only "+", spaces, dashes, dots or brackets besides) nor an email: a short code
+    /// like "72975" or a business's name.
+    static func isBusinessSender(_ senderHandle: String) -> Bool {
+        let trimmedHandle = senderHandle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedHandle.isEmpty else { return false }
+        if trimmedHandle.contains("@") { return false }
+        let digitCount = trimmedHandle.filter(\.isNumber).count
+        let isWrittenLikeAPhoneNumber = trimmedHandle.allSatisfy { $0.isNumber || " +-().".contains($0) }
+        return !(isWrittenLikeAPhoneNumber && digitCount >= 7)
     }
 }
 

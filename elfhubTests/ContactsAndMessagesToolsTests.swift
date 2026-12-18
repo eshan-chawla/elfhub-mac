@@ -492,4 +492,20 @@ struct ContactsAndMessagesToolsTests {
         #expect(older.resultText.contains("old friend"))
         #expect(ContactsAndMessagesTools.defaultLookBackDays == 365)
     }
+
+    /// Codes in more languages and forms, and any sender that is neither a phone number nor an email.
+    @Test func oneTimeCodesInMoreLanguagesAndFormsAreLeftOut() {
+        for codeMessage in ["Код подтверждения: 123456", "Il tuo codice è 482913", "Doğrulama kodunuz: 482913",
+                            "Uw verificatiecode is 482913", "Ihr Sicherheitscode lautet 482913", "Your code: abc123",
+                            "Ваш пароль 5521", "Kod weryfikacyjny 774411"] {
+            #expect(MessagesOneTimeCodeFilter.looksLikeAOneTimeCode(codeMessage, senderHandle: "+14155550134"), "\(codeMessage)")
+        }
+        // A business sender (a name, not a phone number or an email): a bare number is a code.
+        #expect(MessagesOneTimeCodeFilter.looksLikeAOneTimeCode("482913", senderHandle: "AMAZON"))
+        #expect(MessagesOneTimeCodeFilter.isBusinessSender("AMAZON"))
+        #expect(MessagesOneTimeCodeFilter.isBusinessSender("72975"))
+        #expect(!MessagesOneTimeCodeFilter.isBusinessSender("+14155550134"))
+        #expect(!MessagesOneTimeCodeFilter.isBusinessSender("jane@example.com"))
+        #expect(!MessagesOneTimeCodeFilter.looksLikeAOneTimeCode("Meet at 1930", senderHandle: "jane@example.com"))
+    }
 }
