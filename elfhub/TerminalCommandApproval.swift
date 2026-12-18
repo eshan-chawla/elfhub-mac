@@ -13,9 +13,9 @@
 //     and high-impact checks. An editor's panel (VS Code, Cursor) draws its
 //     own text, so its line is never trusted: it's always the user's step.
 //   - The line is the caret's line of the focused element's text. When it
-//     can't be read reliably (no text, no caret, an empty caret line, a line
-//     continued from the one before, text after it) nothing is pressed:
-//     it's the user's step.
+//     can't be read reliably (no text, no caret, an empty caret line, text
+//     after the caret (a shell's suggestion), a line continued from the one
+//     before, text after it) nothing is pressed: it's the user's step.
 //   - The card shows the exact line with hidden characters made visible,
 //     the app and the working folder when the window says it. It never
 //     offers "Always allow": a screen step has always seen the screen, so
@@ -195,7 +195,8 @@ nonisolated enum TerminalCommandRules {
 
     /// The caret's whole line, or nil when it can't be told for sure what a
     /// Return would run: a caret outside the text, an empty caret line,
-    /// more text after the caret's line (a full-screen program, or the caret
+    /// text after the caret on its line (a shell's grey suggestion, which
+    /// Return may run too), more text after the caret's line (a full-screen program, or the caret
     /// isn't at the prompt), or a line the one before continues (ending in "\").
     static func promptLine(in value: String, caretLocationInUTF16: Int) -> String? {
         let utf16View = value.utf16
@@ -219,6 +220,8 @@ nonisolated enum TerminalCommandRules {
         }
         let textAfterTheLine = String(unicodeScalars[lineEnd...])
         guard textAfterTheLine.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        let textAfterTheCaretOnItsLine = String(unicodeScalars[caretCharacterIndex..<lineEnd])
+        guard textAfterTheCaretOnItsLine.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
         let textBeforeTheLine = String(unicodeScalars[unicodeScalars.startIndex..<lineStart])
         let lineBefore = textBeforeTheLine
             .split(omittingEmptySubsequences: false, whereSeparator: { $0 == "\n" || $0 == "\r" })

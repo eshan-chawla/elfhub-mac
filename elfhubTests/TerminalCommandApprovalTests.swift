@@ -216,6 +216,8 @@ struct TerminalCommandApprovalTests {
         // An empty caret line: nothing to show for what Return would do.
         #expect(reading("old output\n", caret: 11) == .unreadable(applicationName: "kitty"))
         #expect(reading("old output\n   ", caret: 14) == .unreadable(applicationName: "kitty"))
+        // A shell's grey suggestion after the caret would run too.
+        #expect(reading("$ git st" + "atus --short", caret: 8) == .unreadable(applicationName: "kitty"))
         // Scrollback above and blank rows below are fine.
         #expect(reading("old output\n$ git status\n\n  ", caret: 23) == .line(TerminalCommandLine(
             commandLineText: "$ git status", applicationName: "kitty", applicationBundleIdentifier: "net.kovidgoyal.kitty", workingFolderPath: nil
