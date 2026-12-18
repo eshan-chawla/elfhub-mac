@@ -53,7 +53,7 @@ struct ModelProviderRow: View {
         HStack(spacing: 10) {
             Image(systemName: isActive ? "largecircle.fill.circle" : "circle")
                 .font(DS.Typography.interface(size: 14))
-                .foregroundColor(isActive ? DS.Colors.accent : DS.Colors.textTertiary)
+                .foregroundColor(isActive ? DS.Colors.accentText : DS.Colors.textTertiary)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
@@ -106,7 +106,7 @@ struct ModelProviderRow: View {
         // glance rather than only by its radio dot.
         .overlay(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(DS.Colors.accent, lineWidth: isActive ? 1 : 0)
+                .strokeBorder(DS.Colors.accentText, lineWidth: isActive ? 1 : 0)
         )
         .contentShape(Rectangle())
         .onTapGesture(perform: onSelect)

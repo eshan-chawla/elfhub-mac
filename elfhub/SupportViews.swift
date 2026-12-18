@@ -294,6 +294,13 @@ private struct SupportOptionRow: View {
 
     @State private var isHovered = false
 
+    /// The recommended card keeps its blue edge while hovered, so the mark
+    /// doesn't flicker away under the pointer.
+    private var supportCardBorderColor: Color {
+        if isRecommended { return DS.Colors.accentText }
+        return isHovered ? DS.Colors.borderStrong : DS.Colors.borderSubtle
+    }
+
     var body: some View {
         Button {
             NSWorkspace.shared.open(destination)
@@ -333,10 +340,7 @@ private struct SupportOptionRow: View {
             )
             .overlay(
                 RoundedRectangle(cornerRadius: DS.CornerRadius.large, style: .continuous)
-                    .stroke(
-                        isHovered || isRecommended ? DS.Colors.accent.opacity(isHovered ? 0.8 : 0.45) : DS.Colors.borderSubtle,
-                        lineWidth: isRecommended ? 1.5 : 1
-                    )
+                    .stroke(supportCardBorderColor, lineWidth: 1)
             )
             .contentShape(Rectangle())
         }

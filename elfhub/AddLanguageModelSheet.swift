@@ -1125,7 +1125,7 @@ struct AddLanguageModelIdentifierRow: View {
             HStack(spacing: 8) {
                 Image(systemName: isSelected ? "largecircle.fill.circle" : "circle")
                     .font(DS.Typography.interface(size: 13))
-                    .foregroundColor(isSelected ? DS.Colors.accent : DS.Colors.textTertiary)
+                    .foregroundColor(isSelected ? DS.Colors.accentText : DS.Colors.textTertiary)
                 Text(modelIdentifier)
                     .font(DS.Typography.interface(size: 12))
                     .foregroundColor(DS.Colors.textPrimary)

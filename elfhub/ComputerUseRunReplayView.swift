@@ -277,18 +277,19 @@ private struct ComputerUseRunReplayMarkerShape: Shape {
     }
 }
 
-/// The marker over a frame. Plain ink (`DS.Colors.accent`) on a contrasting
-/// edge, so it reads on light and dark screens — never Annotation Orange or
-/// the user's Igloo Blue ink, which mean marks drawn on the live screen.
+/// The marker over a frame. Plain ink (`DS.Colors.textPrimary`) on a
+/// contrasting edge (`DS.Colors.surface1`), so it reads on light and dark
+/// screens — never Annotation Orange or the user's Igloo Blue ink, which mean
+/// marks drawn on the live screen.
 private struct ComputerUseRunReplayMarkerView: View {
     let placedMarker: ComputerUseRunReplayMarker
 
     var body: some View {
         ZStack {
             ComputerUseRunReplayMarkerShape(placedMarker: placedMarker)
-                .stroke(DS.Colors.textOnAccent, style: StrokeStyle(lineWidth: 5.5, lineCap: .round, lineJoin: .round))
+                .stroke(DS.Colors.surface1, style: StrokeStyle(lineWidth: 5.5, lineCap: .round, lineJoin: .round))
             ComputerUseRunReplayMarkerShape(placedMarker: placedMarker)
-                .stroke(DS.Colors.accent, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+                .stroke(DS.Colors.textPrimary, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
         }
         .allowsHitTesting(false)
     }

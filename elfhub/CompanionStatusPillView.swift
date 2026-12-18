@@ -57,7 +57,7 @@ struct CompanionStatusPillView: View {
         case .hint:
             Image(systemName: "info.circle")
                 .font(DS.Typography.interface(size: 11, weight: .semibold))
-                .foregroundColor(DS.Colors.accentOnDark)
+                .foregroundColor(DS.Colors.textOnNight)
         case .hidden:
             EmptyView()
         }
@@ -181,8 +181,8 @@ struct ThinkingSpinnerView: View {
             .stroke(
                 AngularGradient(
                     colors: [
-                        DS.Colors.accentOnDark.opacity(0.0),
-                        DS.Colors.accentOnDark
+                        DS.Colors.textOnNight.opacity(0.0),
+                        DS.Colors.textOnNight
                     ],
                     center: .center
                 ),

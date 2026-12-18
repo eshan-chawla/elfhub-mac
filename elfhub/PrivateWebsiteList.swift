@@ -243,7 +243,7 @@ struct PrivateWebsiteListEditor: View {
                 Button(action: { isShowingAllWebsites.toggle() }) {
                     Text(isShowingAllWebsites ? "Show only the ones I added" : "Show the built-in list (\(PrivateWebsiteList.defaultPrivateWebsiteDomains.count))")
                         .font(DS.Typography.interface(size: 12, weight: .medium))
-                        .foregroundColor(DS.Colors.accent)
+                        .foregroundColor(DS.Colors.accentText)
                 }
                 .buttonStyle(.plain)
                 .pointerCursor()

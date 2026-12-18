@@ -73,7 +73,7 @@ private struct UsageLimitMeterBar: View {
         GeometryReader { geometry in
             ZStack(alignment: .leading) {
                 Capsule()
-                    .fill(isWarning ? DS.Colors.warningSoft : DS.Colors.surface3)
+                    .fill(isWarning ? DS.Colors.warningSoft : DS.Colors.borderSubtle)
                 Capsule()
                     .fill(isWarning ? DS.Colors.warning : DS.Colors.accent)
                     .frame(width: max(fractionUsed > 0 ? 6 : 0, geometry.size.width * fractionUsed))
@@ -726,7 +726,7 @@ private struct UsageUnreadableBanner: View {
         )
         .overlay(
             RoundedRectangle(cornerRadius: DS.CornerRadius.card, style: .continuous)
-                .strokeBorder(DS.Colors.borderSubtle, lineWidth: 1)
+                .strokeBorder(DS.Colors.warningBorder, lineWidth: 1)
         )
     }
 }

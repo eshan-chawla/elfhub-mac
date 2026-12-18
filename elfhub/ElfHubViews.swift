@@ -338,14 +338,14 @@ struct NewElfSheet: View {
             if let nameProblemMessage {
                 Text(nameProblemMessage)
                     .font(DS.Typography.interface(size: 11))
-                    .foregroundColor(DS.Colors.destructive)
+                    .foregroundColor(DS.Colors.destructiveText)
             }
             TextField("What this Elf is for (optional)", text: $description)
                 .textFieldStyle(.roundedBorder)
             if let createErrorMessage {
                 Text(createErrorMessage)
                     .font(DS.Typography.interface(size: 11))
-                    .foregroundColor(DS.Colors.destructive)
+                    .foregroundColor(DS.Colors.destructiveText)
             }
             HStack {
                 Spacer()
@@ -665,7 +665,7 @@ private struct ElfFolderGrantsSection: View {
             if let errorMessage {
                 Text(errorMessage)
                     .font(DS.Typography.interface(size: 11))
-                    .foregroundColor(DS.Colors.destructive)
+                    .foregroundColor(DS.Colors.destructiveText)
             }
         }
     }
@@ -805,7 +805,7 @@ struct ElfTaskRow: View {
             if let failureReason = elfTask.failureReason {
                 Text(failureReason)
                     .font(DS.Typography.interface(size: 11))
-                    .foregroundColor(DS.Colors.destructive)
+                    .foregroundColor(DS.Colors.destructiveText)
             }
             if elfTask.status == .needsInput, let pendingQuestion = elfTask.pendingQuestion {
                 Text(pendingQuestion)
@@ -822,7 +822,7 @@ struct ElfTaskRow: View {
                 if let answerErrorMessage {
                     Text(answerErrorMessage)
                         .font(DS.Typography.interface(size: 11))
-                        .foregroundColor(DS.Colors.destructive)
+                        .foregroundColor(DS.Colors.destructiveText)
                 }
             }
             if elfTask.budgetUsage.startedAt != nil || !elfTask.progressNotes.isEmpty {
@@ -937,7 +937,7 @@ struct ElfChangesSection: View {
             if let undoErrorMessage {
                 Text(undoErrorMessage)
                     .font(DS.Typography.interface(size: 11))
-                    .foregroundColor(DS.Colors.destructive)
+                    .foregroundColor(DS.Colors.destructiveText)
             }
         }
         .onAppear { reloadEntries() }
@@ -1085,7 +1085,7 @@ private struct ElfModelAndVoiceSummarySection: View {
                 if let errorMessage {
                     Text(errorMessage)
                         .font(DS.Typography.interface(size: 11))
-                        .foregroundColor(DS.Colors.destructive)
+                        .foregroundColor(DS.Colors.destructiveText)
                 }
             }
         }
@@ -1282,7 +1282,7 @@ private struct ElfDeleteSection: View {
                 if let deleteErrorMessage {
                     Text(deleteErrorMessage)
                         .font(DS.Typography.interface(size: 11))
-                        .foregroundColor(DS.Colors.destructive)
+                        .foregroundColor(DS.Colors.destructiveText)
                 }
             }
         }
@@ -1404,7 +1404,7 @@ struct ElfCommittingTextField: View {
             if let errorMessage {
                 Text(errorMessage)
                     .font(DS.Typography.interface(size: 11))
-                    .foregroundColor(DS.Colors.destructive)
+                    .foregroundColor(DS.Colors.destructiveText)
             }
         }
         .onAppear { draftText = savedText }
@@ -1561,7 +1561,7 @@ private struct ElfMarkdownFileSection: View {
             if let errorMessage {
                 Text(errorMessage)
                     .font(DS.Typography.interface(size: 11))
-                    .foregroundColor(DS.Colors.destructive)
+                    .foregroundColor(DS.Colors.destructiveText)
             }
 
             HStack(spacing: 8) {

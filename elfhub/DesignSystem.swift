@@ -47,10 +47,6 @@ enum DS {
         /// Quiet panels, table headers, inline code, the user's chat bubbles, the sidebar.
         static let surface2 = Color(lightHex: "#F1F4F9", darkHex: "#1C2430")
 
-        /// A step past the quiet panel. Kept only until the places that still use it move to
-        /// `hoverWash` and `pressedWash`.
-        static let surface3 = Color(lightHex: "#ECEAE5", darkHex: "#343432")
-
         // ── Borders ──────────────────────────────────────────────────
 
         /// Dividers and card outlines.
@@ -80,7 +76,9 @@ enum DS {
         // The brand's blue (the full scale is in the brand guide's
         // palette.json). Blue means one of five things: the one main button,
         // the selected item, a link, the focus ring or a switched-on control,
-        // and "working". Nothing else is blue.
+        // and "working". Nothing else in the interface chrome is blue; the
+        // exceptions are the main Elf's avatar, the welcome ground, the usage
+        // chart and the user's own ink.
 
         static let igloo600 = Color(hex: "#0D66DA")
 
@@ -799,6 +797,10 @@ private struct DSIconButtonBody: View {
             .background(
                 RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
                     .fill(backgroundColor(isHighlighted: isHighlighted))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
+                            .fill(pressedWashColor(isHighlighted: isHighlighted))
+                    )
             )
             .contentShape(RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous))
             .opacity(isEnabled ? 1 : DS.Colors.disabledOpacity)
@@ -847,7 +849,14 @@ private struct DSIconButtonBody: View {
         if isDestructiveOnHover {
             return DS.Colors.destructiveSoft
         }
-        return configuration.isPressed ? DS.Colors.surface3 : DS.Colors.surface2
+        return DS.Colors.surface2
+    }
+
+    /// Pressing darkens the quiet panel's fill with the pressed wash drawn on
+    /// top of it, so the step past hover works on light and dark surfaces.
+    private func pressedWashColor(isHighlighted: Bool) -> Color {
+        guard isHighlighted, !isDestructiveOnHover, configuration.isPressed else { return Color.clear }
+        return DS.Colors.pressedWash
     }
 }
 

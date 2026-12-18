@@ -1108,7 +1108,7 @@ struct TextChatView: View {
                     if !isFromUser && message.isError {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .font(DS.Typography.interface(size: 12, weight: .semibold))
-                            .foregroundColor(DS.Colors.destructive)
+                            .foregroundColor(DS.Colors.destructiveText)
                             .accessibilityLabel("Error")
                     }
                     if Self.rendersAsMarkdown(message) {
@@ -1233,7 +1233,7 @@ struct TextChatView: View {
     }
 
     static func bubbleTextColor(for message: StoredChatMessage) -> Color {
-        if message.role == .assistant && message.isError { return DS.Colors.destructive }
+        if message.role == .assistant && message.isError { return DS.Colors.destructiveText }
         if message.text.isEmpty && message.wasStoppedByUser { return DS.Colors.textTertiary }
         return DS.Colors.textPrimary
     }
@@ -1285,7 +1285,7 @@ struct TextChatView: View {
                             .frame(width: 30, height: 30)
                             .background(
                                 RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
-                                    .fill(canSend ? DS.Colors.accent : DS.Colors.surface3)
+                                    .fill(canSend ? DS.Colors.accent : DS.Colors.accent.opacity(DS.Colors.disabledOpacity))
                             )
                     }
                     .buttonStyle(.plain)
@@ -1636,6 +1636,20 @@ private struct ChatListSearchField: View {
     }
 }
 
+// MARK: - Banner Edge
+
+private extension View {
+    /// The 1 pt line along a banner's bottom edge, which separates it from the
+    /// chat below without a shadow.
+    func bannerBottomEdgeLine(_ lineColor: Color) -> some View {
+        overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(lineColor)
+                .frame(height: 1)
+        }
+    }
+}
+
 // MARK: - Model Setup Banner
 
 /// Shown above the chat while no language model is ready, since the main
@@ -1661,7 +1675,15 @@ private struct ModelSetupBanner: View {
             .foregroundColor(DS.Colors.warning)
             .padding(.horizontal, 16)
             .padding(.vertical, 9)
-            .background(DS.Colors.warning.opacity(isHovered ? 0.16 : 0.1))
+            .background(
+                // The pressed wash sits under the words so hovering darkens the
+                // banner without tinting its text.
+                ZStack {
+                    DS.Colors.warningSoft
+                    Rectangle().fill(isHovered ? DS.Colors.pressedWash : Color.clear)
+                }
+            )
+            .bannerBottomEdgeLine(DS.Colors.warningBorder)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1743,7 +1765,8 @@ private struct LanguageModelSwitchNoticeBanner: View {
         .foregroundColor(DS.Colors.textSecondary)
         .padding(.horizontal, 16)
         .padding(.vertical, 9)
-        .background(DS.Colors.textSecondary.opacity(0.08))
+        .background(DS.Colors.surface2)
+        .bannerBottomEdgeLine(DS.Colors.borderSubtle)
     }
 }
 
@@ -1859,7 +1882,8 @@ private struct SpendLimitNoticeBanner: View {
         .foregroundColor(DS.Colors.textSecondary)
         .padding(.horizontal, DS.Spacing.lg)
         .padding(.vertical, 9)
-        .background(DS.Colors.textSecondary.opacity(0.08))
+        .background(DS.Colors.surface2)
+        .bannerBottomEdgeLine(DS.Colors.borderSubtle)
     }
 }
 
@@ -1914,7 +1938,8 @@ private struct QuietChatRestartNoticeBanner: View {
         .foregroundColor(DS.Colors.textSecondary)
         .padding(.horizontal, 16)
         .padding(.vertical, 9)
-        .background(DS.Colors.textSecondary.opacity(0.08))
+        .background(DS.Colors.surface2)
+        .bannerBottomEdgeLine(DS.Colors.borderSubtle)
     }
 }
 
@@ -2199,6 +2224,9 @@ private struct ChatComposerElfPicker: View {
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
+        // The detail pane tints its controls blue; this picker is neither a
+        // switch nor a link, so it takes the quiet text color instead.
+        .tint(DS.Colors.textSecondary)
         .fixedSize()
         .pointerCursor()
         .help(chosenElf.map { "Sending to \($0.configuration.identity.name)" } ?? "Who answers: by name, or the main Elf")

@@ -251,7 +251,9 @@ struct FloatingNotepadView: View {
                     .foregroundColor(isCloseButtonHovered ? DS.Colors.textPrimary : DS.Colors.textSecondary)
                     .frame(width: 20, height: 20)
                     .background(
-                        Circle().fill(isCloseButtonHovered ? DS.Colors.surface3 : DS.Colors.surface2)
+                        Circle()
+                            .fill(DS.Colors.surface2)
+                            .overlay(Circle().fill(isCloseButtonHovered ? DS.Colors.pressedWash : Color.clear))
                     )
             }
             .buttonStyle(.plain)

@@ -253,7 +253,7 @@ private struct ElfFileRow: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                 if let latestChangeDate {
-                    DSStatusBadge(text: "Changed by the Elf \(latestChangeDate.formatted(.relative(presentation: .named)))", tone: .info)
+                    DSStatusBadge(text: "Changed by the Elf \(latestChangeDate.formatted(.relative(presentation: .named)))", tone: .neutral)
                 }
                 Spacer(minLength: 8)
                 Text(fileEntry.modifiedAt.formatted(.relative(presentation: .named)))

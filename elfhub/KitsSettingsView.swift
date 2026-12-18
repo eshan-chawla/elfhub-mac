@@ -347,6 +347,9 @@ private struct KitSettingsRow: View {
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
+                // Settings tints its controls blue; this menu isn't a switch or
+                // a link, so it takes the quiet text color instead.
+                .tint(DS.Colors.textSecondary)
                 .fixedSize()
                 .help("More for \(kit.name)")
                 .pointerCursor()

@@ -481,7 +481,7 @@ private struct SystemVoiceChooserRow: View {
         HStack(spacing: 10) {
             Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                 .font(DS.Typography.interface(size: 14))
-                .foregroundColor(isSelected ? DS.Colors.accent : DS.Colors.textTertiary)
+                .foregroundColor(isSelected ? DS.Colors.accentText : DS.Colors.textTertiary)
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(title)

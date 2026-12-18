@@ -140,7 +140,7 @@ struct OnDeviceVoiceModelSection: View {
                         if isBestPick {
                             Text("Recommended for this Mac")
                                 .font(DS.Typography.interface(size: 10, weight: .semibold))
-                                .foregroundColor(DS.Colors.accent)
+                                .foregroundColor(DS.Colors.textSecondary)
                         }
                     }
                     ForEach(detailLines, id: \.self) { detailLine in
@@ -165,7 +165,7 @@ struct OnDeviceVoiceModelSection: View {
             if let downloadErrorMessage = store.downloadErrorMessageByRepositoryIdentifier[repositoryIdentifier] {
                 Text(downloadErrorMessage)
                     .font(DS.Typography.interface(size: 11))
-                    .foregroundColor(DS.Colors.destructive)
+                    .foregroundColor(DS.Colors.destructiveText)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

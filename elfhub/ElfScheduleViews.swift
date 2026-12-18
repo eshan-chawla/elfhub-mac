@@ -523,7 +523,7 @@ struct ElfScheduleRow: View {
         // Drawn past the row's edges so the row's own content doesn't move.
         .background(
             RoundedRectangle(cornerRadius: DS.CornerRadius.medium, style: .continuous)
-                .fill(isMarkedAsChangedByAnElf ? DS.Colors.accentSubtle : Color.clear)
+                .fill(isMarkedAsChangedByAnElf ? DS.Colors.surface2 : Color.clear)
                 .padding(.horizontal, -DS.Spacing.sm)
         )
         .sheet(isPresented: $isShowingEditSheet) {

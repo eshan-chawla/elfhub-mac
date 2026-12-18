@@ -174,8 +174,8 @@ struct MainAppView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            // The sidebar follows the appearance: a step off the page, warm
-            // grey, with a plain grey pill for the selected row.
+            // The sidebar follows the appearance: the quiet panel, a step off
+            // the page in cool slate, with a soft blue pill for the selected row.
             sidebar
                 .frame(width: Self.sidebarWidth)
                 .frame(maxHeight: .infinity)
@@ -799,10 +799,11 @@ extension View {
 
 // MARK: - Sidebar row
 
-/// A row on the brand's dark sidebar: labels in the muted sidebar color at
-/// rest and white on hover; the selected row is a filled Igloo Blue pill
-/// with a white label (blue text is unreadable on the dark sidebar). The
-/// content gets whether the row is highlighted, for its own details.
+/// A row on the sidebar, which is the quiet panel: labels in the muted
+/// sidebar color at rest and the primary text color on hover or when
+/// selected; the selected row is a soft Igloo Blue pill and a hovered row a
+/// faint wash. The content gets whether the row is highlighted, for its own
+/// details.
 struct SidebarRowButton<Label: View>: View {
     let isSelected: Bool
     let action: () -> Void

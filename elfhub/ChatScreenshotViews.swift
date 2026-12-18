@@ -200,7 +200,7 @@ struct CollapsibleScreenshotRow: View {
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .stroke(isThumbnailHovered ? DS.Colors.accent : DS.Colors.borderSubtle, lineWidth: 1)
+                            .stroke(isThumbnailHovered ? DS.Colors.borderStrong : DS.Colors.borderSubtle, lineWidth: 1)
                     )
                 }
                 .buttonStyle(.plain)
