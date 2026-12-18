@@ -47,9 +47,12 @@ private final class RecordingLessonReplayAudioOutput: LessonReplayAudioOutput {
     /// False: every clip fails to start, as undecodable bytes would.
     var clipsStart = true
 
-    func prepareClip(_ audioData: Data) { preparedClips.append(audioData) }
-    func startClip(_ audioData: Data) -> Bool {
-        startedClips.append(audioData)
+    private(set) var startedFileTypeHints: [String?] = []
+
+    func prepareClip(_ audioClip: LessonAudioClip) { preparedClips.append(audioClip.audioData) }
+    func startClip(_ audioClip: LessonAudioClip) -> Bool {
+        startedClips.append(audioClip.audioData)
+        startedFileTypeHints.append(audioClip.fileTypeHint)
         return clipsStart
     }
     func pauseClip() { pauseCount += 1 }
@@ -269,6 +272,32 @@ struct SavedLessonTests {
         #expect(compactAudio.data.count < waveData.count / 3, "AAC is much smaller than the WAV it came from")
         #expect(abs(compactAudio.durationSeconds - 1) < 0.1)
         #expect(try FileManager.default.contentsOfDirectory(atPath: temporaryDirectoryURL.path).isEmpty, "its work folder is gone")
+    }
+
+    @Test func theCompactedAACPlaysFromItsBytesForItsWholeLength() async throws {
+        let temporaryDirectoryURL = Self.makeIsolatedTemporaryDirectoryURL()
+        try FileManager.default.createDirectory(at: temporaryDirectoryURL, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: temporaryDirectoryURL) }
+        let compactAudio = try #require(await SavedLessonAudioCompressor.compactAudio(
+            from: try Self.makeOneSecondToneWAVData(),
+            mayWriteTemporaryFiles: true,
+            temporaryDirectoryURL: temporaryDirectoryURL
+        ))
+        #expect(SavedLessonAudioCompressor.audioFileExtension(guessedFrom: compactAudio.data) == "aac",
+                "a raw AAC (ADTS) stream is recognised as AAC, not MP3")
+        let fileTypeHint = SavedLessonAudioCompressor.fileTypeHint(forFileExtension: compactAudio.fileExtension)
+        #expect(fileTypeHint == "public.aac-audio")
+        // Decoded only, never played: no sound, no network.
+        let audioPlayer = try AVAudioPlayer(data: compactAudio.data, fileTypeHint: fileTypeHint)
+        #expect(abs(audioPlayer.duration - 1) < 0.1)
+    }
+
+    @Test func audioSignaturesNameTheirFormat() {
+        #expect(SavedLessonAudioCompressor.audioFileExtension(guessedFrom: Data([0xFF, 0xF1, 0x50, 0x80])) == "aac", "ADTS, MPEG-4")
+        #expect(SavedLessonAudioCompressor.audioFileExtension(guessedFrom: Data([0xFF, 0xF9, 0x58, 0x60])) == "aac", "ADTS, MPEG-2")
+        #expect(SavedLessonAudioCompressor.audioFileExtension(guessedFrom: Data([0xFF, 0xFB, 0x90, 0x64])) == "mp3", "an MP3 frame")
+        #expect(SavedLessonAudioCompressor.audioFileExtension(guessedFrom: Data("ID3\u{03}".utf8)) == "mp3")
+        #expect(SavedLessonAudioCompressor.fileTypeHint(forFileExtension: "mp3") == "public.mp3")
     }
 
     @Test func withSaveChatsOffVoiceAudioNeverTouchesTheDisk() async throws {
@@ -710,6 +739,28 @@ struct SavedLessonTests {
         #expect(replayPlayer.playbackState == .finished)
         replayPlayer.play()
         #expect(replayPlayer.replayRunIdentifier != secondRunIdentifier, "playing again after the end is a new run too")
+    }
+
+    @Test func eachClipIsPlayedWithTheTypeItsFileNameSays() {
+        let audioOutput = RecordingLessonReplayAudioOutput()
+        let lesson = SavedLesson(
+            id: UUID(),
+            createdAt: Date(),
+            displaySizeInPoints: CGSize(width: 1440, height: 900),
+            screenshotFileName: "screenshot.jpg",
+            pointer: nil,
+            marks: [],
+            sentences: [
+                SavedLessonSentence(text: "First, click Save.", audioFileName: "sentence-1.aac", durationSeconds: 1),
+                SavedLessonSentence(text: "Then press Cancel.", audioFileName: "sentence-2.mp3", durationSeconds: 1),
+            ],
+            sizeInBytes: 100
+        )
+        let replayPlayer = makeReplayPlayer(lesson: lesson, audioOutput: audioOutput)
+        replayPlayer.play()
+        audioOutput.finishClip()
+        replayPlayer.advance(bySeconds: 1)
+        #expect(audioOutput.startedFileTypeHints == ["public.aac-audio", "public.mp3"])
     }
 
     // MARK: - One replay at a time

@@ -495,6 +495,20 @@ nonisolated enum SavedLessonAudioCompressor {
         }
     }
 
+    /// The type a stored clip is handed to `AVAudioPlayer` as, from its
+    /// file's extension (nil: it looks at the content).
+    static func fileTypeHint(forFileExtension fileExtension: String) -> String? {
+        switch fileExtension.lowercased() {
+        case "aac": return "public.aac-audio"
+        case "mp3": return "public.mp3"
+        case "m4a": return "com.apple.m4a-audio"
+        case "wav": return "com.microsoft.waveform-audio"
+        case "caf": return "com.apple.coreaudio-format"
+        case "aiff": return "public.aiff-audio"
+        default: return nil
+        }
+    }
+
     /// A file extension from the bytes' signature, so AVFoundation reads the
     /// right format ("audio" when unknown: it then looks at the content).
     static func audioFileExtension(guessedFrom audioData: Data) -> String {
@@ -504,6 +518,10 @@ nonisolated enum SavedLessonAudioCompressor {
         }
         if startsWith(Array("RIFF".utf8)) { return "wav" }
         if startsWith(Array("ID3".utf8)) { return "mp3" }
+        // Both start with an 11-bit frame sync. ADTS (raw AAC) has 12 sync
+        // bits and its layer bits at 00 (0xFF then 0xF0–0xF1 or 0xF8–0xF9);
+        // an MPEG audio frame (MP3) has a layer that isn't 00.
+        if leadingBytes.count >= 2, leadingBytes[0] == 0xFF, leadingBytes[1] & 0xF6 == 0xF0 { return "aac" }
         if leadingBytes.count >= 2, leadingBytes[0] == 0xFF, leadingBytes[1] & 0xE0 == 0xE0 { return "mp3" }
         if startsWith(Array("ftyp".utf8), at: 4) { return "m4a" }
         if startsWith(Array("OggS".utf8)) { return "ogg" }

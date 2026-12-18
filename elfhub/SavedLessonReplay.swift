@@ -55,6 +55,13 @@ enum SavedLessonReplayTimeline {
 
 // MARK: - Sound
 
+/// A kept sentence's audio, and the type its file name says it is.
+struct LessonAudioClip: Equatable {
+    let audioData: Data
+    /// For `AVAudioPlayer(data:fileTypeHint:)`, e.g. "public.aac-audio".
+    let fileTypeHint: String?
+}
+
 /// Plays a kept sentence's audio on this Mac.
 protocol LessonReplayAudioOutput: AnyObject {
     /// Told when the clip that's playing reaches its end on its own (never
@@ -63,10 +70,10 @@ protocol LessonReplayAudioOutput: AnyObject {
     var onClipFinished: (() -> Void)? { get set }
     /// Readies a clip ahead of its sentence, so starting it at the sentence
     /// switch doesn't hold the pen up.
-    func prepareClip(_ audioData: Data)
+    func prepareClip(_ audioClip: LessonAudioClip)
     /// Starts a clip; false when it can't play (the replay then doesn't wait
     /// for it).
-    func startClip(_ audioData: Data) -> Bool
+    func startClip(_ audioClip: LessonAudioClip) -> Bool
     func pauseClip()
     func resumeClip()
     func stopClip()
@@ -78,20 +85,20 @@ final class AudioPlayerLessonReplayAudioOutput: NSObject, LessonReplayAudioOutpu
     var onClipFinished: (() -> Void)?
     private var audioPlayer: AVAudioPlayer?
     private var preparedAudioPlayer: AVAudioPlayer?
-    private var preparedAudioData: Data?
+    private var preparedAudioClip: LessonAudioClip?
 
-    func prepareClip(_ audioData: Data) {
-        preparedAudioPlayer = makePreparedAudioPlayer(audioData)
-        preparedAudioData = audioData
+    func prepareClip(_ audioClip: LessonAudioClip) {
+        preparedAudioPlayer = makePreparedAudioPlayer(audioClip)
+        preparedAudioClip = audioClip
     }
 
-    func startClip(_ audioData: Data) -> Bool {
+    func startClip(_ audioClip: LessonAudioClip) -> Bool {
         audioPlayer?.stop()
-        let startingAudioPlayer = preparedAudioData == audioData
+        let startingAudioPlayer = preparedAudioClip == audioClip
             ? preparedAudioPlayer
-            : makePreparedAudioPlayer(audioData)
+            : makePreparedAudioPlayer(audioClip)
         preparedAudioPlayer = nil
-        preparedAudioData = nil
+        preparedAudioClip = nil
         guard let startingAudioPlayer, startingAudioPlayer.play() else {
             audioPlayer = nil
             return false
@@ -113,8 +120,8 @@ final class AudioPlayerLessonReplayAudioOutput: NSObject, LessonReplayAudioOutpu
         audioPlayer = nil
     }
 
-    private func makePreparedAudioPlayer(_ audioData: Data) -> AVAudioPlayer? {
-        guard let preparedAudioPlayer = try? AVAudioPlayer(data: audioData) else { return nil }
+    private func makePreparedAudioPlayer(_ audioClip: LessonAudioClip) -> AVAudioPlayer? {
+        guard let preparedAudioPlayer = try? AVAudioPlayer(data: audioClip.audioData, fileTypeHint: audioClip.fileTypeHint) else { return nil }
         preparedAudioPlayer.delegate = self
         preparedAudioPlayer.prepareToPlay()
         return preparedAudioPlayer
@@ -354,23 +361,27 @@ final class SavedLessonReplayPlayer: ObservableObject {
         startClipOfCurrentSentence()
     }
 
-    private func audioData(ofSentenceAt sentenceIndex: Int) -> Data? {
+    private func audioClip(ofSentenceAt sentenceIndex: Int) -> LessonAudioClip? {
         guard lesson.sentences.indices.contains(sentenceIndex) else { return nil }
         let sentence = lesson.sentences[sentenceIndex]
-        guard sentence.audioFileName != nil else { return nil }
-        return sentenceAudioData(sentence)
+        guard let audioFileName = sentence.audioFileName, let audioData = sentenceAudioData(sentence) else { return nil }
+        let audioFileExtension = (audioFileName as NSString).pathExtension
+        return LessonAudioClip(
+            audioData: audioData,
+            fileTypeHint: SavedLessonAudioCompressor.fileTypeHint(forFileExtension: audioFileExtension)
+        )
     }
 
     private func startClipOfCurrentSentence() {
-        guard let currentSentenceAudioData = audioData(ofSentenceAt: currentSentenceIndex) else {
+        guard let currentSentenceAudioClip = audioClip(ofSentenceAt: currentSentenceIndex) else {
             // No audio kept: this sentence passes silently.
             audioOutput.stopClip()
             isCurrentClipSounding = false
             return
         }
-        isCurrentClipSounding = audioOutput.startClip(currentSentenceAudioData)
-        if let nextSentenceAudioData = audioData(ofSentenceAt: currentSentenceIndex + 1) {
-            audioOutput.prepareClip(nextSentenceAudioData)
+        isCurrentClipSounding = audioOutput.startClip(currentSentenceAudioClip)
+        if let nextSentenceAudioClip = audioClip(ofSentenceAt: currentSentenceIndex + 1) {
+            audioOutput.prepareClip(nextSentenceAudioClip)
         }
     }
 
