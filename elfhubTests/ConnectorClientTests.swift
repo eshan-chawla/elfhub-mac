@@ -23,6 +23,8 @@ final class StandInConnectorServer: ConnectorHTTPExchanging, @unchecked Sendable
         var delaySeconds: Double = 0
         /// Waited for before answering (a test holds an endpoint until it lets it go).
         var holdUntilReleased: StandInHold?
+        /// Seconds between the body's lines (an answer that trickles in).
+        var delayBetweenLinesSeconds: Double = 0
     }
 
     private let lock = NSLock()
@@ -59,8 +61,20 @@ final class StandInConnectorServer: ConnectorHTTPExchanging, @unchecked Sendable
             await holdUntilReleased.waitUntilReleased()
         }
         let bodyLines = AsyncThrowingStream<String, Error> { continuation in
-            for line in reply.bodyLines { continuation.yield(line) }
-            continuation.finish()
+            guard reply.delayBetweenLinesSeconds > 0 else {
+                for line in reply.bodyLines { continuation.yield(line) }
+                continuation.finish()
+                return
+            }
+            let tricklingTask = Task {
+                for line in reply.bodyLines {
+                    try? await Task.sleep(nanoseconds: UInt64(reply.delayBetweenLinesSeconds * 1_000_000_000))
+                    if Task.isCancelled { break }
+                    continuation.yield(line)
+                }
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in tricklingTask.cancel() }
         }
         return ConnectorHTTPExchange(statusCode: reply.statusCode, headerFields: reply.headerFields, bodyLines: bodyLines)
     }

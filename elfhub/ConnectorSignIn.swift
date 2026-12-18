@@ -39,7 +39,10 @@ nonisolated enum ConnectorSignInConstants {
     static let refreshMarginSeconds: TimeInterval = 60
     /// The longest metadata, registration or token answer read.
     static let maximumAnswerBytes = 1_024 * 1_024
-    static let requestTimeoutSeconds: TimeInterval = 30
+    /// The most one request may take, its whole answer included (not reset by each byte that arrives).
+    static let requestDeadlineSeconds: TimeInterval = 30
+    /// The most a sign-in's requests may take in all; the user's time in the browser isn't counted.
+    static let signInNetworkBudgetSeconds: TimeInterval = 120
     static let browserWaitSeconds: Double = 300
 }
 
@@ -62,6 +65,8 @@ nonisolated enum ConnectorSignInError: Error, LocalizedError, Equatable {
     case timedOut
     case cancelled
     case randomUnavailable
+    case requestTimedOut(seconds: Double)
+    case signInTookTooLong
     case renewalFailed(String)
     case unreachable(String)
 
@@ -101,6 +106,10 @@ nonisolated enum ConnectorSignInError: Error, LocalizedError, Equatable {
             return "the sign-in wasn't finished in the browser within 5 minutes."
         case .cancelled:
             return "the sign-in was cancelled."
+        case let .requestTimedOut(seconds):
+            return "the sign-in service didn't answer within \(max(1, Int(seconds.rounded()))) seconds."
+        case .signInTookTooLong:
+            return "the sign-in service took too long to answer (over \(Int(ConnectorSignInConstants.signInNetworkBudgetSeconds / 60)) minutes in all), so the sign-in stopped."
         case .randomUnavailable:
             return "this Mac couldn't make the random values a safe sign-in needs, so nothing was sent."
         case let .renewalFailed(detail):
@@ -465,7 +474,7 @@ nonisolated enum ConnectorTokenRequest {
         request.httpMethod = "POST"
         request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         request.httpShouldHandleCookies = false
-        request.timeoutInterval = ConnectorSignInConstants.requestTimeoutSeconds
+        request.timeoutInterval = ConnectorSignInConstants.requestDeadlineSeconds
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         var allPairs = pairs
@@ -570,6 +579,8 @@ final class ConnectorSignInService {
     private let exchanger: ConnectorHTTPExchanging
     private let openURLInBrowser: @MainActor (URL) -> Void
     private let browserWaitSeconds: Double
+    private let requestDeadlineSeconds: Double
+    private let networkBudgetSeconds: Double
     /// Sign-ins finished on an add card before Add: in memory only, kept in the Keychain on Add.
     private var pendingCredentialsByServerIdentifier: [UUID: ConnectorSignInCredentials] = [:]
     /// One renewal at a time per connector.
@@ -581,12 +592,16 @@ final class ConnectorSignInService {
         secretStorage: ServiceAccountSecretStorage,
         exchanger: ConnectorHTTPExchanging,
         openURLInBrowser: @escaping @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) },
-        browserWaitSeconds: Double = ConnectorSignInConstants.browserWaitSeconds
+        browserWaitSeconds: Double = ConnectorSignInConstants.browserWaitSeconds,
+        requestDeadlineSeconds: Double = ConnectorSignInConstants.requestDeadlineSeconds,
+        networkBudgetSeconds: Double = ConnectorSignInConstants.signInNetworkBudgetSeconds
     ) {
         self.secretStorage = secretStorage
         self.exchanger = exchanger
         self.openURLInBrowser = openURLInBrowser
         self.browserWaitSeconds = browserWaitSeconds
+        self.requestDeadlineSeconds = requestDeadlineSeconds
+        self.networkBudgetSeconds = networkBudgetSeconds
     }
 
     static func credentialsKeychainAccount(forServerIdentifier serverIdentifier: UUID) -> String {
@@ -709,7 +724,7 @@ final class ConnectorSignInService {
             pairs: ConnectorTokenRequest.refreshPairs(refreshToken: refreshToken, resource: keptCredentials.resource),
             registration: keptCredentials.registration
         )
-        let (statusCode, answerObject) = try await jsonExchange(refreshRequest, failure: { ConnectorSignInError.renewalFailed($0) })
+        let (statusCode, answerObject) = try await jsonExchange(refreshRequest, budget: nil, failure: { ConnectorSignInError.renewalFailed($0) })
         let isStillTheSameSignIn = signInGeneration(ofServerIdentifier: serverIdentifier) == generationAtStart
         guard (200..<300).contains(statusCode) else {
             guard isStillTheSameSignIn else { throw ConnectorError.needsSignIn(resourceMetadataAddress: nil) }
@@ -779,7 +794,7 @@ final class ConnectorSignInService {
             let revocationRequest = ConnectorTokenRequest.make(
                 endpoint: revocationEndpoint, pairs: [("token", token), ("token_type_hint", tokenTypeHint)], registration: credentials.registration
             )
-            _ = try? await exchanger.exchange(revocationRequest)
+            _ = try? await timedExchange(revocationRequest, readsBody: false, budget: nil, failure: { ConnectorSignInError.unreachable($0) })
         }
     }
 
@@ -795,10 +810,13 @@ final class ConnectorSignInService {
         pastedClientIdentifier: String? = nil, pastedClientSecret: String? = nil, trustsSignInPage: Bool = false
     ) async throws {
         let connectorIsOnThisMac = ConnectorAddressRule.isThisMac(host: serverURL.host ?? "")
-        let challenge = try await askForChallenge(serverURL: serverURL)
-        let resourceMetadata = try await protectedResourceMetadata(serverURL: serverURL, challenge: challenge, connectorIsOnThisMac: connectorIsOnThisMac)
+        let networkBudget = ConnectorSignInNetworkBudget(totalSeconds: networkBudgetSeconds)
+        let challenge = try await askForChallenge(serverURL: serverURL, budget: networkBudget)
+        let resourceMetadata = try await protectedResourceMetadata(
+            serverURL: serverURL, challenge: challenge, connectorIsOnThisMac: connectorIsOnThisMac, budget: networkBudget
+        )
         let issuerText = resourceMetadata.authorizationServer.absoluteString
-        let serverMetadata = try await authorizationServerMetadata(issuerText: issuerText, connectorIsOnThisMac: connectorIsOnThisMac)
+        let serverMetadata = try await authorizationServerMetadata(issuerText: issuerText, connectorIsOnThisMac: connectorIsOnThisMac, budget: networkBudget)
         let scope = serverMetadata.requestedScope(challengeScope: challenge.scope, resourceScopes: resourceMetadata.scopesSupported)
 
         let trimmedPastedIdentifier = pastedClientIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -850,7 +868,8 @@ final class ConnectorSignInService {
             registration = pastedClient
         } else {
             registration = try await registerClient(
-                serverMetadata: serverMetadata, redirectURI: callbackListener.redirectURI, scope: scope, serverIdentifier: serverIdentifier
+                serverMetadata: serverMetadata, redirectURI: callbackListener.redirectURI, scope: scope, serverIdentifier: serverIdentifier,
+                budget: networkBudget
             )
         }
 
@@ -876,7 +895,7 @@ final class ConnectorSignInService {
             pairs: ConnectorTokenRequest.codeExchangePairs(code: code, authorizationRequest: authorizationRequest),
             registration: registration
         )
-        let (statusCode, answerObject) = try await jsonExchange(codeExchangeRequest, failure: { ConnectorSignInError.unreachable($0) })
+        let (statusCode, answerObject) = try await jsonExchange(codeExchangeRequest, budget: networkBudget, failure: { ConnectorSignInError.unreachable($0) })
         guard (200..<300).contains(statusCode) else {
             let errorCode = (answerObject["error"] as? String).map { ConnectorText.singleLine($0, maximumLength: 60) } ?? "HTTP \(statusCode)"
             throw ConnectorSignInError.tokenRefused(errorCode)
@@ -906,12 +925,12 @@ final class ConnectorSignInService {
     }
 
     /// An unauthenticated request to the server for its 401 and challenge (where to sign in, which scope).
-    private func askForChallenge(serverURL: URL) async throws -> ConnectorAuthenticationChallenge {
+    private func askForChallenge(serverURL: URL, budget: ConnectorSignInNetworkBudget) async throws -> ConnectorAuthenticationChallenge {
         var probeRequest = URLRequest(url: serverURL)
         probeRequest.httpMethod = "POST"
         probeRequest.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         probeRequest.httpShouldHandleCookies = false
-        probeRequest.timeoutInterval = ConnectorSignInConstants.requestTimeoutSeconds
+        probeRequest.timeoutInterval = ConnectorSignInConstants.requestDeadlineSeconds
         probeRequest.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
         probeRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
         probeRequest.setValue(ConnectorProtocolVersions.modern, forHTTPHeaderField: "MCP-Protocol-Version")
@@ -921,23 +940,17 @@ final class ConnectorSignInService {
             "params": ["_meta": ["io.modelcontextprotocol/protocolVersion": ConnectorProtocolVersions.modern]],
         ]
         probeRequest.httpBody = try? JSONSerialization.data(withJSONObject: probeBody, options: [.sortedKeys])
-        let exchange: ConnectorHTTPExchange
-        do {
-            exchange = try await exchanger.exchange(probeRequest)
-        } catch {
-            throw ConnectorSignInError.unreachable(ConnectorText.singleLine(error.localizedDescription, maximumLength: 120))
-        }
-        for try await _ in exchange.bodyLines { break }
-        guard exchange.statusCode == 401 else { throw ConnectorSignInError.serverDidNotAskForSignIn }
-        return ConnectorAuthenticationChallenge.parsed(fromHeader: exchange.headerFields["www-authenticate"])
+        let probeAnswer = try await timedExchange(probeRequest, readsBody: false, budget: budget, failure: { ConnectorSignInError.unreachable($0) })
+        guard probeAnswer.statusCode == 401 else { throw ConnectorSignInError.serverDidNotAskForSignIn }
+        return ConnectorAuthenticationChallenge.parsed(fromHeader: probeAnswer.headerFields["www-authenticate"])
     }
 
     private func protectedResourceMetadata(
-        serverURL: URL, challenge: ConnectorAuthenticationChallenge, connectorIsOnThisMac: Bool
+        serverURL: URL, challenge: ConnectorAuthenticationChallenge, connectorIsOnThisMac: Bool, budget: ConnectorSignInNetworkBudget
     ) async throws -> ConnectorProtectedResourceMetadata {
         let candidateAddresses = try ConnectorSignInDiscovery.protectedResourceMetadataAddresses(serverURL: serverURL, challenge: challenge).get()
         for candidateAddress in candidateAddresses {
-            guard let metadataObject = try await metadataDocument(at: candidateAddress) else { continue }
+            guard let metadataObject = try await metadataDocument(at: candidateAddress, budget: budget) else { continue }
             return try ConnectorProtectedResourceMetadata.validated(
                 from: metadataObject, serverURL: serverURL, connectorIsOnThisMac: connectorIsOnThisMac
             ).get()
@@ -945,10 +958,12 @@ final class ConnectorSignInService {
         throw ConnectorSignInError.noSignInDescribed("no protected resource metadata")
     }
 
-    private func authorizationServerMetadata(issuerText: String, connectorIsOnThisMac: Bool) async throws -> ConnectorAuthorizationServerMetadata {
+    private func authorizationServerMetadata(
+        issuerText: String, connectorIsOnThisMac: Bool, budget: ConnectorSignInNetworkBudget
+    ) async throws -> ConnectorAuthorizationServerMetadata {
         guard let issuerURL = URL(string: issuerText) else { throw ConnectorSignInError.metadataInvalid("issuer address") }
         for candidateAddress in ConnectorSignInDiscovery.authorizationServerMetadataAddresses(issuer: issuerURL) {
-            guard let metadataObject = try await metadataDocument(at: candidateAddress) else { continue }
+            guard let metadataObject = try await metadataDocument(at: candidateAddress, budget: budget) else { continue }
             return try ConnectorAuthorizationServerMetadata.validated(
                 from: metadataObject, expectedIssuer: issuerText, connectorIsOnThisMac: connectorIsOnThisMac
             ).get()
@@ -957,21 +972,22 @@ final class ConnectorSignInService {
     }
 
     /// A metadata document, or nil when that address has none (any non-200).
-    private func metadataDocument(at address: URL) async throws -> [String: Any]? {
+    private func metadataDocument(at address: URL, budget: ConnectorSignInNetworkBudget) async throws -> [String: Any]? {
         var metadataRequest = URLRequest(url: address)
         metadataRequest.httpMethod = "GET"
         metadataRequest.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         metadataRequest.httpShouldHandleCookies = false
-        metadataRequest.timeoutInterval = ConnectorSignInConstants.requestTimeoutSeconds
+        metadataRequest.timeoutInterval = ConnectorSignInConstants.requestDeadlineSeconds
         metadataRequest.setValue("application/json", forHTTPHeaderField: "Accept")
-        let (statusCode, metadataObject) = try await jsonExchange(metadataRequest, failure: { ConnectorSignInError.unreachable($0) })
+        let (statusCode, metadataObject) = try await jsonExchange(metadataRequest, budget: budget, failure: { ConnectorSignInError.unreachable($0) })
         return statusCode == 200 ? metadataObject : nil
     }
 
     /// Registers elfhub with the service (RFC 7591), or reuses this connector's earlier registration with the same
     /// issuer and redirect address.
     private func registerClient(
-        serverMetadata: ConnectorAuthorizationServerMetadata, redirectURI: String, scope: String?, serverIdentifier: UUID
+        serverMetadata: ConnectorAuthorizationServerMetadata, redirectURI: String, scope: String?, serverIdentifier: UUID,
+        budget: ConnectorSignInNetworkBudget
     ) async throws -> ConnectorClientRegistration {
         if let earlierRegistration = credentials(forServerIdentifier: serverIdentifier)?.registration,
            !earlierRegistration.isPastedByTheUser, earlierRegistration.issuer == serverMetadata.issuer, earlierRegistration.redirectURI == redirectURI {
@@ -984,13 +1000,13 @@ final class ConnectorSignInService {
         registrationRequest.httpMethod = "POST"
         registrationRequest.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         registrationRequest.httpShouldHandleCookies = false
-        registrationRequest.timeoutInterval = ConnectorSignInConstants.requestTimeoutSeconds
+        registrationRequest.timeoutInterval = ConnectorSignInConstants.requestDeadlineSeconds
         registrationRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
         registrationRequest.setValue("application/json", forHTTPHeaderField: "Accept")
         registrationRequest.httpBody = try? JSONSerialization.data(
             withJSONObject: ConnectorClientRegistrationRequest.body(redirectURI: redirectURI, scope: scope), options: [.sortedKeys, .withoutEscapingSlashes]
         )
-        let (statusCode, answerObject) = try await jsonExchange(registrationRequest, failure: { ConnectorSignInError.unreachable($0) })
+        let (statusCode, answerObject) = try await jsonExchange(registrationRequest, budget: budget, failure: { ConnectorSignInError.unreachable($0) })
         guard (200..<300).contains(statusCode), let clientIdentifier = answerObject["client_id"] as? String, !clientIdentifier.isEmpty else {
             throw ConnectorSignInError.needsClientIdentifier(redirectURI: ConnectorSignInConstants.fixedRedirectURI)
         }
@@ -1002,33 +1018,86 @@ final class ConnectorSignInService {
         )
     }
 
-    /// One request and its JSON object answer (at most 1 MB; an empty object when the body isn't one).
+    /// One request and its JSON object answer (at most 1 MB; an empty object when the body isn't one), within its
+    /// deadline (and the sign-in's budget, when there is one).
     private func jsonExchange(
-        _ request: URLRequest, failure: (String) -> ConnectorSignInError
+        _ request: URLRequest, budget: ConnectorSignInNetworkBudget?, failure: (String) -> ConnectorSignInError
     ) async throws -> (statusCode: Int, jsonObject: [String: Any]) {
-        let exchange: ConnectorHTTPExchange
+        let answer = try await timedExchange(request, readsBody: true, budget: budget, failure: failure)
+        let jsonObject = (try? JSONSerialization.jsonObject(with: answer.bodyData)) as? [String: Any] ?? [:]
+        return (answer.statusCode, jsonObject)
+    }
+
+    /// One request, its whole answer (when `readsBody`; at most 1 MB) read within one overall deadline — the request's
+    /// own, or less when the sign-in's budget has less left — never a deadline that each arriving byte would reset.
+    private func timedExchange(
+        _ request: URLRequest, readsBody: Bool, budget: ConnectorSignInNetworkBudget?, failure: (String) -> ConnectorSignInError
+    ) async throws -> (statusCode: Int, headerFields: [String: String], bodyData: Data) {
+        let remainingBudgetSeconds = budget?.remainingSeconds ?? .infinity
+        guard remainingBudgetSeconds > 0 else { throw ConnectorSignInError.signInTookTooLong }
+        let deadlineSeconds = min(requestDeadlineSeconds, remainingBudgetSeconds)
+        let startedAt = Date()
+        defer { budget?.spend(Date().timeIntervalSince(startedAt)) }
+        let exchanger = self.exchanger
         do {
-            exchange = try await exchanger.exchange(request)
+            return try await Self.withinDeadline(seconds: deadlineSeconds) {
+                let exchange = try await exchanger.exchange(request)
+                var bodyData = Data()
+                if readsBody {
+                    for try await line in exchange.bodyLines {
+                        bodyData.append(contentsOf: line.utf8)
+                        bodyData.append(0x0A)
+                        guard bodyData.count <= ConnectorSignInConstants.maximumAnswerBytes else {
+                            throw ConnectorSignInError.metadataInvalid("the answer is over 1 MB")
+                        }
+                    }
+                }
+                return (exchange.statusCode, exchange.headerFields, bodyData)
+            }
+        } catch is ConnectorSignInDeadlineReached {
+            throw remainingBudgetSeconds < requestDeadlineSeconds
+                ? ConnectorSignInError.signInTookTooLong
+                : ConnectorSignInError.requestTimedOut(seconds: requestDeadlineSeconds)
+        } catch let signInError as ConnectorSignInError {
+            throw signInError
         } catch is CancellationError {
             throw ConnectorSignInError.cancelled
         } catch {
             throw failure(ConnectorText.singleLine(error.localizedDescription, maximumLength: 120))
         }
-        var bodyData = Data()
-        do {
-            for try await line in exchange.bodyLines {
-                bodyData.append(contentsOf: line.utf8)
-                bodyData.append(0x0A)
-                guard bodyData.count <= ConnectorSignInConstants.maximumAnswerBytes else {
-                    throw ConnectorSignInError.metadataInvalid("the answer is over 1 MB")
-                }
+    }
+
+    /// Runs `operation`, or throws `ConnectorSignInDeadlineReached` once `seconds` have passed (the operation is
+    /// cancelled then).
+    private nonisolated static func withinDeadline<Value: Sendable>(
+        seconds: Double, _ operation: @escaping @Sendable () async throws -> Value
+    ) async throws -> Value {
+        try await withThrowingTaskGroup(of: Value.self) { taskGroup in
+            taskGroup.addTask { try await operation() }
+            taskGroup.addTask {
+                try await Task.sleep(nanoseconds: UInt64(max(seconds, 0.01) * 1_000_000_000))
+                throw ConnectorSignInDeadlineReached()
             }
-        } catch let signInError as ConnectorSignInError {
-            throw signInError
-        } catch {
-            throw failure(ConnectorText.singleLine(error.localizedDescription, maximumLength: 120))
+            defer { taskGroup.cancelAll() }
+            guard let firstValue = try await taskGroup.next() else { throw ConnectorSignInDeadlineReached() }
+            return firstValue
         }
-        let jsonObject = (try? JSONSerialization.jsonObject(with: bodyData)) as? [String: Any] ?? [:]
-        return (exchange.statusCode, jsonObject)
+    }
+}
+
+/// A sign-in request ran past its deadline.
+nonisolated struct ConnectorSignInDeadlineReached: Error {}
+
+/// The time one sign-in's requests may still take, in all (the user's time in the browser isn't counted).
+@MainActor
+final class ConnectorSignInNetworkBudget {
+    private(set) var remainingSeconds: Double
+
+    init(totalSeconds: Double) {
+        remainingSeconds = totalSeconds
+    }
+
+    func spend(_ seconds: Double) {
+        remainingSeconds -= max(seconds, 0)
     }
 }

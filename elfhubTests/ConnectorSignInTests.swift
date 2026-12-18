@@ -33,6 +33,10 @@ final class StandInSignInService: @unchecked Sendable {
     var refusesRefresh = false
     /// Set: a refresh's answer (its new tokens already issued) waits until the test releases it.
     var refreshHold: StandInHold?
+    /// Seconds every answer waits before it starts.
+    var answerDelaySeconds: Double = 0
+    /// Seconds between the lines of the protected resource metadata's answer (it trickles in).
+    var protectedResourceMetadataLineDelaySeconds: Double = 0
     private var issuedRefreshTokens: [String] = []
     var acceptedTokens: Set<String> { lock.lock(); defer { lock.unlock() }; return Set(issuedAccessTokens.suffix(1)) }
 
@@ -74,7 +78,9 @@ final class StandInSignInService: @unchecked Sendable {
     }
 
     lazy var exchanger = StandInConnectorServer { [unowned self] request, body in
-        self.reply(to: request, body: body)
+        var reply = self.reply(to: request, body: body)
+        reply.delaySeconds = self.answerDelaySeconds
+        return reply
     }
 
     private func reply(to request: URLRequest, body: [String: Any]) -> StandInConnectorServer.Reply {
@@ -96,9 +102,14 @@ final class StandInSignInService: @unchecked Sendable {
             return StandInConnectorServer.result(["content": [["type": "text", "text": "signed-in answer"]]], answering: body)
         }
         if address == origin + "/.well-known/oauth-protected-resource/mcp" {
-            return StandInConnectorServer.json([
+            var metadataReply = StandInConnectorServer.json([
                 "resource": serverAddress, "authorization_servers": [authorizationServer], "scopes_supported": ["files:read"],
             ])
+            if protectedResourceMetadataLineDelaySeconds > 0 {
+                metadataReply.bodyLines = Array(repeating: " ", count: 10) + metadataReply.bodyLines
+                metadataReply.delayBetweenLinesSeconds = protectedResourceMetadataLineDelaySeconds
+            }
+            return metadataReply
         }
         if address.hasPrefix(issuer + "/.well-known/oauth-authorization-server") {
             var metadata: [String: Any] = [
@@ -168,7 +179,11 @@ final class ConnectorSignInFixture {
     let secretStorage = InMemoryServiceAccountSecretStorage()
     let services: ConnectorServices
 
-    init(service: StandInSignInService = StandInSignInService()) throws {
+    init(
+        service: StandInSignInService = StandInSignInService(),
+        signInRequestDeadlineSeconds: Double = ConnectorSignInConstants.requestDeadlineSeconds,
+        signInNetworkBudgetSeconds: Double = ConnectorSignInConstants.signInNetworkBudgetSeconds
+    ) throws {
         folderURL = FileManager.default.temporaryDirectory.appendingPathComponent("connector-sign-in-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
         self.service = service
@@ -178,7 +193,9 @@ final class ConnectorSignInFixture {
             exchanger: service.exchanger,
             clientVersion: "9.9",
             signInBrowserOpener: { browser.open($0) },
-            signInBrowserWaitSeconds: 10
+            signInBrowserWaitSeconds: 10,
+            signInRequestDeadlineSeconds: signInRequestDeadlineSeconds,
+            signInNetworkBudgetSeconds: signInNetworkBudgetSeconds
         )
     }
 
@@ -402,6 +419,32 @@ struct ConnectorSignInTests {
             _ = try await services.previewServerSigningIn(name: "Files", address: fixture.service.serverAddress)
         }
         #expect(!fixture.requests.contains { $0.url?.path == "/token" }, "a code with the wrong state is never exchanged")
+    }
+
+    @Test func anAnswerThatTricklesInIsStoppedAtItsRequestsDeadline() async throws {
+        let service = StandInSignInService()
+        service.protectedResourceMetadataLineDelaySeconds = 0.2
+        let fixture = try ConnectorSignInFixture(service: service, signInRequestDeadlineSeconds: 0.5)
+        defer { fixture.cleanUp() }
+        let startedAt = Date()
+        await #expect(throws: ConnectorSignInError.requestTimedOut(seconds: 0.5)) {
+            _ = try await fixture.services.previewServerSigningIn(name: "Files", address: service.serverAddress)
+        }
+        #expect(Date().timeIntervalSince(startedAt) < 1.5, "the whole answer, not each byte, has the deadline")
+        #expect(fixture.browser.openedAddresses.isEmpty)
+    }
+
+    @Test func aSlowServiceStopsTheSignInWhenItsRequestsTookTheirTimeInAll() async throws {
+        let service = StandInSignInService()
+        service.answerDelaySeconds = 0.15
+        let fixture = try ConnectorSignInFixture(service: service, signInNetworkBudgetSeconds: 0.4)
+        defer { fixture.cleanUp() }
+        await #expect(throws: ConnectorSignInError.signInTookTooLong) {
+            _ = try await fixture.services.previewServerSigningIn(name: "Files", address: service.serverAddress)
+        }
+        #expect(fixture.browser.openedAddresses.isEmpty)
+        #expect(ConnectorSignInConstants.signInNetworkBudgetSeconds == 120)
+        #expect(ConnectorSignInConstants.requestDeadlineSeconds == 30)
     }
 
     @Test func aServiceWithoutRegistrationNeedsAPastedClientID() async throws {

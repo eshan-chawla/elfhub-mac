@@ -504,11 +504,14 @@ final class ConnectorServices: ObservableObject {
         localListingDeadlineSeconds: Double = ConnectorClient.listingDeadlineSeconds,
         parentEnvironment: [String: String] = ProcessInfo.processInfo.environment,
         signInBrowserOpener: @escaping @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) },
-        signInBrowserWaitSeconds: Double = ConnectorSignInConstants.browserWaitSeconds
+        signInBrowserWaitSeconds: Double = ConnectorSignInConstants.browserWaitSeconds,
+        signInRequestDeadlineSeconds: Double = ConnectorSignInConstants.requestDeadlineSeconds,
+        signInNetworkBudgetSeconds: Double = ConnectorSignInConstants.signInNetworkBudgetSeconds
     ) {
         self.signInService = ConnectorSignInService(
             secretStorage: store.secretStorage, exchanger: exchanger,
-            openURLInBrowser: signInBrowserOpener, browserWaitSeconds: signInBrowserWaitSeconds
+            openURLInBrowser: signInBrowserOpener, browserWaitSeconds: signInBrowserWaitSeconds,
+            requestDeadlineSeconds: signInRequestDeadlineSeconds, networkBudgetSeconds: signInNetworkBudgetSeconds
         )
         self.localListingDeadlineSeconds = localListingDeadlineSeconds
         self.parentEnvironment = parentEnvironment
