@@ -14,6 +14,20 @@ import Foundation
 import Testing
 @testable import elfhub
 
+extension ScreenActionCoordinator {
+    /// A coordinator for tests: a pretend wake guard, and action mode and
+    /// the execution mode kept in a throwaway suite, never the user's own
+    /// settings; no chime, no pointer put back.
+    static func withThrowawayPreferences(wakeGuard: FakeComputerUseWakeGuard? = nil) -> ScreenActionCoordinator {
+        let suiteName = "elfhub-tests-screen-action-preferences"
+        let preferences = UserDefaults(suiteName: suiteName) ?? UserDefaults()
+        let screenActionCoordinator = ScreenActionCoordinator(wakeGuard: wakeGuard ?? FakeComputerUseWakeGuard(), preferences: preferences)
+        screenActionCoordinator.playNeedsConfirmationChime = {}
+        screenActionCoordinator.restorePointerIfUntouched = { _ in }
+        return screenActionCoordinator
+    }
+}
+
 @MainActor
 struct MouseHandOffTests {
 
@@ -32,7 +46,7 @@ struct MouseHandOffTests {
     /// A coordinator in a run, with the user working alongside; the card's
     /// minute is `minuteWait`.
     private func makeCoordinatorWithUserAlongside(minuteWait: @escaping @MainActor (TimeInterval) async throws -> Void) -> (ScreenActionCoordinator, ScreenActionTurnToken, UUID) {
-        let screenActionCoordinator = ScreenActionCoordinator(wakeGuard: FakeComputerUseWakeGuard())
+        let screenActionCoordinator = ScreenActionCoordinator.withThrowawayPreferences()
         screenActionCoordinator.setActionModeEnabled(true)
         screenActionCoordinator.hasAccessibilityPermission = { true }
         screenActionCoordinator.mouseHandOffWait = minuteWait
@@ -76,6 +90,13 @@ struct MouseHandOffTests {
         let idleState = ComputerUseRunInputState()
         #expect(!MouseHandOffDecision.needsToAsk(step: .key(comboString: "cmd+s"), inputState: idleState))
         #expect(!MouseHandOffDecision.needsToAsk(step: .click(screenshotPixel: CGPoint(x: 5, y: 5), label: nil, screenNumber: nil), inputState: idleState))
+    }
+
+    @Test func actionModeIsNeverSavedToTheUsersSettings() {
+        let userSettingBefore = UserDefaults.standard.object(forKey: "isScreenActionModeEnabled") as? Bool
+        let screenActionCoordinator = ScreenActionCoordinator.withThrowawayPreferences()
+        screenActionCoordinator.setActionModeEnabled(userSettingBefore != true)
+        #expect(UserDefaults.standard.object(forKey: "isScreenActionModeEnabled") as? Bool == userSettingBefore)
     }
 
     @Test func notNowPausesTheRun() async {
@@ -134,7 +155,7 @@ struct MouseHandOffTests {
     }
 
     @Test func goAheadCoversTheWholePointerStretch() async {
-        let screenActionCoordinator = ScreenActionCoordinator(wakeGuard: FakeComputerUseWakeGuard())
+        let screenActionCoordinator = ScreenActionCoordinator.withThrowawayPreferences()
         screenActionCoordinator.mouseHandOffWait = { _ in try await Task.sleep(for: .seconds(30)) }
         let answerTask = Task { @MainActor in
             await screenActionCoordinator.requestMouseHandOff(stepDescription: "click Save")

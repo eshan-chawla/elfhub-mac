@@ -437,27 +437,30 @@ final class ScreenActionCoordinator: ObservableObject {
     let wakeGuard: ComputerUseWakeGuarding
 
     /// Without a guard, the real one (an inert one in the unit-test host).
-    init(wakeGuard: ComputerUseWakeGuarding? = nil) {
+    /// `preferences` holds action mode and the execution mode (tests pass a
+    /// throwaway suite, so the user's own settings are never changed).
+    init(wakeGuard: ComputerUseWakeGuarding? = nil, preferences: UserDefaults = .standard) {
         self.wakeGuard = wakeGuard ?? ComputerUseWakeGuards.forThisProcess()
+        self.preferences = preferences
+        self.isActionModeEnabled = preferences.bool(forKey: Self.actionModeEnabledKey)
+        let storedMode = preferences.string(forKey: Self.executionModeKey).flatMap(ScreenActionExecutionMode.init(rawValue:)) ?? .confirmEachAction
+        self.executionMode = storedMode.isSavedAcrossLaunches ? storedMode : .confirmEachAction
     }
 
     // MARK: - Preferences (persisted)
 
-    @Published private(set) var isActionModeEnabled: Bool =
-        UserDefaults.standard.bool(forKey: ScreenActionCoordinator.actionModeEnabledKey)
+    private let preferences: UserDefaults
 
-    @Published private(set) var executionMode: ScreenActionExecutionMode = {
-        let stored = UserDefaults.standard.string(forKey: ScreenActionCoordinator.executionModeKey)
-        let storedMode = stored.flatMap(ScreenActionExecutionMode.init(rawValue:)) ?? .confirmEachAction
-        return storedMode.isSavedAcrossLaunches ? storedMode : .confirmEachAction
-    }()
+    @Published private(set) var isActionModeEnabled: Bool
+
+    @Published private(set) var executionMode: ScreenActionExecutionMode
 
     private static let actionModeEnabledKey = "isScreenActionModeEnabled"
     private static let executionModeKey = "screenActionExecutionMode"
 
     func setActionModeEnabled(_ enabled: Bool) {
         isActionModeEnabled = enabled
-        UserDefaults.standard.set(enabled, forKey: Self.actionModeEnabledKey)
+        preferences.set(enabled, forKey: Self.actionModeEnabledKey)
         if !enabled {
             cancelPendingActions(speakDenial: false)
             stopRunningActions(spokenReason: nil)
@@ -469,7 +472,7 @@ final class ScreenActionCoordinator: ObservableObject {
         // "Allow everything" is never saved: the next launch is back to the
         // last mode that asks.
         if mode.isSavedAcrossLaunches {
-            UserDefaults.standard.set(mode.rawValue, forKey: Self.executionModeKey)
+            preferences.set(mode.rawValue, forKey: Self.executionModeKey)
         }
         // A card waiting right now is answered by the new mode too.
         if mode == .allowEverythingWithoutAsking, pendingConsent != nil, !(pendingConsent?.isBackgroundTaskFirstStep ?? false) {
@@ -543,7 +546,11 @@ final class ScreenActionCoordinator: ObservableObject {
 
     @Published private(set) var isRunningActions = false
     private var isStopRequested = false
-    private let userInterruptionMonitor = UserInterruptionMonitor()
+    /// The unit-test host never taps the real keyboard and mouse: a step
+    /// tests fire (an element step on a pretend control) watches nothing.
+    private let userInterruptionMonitor = CompanionManager.isRunningUnitTests
+        ? UserInterruptionMonitor(makeEventTap: { _, _ in nil })
+        : UserInterruptionMonitor()
 
     /// Esc while elfhub is acting. This tap swallows the Esc, so the app's
     /// own listen-only Esc tap never sees it: without this, only the step
