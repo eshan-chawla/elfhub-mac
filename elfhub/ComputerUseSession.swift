@@ -1445,6 +1445,8 @@ struct ComputerUseScreenCapturer {
     /// for each control (front or not). Tests read none.
     var frontmostRunApplication: @MainActor () -> ComputerUseRunApplication? = { nil }
     var snapshotOfApplicationWindow: @MainActor (_ application: ComputerUseRunApplication, _ isInFront: Bool) async -> AccessibilityApplicationWindowSnapshot? = { _, _ in nil }
+    /// A running app by bundle id (the app open_application opened).
+    var runningApplicationWithBundleIdentifier: @MainActor (_ bundleIdentifier: String) -> ComputerUseRunApplication? = { _ in nil }
 
     /// CompanionScreenCaptureUtility, AccessibilitySnapshotter and Task.sleep.
     static let live = ComputerUseScreenCapturer(
@@ -1478,6 +1480,9 @@ struct ComputerUseScreenCapturer {
         },
         snapshotOfApplicationWindow: { application, isInFront in
             await AccessibilitySnapshotter.snapshot(ofApplication: application, isInFront: isInFront)
+        },
+        runningApplicationWithBundleIdentifier: { bundleIdentifier in
+            AccessibilitySnapshotter.runningRunApplication(bundleIdentifier: bundleIdentifier)
         }
     )
 }
@@ -1529,6 +1534,9 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
         self.userUtterance = userUtterance
         self.turnToken = turnToken
         self.capturer = capturer
+        self.userUsedMouseOrKeyboardSinceRunsLastStep = { [weak screenActionCoordinator] in
+            screenActionCoordinator?.userUsedMouseOrKeyboardSinceLastComputerUseStep() ?? false
+        }
     }
 
     /// The gate every capture of this screen passes, before it starts and
@@ -1557,8 +1565,53 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
     /// The app this run works in (AccessibilityRunApplicationWindow).
     private(set) var runApplication: ComputerUseRunApplication?
 
+    /// A step of the run's own that fired since the last look and may have
+    /// brought another app up; the next look moves the run's app to it.
+    private enum RunsOwnFrontChange {
+        /// open_application or open_website: the app it opened.
+        case openedApplication(bundleIdentifier: String?)
+        /// A click, press, key or menu command: the app in front, unless
+        /// the user used the mouse or keyboard since (it may be theirs).
+        case mayHaveActivatedAnApplication
+    }
+    private var runsOwnFrontChangeSinceLastLook: RunsOwnFrontChange?
+    /// Whether the user used the mouse or keyboard since the run's last
+    /// step ended (tests set their own).
+    var userUsedMouseOrKeyboardSinceRunsLastStep: @MainActor () -> Bool
+
     func registeredElement(for identifier: String) -> AccessibilityRegisteredElement? {
         elementRegistry.element(for: identifier)
+    }
+
+    /// After each of the run's steps: one that fired and may have brought
+    /// another app up moves the run's app at the next look. The user's own
+    /// switching never does.
+    func noteRunsOwnStep(_ action: CompanionScreenAction, performance: ComputerUseStepPerformance) {
+        guard performance.outcome == .performed,
+              AccessibilityRunApplicationWindow.mayBringAnotherApplicationUp(action) else { return }
+        switch action.withoutModifierKeys {
+        case .openApplication, .openWebsite:
+            runsOwnFrontChangeSinceLastLook = .openedApplication(bundleIdentifier: performance.receipt?.applicationBundleIdentifier)
+        default:
+            runsOwnFrontChangeSinceLastLook = .mayHaveActivatedAnApplication
+        }
+    }
+
+    /// The app a step of the run's own brought up since the last look, or nil.
+    private func applicationBroughtUpByRunsOwnStep(frontmost frontmostApplication: ComputerUseRunApplication?) -> ComputerUseRunApplication? {
+        defer { runsOwnFrontChangeSinceLastLook = nil }
+        switch runsOwnFrontChangeSinceLastLook {
+        case nil:
+            return nil
+        case let .openedApplication(bundleIdentifier):
+            guard let bundleIdentifier else {
+                return userUsedMouseOrKeyboardSinceRunsLastStep() ? nil : frontmostApplication
+            }
+            if frontmostApplication?.bundleIdentifier == bundleIdentifier { return frontmostApplication }
+            return capturer.runningApplicationWithBundleIdentifier(bundleIdentifier)
+        case .mayHaveActivatedAnApplication:
+            return userUsedMouseOrKeyboardSinceRunsLastStep() ? nil : frontmostApplication
+        }
     }
 
     /// The controls to list beside a screenshot: the run's own app window
@@ -1569,7 +1622,7 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
         runApplication = AccessibilityRunApplicationWindow.runApplication(
             current: runApplication,
             frontmost: frontmostApplication,
-            userIsWorkingAlongside: screenActionCoordinator.computerUseRunInputState.userIsWorkingAlongside,
+            broughtUpByRunsOwnStep: applicationBroughtUpByRunsOwnStep(frontmost: frontmostApplication),
             mayRead: { application in
                 AccessibilityRunApplicationWindow.refusalReason(
                     for: application,
@@ -1657,7 +1710,7 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
     }
 
     func perform(_ action: CompanionScreenAction, on capture: CompanionScreenCapture, stepDescription: String, highImpactContext: ComputerUseHighImpactContext) async -> ComputerUseStepPerformance {
-        await screenActionCoordinator.performActionInComputerUseRun(
+        let stepPerformance = await screenActionCoordinator.performActionInComputerUseRun(
             action,
             screenCapture: capture,
             userUtterance: userUtterance,
@@ -1667,6 +1720,8 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
             registeredElement: action.elementIdentifier.flatMap { elementRegistry.element(for: $0) },
             highImpactContext: highImpactContext
         )
+        noteRunsOwnStep(action, performance: stepPerformance)
+        return stepPerformance
     }
 
     func pointerLocationInScreenshotPixels(on capture: CompanionScreenCapture) -> CGPoint? {

@@ -1160,6 +1160,12 @@ final class ScreenActionCoordinator: ObservableObject {
         isElementStep ? .watchEscapeWithoutConsuming : .stopActionsOnEscapeOrUserInput
     }
 
+    /// Whether the user used the mouse or keyboard since the run's last step
+    /// ended (false before its first): the app in front may then be theirs.
+    func userUsedMouseOrKeyboardSinceLastComputerUseStep() -> Bool {
+        userTookOverSinceLastComputerUseStep()
+    }
+
     private func userTookOverSinceLastComputerUseStep() -> Bool {
         guard let computerUseRunLastStepEndedAt, let anyInputEventType = CGEventType(rawValue: ~0) else { return false }
         let secondsSinceLastPhysicalInput = CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: anyInputEventType)

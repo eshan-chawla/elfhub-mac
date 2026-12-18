@@ -112,12 +112,14 @@ struct AccessibilityElementRegistryTests {
         let runApplication = AccessibilityRunApplicationWindow.runApplication(
             current: Self.mail,
             frontmost: Self.notes,
-            userIsWorkingAlongside: true,
+            broughtUpByRunsOwnStep: nil,
             mayRead: { _ in true }
         )
         #expect(runApplication == Self.mail)
-        // Nobody working alongside: the run follows the app in front, as before.
-        #expect(AccessibilityRunApplicationWindow.runApplication(current: Self.mail, frontmost: Self.notes, userIsWorkingAlongside: false, mayRead: { _ in true }) == Self.notes)
+        // The run's own step brought Notes up: the run moves there.
+        #expect(AccessibilityRunApplicationWindow.runApplication(current: Self.mail, frontmost: Self.notes, broughtUpByRunsOwnStep: Self.notes, mayRead: { _ in true }) == Self.notes)
+        // The run's first look: the app in front.
+        #expect(AccessibilityRunApplicationWindow.runApplication(current: nil, frontmost: Self.notes, broughtUpByRunsOwnStep: nil, mayRead: { _ in true }) == Self.notes)
 
         let sendButton = FakeNode(role: "AXButton", title: "Send", frame: CGRect(x: 2000, y: 100, width: 60, height: 20))
         let webArea = FakeNode(role: "AXWebArea", children: [FakeNode(role: "AXLink", title: "Unsubscribe", frame: CGRect(x: 120, y: 300, width: 80, height: 20))])
@@ -200,6 +202,148 @@ struct AccessibilityElementRegistryTests {
         #expect(!plainText.contains("press_control"))
     }
 
+    static let pages = ComputerUseRunApplication(processIdentifier: 503, bundleIdentifier: "com.apple.iWork.Pages", name: "Pages")
+
+    /// A live screen on pretend captures, whose app in front is `frontmost`
+    /// and whose app windows each hold one button named after the app.
+    private final class PretendDesktop {
+        var frontmost: ComputerUseRunApplication?
+        var userUsedTheMouseOrKeyboardSinceTheRunsLastStep = false
+        var runningApplications: [ComputerUseRunApplication] = []
+        var applicationsRead: [ComputerUseRunApplication] = []
+        let handles: [pid_t: FakeActionableElement] = [
+            AccessibilityElementRegistryTests.notes.processIdentifier: FakeActionableElement(),
+            AccessibilityElementRegistryTests.pages.processIdentifier: FakeActionableElement(),
+            AccessibilityElementRegistryTests.mail.processIdentifier: FakeActionableElement(),
+        ]
+
+        @MainActor
+        func makeLiveScreen() -> ComputerUseLiveScreen {
+            let screenActionCoordinator = ScreenActionCoordinator.withThrowawayPreferences()
+            let liveScreen = ComputerUseLiveScreen(
+                screenActionCoordinator: screenActionCoordinator,
+                visionProfile: .claudeStandardResolution,
+                displayID: 1,
+                userUtterance: "tidy up my notes",
+                turnToken: screenActionCoordinator.beginTurn(),
+                runApproval: ComputerUseRunApproval(),
+                capturer: ComputerUseScreenCapturer(
+                    captureDisplay: { displayID, _, _ in FakeComputerUseScreen.capture(imageData: Data([UInt8.random(in: 0...255)]), displayID: displayID) },
+                    captureComparisonFrame: { _ in Data([1]) },
+                    captureZoomedRegion: { _, _ in Data([1]) },
+                    snapshotOfFrontmostWindow: { nil },
+                    sleepWhileSettling: { _ in },
+                    frontmostRunApplication: { [unowned self] in self.frontmost },
+                    snapshotOfApplicationWindow: { [unowned self] application, isInFront in
+                        self.applicationsRead.append(application)
+                        let button = AccessibilityRegisteredElement(
+                            element: AccessibilitySnapshotElement(
+                                role: "AXButton",
+                                title: "\(application.name ?? "") button",
+                                value: nil,
+                                frameInCoreGraphicsGlobalCoordinates: CGRect(x: 100, y: 100, width: 60, height: 20),
+                                isEnabled: true,
+                                isSecureTextField: false
+                            ),
+                            application: application,
+                            isInWebContent: false,
+                            handle: self.handles[application.processIdentifier] ?? FakeActionableElement()
+                        )
+                        return AccessibilityApplicationWindowSnapshot(
+                            snapshot: AccessibilitySnapshot(applicationName: application.name, windowTitle: nil, elements: [button.element], wasTruncated: false),
+                            controls: [button],
+                            isInFront: isInFront
+                        )
+                    },
+                    runningApplicationWithBundleIdentifier: { [unowned self] bundleIdentifier in
+                        self.runningApplications.first { $0.bundleIdentifier == bundleIdentifier }
+                    }
+                )
+            )
+            liveScreen.userUsedMouseOrKeyboardSinceRunsLastStep = { [unowned self] in self.userUsedTheMouseOrKeyboardSinceTheRunsLastStep }
+            return liveScreen
+        }
+    }
+
+    /// The agent works in Notes; the user brings Pages to the front and
+    /// types there: the run's app is still Notes, and Notes' ids resolve.
+    @Test func theRunsAppStaysWhenTheUserSwitchesApps() async throws {
+        let desktop = PretendDesktop()
+        desktop.frontmost = Self.notes
+        let liveScreen = desktop.makeLiveScreen()
+        let firstCapture = try await liveScreen.captureScreen()
+        let firstList = try #require(await liveScreen.describeInterface(on: firstCapture))
+        #expect(firstList.contains("Notes button"))
+        #expect(liveScreen.registeredElement(for: "c1")?.application == Self.notes)
+
+        // The user's own switch, and their typing (not yet seen by any step).
+        desktop.frontmost = Self.pages
+        desktop.userUsedTheMouseOrKeyboardSinceTheRunsLastStep = true
+        let nextCapture = try await liveScreen.captureScreen()
+        let nextList = try #require(await liveScreen.describeInterface(on: nextCapture))
+        #expect(liveScreen.runApplication == Self.notes)
+        #expect(nextList.contains("Notes button"))
+        #expect(!nextList.contains("Pages button"))
+        #expect(nextList.contains("not in front"))
+        #expect(liveScreen.registeredElement(for: "c1")?.application == Self.notes)
+        #expect(liveScreen.registeredElement(for: "c1")?.handle === desktop.handles[Self.notes.processIdentifier])
+
+        // Even with no input seen at all, an app switch the run didn't make
+        // never moves the run's app.
+        desktop.userUsedTheMouseOrKeyboardSinceTheRunsLastStep = false
+        _ = try await liveScreen.captureScreen()
+        #expect(liveScreen.runApplication == Self.notes)
+    }
+
+    /// Only the run's own steps move it: open_application to the app it
+    /// opened (whatever is in front after), a click to the app in front
+    /// unless the user used the mouse or keyboard since.
+    @Test func theRunsOwnStepMovesTheRunsApp() async throws {
+        let desktop = PretendDesktop()
+        desktop.frontmost = Self.notes
+        desktop.runningApplications = [Self.notes, Self.pages, Self.mail]
+        let liveScreen = desktop.makeLiveScreen()
+        _ = try await liveScreen.captureScreen()
+        #expect(liveScreen.runApplication == Self.notes)
+
+        // open_application after "Go ahead": Pages, even though the user's
+        // Mail came to the front again before the next look.
+        liveScreen.noteRunsOwnStep(
+            .openApplication(name: "Pages"),
+            performance: ComputerUseStepPerformance(
+                outcome: .performed,
+                receipt: ComputerUseStepReceipt(actionDescription: "open Pages", applicationBundleIdentifier: "com.apple.iWork.Pages"),
+                approvalWaitSeconds: 0,
+                askedForApproval: false
+            )
+        )
+        desktop.frontmost = Self.mail
+        desktop.userUsedTheMouseOrKeyboardSinceTheRunsLastStep = true
+        _ = try await liveScreen.captureScreen()
+        #expect(liveScreen.runApplication == Self.pages)
+
+        // A click, then the user's input: the app in front may be theirs.
+        let clickPerformed = ComputerUseStepPerformance(outcome: .performed, receipt: nil, approvalWaitSeconds: 0, askedForApproval: false)
+        liveScreen.noteRunsOwnStep(.click(screenshotPixel: CGPoint(x: 5, y: 5), label: nil, screenNumber: nil), performance: clickPerformed)
+        _ = try await liveScreen.captureScreen()
+        #expect(liveScreen.runApplication == Self.pages)
+
+        // A click and nobody else touching anything: the app it brought up.
+        desktop.userUsedTheMouseOrKeyboardSinceTheRunsLastStep = false
+        liveScreen.noteRunsOwnStep(.click(screenshotPixel: CGPoint(x: 5, y: 5), label: nil, screenNumber: nil), performance: clickPerformed)
+        _ = try await liveScreen.captureScreen()
+        #expect(liveScreen.runApplication == Self.mail)
+
+        // A step that didn't fire changes nothing.
+        desktop.frontmost = Self.notes
+        liveScreen.noteRunsOwnStep(
+            .click(screenshotPixel: CGPoint(x: 5, y: 5), label: nil, screenNumber: nil),
+            performance: ComputerUseStepPerformance(outcome: .waitingForTheMouse, receipt: nil, approvalWaitSeconds: 0, askedForApproval: false)
+        )
+        _ = try await liveScreen.captureScreen()
+        #expect(liveScreen.runApplication == Self.mail)
+    }
+
     @Test func privacyBlockedAppsAreStillNeverRead() {
         let ownProcessIdentifier = ProcessInfo.processInfo.processIdentifier
         let elfhubItself = ComputerUseRunApplication(processIdentifier: ownProcessIdentifier, bundleIdentifier: "com.elfhub.os", name: "elfhub")
@@ -215,10 +359,10 @@ struct AccessibilityElementRegistryTests {
                 isPrivacyBlocked: application.bundleIdentifier == "com.example.bank"
             ) == nil
         }
-        // A private app or elfhub in front never becomes the run's app, even
-        // with nobody working alongside, and the run keeps its own.
-        #expect(AccessibilityRunApplicationWindow.runApplication(current: Self.mail, frontmost: bank, userIsWorkingAlongside: false, mayRead: mayRead) == Self.mail)
-        #expect(AccessibilityRunApplicationWindow.runApplication(current: Self.mail, frontmost: elfhubItself, userIsWorkingAlongside: false, mayRead: mayRead) == Self.mail)
-        #expect(AccessibilityRunApplicationWindow.runApplication(current: nil, frontmost: bank, userIsWorkingAlongside: false, mayRead: mayRead) == nil)
+        // A private app or elfhub never becomes the run's app, even when the
+        // run's own step brought it up, and the run keeps its own.
+        #expect(AccessibilityRunApplicationWindow.runApplication(current: Self.mail, frontmost: bank, broughtUpByRunsOwnStep: bank, mayRead: mayRead) == Self.mail)
+        #expect(AccessibilityRunApplicationWindow.runApplication(current: Self.mail, frontmost: elfhubItself, broughtUpByRunsOwnStep: elfhubItself, mayRead: mayRead) == Self.mail)
+        #expect(AccessibilityRunApplicationWindow.runApplication(current: nil, frontmost: bank, broughtUpByRunsOwnStep: nil, mayRead: mayRead) == nil)
     }
 }

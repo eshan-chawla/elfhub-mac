@@ -8,9 +8,9 @@
 //  in its app's window without the pointer or the keyboard while the user
 //  works in another app.
 //
-//  The run's app is the app it works in: the one in front while the user
-//  isn't working alongside, kept while they are (the app in front is then
-//  theirs). elfhub's own windows and apps kept private are never read, the
+//  The run's app is the app it works in: the one in front at its first
+//  look, moved only by the run's own steps (opening an app, a click that
+//  brought one up), never by the user switching apps. elfhub's own windows and apps kept private are never read, the
 //  same exclusions as the controls list; a browser gets no ids (its pages
 //  are read_page's and click_element's).
 //
@@ -145,19 +145,40 @@ enum AccessibilityRunApplicationWindow {
         return nil
     }
 
-    /// The app the run works in after this look: the app in front, unless
-    /// the user is working alongside (the app in front is then theirs, and
-    /// the run keeps its own), or the app in front may not be read (elfhub,
-    /// an app kept private), which never becomes the run's app.
+    /// The app the run works in after this look. It is fixed once chosen
+    /// (the app in front at the run's first look) and moves only when one of
+    /// the run's own steps brought another app up (open_application, a click
+    /// or key that activated one); the user switching apps or typing never
+    /// moves it. An app that may not be read (elfhub, an app kept private)
+    /// never becomes the run's app.
     nonisolated static func runApplication(
         current currentRunApplication: ComputerUseRunApplication?,
         frontmost frontmostApplication: ComputerUseRunApplication?,
-        userIsWorkingAlongside: Bool,
+        broughtUpByRunsOwnStep applicationBroughtUpByRunsOwnStep: ComputerUseRunApplication?,
         mayRead: (ComputerUseRunApplication) -> Bool
     ) -> ComputerUseRunApplication? {
-        guard let frontmostApplication, mayRead(frontmostApplication) else { return currentRunApplication }
-        if userIsWorkingAlongside, let currentRunApplication { return currentRunApplication }
-        return frontmostApplication
+        if let applicationBroughtUpByRunsOwnStep, mayRead(applicationBroughtUpByRunsOwnStep) {
+            return applicationBroughtUpByRunsOwnStep
+        }
+        if currentRunApplication == nil, let frontmostApplication, mayRead(frontmostApplication) {
+            return frontmostApplication
+        }
+        return currentRunApplication
+    }
+
+    /// Whether a step of the run's own may have brought another app to the
+    /// front: opening an app or a site, a click, a press, a key or a menu
+    /// command. Typing, filling a field, scrolling and the clipboard don't.
+    nonisolated static func mayBringAnotherApplicationUp(_ action: CompanionScreenAction) -> Bool {
+        switch action {
+        case .openApplication, .openWebsite, .click, .doubleClick, .rightClick, .tripleClick, .drag, .key,
+             .chooseMenuItem, .pressElement:
+            return true
+        case .type, .scroll, .moveMouse, .writeClipboard, .setElementText:
+            return false
+        case let .withModifierKeys(_, innerAction):
+            return mayBringAnotherApplicationUp(innerAction)
+        }
     }
 
     /// The window's controls read the controls list's way, each kept with a
@@ -226,11 +247,19 @@ extension AccessibilitySnapshotter {
 
     /// The app in front as the run sees it, or nil.
     static func frontmostRunApplication() -> ComputerUseRunApplication? {
-        guard let frontmostApplication = NSWorkspace.shared.frontmostApplication else { return nil }
-        return ComputerUseRunApplication(
-            processIdentifier: frontmostApplication.processIdentifier,
-            bundleIdentifier: frontmostApplication.bundleIdentifier,
-            name: frontmostApplication.localizedName
+        NSWorkspace.shared.frontmostApplication.map(runApplication(for:))
+    }
+
+    /// A running app with this bundle id (the one open_application opened), or nil.
+    static func runningRunApplication(bundleIdentifier: String) -> ComputerUseRunApplication? {
+        NSRunningApplication.runningApplications(withBundleIdentifier: bundleIdentifier).first.map(runApplication(for:))
+    }
+
+    private static func runApplication(for runningApplication: NSRunningApplication) -> ComputerUseRunApplication {
+        ComputerUseRunApplication(
+            processIdentifier: runningApplication.processIdentifier,
+            bundleIdentifier: runningApplication.bundleIdentifier,
+            name: runningApplication.localizedName
         )
     }
 }
