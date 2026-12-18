@@ -86,8 +86,11 @@ struct OnDeviceVoiceModelLayerTests {
             onError: { _ in }
         )
         #expect(session.finalTranscriptFallbackDelaySeconds == 30)
+        // One minute made once and handed over eight times (the session copies what it's given): making each minute
+        // afresh held the main actor, which the rest of the suite waits on, for most of a second.
+        let oneMinuteOfSpeech = speechLikeBuffer(seconds: 60, sampleRate: 16_000)
         for _ in 0..<8 {
-            session.appendAudioBuffer(speechLikeBuffer(seconds: 60, sampleRate: 16_000))
+            session.appendAudioBuffer(oneMinuteOfSpeech)
         }
         #expect(session.finalTranscriptFallbackDelaySeconds > 30)
         #expect(session.finalTranscriptFallbackDelaySeconds

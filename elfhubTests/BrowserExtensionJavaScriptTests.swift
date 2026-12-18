@@ -1311,7 +1311,7 @@ final class ExtensionJavaScriptHarness {
         }
         self.context = context
         try evaluate(try Self.preludeJavaScript(pageAddress: pageAddress))
-        try evaluate(Self.topLevelConstantDeclarations(of: Self.serviceWorkerSource()).joined(separator: "\n"))
+        try evaluate(try Self.parsedServiceWorker().constantDeclarations)
     }
 
     /// Runs `code` as the extension would on the page and returns the outcome object it resolves to.
@@ -1475,6 +1475,61 @@ final class ExtensionJavaScriptHarness {
         return serviceWorkerSource
     }
 
+    /// service_worker.js split up once for every harness: its constants, and each top-level function's source with the
+    /// other top-level functions it calls. Reading the whole file again for every function (and every function it calls)
+    /// took seconds of the main actor across the suite, which the rest of the suite waits on.
+    private struct ParsedServiceWorker {
+        let lines: [String]
+        let topLevelFunctionNames: [String]
+        let constantDeclarations: String
+        var functionSourcesByName: [String: String] = [:]
+        var calledFunctionNamesByName: [String: [String]] = [:]
+
+        /// The function's source, from `function name(` (or `async function name(`) to its first closing line.
+        func functionSource(named functionName: String) -> String? {
+            guard let startIndex = lines.firstIndex(where: {
+                $0.hasPrefix("function \(functionName)(") || $0.hasPrefix("async function \(functionName)(")
+            }), let endIndex = lines[startIndex...].firstIndex(of: "}") else { return nil }
+            return lines[startIndex...endIndex].joined(separator: "\n")
+        }
+
+        /// The other top-level functions the source calls, in the file's order.
+        func calledFunctionNames(in functionSource: String) -> [String] {
+            topLevelFunctionNames.filter { calledFunctionName in
+                functionSource.range(of: "\\b\(calledFunctionName)\\(", options: .regularExpression) != nil
+            }
+        }
+    }
+
+    private static var cachedParsedServiceWorker: ParsedServiceWorker?
+
+    private static func parsedServiceWorker() throws -> ParsedServiceWorker {
+        if let cachedParsedServiceWorker { return cachedParsedServiceWorker }
+        let serviceWorkerSource = try serviceWorkerSource()
+        let parsedServiceWorker = ParsedServiceWorker(
+            lines: serviceWorkerSource.components(separatedBy: "\n"),
+            topLevelFunctionNames: topLevelFunctionNames(of: serviceWorkerSource),
+            constantDeclarations: topLevelConstantDeclarations(of: serviceWorkerSource).joined(separator: "\n")
+        )
+        cachedParsedServiceWorker = parsedServiceWorker
+        return parsedServiceWorker
+    }
+
+    /// A function's source and the top-level functions it calls, worked out once and kept for every later harness.
+    private static func functionSourceAndCalledFunctionNames(named functionName: String) throws -> (source: String, calledFunctionNames: [String])? {
+        var parsedServiceWorker = try parsedServiceWorker()
+        if let functionSource = parsedServiceWorker.functionSourcesByName[functionName],
+           let calledFunctionNames = parsedServiceWorker.calledFunctionNamesByName[functionName] {
+            return (functionSource, calledFunctionNames)
+        }
+        guard let functionSource = parsedServiceWorker.functionSource(named: functionName) else { return nil }
+        let calledFunctionNames = parsedServiceWorker.calledFunctionNames(in: functionSource)
+        parsedServiceWorker.functionSourcesByName[functionName] = functionSource
+        parsedServiceWorker.calledFunctionNamesByName[functionName] = calledFunctionNames
+        cachedParsedServiceWorker = parsedServiceWorker
+        return (functionSource, calledFunctionNames)
+    }
+
     /// Every top-level `const NAME = literal;` line, and every `const NAME = [` … `];` list written over several lines;
     /// they are all literals, so they can run without the rest.
     private static func topLevelConstantDeclarations(of serviceWorkerSource: String) -> [String] {
@@ -1508,18 +1563,12 @@ final class ExtensionJavaScriptHarness {
     /// other top-level function it calls.
     private func loadServiceWorkerFunction(named functionName: String) throws {
         if loadedServiceWorkerFunctionNames.contains(functionName) { return }
-        let serviceWorkerSource = try Self.serviceWorkerSource()
-        let lines = serviceWorkerSource.components(separatedBy: "\n")
-        guard let startIndex = lines.firstIndex(where: {
-            $0.hasPrefix("function \(functionName)(") || $0.hasPrefix("async function \(functionName)(")
-        }), let endIndex = lines[startIndex...].firstIndex(of: "}") else {
+        guard let (functionSource, calledFunctionNames) = try Self.functionSourceAndCalledFunctionNames(named: functionName) else {
             throw ExtensionJavaScriptThrow(message: "service_worker.js has no function \(functionName)")
         }
-        let functionSource = lines[startIndex...endIndex].joined(separator: "\n")
         try evaluate(functionSource)
         loadedServiceWorkerFunctionNames.insert(functionName)
-        for calledFunctionName in Self.topLevelFunctionNames(of: serviceWorkerSource)
-        where functionSource.range(of: "\\b\(calledFunctionName)\\(", options: .regularExpression) != nil {
+        for calledFunctionName in calledFunctionNames {
             try loadServiceWorkerFunction(named: calledFunctionName)
         }
     }

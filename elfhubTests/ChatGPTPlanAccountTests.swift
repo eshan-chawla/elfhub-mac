@@ -262,9 +262,20 @@ struct ChatGPTPlanAccountTests {
         }
     }
 
+    /// One RSA key for every test here: making a 2048-bit key took up to half a second of the main actor each time,
+    /// which the rest of the suite waits on. No test here tells one key from another (the sign-in tests make their own).
+    private static var sharedSigningKey: ChatGPTPlanTestSigningKey?
+
+    private static func signingKeyForTheseTests() throws -> ChatGPTPlanTestSigningKey {
+        if let sharedSigningKey { return sharedSigningKey }
+        let signingKey = try ChatGPTPlanTestSigningKey()
+        sharedSigningKey = signingKey
+        return signingKey
+    }
+
     private func signingServer(audience: String, subject: String = "user-subject") throws -> FakeAuthenticationServer {
         let server = FakeAuthenticationServer()
-        let signingKey = try ChatGPTPlanTestSigningKey()
+        let signingKey = try Self.signingKeyForTheseTests()
         server.jwksData = signingKey.jwksData
         let referenceDate = referenceDate
         server.makeIDTokenForCodeExchange = { nonce in

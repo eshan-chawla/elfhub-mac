@@ -74,23 +74,6 @@ struct MainAppNavigationTests {
         #expect(SettingsCategory.usageAndLimits.systemImageName == "chart.bar")
     }
 
-    @Test func noTextNamesTheOldPages() throws {
-        let repositoryRootURL = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        let appSourceFolderURL = repositoryRootURL.appendingPathComponent("elfhub")
-        let appSourceFileURLs = try FileManager.default.contentsOfDirectory(at: appSourceFolderURL, includingPropertiesForKeys: nil)
-            .filter { ["swift", "json"].contains($0.pathExtension) }
-        let documentURLs = ["CLAUDE.md", "README.md", "docs/agents/architecture.md", "docs/agents/architecture-decisions.md",
-                            "docs/agents/key-files.md", "docs/agents/tests.md"].map { repositoryRootURL.appendingPathComponent($0) }
-        let oldPageNames = ["› Accounts", "in Accounts", "under Accounts", "Accounts page", "General › Usage", "General › Balance",
-                            "Providers & keys", "Usage & limits", "Tools & capabilities", "Privacy & permissions"]
-        for fileURL in appSourceFileURLs + documentURLs {
-            let fileText = try String(contentsOf: fileURL, encoding: .utf8)
-            for oldPageName in oldPageNames {
-                #expect(!fileText.contains(oldPageName), "\(fileURL.lastPathComponent) still says “\(oldPageName)”")
-            }
-        }
-    }
-
     @Test func everyCategoryHasATitleAndIcon() {
         let categoryTitles = SettingsCategory.allCases.map(\.displayTitle)
         let categoryIcons = SettingsCategory.allCases.map(\.systemImageName)
@@ -149,5 +132,27 @@ struct MainAppNavigationTests {
         #expect(SettingsCategory.models.subtitleInfo?.hasSuffix("Keys are saved once, under Providers and keys.") == true)
         #expect(SettingsCategory.kits.subtitleInfo?.hasPrefix("Packaged commands every Elf can run on its own") == true)
         #expect(SettingsCategory.general.subtitleInfo == nil)
+    }
+}
+
+/// Reads every app source file and agent doc, so it runs off the main actor: reading them there held up the rest of the
+/// suite, which waits on the main actor.
+struct MainAppOldPageNameTests {
+
+    @Test func noTextNamesTheOldPages() throws {
+        let repositoryRootURL = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let appSourceFolderURL = repositoryRootURL.appendingPathComponent("elfhub")
+        let appSourceFileURLs = try FileManager.default.contentsOfDirectory(at: appSourceFolderURL, includingPropertiesForKeys: nil)
+            .filter { ["swift", "json"].contains($0.pathExtension) }
+        let documentURLs = ["CLAUDE.md", "README.md", "docs/agents/architecture.md", "docs/agents/architecture-decisions.md",
+                            "docs/agents/key-files.md", "docs/agents/tests.md"].map { repositoryRootURL.appendingPathComponent($0) }
+        let oldPageNames = ["› Accounts", "in Accounts", "under Accounts", "Accounts page", "General › Usage", "General › Balance",
+                            "Providers & keys", "Usage & limits", "Tools & capabilities", "Privacy & permissions"]
+        for fileURL in appSourceFileURLs + documentURLs {
+            let fileText = try String(contentsOf: fileURL, encoding: .utf8)
+            for oldPageName in oldPageNames {
+                #expect(!fileText.contains(oldPageName), "\(fileURL.lastPathComponent) still says “\(oldPageName)”")
+            }
+        }
     }
 }

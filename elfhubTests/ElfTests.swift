@@ -813,7 +813,8 @@ struct ElfTests {
         let (home, cleanUp) = try makeTemporaryHome()
         defer { cleanUp() }
         var randomBytes = Data(count: ElfImportValidator.maximumFileBytes + 1)
-        randomBytes.withUnsafeMutableBytes { buffer in for byteIndex in buffer.indices { buffer[byteIndex] = UInt8.random(in: 0...255) } }
+        // Filled in one call: a byte at a time took most of a second of the main actor, which the rest of the suite waits on.
+        randomBytes.withUnsafeMutableBytes { buffer in arc4random_buf(buffer.baseAddress, buffer.count) }
         try randomBytes.write(to: home.filesDirectory.appendingPathComponent("video.mov"))
         #expect(throws: ElfExportProblem.self) {
             _ = try ElfExporter.packageFiles(home: home, configuration: home.readConfiguration(), options: ElfExporter.Options(), chats: [])
