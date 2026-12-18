@@ -147,7 +147,9 @@ final class EventKitMacDataSource: CalendarDataSource {
                 location: emptyAsNil(event.location),
                 notes: emptyAsNil(event.notes),
                 recurrence: event.recurrenceRules?.first.flatMap(recurrence),
-                timeZoneIdentifier: TimeZone.current.identifier
+                timeZoneIdentifier: TimeZone.current.identifier,
+                // An invitation (someone else organised it) or an event with invitees.
+                hasInvitees: event.hasAttendees || (event.organizer.map { !$0.isCurrentUser } ?? false)
             )
         )
     }

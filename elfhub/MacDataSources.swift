@@ -72,12 +72,51 @@ nonisolated struct MacCalendarEventFields: Codable, Equatable, Sendable {
     var recurrence: MacDataRecurrence?
     /// The zone the card's times are shown in, so the card's text depends on the payload alone.
     var timeZoneIdentifier: String
+    /// True when the event has invitees, or someone else organised it (an
+    /// invitation): Elfs never change or delete such an event, since the
+    /// user decides how the others are told. Creating never adds invitees.
+    var hasInvitees: Bool = false
 
-    /// The same event, whichever zone each was shown in.
+    /// The same event, whichever zone each was shown in and whatever its
+    /// calendar's name reads as (the identifier decides). An all-day event's
+    /// end matches within a second: EventKit gives 23:59:59 on the last day
+    /// where elfhub writes midnight after it.
     func isSameEvent(as otherFields: MacCalendarEventFields?) -> Bool {
         guard var comparedFields = otherFields else { return false }
         comparedFields.timeZoneIdentifier = timeZoneIdentifier
+        comparedFields.calendarTitle = calendarTitle
+        if isAllDay, comparedFields.isAllDay, abs(comparedFields.endDate.timeIntervalSince(endDate)) <= 1 {
+            comparedFields.endDate = endDate
+        }
         return comparedFields == self
+    }
+
+    /// An all-day event's last day (its end is exclusive midnight or 23:59:59 on that day).
+    var allDayLastDay: Date {
+        endDate.addingTimeInterval(-1)
+    }
+}
+
+extension MacCalendarEventFields {
+    private enum CodingKeys: String, CodingKey {
+        case title, calendarIdentifier, calendarTitle, startDate, endDate, isAllDay, location, notes, recurrence
+        case timeZoneIdentifier, hasInvitees
+    }
+
+    /// A card or change record saved before invitees were read counts as none.
+    nonisolated init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        title = try container.decode(String.self, forKey: .title)
+        calendarIdentifier = try container.decode(String.self, forKey: .calendarIdentifier)
+        calendarTitle = try container.decode(String.self, forKey: .calendarTitle)
+        startDate = try container.decode(Date.self, forKey: .startDate)
+        endDate = try container.decode(Date.self, forKey: .endDate)
+        isAllDay = try container.decode(Bool.self, forKey: .isAllDay)
+        location = try container.decodeIfPresent(String.self, forKey: .location)
+        notes = try container.decodeIfPresent(String.self, forKey: .notes)
+        recurrence = try container.decodeIfPresent(MacDataRecurrence.self, forKey: .recurrence)
+        timeZoneIdentifier = try container.decode(String.self, forKey: .timeZoneIdentifier)
+        hasInvitees = try container.decodeIfPresent(Bool.self, forKey: .hasInvitees) ?? false
     }
 }
 
@@ -123,10 +162,11 @@ nonisolated struct MacReminderFields: Codable, Equatable, Sendable {
     var recurrence: MacDataRecurrence?
     var timeZoneIdentifier: String
 
-    /// The same reminder, whichever zone each was shown in.
+    /// The same reminder, whichever zone each was shown in and whatever its list's name reads as.
     func isSameReminder(as otherFields: MacReminderFields?) -> Bool {
         guard var comparedFields = otherFields else { return false }
         comparedFields.timeZoneIdentifier = timeZoneIdentifier
+        comparedFields.listTitle = listTitle
         return comparedFields == self
     }
 }

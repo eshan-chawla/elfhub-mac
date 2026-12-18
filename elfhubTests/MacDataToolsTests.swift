@@ -451,6 +451,44 @@ struct MacDataToolsTests {
         #expect(fixture.calendarDataSource.storedEvents.count == 1)
     }
 
+    // MARK: Review fixes
+
+    /// An invitation, or an event with invitees, is never changed or deleted by an Elf; one that gained invitees
+    /// after its card was shown isn't changed either.
+    @Test func anEventWithInviteesIsNeitherChangedNorDeleted() async throws {
+        let fixture = try MacDataFixture()
+        defer { fixture.cleanUp() }
+        var invitationFields = try fixture.addDentistEvent().fields
+        invitationFields.title = "Team sync"
+        invitationFields.hasInvitees = true
+        let invitation = try fixture.calendarDataSource.createEvent(invitationFields)
+        for arguments: [String: Any] in [
+            ["action": "change", "id": invitation.reference.token, "title": "Moved"],
+            ["action": "delete", "id": invitation.reference.token],
+        ] {
+            let outcome = try await run(MacDataTools.changeEventToolName, arguments, fixture: fixture, context: fixture.foregroundContext()).value
+            #expect(outcome.isFailure)
+            #expect(outcome.resultText.contains("This event has invitees; change it in Calendar so they're told the way you choose."))
+        }
+        #expect(fixture.gate.waitingCards.isEmpty)
+
+        var plainEvent = try #require(fixture.calendarDataSource.storedEvents.first)
+        let changing = run(MacDataTools.changeEventToolName, ["action": "change", "id": plainEvent.reference.token, "title": "Dentist check-up"],
+                           fixture: fixture, context: fixture.foregroundContext())
+        let waitingCard = try await fixture.waitForWaitingCard()
+        plainEvent.fields.hasInvitees = true
+        _ = try fixture.calendarDataSource.updateEvent(plainEvent.reference, to: plainEvent.fields)
+        fixture.gate.answer(requestIdentifier: waitingCard.id, with: .allowOnce, source: .click)
+        let outcome = try await changing.value
+        #expect(outcome.isFailure)
+        #expect(fixture.calendarDataSource.storedEvents.first?.fields.title == "Dentist")
+        // A card saved before invitees were read decodes as having none.
+        var olderJSON = try JSONSerialization.jsonObject(with: JSONEncoder().encode(invitationFields)) as! [String: Any]
+        olderJSON["hasInvitees"] = nil
+        let olderFields = try JSONDecoder().decode(MacCalendarEventFields.self, from: JSONSerialization.data(withJSONObject: olderJSON))
+        #expect(!olderFields.hasInvitees)
+    }
+
     // MARK: Dates
 
     @Test func datesAreReadInTheUsersTimeZone() throws {

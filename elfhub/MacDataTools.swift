@@ -89,6 +89,7 @@ enum MacDataTools {
     static let maximumListedItems = 50
     /// The longest range one find covers.
     static let maximumFindRangeInDays = 366
+    static let eventHasInviteesText = "This event has invitees; change it in Calendar so they're told the way you choose."
 
     /// The groups the user switched on, with full access; each tool also
     /// checks the Elf's own capability (`isAvailable`).
@@ -379,6 +380,8 @@ private struct ChangeCalendarEventTool: ElfTool {
             guard dataSource.calendars().contains(where: { $0.identifier == before.calendarIdentifier && $0.allowsChanges }) else {
                 return .failure(ElfToolFailure("that event's calendar can't be changed."))
             }
+            // Changing or deleting an invitation, or an event with invitees, tells others: the user does that in Calendar.
+            guard !before.hasInvitees else { return .failure(ElfToolFailure(MacDataTools.eventHasInviteesText)) }
             if arguments.string("action")?.lowercased() == "delete" {
                 return .success(.delete(reference: reference, before: before))
             }

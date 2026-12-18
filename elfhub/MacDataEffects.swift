@@ -231,6 +231,7 @@ final class CalendarChangePerformer: ElfEffectPerforming {
             return nil
         case let .change(reference, before, _), let .delete(reference, before):
             guard let currentEvent = dataSource.event(reference) else { return MacDataSourceError.notFound.localizedDescription }
+            guard !currentEvent.fields.hasInvitees else { return MacDataTools.eventHasInviteesText }
             return before.isSameEvent(as: currentEvent.fields) ? nil : Self.changedSinceText
         }
     }
