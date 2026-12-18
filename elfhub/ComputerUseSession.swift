@@ -125,6 +125,9 @@ protocol ComputerUseScreen: AnyObject {
     /// front app's menu bar (with the titles that are there), or nil to go
     /// ahead (found, or the menu bar couldn't be read: the step then fails).
     func menuPathRefusal(for path: [String]) async -> (text: String, listsScreenText: Bool)?
+    /// The display the latest screenshot is of (a run follows its app's
+    /// window); nil when this screen doesn't follow.
+    var currentDisplayIdentifier: CGDirectDisplayID? { get }
 }
 
 extension ComputerUseScreen {
@@ -138,6 +141,7 @@ extension ComputerUseScreen {
         .notRead(reason: AccessibilityControlSearch.noWindowReason)
     }
     func menuPathRefusal(for path: [String]) async -> (text: String, listsScreenText: Bool)? { nil }
+    var currentDisplayIdentifier: CGDirectDisplayID? { nil }
 }
 
 @MainActor
@@ -402,10 +406,12 @@ final class ComputerUseSession: ComputerUseStepExecutor {
 
         case .screenshot:
             do {
+                let displayBeforeLook = latestCapture.displayID
                 latestCapture = try await screen.captureScreen()
                 traceRecorder?.recordScreenshot(newCapture: latestCapture)
                 let interfaceDescription = await screen.describeInterface(on: latestCapture)
-                round.results.append((toolCall, "the screen now." + (interfaceDescription.map { "\n\n" + $0 } ?? ""), screenshotImage(of: latestCapture), false))
+                let movedNote = latestCapture.displayID != displayBeforeLook ? " " + ComputerUseDisplayChoice.movedToAnotherDisplayNote : ""
+                round.results.append((toolCall, "the screen now." + movedNote + (interfaceDescription.map { "\n\n" + $0 } ?? ""), screenshotImage(of: latestCapture), false))
                 round.needsFreshScreenshot = false
             } catch let screenUnavailableError as ComputerUseScreenUnavailableError {
                 endRoundBecauseScreenIsUnavailable(screenUnavailableError.unavailability, for: toolCall, traceKind: .screenshot, traceRecordLine: "take a screenshot", round: &round)
@@ -1189,14 +1195,20 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         let lookingStartedAt = Date()
         if looksAtTheScreen, round.needsFreshScreenshot, round.ending == nil, !round.results.isEmpty {
             do {
+                let displayBeforeLook = latestCapture.displayID
                 latestCapture = try await screen.captureScreenAfterSettling(previousCapture: latestCapture)
                 settledCaptureForTrace = latestCapture
+                let movedDisplays = latestCapture.displayID != displayBeforeLook
                 if let fingerprintBeforeRound = round.fingerprintBeforeRound,
                    let fingerprintAfterRound = ScreenshotFingerprint(jpegData: latestCapture.imageData) {
                     screenChanged = fingerprintAfterRound.differs(from: fingerprintBeforeRound)
                 }
                 let lastIndex = round.results.count - 1
-                let changeNote = screenChanged.map { $0 ? " the screen changed." : " nothing visible changed on the screen." } ?? ""
+                // Two displays' pictures can't be compared.
+                if movedDisplays { screenChanged = true }
+                let changeNote = movedDisplays
+                    ? " " + ComputerUseDisplayChoice.movedToAnotherDisplayNote
+                    : screenChanged.map { $0 ? " the screen changed." : " nothing visible changed on the screen." } ?? ""
                 round.results[lastIndex].text += changeNote + " here's the screen now."
                 round.results[lastIndex].image = screenshotImage(of: latestCapture)
                 if let interfaceDescription = await screen.describeInterface(on: latestCapture) {
@@ -1332,6 +1344,10 @@ struct ComputerUseScreenCapturer {
     var captureZoomedRegion: @MainActor (_ capture: CompanionScreenCapture, _ regionInScreenshotPixels: CGRect) async throws -> Data
     var snapshotOfFrontmostWindow: @MainActor () async -> AccessibilitySnapshot?
     var sleepWhileSettling: @MainActor (_ seconds: TimeInterval) async throws -> Void
+    /// The front window to follow to another display (nil: stay), and the
+    /// displays connected now. A run never follows in tests unless told to.
+    var frontmostWindowFrameToFollow: @MainActor () async -> CGRect? = { nil }
+    var connectedDisplays: @MainActor () -> [ComputerUseDisplay] = { [] }
 
     /// CompanionScreenCaptureUtility, AccessibilitySnapshotter and Task.sleep.
     static let live = ComputerUseScreenCapturer(
@@ -1353,6 +1369,12 @@ struct ComputerUseScreenCapturer {
         },
         sleepWhileSettling: { seconds in
             try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+        },
+        frontmostWindowFrameToFollow: {
+            await ComputerUseDisplayChoice.frontmostWindowFrameToFollow()
+        },
+        connectedDisplays: {
+            ComputerUseDisplayChoice.connectedDisplays()
         }
     )
 }
@@ -1370,7 +1392,10 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
     private let screenActionCoordinator: ScreenActionCoordinator
     private let visionProfile: ModelVisionProfile
     private var coordinateConvention: ModelCoordinateConvention { visionProfile.coordinateConvention }
-    private let displayID: CGDirectDisplayID
+    /// The display screenshots are taken of: the one the run started on,
+    /// then whichever holds most of the front app's window.
+    private(set) var displayID: CGDirectDisplayID
+    var currentDisplayIdentifier: CGDirectDisplayID? { displayID }
     private let userUtterance: String
     private let turnToken: ScreenActionTurnToken
     private let runApproval: ComputerUseRunApproval
@@ -1425,6 +1450,12 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
 
     func captureScreen() async throws -> CompanionScreenCapture {
         try throwIfScreenIsUnavailable()
+        // Follow the app's window to the display it's on now.
+        displayID = ComputerUseDisplayChoice.displayIdentifier(
+            forWindowFrame: await capturer.frontmostWindowFrameToFollow(),
+            displays: capturer.connectedDisplays(),
+            pinnedDisplayIdentifier: displayID
+        )
         async let interfaceSnapshot = capturer.snapshotOfFrontmostWindow()
         let sentCapture = try await capturer.captureDisplay(displayID, visionProfile, true)
         let snapshotForSentCapture = await interfaceSnapshot

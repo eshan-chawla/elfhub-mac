@@ -453,7 +453,8 @@ final class ScreenWorkForTurn {
             return outcome
         }
         try Task.checkCancellation()
-        let captureAfterWork = await captureScreenForElf(screenAgentSetup.firstCapture.displayID)
+        // The display the run ended on: it follows its app's window.
+        let captureAfterWork = await captureScreenForElf(screenAgentSetup.screen.currentDisplayIdentifier ?? screenAgentSetup.firstCapture.displayID)
         try Task.checkCancellation()
         guard let captureAfterWork else {
             outcome.resultText += "\n\n" + noFreshScreenshotNoteForThisElf

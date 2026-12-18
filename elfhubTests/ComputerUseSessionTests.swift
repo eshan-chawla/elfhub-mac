@@ -39,7 +39,7 @@ final class FakeComputerUseScreen: ComputerUseScreen {
         return NSBitmapImageRep(cgImage: context.makeImage()!).representation(using: .jpeg, properties: [:])!
     }
 
-    static func capture(imageData: Data) -> CompanionScreenCapture {
+    static func capture(imageData: Data, displayID: CGDirectDisplayID = 1) -> CompanionScreenCapture {
         CompanionScreenCapture(
             imageData: imageData,
             label: "user's screen",
@@ -49,14 +49,17 @@ final class FakeComputerUseScreen: ComputerUseScreen {
             displayFrame: CGRect(x: 0, y: 0, width: 1440, height: 900),
             screenshotWidthInPixels: 1280,
             screenshotHeightInPixels: 800,
-            displayID: 1
+            displayID: displayID
         )
     }
+
+    /// The display the next captures are of (a run following its app).
+    var displayIDOfCaptures: CGDirectDisplayID = 1
 
     private func currentCapture() -> CompanionScreenCapture {
         captureCount += 1
         let boxOrigin = screenVersion == 0 ? nil : CGPoint(x: (screenVersion * 130) % 1100, y: 300)
-        return Self.capture(imageData: Self.jpegData(withBoxAt: boxOrigin))
+        return Self.capture(imageData: Self.jpegData(withBoxAt: boxOrigin), displayID: displayIDOfCaptures)
     }
 
     /// As the live screen does: nothing is captured while the screen is
