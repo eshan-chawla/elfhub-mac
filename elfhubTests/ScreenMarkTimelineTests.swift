@@ -277,6 +277,21 @@ struct ScreenMarkTimelineTests {
         #expect(overlayModel.activeAnnotations.first?.drawProgress == 1)
     }
 
+    @Test func labelsAndNotesAppearWholeAtOnceNeverFadingIn() throws {
+        // Only the pen's strokes draw ("Pen draws"); words appear at once.
+        #expect(ScreenAnnotationShapeView.labelOpacity(drawProgress: 0.99) == 0)
+        #expect(ScreenAnnotationShapeView.labelOpacity(drawProgress: 1) == 1)
+        #expect(ScreenAnnotationShapeView.noteOpacity(drawProgress: 0) == 0)
+        #expect(ScreenAnnotationShapeView.noteOpacity(drawProgress: 0.01) == 1)
+        let repositoryRootURL = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let viewSource = try String(
+            contentsOf: repositoryRootURL.appendingPathComponent("elfhub/ScreenAnnotationLayerView.swift"),
+            encoding: .utf8
+        )
+        // Their opacity never rides an animation.
+        #expect(viewSource.components(separatedBy: ".transaction { transaction in transaction.animation = nil }").count - 1 == 2)
+    }
+
     @Test func theOverlayHonoursReduceMotion() async {
         let (companionEventBus, overlayModel) = makeOverlayModel(reduceMotion: true)
         companionEventBus.emit(.replySpeechOpened)

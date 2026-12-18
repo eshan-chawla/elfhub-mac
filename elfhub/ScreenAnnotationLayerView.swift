@@ -27,6 +27,16 @@ struct ScreenAnnotationShapeView: View {
     @State private var appearanceOpacity: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    /// A label goes on whole once the pen has finished its mark.
+    static func labelOpacity(drawProgress: Double) -> Double {
+        drawProgress >= 1 ? 1 : 0
+    }
+
+    /// A note's text goes on whole when the pen reaches it.
+    static func noteOpacity(drawProgress: Double) -> Double {
+        drawProgress > 0 ? 1 : 0
+    }
+
     /// How much of the mark's line the pen has drawn.
     private var drawnFraction: CGFloat {
         CGFloat(max(0, min(1, placedAnnotation.drawProgress)))
@@ -80,9 +90,10 @@ struct ScreenAnnotationShapeView: View {
                 drawnStroke(Self.linePath(from: localStart, to: localEnd))
 
             case let .note(anchor, text):
-                // A note's text appears whole when the pen reaches it.
+                // Words appear whole, never fading in: only strokes draw.
                 ScreenNoteCard(noteText: text, isEmphasized: placedAnnotation.emphasis == .bold)
-                    .opacity(drawnFraction > 0 ? appearanceOpacity : 0)
+                    .opacity(Self.noteOpacity(drawProgress: placedAnnotation.drawProgress))
+                    .transaction { transaction in transaction.animation = nil }
                 .position(anchorForNote(anchor.overlayLocalPoint(inScreenFrame: screenFrame), text: text))
             }
         }
@@ -141,8 +152,10 @@ struct ScreenAnnotationShapeView: View {
                 // Circular ends, so the outline shows no ticks where it turns.
                 .background(Capsule(style: .circular).fill(DS.Colors.elfPenLabel))
                 .overlay(Capsule(style: .circular).strokeBorder(DS.Colors.elfPenEdge, lineWidth: 1))
-                // The label goes on once the pen has finished the mark.
-                .opacity(drawnFraction >= 1 ? appearanceOpacity : 0)
+                // The label goes on whole once the pen has finished the
+                // mark, never fading in: only strokes draw.
+                .opacity(Self.labelOpacity(drawProgress: placedAnnotation.drawProgress))
+                .transaction { transaction in transaction.animation = nil }
                 // A zero-size frame aligned bottom-leading pins the label's
                 // bottom-left corner to the anchor point (position() places
                 // the frame's center, which for a zero frame is that point).

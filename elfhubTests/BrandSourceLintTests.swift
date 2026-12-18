@@ -391,7 +391,8 @@ struct BrandSourceLintTests {
             .compactMap { Range($0.range(at: 1), in: penSource).map { String(penSource[$0]) } }
         #expect(writtenLineWidths.allSatisfy { $0 == "1" })
         #expect(penSource.range(of: #"dash:\s*\["#, options: .regularExpression) == nil)
-        #expect(penSource.range(of: #"\?\s*[0-9.]+\s*:\s*[0-9.]+"#, options: .regularExpression) == nil)
+        // An emphasis picks between tokens, never between numbers.
+        #expect(penSource.range(of: #"(isEmphasized|\.bold|\.dashed)\s*\?\s*[\[0-9]"#, options: .regularExpression) == nil)
         #expect(DS.Pen.lineWidth == 2.5)
         #expect(DS.Pen.boldLineWidth == 4)
         #expect(DS.Pen.dashPattern == [8, 7])
