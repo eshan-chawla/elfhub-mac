@@ -191,7 +191,7 @@ enum GuidanceToolDefinitions {
                 "id": ["type": "string", "description": "a short name for the mark, like \"save-arrow\"; the id of a mark already on screen changes that mark"],
                 "erase": ["type": "boolean", "description": "true to remove the mark with this id"],
                 "emphasis": ["type": "string", "enum": ScreenMarkEmphasis.allCases.map(\.rawValue), "description": "bold or dashed to make a mark stand out; normal undoes it"],
-                "keep_other_marks": ["type": "boolean", "description": "true to add this mark beside the ones already on screen; otherwise a reply's new marks replace them"],
+                "keep_other_marks": ["type": "boolean", "description": "true to add this mark beside the ones already on screen; otherwise a reply's new marks replace them. at most six stay up: the oldest ones this reply didn't change come down first"],
                 "with_words": ["type": "string", "description": "the few words of your reply this mark goes with, quoted exactly; it's drawn as you say them"],
             ],
         ]
@@ -203,12 +203,18 @@ enum GuidanceToolDefinitions {
 
     /// What a guidance call that was drawn is answered: "shown", plus, when
     /// it asked for a colour, that colours aren't available.
+    /// Also, when it added marks beside the ones up, that at most six stay.
     static func shownResultText(for toolCall: LanguageModelToolCall) -> String {
-        let askedForAColour = toolCall.toolName == annotateToolName
-            && toolCall.argumentsDictionary.keys.contains { colourArgumentNames.contains($0.lowercased()) }
-        guard askedForAColour else { return ElfAgentLoop.guidanceToolResultText }
-        return ElfAgentLoop.guidanceToolResultText
-            + ", in your pen's colour: colours aren't available. to make a mark stand out, give it an emphasis (bold or dashed)."
+        guard toolCall.toolName == annotateToolName else { return ElfAgentLoop.guidanceToolResultText }
+        let arguments = toolCall.argumentsDictionary
+        var resultText = ElfAgentLoop.guidanceToolResultText
+        if arguments.keys.contains(where: { colourArgumentNames.contains($0.lowercased()) }) {
+            resultText += ", in your pen's colour: colours aren't available. to make a mark stand out, give it an emphasis (bold or dashed)."
+        }
+        if arguments["keep_other_marks"] as? Bool == true {
+            resultText += " at most six marks stay on screen: past that, the oldest ones this reply didn't change come down."
+        }
+        return resultText
     }
 }
 

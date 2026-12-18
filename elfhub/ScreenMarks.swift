@@ -137,6 +137,25 @@ struct ScreenMarkBoard: Equatable {
     static let maximumMarksOnScreen = ScreenAnnotationParser.maximumAnnotationsPerResponse
 
     private(set) var marks: [PlacedAnnotation] = []
+    /// The marks the last `apply` took down to keep at most six on screen:
+    /// the oldest ones that reply didn't draw or change.
+    private(set) var markIdentifiersTakenDownToMakeRoom: [String] = []
+
+    init(marks: [PlacedAnnotation] = []) {
+        self.marks = marks
+    }
+
+    /// Which marks a reply would take down to make room, without changing
+    /// the screen (for the reply's history note).
+    static func markIdentifiersTakenDownToMakeRoom(
+        marksOnScreen: [PlacedAnnotation],
+        newMarks: [PlacedAnnotation],
+        edits: ScreenMarkEdits
+    ) -> [String] {
+        var board = ScreenMarkBoard(marks: marksOnScreen)
+        board.apply(newMarks: newMarks, edits: edits)
+        return board.markIdentifiersTakenDownToMakeRoom
+    }
 
     var markIdentifiers: [String] {
         marks.compactMap(\.markIdentifier)
@@ -170,8 +189,17 @@ struct ScreenMarkBoard: Equatable {
                 marks[markIndex].emphasis = emphasisChange.emphasis
             }
         }
-        if marks.count > Self.maximumMarksOnScreen {
-            marks = Array(marks.prefix(Self.maximumMarksOnScreen))
+        markIdentifiersTakenDownToMakeRoom = []
+        // Over the limit, the oldest marks this reply didn't draw or change
+        // come down first; the reply's own marks always stay.
+        let markIdentifiersThisReplyTouched = Set(identifiedNewMarks.compactMap(\.markIdentifier))
+            .union(edits.emphasisChanges.map(\.markIdentifier))
+        while marks.count > Self.maximumMarksOnScreen {
+            let indexToTakeDown = marks.firstIndex { !markIdentifiersThisReplyTouched.contains($0.markIdentifier ?? "") } ?? 0
+            let takenDownMark = marks.remove(at: indexToTakeDown)
+            if let takenDownIdentifier = takenDownMark.markIdentifier {
+                markIdentifiersTakenDownToMakeRoom.append(takenDownIdentifier)
+            }
         }
         return marks != marksBefore
     }
@@ -249,10 +277,15 @@ enum ScreenMarkSummary {
     /// The history's note of the marks a turn left up, with their ids.
     /// Only named marks: a follow-up can refer to nothing else (the turn
     /// names every mark it places).
-    static func historyNote(placedAnnotations: [PlacedAnnotation]) -> String? {
+    /// Marks taken down to keep six on screen are named too.
+    static func historyNote(placedAnnotations: [PlacedAnnotation], marksTakenDownToMakeRoom: [String] = []) -> String? {
         let namedMarks = placedAnnotations.filter { $0.markIdentifier != nil }
         guard !namedMarks.isEmpty else { return nil }
-        return "(marks you drew: " + namedMarks.map(describe).joined(separator: "; ") + ")"
+        var note = "(marks you drew: " + namedMarks.map(describe).joined(separator: "; ")
+        if !marksTakenDownToMakeRoom.isEmpty {
+            note += "; taken down to keep at most six on screen: " + marksTakenDownToMakeRoom.joined(separator: ", ")
+        }
+        return note + ")"
     }
 }
 

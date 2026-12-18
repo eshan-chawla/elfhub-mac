@@ -1109,6 +1109,7 @@ final class CompanionTurnPipeline {
 
         // An Elf never acts: any action it wrote anyway (a stray [CLICK] tag)
         // is dropped here, and only the pointer and marks are drawn.
+        let marksOnScreenBeforeThisReply = marksOnScreenProvider()
         let placedGuidance = await placeGuidance(
             from: screenshotPixelDecodeResult,
             screenCaptures: guidanceCaptures,
@@ -1146,7 +1147,12 @@ final class CompanionTurnPipeline {
             screenStepStoppedWhileFiring: screenWork?.stepStoppedWhileFiring,
             screenWorkStoppedBecause: screenWork?.screenUnavailabilityThatStoppedTheWork,
             placedPointer: placedGuidance.pointer,
-            placedAnnotations: placedGuidance.annotations
+            placedAnnotations: placedGuidance.annotations,
+            marksTakenDownToMakeRoom: ScreenMarkBoard.markIdentifiersTakenDownToMakeRoom(
+                marksOnScreen: marksOnScreenBeforeThisReply,
+                newMarks: placedGuidance.annotations,
+                edits: screenshotPixelDecodeResult.markEdits
+            )
         )
         if let elfToolContextForTurn, !turnFileChanges.isEmpty {
             // Keeps the change list within its limits (500 changes, 30 days,
@@ -1339,7 +1345,9 @@ final class CompanionTurnPipeline {
         /// The pointer and marks the turn drew, so a turn that only showed
         /// something is remembered as having done so.
         placedPointer: PlacedPointer? = nil,
-        placedAnnotations: [PlacedAnnotation] = []
+        placedAnnotations: [PlacedAnnotation] = [],
+        /// Older marks this turn's marks took down (at most six stay up).
+        marksTakenDownToMakeRoom: [String] = []
     ) -> String {
         // A turn that pointed or drew without a word says so: an empty reply
         // would be an empty text block in every later request, which Claude
@@ -1353,7 +1361,10 @@ final class CompanionTurnPipeline {
             assistantTextForHistory += "\n\n(you " + chatNotes.joined(separator: "; ") + ")"
         }
         // The marks it left up, by name, so a follow-up can change one.
-        if let marksHistoryNote = ScreenMarkSummary.historyNote(placedAnnotations: placedAnnotations) {
+        if let marksHistoryNote = ScreenMarkSummary.historyNote(
+            placedAnnotations: placedAnnotations,
+            marksTakenDownToMakeRoom: marksTakenDownToMakeRoom
+        ) {
             assistantTextForHistory += "\n\n" + marksHistoryNote
         }
         // What it did on the screen, so "undo that" or "now the other one"

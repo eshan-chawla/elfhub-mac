@@ -111,12 +111,52 @@ struct ScreenMarksTests {
         #expect(board.marks.map(\.markIdentifier) == ["a"])
     }
 
-    @Test func theBoardHoldsAtMostSixMarks() {
+    @Test func theBoardHoldsAtMostSixMarksByTakingDownTheOldestUntouchedOnes() {
         var board = ScreenMarkBoard()
         board.apply(newMarks: (1...4).map { placedMark("old-\($0)") }, edits: .none)
         board.apply(newMarks: (1...4).map { placedMark("new-\($0)") }, edits: ScreenMarkEdits(keepsOtherMarks: true))
         #expect(board.marks.count == ScreenMarkBoard.maximumMarksOnScreen)
-        #expect(board.marks.last?.markIdentifier == "new-2")
+        // The newest marks are all kept; the oldest ones come down.
+        #expect(board.marks.map(\.markIdentifier) == ["old-3", "old-4", "new-1", "new-2", "new-3", "new-4"])
+        #expect(board.markIdentifiersTakenDownToMakeRoom == ["old-1", "old-2"])
+    }
+
+    @Test func aMarkThisReplyChangedIsNotTakenDownToMakeRoom() {
+        var board = ScreenMarkBoard()
+        board.apply(newMarks: (1...4).map { placedMark("old-\($0)") }, edits: .none)
+        var edits = ScreenMarkEdits(keepsOtherMarks: true)
+        edits.addEmphasisChange(ofMarkIdentifier: "old-1", emphasisName: "bold")
+        board.apply(newMarks: (1...3).map { placedMark("new-\($0)") }, edits: edits)
+        #expect(board.marks.map(\.markIdentifier) == ["old-1", "old-3", "old-4", "new-1", "new-2", "new-3"])
+        #expect(board.markIdentifiersTakenDownToMakeRoom == ["old-2"])
+        // The next change that makes room for nothing says so.
+        board.apply(newMarks: [], edits: ScreenMarkEdits(erasedMarkIdentifiers: ["old-3"]))
+        #expect(board.markIdentifiersTakenDownToMakeRoom.isEmpty)
+    }
+
+    @Test func theElfIsToldWhichMarksCameDownToMakeRoom() {
+        let marksOnScreen = (1...4).map { placedMark("old-\($0)") }
+        let newMarks = (1...4).map { placedMark("new-\($0)") }
+        let takenDown = ScreenMarkBoard.markIdentifiersTakenDownToMakeRoom(
+            marksOnScreen: marksOnScreen,
+            newMarks: newMarks,
+            edits: ScreenMarkEdits(keepsOtherMarks: true)
+        )
+        #expect(takenDown == ["old-1", "old-2"])
+        let historyText = CompanionTurnPipeline.assistantTextForHistory(
+            spokenText: "and these",
+            notepad: nil,
+            fileChanges: [],
+            placedAnnotations: newMarks,
+            marksTakenDownToMakeRoom: takenDown
+        )
+        #expect(historyText.contains("taken down to keep at most six on screen: old-1, old-2"))
+        let keepingCall = LanguageModelToolCall(
+            toolCallIdentifier: "call-1",
+            toolName: GuidanceToolDefinitions.annotateToolName,
+            argumentsJSON: #"{"shape":"circle","x":1,"y":2,"radius":3,"keep_other_marks":true}"#
+        )
+        #expect(GuidanceToolDefinitions.shownResultText(for: keepingCall).contains("the oldest ones this reply didn't change come down"))
     }
 
     @Test func marksWithoutAnIdentifierStillGetOneOnTheBoard() {
