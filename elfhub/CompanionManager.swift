@@ -98,6 +98,9 @@ final class CompanionManager: ObservableObject {
     /// change, a connector call, a command): features register how their
     /// effect runs, tools ask through it, background tasks park on it.
     let effectApprovalGate = ElfEffectApprovalGate()
+    /// Calendar and Reminders: the stores (EventKit in the app, memory in the
+    /// unit-test host), their access and the change log with Undo.
+    let macDataServices = MacDataServices.makeForThisProcess()
 
     /// Which model the next turn uses: one of the user's own providers (a
     /// cloud API with their key, or a model on this Mac). Exposed so the
@@ -503,7 +506,7 @@ final class CompanionManager: ObservableObject {
     /// it: only in a background session (`role` is `.backgroundWorker`), so
     /// a foreground turn never has it.
     func outsideTools(for elf: Elf, role: ElfPromptRole) -> [ElfTool] {
-        Self.outsideTools(for: elf, role: role, makeWebTools: { [webPageFetcher] in
+        let webAndFolderTools = Self.outsideTools(for: elf, role: role, makeWebTools: { [webPageFetcher] in
             let webSearchSetup = WebSearchSettings.currentSetup()
             return ElfWebTools.tools(
                 pageFetcher: webPageFetcher,
@@ -511,6 +514,15 @@ final class CompanionManager: ObservableObject {
                 prefersModelsOwnSearch: webSearchSetup.prefersModelsOwnSearch
             )
         })
+        // Calendar and Reminders, for groups the user switched on (each tool
+        // also checks the Elf's own switch), in the foreground and background alike.
+        let macDataTools = MacDataTools.tools(
+            switches: MacDataToolSwitches.current(),
+            calendarDataSource: macDataServices.calendarDataSource,
+            remindersDataSource: macDataServices.remindersDataSource,
+            gate: effectApprovalGate
+        )
+        return webAndFolderTools + macDataTools
     }
 
     /// `outsideTools(for:role:)` with the web tools made by `makeWebTools`
@@ -2711,6 +2723,9 @@ final class CompanionManager: ObservableObject {
         effectApprovalGate.emitCompanionEvent = { [weak self] companionEvent in
             self?.companionEventBus.emit(companionEvent)
         }
+        // Calendar and Reminders changes are carried out only through their cards.
+        effectApprovalGate.register(CalendarChangePerformer(dataSource: macDataServices.calendarDataSource, changeLog: macDataServices.changeLog))
+        effectApprovalGate.register(ReminderChangePerformer(dataSource: macDataServices.remindersDataSource, changeLog: macDataServices.changeLog))
     }
 
     private func wireScreenActionCoordinator() {

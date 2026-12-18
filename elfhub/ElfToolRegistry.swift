@@ -32,6 +32,8 @@ nonisolated enum ElfToolGroup: String, Codable, CaseIterable, Sendable {
     case kits
     /// Reminders and schedules, made only by the Elf the user is talking to.
     case schedules
+    /// The user's Calendar and Reminders (MacDataTools), each group switched on by the user.
+    case macData
 }
 
 @MainActor
@@ -176,6 +178,8 @@ enum ElfToolsThatOnlyRead {
         "check_task",
         "search_chats",
         InspectPageTool.toolName,
+        MacDataTools.findEventsToolName,
+        MacDataTools.findRemindersToolName,
     ]
 
     /// Whether calling `toolName` with `argumentsJSON` may change something
@@ -405,6 +409,18 @@ nonisolated struct ElfToolArguments {
     func string(_ argumentName: String) -> String? {
         guard let stringValue = argumentValues[argumentName] as? String else { return nil }
         return stringValue
+    }
+
+    func boolean(_ argumentName: String) -> Bool? {
+        if let booleanValue = argumentValues[argumentName] as? Bool { return booleanValue }
+        if let stringValue = argumentValues[argumentName] as? String {
+            switch stringValue.lowercased() {
+            case "true", "yes": return true
+            case "false", "no": return false
+            default: return nil
+            }
+        }
+        return nil
     }
 
     func integer(_ argumentName: String) -> Int? {

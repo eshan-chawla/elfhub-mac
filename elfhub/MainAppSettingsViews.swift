@@ -261,6 +261,13 @@ private struct ToolsAndCapabilitiesSettingsContent: View {
             WebSearchSettingsCard()
         }
 
+        SettingsSection(
+            title: "Calendar and Reminders",
+            caption: "Off until you switch them on. Every change asks you first."
+        ) {
+            MacDataSettingsSection(macDataServices: companionManager.macDataServices)
+        }
+
         SettingsSection(title: "What your Elfs reach") {
             ElfsReachSettingsSection()
         }

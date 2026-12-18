@@ -469,13 +469,13 @@ struct ElfEffectKindHandler {
                   let payload = structuredPayload.decoded(as: Definition.Payload.self) else { return false }
             return Definition.pattern(pattern, covers: payload)
         }
-        preconditionFailure = { [weak performer] structuredPayload, elf in
-            guard let performer else { return "elfhub can't carry this out right now." }
+        // The gate keeps its performers for as long as it lives.
+        preconditionFailure = { structuredPayload, elf in
             guard let payload = structuredPayload.decoded(as: Definition.Payload.self) else { return "its details couldn't be read." }
             return await performer.preconditionFailure(for: payload, elf: elf)
         }
-        perform = { [weak performer] structuredPayload, approvedRequest, elf in
-            guard let performer, let payload = structuredPayload.decoded(as: Definition.Payload.self) else {
+        perform = { structuredPayload, approvedRequest, elf in
+            guard let payload = structuredPayload.decoded(as: Definition.Payload.self) else {
                 return ElfEffectPerformanceResult(happened: false, resultText: "its details couldn't be read, so nothing was done.")
             }
             return await performer.perform(payload, approvedRequest: approvedRequest, elf: elf)

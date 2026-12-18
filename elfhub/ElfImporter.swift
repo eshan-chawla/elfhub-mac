@@ -39,6 +39,15 @@ enum ElfImporter {
     static let maximumLanguageCharacters = 80
     static let maximumDescriptionCharacters = 300
 
+    /// What an imported Elf may reach on arrival: nothing beyond its own folder
+    /// (no web, no folders, no Calendar or Reminders) until the user switches it on.
+    static let capabilitiesForImportedElf = ElfConfiguration.Capabilities(
+        webEnabled: false,
+        allowsWebAndUserFoldersTogether: false,
+        calendarEnabled: false,
+        remindersEnabled: false
+    )
+
     static func preview(packageURL: URL, elfManager: ElfManager, configurations: [ProviderConfiguration]) throws -> ElfImportPreview {
         try preview(validatedPackage: try readAndValidate(packageURL: packageURL), elfManager: elfManager, configurations: configurations)
     }
@@ -184,9 +193,9 @@ enum ElfImporter {
                 .filter { alias in ElfNameRules.problems(forName: alias, otherElfNames: namesHere).allSatisfy(\.isWarning) }
                 .prefix(ElfNameRules.maximumAliasCount)
         )
-        // Whoever made the file decides nothing about this Mac: the web and
-        // folders start off, until the user switches them on.
-        importedConfiguration.capabilities = ElfConfiguration.Capabilities(webEnabled: false, allowsWebAndUserFoldersTogether: false)
+        // Whoever made the file decides nothing about this Mac: the web, folders,
+        // Calendar and Reminders start off, until the user switches them on.
+        importedConfiguration.capabilities = Self.capabilitiesForImportedElf
         try stagingHome.writeConfiguration(importedConfiguration)
         try stagingHome.createIfNeeded(configuration: importedConfiguration, createsUserNotes: false)
         try stagingHome.writeLocalSettings(ElfLocalSettings(languageModelConfigurationIdentifier: importPreview.matchingConfigurationIdentifier))

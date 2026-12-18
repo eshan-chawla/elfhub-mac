@@ -1658,6 +1658,24 @@ private struct ElfBehaviourSection: View {
                 )
             )
             SettingsToggleRow(
+                iconName: "calendar",
+                title: "Can use your calendar",
+                detail: "Finds events and asks you before any change. Needs Calendar on in Settings.",
+                isOn: Binding(
+                    get: { elfEditor.elf.configuration.capabilities.isCalendarEnabled },
+                    set: { isCalendarEnabled in try? elfEditor.updateCapabilities { $0.calendarEnabled = isCalendarEnabled } }
+                )
+            )
+            SettingsToggleRow(
+                iconName: "checklist",
+                title: "Can use your reminders",
+                detail: "Finds reminders and asks you before any change. Needs Reminders on in Settings.",
+                isOn: Binding(
+                    get: { elfEditor.elf.configuration.capabilities.isRemindersEnabled },
+                    set: { isRemindersEnabled in try? elfEditor.updateCapabilities { $0.remindersEnabled = isRemindersEnabled } }
+                )
+            )
+            SettingsToggleRow(
                 iconName: "books.vertical",
                 title: "Learn skills from our work",
                 detail: "Lets your Elf save how things are done at work (tools, steps, conventions) as skills.",
