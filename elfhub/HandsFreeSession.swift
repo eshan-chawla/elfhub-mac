@@ -350,9 +350,9 @@ final class HandsFreeSession: ObservableObject {
     /// the pill says why.
     func end(_ reason: HandsFreeEndReason) {
         guard isOn else { return }
-        if state == .hearingSpeech {
-            utteranceSink.cancelUtterance()
-        }
+        // A sentence being heard, or one whose words are still being
+        // transcribed, is dropped: no turn after a lock, sleep or the switch.
+        utteranceSink.cancelUtterance()
         microphone.close()
         screenWatcher.stopWatching()
         stopQuietTimer?()

@@ -583,6 +583,16 @@ struct HandsFreeSessionTests {
         #expect(harness.sink.utterancesFinished == 0)
     }
 
+    @Test func lockingWhileASentenceIsBeingTranscribedDropsItsWords() {
+        // No turn after the screen locked or the Mac slept.
+        let harness = Harness()
+        _ = harness.session.start()
+        harness.microphone.hear(Harness.sentence)
+        #expect(harness.sink.utterancesFinished == 1)
+        harness.screenWatcher.simulate(.wentToSleep)
+        #expect(harness.sink.utterancesCancelled == 1)
+    }
+
     @Test func aSpendLimitWhenSpeechStartsEndsItAndSaysWhichLimit() {
         let harness = Harness()
         _ = harness.session.start()
