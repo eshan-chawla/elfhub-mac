@@ -222,6 +222,9 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         /// user ends partway (Esc, a declined card, their step) still counts.
         var countedAsStep = false
         let stepNumber: Int
+        /// This step's number in the whole request (every sub-task's steps),
+        /// which the pill shows against the request's steps.
+        let requestStepNumber: Int
         let fingerprintBeforeRound: ScreenshotFingerprint?
         /// The run had already ended when this round began: nothing runs.
         let runWasOverAtStart: Bool
@@ -236,6 +239,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
     func beginRound() {
         roundInProgress = RoundInProgress(
             stepNumber: loopGuard.stepsTaken + 1,
+            requestStepNumber: requestBudget.stepsUsed + 1,
             fingerprintBeforeRound: ScreenshotFingerprint(jpegData: latestCapture.imageData),
             runWasOverAtStart: hasEnded
         )
@@ -520,7 +524,9 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         traceCaptureSecondsInThisCall += await takeTraceFrameForEarlierStepIfNeeded()
         let traceStepStartedAt = Date()
         let captureBeforeStep = capture
-        let stepDescription = "Step \(round.stepNumber) of \(loopGuard.limits.maximumSteps) · \(actionDescription)"
+        // Counted over the request, not the sub-task: "Step 8 of 40" once
+        // earlier sub-tasks used 7, never "Step 1 of 33" again.
+        let stepDescription = "Step \(round.requestStepNumber) of \(requestBudget.totalSteps) · \(actionDescription)"
         var lastOutcome = ComputerUseActionOutcome.performed
         var lastReceipt: ComputerUseStepReceipt?
         // The last press that was really performed, and how many were: a

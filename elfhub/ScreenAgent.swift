@@ -114,7 +114,17 @@ nonisolated struct ScreenAgentReport: Equatable, Sendable {
             lines.append("findings: «\(quotable(findings))»")
         }
         lines.append(stepsLine)
-        let handoversLeftWords = handoversLeftForRequest.map { ", \($0) hand-overs left" } ?? ""
+        let handoversLeftWords: String
+        if handoversLeftForRequest == nil {
+            handoversLeftWords = ""
+        } else if closesScreenWorkForThisTurn {
+            // The Elf may not hand over again this turn; a count would say it may.
+            handoversLeftWords = ", no hand-overs left this turn"
+        } else if handoversLeftForRequest == 1 {
+            handoversLeftWords = ", 1 hand-over left"
+        } else {
+            handoversLeftWords = ", \(handoversLeftForRequest ?? 0) hand-overs left"
+        }
         lines.append("ended because: \(endingWords) \(stepsLeftForRequest) steps left for this request\(handoversLeftWords).")
         if let stepStoppedWhileFiring {
             lines.append("the step being done when they stopped may have happened: \(endingReasonCutShort(stepStoppedWhileFiring)). look before doing it again.")

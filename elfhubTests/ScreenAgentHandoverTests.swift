@@ -219,7 +219,9 @@ struct ScreenAgentHandoverTests {
             let outcome = try await handOver("{\"task\":\"look at part \(subtaskNumber)\"}", screenWork: screenWork, toolContext: toolContext)
             #expect(!outcome.isFailure)
             // The Elf sees the cap coming in every report.
-            #expect(outcome.resultText.hasSuffix("15 steps left for this request, \(5 - subtaskNumber) hand-overs left."))
+            let handoversLeft = 5 - subtaskNumber
+            let handoversLeftWords = handoversLeft == 1 ? "1 hand-over left" : "\(handoversLeft) hand-overs left"
+            #expect(outcome.resultText.hasSuffix("15 steps left for this request, \(handoversLeftWords)."))
         }
         #expect(screenWork.handoverCount == 5)
         #expect(screenWork.stepsLeftForRequest == 15)

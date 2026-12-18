@@ -288,9 +288,12 @@ enum CompanionScreenCaptureUtility {
             window.isOnScreen && window.frame.intersects(display.frame) ? window.owningApplication?.processID : nil
         })
         let checkedPrivateBrowserProcessIdentifiers = privateBrowserProcessIdentifiers.subtracting(browserExclusions.uncheckedProcessIdentifiers)
-        var captureLabel = checkedPrivateBrowserProcessIdentifiers.isDisjoint(with: processIdentifiersWithWindowOnCapturedDisplay)
-            ? "user's screen (the one their mouse is on)"
-            : "user's screen (the one their mouse is on; a browser is left out because it has a private website open, like a bank or a patient portal)"
+        let screenDescription = Self.screenDescription(
+            capturedDisplayIndex: capturedDisplayIndex,
+            cursorDisplayIndex: cursorDisplayIndex,
+            leavesOutABrowserWithAPrivateWebsite: !checkedPrivateBrowserProcessIdentifiers.isDisjoint(with: processIdentifiersWithWindowOnCapturedDisplay)
+        )
+        var captureLabel = screenDescription.label
         captureLabel += Self.labelNote(
             uncheckedBrowserProcessIdentifiers: browserExclusions.uncheckedProcessIdentifiers,
             processIdentifiersWithWindowOnCapturedDisplay: processIdentifiersWithWindowOnCapturedDisplay
@@ -308,7 +311,7 @@ enum CompanionScreenCaptureUtility {
         return CompanionScreenCapture(
             imageData: jpegData,
             label: captureLabel,
-            isCursorScreen: true,
+            isCursorScreen: screenDescription.isCursorScreen,
             displayWidthInPoints: Int(displayFrame.width),
             displayHeightInPoints: Int(displayFrame.height),
             displayFrame: displayFrame,
@@ -408,6 +411,31 @@ enum CompanionScreenCaptureUtility {
         // A zoom makes small numbers readable, so it's checked too.
         guard ScreenshotSensitiveContentMasker.isEnabled else { return jpegData }
         return await ScreenshotSensitiveContentMasker.masking(jpegData).jpegData
+    }
+
+    /// What the model is told the screenshot shows. A run pinned to a
+    /// display the mouse has since left (the task's own screen) isn't the
+    /// mouse's screen, so it isn't called that, nor taken for it when a
+    /// pointer has no screen number.
+    nonisolated static func screenDescription(
+        capturedDisplayIndex: Int,
+        cursorDisplayIndex: Int,
+        leavesOutABrowserWithAPrivateWebsite: Bool
+    ) -> (label: String, isCursorScreen: Bool) {
+        let isCursorScreen = capturedDisplayIndex == cursorDisplayIndex
+        let privateBrowserNote = "a browser is left out because it has a private website open, like a bank or a patient portal"
+        let label: String
+        switch (isCursorScreen, leavesOutABrowserWithAPrivateWebsite) {
+        case (true, false):
+            label = "user's screen (the one their mouse is on)"
+        case (true, true):
+            label = "user's screen (the one their mouse is on; \(privateBrowserNote))"
+        case (false, false):
+            label = "the screen the task is on"
+        case (false, true):
+            label = "the screen the task is on (\(privateBrowserNote))"
+        }
+        return (label, isCursorScreen)
     }
 
     nonisolated static func labelNote(
