@@ -8,7 +8,7 @@
 //  - history: the chat it was handed off from, then its own conversation
 //    with the user (ElfTaskSessionMessage) as user → Elf exchanges;
 //  - the first message: "work on your task now", the scheduled run's note,
-//    what the main Elf passed along, the user's answers, anything the user
+//    what the main Elf passed along (fenced: its words), the user's answers, anything the user
 //    asked that no run has answered yet, then where things stand (its notes,
 //    its last summary or newest note, the files it wrote) and last the
 //    fenced brief of its earlier runs (ElfTaskResumeBrief).
@@ -56,7 +56,7 @@ enum ElfTaskSessionMemory {
     /// The most the first message can take, besides a schedule's note.
     static let maximumUserTextCharactersBesidesTheScheduledRunNote: Int = {
         let fixedWords = 2_000
-        let context = maximumContextCharacters + 40
+        let context = maximumContextCharacters + fenceOverheadCharacters
         let answers = maximumAnswersListed * (maximumCharactersPerAnswer + 4)
         let waitingRequests = maximumWaitingRequestsListed * (maximumCharactersPerMessage + fenceOverheadCharacters + 4)
         let whereThingsStand = maximumNotesListed * (maximumCharactersPerNote + 4) + maximumSummaryCharacters
@@ -84,7 +84,10 @@ enum ElfTaskSessionMemory {
         }
         let trimmedContext = elfTask.contextFromMain.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedContext.isEmpty {
-            userTextParts.append("what the main Elf passed along: " + cut(trimmedContext, to: maximumContextCharacters))
+            // The main Elf's own words (it may have read outside content): fenced, never the user's.
+            userTextParts.append(UntrustedContentFence.fenced(
+                cut(trimmedContext, to: maximumContextCharacters), describedAs: "what the main Elf passed along"
+            ))
         }
         if !elfTask.answers.isEmpty {
             var answerLines = elfTask.answers.suffix(maximumAnswersListed).map { "- " + cut($0, to: maximumCharactersPerAnswer) }
