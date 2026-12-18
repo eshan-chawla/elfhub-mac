@@ -323,6 +323,14 @@ registry serves that day, so its tools are listed again on each run's first star
 reviews it; the card says so plainly. Every process group is tracked until empty and a crash's leftovers are killed at the next
 launch only when the recorded start time proves the process is still the one elfhub started (pids are reused). The stdio spec's `server/discover` probe is used
 instead of the HTTP status fallback, since stdio has no status codes.
+A connector's browser sign-in (R8) is MCP's own authorization (OAuth 2.1, PKCE) as a native public client, because elfhub has no
+server to hold a client secret or host a client ID metadata document: it registers itself where the service allows (dynamic
+registration) and otherwise asks the user to paste a client ID registered with a fixed loopback redirect. Every address it learns
+comes from the server the user added and is checked (its own origin for the resource metadata, the exact issuer, https), so a
+server can't send the sign-in, or the tokens, somewhere else; the `iss` check stops a mix-up between services. Tokens are the
+user's credentials, so they live only in the Keychain, are sent only to the connector's address (the refresh token only to its
+token and revocation endpoints) and are revoked on sign out. Requests happen only when the user presses Sign in, a token needs
+renewing, or the user signs out or removes the connector.
 **Dictation**: the Dictate key (`FocusedFieldDictationController`, `FocusedFieldTextInserter`) is, with kit commands (below), one of the
 two ways elfhub types into another app outside the consent gate, and it can be, because the words are the user's own, typed where the user
 already is, on the user's own key: no Elf chooses what or where. So the gate's question ("did the user ask elfhub to do this?") is

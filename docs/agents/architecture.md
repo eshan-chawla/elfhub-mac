@@ -1517,6 +1517,25 @@
   until the user picks Start over or Read again (`loadProblem`, shown in Settings), and a loaded server whose address fails the rule is
   turned off. Connector tools aren't in
   `ElfToolsThatOnlyRead`. The unit-test host gets a temporary file, in-memory secrets and `ConnectorRefusingExchanger`.
+- **Connectors: Sign in with your browser (Reach R8)** (`ConnectorSignIn.swift`): when listing a new address answers 401, the add form
+  offers "Sign in with your browser" (and optional Client ID / Client secret fields, explained in an ⓘ); a server row that needs
+  sign-in offers it too, and a signed-in one offers Sign out. `ConnectorSignInService.signIn` sends one unauthenticated request for the
+  401 and its Bearer challenge (`resource_metadata`, `scope`), reads the protected resource metadata (the challenge's address only on
+  the server's own origin, else `/.well-known/oauth-protected-resource<path>` then the root one), checks its `resource` names this
+  server (same origin, path at or under it; sent as `resource`), reads the authorization server's metadata (RFC 8414 then OpenID,
+  path-inserted order) and requires the exact issuer, S256 in `code_challenge_methods_supported`, and every endpoint https (http only
+  to this Mac for a connector on this Mac). Scope: the challenge's, else the resource's `scopes_supported`, plus `offline_access` when
+  offered. Registration: a client ID the user pasted (kept in `connector-oauth-client-<id>` until Remove; redirect fixed at
+  http://127.0.0.1:47819/callback; secret via client_secret_basic when offered, else post), else dynamic registration (native, public,
+  the listener's redirect, bound to the issuer), else "paste a client ID" (a client ID metadata document needs a hosted address elfhub
+  doesn't have). The browser opens the authorization URL (PKCE S256, `state`, `resource`); `LoopbackOAuthCallbackListener` takes one
+  request with the right state; the return is checked state first, then `iss` (required when the metadata promises it), then
+  `error`. The code exchange carries the verifier and `resource`; only a Bearer answer is kept. Credentials (access and refresh
+  tokens, expiry, registration) are one Keychain item, `connector-oauth-<id>`; an add card's sign-in stays in memory until Add (Cancel
+  revokes it). `ConnectorHTTPTransport` takes a `ConnectorBearerTokenSource`: the token is renewed 60 s before expiry and once after
+  a 401 (then retried once); a refresh refused with invalid_grant/invalid_client/unauthorized_client deletes the credentials and the
+  connector shows "needs sign-in". Sign out and Remove call the revocation endpoint when offered and delete the tokens. Everything
+  goes through the connectors' exchanger (no redirects; the unit-test host's refuses). Step-up on 403 insufficient_scope isn't done.
 - **Connectors: a command on this Mac (Reach R7)** (`ConnectorLocalCommand.swift`, `ConnectorStdioTransport.swift`): the add form's
   "Command on this Mac" takes a command line and environment variables (a variable ticked Secret keeps its value only in the
   Keychain, `connector-env-<id>-<NAME>`). `ConnectorCommandLine.words` splits it as a shell would without running one (quotes,

@@ -39,8 +39,14 @@ struct ConnectorSettingsSection: View {
     @State private var newCommandSearchPath: String?
     /// The new command's id, so its folder shown before listing is the one it gets.
     @State private var newCommandServerIdentifier = UUID()
+    /// The address answered "needs sign-in": the form offers "Sign in with your browser".
+    @State private var offersBrowserSignIn = false
+    @State private var isSigningIn = false
+    @State private var pastedClientIdentifier = ""
+    @State private var pastedClientSecret = ""
+    static let pastedClientInfo = "elfhub registers itself with services that allow it. Some don't: then create an app (an OAuth client) in the service's developer settings with the redirect URI http://127.0.0.1:47819/callback, and paste its client ID here (and its client secret, if it gave one; kept only in your Keychain). Sign-in tokens are kept only in your Keychain and sent only to this connector's address."
 
-    static let connectorsInfo = "A connector is a server that gives Elfs extra tools (it speaks the Model Context Protocol). elfhub only lists a connector's tools and calls them: Elfs whose own Connectors switch is on (the main Elf to begin with; side Elfs and imported Elfs start with it off) see each tool, and every call shows you its exact arguments and runs only if you allow it, until you choose Always allow for that tool. After an Elf read a page, a file or a connector's answer in that chat, it asks again. A token is kept only in your Keychain. Addresses must start with https (http only for a server on this Mac). A command on this Mac runs with your access: it's shown exactly as it will run, starts only while an Elf that uses it is working, stops when that Elf's turn or task ends (or when you press Stop, or quit elfhub), and gets a clean environment (a PATH, your home folder, a language and the variables you give it, a secret one's value kept in your Keychain), never elfhub's own keys. It runs in an empty folder of its own. A command changed outside elfhub is turned off. A package runner such as npx or uvx downloads its package each time it starts unless you pin a version, so its tools are listed again when an Elf first uses it and any that changed are refused until you press Refresh. Only a cleaned end of its error output (no secrets, tokens or personal numbers) is ever shown."
+    static let connectorsInfo = "A connector is a server that gives Elfs extra tools (it speaks the Model Context Protocol). elfhub only lists a connector's tools and calls them: Elfs whose own Connectors switch is on (the main Elf to begin with; side Elfs and imported Elfs start with it off) see each tool, and every call shows you its exact arguments and runs only if you allow it, until you choose Always allow for that tool. After an Elf read a page, a file or a connector's answer in that chat, it asks again. A token is kept only in your Keychain. Addresses must start with https (http only for a server on this Mac). A command on this Mac runs with your access: it's shown exactly as it will run, starts only while an Elf that uses it is working, stops when that Elf's turn or task ends (or when you press Stop, or quit elfhub), and gets a clean environment (a PATH, your home folder, a language and the variables you give it, a secret one's value kept in your Keychain), never elfhub's own keys. It runs in an empty folder of its own. A command changed outside elfhub is turned off. A package runner such as npx or uvx downloads its package each time it starts unless you pin a version, so its tools are listed again when an Elf first uses it and any that changed are refused until you press Refresh. Only a cleaned end of its error output (no secrets, tokens or personal numbers) is ever shown. A server that asks you to sign in opens its sign-in page in your browser; its tokens are kept only in your Keychain, renewed when they expire and deleted when you sign out or remove it."
 
     init(connectorServices: ConnectorServices) {
         self.connectorServices = connectorServices
@@ -123,6 +129,8 @@ struct ConnectorSettingsSection: View {
                     onAdd: { addPreviewedServer(pendingPreview) },
                     onCancel: {
                         connectorServices.discard(pendingPreview)
+                        let cancelledPreview = pendingPreview
+                        Task { await connectorServices.discardSignIn(of: cancelledPreview) }
                         self.pendingPreview = nil
                     }
                 )
@@ -137,7 +145,52 @@ struct ConnectorSettingsSection: View {
                     Text(addProblemText)
                         .font(DS.Typography.interface(size: 11))
                         .foregroundColor(DS.Colors.destructiveText)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
+            }
+            if offersBrowserSignIn && newServerKind == .address && pendingPreview == nil {
+                browserSignInFields
+            }
+        }
+    }
+
+    /// Shown after the address asked for a sign-in: the browser sign-in, with a client ID only when the service needs one.
+    private var browserSignInFields: some View {
+        VStack(alignment: .leading, spacing: DS.Spacing.sm) {
+            HStack(spacing: DS.Spacing.sm) {
+                Text("This server asks you to sign in. A client ID is only for some services.")
+                    .font(DS.Typography.interface(size: 11))
+                    .foregroundColor(DS.Colors.textSecondary)
+                SettingsInfoButton(explanation: Self.pastedClientInfo)
+            }
+            HStack(spacing: DS.Spacing.sm) {
+                TextField("Client ID", text: $pastedClientIdentifier, prompt: DS.fieldPrompt("elfhub-desktop"))
+                    .dsFieldChrome()
+                SecureField("Client secret", text: $pastedClientSecret, prompt: DS.fieldPrompt(nil))
+                    .dsFieldChrome()
+            }
+            Button(isSigningIn ? "Waiting for your browser…" : "Sign in with your browser", action: signInFromAddForm)
+                .dsSecondaryButtonStyle(size: .small)
+                .disabled(isSigningIn || newServerName.trimmingCharacters(in: .whitespaces).isEmpty)
+                .pointerCursor()
+        }
+    }
+
+    private func signInFromAddForm() {
+        isSigningIn = true
+        addProblemText = nil
+        Task {
+            defer { isSigningIn = false }
+            do {
+                pendingPreview = try await connectorServices.previewServerSigningIn(
+                    name: newServerName, address: newServerAddress,
+                    pastedClientIdentifier: pastedClientIdentifier, pastedClientSecret: pastedClientSecret
+                )
+                offersBrowserSignIn = false
+            } catch let failure as ElfToolFailure {
+                addProblemText = "Not signed in: " + failure.reason
+            } catch {
+                addProblemText = "Not signed in: " + error.localizedDescription
             }
         }
     }
@@ -252,7 +305,11 @@ struct ConnectorSettingsSection: View {
                     pendingPreview = try await connectorServices.previewLocalServer(name: newServerName, draft: commandDraft)
                     return
                 }
+                offersBrowserSignIn = false
                 pendingPreview = try await connectorServices.previewServer(name: newServerName, address: newServerAddress, token: newServerToken)
+            } catch ConnectorError.needsSignIn {
+                offersBrowserSignIn = true
+                addProblemText = "Not added yet: it asks you to sign in."
             } catch let failure as ElfToolFailure {
                 addProblemText = "Not added: " + failure.reason
             } catch {
@@ -272,6 +329,8 @@ struct ConnectorSettingsSection: View {
             newCommandText = ""
             newEnvironmentVariables = []
             newCommandServerIdentifier = UUID()
+            pastedClientIdentifier = ""
+            pastedClientSecret = ""
         } catch let failure as ElfToolFailure {
             addProblemText = "Not added: " + failure.reason
         } catch {
@@ -406,6 +465,7 @@ private struct ConnectorServerRow: View {
 
     @State private var isRefreshing = false
     @State private var refreshProblemText: String?
+    @State private var isSigningIn = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Spacing.sm) {
@@ -427,6 +487,19 @@ private struct ConnectorServerRow: View {
                 .buttonStyle(.plain)
                 .pointerCursor()
                 Spacer()
+                if server.localCommand == nil && server.needsSignIn {
+                    Button(isSigningIn ? "Waiting for your browser…" : "Sign in with your browser", action: signIn)
+                        .dsSecondaryButtonStyle(size: .small)
+                        .disabled(isSigningIn)
+                        .pointerCursor()
+                } else if server.usesBrowserSignIn {
+                    Button("Sign out") {
+                        let signedOutServerIdentifier = server.id
+                        Task { await connectorServices.signOut(serverIdentifier: signedOutServerIdentifier) }
+                    }
+                    .dsSecondaryButtonStyle(size: .small)
+                    .pointerCursor()
+                }
                 Button(isRefreshing ? "Refreshing…" : "Refresh", action: refresh)
                     .dsSecondaryButtonStyle(size: .small)
                     .disabled(isRefreshing)
@@ -467,6 +540,20 @@ private struct ConnectorServerRow: View {
             ConnectorToolListView(listing: server.listing, toolsChangedSinceAllowed: server.toolsChangedSinceAllowed)
         }
         .padding(.leading, DS.Spacing.lg)
+    }
+
+    /// The row's sign-in uses the client ID kept from the add card, if the user pasted one there.
+    private func signIn() {
+        isSigningIn = true
+        refreshProblemText = nil
+        Task {
+            defer { isSigningIn = false }
+            do {
+                try await connectorServices.signIn(serverIdentifier: server.id)
+            } catch {
+                refreshProblemText = "Not signed in: " + error.localizedDescription
+            }
+        }
     }
 
     private func refresh() {

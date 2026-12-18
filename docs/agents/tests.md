@@ -512,6 +512,14 @@ One entry per test file, with what it covers.
   and by Stop and quit, a crash's record killing only its own groups at the next launch, a stop before sending "not done", a
   cancelled card's empty folder removed, working folders moved, a command exiting in the probe started once).
 - `ConnectorChildProcessInputTests` (closing a command's input while a write is blocked leaves the descriptor to that write).
+- `ConnectorSignInTests` (a stand-in MCP server and authorization server on the connectors' exchanger and a stand-in browser that
+  comes back to the real loopback listener: the Bearer challenge parsed, discovery order (challenge address only on the server's
+  origin, path-inserted well-known), PKCE S256 against RFC 7636's example, the return checked state then `iss`, an issuer mismatch,
+  missing S256, an http authorization server or another server's resource refused, a non-Bearer answer refused; the whole sign-in
+  (registration body, authorization query, code exchange with verifier and resource, tokens only in the in-memory Keychain),
+  well-known discovery, a wrong state never exchanged, a pasted client ID with client_secret_basic, renewal before expiry and once
+  after a 401, a refused renewal meaning sign in again, sign out revoking and deleting, a cancelled add card revoking, the access
+  token only ever sent to the server, an existing server signing in and Remove deleting).
 - `ConnectorToolsTests` (adding lists the tools and keeps the token only in the in-memory Keychain, never in the file; removing deletes
   it; a 401 or an http address isn't added; namespaced names and clashes; the server's description and schema fenced, none in the
   provider's schema; every call on the card with its exact arguments, Don't allow calls nothing, a background call parks; Always allow

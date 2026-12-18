@@ -15,6 +15,7 @@
 //  request, so tests never reach a real connector server.
 //
 
+import AppKit
 import Combine
 import Foundation
 
@@ -29,6 +30,8 @@ nonisolated struct ConnectorServer: Codable, Equatable, Identifiable, Sendable {
     var listedAt: Date
     /// A 401 came back: the token was refused or the server wants a sign-in (R8 adds browser sign-in).
     var needsSignIn: Bool
+    /// Signed in with the browser (R8): its tokens are in the Keychain (`connector-oauth-<id>`), never here.
+    var usesBrowserSignIn: Bool = false
     /// Tools whose Always allow the last Refresh dropped because they changed ("Changed since you allowed it").
     var toolsChangedSinceAllowed: [String] = []
     /// A command on this Mac (stdio) instead of an address; `address` then holds its display text, exactly as it runs.
@@ -39,7 +42,7 @@ nonisolated struct ConnectorServer: Codable, Equatable, Identifiable, Sendable {
     static let changedOutsideElfhubProblem = "Changed outside elfhub — review and add it again"
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, address, listing, addedAt, listedAt, needsSignIn, toolsChangedSinceAllowed, localCommand
+        case id, name, address, listing, addedAt, listedAt, needsSignIn, toolsChangedSinceAllowed, localCommand, usesBrowserSignIn
     }
 
     init(
@@ -65,6 +68,7 @@ nonisolated struct ConnectorServer: Codable, Equatable, Identifiable, Sendable {
         addedAt = try container.decode(Date.self, forKey: .addedAt)
         listedAt = try container.decode(Date.self, forKey: .listedAt)
         needsSignIn = try container.decodeIfPresent(Bool.self, forKey: .needsSignIn) ?? false
+        usesBrowserSignIn = try container.decodeIfPresent(Bool.self, forKey: .usesBrowserSignIn) ?? false
         toolsChangedSinceAllowed = try container.decodeIfPresent([String].self, forKey: .toolsChangedSinceAllowed) ?? []
         localCommand = try container.decodeIfPresent(ConnectorLocalCommand.self, forKey: .localCommand)
     }
@@ -115,7 +119,8 @@ final class ConnectorStore: ObservableObject {
     static let maximumNameCharacters = 40
 
     let fileURL: URL
-    private let secretStorage: ServiceAccountSecretStorage
+    /// The Keychain (an in-memory stand-in in tests); the browser sign-in keeps its tokens here too.
+    let secretStorage: ServiceAccountSecretStorage
     @Published private(set) var servers: [ConnectorServer] = []
     /// Connectors.json was there but couldn't be read: a copy was kept aside, nothing is saved (so the file is never
     /// written over) and Settings shows this until the user chooses Start over or Read again.
@@ -222,6 +227,11 @@ final class ConnectorStore: ObservableObject {
         servers.first { $0.id == serverIdentifier }
     }
 
+    /// Replaces (or with nil deletes) the token typed into the Token field.
+    func setToken(_ token: String?, forServerIdentifier serverIdentifier: UUID) {
+        secretStorage.setSecret(token, forKeychainAccount: ConnectorServer.tokenKeychainAccount(forServerIdentifier: serverIdentifier))
+    }
+
     func token(forServerIdentifier serverIdentifier: UUID) -> String? {
         secretStorage.secret(forKeychainAccount: ConnectorServer.tokenKeychainAccount(forServerIdentifier: serverIdentifier))
     }
@@ -325,6 +335,14 @@ final class ConnectorStore: ObservableObject {
         save()
     }
 
+    /// Signed in with the browser: it works again, and its row offers Sign out.
+    func markSignedIn(serverIdentifier: UUID) {
+        guard let serverIndex = servers.firstIndex(where: { $0.id == serverIdentifier }) else { return }
+        servers[serverIndex].usesBrowserSignIn = true
+        servers[serverIndex].needsSignIn = false
+        save()
+    }
+
     func markNeedsSignIn(serverIdentifier: UUID) {
         guard let serverIndex = servers.firstIndex(where: { $0.id == serverIdentifier }), !servers[serverIndex].needsSignIn else { return }
         servers[serverIndex].needsSignIn = true
@@ -392,6 +410,8 @@ nonisolated struct ConnectorServerPreview: Equatable, Sendable {
     let address: String
     let token: String?
     let listing: ConnectorToolListing
+    /// Signed in with the browser on the add card: its tokens wait in memory until Add.
+    var usesBrowserSignIn = false
     /// A command on this Mac: what the add card shows exactly, with its secrets until Add.
     var localCommandDraft: ConnectorLocalCommandDraft?
 }
@@ -419,6 +439,8 @@ final class ConnectorServices: ObservableObject {
     private let parentEnvironment: [String: String]
     /// Where the commands it starts are tracked for quitting (the app's one; a test's own).
     let processRegistry: ConnectorLocalProcessRegistry
+    /// "Sign in with your browser": its tokens, renewal and sign-out.
+    let signInService: ConnectorSignInService
     /// The run (turn or task) whose card is being carried out, by the card's id, so the call uses that run's command.
     private var localRunsByApprovalRequestIdentifier: [UUID: ConnectorLocalRun] = [:]
 
@@ -433,8 +455,14 @@ final class ConnectorServices: ObservableObject {
         localLimits: ConnectorStdioLimits = .standard,
         processRegistry: ConnectorLocalProcessRegistry = .shared,
         localListingDeadlineSeconds: Double = ConnectorClient.listingDeadlineSeconds,
-        parentEnvironment: [String: String] = ProcessInfo.processInfo.environment
+        parentEnvironment: [String: String] = ProcessInfo.processInfo.environment,
+        signInBrowserOpener: @escaping @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) },
+        signInBrowserWaitSeconds: Double = ConnectorSignInConstants.browserWaitSeconds
     ) {
+        self.signInService = ConnectorSignInService(
+            secretStorage: store.secretStorage, exchanger: exchanger,
+            openURLInBrowser: signInBrowserOpener, browserWaitSeconds: signInBrowserWaitSeconds
+        )
         self.localListingDeadlineSeconds = localListingDeadlineSeconds
         self.parentEnvironment = parentEnvironment
         self.store = store
@@ -526,13 +554,78 @@ final class ConnectorServices: ObservableObject {
         return ConnectorServerPreview(serverIdentifier: UUID(), name: keptName, address: validatedURL.absoluteString, token: token, listing: listing)
     }
 
-    /// The user pressed Add on the add card: the server is kept with the listing they saw.
+    /// The user pressed Add on the add card: the server is kept with the listing they saw (and a sign-in made on the
+    /// card goes into the Keychain).
     @discardableResult
     func add(_ preview: ConnectorServerPreview) throws -> ConnectorServer {
         if let localCommandDraft = preview.localCommandDraft {
             return try store.addLocal(name: preview.name, draft: localCommandDraft, listing: preview.listing)
         }
-        return try store.add(name: preview.name, address: preview.address, token: preview.token, listing: preview.listing, serverIdentifier: preview.serverIdentifier)
+        let addedServer = try store.add(
+            name: preview.name, address: preview.address, token: preview.token, listing: preview.listing, serverIdentifier: preview.serverIdentifier
+        )
+        guard preview.usesBrowserSignIn else { return addedServer }
+        signInService.commitPendingSignIn(forServerIdentifier: addedServer.id)
+        store.markSignedIn(serverIdentifier: addedServer.id)
+        return store.server(withIdentifier: addedServer.id) ?? addedServer
+    }
+
+    // MARK: Sign in with your browser
+
+    /// The add card's "Sign in with your browser": signs in (tokens kept in memory until Add), then lists the tools.
+    func previewServerSigningIn(
+        name: String, address: String, pastedClientIdentifier: String? = nil, pastedClientSecret: String? = nil
+    ) async throws -> ConnectorServerPreview {
+        let keptName = try ConnectorStore.validatedName(name)
+        let validatedURL = try ConnectorAddressRule.validatedURL(from: address).get()
+        guard store.servers.count < ConnectorStore.maximumServers else {
+            throw ElfToolFailure("you can add at most \(ConnectorStore.maximumServers) connectors.")
+        }
+        let serverIdentifier = UUID()
+        try await signInService.signIn(
+            serverIdentifier: serverIdentifier, serverURL: validatedURL, keepsUntilAdd: true,
+            pastedClientIdentifier: pastedClientIdentifier, pastedClientSecret: pastedClientSecret
+        )
+        let listingClient = makeClient(endpointURL: validatedURL, tokenSource: signInService.tokenSource(forServerIdentifier: serverIdentifier))
+        let listing: ConnectorToolListing
+        do {
+            listing = try await listingClient.listTools()
+        } catch {
+            await listingClient.endSession()
+            await signInService.discardPendingSignIn(forServerIdentifier: serverIdentifier)
+            throw error
+        }
+        await listingClient.endSession()
+        return ConnectorServerPreview(
+            serverIdentifier: serverIdentifier, name: keptName, address: validatedURL.absoluteString, token: nil, listing: listing, usesBrowserSignIn: true
+        )
+    }
+
+    /// The add card was cancelled after its sign-in: the tokens are revoked and never kept.
+    func discardSignIn(of preview: ConnectorServerPreview) async {
+        guard preview.usesBrowserSignIn, store.server(withIdentifier: preview.serverIdentifier) == nil else { return }
+        await signInService.discardPendingSignIn(forServerIdentifier: preview.serverIdentifier)
+    }
+
+    /// A server's row: "Sign in with your browser" after it needs sign-in, then its tools are listed again.
+    func signIn(serverIdentifier: UUID, pastedClientIdentifier: String? = nil, pastedClientSecret: String? = nil) async throws {
+        guard let server = store.server(withIdentifier: serverIdentifier), server.localCommand == nil,
+              let serverURL = URL(string: server.address) else { return }
+        try await signInService.signIn(
+            serverIdentifier: serverIdentifier, serverURL: serverURL, keepsUntilAdd: false,
+            pastedClientIdentifier: pastedClientIdentifier, pastedClientSecret: pastedClientSecret
+        )
+        // A token typed into the Token field would be sent instead: the sign-in replaces it.
+        store.setToken(nil, forServerIdentifier: serverIdentifier)
+        clientsByServerIdentifier[serverIdentifier] = nil
+        store.markSignedIn(serverIdentifier: serverIdentifier)
+        try await refreshListing(ofServerIdentifier: serverIdentifier)
+    }
+
+    func signOut(serverIdentifier: UUID) async {
+        await signInService.signOut(serverIdentifier: serverIdentifier)
+        clientsByServerIdentifier[serverIdentifier] = nil
+        store.markNeedsSignIn(serverIdentifier: serverIdentifier)
     }
 
     // MARK: Commands on this Mac
@@ -704,6 +797,9 @@ final class ConnectorServices: ObservableObject {
     func removeServer(serverIdentifier: UUID) async {
         let cachedClient = clientsByServerIdentifier.removeValue(forKey: serverIdentifier)
         let wasALocalCommand = store.server(withIdentifier: serverIdentifier)?.localCommand != nil
+        if store.server(withIdentifier: serverIdentifier)?.usesBrowserSignIn == true {
+            await signInService.forgetEverything(serverIdentifier: serverIdentifier)
+        }
         store.remove(serverIdentifier: serverIdentifier)
         await cachedClient?.client.endSession()
         if wasALocalCommand {
@@ -733,13 +829,20 @@ final class ConnectorServices: ObservableObject {
             Task { await replacedClient.endSession() }
         }
         let endpointURL = URL(string: server.address) ?? URL(fileURLWithPath: "/")
-        let newClient = makeClient(endpointURL: endpointURL, token: store.token(forServerIdentifier: server.id))
+        let tokenSource = server.usesBrowserSignIn
+            ? signInService.tokenSource(forServerIdentifier: server.id)
+            : .fixed(store.token(forServerIdentifier: server.id))
+        let newClient = makeClient(endpointURL: endpointURL, tokenSource: tokenSource)
         clientsByServerIdentifier[server.id] = (server.address, newClient)
         return newClient
     }
 
     private func makeClient(endpointURL: URL, token: String?) -> ConnectorClient {
-        makeClient(transport: ConnectorHTTPTransport(endpointURL: endpointURL, bearerToken: token, exchanger: exchanger))
+        makeClient(endpointURL: endpointURL, tokenSource: .fixed(token))
+    }
+
+    private func makeClient(endpointURL: URL, tokenSource: ConnectorBearerTokenSource) -> ConnectorClient {
+        makeClient(transport: ConnectorHTTPTransport(endpointURL: endpointURL, tokenSource: tokenSource, exchanger: exchanger))
     }
 
     private func makeClient(transport: ConnectorTransport) -> ConnectorClient {

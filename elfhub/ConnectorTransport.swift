@@ -12,8 +12,8 @@
 //  The HTTP transport sends a bearer token only to its own server's
 //  address, never follows a redirect (a redirect would carry the request,
 //  and maybe the token, somewhere the user didn't add), caps what it reads
-//  and how long it waits, and reads a 401 as "needs sign-in" (browser
-//  sign-in comes later, in R8).
+//  and how long it waits, and reads a 401 as "needs sign-in" after one retry
+//  with a renewed token when the connector is signed in with the browser (R8).
 //
 
 import Foundation
@@ -125,7 +125,9 @@ actor ConnectorHTTPTransport: ConnectorTransport {
     static let maximumResumeWaitSeconds: Double = 5
 
     private let endpointURL: URL
-    private let bearerToken: String?
+    private let tokenSource: ConnectorBearerTokenSource
+    /// The token the last request carried, for the session's DELETE.
+    private var lastSentBearerToken: String?
     private let exchanger: ConnectorHTTPExchanging
     private var legacySessionIdentifier: String?
     /// The version the legacy session's requests carry, for its DELETE.
@@ -133,9 +135,12 @@ actor ConnectorHTTPTransport: ConnectorTransport {
     private var nextRequestIdentifier = 1
 
     init(endpointURL: URL, bearerToken: String?, exchanger: ConnectorHTTPExchanging) {
+        self.init(endpointURL: endpointURL, tokenSource: .fixed(bearerToken), exchanger: exchanger)
+    }
+
+    init(endpointURL: URL, tokenSource: ConnectorBearerTokenSource, exchanger: ConnectorHTTPExchanging) {
         self.endpointURL = endpointURL
-        let trimmedToken = bearerToken?.trimmingCharacters(in: .whitespacesAndNewlines)
-        self.bearerToken = trimmedToken?.isEmpty == false ? trimmedToken : nil
+        self.tokenSource = tokenSource
         self.exchanger = exchanger
     }
 
@@ -154,15 +159,29 @@ actor ConnectorHTTPTransport: ConnectorTransport {
         deleteRequest.timeoutInterval = 10
         deleteRequest.setValue(sessionIdentifier, forHTTPHeaderField: "Mcp-Session-Id")
         if let negotiatedProtocolVersion { deleteRequest.setValue(negotiatedProtocolVersion, forHTTPHeaderField: "MCP-Protocol-Version") }
-        if let bearerToken { deleteRequest.setValue("Bearer " + bearerToken, forHTTPHeaderField: "Authorization") }
+        if let lastSentBearerToken { deleteRequest.setValue("Bearer " + lastSentBearerToken, forHTTPHeaderField: "Authorization") }
         _ = try? await exchanger.exchange(deleteRequest)
     }
 
     func send(_ message: ConnectorOutgoingMessage) async throws -> ConnectorIncomingAnswer {
         guard !Task.isCancelled else { throw ConnectorError.stoppedBeforeSending }
+        let bearerToken = try await tokenSource.currentToken()
+        do {
+            return try await sendOnce(message, bearerToken: bearerToken)
+        } catch ConnectorError.needsSignIn(let resourceMetadataAddress) {
+            // A 401 means the server did nothing: a signed-in connector renews its token once and tries again.
+            guard let renewedToken = try await tokenSource.renewedToken(bearerToken), renewedToken != bearerToken else {
+                throw ConnectorError.needsSignIn(resourceMetadataAddress: resourceMetadataAddress)
+            }
+            return try await sendOnce(message, bearerToken: renewedToken)
+        }
+    }
+
+    private func sendOnce(_ message: ConnectorOutgoingMessage, bearerToken: String?) async throws -> ConnectorIncomingAnswer {
         let requestIdentifier = nextRequestIdentifier
         nextRequestIdentifier += 1
-        let urlRequest = try makeURLRequest(for: message, requestIdentifier: requestIdentifier)
+        lastSentBearerToken = bearerToken
+        let urlRequest = try makeURLRequest(for: message, requestIdentifier: requestIdentifier, bearerToken: bearerToken)
         let sessionIdentifierSent = legacySessionIdentifier
         let exchanger = self.exchanger
         let (answer, returnedSessionIdentifier) = try await Self.withDeadline(seconds: message.deadlineSeconds) {
@@ -180,7 +199,7 @@ actor ConnectorHTTPTransport: ConnectorTransport {
         return answer
     }
 
-    private func makeURLRequest(for message: ConnectorOutgoingMessage, requestIdentifier: Int) throws -> URLRequest {
+    private func makeURLRequest(for message: ConnectorOutgoingMessage, requestIdentifier: Int, bearerToken: String?) throws -> URLRequest {
         var urlRequest = URLRequest(url: endpointURL)
         urlRequest.httpMethod = "POST"
         urlRequest.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData

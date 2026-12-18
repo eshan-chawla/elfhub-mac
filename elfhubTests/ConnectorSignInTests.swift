@@ -1,0 +1,485 @@
+//
+//  ConnectorSignInTests.swift
+//  elfhubTests
+//
+//  "Sign in with your browser" for connectors (Reach R8), against a
+//  stand-in service (the connectors' own exchanger: the MCP server, its
+//  protected resource metadata, the authorization server's metadata,
+//  registration, token and revocation endpoints) and a stand-in browser that
+//  comes back to the real loopback listener. Tokens go only into the
+//  in-memory Keychain stand-in.
+//
+
+import Foundation
+import Testing
+@testable import elfhub
+
+/// A whole stand-in service: one MCP server and its authorization server, with what each was sent.
+final class StandInSignInService: @unchecked Sendable {
+    let serverAddress: String
+    let issuer: String
+    private let lock = NSLock()
+    private var issuedAccessTokens: [String] = []
+    private var refreshCount = 0
+    var advertisesRegistration = true
+    var protectedResourceMetadataAtWellKnownOnly = false
+    var metadataIssuer: String?
+    var authorizationServerAddress: String?
+    var tokenType = "Bearer"
+    var expiresInSeconds = 3_600
+    var refusesRefresh = false
+    var acceptedTokens: Set<String> { lock.lock(); defer { lock.unlock() }; return Set(issuedAccessTokens.suffix(1)) }
+
+    init(serverAddress: String = "https://mcp.example.com/mcp", issuer: String = "https://auth.example.com") {
+        self.serverAddress = serverAddress
+        self.issuer = issuer
+    }
+
+    var refreshesMade: Int { lock.lock(); defer { lock.unlock() }; return refreshCount }
+
+    private func issueToken() -> String {
+        lock.lock()
+        defer { lock.unlock() }
+        let accessToken = "access-\(issuedAccessTokens.count + 1)-" + UUID().uuidString.prefix(8)
+        issuedAccessTokens.append(accessToken)
+        return accessToken
+    }
+
+    private func countRefresh() { lock.lock(); refreshCount += 1; lock.unlock() }
+
+    static func formPairs(of request: URLRequest) -> [String: String] {
+        let bodyText = request.httpBody.map { String(decoding: $0, as: UTF8.self) } ?? ""
+        var pairs: [String: String] = [:]
+        for pair in bodyText.split(separator: "&") {
+            let parts = pair.split(separator: "=", maxSplits: 1).map { String($0).removingPercentEncoding ?? String($0) }
+            if parts.count == 2 { pairs[parts[0]] = parts[1] }
+        }
+        return pairs
+    }
+
+    lazy var exchanger = StandInConnectorServer { [unowned self] request, body in
+        self.reply(to: request, body: body)
+    }
+
+    private func reply(to request: URLRequest, body: [String: Any]) -> StandInConnectorServer.Reply {
+        let address = request.url?.absoluteString ?? ""
+        let serverURL = URL(string: serverAddress)!
+        let origin = ConnectorSignInAddressRule.origin(of: serverURL)
+        let authorizationServer = authorizationServerAddress ?? issuer
+        if address == serverAddress {
+            let authorization = request.value(forHTTPHeaderField: "Authorization") ?? ""
+            guard authorization.hasPrefix("Bearer "), acceptedTokens.contains(String(authorization.dropFirst(7))) else {
+                let metadataPart = protectedResourceMetadataAtWellKnownOnly ? "" : #"resource_metadata="\#(origin)/.well-known/oauth-protected-resource/mcp", "#
+                return StandInConnectorServer.Reply(
+                    statusCode: 401, headerFields: ["www-authenticate": #"Bearer \#(metadataPart)scope="files:read""#], bodyLines: []
+                )
+            }
+            if body["method"] as? String == "tools/list" {
+                return StandInConnectorServer.result(["tools": [StandInConnectorServer.weatherTool()]], answering: body)
+            }
+            return StandInConnectorServer.result(["content": [["type": "text", "text": "signed-in answer"]]], answering: body)
+        }
+        if address == origin + "/.well-known/oauth-protected-resource/mcp" {
+            return StandInConnectorServer.json([
+                "resource": serverAddress, "authorization_servers": [authorizationServer], "scopes_supported": ["files:read"],
+            ])
+        }
+        if address.hasPrefix(issuer + "/.well-known/oauth-authorization-server") {
+            var metadata: [String: Any] = [
+                "issuer": metadataIssuer ?? issuer,
+                "authorization_endpoint": issuer + "/authorize",
+                "token_endpoint": issuer + "/token",
+                "revocation_endpoint": issuer + "/revoke",
+                "code_challenge_methods_supported": ["S256"],
+                "authorization_response_iss_parameter_supported": true,
+                "scopes_supported": ["files:read", "offline_access"],
+            ]
+            if advertisesRegistration { metadata["registration_endpoint"] = issuer + "/register" }
+            return StandInConnectorServer.json(metadata)
+        }
+        if address == issuer + "/register" {
+            return StandInConnectorServer.json(["client_id": "registered-client-1", "token_endpoint_auth_method": "none"], statusCode: 201)
+        }
+        if address == issuer + "/token" {
+            let pairs = Self.formPairs(of: request)
+            if pairs["grant_type"] == "refresh_token" {
+                countRefresh()
+                if refusesRefresh { return StandInConnectorServer.json(["error": "invalid_grant"], statusCode: 400) }
+            }
+            return StandInConnectorServer.json([
+                "access_token": issueToken(), "token_type": tokenType, "expires_in": expiresInSeconds, "refresh_token": "refresh-" + UUID().uuidString,
+            ])
+        }
+        if address == issuer + "/revoke" {
+            return StandInConnectorServer.Reply(statusCode: 200, headerFields: [:], bodyLines: [])
+        }
+        return StandInConnectorServer.Reply(statusCode: 404, headerFields: [:], bodyLines: [])
+    }
+}
+
+/// The user's browser: reads the authorization address and comes back to its redirect address, as the service would.
+@MainActor
+final class StandInBrowser {
+    private(set) var openedAddresses: [URL] = []
+    /// What the service sends back; by default the code, the same state and the issuer.
+    var callbackQuery: (_ authorizationQuery: [String: String]) -> [String: String] = { authorizationQuery in
+        ["code": "code-123", "state": authorizationQuery["state"] ?? "", "iss": "https://auth.example.com"]
+    }
+
+    func open(_ authorizationURL: URL) {
+        openedAddresses.append(authorizationURL)
+        var authorizationQuery: [String: String] = [:]
+        for queryItem in URLComponents(url: authorizationURL, resolvingAgainstBaseURL: false)?.queryItems ?? [] {
+            authorizationQuery[queryItem.name] = queryItem.value
+        }
+        var callbackComponents = URLComponents(string: authorizationQuery["redirect_uri"] ?? "")!
+        callbackComponents.queryItems = callbackQuery(authorizationQuery).map { URLQueryItem(name: $0.key, value: $0.value) }
+        let callbackURL = callbackComponents.url!
+        Task.detached {
+            _ = try? await URLSession.shared.data(from: callbackURL)
+        }
+    }
+}
+
+@MainActor
+final class ConnectorSignInFixture {
+    let folderURL: URL
+    let service: StandInSignInService
+    let browser = StandInBrowser()
+    let secretStorage = InMemoryServiceAccountSecretStorage()
+    let services: ConnectorServices
+
+    init(service: StandInSignInService = StandInSignInService()) throws {
+        folderURL = FileManager.default.temporaryDirectory.appendingPathComponent("connector-sign-in-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
+        self.service = service
+        let browser = self.browser
+        services = ConnectorServices(
+            store: ConnectorStore(fileURL: folderURL.appendingPathComponent("Connectors.json"), secretStorage: secretStorage),
+            exchanger: service.exchanger,
+            clientVersion: "9.9",
+            signInBrowserOpener: { browser.open($0) },
+            signInBrowserWaitSeconds: 10
+        )
+    }
+
+    func cleanUp() {
+        try? FileManager.default.removeItem(at: folderURL)
+    }
+
+    var requests: [URLRequest] { service.exchanger.requests }
+
+    func addSignedInServer() async throws -> ConnectorServer {
+        let preview = try await services.previewServerSigningIn(name: "Files", address: service.serverAddress)
+        return try services.add(preview)
+    }
+}
+
+@MainActor
+@Suite(.serialized)
+struct ConnectorSignInTests {
+
+    // MARK: Pieces
+
+    @Test func theChallengeIsReadFromWWWAuthenticate() {
+        let challenge = ConnectorAuthenticationChallenge.parsed(
+            fromHeader: #"Basic realm="x", Bearer error="invalid_token", resource_metadata="https://mcp.example.com/.well-known/oauth-protected-resource/mcp", scope="files:read files:write""#
+        )
+        #expect(challenge.resourceMetadataAddress == "https://mcp.example.com/.well-known/oauth-protected-resource/mcp")
+        #expect(challenge.scope == "files:read files:write")
+        #expect(challenge.error == "invalid_token")
+        #expect(ConnectorAuthenticationChallenge.parsed(fromHeader: #"Basic realm="x""#) == ConnectorAuthenticationChallenge())
+    }
+
+    @Test func discoveryAddressesFollowTheSpecsOrder() throws {
+        let serverURL = URL(string: "https://mcp.example.com/tools/mcp")!
+        let wellKnown = try ConnectorSignInDiscovery.protectedResourceMetadataAddresses(serverURL: serverURL, challenge: .init()).get()
+        #expect(wellKnown.map(\.absoluteString) == [
+            "https://mcp.example.com/.well-known/oauth-protected-resource/tools/mcp", "https://mcp.example.com/.well-known/oauth-protected-resource",
+        ])
+        let fromChallenge = ConnectorAuthenticationChallenge(resourceMetadataAddress: "https://mcp.example.com/meta")
+        #expect(try ConnectorSignInDiscovery.protectedResourceMetadataAddresses(serverURL: serverURL, challenge: fromChallenge).get().map(\.absoluteString)
+            == ["https://mcp.example.com/meta"])
+        let elsewhere = ConnectorAuthenticationChallenge(resourceMetadataAddress: "https://attacker.example.net/meta")
+        #expect(throws: ConnectorSignInError.self) {
+            try ConnectorSignInDiscovery.protectedResourceMetadataAddresses(serverURL: serverURL, challenge: elsewhere).get()
+        }
+        #expect(ConnectorSignInDiscovery.authorizationServerMetadataAddresses(issuer: URL(string: "https://auth.example.com/tenant1")!).map(\.absoluteString) == [
+            "https://auth.example.com/.well-known/oauth-authorization-server/tenant1",
+            "https://auth.example.com/.well-known/openid-configuration/tenant1",
+            "https://auth.example.com/tenant1/.well-known/openid-configuration",
+        ])
+    }
+
+    @Test func pkceUsesS256() {
+        #expect(ConnectorPKCE.challenge(forVerifier: "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk") == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
+        #expect(ConnectorPKCE.makeVerifier().count >= 43)
+        #expect(ConnectorPKCE.makeVerifier() != ConnectorPKCE.makeVerifier())
+    }
+
+    @Test func theBrowsersReturnIsCheckedForStateAndIssuerBeforeAnything() throws {
+        let metadata = try ConnectorAuthorizationServerMetadata.validated(from: [
+            "issuer": "https://auth.example.com", "authorization_endpoint": "https://auth.example.com/authorize",
+            "token_endpoint": "https://auth.example.com/token", "code_challenge_methods_supported": ["S256"],
+            "authorization_response_iss_parameter_supported": true,
+        ], expectedIssuer: "https://auth.example.com", connectorIsOnThisMac: false).get()
+        let registration = ConnectorClientRegistration(
+            issuer: nil, clientIdentifier: "client", clientSecret: nil, redirectURI: ConnectorSignInConstants.fixedRedirectURI,
+            tokenEndpointAuthenticationMethod: "none", isPastedByTheUser: true
+        )
+        let request = ConnectorAuthorizationRequest(
+            metadata: metadata, registration: registration, resource: "https://mcp.example.com/mcp", scope: "files:read", state: "state-1", codeVerifier: "verifier"
+        )
+        func items(_ pairs: [String: String]) -> [URLQueryItem] { pairs.map { URLQueryItem(name: $0.key, value: $0.value) } }
+        #expect(request.validatedAuthorizationCode(from: items(["code": "c", "state": "other", "iss": "https://auth.example.com"])) == .failure(.stateMismatch))
+        #expect(request.validatedAuthorizationCode(from: items(["error": "access_denied", "state": "other"])) == .failure(.stateMismatch))
+        #expect(request.validatedAuthorizationCode(from: items(["code": "c", "state": "state-1", "iss": "https://evil.example.com"])) == .failure(.issuerParameterMismatch))
+        #expect(request.validatedAuthorizationCode(from: items(["code": "c", "state": "state-1"])) == .failure(.issuerParameterMismatch), "promised but absent")
+        #expect(request.validatedAuthorizationCode(from: items(["code": "c", "state": "state-1", "iss": "https://auth.example.com"])) == .success("c"))
+        let query = URLComponents(url: request.authorizationURL, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        #expect(query.first { $0.name == "code_challenge_method" }?.value == "S256")
+        #expect(query.first { $0.name == "resource" }?.value == "https://mcp.example.com/mcp")
+        #expect(query.first { $0.name == "code_challenge" }?.value == ConnectorPKCE.challenge(forVerifier: "verifier"))
+    }
+
+    @Test func anIssuerMismatchOrAnHttpAuthorizationServerIsRefused() throws {
+        let metadataObject: [String: Any] = [
+            "issuer": "https://other.example.com", "authorization_endpoint": "https://auth.example.com/authorize",
+            "token_endpoint": "https://auth.example.com/token", "code_challenge_methods_supported": ["S256"],
+        ]
+        #expect(throws: ConnectorSignInError.issuerMismatch) {
+            try ConnectorAuthorizationServerMetadata.validated(from: metadataObject, expectedIssuer: "https://auth.example.com", connectorIsOnThisMac: false).get()
+        }
+        var withoutPKCE = metadataObject
+        withoutPKCE["issuer"] = "https://auth.example.com"
+        withoutPKCE["code_challenge_methods_supported"] = nil
+        #expect(throws: ConnectorSignInError.pkceNotSupported) {
+            try ConnectorAuthorizationServerMetadata.validated(from: withoutPKCE, expectedIssuer: "https://auth.example.com", connectorIsOnThisMac: false).get()
+        }
+        #expect(!ConnectorSignInAddressRule.isAllowed(URL(string: "http://auth.example.com")!, connectorIsOnThisMac: false))
+        #expect(!ConnectorSignInAddressRule.isAllowed(URL(string: "http://auth.example.com")!, connectorIsOnThisMac: true))
+        #expect(!ConnectorSignInAddressRule.isAllowed(URL(string: "http://127.0.0.1:9000")!, connectorIsOnThisMac: false))
+        #expect(ConnectorSignInAddressRule.isAllowed(URL(string: "http://127.0.0.1:9000")!, connectorIsOnThisMac: true))
+        let resourceObject: [String: Any] = ["resource": "https://mcp.example.com/mcp", "authorization_servers": ["http://auth.example.com"]]
+        #expect(throws: ConnectorSignInError.addressRefused("http://auth.example.com")) {
+            try ConnectorProtectedResourceMetadata.validated(from: resourceObject, serverURL: URL(string: "https://mcp.example.com/mcp")!, connectorIsOnThisMac: false).get()
+        }
+        let otherResource: [String: Any] = ["resource": "https://other.example.com/mcp", "authorization_servers": ["https://auth.example.com"]]
+        #expect(throws: ConnectorSignInError.self) {
+            try ConnectorProtectedResourceMetadata.validated(from: otherResource, serverURL: URL(string: "https://mcp.example.com/mcp")!, connectorIsOnThisMac: false).get()
+        }
+    }
+
+    @Test func aTokenAnswerThatIsntBearerIsRefused() {
+        #expect(throws: ConnectorSignInError.notABearerToken) {
+            try ConnectorTokenAnswer.validated(from: ["access_token": "a", "token_type": "DPoP"]).get()
+        }
+        #expect((try? ConnectorTokenAnswer.validated(from: ["access_token": "a", "token_type": "bearer"]).get())?.accessToken == "a")
+    }
+
+    // MARK: The whole sign-in
+
+    @Test func signingInDiscoversRegistersAndKeepsTokensOnlyInTheKeychain() async throws {
+        let fixture = try ConnectorSignInFixture()
+        defer { fixture.cleanUp() }
+        let addedServer = try await fixture.addSignedInServer()
+        #expect(addedServer.usesBrowserSignIn)
+        #expect(addedServer.listing.tools.map(\.originalName) == ["get_weather"])
+
+        let paths = fixture.requests.map { ($0.httpMethod ?? "") + " " + ($0.url?.absoluteString ?? "") }
+        #expect(paths.prefix(5) == [
+            "POST https://mcp.example.com/mcp",
+            "GET https://mcp.example.com/.well-known/oauth-protected-resource/mcp",
+            "GET https://auth.example.com/.well-known/oauth-authorization-server",
+            "POST https://auth.example.com/register",
+            "POST https://auth.example.com/token",
+        ], "\(paths)")
+
+        // Dynamic registration: a native public client with the loopback redirect.
+        let registrationBody = StandInConnectorServer.body(of: try #require(fixture.requests.first { $0.url?.path == "/register" }))
+        #expect(registrationBody["application_type"] as? String == "native")
+        #expect(registrationBody["token_endpoint_auth_method"] as? String == "none")
+        #expect(registrationBody["grant_types"] as? [String] == ["authorization_code", "refresh_token"])
+        #expect((registrationBody["redirect_uris"] as? [String])?.first?.hasPrefix("http://127.0.0.1:") == true)
+
+        // The authorization page: PKCE S256, state, resource and the challenge's scope.
+        let authorizationQuery = Dictionary(uniqueKeysWithValues: (URLComponents(url: try #require(fixture.browser.openedAddresses.first), resolvingAgainstBaseURL: false)?.queryItems ?? [])
+            .map { ($0.name, $0.value ?? "") })
+        #expect(authorizationQuery["code_challenge_method"] == "S256")
+        #expect(authorizationQuery["resource"] == "https://mcp.example.com/mcp")
+        #expect(authorizationQuery["scope"] == "files:read offline_access")
+        #expect(authorizationQuery["client_id"] == "registered-client-1")
+
+        // The code exchange carries the verifier and the resource.
+        let tokenPairs = StandInSignInService.formPairs(of: try #require(fixture.requests.first { $0.url?.path == "/token" }))
+        #expect(tokenPairs["grant_type"] == "authorization_code")
+        #expect(tokenPairs["code"] == "code-123")
+        #expect(tokenPairs["resource"] == "https://mcp.example.com/mcp")
+        #expect(ConnectorPKCE.challenge(forVerifier: tokenPairs["code_verifier"] ?? "") == authorizationQuery["code_challenge"])
+
+        // Tokens: only in the Keychain stand-in, never in Connectors.json.
+        let keptText = try #require(fixture.secretStorage.secret(forKeychainAccount: ConnectorSignInService.credentialsKeychainAccount(forServerIdentifier: addedServer.id)))
+        let kept = try JSONDecoder().decode(ConnectorSignInCredentials.self, from: Data(keptText.utf8))
+        #expect(kept.accessToken.hasPrefix("access-"))
+        #expect(kept.refreshToken != nil)
+        let fileText = try String(contentsOf: fixture.folderURL.appendingPathComponent("Connectors.json"), encoding: .utf8)
+        #expect(!fileText.contains(kept.accessToken))
+        #expect(!fileText.contains(kept.refreshToken ?? "-"))
+    }
+
+    @Test func theMetadataIsFoundAtTheWellKnownAddressWithoutAChallengeAddress() async throws {
+        let service = StandInSignInService()
+        service.protectedResourceMetadataAtWellKnownOnly = true
+        let fixture = try ConnectorSignInFixture(service: service)
+        defer { fixture.cleanUp() }
+        _ = try await fixture.addSignedInServer()
+        #expect(fixture.requests.contains { $0.url?.absoluteString == "https://mcp.example.com/.well-known/oauth-protected-resource/mcp" })
+    }
+
+    @Test func aMismatchedIssuerStopsTheSignInBeforeTheBrowserOpens() async throws {
+        let service = StandInSignInService()
+        service.metadataIssuer = "https://evil.example.com"
+        let fixture = try ConnectorSignInFixture(service: service)
+        defer { fixture.cleanUp() }
+        await #expect(throws: ConnectorSignInError.issuerMismatch) {
+            _ = try await fixture.services.previewServerSigningIn(name: "Files", address: service.serverAddress)
+        }
+        #expect(fixture.browser.openedAddresses.isEmpty)
+        #expect(!fixture.requests.contains { $0.url?.path == "/register" || $0.url?.path == "/token" })
+    }
+
+    @Test func aStateMismatchAtTheListenerIsIgnoredAndTheSignInTimesOut() async throws {
+        let fixture = try ConnectorSignInFixture()
+        defer { fixture.cleanUp() }
+        fixture.browser.callbackQuery = { _ in ["code": "stolen", "state": "someone-elses", "iss": "https://auth.example.com"] }
+        let services = ConnectorServices(
+            store: ConnectorStore(fileURL: fixture.folderURL.appendingPathComponent("Other.json"), secretStorage: fixture.secretStorage),
+            exchanger: fixture.service.exchanger, clientVersion: "9.9",
+            signInBrowserOpener: { [browser = fixture.browser] in browser.open($0) }, signInBrowserWaitSeconds: 1.5
+        )
+        await #expect(throws: ConnectorSignInError.timedOut) {
+            _ = try await services.previewServerSigningIn(name: "Files", address: fixture.service.serverAddress)
+        }
+        #expect(!fixture.requests.contains { $0.url?.path == "/token" }, "a code with the wrong state is never exchanged")
+    }
+
+    @Test func aServiceWithoutRegistrationNeedsAPastedClientID() async throws {
+        let service = StandInSignInService()
+        service.advertisesRegistration = false
+        let fixture = try ConnectorSignInFixture(service: service)
+        defer { fixture.cleanUp() }
+        await #expect(throws: ConnectorSignInError.needsClientIdentifier(redirectURI: "http://127.0.0.1:47819/callback")) {
+            _ = try await fixture.services.previewServerSigningIn(name: "Files", address: service.serverAddress)
+        }
+        let preview = try await fixture.services.previewServerSigningIn(
+            name: "Files", address: service.serverAddress, pastedClientIdentifier: "pasted-client", pastedClientSecret: "pasted-secret"
+        )
+        let addedServer = try fixture.services.add(preview)
+        let tokenRequest = try #require(fixture.requests.last { $0.url?.path == "/token" })
+        #expect(StandInSignInService.formPairs(of: tokenRequest)["redirect_uri"] == "http://127.0.0.1:47819/callback")
+        #expect(StandInSignInService.formPairs(of: tokenRequest)["client_secret"] == nil, "client_secret_basic: in the header, not the form")
+        #expect(tokenRequest.value(forHTTPHeaderField: "Authorization")?.hasPrefix("Basic ") == true)
+        #expect(fixture.secretStorage.secret(forKeychainAccount: ConnectorSignInService.pastedClientKeychainAccount(forServerIdentifier: addedServer.id))?.contains("pasted-secret") == true)
+    }
+
+    // MARK: Using, renewing and signing out
+
+    @Test func anExpiringTokenIsRenewedBeforeItsUsedAndA401IsRetriedOnceWithARenewedOne() async throws {
+        let service = StandInSignInService()
+        service.expiresInSeconds = 30
+        let fixture = try ConnectorSignInFixture(service: service)
+        defer { fixture.cleanUp() }
+        let addedServer = try await fixture.addSignedInServer()
+        let refreshesAfterAdd = service.refreshesMade
+        #expect(refreshesAfterAdd >= 1, "the 30 s token was renewed before the listing used it")
+
+        // A token the server no longer accepts: one 401, one renewal, one retry.
+        service.expiresInSeconds = 3_600
+        var kept = try #require(fixture.services.signInService.credentials(forServerIdentifier: addedServer.id))
+        kept.accessToken = "revoked-by-the-server"
+        kept.expiresAt = Date().addingTimeInterval(3_600)
+        fixture.secretStorage.setSecret(
+            String(decoding: try JSONEncoder().encode(kept), as: UTF8.self),
+            forKeychainAccount: ConnectorSignInService.credentialsKeychainAccount(forServerIdentifier: addedServer.id)
+        )
+        let listing = try await fixture.services.client(for: addedServer).listTools()
+        #expect(listing.tools.count == 1)
+        #expect(service.refreshesMade == refreshesAfterAdd + 1)
+        let refreshPairs = StandInSignInService.formPairs(of: try #require(fixture.requests.last { StandInSignInService.formPairs(of: $0)["grant_type"] == "refresh_token" }))
+        #expect(refreshPairs["resource"] == "https://mcp.example.com/mcp")
+    }
+
+    @Test func aRefusedRenewalMeansSignInAgain() async throws {
+        let service = StandInSignInService()
+        let fixture = try ConnectorSignInFixture(service: service)
+        defer { fixture.cleanUp() }
+        let addedServer = try await fixture.addSignedInServer()
+        service.refusesRefresh = true
+        var kept = try #require(fixture.services.signInService.credentials(forServerIdentifier: addedServer.id))
+        kept.expiresAt = Date().addingTimeInterval(5)
+        fixture.secretStorage.setSecret(
+            String(decoding: try JSONEncoder().encode(kept), as: UTF8.self),
+            forKeychainAccount: ConnectorSignInService.credentialsKeychainAccount(forServerIdentifier: addedServer.id)
+        )
+        await #expect(throws: ConnectorError.needsSignIn(resourceMetadataAddress: nil)) {
+            _ = try await fixture.services.client(for: addedServer).listTools()
+        }
+        #expect(fixture.secretStorage.secret(forKeychainAccount: ConnectorSignInService.credentialsKeychainAccount(forServerIdentifier: addedServer.id)) == nil)
+    }
+
+    @Test func signingOutRevokesAndDeletesTheTokens() async throws {
+        let fixture = try ConnectorSignInFixture()
+        defer { fixture.cleanUp() }
+        let addedServer = try await fixture.addSignedInServer()
+        let kept = try #require(fixture.services.signInService.credentials(forServerIdentifier: addedServer.id))
+        await fixture.services.signOut(serverIdentifier: addedServer.id)
+        #expect(fixture.secretStorage.secret(forKeychainAccount: ConnectorSignInService.credentialsKeychainAccount(forServerIdentifier: addedServer.id)) == nil)
+        let revokedTokens = fixture.requests.filter { $0.url?.path == "/revoke" }.compactMap { StandInSignInService.formPairs(of: $0)["token"] }
+        #expect(revokedTokens.contains(kept.accessToken))
+        #expect(revokedTokens.contains(kept.refreshToken ?? "-"))
+        #expect(fixture.services.store.server(withIdentifier: addedServer.id)?.needsSignIn == true)
+    }
+
+    @Test func aCancelledAddCardsSignInIsRevokedAndNeverKept() async throws {
+        let fixture = try ConnectorSignInFixture()
+        defer { fixture.cleanUp() }
+        let preview = try await fixture.services.previewServerSigningIn(name: "Files", address: fixture.service.serverAddress)
+        #expect(fixture.secretStorage.secret(forKeychainAccount: ConnectorSignInService.credentialsKeychainAccount(forServerIdentifier: preview.serverIdentifier)) == nil,
+                "nothing in the Keychain before Add")
+        await fixture.services.discardSignIn(of: preview)
+        #expect(fixture.requests.contains { $0.url?.path == "/revoke" })
+        #expect(!fixture.services.signInService.isSignedIn(serverIdentifier: preview.serverIdentifier))
+    }
+
+    @Test func theAccessTokenGoesOnlyToTheServersOwnAddress() async throws {
+        let fixture = try ConnectorSignInFixture()
+        defer { fixture.cleanUp() }
+        let addedServer = try await fixture.addSignedInServer()
+        _ = try await fixture.services.client(for: addedServer).listTools()
+        let kept = try #require(fixture.services.signInService.credentials(forServerIdentifier: addedServer.id))
+        await fixture.services.signOut(serverIdentifier: addedServer.id)
+        for request in fixture.requests {
+            let authorization = request.value(forHTTPHeaderField: "Authorization") ?? ""
+            if authorization.hasPrefix("Bearer ") {
+                #expect(request.url?.host == "mcp.example.com", "a bearer token went to \(request.url?.absoluteString ?? "")")
+            }
+            let bodyText = request.httpBody.map { String(decoding: $0, as: UTF8.self) } ?? ""
+            if bodyText.contains(kept.accessToken) {
+                #expect(request.url?.path == "/revoke", "the access token reaches the service only to be revoked")
+            }
+        }
+    }
+
+    @Test func anExistingServerThatNeedsSignInCanSignIn() async throws {
+        let fixture = try ConnectorSignInFixture()
+        defer { fixture.cleanUp() }
+        let addedServer = try await fixture.addSignedInServer()
+        await fixture.services.signOut(serverIdentifier: addedServer.id)
+        try await fixture.services.signIn(serverIdentifier: addedServer.id)
+        let signedInServer = try #require(fixture.services.store.server(withIdentifier: addedServer.id))
+        #expect(!signedInServer.needsSignIn)
+        #expect(fixture.services.signInService.isSignedIn(serverIdentifier: addedServer.id))
+        await fixture.services.removeServer(serverIdentifier: addedServer.id)
+        #expect(fixture.secretStorage.secret(forKeychainAccount: ConnectorSignInService.credentialsKeychainAccount(forServerIdentifier: addedServer.id)) == nil)
+    }
+}

@@ -1,0 +1,953 @@
+//
+//  ConnectorSignIn.swift
+//  elfhub
+//
+//  "Sign in with your browser" for a connector whose server asks for it
+//  (Reach R8): MCP authorization (OAuth 2.1 with PKCE) as a public, native
+//  app. When a server answers 401, elfhub reads where to sign in from the
+//  server itself (its protected resource metadata, RFC 9728) and from that
+//  authorization server's metadata (RFC 8414 / OpenID), registers itself
+//  (dynamic client registration when the service offers it, else a client ID
+//  the user pasted from the service's developer settings: a client ID
+//  metadata document would need a web address elfhub doesn't have), opens
+//  the authorization page in the user's default browser and takes the code
+//  back on a one-request listener on 127.0.0.1.
+//
+//  Tokens (access, refresh, expiry and the registration) live only in the
+//  Keychain under the connector's own account, are sent as a bearer token
+//  only to the connector's own address, and go to the authorization server
+//  only where the protocol needs them (the token and revocation endpoints).
+//  Every address is https (http only on this Mac, for a connector on this
+//  Mac); the issuer must match exactly; the state and the `iss` the browser
+//  brings back must match; a token answer that isn't a Bearer token is
+//  refused. Nothing here runs unless the user pressed Sign in, a token needs
+//  renewing, or the user signs out.
+//
+
+import AppKit
+import CryptoKit
+import Foundation
+
+// MARK: - Constants and errors
+
+nonisolated enum ConnectorSignInConstants {
+    /// A fixed port, so a client ID the user registered with this redirect URI keeps working.
+    static let callbackPort: UInt16 = 47_819
+    static let callbackPath = "/callback"
+    static var fixedRedirectURI: String { "http://127.0.0.1:\(callbackPort)\(callbackPath)" }
+    /// Renew this long before the access token's expiry.
+    static let refreshMarginSeconds: TimeInterval = 60
+    /// The longest metadata, registration or token answer read.
+    static let maximumAnswerBytes = 1_024 * 1_024
+    static let requestTimeoutSeconds: TimeInterval = 30
+    static let browserWaitSeconds: Double = 300
+}
+
+nonisolated enum ConnectorSignInError: Error, LocalizedError, Equatable {
+    case serverDidNotAskForSignIn
+    case noSignInDescribed(String)
+    case addressRefused(String)
+    case metadataInvalid(String)
+    case issuerMismatch
+    case pkceNotSupported
+    case needsClientIdentifier(redirectURI: String)
+    case callbackPortTaken
+    case stateMismatch
+    case issuerParameterMismatch
+    case authorizationRefused(String)
+    case tokenRefused(String)
+    case notABearerToken
+    case timedOut
+    case cancelled
+    case renewalFailed(String)
+    case unreachable(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .serverDidNotAskForSignIn:
+            return "this server didn't ask for a sign-in."
+        case let .noSignInDescribed(detail):
+            return "this server asks for a sign-in but doesn't say where (\(detail))."
+        case let .addressRefused(address):
+            return "a sign-in address isn't https (http only for a server on this Mac): \(address)."
+        case let .metadataInvalid(detail):
+            return "the service's sign-in details can't be used (\(detail))."
+        case .issuerMismatch:
+            return "the service's sign-in details name a different issuer than the one asked for, so nothing was sent."
+        case .pkceNotSupported:
+            return "the service doesn't offer the secure sign-in elfhub needs (PKCE with S256)."
+        case let .needsClientIdentifier(redirectURI):
+            return "this service doesn't let apps register themselves. Paste a client ID from its developer settings, registered with the redirect URI \(redirectURI)."
+        case .callbackPortTaken:
+            return "port \(ConnectorSignInConstants.callbackPort) on this Mac is in use, and your client ID is registered with it. Close what uses it and try again."
+        case .stateMismatch:
+            return "the browser came back from a different sign-in, so it was ignored."
+        case .issuerParameterMismatch:
+            return "the browser came back from a different service than the one asked, so it was ignored."
+        case let .authorizationRefused(detail):
+            return "the service didn't sign you in (\(detail))."
+        case let .tokenRefused(detail):
+            return "the service refused the sign-in (\(detail))."
+        case .notABearerToken:
+            return "the service sent a kind of token elfhub doesn't use (not Bearer), so it wasn't kept."
+        case .timedOut:
+            return "the sign-in wasn't finished in the browser within 5 minutes."
+        case .cancelled:
+            return "the sign-in was cancelled."
+        case let .renewalFailed(detail):
+            return "the sign-in couldn't be renewed just now (\(detail)); try again in a moment."
+        case let .unreachable(detail):
+            return "the sign-in service couldn't be reached (\(detail))."
+        }
+    }
+}
+
+// MARK: - The 401 challenge
+
+/// The Bearer challenge's parameters from a WWW-Authenticate header (RFC 9110 auth-params).
+nonisolated struct ConnectorAuthenticationChallenge: Equatable, Sendable {
+    var resourceMetadataAddress: String?
+    var scope: String?
+    var error: String?
+
+    static func parsed(fromHeader headerText: String?) -> ConnectorAuthenticationChallenge {
+        var challenge = ConnectorAuthenticationChallenge()
+        guard let headerText else { return challenge }
+        // Only the Bearer challenge's parameters count (a header may list several schemes).
+        guard let bearerRange = headerText.range(of: #"(?i)(^|[\s,])bearer(\s|$)"#, options: .regularExpression) else { return challenge }
+        var remainingText = Substring(headerText[bearerRange.upperBound...])
+        while true {
+            remainingText = remainingText.drop { $0 == " " || $0 == "," || $0 == "\t" }
+            guard let equalsIndex = remainingText.firstIndex(of: "=") else { break }
+            let parameterName = remainingText[..<equalsIndex].trimmingCharacters(in: .whitespaces).lowercased()
+            // A new scheme starts ("Basic realm=…"): its parameters aren't the Bearer challenge's.
+            if parameterName.contains(" ") { break }
+            remainingText = remainingText[remainingText.index(after: equalsIndex)...]
+            var parameterValue = ""
+            if remainingText.first == "\"" {
+                remainingText = remainingText.dropFirst()
+                var isEscaped = false
+                var endIndex = remainingText.endIndex
+                for index in remainingText.indices {
+                    let character = remainingText[index]
+                    if isEscaped { parameterValue.append(character); isEscaped = false; continue }
+                    if character == "\\" { isEscaped = true; continue }
+                    if character == "\"" { endIndex = index; break }
+                    parameterValue.append(character)
+                }
+                remainingText = endIndex < remainingText.endIndex ? remainingText[remainingText.index(after: endIndex)...] : ""
+            } else {
+                let endIndex = remainingText.firstIndex(where: { $0 == "," || $0 == " " }) ?? remainingText.endIndex
+                parameterValue = String(remainingText[..<endIndex])
+                remainingText = remainingText[endIndex...]
+            }
+            switch parameterName {
+            case "resource_metadata": challenge.resourceMetadataAddress = parameterValue
+            case "scope": challenge.scope = parameterValue
+            case "error": challenge.error = parameterValue
+            default: break
+            }
+        }
+        return challenge
+    }
+}
+
+// MARK: - Addresses
+
+nonisolated enum ConnectorSignInAddressRule {
+    /// https, or http only to this Mac when the connector itself is on this Mac; never a user, password or fragment.
+    static func isAllowed(_ url: URL, connectorIsOnThisMac: Bool) -> Bool {
+        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let scheme = components.scheme?.lowercased(), let host = components.host, !host.isEmpty,
+              components.user == nil, components.password == nil, components.fragment == nil else { return false }
+        if scheme == "https" { return true }
+        return scheme == "http" && connectorIsOnThisMac && ConnectorAddressRule.isThisMac(host: host)
+    }
+
+    static func origin(of url: URL) -> String {
+        let scheme = url.scheme?.lowercased() ?? ""
+        let host = url.host?.lowercased() ?? ""
+        let defaultPort = scheme == "https" ? 443 : 80
+        let portText = url.port.map { $0 == defaultPort ? "" : ":\($0)" } ?? ""
+        let shownHost = host.contains(":") ? "[\(host)]" : host
+        return "\(scheme)://\(shownHost)\(portText)"
+    }
+
+    static func haveTheSameOrigin(_ firstURL: URL, _ secondURL: URL) -> Bool {
+        origin(of: firstURL) == origin(of: secondURL)
+    }
+
+    /// The server's canonical URI (RFC 8707 as MCP uses it): lowercase scheme and host, no fragment, no trailing slash.
+    static func canonicalResource(_ url: URL) -> String {
+        var path = url.path
+        while path.hasSuffix("/") { path.removeLast() }
+        var canonical = origin(of: url) + path
+        if let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedQuery { canonical += "?" + query }
+        return canonical
+    }
+}
+
+// MARK: - Discovery
+
+nonisolated enum ConnectorSignInDiscovery {
+    /// Where the server's protected resource metadata may be: the challenge's address (only on the server's own
+    /// origin), else the path-inserted well-known address, then the root one.
+    static func protectedResourceMetadataAddresses(serverURL: URL, challenge: ConnectorAuthenticationChallenge) -> Result<[URL], ConnectorSignInError> {
+        if let challengeAddress = challenge.resourceMetadataAddress {
+            guard let challengeURL = URL(string: challengeAddress), haveSameOrigin(challengeURL, serverURL) else {
+                return .failure(.noSignInDescribed("its metadata address is on another site"))
+            }
+            return .success([challengeURL])
+        }
+        let origin = ConnectorSignInAddressRule.origin(of: serverURL)
+        var path = serverURL.path
+        while path.hasSuffix("/") { path.removeLast() }
+        var addresses: [URL] = []
+        if !path.isEmpty, let pathInsertedURL = URL(string: origin + "/.well-known/oauth-protected-resource" + path) {
+            addresses.append(pathInsertedURL)
+        }
+        if let rootURL = URL(string: origin + "/.well-known/oauth-protected-resource") { addresses.append(rootURL) }
+        return .success(addresses)
+    }
+
+    /// RFC 8414 and OpenID Connect discovery, in the order MCP gives.
+    static func authorizationServerMetadataAddresses(issuer: URL) -> [URL] {
+        let origin = ConnectorSignInAddressRule.origin(of: issuer)
+        var path = issuer.path
+        while path.hasSuffix("/") { path.removeLast() }
+        let addressTexts: [String]
+        if path.isEmpty {
+            addressTexts = [origin + "/.well-known/oauth-authorization-server", origin + "/.well-known/openid-configuration"]
+        } else {
+            addressTexts = [
+                origin + "/.well-known/oauth-authorization-server" + path,
+                origin + "/.well-known/openid-configuration" + path,
+                origin + path + "/.well-known/openid-configuration",
+            ]
+        }
+        return addressTexts.compactMap(URL.init(string:))
+    }
+
+    private static func haveSameOrigin(_ firstURL: URL, _ secondURL: URL) -> Bool {
+        ConnectorSignInAddressRule.haveTheSameOrigin(firstURL, secondURL)
+    }
+}
+
+/// RFC 9728 metadata, checked against the server it describes.
+nonisolated struct ConnectorProtectedResourceMetadata: Sendable {
+    let resource: String
+    let authorizationServer: URL
+    let scopesSupported: [String]
+
+    static func validated(from jsonObject: [String: Any], serverURL: URL, connectorIsOnThisMac: Bool) -> Result<Self, ConnectorSignInError> {
+        guard let resourceText = jsonObject["resource"] as? String, let resourceURL = URL(string: resourceText) else {
+            return .failure(.metadataInvalid("no resource"))
+        }
+        // It must describe this server: same origin, and the server's path at or under its path.
+        var resourcePath = resourceURL.path
+        while resourcePath.hasSuffix("/") { resourcePath.removeLast() }
+        var serverPath = serverURL.path
+        while serverPath.hasSuffix("/") { serverPath.removeLast() }
+        guard ConnectorSignInAddressRule.haveTheSameOrigin(resourceURL, serverURL),
+              serverPath == resourcePath || serverPath.hasPrefix(resourcePath + "/") else {
+            return .failure(.metadataInvalid("it describes another server"))
+        }
+        guard let authorizationServerTexts = jsonObject["authorization_servers"] as? [String],
+              let firstAuthorizationServerText = authorizationServerTexts.first,
+              let authorizationServerURL = URL(string: firstAuthorizationServerText) else {
+            return .failure(.noSignInDescribed("no authorization server"))
+        }
+        guard ConnectorSignInAddressRule.isAllowed(authorizationServerURL, connectorIsOnThisMac: connectorIsOnThisMac) else {
+            return .failure(.addressRefused(firstAuthorizationServerText))
+        }
+        return .success(ConnectorProtectedResourceMetadata(
+            resource: ConnectorSignInAddressRule.canonicalResource(resourceURL),
+            authorizationServer: authorizationServerURL,
+            scopesSupported: jsonObject["scopes_supported"] as? [String] ?? []
+        ))
+    }
+}
+
+/// RFC 8414 metadata, checked: the issuer exactly as asked, every endpoint allowed, S256 offered.
+nonisolated struct ConnectorAuthorizationServerMetadata: Sendable {
+    let issuer: String
+    let authorizationEndpoint: URL
+    let tokenEndpoint: URL
+    let registrationEndpoint: URL?
+    let revocationEndpoint: URL?
+    let sendsIssuerInTheCallback: Bool
+    let tokenEndpointAuthenticationMethods: [String]
+    let scopesSupported: [String]
+
+    static func validated(from jsonObject: [String: Any], expectedIssuer: String, connectorIsOnThisMac: Bool) -> Result<Self, ConnectorSignInError> {
+        guard let issuer = jsonObject["issuer"] as? String else { return .failure(.metadataInvalid("no issuer")) }
+        guard issuer == expectedIssuer else { return .failure(.issuerMismatch) }
+        func endpoint(_ name: String, required: Bool) -> Result<URL?, ConnectorSignInError> {
+            guard let endpointText = jsonObject[name] as? String else {
+                return required ? .failure(.metadataInvalid("no \(name)")) : .success(nil)
+            }
+            guard let endpointURL = URL(string: endpointText),
+                  ConnectorSignInAddressRule.isAllowed(endpointURL, connectorIsOnThisMac: connectorIsOnThisMac) else {
+                return .failure(.addressRefused(endpointText))
+            }
+            return .success(endpointURL)
+        }
+        let challengeMethods = jsonObject["code_challenge_methods_supported"] as? [String] ?? []
+        // Absent means PKCE isn't promised, so elfhub doesn't sign in there.
+        guard challengeMethods.contains("S256") else { return .failure(.pkceNotSupported) }
+        do {
+            guard let authorizationEndpoint = try endpoint("authorization_endpoint", required: true).get(),
+                  let tokenEndpoint = try endpoint("token_endpoint", required: true).get() else {
+                return .failure(.metadataInvalid("missing endpoints"))
+            }
+            return .success(ConnectorAuthorizationServerMetadata(
+                issuer: issuer,
+                authorizationEndpoint: authorizationEndpoint,
+                tokenEndpoint: tokenEndpoint,
+                registrationEndpoint: try endpoint("registration_endpoint", required: false).get(),
+                revocationEndpoint: try endpoint("revocation_endpoint", required: false).get(),
+                sendsIssuerInTheCallback: jsonObject["authorization_response_iss_parameter_supported"] as? Bool ?? false,
+                tokenEndpointAuthenticationMethods: jsonObject["token_endpoint_auth_methods_supported"] as? [String] ?? ["client_secret_basic"],
+                scopesSupported: jsonObject["scopes_supported"] as? [String] ?? []
+            ))
+        } catch let signInError as ConnectorSignInError {
+            return .failure(signInError)
+        } catch {
+            return .failure(.metadataInvalid("unreadable"))
+        }
+    }
+
+    /// The scope to ask for: the challenge's, else the resource's advertised scopes, else none (and offline_access
+    /// when the service offers it, for a refresh token).
+    func requestedScope(challengeScope: String?, resourceScopes: [String]) -> String? {
+        var scopes = (challengeScope?.split(separator: " ").map(String.init)) ?? resourceScopes
+        if scopesSupported.contains("offline_access"), !scopes.isEmpty, !scopes.contains("offline_access") {
+            scopes.append("offline_access")
+        }
+        return scopes.isEmpty ? nil : scopes.joined(separator: " ")
+    }
+}
+
+// MARK: - Registration
+
+/// How elfhub is known to the service: registered by elfhub (DCR) or a client ID the user pasted.
+nonisolated struct ConnectorClientRegistration: Codable, Equatable, Sendable {
+    /// The issuer it was registered with (nil for a pasted one, which the user tied to the service themselves).
+    var issuer: String?
+    var clientIdentifier: String
+    var clientSecret: String?
+    var redirectURI: String
+    /// none, client_secret_basic or client_secret_post.
+    var tokenEndpointAuthenticationMethod: String
+    var isPastedByTheUser: Bool
+}
+
+nonisolated enum ConnectorClientRegistrationRequest {
+    static func body(redirectURI: String, scope: String?) -> [String: Any] {
+        var body: [String: Any] = [
+            "client_name": "elfhub",
+            "redirect_uris": [redirectURI],
+            "grant_types": ["authorization_code", "refresh_token"],
+            "response_types": ["code"],
+            "token_endpoint_auth_method": "none",
+            "application_type": "native",
+        ]
+        if let scope { body["scope"] = scope }
+        return body
+    }
+}
+
+// MARK: - PKCE, state and forms
+
+nonisolated enum ConnectorPKCE {
+    static func makeVerifier() -> String { ConnectorRandomValue.urlSafe(byteCount: 32) }
+
+    static func challenge(forVerifier verifier: String) -> String {
+        ConnectorBase64URL.encoded(Data(SHA256.hash(data: Data(verifier.utf8))))
+    }
+}
+
+nonisolated enum ConnectorRandomValue {
+    static func urlSafe(byteCount: Int) -> String {
+        var randomBytes = [UInt8](repeating: 0, count: byteCount)
+        _ = SecRandomCopyBytes(kSecRandomDefault, byteCount, &randomBytes)
+        return ConnectorBase64URL.encoded(Data(randomBytes))
+    }
+}
+
+nonisolated enum ConnectorBase64URL {
+    static func encoded(_ data: Data) -> String {
+        data.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+}
+
+nonisolated enum ConnectorFormEncoding {
+    private static let unreservedCharacters = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+
+    static func encoded(_ text: String) -> String {
+        text.addingPercentEncoding(withAllowedCharacters: unreservedCharacters) ?? text
+    }
+
+    static func body(_ pairs: [(String, String)]) -> Data {
+        Data(pairs.map { encoded($0.0) + "=" + encoded($0.1) }.joined(separator: "&").utf8)
+    }
+}
+
+/// One sign-in's authorization request and the checks on the browser's return.
+nonisolated struct ConnectorAuthorizationRequest: Sendable {
+    let metadata: ConnectorAuthorizationServerMetadata
+    let registration: ConnectorClientRegistration
+    let resource: String
+    let scope: String?
+    let state: String
+    let codeVerifier: String
+
+    var authorizationURL: URL {
+        var components = URLComponents(url: metadata.authorizationEndpoint, resolvingAgainstBaseURL: false)!
+        var queryItems = components.queryItems ?? []
+        queryItems += [
+            URLQueryItem(name: "response_type", value: "code"),
+            URLQueryItem(name: "client_id", value: registration.clientIdentifier),
+            URLQueryItem(name: "redirect_uri", value: registration.redirectURI),
+            URLQueryItem(name: "code_challenge", value: ConnectorPKCE.challenge(forVerifier: codeVerifier)),
+            URLQueryItem(name: "code_challenge_method", value: "S256"),
+            URLQueryItem(name: "state", value: state),
+            URLQueryItem(name: "resource", value: resource),
+        ]
+        if let scope { queryItems.append(URLQueryItem(name: "scope", value: scope)) }
+        components.percentEncodedQuery = queryItems
+            .map { ConnectorFormEncoding.encoded($0.name) + "=" + ConnectorFormEncoding.encoded($0.value ?? "") }
+            .joined(separator: "&")
+        return components.url!
+    }
+
+    /// The code from the browser's return: its state first, then its issuer (RFC 9207), and only then an error.
+    func validatedAuthorizationCode(from queryItems: [URLQueryItem]) -> Result<String, ConnectorSignInError> {
+        func value(_ name: String) -> String? { queryItems.first { $0.name == name }?.value }
+        guard value("state") == state else { return .failure(.stateMismatch) }
+        if let returnedIssuer = value("iss") {
+            guard returnedIssuer == metadata.issuer else { return .failure(.issuerParameterMismatch) }
+        } else if metadata.sendsIssuerInTheCallback {
+            return .failure(.issuerParameterMismatch)
+        }
+        if let errorCode = value("error") {
+            let description = value("error_description").map { ": " + ConnectorText.singleLine($0, maximumLength: 160) } ?? ""
+            return .failure(.authorizationRefused(ConnectorText.singleLine(errorCode, maximumLength: 60) + description))
+        }
+        guard let code = value("code"), !code.isEmpty else { return .failure(.authorizationRefused("no code")) }
+        return .success(code)
+    }
+}
+
+/// Token endpoint and revocation requests, with the client's own authentication.
+nonisolated enum ConnectorTokenRequest {
+    static func make(endpoint: URL, pairs: [(String, String)], registration: ConnectorClientRegistration) -> URLRequest {
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        request.httpShouldHandleCookies = false
+        request.timeoutInterval = ConnectorSignInConstants.requestTimeoutSeconds
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        var allPairs = pairs
+        if registration.tokenEndpointAuthenticationMethod == "client_secret_basic", let clientSecret = registration.clientSecret {
+            let credentials = ConnectorFormEncoding.encoded(registration.clientIdentifier) + ":" + ConnectorFormEncoding.encoded(clientSecret)
+            request.setValue("Basic " + Data(credentials.utf8).base64EncodedString(), forHTTPHeaderField: "Authorization")
+        } else {
+            allPairs.append(("client_id", registration.clientIdentifier))
+            if let clientSecret = registration.clientSecret { allPairs.append(("client_secret", clientSecret)) }
+        }
+        request.httpBody = ConnectorFormEncoding.body(allPairs)
+        return request
+    }
+
+    static func codeExchangePairs(code: String, authorizationRequest: ConnectorAuthorizationRequest) -> [(String, String)] {
+        [
+            ("grant_type", "authorization_code"),
+            ("code", code),
+            ("redirect_uri", authorizationRequest.registration.redirectURI),
+            ("code_verifier", authorizationRequest.codeVerifier),
+            ("resource", authorizationRequest.resource),
+        ]
+    }
+
+    static func refreshPairs(refreshToken: String, resource: String) -> [(String, String)] {
+        [("grant_type", "refresh_token"), ("refresh_token", refreshToken), ("resource", resource)]
+    }
+
+    /// A refresh the service will never accept again: sign in again.
+    static func isTerminalRefreshError(_ errorCode: String?) -> Bool {
+        ["invalid_grant", "invalid_client", "unauthorized_client"].contains(errorCode ?? "")
+    }
+}
+
+/// A token endpoint's answer, kept only when it's a Bearer token.
+nonisolated struct ConnectorTokenAnswer: Sendable {
+    let accessToken: String
+    let refreshToken: String?
+    let expiresInSeconds: Double?
+    let scope: String?
+
+    static func validated(from jsonObject: [String: Any]) -> Result<Self, ConnectorSignInError> {
+        guard let accessToken = jsonObject["access_token"] as? String, !accessToken.isEmpty else {
+            return .failure(.tokenRefused("no access token"))
+        }
+        guard (jsonObject["token_type"] as? String)?.lowercased() == "bearer" else { return .failure(.notABearerToken) }
+        return .success(ConnectorTokenAnswer(
+            accessToken: accessToken,
+            refreshToken: jsonObject["refresh_token"] as? String,
+            expiresInSeconds: (jsonObject["expires_in"] as? NSNumber)?.doubleValue,
+            scope: jsonObject["scope"] as? String
+        ))
+    }
+}
+
+/// What a signed-in connector keeps, as one Keychain item (`connector-oauth-<id>`).
+nonisolated struct ConnectorSignInCredentials: Codable, Equatable, Sendable {
+    var resource: String
+    var issuer: String
+    var tokenEndpoint: URL
+    var revocationEndpoint: URL?
+    var registration: ConnectorClientRegistration
+    var accessToken: String
+    var refreshToken: String?
+    var expiresAt: Date?
+    var grantedScope: String?
+
+    func needsRenewal(now: Date = Date()) -> Bool {
+        guard let expiresAt else { return false }
+        return expiresAt.timeIntervalSince(now) < ConnectorSignInConstants.refreshMarginSeconds
+    }
+
+    mutating func apply(_ tokenAnswer: ConnectorTokenAnswer, now: Date = Date()) {
+        accessToken = tokenAnswer.accessToken
+        // A refresh answer without a new refresh token keeps the old one.
+        if let newRefreshToken = tokenAnswer.refreshToken { refreshToken = newRefreshToken }
+        expiresAt = tokenAnswer.expiresInSeconds.map { now.addingTimeInterval($0) }
+        if let scope = tokenAnswer.scope { grantedScope = scope }
+    }
+}
+
+/// The bearer token a connector's HTTP transport sends, and one renewal after a 401.
+nonisolated struct ConnectorBearerTokenSource: Sendable {
+    let currentToken: @Sendable () async throws -> String?
+    /// After a 401 to `refusedToken`: a new token to retry with once, or nil (the 401 stands).
+    let renewedToken: @Sendable (_ refusedToken: String?) async throws -> String?
+
+    static func fixed(_ token: String?) -> ConnectorBearerTokenSource {
+        let trimmedToken = token?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let keptToken = trimmedToken?.isEmpty == false ? trimmedToken : nil
+        return ConnectorBearerTokenSource(currentToken: { keptToken }, renewedToken: { _ in nil })
+    }
+}
+
+// MARK: - The sign-in flow and the kept tokens
+
+/// Signs a connector in, keeps its tokens in the Keychain, renews them and signs out. Everything it sends goes
+/// through the connectors' own exchanger (redirects refused; the unit-test host's refuses everything).
+@MainActor
+final class ConnectorSignInService {
+    private let secretStorage: ServiceAccountSecretStorage
+    private let exchanger: ConnectorHTTPExchanging
+    private let openURLInBrowser: @MainActor (URL) -> Void
+    private let browserWaitSeconds: Double
+    /// Sign-ins finished on an add card before Add: in memory only, kept in the Keychain on Add.
+    private var pendingCredentialsByServerIdentifier: [UUID: ConnectorSignInCredentials] = [:]
+    /// One renewal at a time per connector.
+    private var renewalTasksByServerIdentifier: [UUID: Task<ConnectorSignInCredentials, Error>] = [:]
+
+    init(
+        secretStorage: ServiceAccountSecretStorage,
+        exchanger: ConnectorHTTPExchanging,
+        openURLInBrowser: @escaping @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) },
+        browserWaitSeconds: Double = ConnectorSignInConstants.browserWaitSeconds
+    ) {
+        self.secretStorage = secretStorage
+        self.exchanger = exchanger
+        self.openURLInBrowser = openURLInBrowser
+        self.browserWaitSeconds = browserWaitSeconds
+    }
+
+    static func credentialsKeychainAccount(forServerIdentifier serverIdentifier: UUID) -> String {
+        "connector-oauth-" + serverIdentifier.uuidString
+    }
+
+    static func pastedClientKeychainAccount(forServerIdentifier serverIdentifier: UUID) -> String {
+        "connector-oauth-client-" + serverIdentifier.uuidString
+    }
+
+    // MARK: Kept credentials
+
+    func credentials(forServerIdentifier serverIdentifier: UUID) -> ConnectorSignInCredentials? {
+        if let pendingCredentials = pendingCredentialsByServerIdentifier[serverIdentifier] { return pendingCredentials }
+        guard let storedText = secretStorage.secret(forKeychainAccount: Self.credentialsKeychainAccount(forServerIdentifier: serverIdentifier)) else {
+            return nil
+        }
+        return try? JSONDecoder().decode(ConnectorSignInCredentials.self, from: Data(storedText.utf8))
+    }
+
+    func isSignedIn(serverIdentifier: UUID) -> Bool {
+        credentials(forServerIdentifier: serverIdentifier) != nil
+    }
+
+    private func keep(_ credentials: ConnectorSignInCredentials, forServerIdentifier serverIdentifier: UUID) {
+        if pendingCredentialsByServerIdentifier[serverIdentifier] != nil {
+            pendingCredentialsByServerIdentifier[serverIdentifier] = credentials
+            return
+        }
+        guard let encodedCredentials = try? JSONEncoder().encode(credentials) else { return }
+        secretStorage.setSecret(
+            String(decoding: encodedCredentials, as: UTF8.self),
+            forKeychainAccount: Self.credentialsKeychainAccount(forServerIdentifier: serverIdentifier)
+        )
+    }
+
+    /// The user pressed Add: a sign-in made on the add card goes into the Keychain.
+    func commitPendingSignIn(forServerIdentifier serverIdentifier: UUID) {
+        guard let pendingCredentials = pendingCredentialsByServerIdentifier.removeValue(forKey: serverIdentifier) else { return }
+        keep(pendingCredentials, forServerIdentifier: serverIdentifier)
+        if pendingCredentials.registration.isPastedByTheUser { keepPastedClient(pendingCredentials.registration, forServerIdentifier: serverIdentifier) }
+    }
+
+    func hasPendingSignIn(forServerIdentifier serverIdentifier: UUID) -> Bool {
+        pendingCredentialsByServerIdentifier[serverIdentifier] != nil
+    }
+
+    private func keepPastedClient(_ registration: ConnectorClientRegistration, forServerIdentifier serverIdentifier: UUID) {
+        guard let encodedRegistration = try? JSONEncoder().encode(registration) else { return }
+        secretStorage.setSecret(
+            String(decoding: encodedRegistration, as: UTF8.self),
+            forKeychainAccount: Self.pastedClientKeychainAccount(forServerIdentifier: serverIdentifier)
+        )
+    }
+
+    func pastedClient(forServerIdentifier serverIdentifier: UUID) -> ConnectorClientRegistration? {
+        guard let storedText = secretStorage.secret(forKeychainAccount: Self.pastedClientKeychainAccount(forServerIdentifier: serverIdentifier)) else {
+            return nil
+        }
+        return try? JSONDecoder().decode(ConnectorClientRegistration.self, from: Data(storedText.utf8))
+    }
+
+    /// The token source a connector's transport uses: the kept access token (renewed shortly before it expires), and
+    /// one renewal after a 401.
+    func tokenSource(forServerIdentifier serverIdentifier: UUID) -> ConnectorBearerTokenSource {
+        ConnectorBearerTokenSource(
+            currentToken: { [weak self] in
+                guard let self else { return nil }
+                return try await self.currentAccessToken(forServerIdentifier: serverIdentifier)
+            },
+            renewedToken: { [weak self] refusedToken in
+                guard let self else { return nil }
+                return try await self.renewedAccessToken(forServerIdentifier: serverIdentifier, afterRefusing: refusedToken)
+            }
+        )
+    }
+
+    func currentAccessToken(forServerIdentifier serverIdentifier: UUID) async throws -> String? {
+        guard let keptCredentials = credentials(forServerIdentifier: serverIdentifier) else { return nil }
+        guard keptCredentials.needsRenewal(), keptCredentials.refreshToken != nil else { return keptCredentials.accessToken }
+        return try await renew(serverIdentifier: serverIdentifier).accessToken
+    }
+
+    func renewedAccessToken(forServerIdentifier serverIdentifier: UUID, afterRefusing refusedToken: String?) async throws -> String? {
+        guard let keptCredentials = credentials(forServerIdentifier: serverIdentifier) else { return nil }
+        // Another request already renewed it: use the new one.
+        if keptCredentials.accessToken != refusedToken { return keptCredentials.accessToken }
+        guard keptCredentials.refreshToken != nil else { return nil }
+        return try await renew(serverIdentifier: serverIdentifier).accessToken
+    }
+
+    private func renew(serverIdentifier: UUID) async throws -> ConnectorSignInCredentials {
+        if let runningRenewal = renewalTasksByServerIdentifier[serverIdentifier] { return try await runningRenewal.value }
+        let renewalTask = Task { @MainActor in try await self.performRenewal(serverIdentifier: serverIdentifier) }
+        renewalTasksByServerIdentifier[serverIdentifier] = renewalTask
+        defer { renewalTasksByServerIdentifier[serverIdentifier] = nil }
+        return try await renewalTask.value
+    }
+
+    private func performRenewal(serverIdentifier: UUID) async throws -> ConnectorSignInCredentials {
+        guard var keptCredentials = credentials(forServerIdentifier: serverIdentifier), let refreshToken = keptCredentials.refreshToken else {
+            throw ConnectorError.needsSignIn(resourceMetadataAddress: nil)
+        }
+        let refreshRequest = ConnectorTokenRequest.make(
+            endpoint: keptCredentials.tokenEndpoint,
+            pairs: ConnectorTokenRequest.refreshPairs(refreshToken: refreshToken, resource: keptCredentials.resource),
+            registration: keptCredentials.registration
+        )
+        let (statusCode, answerObject) = try await jsonExchange(refreshRequest, failure: { ConnectorSignInError.renewalFailed($0) })
+        guard (200..<300).contains(statusCode) else {
+            if ConnectorTokenRequest.isTerminalRefreshError(answerObject["error"] as? String) {
+                // The service won't renew it again: forget it, so the connector shows "needs sign-in".
+                forgetCredentials(forServerIdentifier: serverIdentifier)
+                throw ConnectorError.needsSignIn(resourceMetadataAddress: nil)
+            }
+            throw ConnectorSignInError.renewalFailed("HTTP \(statusCode)")
+        }
+        let tokenAnswer = try ConnectorTokenAnswer.validated(from: answerObject).get()
+        keptCredentials.apply(tokenAnswer)
+        keep(keptCredentials, forServerIdentifier: serverIdentifier)
+        return keptCredentials
+    }
+
+    private func forgetCredentials(forServerIdentifier serverIdentifier: UUID) {
+        pendingCredentialsByServerIdentifier[serverIdentifier] = nil
+        secretStorage.setSecret(nil, forKeychainAccount: Self.credentialsKeychainAccount(forServerIdentifier: serverIdentifier))
+    }
+
+    /// Sign out: the service is asked to revoke the tokens (when it offers that), then they're deleted. A client ID
+    /// the user pasted stays until the connector is removed; one elfhub registered goes with the tokens.
+    func signOut(serverIdentifier: UUID) async {
+        guard let keptCredentials = credentials(forServerIdentifier: serverIdentifier) else { return }
+        forgetCredentials(forServerIdentifier: serverIdentifier)
+        await revoke(keptCredentials)
+    }
+
+    /// The connector was removed: tokens revoked and deleted, a pasted client ID too.
+    func forgetEverything(serverIdentifier: UUID) async {
+        await signOut(serverIdentifier: serverIdentifier)
+        secretStorage.setSecret(nil, forKeychainAccount: Self.pastedClientKeychainAccount(forServerIdentifier: serverIdentifier))
+    }
+
+    /// An add card was cancelled after its sign-in: nothing was kept, and the tokens are revoked.
+    func discardPendingSignIn(forServerIdentifier serverIdentifier: UUID) async {
+        guard let pendingCredentials = pendingCredentialsByServerIdentifier.removeValue(forKey: serverIdentifier) else { return }
+        await revoke(pendingCredentials)
+    }
+
+    private func revoke(_ credentials: ConnectorSignInCredentials) async {
+        guard let revocationEndpoint = credentials.revocationEndpoint else { return }
+        var tokensToRevoke: [(String, String)] = []
+        if let refreshToken = credentials.refreshToken { tokensToRevoke.append((refreshToken, "refresh_token")) }
+        tokensToRevoke.append((credentials.accessToken, "access_token"))
+        for (token, tokenTypeHint) in tokensToRevoke {
+            let revocationRequest = ConnectorTokenRequest.make(
+                endpoint: revocationEndpoint, pairs: [("token", token), ("token_type_hint", tokenTypeHint)], registration: credentials.registration
+            )
+            _ = try? await exchanger.exchange(revocationRequest)
+        }
+    }
+
+    // MARK: Signing in
+
+    /// The whole sign-in, after the user pressed "Sign in with your browser". `keepsUntilAdd`: an add card's sign-in,
+    /// kept in memory until Add. `pastedClientIdentifier`: from the service's developer settings, when it has no
+    /// self-registration.
+    func signIn(
+        serverIdentifier: UUID, serverURL: URL, keepsUntilAdd: Bool,
+        pastedClientIdentifier: String? = nil, pastedClientSecret: String? = nil
+    ) async throws {
+        let connectorIsOnThisMac = ConnectorAddressRule.isThisMac(host: serverURL.host ?? "")
+        let challenge = try await askForChallenge(serverURL: serverURL)
+        let resourceMetadata = try await protectedResourceMetadata(serverURL: serverURL, challenge: challenge, connectorIsOnThisMac: connectorIsOnThisMac)
+        let issuerText = resourceMetadata.authorizationServer.absoluteString
+        let serverMetadata = try await authorizationServerMetadata(issuerText: issuerText, connectorIsOnThisMac: connectorIsOnThisMac)
+        let scope = serverMetadata.requestedScope(challengeScope: challenge.scope, resourceScopes: resourceMetadata.scopesSupported)
+
+        let trimmedPastedIdentifier = pastedClientIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let pastedClient: ConnectorClientRegistration? = trimmedPastedIdentifier.flatMap { pastedIdentifier in
+            guard !pastedIdentifier.isEmpty else { return nil }
+            let trimmedSecret = pastedClientSecret?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let keptSecret = trimmedSecret?.isEmpty == false ? trimmedSecret : nil
+            let authenticationMethod = keptSecret == nil ? "none"
+                : (serverMetadata.tokenEndpointAuthenticationMethods.contains("client_secret_basic") ? "client_secret_basic" : "client_secret_post")
+            return ConnectorClientRegistration(
+                issuer: nil, clientIdentifier: pastedIdentifier, clientSecret: keptSecret,
+                redirectURI: ConnectorSignInConstants.fixedRedirectURI, tokenEndpointAuthenticationMethod: authenticationMethod, isPastedByTheUser: true
+            )
+        } ?? self.pastedClient(forServerIdentifier: serverIdentifier)
+        guard pastedClient != nil || serverMetadata.registrationEndpoint != nil else {
+            throw ConnectorSignInError.needsClientIdentifier(redirectURI: ConnectorSignInConstants.fixedRedirectURI)
+        }
+
+        let callbackListener: LoopbackOAuthCallbackListener
+        do {
+            callbackListener = try await LoopbackOAuthCallbackListener.start(
+                preferredPort: ConnectorSignInConstants.callbackPort, callbackPath: ConnectorSignInConstants.callbackPath
+            )
+        } catch {
+            throw ConnectorSignInError.callbackPortTaken
+        }
+        defer { callbackListener.stop() }
+        let registration: ConnectorClientRegistration
+        if let pastedClient {
+            // A pasted client ID is registered with the fixed address only.
+            guard callbackListener.redirectURI == pastedClient.redirectURI else { throw ConnectorSignInError.callbackPortTaken }
+            registration = pastedClient
+        } else {
+            registration = try await registerClient(
+                serverMetadata: serverMetadata, redirectURI: callbackListener.redirectURI, scope: scope, serverIdentifier: serverIdentifier
+            )
+        }
+
+        let authorizationRequest = ConnectorAuthorizationRequest(
+            metadata: serverMetadata, registration: registration, resource: resourceMetadata.resource, scope: scope,
+            state: ConnectorRandomValue.urlSafe(byteCount: 24), codeVerifier: ConnectorPKCE.makeVerifier()
+        )
+        callbackListener.expectedState = authorizationRequest.state
+        openURLInBrowser(authorizationRequest.authorizationURL)
+        let callbackQueryItems: [URLQueryItem]
+        do {
+            callbackQueryItems = try await callbackListener.waitForCallback(timeoutInSeconds: browserWaitSeconds)
+        } catch ChatGPTPlanSignInError.signInTimedOut {
+            throw ConnectorSignInError.timedOut
+        } catch is CancellationError {
+            throw ConnectorSignInError.cancelled
+        } catch {
+            throw ConnectorSignInError.unreachable("the browser's return couldn't be read")
+        }
+        let code = try authorizationRequest.validatedAuthorizationCode(from: callbackQueryItems).get()
+
+        let codeExchangeRequest = ConnectorTokenRequest.make(
+            endpoint: serverMetadata.tokenEndpoint,
+            pairs: ConnectorTokenRequest.codeExchangePairs(code: code, authorizationRequest: authorizationRequest),
+            registration: registration
+        )
+        let (statusCode, answerObject) = try await jsonExchange(codeExchangeRequest, failure: { ConnectorSignInError.unreachable($0) })
+        guard (200..<300).contains(statusCode) else {
+            let errorCode = (answerObject["error"] as? String).map { ConnectorText.singleLine($0, maximumLength: 60) } ?? "HTTP \(statusCode)"
+            throw ConnectorSignInError.tokenRefused(errorCode)
+        }
+        let tokenAnswer = try ConnectorTokenAnswer.validated(from: answerObject).get()
+        var signedInCredentials = ConnectorSignInCredentials(
+            resource: resourceMetadata.resource, issuer: serverMetadata.issuer, tokenEndpoint: serverMetadata.tokenEndpoint,
+            revocationEndpoint: serverMetadata.revocationEndpoint, registration: registration, accessToken: tokenAnswer.accessToken,
+            refreshToken: nil, expiresAt: nil, grantedScope: scope
+        )
+        signedInCredentials.apply(tokenAnswer)
+        if keepsUntilAdd {
+            pendingCredentialsByServerIdentifier[serverIdentifier] = signedInCredentials
+        } else {
+            pendingCredentialsByServerIdentifier[serverIdentifier] = nil
+            keep(signedInCredentials, forServerIdentifier: serverIdentifier)
+            if registration.isPastedByTheUser { keepPastedClient(registration, forServerIdentifier: serverIdentifier) }
+        }
+    }
+
+    /// An unauthenticated request to the server for its 401 and challenge (where to sign in, which scope).
+    private func askForChallenge(serverURL: URL) async throws -> ConnectorAuthenticationChallenge {
+        var probeRequest = URLRequest(url: serverURL)
+        probeRequest.httpMethod = "POST"
+        probeRequest.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        probeRequest.httpShouldHandleCookies = false
+        probeRequest.timeoutInterval = ConnectorSignInConstants.requestTimeoutSeconds
+        probeRequest.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
+        probeRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        probeRequest.setValue(ConnectorProtocolVersions.modern, forHTTPHeaderField: "MCP-Protocol-Version")
+        probeRequest.setValue("tools/list", forHTTPHeaderField: "Mcp-Method")
+        let probeBody: [String: Any] = [
+            "jsonrpc": "2.0", "id": 1, "method": "tools/list",
+            "params": ["_meta": ["io.modelcontextprotocol/protocolVersion": ConnectorProtocolVersions.modern]],
+        ]
+        probeRequest.httpBody = try? JSONSerialization.data(withJSONObject: probeBody, options: [.sortedKeys])
+        let exchange: ConnectorHTTPExchange
+        do {
+            exchange = try await exchanger.exchange(probeRequest)
+        } catch {
+            throw ConnectorSignInError.unreachable(ConnectorText.singleLine(error.localizedDescription, maximumLength: 120))
+        }
+        for try await _ in exchange.bodyLines { break }
+        guard exchange.statusCode == 401 else { throw ConnectorSignInError.serverDidNotAskForSignIn }
+        return ConnectorAuthenticationChallenge.parsed(fromHeader: exchange.headerFields["www-authenticate"])
+    }
+
+    private func protectedResourceMetadata(
+        serverURL: URL, challenge: ConnectorAuthenticationChallenge, connectorIsOnThisMac: Bool
+    ) async throws -> ConnectorProtectedResourceMetadata {
+        let candidateAddresses = try ConnectorSignInDiscovery.protectedResourceMetadataAddresses(serverURL: serverURL, challenge: challenge).get()
+        for candidateAddress in candidateAddresses {
+            guard let metadataObject = try await metadataDocument(at: candidateAddress) else { continue }
+            return try ConnectorProtectedResourceMetadata.validated(
+                from: metadataObject, serverURL: serverURL, connectorIsOnThisMac: connectorIsOnThisMac
+            ).get()
+        }
+        throw ConnectorSignInError.noSignInDescribed("no protected resource metadata")
+    }
+
+    private func authorizationServerMetadata(issuerText: String, connectorIsOnThisMac: Bool) async throws -> ConnectorAuthorizationServerMetadata {
+        guard let issuerURL = URL(string: issuerText) else { throw ConnectorSignInError.metadataInvalid("issuer address") }
+        for candidateAddress in ConnectorSignInDiscovery.authorizationServerMetadataAddresses(issuer: issuerURL) {
+            guard let metadataObject = try await metadataDocument(at: candidateAddress) else { continue }
+            return try ConnectorAuthorizationServerMetadata.validated(
+                from: metadataObject, expectedIssuer: issuerText, connectorIsOnThisMac: connectorIsOnThisMac
+            ).get()
+        }
+        throw ConnectorSignInError.noSignInDescribed("no authorization server metadata")
+    }
+
+    /// A metadata document, or nil when that address has none (any non-200).
+    private func metadataDocument(at address: URL) async throws -> [String: Any]? {
+        var metadataRequest = URLRequest(url: address)
+        metadataRequest.httpMethod = "GET"
+        metadataRequest.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        metadataRequest.httpShouldHandleCookies = false
+        metadataRequest.timeoutInterval = ConnectorSignInConstants.requestTimeoutSeconds
+        metadataRequest.setValue("application/json", forHTTPHeaderField: "Accept")
+        let (statusCode, metadataObject) = try await jsonExchange(metadataRequest, failure: { ConnectorSignInError.unreachable($0) })
+        return statusCode == 200 ? metadataObject : nil
+    }
+
+    /// Registers elfhub with the service (RFC 7591), or reuses this connector's earlier registration with the same
+    /// issuer and redirect address.
+    private func registerClient(
+        serverMetadata: ConnectorAuthorizationServerMetadata, redirectURI: String, scope: String?, serverIdentifier: UUID
+    ) async throws -> ConnectorClientRegistration {
+        if let earlierRegistration = credentials(forServerIdentifier: serverIdentifier)?.registration,
+           !earlierRegistration.isPastedByTheUser, earlierRegistration.issuer == serverMetadata.issuer, earlierRegistration.redirectURI == redirectURI {
+            return earlierRegistration
+        }
+        guard let registrationEndpoint = serverMetadata.registrationEndpoint else {
+            throw ConnectorSignInError.needsClientIdentifier(redirectURI: ConnectorSignInConstants.fixedRedirectURI)
+        }
+        var registrationRequest = URLRequest(url: registrationEndpoint)
+        registrationRequest.httpMethod = "POST"
+        registrationRequest.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        registrationRequest.httpShouldHandleCookies = false
+        registrationRequest.timeoutInterval = ConnectorSignInConstants.requestTimeoutSeconds
+        registrationRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        registrationRequest.setValue("application/json", forHTTPHeaderField: "Accept")
+        registrationRequest.httpBody = try? JSONSerialization.data(
+            withJSONObject: ConnectorClientRegistrationRequest.body(redirectURI: redirectURI, scope: scope), options: [.sortedKeys, .withoutEscapingSlashes]
+        )
+        let (statusCode, answerObject) = try await jsonExchange(registrationRequest, failure: { ConnectorSignInError.unreachable($0) })
+        guard (200..<300).contains(statusCode), let clientIdentifier = answerObject["client_id"] as? String, !clientIdentifier.isEmpty else {
+            throw ConnectorSignInError.needsClientIdentifier(redirectURI: ConnectorSignInConstants.fixedRedirectURI)
+        }
+        let clientSecret = answerObject["client_secret"] as? String
+        let authenticationMethod = answerObject["token_endpoint_auth_method"] as? String ?? (clientSecret == nil ? "none" : "client_secret_basic")
+        return ConnectorClientRegistration(
+            issuer: serverMetadata.issuer, clientIdentifier: clientIdentifier, clientSecret: clientSecret,
+            redirectURI: redirectURI, tokenEndpointAuthenticationMethod: authenticationMethod, isPastedByTheUser: false
+        )
+    }
+
+    /// One request and its JSON object answer (at most 1 MB; an empty object when the body isn't one).
+    private func jsonExchange(
+        _ request: URLRequest, failure: (String) -> ConnectorSignInError
+    ) async throws -> (statusCode: Int, jsonObject: [String: Any]) {
+        let exchange: ConnectorHTTPExchange
+        do {
+            exchange = try await exchanger.exchange(request)
+        } catch is CancellationError {
+            throw ConnectorSignInError.cancelled
+        } catch {
+            throw failure(ConnectorText.singleLine(error.localizedDescription, maximumLength: 120))
+        }
+        var bodyData = Data()
+        do {
+            for try await line in exchange.bodyLines {
+                bodyData.append(contentsOf: line.utf8)
+                bodyData.append(0x0A)
+                guard bodyData.count <= ConnectorSignInConstants.maximumAnswerBytes else {
+                    throw ConnectorSignInError.metadataInvalid("the answer is over 1 MB")
+                }
+            }
+        } catch let signInError as ConnectorSignInError {
+            throw signInError
+        } catch {
+            throw failure(ConnectorText.singleLine(error.localizedDescription, maximumLength: 120))
+        }
+        let jsonObject = (try? JSONSerialization.jsonObject(with: bodyData)) as? [String: Any] ?? [:]
+        return (exchange.statusCode, jsonObject)
+    }
+}

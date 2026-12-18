@@ -767,14 +767,15 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ConnectorProtocol.swift`** (~545 lines) — MCP versions, `ConnectorProtocolEra`, `ConnectorError`, header value encoding,
   `x-mcp-header` checks, `ConnectorToolDescription` / `ConnectorToolListing`, `ConnectorToolCatalog` (caps, exclusions),
   `ConnectorSchemaForModel` (provider schema), `ConnectorToolCallResult` (reading and cutting an answer).
-- **`ConnectorTransport.swift`** (~555 lines) — `ConnectorTransport` protocol, `ConnectorHTTPTransport` (Streamable HTTP: headers,
+- **`ConnectorTransport.swift`** (~580 lines) — `ConnectorTransport` protocol, `ConnectorHTTPTransport` (Streamable HTTP: headers,
   token, session id, JSON or SSE answer, a closed legacy stream resumed, its ping and requests answered, DELETE at session end,
   401/403, size and deadline), `ConnectorAddressRule`, `ConnectorURLSessionExchanger` (no
   redirects, own line splitter), `ConnectorRefusingExchanger` for the unit-test host.
 - **`ConnectorClient.swift`** (~190 lines) — `ConnectorClient`: tools/list with paging, tools/call, the 2026-07-28 request and the
   initialize fallback for older servers.
-- **`ConnectorStore.swift`** (~750 lines) — `ConnectorServer`, `ConnectorStore` (Connectors.json, tokens in the Keychain),
-  `ConnectorServices` (preview for the add card, add, refresh dropping changed tools' Always allow, remove, a client per server);
+- **`ConnectorStore.swift`** (~850 lines) — `ConnectorServer`, `ConnectorStore` (Connectors.json, tokens in the Keychain),
+  `ConnectorServices` (preview for the add card, add, refresh dropping changed tools' Always allow, remove, a client per server,
+  browser sign-in on the add card and a server's row, sign out);
   an unreadable file kept aside and never written over; `ConnectorServer.addressProblem`.
 - **`ConnectorTools.swift`** (~320 lines) — `ConnectorToolNaming`, `ConnectorToolCallTool`, `ConnectorToolCallEffect` (the card and
   its Always allow), `ConnectorToolCallPerformer`.
@@ -785,9 +786,13 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   close-input/SIGTERM/SIGKILL), `ConnectorStandardErrorCleaner`, `ConnectorLocalProcessRegistry` (quit, the crash record and the
   next launch's cleanup), `ConnectorProcessInformation` (a process's start time, the boot time), `ConnectorStdioTransport` (newline-delimited JSON-RPC, limits,
   restart after a crash) and `ConnectorLocalRun` (a turn's or task's commands, stopped when it ends).
-- **`ConnectorSettingsViews.swift`** (~455 lines) — Settings › Tools and capabilities › Connectors: add form, the add card
+- **`ConnectorSettingsViews.swift`** (~570 lines) — Settings › Tools and capabilities › Connectors: add form, the add card
   (`ConnectorPreviewCard`) with the tools before Add, server rows with their tools as plain text, Refresh and Remove, an unreadable
-  Connectors.json's Read again / Start over.
+  Connectors.json's Read again / Start over, "Sign in with your browser" (with an optional pasted client ID) and Sign out.
+- **`ConnectorSignIn.swift`** (~955 lines) — a connector's browser sign-in (R8): `ConnectorAuthenticationChallenge` (WWW-Authenticate),
+  `ConnectorSignInAddressRule`, `ConnectorSignInDiscovery`, the resource and authorization server metadata checks, client
+  registration, PKCE, the authorization request and its return's checks, token requests and answers, `ConnectorSignInCredentials`,
+  `ConnectorBearerTokenSource` and `ConnectorSignInService` (the flow, Keychain storage, renewal, sign out and revocation).
 - **`ContactsFrameworkDataSource.swift`** (~115 lines) — the real Contacts: access request, lookup by name fetching only the asked-for keys.
 - **`ContactsAndMessagesTools.swift`** (~295 lines) — `ContactsAndMessagesTools` (limits, the tools' offer, `messagesToolNames`) and the
   `look_up_contact` and `find_messages` tools.
