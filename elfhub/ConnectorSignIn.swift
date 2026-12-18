@@ -593,7 +593,8 @@ final class ConnectorSignInService {
     private var pendingCredentialsByServerIdentifier: [UUID: ConnectorSignInCredentials] = [:]
     /// One renewal at a time per connector.
     private var renewalTasksByServerIdentifier: [UUID: Task<ConnectorSignInCredentials, Error>] = [:]
-    /// Bumped by every sign-in kept, sign out and forget: a renewal that started before one of them keeps nothing.
+    /// Bumped by every sign-in kept, sign out and forget: a renewal or sign-in that started before one of them keeps
+    /// nothing.
     private var signInGenerationByServerIdentifier: [UUID: Int] = [:]
 
     init(
@@ -809,6 +810,11 @@ final class ConnectorSignInService {
         await revoke(pendingCredentials)
     }
 
+    /// Revokes tokens nobody keeps, in a task of its own that nobody waits for (best effort).
+    private func revokeInTheBackground(_ credentials: ConnectorSignInCredentials) {
+        Task.detached { [self] in await self.revoke(credentials) }
+    }
+
     /// Asks the service to revoke the refresh and access tokens, when it has a revocation endpoint (best effort).
     func revoke(_ credentials: ConnectorSignInCredentials) async {
         guard let revocationEndpoint = credentials.revocationEndpoint else { return }
@@ -834,6 +840,8 @@ final class ConnectorSignInService {
         serverIdentifier: UUID, serverURL: URL, keepsUntilAdd: Bool,
         pastedClientIdentifier: String? = nil, pastedClientSecret: String? = nil, trustsSignInPage: Bool = false
     ) async throws {
+        // A sign out, Remove or the add card's discard while this sign-in is under way makes it keep nothing.
+        let generationAtStart = signInGeneration(ofServerIdentifier: serverIdentifier)
         let connectorIsOnThisMac = ConnectorAddressRule.isThisMac(host: serverURL.host ?? "")
         let networkBudget = ConnectorSignInNetworkBudget(totalSeconds: networkBudgetSeconds)
         let challenge = try await askForChallenge(serverURL: serverURL, budget: networkBudget)
@@ -913,6 +921,7 @@ final class ConnectorSignInService {
         } catch {
             throw ConnectorSignInError.unreachable("the browser's return couldn't be read")
         }
+        guard signInGeneration(ofServerIdentifier: serverIdentifier) == generationAtStart else { throw ConnectorSignInError.cancelled }
         let code = try authorizationRequest.validatedAuthorizationCode(from: callbackQueryItems).get()
 
         let codeExchangeRequest = ConnectorTokenRequest.make(
@@ -935,6 +944,12 @@ final class ConnectorSignInService {
             refreshToken: nil, expiresAt: nil, grantedScope: scope
         )
         signedInCredentials.apply(tokenAnswer, now: now())
+        guard signInGeneration(ofServerIdentifier: serverIdentifier) == generationAtStart else {
+            // The user signed out, removed the connector or cancelled its add card while the tokens were on their way:
+            // nothing is kept, and the service is asked to revoke them without making the user wait for it.
+            revokeInTheBackground(signedInCredentials)
+            throw ConnectorSignInError.cancelled
+        }
         startNewSignInGeneration(forServerIdentifier: serverIdentifier)
         if keepsUntilAdd {
             pendingCredentialsByServerIdentifier[serverIdentifier] = signedInCredentials

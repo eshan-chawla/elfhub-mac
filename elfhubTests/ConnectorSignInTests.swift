@@ -33,6 +33,8 @@ final class StandInSignInService: @unchecked Sendable {
     var refusesRefresh = false
     /// Set: a refresh's answer (its new tokens already issued) waits until the test releases it.
     var refreshHold: StandInHold?
+    /// Set: a code exchange's answer (its tokens already issued) waits until the test releases it.
+    var codeExchangeHold: StandInHold?
     /// Seconds every answer waits before it starts.
     var answerDelaySeconds: Double = 0
     /// Seconds between the lines of the protected resource metadata's answer (it trickles in).
@@ -137,7 +139,7 @@ final class StandInSignInService: @unchecked Sendable {
             var tokenReply = StandInConnectorServer.json([
                 "access_token": issueToken(), "token_type": tokenType, "expires_in": expiresInSeconds, "refresh_token": issueRefreshToken(),
             ])
-            if isRefresh { tokenReply.holdUntilReleased = refreshHold }
+            tokenReply.holdUntilReleased = isRefresh ? refreshHold : codeExchangeHold
             return tokenReply
         }
         if address == issuer + "/revoke" {
@@ -762,6 +764,73 @@ struct ConnectorSignInTests {
             let revokedTokens = fixture.requests.filter { $0.url?.path == "/revoke" }.compactMap { StandInSignInService.formPairs(of: $0)["token"] }
             #expect(revokedTokens.contains(try #require(service.lastIssuedAccessToken)), "the late access token is revoked")
             #expect(revokedTokens.contains(try #require(service.lastIssuedRefreshToken)), "the late refresh token is revoked")
+        }
+    }
+
+    /// Sign out, Remove or the add card's discard while a sign-in's code exchange waits on the token endpoint: the
+    /// sign-in ends as cancelled, keeps nothing, and the tokens it was given are revoked.
+    @Test func signingOutRemovingOrDiscardingDuringASignInKeepsNothingAndRevokesItsTokens() async throws {
+        enum Ending: CaseIterable { case signOut, removeAServerThatHadATypedToken, discardTheAddCardsSignIn }
+        for ending in Ending.allCases {
+            let service = StandInSignInService()
+            let fixture = try ConnectorSignInFixture(service: service)
+            defer { fixture.cleanUp() }
+            let signedInServer = try await fixture.addSignedInServer()
+            let signInService = fixture.services.signInService
+            let serverIdentifier: UUID
+            switch ending {
+            case .signOut:
+                await fixture.services.signOut(serverIdentifier: signedInServer.id)
+                serverIdentifier = signedInServer.id
+            case .removeAServerThatHadATypedToken:
+                serverIdentifier = try fixture.services.store.add(
+                    name: "Typed", address: service.serverAddress, token: "typed-token", listing: signedInServer.listing
+                ).id
+            case .discardTheAddCardsSignIn:
+                serverIdentifier = UUID()
+            }
+            let credentialsAccount = ConnectorSignInService.credentialsKeychainAccount(forServerIdentifier: serverIdentifier)
+            func codeExchangesSent() -> Int {
+                fixture.requests.filter { StandInSignInService.formPairs(of: $0)["grant_type"] == "authorization_code" }.count
+            }
+            let codeExchangesBefore = codeExchangesSent()
+
+            let codeExchangeHold = StandInHold()
+            service.codeExchangeHold = codeExchangeHold
+            let signIn = Task { @MainActor in
+                if ending == .discardTheAddCardsSignIn {
+                    try await signInService.signIn(
+                        serverIdentifier: serverIdentifier, serverURL: URL(string: service.serverAddress)!, keepsUntilAdd: true
+                    )
+                } else {
+                    try await fixture.services.signIn(serverIdentifier: serverIdentifier)
+                }
+            }
+            for _ in 0..<250 where codeExchangesSent() == codeExchangesBefore { try await Task.sleep(nanoseconds: 20_000_000) }
+            #expect(codeExchangesSent() == codeExchangesBefore + 1, "the sign-in is waiting on the token endpoint (\(ending))")
+            let issuedAccessToken = try #require(service.lastIssuedAccessToken)
+            let issuedRefreshToken = try #require(service.lastIssuedRefreshToken)
+
+            switch ending {
+            case .signOut: await fixture.services.signOut(serverIdentifier: serverIdentifier)
+            case .removeAServerThatHadATypedToken: await fixture.services.removeServer(serverIdentifier: serverIdentifier)
+            case .discardTheAddCardsSignIn: await signInService.discardPendingSignIn(forServerIdentifier: serverIdentifier)
+            }
+            codeExchangeHold.release()
+            await #expect(throws: ConnectorSignInError.cancelled) { try await signIn.value }
+
+            #expect(fixture.secretStorage.secret(forKeychainAccount: credentialsAccount) == nil, "\(ending)")
+            #expect(!signInService.isSignedIn(serverIdentifier: serverIdentifier), "\(ending)")
+            #expect(!signInService.hasPendingSignIn(forServerIdentifier: serverIdentifier), "\(ending)")
+            func revokedTokens() -> [String] {
+                fixture.requests.filter { $0.url?.path == "/revoke" }.compactMap { StandInSignInService.formPairs(of: $0)["token"] }
+            }
+            for _ in 0..<250 where !revokedTokens().contains(issuedAccessToken) { try await Task.sleep(nanoseconds: 20_000_000) }
+            #expect(revokedTokens().contains(issuedAccessToken), "the sign-in's access token is revoked (\(ending))")
+            #expect(revokedTokens().contains(issuedRefreshToken), "the sign-in's refresh token is revoked (\(ending))")
+            if ending == .signOut {
+                #expect(fixture.services.store.server(withIdentifier: serverIdentifier)?.needsSignIn == true)
+            }
         }
     }
 

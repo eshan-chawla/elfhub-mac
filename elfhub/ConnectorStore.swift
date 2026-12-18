@@ -871,7 +871,8 @@ final class ConnectorServices: ObservableObject {
     func removeServer(serverIdentifier: UUID) async {
         let cachedClient = clientsByServerIdentifier.removeValue(forKey: serverIdentifier)
         let wasALocalCommand = store.server(withIdentifier: serverIdentifier)?.localCommand != nil
-        if store.server(withIdentifier: serverIdentifier)?.usesBrowserSignIn == true {
+        // Not only a signed-in one: a sign-in may be under way on a row that had a typed token, and must keep nothing.
+        if !wasALocalCommand {
             await signInService.forgetEverything(serverIdentifier: serverIdentifier)
         }
         store.remove(serverIdentifier: serverIdentifier)
