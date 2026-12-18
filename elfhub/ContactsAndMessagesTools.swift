@@ -71,6 +71,27 @@ enum ContactsAndMessagesTools {
         })
     }
 
+    /// Whether search words can narrow a Messages search: at least two letters
+    /// (one letter or a lone digit would match nearly everything).
+    static func isSearchText(_ searchText: String) -> Bool {
+        searchText.filter(\.isLetter).count >= minimumNameLetters
+    }
+
+    /// Whether "with" can narrow a Messages search: an email needs at least three
+    /// characters, a phone number at least four digits, a conversation's name at
+    /// least two letters.
+    static func isConversation(_ conversation: String) -> Bool {
+        let trimmedConversation = conversation.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmedConversation.contains("@") {
+            return trimmedConversation.count >= 3 && trimmedConversation.contains { $0 != "@" && !$0.isWhitespace }
+                && trimmedConversation.filter { $0 != "@" }.count >= 2
+        }
+        if trimmedConversation.allSatisfy({ $0.isNumber || " +-().".contains($0) }) {
+            return trimmedConversation.filter(\.isNumber).count >= 4
+        }
+        return trimmedConversation.filter(\.isLetter).count >= minimumNameLetters
+    }
+
     /// Whether a name can be looked up: at least two letters, and no wildcard.
     static func isLookUpName(_ name: String) -> Bool {
         name.filter(\.isLetter).count >= minimumNameLetters && !name.contains("*") && !name.contains("%")
@@ -175,6 +196,13 @@ private struct FindMessagesTool: ElfTool {
         let conversation = arguments.string("with")?.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !(searchText ?? "").isEmpty || !(conversation ?? "").isEmpty else {
             return .failure("give text to search for, with (a person or conversation), or both.")
+        }
+        // Never everything: each part given has to narrow the search on its own.
+        if let searchText, !searchText.isEmpty, !ContactsAndMessagesTools.isSearchText(searchText) {
+            return .failure("text needs at least two letters; Messages can't be listed whole.")
+        }
+        if let conversation, !conversation.isEmpty, !ContactsAndMessagesTools.isConversation(conversation) {
+            return .failure("with needs a phone number (at least four digits), an email, or a conversation's name (at least two letters).")
         }
         let currentDate = now()
         var query = MacMessagesQuery(

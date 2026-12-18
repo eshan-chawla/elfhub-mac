@@ -508,4 +508,19 @@ struct ContactsAndMessagesToolsTests {
         #expect(!MessagesOneTimeCodeFilter.isBusinessSender("jane@example.com"))
         #expect(!MessagesOneTimeCodeFilter.looksLikeAOneTimeCode("Meet at 1930", senderHandle: "jane@example.com"))
     }
+
+    /// "Never everything": one letter, one digit or one character can't stand for a search.
+    @Test func aMessagesSearchNeedsEnoughToNarrowIt() async throws {
+        let (databaseFixture, findMessages) = try messagesFixture()
+        defer { withExtendedLifetime(databaseFixture) {} }
+        for tooLittle in [["text": "a"], ["text": "1"], ["with": "1"], ["with": "e"], ["with": "a@"], ["with": "415"], ["text": "a", "with": "e"]] {
+            let outcome = try await run(findMessages, tooLittle, context: context())
+            #expect(outcome.isFailure, "\(tooLittle)")
+        }
+        #expect(ContactsAndMessagesTools.isSearchText("no"))
+        #expect(ContactsAndMessagesTools.isConversation("4155"))
+        #expect(ContactsAndMessagesTools.isConversation("j@x"))
+        #expect(ContactsAndMessagesTools.isConversation("Family"))
+        #expect(!ContactsAndMessagesTools.isConversation("F"))
+    }
 }
