@@ -1136,7 +1136,9 @@
   (`AttachedDocumentBudget.fencedDocument`, personal numbers hidden the same way), sharing the 60,000-character budget in order: one
   that doesn't fit is sent as far as it fits (whole pages, or as much of the first as fits), its chip says "Stopped at page 8 of 20"
   (row, line or paragraph for other kinds) and a note after the fences tells the Elf to say where it stopped; one with no room left
-  is named as not sent. `TurnResult.attachmentDeliveryNotes` are recorded on the chips (`recordAttachmentDeliveryNotes`). The model's
+  is named as not sent. Each attempt hands its delivery notes over as soon as they're decided, before the request goes
+  (`runTurn(onAttachmentDeliveryNotesDecided:)` → `TextChatViewModel.recordAttachmentDeliveryNotes`), so a turn that then fails or
+  is stopped still shows them; a later attempt's replace an earlier one's (`ChatConversation.setAttachmentDeliveryNotes`). The model's
   history keeps the files' names, never their content (`ChatAttachment.historyText`), so a later turn knows something was attached;
   only the turn they came with carries them. A restart on a fallback model sends the same files again; "Try again" re-attaches them
   while they're kept. **In chat**: a question's files show as chips under it (`ChatMessageAttachmentList`, `ChatAttachmentChip`: a

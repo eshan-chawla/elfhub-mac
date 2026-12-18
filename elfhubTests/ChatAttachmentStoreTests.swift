@@ -194,7 +194,7 @@ struct ChatAttachmentStoreTests {
         let pendingAttachment = makePendingTextAttachment()
         let exchangeIdentifiers = conversation.appendExchange(userText: "read it", inputSource: .typed, attachments: [pendingAttachment.attachment])
 
-        conversation.recordAttachmentDeliveryNotes(
+        conversation.setAttachmentDeliveryNotes(
             [pendingAttachment.attachment.id: "Stopped at page 8 of 20"],
             userMessageIdentifier: exchangeIdentifiers.userMessageIdentifier
         )
@@ -345,5 +345,44 @@ struct ChatAttachmentStoreTests {
         textChatViewModel.retryQuestion(beforeFailedReplyWithIdentifier: failedReplyIdentifier)
         #expect(!textChatViewModel.isResponding)
         #expect(textChatViewModel.draft == "what does this say?")
+    }
+
+    @Test func deliveryNotesDecidedForATurnAreKeptWhenItFailsOrIsStopped() throws {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        let chatConversationStore = isolatedChatStorage.makeStore()
+        chatConversationStore.setSavingChatsEnabled(true)
+        let textChatViewModel = TextChatViewModel(companionManager: CompanionManager.shared, chatConversationStore: chatConversationStore)
+        let attachment = makePendingTextAttachment(named: "photo-notes.txt").attachment
+
+        let failedExchange = textChatViewModel.beginExchange(userText: "read it", inputSource: .typed, attachments: [attachment])
+        textChatViewModel.recordAttachmentDeliveryNotes([attachment.id: "Couldn't be read"], for: failedExchange)
+        textChatViewModel.failExchange(failedExchange, with: URLError(.notConnectedToInternet))
+        let failedConversation = try #require(chatConversationStore.conversation(withIdentifier: failedExchange.conversationIdentifier))
+        let failedQuestion = try #require(failedConversation.messages.first { $0.id == failedExchange.userMessageIdentifier })
+        #expect(failedQuestion.attachments.first?.deliveryNote == "Couldn't be read")
+
+        let stoppedExchange = textChatViewModel.beginExchange(userText: "read it again", inputSource: .typed, attachments: [attachment])
+        textChatViewModel.recordAttachmentDeliveryNotes([attachment.id: "Stopped at line 40 of 900"], for: stoppedExchange)
+        textChatViewModel.saveInterruptedExchange(stoppedExchange, rawReplyTextSoFar: "It begins")
+        let stoppedConversation = try #require(chatConversationStore.conversation(withIdentifier: stoppedExchange.conversationIdentifier))
+        let stoppedQuestion = try #require(stoppedConversation.messages.first { $0.id == stoppedExchange.userMessageIdentifier })
+        #expect(stoppedQuestion.attachments.first?.deliveryNote == "Stopped at line 40 of 900")
+    }
+
+    @Test func aLaterAttemptsNotesReplaceAnEarlierOnes() throws {
+        var conversation = ChatConversation()
+        let imageAttachment = ChatAttachment(displayName: "receipt.png", kind: .image, byteCount: 10, fileExtension: "png")
+        let exchangeIdentifiers = conversation.appendExchange(userText: "what's this?", inputSource: .typed, attachments: [imageAttachment])
+
+        // A model that can't see, then a fallback that can: the chip says it went.
+        conversation.setAttachmentDeliveryNotes(
+            [imageAttachment.id: ChatAttachmentTurnPreparation.imageNotSentForAModelThatCantSeeNote],
+            userMessageIdentifier: exchangeIdentifiers.userMessageIdentifier
+        )
+        conversation.setAttachmentDeliveryNotes([:], userMessageIdentifier: exchangeIdentifiers.userMessageIdentifier)
+
+        let question = try #require(conversation.messages.first { $0.id == exchangeIdentifiers.userMessageIdentifier })
+        #expect(question.attachments.first?.deliveryNote == nil)
     }
 }

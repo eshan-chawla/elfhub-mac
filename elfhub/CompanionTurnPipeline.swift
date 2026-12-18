@@ -372,6 +372,10 @@ final class CompanionTurnPipeline {
         onModelRoundEnded: @escaping @MainActor (_ calledToolNames: [String]) -> Void = { _ in },
         onSpeechHeldForScreenWorkDecided: @escaping @MainActor (_ holdsSpeechForScreenWork: Bool) -> Void = { _ in },
         onElfFileChanged: @escaping @MainActor (_ fileChange: ElfChangeLogEntry, _ elfIdentifier: String) -> Void = { _, _ in },
+        /// Each attempt's delivery notes for the attached files, as soon as
+        /// they're decided (before the request goes), so a turn that fails
+        /// or is stopped still shows what wasn't sent.
+        onAttachmentDeliveryNotesDecided: @escaping @MainActor ([UUID: String]) -> Void = { _ in },
         onScreenAgentProgress: @escaping @MainActor (ScreenAgentProgress) -> Void = { _ in },
         onLanguageModelSwitched: @escaping @MainActor (LanguageModelSwitchNotice) -> Void = { _ in }
     ) async throws -> TurnResult {
@@ -522,6 +526,7 @@ final class CompanionTurnPipeline {
                     onReplyTextDelta: onReplyTextDeltaNotingOutput,
                     onModelRoundEnded: onModelRoundEndedNotingOutput,
                     onSpeechHeldForScreenWorkDecided: onSpeechHeldForScreenWorkDecided,
+                    onAttachmentDeliveryNotesDecided: onAttachmentDeliveryNotesDecided,
                     onScreenAgentProgress: onScreenAgentProgress
                 )
                 // It answered (the turn's own model, or a fallback after any
@@ -748,6 +753,7 @@ final class CompanionTurnPipeline {
         onReplyTextDelta: @escaping @MainActor @Sendable (String) -> Void,
         onModelRoundEnded: @escaping @MainActor (_ calledToolNames: [String]) -> Void,
         onSpeechHeldForScreenWorkDecided: @escaping @MainActor (_ holdsSpeechForScreenWork: Bool) -> Void,
+        onAttachmentDeliveryNotesDecided: @escaping @MainActor ([UUID: String]) -> Void,
         onScreenAgentProgress: @escaping @MainActor (ScreenAgentProgress) -> Void
     ) async throws -> TurnResult {
         let capabilities = languageModelProvider.capabilities
@@ -911,6 +917,9 @@ final class CompanionTurnPipeline {
             hidesPersonalNumbers: ScreenshotSensitiveContentMasker.isEnabled
         )
         userTextForModel = attachmentContent.composedUserText(userWords: userTextForModel)
+        if !attachments.isEmpty {
+            onAttachmentDeliveryNotesDecided(attachmentContent.deliveryNotes)
+        }
         // Label each image with its coordinate space so the model answers in
         // the same space we convert back from. Text-only models get no images.
         // The user's attached images go first, so the screenshot stays the

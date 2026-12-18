@@ -299,16 +299,15 @@ struct ChatConversation: Codable, Identifiable, Equatable {
         messages[messageIndex].text = text
     }
 
-    /// How each attached file went in its turn ("Stopped at page 8 of 20"),
-    /// shown on its chip.
-    mutating func recordAttachmentDeliveryNotes(_ deliveryNotes: [UUID: String], userMessageIdentifier: UUID) {
-        guard !deliveryNotes.isEmpty,
-              let userMessageIndex = messages.firstIndex(where: { $0.id == userMessageIdentifier }) else { return }
+    /// How each attached file went in its turn's latest attempt ("Stopped at
+    /// page 8 of 20"), shown on its chip; a file without a note went whole,
+    /// so a fallback that could send what the first model couldn't clears
+    /// the earlier note.
+    mutating func setAttachmentDeliveryNotes(_ deliveryNotes: [UUID: String], userMessageIdentifier: UUID) {
+        guard let userMessageIndex = messages.firstIndex(where: { $0.id == userMessageIdentifier }) else { return }
         for attachmentIndex in messages[userMessageIndex].attachments.indices {
             let attachmentIdentifier = messages[userMessageIndex].attachments[attachmentIndex].id
-            if let deliveryNote = deliveryNotes[attachmentIdentifier] {
-                messages[userMessageIndex].attachments[attachmentIndex].deliveryNote = deliveryNote
-            }
+            messages[userMessageIndex].attachments[attachmentIndex].deliveryNote = deliveryNotes[attachmentIdentifier]
         }
     }
 

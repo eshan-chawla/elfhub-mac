@@ -376,6 +376,11 @@ final class TextChatViewModel: ObservableObject {
                     onElfFileChanged: { fileChange, elfIdentifier in
                         self.recordFileChange(fileChange, elfIdentifier: elfIdentifier, for: recordedExchange)
                     },
+                    onAttachmentDeliveryNotesDecided: { attachmentDeliveryNotes in
+                        // Saved as soon as they're decided, so a turn that then
+                        // fails or is stopped still shows what wasn't sent.
+                        self.recordAttachmentDeliveryNotes(attachmentDeliveryNotes, for: recordedExchange)
+                    },
                     onScreenAgentProgress: { screenAgentProgress in
                         self.recordScreenAgentProgress(screenAgentProgress, for: recordedExchange)
                     },
@@ -552,7 +557,7 @@ final class TextChatViewModel: ObservableObject {
                 assistantMessageIdentifier: recordedExchange.assistantMessageIdentifier
             )
             conversation.recordNotepad(turnResult.shownNotepad, assistantMessageIdentifier: recordedExchange.assistantMessageIdentifier)
-            conversation.recordAttachmentDeliveryNotes(
+            conversation.setAttachmentDeliveryNotes(
                 turnResult.attachmentDeliveryNotes,
                 userMessageIdentifier: recordedExchange.userMessageIdentifier
             )
@@ -941,6 +946,14 @@ final class TextChatViewModel: ObservableObject {
     /// Where a failed reply's "Model settings" button leads.
     func openModelSettings() {
         companionManager.openProviderSettings()
+    }
+
+    /// How the question's files went in the attempt now running ("Not sent:
+    /// this model can't see images"), saved on their chips straight away.
+    func recordAttachmentDeliveryNotes(_ attachmentDeliveryNotes: [UUID: String], for recordedExchange: RecordedExchange) {
+        updateConversation(withIdentifier: recordedExchange.conversationIdentifier, savingToDisk: true) { conversation in
+            conversation.setAttachmentDeliveryNotes(attachmentDeliveryNotes, userMessageIdentifier: recordedExchange.userMessageIdentifier)
+        }
     }
 
     func failExchange(_ recordedExchange: RecordedExchange, with error: Error) {

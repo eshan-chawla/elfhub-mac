@@ -3024,6 +3024,7 @@ final class CompanionManager: ObservableObject {
         attachments: [ChatAttachmentPayload] = [],
         onTextChunk: @escaping @MainActor @Sendable (String) -> Void,
         onElfFileChanged: @escaping @MainActor (_ fileChange: ElfChangeLogEntry, _ elfIdentifier: String) -> Void = { _, _ in },
+        onAttachmentDeliveryNotesDecided: @escaping @MainActor ([UUID: String]) -> Void = { _ in },
         onScreenAgentProgress: @escaping @MainActor (ScreenAgentProgress) -> Void = { _ in },
         onLanguageModelSwitched: @escaping @MainActor (LanguageModelSwitchNotice) -> Void = { _ in }
     ) async throws -> CompanionTurnPipeline.TurnResult {
@@ -3088,6 +3089,7 @@ final class CompanionManager: ObservableObject {
                     streamingReplyPresenter.holdsSpeechForScreenWork = holdsSpeechForScreenWorkThisTurn
                 },
                 onElfFileChanged: onElfFileChanged,
+                onAttachmentDeliveryNotesDecided: onAttachmentDeliveryNotesDecided,
                 onScreenAgentProgress: onScreenAgentProgress,
                 onLanguageModelSwitched: { [weak self] switchNotice in
                     guard let self else { return }
