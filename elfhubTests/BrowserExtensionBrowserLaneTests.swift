@@ -490,6 +490,28 @@ struct BrowserExtensionBrowserLaneTests {
         }
     }
 
+    /// Pinch zoom: the page's rect is in the layout viewport; what shows is
+    /// the visual viewport, offset and scaled. The point is placed where the
+    /// element shows.
+    @Test func locateAccountsForPinchZoom() async throws {
+        let channel = readyChannel()
+        let outline = try await Self.client(channel).numberedOutline(on: FakeBrowserLaneChannel.connectionIdentifier)
+        channel.answersByType["locate"] = .success([
+            "rect": ["x": 150, "y": 100, "width": 40, "height": 10],
+            "visualViewport": ["offsetLeft": 100, "offsetTop": 50, "scale": 2],
+            "isInViewport": true, "isCovered": false, "role": "button", "name": "Pay",
+            "viewport": ["width": 1200, "height": 700],
+            "window": ["screenX": 50, "screenY": 30, "outerWidth": 1200, "outerHeight": 787],
+            "devicePixelRatio": 2, "url": Self.pageAddress, "documentToken": "document-1",
+        ])
+        let location = try await Self.client(channel).locate(elementNumber: 1, in: outline)
+        // (150 − 100) × 2, (100 − 50) × 2, 40 × 2, 10 × 2.
+        #expect(location.viewportRect == CGRect(x: 100, y: 100, width: 80, height: 20))
+        #expect(location.frameInCoreGraphicsGlobalCoordinates == CGRect(x: 150, y: 217, width: 80, height: 20))
+        #expect(BrowserLaneScreenGeometry.visibleViewportRect(ofLayoutRect: CGRect(x: 10, y: 20, width: 30, height: 40), visualViewport: nil)
+            == CGRect(x: 10, y: 20, width: 30, height: 40))
+    }
+
     @Test func theViewportIsPlacedAtAnyZoomAndDisplayScale() throws {
         // 150 % on a Retina display: device pixel ratio 3, 800 CSS pixels across 1200 points.
         let zoomed = try #require(BrowserLaneScreenGeometry.viewportPlacement(

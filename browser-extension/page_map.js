@@ -1087,9 +1087,10 @@
     const rectangle = rectangleOf(element);
     const centreX = rectangle.x + rectangle.width / 2;
     const centreY = rectangle.y + rectangle.height / 2;
-    const isInViewport = rectangle.width > 0 && rectangle.height > 0 && centreX >= 0 && centreY >= 0
-      && centreX < window.innerWidth && centreY < window.innerHeight;
-    return {
+    const shownPart = shownPartOfTheViewport();
+    const isInViewport = rectangle.width > 0 && rectangle.height > 0 && centreX >= shownPart.x && centreY >= shownPart.y
+      && centreX < shownPart.x + shownPart.width && centreY < shownPart.y + shownPart.height;
+    const answer = {
       rect: rectangle,
       isInViewport,
       isCovered: isInViewport && !isOnTopAtItsCentre(element, rectangle),
@@ -1101,11 +1102,27 @@
       url: location.href.slice(0, MAXIMUM_ADDRESS_LENGTH),
       documentToken: documentToken(),
     };
+    // Pinch zoom shows part of the layout viewport, offset and scaled: elfhub places the point where the element shows.
+    const visualViewport = window.visualViewport;
+    if (visualViewport && visualViewport.scale > 0) {
+      answer.visualViewport = { offsetLeft: visualViewport.offsetLeft, offsetTop: visualViewport.offsetTop, scale: visualViewport.scale };
+    }
+    return answer;
+  }
+
+  // The part of the layout viewport that shows, in its CSS pixels: all of it, or less of it under pinch zoom.
+  function shownPartOfTheViewport() {
+    const visualViewport = window.visualViewport;
+    if (visualViewport && visualViewport.scale > 0 && visualViewport.width > 0 && visualViewport.height > 0) {
+      return { x: visualViewport.offsetLeft, y: visualViewport.offsetTop, width: visualViewport.width, height: visualViewport.height };
+    }
+    return { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight };
   }
 
   function isWhollyInTheViewport(rectangle) {
-    return rectangle.width > 0 && rectangle.height > 0 && rectangle.x >= 0 && rectangle.y >= 0
-      && rectangle.x + rectangle.width <= window.innerWidth && rectangle.y + rectangle.height <= window.innerHeight;
+    const shownPart = shownPartOfTheViewport();
+    return rectangle.width > 0 && rectangle.height > 0 && rectangle.x >= shownPart.x && rectangle.y >= shownPart.y
+      && rectangle.x + rectangle.width <= shownPart.x + shownPart.width && rectangle.y + rectangle.height <= shownPart.y + shownPart.height;
   }
 
   // Whether a person could type into the field where it is: it is on top at its centre, or its own label is (a floating

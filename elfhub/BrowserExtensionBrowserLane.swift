@@ -369,7 +369,40 @@ nonisolated enum BrowserLaneHosts {
 
 // MARK: - Placing the viewport on screen (pure)
 
+/// Pinch zoom's part of the layout viewport that shows: its top-left corner
+/// in the layout viewport and how much larger it is drawn.
+nonisolated struct BrowserLaneVisualViewport: Equatable, Sendable {
+    let offsetLeft: Double
+    let offsetTop: Double
+    let scale: Double
+
+    init?(payload: Any?) {
+        guard let fields = payload as? [String: Any],
+              let offsetLeft = ExtensionPageMapBuilder.numberValue(fields["offsetLeft"]),
+              let offsetTop = ExtensionPageMapBuilder.numberValue(fields["offsetTop"]),
+              let scale = ExtensionPageMapBuilder.numberValue(fields["scale"]), scale > 0 else { return nil }
+        self.offsetLeft = offsetLeft
+        self.offsetTop = offsetTop
+        self.scale = scale
+    }
+}
+
 nonisolated enum BrowserLaneScreenGeometry {
+    /// Where a rect of the layout viewport shows under pinch zoom, in the
+    /// layout viewport's own frame (what the window's web area maps):
+    /// ((x − offsetLeft) × scale, (y − offsetTop) × scale, w × scale, h × scale).
+    /// Unchanged without pinch zoom.
+    static func visibleViewportRect(ofLayoutRect layoutRect: CGRect, visualViewport: BrowserLaneVisualViewport?) -> CGRect {
+        guard let visualViewport else { return layoutRect }
+        let scale = CGFloat(visualViewport.scale)
+        return CGRect(
+            x: (layoutRect.minX - CGFloat(visualViewport.offsetLeft)) * scale,
+            y: (layoutRect.minY - CGFloat(visualViewport.offsetTop)) * scale,
+            width: layoutRect.width * scale,
+            height: layoutRect.height * scale
+        )
+    }
+
     /// Where the viewport's top-left corner is on screen and how many screen
     /// points one CSS pixel takes (the browser's zoom). The zoom is the device
     /// pixel ratio over the display's backing scale (2 at 100 % on Retina);
@@ -482,7 +515,7 @@ final class BrowserLaneClient {
         ].merging(Self.expectedIdentityFields(elementNumber: elementNumber, in: outline)) { requestValue, _ in requestValue }, to: connection)
         _ = try checkedReturnedHost(payload, expectedHost: outline.pageHost)
         guard payload["documentToken"] as? String == outline.documentToken else { throw BrowserLaneError.elementGone }
-        guard let viewportRect = ExtensionPageMapBuilder.rect(from: payload["rect"]),
+        guard let layoutViewportRect = ExtensionPageMapBuilder.rect(from: payload["rect"]),
               let viewport = payload["viewport"] as? [String: Any],
               let viewportWidth = ExtensionPageMapBuilder.numberValue(viewport["width"]),
               let viewportHeight = ExtensionPageMapBuilder.numberValue(viewport["height"]),
@@ -495,6 +528,11 @@ final class BrowserLaneClient {
               let pageAddress = payload["url"] as? String else { throw BrowserLaneError.unexpectedAnswer }
         let windowMetrics = BrowserLaneWindowMetrics(screenX: screenX, screenY: screenY, outerWidth: outerWidth, outerHeight: outerHeight)
         let viewportSize = CGSize(width: viewportWidth, height: viewportHeight)
+        // Under pinch zoom, where the element shows in the layout viewport's frame.
+        let viewportRect = BrowserLaneScreenGeometry.visibleViewportRect(
+            ofLayoutRect: layoutViewportRect,
+            visualViewport: BrowserLaneVisualViewport(payload: payload["visualViewport"])
+        )
         let windowCentre = CGPoint(x: screenX + outerWidth / 2, y: screenY + outerHeight / 2)
         guard let placement = BrowserLaneScreenGeometry.viewportPlacement(
             windowMetrics: windowMetrics,

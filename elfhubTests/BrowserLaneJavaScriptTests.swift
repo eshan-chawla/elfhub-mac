@@ -583,6 +583,25 @@ struct BrowserLaneJavaScriptTests {
         #expect(afterSecondFill["blurCalls"] as? [String] == ["Name"])
     }
 
+    /// Pinch zoom: locate says the visual viewport's offset and scale, and an
+    /// element outside the part that shows isn't in view.
+    @Test func locateSaysTheVisualViewportUnderPinchZoom() throws {
+        let harness = try harness(fieldsJavaScript: Self.threeFieldPage)
+        try harness.runScript("""
+            window.visualViewport = { offsetLeft: 0, offsetTop: 40, scale: 2, width: 600, height: 350 };
+            globalThis.outline = elfhubReadNumberedOutline('shop.example.com');
+            // The Email field is at y 0 to 20: above the part that shows (from 40).
+            globalThis.emailLocation = elfhubLocateNumberedElement(1, outline.outlineToken, 'shop.example.com');
+            // The Note field is at y 30 to 50: its centre (40) is where the visible part starts.
+            globalThis.noteLocation = elfhubLocateNumberedElement(2, outline.outlineToken, 'shop.example.com');
+            """)
+        let emailLocation = try #require(try json(harness, "emailLocation") as? [String: Any])
+        #expect(emailLocation["visualViewport"] as? [String: Double] == ["offsetLeft": 0, "offsetTop": 40, "scale": 2])
+        #expect(emailLocation["isInViewport"] as? Bool == false)
+        let noteLocation = try #require(try json(harness, "noteLocation") as? [String: Any])
+        #expect(noteLocation["isInViewport"] as? Bool == true)
+    }
+
     /// The ping tells elfhub the address the tab is loading and whether it
     /// finished, so the check after a step can wait for a navigation.
     @Test func thePingCarriesThePendingAddressAndTheLoadingStatus() throws {
