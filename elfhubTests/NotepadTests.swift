@@ -347,48 +347,29 @@ struct NotepadTests {
         #expect(movedWindowOrigin == NSPoint(x: 500, y: 650))
     }
 
-    // MARK: - The card and the room around it for its shadow
+    // MARK: - Where the window goes
 
-    @Test func theWindowIsTheCardGrownByTheRoomForItsShadowOnEverySide() {
-        let shadowRoom = NotepadWindowPlacement.shadowRoom
-        let cardFrame = NSRect(x: 1000, y: 600, width: 380, height: 200)
-        let windowFrame = NotepadWindowPlacement.windowFrame(aroundCardFrame: cardFrame)
-        #expect(windowFrame == NSRect(x: 1000 - shadowRoom, y: 600 - shadowRoom, width: 380 + shadowRoom * 2, height: 200 + shadowRoom * 2))
-        #expect(NotepadWindowPlacement.cardFrame(inWindowFrame: windowFrame) == cardFrame)
-        // The large shadow is blurred 12 pt and dropped 8 pt, so at the very least it reaches 20 pt from the card.
-        #expect(shadowRoom >= 12 + 8)
-    }
-
-    @Test func theCardOpensAtTheTopRightOfTheVisibleScreenWhateverRoomItsShadowTakes() {
+    @Test func aNewNotepadOpensAtTheTopRightOfTheVisibleScreen() {
         let visibleScreenFrame = NSRect(x: 0, y: 40, width: 1440, height: 830)
-        let cardFrame = NotepadWindowPlacement.initialCardFrame(
-            cardSize: CGSize(width: 380, height: 41),
+        let windowFrame = NotepadWindowPlacement.initialWindowFrame(
+            windowSize: CGSize(width: 380, height: 41),
             visibleScreenFrame: visibleScreenFrame,
             screenEdgeInset: 24
         )
-        #expect(cardFrame == NSRect(x: 1440 - 380 - 24, y: 870 - 24 - 41, width: 380, height: 41))
-        // The window around it is what's handed to AppKit: bigger than the card, with the card in the middle of it.
-        let windowFrame = NotepadWindowPlacement.windowFrame(aroundCardFrame: cardFrame)
-        #expect(NotepadWindowPlacement.cardFrame(inWindowFrame: windowFrame) == cardFrame)
-        #expect(windowFrame.width == 380 + NotepadWindowPlacement.shadowRoom * 2)
+        #expect(windowFrame == NSRect(x: 1440 - 380 - 24, y: 870 - 24 - 41, width: 380, height: 41))
     }
 
-    @Test func growingTheCardKeepsItsTopEdgeAndItsSidesWhereTheyWere() {
-        let shadowRoom = NotepadWindowPlacement.shadowRoom
-        let cardFrame = NSRect(x: 900, y: 700, width: 380, height: 41)
-        let currentWindowFrame = NotepadWindowPlacement.windowFrame(aroundCardFrame: cardFrame)
-
-        let grownWindowFrame = NotepadWindowPlacement.windowFrame(afterResizingCardTo: 260, from: currentWindowFrame)
-        let grownCardFrame = NotepadWindowPlacement.cardFrame(inWindowFrame: grownWindowFrame)
-        #expect(grownCardFrame.height == 260)
-        #expect(grownCardFrame.maxY == cardFrame.maxY, "it grows downward")
-        #expect(grownCardFrame.minX == cardFrame.minX && grownCardFrame.width == cardFrame.width)
-        #expect(grownWindowFrame.height == 260 + shadowRoom * 2)
+    @Test func growingTheWindowKeepsItsTopEdgeAndItsSidesWhereTheyWere() {
+        let currentWindowFrame = NSRect(x: 900, y: 700, width: 380, height: 41)
+        let grownWindowFrame = NotepadWindowPlacement.windowFrame(afterResizingTo: 260, from: currentWindowFrame)
+        #expect(grownWindowFrame.height == 260)
+        #expect(grownWindowFrame.maxY == currentWindowFrame.maxY, "it grows downward")
+        #expect(grownWindowFrame.minX == currentWindowFrame.minX && grownWindowFrame.width == currentWindowFrame.width)
     }
 
-    /// The window is sized to this view, so the view itself must ask for the card and the room around it:
-    /// otherwise the shadow SwiftUI draws is cut off at the window's edge.
-    @Test func theFloatingViewAsksForItsCardPlusTheRoomForItsShadow() {
+    /// The window is sized to this view, and must be exactly the card: any room around it would be pixels a click
+    /// could land on instead of reaching the app underneath.
+    @Test func theFloatingViewAsksForExactlyItsCard() {
         let floatingNotepadView = FloatingNotepadView(
             notepadPanelModel: NotepadPanelModel(secondsBetweenLines: 0),
             maximumContentHeight: 400,
@@ -398,7 +379,7 @@ struct NotepadTests {
             onHeaderDragEnded: {}
         )
         let fittingSize = NSHostingView(rootView: floatingNotepadView).fittingSize
-        #expect(fittingSize.width == FloatingNotepadView.width + NotepadWindowPlacement.shadowRoom * 2)
-        #expect(fittingSize.height == FloatingNotepadView.headerHeight + 1 + NotepadWindowPlacement.shadowRoom * 2)
+        #expect(fittingSize.width == FloatingNotepadView.width)
+        #expect(fittingSize.height == FloatingNotepadView.headerHeight + 1)
     }
 }

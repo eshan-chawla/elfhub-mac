@@ -164,8 +164,8 @@ One entry per test file, with what it covers.
   lighter than the same words typed, in light and dark), the neutral badge's edge, a tooltip's 240 pt limit, keycaps and fact lists
   (identical facts keep a row each; VoiceOver reads each fact alone, never its tick — read from SwiftUI's Accessibility tree), the listening
   dot's scale following the microphone and resting under Reduce Motion, the status pill and the caption panel solid night in both
-  appearances (drawn offscreen), the notepad's shadow faded out before its window's edge (drawn offscreen, and visible just outside the
-  card), numbered circles only in the notepad's own text style; every offscreen drawing is checked at 1× and at 2×, drawn afresh at each
+  appearances (drawn offscreen), the notepad's card filling its window to every edge so no clear margin takes clicks (drawn offscreen),
+  numbered circles only in the notepad's own text style; every offscreen drawing is checked at 1× and at 2×, drawn afresh at each
   scale so the display the tests run on doesn't matter; when the test host gets no Accessibility tree at all, as on a CI runner without
   Accessibility, the fact list's VoiceOver check is a known issue there, not a failure)
 - `BrandContrastTests` (the brand's colour pairs are readable in light and dark, from the resolved colours themselves: the three text
@@ -599,8 +599,8 @@ One entry per test file, with what it covers.
 - `ChatTitleTests` (when a chat gets a generated title, never over a renamed one, old chats load, the small request, cleaning answers,
   rename keeps the chat's place, date groups, search, which chats the sidebar lists: Recents, All chats, none when folded)
 - `NotepadTests` (notepad tags, blocks, copies, replies as markdown and safe links, lines in step with speech, prompt, chat history, the
-  header drag, the window as the card plus its shadow's room, the card opening at the screen's top right and growing downward, the view
-  asking for the card plus that room)
+  header drag, the window opening at the screen's top right and growing downward, the view asking for exactly its card, with no room
+  around it)
 - `SpokenConfirmationParserTests` (any no wins, verb restatement, a bare okay or continue is a yes)
 - `ScreenActionApprovalTests` (when a step asks in each mode, allow-everything asks only a background task's first step and is never saved,
   a minute to answer, where the popup sits)
