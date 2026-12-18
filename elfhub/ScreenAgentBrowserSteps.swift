@@ -280,6 +280,12 @@ nonisolated enum BrowserStepRules {
         return .samePage
     }
 
+    /// A frame element whose own origin is a private website.
+    static func isFrameFromAPrivateWebsite(_ element: BrowserLaneNumberedElement, isPrivateHost: (String?) -> Bool) -> Bool {
+        guard let frameOrigin = element.frameOrigin else { return false }
+        return isPrivateHost(BrowserPageMapBuilder.pageHost(fromWebAreaAddress: frameOrigin))
+    }
+
     /// A link's own host, when it's a web address.
     static func linkHost(of element: BrowserLaneNumberedElement) -> String? {
         BrowserPageMapBuilder.pageHost(fromWebAreaAddress: element.linkAddress)

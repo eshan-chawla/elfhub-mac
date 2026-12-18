@@ -883,6 +883,11 @@ final class ComputerUseSession: ComputerUseStepExecutor {
 
         case .browserOutline:
             let traceRecordLine = "read the page's outline"
+            // Not offered: said so, without using up a round of only reading.
+            guard offersBrowserSteps else {
+                await readBrowserOutline(for: toolCall, round: &round)
+                break
+            }
             if let screenUnavailability = screen.currentScreenUnavailability() {
                 endRoundBecauseScreenIsUnavailable(screenUnavailability, for: toolCall, traceKind: .readPage, traceRecordLine: traceRecordLine, round: &round)
                 break
@@ -1759,6 +1764,12 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         func refuse(_ reason: String) {
             refuseBrowserStep(reason: reason, actionKind: actionKind, recordLine: recordLine, traceKind: .click, element: element, outline: outline, for: toolCall, round: &round)
         }
+        // A frame from a private website is the user's, before anything is asked of the page.
+        if BrowserStepRules.isFrameFromAPrivateWebsite(element, isPrivateHost: { lane.isPrivateWebsite(host: $0) }) {
+            handBrowserStepToUser(reason: BrowserStepRules.privateWebsiteUsersStepReason, actionKind: actionKind, recordLine: recordLine,
+                                  traceKind: .click, element: element, outline: outline, for: toolCall, round: &round)
+            return
+        }
         // A secret field is the user's, as a click on a password field is.
         if let sensitiveField = BrowserStepRules.sensitiveField(of: element) {
             handBrowserStepToUser(reason: BrowserStepRules.sensitiveFieldUsersStepReason(sensitiveField), actionKind: actionKind, recordLine: recordLine,
@@ -1944,6 +1955,12 @@ final class ComputerUseSession: ComputerUseStepExecutor {
                               traceKind: traceKind, outline: outline, typedText: fillText, for: toolCall, round: &round)
             return
         }
+        // A frame from a private website is the user's, before anything is asked of the page.
+        if BrowserStepRules.isFrameFromAPrivateWebsite(element, isPrivateHost: { lane.isPrivateWebsite(host: $0) }) {
+            handBrowserStepToUser(reason: BrowserStepRules.privateWebsiteUsersStepReason, actionKind: actionKind, recordLine: recordLine,
+                                  traceKind: traceKind, element: element, outline: outline, typedText: fillText, for: toolCall, round: &round)
+            return
+        }
         if isFill {
             // Password, one-time code, card, identity number, bank account,
             // a payment processor's frame: the user's, and never typed instead.
@@ -2016,6 +2033,9 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         if let stopAndReportReason = deliveryNotes.stopAndReportReason {
             latestBrowserOutline = nil
             round.ending = .summarize(reason: stopAndReportReason)
+            if let lastResultIndex = round.results.indices.last, round.results[lastResultIndex].toolCall.toolCallIdentifier == toolCall.toolCallIdentifier {
+                round.results[lastResultIndex].text += " " + Self.runEndedInstruction
+            }
         }
         guard outcome == .performed else { return }
         if isFill, !deliveryNotes.fieldHoldsTheText, let lastResultIndex = round.results.indices.last {

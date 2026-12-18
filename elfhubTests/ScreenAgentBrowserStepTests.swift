@@ -1050,6 +1050,22 @@ struct ScreenAgentBrowserStepTests {
         let session = await sessionThatReadTheOutline(screen: screen, lane: lane)
         let stepResult = await session.runStep([fillCall(text: "sam@example.com")])
         #expect(stepResult.ending == .summarize(reason: BrowserStepRules.tabChangedBeforeTheStepReason))
+        // The agent is told the run ended, as every other stop says.
+        #expect(results(stepResult).first?.resultText.contains(ComputerUseSession.runEndedInstruction) == true)
+    }
+
+    /// A frame from a private website is the user's step before anything
+    /// is asked of the page.
+    @Test func aFrameFromAPrivateWebsiteIsTheUsersStepUpFront() async {
+        let screen = FakeComputerUseScreen()
+        let lane = Self.makeLane()
+        lane.privateHosts = ["js.stripe.com"]
+        let session = await sessionThatReadTheOutline(screen: screen, lane: lane)
+        // Element 5 is a frame from https://js.stripe.com.
+        let stepResult = await session.runStep([clickCall(number: 5)])
+        #expect(stepResult.ending == .stopNow(spokenReason: BrowserStepRules.privateWebsiteUsersStepReason))
+        #expect(lane.locatedElementNumbers.isEmpty)
+        #expect(screen.performedActions.isEmpty)
     }
 
     // MARK: - App levels
@@ -1206,6 +1222,17 @@ struct ScreenAgentBrowserStepTests {
     }
 
     // MARK: - Offered or not
+
+    /// An outline that isn't offered doesn't use up one of the request's
+    /// rounds of only reading.
+    @Test func anOutlineNotOfferedUsesNoReadingRound() async {
+        let screen = FakeComputerUseScreen()
+        let session = makeSession(screen: screen, lane: Self.makeLane(), offersBrowserSteps: false)
+        let readingRoundsBefore = session.requestBudget.pageReadOnlyRoundsLeft
+        let stepResult = await session.runStep([outlineCall()])
+        #expect(results(stepResult).first?.resultText.contains(BrowserStepRules.notOfferedReason) == true)
+        #expect(session.requestBudget.pageReadOnlyRoundsLeft == readingRoundsBefore)
+    }
 
     @Test func browserStepsNotOfferedAreRefusedWithoutAStep() async {
         let screen = FakeComputerUseScreen()
