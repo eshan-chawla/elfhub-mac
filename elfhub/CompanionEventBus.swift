@@ -503,10 +503,44 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
 
         case let .handsFreeModeChanged(isOn):
             isHandsFreeModeOn = isOn
-            if isOn && statusPillScreenFrame == nil {
-                statusPillScreenFrame = Self.screenFrameContainingMouse()
+            if isOn {
+                // On a screen that exists now, whatever the last turn left.
+                statusPillScreenFrame = Self.pillScreenFrame(
+                    statusPillScreenFrame,
+                    onCurrentScreens: NSScreen.screens.map(\.frame),
+                    preferredScreenFrame: Self.screenFrameContainingMouse()
+                )
             }
         }
+    }
+
+    /// The displays changed (OverlayWindowManager): a pill on a screen that
+    /// is gone moves to one that is there, so a pill that must show (while
+    /// hands-free is on, always) is never drawn on no screen at all.
+    func screensChanged(currentScreenFrames: [CGRect], preferredScreenFrame: CGRect?) {
+        guard statusPillScreenFrame != nil || isHandsFreeModeOn else { return }
+        statusPillScreenFrame = Self.pillScreenFrame(
+            statusPillScreenFrame,
+            onCurrentScreens: currentScreenFrames,
+            preferredScreenFrame: preferredScreenFrame
+        )
+    }
+
+    /// Pure: the current screen the pill's frame lies on (its frame now), or
+    /// else the preferred screen (the one under the mouse), else the first.
+    static func pillScreenFrame(_ pillScreenFrame: CGRect?, onCurrentScreens currentScreenFrames: [CGRect], preferredScreenFrame: CGRect?) -> CGRect? {
+        if let pillScreenFrame,
+           let screenStillThere = currentScreenFrames.first(where: { currentScreenFrame in
+               currentScreenFrame == pillScreenFrame
+                   || currentScreenFrame.contains(CGPoint(x: pillScreenFrame.midX, y: pillScreenFrame.midY))
+                   || currentScreenFrame.origin == pillScreenFrame.origin
+           }) {
+            return screenStillThere
+        }
+        if let preferredScreenFrame, currentScreenFrames.contains(preferredScreenFrame) {
+            return preferredScreenFrame
+        }
+        return currentScreenFrames.first ?? preferredScreenFrame
     }
 
     // MARK: Heard text

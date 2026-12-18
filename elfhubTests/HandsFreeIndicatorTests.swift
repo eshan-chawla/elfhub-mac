@@ -33,6 +33,38 @@ struct HandsFreeIndicatorTests {
         try? await Task.sleep(nanoseconds: 50_000_000)
     }
 
+    @Test func thePillMovesToAScreenThatIsStillThereWhenDisplaysChange() async {
+        let laptopScreen = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        let externalScreen = CGRect(x: 1512, y: 0, width: 2560, height: 1440)
+        let (companionEventBus, overlayModel) = makeOverlayModel()
+        companionEventBus.emit(.handsFreeModeChanged(isOn: true))
+        await letEventsArrive()
+        // (Turning on puts the pill on this Mac's real screens; these tests use two made-up ones.)
+        overlayModel.screensChanged(currentScreenFrames: [laptopScreen, externalScreen], preferredScreenFrame: externalScreen)
+        #expect(overlayModel.statusPillScreenFrame != nil)
+        overlayModel.screensChanged(currentScreenFrames: [externalScreen], preferredScreenFrame: externalScreen)
+        #expect(overlayModel.statusPillScreenFrame == externalScreen)
+
+        // The external display is unplugged: the pill must be on a screen that exists.
+        overlayModel.screensChanged(currentScreenFrames: [laptopScreen], preferredScreenFrame: laptopScreen)
+        #expect(overlayModel.statusPillPhase != .hidden)
+        let pillScreenFrame = try? #require(overlayModel.statusPillScreenFrame)
+        #expect(pillScreenFrame == laptopScreen)
+
+        // A screen that is still there keeps the pill, at its new size.
+        let resizedLaptopScreen = CGRect(x: 0, y: 0, width: 1728, height: 1117)
+        overlayModel.screensChanged(currentScreenFrames: [externalScreen, resizedLaptopScreen], preferredScreenFrame: externalScreen)
+        #expect(overlayModel.statusPillScreenFrame == resizedLaptopScreen)
+    }
+
+    @Test func turningTheModeOnPutsThePillOnACurrentScreen() {
+        let laptopScreen = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        let goneScreen = CGRect(x: 1512, y: 0, width: 2560, height: 1440)
+        #expect(ScreenGuidanceOverlayModel.pillScreenFrame(goneScreen, onCurrentScreens: [laptopScreen], preferredScreenFrame: laptopScreen) == laptopScreen)
+        #expect(ScreenGuidanceOverlayModel.pillScreenFrame(nil, onCurrentScreens: [laptopScreen], preferredScreenFrame: nil) == laptopScreen)
+        #expect(ScreenGuidanceOverlayModel.pillScreenFrame(laptopScreen, onCurrentScreens: [goneScreen, laptopScreen], preferredScreenFrame: goneScreen) == laptopScreen)
+    }
+
     @Test func thePillShowsTheModeWheneverNothingElseIs() async {
         let (companionEventBus, overlayModel) = makeOverlayModel()
         #expect(overlayModel.statusPillPhase == .hidden)

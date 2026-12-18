@@ -78,6 +78,12 @@ final class OverlayWindowManager {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor in
+                // The pill moves off a screen that is gone before the windows are rebuilt.
+                let mouseLocation = NSEvent.mouseLocation
+                overlayModel.screensChanged(
+                    currentScreenFrames: NSScreen.screens.map(\.frame),
+                    preferredScreenFrame: NSScreen.screens.first { $0.frame.contains(mouseLocation) }?.frame
+                )
                 self?.rebuildOverlayWindows()
             }
         }
