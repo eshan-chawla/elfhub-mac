@@ -206,6 +206,9 @@ final class ScreenWorkForTurn {
     /// The request's audit record: every sub-task handed over, kept current
     /// as each one runs. Nil until the first sub-task starts.
     private(set) var savedRun: SavedScreenAgentRun?
+    /// Each sub-task's tokens, cost and dropped reasoning, by its record's
+    /// id, kept until the record's next change writes them in.
+    private var usageTotalsBySubtaskRecordIdentifier: [UUID: ScreenAgentUsageTotals] = [:]
     /// Told whenever the record changes, besides `onScreenAgentProgress`;
     /// a background task sets it after its screen grant to keep the record.
     var onRunChanged: ((SavedScreenAgentRun) -> Void)?
@@ -469,6 +472,11 @@ final class ScreenWorkForTurn {
                         subtaskRecord.steps.append(performedStep.recordLine)
                     }
                 },
+                onUsageTotalsChanged: { [weak self] subtaskUsageTotals in
+                    // Written with the record's next change (a step, the
+                    // end), so a round doesn't send the record by itself.
+                    self?.usageTotalsBySubtaskRecordIdentifier[subtaskRecordIdentifier] = subtaskUsageTotals
+                },
                 onStoppedBeforeReporting: { [weak self] stoppedRunResult in
                     self?.keepWhatAStoppedSubtaskDid(
                         stoppedRunResult,
@@ -605,6 +613,9 @@ final class ScreenWorkForTurn {
         guard var run = savedRun,
               let subtaskIndex = run.subtasks.firstIndex(where: { $0.id == subtaskRecordIdentifier }) else { return }
         change(&run.subtasks[subtaskIndex])
+        if let subtaskUsageTotals = usageTotalsBySubtaskRecordIdentifier[subtaskRecordIdentifier] {
+            run.subtasks[subtaskIndex].usageTotals = subtaskUsageTotals
+        }
         let budgetNow = RequestBudgetReading(requestBudget)
         run.subtasks[subtaskIndex].stepsTaken = max(0, budgetNow.stepsUsed - budgetAtSubtaskStart.stepsUsed)
         run.subtasks[subtaskIndex].activeSeconds = max(0, budgetNow.activeSecondsUsed - budgetAtSubtaskStart.activeSecondsUsed)
@@ -853,6 +864,9 @@ nonisolated struct SavedScreenAgentSubtask: Codable, Equatable, Sendable, Identi
     /// A run trace of this sub-task was kept (Settings › "Record screen
     /// agent runs"), so its card can offer the replay.
     var hasTrace: Bool
+    /// The tokens, estimated cost and dropped reasoning of its model's
+    /// rounds; nil on records saved before these were kept.
+    var usageTotals: ScreenAgentUsageTotals?
 
     init(
         id: UUID = UUID(),
@@ -880,11 +894,12 @@ nonisolated struct SavedScreenAgentSubtask: Codable, Equatable, Sendable, Identi
         self.startedAt = startedAt
         self.finishedAt = nil
         self.hasTrace = false
+        self.usageTotals = nil
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, task, contextFromElf, doneWhen, modelName, status, update, findings, steps, ending, endingReason
-        case stepsTaken, activeSeconds, waitedSeconds, approvalsAsked, startedAt, finishedAt, hasTrace
+        case stepsTaken, activeSeconds, waitedSeconds, approvalsAsked, startedAt, finishedAt, hasTrace, usageTotals
     }
 
     init(from decoder: Decoder) throws {
@@ -912,5 +927,75 @@ nonisolated struct SavedScreenAgentSubtask: Codable, Equatable, Sendable, Identi
         startedAt = (try? container.decodeIfPresent(Date.self, forKey: .startedAt)) ?? Date(timeIntervalSince1970: 0)
         finishedAt = try? container.decodeIfPresent(Date.self, forKey: .finishedAt)
         hasTrace = (try? container.decodeIfPresent(Bool.self, forKey: .hasTrace)) ?? false
+        usageTotals = try? container.decodeIfPresent(ScreenAgentUsageTotals.self, forKey: .usageTotals)
+    }
+}
+
+/// What one sub-task's model rounds used: tokens as the provider reported
+/// them, the cost the usage ledger's prices give them, and how many earlier
+/// thinking blocks Claude dropped because the history before them changed
+/// (each counted once, though Claude drops it again on every later round).
+/// Kept on the sub-task's record and its run trace; never sent to a model.
+nonisolated struct ScreenAgentUsageTotals: Codable, Equatable, Sendable {
+    /// Input neither read from nor written to the cache.
+    var inputTokens = 0
+    var outputTokens = 0
+    var cacheReadInputTokens = 0
+    var cacheCreationInputTokens = 0
+    /// The rounds' priced cost added up; nil while no round had a price
+    /// (an unknown model, or one on this Mac or the ChatGPT plan).
+    var estimatedCostInDollars: Double?
+    var droppedThinkingBlockCount = 0
+
+    var totalInputTokens: Int { inputTokens + cacheReadInputTokens + cacheCreationInputTokens }
+
+    /// The share of all input that was read back from the prompt cache.
+    var cacheReadShare: Double {
+        guard totalInputTokens > 0 else { return 0 }
+        return Double(cacheReadInputTokens) / Double(totalInputTokens)
+    }
+
+    /// Adds one round's usage and price (as the task journal prices rounds:
+    /// `LanguageModelResponse.pricedRequest`).
+    mutating func addRound(usage roundUsage: LanguageModelUsage?, pricing roundPricing: LanguageModelRequestPricing?) {
+        if let roundUsage {
+            inputTokens += roundUsage.inputTokens
+            outputTokens += roundUsage.outputTokens
+            cacheReadInputTokens += roundUsage.cacheReadInputTokens
+            cacheCreationInputTokens += roundUsage.cacheCreationInputTokens
+        }
+        if let roundCostInDollars = roundPricing?.costInDollars {
+            estimatedCostInDollars = (estimatedCostInDollars ?? 0) + roundCostInDollars
+        }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case inputTokens, outputTokens, cacheReadInputTokens, cacheCreationInputTokens, estimatedCostInDollars, droppedThinkingBlockCount
+    }
+
+    init(
+        inputTokens: Int = 0,
+        outputTokens: Int = 0,
+        cacheReadInputTokens: Int = 0,
+        cacheCreationInputTokens: Int = 0,
+        estimatedCostInDollars: Double? = nil,
+        droppedThinkingBlockCount: Int = 0
+    ) {
+        self.inputTokens = inputTokens
+        self.outputTokens = outputTokens
+        self.cacheReadInputTokens = cacheReadInputTokens
+        self.cacheCreationInputTokens = cacheCreationInputTokens
+        self.estimatedCostInDollars = estimatedCostInDollars
+        self.droppedThinkingBlockCount = droppedThinkingBlockCount
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        inputTokens = (try? container.decodeIfPresent(Int.self, forKey: .inputTokens)) ?? 0
+        outputTokens = (try? container.decodeIfPresent(Int.self, forKey: .outputTokens)) ?? 0
+        cacheReadInputTokens = (try? container.decodeIfPresent(Int.self, forKey: .cacheReadInputTokens)) ?? 0
+        cacheCreationInputTokens = (try? container.decodeIfPresent(Int.self, forKey: .cacheCreationInputTokens)) ?? 0
+        estimatedCostInDollars = try? container.decodeIfPresent(Double.self, forKey: .estimatedCostInDollars)
+        droppedThinkingBlockCount = (try? container.decodeIfPresent(Int.self, forKey: .droppedThinkingBlockCount)) ?? 0
     }
 }

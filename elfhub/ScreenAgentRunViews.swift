@@ -55,7 +55,37 @@ enum ScreenAgentRunWording {
         if subtask.approvalsAsked > 0 {
             parts.append(timesAskedWords(count: subtask.approvalsAsked))
         }
+        if let usageTotals = subtask.usageTotals {
+            parts.append(tokenCountWords(usageTotals.totalInputTokens + usageTotals.outputTokens))
+            parts.append("\(Int((usageTotals.cacheReadShare * 100).rounded()))% from cache")
+            if let estimatedCostInDollars = usageTotals.estimatedCostInDollars {
+                parts.append(costWords(dollars: estimatedCostInDollars))
+            }
+            // Claude found the run's history changed and worked on without
+            // some of its earlier thinking; a clean run says nothing.
+            if usageTotals.droppedThinkingBlockCount > 0 {
+                let count = usageTotals.droppedThinkingBlockCount
+                parts.append(count == 1 ? "lost its earlier reasoning 1 time" : "lost its earlier reasoning \(count) times")
+            }
+        }
         return parts.joined(separator: " · ")
+    }
+
+    /// "850 tokens", "10.5k tokens", "1.2M tokens".
+    static func tokenCountWords(_ tokenCount: Int) -> String {
+        switch tokenCount {
+        case ..<1_000:
+            return "\(tokenCount) tokens"
+        case ..<1_000_000:
+            return String(format: "%.1fk tokens", Double(tokenCount) / 1_000).replacingOccurrences(of: ".0k", with: "k")
+        default:
+            return String(format: "%.1fM tokens", Double(tokenCount) / 1_000_000).replacingOccurrences(of: ".0M", with: "M")
+        }
+    }
+
+    /// An estimate from the usage ledger's prices: "$0.12", "under $0.01".
+    static func costWords(dollars: Double) -> String {
+        dollars < 0.005 ? "under $0.01" : String(format: "$%.2f", dollars)
     }
 
     /// The report's status in words; nil before it reported.

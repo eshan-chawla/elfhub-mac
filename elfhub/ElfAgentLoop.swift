@@ -214,9 +214,15 @@ enum ElfAgentLoop {
         /// Told the names of the tools the round called (empty when it only
         /// talked), so speech can tell a round that handed screen work over.
         onModelRoundEnded: @MainActor (_ calledToolNames: [String]) -> Void,
-        /// Told each round's token use (nil when the service gave none), so a
-        /// background task's journal can keep it round by round.
-        onModelRoundUsage: @MainActor (_ usage: LanguageModelUsage?, _ pricing: LanguageModelRequestPricing?) -> Void = { _, _ in },
+        /// Told each round's token use (nil when the service gave none), its
+        /// price, and the earlier thinking Claude dropped from it, so a
+        /// background task's journal and a screen sub-task's record can keep
+        /// them round by round.
+        onModelRoundUsage: @MainActor (
+            _ usage: LanguageModelUsage?,
+            _ pricing: LanguageModelRequestPricing?,
+            _ droppedThinkingBlocks: [LanguageModelDroppedThinkingBlock]
+        ) -> Void = { _, _, _ in },
         /// Told each tool result recorded in a round, by tool name.
         onToolFinished: @MainActor (_ toolName: String, _ toolOutcome: ElfToolOutcome) -> Void = { _, _ in }
     ) async throws -> ElfAgentLoopResult {
@@ -335,7 +341,7 @@ enum ElfAgentLoop {
                 throw error
             }
             // The round was billed whatever happens next (a cancel, the budget).
-            onModelRoundUsage(roundResponse.usage, roundResponse.pricedRequest)
+            onModelRoundUsage(roundResponse.usage, roundResponse.pricedRequest, roundResponse.droppedThinkingBlocks)
             if roundResponse.droppedThinkingBlocks.contains(where: \.isFromChangedHistory) {
                 dropsThinkingThatNoLongerMatchesItsHistory = true
             }

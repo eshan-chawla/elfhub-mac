@@ -328,6 +328,9 @@ enum ScreenAgentRunner {
         runTraceStore: ComputerUseRunTraceStore = .shared,
         recordsRunTraces: Bool = ComputerUseRunTraceSettings.recordsRunTraces(),
         onStepPerformed: @escaping (PerformedComputerUseStep) -> Void,
+        /// The sub-task's tokens, cost and dropped reasoning so far, after
+        /// each of its model's rounds.
+        onUsageTotalsChanged: @escaping @MainActor (ScreenAgentUsageTotals) -> Void = { _ in },
         onStoppedBeforeReporting: @escaping @MainActor (ScreenAgentRunResult) -> Void = { _ in }
     ) async throws -> ScreenAgentRunResult {
         let coordinateConvention = languageModelProvider.capabilities.visionProfile.coordinateConvention
@@ -404,6 +407,11 @@ enum ScreenAgentRunner {
             ElfAgentLoopBudget(maximumOutputTokens: .max, deadline: requestDeadline)
         }
 
+        var usageTotals = ScreenAgentUsageTotals()
+        // Claude drops a stale block again on every later round; each is
+        // counted once, by where it sits (the history only grows).
+        var droppedThinkingBlockPaths = Set<String>()
+
         let loopResult: ElfAgentLoopResult
         do {
             loopResult = try await ElfAgentLoop.run(
@@ -423,7 +431,14 @@ enum ScreenAgentRunner {
                 // Nobody hears the screen agent: only its report goes back.
                 // A run being recorded keeps each round's words with its steps.
                 onReplyTextDelta: { textDelta in runTraceRecorder?.modelReplyTextArrived(textDelta) },
-                onModelRoundEnded: { _ in runTraceRecorder?.modelRoundEnded() }
+                onModelRoundEnded: { _ in runTraceRecorder?.modelRoundEnded() },
+                onModelRoundUsage: { roundUsage, roundPricing, roundDroppedThinkingBlocks in
+                    usageTotals.addRound(usage: roundUsage, pricing: roundPricing)
+                    droppedThinkingBlockPaths.formUnion(roundDroppedThinkingBlocks.filter(\.isFromChangedHistory).map(\.messagePath))
+                    usageTotals.droppedThinkingBlockCount = droppedThinkingBlockPaths.count
+                    runTraceRecorder?.recordUsageTotals(usageTotals)
+                    onUsageTotalsChanged(usageTotals)
+                }
             )
         } catch {
             // A stopped turn (Esc, a newer turn) isn't the model failing: a

@@ -608,7 +608,7 @@ final class ElfTaskScheduler: ObservableObject {
                 computerUseExecutor: nil,
                 onReplyTextDelta: { _ in },
                 onModelRoundEnded: { _ in },
-                onModelRoundUsage: { roundUsage, roundPricing in
+                onModelRoundUsage: { roundUsage, roundPricing, _ in
                     // Counted as each round lands (even one that ran over the
                     // budget, a cancelled one, or one before a quit), so the
                     // task's numbers always match its journal.

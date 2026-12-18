@@ -72,6 +72,9 @@ nonisolated struct ComputerUseRunTrace: Codable, Equatable, Sendable, Identifiab
     var screenshotWidthInPixels: Int
     var screenshotHeightInPixels: Int
     var steps: [ComputerUseRunTraceStep]
+    /// The sub-task's tokens, cost and dropped reasoning; nil on traces
+    /// written before these were kept.
+    var usageTotals: ScreenAgentUsageTotals?
 
     init(
         id: UUID,
@@ -107,6 +110,7 @@ nonisolated struct ComputerUseRunTrace: Codable, Equatable, Sendable, Identifiab
     private enum CodingKeys: String, CodingKey {
         case id, runIdentifier, elfName, modelName, subtaskTask, startedAt, finishedAt, ending, endingReason
         case displayWidthInPoints, displayHeightInPoints, displayScaleFactor, screenshotWidthInPixels, screenshotHeightInPixels, steps
+        case usageTotals
     }
 
     init(from decoder: Decoder) throws {
@@ -131,6 +135,7 @@ nonisolated struct ComputerUseRunTrace: Codable, Equatable, Sendable, Identifiab
         screenshotWidthInPixels = (try? container.decodeIfPresent(Int.self, forKey: .screenshotWidthInPixels)) ?? 0
         screenshotHeightInPixels = (try? container.decodeIfPresent(Int.self, forKey: .screenshotHeightInPixels)) ?? 0
         steps = (try? container.decodeIfPresent([ComputerUseRunTraceStep].self, forKey: .steps)) ?? []
+        usageTotals = try? container.decodeIfPresent(ScreenAgentUsageTotals.self, forKey: .usageTotals)
     }
 }
 
@@ -653,6 +658,11 @@ final class ComputerUseRunTraceRecorder {
             textOfLastEndedModelRound = nil
         }
         modelTextOfRoundBeingStreamed += textDelta
+    }
+
+    /// The sub-task's usage so far, written with the trace when it finishes.
+    func recordUsageTotals(_ usageTotals: ScreenAgentUsageTotals) {
+        trace.usageTotals = usageTotals
     }
 
     /// The model's reply is in; its screen calls (if any) finish after this.

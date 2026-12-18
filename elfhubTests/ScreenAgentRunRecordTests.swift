@@ -490,4 +490,114 @@ struct ScreenAgentRunRecordTests {
         let requeuedTask = try #require(requeuedTasks.first { $0.id == interruptedTask.id })
         #expect(requeuedTask.screenAgentRuns.first?.subtasks.map(\.ending) == [.reported, .interrupted])
     }
+
+    // MARK: - Tokens, cost and dropped reasoning
+
+    private func pricedClickRound(
+        _ index: Int,
+        usage roundUsage: LanguageModelUsage,
+        costInDollars: Double?,
+        droppedThinkingPaths: [String] = []
+    ) -> LanguageModelResponse {
+        var round = ScriptedLanguageModelProvider.toolCalls([clickCall("click-\(index)", x: 60 + index * 40)])
+        round.usage = roundUsage
+        round.pricedRequest = costInDollars.map { LanguageModelRequestPricing(costInDollars: $0, source: .priceList) }
+        round.droppedThinkingBlocks = droppedThinkingPaths.map { droppedThinkingPath in
+            LanguageModelDroppedThinkingBlock(messagePath: droppedThinkingPath, reason: LanguageModelDroppedThinkingBlock.changedHistoryReason)
+        }
+        return round
+    }
+
+    @Test func aSubtaskAddsUpItsRoundsUsage() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        var reportRound = reportBack("done", "dark mode is on")
+        reportRound.usage = LanguageModelUsage(inputTokens: 50, outputTokens: 20, cacheReadInputTokens: 3_000, cacheCreationInputTokens: 0)
+        // An unpriced round adds tokens but no dollars.
+        reportRound.pricedRequest = nil
+        let scriptedRounds = [
+            pricedClickRound(0, usage: LanguageModelUsage(inputTokens: 100, outputTokens: 40, cacheReadInputTokens: 0, cacheCreationInputTokens: 2_000), costInDollars: 0.01),
+            // The same stale block is dropped again on every later request:
+            // the record counts it once.
+            pricedClickRound(1, usage: LanguageModelUsage(inputTokens: 80, outputTokens: 30, cacheReadInputTokens: 2_000, cacheCreationInputTokens: 500), costInDollars: 0.02,
+                             droppedThinkingPaths: ["messages.1.content.0"]),
+            pricedClickRound(2, usage: LanguageModelUsage(inputTokens: 60, outputTokens: 10, cacheReadInputTokens: 2_500, cacheCreationInputTokens: 0), costInDollars: 0.03,
+                             droppedThinkingPaths: ["messages.1.content.0", "messages.3.content.0"]),
+            reportRound,
+        ]
+        let screenWork = ScreenWorkForTurn(
+            totalStepsForRequest: 15,
+            userWords: "turn on dark mode",
+            prepareScreenAgent: { _ in
+                .success(ScreenWorkForTurn.ScreenAgentSetup(
+                    languageModelProvider: ScriptedLanguageModelProvider(scriptedResponses: scriptedRounds),
+                    screen: FakeComputerUseScreen(),
+                    firstCapture: FakeComputerUseScreen.capture(imageData: FakeComputerUseScreen.jpegData(withBoxAt: nil))
+                ))
+            }
+        )
+        _ = try await HandToScreenAgentTool(screenWork: screenWork).run(argumentsJSON: #"{"task":"turn on dark mode"}"#, context: toolContext)
+
+        let usageTotals = try #require(screenWork.savedRun?.subtasks.first?.usageTotals)
+        #expect(usageTotals.inputTokens == 290)
+        #expect(usageTotals.outputTokens == 100)
+        #expect(usageTotals.cacheReadInputTokens == 7_500)
+        #expect(usageTotals.cacheCreationInputTokens == 2_500)
+        #expect(abs((usageTotals.estimatedCostInDollars ?? 0) - 0.06) < 0.000_001)
+        #expect(usageTotals.droppedThinkingBlockCount == 2)
+    }
+
+    @Test func cacheReadShareIsCachedOverAllInput() {
+        let usageTotals = ScreenAgentUsageTotals(
+            inputTokens: 100,
+            outputTokens: 999,
+            cacheReadInputTokens: 600,
+            cacheCreationInputTokens: 300,
+            estimatedCostInDollars: nil,
+            droppedThinkingBlockCount: 0
+        )
+        #expect(abs(usageTotals.cacheReadShare - 0.6) < 0.000_001)
+        #expect(ScreenAgentUsageTotals().cacheReadShare == 0)
+    }
+
+    @Test func aRecordSavedBeforeThisChangeStillDecodes() throws {
+        let olderSubtaskJSON = #"{"id":"6B1C5A3E-0000-4000-8000-0000000000BB","task":"open Settings","stepsTaken":2}"#
+        let olderSubtask = try JSONDecoder().decode(SavedScreenAgentSubtask.self, from: Data(olderSubtaskJSON.utf8))
+        #expect(olderSubtask.usageTotals == nil)
+        #expect(olderSubtask.stepsTaken == 2)
+
+        let olderTraceJSON = #"{"id":"6B1C5A3E-0000-4000-8000-0000000000CC","elfName":"Juniper","steps":[]}"#
+        let olderTrace = try JSONDecoder().decode(ComputerUseRunTrace.self, from: Data(olderTraceJSON.utf8))
+        #expect(olderTrace.usageTotals == nil)
+
+        // Totals survive a round trip.
+        var subtaskWithTotals = olderSubtask
+        subtaskWithTotals.usageTotals = ScreenAgentUsageTotals(
+            inputTokens: 1, outputTokens: 2, cacheReadInputTokens: 3, cacheCreationInputTokens: 4,
+            estimatedCostInDollars: 0.5, droppedThinkingBlockCount: 1
+        )
+        let reencodedSubtask = try JSONDecoder().decode(SavedScreenAgentSubtask.self, from: JSONEncoder().encode(subtaskWithTotals))
+        #expect(reencodedSubtask.usageTotals == subtaskWithTotals.usageTotals)
+    }
+
+    @Test func theCardSaysWhenReasoningWasDropped() {
+        var subtask = sampleRun().subtasks[0]
+        subtask.usageTotals = ScreenAgentUsageTotals(
+            inputTokens: 1_000, outputTokens: 500, cacheReadInputTokens: 8_000, cacheCreationInputTokens: 1_000,
+            estimatedCostInDollars: 0.123, droppedThinkingBlockCount: 2
+        )
+        let usageText = ScreenAgentRunWording.usageText(for: subtask)
+        #expect(usageText.contains("10.5k tokens"))
+        #expect(usageText.contains("80% from cache"))
+        #expect(usageText.contains("$0.12"))
+        #expect(usageText.contains("lost its earlier reasoning 2 times"))
+
+        subtask.usageTotals?.droppedThinkingBlockCount = 1
+        #expect(ScreenAgentRunWording.usageText(for: subtask).contains("lost its earlier reasoning 1 time"))
+        // A clean run says nothing about reasoning; a record without totals says nothing about tokens.
+        subtask.usageTotals?.droppedThinkingBlockCount = 0
+        #expect(!ScreenAgentRunWording.usageText(for: subtask).contains("reasoning"))
+        subtask.usageTotals = nil
+        #expect(ScreenAgentRunWording.usageText(for: subtask) == "1 step · 2 s active · waited 0 s")
+    }
 }
