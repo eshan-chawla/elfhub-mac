@@ -1363,31 +1363,43 @@
   adds them to Words to recognize, with a note in the pill when no Elf is using it.
 - **Approval card (effects that aren't screen steps)** (`ElfEffectApproval.swift`, `ElfEffectApprovalGate.swift`,
   `ElfEffectAlwaysAllowStore.swift`, `ElfEffectApprovalCardView.swift`): a feature whose tool changes something outside elfhub (a
-  calendar event, a connector call, a command, a protected save) builds an `ElfEffectApprovalRequest` — its `ElfEffectKind`, plain words
-  of what will happen, the exact payload, an optional `ElfEffectAlwaysAllowOffer` (feature key and label), the user's own words for the
-  turn and what outside content the turn (`ElfToolContext.influencedBy`) or chat (`chatHasReadOutsideContent`) read — registers an
-  `ElfEffectPerforming` for its kind with `CompanionManager.effectApprovalGate`, and calls `gate.carryOut(_:in:)` from its tool.
-  `ElfEffectApprovalPolicy.decide` answers allow without asking (Always allow on, nothing outside read), ask on the card (a foreground
-  turn) or park on the card (a background run); the user's words are not an input, so no sentence skips the card. Always allow is
-  offered and applied only while nothing outside was read; a card shown after outside content offers it not and says why
-  (`withheldAlwaysAllowNote`). **Foreground**: the turn waits on the card (`waitingCards`, a continuation; Stop or Esc drops it as
-  CancellationError); the card shows in the chat above the composer (`TextChatViewModel.visibleEffectApprovalCards`: the turn's
-  conversation, or a parked task's origin chat or its Elf's chat) and the pill says "<Elf> needs your OK: … Answer in elfhub."
-  (`.effectApprovalWaiting` → `CompanionStatusPillPhase.waitingForApproval`, kept up until `.effectApprovalAnswered`, then "thinking").
-  It is answered by a click (Allow, the one primary button; Always allow where offered; Don't allow) or by typing "allow", "no" or
-  "always allow" into the chat (`ElfEffectApprovalTypedAnswer`, six words at most; anything else is a new message). A push-to-talk
-  sentence while a card waits doesn't answer it or start a turn: the pill says to answer the card (`spokenWordsAnswerNoCard`, the hook a
-  hands-free mode must keep). **Background**: the tool sets `ElfToolContext.parkedEffectApproval` and ends the run; the scheduler parks the
-  task (`pendingEffectApproval`, the existing needs-input path, before any `finish_task` of the same round) and posts "<Elf> needs your
-  OK" with plain words only (`ElfNotificationPolicy.notification(forApprovalCardOf:)`); it waits with no time limit, across relaunches.
-  `ElfTaskScheduler.answerEffectApproval` (the card on the task's row in the Work tab or in its chat) carries out exactly the parked
-  request, then queues the task with the result as its answer; Don't allow runs nothing and the task's report gets "Not done, as you
-  chose: …" whatever the Elf writes. `answer_task` and the Work tab's answer field never answer a card
-  (`ElfTaskError.waitsForAnApprovalOnItsCard`); Cancel drops the effect. The gate performs every approved effect itself through the
-  registered performer, and writes one action-log entry (`actionKind` "effect", kind, Elf and payload length, provenance
-  `userClickedConfirm` / `userPressedKey` / `userTypedYes` / `alwaysAllowedByUser`, never the payload). Always allow lives in
-  `.elfhub/always-allow.json` (`ElfEffectAlwaysAllowStore`, per Elf, per feature key, never exported); the Elf page's "Always allowed"
-  list (`ElfAlwaysAllowedSection`, shown only when there is one) takes one back.
+  calendar event, a connector call, a command, a protected save) defines its kind (`ElfEffectKindDefinition`: a Codable payload, plain
+  words built from the kind of change only — never the payload's text —, the card's text rendered from the payload by a pure function,
+  `runsCommands`, and, where a narrow one exists, an Always allow pattern with its label and its own matcher), registers an
+  `ElfEffectPerforming` for it with `CompanionManager.effectApprovalGate` (`register(_:)`), builds the request with
+  `ElfEffectApprovalRequest.make` (the payload stored as `ElfEffectStructuredPayload`, the text shown with hidden characters as ⟨U+XXXX⟩
+  by `ElfEffectPayloadText`, a command kind's payload with control, format, bidi or zero-width characters or an escape refused, the
+  user's own words for the turn and what outside content the turn (`ElfToolContext.influencedBy`) or chat (`chatHasReadOutsideContent`)
+  read) and calls `gate.carryOut(_:in:)`. The gate refuses a request whose text or plain words aren't what its stored payload renders to
+  (`refusal(for:)`), and checks it again when it runs. `ElfEffectApprovalPolicy.decide` answers allow without asking (a stored pattern of
+  the kind covers the payload, by the kind's matcher — never a prefix or string compare —, and nothing outside was read), ask on the card
+  (a foreground turn) or park on the card (a background run); the user's words are not an input, so no sentence skips the card. Always
+  allow is offered and applied only while nothing outside was read (a page, file, the screen, a connector result, an attachment, text
+  from a Shortcut or Services, Mac data: `ElfChangeLogEntry.Influence`); a card shown after outside content offers it not and says why
+  (`withheldAlwaysAllowNote`), and one that offers it says what it covers beside the button (`alwaysAllowScopeText`). **Foreground**:
+  the turn waits on the card (`waitingCards`, a continuation; Stop or Esc drops it as CancellationError); the card shows in the chat
+  above the composer (`TextChatViewModel.visibleEffectApprovalCards`: the turn's conversation, or a parked task's origin chat or its
+  Elf's chat) and the pill says "<Elf> needs your OK: … Answer in elfhub." (`.effectApprovalWaiting` →
+  `CompanionStatusPillPhase.waitingForApproval`, kept up — another turn starting included — until `.effectApprovalAnswered`, then
+  "thinking"). It is answered by a click (Allow, the one primary button; Always allow where offered; Don't allow) or by typing exactly
+  "allow", "yes", "don't allow", "no" or "always allow" (case and trailing punctuation aside; `ElfEffectApprovalTypedAnswer`) while that
+  foreground card waits; every other message is a message, and an answer that reaches no card says so under the cards. No keyboard
+  shortcut answers it. A push-to-talk sentence while a card waits doesn't answer it or start a turn: the pill says to answer the card
+  (`spokenWordsAnswerNoCard`, the hook a hands-free mode must keep). **Background**: the tool sets `ElfToolContext.parkedEffectApproval`
+  and ends the run; the scheduler parks the task (`pendingEffectApproval`, the existing needs-input path, before any `finish_task` of the
+  same round) and posts "<Elf> needs your OK" with a fixed body, never the plain words or payload
+  (`ElfNotificationPolicy.notification(forApprovalCardOf:)`); it waits with no time limit, across relaunches. A parked card is answered
+  only by its buttons (on the task's row in the Work tab or in its chat): `ElfTaskScheduler.answerEffectApproval` saves the task with the
+  card gone and `effectBeingCarriedOut` set before the performer runs (so concurrent answers run it once), carries out exactly the parked
+  request, then queues the task with the result as its answer; a relaunch that finds the marker asks the user to check, since it may have
+  happened, and never offers the card again; a stop meanwhile says it may have happened, then records what came of it. Don't allow runs
+  nothing and the task's report gets "Not done, as you chose: …" whatever the Elf writes. `answer_task` and the Work tab's answer field
+  never answer a card (`ElfTaskError.waitsForAnApprovalOnItsCard`); Cancel drops the effect. The gate performs every approved effect itself
+  through the registered performer, from the stored payload decoded (never the card's text), after the performer's precondition holds
+  (a late approval whose folder is gone or app isn't in front runs nothing and says why), and writes one action-log entry (`actionKind`
+  "effect", kind, Elf and payload length, provenance `userClickedConfirm` / `userTypedYes` / `alwaysAllowedByUser`, never the payload).
+  Always allow lives in `.elfhub/always-allow.json` (`ElfEffectAlwaysAllowStore`, per Elf, per kind and pattern, never exported); the Elf
+  page's "Always allowed" list (`ElfAlwaysAllowedSection`, shown only when there is one) takes one back.
 - **Point · Annotate · Act**: An Elf embeds `[POINT:...]` and annotation (`[HIGHLIGHT|CIRCLE|ARROW|UNDERLINE|NOTE:...]`) tags, or calls
   `point_at` / `annotate`. `TagGuidanceDecoder` turns them into `ScreenGuidanceCommand`s; `ScreenGuidanceCoordinateNormalizer` converts
   the model's coordinate convention (pixels / 0–999 / 0–1000) to screenshot pixels; `ScreenGuidancePlacement` maps them to screen

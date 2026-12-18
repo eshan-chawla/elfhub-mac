@@ -248,7 +248,11 @@ nothing outside was read — a page, file, connector result or screenshot could 
 behaviour is untouched. The gate carries out the approved request itself, through a performer each feature registers for its kind, so
 what runs is exactly what the card showed in a foreground turn and in a parked background task alike, and a parked task's effect runs when
 the user answers, before the task is queued again — it can't be dropped while the task reports done, and a task never times out into
-running it. Conservative calls: no keyboard shortcut on the card (an accidental Return must not approve), a spoken sentence never answers
+running it. Each kind owns a Codable payload, the pure function that renders the card's text from it and its own Always allow matcher, so
+the performer gets the stored payload (never parsed display text), the gate can refuse a request whose text isn't what its payload renders
+to, and Always allow for "git status" can't cover "git status && …"; hidden characters are shown as code points, and kinds that run
+commands refuse them outright. A parked effect is saved as being carried out before it runs, so a relaunch or a stop can say it may have
+happened instead of offering the card again. Conservative calls: no keyboard shortcut on the card (an accidental Return must not approve), typed text answers only a foreground card and only as an exact short answer, a spoken sentence never answers
 it (a hands-free mode must keep the `spokenWordsAnswerNoCard` check), no time limit (Esc or Stop drops a foreground card), Always allow
 hidden rather than greyed after outside content, "always allow" typed where it isn't offered counts as Allow once, only approved effects
 are logged, and payloads never go in the action log or a notification.

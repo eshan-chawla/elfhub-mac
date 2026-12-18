@@ -478,16 +478,24 @@ One entry per test file, with what it covers.
   saved to disk as it changes and closed when the exchange is interrupted, completed or failed, exports drop it and the step list, recorded
   steps naming role, app and site while the report keeps the short ones, a step kept in memory until the record change after it writes both,
   a task's runs upserted by id and closed as interrupted when requeued)
-- `ElfEffectApprovalPolicyTests` (allow / ask / park for a clean turn with and without Always allow, a turn that read a page, file or the
-  screen and a marked chat — Always allow neither applies nor is offered nor remembered there —, the user's words never skip the card,
-  typed answers, the Always allow store's round-trip, revocation, per-Elf file in `.elfhub/` and an unreadable file)
+- `ElfEffectApprovalPolicyTests` (allow / ask / park for a clean turn with and without Always allow, a turn that read any kind of outside
+  content (page, file, screen, connector, attachment, shared text, Mac data) and a marked chat — Always allow neither applies nor is
+  offered nor remembered there —, every kind kept by name, the user's words never skip the card, only exact typed answers count and only
+  on a foreground card ("go to settings", "continue", "should I always allow cookies?" don't), the Always allow store's round-trip of
+  patterns, revocation, per-Elf file in `.elfhub/` and an unreadable file; hidden characters shown as code points and found anywhere in a
+  payload, a command kind refusing them, a command pattern not covering a chained command, the card naming what Always allow covers)
 - `ElfEffectApprovalGateTests` (end to end through `ElfAgentLoop` with a test-only tool: a foreground card runs exactly the shown payload
   once allowed with one action-log entry without it, Don't allow runs nothing and says so, typed Always allow sticks for the next clean
   turn, model text can't answer it, Stop drops it, a tainted turn or marked chat asks again; the pill's events and phase; a background task
   parks with a notification without the payload, resumes with exactly the parked payload, reports "Not done" after Don't allow, never times
   out into running or survives a relaunch unparked, refuses `answer_task` and the plain answer path, a tainted run parks despite Always allow,
-  a clean one runs unattended, one card at a time)
-- `ElfEffectApprovalTestSupport` (the test-only effect tool, recording performer and fixture: throwaway Elfs folder and action log)
+  a clean one runs unattended, one card at a time; the shown text and the performed payload come from one stored value, a request whose
+  text doesn't match its payload is refused, Always allow for a command doesn't cover one chained to it, a failed precondition runs
+  nothing; an allowed parked effect is saved as being carried out before it runs, a relaunch then says it may have happened, a stop
+  meanwhile says so and records the outcome, concurrent answers run it once; another turn starting doesn't hide the pill; the
+  notification carries no plain words)
+- `ElfEffectApprovalTestSupport` (the test-only kinds — a test-log post and a command —, their tool, recording performers (one can hold a
+  perform until released) and fixture: throwaway Elfs folder and action log)
 - `ElfTaskSchedulerTests` (several of one Elf's tasks start together, three overall oldest first, a scheduled run beside a chat task
   of the same Elf, two sessions of one Elf at once where only the one that read the file may replace it, a read and a write in one
   round refused and the next round's write allowed, a full run with summary and files, a long summary kept whole, ask and answer,

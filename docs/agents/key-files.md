@@ -14,7 +14,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   app only); `@NSApplicationDelegateAdaptor` with `CompanionAppDelegate` creates
   `MenuBarPanelManager` and starts `CompanionManager`. `MainWindowPresenter` brings the main window forward from AppKit.
   `LaunchAtLoginSetting` handles opt-in launch at login (`SMAppService`).
-- **`CompanionManager.swift`** (~3230 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
+- **`CompanionManager.swift`** (~3290 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
   mounting, the event bus, the model store, chat store + shared `TextChatViewModel`, `OnDeviceModelAssistant`, `GuidedTutorialController`,
   speech output (`StreamingSpeechPlayer`), the speech-recognition choice, and onboarding completion; delegates each turn to
   `CompanionTurnPipeline`; sets up a background task's screen work (`screenAccessForBackgroundTask`: the worker hands it to the screen
@@ -520,7 +520,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   from what it knows, hand the web, several files or many steps to a background task, then stop; a worker with folders and the web,
   `webOrFoldersRuleForWorkers`) → `writingRules` →
   `screenContentSafetyRule`) and `ElfPromptContext` (the data, read from a home with `reading(home:)`).
-- **`ElfChangeLog.swift`** (~400 lines) — Every change an elf's tools make — in its folder, or (by absolute path) in a folder the user
+- **`ElfChangeLog.swift`** (~455 lines) — Every change an elf's tools make — in its folder, or (by absolute path) in a folder the user
   granted, never inside elfhub's own data — made and recorded (hub edits and imports can use it later): `.elfhub/changes.jsonl`
   (`ElfChangeLogEntry`: create / modify / delete / rename / revert, origin, what influenced it — screen, file, web) plus content-addressed
   backups in `.elfhub/change-backups/<sha256>`; `undo` (refused when the file changed since unless forced; an undo can be undone); `prune`
@@ -718,7 +718,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ElfTaskResumeBrief.swift`** (~60 lines) — `ElfTaskResumeBrief.make(from:)`: the fenced "Earlier runs:" block (one line per tool or
   outside effect, newest 60, older counted) a resumed task is given from its journal, plus the check-first sentence after a run cut off
   by an effect; nil with no earlier run.
-- **`ElfTaskScheduler.swift`** (~1,250 lines) — Runs background tasks (`ElfTaskScheduler`, owned by `CompanionManager`): three in all, in
+- **`ElfTaskScheduler.swift`** (~1,310 lines) — Runs background tasks (`ElfTaskScheduler`, owned by `CompanionManager`): three in all, in
   the order they joined the queue, several of them the same elf's (`tasksToStart`; the roster row shows one, a task waiting on the user first,
   `taskToShowOnTheRoster`); each run is `ElfAgentLoop` as `.backgroundWorker` with the elf's file/skill tools plus `ElfWorkerTools` (`report_progress`,
   `ask_user`, `request_screen`, `finish_task`; no pointing or task tools; a run the user said yes to the screen for gets
@@ -732,18 +732,26 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   task (a worker that only talks is nudged twice, then stops as failed); listed files are checked; deleting an elf stops and forgets its
   tasks first (`cancelAndForgetTasks`); App Nap held off but the Mac may sleep; Esc never cancels tasks. A run whose tool parked an
   effect on its approval card parks the task (`parkOnApprovalCard`, with a notification) and `answerEffectApproval` carries out exactly
-  the parked request when the user answers on the card.
-- **`ElfEffectApproval.swift`** (~295 lines) — The approval card's pure parts: `ElfEffectKind`, `ElfEffectAlwaysAllowOffer`,
-  `ElfEffectApprovalRequest` (plain words, exact payload, the turn's words and outside content), answers and their sources,
+  the parked request when the user answers on the card, saving the task first with the card gone and `effectBeingCarriedOut` set (a
+  relaunch that finds it asks the user to check, since it may have happened; a stop meanwhile says so, then records the outcome).
+- **`ElfEffectApproval.swift`** (~530 lines) — The approval card's pure parts: `ElfEffectKind`, `ElfEffectKindDefinition` (a feature's
+  Codable payload, its payload-free plain words, the card's text rendered from the payload, `runsCommands`, its Always allow pattern and
+  matcher), `ElfEffectStructuredPayload`, `ElfEffectAlwaysAllowProposal` / `ElfEffectAlwaysAllowOffer` (an encoded pattern and its label),
+  `ElfEffectRequestRefusal`, `ElfEffectPayloadText` (hidden characters shown as ⟨U+XXXX⟩, found in every string of a payload),
+  `ElfEffectApprovalRequest` (`make` from a definition and the tool's context), answers and their sources (a click or typed text),
   `ElfEffectApprovalPolicy` (allow without asking / ask / park; when Always allow may apply or be remembered),
-  `ElfEffectApprovalTypedAnswer` (a typed "allow", "no" or "always allow"), `ElfEffectPerforming`, and `ElfEffectApprovalCard`.
-- **`ElfEffectApprovalGate.swift`** (~230 lines) — `ElfEffectApprovalGate` (owned by `CompanionManager`, passed to the scheduler): the
-  waiting cards, `carryOut(_:in:)` for tools (asks and waits in a foreground turn, parks a background run), answers from the card only,
-  carries out the approved request through the registered performer, one action-log entry each without the payload, the pill events.
-- **`ElfEffectAlwaysAllowStore.swift`** (~70 lines) — Always allow per Mac, per Elf, per feature key, in `.elfhub/always-allow.json`
-  (never exported): list, check, allow, revoke.
-- **`ElfEffectApprovalCardView.swift`** (~140 lines) — `ElfEffectApprovalCardView` (the card in the chat and on a parked task's row: plain
-  words, the payload verbatim in mono, Allow / Always allow / Don't allow) and the Elf page's `ElfAlwaysAllowedSection` ("Stop allowing").
+  `ElfEffectApprovalTypedAnswer` (exact "allow", "yes", "don't allow", "no" or "always allow", foreground cards only),
+  `ElfEffectPerforming` (precondition and perform on the decoded payload), `ElfEffectKindHandler` and `ElfEffectApprovalCard`.
+- **`ElfEffectApprovalGate.swift`** (~275 lines) — `ElfEffectApprovalGate` (owned by `CompanionManager`, passed to the scheduler): the
+  waiting cards, `register(_:)` per performer, `refusal(for:)` (no handler, text or plain words not what the payload renders to, a
+  command hiding characters), Always allow by the kind's matcher (`isAlwaysAllowed`), `carryOut(_:in:)` for tools (asks and waits in a
+  foreground turn, parks a background run), answers from the card only, carries out the approved request through the registered performer
+  after its precondition, one action-log entry each without the payload, the pill events.
+- **`ElfEffectAlwaysAllowStore.swift`** (~75 lines) — Always allow per Mac, per Elf, per kind and stored pattern, in
+  `.elfhub/always-allow.json` (never exported): list, check through the kind's matcher, allow, revoke; posts a change notification.
+- **`ElfEffectApprovalCardView.swift`** (~150 lines) — `ElfEffectApprovalCardView` (the card in the chat and on a parked task's row: plain
+  words, the payload with hidden characters shown, Allow / Always allow with what it covers / Don't allow) and the Elf page's
+  `ElfAlwaysAllowedSection` ("Stop allowing", reloaded on appear, on activation and on every change).
 - **`ElfTaskTools.swift`** (~740 lines) — The main elf's manager tools (main foreground only): `continue_task` (a finished session by
   its id, with a follow-up: the same admission as assign_task, `admitHandOff`; unknown id → list_tasks; repairs and unfinished tasks
   refused with the scheduler's words), `assign_task` (by name or alias, or
