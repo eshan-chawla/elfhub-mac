@@ -24,7 +24,7 @@ nonisolated struct StandInStdioServerBehaviour {
     /// What tools/call does: answer, crash, hang, or answer with one line too long.
     /// spawnAChildThenCrashOnce: the first call starts a long-lived child in the command's group (its pid in
     /// child.txt) and exits with code 3; later calls answer.
-    enum CallBehaviour { case answer, crashWithExitCode3, hang, answerWithAnOversizedLine, spawnAChildThenCrashOnce }
+    enum CallBehaviour { case answer, crashWithExitCode3, hang, answerWithAnOversizedLine, spawnAChildThenCrashOnce, crashSayingSecrets }
     var callBehaviour = CallBehaviour.answer
     /// It writes this many lines of noise to standard error when it starts, then "the very last words".
     var standardErrorNoiseLines = 0
@@ -43,6 +43,8 @@ nonisolated enum StandInStdioServer {
             callBranch = #"echo "boom: the server fell over" >&2; exit 3"#
         case .hang:
             callBranch = ":"
+        case .crashSayingSecrets:
+            callBranch = #"echo "failed with $SERVICE_TOKEN sk-abcdefghijklmnop ghp_ABCDEFGHIJKLMNOP1234 xoxb-123-456-abc Authorization: Bearer eyJhbGciOi.payload.sig key 0123456789abcdef0123456789abcdef blob QWxhZGRpbjpvcGVuIHNlc2FtZTEyMzQ1Njc4 card 4111 1111 1111 1111 boom at /usr/local/lib/node_modules/server" >&2; exit 3"#
         case .spawnAChildThenCrashOnce:
             callBranch = #"if [ -f crashed.txt ]; then printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"hello after a restart"}]}}\n' "$id"; else touch crashed.txt; sleep 300 </dev/null >/dev/null 2>&1 & echo $! > child.txt; exit 3; fi"#
         case .answerWithAnOversizedLine:
@@ -635,6 +637,28 @@ struct ConnectorLocalCommandTests {
     }
 
     // MARK: Limits and failures
+
+    @Test func itsErrorOutputIsShownOnlyWithoutSecretsTokensOrPersonalNumbers() async throws {
+        let fixture = try LocalConnectorFixture(behaviour: .init(callBehaviour: .crashSayingSecrets))
+        defer { fixture.cleanUp() }
+        let addedServer = try await fixture.addServer(environmentVariables: [.init(name: "SERVICE_TOKEN", value: "kept-in-keychain-value-77", isSecret: true)])
+        try fixture.alwaysAllowSayHello(on: addedServer)
+        let turnContext = fixture.context()
+        let outcome = try await fixture.sayHelloTool().run(argumentsJSON: "{}", context: turnContext)
+        #expect(outcome.resultText.contains("exit code 3"))
+        #expect(outcome.resultText.contains("boom at /usr/local/lib/node_modules/server"), "\(outcome.resultText)")
+        for leakedText in ["kept-in-keychain-value-77", "sk-abcdefghijklmnop", "ghp_ABCDEFGHIJKLMNOP1234", "xoxb-123-456-abc", "eyJhbGciOi",
+                           "0123456789abcdef0123456789abcdef", "QWxhZGRpbjpvcGVuIHNlc2FtZTEyMzQ1Njc4", "4111 1111 1111 1111"] {
+            #expect(!outcome.resultText.contains(leakedText), "\(leakedText) leaked: \(outcome.resultText)")
+        }
+        turnContext.connectorLocalRun.stopSoon()
+    }
+
+    @Test func aTailThatStartsPartwayThroughASecretHidesItsEnd() {
+        let cleaned = ConnectorStandardErrorCleaner.cleanedExcerpt(of: "in-keychain-value-77 then it failed", secretValues: ["kept-in-keychain-value-77"])
+        #expect(!cleaned.contains("value-77"), "\(cleaned)")
+        #expect(cleaned.contains("then it failed"))
+    }
 
     @Test func onlyTheEndOfItsErrorOutputIsKeptAndACrashIsReported() async throws {
         let fixture = try LocalConnectorFixture(behaviour: .init(callBehaviour: .crashWithExitCode3, standardErrorNoiseLines: 600))

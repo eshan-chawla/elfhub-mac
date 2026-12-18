@@ -387,6 +387,56 @@ nonisolated final class ConnectorStandardErrorTail: @unchecked Sendable {
     }
 }
 
+/// What of a command's error output may be shown or saved: its own secret values, anything token-shaped (sk-…, ghp_…,
+/// xox…-, Bearer …, long base64 or hex runs) and personal numbers removed from the whole kept tail first, then only
+/// the last 300 characters on one line. The raw tail stays in memory only.
+nonisolated enum ConnectorStandardErrorCleaner {
+    static let hiddenText = "[hidden]"
+
+    private static let tokenPatterns: [NSRegularExpression] = [
+        #"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]+"#,
+        #"\bsk-[A-Za-z0-9_-]{6,}"#,
+        #"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{6,}"#,
+        #"\bgithub_pat_[A-Za-z0-9_]{6,}"#,
+        #"\bxox[abposr]-[A-Za-z0-9-]+"#,
+        #"\b[0-9A-Fa-f]{24,}\b"#,
+    ].compactMap { try? NSRegularExpression(pattern: $0) }
+    /// A run of 24 or more base64 characters holding both a letter and a digit (a key, not a word or a path).
+    private static let base64RunPattern = try? NSRegularExpression(pattern: #"[A-Za-z0-9+/_-]{24,}={0,2}"#)
+
+    static func cleanedExcerpt(of standardErrorTail: String, secretValues: [String]) -> String {
+        var cleanedText = standardErrorTail
+        for secretValue in secretValues.filter({ $0.count >= 3 }).sorted(by: { $0.count > $1.count }) {
+            cleanedText = cleanedText.replacingOccurrences(of: secretValue, with: hiddenText)
+            // The kept tail may begin partway through a secret: its end is removed too.
+            for suffixLength in stride(from: secretValue.count - 1, through: 4, by: -1) {
+                let secretEnd = String(secretValue.suffix(suffixLength))
+                if cleanedText.hasPrefix(secretEnd) {
+                    cleanedText = hiddenText + String(cleanedText.dropFirst(secretEnd.count))
+                    break
+                }
+            }
+        }
+        for tokenPattern in tokenPatterns {
+            cleanedText = tokenPattern.stringByReplacingMatches(
+                in: cleanedText, range: NSRange(cleanedText.startIndex..., in: cleanedText), withTemplate: hiddenText
+            )
+        }
+        if let base64RunPattern {
+            let matches = base64RunPattern.matches(in: cleanedText, range: NSRange(cleanedText.startIndex..., in: cleanedText))
+            for match in matches.reversed() {
+                guard let matchRange = Range(match.range, in: cleanedText) else { continue }
+                let run = cleanedText[matchRange]
+                if run.contains(where: \.isLetter) && run.contains(where: \.isNumber) {
+                    cleanedText.replaceSubrange(matchRange, with: hiddenText)
+                }
+            }
+        }
+        cleanedText = SensitiveIdentifierDetector.textHidingPersonalNumbers(cleanedText)
+        return ConnectorText.endOnOneLine(cleanedText, maximumLength: ConnectorText.maximumShownStandardErrorCharacters)
+    }
+}
+
 /// Every local command elfhub started whose process group isn't gone yet (its leader may have exited while a child
 /// it started still runs), so quitting stops them all. Their group ids and start times are also written to a small
 /// file, so a launch after a crash can stop the ones left running (`terminateLeftoversFromALastRun`).
@@ -542,6 +592,8 @@ nonisolated struct ConnectorStdioLaunch: Sendable {
     let environment: [String: String]
     let workingFolderURL: URL
     var registry: ConnectorLocalProcessRegistry = .shared
+    /// Its secret variables' values: removed from its error output before any of it is shown.
+    var secretValues: [String] = []
 }
 
 /// Newline-delimited JSON-RPC over a command's standard input and output. Started on the first message, stopped by
@@ -732,10 +784,15 @@ actor ConnectorStdioTransport: ConnectorTransport {
             try? await Task.sleep(nanoseconds: 20_000_000)
         }
         currentProcessHasEnded = true
-        let tailText = standardErrorTail?.text ?? ""
+        let tailText = cleanedStandardErrorExcerpt()
         failEveryPendingAnswer(with: isStopped
             ? ConnectorError.localServerStopped
             : ConnectorError.localServerExited(exitDescription: childProcess.exitDescription(), standardErrorTail: tailText))
+    }
+
+    /// The only part of its error output that leaves this transport (into an error a model or the action log reads).
+    private func cleanedStandardErrorExcerpt() -> String {
+        ConnectorStandardErrorCleaner.cleanedExcerpt(of: standardErrorTail?.text ?? "", secretValues: launch.secretValues)
     }
 
     private func stopCurrentProcessAfterABrokenStream() async {
@@ -764,7 +821,7 @@ actor ConnectorStdioTransport: ConnectorTransport {
 
     private func failIfStillCurrent(_ requestIdentifier: Int, generation: Int, error: Error) {
         guard generation == processGeneration else { return }
-        let tailText = standardErrorTail?.text ?? ""
+        let tailText = cleanedStandardErrorExcerpt()
         let reportedError: Error
         if let childProcess, childProcess.hasExited() {
             reportedError = ConnectorError.localServerExited(exitDescription: childProcess.exitDescription(), standardErrorTail: tailText)

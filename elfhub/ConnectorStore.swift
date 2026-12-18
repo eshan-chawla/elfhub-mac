@@ -512,7 +512,8 @@ final class ConnectorServices: ObservableObject {
                 arguments: command.arguments,
                 environment: ConnectorLocalEnvironment.environment(searchPath: command.searchPath, userVariables: userVariables),
                 workingFolderURL: ConnectorLocalCommandDraft.workingFolderURL(root: localWorkingFoldersRootURL, serverIdentifier: serverIdentifier),
-                registry: processRegistry
+                registry: processRegistry,
+                secretValues: Array(secretValuesByName.values)
             ),
             limits: localLimits
         )
