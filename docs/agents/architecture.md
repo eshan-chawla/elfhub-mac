@@ -1416,7 +1416,9 @@
   background tasks or unsaved replies) with its whole conversation (`ElfAgentLoopResult.conversation`: every message sent, then the
   last round's reply and results), system prompt, tools, model, provider configuration, steps and notes; its record ends `.paused`
   and the reply's history adds that it can be resumed. A new hand-over in that chat drops it. `hand_to_screen_agent` with
-  `resume: true` (when the user says continue, or the card's Resume button sends "continue" under the newest reply) carries it on
+  `resume: true` (when the user says continue, or the card's Resume button sends "continue" under the newest reply, shown only while
+  the run is still kept) carries it on — the run leaves the store only once that hand-over is accepted, and a resume keeps dropping
+  thinking that no longer matches when the run did —
   with this request's budget: on the same model and provider by appending one user message (why it paused, the new budget line and a
   fresh screenshot) to the unchanged conversation with the same system prompt and tools, otherwise in a fresh conversation whose first
   message adds its steps, facts and plan. Esc, a "no", a failure and the user's step never pause.
