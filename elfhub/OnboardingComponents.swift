@@ -2,45 +2,14 @@
 //  OnboardingComponents.swift
 //  elfhub
 //
-//  Pieces of the first-run setup (OnboardingPane): the stacked logo for the
-//  welcome, the step marker, the Fraunces step heading, the Elf avatar
-//  color picker, and the line that follows the natural voice's download
-//  after the voice step.
+//  Pieces of the first-run setup (OnboardingPane): the wordmark, the
+//  Fraunces step heading, the Elf avatar color picker, and the line that
+//  follows the natural voice's download after the voice step.
 //
 
 import SwiftUI
 
-// MARK: - Stacked logo
-
-/// The brand's stacked lockup (brand chapter 02): the brand mark (the 3D
-/// igloo on its tile — never smaller than 28 pt) with the wordmark centered
-/// under it, 1.25 × the mark's width, 0.2 × its height below. The wordmark
-/// is ink in light appearance and white in dark.
-struct BrandStackedLockup: View {
-    var markSize: CGFloat = 72
-
-    @Environment(\.colorScheme) private var colorScheme
-
-    /// The wordmark's artwork is 2781 × 833.
-    private static let wordmarkAspectRatio: CGFloat = 2781.0 / 833.0
-
-    var body: some View {
-        VStack(spacing: markSize * 0.2) {
-            Image("BrandMark")
-                .resizable()
-                .interpolation(.high)
-                .frame(width: max(markSize, 28), height: max(markSize, 28))
-                .accessibilityHidden(true)
-            Image("Wordmark")
-                .renderingMode(.template)
-                .resizable()
-                .aspectRatio(Self.wordmarkAspectRatio, contentMode: .fit)
-                .frame(width: markSize * 1.25)
-                .foregroundColor(colorScheme == .dark ? DS.Colors.textOnNight : DS.Colors.textPrimary)
-                .accessibilityLabel("elfhub")
-        }
-    }
-}
+// MARK: - Wordmark
 
 /// The "elfhub" wordmark: always the outlined vector, never typed. Ink in
 /// light appearance, white in dark (or `color` when given, e.g. white on the
@@ -59,37 +28,6 @@ struct BrandWordmark: View {
             .frame(height: height)
             .foregroundColor(color ?? (colorScheme == .dark ? DS.Colors.textOnNight : DS.Colors.textPrimary))
             .accessibilityLabel("elfhub")
-    }
-}
-
-// MARK: - Step marker
-
-/// The brand's section marker: an index in blue, a short rule, then the
-/// label in the mono label style — "02 ── Your Elf".
-struct OnboardingStepMarker: View {
-    let stepNumber: Int
-    let stepCount: Int
-    let title: String
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Text(String(format: "%02d", stepNumber))
-                .dsLabelStyle()
-                .foregroundColor(DS.Colors.accentText)
-            Rectangle()
-                .fill(DS.Colors.borderStrong)
-                .frame(width: 16, height: 1)
-            Text(title)
-                .dsLabelStyle()
-                .foregroundColor(DS.Colors.textTertiary)
-            Spacer()
-            Text("\(stepNumber) of \(stepCount)")
-                .font(DS.Typography.small)
-                .foregroundColor(DS.Colors.textTertiary)
-                .monospacedDigit()
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Step \(stepNumber) of \(stepCount): \(title)")
     }
 }
 

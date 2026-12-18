@@ -7,8 +7,8 @@ Except: the elfhub app icon and artwork
 =======================================
 The app icon, menu bar icon, igloo artwork, brand mark and wordmark —
 everything in brand/ and the images in elfhub/Assets.xcassets/AppIcon.appiconset/,
-MenuBarIcon.imageset/, BrandMark.imageset/ and Wordmark.imageset/, in any
-format — are Copyright (c)
+MenuBarIcon.imageset/, BrandMark.imageset/, Wordmark.imageset/ and
+IglooAlone.imageset/, in any format — are Copyright (c)
 2026 Eshan Chawla, all rights reserved. They are not licensed under the AGPL
 or any other open-source licence and may not be used, copied or modified
 without written permission. Forks and other builds must use their own icon.

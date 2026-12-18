@@ -74,8 +74,13 @@
   Settings › Models shows one layer at a time as tabs (`ModelsSettingsTab`: Language model, Speech-to-text, Voice — the text-to-speech
   layer), opening on the first layer that needs setup each visit (`initialTab`); the tab never changes by itself afterwards. The
   Language model tab lists the models, then the fallback list "If it can't answer, use…" (see Fallback models).
-- **Onboarding** (`OnboardingPane`, one decision per step, `OnboardingStep`): 1 Welcome (stacked logo `BrandStackedLockup` —
-  `BrandMark` + template `Wordmark` assets —, the Mac line in Fraunces and the sentence that says an Elf is an AI agent) → 2 Your Elf
+- **Onboarding** (`OnboardingPane`, one decision per step, `OnboardingStep`): 1 Welcome (`WelcomeScreenView`, the one blue screen: the
+  whole window — sidebar included — in the Igloo Blue gradient, the same in light and dark, with the igloo alone (`IglooAlone` asset),
+  the Mac line in Fraunces 40, the sentence that says an Elf is an AI agent, "Set up your Elf" and three facts; `MainAppView` shows it
+  instead of the sidebar and pane while `showsWelcomeScreen` — setup not done and the saved step is the welcome or no step —, so
+  "Back" from step 2 (which saves step 0) and "Redo onboarding" (which removes the saved step) bring it back; its arrival
+  (`WelcomeArrival`, `DS.Motion.arrival`) is the one thing in the app that moves in by itself, and stands still under Reduce Motion;
+  the top band is a `WindowDragArea` and the content starts below it) → 2 Your Elf
   (a suggested name from `ElfNameSuggestions` with "Suggest another" — never the placeholder "elf" —, `ElfAvatar` preview (always Igloo
   Blue) and an optional picture (`ElfAvatarPictureButtons`), optional description, the Researcher / Writer starter Elfs under a
   collapsed "Add more Elfs (optional)", unchecked by default, added at Finish; "Import an .elf file…") → 3 Model (one card holding
@@ -94,8 +99,9 @@
   after a confirmation, for testing) shows all eight steps again from the welcome, as a new user sees them; nothing is reset, so each
   step opens filled in with the current Elf, models, voices, shortcut and data choices, and Finish marks onboarding done again (the
   overlay is unmounted meanwhile). The step is remembered (`OnboardingPane.resumeStepDefaultsKey`, cleared at Finish), so Screen
-  Recording's "Quit & reopen" (`WindowPositionManager.quitAndReopenApp`) picks up where setup was. Each step has a brand step marker
-  (`OnboardingStepMarker`), a Fraunces heading (`OnboardingStepHeading`), Back and one primary button. People who finished onboarding
+  Recording's "Quit & reopen" (`WindowPositionManager.quitAndReopenApp`) picks up where setup was. Each step starts with its Fraunces
+  heading (`OnboardingStepHeading`) — nothing above it — and ends with Back, "Step n of 7" (`numberedStepCount`, every step after the
+  welcome) and one primary button. People who finished onboarding
   before naming existed and still have an Elf called "elf" get a one-time `NameYourElfCard` above the chat (`ElfNamingPrompt`) with the
   same suggestion and color picker; Save, Keep or its × answer it for good, and so does renaming the main Elf anywhere
   (`ElfManager.renameElf`). The main Elf's name is used wherever elfhub speaks as itself (prompt, voice preview `ElfVoicePreview`, the
@@ -2035,7 +2041,8 @@
   Mono 2.304, all SIL OFL 1.1, unmodified) are listed in both notices with their texts in `LICENSES/*-OFL.txt`; the Swift packages'
   licenses are in `LICENSES/` and listed in the same two notices — update them when a package is added or bumped (bundled into the
   app's Resources by the synchronized `elfhub` folder) — never remove them. The app icon is NOT AGPL: the igloo artwork (`brand/`,
-  `AppIcon.appiconset`, `MenuBarIcon.imageset`) is all rights reserved by Eshan Chawla (`brand/LICENSE.md`, the exception at the top of
+  `AppIcon.appiconset`, `MenuBarIcon.imageset`, the welcome's `IglooAlone.imageset`, resized from `brand/elfhub-igloo-1024.png` with
+  `sips` to 260 and 520 px) is all rights reserved by Eshan Chawla (`brand/LICENSE.md`, the exception at the top of
   `NOTICE`) — never reuse it elsewhere, never drop those notices, and rebuild the icon sizes only with `swift -O
   scripts/icon/make-app-icon.swift` from `brand/source/` (the igloo's size is `iglooScaleWithinRoundedSquare`) — the 16 and 32 px sizes
   are the brand's flat glyph on the tile (`brand/elfhub-icon-glyph-16.png`, `-32.png`), which the script copies in instead of

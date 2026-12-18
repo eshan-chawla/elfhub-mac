@@ -14,8 +14,10 @@
 //    the sidebar to its categories (General, Models, Providers & keys, Usage & limits, Tools & capabilities,
 //    Kits, Controls, Privacy & permissions) with a "Back to …" row naming where the user came
 //    from; Esc and ⌘[ go back too (see MainAppSettingsViews.swift).
-//  - Until setup is complete the detail pane shows onboarding exclusively
-//    (see MainAppOnboardingViews.swift, which also holds the tutorial).
+//  - Before setup has begun the whole window is the blue welcome
+//    (WelcomeScreenView.swift). After "Set up your Elf", until setup is
+//    complete, the detail pane shows onboarding exclusively (see
+//    MainAppOnboardingViews.swift, which also holds the tutorial).
 //
 //  Every page except the chat uses MainAppPage — one fixed reading column,
 //  always aligned to the same edge — so the window keeps its size and
@@ -126,6 +128,10 @@ struct MainAppView: View {
     /// Set when the one-time "Name your elf" card is answered in this run
     /// (the answer is also saved, see ElfNamingPrompt).
     @State private var namingCardWasAnswered = false
+    /// The onboarding step setup was left on (OnboardingPane keeps it). 0 —
+    /// the welcome — until "Set up your Elf"; "Back" from the first step and
+    /// "Redo onboarding" put it back to 0.
+    @AppStorage(OnboardingPane.resumeStepDefaultsKey) private var onboardingStepToResume = 0
 
     /// Wide enough for chat titles in the sidebar list.
     private static let sidebarWidth: CGFloat = 240
@@ -172,40 +178,39 @@ struct MainAppView: View {
             && companionManager.hasPermissionsRequiredForActiveModes
     }
 
-    var body: some View {
-        HStack(spacing: 0) {
-            // The sidebar follows the appearance: the quiet panel, a step off
-            // the page in cool slate, with a soft blue pill for the selected row.
-            sidebar
-                .frame(width: Self.sidebarWidth)
-                .frame(maxHeight: .infinity)
-                .background(DS.Colors.sidebar)
-                .overlay(alignment: .trailing) {
-                    Rectangle()
-                        .fill(DS.Colors.borderSubtle)
-                        .frame(width: 1)
-                }
+    /// The whole-window welcome shows only before setup has begun: not to
+    /// someone who quit in the middle of setup (they go straight back to
+    /// their step), and never once setup is done (revoked permissions bring
+    /// back only the checklist). A saved step that names no step counts as
+    /// not begun, as it does for OnboardingPane, whose welcome draws nothing.
+    static func showsWelcomeScreen(hasCompletedOnboarding: Bool, onboardingStepToResume: Int) -> Bool {
+        guard !hasCompletedOnboarding else { return false }
+        let stepToResume = OnboardingPane.OnboardingStep(rawValue: onboardingStepToResume) ?? .welcome
+        return stepToResume == .welcome
+    }
 
-            // Always fills the window, whatever page is showing — the page's
-            // content never decides the window's size. The chat puts its
-            // title in the title bar band; every other page leaves it empty.
-            VStack(spacing: 0) {
-                if !isChatInDetailPane {
-                    WindowDragArea()
-                        .frame(height: MainWindowChrome.titleBarHeight)
-                }
-                detailPane
+    private var isShowingWelcomeScreen: Bool {
+        if showsPagesBeforeSetupForSnapshots { return false }
+        return Self.showsWelcomeScreen(
+            hasCompletedOnboarding: companionManager.hasCompletedOnboarding,
+            onboardingStepToResume: onboardingStepToResume
+        )
+    }
+
+    var body: some View {
+        Group {
+            if isShowingWelcomeScreen {
+                WelcomeScreenView(onContinue: {
+                    onboardingStepToResume = OnboardingPane.OnboardingStep.yourElf.rawValue
+                })
+            } else {
+                sidebarAndDetailPane
             }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                // Buttons that don't pick a style get the brand's secondary
-                // button; native toggles and progress take Igloo Blue.
-                .buttonStyle(DSButtonStyle(kind: .secondary, size: .small))
-                .tint(DS.Colors.controlTint)
         }
-        .background(DS.Colors.background)
-        // Up into the title bar: each column draws its own top band.
-        .ignoresSafeArea(.container, edges: .top)
         .frame(minWidth: 860, maxWidth: .infinity, minHeight: 600, maxHeight: .infinity)
+        // The requests, sheets and alerts below sit on the Group, not on the
+        // sidebar and pages, so an .elf or .kit opened over the welcome still
+        // shows its sheet.
         .onReceive(companionManager.$requestedMainAppSection) { requestedMainAppSection in
             guard let requestedMainAppSection else { return }
             mainAppNavigation.open(requestedMainAppSection)
@@ -298,6 +303,42 @@ struct MainAppView: View {
                 mainAppNavigation.open(.chat)
             }
         }
+    }
+
+    /// The window once setup has begun: the sidebar and the detail pane.
+    private var sidebarAndDetailPane: some View {
+        HStack(spacing: 0) {
+            // The sidebar follows the appearance: the quiet panel, a step off
+            // the page in cool slate, with a soft blue pill for the selected row.
+            sidebar
+                .frame(width: Self.sidebarWidth)
+                .frame(maxHeight: .infinity)
+                .background(DS.Colors.sidebar)
+                .overlay(alignment: .trailing) {
+                    Rectangle()
+                        .fill(DS.Colors.borderSubtle)
+                        .frame(width: 1)
+                }
+
+            // Always fills the window, whatever page is showing — the page's
+            // content never decides the window's size. The chat puts its
+            // title in the title bar band; every other page leaves it empty.
+            VStack(spacing: 0) {
+                if !isChatInDetailPane {
+                    WindowDragArea()
+                        .frame(height: MainWindowChrome.titleBarHeight)
+                }
+                detailPane
+            }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // Buttons that don't pick a style get the brand's secondary
+                // button; native toggles and progress take Igloo Blue.
+                .buttonStyle(DSButtonStyle(kind: .secondary, size: .small))
+                .tint(DS.Colors.controlTint)
+        }
+        .background(DS.Colors.background)
+        // Up into the title bar: each column draws its own top band.
+        .ignoresSafeArea(.container, edges: .top)
     }
 
     // MARK: - Sidebar

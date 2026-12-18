@@ -74,10 +74,6 @@ struct GuidedTutorialPane: View {
     private func stepCard(_ tutorialStep: GuidedTutorialStep) -> some View {
         let isComplete = guidedTutorialController.isCurrentStepComplete
         return VStack(alignment: .leading, spacing: 14) {
-            Text("Step \(guidedTutorialController.currentStepIndex + 1) of \(guidedTutorialController.steps.count)")
-                .font(DS.Typography.interface(size: 11, weight: .medium))
-                .foregroundColor(DS.Colors.textTertiary)
-
             Text(tutorialStep.title)
                 .font(DS.Typography.interface(size: 18, weight: .semibold))
                 .foregroundColor(DS.Colors.textPrimary)
@@ -86,6 +82,12 @@ struct GuidedTutorialPane: View {
                 .font(DS.Typography.interface(size: 13))
                 .foregroundColor(DS.Colors.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
+
+            // Below the step's text, never above its title: nothing sits
+            // above a heading.
+            Text("Step \(guidedTutorialController.currentStepIndex + 1) of \(guidedTutorialController.steps.count)")
+                .font(DS.Typography.interface(size: 11, weight: .medium))
+                .foregroundColor(DS.Colors.textTertiary)
 
             if tutorialStep == .pushToTalk {
                 HStack(spacing: 4) {

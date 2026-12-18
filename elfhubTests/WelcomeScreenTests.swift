@@ -1,0 +1,60 @@
+//
+//  WelcomeScreenTests.swift
+//  elfhubTests
+//
+//  The whole-window welcome shows only before setup has begun — never to
+//  someone who quit in the middle of setup, nor to someone who finished it —
+//  and its one arrival stands still under Reduce Motion.
+//
+
+import SwiftUI
+import Testing
+@testable import elfhub
+
+@MainActor
+struct WelcomeScreenTests {
+
+    @Test func theWelcomeShowsOnlyBeforeSetupHasBegun() {
+        #expect(MainAppView.showsWelcomeScreen(hasCompletedOnboarding: false, onboardingStepToResume: 0))
+        // Quit and reopen in the middle of setup: straight back to that step.
+        #expect(!MainAppView.showsWelcomeScreen(hasCompletedOnboarding: false, onboardingStepToResume: 4))
+        // Setup done, permissions revoked later: the permissions list, never the welcome.
+        #expect(!MainAppView.showsWelcomeScreen(hasCompletedOnboarding: true, onboardingStepToResume: 0))
+    }
+
+    @Test func aSavedStepThatIsNoStepOpensTheWelcome() {
+        // The onboarding pane starts at its welcome for such a value, and its
+        // welcome case draws nothing: the window would be empty without this.
+        #expect(MainAppView.showsWelcomeScreen(hasCompletedOnboarding: false, onboardingStepToResume: 99))
+        #expect(MainAppView.showsWelcomeScreen(hasCompletedOnboarding: false, onboardingStepToResume: -1))
+        #expect(!MainAppView.showsWelcomeScreen(hasCompletedOnboarding: true, onboardingStepToResume: 99))
+    }
+
+    @Test func theArrivalStandsStillUnderReduceMotion() {
+        for part in [WelcomeArrival.heading, .textAndButtons, .igloo] {
+            #expect(WelcomeArrival.startingOffset(for: part, reduceMotion: true) == 0)
+            #expect(WelcomeArrival.startingOpacity(for: part, reduceMotion: true) == 1)
+        }
+        #expect(WelcomeArrival.startingOffset(for: .heading, reduceMotion: false) == 12)
+        #expect(WelcomeArrival.startingOpacity(for: .heading, reduceMotion: false) == 1)   // rises, never fades
+        #expect(WelcomeArrival.startingOffset(for: .textAndButtons, reduceMotion: false) == 8)
+        #expect(WelcomeArrival.startingOpacity(for: .igloo, reduceMotion: false) == 0)
+    }
+
+    @Test func eachPartArrivesOnItsOwnBeat() {
+        #expect(WelcomeArrival.heading.duration == 0.6)
+        #expect(WelcomeArrival.textAndButtons.duration == 0.5)
+        #expect(WelcomeArrival.igloo.duration == 0.6)
+        #expect(WelcomeArrival.heading.delay == 0)
+        #expect(WelcomeArrival.textAndButtons.delay == 0.12)
+        #expect(WelcomeArrival.igloo.delay == 0.22)
+        #expect(WelcomeArrival.igloo.riseDistance == 12)
+        #expect(!WelcomeArrival.heading.fades)
+    }
+
+    @Test func theFooterCountsTheStepsAfterTheWelcome() {
+        #expect(OnboardingPane.numberedStepCount == 7)
+        #expect(OnboardingPane.stepPositionAccessibilityLabel(for: .yourElf) == "Step 1 of 7: Your Elf")
+        #expect(OnboardingPane.stepPositionAccessibilityLabel(for: .yourData) == "Step 7 of 7: Your data")
+    }
+}

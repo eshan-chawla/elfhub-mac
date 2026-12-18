@@ -58,10 +58,26 @@ struct VisualSnapshotTests {
     @Test(.enabled(if: VisualSnapshotTests.snapshotDirectory != nil))
     func onboardingSteps() async throws {
         for onboardingStep in OnboardingPane.OnboardingStep.allCases {
+            let snapshotName = "onboarding-\(onboardingStep.rawValue)-\(onboardingStep.title.replacingOccurrences(of: " ", with: "-").lowercased())"
             for appearanceName in [NSAppearance.Name.aqua, .darkAqua] {
+                if onboardingStep == .welcome {
+                    // The welcome is the whole window (MainAppView shows it
+                    // instead of the pane), also at the window's smallest size.
+                    // At rest: an offscreen window doesn't reliably run its
+                    // arrival, which would leave the fading parts unseen.
+                    let welcomeAtRest = WelcomeScreenView(onContinue: {}).transaction { $0.disablesAnimations = true }
+                    try await writeSnapshot(of: welcomeAtRest, named: snapshotName, appearanceName: appearanceName)
+                    try await writeSnapshot(
+                        of: welcomeAtRest,
+                        named: "\(snapshotName)-smallest",
+                        size: NSSize(width: 860, height: 600),
+                        appearanceName: appearanceName
+                    )
+                    continue
+                }
                 try await writeSnapshot(
                     of: OnboardingPane(companionManager: CompanionManager.shared, initialStep: onboardingStep),
-                    named: "onboarding-\(onboardingStep.rawValue)-\(onboardingStep.title.replacingOccurrences(of: " ", with: "-").lowercased())",
+                    named: snapshotName,
                     appearanceName: appearanceName
                 )
             }

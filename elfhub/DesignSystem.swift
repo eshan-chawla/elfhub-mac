@@ -509,6 +509,13 @@ enum DS {
         static var base: SwiftUI.Animation { easing(duration: baseDuration) }
         static var slow: SwiftUI.Animation { easing(duration: slowDuration) }
 
+        /// The welcome screen's one arrival (the only thing in the app that
+        /// moves in by itself): cubic-bezier(0.23, 1, 0.32, 1), a longer and
+        /// softer landing than the everyday easing, after `delay` seconds.
+        static func arrival(duration: Double, delay: Double) -> SwiftUI.Animation {
+            .timingCurve(0.23, 1, 0.32, 1, duration: duration).delay(delay)
+        }
+
         /// A state spinner: one turn every 0.8 s, at an even speed, for as
         /// long as the work goes on.
         static var spinnerRotation: SwiftUI.Animation {

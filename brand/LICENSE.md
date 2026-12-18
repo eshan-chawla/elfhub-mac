@@ -14,6 +14,7 @@ This applies to:
 - the menu bar icon in `elfhub/Assets.xcassets/MenuBarIcon.imageset/`
 - the brand mark in `elfhub/Assets.xcassets/BrandMark.imageset/` and the
   wordmark in `elfhub/Assets.xcassets/Wordmark.imageset/`
+- the igloo artwork on its own in `elfhub/Assets.xcassets/IglooAlone.imageset/`
 - any copy, resize or conversion of them (PNG, SVG, ICNS or any other format)
 
 You may not use, copy, modify, redistribute or create derivative works of this

@@ -30,9 +30,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `MainAppNavigation` (Back from Settings returns to the chat, tutorial or elf page; `showMainElfIfElfIsGone`), the sidebar (Elfs section +
   chat list + Tutorial row, or Settings categories) with `SidebarFooterButtons` (Support → `SupportSheet`, then Settings), `MainAppPage`
   (the shared fixed reading column) and the card modifier; opens an Elf's page and settings on `requestedElfSettings`.
-- **`MainAppOnboardingViews.swift`** (~950 lines) — Eight-step onboarding (welcome → your Elf → model → voice → shortcut and permissions →
-  dictate (the Dictate key and a box to try it in) → browser (the extension's Install list) → your data with the "Start the tutorial"
-  checkbox), `NameYourElfCard`, the revoked-permissions checklist.
+- **`MainAppOnboardingViews.swift`** (~950 lines) — Eight-step onboarding (welcome, shown by `MainAppView` as `WelcomeScreenView` → your
+  Elf → model → voice → shortcut and permissions → dictate (the Dictate key and a box to try it in) → browser (the extension's Install
+  list) → your data with the "Start the tutorial" checkbox), `NameYourElfCard`, the revoked-permissions checklist.
 - **`GuidedTutorialPane.swift`** (~140 lines) — The tutorial's page in the main window (steps, progress, the natural voice's download
   status).
 - **`MainElfMemory.swift`** (~520 lines) — The main Elf's memory: `MainElfMemorySettings` (on by default), `MainElfMemoryState` (per Mac),
@@ -70,8 +70,11 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   word, routes without a pause), the first suggestion skipping names in use, and "Suggest another".
 - **`OnboardingNaturalVoice.swift`** (~60 lines) — The natural voice onboarding offers (Kokoro 82M, its featured voices), when to offer it,
   and when a finished download becomes the voice.
-- **`OnboardingComponents.swift`** (~200 lines) — `BrandStackedLockup`, `OnboardingStepMarker`, `OnboardingStepHeading`,
-  `ElfAvatarColorPicker`, `NaturalVoiceDownloadStatusRow`.
+- **`OnboardingComponents.swift`** (~150 lines) — `BrandWordmark`, `OnboardingStepHeading`, `ElfAvatarColorPicker`,
+  `NaturalVoiceDownloadStatusRow`.
+- **`WelcomeScreenView.swift`** (~180 lines) — The whole-window blue welcome before setup begins (`WelcomeScreenView`: the igloo, the
+  Mac line, the AI-agent sentence, "Set up your Elf", three facts) and its one arrival (`WelcomeArrival`: each part's rise, fade and beat,
+  standing still under Reduce Motion).
 - **`ElfNamingPrompt.swift`** (~40 lines) — When to offer the one-time "Name your elf" card (`ElfNamingPrompt`) and the voice preview
   sentence in the elf's name (`ElfVoicePreview`).
 - **`ModelsSettingsView.swift`** (~120 lines) — `ModelsSettingsTab` (Language model · Speech-to-text · Voice, with `initialTab`: the first

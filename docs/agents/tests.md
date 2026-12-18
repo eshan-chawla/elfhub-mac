@@ -160,6 +160,9 @@ One entry per test file, with what it covers.
   to `init(unlabelled:…)`, an empty field's example in the tertiary colour (checked in colour and by drawing the field offscreen:
   plainly lighter than the same words typed, in light and dark), the neutral badge's edge, a tooltip's 240 pt limit, keycaps and fact
   lists (identical facts keep a row each))
+- `WelcomeScreenTests` (the welcome shows only before setup has begun — never mid-setup or once done, and for a saved step that is no
+  step —, its arrival stands still under Reduce Motion and keeps each part's beat, the footer's "Step n of 7" counts the steps after the
+  welcome)
 - `BrandSourceLintTests` (no colour, system font, off-scale text size, corner radius, shadow, animation timing, `.roundedBorder` text
   field, `TextField` without `DS.fieldPrompt(` or `SecureField` without `DS.fieldPrompt(nil)` written outside `DesignSystem.swift`, each
   allowed exception named with its reason, each form of them (`.cornerRadius(8)`, `.easeOut`, `Color(white:)`, `? .white`) caught by its
