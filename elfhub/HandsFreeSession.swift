@@ -387,6 +387,15 @@ final class HandsFreeSession: ObservableObject {
         }
     }
 
+    /// A sentence's words became a turn: the user is there, so the quiet
+    /// minutes start over. Only then: sound that never makes a turn (noise
+    /// heard as a sentence, a sentence refused while a card waits) doesn't
+    /// keep the mode on.
+    func noteSentenceBecameATurn() {
+        guard isOn else { return }
+        lastActivityUptimeSeconds = currentUptimeSeconds()
+    }
+
     /// The Elf spoke: the quiet minutes start over.
     func noteElfSpoke() {
         guard isOn else { return }
@@ -407,8 +416,17 @@ final class HandsFreeSession: ObservableObject {
     // MARK: Quiet
 
     func checkQuietTimeout() {
-        // Mid-sentence or paused for another take isn't quiet.
-        guard state == .listening else { return }
+        // Never mid-sentence, nor while a sentence's words are still being
+        // transcribed (they may become a turn). Paused counts: a pause that
+        // is never undone must not keep the mode on.
+        switch state {
+        case .off, .hearingSpeech:
+            return
+        case .listening:
+            guard utteranceSink.isReadyForUtterance else { return }
+        case .paused:
+            break
+        }
         if currentUptimeSeconds() - lastActivityUptimeSeconds >= configuration.quietSecondsBeforeEnding {
             end(.quietTooLong)
         }
@@ -451,7 +469,6 @@ final class HandsFreeSession: ObservableObject {
             end(.spendLimit(refusalText: refusalText))
             return
         }
-        lastActivityUptimeSeconds = currentUptimeSeconds()
         stopReplyForUserSpeech()
         state = .hearingSpeech
         utteranceSink.beginUtterance(preRollBuffers: preRoll.takeAll())
@@ -459,7 +476,6 @@ final class HandsFreeSession: ObservableObject {
 
     private func finishUtterance() {
         guard state == .hearingSpeech else { return }
-        lastActivityUptimeSeconds = currentUptimeSeconds()
         state = .listening
         utteranceSink.finishUtterance()
     }

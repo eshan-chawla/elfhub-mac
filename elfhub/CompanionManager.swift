@@ -3054,6 +3054,8 @@ final class CompanionManager: ObservableObject {
             companionEventBus.emit(.hintRequested("Answer the card with \(pushToTalkShortcutOption.displayText) held, or click it."))
             return
         }
+        // The user is there: the quiet minutes start over.
+        handsFreeSession.noteSentenceBecameATurn()
         handleFinalTranscript(finalTranscript)
     }
 

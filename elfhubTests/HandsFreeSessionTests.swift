@@ -400,15 +400,46 @@ struct HandsFreeSessionTests {
         harness.expectIndicatorMatchesTheMode()
     }
 
-    @Test func speakingStartsTheQuietMinutesOver() {
+    @Test func aSentenceThatBecameATurnStartsTheQuietMinutesOver() {
         let harness = Harness()
         _ = harness.session.start()
         harness.clock.advance(bySeconds: 100)
         harness.microphone.hear(Harness.sentence)
+        harness.session.noteSentenceBecameATurn()
         harness.clock.advance(bySeconds: 100)
         #expect(harness.session.isOn)
         harness.clock.advance(bySeconds: 25)
         #expect(!harness.session.isOn)
+    }
+
+    @Test func soundThatNeverBecomesATurnDoesntKeepItOn() {
+        // Noise heard as a sentence (its transcript empty) or a sentence
+        // refused while a card waits: neither counts as the user being there.
+        let harness = Harness()
+        _ = harness.session.start()
+        harness.clock.advance(bySeconds: 60)
+        harness.microphone.hear(Harness.sentence)
+        harness.utteranceIsAllowed = false
+        harness.microphone.hear(Harness.sentence)
+        harness.clock.advance(bySeconds: 61)
+        #expect(!harness.session.isOn)
+        #expect(harness.hints.last == HandsFreeEndReason.quietTooLong.pillText)
+    }
+
+    @Test func itWaitsForASentenceBeingTranscribed() {
+        let harness = Harness()
+        _ = harness.session.start()
+        harness.clock.advance(bySeconds: 115)
+        harness.microphone.hear(Harness.sentence)
+        // The speech service is still working on the sentence's words.
+        harness.sink.isReadyForUtterance = false
+        harness.clock.advance(bySeconds: 30)
+        #expect(harness.session.isOn)
+        // Its words became a turn.
+        harness.sink.isReadyForUtterance = true
+        harness.session.noteSentenceBecameATurn()
+        harness.clock.advance(bySeconds: 60)
+        #expect(harness.session.isOn)
     }
 
     @Test func theElfSpeakingStartsTheQuietMinutesOver() {
@@ -486,11 +517,23 @@ struct HandsFreeSessionTests {
         #expect(harness.session.state == .paused)
         #expect(!harness.microphone.isOpen)
         #expect(harness.indicatorIsOn)
-        harness.clock.advance(bySeconds: 500)
-        #expect(harness.session.isOn, "a pause isn't quiet")
+        harness.clock.advance(bySeconds: 60)
+        #expect(harness.session.isOn)
         harness.session.resume()
         #expect(harness.session.state == .listening)
         #expect(harness.microphone.isOpen)
+        harness.expectIndicatorMatchesTheMode()
+    }
+
+    @Test func theQuietMinutesRunWhilePausedSoItStillEnds() {
+        // Paused and never resumed (a press that started nothing, say): it
+        // must not stay on, unseen by its microphone, for ever.
+        let harness = Harness()
+        _ = harness.session.start()
+        harness.session.pause()
+        harness.clock.advance(bySeconds: 121)
+        #expect(!harness.session.isOn)
+        #expect(harness.hints.last == HandsFreeEndReason.quietTooLong.pillText)
         harness.expectIndicatorMatchesTheMode()
     }
 
