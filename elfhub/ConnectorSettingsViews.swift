@@ -71,7 +71,7 @@ struct ConnectorSettingsSection: View {
                         Button("Read again") { connectorStore.readAgain() }
                             .dsSecondaryButtonStyle(size: .small)
                             .pointerCursor()
-                        Button("Start over") { connectorStore.startOver() }
+                        Button("Start over") { Task { await connectorServices.startOver() } }
                             .dsSecondaryButtonStyle(size: .small)
                             .pointerCursor()
                     }

@@ -492,6 +492,30 @@ struct ConnectorSignInTests {
         }
     }
 
+    @Test func startOverDeletesALostConnectorsSignInAndPastedClientAndRevokesItsTokens() async throws {
+        let fixture = try ConnectorSignInFixture()
+        defer { fixture.cleanUp() }
+        let addedServer = try await fixture.addSignedInServer()
+        let kept = try #require(fixture.services.signInService.credentials(forServerIdentifier: addedServer.id))
+        let credentialsAccount = ConnectorSignInService.credentialsKeychainAccount(forServerIdentifier: addedServer.id)
+        let pastedClientAccount = ConnectorSignInService.pastedClientKeychainAccount(forServerIdentifier: addedServer.id)
+        fixture.secretStorage.setSecret(#"{"clientIdentifier":"pasted"}"#, forKeychainAccount: pastedClientAccount)
+
+        // Connectors.json can't be read any more, but still names the connector.
+        let fileURL = fixture.folderURL.appendingPathComponent("Connectors.json")
+        try Data(#"[{"id":"\#(addedServer.id.uuidString)","name":"Files"}]"#.utf8).write(to: fileURL)
+        let reloadedServices = ConnectorServices(
+            store: ConnectorStore(fileURL: fileURL, secretStorage: fixture.secretStorage), exchanger: fixture.service.exchanger, clientVersion: "9.9"
+        )
+        #expect(reloadedServices.store.loadProblem != nil)
+        await reloadedServices.startOver()
+        #expect(reloadedServices.store.loadProblem == nil)
+        #expect(fixture.secretStorage.secret(forKeychainAccount: credentialsAccount) == nil)
+        #expect(fixture.secretStorage.secret(forKeychainAccount: pastedClientAccount) == nil)
+        let revokedTokens = fixture.requests.filter { $0.url?.path == "/revoke" }.compactMap { StandInSignInService.formPairs(of: $0)["token"] }
+        #expect(revokedTokens.contains(kept.refreshToken ?? "-"), "its refresh token is revoked where the service offers that")
+    }
+
     @Test func aCancelledAddCardsSignInIsRevokedAndNeverKept() async throws {
         let fixture = try ConnectorSignInFixture()
         defer { fixture.cleanUp() }

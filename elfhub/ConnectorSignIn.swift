@@ -735,6 +735,15 @@ final class ConnectorSignInService {
         await signOut(serverIdentifier: serverIdentifier)
     }
 
+    /// Start over: the sign-in and a pasted client ID are deleted now; the caller revokes the returned tokens.
+    func forgetWithoutRevoking(serverIdentifier: UUID) -> ConnectorSignInCredentials? {
+        startNewSignInGeneration(forServerIdentifier: serverIdentifier)
+        let keptCredentials = credentials(forServerIdentifier: serverIdentifier)
+        forgetCredentials(forServerIdentifier: serverIdentifier)
+        secretStorage.setSecret(nil, forKeychainAccount: Self.pastedClientKeychainAccount(forServerIdentifier: serverIdentifier))
+        return keptCredentials
+    }
+
     /// An add card was cancelled after its sign-in: nothing was kept, and the tokens are revoked.
     func discardPendingSignIn(forServerIdentifier serverIdentifier: UUID) async {
         startNewSignInGeneration(forServerIdentifier: serverIdentifier)
@@ -742,7 +751,8 @@ final class ConnectorSignInService {
         await revoke(pendingCredentials)
     }
 
-    private func revoke(_ credentials: ConnectorSignInCredentials) async {
+    /// Asks the service to revoke the refresh and access tokens, when it has a revocation endpoint (best effort).
+    func revoke(_ credentials: ConnectorSignInCredentials) async {
         guard let revocationEndpoint = credentials.revocationEndpoint else { return }
         var tokensToRevoke: [(String, String)] = []
         if let refreshToken = credentials.refreshToken { tokensToRevoke.append((refreshToken, "refresh_token")) }

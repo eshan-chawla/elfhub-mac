@@ -174,8 +174,14 @@ final class ConnectorStore: ObservableObject {
         return asideFileURL.lastPathComponent
     }
 
+    /// The connectors an unreadable Connectors.json still names (Start over deletes their Keychain items).
+    var lostServerIdentifiersInUnreadableFile: [UUID] {
+        lostServersInUnreadableFile.map(\.identifier)
+    }
+
     /// The user chose to start with no connectors: saving works again (the copy kept aside stays). The Keychain items of
-    /// the lost connectors it can still name are deleted; the others are listed in `startOverNote`.
+    /// the lost connectors it can still name are deleted; the others are listed in `startOverNote`. (Through
+    /// `ConnectorServices.startOver()`, a lost browser sign-in's tokens are revoked too.)
     func startOver() {
         for lostServer in lostServersInUnreadableFile {
             deleteKeychainItems(ofServerIdentifier: lostServer.identifier, secretVariableNames: lostServer.secretVariableNames)
@@ -199,6 +205,8 @@ final class ConnectorStore: ObservableObject {
         }
         secretStorage.setSecret(nil, forKeychainAccount: ConnectorServer.tokenKeychainAccount(forServerIdentifier: serverIdentifier))
         secretStorage.setSecret(nil, forKeychainAccount: ConnectorServer.launchFingerprintKeychainAccount(forServerIdentifier: serverIdentifier))
+        secretStorage.setSecret(nil, forKeychainAccount: ConnectorSignInService.credentialsKeychainAccount(forServerIdentifier: serverIdentifier))
+        secretStorage.setSecret(nil, forKeychainAccount: ConnectorSignInService.pastedClientKeychainAccount(forServerIdentifier: serverIdentifier))
     }
 
     /// The user fixed the file by hand: read it again.
@@ -626,6 +634,20 @@ final class ConnectorServices: ObservableObject {
         await signInService.signOut(serverIdentifier: serverIdentifier)
         clientsByServerIdentifier[serverIdentifier] = nil
         store.markNeedsSignIn(serverIdentifier: serverIdentifier)
+    }
+
+    /// Start over after Connectors.json couldn't be read: every Keychain item of the lost connectors it can still name
+    /// is deleted at once (a browser sign-in and a pasted client ID too), then the deleted sign-ins' tokens are revoked
+    /// where the service offers that (best effort).
+    func startOver() async {
+        let lostSignIns = store.lostServerIdentifiersInUnreadableFile.compactMap { lostServerIdentifier in
+            signInService.forgetWithoutRevoking(serverIdentifier: lostServerIdentifier)
+        }
+        store.startOver()
+        clientsByServerIdentifier = [:]
+        for lostSignIn in lostSignIns {
+            await signInService.revoke(lostSignIn)
+        }
     }
 
     // MARK: Commands on this Mac
