@@ -251,9 +251,25 @@ nonisolated enum ChatAttachmentIntake {
         }.value
     }
 
+    /// Everything one drop brought, read off the main thread, in the order dropped.
+    static func pendingAttachments(fromDroppedItems droppedItems: [ChatAttachmentDroppedItem]) async -> [Result<PendingChatAttachment, Rejection>] {
+        await Task.detached(priority: .userInitiated) {
+            droppedItems.map { droppedItem in
+                switch droppedItem {
+                case let .fileURL(droppedFileURL):
+                    return pendingAttachment(fromFileAt: droppedFileURL)
+                case let .imageData(droppedImageData):
+                    return pendingAttachment(fromPastedImageData: droppedImageData, fileName: "Dropped image.png")
+                }
+            }
+        }.value
+    }
+
     /// Image bytes from the clipboard (a screenshot copied, say), kept as PNG.
-    static func pendingAttachment(fromPastedImageData pastedImageData: Data) -> Result<PendingChatAttachment, Rejection> {
-        let fileName = "Pasted image.png"
+    static func pendingAttachment(
+        fromPastedImageData pastedImageData: Data,
+        fileName: String = "Pasted image.png"
+    ) -> Result<PendingChatAttachment, Rejection> {
         // Its size is read from the header first: a huge image is refused before it's decoded.
         guard let pastedPixelSize = ChatAttachmentImageSafety.pixelSize(ofImageData: pastedImageData) else {
             return .failure(.unreadable(fileName: fileName))
@@ -350,32 +366,37 @@ nonisolated enum ChatAttachmentIntake {
         return (attachments, rejections)
     }
 
-    /// One line under the composer saying what was left out, or nil.
+    /// What was left out, under the composer: a sentence for each file, so
+    /// a drop of several never hides one. Nil when nothing was.
     static func noticeText(for rejections: [Rejection]) -> String? {
-        guard let firstRejection = rejections.first else { return nil }
-        let firstSentence: String
-        switch firstRejection {
+        var sentences: [String] = []
+        for rejection in rejections {
+            let sentence = noticeSentence(for: rejection)
+            if !sentences.contains(sentence) { sentences.append(sentence) }
+        }
+        return sentences.isEmpty ? nil : sentences.joined(separator: " ")
+    }
+
+    private static func noticeSentence(for rejection: Rejection) -> String {
+        switch rejection {
         case .tooManyFiles:
-            firstSentence = "A message can carry \(ChatAttachmentLimits.maximumAttachmentsPerMessage) files at most."
+            return "A message can carry \(ChatAttachmentLimits.maximumAttachmentsPerMessage) files at most."
         case let .unsupportedType(fileName):
-            firstSentence = "“\(ChatAttachment.displayName(fromFileName: fileName))” can't be read here. Try an image, PDF, Word, RTF, text, Markdown or CSV file."
+            return "“\(ChatAttachment.displayName(fromFileName: fileName))” can't be read here. Try an image, PDF, Word, RTF, text, Markdown or CSV file."
         case let .tooLarge(fileName, limitInBytes):
             let limitText = ByteCountFormatter.string(fromByteCount: Int64(limitInBytes), countStyle: .file)
-            firstSentence = "“\(ChatAttachment.displayName(fromFileName: fileName))” is over the \(limitText) limit."
+            return "“\(ChatAttachment.displayName(fromFileName: fileName))” is over the \(limitText) limit."
         case let .tooManyPixels(fileName):
-            firstSentence = "“\(ChatAttachment.displayName(fromFileName: fileName))” is over \(ChatAttachmentImageSafety.maximumMegapixels) megapixels, too large an image to open safely."
+            return "“\(ChatAttachment.displayName(fromFileName: fileName))” is over \(ChatAttachmentImageSafety.maximumMegapixels) megapixels, too large an image to open safely."
         case let .unsafeArchive(fileName):
             let limitText = ByteCountFormatter.string(fromByteCount: Int64(ZipArchiveInspector.maximumTotalUncompressedBytes), countStyle: .binary)
-            firstSentence = "“\(ChatAttachment.displayName(fromFileName: fileName))” would unpack to more than \(limitText), or looks built to, so elfhub won't open it."
+            return "“\(ChatAttachment.displayName(fromFileName: fileName))” would unpack to more than \(limitText), or looks built to, so elfhub won't open it."
         case let .notARegularFile(fileName):
-            firstSentence = "“\(ChatAttachment.displayName(fromFileName: fileName))” isn't an ordinary file (a pipe, a device or a link to one), so it can't be attached."
+            return "“\(ChatAttachment.displayName(fromFileName: fileName))” isn't an ordinary file (a pipe, a device or a link to one), so it can't be attached."
         case let .notDownloaded(fileName):
-            firstSentence = "“\(ChatAttachment.displayName(fromFileName: fileName))” isn't downloaded to this Mac yet. Download it in Finder, then attach it again."
+            return "“\(ChatAttachment.displayName(fromFileName: fileName))” isn't downloaded to this Mac yet. Download it in Finder, then attach it again."
         case let .unreadable(fileName):
-            firstSentence = "“\(ChatAttachment.displayName(fromFileName: fileName))” couldn't be opened."
+            return "“\(ChatAttachment.displayName(fromFileName: fileName))” couldn't be opened."
         }
-        let otherCount = rejections.count - 1
-        guard otherCount > 0 else { return firstSentence }
-        return firstSentence + " \(otherCount) more left out."
     }
 }

@@ -275,6 +275,15 @@ final class TextChatViewModel: ObservableObject {
         }
     }
 
+    /// Everything one drop brought, taken together in the order dropped, so
+    /// the notice names every file left out.
+    func addDroppedItems(_ droppedItems: [ChatAttachmentDroppedItem]) {
+        Task { [weak self] in
+            let candidates = await ChatAttachmentIntake.pendingAttachments(fromDroppedItems: droppedItems)
+            self?.addAttachmentCandidates(candidates)
+        }
+    }
+
     /// An image pasted from the clipboard (a copied screenshot, say), checked
     /// and turned into PNG off the main thread.
     func addPastedImage(_ pastedImageData: Data) {
@@ -1450,8 +1459,7 @@ struct TextChatView: View {
         .onDrop(of: ChatAttachmentDropReader.acceptedTypes, isTargeted: $isAttachmentDropTargeted) { droppedItemProviders in
             ChatAttachmentDropReader.readDroppedItems(
                 droppedItemProviders,
-                onFileURLs: viewModel.addAttachments(fromFileURLs:),
-                onImageData: viewModel.addPastedImage
+                onDroppedItems: viewModel.addDroppedItems
             )
         }
         .modifier(ChatComposerPasteWatcher(

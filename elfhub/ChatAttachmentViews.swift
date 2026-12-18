@@ -359,32 +359,76 @@ struct ChatComposerAttachButton: View {
 
 // MARK: - Dropping and pasting
 
+/// One thing dropped on the composer: a file from Finder, or an image
+/// dragged out of another app.
+nonisolated enum ChatAttachmentDroppedItem: Equatable, Sendable {
+    case fileURL(URL)
+    case imageData(Data)
+}
+
 enum ChatAttachmentDropReader {
     static let acceptedTypes: [UTType] = [.fileURL, .image]
 
     /// Files dropped from Finder, or an image dragged out of another app.
+    /// Everything dropped together is gathered first and handed over in one
+    /// call, in the order dropped, so the composer takes them as one batch
+    /// and its notice names every file left out.
     static func readDroppedItems(
         _ itemProviders: [NSItemProvider],
-        onFileURLs: @escaping @MainActor ([URL]) -> Void,
-        onImageData: @escaping @MainActor (Data) -> Void
+        onDroppedItems: @escaping @MainActor ([ChatAttachmentDroppedItem]) -> Void
     ) -> Bool {
-        var acceptedAny = false
+        let acceptedItemProviders = itemProviders.filter { itemProvider in
+            itemProvider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
+                || itemProvider.hasItemConformingToTypeIdentifier(UTType.image.identifier)
+        }
+        guard !acceptedItemProviders.isEmpty else { return false }
+        Task { @MainActor in
+            let droppedItems = await droppedItems(from: acceptedItemProviders)
+            guard !droppedItems.isEmpty else { return }
+            onDroppedItems(droppedItems)
+        }
+        return true
+    }
+
+    /// What each provider holds, in the providers' order; one that can't be
+    /// read is skipped.
+    static func droppedItems(from itemProviders: [NSItemProvider]) async -> [ChatAttachmentDroppedItem] {
+        var droppedItems: [ChatAttachmentDroppedItem] = []
         for itemProvider in itemProviders {
             if itemProvider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
-                acceptedAny = true
-                _ = itemProvider.loadObject(ofClass: URL.self) { droppedFileURL, _ in
-                    guard let droppedFileURL else { return }
-                    Task { @MainActor in onFileURLs([droppedFileURL]) }
+                if let droppedFileURL = await droppedFileURL(from: itemProvider) {
+                    droppedItems.append(.fileURL(droppedFileURL))
                 }
             } else if itemProvider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
-                acceptedAny = true
-                itemProvider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { droppedImageData, _ in
-                    guard let droppedImageData else { return }
-                    Task { @MainActor in onImageData(droppedImageData) }
+                if let droppedImageData = await droppedImageData(from: itemProvider) {
+                    droppedItems.append(.imageData(droppedImageData))
                 }
             }
         }
-        return acceptedAny
+        return droppedItems
+    }
+
+    /// Finder hands a file URL as a URL or as its data representation.
+    private static func droppedFileURL(from itemProvider: NSItemProvider) async -> URL? {
+        await withCheckedContinuation { continuation in
+            itemProvider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { loadedItem, _ in
+                if let loadedURL = loadedItem as? URL {
+                    continuation.resume(returning: loadedURL)
+                } else if let loadedURLData = loadedItem as? Data {
+                    continuation.resume(returning: URL(dataRepresentation: loadedURLData, relativeTo: nil))
+                } else {
+                    continuation.resume(returning: nil)
+                }
+            }
+        }
+    }
+
+    private static func droppedImageData(from itemProvider: NSItemProvider) async -> Data? {
+        await withCheckedContinuation { continuation in
+            _ = itemProvider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { droppedImageData, _ in
+                continuation.resume(returning: droppedImageData)
+            }
+        }
     }
 }
 

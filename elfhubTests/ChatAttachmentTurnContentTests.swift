@@ -312,6 +312,31 @@ struct ChatAttachmentTurnContentTests {
         #expect(attachment.storedFileName.hasPrefix(attachment.id.uuidString))
     }
 
+    @Test func aDropsFilesAreTakenTogetherInOrderAndEveryFileLeftOutIsNamed() async throws {
+        let folderURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("elfhub-attachment-drop-tests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folderURL) }
+        let droppedFileURLs = ["clip.mov", "notes.txt", "archive.zip", "todo.txt"].map { folderURL.appendingPathComponent($0) }
+        for droppedFileURL in droppedFileURLs {
+            try Data("contents of \(droppedFileURL.lastPathComponent)".utf8).write(to: droppedFileURL)
+        }
+        let droppedImageData = Self.makePNGData(widthInPixels: 40, heightInPixels: 30)
+        let itemProviders = droppedFileURLs.map { droppedFileURL in
+            NSItemProvider(item: droppedFileURL as NSURL, typeIdentifier: UTType.fileURL.identifier)
+        } + [NSItemProvider(item: droppedImageData as NSData, typeIdentifier: UTType.png.identifier)]
+
+        let droppedItems = await ChatAttachmentDropReader.droppedItems(from: itemProviders)
+        #expect(droppedItems == droppedFileURLs.map(ChatAttachmentDroppedItem.fileURL) + [.imageData(droppedImageData)])
+
+        let candidates = await ChatAttachmentIntake.pendingAttachments(fromDroppedItems: droppedItems)
+        let intakeResult = ChatAttachmentIntake.adding(candidates, to: [])
+        #expect(intakeResult.attachments.map(\.attachment.displayName) == ["notes.txt", "todo.txt", "Dropped image.png"])
+        let noticeText = try #require(ChatAttachmentIntake.noticeText(for: intakeResult.rejections))
+        #expect(noticeText.contains("clip.mov"))
+        #expect(noticeText.contains("archive.zip"))
+    }
+
     // MARK: - The outside-content mark
 
     private func makeElfManager() throws -> (elfManager: ElfManager, elfsDirectory: URL) {

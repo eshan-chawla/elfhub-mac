@@ -601,7 +601,8 @@ One entry per test file, with what it covers.
 - `ChatAttachmentTurnContentTests` (images sized to the model and masked before the request is built, never enlarged, the masker off
   with hiding off, a model that can't see says so, documents fenced after the user's words, a stop note on the chip and to the Elf, one
   budget shared, a files-only message has text, each provider's request with an attached image, the five-file and size limits, which
-  files are taken, names are never paths, the turn's `.file` mark and the task `assign_task` hands out carries it, a side Elf keeps a
+  files are taken, names are never paths, a drop's files gathered in order and taken together with every file left out named, the
+  turn's `.file` mark and the task `assign_task` hands out carries it, a side Elf keeps a
   message with files in the foreground)
 - `ChatHistoryTests` (a typed question after a quiet half hour starts a new chat unless reopened on purpose, the notice and the way back,
   who answered, composer elf picker, a task reported by its title never its code, file changes under replies, kit activities under replies
