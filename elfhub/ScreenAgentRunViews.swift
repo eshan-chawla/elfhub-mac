@@ -20,10 +20,10 @@ enum ScreenAgentRunWording {
     /// say, so the Elf resumes the paused sub-task as it would for them.
     static let resumeMessageText = "continue"
 
-    /// Resume shows under the newest reply whose last sub-task was paused
-    /// (the Elf finds out itself if it has expired).
-    static func showsResumeButton(for run: SavedScreenAgentRun, isLatestReply: Bool) -> Bool {
-        isLatestReply && run.subtasks.last?.ending == .paused
+    /// Resume shows under the newest reply whose last sub-task was paused,
+    /// while that run is still kept (not after it expired or a relaunch).
+    static func showsResumeButton(for run: SavedScreenAgentRun, isLatestReply: Bool, pausedRunIsStillKept: Bool) -> Bool {
+        isLatestReply && pausedRunIsStillKept && run.subtasks.last?.ending == .paused
     }
 
     /// "Screen agent · 2 sub-tasks · 7 of 15 steps · 21 s active · waited 1 min 5 s · asked 1 time".

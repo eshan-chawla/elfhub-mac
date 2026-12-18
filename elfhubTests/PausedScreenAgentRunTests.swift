@@ -352,16 +352,28 @@ struct PausedScreenAgentRunTests {
         #expect(store.latest(forChat: chatIdentifier, now: pausedAt) == nil)
     }
 
+    @Test func theStoreSaysWhetherAChatStillHasAPausedRun() async throws {
+        let (toolContext, home) = try makeToolContext(chatIdentifier: chatIdentifier)
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let store = PausedScreenAgentRunStore()
+        #expect(!store.hasPausedRun(forChat: chatIdentifier))
+        _ = try await pauseARunByTakingOver(store: store, toolContext: toolContext)
+        #expect(store.hasPausedRun(forChat: chatIdentifier))
+        #expect(!store.hasPausedRun(forChat: chatIdentifier, now: Date().addingTimeInterval(PausedScreenAgentRunStore.lifetimeInSeconds + 1)))
+    }
+
     @Test func theResumeButtonSendsContinue() {
         #expect(ScreenAgentRunWording.resumeMessageText == "continue")
         var pausedSubtask = SavedScreenAgentSubtask(task: "fill in the form", modelName: "claude-sonnet-5-5", startedAt: Date())
         pausedSubtask.ending = .paused
         let pausedRun = SavedScreenAgentRun(stepsAllowed: 15, activeSecondsAllowed: 300, waitSecondsAllowed: 600, startedAt: Date(), subtasks: [pausedSubtask])
-        #expect(ScreenAgentRunWording.showsResumeButton(for: pausedRun, isLatestReply: true))
-        #expect(!ScreenAgentRunWording.showsResumeButton(for: pausedRun, isLatestReply: false))
+        #expect(ScreenAgentRunWording.showsResumeButton(for: pausedRun, isLatestReply: true, pausedRunIsStillKept: true))
+        #expect(!ScreenAgentRunWording.showsResumeButton(for: pausedRun, isLatestReply: false, pausedRunIsStillKept: true))
+        // Expired, or gone after a relaunch: nothing to resume, no button.
+        #expect(!ScreenAgentRunWording.showsResumeButton(for: pausedRun, isLatestReply: true, pausedRunIsStillKept: false))
         var finishedSubtask = pausedSubtask
         finishedSubtask.ending = .reported
         let finishedRun = SavedScreenAgentRun(stepsAllowed: 15, activeSecondsAllowed: 300, waitSecondsAllowed: 600, startedAt: Date(), subtasks: [finishedSubtask])
-        #expect(!ScreenAgentRunWording.showsResumeButton(for: finishedRun, isLatestReply: true))
+        #expect(!ScreenAgentRunWording.showsResumeButton(for: finishedRun, isLatestReply: true, pausedRunIsStillKept: true))
     }
 }

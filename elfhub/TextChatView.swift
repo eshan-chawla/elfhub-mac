@@ -806,6 +806,12 @@ final class TextChatViewModel: ObservableObject {
         sendDraft()
     }
 
+    /// Whether the open chat still has a paused sub-task to resume (kept
+    /// in memory for an hour; none after a relaunch).
+    var openChatHasPausedScreenWork: Bool {
+        companionManager.companionTurnPipeline.pausedScreenAgentRunStore.hasPausedRun(forChat: activeConversation.id)
+    }
+
     /// The screen agent card's Resume: sends "continue", as the user would,
     /// keeping whatever they were typing.
     func resumePausedScreenWork() {
@@ -1196,7 +1202,8 @@ struct TextChatView: View {
                         progressNote: viewModel.replyIdentifierWithLiveScreenWork == message.id ? viewModel.liveScreenAgentProgressNote : nil,
                         onResume: !viewModel.isResponding && ScreenAgentRunWording.showsResumeButton(
                             for: screenAgentRun,
-                            isLatestReply: viewModel.messages.last?.id == message.id
+                            isLatestReply: viewModel.messages.last?.id == message.id,
+                            pausedRunIsStillKept: viewModel.openChatHasPausedScreenWork
                         ) ? { viewModel.resumePausedScreenWork() } : nil
                     )
                     if message.wasStoppedByUser {

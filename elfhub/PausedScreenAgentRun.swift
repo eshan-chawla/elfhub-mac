@@ -117,6 +117,13 @@ final class PausedScreenAgentRunStore {
         return pausedRun
     }
 
+    /// Whether the chat has a paused run that hasn't expired (for the card's
+    /// Resume button; read without dropping anything, as a view may ask).
+    func hasPausedRun(forChat chatIdentifier: UUID, now: Date = Date()) -> Bool {
+        guard let pausedRun = pausedRunsByChatIdentifier[chatIdentifier] else { return false }
+        return now.timeIntervalSince(pausedRun.pausedAt) < Self.lifetimeInSeconds
+    }
+
     func remove(_ runIdentifier: UUID) {
         pausedRunsByChatIdentifier = pausedRunsByChatIdentifier.filter { $0.value.id != runIdentifier }
     }
