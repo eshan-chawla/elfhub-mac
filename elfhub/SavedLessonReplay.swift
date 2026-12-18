@@ -191,6 +191,11 @@ final class SavedLessonReplayPlayer: ObservableObject {
     @Published private(set) var playbackState: PlaybackState = .notStarted
     @Published private(set) var currentSentenceIndex = 0
     @Published private(set) var secondsIntoSentence: Double = 0
+    /// New each time the replay plays from the start. The card keys the
+    /// marks' views with it, so a new run starts them afresh at nothing drawn
+    /// instead of animating the poster's whole marks back to nothing (the
+    /// pen never draws backwards).
+    @Published private(set) var replayRunIdentifier = UUID()
 
     private let sentenceAudioData: (SavedLessonSentence) -> Data?
     private let audioOutput: LessonReplayAudioOutput
@@ -266,6 +271,7 @@ final class SavedLessonReplayPlayer: ObservableObject {
                 return
             }
             replayCoordinator.replayStarted(self)
+            replayRunIdentifier = UUID()
             playbackState = .playing
             startClipOfCurrentSentence()
         }

@@ -690,6 +690,28 @@ struct SavedLessonTests {
         #expect(audioOutput.preparedClips == [Data("sentence-2.m4a".utf8)], "ready before its sentence comes, not at the switch")
     }
 
+    @Test func eachPlayFromTheStartIsANewRunSoThePenNeverDrawsBackwards() {
+        let replayPlayer = makeReplayPlayer(lesson: makeReplayLesson(withAudio: false), audioOutput: RecordingLessonReplayAudioOutput())
+        let posterRunIdentifier = replayPlayer.replayRunIdentifier
+        replayPlayer.play()
+        let firstRunIdentifier = replayPlayer.replayRunIdentifier
+        #expect(firstRunIdentifier != posterRunIdentifier, "the whole marks of the poster aren't wound back to nothing")
+
+        replayPlayer.pause()
+        replayPlayer.play()
+        #expect(replayPlayer.replayRunIdentifier == firstRunIdentifier, "resuming carries on the same run")
+
+        replayPlayer.stop()
+        replayPlayer.play()
+        let secondRunIdentifier = replayPlayer.replayRunIdentifier
+        #expect(secondRunIdentifier != firstRunIdentifier)
+
+        replayPlayer.advance(bySeconds: 60)
+        #expect(replayPlayer.playbackState == .finished)
+        replayPlayer.play()
+        #expect(replayPlayer.replayRunIdentifier != secondRunIdentifier, "playing again after the end is a new run too")
+    }
+
     // MARK: - One replay at a time
 
     @Test func startingOneReplayStopsAnother() {

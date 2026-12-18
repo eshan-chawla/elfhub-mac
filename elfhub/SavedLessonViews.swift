@@ -195,7 +195,10 @@ struct SavedLessonReplayCard: View {
                     .fill(DS.Colors.contrastTint.opacity(0.04))
                     .frame(width: compositionSize.width, height: compositionSize.height)
             }
-            // Indexed: the rebuilt marks get fresh ids on every render.
+            // Indexed: the rebuilt marks get fresh ids on every render. Keyed
+            // by the replay's run too, so Play starts the marks' views afresh
+            // at nothing drawn rather than easing the poster's whole marks
+            // back to nothing.
             ForEach(placedAnnotations.indices, id: \.self) { markIndex in
                 ScreenAnnotationShapeView(
                     placedAnnotation: Self.placedAnnotation(
@@ -205,6 +208,7 @@ struct SavedLessonReplayCard: View {
                     screenFrame: keptLesson.localScreenFrame,
                     animatesAppearance: false
                 )
+                .id(MarkViewIdentity(replayRunIdentifier: replayPlayer.replayRunIdentifier, markIndex: markIndex))
             }
             if let placedPointer = keptLesson.placedPointer {
                 PointerAtTargetView(
@@ -214,6 +218,12 @@ struct SavedLessonReplayCard: View {
                 )
             }
         }
+    }
+
+    /// A mark's view belongs to one run of the replay.
+    private struct MarkViewIdentity: Hashable {
+        let replayRunIdentifier: UUID
+        let markIndex: Int
     }
 
     private static func placedAnnotation(_ placedAnnotation: PlacedAnnotation, drawProgress: Double) -> PlacedAnnotation {
