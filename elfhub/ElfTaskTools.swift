@@ -484,6 +484,18 @@ private struct ContinueTaskTool: MainElfOnlyTool {
         guard let workingElf = elfManager.elf(withIdentifier: continuedTask.elfIdentifier) else {
             return .failure("the Elf for that task is gone. use assign_task for new work.")
         }
+        // Why a session can't be continued is said before the user-words gate, so a turn
+        // that read something still learns to wait for or answer it. This turn's own
+        // queued task is the exception: more work may still join it.
+        let isThisTurnsTask = context.turnEffectLedger.assignedTaskIdentifier(forKey: workingElf.id) == continuedTask.id
+        if !isThisTurnsTask {
+            if continuedTask.kitRepairCommand != nil {
+                return .failure(ElfTaskError.kitRepairCannotBeContinued.localizedDescription)
+            }
+            if !continuedTask.status.isFinished {
+                return .failure(ElfTaskError.notFinishedSoCannotBeContinued(continuedTask.status).localizedDescription)
+            }
+        }
         do {
             let admission = try ElfTaskTools.admitHandOff(
                 to: workingElf,

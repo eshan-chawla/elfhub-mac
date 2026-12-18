@@ -827,6 +827,18 @@ struct ElfTaskToolTests {
         #expect(repairOutcome.isFailure)
         #expect(repairOutcome.resultText.contains("kit repair"))
         #expect(fixture.scheduler.task(withIdentifier: repairTask.id)?.status == .cancelled)
+        // Its status is said before the user-words gate: even in a turn that read a file, the model learns why.
+        let gatedWaitingOutcome = try await run(
+            "continue_task", ["id": ElfStatusBlock.shortTaskIdentifier(waitingTask.id), "instruction": "add hotels"], fixture,
+            context: toolContext(fixture, userUtterance: "how's it going?", influencedBy: [.file])
+        )
+        #expect(gatedWaitingOutcome.isFailure)
+        #expect(gatedWaitingOutcome.resultText == ElfTaskError.notFinishedSoCannotBeContinued(.needsInput).localizedDescription)
+        let gatedRepairOutcome = try await run(
+            "continue_task", ["id": ElfStatusBlock.shortTaskIdentifier(repairTask.id), "instruction": "try again"], fixture,
+            context: toolContext(fixture, userUtterance: "how's it going?", influencedBy: [.file])
+        )
+        #expect(gatedRepairOutcome.resultText.contains("kit repair"))
     }
 
     @Test func continuingIsGatedOnTheUsersOwnWordsAndHappensOncePerTurn() async throws {
