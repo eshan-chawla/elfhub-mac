@@ -1216,7 +1216,9 @@
   summary), `ElfResultPageChanges.between` works out the sections added, changed and removed
   (`ElfTask.resultPageChanges`, code only, never the model), and `ElfTaskReportText.report` says only that ("Juniper finished “Morning
   prices”. On its page: added news; changed hotel prices; removed plan."; "…: nothing on its page changed."). A run that began with an
-  empty page reports its summary as before. The page shows on the Scheduled card ("Page", `ElfScheduleRow`, once it has run), under
+  empty page reports its summary as before. What a run didn't carry out (an effect refused on its card, or one that may have
+  happened) is kept apart in `ElfTask.notCarriedOutNote` as well as added to the summary, and said after the page's wording ("…
+  On its page: changed prices. Not done, as you chose: …"). The page shows on the Scheduled card ("Page", `ElfScheduleRow`, once it has run), under
   each scheduled run's chat report (`ChatTaskResultPageCard`) and in the run's Work tab row. `ElfScheduleStore.delete` removes the
   page and its whole history; a write or Undo needs the schedule's record (`ElfHome.resultPageOwnerExists`), so a run still working
   after a delete can't write it back. A run's own task page is never made, and deleting a run leaves its schedule's page.
@@ -1226,18 +1228,27 @@
   `.task` schedule for the main Elf made by hand with no model call, titled "Morning brief", whose instruction is elfhub's own fixed
   text (`ElfMorningBrief.instruction`, a localizable string: write today's brief on this schedule's page from today's calendar, due
   reminders, open tasks and the connector tools that only read; read and write only the page), with no typed hosts and
-  `template: .morningBrief` (`ElfScheduleTemplate`; an unknown one reads as none). It is paused, run now, edited (the template and its
+  `template: .morningBrief` (`ElfScheduleTemplate`, written as a plain string). A template this build doesn't know (a newer
+  elfhub's) is kept word for word as `.unrecognized` and written back unchanged; `LiveElfScheduleFiring` refuses its task or watch runs
+  ("made by a newer elfhub — update to run it", recorded as skipped), the scheduler fails a queued or answered run of it with the same
+  reason and `continueTask` throws `madeByANewerElfhub`, and the Scheduled card shows "Made by a newer elfhub — update to run it"
+  (`ElfScheduleRowText.templateNote`). An Elf has one brief: the button opens the existing one's Edit sheet
+  (`ElfMorningBrief.existingBrief`), and the draft refuses a second (`morningBriefAlreadyExists`). It is paused, run now, edited (the template and its
   tool limits stay), deleted (with its page) and counted toward the 50 like any schedule, and never exported. `LiveElfScheduleFiring`
   passes the template to the queued task (`ElfTask.scheduleTemplate`, kept so a continued run is limited the same way), and the
   scheduler's run then never uses the screen (a grant is refused) and builds its tools through `workerToolRegistry`'s
   `morningBriefRunTools`, which keeps only `ElfMorningBrief.toolsForRun`'s allow list: report_progress, ask_user, finish_task,
   update_result_page (its schedule's page), the Mac data tools in `ElfToolsThatOnlyRead` (find_messages only with the tick),
   `list_open_tasks` (`ElfMorningBrief.OpenTasksTool`: unfinished tasks of every Elf but this run, background workers only, marks the
-  run `.file`), connector tools whose server marks them `readOnlyHint` true (`ConnectorToolDescription.isMarkedReadOnlyByItsServer`,
+  run `.file` plus every listed task's own marks — web, connector, Mac data —; a task with Messages ticked is listed only as "a task
+  that reads Messages", without its title or question, unless the brief has the tick too), connector tools whose server marks them `readOnlyHint` true (`ConnectorToolDescription.isMarkedReadOnlyByItsServer`,
   read from the listing; a listing kept before it was read needs a Refresh; each call still asks on its approval card, which parks
   the run), and web_search and fetch_page only when its schedule allows the web (a host typed into it or into a follow-up to the
   run, `addressHostsTheUserGave`) — no file or skill tools, no user folders, no changes, no sends, no kits, no inspect_page, no
-  model's own search without web tools. The run fills the schedule's page and its report lists only what changed, as for any schedule.
+  model's own search without web tools. The run fills the schedule's page and its report lists only what changed, as for any schedule. A brief whose earlier run
+  still waits for the user's answer (its approval card or a question) skips the next one with "Yesterday's brief is waiting for your
+  answer" (that run began the day before) or "The last brief…" on its record (`ElfScheduleSkipReason.previousRunWaitsForYourAnswer`)
+  and in a notification to the Elf's Work tab, never naming what it waits on.
 - **Error reports** (`ErrorReporting.swift`, `ErrorReportPanel.swift`): when a voice turn, a typed chat or a background task run fails
   (`CompanionManager`'s voice catch, `TextChatViewModel`'s typed catch, `ElfTaskScheduler.onTaskRunFailedWithError`),
   `ErrorReportPresenter.offerReport` offers to file it — only errors that look like elfhub's bug (`ErrorReportEligibility`: a request the

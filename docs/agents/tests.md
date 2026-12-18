@@ -464,11 +464,14 @@ One entry per test file, with what it covers.
   brief last and whole; the Elf's own words fenced; outside-content marks fenced on both sides; an old file rebuilt from instruction,
   answers and result, each with the task's mark; files from the journal without deleted ones; every bound, no fence cut in half)
 - `ElfMorningBriefTests` (W6: one click and a time make an ordinary task schedule for the main Elf with the fixed instruction and
-  no model call, 7:30 on weekdays by default, limited at 50; an older or unknown template reads as none; the Messages tick is off by
+  no model call, 7:30 on weekdays by default, limited at 50; an older template reads as none, a newer build's is kept word for word as `.unrecognized`, refused when it fires (task and watch,
+  recorded as skipped, the card says why) and never run or continued as a task; one brief per Elf; a brief skipped behind one waiting for
+  an answer says "Yesterday's brief…" or "The last brief…" on its record and in a notification; the Messages tick is off by
   default and never in an export; a brief run fired from its schedule carries the template and is offered exactly its worker tools,
   its page, the reading Mac data tools, `list_open_tasks` and the read-only connector tool — no file tools, changes, sends, screen,
   kits, web or Messages; Messages with the tick, web_search and fetch_page (never inspect_page) when its schedule has a typed host;
-  `list_open_tasks` lists unfinished tasks only, background workers only, reads only; paused, edited and deleted like any schedule)
+  `list_open_tasks` lists unfinished tasks only, background workers only, reads only, carries the listed tasks' marks and lists a
+  Messages task only as "a task that reads Messages" for a brief without the tick; paused, edited and deleted like any schedule)
 - `ElfSchedulePageTests` (a schedule's runs share one page edited in place, the second run's report lists only what changed and the
   third says nothing changed; the difference section by section, a mark-only change not news; a continued run reports against the page
   as continued; deleting a schedule deletes its page and history; a run of a deleted schedule can't write it back; never exported; a
@@ -617,8 +620,8 @@ One entry per test file, with what it covers.
 - `ElfEffectApprovalGateTests` (end to end through `ElfAgentLoop` with a test-only tool: a foreground card runs exactly the shown payload
   once allowed with one action-log entry without it, Don't allow runs nothing and says so, typed Always allow sticks for the next clean
   turn, model text can't answer it, Stop drops it, a tainted turn or marked chat asks again; the pill's events and phase; a background task
-  parks with a notification without the payload, resumes with exactly the parked payload, reports "Not done" after Don't allow, never times
-  out into running or survives a relaunch unparked, refuses `answer_task` and the plain answer path, a tainted run parks despite Always allow,
+  parks with a notification without the payload, resumes with exactly the parked payload, reports "Not done" after Don't allow (a scheduled run after its page's changes too), never times
+  out into running or survives a relaunch unparked, refuses `answer_task`, the plain answer path and `tell_task`, a tainted run parks despite Always allow,
   a clean one runs unattended, one card at a time; the shown text and the performed payload come from one stored value, a request whose
   text doesn't match its payload is refused, Always allow for a command doesn't cover one chained to it, a failed precondition runs
   nothing; an allowed parked effect is saved as being carried out before it runs, a relaunch then says it may have happened, a stop

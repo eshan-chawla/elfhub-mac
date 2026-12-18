@@ -709,7 +709,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `UNUserNotificationCenter`, never in `init`; permission asked once; logs a failed `add` by identifier only; clicks to `onOpen`),
   `SilentNotificationPoster` (unit-test host) and `ElfNotificationPolicy` (a scheduled task's
   result; a question only while elfhub isn't in front).
-- **`ElfScheduleRunner.swift`** (~805 lines) — `noteTaskFinished` (moves a watch's pending reading to its baseline when its run ends
+- **`ElfScheduleRunner.swift`** (~875 lines) — `noteTaskFinished` (moves a watch's pending reading to its baseline when its run ends
   done) and the `.checkedNoChange` / `.checkFailed` run outcomes; `ElfScheduleRunner` (`@MainActor`, owned by `CompanionManager`;
   published `schedules` and `lastRunRecordByScheduleIdentifier`): the pure `plan` (fire the first missed time late, list the rest as
   skipped, skip while a run goes), `secondsUntilNextLook` (1…60 s), `lookNow` (guarded against running twice; next time saved before
@@ -723,23 +723,25 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `ElfScheduleTimingArguments` and `ElfScheduleTimingProblem` (day, time, in_minutes resolved in code), `ElfScheduleDescription` (fixed
   en_US_POSIX wording), `ElfScheduleTextCheck` (refuses secrets and card, health, insurance numbers), `ElfScheduleAddressCheck` (only
   addresses on hosts the user wrote) and `ElfScheduleChangeNotice` (the pill's "Scheduled: …", "Paused: …", "Deleted: …").
-- **`ElfScheduleViews.swift`** (~710 lines) — The Scheduled card on an Elf's page: `ElfSchedulesSection` (only that Elf's own
+- **`ElfScheduleViews.swift`** (~760 lines) — The Scheduled card on an Elf's page: `ElfSchedulesSection` (only that Elf's own
   schedules; footer with "Open at login…"), `ElfScheduleRow` (kind badge, On switch, next and last-run lines, Run now, Edit, Delete
   with confirmation, the last run's task), `ElfScheduleEditSheet`, and the pure `ElfScheduleRowText` (timing, next, last-run and
   lateness wording) and `ElfScheduleEditDraft` (which also adds the hosts of addresses typed in the edit to `allowedAddressHosts`); the
   Missed line with Dismiss and the notifications-off notice (read by `refreshNotificationPermission`); the card's "Add…" button opens
-  `ElfScheduleAddSheet`, and on the main Elf's card "Morning brief…" opens `ElfMorningBriefSheet`.
+  `ElfScheduleAddSheet`, and on the main Elf's card "Morning brief…" opens `ElfMorningBriefSheet`, or the existing brief's Edit
+  sheet; a schedule from a newer elfhub's template shows `templateNote`.
 - **`ElfScheduleDraft.swift`** (~215 lines) — `ElfScheduleDraft` (the Add form as a value; `validated()` gives an `ElfSchedule` or an
   `ElfScheduleDraftError`), `ElfScheduleTypedAddresses` (hosts of the http(s) addresses typed in a form) and the draft's kind and
   target choices.
 - **`ElfScheduleAddSheet.swift`** (~310 lines) — The Add form's sheet: kind, name, words or watch target, When; saves through
   `ElfScheduleRunner.add` for the Elf whose card it is on. `ElfMorningBriefSheet`: the Morning brief template (When, Time, the
   Include Messages tick; Add saves `ElfMorningBriefDraft.validated()` with no model call).
-- **`ElfMorningBrief.swift`** (~165 lines) — The Morning brief (W6): `ElfScheduleTemplate`, `ElfMorningBriefDraft` (7:30 on weekdays,
-  Messages off; an ordinary `.task` schedule for the main Elf with the fixed title and instruction, localizable), and
+- **`ElfMorningBrief.swift`** (~165 lines) — The Morning brief (W6): `ElfScheduleTemplate` (with `.unrecognized` for a newer build's,
+  kept as written and never run), `ElfMorningBriefDraft` (7:30 on weekdays, Messages off, one per Elf; an ordinary `.task` schedule for the main Elf with the fixed title and instruction, localizable), and
   `ElfMorningBrief` (`title`, `instruction`, `toolsForRun`: the allow list a brief's run keeps — report_progress, ask_user, finish_task,
   update_result_page, the Mac data tools that only read, connector tools whose server marks them read-only, `list_open_tasks`, and
-  web_search / fetch_page only when its schedule allows the web — and `OpenTasksTool`, `list_open_tasks`).
+  web_search / fetch_page only when its schedule allows the web — `existingBrief`, and `OpenTasksTool`, `list_open_tasks`, which
+  carries the listed tasks' marks and hides the words of tasks that read Messages from a brief without the tick).
 - **`ElfScheduleFiring.swift`** (~200 lines) — `LiveElfScheduleFiring` (a reminder: notification plus `presentReminder`, never a model;
   a task: `ElfTaskScheduler.enqueue` with the schedule's origin and revision; a watch: reads its target, then `.checkedNoChange` /
   `.checkFailed` with no model, or a task whose `scheduledRunNote` holds the fenced texts and whose pending reading is saved),
