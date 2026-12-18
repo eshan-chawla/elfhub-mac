@@ -142,19 +142,27 @@ final class ConnectorStore: ObservableObject {
         secretStorage.secret(forKeychainAccount: ConnectorServer.tokenKeychainAccount(forServerIdentifier: serverIdentifier))
     }
 
-    /// Adds a server with the listing the user is about to see. The token goes only to the Keychain.
+    /// The name as it will be kept, or why it can't be: checked before the server is ever asked for its tools.
+    nonisolated static func validatedName(_ name: String) throws -> String {
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedName.isEmpty else { throw ElfToolFailure("give the connector a name.") }
+        guard trimmedName.count <= maximumNameCharacters else { throw ElfToolFailure("a connector's name can be at most \(maximumNameCharacters) characters.") }
+        return ElfEffectPayloadText.visibleOnOneLine(trimmedName)
+    }
+
+    /// Adds a server with the listing the user saw on the add card. The token goes only to the Keychain.
     @discardableResult
-    func add(name: String, address: String, token: String?, listing: ConnectorToolListing) throws -> ConnectorServer {
+    func add(
+        name: String, address: String, token: String?, listing: ConnectorToolListing, serverIdentifier: UUID = UUID()
+    ) throws -> ConnectorServer {
         guard loadProblem == nil else {
             throw ElfToolFailure("Connectors.json couldn't be read; choose Start over or Read again in Settings first.")
         }
-        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedName.isEmpty else { throw ElfToolFailure("give the connector a name.") }
-        guard trimmedName.count <= Self.maximumNameCharacters else { throw ElfToolFailure("a connector's name can be at most \(Self.maximumNameCharacters) characters.") }
+        let keptName = try Self.validatedName(name)
         guard servers.count < Self.maximumServers else { throw ElfToolFailure("you can add at most \(Self.maximumServers) connectors.") }
         let validatedURL = try ConnectorAddressRule.validatedURL(from: address).get()
         let addedServer = ConnectorServer(
-            id: UUID(), name: ElfEffectPayloadText.visibleOnOneLine(trimmedName), address: validatedURL.absoluteString,
+            id: serverIdentifier, name: keptName, address: validatedURL.absoluteString,
             listing: listing, addedAt: Date(), listedAt: Date(), needsSignIn: false
         )
         let trimmedToken = token?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -217,6 +225,15 @@ final class ConnectorStore: ObservableObject {
     }
 }
 
+/// A server listed for the add card but not added yet: what the user reads before pressing Add.
+nonisolated struct ConnectorServerPreview: Equatable, Sendable {
+    let serverIdentifier: UUID
+    let name: String
+    let address: String
+    let token: String?
+    let listing: ConnectorToolListing
+}
+
 /// The store, the exchanger and a client per server with its own token.
 @MainActor
 final class ConnectorServices: ObservableObject {
@@ -265,13 +282,34 @@ final class ConnectorServices: ObservableObject {
         CompanionManager.isRunningUnitTests ? ConnectorRefusingExchanger() : ConnectorURLSessionExchanger()
     }
 
-    /// Lists the server's tools, then adds it: a server that can't be listed (a bad address, a 401) isn't added.
-    @discardableResult
-    func addServer(name: String, address: String, token: String?) async throws -> ConnectorServer {
+    /// Lists a server's tools for the add card, adding nothing: its tools are offered to Elfs only after the user
+    /// saw them there and pressed Add (`add(_:)`). The name and address are checked before the server is asked.
+    func previewServer(name: String, address: String, token: String?) async throws -> ConnectorServerPreview {
+        let keptName = try ConnectorStore.validatedName(name)
         let validatedURL = try ConnectorAddressRule.validatedURL(from: address).get()
         let listingClient = makeClient(endpointURL: validatedURL, token: token)
-        let listing = try await listingClient.listTools()
-        return try store.add(name: name, address: validatedURL.absoluteString, token: token, listing: listing)
+        let listing: ConnectorToolListing
+        do {
+            listing = try await listingClient.listTools()
+        } catch {
+            await listingClient.endSession()
+            throw error
+        }
+        // The listing's own legacy session ends here; calls later open their own.
+        await listingClient.endSession()
+        return ConnectorServerPreview(serverIdentifier: UUID(), name: keptName, address: validatedURL.absoluteString, token: token, listing: listing)
+    }
+
+    /// The user pressed Add on the add card: the server is kept with the listing they saw.
+    @discardableResult
+    func add(_ preview: ConnectorServerPreview) throws -> ConnectorServer {
+        try store.add(name: preview.name, address: preview.address, token: preview.token, listing: preview.listing, serverIdentifier: preview.serverIdentifier)
+    }
+
+    /// Lists and adds in one step (tests and callers that already showed the tools).
+    @discardableResult
+    func addServer(name: String, address: String, token: String?) async throws -> ConnectorServer {
+        try add(try await previewServer(name: name, address: address, token: token))
     }
 
     /// The user pressed Refresh.
@@ -307,14 +345,18 @@ final class ConnectorServices: ObservableObject {
         return droppedToolNames
     }
 
-    func removeServer(serverIdentifier: UUID) {
-        clientsByServerIdentifier[serverIdentifier] = nil
+    func removeServer(serverIdentifier: UUID) async {
+        let cachedClient = clientsByServerIdentifier.removeValue(forKey: serverIdentifier)
         store.remove(serverIdentifier: serverIdentifier)
+        await cachedClient?.client.endSession()
     }
 
     func client(for server: ConnectorServer) -> ConnectorClient {
         if let cachedClient = clientsByServerIdentifier[server.id], cachedClient.address == server.address {
             return cachedClient.client
+        }
+        if let replacedClient = clientsByServerIdentifier[server.id]?.client {
+            Task { await replacedClient.endSession() }
         }
         let endpointURL = URL(string: server.address) ?? URL(fileURLWithPath: "/")
         let newClient = makeClient(endpointURL: endpointURL, token: store.token(forServerIdentifier: server.id))

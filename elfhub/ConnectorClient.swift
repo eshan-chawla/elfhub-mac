@@ -79,6 +79,13 @@ actor ConnectorClient {
         return ConnectorToolCallResult.parsed(fromResult: result)
     }
 
+    /// Ends a legacy server's session (a stateless server has none).
+    func endSession() async {
+        guard case .legacy = protocolEra else { return }
+        await transport.endSession()
+        protocolEra = nil
+    }
+
     // MARK: Requests
 
     private func request(method: String, params: [String: Any], routingHeaders: [ConnectorHeaderField], deadlineSeconds: Double) async throws -> [String: Any] {

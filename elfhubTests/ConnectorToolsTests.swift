@@ -160,7 +160,12 @@ struct ConnectorToolsTests {
         #expect(modelNames.count == 9)
         #expect(Set(modelNames).count == 9, "every name is unique")
         #expect(modelNames.contains("my_server__search"))
-        #expect(modelNames.contains("my_server__search_2"), "a second server with the same name part is told apart")
+        let secondServer = try #require(fixture.services.store.servers.first { $0.name == "my server" })
+        let secondServersSuffix = ConnectorToolNaming.shortHash(of: secondServer.id.uuidString)
+        #expect(modelNames.contains("my_server__search_" + secondServersSuffix), "a second server with the same name part is told apart by its own id")
+        // Stable: a third server added or removed doesn't change another server's names.
+        fixture.services.store.remove(serverIdentifier: try #require(fixture.services.store.servers.first { $0.name == "123" }).id)
+        #expect(fixture.tools().map(\.definition.name).contains("my_server__search_" + secondServersSuffix))
         #expect(modelNames.contains("my_server__files_read_all"))
         for modelName in modelNames {
             #expect(modelName.count <= 64)
@@ -487,6 +492,34 @@ struct ConnectorToolsTests {
         try fixture.alwaysAllow(toolName: "get_weather", on: refreshedServer)
         try await fixture.services.refreshListing(ofServerIdentifier: addedServer.id)
         #expect(ElfEffectAlwaysAllowStore(home: fixture.juniper.home).entries().count == 1)
+    }
+
+    // MARK: Adding
+
+    @Test func aBadNameIsRefusedBeforeTheServerIsAsked() async throws {
+        let fixture = try ConnectorFixture()
+        defer { fixture.cleanUp() }
+        await #expect(throws: ElfToolFailure.self) {
+            try await fixture.services.previewServer(name: "  ", address: "https://connector.example.com/mcp", token: nil)
+        }
+        await #expect(throws: ElfToolFailure.self) {
+            try await fixture.services.previewServer(name: String(repeating: "n", count: 41), address: "https://connector.example.com/mcp", token: nil)
+        }
+        #expect(fixture.server.requests.isEmpty)
+    }
+
+    @Test func toolsAreOfferedOnlyAfterTheUserSawTheListAndAdded() async throws {
+        let fixture = try ConnectorFixture()
+        defer { fixture.cleanUp() }
+        let preview = try await fixture.services.previewServer(name: "Weather", address: "https://connector.example.com/mcp", token: "secret-token-1")
+        #expect(preview.listing.tools.map(\.originalName) == ["get_weather"])
+        #expect(fixture.services.store.servers.isEmpty, "listing alone adds nothing")
+        #expect(fixture.tools().isEmpty)
+        #expect(fixture.secretStorage.secret(forKeychainAccount: "connector-token-" + preview.serverIdentifier.uuidString) == nil)
+        let addedServer = try fixture.services.add(preview)
+        #expect(addedServer.id == preview.serverIdentifier)
+        #expect(fixture.tools().map(\.definition.name) == ["weather__get_weather"])
+        #expect(fixture.secretStorage.secret(forKeychainAccount: addedServer.tokenKeychainAccount) == "secret-token-1")
     }
 
     // MARK: Connectors.json

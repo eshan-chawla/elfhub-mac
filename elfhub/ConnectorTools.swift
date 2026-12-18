@@ -12,6 +12,7 @@
 //  comes back fenced and marks the turn `.connector`.
 //
 
+import CryptoKit
 import Foundation
 
 nonisolated enum ConnectorTools {
@@ -81,6 +82,8 @@ nonisolated enum ConnectorToolNaming {
     static let maximumServerPartCharacters = 24
     static let separator = "__"
 
+    /// A name already taken gets a suffix from a short hash of its own server's id (then of the id and the tool's
+    /// name), never from its place in the list, so a server added or removed doesn't rename another server's tools.
     static func modelToolNames(for servers: [ConnectorServer]) -> [ConnectorModelToolName] {
         var takenNames: Set<String> = []
         var namedTools: [ConnectorModelToolName] = []
@@ -89,17 +92,21 @@ nonisolated enum ConnectorToolNaming {
             for tool in server.listing.tools {
                 let baseName = String((serverPart + separator + toolPart(of: tool.originalName)).prefix(maximumModelNameCharacters))
                 var modelName = baseName
-                var suffixNumber = 2
-                while takenNames.contains(modelName) {
-                    let suffix = "_\(suffixNumber)"
+                for hashedText in [server.id.uuidString, server.id.uuidString + "/" + tool.originalName] where takenNames.contains(modelName) {
+                    let suffix = "_" + shortHash(of: hashedText)
                     modelName = String(baseName.prefix(maximumModelNameCharacters - suffix.count)) + suffix
-                    suffixNumber += 1
                 }
+                guard !takenNames.contains(modelName) else { continue }
                 takenNames.insert(modelName)
                 namedTools.append(ConnectorModelToolName(modelName: modelName, server: server, tool: tool))
             }
         }
         return namedTools
+    }
+
+    /// The first six hex digits of the text's SHA-256.
+    static func shortHash(of text: String) -> String {
+        String(SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined().prefix(6))
     }
 
     static func serverPart(of serverName: String) -> String {

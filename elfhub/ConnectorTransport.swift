@@ -51,6 +51,8 @@ protocol ConnectorTransport: Sendable {
     func send(_ message: ConnectorOutgoingMessage) async throws -> ConnectorIncomingAnswer
     /// A legacy server's session ended: the next initialize starts a new one.
     func forgetSession() async
+    /// elfhub is done with a legacy session: tell the server (HTTP DELETE with its Mcp-Session-Id), then forget it.
+    func endSession() async
 }
 
 // MARK: - HTTP
@@ -120,6 +122,8 @@ actor ConnectorHTTPTransport: ConnectorTransport {
     private let bearerToken: String?
     private let exchanger: ConnectorHTTPExchanging
     private var legacySessionIdentifier: String?
+    /// The version the legacy session's requests carry, for its DELETE.
+    private var negotiatedProtocolVersion: String?
     private var nextRequestIdentifier = 1
 
     init(endpointURL: URL, bearerToken: String?, exchanger: ConnectorHTTPExchanging) {
@@ -131,6 +135,21 @@ actor ConnectorHTTPTransport: ConnectorTransport {
 
     func forgetSession() {
         legacySessionIdentifier = nil
+    }
+
+    /// Sends DELETE with the session id the server gave (a 405 means it doesn't take one; nothing else is read).
+    func endSession() async {
+        guard let sessionIdentifier = legacySessionIdentifier else { return }
+        legacySessionIdentifier = nil
+        var deleteRequest = URLRequest(url: endpointURL)
+        deleteRequest.httpMethod = "DELETE"
+        deleteRequest.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        deleteRequest.httpShouldHandleCookies = false
+        deleteRequest.timeoutInterval = 10
+        deleteRequest.setValue(sessionIdentifier, forHTTPHeaderField: "Mcp-Session-Id")
+        if let negotiatedProtocolVersion { deleteRequest.setValue(negotiatedProtocolVersion, forHTTPHeaderField: "MCP-Protocol-Version") }
+        if let bearerToken { deleteRequest.setValue("Bearer " + bearerToken, forHTTPHeaderField: "Authorization") }
+        _ = try? await exchanger.exchange(deleteRequest)
     }
 
     func send(_ message: ConnectorOutgoingMessage) async throws -> ConnectorIncomingAnswer {
@@ -148,6 +167,8 @@ actor ConnectorHTTPTransport: ConnectorTransport {
         }
         if message.method == "initialize", let returnedSessionIdentifier {
             legacySessionIdentifier = returnedSessionIdentifier
+        } else if message.method == "notifications/initialized" {
+            negotiatedProtocolVersion = message.protocolVersionHeader
         }
         return answer
     }

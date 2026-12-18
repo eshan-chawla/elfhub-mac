@@ -598,6 +598,42 @@ struct ConnectorClientTests {
         #expect(server.requests.filter { $0.httpMethod == "GET" }.count == 3)
     }
 
+    // MARK: Ending a legacy session
+
+    @Test func aLegacySessionIsEndedWithADelete() async throws {
+        let server = StandInConnectorServer.legacyServer()
+        let connectorClient = client(server, token: "secret-token-1")
+        _ = try await connectorClient.listTools()
+        await connectorClient.endSession()
+        let deleteRequest = try #require(server.requests.first { $0.httpMethod == "DELETE" })
+        #expect(deleteRequest.value(forHTTPHeaderField: "Mcp-Session-Id") == "session-1")
+        #expect(deleteRequest.value(forHTTPHeaderField: "Authorization") == "Bearer secret-token-1")
+
+        let modernServer = StandInConnectorServer.modernServer()
+        let modernClient = client(modernServer)
+        _ = try await modernClient.listTools()
+        await modernClient.endSession()
+        #expect(!modernServer.requests.contains { $0.httpMethod == "DELETE" }, "a stateless server has no session to end")
+    }
+
+    @Test func addingAndRemovingALegacyServerEndsItsSessions() async throws {
+        let server = StandInConnectorServer.legacyServer()
+        let services = ConnectorServices(
+            store: ConnectorStore(
+                fileURL: FileManager.default.temporaryDirectory.appendingPathComponent("connectors-\(UUID().uuidString).json"),
+                secretStorage: InMemoryServiceAccountSecretStorage()
+            ),
+            exchanger: server,
+            clientVersion: "9.9"
+        )
+        defer { try? FileManager.default.removeItem(at: services.store.fileURL) }
+        let addedServer = try await services.addServer(name: "Old", address: "https://connector.example.com/mcp", token: nil)
+        #expect(server.requests.filter { $0.httpMethod == "DELETE" }.count == 1, "the listing's own session ends after the add card")
+        try await services.refreshListing(ofServerIdentifier: addedServer.id)
+        await services.removeServer(serverIdentifier: addedServer.id)
+        #expect(server.requests.filter { $0.httpMethod == "DELETE" }.count == 2)
+    }
+
     @Test func onlyHttpsAddressesOrThisMacsHttpAreAccepted() {
         #expect((try? ConnectorAddressRule.validatedURL(from: "https://mcp.example.com/mcp").get()) != nil)
         #expect((try? ConnectorAddressRule.validatedURL(from: "http://localhost:3000/mcp").get()) != nil)
