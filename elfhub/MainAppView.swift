@@ -630,8 +630,9 @@ private struct SidebarFooterButtons: View {
     }
 }
 
-/// One row in the bottom menu, in the same three looks as the other sidebar
-/// rows (`SidebarRowState`): the page that is open is the selected one.
+/// One row in the bottom menu, in the same looks as the other sidebar rows
+/// (`SidebarRowState`). `isCurrent` means its area is open: it is shown as
+/// `currentArea`, never selected, because the selected row is the page inside it.
 private struct SidebarMenuRow: View {
     let iconName: String
     let title: String
@@ -641,7 +642,7 @@ private struct SidebarMenuRow: View {
     @State private var isHovered = false
 
     private var rowState: SidebarRowState {
-        SidebarRowState(isSelected: isCurrent, isHovered: isHovered)
+        SidebarRowState(isSelected: false, isCurrentArea: isCurrent, isHovered: isHovered)
     }
 
     var body: some View {
@@ -812,18 +813,24 @@ extension View {
 
 // MARK: - Sidebar row
 
-/// The three looks of a sidebar row. A selected row wins over a hovered one,
-/// so the pointer passing over the open row doesn't change it.
+/// The looks of a sidebar row. A selected row wins over a hovered one, so the
+/// pointer passing over the open row doesn't change it. `currentArea` is for
+/// the footer row of the area that is open (Settings while Settings shows):
+/// it is marked in the strong text color without a fill or any blue, because
+/// the one selected row is the page inside that area.
 enum SidebarRowState {
     case resting
     case hovered
     case selected
+    case currentArea
 
-    init(isSelected: Bool, isHovered: Bool) {
+    init(isSelected: Bool, isCurrentArea: Bool = false, isHovered: Bool) {
         if isSelected {
             self = .selected
         } else if isHovered {
             self = .hovered
+        } else if isCurrentArea {
+            self = .currentArea
         } else {
             self = .resting
         }
@@ -835,23 +842,26 @@ enum SidebarRowState {
     var labelColor: Color {
         switch self {
         case .resting: return DS.Colors.sidebarTextMuted
-        case .hovered: return DS.Colors.sidebarText
+        case .hovered, .currentArea: return DS.Colors.sidebarText
         case .selected: return DS.Colors.accentSubtleText
         }
     }
 
-    /// An SF Symbol on the row. An Elf's avatar is not an icon and keeps its own fill.
+    /// The row's leading SF Symbol, and only that: a trailing action glyph
+    /// (overview, delete) keeps its own text colors in every state, since a
+    /// blue one would read as a link. An Elf's avatar is not an icon and keeps
+    /// its own fill.
     var iconColor: Color {
         switch self {
         case .resting: return DS.Colors.sidebarTextMuted
-        case .hovered: return DS.Colors.sidebarText
+        case .hovered, .currentArea: return DS.Colors.sidebarText
         case .selected: return DS.Colors.accentText
         }
     }
 
     var fillColor: Color {
         switch self {
-        case .resting: return Color.clear
+        case .resting, .currentArea: return Color.clear
         case .hovered: return DS.Colors.sidebarHover
         case .selected: return DS.Colors.sidebarSelected
         }

@@ -136,6 +136,7 @@ struct BrandContrastTests {
             ("resting", .resting),
             ("hovered", .hovered),
             ("selected", .selected),
+            ("currentArea", .currentArea),
         ]
         for colorScheme in Self.colorSchemesUnderTest {
             for (stateName, rowState) in rowStates {
@@ -155,6 +156,32 @@ struct BrandContrastTests {
                     atLeast: Self.minimumContrastForShapesAndRings,
                     colorScheme: colorScheme
                 )
+            }
+        }
+    }
+
+    /// The two lists outside the sidebar that pick one row (the voice chooser and a run's steps) sit on the page or a
+    /// card: the hover wash over them must still leave primary and secondary text readable, which the tertiary text
+    /// colour does not on the quiet panel (so a filled row never draws its secondary line in it).
+    @Test func textOnAHoveredListRowReachesFourPointFiveToOneOnEverySurfaceTheListSitsOn() {
+        let surfaces: [(name: String, color: Color)] = [
+            ("background", DS.Colors.background),
+            ("surface1", DS.Colors.surface1),
+            ("surface2", DS.Colors.surface2),
+        ]
+        let textColors: [(name: String, color: Color)] = [
+            ("textPrimary", DS.Colors.textPrimary),
+            ("textSecondary", DS.Colors.textSecondary),
+        ]
+        for colorScheme in Self.colorSchemesUnderTest {
+            for surface in surfaces {
+                let hoveredRowFill = (
+                    name: "hoverWash on \(surface.name)",
+                    color: colorBlended(DS.Colors.hoverWash, over: surface.color, colorScheme: colorScheme)
+                )
+                for textColor in textColors {
+                    expectContrast(textColor, on: hoveredRowFill, atLeast: Self.minimumContrastForText, colorScheme: colorScheme)
+                }
             }
         }
     }

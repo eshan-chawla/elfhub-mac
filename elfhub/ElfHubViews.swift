@@ -64,7 +64,7 @@ struct MainElfSidebarRow: View {
             Button(action: onOpenOverview) {
                 Image(systemName: "square.grid.2x2")
                     .font(DS.Typography.interface(size: 11, weight: .medium))
-                    .foregroundColor(SidebarRowState(isSelected: isSelected, isHovered: isOverviewButtonHovered).iconColor)
+                    .foregroundColor(isOverviewButtonHovered ? DS.Colors.sidebarText : DS.Colors.sidebarTextMuted)
                     .frame(width: 24, height: 24)
                     .background(
                         RoundedRectangle(cornerRadius: DS.CornerRadius.small, style: .continuous)

@@ -1976,6 +1976,7 @@ private struct ConversationListRow: View {
     let onDelete: () -> Void
 
     @State private var isHovered = false
+    @State private var isDeleteButtonHovered = false
     @State private var titleDraft = ""
     @FocusState private var isTitleFieldFocused: Bool
     /// Return, Esc and losing focus can all end one rename (Esc also takes
@@ -2016,8 +2017,9 @@ private struct ConversationListRow: View {
             }
             Spacer(minLength: 0)
             if isStreaming {
+                // Working is one of the things blue means, so the dot is blue in every state.
                 Circle()
-                    .fill(rowState.iconColor)
+                    .fill(DS.Colors.accentText)
                     .frame(width: 6, height: 6)
                     .help("Replying…")
             }
@@ -2025,11 +2027,13 @@ private struct ConversationListRow: View {
                 Button(action: onDelete) {
                     Image(systemName: "trash")
                         .font(DS.Typography.interface(size: 10, weight: .medium))
-                        .foregroundColor(rowState.iconColor)
+                        // A trailing action keeps its own text colors in every row state; a blue one would read as a link.
+                        .foregroundColor(isDeleteButtonHovered ? DS.Colors.sidebarText : DS.Colors.sidebarTextMuted)
                 }
                 .buttonStyle(.plain)
                 .help("Delete chat…")
                 .accessibilityLabel("Delete chat…")
+                .onHover { isDeleteButtonHovered = $0 }
                 .pointerCursor()
             }
         }
@@ -2049,7 +2053,11 @@ private struct ConversationListRow: View {
         .accessibilityAction { if !isRenaming { onSelect() } }
         .accessibilityAction(named: "Rename", onStartRenaming)
         .accessibilityAction(named: "Delete chat", onDelete)
-        .onHover { isHovered = $0 }
+        .onHover { isHoveringRow in
+            isHovered = isHoveringRow
+            // The delete button goes away with the pointer, which may not report leaving it first.
+            if !isHoveringRow { isDeleteButtonHovered = false }
+        }
         .pointerCursor()
         .contextMenu {
             Button("Rename…", action: onStartRenaming)

@@ -139,6 +139,22 @@ struct BrandDesignSystemTests {
         #expect(SidebarRowState(isSelected: false, isHovered: false) == .resting)
     }
 
+    /// The footer's Settings row while Settings is open: the area is marked, but the one selected row is the page inside it.
+    @Test func theFooterRowOfTheOpenAreaIsStrongTextWithNoFillAndNoBlue() {
+        #expect(SidebarRowState.currentArea.labelColor == DS.Colors.sidebarText)
+        #expect(SidebarRowState.currentArea.iconColor == DS.Colors.sidebarText)
+        #expect(SidebarRowState.currentArea.fillColor == Color.clear)
+        #expect(SidebarRowState.currentArea.labelColor != SidebarRowState.selected.labelColor)
+        #expect(SidebarRowState.currentArea.iconColor != SidebarRowState.selected.iconColor)
+    }
+
+    @Test func theRowOfTheOpenAreaTakesTheHoverWashButNeverBeatsTheSelectedRow() {
+        #expect(SidebarRowState(isSelected: false, isCurrentArea: true, isHovered: false) == .currentArea)
+        #expect(SidebarRowState(isSelected: false, isCurrentArea: true, isHovered: true) == .hovered)
+        #expect(SidebarRowState(isSelected: true, isCurrentArea: true, isHovered: false) == .selected)
+        #expect(SidebarRowState(isSelected: false, isCurrentArea: false, isHovered: false) == .resting)
+    }
+
     /// The usage chart's four provider colours and "Other", as validated with the dataviz palette validator on the card
     /// surfaces (#FFFFFF light, #161C24 dark).
     @Test func chartSeriesColorsAreTheValidatedPalette() {

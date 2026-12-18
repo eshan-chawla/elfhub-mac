@@ -622,17 +622,19 @@ struct ComputerUseRunReplayView: View {
     private func stepRow(stepIndex: Int, step: ComputerUseRunTraceStep) -> some View {
         let isSelected = stepIndex == playback.stepIndex
         let isHovered = stepIndex == hoveredStepIndex
+        let rowHasFill = isSelected || isHovered
         let screenUnavailability = ComputerUseRunReplayWording.screenUnavailability(endingStep: step)
         return Button(action: { playback.selectStep(at: stepIndex) }) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
+                // Never the tertiary text color on a row that has a fill.
                 Text(verbatim: "\(step.index).")
                     .font(DS.Typography.interface(size: 12, weight: .medium))
-                    .foregroundColor(DS.Colors.textTertiary)
+                    .foregroundColor(rowHasFill ? DS.Colors.textSecondary : DS.Colors.textTertiary)
                     .frame(minWidth: 22, alignment: .trailing)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(verbatim: ComputerUseRunReplayWording.stepLine(for: step))
                         .font(DS.Typography.interface(size: 12))
-                        .foregroundColor(DS.Colors.textPrimary)
+                        .foregroundColor(isSelected ? DS.Colors.accentSubtleText : DS.Colors.textPrimary)
                         .multilineTextAlignment(.leading)
                         .lineLimit(3)
                         .fixedSize(horizontal: false, vertical: true)
@@ -653,8 +655,8 @@ struct ComputerUseRunReplayView: View {
             .padding(.horizontal, DS.Spacing.sm)
             .padding(.vertical, 6)
             .background(
-                RoundedRectangle(cornerRadius: DS.CornerRadius.small, style: .continuous)
-                    .fill(isSelected ? DS.Colors.accentSubtle : DS.Colors.contrastTint.opacity(isHovered ? 0.05 : 0))
+                RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
+                    .fill(isSelected ? DS.Colors.accentSubtle : (isHovered ? DS.Colors.hoverWash : Color.clear))
             )
             .contentShape(Rectangle())
         }

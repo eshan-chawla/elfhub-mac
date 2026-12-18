@@ -467,6 +467,9 @@ struct SystemVoiceChooserSheet: View {
 }
 
 /// One voice in the chooser: click the row to pick it, the play button to hear it.
+/// The picked row is soft blue with soft-blue text and a hovered one takes the
+/// hover wash, both at the control radius; its tick or circle is its own. The
+/// region line is never the tertiary text color on a row that has a fill.
 private struct SystemVoiceChooserRow: View {
     let title: String
     let subtitle: String
@@ -477,6 +480,15 @@ private struct SystemVoiceChooserRow: View {
     let onTogglePreview: () -> Void
 
     @State private var isHovered = false
+
+    private var rowFillColor: Color {
+        if isSelected { return DS.Colors.accentSubtle }
+        return isHovered ? DS.Colors.hoverWash : Color.clear
+    }
+
+    private var rowHasFill: Bool {
+        isSelected || isHovered
+    }
 
     /// What the preview button does right now: its tooltip, and its name for VoiceOver.
     private var previewButtonName: String {
@@ -492,10 +504,10 @@ private struct SystemVoiceChooserRow: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(title)
                     .font(DS.Typography.interface(size: 13, weight: .medium))
-                    .foregroundColor(DS.Colors.textPrimary)
+                    .foregroundColor(isSelected ? DS.Colors.accentSubtleText : DS.Colors.textPrimary)
                 Text(subtitle)
                     .font(DS.Typography.interface(size: 11))
-                    .foregroundColor(DS.Colors.textTertiary)
+                    .foregroundColor(rowHasFill ? DS.Colors.textSecondary : DS.Colors.textTertiary)
             }
 
             Spacer(minLength: 8)
@@ -522,8 +534,8 @@ private struct SystemVoiceChooserRow: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
         .background(
-            RoundedRectangle(cornerRadius: DS.CornerRadius.medium, style: .continuous)
-                .fill(isSelected ? DS.Colors.accentSubtle : (isHovered ? DS.Colors.surface2 : Color.clear))
+            RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
+                .fill(rowFillColor)
         )
         .contentShape(Rectangle())
         .onTapGesture(perform: onSelect)
