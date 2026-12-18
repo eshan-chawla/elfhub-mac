@@ -73,6 +73,10 @@ final class ElfToolContext {
     /// this conversation (it comes with the first outline only; a turn
     /// restarted on the fallback model starts a new context and is told again).
     var wasToldHowToWritePageCommands = false
+    /// An effect a background run needs the user's yes for
+    /// (ElfEffectApprovalGate): the run ends, and the scheduler parks the
+    /// task on its card. One at a time.
+    var parkedEffectApproval: ElfEffectApprovalRequest?
 
     /// `addressHostsTheUserGave` is a scheduled run's: its `userUtterance` is
     /// an instruction the model wrote, so only its addresses on these hosts,

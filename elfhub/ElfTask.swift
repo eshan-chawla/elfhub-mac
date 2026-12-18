@@ -55,6 +55,11 @@ nonisolated enum ElfTaskError: LocalizedError, Equatable {
     case notFinishedSoCannotBeContinued(ElfTaskStatus)
     case notFinishedSoCannotBeDeleted(ElfTaskStatus)
     case emptyFollowUp
+    /// It waits on an approval card, which only the user answers, on the card
+    /// (never an answer passed on by an Elf).
+    case waitsForAnApprovalOnItsCard
+    /// The card it was waiting on was answered already, or it never had that card.
+    case notWaitingOnThatApprovalCard
 
     var errorDescription: String? {
         switch self {
@@ -71,6 +76,10 @@ nonisolated enum ElfTaskError: LocalizedError, Equatable {
             return "That task is \(Self.statusInWords(currentStatus)), so it can't be deleted. Cancel it first."
         case .emptyFollowUp:
             return "Say what to do next."
+        case .waitsForAnApprovalOnItsCard:
+            return "It's waiting for you to allow or refuse something on its card. Answer it there."
+        case .notWaitingOnThatApprovalCard:
+            return "That card was already answered."
         }
     }
 
@@ -228,6 +237,13 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
     var progressNotes: [String]
     /// A question the elf asked; the task waits for the answer.
     var pendingQuestion: String?
+    /// The effect it parked on an approval card (ElfEffectApprovalGate),
+    /// carried out exactly as shown once the user allows it on the card.
+    var pendingEffectApproval: ElfEffectApprovalRequest?
+    /// Effects the user didn't allow (or that couldn't be done) since the
+    /// last report: said in the next report whatever the Elf writes, so a
+    /// task never reports done over an effect that didn't happen.
+    var effectsNotCarriedOut: [String]
     /// True when the question is the elf asking for the screen.
     var isWaitingForTheScreen: Bool
     /// When the user said yes to the elf using their screen: its next run
@@ -324,6 +340,8 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         self.status = .queued
         self.progressNotes = []
         self.pendingQuestion = nil
+        self.pendingEffectApproval = nil
+        self.effectsNotCarriedOut = []
         self.isWaitingForTheScreen = false
         self.screenGrantedAt = nil
         self.answers = []
@@ -427,6 +445,7 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         case progressNotes, pendingQuestion, isWaitingForTheScreen, screenGrantedAt, answers, result, failureReason, budgetUsage
         case reportedToUser, createdAt, usedResources, influencedBy, wasAssignedByMainElf, screenAgentRuns, kitRepairCommand, title, origin, scheduledRunNote
         case sessionMessages, lastActivityAt, outputTokensAtLastContinuation
+        case pendingEffectApproval, effectsNotCarriedOut
     }
 
     /// Fields missing from older files get their defaults.
@@ -441,6 +460,9 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         status = (try? container.decodeIfPresent(ElfTaskStatus.self, forKey: .status)) ?? .failed
         progressNotes = try container.decodeIfPresent([String].self, forKey: .progressNotes) ?? []
         pendingQuestion = try container.decodeIfPresent(String.self, forKey: .pendingQuestion)
+        // A parked request that can't be read is dropped with its question kept, so the task still waits for the user.
+        pendingEffectApproval = try? container.decodeIfPresent(ElfEffectApprovalRequest.self, forKey: .pendingEffectApproval)
+        effectsNotCarriedOut = (try? container.decodeIfPresent([String].self, forKey: .effectsNotCarriedOut)) ?? []
         isWaitingForTheScreen = try container.decodeIfPresent(Bool.self, forKey: .isWaitingForTheScreen) ?? false
         screenGrantedAt = try container.decodeIfPresent(Date.self, forKey: .screenGrantedAt)
         answers = try container.decodeIfPresent([String].self, forKey: .answers) ?? []

@@ -28,12 +28,34 @@ final class TextChatViewModel: ObservableObject {
     /// even while a run is responding.
     @Published private(set) var isScreenActionWaitingForAnswer = false
     private var pendingScreenActionConsentCancellable: AnyCancellable?
+    /// Approval cards waiting for the user: foreground turns' (the gate's)
+    /// and parked tasks' (the scheduler's), oldest first.
+    @Published private(set) var waitingEffectApprovalCards: [ElfEffectApprovalCard] = []
+    private var waitingEffectApprovalCardsCancellable: AnyCancellable?
+    /// Where each parked task's report goes, to show its card in that chat.
+    private var originConversationIdentifierByWaitingTaskIdentifier: [UUID: UUID] = [:]
     /// The reply whose screen agent is working right now, typed or spoken:
     /// its open sub-task reads "running". Any other open one was cut off.
     @Published private(set) var replyIdentifierWithLiveScreenWork: UUID?
 
-    /// The composer can send while idle, or to answer a waiting action.
-    var canSendDraft: Bool { !isResponding || isScreenActionWaitingForAnswer }
+    /// The composer can send while idle, or to answer a waiting action or card.
+    var canSendDraft: Bool { !isResponding || isScreenActionWaitingForAnswer || !visibleEffectApprovalCards.isEmpty }
+
+    /// The approval cards that belong in the chat on screen.
+    var visibleEffectApprovalCards: [ElfEffectApprovalCard] {
+        waitingEffectApprovalCards.filter { approvalCard in
+            approvalCard.isShown(
+                inConversationWithIdentifier: activeConversation.id,
+                conversationElfIdentifier: activeConversation.elfIdentifier,
+                taskOriginConversationIdentifier: approvalCard.waitingTaskIdentifier.flatMap { originConversationIdentifierByWaitingTaskIdentifier[$0] }
+            )
+        }
+    }
+
+    /// A click on a card in the chat.
+    func answerEffectApprovalCard(_ approvalCard: ElfEffectApprovalCard, with approvalAnswer: ElfEffectApprovalAnswer) {
+        companionManager.answerEffectApprovalCard(approvalCard, with: approvalAnswer, source: .click)
+    }
     @Published var draft: String = ""
     /// The elf picked for the next message, if any (else: by name, or main).
     @Published var composerElfSelection = ChatComposerElfSelection()
@@ -110,6 +132,16 @@ final class TextChatViewModel: ObservableObject {
             .map { $0 != nil }
             .removeDuplicates()
             .sink { [weak self] isWaiting in self?.isScreenActionWaitingForAnswer = isWaiting }
+        waitingEffectApprovalCardsCancellable = companionManager.effectApprovalGate.$waitingCards
+            .combineLatest(companionManager.elfTaskScheduler.$tasks)
+            .sink { [weak self] foregroundCards, elfTasks in
+                let parkedTasks = elfTasks.filter { ElfEffectApprovalCard.parkedCard(for: $0) != nil }
+                self?.originConversationIdentifierByWaitingTaskIdentifier = Dictionary(
+                    parkedTasks.compactMap { parkedTask in parkedTask.originConversationIdentifier.map { (parkedTask.id, $0) } },
+                    uniquingKeysWith: { firstIdentifier, _ in firstIdentifier }
+                )
+                self?.waitingEffectApprovalCards = parkedTasks.compactMap(ElfEffectApprovalCard.parkedCard(for:)) + foregroundCards
+            }
     }
 
     var messages: [StoredChatMessage] {
@@ -256,6 +288,14 @@ final class TextChatViewModel: ObservableObject {
         guard !trimmed.isEmpty else { return }
         // "yes", "no" or "yes, send it" answers an action that's waiting.
         if isScreenActionWaitingForAnswer, companionManager.answerPendingScreenActionConfirmation(typedText: trimmed) {
+            draft = ""
+            return
+        }
+        // "allow", "no" or "always allow" answers the newest card in this chat;
+        // anything else is a new message.
+        if let newestVisibleCard = visibleEffectApprovalCards.last,
+           let typedApprovalAnswer = ElfEffectApprovalTypedAnswer.interpret(trimmed, cardOffersAlwaysAllow: newestVisibleCard.offersAlwaysAllow) {
+            companionManager.answerEffectApprovalCard(newestVisibleCard, with: typedApprovalAnswer, source: .typedText)
             draft = ""
             return
         }
@@ -927,6 +967,15 @@ struct TextChatView: View {
             }
             // No rule above the composer: it's its own rounded box.
             messageList
+            // Cards waiting for the user's yes sit just above the box they can type the answer into.
+            ForEach(viewModel.visibleEffectApprovalCards) { approvalCard in
+                ElfEffectApprovalCardView(card: approvalCard) { approvalAnswer in
+                    viewModel.answerEffectApprovalCard(approvalCard, with: approvalAnswer)
+                }
+                .frame(maxWidth: Self.readingColumnWidth)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 8)
+            }
             composer
         }
         .background(DS.Colors.background)

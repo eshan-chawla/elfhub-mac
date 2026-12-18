@@ -584,6 +584,9 @@ struct ElfSettingsContent: View {
         }
         ElfFolderGrantsSection(elfEditor: elfEditor)
             .mainAppCard()
+        // Effects the user chose "Always allow" for on an approval card, to take back.
+        ElfAlwaysAllowedSection(home: elfEditor.home)
+            .id(elfEditor.elf.id)
         if includesWorkSections {
             ElfChangesSection(elfEditor: elfEditor)
                 .mainAppCard()
@@ -840,7 +843,17 @@ struct ElfTaskRow: View {
                     .font(DS.Typography.interface(size: 11))
                     .foregroundColor(DS.Colors.destructiveText)
             }
-            if rowActions.contains(.answer), let pendingQuestion = elfTask.pendingQuestion {
+            if rowActions.contains(.answer), let approvalCard = ElfEffectApprovalCard.parkedCard(for: elfTask) {
+                // Parked on an approval card: answered on the card, never in the answer field.
+                ElfEffectApprovalCardView(card: approvalCard) { approvalAnswer in
+                    answerApprovalCard(approvalCard, with: approvalAnswer)
+                }
+                if let answerErrorMessage {
+                    Text(answerErrorMessage)
+                        .font(DS.Typography.interface(size: 11))
+                        .foregroundColor(DS.Colors.destructiveText)
+                }
+            } else if rowActions.contains(.answer), let pendingQuestion = elfTask.pendingQuestion {
                 Text(pendingQuestion)
                     .font(DS.Typography.interface(size: 12))
                     .foregroundColor(DS.Colors.textPrimary)
@@ -1013,6 +1026,23 @@ struct ElfTaskRow: View {
                 }
             }
         )
+    }
+
+    private func answerApprovalCard(_ approvalCard: ElfEffectApprovalCard, with approvalAnswer: ElfEffectApprovalAnswer) {
+        guard let waitingTaskIdentifier = approvalCard.waitingTaskIdentifier else { return }
+        Task {
+            do {
+                try await elfTaskScheduler.answerEffectApproval(
+                    taskIdentifier: waitingTaskIdentifier,
+                    requestIdentifier: approvalCard.id,
+                    answer: approvalAnswer,
+                    source: .click
+                )
+                answerErrorMessage = nil
+            } catch {
+                answerErrorMessage = error.localizedDescription
+            }
+        }
     }
 
     private func sendAnswer() {

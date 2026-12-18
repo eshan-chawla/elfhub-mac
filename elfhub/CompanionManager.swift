@@ -94,6 +94,10 @@ final class CompanionManager: ObservableObject {
     /// gate, and their preferences. CompanionManager only routes into it, keeping
     /// this file thin.
     let screenActionCoordinator = ScreenActionCoordinator()
+    /// The approval card for effects that aren't screen steps (a calendar
+    /// change, a connector call, a command): features register how their
+    /// effect runs, tools ask through it, background tasks park on it.
+    let effectApprovalGate = ElfEffectApprovalGate()
 
     /// Which model the next turn uses: one of the user's own providers (a
     /// cloud API with their key, or a model on this Mac). Exposed so the
@@ -457,7 +461,9 @@ final class CompanionManager: ObservableObject {
         kitsForTurnProvider: { [weak self] in self?.kitsForTurn() },
         // Reached lazily at call time, so the scheduler and the runner (each
         // lazy, each built from the other's work) never wait on each other.
-        scheduledTaskMayStart: { [weak self] scheduledTask in self?.elfScheduleRunner.scheduledTaskMayStart(scheduledTask) ?? false }
+        scheduledTaskMayStart: { [weak self] scheduledTask in self?.elfScheduleRunner.scheduledTaskMayStart(scheduledTask) ?? false },
+        effectApprovalGate: effectApprovalGate,
+        approvalNotificationPoster: notificationPoster
     )
 
     /// The schedules the user made (see ElfScheduleRunner). Started in
@@ -2038,6 +2044,7 @@ final class CompanionManager: ObservableObject {
         bindAudioPowerLevel()
         bindShortcutTransitions()
         wireScreenActionCoordinator()
+        wireEffectApprovalGate()
         bindEscapeStop()
         bindElfNamesForDictation()
         bindSpendLimitNotices()
@@ -2699,6 +2706,13 @@ final class CompanionManager: ObservableObject {
     /// Injects the side effects the screen-action coordinator can't own itself:
     /// the live Accessibility check, speaking through TTS, and overlay events
     /// (pointer previews, acting state). Keeps it free of overlay/TTS details.
+    /// The approval card's pill line goes through the bus like everything the overlay shows.
+    private func wireEffectApprovalGate() {
+        effectApprovalGate.emitCompanionEvent = { [weak self] companionEvent in
+            self?.companionEventBus.emit(companionEvent)
+        }
+    }
+
     private func wireScreenActionCoordinator() {
         screenActionCoordinator.hasAccessibilityPermission = { [weak self] in
             self?.hasAccessibilityPermission ?? false
@@ -2763,7 +2777,35 @@ final class CompanionManager: ObservableObject {
             }
         }
 
+        // Spoken words never answer an approval card (ElfEffectApprovalGate.spokenWordsAnswerNoCard),
+        // and they don't start a turn that would drop it: the card waits for a click or typed answer.
+        // A hands-free mode must go through this same check.
+        if ElfEffectApprovalGate.spokenWordsAnswerNoCard, effectApprovalGate.hasWaitingCard {
+            heldVoiceScreenCapture.drop()
+            // Kept up (unlike a hint, which fades) until the card is answered.
+            companionEventBus.emit(.effectApprovalWaiting(summary: ElfEffectApprovalGate.spokenAnswerRefusalHint))
+            return
+        }
+
         sendTranscriptToClaudeWithScreenshot(transcript: finalTranscript)
+    }
+
+    /// The user's answer on an approval card — a click, or what they typed
+    /// into the chat. A foreground turn's card resumes that turn; a parked
+    /// task's carries out its parked request and queues the task again.
+    func answerEffectApprovalCard(_ approvalCard: ElfEffectApprovalCard, with approvalAnswer: ElfEffectApprovalAnswer, source: ElfEffectApprovalAnswerSource) {
+        guard let waitingTaskIdentifier = approvalCard.waitingTaskIdentifier else {
+            effectApprovalGate.answer(requestIdentifier: approvalCard.id, with: approvalAnswer, source: source)
+            return
+        }
+        Task { [elfTaskScheduler] in
+            try? await elfTaskScheduler.answerEffectApproval(
+                taskIdentifier: waitingTaskIdentifier,
+                requestIdentifier: approvalCard.id,
+                answer: approvalAnswer,
+                source: source
+            )
+        }
     }
 
     /// A typed message while an action waits for a yes or no (a typed run
