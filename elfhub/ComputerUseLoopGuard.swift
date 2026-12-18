@@ -267,6 +267,17 @@ struct ComputerUseLoopGuard {
         return .keepGoing(note: nil)
     }
 
+    /// A round whose only acting step was held for a check: no step, and
+    /// the failures in a row stay as they were; only time stops the run.
+    /// Holds are capped per sub-task (HighImpactStepCheck), so these can't
+    /// go on without end.
+    func recordHoldOnlyRound() -> ComputerUseGuardVerdict {
+        if requestBudget.hasRunOutOfActiveTime {
+            return .stopAndSummarize(reason: requestBudget.outOfTimeReason)
+        }
+        return .keepGoing(note: nil)
+    }
+
     /// Records one step (one model round's batch) and says whether to go on.
     /// `actions` are what it did on screen (empty when it only looked);
     /// `screenChanged` is nil when that wasn't measured.

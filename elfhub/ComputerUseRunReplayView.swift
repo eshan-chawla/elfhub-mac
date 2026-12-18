@@ -329,6 +329,7 @@ enum ComputerUseRunReplayWording {
         case .failed: return "Didn't work"
         case .stoppedByUser: return "Stopped"
         case .stoppedWhileFiring: return "Stopped mid-step"
+        case .heldForCheck: return "Held to check"
         }
     }
 
@@ -338,7 +339,7 @@ enum ComputerUseRunReplayWording {
         case .performed: return .success
         case .declined, .refused, .usersStep, .stoppedWhileFiring: return .warning
         case .failed: return .danger
-        case .stoppedByUser: return .neutral
+        case .stoppedByUser, .heldForCheck: return .neutral
         }
     }
 

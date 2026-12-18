@@ -179,6 +179,10 @@ nonisolated struct ComputerUseRunTraceStep: Codable, Equatable, Sendable {
         case stoppedByUser
         /// The same, but while the step was being done: it may have happened.
         case stoppedWhileFiring
+        /// A high-impact step held once for the screen agent to check its
+        /// target (HighImpactStepCheck): nothing fired. Older traces never
+        /// have it.
+        case heldForCheck
     }
 
     static let maximumModelTextCharacters = 1_000

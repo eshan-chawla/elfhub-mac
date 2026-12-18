@@ -166,6 +166,7 @@ extension ComputerUseScreen {
 final class ComputerUseSession: ComputerUseStepExecutor {
 
     static let notExecutedAfterFailureText = "Not executed: an earlier computer action in this turn failed."
+    static let notExecutedAfterHoldText = "Not executed: an earlier action in this turn was held for a check."
     /// A stop that landed while the step was being done: unlike "Not executed",
     /// the click may have landed or the text be half typed.
     static let stoppedWhileFiringResultText = "Stopped by the user while this step was being done: it may have happened. Look before doing it again."
@@ -340,6 +341,10 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         /// Its first performed action counted it as a step, so a round the
         /// user ends partway (Esc, a declined card, their step) still counts.
         var countedAsStep = false
+        /// A step of it was held for a check (HighImpactStepCheck): the
+        /// round's later calls wait, and a round that only held uses no
+        /// step and isn't a failure.
+        var heldAStepForCheck = false
         let stepNumber: Int
         /// This step's number in the whole request (every sub-task's steps),
         /// which the pill shows against the request's steps.
@@ -390,6 +395,10 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         }
         if round.aStepFailed {
             round.results.append((toolCall, Self.notExecutedAfterFailureText, nil, true))
+            return
+        }
+        if round.heldAStepForCheck {
+            round.results.append((toolCall, Self.notExecutedAfterHoldText, nil, true))
             return
         }
         if round.ending != nil || Task.isCancelled {
@@ -982,10 +991,12 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             highImpactCheck.heldAction = action
             highImpactCheck.heldStep = lastHeldStep ?? HighImpactHeldStep(consequentialEffect: effect)
             highImpactCheck.agentFlaggedNextStep = false
-            round.aStepFailed = true
+            // Not a failure, and not a step of its own: the check round
+            // that follows is.
+            round.heldAStepForCheck = true
             round.needsFreshScreenshot = true
             round.results.append((toolCall, partlyRepeatedNote + HighImpactStepCheck.heldResultText(effect: effect), nil, false))
-            recordActionStep(recordLine: recordLineWithoutTypedText, outcome: .declined, outcomeReason: "held for a check")
+            recordActionStep(recordLine: recordLineWithoutTypedText, outcome: .heldForCheck, outcomeReason: "held for a check")
         case .declinedByUser, .approvalTimedOut:
             // Remembered for the history: a later "continue" then knows
             // which step was waiting for the user's okay.
@@ -1336,9 +1347,14 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             requestBudget.recordActiveTime(seconds: timeSpentLooking)
         }
 
+        // A round whose only acting step was held: no step used and no
+        // failure in a row (the check round after it counts).
+        let onlyHeldAStep = round.heldAStepForCheck && !round.countedAsStep && !round.aStepFailed
         if round.ending == nil {
             let guardVerdict = onlyReadThePage
                 ? loopGuard.recordPageReadOnlyRound()
+                : onlyHeldAStep
+                ? loopGuard.recordHoldOnlyRound()
                 : loopGuard.recordStep(
                     actions: round.performedActions,
                     anyStepFailed: round.aStepFailed,

@@ -162,16 +162,191 @@ struct HighImpactStepCheckTests {
         #expect(HighImpactStepCheck.shouldHold(consequentialEffect: .delete, agentFlaggedHighImpact: false, userApprovedThisStepOnACard: false, holdsSoFarThisSubtask: 3) == .askTheUser)
     }
 
-    @Test func aHoldOnlyAppendsToTheConversation() async {
+    /// A hold isn't a step and isn't a failure: three holds in a row
+    /// neither stop the run nor use up its steps.
+    @Test func aHoldIsNeitherAStepNorAFailure() async {
+        let screen = FakeComputerUseScreen()
+        screen.scriptedOutcomes = [.heldForCheck(effect: .send), .heldForCheck(effect: .send), .heldForCheck(effect: .send)]
+        let session = makeSession(screen)
+        for _ in 0..<3 {
+            _ = await session.runStep([pressCall()])
+        }
+        #expect(!session.hasEnded)
+        #expect(session.stepsTaken == 0)
+        #expect(session.requestBudget.stepsUsed == 0)
+    }
+
+    /// A hold is traced as a hold, not as the user saying no.
+    @Test func aHoldIsTracedAsAHold() async throws {
+        let store = ComputerUseRunTraceStore(
+            rootFolderURL: FileManager.default.temporaryDirectory.appendingPathComponent("run-traces-\(UUID().uuidString)", isDirectory: true),
+            maximumTotalSizeInBytes: 50_000_000
+        )
+        defer { store.deleteAllTraces() }
+        let firstCapture = FakeComputerUseScreen.capture(imageData: FakeComputerUseScreen.jpegData(withBoxAt: nil))
+        let recorder = ComputerUseRunTraceRecorder(
+            identity: ComputerUseRunTraceIdentity(traceIdentifier: UUID(), runIdentifier: nil, modelName: "Claude"),
+            elfName: "Juniper",
+            subtaskTask: "send the draft",
+            firstCapture: firstCapture,
+            store: store
+        )
+        let screen = FakeComputerUseScreen()
+        screen.scriptedOutcomes = [.heldForCheck(effect: .send)]
+        let session = ComputerUseSession(screen: screen, firstCapture: firstCapture, coordinateConvention: .imagePixels, limits: .standard, traceRecorder: recorder)
+        _ = await session.runStep([pressCall()])
+        #expect(recorder.trace.steps.first?.outcome == .heldForCheck)
+        // Traces written before holds existed still read.
+        let olderOutcome = try JSONDecoder().decode(ComputerUseRunTraceStep.Outcome.self, from: Data(#""declined""#.utf8))
+        #expect(olderOutcome == .declined)
+    }
+
+    /// Through the coordinator: a step the user approved on a card fires
+    /// without a hold; past three holds the next one asks on the card.
+    @Test func theCoordinatorHoldsOnlyStepsNobodyApprovedOnACard() async throws {
+        let notes = ComputerUseRunApplication(processIdentifier: 502, bundleIdentifier: "com.apple.Notes", name: "Notes")
+        let handle = FakeActionableElement(facts: FakeActionableElement.facts(role: "AXButton", title: "Delete", bundleIdentifier: "com.apple.Notes"))
+        let deleteButton = AccessibilityRegisteredElement(
+            element: AccessibilitySnapshotElement(
+                role: "AXButton",
+                title: "Delete",
+                value: nil,
+                frameInCoreGraphicsGlobalCoordinates: CGRect(x: 100, y: 100, width: 60, height: 20),
+                isEnabled: true,
+                isSecureTextField: false
+            ),
+            application: notes,
+            isInWebContent: false,
+            handle: handle
+        )
+        let screenActionCoordinator = ScreenActionCoordinator.withThrowawayPreferences()
+        screenActionCoordinator.setActionModeEnabled(true)
+        screenActionCoordinator.hasAccessibilityPermission = { true }
+        let turnToken = screenActionCoordinator.beginTurn()
+        let runIdentifier = screenActionCoordinator.beginComputerUseRun()
+        defer { screenActionCoordinator.finishComputerUseRun(runIdentifier, didTryToAct: false) }
+        func pressDelete(holdsSoFar: Int, runApproval: ComputerUseRunApproval) -> Task<ComputerUseStepPerformance, Never> {
+            Task { @MainActor in
+                await screenActionCoordinator.performActionInComputerUseRun(
+                    .pressElement(identifier: "c3", title: "Delete"),
+                    screenCapture: FakeComputerUseScreen.capture(imageData: Data()),
+                    userUtterance: "tidy up my notes",
+                    turnToken: turnToken,
+                    runApproval: runApproval,
+                    stepDescription: "press “Delete”",
+                    registeredElement: deleteButton,
+                    highImpactContext: ComputerUseHighImpactContext(holdsSoFarThisSubtask: holdsSoFar)
+                )
+            }
+        }
+        func waitForTheCard() async {
+            for _ in 0..<200 where screenActionCoordinator.pendingConsent == nil {
+                try? await Task.sleep(nanoseconds: 5_000_000)
+            }
+        }
+
+        // Asking on each step: the card, a yes, and it fires with no hold.
+        let approvedOnACard = pressDelete(holdsSoFar: 0, runApproval: ComputerUseRunApproval())
+        await waitForTheCard()
+        #expect(screenActionCoordinator.pendingConsent != nil)
+        screenActionCoordinator.confirmPendingActions()
+        let approvedPerformance = await approvedOnACard.value
+        #expect(approvedPerformance.outcome == .performed)
+        #expect(approvedPerformance.askedForApproval)
+        #expect(handle.pressCount == 1)
+
+        // With "allow everything" on: held, nothing pressed.
+        screenActionCoordinator.setExecutionMode(.allowEverythingWithoutAsking)
+        let held = await pressDelete(holdsSoFar: 0, runApproval: ComputerUseRunApproval()).value
+        #expect(held.outcome == .heldForCheck(effect: .delete))
+        #expect(handle.pressCount == 1)
+
+        // After three holds: the card, even with "allow everything" on.
+        let fourth = pressDelete(holdsSoFar: 3, runApproval: ComputerUseRunApproval())
+        await waitForTheCard()
+        #expect(screenActionCoordinator.pendingConsent != nil)
+        screenActionCoordinator.cancelPendingActions(speakDenial: false)
+        let fourthPerformance = await fourth.value
+        #expect(fourthPerformance.outcome == .declinedByUser)
+        #expect(fourthPerformance.askedForApproval)
+        #expect(handle.pressCount == 1)
+    }
+
+    private func describe(_ message: LanguageModelMessage) -> String {
+        let roleName = message.effortChange.map { "effort:\($0.rawValue)" } ?? (message.role == .user ? "user" : "assistant")
+        let blockDescriptions = message.content.map { block -> String in
+            switch block {
+            case let .text(text): return "text:\(text)"
+            case .image: return "image"
+            case let .toolCall(toolCall): return "call:\(toolCall.toolCallIdentifier):\(toolCall.toolName):\(toolCall.argumentsJSON)"
+            case let .toolResult(toolCallIdentifier, toolName, resultText): return "toolResult:\(toolCallIdentifier):\(toolName):\(resultText)"
+            case let .computerToolResult(result): return "result:\(result.toolCallIdentifier):\(result.image?.data.count ?? -1):\(result.resultText)"
+            case let .anthropicRawBlock(rawBlock): return "anthropicRaw:\(rawBlock)"
+            case let .openAIResponsesRawItem(rawItem): return "responsesRaw:\(rawItem)"
+            }
+        }
+        return roleName + "|" + blockDescriptions.joined(separator: "|")
+    }
+
+    private func runHeldSubtask(task: String) async throws -> [LanguageModelRequest] {
+        let home = ElfHome(directory: FileManager.default.temporaryDirectory.appendingPathComponent("elf-\(UUID().uuidString)", isDirectory: true))
+        try home.createIfNeeded()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let toolContext = ElfToolContext(
+            elf: Elf(id: "main", home: home, configuration: home.readConfiguration()),
+            changeLog: ElfChangeLog(home: home),
+            origin: .turn(conversationIdentifier: nil),
+            userUtterance: task,
+            turnEffectLedger: ElfTurnEffectLedger()
+        )
+        let clickSend = LanguageModelToolCall(toolCallIdentifier: "a", toolName: "left_click", argumentsJSON: #"{"coordinate":[100,200]}"#, toolsetName: "computer")
+        let clickSendAgain = LanguageModelToolCall(toolCallIdentifier: "b", toolName: "left_click", argumentsJSON: #"{"coordinate":[100,200]}"#, toolsetName: "computer")
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([clickSend]),
+            ScriptedLanguageModelProvider.toolCalls([clickSendAgain]),
+            ScriptedLanguageModelProvider.toolCalls([
+                ScriptedLanguageModelProvider.toolCall("report_back", ["status": "done", "update": "done", "findings": ""]),
+            ]),
+            ScriptedLanguageModelProvider.toolCalls([
+                ScriptedLanguageModelProvider.toolCall("report_back", ["status": "done", "update": "done", "findings": ""]),
+            ]),
+        ])
+        let screen = FakeComputerUseScreen()
+        screen.scriptedOutcomes = [.heldForCheck(effect: .send), .performed]
+        _ = try await ScreenAgentRunner.runSubtask(
+            ScreenAgentSubtask(task: task),
+            languageModelProvider: provider,
+            screen: screen,
+            firstCapture: FakeComputerUseScreen.capture(imageData: FakeComputerUseScreen.jpegData(withBoxAt: nil)),
+            limits: .forSubtask(maximumSteps: 15),
+            requestBudget: ComputerUseRequestBudget(totalSteps: 15, deadline: nil),
+            toolContext: toolContext,
+            onStepPerformed: { _ in }
+        )
+        #expect(screen.performedActions.count == 1)
+        return provider.receivedRequests
+    }
+
+    @Test func aHoldOnlyAppendsToTheConversation() async throws {
+        let requests = try await runHeldSubtask(task: "tidy up the notes")
+        #expect(requests.count >= 3, "\(requests.count) requests")
+        // Every round's conversation starts with the one before it, unchanged.
+        for (earlierRequest, laterRequest) in zip(requests, requests.dropFirst()) {
+            let earlierMessages = earlierRequest.messages.map(describe)
+            let laterMessages = laterRequest.messages.map(describe)
+            #expect(laterMessages.count > earlierMessages.count)
+            #expect(Array(laterMessages.prefix(earlierMessages.count)) == earlierMessages)
+        }
+
+        // In one round: the hold's result, then the later call not run.
         let screen = FakeComputerUseScreen()
         screen.scriptedOutcomes = [.heldForCheck(effect: .send)]
         let session = makeSession(screen)
         let typeCall = LanguageModelToolCall(toolCallIdentifier: "w", toolName: GuidanceToolDefinitions.writeClipboardToolName, argumentsJSON: #"{"text":"later"}"#)
         let stepResult = await session.runStep([pressCall(), typeCall])
         let texts = resultTexts(stepResult)
-        // One result per call, in order: the hold, then the later call not run.
         #expect(texts.count == 2)
-        #expect(texts[1].hasPrefix(ComputerUseSession.notExecutedAfterFailureText))
+        #expect(texts[1].hasPrefix("Not executed"))
         #expect(screen.performedActions.isEmpty)
     }
 
