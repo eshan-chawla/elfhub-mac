@@ -31,8 +31,13 @@ nonisolated struct ConnectorServer: Codable, Equatable, Identifiable, Sendable {
     var needsSignIn: Bool
     /// Tools whose Always allow the last Refresh dropped because they changed ("Changed since you allowed it").
     var toolsChangedSinceAllowed: [String] = []
+    /// A command on this Mac (stdio) instead of an address; `address` then holds its display text, exactly as it runs.
+    var localCommand: ConnectorLocalCommand?
 
-    init(id: UUID, name: String, address: String, listing: ConnectorToolListing, addedAt: Date, listedAt: Date, needsSignIn: Bool) {
+    init(
+        id: UUID, name: String, address: String, listing: ConnectorToolListing, addedAt: Date, listedAt: Date, needsSignIn: Bool,
+        localCommand: ConnectorLocalCommand? = nil
+    ) {
         self.id = id
         self.name = name
         self.address = address
@@ -40,6 +45,7 @@ nonisolated struct ConnectorServer: Codable, Equatable, Identifiable, Sendable {
         self.addedAt = addedAt
         self.listedAt = listedAt
         self.needsSignIn = needsSignIn
+        self.localCommand = localCommand
     }
 
     init(from decoder: Decoder) throws {
@@ -52,6 +58,7 @@ nonisolated struct ConnectorServer: Codable, Equatable, Identifiable, Sendable {
         listedAt = try container.decode(Date.self, forKey: .listedAt)
         needsSignIn = try container.decodeIfPresent(Bool.self, forKey: .needsSignIn) ?? false
         toolsChangedSinceAllowed = try container.decodeIfPresent([String].self, forKey: .toolsChangedSinceAllowed) ?? []
+        localCommand = try container.decodeIfPresent(ConnectorLocalCommand.self, forKey: .localCommand)
     }
 
     /// The Keychain account holding this server's token (not a ServiceAccount: it isn't a model provider's key).
@@ -61,11 +68,26 @@ nonisolated struct ConnectorServer: Codable, Equatable, Identifiable, Sendable {
         "connector-token-" + serverIdentifier.uuidString
     }
 
-    var hostText: String { URL(string: address)?.host ?? address }
+    /// The Keychain account holding one secret environment variable of a local command.
+    static func environmentSecretKeychainAccount(forServerIdentifier serverIdentifier: UUID, variableName: String) -> String {
+        "connector-env-" + serverIdentifier.uuidString + "-" + variableName
+    }
+
+    var hostText: String {
+        if localCommand != nil { return "this Mac" }
+        return URL(string: address)?.host ?? address
+    }
 
     /// Why this server is turned off, or nil: every loaded address is checked again with `ConnectorAddressRule`,
-    /// so a file edited by hand can't point a connector at plain http or put a key in its address.
+    /// so a file edited by hand can't point a connector at plain http or put a key in its address; a local command
+    /// must still read exactly as the user was shown it, from an absolute path.
     var addressProblem: String? {
+        if let localCommand {
+            guard localCommand.executablePath.hasPrefix("/"), address == localCommand.displayText else {
+                return "its command isn't the one you were shown"
+            }
+            return nil
+        }
         switch ConnectorAddressRule.validatedURL(from: address) {
         case .success: return nil
         case let .failure(problem): return problem.reason
@@ -176,8 +198,41 @@ final class ConnectorStore: ObservableObject {
         return addedServer
     }
 
-    /// Removes the server and deletes its token from the Keychain.
+    /// Adds a command on this Mac with the listing the user saw on the add card. Secret variables go only to the Keychain.
+    @discardableResult
+    func addLocal(name: String, draft: ConnectorLocalCommandDraft, listing: ConnectorToolListing) throws -> ConnectorServer {
+        guard loadProblem == nil else {
+            throw ElfToolFailure("Connectors.json couldn't be read; choose Start over or Read again in Settings first.")
+        }
+        let keptName = try Self.validatedName(name)
+        guard servers.count < Self.maximumServers else { throw ElfToolFailure("you can add at most \(Self.maximumServers) connectors.") }
+        let addedServer = ConnectorServer(
+            id: draft.serverIdentifier, name: keptName, address: draft.command.displayText,
+            listing: listing, addedAt: Date(), listedAt: Date(), needsSignIn: false, localCommand: draft.command
+        )
+        var savedKeychainAccounts: [String] = []
+        for (variableName, secretValue) in draft.secretValuesByName {
+            let keychainAccount = ConnectorServer.environmentSecretKeychainAccount(forServerIdentifier: draft.serverIdentifier, variableName: variableName)
+            guard secretStorage.setSecret(secretValue, forKeychainAccount: keychainAccount) else {
+                for savedKeychainAccount in savedKeychainAccounts { secretStorage.setSecret(nil, forKeychainAccount: savedKeychainAccount) }
+                throw ElfToolFailure("\(variableName) couldn't be saved in the Keychain, so the connector wasn't added.")
+            }
+            savedKeychainAccounts.append(keychainAccount)
+        }
+        servers.append(addedServer)
+        save()
+        return addedServer
+    }
+
+    func environmentSecret(forServerIdentifier serverIdentifier: UUID, variableName: String) -> String? {
+        secretStorage.secret(forKeychainAccount: ConnectorServer.environmentSecretKeychainAccount(forServerIdentifier: serverIdentifier, variableName: variableName))
+    }
+
+    /// Removes the server and deletes its token (and a local command's secret variables) from the Keychain.
     func remove(serverIdentifier: UUID) {
+        for variable in server(withIdentifier: serverIdentifier)?.localCommand?.environmentVariables ?? [] where variable.isSecret {
+            secretStorage.setSecret(nil, forKeychainAccount: ConnectorServer.environmentSecretKeychainAccount(forServerIdentifier: serverIdentifier, variableName: variable.name))
+        }
         secretStorage.setSecret(nil, forKeychainAccount: ConnectorServer.tokenKeychainAccount(forServerIdentifier: serverIdentifier))
         servers.removeAll { $0.id == serverIdentifier }
         save()
@@ -232,6 +287,8 @@ nonisolated struct ConnectorServerPreview: Equatable, Sendable {
     let address: String
     let token: String?
     let listing: ConnectorToolListing
+    /// A command on this Mac: what the add card shows exactly, with its secrets until Add.
+    var localCommandDraft: ConnectorLocalCommandDraft?
 }
 
 /// The store, the exchanger and a client per server with its own token.
@@ -245,19 +302,40 @@ final class ConnectorServices: ObservableObject {
     private let alwaysAllowStoresProvider: @MainActor () -> [ElfEffectAlwaysAllowStore]
     /// One client per server for the app's life (a legacy server's session lives in it); dropped when the server changes.
     private var clientsByServerIdentifier: [UUID: (address: String, client: ConnectorClient)] = [:]
+    /// Reads the user's login shell PATH once, when a command is added (a fixed stand-in in the unit-test host).
+    private let loginShellPathReader: ConnectorLoginShellPathReading
+    /// Application Support/elfhub/Connectors/: one empty folder per local command, its working folder.
+    let localWorkingFoldersRootURL: URL
+    private let localLimits: ConnectorStdioLimits
+    /// The run (turn or task) whose card is being carried out, by the card's id, so the call uses that run's command.
+    private var localRunsByApprovalRequestIdentifier: [UUID: ConnectorLocalRun] = [:]
 
     init(
         store: ConnectorStore,
         exchanger: ConnectorHTTPExchanging,
         clientVersion: String,
         callDeadlineSeconds: Double = ConnectorClient.callDeadlineSeconds,
-        alwaysAllowStoresProvider: @escaping @MainActor () -> [ElfEffectAlwaysAllowStore] = { [] }
+        alwaysAllowStoresProvider: @escaping @MainActor () -> [ElfEffectAlwaysAllowStore] = { [] },
+        loginShellPathReader: ConnectorLoginShellPathReading = ConnectorFixedLoginShellPathReader(fixedPath: nil),
+        localWorkingFoldersRootURL: URL = ConnectorServices.defaultLocalWorkingFoldersRootURL,
+        localLimits: ConnectorStdioLimits = .standard
     ) {
         self.store = store
         self.exchanger = exchanger
         self.clientVersion = clientVersion
         self.callDeadlineSeconds = callDeadlineSeconds
         self.alwaysAllowStoresProvider = alwaysAllowStoresProvider
+        self.loginShellPathReader = loginShellPathReader
+        self.localWorkingFoldersRootURL = localWorkingFoldersRootURL
+        self.localLimits = localLimits
+    }
+
+    nonisolated static var defaultLocalWorkingFoldersRootURL: URL {
+        if CompanionManager.isRunningUnitTests {
+            return FileManager.default.temporaryDirectory
+                .appendingPathComponent("elfhub-tests-connector-folders-\(ProcessInfo.processInfo.processIdentifier)", isDirectory: true)
+        }
+        return ConnectorStore.defaultFileURL.deletingLastPathComponent().appendingPathComponent("Connectors", isDirectory: true)
     }
 
     static func makeForThisProcess(alwaysAllowStoresProvider: @escaping @MainActor () -> [ElfEffectAlwaysAllowStore] = { [] }) -> ConnectorServices {
@@ -267,14 +345,16 @@ final class ConnectorServices: ObservableObject {
                 store: ConnectorStore(secretStorage: InMemoryServiceAccountSecretStorage()),
                 exchanger: exchangerForThisProcess(),
                 clientVersion: clientVersion,
-                alwaysAllowStoresProvider: alwaysAllowStoresProvider
+                alwaysAllowStoresProvider: alwaysAllowStoresProvider,
+                loginShellPathReader: ConnectorFixedLoginShellPathReader(fixedPath: nil)
             )
         }
         return ConnectorServices(
             store: ConnectorStore(secretStorage: ServiceAccountStore.shared.secretStorage),
             exchanger: exchangerForThisProcess(),
             clientVersion: clientVersion,
-            alwaysAllowStoresProvider: alwaysAllowStoresProvider
+            alwaysAllowStoresProvider: alwaysAllowStoresProvider,
+            loginShellPathReader: ConnectorUsersLoginShellPathReader()
         )
     }
 
@@ -303,7 +383,95 @@ final class ConnectorServices: ObservableObject {
     /// The user pressed Add on the add card: the server is kept with the listing they saw.
     @discardableResult
     func add(_ preview: ConnectorServerPreview) throws -> ConnectorServer {
-        try store.add(name: preview.name, address: preview.address, token: preview.token, listing: preview.listing, serverIdentifier: preview.serverIdentifier)
+        if let localCommandDraft = preview.localCommandDraft {
+            return try store.addLocal(name: preview.name, draft: localCommandDraft, listing: preview.listing)
+        }
+        return try store.add(name: preview.name, address: preview.address, token: preview.token, listing: preview.listing, serverIdentifier: preview.serverIdentifier)
+    }
+
+    // MARK: Commands on this Mac
+
+    /// The PATH a new command gets: the user's login shell PATH (read now, once) and the standard folders.
+    func searchPathForNewCommand() async -> String {
+        ConnectorLocalEnvironment.searchPath(mergingLoginShellPath: await loginShellPathReader.loginShellPath())
+    }
+
+    /// Starts the command (for this listing only, then stops it) to list its tools for the add card; nothing is added.
+    func previewLocalServer(name: String, draft: ConnectorLocalCommandDraft) async throws -> ConnectorServerPreview {
+        let keptName = try ConnectorStore.validatedName(name)
+        guard store.servers.count < ConnectorStore.maximumServers else {
+            throw ElfToolFailure("you can add at most \(ConnectorStore.maximumServers) connectors.")
+        }
+        let listingRun = ConnectorLocalRun()
+        let listingClient = makeLocalClient(
+            serverIdentifier: draft.serverIdentifier, command: draft.command, secretValuesByName: draft.secretValuesByName, in: listingRun
+        )
+        let listing: ConnectorToolListing
+        do {
+            listing = try await listingClient.listTools()
+        } catch {
+            await listingRun.stop()
+            throw error
+        }
+        await listingRun.stop()
+        return ConnectorServerPreview(
+            serverIdentifier: draft.serverIdentifier, name: keptName, address: draft.command.displayText, token: nil,
+            listing: listing, localCommandDraft: draft
+        )
+    }
+
+    /// The client for a local command in this run: started on its first request there, stopped with the run.
+    func localClient(for server: ConnectorServer, in run: ConnectorLocalRun) throws -> ConnectorClient {
+        guard let localCommand = server.localCommand else { throw ElfToolFailure("that connector isn't a command on this Mac.") }
+        var secretValuesByName: [String: String] = [:]
+        for variable in localCommand.environmentVariables where variable.isSecret {
+            guard let secretValue = store.environmentSecret(forServerIdentifier: server.id, variableName: variable.name) else {
+                throw ElfToolFailure("its variable \(variable.name) isn't in your Keychain any more; remove the connector and add it again.")
+            }
+            secretValuesByName[variable.name] = secretValue
+        }
+        return try run.client(for: server) {
+            let transport = makeLocalTransport(serverIdentifier: server.id, command: localCommand, secretValuesByName: secretValuesByName)
+            return (transport, makeClient(transport: transport))
+        }
+    }
+
+    private func makeLocalClient(
+        serverIdentifier: UUID, command: ConnectorLocalCommand, secretValuesByName: [String: String], in run: ConnectorLocalRun
+    ) -> ConnectorClient {
+        let transport = makeLocalTransport(serverIdentifier: serverIdentifier, command: command, secretValuesByName: secretValuesByName)
+        let client = makeClient(transport: transport)
+        run.adopt(transport: transport, client: client, serverIdentifier: serverIdentifier, commandText: command.displayText)
+        return client
+    }
+
+    private func makeLocalTransport(serverIdentifier: UUID, command: ConnectorLocalCommand, secretValuesByName: [String: String]) -> ConnectorStdioTransport {
+        var userVariables: [String: String] = [:]
+        for variable in command.environmentVariables {
+            userVariables[variable.name] = variable.isSecret ? secretValuesByName[variable.name] : variable.value
+        }
+        return ConnectorStdioTransport(
+            launch: ConnectorStdioLaunch(
+                executablePath: command.executablePath,
+                arguments: command.arguments,
+                environment: ConnectorLocalEnvironment.environment(searchPath: command.searchPath, userVariables: userVariables),
+                workingFolderURL: ConnectorLocalCommandDraft.workingFolderURL(root: localWorkingFoldersRootURL, serverIdentifier: serverIdentifier)
+            ),
+            limits: localLimits
+        )
+    }
+
+    /// The tool says which run a card belongs to while the gate carries it out.
+    func attach(_ run: ConnectorLocalRun, toApprovalRequestIdentifier approvalRequestIdentifier: UUID) {
+        localRunsByApprovalRequestIdentifier[approvalRequestIdentifier] = run
+    }
+
+    func detachRun(fromApprovalRequestIdentifier approvalRequestIdentifier: UUID) {
+        localRunsByApprovalRequestIdentifier[approvalRequestIdentifier] = nil
+    }
+
+    func localRun(forApprovalRequestIdentifier approvalRequestIdentifier: UUID) -> ConnectorLocalRun? {
+        localRunsByApprovalRequestIdentifier[approvalRequestIdentifier]
     }
 
     /// Lists and adds in one step (tests and callers that already showed the tools).
@@ -319,7 +487,20 @@ final class ConnectorServices: ObservableObject {
             throw ElfToolFailure("this connector is turned off: \(addressProblem)")
         }
         do {
-            let listing = try await client(for: server).listTools()
+            let listing: ConnectorToolListing
+            if server.localCommand != nil {
+                // Refresh starts the command briefly, for this listing only.
+                let refreshRun = ConnectorLocalRun()
+                do {
+                    listing = try await localClient(for: server, in: refreshRun).listTools()
+                } catch {
+                    await refreshRun.stop()
+                    throw error
+                }
+                await refreshRun.stop()
+            } else {
+                listing = try await client(for: server).listTools()
+            }
             let droppedToolNames = dropAlwaysAllowOfChangedTools(serverIdentifier: serverIdentifier, newListing: listing)
             store.updateListing(listing, forServerIdentifier: serverIdentifier, toolsChangedSinceAllowed: droppedToolNames)
         } catch ConnectorError.needsSignIn(let resourceMetadataAddress) {
@@ -347,8 +528,16 @@ final class ConnectorServices: ObservableObject {
 
     func removeServer(serverIdentifier: UUID) async {
         let cachedClient = clientsByServerIdentifier.removeValue(forKey: serverIdentifier)
+        let wasALocalCommand = store.server(withIdentifier: serverIdentifier)?.localCommand != nil
         store.remove(serverIdentifier: serverIdentifier)
         await cachedClient?.client.endSession()
+        if wasALocalCommand {
+            // Its working folder goes only while empty: anything the command left there is the user's to look at.
+            let workingFolderURL = ConnectorLocalCommandDraft.workingFolderURL(root: localWorkingFoldersRootURL, serverIdentifier: serverIdentifier)
+            if (try? FileManager.default.contentsOfDirectory(atPath: workingFolderURL.path))?.isEmpty == true {
+                try? FileManager.default.removeItem(at: workingFolderURL)
+            }
+        }
     }
 
     func client(for server: ConnectorServer) -> ConnectorClient {
@@ -365,10 +554,10 @@ final class ConnectorServices: ObservableObject {
     }
 
     private func makeClient(endpointURL: URL, token: String?) -> ConnectorClient {
-        ConnectorClient(
-            transport: ConnectorHTTPTransport(endpointURL: endpointURL, bearerToken: token, exchanger: exchanger),
-            clientVersion: clientVersion,
-            callDeadlineSeconds: callDeadlineSeconds
-        )
+        makeClient(transport: ConnectorHTTPTransport(endpointURL: endpointURL, bearerToken: token, exchanger: exchanger))
+    }
+
+    private func makeClient(transport: ConnectorTransport) -> ConnectorClient {
+        ConnectorClient(transport: transport, clientVersion: clientVersion, callDeadlineSeconds: callDeadlineSeconds)
     }
 }

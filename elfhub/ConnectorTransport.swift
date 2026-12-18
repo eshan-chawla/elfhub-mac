@@ -53,6 +53,12 @@ protocol ConnectorTransport: Sendable {
     func forgetSession() async
     /// elfhub is done with a legacy session: tell the server (HTTP DELETE with its Mcp-Session-Id), then forget it.
     func endSession() async
+    /// The stdio binding asks the client to learn the server's era with `server/discover` before anything else.
+    nonisolated var probesEraWithDiscover: Bool { get }
+}
+
+extension ConnectorTransport {
+    nonisolated var probesEraWithDiscover: Bool { false }
 }
 
 // MARK: - HTTP
@@ -403,7 +409,7 @@ actor ConnectorHTTPTransport: ConnectorTransport {
     }
 
     /// The answer to `requestIdentifier` in one JSON-RPC message (or batch), or nil when it isn't one.
-    private static func answer(inMessageData messageData: Data, requestIdentifier: Int) -> ConnectorIncomingAnswer? {
+    static func answer(inMessageData messageData: Data, requestIdentifier: Int) -> ConnectorIncomingAnswer? {
         guard let parsedMessage = try? JSONSerialization.jsonObject(with: messageData) else { return nil }
         let messages = (parsedMessage as? [[String: Any]]) ?? [(parsedMessage as? [String: Any]) ?? [:]]
         for message in messages {

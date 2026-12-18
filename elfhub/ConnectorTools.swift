@@ -30,7 +30,7 @@ nonisolated enum ConnectorTools {
         // A server whose address no longer passes the rule (a file edited by hand) is turned off.
         let usableServers = services.store.servers.filter { $0.addressProblem == nil }
         let allTools = ConnectorToolNaming.modelToolNames(for: usableServers).map { namedTool in
-            ConnectorToolCallTool(namedTool: namedTool, gate: gate)
+            ConnectorToolCallTool(namedTool: namedTool, gate: gate, services: services)
         }
         return toolsWithinTheBudget(allTools)
     }
@@ -139,6 +139,8 @@ nonisolated enum ConnectorToolNaming {
 struct ConnectorToolCallTool: ElfTool {
     let namedTool: ConnectorModelToolName
     let gate: ElfEffectApprovalGate
+    /// Says which run a local command's card belongs to while the gate carries it out.
+    let services: ConnectorServices
     /// Set on the last tool offered when the turn's budget left others out ("3 more tools from Files left out").
     var leftOutNote: String?
 
@@ -194,6 +196,11 @@ struct ConnectorToolCallTool: ElfTool {
         } catch {
             return .failure(error.localizedDescription)
         }
+        // A local command runs in this turn's or task's run: started on its first call, stopped when the run ends.
+        if namedTool.server.localCommand != nil {
+            services.attach(context.connectorLocalRun, toApprovalRequestIdentifier: approvalRequest.id)
+        }
+        defer { services.detachRun(fromApprovalRequestIdentifier: approvalRequest.id) }
         return try await gate.carryOut(approvalRequest, in: context)
     }
 }
@@ -285,8 +292,26 @@ final class ConnectorToolCallPerformer: ElfEffectPerforming {
               let tool = server.listing.tools.first(where: { $0.originalName == payload.toolName }) else {
             return ElfEffectPerformanceResult(happened: false, resultText: "that connector or tool is gone, so nothing was called.")
         }
+        // A card answered after its run ended (a parked task's) gets a run of its own, stopped right after the call.
+        var callOnlyRun: ConnectorLocalRun?
+        defer {
+            callOnlyRun?.stopSoon()
+        }
         do {
-            let callResult = try await services.client(for: server).callTool(tool, argumentsJSON: payload.argumentsJSON)
+            let client: ConnectorClient
+            if server.localCommand != nil {
+                let run: ConnectorLocalRun
+                if let attachedRun = services.localRun(forApprovalRequestIdentifier: approvedRequest.id) {
+                    run = attachedRun
+                } else {
+                    run = ConnectorLocalRun()
+                    callOnlyRun = run
+                }
+                client = try services.localClient(for: server, in: run)
+            } else {
+                client = services.client(for: server)
+            }
+            let callResult = try await client.callTool(tool, argumentsJSON: payload.argumentsJSON)
             let answerText = KitTool.textHidingPersonalNumbersWhileSwitchedOn(callResult.text)
             let fencedAnswer = UntrustedContentFence.fenced(
                 answerText.isEmpty ? "(nothing)" : answerText,

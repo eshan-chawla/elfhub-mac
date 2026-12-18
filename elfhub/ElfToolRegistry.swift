@@ -81,6 +81,8 @@ final class ElfToolContext {
     /// (ElfEffectApprovalGate): the run ends, and the scheduler parks the
     /// task on its card. One at a time.
     var parkedEffectApproval: ElfEffectApprovalRequest?
+    /// The local connector commands this turn or task started (on first use); stopped when it ends.
+    let connectorLocalRun = ConnectorLocalRun()
 
     /// `addressHostsTheUserGave` is a scheduled run's: its `userUtterance` is
     /// an instruction the model wrote, so only its addresses on these hosts,

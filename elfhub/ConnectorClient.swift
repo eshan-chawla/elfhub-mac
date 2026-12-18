@@ -18,6 +18,8 @@ actor ConnectorClient {
     static let maximumRawToolsRead = 500
     static let listingDeadlineSeconds: Double = 30
     static let callDeadlineSeconds: Double = 120
+    /// How long the stdio binding's `server/discover` probe waits before taking the server for an older one.
+    static let discoverDeadlineSeconds: Double = 15
 
     private let transport: ConnectorTransport
     private let clientVersion: String
@@ -101,6 +103,9 @@ actor ConnectorClient {
                 let renegotiatedVersion = try await initializeLegacySession()
                 return try await legacyRequest(method: method, params: params, version: renegotiatedVersion, deadlineSeconds: deadlineSeconds)
             }
+        case nil where transport.probesEraWithDiscover:
+            try await learnProtocolEraWithDiscover()
+            return try await request(method: method, params: params, routingHeaders: routingHeaders, deadlineSeconds: deadlineSeconds)
         case nil:
             do {
                 let result = try await modernRequest(method: method, params: params, routingHeaders: routingHeaders, deadlineSeconds: deadlineSeconds)
@@ -109,6 +114,31 @@ actor ConnectorClient {
             } catch let connectorError as ConnectorError where Self.meansALegacyServer(connectorError) {
                 let negotiatedVersion = try await initializeLegacySession()
                 return try await legacyRequest(method: method, params: params, version: negotiatedVersion, deadlineSeconds: deadlineSeconds)
+            }
+        }
+    }
+
+    /// The stdio binding's version probe: `server/discover` with the current revision's `_meta`, before any other
+    /// request. An answer, or a recognized modern error, means the current revision (never a fall back then); a
+    /// version error naming only older versions, any other error, a crash or no answer in time means an older
+    /// server, which gets the initialize handshake.
+    private func learnProtocolEraWithDiscover() async throws {
+        do {
+            _ = try await modernRequest(
+                method: "server/discover", params: [:], routingHeaders: [],
+                deadlineSeconds: min(Self.discoverDeadlineSeconds, listingDeadlineSeconds)
+            )
+            protocolEra = .modern(version: ConnectorProtocolVersions.modern)
+        } catch let connectorError as ConnectorError {
+            switch connectorError {
+            case let .unsupportedProtocolVersion(serverVersions) where !serverVersions.contains(where: { ConnectorProtocolVersions.legacyNewestFirst.contains($0) }):
+                throw connectorError
+            case let .serverError(code, _) where ConnectorError.isRecognizedModernError(code: code):
+                throw connectorError
+            case .localServerStopped, .localServerCouldNotStart, .answerTooLarge:
+                throw connectorError
+            default:
+                _ = try await initializeLegacySession()
             }
         }
     }

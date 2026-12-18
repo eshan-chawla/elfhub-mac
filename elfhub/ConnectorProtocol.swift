@@ -67,6 +67,12 @@ nonisolated enum ConnectorError: LocalizedError, Equatable, Sendable {
     case serverAskedForInput
     /// A legacy server forgot its session (HTTP 404 with a session id).
     case legacySessionExpired
+    /// A local command exited (its exit code or signal, and the end of what it wrote to standard error).
+    case localServerExited(exitDescription: String, standardErrorTail: String)
+    /// A local command was stopped (its run ended, or Stop).
+    case localServerStopped
+    /// A local command couldn't be started.
+    case localServerCouldNotStart(String)
 
     var errorDescription: String? {
         switch self {
@@ -98,6 +104,16 @@ nonisolated enum ConnectorError: LocalizedError, Equatable, Sendable {
             return "the connector asked for more input partway, which elfhub doesn't give; nothing more was sent."
         case .legacySessionExpired:
             return "the connector's session ended."
+        case let .localServerExited(exitDescription, standardErrorTail):
+            let shownTail = ConnectorText.endOnOneLine(standardErrorTail, maximumLength: ConnectorText.maximumShownStandardErrorCharacters)
+            guard !shownTail.isEmpty else { return "the connector's command stopped (\(exitDescription))." }
+            // Its error output is the command's own text: fenced, so it reads as outside content.
+            return "the connector's command stopped (\(exitDescription)). The end of its error output:\n"
+                + UntrustedContentFence.fenced(shownTail, describedAs: "the connector command's error output")
+        case .localServerStopped:
+            return "the connector's command was stopped."
+        case let .localServerCouldNotStart(reason):
+            return "the connector's command couldn't start (\(ConnectorText.singleLine(reason, maximumLength: 200)))."
         }
     }
 
@@ -105,7 +121,7 @@ nonisolated enum ConnectorError: LocalizedError, Equatable, Sendable {
     /// broke off): everything but a refusal at the door (401, 403), which carries none of its words to the model.
     var mayCarryTheServersWords: Bool {
         switch self {
-        case .needsSignIn, .accessRefused:
+        case .needsSignIn, .accessRefused, .localServerStopped, .localServerCouldNotStart:
             return false
         default:
             return true
@@ -116,7 +132,7 @@ nonisolated enum ConnectorError: LocalizedError, Equatable, Sendable {
     /// too large, or the connection dropped): the server may have carried it out.
     var leavesTheCallUncertain: Bool {
         switch self {
-        case .timedOut, .answerTooLarge, .notAnMCPAnswer, .unreachable:
+        case .timedOut, .answerTooLarge, .notAnMCPAnswer, .unreachable, .localServerExited, .localServerStopped:
             return true
         default:
             return false
@@ -143,6 +159,17 @@ nonisolated enum ConnectorText {
                 && versionName.unicodeScalars.allSatisfy { safeCharacters.contains($0) }
         }
         return Array(safeVersions.prefix(maximumShownVersions))
+    }
+
+    /// How much of a local command's error output an error message shows (its end).
+    static let maximumShownStandardErrorCharacters = 300
+
+    /// The end of a text on one line: what a crashed command said last.
+    static func endOnOneLine(_ text: String, maximumLength: Int) -> String {
+        let flattenedText = text.components(separatedBy: .newlines).filter { !$0.isEmpty }.joined(separator: " ")
+            .trimmingCharacters(in: .whitespaces)
+        guard flattenedText.count > maximumLength else { return flattenedText }
+        return "…" + String(flattenedText.suffix(maximumLength - 1))
     }
 
     static func singleLine(_ text: String, maximumLength: Int) -> String {

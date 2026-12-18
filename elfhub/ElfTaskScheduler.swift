@@ -769,6 +769,8 @@ final class ElfTaskScheduler: ObservableObject {
         // back: what the screen agent read can steer what it writes after.
         // Whatever happens, the next run (and the hub) know what this one used.
         defer {
+            // The local connector commands this run started stop with it (Stop included).
+            toolContext.connectorLocalRun.stopSoon()
             if var endedTask = task(withIdentifier: taskIdentifier) {
                 endedTask.usedResources.formUnion(toolContext.usedResources)
                 endedTask.influencedBy.formUnion(toolContext.influencedBy)

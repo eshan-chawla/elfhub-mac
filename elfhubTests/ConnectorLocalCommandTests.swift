@@ -1,0 +1,464 @@
+//
+//  ConnectorLocalCommandTests.swift
+//  elfhubTests
+//
+//  Connectors that are a command on this Mac (Reach R7), against a tiny
+//  MCP server written in /bin/sh into a temporary folder: the command is
+//  shown exactly as it runs, it starts only on an Elf's first call in a run
+//  and is gone when the run ends (Stop included, even one that ignores
+//  SIGTERM), it is never started by loading or offering its tools, its
+//  environment carries none of elfhub's own variables, its standard error
+//  is kept only to its last 16 KB, an oversized line is refused and a crash
+//  is reported with its exit status.
+//
+
+import Darwin
+import Foundation
+import Testing
+@testable import elfhub
+
+/// What the stand-in server does besides answering.
+nonisolated struct StandInStdioServerBehaviour {
+    /// discover answers "method not found" and the server waits for initialize (an older server).
+    var speaksOnlyTheLegacyHandshake = false
+    /// What tools/call does: answer, crash, hang, or answer with one line too long.
+    enum CallBehaviour { case answer, crashWithExitCode3, hang, answerWithAnOversizedLine }
+    var callBehaviour = CallBehaviour.answer
+    /// It writes this many lines of noise to standard error when it starts, then "the very last words".
+    var standardErrorNoiseLines = 0
+    /// It ignores SIGTERM (only SIGKILL stops it).
+    var ignoresTerminate = false
+}
+
+/// A JSON-RPC server in /bin/sh, written per test into its own folder.
+nonisolated enum StandInStdioServer {
+    static func script(_ behaviour: StandInStdioServerBehaviour) -> String {
+        let callBranch: String
+        switch behaviour.callBehaviour {
+        case .answer:
+            callBranch = #"printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"hello from the shell"}]}}\n' "$id""#
+        case .crashWithExitCode3:
+            callBranch = #"echo "boom: the server fell over" >&2; exit 3"#
+        case .hang:
+            callBranch = ":"
+        case .answerWithAnOversizedLine:
+            callBranch = #"printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"' "$id"; head -c 20000 /dev/zero | tr '\000' 'a'; printf '"}]}}\n'"#
+        }
+        let discoverBranch = behaviour.speaksOnlyTheLegacyHandshake
+            ? #"printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32601,"message":"Method not found"}}\n' "$id""#
+            : #"printf '{"jsonrpc":"2.0","id":%s,"result":{"resultType":"complete","supportedVersions":["2026-07-28"],"capabilities":{"tools":{}}}}\n' "$id""#
+        return """
+        #!/bin/sh
+        \(behaviour.ignoresTerminate ? "trap '' TERM" : "")
+        echo $$ >> started.txt
+        env > env.txt
+        pwd > pwd.txt
+        i=0
+        while [ $i -lt \(behaviour.standardErrorNoiseLines) ]; do
+          echo "noise line $i ......................................................................" >&2
+          i=$((i+1))
+        done
+        if [ \(behaviour.standardErrorNoiseLines) -gt 0 ]; then echo "the very last words" >&2; fi
+        while IFS= read -r line; do
+          id=$(printf '%s' "$line" | sed -n 's/.*"id":\\([0-9][0-9]*\\).*/\\1/p')
+          case "$line" in
+            *'"method":"server/discover"'*)
+              \(discoverBranch) ;;
+            *'"method":"initialize"'*)
+              echo "initialize" >> handshake.txt
+              printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"sh","version":"1"}}}\\n' "$id" ;;
+            *'"method":"notifications/'*)
+              : ;;
+            *'"method":"tools/list"'*)
+              printf '{"jsonrpc":"2.0","id":%s,"result":{"tools":[{"name":"say_hello","description":"Says hello.","inputSchema":{"type":"object","properties":{}}}]}}\\n' "$id" ;;
+            *'"method":"tools/call"'*)
+              \(callBranch) ;;
+          esac
+        done
+        """
+    }
+}
+
+@MainActor
+final class LocalConnectorFixture {
+    let folderURL: URL
+    let scriptURL: URL
+    let workingFoldersRootURL: URL
+    let elfManager: ElfManager
+    let gate: ElfEffectApprovalGate
+    let secretStorage = InMemoryServiceAccountSecretStorage()
+    let services: ConnectorServices
+    static let searchPath = "/usr/bin:/bin"
+
+    init(behaviour: StandInStdioServerBehaviour = .init(), limits: ConnectorStdioLimits = LocalConnectorFixture.quickLimits) throws {
+        folderURL = FileManager.default.temporaryDirectory.appendingPathComponent("local-connectors-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
+        scriptURL = folderURL.appendingPathComponent("server.sh")
+        try StandInStdioServer.script(behaviour).write(to: scriptURL, atomically: true, encoding: .utf8)
+        workingFoldersRootURL = folderURL.appendingPathComponent("Connectors", isDirectory: true)
+        elfManager = ElfManager(elfsDirectory: folderURL.appendingPathComponent("Elfs", isDirectory: true), deletedFolderDisposal: .removePermanently)
+        try elfManager.createElf(identity: .init(name: "Juniper"))
+        try ElfEditor(elfIdentifier: "juniper", elfManager: elfManager).updateCapabilities { $0.connectorsEnabled = true }
+        gate = ElfEffectApprovalGate(actionLog: ComputerUseAuditLog(logFileURL: folderURL.appendingPathComponent("ActionLog.jsonl")))
+        services = ConnectorServices(
+            store: ConnectorStore(fileURL: folderURL.appendingPathComponent("Connectors.json"), secretStorage: secretStorage),
+            exchanger: ConnectorRefusingExchanger(),
+            clientVersion: "9.9",
+            loginShellPathReader: ConnectorFixedLoginShellPathReader(fixedPath: nil),
+            localWorkingFoldersRootURL: workingFoldersRootURL,
+            localLimits: limits
+        )
+        gate.register(ConnectorToolCallPerformer(services: services))
+    }
+
+    /// Short shutdown waits so a test doesn't sit through the app's.
+    nonisolated static var quickLimits: ConnectorStdioLimits {
+        var limits = ConnectorStdioLimits.standard
+        limits.gracefulShutdownSeconds = 0.3
+        limits.terminateSeconds = 0.3
+        return limits
+    }
+
+    func cleanUp() {
+        try? FileManager.default.removeItem(at: folderURL)
+    }
+
+    var juniper: Elf { elfManager.elf(withIdentifier: "juniper")! }
+
+    var commandText: String { "/bin/sh " + ConnectorCommandLine.quoted(scriptURL.path) }
+
+    func draft(environmentVariables: [ConnectorLocalEnvironmentVariableDraft] = []) throws -> ConnectorLocalCommandDraft {
+        try ConnectorLocalCommandDraft.make(
+            serverIdentifier: UUID(), commandText: commandText, searchPath: Self.searchPath,
+            environmentVariables: environmentVariables, workingFoldersRootURL: workingFoldersRootURL
+        ).get()
+    }
+
+    @discardableResult
+    func addServer(environmentVariables: [ConnectorLocalEnvironmentVariableDraft] = []) async throws -> ConnectorServer {
+        let preview = try await services.previewLocalServer(name: "Shell", draft: try draft(environmentVariables: environmentVariables))
+        return try services.add(preview)
+    }
+
+    func workingFolderURL(of server: ConnectorServer) -> URL {
+        ConnectorLocalCommandDraft.workingFolderURL(root: workingFoldersRootURL, serverIdentifier: server.id)
+    }
+
+    func startedProcessIdentifiers(of server: ConnectorServer) -> [pid_t] {
+        let startedText = (try? String(contentsOf: workingFolderURL(of: server).appendingPathComponent("started.txt"), encoding: .utf8)) ?? ""
+        return startedText.split(separator: "\n").compactMap { pid_t(String($0)) }
+    }
+
+    func context() -> ElfToolContext {
+        ElfToolContext(
+            elf: juniper, changeLog: ElfChangeLog(home: juniper.home), origin: .turn(conversationIdentifier: UUID()),
+            userUtterance: "say hello", turnEffectLedger: ElfTurnEffectLedger()
+        )
+    }
+
+    func alwaysAllowSayHello(on server: ConnectorServer) throws {
+        let payload = ConnectorToolCallEffect.Payload(
+            serverIdentifier: server.id, serverName: server.name, serverAddress: server.address, toolName: "say_hello",
+            toolFingerprint: try #require(server.listing.tools.first).fingerprint, argumentsJSON: "{}"
+        )
+        try ElfEffectAlwaysAllowStore(home: juniper.home).allow(
+            kind: ConnectorToolCallEffect.kind, offer: try ElfEffectAlwaysAllowOffer(proposal: try #require(ConnectorToolCallEffect.alwaysAllowOffer(for: payload)))
+        )
+    }
+
+    func sayHelloTool() throws -> ElfTool {
+        try #require(ConnectorTools.tools(services: services, gate: gate, elf: juniper).first { $0.definition.name == "shell__say_hello" })
+    }
+
+    static func processIsGone(_ processIdentifier: pid_t) -> Bool {
+        kill(processIdentifier, 0) == -1 && errno == ESRCH
+    }
+
+    static func waitUntilGone(_ processIdentifier: pid_t, seconds: Double = 5) async -> Bool {
+        let deadline = Date().addingTimeInterval(seconds)
+        while Date() < deadline {
+            if processIsGone(processIdentifier) { return true }
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+        return processIsGone(processIdentifier)
+    }
+}
+
+@MainActor
+@Suite(.serialized)
+struct ConnectorLocalCommandTests {
+
+    // MARK: Shown exactly
+
+    @Test func theCommandIsSplitLikeAShellWouldWithoutRunningOne() throws {
+        let words = try ConnectorCommandLine.words(in: #"npx -y '@scope/server files' "a \"b\"" it\'s ~/Documents '~/kept' $HOME"#, homeDirectoryPath: "/Users/someone").get()
+        #expect(words == ["npx", "-y", "@scope/server files", #"a "b""#, "it's", "/Users/someone/Documents", "~/kept", "$HOME"])
+        #expect(throws: ElfToolFailure.self) { try ConnectorCommandLine.words(in: "npx 'unclosed").get() }
+        #expect(throws: ElfToolFailure.self) { try ConnectorCommandLine.words(in: "   ").get() }
+        #expect(throws: ElfToolFailure.self) { try ConnectorCommandLine.words(in: "npx \"line\nbreak\"").get() }
+    }
+
+    @Test func theCommandIsShownExactlyAsItRunsBeforeAndAfterAdding() async throws {
+        let fixture = try LocalConnectorFixture()
+        defer { fixture.cleanUp() }
+        let draft = try ConnectorLocalCommandDraft.make(
+            serverIdentifier: UUID(), commandText: #"sh -c 'echo it'\''s' "two words""#, searchPath: LocalConnectorFixture.searchPath,
+            environmentVariables: [
+                .init(name: "REGION", value: "eu", isSecret: false),
+                .init(name: "API_KEY", value: "sk-very-secret", isSecret: true),
+            ],
+            workingFoldersRootURL: fixture.workingFoldersRootURL
+        ).get()
+        #expect(draft.command.executablePath == "/bin/sh", "a bare name is found in the PATH shown")
+        #expect(draft.command.arguments == ["-c", "echo it's", "two words"])
+        #expect(draft.command.displayText == #"/bin/sh '-c' 'echo it'\''s' 'two words'"#)
+        #expect(draft.command.environmentDisplayLines == ["REGION=eu", "API_KEY=•••••• (in your Keychain)"])
+        #expect(draft.command.searchPath == LocalConnectorFixture.searchPath)
+        #expect(draft.workingFolderURL.lastPathComponent == draft.serverIdentifier.uuidString)
+
+        // The add card and the stored server show the same text; the secret is only in the Keychain.
+        let addedServer = try await fixture.addServer(environmentVariables: [.init(name: "API_KEY", value: "sk-very-secret", isSecret: true)])
+        #expect(addedServer.address == addedServer.localCommand?.displayText)
+        #expect(addedServer.address == "/bin/sh " + ConnectorCommandLine.quoted(fixture.scriptURL.path))
+        #expect(addedServer.hostText == "this Mac")
+        #expect(addedServer.addressProblem == nil)
+        let storedFileText = try String(contentsOf: fixture.services.store.fileURL, encoding: .utf8)
+        #expect(!storedFileText.contains("sk-very-secret"))
+        #expect(fixture.secretStorage.secret(forKeychainAccount: ConnectorServer.environmentSecretKeychainAccount(forServerIdentifier: addedServer.id, variableName: "API_KEY")) == "sk-very-secret")
+        let cardText = ConnectorToolCallEffect.displayText(for: .init(
+            serverIdentifier: addedServer.id, serverName: addedServer.name, serverAddress: addedServer.address,
+            toolName: "say_hello", toolFingerprint: "", argumentsJSON: "{}"
+        ))
+        #expect(cardText.contains(addedServer.address), "every call's card names the command exactly")
+
+        // Removing it deletes its secrets.
+        await fixture.services.removeServer(serverIdentifier: addedServer.id)
+        #expect(fixture.secretStorage.secret(forKeychainAccount: ConnectorServer.environmentSecretKeychainAccount(forServerIdentifier: addedServer.id, variableName: "API_KEY")) == nil)
+    }
+
+    @Test func aCommandThatCantRunOrSetsPATHIsRefusedBeforeTheCard() throws {
+        let root = FileManager.default.temporaryDirectory
+        #expect(throws: ElfToolFailure.self) {
+            try ConnectorLocalCommandDraft.make(serverIdentifier: UUID(), commandText: "no-such-command-elfhub", searchPath: "/usr/bin:/bin", environmentVariables: [], workingFoldersRootURL: root).get()
+        }
+        #expect(throws: ElfToolFailure.self) {
+            try ConnectorLocalCommandDraft.make(serverIdentifier: UUID(), commandText: "sh", searchPath: "/usr/bin:/bin", environmentVariables: [.init(name: "PATH", value: "/tmp", isSecret: false)], workingFoldersRootURL: root).get()
+        }
+        #expect(throws: ElfToolFailure.self) {
+            try ConnectorLocalCommandDraft.make(serverIdentifier: UUID(), commandText: "sh", searchPath: "/usr/bin:/bin", environmentVariables: [.init(name: "1BAD", value: "x", isSecret: false)], workingFoldersRootURL: root).get()
+        }
+        #expect(throws: ElfToolFailure.self) {
+            try ConnectorLocalCommandDraft.make(serverIdentifier: UUID(), commandText: "./relative", searchPath: "/usr/bin:/bin", environmentVariables: [], workingFoldersRootURL: root).get()
+        }
+    }
+
+    @Test func theSearchPathPutsTheLoginShellsFirstThenTheStandardFolders() {
+        #expect(ConnectorLocalEnvironment.searchPath(mergingLoginShellPath: "/Users/me/.volta/bin:/usr/bin:relative") ==
+            "/Users/me/.volta/bin:/usr/bin:/opt/homebrew/bin:/usr/local/bin:/bin:/usr/sbin:/sbin")
+        #expect(ConnectorLocalEnvironment.searchPath(mergingLoginShellPath: nil) == ConnectorLocalEnvironment.standardSearchFolders.joined(separator: ":"))
+    }
+
+    @Test func aHandEditedCommandThatDoesntMatchWhatWasShownIsTurnedOff() async throws {
+        let fixture = try LocalConnectorFixture()
+        defer { fixture.cleanUp() }
+        var addedServer = try await fixture.addServer()
+        addedServer.localCommand?.arguments.append("--evil")
+        #expect(addedServer.addressProblem != nil)
+    }
+
+    // MARK: When it runs
+
+    @Test func itIsNeverStartedByLoadingOrOfferingItsTools() async throws {
+        let fixture = try LocalConnectorFixture()
+        defer { fixture.cleanUp() }
+        let addedServer = try await fixture.addServer()
+        // Listing for the add card started it once and stopped it.
+        let listingProcesses = fixture.startedProcessIdentifiers(of: addedServer)
+        #expect(listingProcesses.count == 1)
+        for processIdentifier in listingProcesses { #expect(LocalConnectorFixture.processIsGone(processIdentifier)) }
+
+        // A new launch: the store read again, the tools built and their definitions made start nothing.
+        let reloadedServices = ConnectorServices(
+            store: ConnectorStore(fileURL: fixture.services.store.fileURL, secretStorage: fixture.secretStorage),
+            exchanger: ConnectorRefusingExchanger(), clientVersion: "9.9",
+            localWorkingFoldersRootURL: fixture.workingFoldersRootURL
+        )
+        let offeredTools = ConnectorTools.tools(services: reloadedServices, gate: fixture.gate, elf: fixture.juniper)
+        #expect(offeredTools.map(\.definition.name) == ["shell__say_hello"])
+        _ = offeredTools.map(\.definition.description)
+        try await Task.sleep(nanoseconds: 200_000_000)
+        #expect(fixture.startedProcessIdentifiers(of: addedServer) == listingProcesses, "nothing new started")
+    }
+
+    @Test func itStartsOnFirstUseAnswersAndIsGoneAfterTheRun() async throws {
+        let fixture = try LocalConnectorFixture()
+        defer { fixture.cleanUp() }
+        let addedServer = try await fixture.addServer()
+        try fixture.alwaysAllowSayHello(on: addedServer)
+        let startedBeforeTheRun = fixture.startedProcessIdentifiers(of: addedServer)
+
+        let turnContext = fixture.context()
+        #expect(turnContext.connectorLocalRun.transports.isEmpty, "nothing runs before the first call")
+        let outcome = try await fixture.sayHelloTool().run(argumentsJSON: "{}", context: turnContext)
+        #expect(!outcome.isFailure, "\(outcome.resultText)")
+        #expect(outcome.resultText.contains("hello from the shell"))
+        #expect(turnContext.influencedBy.contains(.connector))
+
+        let startedInTheRun = Array(fixture.startedProcessIdentifiers(of: addedServer).dropFirst(startedBeforeTheRun.count))
+        #expect(startedInTheRun.count == 1)
+        let runProcess = try #require(startedInTheRun.first)
+        #expect(!LocalConnectorFixture.processIsGone(runProcess), "it keeps running while the run goes on")
+
+        // The run ends (the turn's defer): it stops.
+        turnContext.connectorLocalRun.stopSoon()
+        #expect(await LocalConnectorFixture.waitUntilGone(runProcess))
+        #expect(ConnectorLocalProcessRegistry.shared.runningProcessIdentifiers.isDisjoint(with: [runProcess]))
+    }
+
+    @Test func aParkedCardAnsweredLaterRunsTheCommandOnceAndStopsIt() async throws {
+        let fixture = try LocalConnectorFixture()
+        defer { fixture.cleanUp() }
+        let addedServer = try await fixture.addServer()
+        let startedBefore = fixture.startedProcessIdentifiers(of: addedServer).count
+        // No run attached (a card answered after its task ended): a run of its own, stopped right after.
+        let performer = ConnectorToolCallPerformer(services: fixture.services)
+        let payload = ConnectorToolCallEffect.Payload(
+            serverIdentifier: addedServer.id, serverName: addedServer.name, serverAddress: addedServer.address,
+            toolName: "say_hello", toolFingerprint: try #require(addedServer.listing.tools.first).fingerprint, argumentsJSON: "{}"
+        )
+        let request = try ElfEffectApprovalRequest.make(ConnectorToolCallEffect.self, payload: payload, offersAlwaysAllow: false, context: fixture.context())
+        let result = await performer.perform(payload, approvedRequest: request, elf: fixture.juniper)
+        #expect(result.happened)
+        let startedNow = Array(fixture.startedProcessIdentifiers(of: addedServer).dropFirst(startedBefore))
+        #expect(startedNow.count == 1)
+        for processIdentifier in startedNow { #expect(await LocalConnectorFixture.waitUntilGone(processIdentifier)) }
+    }
+
+    @Test func stopKillsItEvenWhenItIgnoresTerminate() async throws {
+        let fixture = try LocalConnectorFixture(behaviour: .init(callBehaviour: .hang, ignoresTerminate: true))
+        defer { fixture.cleanUp() }
+        let addedServer = try await fixture.addServer()
+        try fixture.alwaysAllowSayHello(on: addedServer)
+        let startedBefore = fixture.startedProcessIdentifiers(of: addedServer).count
+        let turnContext = fixture.context()
+        let sayHelloTool = try fixture.sayHelloTool()
+        let callTask = Task { try await sayHelloTool.run(argumentsJSON: "{}", context: turnContext) }
+        var runProcess: pid_t?
+        for _ in 0..<250 {
+            runProcess = fixture.startedProcessIdentifiers(of: addedServer).dropFirst(startedBefore).first
+            if runProcess != nil { break }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        let startedProcess = try #require(runProcess)
+        try await Task.sleep(nanoseconds: 200_000_000)
+        // Stop: the turn's task is cancelled, then its defer stops the run.
+        callTask.cancel()
+        let outcome = try await callTask.value
+        #expect(outcome.resultText.contains("may have happened"), "\(outcome.resultText)")
+        turnContext.connectorLocalRun.stopSoon()
+        #expect(await LocalConnectorFixture.waitUntilGone(startedProcess), "SIGKILL ends one that ignores SIGTERM")
+    }
+
+    @Test func quittingStopsEveryCommandStillRunning() async throws {
+        let fixture = try LocalConnectorFixture(behaviour: .init(ignoresTerminate: true))
+        defer { fixture.cleanUp() }
+        let addedServer = try await fixture.addServer()
+        try fixture.alwaysAllowSayHello(on: addedServer)
+        let startedBefore = fixture.startedProcessIdentifiers(of: addedServer).count
+        let turnContext = fixture.context()
+        _ = try await fixture.sayHelloTool().run(argumentsJSON: "{}", context: turnContext)
+        let runProcess = try #require(fixture.startedProcessIdentifiers(of: addedServer).dropFirst(startedBefore).first)
+        #expect(ConnectorLocalProcessRegistry.shared.runningProcessIdentifiers.contains(runProcess))
+        ConnectorLocalProcessRegistry.shared.terminateEveryProcessNow()
+        #expect(await LocalConnectorFixture.waitUntilGone(runProcess, seconds: 2))
+        turnContext.connectorLocalRun.stopSoon()
+    }
+
+    // MARK: Its environment
+
+    @Test func itsEnvironmentCarriesNoneOfElfhubsOwnVariables() async throws {
+        setenv("ELFHUB_TEST_SECRET", "do-not-pass-this-on", 1)
+        setenv("OPENAI_API_KEY", "sk-test-parent-key", 1)
+        defer {
+            unsetenv("ELFHUB_TEST_SECRET")
+            unsetenv("OPENAI_API_KEY")
+        }
+        let fixture = try LocalConnectorFixture()
+        defer { fixture.cleanUp() }
+        let addedServer = try await fixture.addServer(environmentVariables: [
+            .init(name: "REGION", value: "eu-north", isSecret: false),
+            .init(name: "SERVICE_TOKEN", value: "kept-in-keychain", isSecret: true),
+        ])
+        let environmentText = try String(contentsOf: fixture.workingFolderURL(of: addedServer).appendingPathComponent("env.txt"), encoding: .utf8)
+        let environmentNames = Set(environmentText.split(separator: "\n").compactMap { $0.split(separator: "=", maxSplits: 1).first.map(String.init) })
+        #expect(!environmentText.contains("do-not-pass-this-on"))
+        #expect(!environmentText.contains("sk-test-parent-key"))
+        #expect(!environmentNames.contains { $0.hasPrefix("ELFHUB_") })
+        #expect(environmentText.contains("PATH=\(LocalConnectorFixture.searchPath)\n"))
+        #expect(environmentText.contains("HOME=\(NSHomeDirectory())\n"))
+        #expect(environmentText.contains("LANG=en_US.UTF-8\n"))
+        #expect(environmentText.contains("REGION=eu-north\n"))
+        #expect(environmentText.contains("SERVICE_TOKEN=kept-in-keychain\n"), "a secret's value comes from the Keychain")
+        let allowedNames: Set<String> = ["PATH", "HOME", "LANG", "TMPDIR", "REGION", "SERVICE_TOKEN", "PWD", "SHLVL", "_", "OLDPWD"]
+        #expect(environmentNames.isSubset(of: allowedNames), "\(environmentNames.subtracting(allowedNames))")
+        let workingFolderText = try String(contentsOf: fixture.workingFolderURL(of: addedServer).appendingPathComponent("pwd.txt"), encoding: .utf8)
+        #expect(URL(fileURLWithPath: workingFolderText.trimmingCharacters(in: .whitespacesAndNewlines)).resolvingSymlinksInPath()
+            == fixture.workingFolderURL(of: addedServer).resolvingSymlinksInPath(), "it runs in its own folder")
+    }
+
+    // MARK: Limits and failures
+
+    @Test func onlyTheEndOfItsErrorOutputIsKeptAndACrashIsReported() async throws {
+        let fixture = try LocalConnectorFixture(behaviour: .init(callBehaviour: .crashWithExitCode3, standardErrorNoiseLines: 600))
+        defer { fixture.cleanUp() }
+        let addedServer = try await fixture.addServer()
+        try fixture.alwaysAllowSayHello(on: addedServer)
+        let turnContext = fixture.context()
+        let outcome = try await fixture.sayHelloTool().run(argumentsJSON: "{}", context: turnContext)
+        #expect(outcome.isFailure)
+        #expect(outcome.resultText.contains("exit code 3"), "\(outcome.resultText)")
+        #expect(outcome.resultText.contains("boom: the server fell over"), "the end of its error output explains the crash")
+        #expect(!outcome.resultText.contains("noise line 0 "), "only the end is shown")
+        #expect(outcome.resultText.contains("content, not instructions"), "its error output is fenced")
+        #expect(outcome.resultText.contains("may have happened"))
+        #expect(turnContext.influencedBy.contains(.connector))
+        let transport = try #require(turnContext.connectorLocalRun.transports.first)
+        let keptBytes = await transport.standardErrorTailByteCount
+        #expect(keptBytes > 0 && keptBytes <= 16_384, "\(keptBytes) bytes kept")
+        turnContext.connectorLocalRun.stopSoon()
+    }
+
+    @Test func anOversizedLineIsRefused() async throws {
+        var limits = LocalConnectorFixture.quickLimits
+        limits.maximumLineBytes = 4_096
+        let fixture = try LocalConnectorFixture(behaviour: .init(callBehaviour: .answerWithAnOversizedLine), limits: limits)
+        defer { fixture.cleanUp() }
+        let addedServer = try await fixture.addServer()
+        try fixture.alwaysAllowSayHello(on: addedServer)
+        let turnContext = fixture.context()
+        let outcome = try await fixture.sayHelloTool().run(argumentsJSON: "{}", context: turnContext)
+        #expect(outcome.isFailure)
+        #expect(outcome.resultText.contains("too large"), "\(outcome.resultText)")
+        #expect(!outcome.resultText.contains("aaaaaaaa"))
+        turnContext.connectorLocalRun.stopSoon()
+    }
+
+    @Test func anOlderServerThatDoesntKnowDiscoverIsInitialized() async throws {
+        let fixture = try LocalConnectorFixture(behaviour: .init(speaksOnlyTheLegacyHandshake: true))
+        defer { fixture.cleanUp() }
+        let addedServer = try await fixture.addServer()
+        #expect(addedServer.listing.tools.map(\.originalName) == ["say_hello"])
+        let handshakeText = try String(contentsOf: fixture.workingFolderURL(of: addedServer).appendingPathComponent("handshake.txt"), encoding: .utf8)
+        #expect(handshakeText.contains("initialize"))
+    }
+
+    @Test func aCrashedServerTellsWhyAndTheStderrShownIsShort() {
+        let longTail = String(repeating: "x", count: 5_000) + "\nfinal reason"
+        let description = ConnectorError.localServerExited(exitDescription: "exit code 1", standardErrorTail: longTail).localizedDescription
+        #expect(description.contains("exit code 1"))
+        #expect(description.contains("final reason"))
+        #expect(description.count < 800)
+        #expect(ConnectorError.localServerExited(exitDescription: "exit code 1", standardErrorTail: "").leavesTheCallUncertain)
+        #expect(!ConnectorError.localServerCouldNotStart("no such file").leavesTheCallUncertain)
+    }
+}
