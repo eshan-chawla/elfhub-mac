@@ -353,6 +353,129 @@ struct ScreenAgentBrowserStepTests {
         #expect(lane.activeTabReadingCount == 2)
     }
 
+    // MARK: - browser_click: checked before it scrolls, and again after a card
+
+    /// The browser's level is checked before the extension scrolls: at
+    /// Look only nothing moves on the page.
+    @Test func aClickTheBrowsersLevelDoesntAllowIsRefusedBeforeAnythingScrolls() async {
+        let screen = FakeComputerUseScreen()
+        screen.browserClickLevelRefusalToReturn = "Google Chrome is set to look only in Settings, so this step isn't allowed there (only looking is)."
+        let lane = Self.makeLane()
+        let session = await sessionThatReadTheOutline(screen: screen, lane: lane)
+        let stepResult = await session.runStep([clickCall()])
+        #expect(results(stepResult).first?.resultText.contains("look only") == true)
+        #expect(results(stepResult).first?.isError == true)
+        #expect(screen.browserClickLevelChecks == [Self.chrome])
+        #expect(lane.locatedElementNumbers.isEmpty)
+        #expect(screen.performedActions.isEmpty)
+        #expect(screen.browserStepActionLogEntries.last?.outcome == .notPerformed)
+    }
+
+    /// After a card (the mouse card or the consent card), the element is
+    /// found again and hit-tested: the same one clicks.
+    @Test func aClickAfterACardIsCheckedAgainAndGoesAheadWhenNothingChanged() async {
+        let screen = FakeComputerUseScreen()
+        screen.browserClickAsksFirst = true
+        let lane = Self.makeLane()
+        let session = await sessionThatReadTheOutline(screen: screen, lane: lane)
+        let stepResult = await session.runStep([clickCall()])
+        #expect(results(stepResult).first?.isError == false)
+        #expect(lane.locatedElementNumbers == [1, 1])
+        #expect(lane.hitTestPoints.count == 2)
+        #expect(screen.performedActions.count == 1)
+    }
+
+    /// The page changed while the user decided (another element, or the
+    /// same one moved): nothing is clicked.
+    @Test func aClickWhosePageChangedWhileTheUserDecidedIsRefused() async {
+        let changes: [(FakeBrowserStepLane) -> Void] = [
+            { lane in
+                var renamed = Self.buttonLocation()
+                renamed = BrowserLaneLocation(
+                    elementNumber: 1, role: "button", name: "Cancel order", viewportRect: renamed.viewportRect, isInViewport: true, isCovered: false,
+                    viewportSizeInCSSPixels: renamed.viewportSizeInCSSPixels, windowMetrics: renamed.windowMetrics, devicePixelRatio: renamed.devicePixelRatio,
+                    pageAddress: renamed.pageAddress, frameInCoreGraphicsGlobalCoordinates: renamed.frameInCoreGraphicsGlobalCoordinates,
+                    centrePointInCoreGraphicsGlobalCoordinates: renamed.centrePointInCoreGraphicsGlobalCoordinates,
+                    isHorizontalPlacementCertain: true
+                )
+                lane.locationToReturn = .success(renamed)
+            },
+            { lane in
+                lane.locationToReturn = .success(Self.buttonLocation(
+                    extensionCentre: CGPoint(x: 146, y: 566),
+                    viewportRect: Self.buttonViewportRect.offsetBy(dx: 0, dy: 200)
+                ))
+            },
+            { lane in lane.hitElementsToReturn = [Self.hitFacts(title: "Cancel order")] },
+            { lane in lane.locationToReturn = .failure(BrowserLaneError.elementGone) },
+        ]
+        for change in changes {
+            let screen = FakeComputerUseScreen()
+            screen.browserClickAsksFirst = true
+            let lane = Self.makeLane()
+            screen.whileTheCardIsUp = { change(lane) }
+            let session = await sessionThatReadTheOutline(screen: screen, lane: lane)
+            let stepResult = await session.runStep([clickCall()])
+            #expect(results(stepResult).first?.resultText.hasPrefix("Error: " + BrowserStepRules.pageChangedWhileTheUserDecidedReason) == true)
+            #expect(screen.performedActions.isEmpty)
+        }
+    }
+
+    /// The gate runs the browser click's own check again after the mouse
+    /// card's "Go ahead" and after the consent card's yes, and nothing
+    /// fires when it says the page changed. (Modifier keys are faked as
+    /// held, so even a click that got through would post nothing.)
+    @Test func theGateChecksABrowserClickAgainAfterEitherCard() async {
+        let nextClick = CompanionScreenAction.click(screenshotPixel: CGPoint(x: 10, y: 10), label: "Next", screenNumber: nil)
+        func performClick(_ coordinator: (ScreenActionCoordinator, ScreenActionTurnToken, UUID, LoggedEntries), recheckCount: DeliveryCount) async -> ComputerUseStepPerformance {
+            await coordinator.0.performActionInComputerUseRun(
+                nextClick,
+                screenCapture: FakeComputerUseScreen.capture(imageData: Data()),
+                userUtterance: "go to the next page",
+                turnToken: coordinator.1,
+                runApproval: ComputerUseRunApproval(),
+                stepDescription: "click “Next”",
+                recheckBrowserClickAfterAsking: {
+                    recheckCount.count += 1
+                    return BrowserStepRules.pageChangedWhileTheUserDecidedReason
+                }
+            )
+        }
+        // The mouse card.
+        let mouseCardCoordinator = makeCoordinator(mode: .allowEverythingWithoutAsking)
+        defer { mouseCardCoordinator.0.finishComputerUseRun(mouseCardCoordinator.2) }
+        mouseCardCoordinator.0.waitUntilNoModifierKeyIsHeld = { false }
+        mouseCardCoordinator.0.mouseHandOffWait = { _ in try await Task.sleep(for: .seconds(30)) }
+        mouseCardCoordinator.0.computerUseRunInputState = ComputerUseRunInputState(userIsWorkingAlongside: true)
+        let mouseCardRechecks = DeliveryCount()
+        let mouseCardTask = Task { @MainActor in await performClick(mouseCardCoordinator, recheckCount: mouseCardRechecks) }
+        for _ in 0..<400 where mouseCardCoordinator.0.pendingMouseHandOff == nil {
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        #expect(mouseCardRechecks.count == 0)
+        mouseCardCoordinator.0.answerMouseHandOff(goAhead: true)
+        let mouseCardPerformance = await mouseCardTask.value
+        #expect(mouseCardPerformance.outcome == .notPerformed(reason: BrowserStepRules.pageChangedWhileTheUserDecidedReason))
+        #expect(mouseCardRechecks.count == 1)
+        #expect(mouseCardCoordinator.3.entries.last?.outcome == .screenChanged)
+
+        // The consent card.
+        let consentCoordinator = makeCoordinator(mode: .confirmEachAction)
+        defer { consentCoordinator.0.finishComputerUseRun(consentCoordinator.2) }
+        consentCoordinator.0.waitUntilNoModifierKeyIsHeld = { false }
+        let consentRechecks = DeliveryCount()
+        let consentTask = Task { @MainActor in await performClick(consentCoordinator, recheckCount: consentRechecks) }
+        for _ in 0..<400 where consentCoordinator.0.pendingConsent == nil {
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        #expect(consentCoordinator.0.pendingConsent != nil)
+        #expect(consentRechecks.count == 0)
+        consentCoordinator.0.confirmPendingActions()
+        let consentPerformance = await consentTask.value
+        #expect(consentPerformance.outcome == .notPerformed(reason: BrowserStepRules.pageChangedWhileTheUserDecidedReason))
+        #expect(consentRechecks.count == 1)
+    }
+
     @Test func aClickWhoseHitTestLandsOutsideThePageIsRefused() async {
         let screen = FakeComputerUseScreen()
         let lane = Self.makeLane(hitElements: [Self.hitFacts(role: "AXToolbar", title: nil, isInsideWebContent: false)])

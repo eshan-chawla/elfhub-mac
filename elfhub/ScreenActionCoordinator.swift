@@ -1487,7 +1487,11 @@ final class ScreenActionCoordinator: ObservableObject {
         runApplication: ComputerUseRunApplication? = nil,
         /// browser_fill / browser_scroll_to: the outline's element, judged
         /// as it is, and how the extension does the step once allowed.
-        browserElementTarget: BrowserElementStepTarget? = nil
+        browserElementTarget: BrowserElementStepTarget? = nil,
+        /// browser_click: finds and hit-tests its element again after any
+        /// card (the user took time); a reason means it changed, and
+        /// nothing fires.
+        recheckBrowserClickAfterAsking: (@MainActor () async -> String?)? = nil
     ) async -> ComputerUseStepPerformance {
         // How long the card waited for the user, returned with every
         // outcome (the run's time budget leaves it out).
@@ -1555,6 +1559,7 @@ final class ScreenActionCoordinator: ObservableObject {
         }
         // While the user works alongside, a step that needs the pointer or
         // the keyboard asks for them first; nothing is posted before "Go ahead".
+        var askedTheUserForTheMouse = false
         if MouseHandOffDecision.needsToAsk(step: action, inputState: computerUseRunInputState) {
             // After "Go ahead" the step would go to the run's app: one its
             // level doesn't allow is refused before the card asks for nothing.
@@ -1592,6 +1597,7 @@ final class ScreenActionCoordinator: ObservableObject {
             approvalWaitSeconds += Date().timeIntervalSince(mouseHandOffRequestedAt)
             guard turnToken == currentTurnToken, !Task.isCancelled else { return performance(.stoppedByUser) }
             guard answer == .goAhead else { return performance(.waitingForTheMouse) }
+            askedTheUserForTheMouse = true
             computerUseRunInputState.userHandedOverTheMouse = true
             // Clicking "Go ahead" isn't taking over.
             if computerUseRunLastStepEndedAt != nil {
@@ -1667,6 +1673,15 @@ final class ScreenActionCoordinator: ObservableObject {
         if let levelRefusal = appAccessLevelRefusal(for: resolvedAction, runApplication: runApplication) {
             recordAuditEntry(for: resolvedAction, approvalProvenance: runApproval.approvalProvenance, outcome: .notPerformed)
             return performance(.notPerformed(reason: levelRefusal))
+        }
+        // A browser click after the mouse card: its element, found again.
+        if askedTheUserForTheMouse, let recheckBrowserClickAfterAsking {
+            let recheckRefusal = await recheckBrowserClickAfterAsking()
+            guard turnToken == currentTurnToken, !Task.isCancelled else { return performance(.stoppedByUser) }
+            if let recheckRefusal {
+                recordAuditEntry(for: resolvedAction, approvalProvenance: runApproval.approvalProvenance, outcome: .screenChanged)
+                return performance(.notPerformed(reason: recheckRefusal))
+            }
         }
 
         let targetApplicationBundleIdentifier = resolvedAction.openedApplicationBundleIdentifier
@@ -1752,6 +1767,15 @@ final class ScreenActionCoordinator: ObservableObject {
                 computerUseRunLastStepEndedAt = Date()
             }
 
+            // A browser click: its element, found and hit-tested again.
+            if let recheckBrowserClickAfterAsking {
+                let recheckRefusal = await recheckBrowserClickAfterAsking()
+                guard turnToken == currentTurnToken, !Task.isCancelled else { return performance(.stoppedByUser) }
+                if let recheckRefusal {
+                    recordAuditEntry(for: resolvedAction, approvalProvenance: approvalProvenance, outcome: .screenChanged)
+                    return performance(.notPerformed(reason: recheckRefusal))
+                }
+            }
             // Approval is bound to what was shown: the target is checked
             // again now, since waiting for an answer takes time.
             let freshlyResolvedAction: ResolvedScreenAction

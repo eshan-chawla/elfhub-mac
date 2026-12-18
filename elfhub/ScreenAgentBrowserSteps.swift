@@ -211,6 +211,24 @@ nonisolated enum BrowserStepRules {
 
     static let tabChangedBeforeTheStepReason = "the tab in front is on another site than the outline's now, so the run stopped there. report what you did and that the page changed."
 
+    static let pageChangedWhileTheUserDecidedReason = "the page changed while the user decided, so nothing was clicked — look again (browser_outline)."
+
+    /// After a card: element N found again is the one approved — the same
+    /// role and name, in view and uncovered, in the same place.
+    static func elementIsAsApproved(
+        approvedLocation: BrowserLaneLocation,
+        approvedFrame: CGRect,
+        freshLocation: BrowserLaneLocation,
+        freshWebAreaFrame: CGRect
+    ) -> Bool {
+        guard !freshLocation.isCovered, freshLocation.isInViewport,
+              freshLocation.role == approvedLocation.role,
+              comparableName(freshLocation.name) == comparableName(approvedLocation.name),
+              let freshFrame = accessibilityFrame(of: freshLocation, webAreaFrame: freshWebAreaFrame),
+              placementsAgree(accessibilityFrame: freshFrame, location: freshLocation) else { return false }
+        return framesMatch(freshFrame, approvedFrame)
+    }
+
     static let linkToPrivateWebsiteUsersStepReason = "that link goes to a website i keep private, like a bank or a patient portal, so you'll need to do that part yourself."
 
     /// A link to another site: clicked, then the run stops.

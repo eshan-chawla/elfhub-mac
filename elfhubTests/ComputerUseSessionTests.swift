@@ -271,6 +271,34 @@ final class FakeComputerUseScreen: ComputerUseScreen {
             return ComputerUseStepPerformance(outcome: .handedToUser(reason: reason), approvalWaitSeconds: 0, askedForApproval: false)
         }
     }
+
+    /// browser_click's level check before anything scrolls: a refusal to return, or nil.
+    var browserClickLevelRefusalToReturn: String?
+    private(set) var browserClickLevelChecks: [String?] = []
+    func appAccessLevelRefusalForBrowserClick(inBrowser browserBundleIdentifier: String?) -> String? {
+        browserClickLevelChecks.append(browserBundleIdentifier)
+        return browserClickLevelRefusalToReturn
+    }
+    /// When true, a browser click acts as if a card was shown and answered
+    /// yes: `whileTheCardIsUp` runs (the page changing meanwhile), then the
+    /// session's own check of the element again.
+    var browserClickAsksFirst = false
+    var whileTheCardIsUp: (() -> Void)?
+    func performBrowserClick(
+        _ action: CompanionScreenAction,
+        on capture: CompanionScreenCapture,
+        stepDescription: String,
+        highImpactContext: ComputerUseHighImpactContext,
+        recheckAfterAsking: @escaping @MainActor () async -> String?
+    ) async -> ComputerUseStepPerformance {
+        if browserClickAsksFirst {
+            whileTheCardIsUp?()
+            if let refusal = await recheckAfterAsking() {
+                return ComputerUseStepPerformance(outcome: .notPerformed(reason: refusal), approvalWaitSeconds: 0, askedForApproval: true)
+            }
+        }
+        return await perform(action, on: capture, stepDescription: stepDescription, highImpactContext: highImpactContext)
+    }
 }
 
 @MainActor

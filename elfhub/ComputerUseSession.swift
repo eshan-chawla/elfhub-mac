@@ -155,6 +155,19 @@ protocol ComputerUseScreen: AnyObject {
     /// One action-log entry for a browser step that ended before the gate
     /// (and for browser_outline, which only reads).
     func recordBrowserStepInActionLog(_ entry: ComputerUseAuditEntry)
+    /// Why browser_click can't be done in this browser at its level
+    /// (Settings), asked before the extension scrolls anything; nil when it may.
+    func appAccessLevelRefusalForBrowserClick(inBrowser browserBundleIdentifier: String?) -> String?
+    /// browser_click's pointer click through the gate, which runs
+    /// `recheckAfterAsking` (the element found and hit-tested again) after
+    /// any card it showed, and fires only when that returns nil.
+    func performBrowserClick(
+        _ action: CompanionScreenAction,
+        on capture: CompanionScreenCapture,
+        stepDescription: String,
+        highImpactContext: ComputerUseHighImpactContext,
+        recheckAfterAsking: @escaping @MainActor () async -> String?
+    ) async -> ComputerUseStepPerformance
     /// browser_fill / browser_scroll_to through the gate
     /// (ScreenActionCoordinator), judged on the outline's element; the
     /// extension does it only once allowed.
@@ -190,6 +203,16 @@ extension ComputerUseScreen {
     }
     var browserStepLane: BrowserStepLane? { nil }
     func recordBrowserStepInActionLog(_ entry: ComputerUseAuditEntry) {}
+    func appAccessLevelRefusalForBrowserClick(inBrowser browserBundleIdentifier: String?) -> String? { nil }
+    func performBrowserClick(
+        _ action: CompanionScreenAction,
+        on capture: CompanionScreenCapture,
+        stepDescription: String,
+        highImpactContext: ComputerUseHighImpactContext,
+        recheckAfterAsking: @escaping @MainActor () async -> String?
+    ) async -> ComputerUseStepPerformance {
+        await perform(action, on: capture, stepDescription: stepDescription, highImpactContext: highImpactContext)
+    }
     func performBrowserElementStep(
         _ action: CompanionScreenAction,
         target: BrowserElementStepTarget,
@@ -979,7 +1002,8 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         round: inout RoundInProgress,
         approvalWaitSeconds approvalWaitSecondsInThisCall: inout TimeInterval,
         traceCaptureSeconds traceCaptureSecondsInThisCall: inout TimeInterval,
-        browserElementTarget: BrowserElementStepTarget? = nil
+        browserElementTarget: BrowserElementStepTarget? = nil,
+        browserClickRecheck: (@MainActor () async -> String?)? = nil
     ) async -> ComputerUseActionOutcome {
         // A click aimed at something that has since changed (a
         // dialog opened over it) would land on what the model never saw.
@@ -1042,6 +1066,14 @@ final class ComputerUseSession: ComputerUseStepExecutor {
                     on: capture,
                     stepDescription: stepDescription,
                     highImpactContext: highImpactContext
+                )
+            } else if let browserClickRecheck {
+                stepPerformance = await screen.performBrowserClick(
+                    action,
+                    on: capture,
+                    stepDescription: stepDescription,
+                    highImpactContext: highImpactContext,
+                    recheckAfterAsking: browserClickRecheck
                 )
             } else {
                 stepPerformance = await screen.perform(action, on: capture, stepDescription: stepDescription, highImpactContext: highImpactContext)
@@ -1752,6 +1784,12 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             endRoundBecauseScreenIsUnavailable(screenUnavailability, for: toolCall, traceKind: .click, traceRecordLine: recordLine, round: &round)
             return
         }
+        // The browser's level (Settings) before the extension scrolls
+        // anything: at Look only, nothing on the page moves.
+        if let levelRefusal = screen.appAccessLevelRefusalForBrowserClick(inBrowser: lane.browserBundleIdentifier(of: outline)) {
+            refuse(levelRefusal)
+            return
+        }
         // An earlier step's after frame is taken before anything scrolls.
         traceCaptureSecondsInThisCall += await takeTraceFrameForEarlierStepIfNeeded()
         guard await browserPageIsStillTheOutlines(lane: lane, outline: outline, actionKind: actionKind, recordLine: recordLine,
@@ -1830,6 +1868,36 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             refuse(BrowserStepRules.onAnotherScreenReason(elementNumber: elementNumber))
             return
         }
+        // After a card (the mouse card or the consent card) the user took
+        // time: the element is found and hit-tested again, and must be the
+        // one approved, where it was.
+        let approvedLocation = location
+        let approvedFrame = accessibilityFrame
+        let browserBundleIdentifier = lane.browserBundleIdentifier(of: outline)
+        let recheckAfterAsking: @MainActor () async -> String? = {
+            do {
+                let hostNow = try await lane.activeTabHost(of: outline)
+                guard BrowserLaneHosts.areTheSame(hostNow, outline.pageHost) else { return BrowserStepRules.pageChangedWhileTheUserDecidedReason }
+                let freshLocation = try await lane.locate(elementNumber: elementNumber, in: outline)
+                guard let freshWebArea = await lane.pageWebArea(of: outline),
+                      BrowserStepRules.elementIsAsApproved(
+                        approvedLocation: approvedLocation,
+                        approvedFrame: approvedFrame,
+                        freshLocation: freshLocation,
+                        freshWebAreaFrame: freshWebArea.frameInCoreGraphicsGlobalCoordinates
+                      ) else { return BrowserStepRules.pageChangedWhileTheUserDecidedReason }
+                let freshHitElements = await lane.accessibilityElementsAtPoint(clickPoint)
+                guard BrowserStepRules.hitTestVerdict(
+                    hitElements: freshHitElements,
+                    locatedFrame: approvedFrame,
+                    browserBundleIdentifier: browserBundleIdentifier,
+                    outlineElement: element
+                ) == .matches else { return BrowserStepRules.pageChangedWhileTheUserDecidedReason }
+                return nil
+            } catch {
+                return BrowserStepRules.pageChangedWhileTheUserDecidedReason
+            }
+        }
         let hidesPersonalNumbers = ScreenshotSensitiveContentMasker.isEnabled
         let elementWords = BrowserStepRules.elementWords(element, hidesPersonalNumbers: hidesPersonalNumbers)
         let outcome = await performScreenAction(
@@ -1840,7 +1908,8 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             for: toolCall,
             round: &round,
             approvalWaitSeconds: &approvalWaitSecondsInThisCall,
-            traceCaptureSeconds: &traceCaptureSecondsInThisCall
+            traceCaptureSeconds: &traceCaptureSecondsInThisCall,
+            browserClickRecheck: recheckAfterAsking
         )
         if outcome == .performed {
             await checkBrowserPageAfterStep(lane: lane, outline: outline, linkHostOnAnotherSite: linkHostOnAnotherSite, for: toolCall, round: &round)
@@ -2572,6 +2641,40 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
 
     func recordBrowserStepInActionLog(_ entry: ComputerUseAuditEntry) {
         screenActionCoordinator.recordComputerUseAuditEntry(entry)
+    }
+
+    func appAccessLevelRefusalForBrowserClick(inBrowser browserBundleIdentifier: String?) -> String? {
+        guard let browserBundleIdentifier else { return nil }
+        let browserLevel = screenActionCoordinator.appAccessLevelOfApplication(browserBundleIdentifier)
+        let anyClick = CompanionScreenAction.click(screenshotPixel: .zero, label: nil, screenNumber: nil)
+        guard !AppAccessLevelPolicy.allows(browserLevel, anyClick) else { return nil }
+        return ScreenActionCoordinator.appAccessLevelRefusalForTheScreenAgent(AppAccessLevelPolicy.refusalText(
+            applicationName: screenActionCoordinator.applicationDisplayName(browserBundleIdentifier),
+            level: browserLevel
+        ))
+    }
+
+    func performBrowserClick(
+        _ action: CompanionScreenAction,
+        on capture: CompanionScreenCapture,
+        stepDescription: String,
+        highImpactContext: ComputerUseHighImpactContext,
+        recheckAfterAsking: @escaping @MainActor () async -> String?
+    ) async -> ComputerUseStepPerformance {
+        let stepPerformance = await screenActionCoordinator.performActionInComputerUseRun(
+            action,
+            screenCapture: capture,
+            userUtterance: userUtterance,
+            steeringWords: steering?.receivedWords ?? [],
+            turnToken: turnToken,
+            runApproval: runApproval,
+            stepDescription: stepDescription,
+            highImpactContext: highImpactContext,
+            runApplication: runApplication,
+            recheckBrowserClickAfterAsking: recheckAfterAsking
+        )
+        noteRunsOwnStep(action, performance: stepPerformance)
+        return stepPerformance
     }
 
     func performBrowserElementStep(
