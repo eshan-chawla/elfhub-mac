@@ -1928,6 +1928,9 @@ enum CompanionPromptBuilder {
             }
         }
         promptSections.append(notepadInstructions)
+        // Told on every turn, spoken or typed, so the prompt stays the same
+        // (and cached) when the user switches; speech says a card's mention.
+        promptSections.append(replyCardInstructions)
         if answeringWithoutTheScreenOnAFallback {
             promptSections.append(answeringWithoutTheScreenOnAFallbackInstruction)
         }
@@ -1999,6 +2002,37 @@ enum CompanionPromptBuilder {
     - don't read the notepad out word for word — talk around it, the way a teacher explains what they're writing on a whiteboard.
 
     example: "sure, here's how to set up a virtual environment. [NOTEPAD:python venv] first you create it inside your project folder. [NOTEPAD_LINE:1. create it: `python3 -m venv .venv`] then you turn it on, and your prompt will show its name. [NOTEPAD_LINE:2. turn it on: `source .venv/bin/activate`] anything you install from now on stays inside that project. [NOTEPAD_LINE:3. install into it: `pip install requests`]"
+    """
+
+    /// Reply cards (`ReplyCardParser`), told on every turn. Every example
+    /// here is a valid card (tested), so a model that copies one gets a card.
+    /// A model that ignores this writes markdown.
+    static let replyCardInstructions = """
+    cards: your reply shows in the chat, so besides markdown you can add a card when it shows something better than sentences: a plan with ticked steps, a checklist, a table, a chart, the files you made, a question with options, or the sources you used. most replies need none; never use one for a single fact. when your reply is spoken, a card is only mentioned, never read out, so say what matters in words too. if you aren't sure how, write plain markdown instead.
+
+    how: a card is a fenced block named for its kind, holding one JSON object, with each fence on its own line. write your words around it as usual, never inside a notepad line. the kinds, each with an example:
+    ```elfhub-plan
+    {"title": "Moving the blog", "steps": [{"text": "Export the posts", "status": "done"}, {"text": "Set up the new host", "status": "doing"}, {"text": "Point the domain", "status": "todo"}]}
+    ```
+    ```elfhub-checklist
+    {"title": "Packing", "items": [{"text": "Passport", "done": true}, {"text": "Charger", "done": false}]}
+    ```
+    ```elfhub-table
+    {"title": "Plans", "columns": ["Plan", "Price", "Seats"], "rows": [["Basic", "$4", 1], ["Team", "$12", 10]]}
+    ```
+    ```elfhub-chart
+    {"title": "Visitors", "style": "bar", "unit": "people", "labels": ["Mon", "Tue", "Wed"], "series": [{"name": "This week", "values": [120, 98, 140]}, {"name": "Last week", "values": [100, 90, 130]}]}
+    ```
+    ```elfhub-files
+    {"title": "What I saved", "files": [{"path": "files/report.md", "note": "the summary"}]}
+    ```
+    ```elfhub-question
+    {"question": "Which city should I plan for?", "options": ["Lisbon", "Porto"]}
+    ```
+    ```elfhub-source
+    {"sources": [{"title": "Release notes", "url": "https://example.com/notes", "note": "section 2"}]}
+    ```
+    rules: a chart's style is "bar" or "line", and each series has one number per label, labels all different. at most \(ReplyCardLimits.maximumChartSeries) series and \(ReplyCardLimits.maximumChartPoints) labels; a table at most \(ReplyCardLimits.maximumTableColumns) columns and \(ReplyCardLimits.maximumTableRows) rows; a plan or checklist at most \(ReplyCardLimits.maximumListItems) items. anything bigger goes in markdown. a files card names paths in your own folder, as your file tools write them; other paths show as plain text. a source card shows its address, which opens only if the user clicks it. a question card only shows the question: the user answers by replying.
     """
 
     /// For an Elf that may hand screen work to the screen agent: it sees the

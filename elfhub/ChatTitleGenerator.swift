@@ -53,9 +53,11 @@ enum ChatTitleGenerator {
     }
 
     /// The request: the first question and reply, capped, with low effort
-    /// and a few output tokens.
+    /// and a few output tokens. A card in the reply is sent as its short
+    /// mention ("(the table is in the chat)"), never its JSON.
     static func titleRequest(firstUserText: String, firstReplyText: String) -> LanguageModelRequest {
-        let exchangeText = "User: \(firstUserText)\n\nAssistant: \(firstReplyText)"
+        let replyTextWithoutCards = ReplyCardParser.textWithCardsAsMentions(fromReplyMarkdown: firstReplyText)
+        let exchangeText = "User: \(firstUserText)\n\nAssistant: \(replyTextWithoutCards)"
         let cappedExchangeText = String(exchangeText.prefix(maximumExchangeCharacterCount))
         var titleRequest = LanguageModelRequest(
             systemPrompt: titleInstruction,

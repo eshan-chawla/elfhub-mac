@@ -140,7 +140,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`OverlayWindow.swift`** (~410 lines) — `OverlayWindow` (click-through, per screen), `OverlayWindowManager` (mount/unmount, rebuild on
   display changes), `ScreenGuidanceOverlayView`, and `PointerAtTargetView` (pointer appears at its target with a pulse, element ring and
   label).
-- **`CompanionTurnPipeline.swift`** (~2070 lines) — One turn shared by voice and chat (capture → model w/ tools or tags → decode → normalize
+- **`CompanionTurnPipeline.swift`** (~2130 lines) — One turn shared by voice and chat (capture → model w/ tools or tags → decode → normalize
   → placement → history) + `CompanionPromptBuilder`; the turn's model picked through the fallback list and admitted
   (`SpendLimitRouting.admitTurn`, the one notifying spend-limit check) at its start, before the turn takes or sends a screenshot, and again
   before each restart (`admitRestart`: a stop found then gives back the failure): a failed attempt starts over on the next model only when
@@ -162,16 +162,19 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   question's and the reply's own screenshot for chat); `turnMayGoWithoutAHeldCapture` / `heldScreenCaptures` (a failed held capture doesn't
   fail a turn whose Elf looks on request); `turnToolContext` (the turn's `ElfToolContext`, with `chatHasReadOutsideContent` from its chat; a
   turn that reads any marks its chat).
-- **`StreamingSpeechPlayer.swift`** (~540 lines) — Sentence-queue speech player with next-sentence prefetch, on-device fallback, follow-up
+- **`StreamingSpeechPlayer.swift`** (~580 lines) — Sentence-queue speech player with next-sentence prefetch, on-device fallback, follow-up
   utterances and per-sentence start actions; `StreamingReplyPresenter` (live captions + speech + notepad lines while streaming; holds
   speech around hand-overs with spoken updates off) and `NotepadItemRevealer`.
-- **`SpeakableMarkdown.swift`** (~100 lines) — `SpeakableMarkdownFilter`: stateful, one per reply; strips markdown marks (emphasis,
-  headings, list and quote marks, code ticks, link syntax), skips fenced code (saying "(the code is in the chat)" once) and
+- **`SpeakableMarkdown.swift`** (~140 lines) — `SpeakableMarkdownFilter`: stateful, one per reply; strips markdown marks (emphasis,
+  headings, list and quote marks, code ticks, link syntax), skips fenced code (saying "(the code is in the chat)" once, and a reply
+  card's `ReplyCardKind.spokenMention(shownIn:)` for an `elfhub-` card fence, by its `ReplyCardPlace`; a fence only at a real line
+  start, a card closed only by a line that is exactly ```) and
   reads table rows as cells joined by commas. `StreamingReplyPresenter` applies it before speech and captions,
   `enqueueSentences` to complete texts (task reports, reminders) and `captionText(fromMarkdown:)` to unspoken
   captions; the chat keeps the markdown.
-- **`SpokenSentenceSegmenter.swift`** (~240 lines) — Pure streaming text → speakable sentences (tag stripping, held-back partial tags,
-  silent elf blocks never spoken, short-sentence joining, `endOfModelRound` flush), each carrying the notepad items to show as it starts.
+- **`SpokenSentenceSegmenter.swift`** (~280 lines) — Pure streaming text → speakable sentences (tag stripping, held-back partial tags,
+  silent elf blocks never spoken, short-sentence joining, `endOfModelRound` flush), each carrying the notepad items to show as it starts
+  and whether it starts a line of the reply (`startsAtLineStart`, so the markdown filter reads ``` as a fence only there).
 - **`SpokenStopListener.swift`** (~230 lines) — Saying “stop” while a run acts, no push-to-talk (Settings › Tools and capabilities, off by
   default): the microphone runs only while `isComputerUseRunActive` (checked again when push-to-talk finishes, so a spoken yes to a card
   doesn't end it, and when the setting or input mode changes), with echo cancellation without ducking other audio and on-device
@@ -478,6 +481,20 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   notepad's own style, "1." text in the `.chatReply` style that draws chat replies; links open only http(s)/mailto), `NotepadCopyButton`
   (Copy / Copy as Markdown), `FloatingNotepadView` (the window's content: exactly the card — close, title, copy, scrolling lines),
   `SavedNotepadCard` (the notepad in chat).
+- **`ReplyCard.swift`** (~1050 lines) — Reply cards, no UI: `ReplyCardKind` (plan, checklist, table, chart, files, question,
+  source; fence names `elfhub-<kind>`, the voice's short mention by `ReplyCardPlace`), `ReplyCardScalar` (a cell, heading or
+  label kept as its JSON type), the `Codable` card structs (optional item ids) and `ReplyCard` (`{"kind", "card"}`, `plainText`
+  for Copy with quoted tab-separated cells), `ReplyCardWriter` (a card back to its fenced block, one canonical JSON line),
+  `ReplyCardLimits` (incl. nesting depth 32, chart values ±1e15), `ReplyCardParser` (a reply → `IdentifiedReplyMarkdownSegment`s
+  named by start line and kind; malformed, partial, too-deep or over-limit cards become plain code; `textWithCardsAsMentions`
+  for the chat-title request), `ReplyCardFileLocator` (built from the speaking Elf and the attachments folder; asks `ElfHome`),
+  `ReplyCardSourceLink` (only http(s) opens, on click; the host shown whole in punycode) and `ReplyCardSegmentsCache` (a reply
+  parsed once per message and text version). Shared by chat replies now, result pages (W2) and cards on screen (S4) later.
+- **`ReplyCardViews.swift`** (~560 lines) — `ReplyMarkdownWithCardsView` (a reply's parsed segments, keyed by their stable names:
+  markdown through `NotepadContentView` with its cards in place), `ReplyCardView` (the frame, title and Copy menu), `ReplyCardText`
+  (the Elf's words, the only selectable text) and one view per kind (ticks, a `Grid` table, a Swift Charts bar or line chart in
+  the non-blue reply chart tokens, file rows checked when shown and again at each click, the display-only question, sources as
+  title, whole ASCII host and cut path, with Open).
 - **`NotepadPanelManager.swift`** (~305 lines) — The floating notepad `NSPanel` (exactly the card, with the system's shadow) driven by
   `.notepadOpened` / `.notepadLineWritten`; closing and the header drag; `NotepadWindowPlacement` (pure: opening place and growth).
 - **`UserScreenInk.swift`** (~350 lines) — Drawing on screen while holding push-to-talk: `UserInkStroke`, `UserScreenInkRecorder` (active
@@ -508,8 +525,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   main/everyone, duplicates ignoring case and accents, whole-word prefix of another name = warning), `namesInUse` (every other elf's name
   and aliases), `cleanedAliases` (at most `maximumAliasCount` = 5), `normalizedEmoji` (first emoji only) and `uniqueIdentifier` (folder id
   from the name, `-2`, `-3`…, never `main`).
-- **`ElfHome.swift`** (~650 lines) — The elf's home folder: layout, starter soul/profile, reading and writing elf.json, soul, profile and
-  skills, size caps, `resolvedURLInsideHome`.
+- **`ElfHome.swift`** (~745 lines) — The elf's home folder: layout, starter soul/profile, reading and writing elf.json, soul, profile and
+  skills, size caps, `resolvedURLInsideHome`; `replyCardFile(forCardPath:)` (and `insideFolder:` for attachments) — whether a reply
+  card's file may be reached now and whether it opens or is only shown in Finder (`ElfHomeReplyCardFile`).
 - **`ElfManager.swift`** (~285 lines) — The roster of Elfs (`Elfs`: main first, then by name; every visible folder in `Elfs/` is an elf;
   `reloadRoster`; `mainElf`), `createElf` / `renameElf` / `deleteElf` (names checked with `ElfNameRules`; main can't be deleted; deleted
   Elfs go to the Trash), `ElfManagerError`, and the main elf's prompt (`promptContext()`, read off the main actor).
@@ -1325,7 +1343,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`DesignSystem.swift`** (~1660 lines) — The brand as code (guide v3): dynamic light/dark `DS.Colors` (the cool-slate neutrals and their
   washes, Igloo Blue's roles — `accent`, `accentText`, `accentSubtle`, `focusRing`, `controlTint` — the welcome's ground, night and its text
   and hairline, status, the six side-Elf avatar fills, Annotation Orange with the overlay's pen, label, note and ink colours, the usage
-  chart's `chartSeries1`–`4` and `chartSeriesOther`), `DS.Typography` (SF Pro for the interface via `interface(size:weight:)`,
+  chart's `chartSeries1`–`4` and `chartSeriesOther`, the reply chart cards' `replyChartSingleSeries` and non-blue
+  `replyChartSeries1`–`4`), `DS.Typography` (SF Pro for the interface via `interface(size:weight:)`,
   `DisplaySize`, `dsDisplayHeading(size:)`) + `BrandFonts` (bundled Fraunces / JetBrains Mono, registered on first use), `DS.Spacing`,
   `DS.CornerRadius`, `DS.ShadowLevel` and `OverlayShadowLevel`, `DS.Motion` (timings, `arrival`, Reduce Motion), `DSButtonStyle` kinds (the
   system focus ring on all, plus a white one on `inverted` and `invertedOutline`), `DSIconButtonStyle`, `DSTooltipLabel`, `DSStatusBadge`,

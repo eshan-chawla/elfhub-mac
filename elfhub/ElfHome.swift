@@ -17,6 +17,7 @@
 //
 
 import Foundation
+import UniformTypeIdentifiers
 
 nonisolated enum ElfHomeError: LocalizedError, Equatable {
     case pathOutsideHome(String)
@@ -48,6 +49,17 @@ nonisolated enum ElfHomeError: LocalizedError, Equatable {
 nonisolated enum ElfToolPathAccess: Sendable {
     case read
     case write
+}
+
+/// A file a reply card names that may be reached from the chat, and how.
+/// Judged by `ElfHome` from the disk as it is at that moment.
+nonisolated struct ElfHomeReplyCardFile: Equatable, Sendable {
+    /// The real path, links followed, inside the folder it was checked against.
+    let fileURL: URL
+    /// A document, image, PDF or media file opens in its default app;
+    /// anything else (a folder, an app, a package, a script, an executable,
+    /// a link or a web page) is only ever shown in Finder.
+    let opensWithDefaultApp: Bool
 }
 
 nonisolated struct ElfHome: Equatable, Sendable {
@@ -518,6 +530,74 @@ nonisolated struct ElfHome: Equatable, Sendable {
         let resolvedURL = try resolvedURLForElfTool(relativePath, access: access)
         let resolvedHomePath = Self.resolvedPath(of: directory)
         return String(Self.resolvedPath(of: resolvedURL).dropFirst(resolvedHomePath.count + 1))
+    }
+
+    // MARK: Files a reply card names
+
+    /// A file a reply card names, when the chat may reach it: inside this
+    /// home by the Elf file tools' own read rules (no absolute path, no
+    /// "..", no link leading out, none of the app's own files) and there on
+    /// the disk now. Nil for anything else, which the card shows as text.
+    /// Asked again at every click, so a file moved or swapped since is
+    /// judged as it is then.
+    func replyCardFile(forCardPath cardPath: String) -> ElfHomeReplyCardFile? {
+        let trimmedPath = cardPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedPath.isEmpty,
+              let resolvedFileURL = try? resolvedURLForElfTool(trimmedPath, access: .read) else { return nil }
+        return Self.replyCardFile(atResolvedURL: resolvedFileURL)
+    }
+
+    /// The same for a folder that isn't an Elf's home (the chat's
+    /// attachments), with the same containment as `resolvedURLInsideHome`.
+    static func replyCardFile(forCardPath cardPath: String, insideFolder folderURL: URL) -> ElfHomeReplyCardFile? {
+        let trimmedPath = cardPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        let pathComponents = trimmedPath.split(separator: "/").map(String.init)
+        guard !trimmedPath.isEmpty,
+              !trimmedPath.hasPrefix("/"),
+              !trimmedPath.hasPrefix("~"),
+              !pathComponents.isEmpty,
+              !pathComponents.contains("..") else { return nil }
+        let resolvedFolderPath = resolvedPath(of: folderURL)
+        let resolvedCandidatePath = resolvedPath(of: folderURL.appendingPathComponent(trimmedPath))
+        guard resolvedCandidatePath.hasPrefix(resolvedFolderPath + "/") else { return nil }
+        return replyCardFile(atResolvedURL: URL(fileURLWithPath: resolvedCandidatePath))
+    }
+
+    private static func replyCardFile(atResolvedURL resolvedFileURL: URL) -> ElfHomeReplyCardFile? {
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: resolvedFileURL.path, isDirectory: &isDirectory) else { return nil }
+        let opensWithDefaultApp = !isDirectory.boolValue
+            && !FileManager.default.isExecutableFile(atPath: resolvedFileURL.path)
+            && isReplyCardDocumentKind(fileExtension: resolvedFileURL.pathExtension)
+        return ElfHomeReplyCardFile(fileURL: resolvedFileURL, opensWithDefaultApp: opensWithDefaultApp)
+    }
+
+    /// Kinds that run something or open somewhere else when opened (a
+    /// .command runs in Terminal, a .webloc opens a page, an .svg or .html
+    /// can run script in a browser), named so that a type the system files
+    /// under text can't slip through.
+    private static let replyCardFileExtensionsNeverOpened: Set<String> = [
+        "app", "command", "tool", "terminal", "workflow", "action", "scpt", "scptd", "applescript", "shortcut",
+        "pkg", "mpkg", "dmg", "jar", "prefpane", "plugin", "kext", "mobileconfig", "webloc", "inetloc", "fileloc",
+        "url", "html", "htm", "xhtml", "svg", "webarchive", "sh", "zsh", "bash", "py", "rb", "pl", "js",
+    ]
+
+    private static let replyCardContentTypesNeverOpened: [UTType] = [
+        .executable, .application, .applicationBundle, .script, .shellScript, .html, .internetLocation,
+        .package, .bundle, .unixExecutable, .svg,
+    ]
+
+    private static let replyCardContentTypesOpened: [UTType] = [
+        .text, .image, .pdf, .audiovisualContent, .presentation, .spreadsheet, .rtf, .json, .commaSeparatedText,
+    ]
+
+    /// Documents, images, PDFs and media, by extension and content type.
+    private static func isReplyCardDocumentKind(fileExtension: String) -> Bool {
+        let lowercasedExtension = fileExtension.lowercased()
+        guard !replyCardFileExtensionsNeverOpened.contains(lowercasedExtension),
+              let contentType = UTType(filenameExtension: lowercasedExtension) else { return false }
+        if replyCardContentTypesNeverOpened.contains(where: { contentType.conforms(to: $0) }) { return false }
+        return replyCardContentTypesOpened.contains { contentType.conforms(to: $0) }
     }
 
     /// The real path, following symlinks in every part that exists — a file

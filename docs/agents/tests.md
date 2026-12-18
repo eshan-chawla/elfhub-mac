@@ -388,6 +388,26 @@ One entry per test file, with what it covers.
   a one-line fence, a year not a list mark)
 - `SpeakableMarkdownSpeechPathTests` (a task report as complete text, a streamed fence across sentences, an emptied sentence still runs
   its notepad reveal)
+- `ReplyCardParserTests` (each card kind from its fenced JSON, lenient forms (plain-string steps, numbers as text, one source as
+  the object), cells keeping their JSON type, markdown around cards kept in order, a card fence inside ordinary code is code, an
+  unknown `elfhub-` fence is code; malformed, partial (unclosed, mid-stream), 19,000-deep and over-limit cards shown whole as plain
+  code without a crash, brackets in strings and comments not counted, chart values held within ±1e15, an empty card as nothing;
+  every streaming prefix shows the whole card or none; Copy's plain text, cells with tabs, line breaks or quotes quoted; segment
+  names stable as a reply grows; `ReplyCardSegmentsCache` parses once per text version)
+- `ReplyCardWriterTests` (each kind, lenient forms included: parse → `ReplyCardWriter` → parse gives the same card and the writing
+  is stable and one JSON line; the `Codable` form round-trips; every prompt example round-trips; numbers, yes/no and null written
+  as JSON; the Elf's item ids kept, a repeated id refused)
+- `ReplyCardSafetyTests` — `ReplyCardFileLocatorTests` (a files card reaches only files `ElfHome` allows in the Elf's folder or the
+  chat's attachments: no absolute, `~`, `..`, link-out, app-owned or missing paths; documents open, apps, scripts, links, web
+  pages, executables and folders are only shown in Finder; a file swapped for a link leading out is refused when asked again),
+  `ReplyCardSourceLinkTests` (only http(s) with a host and no user opens; the host shown whole and the path apart; a look-alike
+  or encoded host shown and opened in punycode; parsing keeps text only), `ReplyCardSpeechTests` (a card is never read aloud,
+  only its kind's mention of where it is shown, also across sentences, with ``` mid-line in a cell from the real sentence
+  splitter, and in captions; only a line that is exactly ``` closes a card), `ReplyCardChartColorTests` (no chart series is blue
+  or orange; one series is the neutral ink), `ReplyCardViewSourceTests` (only `ReplyCardText` is selectable; the card files never
+  use `FileManager`), `ReplyCardTitleRequestTests` (the chat-title request carries a card's mention, never its JSON),
+  `ReplyCardHistoryTests` (a saved chat keeps the raw markdown and its cards parse again), `ReplyCardPromptTests` (cards told on
+  every turn; every prompt example parses as a card)
 - `QuietScreenWorkSpeechTests` (updates off: approval prompts unsaid, one chime per card, also at turn end; a bare "yes" to a send
   chiming again each time; the takeover unsaid during a run but a timeout said, lines outside screen work said; the presenter leaving
   the line before each hand-over unsaid, keeping its notepad line, and saying only the closing summary, also when that round points or

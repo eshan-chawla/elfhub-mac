@@ -579,6 +579,23 @@ final class TextChatViewModel: ObservableObject {
         return ElfAvatar(elf: speakingElf, size: size)
     }
 
+    /// A reply's markdown and cards, parsed once per version of its text.
+    private let replyCardSegmentsCache = ReplyCardSegmentsCache()
+
+    func replyCardSegments(for message: StoredChatMessage) -> [IdentifiedReplyMarkdownSegment] {
+        replyCardSegmentsCache.segments(forMessageIdentifier: message.id, replyMarkdown: message.text)
+    }
+
+    /// Where a reply's files card may open files: the folder of the Elf
+    /// that wrote it. (Chat attachments join here once chats keep them.)
+    func replyCardFileLocator(for message: StoredChatMessage) -> ReplyCardFileLocator {
+        let speakingElfIdentifier = message.speakingElfIdentifier ?? ElfManager.mainElfIdentifier
+        return ReplyCardFileLocator(
+            elf: companionManager.elfManager.elf(withIdentifier: speakingElfIdentifier),
+            attachmentsFolderURL: nil
+        )
+    }
+
     /// Every elf, main first, for the composer's picker.
     var elfsForComposer: [Elf] {
         companionManager.elfManager.elfs
@@ -1116,9 +1133,11 @@ struct TextChatView: View {
                             .accessibilityLabel("Error")
                     }
                     if Self.rendersAsMarkdown(message) {
-                        NotepadContentView(
-                            markdownLines: message.text.components(separatedBy: "\n"),
-                            textStyle: .chatReply
+                        // Markdown as before, with any reply cards in place;
+                        // the saved text stays the raw markdown.
+                        ReplyMarkdownWithCardsView(
+                            replySegments: viewModel.replyCardSegments(for: message),
+                            fileLocator: viewModel.replyCardFileLocator(for: message)
                         )
                     } else {
                         Text(Self.bubbleText(for: message))
