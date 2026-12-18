@@ -73,6 +73,7 @@ final class ScreenCardPanelManager {
 
     private var cardWindowsByIdentifier: [UUID: CardWindow] = [:]
     private var cardStackSubscription: AnyCancellable?
+    private var screenWorkVisibilitySubscription: AnyCancellable?
     /// The card whose header is being dragged and where the drag began.
     private var cardDragStart: (cardIdentifier: UUID, dragStart: NotepadWindowDragStart)?
     /// True while windows are being moved to match the stack, so their own
@@ -100,6 +101,11 @@ final class ScreenCardPanelManager {
         cardStackSubscription = screenCardsController.$cardStack.sink { [weak self] cardStack in
             self?.showWindows(matching: cardStack)
         }
+        screenWorkVisibilitySubscription = screenCardsController.$areCardsHiddenForScreenWork
+            .removeDuplicates()
+            .sink { [weak self] areCardsHiddenForScreenWork in
+                self?.setCardWindowsHidden(areCardsHiddenForScreenWork)
+            }
     }
 
     func startListening(to companionEventBus: CompanionEventBus) {
@@ -135,6 +141,19 @@ final class ScreenCardPanelManager {
                 }
             } else {
                 cardWindowsByIdentifier[openCard.id] = makeWindow(for: openCard)
+            }
+        }
+    }
+
+    /// While the screen agent works the windows are taken off the screen
+    /// (kept, with their cards and frames) so no step lands on a card, and
+    /// put back in place when it is done.
+    private func setCardWindowsHidden(_ areCardWindowsHidden: Bool) {
+        for cardWindow in cardWindowsByIdentifier.values {
+            if areCardWindowsHidden {
+                cardWindow.panel.orderOut(nil)
+            } else {
+                cardWindow.panel.orderFrontRegardless()
             }
         }
     }
@@ -218,8 +237,11 @@ final class ScreenCardPanelManager {
         }
 
         // Shown without taking focus; a click that needs the keyboard (to
-        // select text) makes it key without activating elfhub.
-        cardPanel.orderFrontRegardless()
+        // select text) makes it key without activating elfhub. A card shown
+        // while the screen agent works waits out of sight until it's done.
+        if !screenCardsController.areCardsHiddenForScreenWork {
+            cardPanel.orderFrontRegardless()
+        }
         return CardWindow(panel: cardPanel, contentModel: contentModel, moveObserver: moveObserver)
     }
 

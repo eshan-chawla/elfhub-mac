@@ -1054,6 +1054,8 @@ final class ScreenActionCoordinator: ObservableObject {
         wakeGuard.startWatching { [weak self] unavailability in
             self?.screenBecameUnavailable(reason: unavailability)
         }
+        // Cards on screen step aside until the run ends.
+        emitCompanionEvent?(.computerUseRunStarted)
         return runIdentifier
     }
 
@@ -1163,6 +1165,7 @@ final class ScreenActionCoordinator: ObservableObject {
         isComputerUseRunActive = false
         wakeGuard.allowSleep()
         wakeGuard.stopWatching()
+        emitCompanionEvent?(.computerUseRunFinished)
         // Putting the pointer back is a synthetic event too: none is posted
         // on a sleeping or locked screen, or into another user's session.
         if didTryToAct && !screenIsUnavailable {

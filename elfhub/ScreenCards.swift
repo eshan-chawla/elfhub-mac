@@ -219,12 +219,18 @@ nonisolated enum ScreenCardPlacement {
 // MARK: - Driven by events
 
 /// Applies CompanionEventBus events to the cards on screen: a card shown on
-/// screen opens; Esc (`.allGuidanceDismissed`) closes every card. Nothing
-/// else closes or moves a card except the user (its close button, dragging
-/// it). Turns starting and finishing leave cards alone.
+/// screen opens; Esc (`.allGuidanceDismissed`) closes every card; while
+/// the screen agent runs (`.computerUseRunStarted` to
+/// `.computerUseRunFinished`) the cards are hidden, kept as they are, so
+/// they're never in its way. Nothing else closes or moves a card except the
+/// user (its close button, dragging it). Turns starting and finishing leave
+/// cards alone.
 @MainActor
 final class ScreenCardsController: ObservableObject {
     @Published private(set) var cardStack = ScreenCardStack()
+    /// True while the screen agent works: every card's window is out of
+    /// sight (the stack is kept) and comes back when the run ends.
+    @Published private(set) var areCardsHiddenForScreenWork = false
 
     /// The screen under the mouse and the windows on it, or nil with no
     /// screen (the card isn't shown).
@@ -255,6 +261,10 @@ final class ScreenCardsController: ObservableObject {
                 self?.openCard(screenReplyCard)
             case .allGuidanceDismissed:
                 self?.closeAllCards()
+            case .computerUseRunStarted:
+                self?.areCardsHiddenForScreenWork = true
+            case .computerUseRunFinished:
+                self?.areCardsHiddenForScreenWork = false
             default:
                 break
             }

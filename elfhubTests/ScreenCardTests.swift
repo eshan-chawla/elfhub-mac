@@ -277,6 +277,27 @@ struct ScreenCardsControllerTests {
         #expect(controller.cardStack.openCards.map(\.id) == [secondCard.id])
     }
 
+    /// While the screen agent works, the cards step aside (so they're not
+    /// in its way) and come back where they were when it's done.
+    @Test func cardsStepAsideWhileTheScreenAgentWorksAndComeBackAfter() throws {
+        let (controller, companionEventBus) = makeController()
+        let shownCard = ScreenCardSamples.screenReplyCard()
+        companionEventBus.emit(.replyCardShownOnScreen(shownCard))
+        controller.moveCard(withIdentifier: shownCard.id, toOrigin: CGPoint(x: 40, y: 60))
+        #expect(!controller.areCardsHiddenForScreenWork)
+
+        companionEventBus.emit(.computerUseRunStarted)
+        #expect(controller.areCardsHiddenForScreenWork)
+        // A card shown meanwhile joins the others, out of sight too.
+        let cardShownDuringTheRun = ScreenCardSamples.screenReplyCard(ScreenCardSamples.tableCard)
+        companionEventBus.emit(.replyCardShownOnScreen(cardShownDuringTheRun))
+        #expect(controller.cardStack.openCards.map(\.id) == [shownCard.id, cardShownDuringTheRun.id])
+
+        companionEventBus.emit(.computerUseRunFinished)
+        #expect(!controller.areCardsHiddenForScreenWork)
+        #expect(try #require(controller.cardStack.openCard(withIdentifier: shownCard.id)).windowFrame.origin == CGPoint(x: 40, y: 60))
+    }
+
     @Test func withNoScreenNothingOpens() {
         let companionEventBus = CompanionEventBus()
         let controller = ScreenCardsController(placementEnvironment: { nil }, estimatedWindowSize: { _ in .zero })
@@ -931,6 +952,21 @@ struct ScreenCardMotionTests {
     /// Ticking an item, closing a card or pressing Copy never takes the
     /// keyboard from the app the user is typing in: the card becomes key
     /// only for what needs it (selecting text), and never activates elfhub.
+    @Test @MainActor func theScreenAgentsRunSaysWhenItStartsAndEnds() {
+        let screenActionCoordinator = ScreenActionCoordinator(wakeGuard: FakeComputerUseWakeGuard())
+        var runEvents: [String] = []
+        screenActionCoordinator.emitCompanionEvent = { companionEvent in
+            switch companionEvent {
+            case .computerUseRunStarted: runEvents.append("started")
+            case .computerUseRunFinished: runEvents.append("finished")
+            default: break
+            }
+        }
+        let runIdentifier = screenActionCoordinator.beginComputerUseRun()
+        screenActionCoordinator.finishComputerUseRun(runIdentifier, didTryToAct: false)
+        #expect(runEvents == ["started", "finished"])
+    }
+
     @Test @MainActor func aCardsWindowBecomesKeyOnlyWhenItMust() {
         let cardPanel = ScreenCardPanelManager.makeCardPanel(contentRect: CGRect(x: 0, y: 0, width: 420, height: 200))
         defer { cardPanel.close() }

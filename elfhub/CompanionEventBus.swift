@@ -66,6 +66,11 @@ enum CompanionEvent {
     /// until the user closes it or presses Esc (`allGuidanceDismissed`);
     /// turns never touch it.
     case replyCardShownOnScreen(ScreenReplyCard)
+    /// The screen agent began a run on the screen: cards on screen step
+    /// aside (hidden, kept) so they're not in its way.
+    case computerUseRunStarted
+    /// The run ended: hidden cards come back where they were.
+    case computerUseRunFinished
     /// Everything heard so far in this take (push-to-talk or Dictate), shown
     /// under the pill's words as it's heard.
     case heardTextUpdated(String)
@@ -441,7 +446,7 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
             // The notepad has its own window (NotepadPanelManager).
             break
 
-        case .replyCardShownOnScreen:
+        case .replyCardShownOnScreen, .computerUseRunStarted, .computerUseRunFinished:
             // Cards on screen have their own windows (ScreenCardPanelManager).
             break
 
