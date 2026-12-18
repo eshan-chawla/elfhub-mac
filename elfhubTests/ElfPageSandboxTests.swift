@@ -443,6 +443,19 @@ struct ElfPageSandboxConfigurationTests {
         #expect(userScripts.first?.injectionTime == .atDocumentStart)
     }
 
+    /// WebKit's private switch for peer connections, set off when this
+    /// WebKit has it (the page test above holds either way).
+    @Test func peerConnectionsAreOffWhereWebKitOffersTheSwitch() async throws {
+        let (ruleList, cleanUp) = try await compiledRuleList()
+        defer { cleanUp() }
+        let configuration = ElfPageSandbox.makeConfiguration(contentRuleList: ruleList, pageSchemeHandler: sampleSchemeHandler())
+        let preferences = configuration.preferences
+        if preferences.responds(to: NSSelectorFromString("_setPeerConnectionEnabled:")) {
+            #expect(preferences.value(forKey: "peerConnectionEnabled") as? Bool == false)
+        }
+        #expect(ElfPageSandbox.peerConnectionRemovalScriptSource.contains("\"share\""))
+    }
+
     /// There is no bridge back into elfhub: no script message handler, no
     /// JavaScript the app evaluates in the page, no file read access handed
     /// to WebKit, and the one scheme handler is the page's own file server.
@@ -621,7 +634,7 @@ struct ElfPageLoadTests {
 
     /// The page as the window opens it: through the page's own scheme
     /// handler, its content rules and its navigation delegate.
-    private func loadProbingPageInTheSandbox() async throws -> ProbeOutcome {
+    private func loadProbingPageInTheSandbox(pageHTML: String = probingPageHTML) async throws -> ProbeOutcome {
         let testFolderURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("elfhub-page-load-tests-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: testFolderURL) }
@@ -629,7 +642,7 @@ struct ElfPageLoadTests {
         let outsideFolderURL = testFolderURL.appendingPathComponent("elf/outside", isDirectory: true)
         try FileManager.default.createDirectory(at: pageFolderURL, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: outsideFolderURL, withIntermediateDirectories: true)
-        try Data(Self.probingPageHTML.utf8).write(to: pageFolderURL.appendingPathComponent("probe.html"))
+        try Data(pageHTML.utf8).write(to: pageFolderURL.appendingPathComponent("probe.html"))
         try Self.onePixelPNGData().write(to: pageFolderURL.appendingPathComponent("beside.png"))
         try Self.onePixelPNGData().write(to: outsideFolderURL.appendingPathComponent("secret.png"))
         try FileManager.default.createSymbolicLink(
@@ -691,6 +704,35 @@ struct ElfPageLoadTests {
         let outcome = try await loadProbingPageInTheSandbox()
         #expect(outcome.title == "beside=loaded outside=blocked linked=blocked probe=blocked fetchbeside=blocked")
         #expect(outcome.probeRequests.isEmpty, "the sandbox let through \(outcome.probeRequests)")
+    }
+
+    /// A peer connection could reach a server the page names without any
+    /// load a content rule sees. The page looks for one in itself and in a
+    /// frame it makes (where WebKit may not run the document-start script):
+    /// there must be none in either, or no frame at all. WebKit's own
+    /// switch (a private preference) turns them off everywhere; without it
+    /// the frame must be refused, else this fails.
+    @Test func noPeerConnectionInThePageOrAFrameItMakes() async throws {
+        let peerConnectionProbeHTML = """
+        <!DOCTYPE html><html><head><title>waiting</title></head><body>
+        <script>
+        var parts = ["main=" + typeof window.RTCPeerConnection, "share=" + typeof navigator.share];
+        var frameOutcome = "none";
+        try {
+          var probeFrame = document.createElement("iframe");
+          document.body.appendChild(probeFrame);
+          frameOutcome = probeFrame.contentWindow ? typeof probeFrame.contentWindow.RTCPeerConnection : "none";
+        } catch (error) { frameOutcome = "none"; }
+        parts.push("frame=" + frameOutcome);
+        document.title = parts.join(" ");
+        </script>
+        </body></html>
+        """
+        let outcome = try await loadProbingPageInTheSandbox(pageHTML: peerConnectionProbeHTML)
+        #expect(outcome.title.hasPrefix("main=undefined share=undefined frame="), "\(outcome.title)")
+        let frameOutcome = outcome.title.components(separatedBy: "frame=").last ?? ""
+        #expect(frameOutcome == "undefined" || frameOutcome == "none", "a frame the page made has RTCPeerConnection: \(outcome.title)")
+        #expect(outcome.probeRequests.isEmpty)
     }
 
     /// The same page with no sandbox reaches the probe, so the test above

@@ -10,7 +10,8 @@
 //      folder and content written into the page (ElfPageFileServer); a
 //      content rule list blocks every other load as a second layer
 //      (ElfPageContentRules); peer connections (WebRTC), which no content
-//      rule sees, are taken away before the page's own script runs;
+//      rule sees, are switched off in WebKit's preferences and taken away
+//      again before the page's own script runs, in every frame;
 //    - no stored data: a non-persistent website data store, so nothing it
 //      keeps (cookies, local storage, caches) outlives its window;
 //    - no way back into elfhub: no script message handler, no script the
@@ -36,15 +37,43 @@ enum ElfPageSandbox {
 
     /// Taken away in every frame before the page's own script runs:
     /// a peer connection can reach a server the page names (its STUN or
-    /// TURN address) without any load a content rule sees.
+    /// TURN address) without any load a content rule sees, and the share
+    /// sheet would hand the page's words to another app. A further layer
+    /// behind WebKit's own peer-connection switch (`turnOffPeerConnections`).
     static let peerConnectionRemovalScriptSource = """
     (function () {
       var removedNames = ["RTCPeerConnection", "webkitRTCPeerConnection", "RTCDataChannel", "RTCIceTransport"];
       for (var nameIndex = 0; nameIndex < removedNames.length; nameIndex++) {
         try { Object.defineProperty(window, removedNames[nameIndex], { value: undefined, writable: false, configurable: false }); } catch (error) {}
       }
+      var removedNavigatorNames = ["share", "canShare"];
+      for (var navigatorNameIndex = 0; navigatorNameIndex < removedNavigatorNames.length; navigatorNameIndex++) {
+        var navigatorName = removedNavigatorNames[navigatorNameIndex];
+        try { delete Navigator.prototype[navigatorName]; } catch (error) {}
+        try { Object.defineProperty(navigator, navigatorName, { value: undefined, writable: false, configurable: false }); } catch (error) {}
+      }
     })();
     """
+
+    /// The setter behind WebKit's `_peerConnectionEnabled` preference.
+    private static let peerConnectionPreferenceSetterName = "_setPeerConnectionEnabled:"
+
+    /// Turns WebRTC peer connections off for the whole web view, every frame
+    /// included. This is a private WebKit preference (WKPreferencesPrivate's
+    /// `_peerConnectionEnabled`), not public API: no public switch turns
+    /// WebRTC off, and the document-start script can't reach a frame WebKit
+    /// runs no user script in. It is set by key-value coding (the key
+    /// "peerConnectionEnabled" finds the underscored setter) and only when
+    /// this WebKit answers to that setter, so a WebKit without it is left as
+    /// it is (no exception) and the script and the page's
+    /// Content-Security-Policy (no frames) still stand. Returns whether the
+    /// switch was there.
+    @discardableResult
+    static func turnOffPeerConnections(in preferences: WKPreferences) -> Bool {
+        guard preferences.responds(to: NSSelectorFromString(peerConnectionPreferenceSetterName)) else { return false }
+        preferences.setValue(false, forKey: "peerConnectionEnabled")
+        return true
+    }
 
     /// Where compiled rule lists are kept: the temporary folder, never the
     /// app's own data, since the list is rebuilt whenever it's missing.
@@ -97,6 +126,7 @@ enum ElfPageSandbox {
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         configuration.preferences.isFraudulentWebsiteWarningEnabled = false
         configuration.preferences.isElementFullscreenEnabled = false
+        turnOffPeerConnections(in: configuration.preferences)
         configuration.defaultWebpagePreferences.allowsContentJavaScript = true
         configuration.mediaTypesRequiringUserActionForPlayback = .all
         configuration.allowsAirPlayForMediaPlayback = false
