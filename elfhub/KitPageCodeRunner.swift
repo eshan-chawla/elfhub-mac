@@ -367,28 +367,45 @@ nonisolated enum KitPageCodeRules {
 
     /// A run's lists against the counts their page shows: short when any
     /// list stopped below its page's count, reached when every list has a
-    /// count and reached it, else unknown.
+    /// count and loaded exactly that many, else unknown. A list that loaded
+    /// more than its page shows says the number read near it wasn't its
+    /// count, so it tells nothing.
     static func listCountVerdict(fromListOutcomes listOutcomes: [[String: Any]]) -> KitListCountVerdict {
         guard !listOutcomes.isEmpty else { return .unknown }
-        var everyListHasACount = true
+        var everyListLoadedExactlyItsCount = true
         for listOutcome in listOutcomes {
             let loadedCount = (listOutcome["count"] as? NSNumber)?.intValue ?? 0
             guard let shownCount = (listOutcome["shownCount"] as? NSNumber)?.intValue else {
-                everyListHasACount = false
+                everyListLoadedExactlyItsCount = false
                 continue
             }
             if loadedCount < shownCount { return .shortOfThePagesCount }
+            if loadedCount != shownCount { everyListLoadedExactlyItsCount = false }
         }
-        return everyListHasACount ? .reachedThePagesCount : .unknown
+        return everyListLoadedExactlyItsCount ? .reachedThePagesCount : .unknown
     }
 
     /// Whether a background run with the visibility helper got all of its
-    /// page: done, every list finished and reached the count its page
-    /// shows. Then no run shown apart is needed to compare, and the command
-    /// is learnt as working in the background.
+    /// page: done, every list finished and loaded the count its page
+    /// shows. Two such runs that agree (`backgroundRunsAgree`) need no run
+    /// shown apart to compare, and the command is learnt as working in the
+    /// background.
     static func helperGotTheWholeList(_ backgroundResult: KitCommandResult) -> Bool {
         backgroundResult.ranInBackgroundTab && backgroundResult.ranWithVisibilityHelper && backgroundResult.outcome == .done
             && backgroundResult.listLoadingProblem == nil && backgroundResult.listCountVerdict == .reachedThePagesCount
+    }
+
+    /// Whether two background runs with the visibility helper both got
+    /// their whole list and got the same: the same number of things, or,
+    /// when the result says no number, the same result. A count read wrong
+    /// once (a number near the list that isn't its count) seldom matches a
+    /// list twice.
+    static func backgroundRunsAgree(_ firstResult: KitCommandResult, _ secondResult: KitCommandResult) -> Bool {
+        guard helperGotTheWholeList(firstResult), helperGotTheWholeList(secondResult) else { return false }
+        let firstCount = KitCompletenessRules.itemCount(ofResultText: firstResult.standardOutput)
+        let secondCount = KitCompletenessRules.itemCount(ofResultText: secondResult.standardOutput)
+        if let firstCount, let secondCount { return firstCount == secondCount }
+        return firstCount == nil && secondCount == nil && firstResult.standardOutput == secondResult.standardOutput
     }
 
     /// Whether a background run whose page had the extension's visibility
@@ -727,9 +744,13 @@ final class KitPageCodeRunner {
         // use gives it, unless the code may not run a second time (should the
         // background fall short, it couldn't be run shown apart after).
         var placement = placement
+        // An old lesson tried in the background with the helper: unless that
+        // run gets its whole list twice, a run shown apart settles it.
+        var isTryingAnOldLessonWithTheHelper = false
         if placement == .shownApartUntilTriedWithTheHelper {
-            placement = KitPageCodeRules.mayRunPageCodeAgainAutomatically(code) && chosenBrowsersExtensionGivesTheVisibilityHelper()
-                ? .background : .shownApart
+            isTryingAnOldLessonWithTheHelper = KitPageCodeRules.mayRunPageCodeAgainAutomatically(code)
+                && chosenBrowsersExtensionGivesTheVisibilityHelper()
+            placement = isTryingAnOldLessonWithTheHelper ? .background : .shownApart
         }
 
         // A command with a page of its own opens it in the background, out
@@ -748,36 +769,59 @@ final class KitPageCodeRunner {
         if firstResult.ranInBackgroundTab {
             onProgress("in a background tab")
         }
-        // With the visibility helper every list reached the count its page
-        // shows: nothing was missed, so no window is shown to compare, and
-        // the command stays in the background from now on.
-        if KitPageCodeRules.helperGotTheWholeList(firstResult) {
-            onProgress("its whole list loaded in the background, with the page reading as on screen")
-            var wholeListResult = firstResult
-            if placement != .backgroundConfirmed {
-                wholeListResult.pagePlacementLesson = .worksInBackground
-            }
-            return wholeListResult
-        }
         // Page code that presses, submits or types isn't run a second time by
         // itself: its effect could happen twice. The first result keeps its
         // own "may be incomplete" signalling.
         let mayRunAgain = KitPageCodeRules.mayRunPageCodeAgainAutomatically(code)
-        guard !isStopped(stopSignal), mayRunAgain, KitPageCodeRules.mayHaveMissedWhileHidden(firstResult, placement: placement) else {
-            return firstResult
+        // With the visibility helper every list loaded the count its page
+        // shows. Already known to work in the background, that's all. Else
+        // it is learnt only when a second background run agrees (a number
+        // near a list may not be its count): then nothing was missed, no
+        // window is shown to compare, and the command stays in the
+        // background from now on. Runs that don't agree are compared shown
+        // apart, as without the helper.
+        var backgroundResult = firstResult
+        if KitPageCodeRules.helperGotTheWholeList(firstResult) {
+            if placement == .backgroundConfirmed {
+                onProgress("its whole list loaded in the background, with the page reading as on screen")
+                return firstResult
+            }
+            guard mayRunAgain, !isStopped(stopSignal) else { return firstResult }
+            onProgress("once more in a background tab, to see that its whole list comes the same way again")
+            let secondBackgroundResult = await runOnce(
+                code: code, of: command, in: kit, reference: commandReference, inputs: inputs,
+                opening: pageToOpen, as: .inBackground, loadsWholePageFirst: false,
+                stopSignal: stopSignal, onProgress: onProgress
+            )
+            if isStopped(stopSignal) { return secondBackgroundResult }
+            if KitPageCodeRules.backgroundRunsAgree(firstResult, secondBackgroundResult) {
+                onProgress("its whole list loaded in the background twice, with the page reading as on screen")
+                var wholeListResult = firstResult
+                wholeListResult.pagePlacementLesson = .worksInBackground
+                return wholeListResult
+            }
+            backgroundResult = KitPageCodeRules.betterResult(backgroundResult: firstResult, shownResult: secondBackgroundResult)
+        }
+        // An old lesson whose run with the helper can't tell whether it got
+        // everything (no count reached or missed) is settled shown apart.
+        let oldLessonStillUnsettled = isTryingAnOldLessonWithTheHelper && backgroundResult.ranInBackgroundTab
+            && backgroundResult.outcome != .stopped
+        guard !isStopped(stopSignal), mayRunAgain,
+              KitPageCodeRules.mayHaveMissedWhileHidden(backgroundResult, placement: placement) || oldLessonStillUnsettled else {
+            return backgroundResult
         }
         onProgress("once more in a small window of its own, without taking focus, to see whether the tab being out of sight cost part of the page")
         let shownResult = await runOnce(
             code: code, of: command, in: kit, reference: commandReference, inputs: inputs,
             opening: pageToOpen, as: .shownApart, loadsWholePageFirst: false,
-            raisesWindowWhenCovered: KitPageCodeRules.helperFellShort(firstResult),
+            raisesWindowWhenCovered: KitPageCodeRules.helperFellShort(backgroundResult),
             stopSignal: stopSignal, onProgress: onProgress
         )
         if isStopped(stopSignal) { return shownResult }
         // The Elf gets whichever found more: a shown run that didn't work, or
         // whose window was out of sight too, may have got less.
-        var betterResult = KitPageCodeRules.betterResult(backgroundResult: firstResult, shownResult: shownResult)
-        betterResult.pagePlacementLesson = KitPageCodeRules.placementLesson(backgroundResult: firstResult, shownResult: shownResult)
+        var betterResult = KitPageCodeRules.betterResult(backgroundResult: backgroundResult, shownResult: shownResult)
+        betterResult.pagePlacementLesson = KitPageCodeRules.placementLesson(backgroundResult: backgroundResult, shownResult: shownResult)
         return betterResult
     }
 

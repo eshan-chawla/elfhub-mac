@@ -1924,35 +1924,39 @@ struct KitPageCodeRunnerTests {
         library.recordPagePlacementLesson(.needsShowing, of: Self.reference)
         let runner = KitCommandRunner(library: library, sessionRegistry: nil, isActionModeEnabled: { true }, hasAccessibilityPermission: { true }, pageCodeRunner: KitPageCodeRunner(channel: channel, currentDate: { clock.now }), recordAuditEntry: { _ in })
 
-        // Tried once more in the background, now with the helper: all 31 the page shows, and no window shown.
-        channel.queuedAnswers = [Self.listAnswerWithTheHelper(count: 31, shownCount: 31)]
+        // Tried once more in the background, now with the helper: all 31 the page shows, twice over, and no window shown.
+        channel.queuedAnswers = [Self.listAnswerWithTheHelper(count: 31, shownCount: 31), Self.listAnswerWithTheHelper(count: 31, shownCount: 31)]
         var progressLines: [String] = []
         let result = await runner.run(Self.reference, inputs: [:], startedBy: .elf(name: "Pip"), onProgress: { progressLines.append($0) })
         #expect(result.outcome == .done)
         #expect(result.standardOutput == "{\"count\":31}")
         #expect(!result.mayBeIncomplete)
-        #expect(channel.sentRequestTypes == ["openTab", "runPageCode", "closeTab"])
-        #expect(channel.openTabRequests.map { $0["shownApart"] as? Bool } == [false])
-        #expect(progressLines == ["in a background tab", "its whole list loaded in the background, with the page reading as on screen"])
+        #expect(channel.sentRequestTypes == ["openTab", "runPageCode", "closeTab", "openTab", "runPageCode", "closeTab"])
+        #expect(channel.openTabRequests.map { $0["shownApart"] as? Bool } == [false, false])
+        #expect(progressLines == [
+            "in a background tab",
+            "once more in a background tab, to see that its whole list comes the same way again",
+            "its whole list loaded in the background twice, with the page reading as on screen",
+        ])
         #expect(library.pagePlacement(of: Self.reference) == .backgroundConfirmed)
 
-        // From then on, in the background without the comparison.
-        channel.queuedAnswers = [Self.listAnswerWithTheHelper(count: 31, shownCount: 31)]
-        _ = await runner.run(Self.reference, inputs: [:], startedBy: .elf(name: "Pip"))
-        #expect(channel.openTabRequests.map { $0["shownApart"] as? Bool } == [false, false])
-
-        // A command not found out yet learns the same in one run.
-        library.recordPagePlacementLesson(nil, of: Self.reference)
+        // From then on, in the background once, without the comparison.
         channel.queuedAnswers = [Self.listAnswerWithTheHelper(count: 31, shownCount: 31)]
         _ = await runner.run(Self.reference, inputs: [:], startedBy: .elf(name: "Pip"))
         #expect(channel.openTabRequests.map { $0["shownApart"] as? Bool } == [false, false, false])
+
+        // A command not found out yet learns the same from two background runs.
+        library.recordPagePlacementLesson(nil, of: Self.reference)
+        channel.queuedAnswers = [Self.listAnswerWithTheHelper(count: 31, shownCount: 31), Self.listAnswerWithTheHelper(count: 31, shownCount: 31)]
+        _ = await runner.run(Self.reference, inputs: [:], startedBy: .elf(name: "Pip"))
+        #expect(channel.openTabRequests.map { $0["shownApart"] as? Bool } == [false, false, false, false, false])
         #expect(library.pagePlacement(of: Self.reference) == .backgroundConfirmed)
 
         // A page that shows no count can't say the list is whole: it's still compared shown apart.
         library.recordPagePlacementLesson(nil, of: Self.reference)
         channel.queuedAnswers = [Self.listAnswerWithTheHelper(count: 31, shownCount: nil), Self.hiddenListAnswer(count: 31, loadedWhileHidden: false)]
         _ = await runner.run(Self.reference, inputs: [:], startedBy: .elf(name: "Pip"))
-        #expect(channel.openTabRequests.map { $0["shownApart"] as? Bool } == [false, false, false, false, true])
+        #expect(channel.openTabRequests.map { $0["shownApart"] as? Bool } == [false, false, false, false, false, false, true])
         #expect(library.pagePlacement(of: Self.reference) == .backgroundConfirmed)
 
         // With an extension older than the helper, a command found to need showing still opens shown apart at once.
@@ -1961,12 +1965,11 @@ struct KitPageCodeRunnerTests {
         channel.queuedAnswers = [Self.hiddenListAnswer(count: 31, loadedWhileHidden: false)]
         _ = await runner.run(Self.reference, inputs: [:], startedBy: .elf(name: "Pip"))
         #expect(channel.openTabRequests.last?["shownApart"] as? Bool == true)
-        #expect(channel.openTabRequests.count == 6)
+        #expect(channel.openTabRequests.count == 8)
         #expect(library.pagePlacement(of: Self.reference) == .shownApartUntilTriedWithTheHelper)
 
         // The page's own count against the list: reached, short, or unknown.
         #expect(KitPageCodeRules.listCountVerdict(fromListOutcomes: [["count": 31, "complete": true, "shownCount": 31]]) == .reachedThePagesCount)
-        #expect(KitPageCodeRules.listCountVerdict(fromListOutcomes: [["count": 32, "complete": true, "shownCount": 31]]) == .reachedThePagesCount)
         #expect(KitPageCodeRules.listCountVerdict(fromListOutcomes: [["count": 20, "complete": true, "shownCount": 31]]) == .shortOfThePagesCount)
         #expect(KitPageCodeRules.listCountVerdict(fromListOutcomes: [
             ["count": 31, "complete": true, "shownCount": 31], ["count": 4, "complete": true, "shownCount": 9],
@@ -2024,6 +2027,63 @@ struct KitPageCodeRunnerTests {
         let shownWithMore = KitCommandResult(outcome: .done, summary: "", standardOutput: "{\"count\":31}")
         #expect(KitPageCodeRules.placementLesson(backgroundResult: withTheHelper, shownResult: shownWithMore) == .needsShowingEvenWithTheHelper)
         #expect(KitPageCodeRules.placementLesson(backgroundResult: withTheHelper, shownResult: withTheHelper) == nil)
+    }
+
+    @Test func aMisreadPageCountIsNeverLearntAsWorksInBackground() async throws {
+        // More loaded than the page shows: the number read wasn't the list's count, so it tells nothing.
+        #expect(KitPageCodeRules.listCountVerdict(fromListOutcomes: [["count": 32, "complete": true, "shownCount": 31]]) == .unknown)
+        #expect(KitPageCodeRules.listCountVerdict(fromListOutcomes: [
+            ["count": 31, "complete": true, "shownCount": 31], ["count": 12, "complete": true, "shownCount": 3],
+        ]) == .unknown)
+
+        let clock = PageTestClock()
+        let channel = FakeKitPageCodeChannel(clock: clock)
+        channel.extensionVersion = KitPageCodeRules.minimumExtensionVersionForVisibilityHelper
+        let runner = KitPageCodeRunner(channel: channel, currentDate: { clock.now })
+        func runInvitations(code: String = "return 1;") async -> KitCommandResult {
+            await runner.run(
+                code: code, of: Self.pageCommand(pageAddress: Self.invitationsAddress), in: Self.linkedInKit,
+                reference: Self.reference, inputs: [:], stopSignal: KitRunStopSignal()
+            )
+        }
+
+        // Two background runs that each reached "their" page count but don't agree: one count was misread, so the
+        // page is shown apart to compare, as without the helper, and that run decides.
+        channel.queuedAnswers = [
+            Self.listAnswerWithTheHelper(count: 31, shownCount: 31),
+            Self.listAnswerWithTheHelper(count: 20, shownCount: 20),
+            Self.hiddenListAnswer(count: 40, loadedWhileHidden: false),
+        ]
+        let disagreeing = await runInvitations()
+        #expect(channel.openTabRequests.map { $0["shownApart"] as? Bool } == [false, false, true])
+        #expect(disagreeing.standardOutput == "{\"count\":40}")
+        #expect(disagreeing.pagePlacementLesson == .needsShowingEvenWithTheHelper)
+
+        // Code that may not run twice gets one background run and learns nothing from it.
+        channel.queuedAnswers = [Self.listAnswerWithTheHelper(count: 31, shownCount: 31)]
+        let pressing = await runInvitations(code: "document.querySelector('form').requestSubmit(); return 1;")
+        #expect(channel.openTabRequests.count == 4)
+        #expect(pressing.standardOutput == "{\"count\":31}")
+        #expect(pressing.pagePlacementLesson == nil)
+    }
+
+    @Test func anOldLessonWhoseHelperRunCantTellIsComparedShownApart() async throws {
+        let (library, rootURL) = try Self.makeLibraryWithPageCommand(isChecked: true, pageAddress: Self.invitationsAddress)
+        defer { try? FileManager.default.removeItem(at: rootURL) }
+        let clock = PageTestClock()
+        let channel = FakeKitPageCodeChannel(clock: clock)
+        channel.extensionVersion = KitPageCodeRules.minimumExtensionVersionForVisibilityHelper
+        library.recordPagePlacementLesson(.needsShowing, of: Self.reference)
+        let runner = KitCommandRunner(library: library, sessionRegistry: nil, isActionModeEnabled: { true }, hasAccessibilityPermission: { true }, pageCodeRunner: KitPageCodeRunner(channel: channel, currentDate: { clock.now }), recordAuditEntry: { _ in })
+        // With the helper, the code read its page without loading a list: nothing says whether it got everything, so
+        // the old lesson is settled by a run shown apart instead of staying unresolved.
+        channel.queuedAnswers = [
+            .success(["resultJSON": "{\"count\":31}", "visibilityHelper": true]),
+            Self.hiddenListAnswer(count: 31, loadedWhileHidden: false),
+        ]
+        _ = await runner.run(Self.reference, inputs: [:], startedBy: .elf(name: "Pip"))
+        #expect(channel.openTabRequests.map { $0["shownApart"] as? Bool } == [false, true])
+        #expect(library.pagePlacement(of: Self.reference) == .backgroundConfirmed)
     }
 
     @Test func oldLessonsStillDecode() throws {
