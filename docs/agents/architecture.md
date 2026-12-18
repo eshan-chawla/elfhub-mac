@@ -79,7 +79,8 @@
   the Mac line in Fraunces 40, the sentence that says an Elf is an AI agent, "Set up your Elf" and three facts; `MainAppView` shows it
   instead of the sidebar and pane while `showsWelcomeScreen` — setup not done and the saved step is the welcome or no step —, so
   "Back" from step 2 (which saves step 0) and "Redo onboarding" (which removes the saved step) bring it back; its arrival
-  (`WelcomeArrival`, `DS.Motion.arrival`) is the one thing in the app that moves in by itself, and stands still under Reduce Motion;
+  (`WelcomeArrival`, `DS.Motion.arrival`) is the one thing in the app that moves in by itself, once per launch
+  (`WelcomeArrivalRecord`: a welcome shown again in the same launch is at rest), and stands still under Reduce Motion;
   the top band is a `WindowDragArea` and the content starts below it) → 2 Your Elf
   (a suggested name from `ElfNameSuggestions` with "Suggest another" — never the placeholder "elf" —, `ElfAvatar` preview (always Igloo
   Blue) and an optional picture (`ElfAvatarPictureButtons`), optional description, the Researcher / Writer starter Elfs under a
@@ -2041,8 +2042,9 @@
   Mono 2.304, all SIL OFL 1.1, unmodified) are listed in both notices with their texts in `LICENSES/*-OFL.txt`; the Swift packages'
   licenses are in `LICENSES/` and listed in the same two notices — update them when a package is added or bumped (bundled into the
   app's Resources by the synchronized `elfhub` folder) — never remove them. The app icon is NOT AGPL: the igloo artwork (`brand/`,
-  `AppIcon.appiconset`, `MenuBarIcon.imageset`, the welcome's `IglooAlone.imageset`, resized from `brand/elfhub-igloo-1024.png` with
-  `sips` to 260 and 520 px) is all rights reserved by Eshan Chawla (`brand/LICENSE.md`, the exception at the top of
+  `AppIcon.appiconset`, `MenuBarIcon.imageset`, the welcome's `IglooAlone.imageset`, cropped from `brand/elfhub-igloo-1024.png` to
+  the igloo's own edges and resized with `sips` to 260 and 520 px wide) is all rights reserved by Eshan Chawla (`brand/LICENSE.md`, the
+  exception at the top of
   `NOTICE`) — never reuse it elsewhere, never drop those notices, and rebuild the icon sizes only with `swift -O
   scripts/icon/make-app-icon.swift` from `brand/source/` (the igloo's size is `iglooScaleWithinRoundedSquare`) — the 16 and 32 px sizes
   are the brand's flat glyph on the tile (`brand/elfhub-icon-glyph-16.png`, `-32.png`), which the script copies in instead of

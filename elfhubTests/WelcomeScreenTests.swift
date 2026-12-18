@@ -52,6 +52,24 @@ struct WelcomeScreenTests {
         #expect(!WelcomeArrival.heading.fades)
     }
 
+    @Test func theArrivalPlaysOnlyTheFirstTimeInALaunch() {
+        let arrivalRecord = WelcomeArrivalRecord()
+        // First welcome of the launch: it starts away from rest and arrives.
+        #expect(!arrivalRecord.hasPlayed)
+        #expect(arrivalRecord.claimTheArrival())
+        #expect(arrivalRecord.hasPlayed)
+        // Back from the first step, or Redo onboarding: already at rest.
+        #expect(!arrivalRecord.claimTheArrival())
+        #expect(arrivalRecord.hasPlayed)
+    }
+
+    @Test func aWelcomeShownAgainStartsAtRest() {
+        // The view starts at rest exactly when the record says it played.
+        #expect(WelcomeArrivalRecord(hasPlayed: true).hasPlayed)
+        #expect(!WelcomeArrivalRecord(hasPlayed: true).claimTheArrival())
+        #expect(!WelcomeArrivalRecord().hasPlayed)
+    }
+
     @Test func theFooterCountsTheStepsAfterTheWelcome() {
         #expect(OnboardingPane.numberedStepCount == 7)
         #expect(OnboardingPane.stepPositionAccessibilityLabel(for: .yourElf) == "Step 1 of 7: Your Elf")

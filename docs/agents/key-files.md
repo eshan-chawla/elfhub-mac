@@ -72,9 +72,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   and when a finished download becomes the voice.
 - **`OnboardingComponents.swift`** (~150 lines) — `BrandWordmark`, `OnboardingStepHeading`, `ElfAvatarColorPicker`,
   `NaturalVoiceDownloadStatusRow`.
-- **`WelcomeScreenView.swift`** (~180 lines) — The whole-window blue welcome before setup begins (`WelcomeScreenView`: the igloo, the
+- **`WelcomeScreenView.swift`** (~210 lines) — The whole-window blue welcome before setup begins (`WelcomeScreenView`: the igloo, the
   Mac line, the AI-agent sentence, "Set up your Elf", three facts) and its one arrival (`WelcomeArrival`: each part's rise, fade and beat,
-  standing still under Reduce Motion).
+  standing still under Reduce Motion; `WelcomeArrivalRecord`: it plays once per launch).
 - **`ElfNamingPrompt.swift`** (~40 lines) — When to offer the one-time "Name your elf" card (`ElfNamingPrompt`) and the voice preview
   sentence in the elf's name (`ElfVoicePreview`).
 - **`ModelsSettingsView.swift`** (~120 lines) — `ModelsSettingsTab` (Language model · Speech-to-text · Voice, with `initialTab`: the first

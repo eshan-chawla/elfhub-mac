@@ -63,9 +63,10 @@ struct VisualSnapshotTests {
                 if onboardingStep == .welcome {
                     // The welcome is the whole window (MainAppView shows it
                     // instead of the pane), also at the window's smallest size.
-                    // At rest: an offscreen window doesn't reliably run its
-                    // arrival, which would leave the fading parts unseen.
-                    let welcomeAtRest = WelcomeScreenView(onContinue: {}).transaction { $0.disablesAnimations = true }
+                    // At rest, as when it comes back later in a launch: an
+                    // offscreen window doesn't reliably run the arrival, which
+                    // would leave the fading parts unseen.
+                    let welcomeAtRest = WelcomeScreenView(onContinue: {}, arrivalRecord: WelcomeArrivalRecord(hasPlayed: true))
                     try await writeSnapshot(of: welcomeAtRest, named: snapshotName, appearanceName: appearanceName)
                     try await writeSnapshot(
                         of: welcomeAtRest,

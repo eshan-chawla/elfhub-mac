@@ -502,6 +502,61 @@ struct BrandDesignSystemTests {
         #expect(abs(threeRepeatedRowsSize.height - (oneRowSize.height * 3 + 12)) < 1.5)
     }
 
+    /// VoiceOver reads each fact as its sentence alone: the tick is decoration, never "checkmark, …".
+    @Test func aFactListReadsEachFactAloneWithoutItsTick() async throws {
+        let facts = ["No elfhub account or server", "You choose the model"]
+        let hostingView = NSHostingView(rootView: DSFactList(facts: facts).fixedSize())
+        hostingView.frame = NSRect(origin: .zero, size: hostingView.fittingSize)
+        let offscreenWindow = NSWindow(
+            contentRect: NSRect(origin: NSPoint(x: -10_000, y: -10_000), size: hostingView.fittingSize),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        offscreenWindow.contentView = hostingView
+        offscreenWindow.orderFrontRegardless()
+        defer { offscreenWindow.orderOut(nil) }
+        hostingView.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(500))
+
+        // SwiftUI builds a view's Accessibility tree only once an assistive
+        // client asks; one question to this app's own windows (no permission
+        // is needed for one's own process) wakes it, as VoiceOver would.
+        var ownWindowsValue: CFTypeRef?
+        _ = AXUIElementCopyAttributeValue(
+            AXUIElementCreateApplication(ProcessInfo.processInfo.processIdentifier),
+            kAXWindowsAttribute as CFString,
+            &ownWindowsValue
+        )
+        try await Task.sleep(for: .milliseconds(200))
+
+        // SwiftUI's nodes answer the Accessibility methods but don't cast to
+        // NSAccessibilityProtocol in Swift, so they are read by name.
+        func readAccessibilityValue(_ getterName: String, from accessibilityObject: NSObject) -> Any? {
+            guard accessibilityObject.responds(to: NSSelectorFromString(getterName)) else { return nil }
+            return accessibilityObject.value(forKey: getterName)
+        }
+        var spokenElements: [(role: String, label: String)] = []
+        func collectSpokenElements(under accessibilityParent: NSObject) {
+            let accessibilityChildren = readAccessibilityValue("accessibilityChildren", from: accessibilityParent) as? [Any] ?? []
+            for case let accessibilityChild as NSObject in accessibilityChildren {
+                if readAccessibilityValue("isAccessibilityElement", from: accessibilityChild) as? Bool == true {
+                    let accessibilityLabel = readAccessibilityValue("accessibilityLabel", from: accessibilityChild) as? String ?? ""
+                    let accessibilityValue = readAccessibilityValue("accessibilityValue", from: accessibilityChild) as? String ?? ""
+                    spokenElements.append((
+                        role: readAccessibilityValue("accessibilityRole", from: accessibilityChild) as? String ?? "",
+                        label: accessibilityLabel.isEmpty ? accessibilityValue : accessibilityLabel
+                    ))
+                }
+                collectSpokenElements(under: accessibilityChild)
+            }
+        }
+        collectSpokenElements(under: hostingView)
+
+        #expect(spokenElements.map(\.label).filter { !$0.isEmpty } == facts)
+        #expect(!spokenElements.contains { $0.role == NSAccessibility.Role.image.rawValue })
+    }
+
     /// The system's blue focus ring is kept on every button, so keyboard focus can never go missing; the app adds
     /// its own white ring only where a blue one would be hard to see, on blue or night.
     @Test func onlyTheButtonsOnBlueOrNightDrawTheirOwnFocusRing() {

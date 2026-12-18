@@ -1529,14 +1529,18 @@ struct DSFactList: View {
             // By position, so two facts that read the same stay two rows.
             ForEach(Array(facts.enumerated()), id: \.offset) { _, fact in
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    // Decoration: VoiceOver reads the fact alone, never
+                    // "Selected" or "checkmark" before it.
                     Image(systemName: "checkmark")
                         .font(DS.Typography.interface(size: 11, weight: .semibold))
                         .foregroundColor(textColor)
+                        .accessibilityHidden(true)
                     Text(fact)
                         .font(DS.Typography.bodyMedium)
                         .foregroundColor(textColor)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                .accessibilityElement(children: .combine)
             }
         }
     }

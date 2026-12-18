@@ -9,9 +9,11 @@
 //  shows it instead of the sidebar and onboarding until setup has begun
 //  (MainAppView.showsWelcomeScreen). It looks the same in light and dark.
 //
-//  Its arrival is the only thing in the app that moves in by itself: the
-//  heading rises, then the words and button rise and fade in, then the
-//  igloo. Under Reduce Motion everything is simply there.
+//  Its arrival is the only thing in the app that moves in by itself, once
+//  per launch (WelcomeArrivalRecord): the heading rises, then the words and
+//  button rise and fade in, then the igloo. Under Reduce Motion, and when
+//  the welcome comes back later in the same launch, everything is simply
+//  there.
 //
 
 import SwiftUI
@@ -77,19 +79,52 @@ enum WelcomeArrival {
     }
 }
 
+/// Whether the welcome's arrival has played in this launch of the app. It
+/// plays once: a welcome shown again in the same launch ("Back" from the
+/// first step, "Redo onboarding") is simply there, at rest.
+@MainActor
+final class WelcomeArrivalRecord {
+    /// The record for this run of the app; it lives as long as the process.
+    static let thisLaunch = WelcomeArrivalRecord()
+
+    private(set) var hasPlayed: Bool
+
+    init(hasPlayed: Bool = false) {
+        self.hasPlayed = hasPlayed
+    }
+
+    /// True the first time only, and marks the arrival as played.
+    func claimTheArrival() -> Bool {
+        guard !hasPlayed else { return false }
+        hasPlayed = true
+        return true
+    }
+}
+
 // MARK: - Welcome screen
 
 struct WelcomeScreenView: View {
     /// "Set up your Elf": on to onboarding's first step.
     let onContinue: () -> Void
+    private let arrivalRecord: WelcomeArrivalRecord
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// Set once the welcome is on screen; every part animates from its
-    /// starting place to rest when it changes.
-    @State private var hasArrived = false
+    /// True once the parts are at rest; every part animates from its
+    /// starting place to rest when it turns true. Starts true when the
+    /// arrival already played in this launch, so nothing moves.
+    @State private var hasArrived: Bool
 
-    /// The igloo is drawn 130 pt wide (its artwork is 260 and 520 px, so it
-    /// stays crisp on every display).
+    /// `arrivalRecord` is the launch's own; the snapshot tests pass one that
+    /// has already played, to draw the welcome at rest.
+    init(onContinue: @escaping () -> Void, arrivalRecord: WelcomeArrivalRecord = .thisLaunch) {
+        self.onContinue = onContinue
+        self.arrivalRecord = arrivalRecord
+        self._hasArrived = State(initialValue: arrivalRecord.hasPlayed)
+    }
+
+    /// The igloo is drawn 130 pt wide. Its artwork is cropped to the igloo's
+    /// own edges, so the igloo itself is that wide, and is 260 and 520 px
+    /// wide, so it stays crisp on every display.
     private static let iglooWidth: CGFloat = 130
 
     var body: some View {
@@ -114,7 +149,9 @@ struct WelcomeScreenView: View {
             WindowDragArea()
                 .frame(height: MainWindowChrome.titleBarHeight)
         }
-        .onAppear { hasArrived = true }
+        .onAppear {
+            if arrivalRecord.claimTheArrival() { hasArrived = true }
+        }
     }
 
     private var welcomeColumn: some View {
