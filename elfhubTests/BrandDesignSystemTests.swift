@@ -353,63 +353,57 @@ struct BrandDesignSystemTests {
             let expectedExampleStrength = abs(greyLevel(of: DSFieldChrome.promptColor, colorScheme: colorScheme) - fillGreyLevel)
             let expectedTypedStrength = abs(greyLevel(of: DSFieldChrome.typedTextColor(isEnabled: true), colorScheme: colorScheme) - fillGreyLevel)
 
-            let exampleStrength = try await strongestTextStrength(
+            let fieldSize = NSSize(width: 240, height: 32)
+            let exampleBitmaps = try await renderedBitmaps(
                 of: TextField("Name", text: .constant(""), prompt: DS.fieldPrompt("Juniper")).dsFieldChrome(),
+                size: fieldSize,
                 appearanceName: appearanceName
             )
-            let typedStrength = try await strongestTextStrength(
+            let typedBitmaps = try await renderedBitmaps(
                 of: TextField("Name", text: .constant("Juniper"), prompt: DS.fieldPrompt("Juniper")).dsFieldChrome(),
+                size: fieldSize,
                 appearanceName: appearanceName
             )
-            #expect(typedStrength > expectedTypedStrength * 0.9, "the typed words are drawn in the primary colour in \(colorScheme)")
-            #expect(exampleStrength > expectedExampleStrength * 0.8, "the example is still drawn in \(colorScheme)")
-            #expect(
-                exampleStrength < expectedExampleStrength * 1.08,
-                "the example (\(exampleStrength)) is drawn in the tertiary colour (about \(expectedExampleStrength)), not a darker one, in \(colorScheme)"
-            )
-            #expect(
-                exampleStrength < typedStrength * 0.8,
-                "the example (\(exampleStrength)) is plainly lighter than typed text (\(typedStrength)) in \(colorScheme)"
-            )
+            for (exampleBitmap, typedBitmap) in zip(exampleBitmaps, typedBitmaps) {
+                let renderingName = "\(colorScheme) at \(pixelsPerPoint(of: typedBitmap))×"
+                let exampleStrength = strongestTextStrength(in: exampleBitmap)
+                let typedStrength = strongestTextStrength(in: typedBitmap)
+                #expect(
+                    typedStrength > expectedTypedStrength * 0.9,
+                    "the typed words (\(typedStrength)) are drawn in the primary colour (about \(expectedTypedStrength)) in \(renderingName)"
+                )
+                #expect(
+                    exampleStrength > expectedExampleStrength * 0.8,
+                    "the example (\(exampleStrength)) is still drawn (about \(expectedExampleStrength)) in \(renderingName)"
+                )
+                #expect(
+                    exampleStrength < expectedExampleStrength * 1.08,
+                    "the example (\(exampleStrength)) is drawn in the tertiary colour (about \(expectedExampleStrength)), not a darker one, in \(renderingName)"
+                )
+                #expect(
+                    exampleStrength < typedStrength * 0.8,
+                    "the example (\(exampleStrength)) is plainly lighter than typed text (\(typedStrength)) in \(renderingName)"
+                )
+            }
         }
     }
 
-    /// Draws `fieldView` 240 × 32 in an offscreen window with the given
-    /// appearance and returns how far the strongest pixel inside the field is
-    /// from the field's own fill, on the 0...255 grey scale.
-    private func strongestTextStrength<FieldView: View>(
-        of fieldView: FieldView,
-        appearanceName: NSAppearance.Name
-    ) async throws -> Double {
-        let fieldSize = NSSize(width: 240, height: 32)
-        let hostingView = NSHostingView(rootView: fieldView.frame(width: fieldSize.width, height: fieldSize.height))
-        hostingView.frame = NSRect(origin: .zero, size: fieldSize)
-        let offscreenWindow = NSWindow(
-            contentRect: NSRect(origin: NSPoint(x: -10_000, y: -10_000), size: fieldSize),
-            styleMask: [.borderless],
-            backing: .buffered,
-            defer: false
-        )
-        offscreenWindow.appearance = NSAppearance(named: appearanceName)
-        offscreenWindow.contentView = hostingView
-        offscreenWindow.orderFrontRegardless()
-        try await Task.sleep(for: .milliseconds(300))
-        hostingView.layoutSubtreeIfNeeded()
-        defer { offscreenWindow.orderOut(nil) }
-
-        let bitmap = try #require(hostingView.bitmapImageRepForCachingDisplay(in: hostingView.bounds))
-        hostingView.cacheDisplay(in: hostingView.bounds, to: bitmap)
-
+    /// How far the strongest pixel inside a rendered field is from the field's own fill, on the 0...255 grey scale.
+    private func strongestTextStrength(in fieldBitmap: NSBitmapImageRep) -> Double {
+        let pixelsPerPoint = pixelsPerPoint(of: fieldBitmap)
         func greyLevel(atColumn column: Int, row: Int) -> Double {
-            guard let pixelColor = bitmap.colorAt(x: column, y: row)?.usingColorSpace(.deviceRGB) else { return 0 }
+            guard let pixelColor = fieldBitmap.colorAt(x: column, y: row)?.usingColorSpace(.deviceRGB) else { return 0 }
             return (0.299 * pixelColor.redComponent + 0.587 * pixelColor.greenComponent + 0.114 * pixelColor.blueComponent) * 255
         }
-        // The blank right-hand side of the field is its fill.
-        let fillGreyLevel = greyLevel(atColumn: bitmap.pixelsWide - 14, row: bitmap.pixelsHigh / 2)
+        // The blank right-hand side of the field, 7 pt in from its end, is its fill.
+        let fillGreyLevel = greyLevel(atColumn: fieldBitmap.pixelsWide - 7 * pixelsPerPoint, row: fieldBitmap.pixelsHigh / 2)
         var strongestDifference = 0.0
-        // Inside the border and its rounded corners, where only the words are drawn.
-        for column in 8..<(bitmap.pixelsWide - 8) {
-            for row in 6..<(bitmap.pixelsHigh - 6) {
+        // 4 pt in from the sides and 3 pt from the top and bottom: inside the border and its rounded corners, where
+        // only the words are drawn.
+        let horizontalInset = 4 * pixelsPerPoint
+        let verticalInset = 3 * pixelsPerPoint
+        for column in horizontalInset..<(fieldBitmap.pixelsWide - horizontalInset) {
+            for row in verticalInset..<(fieldBitmap.pixelsHigh - verticalInset) {
                 strongestDifference = max(strongestDifference, abs(greyLevel(atColumn: column, row: row) - fillGreyLevel))
             }
         }
@@ -498,7 +492,7 @@ struct BrandDesignSystemTests {
     /// The pill and the caption panel are night all the way through (the same in light and dark, no see-through):
     /// a pixel in the padding at the end of each is night and fully opaque, which a 94% fill would not be.
     @Test func theStatusPillAndTheCaptionPanelAreSolidNightInLightAndDark() async throws {
-        // Night as the offscreen bitmap holds it: its colour space shifts the blue by a few steps of 255.
+        // Night, read back in sRGB (see `drawnBitmap`); the difference allowed is rounding, a few steps of 255.
         let nightRed = CGFloat(0x1F) / 255
         let nightGreen = CGFloat(0x1E) / 255
         let nightBlue = CGFloat(0x4A) / 255
@@ -508,38 +502,55 @@ struct BrandDesignSystemTests {
 
         for appearanceName in [NSAppearance.Name.aqua, .darkAqua] {
             let pillSize = NSHostingView(rootView: CompanionStatusPillView(statusPillPhase: .thinking, audioPowerLevel: 0)).fittingSize
-            let pillBitmap = try await renderedBitmap(
+            let pillBitmaps = try await renderedBitmaps(
                 of: CompanionStatusPillView(statusPillPhase: .thinking, audioPowerLevel: 0),
                 size: pillSize,
                 appearanceName: appearanceName
             )
-            // 4 pt in from the right end (the bitmap is at 2×), halfway down: inside the capsule's curve, past the words.
-            let pillPixel = try #require(pillBitmap.colorAt(x: pillBitmap.pixelsWide - 8, y: pillBitmap.pixelsHigh / 2))
-            #expect(pillPixel.alphaComponent > 0.99, "the pill is solid in \(appearanceName.rawValue), not see-through")
-            #expect(abs(pillPixel.redComponent - nightRed) < allowedDifference, "the pill is night in \(appearanceName.rawValue)")
-            #expect(abs(pillPixel.greenComponent - nightGreen) < allowedDifference, "the pill is night in \(appearanceName.rawValue)")
-            #expect(abs(pillPixel.blueComponent - nightBlue) < allowedDifference, "the pill is night in \(appearanceName.rawValue)")
+            for pillBitmap in pillBitmaps {
+                let pixelsPerPoint = pixelsPerPoint(of: pillBitmap)
+                let renderingName = "\(appearanceName.rawValue) at \(pixelsPerPoint)×"
+                // 4 pt in from the right end, halfway down: inside the capsule's curve and its edge, past the words.
+                let pillPixel = try #require(
+                    pillBitmap.colorAt(x: pillBitmap.pixelsWide - 4 * pixelsPerPoint, y: pillBitmap.pixelsHigh / 2)?.usingColorSpace(.sRGB)
+                )
+                #expect(pillPixel.alphaComponent > 0.99, "the pill is solid in \(renderingName), not see-through")
+                #expect(abs(pillPixel.redComponent - nightRed) < allowedDifference, "the pill is night in \(renderingName), not \(pillPixel)")
+                #expect(abs(pillPixel.greenComponent - nightGreen) < allowedDifference, "the pill is night in \(renderingName), not \(pillPixel)")
+                #expect(abs(pillPixel.blueComponent - nightBlue) < allowedDifference, "the pill is night in \(renderingName), not \(pillPixel)")
+            }
 
             let captionSize = NSHostingView(rootView: LiveCaptionPanel(transcript: captionTranscript)).fittingSize
-            let captionBitmap = try await renderedBitmap(
+            let captionBitmaps = try await renderedBitmaps(
                 of: LiveCaptionPanel(transcript: captionTranscript),
                 size: captionSize,
                 appearanceName: appearanceName
             )
-            let captionPixel = try #require(captionBitmap.colorAt(x: 16, y: captionBitmap.pixelsHigh / 2))
-            #expect(captionPixel.alphaComponent > 0.99, "the captions are solid in \(appearanceName.rawValue), not see-through")
-            #expect(abs(captionPixel.redComponent - nightRed) < allowedDifference, "the captions are night in \(appearanceName.rawValue)")
-            #expect(abs(captionPixel.greenComponent - nightGreen) < allowedDifference, "the captions are night in \(appearanceName.rawValue)")
-            #expect(abs(captionPixel.blueComponent - nightBlue) < allowedDifference, "the captions are night in \(appearanceName.rawValue)")
+            for captionBitmap in captionBitmaps {
+                let pixelsPerPoint = pixelsPerPoint(of: captionBitmap)
+                let renderingName = "\(appearanceName.rawValue) at \(pixelsPerPoint)×"
+                // 8 pt in from the left end, halfway down: in the panel's padding, before the words.
+                let captionPixel = try #require(
+                    captionBitmap.colorAt(x: 8 * pixelsPerPoint, y: captionBitmap.pixelsHigh / 2)?.usingColorSpace(.sRGB)
+                )
+                #expect(captionPixel.alphaComponent > 0.99, "the captions are solid in \(renderingName), not see-through")
+                #expect(abs(captionPixel.redComponent - nightRed) < allowedDifference, "the captions are night in \(renderingName), not \(captionPixel)")
+                #expect(abs(captionPixel.greenComponent - nightGreen) < allowedDifference, "the captions are night in \(renderingName), not \(captionPixel)")
+                #expect(abs(captionPixel.blueComponent - nightBlue) < allowedDifference, "the captions are night in \(renderingName), not \(captionPixel)")
+            }
         }
     }
 
-    /// Draws `view` at `size` in an offscreen window with the given appearance and returns its pixels.
-    private func renderedBitmap<RenderedView: View>(
+    /// The pixel scales every rendering test checks: 1× (the hosted CI runners' displays) and 2× (a Retina Mac).
+    private static let checkedPixelsPerPoint = [1, 2]
+
+    /// Draws `view` at `size` in an offscreen window with the given appearance and returns its pixels, once at each
+    /// of `checkedPixelsPerPoint`.
+    private func renderedBitmaps<RenderedView: View>(
         of view: RenderedView,
         size: NSSize,
         appearanceName: NSAppearance.Name
-    ) async throws -> NSBitmapImageRep {
+    ) async throws -> [NSBitmapImageRep] {
         let hostingView = NSHostingView(rootView: view.frame(width: size.width, height: size.height))
         hostingView.frame = NSRect(origin: .zero, size: size)
         let offscreenWindow = NSWindow(
@@ -554,10 +565,37 @@ struct BrandDesignSystemTests {
         try await Task.sleep(for: .milliseconds(300))
         hostingView.layoutSubtreeIfNeeded()
         defer { offscreenWindow.orderOut(nil) }
+        return try Self.checkedPixelsPerPoint.map { pixelsPerPoint in
+            try drawnBitmap(of: hostingView, pixelsPerPoint: pixelsPerPoint)
+        }
+    }
 
-        let bitmap = try #require(hostingView.bitmapImageRepForCachingDisplay(in: hostingView.bounds))
+    /// Draws `hostingView` into a new bitmap with `pixelsPerPoint` pixels to the point. AppKit draws the view afresh
+    /// at that scale rather than copying the window's own backing, so the pixels are the same whether the display the
+    /// test runs on is 1× or 2×.
+    private func drawnBitmap(of hostingView: NSView, pixelsPerPoint: Int) throws -> NSBitmapImageRep {
+        let bitmap = try #require(NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: Int((hostingView.bounds.width * CGFloat(pixelsPerPoint)).rounded(.up)),
+            pixelsHigh: Int((hostingView.bounds.height * CGFloat(pixelsPerPoint)).rounded(.up)),
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            // The space AppKit's own caching bitmap uses. Read a pixel's colour with `usingColorSpace(.sRGB)`, the
+            // space the brand's colours are given in, to compare it with a token.
+            colorSpaceName: .calibratedRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        ))
+        bitmap.size = hostingView.bounds.size
         hostingView.cacheDisplay(in: hostingView.bounds, to: bitmap)
         return bitmap
+    }
+
+    /// How many pixels a rendered bitmap has to each point, read from the bitmap itself.
+    private func pixelsPerPoint(of bitmap: NSBitmapImageRep) -> Int {
+        Int((CGFloat(bitmap.pixelsWide) / bitmap.size.width).rounded())
     }
 
     /// The notepad window has no shadow of its own; the card draws one, in the clear room the window leaves around
@@ -598,32 +636,49 @@ struct BrandDesignSystemTests {
         hostingView.layoutSubtreeIfNeeded()
         #expect(settledWindowSize.height > FloatingNotepadView.headerHeight + 1 + NotepadWindowPlacement.shadowRoom * 2, "a line was laid out")
 
-        let windowBitmap = try #require(hostingView.bitmapImageRepForCachingDisplay(in: hostingView.bounds))
-        hostingView.cacheDisplay(in: hostingView.bounds, to: windowBitmap)
+        for pixelsPerPoint in Self.checkedPixelsPerPoint {
+            let windowBitmap = try drawnBitmap(of: hostingView, pixelsPerPoint: pixelsPerPoint)
+            #expect(self.pixelsPerPoint(of: windowBitmap) == pixelsPerPoint)
 
-        var strongestEdgeAlpha: CGFloat = 0
-        for column in 0..<windowBitmap.pixelsWide {
-            strongestEdgeAlpha = max(
-                strongestEdgeAlpha,
-                windowBitmap.colorAt(x: column, y: 0)?.alphaComponent ?? 0,
-                windowBitmap.colorAt(x: column, y: windowBitmap.pixelsHigh - 1)?.alphaComponent ?? 0
+            var strongestEdgeAlpha: CGFloat = 0
+            for column in 0..<windowBitmap.pixelsWide {
+                strongestEdgeAlpha = max(
+                    strongestEdgeAlpha,
+                    windowBitmap.colorAt(x: column, y: 0)?.alphaComponent ?? 0,
+                    windowBitmap.colorAt(x: column, y: windowBitmap.pixelsHigh - 1)?.alphaComponent ?? 0
+                )
+            }
+            for row in 0..<windowBitmap.pixelsHigh {
+                strongestEdgeAlpha = max(
+                    strongestEdgeAlpha,
+                    windowBitmap.colorAt(x: 0, y: row)?.alphaComponent ?? 0,
+                    windowBitmap.colorAt(x: windowBitmap.pixelsWide - 1, y: row)?.alphaComponent ?? 0
+                )
+            }
+            #expect(
+                strongestEdgeAlpha < 0.01,
+                "the shadow still has an alpha of \(strongestEdgeAlpha) at the window's edge at \(pixelsPerPoint)×"
+            )
+
+            // And the shadow is really there to be cut: 2 pt outside the card, above or below it (the offscreen
+            // render can draw the shadow's drop upside down), it is clearly visible. The card is fully opaque, so
+            // first make sure the rows read are where it starts and ends, not inside it, or the check would pass on
+            // the card itself.
+            let shadowRoomInPixels = Int(NotepadWindowPlacement.shadowRoom) * pixelsPerPoint
+            let cardTopRow = shadowRoomInPixels
+            let cardBottomRow = windowBitmap.pixelsHigh - 1 - shadowRoomInPixels
+            let middleColumn = windowBitmap.pixelsWide / 2
+            func alpha(atRow row: Int) -> CGFloat { windowBitmap.colorAt(x: middleColumn, y: row)?.alphaComponent ?? 0 }
+            #expect(alpha(atRow: cardTopRow + pixelsPerPoint) > 0.99, "the card starts where its room ends at \(pixelsPerPoint)×")
+            #expect(alpha(atRow: cardBottomRow - pixelsPerPoint) > 0.99, "the card ends where its room starts at \(pixelsPerPoint)×")
+            let justAboveTheCardAlpha = alpha(atRow: cardTopRow - 2 * pixelsPerPoint)
+            let justBelowTheCardAlpha = alpha(atRow: cardBottomRow + 2 * pixelsPerPoint)
+            #expect(justAboveTheCardAlpha < 0.99 && justBelowTheCardAlpha < 0.99, "the rows read are outside the card at \(pixelsPerPoint)×")
+            #expect(
+                max(justAboveTheCardAlpha, justBelowTheCardAlpha) > 0.1,
+                "the shadow beside the card is too faint to see at \(pixelsPerPoint)×"
             )
         }
-        for row in 0..<windowBitmap.pixelsHigh {
-            strongestEdgeAlpha = max(
-                strongestEdgeAlpha,
-                windowBitmap.colorAt(x: 0, y: row)?.alphaComponent ?? 0,
-                windowBitmap.colorAt(x: windowBitmap.pixelsWide - 1, y: row)?.alphaComponent ?? 0
-            )
-        }
-        #expect(strongestEdgeAlpha < 0.01, "the shadow still has an alpha of \(strongestEdgeAlpha) at the window's edge")
-        // And the shadow is really there to be cut: just outside the card, above or below it, it is clearly visible
-        // (the bitmap is at 2×, and the offscreen render can draw the shadow's drop upside down).
-        let cardTopRow = Int(NotepadWindowPlacement.shadowRoom) * 2
-        let cardBottomRow = windowBitmap.pixelsHigh - Int(NotepadWindowPlacement.shadowRoom) * 2
-        let justAboveTheCardAlpha = windowBitmap.colorAt(x: windowBitmap.pixelsWide / 2, y: cardTopRow - 4)?.alphaComponent ?? 0
-        let justBelowTheCardAlpha = windowBitmap.colorAt(x: windowBitmap.pixelsWide / 2, y: cardBottomRow + 4)?.alphaComponent ?? 0
-        #expect(max(justAboveTheCardAlpha, justBelowTheCardAlpha) > 0.1, "the shadow beside the card is too faint to see")
     }
 
     /// The notepad's steps are numbered circles; a chat reply's numbered list keeps "1." as text.
@@ -664,18 +719,18 @@ struct BrandDesignSystemTests {
         offscreenWindow.orderFrontRegardless()
         defer { offscreenWindow.orderOut(nil) }
         hostingView.layoutSubtreeIfNeeded()
-        try await Task.sleep(for: .milliseconds(500))
 
         // SwiftUI builds a view's Accessibility tree only once an assistive
-        // client asks; one question to this app's own windows (no permission
-        // is needed for one's own process) wakes it, as VoiceOver would.
-        var ownWindowsValue: CFTypeRef?
-        _ = AXUIElementCopyAttributeValue(
-            AXUIElementCreateApplication(ProcessInfo.processInfo.processIdentifier),
-            kAXWindowsAttribute as CFString,
-            &ownWindowsValue
-        )
-        try await Task.sleep(for: .milliseconds(200))
+        // client asks; a question to this app's own windows wakes it, as
+        // VoiceOver would.
+        func askForThisAppsOwnWindows() {
+            var ownWindowsValue: CFTypeRef?
+            _ = AXUIElementCopyAttributeValue(
+                AXUIElementCreateApplication(ProcessInfo.processInfo.processIdentifier),
+                kAXWindowsAttribute as CFString,
+                &ownWindowsValue
+            )
+        }
 
         // SwiftUI's nodes answer the Accessibility methods but don't cast to
         // NSAccessibilityProtocol in Swift, so they are read by name.
@@ -683,25 +738,47 @@ struct BrandDesignSystemTests {
             guard accessibilityObject.responds(to: NSSelectorFromString(getterName)) else { return nil }
             return accessibilityObject.value(forKey: getterName)
         }
-        var spokenElements: [(role: String, label: String)] = []
-        func collectSpokenElements(under accessibilityParent: NSObject) {
+        func spokenElements(under accessibilityParent: NSObject) -> [(role: String, label: String)] {
+            var collectedElements: [(role: String, label: String)] = []
             let accessibilityChildren = readAccessibilityValue("accessibilityChildren", from: accessibilityParent) as? [Any] ?? []
             for case let accessibilityChild as NSObject in accessibilityChildren {
                 if readAccessibilityValue("isAccessibilityElement", from: accessibilityChild) as? Bool == true {
                     let accessibilityLabel = readAccessibilityValue("accessibilityLabel", from: accessibilityChild) as? String ?? ""
                     let accessibilityValue = readAccessibilityValue("accessibilityValue", from: accessibilityChild) as? String ?? ""
-                    spokenElements.append((
+                    collectedElements.append((
                         role: readAccessibilityValue("accessibilityRole", from: accessibilityChild) as? String ?? "",
                         label: accessibilityLabel.isEmpty ? accessibilityValue : accessibilityLabel
                     ))
                 }
-                collectSpokenElements(under: accessibilityChild)
+                collectedElements += spokenElements(under: accessibilityChild)
             }
+            return collectedElements
         }
-        collectSpokenElements(under: hostingView)
 
-        #expect(spokenElements.map(\.label).filter { !$0.isEmpty } == facts)
-        #expect(!spokenElements.contains { $0.role == NSAccessibility.Role.image.rawValue })
+        // Ask again every 100 ms until a label per fact has been built, for up to 5 s: how long the tree takes to
+        // wake differs from Mac to Mac.
+        var spokenElementsOfTheList = spokenElements(under: hostingView)
+        let latestWakingTime = ContinuousClock.now + .seconds(5)
+        while spokenElementsOfTheList.filter({ !$0.label.isEmpty }).count < facts.count && ContinuousClock.now < latestWakingTime {
+            askForThisAppsOwnWindows()
+            try await Task.sleep(for: .milliseconds(100))
+            spokenElementsOfTheList = spokenElements(under: hostingView)
+        }
+
+        func checkWhatVoiceOverReads() {
+            #expect(spokenElementsOfTheList.map(\.label).filter { !$0.isEmpty } == facts)
+            #expect(!spokenElementsOfTheList.contains { $0.role == NSAccessibility.Role.image.rawValue })
+        }
+        if spokenElementsOfTheList.isEmpty {
+            // No tree at all: the test host had no Accessibility answer to wake SwiftUI with (an unsigned build on a
+            // CI runner that hasn't been given Accessibility, for example). That says nothing about the list, so it
+            // is a known issue there; wherever a tree is built, what it reads is checked in full.
+            withKnownIssue("SwiftUI built no Accessibility tree in this test host", isIntermittent: true) {
+                checkWhatVoiceOverReads()
+            }
+        } else {
+            checkWhatVoiceOverReads()
+        }
     }
 
     /// The system's blue focus ring is kept on every button, so keyboard focus can never go missing; the app adds

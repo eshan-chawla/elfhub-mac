@@ -164,8 +164,10 @@ One entry per test file, with what it covers.
   lighter than the same words typed, in light and dark), the neutral badge's edge, a tooltip's 240 pt limit, keycaps and fact lists
   (identical facts keep a row each; VoiceOver reads each fact alone, never its tick — read from SwiftUI's Accessibility tree), the listening
   dot's scale following the microphone and resting under Reduce Motion, the status pill and the caption panel solid night in both
-  appearances (drawn offscreen), the notepad's shadow faded out before its window's edge (drawn offscreen, and visible below the card),
-  numbered circles only in the notepad's own text style)
+  appearances (drawn offscreen), the notepad's shadow faded out before its window's edge (drawn offscreen, and visible just outside the
+  card), numbered circles only in the notepad's own text style; every offscreen drawing is checked at 1× and at 2×, drawn afresh at each
+  scale so the display the tests run on doesn't matter; when the test host gets no Accessibility tree at all, as on a CI runner without
+  Accessibility, the fact list's VoiceOver check is a known issue there, not a failure)
 - `BrandContrastTests` (the brand's colour pairs are readable in light and dark, from the resolved colours themselves: the three text
   colours reach 4.5 to 1 on the page, cards and quiet panels; labels reach it on the fills and tints they sit on — white on `accent`,
   `accentHover`, `destructive`, night and `elfPenLabel`, `accentSubtleText` on `accentSubtle`, and the success, warning and destructive text
