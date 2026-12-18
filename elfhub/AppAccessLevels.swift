@@ -400,6 +400,8 @@ final class AppAccessLevelStore: ObservableObject {
 /// each with its level, and a button to choose another app.
 struct AppAccessLevelEditor: View {
     @ObservedObject var appAccessLevelStore: AppAccessLevelStore
+    /// Why the last app chosen wasn't added, shown under the button.
+    @State private var chosenApplicationNotAddedMessage: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -457,8 +459,35 @@ struct AppAccessLevelEditor: View {
             .buttonStyle(.plain)
             .pointerCursor()
             .padding(.top, 4)
+
+            if let chosenApplicationNotAddedMessage {
+                Text(chosenApplicationNotAddedMessage)
+                    .font(SettingsRowMetrics.detailFont(usesSettingsListStyle: true))
+                    .foregroundColor(SettingsRowMetrics.detailColor(usesSettingsListStyle: true))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .padding(.vertical, 10)
+    }
+
+    static func noBundleIdentifierMessage(applicationName: String) -> String {
+        "\(applicationName) has no app identifier, so it can't get a level."
+    }
+
+    static func alreadyListedMessage(applicationName: String) -> String {
+        "\(applicationName) is already listed; change its level above."
+    }
+
+    /// Adds the chosen app at Look only, the strictest; returns why it
+    /// wasn't added (no bundle id, or already listed), or nil.
+    static func addChosenApplication(bundleIdentifier: String?, applicationName: String, to appAccessLevelStore: AppAccessLevelStore) -> String? {
+        guard let bundleIdentifier else { return noBundleIdentifierMessage(applicationName: applicationName) }
+        let isAlreadyListed = appAccessLevelStore.levelsByBundleIdentifier.keys.contains {
+            $0.caseInsensitiveCompare(bundleIdentifier) == .orderedSame
+        }
+        guard !isAlreadyListed else { return alreadyListedMessage(applicationName: applicationName) }
+        appAccessLevelStore.setLevel(.lookOnly, forBundleIdentifier: bundleIdentifier)
+        return nil
     }
 
     /// Lets the user pick any .app; it starts at Look only, the strictest,
@@ -471,13 +500,14 @@ struct AppAccessLevelEditor: View {
         openPanel.allowsMultipleSelection = false
         openPanel.canChooseDirectories = false
 
-        guard openPanel.runModal() == .OK,
-              let selectedApplicationURL = openPanel.url,
-              let selectedBundleIdentifier = Bundle(url: selectedApplicationURL)?.bundleIdentifier else {
-            return
-        }
-        guard appAccessLevelStore.level(forBundleIdentifier: selectedBundleIdentifier) == .full else { return }
-        appAccessLevelStore.setLevel(.lookOnly, forBundleIdentifier: selectedBundleIdentifier)
+        guard openPanel.runModal() == .OK, let selectedApplicationURL = openPanel.url else { return }
+        let selectedApplicationName = FileManager.default.displayName(atPath: selectedApplicationURL.path)
+            .replacingOccurrences(of: ".app", with: "")
+        chosenApplicationNotAddedMessage = Self.addChosenApplication(
+            bundleIdentifier: Bundle(url: selectedApplicationURL)?.bundleIdentifier,
+            applicationName: selectedApplicationName,
+            to: appAccessLevelStore
+        )
     }
 }
 

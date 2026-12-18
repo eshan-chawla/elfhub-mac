@@ -24,11 +24,12 @@ struct AppAccessLevelTests {
     private static let mail = "com.apple.mail"
     private static let chrome = "com.google.Chrome"
 
-    private static func throwawayStore() -> AppAccessLevelStore {
+    /// A store on its own preferences suite, removed when `body` ends.
+    private static func withThrowawayStore(_ body: (AppAccessLevelStore) throws -> Void) rethrows {
         let suiteName = "elfhub-tests-app-access-levels-\(UUID().uuidString)"
         let preferences = UserDefaults(suiteName: suiteName) ?? UserDefaults()
-        preferences.removePersistentDomain(forName: suiteName)
-        return AppAccessLevelStore(preferences: preferences)
+        defer { preferences.removePersistentDomain(forName: suiteName) }
+        try body(AppAccessLevelStore(preferences: preferences))
     }
 
     private static let point = CGPoint(x: 100, y: 100)
@@ -294,7 +295,7 @@ struct AppAccessLevelTests {
     // MARK: - The store
 
     @Test func everyAppIsFullUntilTheUserSetsALevel() {
-        let store = Self.throwawayStore()
+        Self.withThrowawayStore { store in
         #expect(store.level(forBundleIdentifier: Self.notes) == .full)
         #expect(store.level(forBundleIdentifier: nil) == .full)
         store.setLevel(.lookOnly, forBundleIdentifier: Self.notes)
@@ -307,6 +308,19 @@ struct AppAccessLevelTests {
         // Back to full: the app leaves the list.
         store.setLevel(.full, forBundleIdentifier: Self.notes)
         #expect(store.limitedApplications.isEmpty)
+        }
+    }
+
+    /// The picker says why it didn't add an app: no bundle id, or one already listed.
+    @Test func choosingAnAppSaysWhyItWasntAdded() {
+        Self.withThrowawayStore { store in
+            #expect(AppAccessLevelEditor.addChosenApplication(bundleIdentifier: nil, applicationName: "Thing", to: store)
+                == AppAccessLevelEditor.noBundleIdentifierMessage(applicationName: "Thing"))
+            #expect(AppAccessLevelEditor.addChosenApplication(bundleIdentifier: Self.notes, applicationName: "Notes", to: store) == nil)
+            #expect(store.level(forBundleIdentifier: Self.notes) == .lookOnly)
+            #expect(AppAccessLevelEditor.addChosenApplication(bundleIdentifier: Self.notes, applicationName: "Notes", to: store)
+                == AppAccessLevelEditor.alreadyListedMessage(applicationName: "Notes"))
+        }
     }
 
     // MARK: - Kits

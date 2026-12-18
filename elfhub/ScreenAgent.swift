@@ -489,7 +489,7 @@ enum ScreenAgentRunner {
         let interfaceDescription = await screen.describeInterface(on: firstCapture)
         // The apps the user set below full, told up front (a step beyond an
         // app's level is refused in ScreenActionCoordinator either way).
-        let appAccessLevelsLine = AppAccessLevelStore.shared.screenAgentPromptLine()
+        let appAccessLevelsLine = screen.appAccessLevelsLine
         let screenToolDefinitions = (usesAnthropicComputerToolset ? [] : [GuidanceToolDefinitions.computerUseStepToolDefinition])
             + [GuidanceToolDefinitions.openAppOrWebsiteToolDefinition, GuidanceToolDefinitions.readPageToolDefinition, GuidanceToolDefinitions.clickElementToolDefinition,
                GuidanceToolDefinitions.waitUntilToolDefinition, GuidanceToolDefinitions.findControlToolDefinition,

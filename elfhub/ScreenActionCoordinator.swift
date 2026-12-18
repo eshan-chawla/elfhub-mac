@@ -1474,6 +1474,21 @@ final class ScreenActionCoordinator: ObservableObject {
                Self.stepGoesToTheApplicationInFront(action) {
                 let runApplicationLevel = appAccessLevelOfApplication(runApplicationBundleIdentifier)
                 if !AppAccessLevelPolicy.allows(runApplicationLevel, action) {
+                    // Logged like every other refusal; the step wasn't resolved yet.
+                    recordAuditEntry(
+                        for: ResolvedScreenAction(
+                            action: action,
+                            coreGraphicsTargetPoint: nil,
+                            appKitTargetPoint: nil,
+                            displayFrame: nil,
+                            targetElementFacts: nil,
+                            frontmostApplicationBundleIdentifier: runApplicationBundleIdentifier,
+                            consentDecision: .proceedWithPreview,
+                            consequentialEffect: nil
+                        ),
+                        approvalProvenance: runApproval.approvalProvenance,
+                        outcome: .notPerformed
+                    )
                     return performance(.notPerformed(reason: Self.appAccessLevelRefusalForTheScreenAgent(
                         AppAccessLevelPolicy.refusalText(
                             applicationName: applicationDisplayName(runApplicationBundleIdentifier),
@@ -2322,12 +2337,17 @@ final class ScreenActionCoordinator: ObservableObject {
 
     // MARK: - Action log
 
+    /// Where action-log entries go. Replaced in tests.
+    var recordComputerUseAuditEntry: (ComputerUseAuditEntry) -> Void = { auditEntry in
+        ComputerUseAuditLog.shared.record(auditEntry)
+    }
+
     private func recordAuditEntry(
         for resolvedAction: ResolvedScreenAction,
         approvalProvenance: ScreenActionApprovalProvenance?,
         outcome: ComputerUseAuditOutcome
     ) {
-        ComputerUseAuditLog.shared.record(ComputerUseAuditEntry(
+        recordComputerUseAuditEntry(ComputerUseAuditEntry(
             resolvedAction: resolvedAction,
             approvalProvenance: approvalProvenance,
             outcome: outcome

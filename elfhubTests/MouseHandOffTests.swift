@@ -86,6 +86,35 @@ struct MouseHandOffTests {
         _ = await stepTask.value
     }
 
+    /// A step the run's app level refuses before the mouse card is logged
+    /// in the action log, like every other refusal.
+    @Test func theLevelRefusalBeforeTheMouseCardIsLogged() async {
+        let (screenActionCoordinator, turnToken, runIdentifier) = makeCoordinatorWithUserAlongside(minuteWait: { _ in
+            try await Task.sleep(for: .seconds(30))
+        })
+        defer { screenActionCoordinator.finishComputerUseRun(runIdentifier) }
+        var loggedEntries: [ComputerUseAuditEntry] = []
+        screenActionCoordinator.recordComputerUseAuditEntry = { loggedEntries.append($0) }
+        screenActionCoordinator.appAccessLevelOfApplication = { $0 == "com.apple.Notes" ? .lookOnly : .full }
+        screenActionCoordinator.applicationDisplayName = { _ in "Notes" }
+        let performance = await screenActionCoordinator.performActionInComputerUseRun(
+            .key(comboString: "cmd+s"),
+            screenCapture: capture,
+            userUtterance: "save it",
+            turnToken: turnToken,
+            runApproval: ComputerUseRunApproval(),
+            stepDescription: "press cmd+s",
+            runApplication: ComputerUseRunApplication(processIdentifier: 502, bundleIdentifier: "com.apple.Notes", name: "Notes")
+        )
+        guard case .notPerformed = performance.outcome else {
+            Issue.record("expected a level refusal, got \(performance.outcome)")
+            return
+        }
+        #expect(screenActionCoordinator.pendingMouseHandOff == nil)
+        #expect(loggedEntries.count == 1)
+        #expect(loggedEntries.first?.outcome == .notPerformed)
+    }
+
     @Test func aUserWhoIsntTouchingAnythingIsNotAsked() {
         let idleState = ComputerUseRunInputState()
         #expect(!MouseHandOffDecision.needsToAsk(step: .key(comboString: "cmd+s"), inputState: idleState))

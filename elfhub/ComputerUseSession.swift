@@ -145,6 +145,10 @@ protocol ComputerUseScreen: AnyObject {
     /// While the user is speaking or typing to the run (ScreenAgentSteering),
     /// its next call waits for their words; returns how long it waited.
     func waitWhileTheUserAddressesTheRun() async -> TimeInterval
+    /// The apps the user set below full, for the screen agent's first and
+    /// resume messages (AppAccessLevelStore.screenAgentPromptLine); nil when
+    /// none is.
+    var appAccessLevelsLine: String? { get }
 }
 
 extension ComputerUseScreen {
@@ -164,6 +168,7 @@ extension ComputerUseScreen {
     func registeredElement(for identifier: String) -> AccessibilityRegisteredElement? { nil }
     func clipboardReadRefusal() -> String? { nil }
     func waitWhileTheUserAddressesTheRun() async -> TimeInterval { 0 }
+    var appAccessLevelsLine: String? { nil }
     func perform(_ action: CompanionScreenAction, on capture: CompanionScreenCapture, stepDescription: String, highImpactContext: ComputerUseHighImpactContext) async -> ComputerUseStepPerformance {
         await perform(action, on: capture, stepDescription: stepDescription)
     }
@@ -1599,6 +1604,8 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
     /// The user's words to the run while it works, judged after
     /// `userUtterance` for every step (nil: none can come).
     private let steering: ScreenAgentSteering?
+    /// The user's app levels, told to the screen agent up front.
+    private let appAccessLevelStore: AppAccessLevelStore
     private let turnToken: ScreenActionTurnToken
     private let runApproval: ComputerUseRunApproval
     /// Where read_page reads the page (the browser extension when the
@@ -1619,8 +1626,10 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
         runApproval: ComputerUseRunApproval,
         browserPageSource: BrowserPageSource? = nil,
         capturer: ComputerUseScreenCapturer = .live,
-        steering: ScreenAgentSteering? = nil
+        steering: ScreenAgentSteering? = nil,
+        appAccessLevelStore: AppAccessLevelStore = .shared
     ) {
+        self.appAccessLevelStore = appAccessLevelStore
         self.steering = steering
         self.browserPageSource = browserPageSource ?? CompositeBrowserPageSource()
         self.runApproval = runApproval
@@ -1820,6 +1829,10 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
         )
         noteRunsOwnStep(action, performance: stepPerformance)
         return stepPerformance
+    }
+
+    var appAccessLevelsLine: String? {
+        appAccessLevelStore.screenAgentPromptLine()
     }
 
     func waitWhileTheUserAddressesTheRun() async -> TimeInterval {

@@ -114,6 +114,9 @@ private final class FakeKitScreen: KitScreenControlling {
         return true
     }
 
+    /// Every app full: these tests never read the user's own levels.
+    func accessLevel(ofApplication bundleIdentifier: String) -> AppAccessLevel { .full }
+
     func postKeyCombo(_ comboString: String) async -> Bool {
         actions.append("keys \(comboString)")
         return comboString != "hyper+z"

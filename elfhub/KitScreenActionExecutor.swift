@@ -109,10 +109,6 @@ protocol KitScreenControlling: AnyObject {
 }
 
 extension KitScreenControlling {
-    func accessLevel(ofApplication bundleIdentifier: String) -> AppAccessLevel {
-        AppAccessLevelStore.shared.level(forBundleIdentifier: bundleIdentifier)
-    }
-
     func applicationName(ofApplication bundleIdentifier: String) -> String {
         ScreenCapturePrivacyBlocklist.displayName(forBundleIdentifier: bundleIdentifier)
     }
@@ -739,6 +735,13 @@ final class KitScreenActionExecutor {
 /// app (never in the unit-test host).
 @MainActor
 final class AccessibilityKitScreenController: KitScreenControlling {
+    /// The user's app levels.
+    private let appAccessLevelStore: AppAccessLevelStore
+
+    func accessLevel(ofApplication bundleIdentifier: String) -> AppAccessLevel {
+        appAccessLevelStore.level(forBundleIdentifier: bundleIdentifier)
+    }
+
     private let browserExtensionBridge: BrowserExtensionBridge
     private let wakeGuard: ComputerUseWakeGuarding
     /// A little longer than the locator's: a page's tree is built on demand
@@ -747,8 +750,10 @@ final class AccessibilityKitScreenController: KitScreenControlling {
 
     init(
         browserExtensionBridge: BrowserExtensionBridge = .shared,
-        wakeGuard: ComputerUseWakeGuarding = ComputerUseWakeGuards.forThisProcess()
+        wakeGuard: ComputerUseWakeGuarding = ComputerUseWakeGuards.forThisProcess(),
+        appAccessLevelStore: AppAccessLevelStore = .shared
     ) {
+        self.appAccessLevelStore = appAccessLevelStore
         self.browserExtensionBridge = browserExtensionBridge
         self.wakeGuard = wakeGuard
     }
