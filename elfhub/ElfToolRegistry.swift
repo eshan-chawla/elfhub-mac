@@ -56,7 +56,16 @@ final class ElfToolContext {
     /// whether saving a skill was asked for.
     let userUtterance: String
     /// Content the elf has read this turn that could steer what it writes.
-    var influencedBy: Set<ElfChangeLogEntry.Influence>
+    var influencedBy: Set<ElfChangeLogEntry.Influence> {
+        // Any read by a tool (even of a kind already counted) is more than the prompt carried.
+        didSet { hasReadSinceTheTurnBegan = true }
+    }
+    /// A tool read something (a file, a page, the screen, a task's notes)
+    /// after the context was made.
+    private(set) var hasReadSinceTheTurnBegan = false
+    /// The one task whose report in the main Elf's status block is all the
+    /// read text the prompt carried (`CompanionTurnPipeline.taskWhoseReportIsTheOnlyOutsideContent`).
+    let taskWhoseReportIsTheOnlyOutsideContent: UUID?
     /// An earlier turn of this chat read outside content
     /// (`ChatConversation.hasReadOutsideContent`): it is still in the history
     /// the model sees. Only the schedule tool's word check and `remember` read it;
@@ -85,6 +94,7 @@ final class ElfToolContext {
         userUtterance: String,
         addressHostsTheUserGave: Set<String>? = nil,
         influencedBy: Set<ElfChangeLogEntry.Influence> = [],
+        taskWhoseReportIsTheOnlyOutsideContent: UUID? = nil,
         chatHasReadOutsideContent: Bool = false,
         turnEffectLedger: ElfTurnEffectLedger
     ) {
@@ -93,9 +103,16 @@ final class ElfToolContext {
         self.origin = origin
         self.userUtterance = userUtterance
         self.influencedBy = influencedBy
+        self.taskWhoseReportIsTheOnlyOutsideContent = taskWhoseReportIsTheOnlyOutsideContent
         self.chatHasReadOutsideContent = chatHasReadOutsideContent
         self.turnEffectLedger = turnEffectLedger
         fetchPageURLPolicy.recordUserUtterance(userUtterance, onlyOnHosts: addressHostsTheUserGave)
+    }
+
+    /// All the outside content this turn read is the report of `taskIdentifier`
+    /// in the status block: nothing else was in the prompt, and no tool has read anything since.
+    func outsideContentIsOnlyTheReport(ofTask taskIdentifier: UUID) -> Bool {
+        taskWhoseReportIsTheOnlyOutsideContent == taskIdentifier && !hasReadSinceTheTurnBegan
     }
 
     /// Starts using the web or the user's folders, or says why it can't:

@@ -48,7 +48,7 @@ struct ElfTaskReportingTests {
             elfNameForIdentifier: { $0 == "juniper" ? "Juniper" : "Writer" }
         )
         #expect(statusBlock?.hasPrefix("[elfhub status]") == true)
-        #expect(statusBlock?.contains("Juniper finished \"find flights\": «TAP has a direct flight on the 3rd.»") == true)
+        #expect(statusBlock?.contains("Juniper finished \"find flights\" (task \(ElfStatusBlock.shortTaskIdentifier(finishedTask.id))): «TAP has a direct flight on the 3rd.»") == true)
         #expect(statusBlock?.contains("files/flights.md") == true)
         #expect(statusBlock?.contains("Writer is working on \"draft the post\"") == true)
         #expect(statusBlock?.contains("Juniper asks about \"book a hotel\" (task \(askingTask.id.uuidString.prefix(8).lowercased())): «which area?»") == true)
@@ -175,7 +175,7 @@ struct ElfTaskReportingTests {
         let olderReported = endedSession("find flights", hoursAgo: 5)
         let newerCancelled = endedSession("find hotels", hoursAgo: 1, status: .cancelled, reported: false)
         let endedTwoDaysAgo = endedSession("find cars", hoursAgo: 48)
-        // Not yet told: it's news in the block already.
+        // Not yet told: it's news in the block, and still offered, so a follow-up right after an unspoken report continues it.
         let unreported = endedSession("find trains", hoursAgo: 2, reported: false)
         var stillRunning = endedSession("find buses", hoursAgo: 0)
         stillRunning.status = .running
@@ -184,7 +184,7 @@ struct ElfTaskReportingTests {
         let recentSessions = ElfStatusBlock.recentlyEndedSessions(
             among: [olderReported, newerCancelled, endedTwoDaysAgo, unreported, stillRunning, repair], now: now
         )
-        #expect(recentSessions.map(\.id) == [newerCancelled.id, olderReported.id])
+        #expect(recentSessions.map(\.id) == [newerCancelled.id, unreported.id, olderReported.id])
         let manyRecent = (0..<15).map { endedSession("task \($0)", hoursAgo: Double($0)) }
         #expect(ElfStatusBlock.recentlyEndedSessions(among: manyRecent, now: now).count == ElfStatusBlock.maximumRecentSessionsListed)
         #expect(ElfStatusBlock.maximumRecentSessionsListed == 10)

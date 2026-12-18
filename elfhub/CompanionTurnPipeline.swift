@@ -257,12 +257,15 @@ final class CompanionTurnPipeline {
     /// The tools' context for a turn. `promptReadTextInfluence`: what read
     /// text the prompt carries — the notes a model without tools is shown (a
     /// file's), or an Elf's report in the status block (what its task read).
+    /// `taskWhoseReportIsTheOnlyOutsideContent`: the one task whose report is
+    /// all the read text the prompt carries (`taskWhoseReportIsTheOnlyOutsideContent(…)`).
     /// `chatHasReadOutsideContent`: an earlier turn of the chat read some.
     static func turnToolContext(
         elf: Elf,
         conversationIdentifier: UUID?,
         userText: String,
         promptReadTextInfluence: Set<ElfChangeLogEntry.Influence>,
+        taskWhoseReportIsTheOnlyOutsideContent: UUID? = nil,
         chatHasReadOutsideContent: Bool,
         turnEffectLedger: ElfTurnEffectLedger
     ) -> ElfToolContext {
@@ -278,6 +281,7 @@ final class CompanionTurnPipeline {
             // so are the notes a model without tools is shown in its prompt.
             // An elf's report in the status block counts as read text too.
             influencedBy: promptReadTextInfluence,
+            taskWhoseReportIsTheOnlyOutsideContent: taskWhoseReportIsTheOnlyOutsideContent,
             // Kept apart from this turn's own reading, so the change log sees
             // the turn as it is; the schedule tool, `remember` and the
             // hand-off tools count it as well (a "yes" to an offer then
@@ -326,6 +330,19 @@ final class CompanionTurnPipeline {
             readTextInfluence.formUnion(mainElfStatusUpdate.elfWrittenTextInfluence)
         }
         return readTextInfluence
+    }
+
+    /// The task whose report (a result, a failure or a question) is the only
+    /// read text the prompt carries, or nil: none, several, or notes besides.
+    /// A follow-up continuing that very session is then gated as in a marked
+    /// chat rather than as a turn that read something (`ElfTaskTools`).
+    static func taskWhoseReportIsTheOnlyOutsideContent(
+        carriesPreloadedNotes: Bool,
+        mainElfStatusUpdate: ElfMainStatusUpdate?
+    ) -> UUID? {
+        guard !carriesPreloadedNotes, let mainElfStatusUpdate, mainElfStatusUpdate.carriesElfWrittenText else { return nil }
+        let reportedTaskIdentifiers = Set(mainElfStatusUpdate.taskIdentifiersWhoseWordsItCarries)
+        return reportedTaskIdentifiers.count == 1 ? reportedTaskIdentifiers.first : nil
     }
 
     func clearConversationHistory() {
@@ -1004,6 +1021,10 @@ final class CompanionTurnPipeline {
                 conversationIdentifier: conversationIdentifier,
                 userText: userText,
                 promptReadTextInfluence: Self.promptReadTextInfluence(
+                    carriesPreloadedNotes: !elfPromptContext.preloadedNotes.isEmpty,
+                    mainElfStatusUpdate: mainElfStatusUpdate
+                ),
+                taskWhoseReportIsTheOnlyOutsideContent: Self.taskWhoseReportIsTheOnlyOutsideContent(
                     carriesPreloadedNotes: !elfPromptContext.preloadedNotes.isEmpty,
                     mainElfStatusUpdate: mainElfStatusUpdate
                 ),

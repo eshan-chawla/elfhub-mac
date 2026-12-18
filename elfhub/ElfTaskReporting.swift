@@ -197,6 +197,9 @@ struct ElfMainStatusUpdate {
     /// least a file's: the turn that reads their words counts as having
     /// read the same.
     var elfWrittenTextInfluence: Set<ElfChangeLogEntry.Influence> = [.file]
+    /// The tasks whose words (a result, a failure, a question) the block
+    /// carries, so a follow-up to the only one can be told apart.
+    var taskIdentifiersWhoseWordsItCarries: [UUID] = []
 }
 
 nonisolated enum ElfStatusBlock {
@@ -231,13 +234,12 @@ nonisolated enum ElfStatusBlock {
 
     /// Sessions the main elf may continue: finished in the last 24 hours,
     /// most recently active first, at most 10 — not kit repairs (app-made,
-    /// never continued), nor a result or failure the user hasn't been told
-    /// yet (the block brings that as news already).
+    /// never continued). One the user hasn't been told about yet is listed
+    /// too, so a follow-up right after a report that wasn't spoken continues it.
     static func recentlyEndedSessions(among allTasks: [ElfTask], now: Date) -> [ElfTask] {
         let recentSessions = allTasks.filter { elfTask in
             guard elfTask.status.isFinished, elfTask.kitRepairCommand == nil else { return false }
-            let isUntoldNews = (elfTask.status == .done || elfTask.status == .failed) && !elfTask.reportedToUser
-            return !isUntoldNews && now.timeIntervalSince(elfTask.lastActivityAt) <= recentSessionLifetimeInSeconds
+            return now.timeIntervalSince(elfTask.lastActivityAt) <= recentSessionLifetimeInSeconds
         }
         return Array(recentSessions.sorted { $0.lastActivityAt > $1.lastActivityAt }.prefix(maximumRecentSessionsListed))
     }
@@ -279,15 +281,17 @@ extension ElfStatusBlock {
         var newsLines: [String] = []
         for finishedTask in unreportedFinishedTasks {
             let elfName = elfNameForIdentifier(finishedTask.elfIdentifier)
+            // With its id, so a follow-up to it can continue it (continue_task).
+            let taskReference = "(task \(shortTaskIdentifier(finishedTask.id)))"
             switch finishedTask.status {
             case .done:
-                var finishedLine = "- \(elfName) finished \(quotedTitle(finishedTask.displayTitle)): \(quoted(finishedTask.result?.summary ?? "done."))"
+                var finishedLine = "- \(elfName) finished \(quotedTitle(finishedTask.displayTitle)) \(taskReference): \(quoted(finishedTask.result?.summary ?? "done."))"
                 if let filePaths = finishedTask.result?.filePaths, !filePaths.isEmpty {
                     finishedLine += " (files: " + filePaths.joined(separator: ", ") + ")"
                 }
                 newsLines.append(finishedLine)
             case .failed:
-                newsLines.append("- \(elfName) couldn't finish \(quotedTitle(finishedTask.displayTitle)): \(quoted(finishedTask.failureReason ?? "it stopped."))")
+                newsLines.append("- \(elfName) couldn't finish \(quotedTitle(finishedTask.displayTitle)) \(taskReference): \(quoted(finishedTask.failureReason ?? "it stopped."))")
             default:
                 continue
             }
@@ -345,11 +349,13 @@ extension ElfStatusBlock {
         let reportedTaskIdentifiers = unreportedFinishedTasks.filter { $0.status == .done || $0.status == .failed }.map(\.id)
         let reportedTasksInfluence: Set<ElfChangeLogEntry.Influence> = (unreportedFinishedTasks + tasksWaitingForAnswers)
             .reduce([.file]) { $0.union($1.influencedBy) }
+        let askingTaskIdentifiers = tasksWaitingForAnswers.filter { $0.pendingQuestion != nil }.map(\.id)
         return ElfMainStatusUpdate(
             text: blockParts.joined(separator: "\n"),
             reportedTaskIdentifiers: reportedTaskIdentifiers,
             carriesElfWrittenText: !newsLines.isEmpty,
-            elfWrittenTextInfluence: reportedTasksInfluence
+            elfWrittenTextInfluence: reportedTasksInfluence,
+            taskIdentifiersWhoseWordsItCarries: reportedTaskIdentifiers + askingTaskIdentifiers
         )
     }
 }

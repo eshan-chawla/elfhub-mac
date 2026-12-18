@@ -166,6 +166,7 @@ enum ElfTaskTools {
         if let refusal = refusalUnlessTheUserAskedForBackgroundWork(
             assignedElf: assignedElf,
             instruction: instruction,
+            continuingTaskIdentifier: continuingTaskIdentifier,
             context: context,
             chatHasReadOutsideContent: conversationHandOff.chatHasReadOutsideContent
         ) {
@@ -240,16 +241,22 @@ enum ElfTaskTools {
     ///   work outright (`TaskRequest.userAskedForBackgroundWork`, a word that
     ///   carries work, never "task", "tell" or "get"), since what was just
     ///   read may have put any other word in the instruction.
+    /// - The only thing this turn read is the report of the session being
+    ///   continued (a report the user wasn't told aloud is news in the status
+    ///   block): as in a marked chat, since a follow-up to it ("add two more
+    ///   sources to that") is about the very text it read.
     /// - Either way, an instruction with a web address, host or email the
     ///   message doesn't have is refused.
     static func refusalUnlessTheUserAskedForBackgroundWork(
         assignedElf: Elf,
         instruction: String,
+        continuingTaskIdentifier: UUID? = nil,
         context: ElfToolContext,
         chatHasReadOutsideContent: Bool
     ) -> String? {
-        let thisTurnReadOutsideContent = !context.influencedBy.isEmpty
-        guard thisTurnReadOutsideContent || chatHasReadOutsideContent else { return nil }
+        let readOnlyTheContinuedSessionsReport = continuingTaskIdentifier.map { context.outsideContentIsOnlyTheReport(ofTask: $0) } ?? false
+        let thisTurnReadOutsideContent = !context.influencedBy.isEmpty && !readOnlyTheContinuedSessionsReport
+        guard thisTurnReadOutsideContent || chatHasReadOutsideContent || readOnlyTheContinuedSessionsReport else { return nil }
         let userUtterance = context.userUtterance
         guard !TaskRequest.instructionAddsAnAddress(instruction, userUtterance: userUtterance) else {
             return instructionAddsAnAddressRefusal
