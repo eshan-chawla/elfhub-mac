@@ -153,8 +153,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ChatAttachmentTurnContent.swift`** (~210 lines) — `ChatAttachmentTurnPreparation`: what a question's files add to one attempt's
   message — images sized to the model's `ModelVisionProfile` and masked before the request is built, a model that can't see told to
   say so, documents fenced within the budget, each file's delivery note.
-- **`ChatAttachmentViews.swift`** (~515 lines) — Attachment chips (composer strip with remove, under a question), the Quick Look preview
-  sheet (`QLPreviewView`), the paperclip's file picker, dropping files or images on the composer, and Command + V for a copied file or
+- **`ChatAttachmentViews.swift`** (~620 lines) — Attachment chips (composer strip with remove, under a question), the preview sheet
+  (Quick Look's `QLPreviewView`, or plain text for text, Markdown and Word: `ChatAttachmentPreviewStyle`), the paperclip's file picker, dropping files or images on the composer, and Command + V for a copied file or
   image.
 - **`ChatTitleGenerator.swift`** (~175 lines) — Chat titles and the chat list's organizing, pure: `ChatTitleSettings` ("Name chats
   automatically", on by default), `ChatTitleGenerator` (when a main chat gets a title, the small request, cleaning the model's answer),

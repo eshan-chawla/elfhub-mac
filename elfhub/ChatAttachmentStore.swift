@@ -18,7 +18,7 @@ import ImageIO
 
 /// What a chip opens: a file Quick Look can show, or (an unsaved pasted
 /// image, which has no file) the image itself.
-enum ChatAttachmentPreviewTarget: Equatable {
+nonisolated enum ChatAttachmentPreviewTarget: Equatable, Sendable {
     case file(URL)
     case imageData(Data)
 }

@@ -591,7 +591,8 @@ One entry per test file, with what it covers.
   image's thumbnail made once at intake, chips asking the disk once per file, a kept image's thumbnail made off the main thread,
   deleting a chat forgets its thumbnails; "Try again" with a file no longer kept sends nothing, says so and never overwrites the
   composer's words; delivery notes decided for a turn kept when it fails or is stopped,
-  a later attempt's notes replacing an earlier one's)
+  a later attempt's notes replacing an earlier one's; text, Markdown and Word previewed as plain text, never rendered, long lines
+  split never cut)
 - `AttachedDocumentTextReaderTests` (text, Markdown and CSV lines and rows, non-UTF-8 text, a PDF page by page, a PDF with no text, a
   non-PDF, RTF and Word paragraphs — all made in the test; the budget: whole, stopped at page N, cut inside the first page, stopped at
   row N, no room for the fence, personal numbers hidden, a fence that can't be closed early)

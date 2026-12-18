@@ -133,7 +133,67 @@ struct ChatAttachmentChip: View {
 struct ChatAttachmentPreviewRequest: Identifiable {
     let id = UUID()
     let title: String
+    let kind: ChatAttachmentKind
     let target: ChatAttachmentPreviewTarget
+}
+
+/// How a file is previewed. Quick Look renders HTML (a .html file is read as
+/// text) and Markdown with WebKit, and Word by way of HTML, so a page could
+/// fetch a picture from the web while it shows — and elfhub makes no request
+/// the user didn't set up. Those kinds are shown as their plain text instead.
+nonisolated enum ChatAttachmentPreviewStyle: Equatable, Sendable {
+    case quickLook
+    case plainText
+
+    static func style(for kind: ChatAttachmentKind) -> ChatAttachmentPreviewStyle {
+        switch kind {
+        case .plainText, .markdown, .wordDocument: return .plainText
+        case .image, .pdf, .commaSeparatedValues, .richText: return .quickLook
+        }
+    }
+}
+
+/// A text, Markdown or Word file's text, for its preview: read on this Mac
+/// off the main thread (AttachedDocumentTextReader), as rows short enough to
+/// draw quickly — a long line is split over rows, never cut.
+nonisolated enum ChatAttachmentPlainTextPreview {
+    static let maximumCharactersPerRow = 2_000
+
+    static func rows(fromData fileData: Data, kind: ChatAttachmentKind) async -> [String] {
+        await Task.detached(priority: .userInitiated) {
+            guard case let .success(reading) = AttachedDocumentTextReader.read(data: fileData, kind: kind) else { return [] }
+            return reading.units.flatMap(splitIntoRows)
+        }.value
+    }
+
+    /// The file's bytes for the preview: a kept or original file is read as
+    /// an ordinary file within the document limit.
+    static func rows(for previewTarget: ChatAttachmentPreviewTarget, kind: ChatAttachmentKind) async -> [String] {
+        switch previewTarget {
+        case let .imageData(fileData):
+            return await rows(fromData: fileData, kind: kind)
+        case let .file(fileURL):
+            let fileData = await Task.detached(priority: .userInitiated) {
+                try? ChatAttachmentFileReading.readRegularFile(
+                    at: fileURL,
+                    maximumByteCount: ChatAttachmentLimits.maximumDocumentFileSizeInBytes
+                ).get().data
+            }.value
+            guard let fileData else { return [] }
+            return await rows(fromData: fileData, kind: kind)
+        }
+    }
+
+    private static func splitIntoRows(_ line: String) -> [String] {
+        guard line.count > maximumCharactersPerRow else { return [line] }
+        var rows: [String] = []
+        var remainingText = Substring(line)
+        while !remainingText.isEmpty {
+            rows.append(String(remainingText.prefix(maximumCharactersPerRow)))
+            remainingText = remainingText.dropFirst(maximumCharactersPerRow)
+        }
+        return rows
+    }
 }
 
 /// Quick Look's own view of the file (PDF, Word, spreadsheet, text, image),
@@ -172,11 +232,14 @@ struct ChatAttachmentPreviewSheet: View {
 
             Divider().background(DS.Colors.borderSubtle)
 
-            switch previewRequest.target {
-            case let .file(fileURL):
+            switch (ChatAttachmentPreviewStyle.style(for: previewRequest.kind), previewRequest.target) {
+            case (.plainText, _):
+                ChatAttachmentPlainTextPreviewView(previewTarget: previewRequest.target, kind: previewRequest.kind)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            case let (.quickLook, .file(fileURL)):
                 QuickLookFilePreview(fileURL: fileURL, title: previewRequest.title)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-            case let .imageData(imageData):
+            case let (.quickLook, .imageData(imageData)):
                 if let image = NSImage(data: imageData) {
                     Image(nsImage: image)
                         .resizable()
@@ -193,6 +256,42 @@ struct ChatAttachmentPreviewSheet: View {
         }
         .frame(minWidth: 640, idealWidth: 860, minHeight: 420, idealHeight: 640)
         .background(DS.Colors.background)
+    }
+}
+
+/// A text, Markdown or Word file's plain text, never rendered (see
+/// ChatAttachmentPreviewStyle), selectable, drawn a row at a time.
+private struct ChatAttachmentPlainTextPreviewView: View {
+    let previewTarget: ChatAttachmentPreviewTarget
+    let kind: ChatAttachmentKind
+
+    @State private var previewRows: [String]?
+
+    var body: some View {
+        Group {
+            if let previewRows, !previewRows.isEmpty {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 2) {
+                        ForEach(previewRows.indices, id: \.self) { rowIndex in
+                            Text(previewRows[rowIndex].isEmpty ? " " : previewRows[rowIndex])
+                                .font(kind == .wordDocument ? DS.Typography.body : DS.Typography.code)
+                                .foregroundColor(DS.Colors.textPrimary)
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    .padding(16)
+                }
+            } else {
+                Text(previewRows == nil ? "Reading…" : "This file has no text to show.")
+                    .font(DS.Typography.interface(size: 13))
+                    .foregroundColor(DS.Colors.textTertiary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .task {
+            previewRows = await ChatAttachmentPlainTextPreview.rows(for: previewTarget, kind: kind)
+        }
     }
 }
 
@@ -275,7 +374,7 @@ private struct ChatMessageAttachmentChip: View {
                 ? "No longer kept on this Mac"
                 : ChatAttachmentChip.detailText(for: attachment),
             onOpen: previewTarget.map { previewTarget in
-                { onOpenPreview(ChatAttachmentPreviewRequest(title: attachment.displayName, target: previewTarget)) }
+                { onOpenPreview(ChatAttachmentPreviewRequest(title: attachment.displayName, kind: attachment.kind, target: previewTarget)) }
             },
             onRevealInFinder: savedFileURL.map { savedFileURL in
                 { NSWorkspace.shared.activateFileViewerSelecting([savedFileURL]) }
@@ -307,7 +406,13 @@ struct ChatComposerAttachmentStrip: View {
                         thumbnail: pendingAttachment.thumbnail,
                         detailText: ChatAttachmentChip.detailText(for: pendingAttachment.attachment),
                         onOpen: Self.previewTarget(for: pendingAttachment).map { previewTarget in
-                            { onOpenPreview(ChatAttachmentPreviewRequest(title: pendingAttachment.attachment.displayName, target: previewTarget)) }
+                            {
+                                onOpenPreview(ChatAttachmentPreviewRequest(
+                                    title: pendingAttachment.attachment.displayName,
+                                    kind: pendingAttachment.attachment.kind,
+                                    target: previewTarget
+                                ))
+                            }
                         },
                         onRemove: { onRemove(pendingAttachment.id) }
                     )

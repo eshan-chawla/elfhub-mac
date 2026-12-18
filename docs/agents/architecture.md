@@ -1142,9 +1142,11 @@
   history keeps the files' names, never their content (`ChatAttachment.historyText`), so a later turn knows something was attached;
   only the turn they came with carries them. A restart on a fallback model sends the same files again; "Try again" re-attaches them
   while they're kept. **In chat**: a question's files show as chips under it (`ChatMessageAttachmentList`, `ChatAttachmentChip`: a
-  thumbnail or the kind's symbol, the name, the size or the delivery note); a click opens Quick Look's own preview in a sheet over the
-  chat (`ChatAttachmentPreviewSheet`, `QLPreviewView`, the file's own name as its title; an unsaved pasted image shows from memory —
-  nothing is written to preview it), and the chip's menu reveals the kept copy in Finder. Spoken turns don't carry the composer's files
+  thumbnail or the kind's symbol, the name, the size or the delivery note); a click opens a preview in a sheet over the chat
+  (`ChatAttachmentPreviewSheet`, the file's own name as its title): Quick Look's own (`QLPreviewView`) for images, PDF, CSV and RTF,
+  and plain text for text (HTML included), Markdown and Word (`ChatAttachmentPreviewStyle`, `ChatAttachmentPlainTextPreview`), since
+  Quick Look renders those through WebKit and a page could fetch a picture from the web (Network rule); an unsaved pasted image shows
+  from memory — nothing is written to preview it —, and the chip's menu reveals the kept copy in Finder. Spoken turns don't carry the composer's files
   (they stay in the composer).
 - **Screen Capture**: ScreenCaptureKit (macOS 14.2+). Before a screenshot leaves the Mac, privacy-blocklisted apps and a browser showing a
   private website are left out (`PrivateWebsiteList`) and personal numbers are blacked out (`ScreenshotSensitiveContentMasker`). While

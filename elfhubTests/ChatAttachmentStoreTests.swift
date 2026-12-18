@@ -385,4 +385,26 @@ struct ChatAttachmentStoreTests {
         let question = try #require(conversation.messages.first { $0.id == exchangeIdentifiers.userMessageIdentifier })
         #expect(question.attachments.first?.deliveryNote == nil)
     }
+
+    // MARK: - Previews never reach the network
+
+    @Test func textMarkdownAndWordFilesPreviewAsPlainTextNeverRendered() async {
+        // Quick Look renders HTML and Markdown with WebKit and Word through HTML: a page could fetch a picture from the web.
+        for previewedAsText in [ChatAttachmentKind.plainText, .markdown, .wordDocument] {
+            #expect(ChatAttachmentPreviewStyle.style(for: previewedAsText) == .plainText)
+        }
+        for previewedByQuickLook in [ChatAttachmentKind.image, .pdf, .commaSeparatedValues, .richText] {
+            #expect(ChatAttachmentPreviewStyle.style(for: previewedByQuickLook) == .quickLook)
+        }
+
+        let pageWithARemotePicture = "<html><body><img src=\"https://example.com/pixel.png\">Hi</body></html>"
+        let previewRows = await ChatAttachmentPlainTextPreview.rows(fromData: Data(pageWithARemotePicture.utf8), kind: .plainText)
+        #expect(previewRows.joined(separator: "\n") == pageWithARemotePicture, "shown as its source, never rendered")
+
+        // A long line is split into rows, never cut.
+        let longLine = String(repeating: "a", count: 5_000)
+        let longLineRows = await ChatAttachmentPlainTextPreview.rows(fromData: Data(longLine.utf8), kind: .plainText)
+        #expect(longLineRows.joined() == longLine)
+        #expect(longLineRows.allSatisfy { $0.count <= ChatAttachmentPlainTextPreview.maximumCharactersPerRow })
+    }
 }
