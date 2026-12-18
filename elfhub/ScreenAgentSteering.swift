@@ -29,8 +29,6 @@ import Foundation
 /// count for consent in the second.
 @MainActor
 final class ScreenAgentSteering {
-    /// What the user asked for this turn: the words consent started from.
-    let originalUserWords: String
     /// The chat the turn answers in: typed words steer only from there.
     /// Nil for a reply that isn't saved in a chat.
     let conversationIdentifier: UUID?
@@ -44,8 +42,7 @@ final class ScreenAgentSteering {
     /// Told each message as it's taken (the chat's note, the pill).
     var onWordsReceived: (String) -> Void = { _ in }
 
-    init(originalUserWords: String, conversationIdentifier: UUID?) {
-        self.originalUserWords = originalUserWords
+    init(conversationIdentifier: UUID?) {
         self.conversationIdentifier = conversationIdentifier
     }
 
@@ -171,26 +168,43 @@ final class ScreenAgentSteering {
         return route(words, cardAnswer: cardAnswer, runTakesWords: runTakesWords)
     }
 
-    /// Words that stop the run at once wherever they are in the message,
-    /// unless negated ("don't stop") or a noun ("the bus stop"). Stopping
-    /// is the safe reading of "stop after three", so it stops too.
+    /// Words that stop the run at once when they are what the message says:
+    /// "stop", "cancel that", "stop now please", "ok stop". A message that
+    /// says more than that is an instruction, even one with a stop word in
+    /// it ("stop after three", "click Cancel", "cancel my subscription"), and
+    /// steers the run instead. Negated ("don't stop") never stops.
     nonisolated static let stopWords: Set<String> = ["stop", "cancel", "halt", "abort"]
     nonisolated static let stopPhrases: [[String]] = [["never", "mind"], ["nevermind"]]
+    /// The only other words a stop message may have, at most four words in all.
+    nonisolated static let wordsAroundAStop: Set<String> = [
+        "ok", "okay", "now", "please", "that", "it", "this", "everything", "all", "right", "wait", "hey", "no",
+        "just", "actually", "oh", "sorry", "elf", "the", "run",
+    ]
+    nonisolated static let longestStopMessageInWords = 4
 
     nonisolated static func isStopRequest(_ words: String) -> Bool {
         let messageWords = UtteranceWords.words(in: words)
-        for (position, word) in messageWords.enumerated() {
-            let startsStopPhrase = stopPhrases.contains { phrase in
+        guard !messageWords.isEmpty, messageWords.count <= longestStopMessageInWords else { return false }
+        var position = 0
+        var saysStop = false
+        while position < messageWords.count {
+            if let stopPhrase = stopPhrases.first(where: { phrase in
                 position + phrase.count <= messageWords.count && Array(messageWords[position..<(position + phrase.count)]) == phrase
-            }
-            if startsStopPhrase { return true }
-            guard stopWords.contains(word) else { continue }
-            let wordBefore = position > 0 ? messageWords[position - 1] : nil
-            if let wordBefore, SpokenStopCommand.negationWords.contains(wordBefore) || SpokenStopCommand.nounMarkerWords.contains(wordBefore) {
+            }) {
+                saysStop = true
+                position += stopPhrase.count
                 continue
             }
-            return true
+            let word = messageWords[position]
+            if stopWords.contains(word) {
+                let wordBefore = position > 0 ? messageWords[position - 1] : nil
+                if let wordBefore, SpokenStopCommand.negationWords.contains(wordBefore) { return false }
+                saysStop = true
+            } else if !wordsAroundAStop.contains(word) {
+                return false
+            }
+            position += 1
         }
-        return false
+        return saysStop
     }
 }

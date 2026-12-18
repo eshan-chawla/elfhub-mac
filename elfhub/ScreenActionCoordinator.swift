@@ -1316,6 +1316,14 @@ final class ScreenActionCoordinator: ObservableObject {
 
     /// The words arrived (or won't): the run goes on. When they reached
     /// the run, the keys and clicks that sent them aren't taking over.
+    /// A push-to-talk take to the run ended with no words (nothing heard,
+    /// a quick tap, an error): the run goes on at once. Typing to it isn't
+    /// ended by this.
+    func noteUsersTakeEndedWithoutWords() {
+        guard case .speaking = userAddressingTheRun?.kind else { return }
+        userAddressingTheRun = nil
+    }
+
     func noteUserFinishedAddressingTheRun(wordsReachedTheRun: Bool, now: Date = Date()) {
         userAddressingTheRun = nil
         if wordsReachedTheRun {
