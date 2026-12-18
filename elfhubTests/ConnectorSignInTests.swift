@@ -221,6 +221,33 @@ final class SignInURLProtocolStub: URLProtocol, @unchecked Sendable {
     override func stopLoading() {}
 }
 
+/// An exchanger whose answers never end their body (the stream stays open, as a URLSession reading task keeps it, and
+/// it keeps a reference to each stream, so only the reader ending it closes it — not the stream being let go of), and
+/// that records each answer whose body stream was ended (in the app that cancels the URLSession task).
+final class NeverEndingAnswerExchanger: ConnectorHTTPExchanging, @unchecked Sendable {
+    private let lock = NSLock()
+    private var openContinuations: [AsyncThrowingStream<String, Error>.Continuation] = []
+    private var openStreams: [AsyncThrowingStream<String, Error>] = []
+    private var answeredCount = 0
+    private var endedCount = 0
+
+    var answered: Int { lock.lock(); defer { lock.unlock() }; return answeredCount }
+    var ended: Int { lock.lock(); defer { lock.unlock() }; return endedCount }
+
+    func exchange(_ request: URLRequest) async throws -> ConnectorHTTPExchange {
+        let bodyLines = AsyncThrowingStream<String, Error> { continuation in
+            continuation.yield("still going")
+            continuation.onTermination = { [weak self] _ in
+                guard let self else { return }
+                self.lock.lock(); self.endedCount += 1; self.lock.unlock()
+            }
+            lock.lock(); openContinuations.append(continuation); answeredCount += 1; lock.unlock()
+        }
+        lock.lock(); openStreams.append(bodyLines); lock.unlock()
+        return ConnectorHTTPExchange(statusCode: 200, headerFields: [:], bodyLines: bodyLines)
+    }
+}
+
 /// The sign-in's clock: real time plus however far a test moved it on.
 final class StandInClock: @unchecked Sendable {
     private let lock = NSLock()
@@ -917,6 +944,28 @@ struct ConnectorSignInTests {
                 #expect(fixture.services.store.server(withIdentifier: serverIdentifier)?.needsSignIn == true)
             }
         }
+    }
+
+    /// A revocation (whose answer isn't read) whose service never ends its answer: its body stream is ended, which
+    /// stops the request, so no connection stays open.
+    @Test func anAnswerThatIsntReadIsEndedInsteadOfLeftOpen() async throws {
+        let exchanger = NeverEndingAnswerExchanger()
+        let signInService = ConnectorSignInService(
+            secretStorage: InMemoryServiceAccountSecretStorage(), exchanger: exchanger, openURLInBrowser: { _ in }, requestDeadlineSeconds: 2
+        )
+        let credentials = ConnectorSignInCredentials(
+            resource: "https://mcp.example.com/mcp", issuer: "https://auth.example.com", tokenEndpoint: URL(string: "https://auth.example.com/token")!,
+            revocationEndpoint: URL(string: "https://auth.example.com/revoke")!,
+            registration: ConnectorClientRegistration(
+                issuer: "https://auth.example.com", clientIdentifier: "client-1", clientSecret: nil, redirectURI: ConnectorSignInConstants.fixedRedirectURI,
+                tokenEndpointAuthenticationMethod: "none", isPastedByTheUser: false
+            ),
+            accessToken: "access-1", refreshToken: "refresh-1", expiresAt: nil, grantedScope: nil
+        )
+        await signInService.revoke(credentials)
+        #expect(exchanger.answered == 2, "the refresh token and the access token")
+        for _ in 0..<150 where exchanger.ended < 2 { try await Task.sleep(nanoseconds: 20_000_000) }
+        #expect(exchanger.ended == 2, "each answer that wasn't read is ended")
     }
 
     @Test func startOverDeletesALostConnectorsSignInAndPastedClientAndRevokesItsTokens() async throws {

@@ -1099,6 +1099,8 @@ final class ConnectorSignInService {
                             throw ConnectorSignInError.metadataInvalid("the answer is over 1 MB")
                         }
                     }
+                } else {
+                    Self.endUnreadBody(of: exchange)
                 }
                 return (exchange.statusCode, exchange.headerFields, bodyData)
             }
@@ -1113,6 +1115,15 @@ final class ConnectorSignInService {
         } catch {
             throw failure(ConnectorText.singleLine(error.localizedDescription, maximumLength: 120))
         }
+    }
+
+    /// Nothing of this answer's body is wanted: its stream is ended now (an iteration cancelled before it starts), which
+    /// cancels the exchanger's reading and with it the request, so no connection stays open behind a service that
+    /// never ends its answer — not left to whenever the stream happens to be let go of.
+    private nonisolated static func endUnreadBody(of exchange: ConnectorHTTPExchange) {
+        let bodyLines = exchange.bodyLines
+        let endingTask = Task { for try await _ in bodyLines {} }
+        endingTask.cancel()
     }
 
     /// Runs `operation`, or throws `ConnectorSignInDeadlineReached` once `seconds` have passed (the operation is
