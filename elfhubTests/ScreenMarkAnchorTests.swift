@@ -55,10 +55,10 @@ struct ScreenMarkAnchorTests {
     // MARK: - Math
 
     @Test func aScrolledElementMovesItsMarkByTheSameAmountAndClipsItToTheWindow() {
-        let anchor = ScreenMarkAnchor(elementFrameWhenPlaced: CGRect(x: 200, y: 400, width: 120, height: 30), windowTitleWhenPlaced: "Docs")
+        let anchor = ScreenMarkAnchor(elementFrameWhenPlaced: CGRect(x: 200, y: 400, width: 120, height: 30), pageIdentityWhenPlaced: .windowTitle("Docs"))
         let outcome = ScreenMarkAnchorMath.outcome(
             of: anchor,
-            reading: .found(elementFrame: CGRect(x: 200, y: 520, width: 120, height: 30), visibleFrame: windowFrame, windowTitle: "Docs")
+            reading: .found(elementFrame: CGRect(x: 200, y: 520, width: 120, height: 30), visibleFrame: windowFrame, pageIdentity: .windowTitle("Docs"))
         )
         #expect(outcome == .follow(ScreenMarkAnchorPlacement(offset: CGVector(dx: 0, dy: 120), clipFrame: windowFrame)))
     }
@@ -82,13 +82,44 @@ struct ScreenMarkAnchorTests {
     }
 
     @Test func theElementGoneOrItsWindowRetitledMeansThePageChanged() {
-        let anchor = ScreenMarkAnchor(elementFrameWhenPlaced: CGRect(x: 0, y: 0, width: 10, height: 10), windowTitleWhenPlaced: "Inbox")
+        let anchor = ScreenMarkAnchor(elementFrameWhenPlaced: CGRect(x: 0, y: 0, width: 10, height: 10), pageIdentityWhenPlaced: .windowTitle("Inbox"))
         #expect(ScreenMarkAnchorMath.outcome(of: anchor, reading: .gone) == .leftItsPage)
         #expect(ScreenMarkAnchorMath.outcome(
             of: anchor,
-            reading: .found(elementFrame: CGRect(x: 0, y: 0, width: 10, height: 10), visibleFrame: windowFrame, windowTitle: "Settings")
+            reading: .found(elementFrame: CGRect(x: 0, y: 0, width: 10, height: 10), visibleFrame: windowFrame, pageIdentity: .windowTitle("Settings"))
         ) == .leftItsPage)
         #expect(ScreenMarkAnchorMath.outcome(of: anchor, reading: .unreadable) == .unchanged)
+    }
+
+    @Test func aBrowserPageIsKnownByItsAddressAndAnAppsWindowByItsTitleLessCountsAndEdits() {
+        let mailPage = ScreenMarkPageIdentity.forBrowserPage(address: URL(string: "https://mail.example.com/inbox#top"))
+        #expect(mailPage == .pageAddress("https://mail.example.com/inbox"))
+        // Jumping within the page is the same page; another address isn't.
+        #expect(mailPage?.isSamePage(as: .pageAddress("https://mail.example.com/inbox")) == true)
+        #expect(mailPage?.isSamePage(as: .pageAddress("https://mail.example.com/sent")) == false)
+        #expect(ScreenMarkPageIdentity.forBrowserPage(address: nil) == nil)
+
+        // A count or an "Edited" note in the title is the same window.
+        #expect(ScreenMarkPageIdentity.windowTitle("Inbox (3) — Mail").isSamePage(as: .windowTitle("Inbox (12) — Mail")))
+        #expect(ScreenMarkPageIdentity.windowTitle("Report.docx — Edited").isSamePage(as: .windowTitle("Report.docx")))
+        #expect(ScreenMarkPageIdentity.windowTitle("Notes - Edited").isSamePage(as: .windowTitle("Notes")))
+        #expect(!ScreenMarkPageIdentity.windowTitle("Report.docx").isSamePage(as: .windowTitle("Budget.xlsx")))
+        #expect(ScreenMarkPageIdentity.forWindowTitle("  ") == nil)
+    }
+
+    @Test func aMarkPlacedWithoutAReadablePageTakesTheFirstOneReadAfter() {
+        let anchor = ScreenMarkAnchor(elementFrameWhenPlaced: CGRect(x: 0, y: 0, width: 10, height: 10), pageIdentityWhenPlaced: nil)
+        let firstReading = ScreenMarkAnchorReading.found(
+            elementFrame: CGRect(x: 0, y: 0, width: 10, height: 10), visibleFrame: windowFrame, pageIdentity: .windowTitle("Docs")
+        )
+        let adoptedAnchor = ScreenMarkAnchorMath.anchor(anchor, adoptingPageIdentityFrom: firstReading)
+        #expect(adoptedAnchor.pageIdentityWhenPlaced == .windowTitle("Docs"))
+        // Once known, it isn't replaced.
+        let laterReading = ScreenMarkAnchorReading.found(
+            elementFrame: CGRect(x: 0, y: 0, width: 10, height: 10), visibleFrame: windowFrame, pageIdentity: .windowTitle("Other")
+        )
+        #expect(ScreenMarkAnchorMath.anchor(adoptedAnchor, adoptingPageIdentityFrom: laterReading) == adoptedAnchor)
+        #expect(ScreenMarkAnchorMath.outcome(of: adoptedAnchor, reading: laterReading) == .leftItsPage)
     }
 
     @Test func everyShapeIsMovedByTheOffset() {
@@ -144,7 +175,7 @@ struct ScreenMarkAnchorTests {
         webPageHost: String? = "docs.example",
         isInsideBrowserWebContent: Bool = true,
         elementFrame: CGRect = CGRect(x: 200, y: 400, width: 120, height: 30),
-        windowTitle: String? = "Docs"
+        pageIdentity: ScreenMarkPageIdentity? = .windowTitle("Docs")
     ) -> ScreenMarkElementFacts {
         ScreenMarkElementFacts(
             role: role,
@@ -153,7 +184,7 @@ struct ScreenMarkAnchorTests {
             isInsideBrowserWebContent: isInsideBrowserWebContent,
             elementFrame: elementFrame,
             windowFrame: windowFrame,
-            windowTitle: windowTitle
+            pageIdentity: pageIdentity
         )
     }
 
@@ -238,7 +269,7 @@ struct ScreenMarkAnchorTests {
         #expect(tracker.isPolling)
 
         reader.readingsByHandle[ObjectIdentifier(elementHandle)] = .found(
-            elementFrame: CGRect(x: 200, y: 600, width: 120, height: 30), visibleFrame: windowFrame, windowTitle: "Docs"
+            elementFrame: CGRect(x: 200, y: 600, width: 120, height: 30), visibleFrame: windowFrame, pageIdentity: .windowTitle("Docs")
         )
         await tracker.pollOnce()
         #expect(eventRecorder.followedPlacements.last == ["para": ScreenMarkAnchorPlacement(offset: CGVector(dx: 0, dy: 200), clipFrame: windowFrame)])

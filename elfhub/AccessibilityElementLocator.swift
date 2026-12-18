@@ -581,11 +581,13 @@ extension AccessibilityElementLocator {
 
 /// What a mark's element says, read once when the mark is placed. Core
 /// Graphics global coordinates. Never carries a value or any text but the
-/// window's title (compared in memory to tell a new page).
+/// window's title and a browser page's address (compared in memory to tell
+/// a new page).
 nonisolated struct ScreenMarkRawElementFacts: Sendable {
     let role: String?
     let isSecureTextField: Bool
     let webPageHost: String?
+    let webPageAddress: URL?
     let isInsideBrowserWebContent: Bool
     let coreGraphicsElementFrame: CGRect
     let coreGraphicsWindowFrame: CGRect
@@ -597,6 +599,7 @@ nonisolated enum ScreenMarkRawAnchorReading: Sendable {
         coreGraphicsElementFrame: CGRect,
         coreGraphicsWindowFrame: CGRect,
         coreGraphicsPageContainerFrame: CGRect?,
+        webPageAddress: URL?,
         windowTitle: String?
     )
     case gone
@@ -609,6 +612,9 @@ nonisolated final class ScreenMarkAccessibilityElements: @unchecked Sendable {
     let element: AccessibilityElementReference
     /// Set by `screenMarkElementFacts`; the mark is cut off at its frame.
     var pageContainer: AccessibilityElementReference?
+    /// The browser page it's in, if any (set with the facts): its address
+    /// tells a new page.
+    var webArea: AccessibilityElementReference?
 
     init(element: AccessibilityElementReference) {
         self.element = element
@@ -660,10 +666,12 @@ extension AccessibilityElementLocator {
             of: element,
             withRoleIn: ScreenMarkAnchorMath.pageContainerRoles
         ).map { AccessibilityElementReference(element: $0) }
+        markElements.webArea = enclosingWebArea.map { AccessibilityElementReference(element: $0) }
         return ScreenMarkRawElementFacts(
             role: stringAttribute(kAXRoleAttribute, of: element),
             isSecureTextField: isSecureTextField,
             webPageHost: enclosingWebArea.flatMap { webPageHost(ofWebArea: $0) },
+            webPageAddress: enclosingWebArea.flatMap { webPageURL(ofWebArea: $0) },
             isInsideBrowserWebContent: enclosingWebArea != nil,
             coreGraphicsElementFrame: elementFrame,
             coreGraphicsWindowFrame: windowFrame,
@@ -693,7 +701,11 @@ extension AccessibilityElementLocator {
                 AXUIElementSetMessagingTimeout(pageContainer.element, messagingTimeoutInSeconds)
                 return frameAttribute(of: pageContainer.element)
             },
-            windowTitle: stringAttribute(kAXTitleAttribute, of: window)
+            webPageAddress: markElements.webArea.flatMap { webArea in
+                AXUIElementSetMessagingTimeout(webArea.element, messagingTimeoutInSeconds)
+                return webPageURL(ofWebArea: webArea.element)
+            },
+            windowTitle: markElements.webArea == nil ? stringAttribute(kAXTitleAttribute, of: window) : nil
         )
     }
 

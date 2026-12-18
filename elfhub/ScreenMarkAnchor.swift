@@ -36,11 +36,60 @@ import Foundation
 // MARK: - Anchor and math
 
 /// What a mark is attached to: its element's frame when it was placed, and
-/// its window's title then (compared in memory only, never kept or sent).
+/// which page it was on then (compared in memory only, never kept or sent).
 struct ScreenMarkAnchor: Equatable {
     /// AppKit global coordinates.
     let elementFrameWhenPlaced: CGRect
-    let windowTitleWhenPlaced: String?
+    /// Nil when it couldn't be read: the first one read after is taken.
+    var pageIdentityWhenPlaced: ScreenMarkPageIdentity?
+}
+
+/// How a mark's page is told from the next one. A browser page by its
+/// address (when readable); any other app's window by its title, less
+/// counts and an "Edited" note, which change without the page changing.
+enum ScreenMarkPageIdentity: Equatable {
+    case pageAddress(String)
+    case windowTitle(String)
+
+    /// The address without its "#…" part: jumping within a page is the same page.
+    static func forBrowserPage(address pageAddress: URL?) -> ScreenMarkPageIdentity? {
+        guard let pageAddress, var addressComponents = URLComponents(url: pageAddress, resolvingAgainstBaseURL: false) else { return nil }
+        addressComponents.fragment = nil
+        guard let addressWithoutFragment = addressComponents.string, !addressWithoutFragment.isEmpty else { return nil }
+        return .pageAddress(addressWithoutFragment)
+    }
+
+    static func forWindowTitle(_ windowTitle: String?) -> ScreenMarkPageIdentity? {
+        guard let windowTitle, !normalizedWindowTitle(windowTitle).isEmpty else { return nil }
+        return .windowTitle(windowTitle)
+    }
+
+    /// Different kinds can't be compared: taken as the same page.
+    func isSamePage(as otherPageIdentity: ScreenMarkPageIdentity) -> Bool {
+        switch (self, otherPageIdentity) {
+        case let (.pageAddress(firstAddress), .pageAddress(secondAddress)):
+            return firstAddress == secondAddress
+        case let (.windowTitle(firstTitle), .windowTitle(secondTitle)):
+            return Self.normalizedWindowTitle(firstTitle) == Self.normalizedWindowTitle(secondTitle)
+        default:
+            return true
+        }
+    }
+
+    /// "Inbox (12) — Mail" and "Inbox (3) — Mail" alike, "Report — Edited"
+    /// and "Report" alike: no digits, no "Edited" note, no brackets.
+    static func normalizedWindowTitle(_ windowTitle: String) -> String {
+        var normalizedTitle = windowTitle.lowercased()
+        normalizedTitle = normalizedTitle.replacingOccurrences(
+            of: #"[\s—–\-•·|:(\[]*edited[)\]]?\s*$"#,
+            with: "",
+            options: .regularExpression
+        )
+        normalizedTitle = normalizedTitle.filter { !$0.isNumber && !"()[]{}".contains($0) }
+        return normalizedTitle
+            .split(whereSeparator: \.isWhitespace)
+            .joined(separator: " ")
+    }
 }
 
 /// Where a mark is drawn now: moved with its element, clipped to its window.
@@ -54,7 +103,7 @@ struct ScreenMarkAnchorPlacement: Equatable {
 enum ScreenMarkAnchorReading: Equatable {
     /// AppKit global coordinates. `visibleFrame` is the part of its page
     /// that shows (`visibleFrame(pageContainerFrame:windowFrame:)`).
-    case found(elementFrame: CGRect, visibleFrame: CGRect, windowTitle: String?)
+    case found(elementFrame: CGRect, visibleFrame: CGRect, pageIdentity: ScreenMarkPageIdentity?)
     /// The element no longer exists: its page changed.
     case gone
     /// No answer this time (a busy app): keep the mark as it is.
@@ -93,9 +142,9 @@ enum ScreenMarkAnchorMath {
             return .unchanged
         case .gone:
             return .leftItsPage
-        case let .found(elementFrame, visibleFrame, windowTitle):
-            // A browser's window takes the page's title: a new title is a new page.
-            if let windowTitleWhenPlaced = anchor.windowTitleWhenPlaced, let windowTitle, windowTitle != windowTitleWhenPlaced {
+        case let .found(elementFrame, visibleFrame, pageIdentity):
+            if let pageIdentityWhenPlaced = anchor.pageIdentityWhenPlaced, let pageIdentity,
+               !pageIdentityWhenPlaced.isSamePage(as: pageIdentity) {
                 return .leftItsPage
             }
             let offset = CGVector(
@@ -104,6 +153,15 @@ enum ScreenMarkAnchorMath {
             )
             return .follow(ScreenMarkAnchorPlacement(offset: offset, clipFrame: visibleFrame))
         }
+    }
+
+    /// A mark placed while its page couldn't be told takes the first page
+    /// read after; one that knows its page keeps it.
+    static func anchor(_ anchor: ScreenMarkAnchor, adoptingPageIdentityFrom reading: ScreenMarkAnchorReading) -> ScreenMarkAnchor {
+        guard anchor.pageIdentityWhenPlaced == nil, case let .found(_, _, pageIdentity) = reading else { return anchor }
+        var adoptingAnchor = anchor
+        adoptingAnchor.pageIdentityWhenPlaced = pageIdentity
+        return adoptingAnchor
     }
 
     /// What a page is, to Accessibility: the area its content scrolls in.
@@ -179,7 +237,7 @@ struct ScreenMarkElementFacts: Equatable {
     let isInsideBrowserWebContent: Bool
     let elementFrame: CGRect
     let windowFrame: CGRect
-    let windowTitle: String?
+    let pageIdentity: ScreenMarkPageIdentity?
 }
 
 enum ScreenMarkAnchorPrivacy {
@@ -265,7 +323,8 @@ final class AccessibilityScreenMarkElementReader: ScreenMarkElementReading {
             isInsideBrowserWebContent: rawFacts.isInsideBrowserWebContent,
             elementFrame: GlobalCoordinateSpaceConversion.appKitRect(fromCoreGraphicsGlobalRect: rawFacts.coreGraphicsElementFrame),
             windowFrame: GlobalCoordinateSpaceConversion.appKitRect(fromCoreGraphicsGlobalRect: rawFacts.coreGraphicsWindowFrame),
-            windowTitle: rawFacts.windowTitle
+            pageIdentity: rawFacts.webPageAddress.flatMap { ScreenMarkPageIdentity.forBrowserPage(address: $0) }
+                ?? ScreenMarkPageIdentity.forWindowTitle(rawFacts.windowTitle)
         )
     }
 
@@ -279,7 +338,7 @@ final class AccessibilityScreenMarkElementReader: ScreenMarkElementReading {
             return .gone
         case .unreadable:
             return .unreadable
-        case let .found(coreGraphicsElementFrame, coreGraphicsWindowFrame, coreGraphicsPageContainerFrame, windowTitle):
+        case let .found(coreGraphicsElementFrame, coreGraphicsWindowFrame, coreGraphicsPageContainerFrame, webPageAddress, windowTitle):
             return .found(
                 elementFrame: GlobalCoordinateSpaceConversion.appKitRect(fromCoreGraphicsGlobalRect: coreGraphicsElementFrame),
                 visibleFrame: ScreenMarkAnchorMath.visibleFrame(
@@ -288,7 +347,11 @@ final class AccessibilityScreenMarkElementReader: ScreenMarkElementReading {
                     },
                     windowFrame: GlobalCoordinateSpaceConversion.appKitRect(fromCoreGraphicsGlobalRect: coreGraphicsWindowFrame)
                 ),
-                windowTitle: windowTitle
+                // A browser page by its address; until it's readable again,
+                // nothing is compared.
+                pageIdentity: markElements.webArea == nil
+                    ? ScreenMarkPageIdentity.forWindowTitle(windowTitle)
+                    : ScreenMarkPageIdentity.forBrowserPage(address: webPageAddress)
             )
         }
     }
@@ -306,7 +369,7 @@ final class ScreenMarkAnchorTracker {
 
     private struct AnchoredMark {
         let elementHandle: ScreenMarkElementHandle
-        let anchor: ScreenMarkAnchor
+        var anchor: ScreenMarkAnchor
     }
 
     private let companionEventBus: CompanionEventBus
@@ -412,7 +475,7 @@ final class ScreenMarkAnchorTracker {
             }
             let anchoredMark = AnchoredMark(
                 elementHandle: candidate.handle,
-                anchor: ScreenMarkAnchor(elementFrameWhenPlaced: elementFacts.elementFrame, windowTitleWhenPlaced: elementFacts.windowTitle)
+                anchor: ScreenMarkAnchor(elementFrameWhenPlaced: elementFacts.elementFrame, pageIdentityWhenPlaced: elementFacts.pageIdentity)
             )
             resolvedMarks.append((markIdentifier, anchoredMark, annotation.displayFrame))
         }
@@ -464,8 +527,10 @@ final class ScreenMarkAnchorTracker {
         var followedPlacements: [String: ScreenMarkAnchorPlacement] = [:]
         var marksThatLeftTheirPage: [String] = []
         for markIdentifier in anchoredMarkIdentifiers {
-            guard let anchoredMark = anchoredMarks[markIdentifier],
+            guard var anchoredMark = anchoredMarks[markIdentifier],
                   let reading = readingsByElement[ObjectIdentifier(anchoredMark.elementHandle)] else { continue }
+            anchoredMark.anchor = ScreenMarkAnchorMath.anchor(anchoredMark.anchor, adoptingPageIdentityFrom: reading)
+            anchoredMarks[markIdentifier] = anchoredMark
             switch ScreenMarkAnchorMath.outcome(of: anchoredMark.anchor, reading: reading) {
             case let .follow(placement):
                 if lastSentPlacements[markIdentifier] != placement {
