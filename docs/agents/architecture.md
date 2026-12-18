@@ -832,14 +832,17 @@
   `ElfTask.sessionMessages` (`ElfTaskSessionMessage`: instruction, follow-up, question, answer, result, couldn't finish; text only, no
   transcript and never an image), appended in `enqueue`, `parkForAnswer` (and the launch park), `answer`, `finish` and `cancel`, each
   setting `lastActivityAt`; every message keeps an outside-content mark: the instruction the handing turn's and chat's
-  (`influencedBy` at enqueue), an answer what the passing turn read, the Elf's own words the task's marks including the ending run's.
+  (`influencedBy` at enqueue), an answer what the passing turn and its chat read (`answer_task` passes the chat's mark too), the
+  Elf's own words the task's marks including the ending run's. A file from before sessions keeps its rebuilt messages
+  (`ElfTask.sessionMessagesOrTheirRebuild`) when its first new message arrives.
   `followUpAdded(summary)` is journalled for a follow-up (shown in Details as "Follow-up: …"; it ends a streak of interrupted runs like
   an answer; an older build skips the line). Every run starts from `ElfTaskSessionMemory.make(task:earlierRunEntries:)`: history is the
   chat excerpt, then the session's messages as user → Elf exchanges (messages after the Elf's last word are this run's to answer and go
   in the first message; a side's newest 3 messages, 4,000 characters each, newest exchanges while they fit in 24,000 characters); the
-  first message is "work on your task now", the scheduled-run note, the main Elf's context (8,000), the answers (newest 10, 1,000
-  each), waiting follow-ups, then a fenced "where things stand" (its notes, newest 20 at 500 each; its last summary when the last run
-  finished, else its newest note; the files written from the journal and result, newest 30, deleted or moved ones left out) and last
+  first message is "work on your task now", the scheduled-run note, the main Elf's context (8,000, fenced as its words), the answers
+  not already in the history (newest 10, 1,000 each; all of them when earlier exchanges were left out), waiting follow-ups, then a
+  fenced "where things stand" (its notes, newest 20 at 500 each; its newest note when the last run didn't finish — a finished run's
+  summary is in the history and isn't repeated; the files written from the journal and result, newest 30, deleted or moved ones left out) and last
   `ElfTaskResumeBrief` (read before the run's own `runStarted`): the fenced "Earlier runs:" lines, and outside the fence a "stopped
   unexpectedly after: …, check whether that happened" sentence after a cut-off effect. Marked messages are fenced on either side, so
   outside text is never the user's words; text is cut before it's fenced. A file from before sessions is rebuilt from `instruction`,
@@ -860,7 +863,8 @@
   A run's `userUtterance` is `ElfTaskScheduler.wordsThatCountAsTheUsersOwn(in:)`: the instruction and each follow-up's
   `usersOwnWords`, never a passed-on wording, so only addresses the user gave open with fetch_page. The main Elf continues with
   `continue_task(id, instruction, context)` (`ElfTaskTools`): unknown id → "use list_tasks"; it passes `ElfTaskTools.admitHandOff`,
-  the same admission as `assign_task` (one hand-off per Elf per turn on the ledger — a continue is that Elf's hand-off —, the shared
+  the same admission as `assign_task` (one hand-off per Elf per turn on the ledger — a continue is that Elf's hand-off, and continuing
+  another of its sessions in that turn is refused —, the shared
   user-words gate, `backgroundWorkRefusal`); its result isn't fed back. `ElfStatusBlock.update(recentlyEndedTasks:)` lists the
   sessions `recentlyEndedSessions(among:now:)` picks (finished in the last 24 hours, not repairs, not untold news, newest 10) as
   "- task 3f2a9c1e · Juniper · "title"": a title whose instruction was marked (`outsideContentInTitle`; a file from before sessions:
@@ -916,13 +920,23 @@
   through the turn's ledger, its result not fed back) and the same rule (`…ForSideElf`, `…ForSideElfWithItsWebOff`,
   `…ForSideElfWithoutTools` on a model that can't call tools, `ElfPromptContext.offersSideElfHandOffTool`); a side Elf's rules and the
   tool's description keep screen work in the foreground. Each turn hands work to an Elf at most once (`ElfTurnEffectLedger`, keyed on
-  the Elf): a second call, in other words or after a tool-only round, returns the first task's id. Both tools refuse, in the
+  the Elf, with the instruction): the same call again returns the first task's id (a turn that handed off is never restarted on a
+  fallback model, so that's the only retry); other work for that Elf joins its task as a follow-up while it's still queued
+  (`ElfTaskScheduler.addFollowUpToQueuedTask`, "added that to task …"), and otherwise fails back to the model with "Juniper already
+  has this turn's task; put both in one instruction." (`thisTurnsTaskAlreadyStartedRefusal`). Both tools refuse, in the
   long-request route's words, when the Elf has no model for background work or that model is at a spend limit
   (`backgroundWorkRefusal`, `CompanionManager.refusalForBackgroundWork`). The user-words gate (`refusalUnlessTheUserAskedForBackgroundWork`)
-  turns on when this turn read outside content or the chat did before. A main Elf on a model without tools hands off with
+  turns on when this turn read outside content or the chat did before, and judges only the user's current message: when this turn
+  read something, it must ask outright (`TaskRequest.backgroundWorkWords`, search, compare and plan included); when only the chat
+  did, it must name the Elf handed the work (`userNames`; not the Elf the user is talking to, whose name is how it's called —
+  "yourself" for the main Elf's own copy) or share a content word with the instruction (`sharesAContentWord`: not the memory rule's
+  everyday words, `MainElfMemoryChangeValidator.contentWords`, nor `wordsThatCarryNoWork` like "yes", "more"; inflections count).
+  Either way an instruction with a web address or host (`ElfScheduleAddressCheck`) or email the message doesn't have is refused
+  (`instructionAddsAnAddressRefusal`). The refusal asks the model to have the user say it in their own words ("research hotels in
+  Porto"), never to offer. A main Elf on a model without tools hands off with
   `[ASSIGN_TASK]` (`…ForMainElfWithTaskTags`, `ElfPromptContext.mainElfHandsOffWithTaskTags`: only when the user asks outright, since
   its notes are in its prompt); a refused tag adds one line to the reply (`CompanionTurnPipeline.runElfTags`,
-  `ElfToolTags.lineWhenAHandOffIsRefused`). Neither tool's result goes
+  `ElfToolTags.lineWhenAHandOffIsRefused`, each refusal for the model said in plain words for the user). Neither tool's result goes
   back to the model, so a hand-off takes one round (the main Elf's round cap is unchanged). Every hand-off — a side Elf's long request
   (`turnResultIfHandedToBackgroundTask`), `assign_task`, `start_background_task` — takes `CompanionManager
   .conversationHandOffForBackgroundTask`: the chat's last 3 exchanges, each side cut to 4,000 characters (`ElfTaskConversationHandOff`),
@@ -931,7 +945,8 @@
   the kinds were kept; plus what the handing turn itself read, an Elf's report counting as what its task read). A side
   Elf's request that needs the web is also long
   (`ElfTaskClassifier`'s web words — look up, find out, research, latest news — after the schedule check, and not for "my …", an app
-  named after inside/using, a well-known app after in/with — not "in Lisbon" or "with Alex" —, or "how do I …"). A worker whose Elf has folders and the web without both allowed is told to pick one
+  named after inside/using, a well-known app typed with a capital after in/with — not "in Lisbon", "with Alex" or "in mail order" —, or
+  "how do I …"). A worker whose Elf has folders and the web without both allowed is told to pick one
   (`webOrFoldersRuleForWorkers`). Page watches read pages for the
   schedule runner (`ElfScheduleWatchReader`, the Elf's switch) and their runs are background tasks. A background session never writes
   user.md: the file tools refuse it for a `.task` origin with "user.md is kept by the main Elf in conversation; write what you found

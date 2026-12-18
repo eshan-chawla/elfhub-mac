@@ -438,23 +438,27 @@ One entry per test file, with what it covers.
   task, a partial line kept apart from the next entry, a cut-off run's last effect, relaunch
   marking open runs interrupted)
 - `ElfTaskResumeBriefTests` (no earlier run gives nil, lines listed by run, the cut-off sentence, older lines counted past 60)
-- `ElfTaskSessionMemoryTests` (a first run's usual message; chat, then the session as user → Elf exchanges; an unanswered follow-up in
-  the first message; text only; where things stand is the last summary, else the newest note; the order of the first message with the
+- `ElfTaskSessionMemoryTests` (a first run's usual message, the main Elf's context fenced; chat, then the session as user → Elf
+  exchanges; an unanswered follow-up in the first message; text only; the last summary and answered answers only in the history, an
+  answer still to act on listed; where things stand the newest note when the last run didn't finish; the order of the first message with the
   brief last and whole; the Elf's own words fenced; outside-content marks fenced on both sides; an old file rebuilt from instruction,
   answers and result; files from the journal without deleted ones; every bound, no fence cut in half)
 - `ElfTaskToolTests` (assign by name, alias or yourself, unknown elf, no double assignment on restart, check/answer/cancel by short id,
-  search chats, only main has them, task tags, roster; `inAChatThatReadOutsideContentOnlyTheUsersOwnAskAssigns`: the chat's mark
-  leaves the turn's own reading empty but turns the gate on, so "yes, send it to Juniper" assigns only in a chat that read nothing; a
-  chat that read the web passes `.web`; a report's marks; a refused task tag's line in the reply; one hand-off per Elf per turn, a
-  tool-only round included; no background model or a spend limit refuses; the hand-off's last 3 exchanges cut to 4,000 characters, stored
+  search chats, only main has them, task tags, roster; the user-words gate's table: in a chat that only read outside content earlier,
+  "send it to Juniper", "do the same for Porto", "research hotels in Porto" and "search for flights" assign, "yes", "tell me more" and
+  "sure, go ahead" are refused with the say-it-in-your-own-words text; after this turn read something only an outright ask (search,
+  compare and plan included) does; an instruction adding a host or email the user didn't write is refused; a side Elf's own name
+  doesn't unlock its hand-off; a chat that read the web passes `.web`; a report's marks; an answer carrying the chat's mark; a refused
+  task tag's line in the reply in plain words (an unknown Elf, an address, a second task); one hand-off per Elf per turn (the same call
+  returns its task, other work joins it while queued or fails back, a tool-only round then reworded fed back); no background model or a spend limit refuses; the hand-off's last 3 exchanges cut to 4,000 characters, stored
   on the task with the chat's mark; a side Elf's `start_background_task` (itself only, once per turn, the user-words gate); a research
   request to the main Elf or a side Elf handed off in one model round with the role's tools and no web; `continue_task` by short id
   (follow-up with the user's own words, new context, the chat that gets the report, not fed back), an unknown id ("use list_tasks"), a
-  waiting task or a repair refused, the user-words gate and the Elf's background model for a continue, once per turn, and a continue
-  counting as that Elf's hand-off)
+  waiting task or a repair refused, the user-words gate and the Elf's background model for a continue, once per turn, a continue
+  counting as that Elf's hand-off, and continuing another of its sessions in that turn refused)
 - `ElfTaskReportingTests` (when to report, budget line, run lines (a follow-up between runs), status block (a question with its task's title), the roster row
   preferring a task waiting on the user (`taskToShowOnTheRoster`), chat search, classifier shortcuts (including schedule
-  requests staying in the foreground and requests needing the web going to the background, but not "my …", an app or "how do I"; titles with quotes escaped) and lenient reading;
+  requests staying in the foreground and requests needing the web going to the background, but not "my …", an app (a known one after in/with only typed with a capital) or "how do I"; titles with quotes escaped) and lenient reading;
   a continued session's budget line; the sessions that ended in the last day (`recentlyEndedSessions`) listed by id, a title from
   outside content in «» and flagged; `"continues"` read leniently, asked with the fenced title only for long work after a recent
   session (a shortcut's kind stands, no answer = new session), and a side Elf's recent session its own from the same chat within a day)
@@ -549,7 +553,8 @@ One entry per test file, with what it covers.
   "couldn't start", while a reminder still fires and never asks)
 - `ElfTaskTests` (status moves, store round trip, requeue at launch, never exported, older files load, new budget fields default, a
   task without an origin is from a chat; a file from before sessions has no messages and its creation as last activity; messages and
-  marks round trip; an unknown kind skipped, an unreadable mark read as outside content; only a finished task can be continued and only
+  marks round trip; an unknown kind skipped, an unreadable mark read as outside content; an old file's rebuilt conversation kept when
+  its first new message arrives; only a finished task can be continued and only
   by a continue; the continuation base and a follow-up's own words round trip; deleting a task removes its journal)
 - `ScreenAgentHandoverTests` (a hand-over returns the report and marks the turn screen-influenced, steps shared across sub-tasks, a
   hand-over refused once the request's time is used up or past its deadline, a sub-task past the deadline ending out of steps,
