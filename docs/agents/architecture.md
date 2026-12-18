@@ -1055,7 +1055,8 @@
 - **Links and Services** (`ElfhubLinkRouter.swift`, `AskElfhubService.swift`): **`elfhub://` links** (`CFBundleURLTypes` in Info.plist;
   `CompanionAppDelegate.application(_:open:)` → `CompanionManager.openElfhubLink`, queued until `start()` like an `.elf`) only show a
   page, since any web page or app can open one: `elfhub://chat` (the chat as it is), `elfhub://chat/new` (a new main-Elf chat, saved
-  only once a message is sent, like New chat), `elfhub://chat/<chat UUID>` (that chat; a side Elf's opens its page),
+  only once a message is sent, like New chat), `elfhub://chat/<chat UUID>` (that chat, opened as not the user's own pick, so after a
+  quiet spell the next message still starts a new chat; a side Elf's opens its page),
   `elfhub://elf/<elf identifier>` (that Elf's page), `elfhub://settings` (General) and `elfhub://settings/<page>` (`general`, `models`,
   `providers-and-keys`, `usage-and-limits`, `tools-and-capabilities`, `kits`, `controls`, `privacy-and-permissions`:
   `ElfhubLinkRouter.settingsPageSlug`, a switch over `SettingsCategory`). The scheme and names ignore case and one trailing slash is
@@ -1066,18 +1067,25 @@
   never text, so a link can't carry a message or a value. **Services › "Ask elfhub"** (`NSServices` in Info.plist: message
   `askElfhub`, text in, nothing returned; `AskElfhubServiceProvider`, set as `NSApp.servicesProvider` at launch) hands the selection to
   `CompanionManager.askElfhubAboutSelectedText`: before setup only the window comes forward; after it,
-  `TextChatViewModel.placeServicesQuoteInComposer` puts it in the composer as Markdown `> ` lines (`ServicesQuote.composerText`: line
-  endings evened, leading and trailing blanks dropped, cut at 8,000 characters with "(Only the first 8,000 characters of the selection
-  are quoted.)" under it) and focuses the field (`composerFocusRequestCount`), unsent. With nothing typed it starts a new main-Elf chat
-  (an empty main chat already open is used); while a reply streams, or under text the user had typed, it stays in the open chat. The
-  composer keeps `composerHoldsServicesQuote` until it's emptied or sent; a message sent with it (`OutgoingChatMessage`) is marked: its
-  chat's `hasReadOutsideContent` is set at once (`markReadOutsideContent`, so a turn that never reaches a model still counts),
+  `TextChatViewModel.placeServicesQuoteInComposer` puts it in the composer as Markdown `> ` lines (`ServicesQuote.composerText`: a
+  selection is cut to 16,000 characters before it's read further (`selectionReadLimit`), line endings evened, leading and trailing
+  blanks dropped, and the quoted text a composer holds, over any number of Services calls, kept to 8,000 characters, with a quoted
+  last line "(cut here: a quote holds at most 8,000 characters)" when cut) and asks for the field's focus (`composerFocusRequestCount`,
+  and `composerFocusIsPending` for a chat view built later), unsent. With nothing typed it starts a new main-Elf chat (an empty main
+  chat already open is used) and shows the chat; while a reply streams, or under text the user had typed, it stays in the open chat —
+  a side Elf's on its page (`elfThreadToShowForTypedMessage`). Whether the composer carries a quote is judged on its text
+  (`composerHoldsServicesQuote`: any line Services put there this run, its words of four characters or more anywhere in the text, a
+  shorter one as a whole line; `ServicesQuote.messageCarriesServicesQuote`), so a quote brought back by Undo or partly edited still
+  counts. A message sent with it (`OutgoingChatMessage`, `send(_:)`) is marked: the user message is saved with `quotesOutsideText`
+  (also on a fallback restart's copy; "Try again" sends it with that mark, after a relaunch too), its chat's `hasReadOutsideContent`
+  is set at once (`markReadOutsideContent`, so a turn that never reaches a model still counts),
   `respondToChatMessage(quotesOutsideText:)` never hands it to a background task, and the pipeline's `runTurn(quotesOutsideText:)`
   gives the model the whole message but judges only the user's own words (`ServicesQuote.usersOwnWords`: every line starting with
   `>` left out) — the screen agent's consent words, the kit offer, skill saving and the tools' `userUtterance`
   (`turnToolContext(userMessageQuotesOutsideText:)`, whose `influencedBy` gets `.file`); the Elf addressed is found from those words
-  too, and a waiting action is never answered by such a message. The memory keeper leaves quoted lines out of the user's messages in a
-  chat that read outside content (`MainElfMemoryPlanner.usersOwnMessages`). Addresses in the quote aren't ones the user gave, so
+  too, and a waiting action is never answered by such a message (Send shows Stop while a reply runs: `canSendDraft`). The memory keeper
+  leaves the quoted lines out of messages saved with `quotesOutsideText` (`MainElfMemoryPlanner.usersOwnMessages`); the user's own
+  Markdown quotes in other messages count. Addresses in the quote aren't ones the user gave, so
   fetch_page doesn't open them unless the user writes them.
 - **Chat history**: `ChatConversationStore` saves each conversation as JSON in `~/Library/Application Support/elfhub/Conversations` —
   typed messages and push-to-talk turns alike (`StoredChatMessage.inputSource`); a question to main after 30 quiet minutes starts a new

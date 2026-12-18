@@ -227,14 +227,15 @@ nonisolated enum MainElfMemoryPlanner {
     }
 
     /// What the user themselves wrote in the chat: the only text a quote may
-    /// come from. Errors and empty messages are left out. In a chat that read
-    /// outside content, quoted lines (another app's text handed in through
-    /// Services › Ask elfhub) are left out too: they aren't the user's words.
+    /// come from. Errors and empty messages are left out, and so are the
+    /// quoted lines of a message that quoted another app's text through
+    /// Services › Ask elfhub (`StoredChatMessage.quotesOutsideText`): they
+    /// aren't the user's words. Their own Markdown quotes elsewhere count.
     static func usersOwnMessages(in conversation: ChatConversation) -> [String] {
         conversation.messages
             .filter { $0.role == .user && !$0.isError }
             .map { userMessage in
-                conversation.hasReadOutsideContent
+                userMessage.quotesOutsideText
                     ? ServicesQuote.usersOwnWords(in: userMessage.text)
                     : userMessage.text.trimmingCharacters(in: .whitespacesAndNewlines)
             }

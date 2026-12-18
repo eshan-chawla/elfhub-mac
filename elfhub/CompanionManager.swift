@@ -1002,7 +1002,10 @@ final class CompanionManager: ObservableObject {
             textChatViewModel.startNewConversation()
             showMainWindow(section: .chat)
         case .openChat(let conversationIdentifier):
-            textChatViewModel.openConversation(withIdentifier: conversationIdentifier)
+            // Not the user's own pick from the list: after a quiet spell their
+            // next message still starts a new chat, so a page can't choose
+            // which old chat it continues.
+            textChatViewModel.openConversation(withIdentifier: conversationIdentifier, isChosenByUser: false)
             showMainWindow(section: .chat)
         }
     }
@@ -1015,8 +1018,16 @@ final class CompanionManager: ObservableObject {
             showMainWindow()
             return
         }
-        textChatViewModel.placeServicesQuoteInComposer(selectedText: selectedText)
-        showMainWindow(section: .chat)
+        let sectionShowingTheComposer = textChatViewModel.placeServicesQuoteInComposer(selectedText: selectedText)
+        if case .elf(let elfIdentifier) = sectionShowingTheComposer {
+            // The quote stayed in the side Elf's chat that's open (the user
+            // had typed there, or its reply is running): its page, on Chat.
+            // The chat section would switch to the main Elf's chat instead.
+            textChatViewModel.elfThreadToShowForTypedMessage = elfIdentifier
+            showMainWindow()
+        } else {
+            showMainWindow(section: sectionShowingTheComposer)
+        }
     }
 
     /// The current setup, as an exported elf remembers it. Never includes keys.

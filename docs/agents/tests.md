@@ -503,9 +503,12 @@ One entry per test file, with what it covers.
   ignored; a query or fragment, extra or empty path parts, malformed links, other schemes, unknown pages and very long links are no
   destination; opening only navigates, a missing chat or Elf and any link before setup only bring the window forward)
 - `AskElfhubServiceTests` (a selection becomes `> ` lines in the composer with nothing sent or saved; blank lines and line endings; a
-  blank selection changes nothing; cut at 8,000 characters with the note; typed text kept above; an emptied composer forgets the quote;
-  a sent message's own words leave quoted lines out; such a turn's context has `.file` and only the user's words; memory leaves quoted
-  lines out in a chat that read outside content; the service reads the pasteboard's text; Info.plist declares the scheme and service)
+  blank selection changes nothing; cut at 8,000 characters with a quoted note, a huge selection cut before it's read, repeated
+  selections kept under the cap together; focus taken by a chat view shown later; a quote for an open side Elf's chat stays on its
+  page; typed text kept above; the quote judged on the text (emptied, Undo, edited); a sent message's own words leave quoted lines out;
+  such a turn's context has `.file` and only the user's words; memory leaves out only a marked message's quoted lines and the mark is
+  saved; the real send path (`typedTurnResponderForTests`) sends the quote marked and saves it marked; "Try again" on a saved quoting
+  question still quotes outside text and can't make a schedule; the service reads the pasteboard's text; Info.plist declares both)
 - `ElfScheduleToolTests` (a reminder made from the user's words, none from other words or outside a turn, never a worker's tool, times
   resolved across the clock change, past times refused, weekly and weekday handling, the main Elf scheduling for another Elf and side
   Elfs only for themselves, pause/resume/delete/run now and their verbs, a fallback restart making it once, keys and card numbers

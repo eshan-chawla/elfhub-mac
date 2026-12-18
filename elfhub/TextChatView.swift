@@ -32,23 +32,44 @@ final class TextChatViewModel: ObservableObject {
     /// its open sub-task reads "running". Any other open one was cut off.
     @Published private(set) var replyIdentifierWithLiveScreenWork: UUID?
 
-    /// The composer can send while idle, or to answer a waiting action.
-    var canSendDraft: Bool { !isResponding || isScreenActionWaitingForAnswer }
-    @Published var draft: String = "" {
-        didSet {
-            // Emptied by hand (or sent): the Services quote is gone with it.
-            if draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                composerHoldsServicesQuote = false
-            }
-        }
+    /// The composer can send while idle, or to answer a waiting action —
+    /// but a message carrying a Services quote never answers one, so while
+    /// a reply runs it waits like any other message (Send shows Stop).
+    var canSendDraft: Bool { !isResponding || (isScreenActionWaitingForAnswer && !composerHoldsServicesQuote) }
+    @Published var draft: String = ""
+    /// Every quote line Services › Ask elfhub put in this composer since
+    /// launch (`ServicesQuote.ComposerText.quotedLines`). Kept, not cleared
+    /// when the composer empties, so a quote brought back by Undo still counts.
+    private var servicesQuotedLines: Set<String> = []
+    /// The composer still carries a Services quote, judged on its text: the
+    /// message sent counts as one that read outside content (see AskElfhubService.swift).
+    var composerHoldsServicesQuote: Bool {
+        ServicesQuote.messageCarriesServicesQuote(draft, servicesQuotedLines: servicesQuotedLines)
     }
-    /// Services › Ask elfhub put a quote in the composer, and the composer
-    /// hasn't been emptied since: the next message sent counts as one that
-    /// read outside content (see AskElfhubService.swift).
-    @Published private(set) var composerHoldsServicesQuote = false
     /// Raised when the composer should take the keyboard (a Services quote
     /// just arrived); TextChatView focuses its field.
     @Published private(set) var composerFocusRequestCount = 0
+    /// A focus request no chat view has taken yet (the window's chat may be
+    /// built after the request): the next one to appear takes it.
+    private(set) var composerFocusIsPending = false
+
+    /// A chat view took the keyboard for the composer, as asked.
+    func takePendingComposerFocus() -> Bool {
+        guard composerFocusIsPending else { return false }
+        composerFocusIsPending = false
+        return true
+    }
+
+    /// What a typed message's turn is asked with.
+    struct TypedTurnRequest: Equatable {
+        let text: String
+        let chosenElfIdentifier: String
+        let conversationIdentifier: UUID
+        let quotesOutsideText: Bool
+    }
+    /// Answers a typed message instead of `CompanionManager.respondToChatMessage`.
+    /// Only unit tests set it, so the send path runs without a model.
+    var typedTurnResponderForTests: ((TypedTurnRequest) async throws -> CompanionTurnPipeline.TurnResult)?
     /// The elf picked for the next message, if any (else: by name, or main).
     @Published var composerElfSelection = ChatComposerElfSelection()
     /// Shown above the chat whose turn moved to a fallback model (or back),
@@ -269,10 +290,17 @@ final class TextChatViewModel: ObservableObject {
     /// unsent. With nothing typed yet it starts a new chat with the main Elf
     /// (an empty main chat already open is used as it is); while a reply is
     /// on its way, or when the user had started typing, it stays in the chat
-    /// that's open and goes under what they typed.
-    func placeServicesQuoteInComposer(selectedText: String) {
-        guard let composerText = ServicesQuote.composerText(forSelectedText: selectedText) else { return }
+    /// that's open and goes under what they typed — the quoted text the
+    /// composer holds never passes the cap, however often Services is used.
+    /// Returns where the main window shows the composer: the chat, or the
+    /// open side Elf's page when the quote stayed in that Elf's chat.
+    @discardableResult
+    func placeServicesQuoteInComposer(selectedText: String) -> MainAppSection {
         let typedDraft = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let composerText = ServicesQuote.composerText(
+            forSelectedText: selectedText,
+            quotedCharactersAlreadyInComposer: ServicesQuote.quotedCharacterCount(in: typedDraft)
+        ) else { return sectionShowingTheComposer }
         if typedDraft.isEmpty {
             if !isResponding, isShowingElfThread || !activeConversation.messages.isEmpty {
                 startNewConversation()
@@ -281,23 +309,30 @@ final class TextChatViewModel: ObservableObject {
         } else {
             draft = typedDraft + "\n\n" + composerText.text
         }
-        composerHoldsServicesQuote = true
+        servicesQuotedLines.formUnion(composerText.quotedLines)
+        composerFocusIsPending = true
         composerFocusRequestCount += 1
+        return sectionShowingTheComposer
+    }
+
+    /// The main window's page with this composer: a side Elf's chat lives on its page.
+    private var sectionShowingTheComposer: MainAppSection {
+        activeConversation.elfIdentifier.map { MainAppSection.elf($0) } ?? .chat
     }
 
     /// A message as it is sent: the whole text goes to the model and into
     /// the chat; only `usersOwnWords` count as what the user said.
     struct OutgoingChatMessage: Equatable {
         let text: String
-        /// It still carries a Services quote: the turn has read outside content.
+        /// It carries a Services quote: the turn has read outside content.
         let quotesOutsideText: Bool
         /// The text without its quoted lines when it quotes outside text.
         let usersOwnWords: String
 
-        init(text: String, composerHoldsServicesQuote: Bool) {
+        init(text: String, quotesOutsideText: Bool) {
             self.text = text
-            self.quotesOutsideText = composerHoldsServicesQuote
-            self.usersOwnWords = composerHoldsServicesQuote ? ServicesQuote.usersOwnWords(in: text) : text
+            self.quotesOutsideText = quotesOutsideText
+            self.usersOwnWords = quotesOutsideText ? ServicesQuote.usersOwnWords(in: text) : text
         }
     }
 
@@ -306,7 +341,13 @@ final class TextChatViewModel: ObservableObject {
     func sendDraft() {
         let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        let outgoingChatMessage = OutgoingChatMessage(text: trimmed, composerHoldsServicesQuote: composerHoldsServicesQuote)
+        send(OutgoingChatMessage(text: trimmed, quotesOutsideText: composerHoldsServicesQuote))
+    }
+
+    /// Sends a message typed in the composer, or one tried again (which
+    /// keeps whether it quoted outside text).
+    private func send(_ outgoingChatMessage: OutgoingChatMessage) {
+        let trimmed = outgoingChatMessage.text
         // "yes", "no" or "yes, send it" answers an action that's waiting —
         // never a message carrying a quote from another app.
         if isScreenActionWaitingForAnswer, !outgoingChatMessage.quotesOutsideText,
@@ -326,7 +367,12 @@ final class TextChatViewModel: ObservableObject {
             chosenElfIdentifier: activeConversation.elfIdentifier ?? pickedElfIdentifier
         )
         let chosenElfIdentifier = speakingElf?.id ?? ElfManager.mainElfIdentifier
-        var recordedExchange = beginExchange(userText: trimmed, inputSource: .typed, speakingElfIdentifier: speakingElf?.id)
+        var recordedExchange = beginExchange(
+            userText: trimmed,
+            inputSource: .typed,
+            speakingElfIdentifier: speakingElf?.id,
+            quotesOutsideText: outgoingChatMessage.quotesOutsideText
+        )
         if outgoingChatMessage.quotesOutsideText {
             // Marked now, not only when the turn ends: the quote is in the
             // chat's history even if the turn never reaches the model (a
@@ -345,6 +391,17 @@ final class TextChatViewModel: ObservableObject {
             guard let self else { return }
             var rawReplyText = ""
             do {
+                if let typedTurnResponderForTests = self.typedTurnResponderForTests {
+                    let turnResult = try await typedTurnResponderForTests(TypedTurnRequest(
+                        text: trimmed,
+                        chosenElfIdentifier: chosenElfIdentifier,
+                        conversationIdentifier: recordedExchange.conversationIdentifier,
+                        quotesOutsideText: outgoingChatMessage.quotesOutsideText
+                    ))
+                    self.completeExchange(recordedExchange, with: turnResult, wasStoppedByUser: Task.isCancelled)
+                    self.isResponding = false
+                    return
+                }
                 let turnResult = try await self.companionManager.respondToChatMessage(
                     trimmed,
                     chosenElfIdentifier: chosenElfIdentifier,
@@ -370,7 +427,8 @@ final class TextChatViewModel: ObservableObject {
                             recordedExchange,
                             userText: trimmed,
                             inputSource: .typed,
-                            rawReplyTextSoFar: rawReplyText
+                            rawReplyTextSoFar: rawReplyText,
+                            quotesOutsideText: outgoingChatMessage.quotesOutsideText
                         )
                         rawReplyText = ""
                     }
@@ -419,7 +477,8 @@ final class TextChatViewModel: ObservableObject {
         userText: String,
         inputSource: StoredChatMessage.InputSource,
         speakingElfIdentifier: String? = nil,
-        questionDate: Date = Date()
+        questionDate: Date = Date(),
+        quotesOutsideText: Bool = false
     ) -> RecordedExchange {
         switch ChatThreadRouting.destination(speakingElfIdentifier: speakingElfIdentifier, activeConversation: activeConversation) {
         case .activeConversation:
@@ -436,11 +495,23 @@ final class TextChatViewModel: ObservableObject {
                     quietDuration: quietConversation.quietDuration(at: questionDate) ?? 0
                 )
             }
-            return appendExchange(userText: userText, inputSource: inputSource, speakingElfIdentifier: speakingElfIdentifier, to: &activeConversation)
+            return appendExchange(
+                userText: userText,
+                inputSource: inputSource,
+                speakingElfIdentifier: speakingElfIdentifier,
+                quotesOutsideText: quotesOutsideText,
+                to: &activeConversation
+            )
         case let .elfThread(elfIdentifier):
             var elfThread = chatConversationStore.elfThread(forElfIdentifier: elfIdentifier)
                 ?? ChatConversation.elfThread(elfIdentifier: elfIdentifier, title: elfName(forIdentifier: elfIdentifier))
-            return appendExchange(userText: userText, inputSource: inputSource, speakingElfIdentifier: speakingElfIdentifier, to: &elfThread)
+            return appendExchange(
+                userText: userText,
+                inputSource: inputSource,
+                speakingElfIdentifier: speakingElfIdentifier,
+                quotesOutsideText: quotesOutsideText,
+                to: &elfThread
+            )
         case .mainChat:
             var mainChat = lastMainConversationIdentifier.flatMap { chatConversationStore.conversation(withIdentifier: $0) }
                 ?? ChatConversation()
@@ -450,7 +521,13 @@ final class TextChatViewModel: ObservableObject {
                 mainChat = ChatConversation()
                 companionManager.companionTurnPipeline.clearConversationHistory()
             }
-            let recordedExchange = appendExchange(userText: userText, inputSource: inputSource, speakingElfIdentifier: nil, to: &mainChat)
+            let recordedExchange = appendExchange(
+                userText: userText,
+                inputSource: inputSource,
+                speakingElfIdentifier: nil,
+                quotesOutsideText: quotesOutsideText,
+                to: &mainChat
+            )
             lastMainConversationIdentifier = mainChat.id
             return recordedExchange
         }
@@ -460,12 +537,14 @@ final class TextChatViewModel: ObservableObject {
         userText: String,
         inputSource: StoredChatMessage.InputSource,
         speakingElfIdentifier: String?,
+        quotesOutsideText: Bool,
         to conversation: inout ChatConversation
     ) -> RecordedExchange {
         let exchangeIdentifiers = conversation.appendExchange(
             userText: userText,
             inputSource: inputSource,
-            speakingElfIdentifier: speakingElfIdentifier
+            speakingElfIdentifier: speakingElfIdentifier,
+            quotesOutsideText: quotesOutsideText
         )
         chatConversationStore.save(conversation)
         return RecordedExchange(
@@ -766,7 +845,8 @@ final class TextChatViewModel: ObservableObject {
         _ recordedExchange: RecordedExchange,
         userText: String,
         inputSource: StoredChatMessage.InputSource,
-        rawReplyTextSoFar: String
+        rawReplyTextSoFar: String,
+        quotesOutsideText: Bool = false
     ) -> RecordedExchange {
         guard !rawReplyTextSoFar.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return recordedExchange
@@ -777,7 +857,8 @@ final class TextChatViewModel: ObservableObject {
             let exchangeIdentifiers = conversation.appendExchange(
                 userText: userText,
                 inputSource: inputSource,
-                speakingElfIdentifier: recordedExchange.speakingElfIdentifier
+                speakingElfIdentifier: recordedExchange.speakingElfIdentifier,
+                quotesOutsideText: quotesOutsideText
             )
             restartedExchange = RecordedExchange(
                 conversationIdentifier: recordedExchange.conversationIdentifier,
@@ -860,7 +941,14 @@ final class TextChatViewModel: ObservableObject {
               let failedReplyIndex = activeConversation.messages.firstIndex(where: { $0.id == failedReplyIdentifier }),
               let questionMessage = activeConversation.messages[..<failedReplyIndex].last(where: { $0.role == .user }) else { return }
         draft = questionMessage.text
-        sendDraft()
+        // A question that quoted another app's text keeps that when tried
+        // again, after a relaunch too (the flag is saved with the message).
+        let retriedText = questionMessage.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !retriedText.isEmpty else { return }
+        send(OutgoingChatMessage(
+            text: retriedText,
+            quotesOutsideText: questionMessage.quotesOutsideText || composerHoldsServicesQuote
+        ))
     }
 
     /// Where a failed reply's "Model settings" button leads.
@@ -1321,9 +1409,18 @@ struct TextChatView: View {
                 .lineLimit(1...8)
                 .focused($isComposerFocused)
                 .onSubmit { viewModel.sendDraft() }
-                // A Services quote just arrived: the user types their question under it.
+                // A Services quote just arrived: the user types their question
+                // under it. A chat view built after the request takes it on appear.
                 .onReceive(viewModel.$composerFocusRequestCount.dropFirst()) { _ in
-                    isComposerFocused = true
+                    if viewModel.takePendingComposerFocus() {
+                        isComposerFocused = true
+                    }
+                }
+                .onAppear {
+                    if viewModel.takePendingComposerFocus() {
+                        // After the field is in the window, or focus doesn't stick.
+                        DispatchQueue.main.async { isComposerFocused = true }
+                    }
                 }
 
             HStack(spacing: 8) {
