@@ -2086,6 +2086,27 @@ struct KitPageCodeRunnerTests {
         #expect(library.pagePlacement(of: Self.reference) == .backgroundConfirmed)
     }
 
+    @Test func aFailedRunHadTheHelperOnlyWhenTheExtensionSaidSo() async {
+        let clock = PageTestClock()
+        let channel = FakeKitPageCodeChannel(clock: clock)
+        channel.extensionVersion = KitPageCodeRules.minimumExtensionVersionForVisibilityHelper
+        channel.shownApartWindowBounds = Self.smallWindowBounds
+        let runner = KitPageCodeRunner(channel: channel, currentDate: { clock.now })
+        // A failed background run brings no answer: it isn't taken to have had the helper, so no window is lifted
+        // for it and what the shown run teaches is the lesson learnt without the helper.
+        channel.queuedAnswers = [
+            .failure(BrowserExtensionBridgeError.extensionReported("the page code failed: button is null")),
+            Self.hiddenListAnswer(count: 31, loadedWhileHidden: false),
+        ]
+        let result = await runner.run(
+            code: "return 1;", of: Self.pageCommand(pageAddress: Self.invitationsAddress), in: Self.linkedInKit,
+            reference: Self.reference, inputs: [:], stopSignal: KitRunStopSignal()
+        )
+        #expect(channel.openTabRequests.map { $0["shownApart"] as? Bool } == [false, true])
+        #expect(channel.raiseRequests.isEmpty)
+        #expect(result.pagePlacementLesson == .needsShowing)
+    }
+
     @Test func oldLessonsStillDecode() throws {
         let storedStats = #"""
             {"accept-invitations":{"pagePlacementLesson":"needsShowing","successfulRuns":3},

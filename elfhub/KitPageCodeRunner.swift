@@ -866,13 +866,6 @@ final class KitPageCodeRunner {
         )
         await closeKitTab(tab)
         result.ranInBackgroundTab = tab.isInBackground && result.outcome != .stopped
-        // A failed run brings no answer to say whether its page had the
-        // visibility helper; an extension that gives it gives it to every tab
-        // it opens hidden, so the run is taken to have had it.
-        if result.outcome == .failed, tab.isInBackground,
-           KitPageCodeRules.isExtensionVersion(tab.extensionVersion, atLeast: KitPageCodeRules.minimumExtensionVersionForVisibilityHelper) {
-            result.ranWithVisibilityHelper = true
-        }
         return result
     }
 
