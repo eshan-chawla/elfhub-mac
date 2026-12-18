@@ -726,12 +726,7 @@ final class CompanionManager: ObservableObject {
         if let notification = ElfNotificationPolicy.notification(forTaskReport: reportedTask, elfName: elfName, isAppActive: NSApp.isActive) {
             Task { _ = await notificationPoster.post(notification) }
         }
-        textChatViewModel.appendTaskReport(
-            reportText,
-            elfIdentifier: reportedTask.elfIdentifier,
-            taskIdentifier: reportedTask.id,
-            conversationIdentifier: reportedTask.originConversationIdentifier
-        )
+        textChatViewModel.appendTaskReport(reportText, for: reportedTask)
         let reportDelivery = ElfTaskReportPlanner.plan(
             isVoiceIdle: isUserIdleForTaskReports,
             isRecording: buddyDictationManager.isDictationInProgress,

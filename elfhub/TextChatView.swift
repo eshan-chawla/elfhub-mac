@@ -977,22 +977,48 @@ final class TextChatViewModel: ObservableObject {
     }
 
     /// A background task's report, in the chat it came from (or the open
-    /// one when that chat is gone or wasn't saved).
-    func appendTaskReport(_ reportText: String, elfIdentifier: String, taskIdentifier: UUID, conversationIdentifier: UUID?) {
-        let reportConversationIdentifier = conversationIdentifier.flatMap { originConversationIdentifier in
+    /// one when that chat is gone or wasn't saved). A Shortcut task's report
+    /// never falls back to the open chat, which would then carry text the
+    /// user didn't write unmarked: its chat is made again, and marked.
+    func appendTaskReport(_ reportText: String, for reportedTask: ElfTask) {
+        let originChatStillExists = reportedTask.originConversationIdentifier.map { originConversationIdentifier in
             originConversationIdentifier == activeConversation.id
                 || chatConversationStore.conversation(withIdentifier: originConversationIdentifier) != nil
-                ? originConversationIdentifier
-                : nil
-        } ?? activeConversation.id
-        updateConversation(withIdentifier: reportConversationIdentifier, savingToDisk: true) { conversation in
-            conversation.appendTaskReport(reportText, elfIdentifier: elfIdentifier, taskIdentifier: taskIdentifier)
+        } ?? false
+        guard reportedTask.instructionCameFromAShortcut else {
+            let reportConversationIdentifier = originChatStillExists
+                ? (reportedTask.originConversationIdentifier ?? activeConversation.id)
+                : activeConversation.id
+            updateConversation(withIdentifier: reportConversationIdentifier, savingToDisk: true) { conversation in
+                conversation.appendTaskReport(reportText, elfIdentifier: reportedTask.elfIdentifier, taskIdentifier: reportedTask.id)
+            }
+            return
         }
+        // A side Elf that has started a new ongoing chat since keeps that one.
+        let sideElfCurrentThreadIdentifier = reportedTask.elfIdentifier == ElfManager.mainElfIdentifier || originChatStillExists
+            ? nil
+            : chatConversationStore.elfThread(forElfIdentifier: reportedTask.elfIdentifier)?.id
+        let shortcutConversationIdentifier = sideElfCurrentThreadIdentifier ?? reportedTask.originConversationIdentifier ?? UUID()
+        if originChatStillExists || sideElfCurrentThreadIdentifier != nil {
+            updateConversation(withIdentifier: shortcutConversationIdentifier, savingToDisk: true) { conversation in
+                conversation.appendTaskReport(reportText, elfIdentifier: reportedTask.elfIdentifier, taskIdentifier: reportedTask.id)
+            }
+        } else {
+            var recreatedConversation = newShortcutRunConversation(
+                identifier: shortcutConversationIdentifier,
+                elfIdentifier: reportedTask.elfIdentifier,
+                title: reportedTask.displayTitle
+            )
+            recreatedConversation.appendTaskReport(reportText, elfIdentifier: reportedTask.elfIdentifier, taskIdentifier: reportedTask.id)
+            chatConversationStore.save(recreatedConversation)
+        }
+        markShortcutRunConversationAsHavingReadOutsideContent(shortcutConversationIdentifier)
     }
 
-    /// The chat a Shortcut's run reports in: a side Elf's ongoing chat (the
-    /// one on screen, if it is), else a new chat of the main Elf's — never the
-    /// chat the user is in, which would then carry the Shortcut's text.
+    /// The chat a Shortcut's run reports in: a side Elf's ongoing chat (its
+    /// one chat, even when it is the one on screen), else a new chat of the
+    /// main Elf's — never the main Elf chat the user is in, which would then
+    /// carry the Shortcut's text.
     func conversationIdentifierForShortcutRun(elfIdentifier: String) -> UUID {
         guard elfIdentifier != ElfManager.mainElfIdentifier else { return UUID() }
         if activeConversation.elfIdentifier == elfIdentifier { return activeConversation.id }
@@ -1012,17 +1038,31 @@ final class TextChatViewModel: ObservableObject {
                 )
             }
         } else {
-            var newConversation = startedBubble.elfIdentifier == ElfManager.mainElfIdentifier
-                ? ChatConversation(id: conversationIdentifier, title: startedBubble.conversationTitle)
-                : ChatConversation(id: conversationIdentifier, title: elfName(forIdentifier: startedBubble.elfIdentifier))
-            if startedBubble.elfIdentifier != ElfManager.mainElfIdentifier {
-                newConversation.elfIdentifier = startedBubble.elfIdentifier
-            }
+            var newConversation = newShortcutRunConversation(
+                identifier: conversationIdentifier,
+                elfIdentifier: startedBubble.elfIdentifier,
+                title: startedBubble.conversationTitle
+            )
             newConversation.appendTaskReport(
                 startedBubble.reportText, elfIdentifier: startedBubble.elfIdentifier, taskIdentifier: startedBubble.taskIdentifier
             )
             chatConversationStore.save(newConversation)
         }
+        markShortcutRunConversationAsHavingReadOutsideContent(conversationIdentifier)
+    }
+
+    /// A Shortcut run's chat, before its first bubble: a new main Elf chat
+    /// titled after the run, or a side Elf's ongoing chat.
+    private func newShortcutRunConversation(identifier: UUID, elfIdentifier: String, title: String) -> ChatConversation {
+        guard elfIdentifier != ElfManager.mainElfIdentifier else {
+            return ChatConversation(id: identifier, title: title)
+        }
+        var sideElfConversation = ChatConversation(id: identifier, title: elfName(forIdentifier: elfIdentifier))
+        sideElfConversation.elfIdentifier = elfIdentifier
+        return sideElfConversation
+    }
+
+    private func markShortcutRunConversationAsHavingReadOutsideContent(_ conversationIdentifier: UUID) {
         chatConversationStore.markReadOutsideContent(conversationIdentifier: conversationIdentifier)
         if activeConversation.id == conversationIdentifier {
             activeConversation.hasReadOutsideContent = true

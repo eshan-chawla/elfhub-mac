@@ -327,6 +327,70 @@ private struct ContextRecordingTool: ElfTool {
         #expect(typedUpdate?.text.contains("\"find flights\"") == true)
     }
 
+    /// A chat view model on a throwaway chat folder and defaults suite.
+    private func makeIsolatedTextChatViewModel() -> (TextChatViewModel, ChatConversationStore, () -> Void) {
+        let storageDirectoryURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("elfhub-tests-shortcut-chats-\(UUID().uuidString)", isDirectory: true)
+        let userDefaultsSuiteName = "elfhub-tests-shortcut-chats-\(UUID().uuidString)"
+        let chatConversationStore = ChatConversationStore(
+            storageDirectoryURL: storageDirectoryURL,
+            userDefaults: UserDefaults(suiteName: userDefaultsSuiteName)!
+        )
+        let textChatViewModel = TextChatViewModel(companionManager: CompanionManager.shared, chatConversationStore: chatConversationStore)
+        return (textChatViewModel, chatConversationStore, {
+            try? FileManager.default.removeItem(at: storageDirectoryURL)
+            UserDefaults().removePersistentDomain(forName: userDefaultsSuiteName)
+        })
+    }
+
+    @Test func aShortcutReportWhoseChatIsGoneGetsAShortcutChatAgainNeverTheOpenOne() throws {
+        let (textChatViewModel, chatConversationStore, cleanUp) = makeIsolatedTextChatViewModel()
+        defer { cleanUp() }
+        let openConversationIdentifier = textChatViewModel.activeConversation.id
+        let deletedChatIdentifier = UUID()
+        var shortcutTask = ElfTask(
+            elfIdentifier: ElfManager.mainElfIdentifier, instruction: "sum up the clipboard",
+            originConversationIdentifier: deletedChatIdentifier, title: "Shortcut: sum up the clipboard", instructionCameFromAShortcut: true
+        )
+        shortcutTask.status = .done
+        textChatViewModel.appendTaskReport("Elfie finished it.", for: shortcutTask)
+        #expect(textChatViewModel.activeConversation.id == openConversationIdentifier)
+        #expect(textChatViewModel.activeConversation.messages.isEmpty)
+        #expect(chatConversationStore.conversation(withIdentifier: openConversationIdentifier) == nil)
+        let recreatedChat = try #require(chatConversationStore.conversation(withIdentifier: deletedChatIdentifier))
+        #expect(recreatedChat.title == "Shortcut: sum up the clipboard")
+        #expect(recreatedChat.hasReadOutsideContent)
+        #expect(recreatedChat.elfIdentifier == nil)
+        #expect(recreatedChat.messages.count == 1)
+
+        // A side Elf's Shortcut report whose ongoing chat is gone gets that Elf's chat again.
+        let deletedThreadIdentifier = UUID()
+        var sideElfShortcutTask = ElfTask(
+            elfIdentifier: "juniper", instruction: "tidy up", originConversationIdentifier: deletedThreadIdentifier,
+            title: "Shortcut: tidy up", instructionCameFromAShortcut: true
+        )
+        sideElfShortcutTask.status = .done
+        textChatViewModel.appendTaskReport("Juniper finished it.", for: sideElfShortcutTask)
+        let recreatedThread = try #require(chatConversationStore.conversation(withIdentifier: deletedThreadIdentifier))
+        #expect(recreatedThread.elfIdentifier == "juniper")
+        #expect(recreatedThread.hasReadOutsideContent)
+        #expect(textChatViewModel.activeConversation.messages.isEmpty)
+        // A later report from an older, deleted thread joins the Elf's current one.
+        var olderThreadTask = sideElfShortcutTask
+        olderThreadTask.originConversationIdentifier = UUID()
+        textChatViewModel.appendTaskReport("Juniper finished more.", for: olderThreadTask)
+        #expect(chatConversationStore.conversation(withIdentifier: deletedThreadIdentifier)?.messages.count == 2)
+        #expect(chatConversationStore.conversation(withIdentifier: olderThreadTask.originConversationIdentifier!) == nil)
+
+        // A Shortcut report whose chat is still there lands there, marked.
+        let secondReportTask = ElfTask(
+            elfIdentifier: ElfManager.mainElfIdentifier, instruction: "sum up the clipboard",
+            originConversationIdentifier: deletedChatIdentifier, title: "Shortcut: sum up the clipboard", instructionCameFromAShortcut: true
+        )
+        textChatViewModel.appendTaskReport("Elfie finished another.", for: secondReportTask)
+        #expect(chatConversationStore.conversation(withIdentifier: deletedChatIdentifier)?.messages.count == 2)
+    }
+
     @Test func theShortcutMarkIsSavedAndOlderTasksReadWithoutIt() throws {
         let shortcutTask = ElfTask(elfIdentifier: "juniper", instruction: "x", instructionCameFromAShortcut: true)
         let encodedTask = try JSONEncoder().encode(shortcutTask)

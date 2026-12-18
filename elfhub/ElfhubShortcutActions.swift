@@ -6,7 +6,8 @@
 //  now; the App Intents in ElfhubAppIntents.swift only call in here). They
 //  run only while elfhub is already open and set up, under spend limits, as
 //  background work: a Shortcut can run while the user is away, so nothing
-//  speaks over them, cancels their turn or lands in the chat they are in.
+//  speaks over them or cancels their turn, and a main Elf run gets a chat of
+//  its own (a side Elf's run goes to its one ongoing chat).
 //
 //  Text that comes through a Shortcut can come from anywhere (another app,
 //  a web page, a message), so it is outside content, never the user's own
@@ -65,8 +66,9 @@ final class ElfhubShortcutActions {
     /// Nil when this Elf's background work can start now; else why not: no
     /// model that can use tools, or the message a turn shows at a spend limit.
     private let whyBackgroundWorkCantStart: (Elf) -> String?
-    /// The chat a run's bubbles go to: a side Elf's ongoing chat, or a new
-    /// chat of the main Elf's (never the chat the user is in).
+    /// The chat a run's bubbles go to: a side Elf's one ongoing chat (even
+    /// when it is on screen), or a new chat of the main Elf's (never the main
+    /// Elf chat the user is in).
     private let conversationIdentifierForShortcutRun: (Elf) -> UUID
     /// Shows that the run started, in that chat, and marks the chat as having
     /// read outside content.
