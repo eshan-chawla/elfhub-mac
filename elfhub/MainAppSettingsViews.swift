@@ -686,7 +686,7 @@ private struct WebSearchSettingsCard: View {
 
             if selectedPreset == .firecrawl {
                 DSLabelledField(label: "Firecrawl address") {
-                    TextField("Firecrawl address", text: $firecrawlBaseURLDraft)
+                    TextField("Firecrawl address", text: $firecrawlBaseURLDraft, prompt: DS.fieldPrompt("https://firecrawl.example.com"))
                         .dsFieldChrome()
                         .onChange(of: firecrawlBaseURLDraft) { _, newAddress in
                             WebSearchSettings.firecrawlBaseURL = newAddress
@@ -699,7 +699,7 @@ private struct WebSearchSettingsCard: View {
             }
             if selectedPreset == .searxng {
                 DSLabelledField(label: "SearXNG address") {
-                    TextField("SearXNG address", text: $searxngBaseURLDraft)
+                    TextField("SearXNG address", text: $searxngBaseURLDraft, prompt: DS.fieldPrompt("https://search.example.com"))
                         .dsFieldChrome()
                         .onChange(of: searxngBaseURLDraft) { _, newAddress in WebSearchSettings.searxngBaseURL = newAddress }
                 }

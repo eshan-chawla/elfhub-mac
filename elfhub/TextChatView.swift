@@ -1251,7 +1251,7 @@ struct TextChatView: View {
         // A typed answer to an action that's waiting still goes through Send.
         let showsStopButton = viewModel.isResponding && !canSend
         return VStack(alignment: .leading, spacing: 10) {
-            TextField(viewModel.composerPlaceholder, text: $viewModel.draft, axis: .vertical)
+            TextField("Message", text: $viewModel.draft, prompt: DS.fieldPrompt(viewModel.composerPlaceholder), axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(DS.Typography.interface(size: 14))
                 .foregroundColor(DS.Colors.textPrimary)
@@ -1609,7 +1609,7 @@ private struct ChatListSearchField: View {
             Image(systemName: "magnifyingglass")
                 .font(DS.Typography.interface(size: 11, weight: .medium))
                 .foregroundColor(DS.Colors.sidebarTextMuted)
-            TextField("Search chats", text: $searchQuery)
+            TextField("Search chats", text: $searchQuery, prompt: DS.fieldPrompt("Search chats"))
                 .textFieldStyle(.plain)
                 .font(DS.Typography.interface(size: 12))
                 .foregroundColor(DS.Colors.sidebarText)
@@ -1985,7 +1985,7 @@ private struct ConversationListRow: View {
         HStack(spacing: 6) {
             VStack(alignment: .leading, spacing: 2) {
                 if isRenaming {
-                    TextField("Chat title", text: $titleDraft)
+                    TextField("Chat title", text: $titleDraft, prompt: DS.fieldPrompt(nil))
                         .textFieldStyle(.plain)
                         .font(DS.Typography.interface(size: 12, weight: .medium))
                         .foregroundColor(DS.Colors.sidebarText)

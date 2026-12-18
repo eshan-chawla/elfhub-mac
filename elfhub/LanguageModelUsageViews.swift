@@ -127,9 +127,9 @@ struct LanguageModelPriceEditorSheet: View {
                 title: "Price for \(modelName)",
                 explanation: "From \(providerName)'s pricing page, in US dollars per million tokens. Used for this model's usage, past and future."
             )
-            UsagePriceField(title: "Input", placeholder: "$ per 1M", text: $inputPriceText)
-            UsagePriceField(title: "Cached input (optional)", placeholder: "$ per 1M", text: $cachedInputPriceText)
-            UsagePriceField(title: "Output", placeholder: "$ per 1M", text: $outputPriceText)
+            UsagePriceField(title: "Input", example: "2.50", text: $inputPriceText)
+            UsagePriceField(title: "Cached input (optional)", example: "2.50", text: $cachedInputPriceText)
+            UsagePriceField(title: "Output", example: "2.50", text: $outputPriceText)
             UsagePriceSheetButtons(
                 canRemove: existingPrices != nil,
                 canSave: enteredPrices != nil,
@@ -182,7 +182,7 @@ struct SpeechServicePriceEditorSheet: View {
             )
             UsagePriceField(
                 title: layer == .speechToText ? "Per hour of audio" : "Per million characters",
-                placeholder: layer == .speechToText ? "$ per hour" : "$ per 1M",
+                example: "2.50",
                 text: $priceText
             )
             UsagePriceSheetButtons(
@@ -226,7 +226,8 @@ private struct UsagePriceSheetHeading: View {
 /// A price field, with what will be saved under it once something is typed (or how to type it when it isn't an amount).
 private struct UsagePriceField: View {
     let title: String
-    let placeholder: String
+    /// What the empty field shows: an amount, like the one its hint asks for.
+    let example: String
     @Binding var text: String
 
     private var underFieldText: String? {
@@ -248,7 +249,7 @@ private struct UsagePriceField: View {
                 .foregroundColor(DS.Colors.textSecondary)
             Spacer()
             VStack(alignment: .trailing, spacing: 3) {
-                TextField(placeholder, text: $text)
+                TextField(title, text: $text, prompt: DS.fieldPrompt(example))
                     .dsFieldChrome(hasError: isTextNotAnAmount)
                     .frame(width: 120)
                     .multilineTextAlignment(.trailing)

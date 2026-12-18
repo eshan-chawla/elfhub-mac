@@ -256,7 +256,7 @@ struct ErrorReportView: View {
                 Text("Title")
                     .font(DS.Typography.smallMedium)
                     .foregroundColor(DS.Colors.textSecondary)
-                TextField("Title", text: $titleText)
+                TextField("Title", text: $titleText, prompt: DS.fieldPrompt(nil))
                     .dsFieldChrome()
                     .onSubmit(openOnGitHubIfReady)
             }

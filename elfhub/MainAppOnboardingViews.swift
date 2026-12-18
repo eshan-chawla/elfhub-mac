@@ -265,7 +265,7 @@ struct OnboardingPane: View {
                         HStack(alignment: .bottom, spacing: 8) {
                             DSTextField(
                                 label: "Name",
-                                placeholder: "Juniper",
+                                example: "Juniper",
                                 text: $mainElfNameDraft,
                                 onSubmit: continueFromYourElfStep
                             )
@@ -292,7 +292,7 @@ struct OnboardingPane: View {
 
                 DSTextField(
                     label: "What it's for (optional)",
-                    placeholder: "Helps me with my day at work",
+                    example: "Helps me with my day at work",
                     text: $mainElfDescriptionDraft
                 )
 
@@ -842,7 +842,7 @@ struct NameYourElfCard: View {
             }
             HStack(alignment: .center, spacing: 10) {
                 ElfAvatar(elf: elfManager.mainElf, displayedName: nameDraft, size: 32)
-                DSTextField(label: nil, placeholder: "Juniper", text: $nameDraft, onSubmit: saveName)
+                DSTextField(label: nil, accessibilityName: "Name", example: "Juniper", text: $nameDraft, onSubmit: saveName)
                     .frame(maxWidth: 240)
                 Button("Suggest another") {
                     nameDraft = ElfNameSuggestions.suggestion(after: nameDraft, otherElfNames: otherElfNames)

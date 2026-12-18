@@ -1986,7 +1986,12 @@
   `dsFieldChrome()` (32 pt, 38 prominent, `isMultiline:` for a `TextField(axis: .vertical)`: 32 pt at least, growing with its lines;
   `focusState:` in place of `.focused(…)` for a field whose caller reads or sets its focus; every text field in the app wears it, never
   `.roundedBorder`), `DSFieldLabel` / `DSLabelledField` (13 pt medium, muted, 6 pt above its field; a field is labelled by visible
-  text, never by its placeholder alone), `dsCard()`;
+  text, never by its placeholder alone), `dsCard()`; what an empty field shows is an example of what to type, drawn by
+  `DS.fieldPrompt(_:)` as the field's `prompt:` in the tertiary colour (`DSFieldChrome.promptColor`: the field's own foreground colour
+  would colour the example as dark as typed text, and a verbatim example never turns an address into a link), never the field's name;
+  the `TextField`'s title stays that name for VoiceOver, a field for a secret and a field with no example evident pass `nil` (empty;
+  `DSTextField(label:accessibilityName:example:text:)` and `ElfCommittingTextField(fieldName:example:)` do the same), and the lint
+  (`BrandSourceLintTests`) fails a `TextField` or `SecureField` outside `DesignSystem.swift` without a `prompt:`;
   `DSButtonKind.destructiveSecondary` (secondary with a red label: the first click toward something destructive, which then confirms with
   `.danger`); `InUseBadge` (`ModelLayerComponents.swift`: the one "In use" marker on the Models page — on the provider row in use in each
   layer (`ModelProviderRow`, with a blue edge) and on the on-device model in use). The interface is quiet and neutral, in the spirit of

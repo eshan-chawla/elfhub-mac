@@ -333,9 +333,9 @@ struct ElevenLabsVoicePicker: View {
             }
 
             if isPastingVoiceIdentifier {
-                DSLabelledField(label: "Voice ID") {
+                DSLabelledField(label: "Voice ID (ElevenLabs › My Voices › Copy voice ID)") {
                     HStack(spacing: 6) {
-                        TextField("Voice ID from ElevenLabs › My Voices › Copy voice ID", text: $pastedVoiceIdentifierInput)
+                        TextField("Voice ID", text: $pastedVoiceIdentifierInput, prompt: DS.fieldPrompt(nil))
                             .dsFieldChrome()
                             .onSubmit(usePastedVoiceIdentifier)
                         Button("Use", action: usePastedVoiceIdentifier)

@@ -823,7 +823,7 @@ struct OnDeviceLanguageModelAssistantView: View {
         VStack(alignment: .leading, spacing: 6) {
             LayerFieldLabel(text: "Any other Ollama model")
             HStack(spacing: 6) {
-                TextField("model name, e.g. llava:7b", text: $customModelNameInput)
+                TextField("Any other Ollama model", text: $customModelNameInput, prompt: DS.fieldPrompt("llava:7b"))
                     .dsFieldChrome()
                 Button("Download") {
                     onDeviceModelAssistant.downloadLanguageModel(named: customModelNameInput)

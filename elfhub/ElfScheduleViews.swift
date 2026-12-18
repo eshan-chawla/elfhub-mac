@@ -608,12 +608,12 @@ struct ElfScheduleEditSheet: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 LayerFieldLabel(text: "Name")
-                TextField("Name", text: $draft.title)
+                TextField("Name", text: $draft.title, prompt: DS.fieldPrompt(nil))
                     .dsFieldChrome()
             }
             VStack(alignment: .leading, spacing: 6) {
                 LayerFieldLabel(text: wordsFieldLabel)
-                TextField(wordsFieldLabel, text: $draft.text, axis: .vertical)
+                TextField(wordsFieldLabel, text: $draft.text, prompt: DS.fieldPrompt(nil), axis: .vertical)
                     .lineLimit(2...5)
                     .dsFieldChrome(isMultiline: true)
             }

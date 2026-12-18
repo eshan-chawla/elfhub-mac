@@ -100,6 +100,15 @@ struct BrandSourceLintTests {
             ]
         ),
         SourceLintRule(
+            ruleName: "Field without an example",
+            // A field's title is its name, and a field with no `prompt:` draws that title inside itself in its
+            // own text colour, as a name and as dark as typed text. `prompt: DS.fieldPrompt(...)` draws an
+            // example in the tertiary colour instead, or nothing when it is `nil`.
+            patterns: [
+                #"\b(TextField|SecureField)\((?![^\n]*\bprompt:)"#,
+            ]
+        ),
+        SourceLintRule(
             ruleName: "Raw timing",
             patterns: [
                 // With or without arguments (`.easeOut`, `.spring(response: 0.3)`), except the progress bar's `.progressViewStyle(.linear)`.
@@ -188,6 +197,9 @@ struct BrandSourceLintTests {
             ("Raw timing", ".animation(.interactiveSpring(response: 0.3), value: isOn)"),
             ("Raw timing", "withAnimation(.timingCurve(0.2, 0.8, 0.2, 1)) {"),
             ("Native text field border", ".textFieldStyle(.roundedBorder)"),
+            ("Field without an example", "TextField(\"Name\", text: $name)"),
+            ("Field without an example", "SecureField(\"API key\", text: keyInput)"),
+            ("Field without an example", "TextField(\"Reminder\", text: $draft.text, axis: .vertical)"),
             ("Raw colour", "Color(white: 0.5)"),
             ("Raw colour", "NSColor(white: 0.5, alpha: 1)"),
             ("Named colour", "NSColor.white"),
@@ -216,6 +228,9 @@ struct BrandSourceLintTests {
             "RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)",
             ".progressViewStyle(.linear)",
             ".textFieldStyle(.plain)",
+            "TextField(\"Name\", text: $name, prompt: DS.fieldPrompt(\"Juniper\"))",
+            "SecureField(\"API key\", text: keyInput, prompt: DS.fieldPrompt(nil))",
+            "TextField(\"Reminder\", text: $draft.text, prompt: DS.fieldPrompt(nil), axis: .vertical)",
             "LinearGradient(colors: [DS.Colors.accent], startPoint: .top, endPoint: .bottom)",
             ".foregroundStyle(DS.Colors.textPrimary)",
             ".fill(DS.Colors.surface1)",

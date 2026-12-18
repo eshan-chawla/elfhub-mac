@@ -336,7 +336,7 @@ struct NewElfSheet: View {
             HStack(alignment: .bottom, spacing: 10) {
                 ElfAvatar(name: name, fillIndex: ElfAvatarAppearance.fillIndex(forElfIdentifier: name.lowercased(), avatarColorIndex: nil), size: 32)
                 DSLabelledField(label: "Name") {
-                    TextField("Name", text: $name)
+                    TextField("Name", text: $name, prompt: DS.fieldPrompt("Juniper"))
                         .dsFieldChrome(hasError: nameProblemMessage != nil)
                         .onSubmit { if canCreate { create() } }
                 }
@@ -347,7 +347,7 @@ struct NewElfSheet: View {
                     .foregroundColor(DS.Colors.destructiveText)
             }
             DSLabelledField(label: "What this Elf is for (optional)") {
-                TextField("What this Elf is for (optional)", text: $description)
+                TextField("What this Elf is for (optional)", text: $description, prompt: DS.fieldPrompt("Helps me with my day at work"))
                     .dsFieldChrome()
             }
             if let createErrorMessage {
@@ -820,7 +820,7 @@ struct ElfTaskRow: View {
                     .font(DS.Typography.interface(size: 12))
                     .foregroundColor(DS.Colors.textPrimary)
                 HStack(spacing: 8) {
-                    TextField("Your answer", text: $answerDraft)
+                    TextField("Your answer", text: $answerDraft, prompt: DS.fieldPrompt(nil))
                         .dsFieldChrome()
                         .onSubmit { sendAnswer() }
                     Button("Answer") { sendAnswer() }
@@ -1196,8 +1196,8 @@ private struct ElfModelAndVoiceSummarySection: View {
                     .fixedSize(horizontal: false, vertical: true)
             case .openAICompatibleSpeech:
                 ElfCommittingTextField(
-                    placeholder: "Voice name (empty: the one in Settings)",
-                    label: "Voice name",
+                    fieldName: "Voice name (empty: the one in Settings)",
+                    example: "alloy",
                     savedText: elfEditor.localSettings.voice?.voiceIdentifier ?? "",
                     onCommit: { voiceIdentifierText in
                         let trimmedVoiceIdentifier = voiceIdentifierText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1332,7 +1332,9 @@ private struct ElfIdentitySection: View {
                 // follows a rename made elsewhere (elf.json edited in another
                 // app), so leaving the field never undoes that rename.
                 ElfCommittingTextField(
-                    placeholder: "Name",
+                    fieldName: "Name",
+                    isNameShownAbove: false,
+                    example: "Juniper",
                     savedText: elfEditor.elf.configuration.identity.name,
                     onCommit: { newName in
                         try elfEditor.rename(to: newName)
@@ -1362,8 +1364,8 @@ private struct ElfIdentitySection: View {
             }
             ElfAvatarPictureButtons(elfIdentifier: elfEditor.elf.id, elfManager: elfManager)
             ElfCommittingTextField(
-                placeholder: "What this Elf is for (optional)",
-                label: "What this Elf is for (optional)",
+                fieldName: "What this Elf is for (optional)",
+                example: "Helps me with my day at work",
                 savedText: elfEditor.elf.configuration.identity.description,
                 onCommit: { newDescription in
                     try elfEditor.updateDescription(newDescription)
@@ -1371,8 +1373,8 @@ private struct ElfIdentitySection: View {
                 }
             )
             ElfCommittingTextField(
-                placeholder: "For example \"June, Juni\"",
-                label: "Other names it answers to, separated by commas (optional)",
+                fieldName: "Other names it answers to, separated by commas (optional)",
+                example: "June, Juni",
                 savedText: elfEditor.elf.configuration.identity.aliases.joined(separator: ", "),
                 onCommit: { aliasesText in
                     try elfEditor.updateAliases(aliasesText.components(separatedBy: ","))
@@ -1388,9 +1390,12 @@ private struct ElfIdentitySection: View {
 /// shows why a save failed underneath. It follows the saved value when
 /// that changes elsewhere (say, a reload) while the user isn't typing.
 struct ElfCommittingTextField: View {
-    let placeholder: String
-    /// Shown above the field when its row doesn't already name it.
-    var label: String? = nil
+    /// The field's name: what VoiceOver calls it, and the label drawn above it
+    /// unless its row already names it (`isNameShownAbove: false`).
+    let fieldName: String
+    var isNameShownAbove = true
+    /// What the empty field shows: an example of what to type, never its name.
+    var example: String? = nil
     let savedText: String
     /// Saves the typed text and returns the text as saved, which may differ
     /// (trimmed, or only the first emoji kept).
@@ -1402,10 +1407,10 @@ struct ElfCommittingTextField: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if let label {
-                DSFieldLabel(label)
+            if isNameShownAbove {
+                DSFieldLabel(fieldName)
             }
-            TextField(placeholder, text: $draftText)
+            TextField(fieldName, text: $draftText, prompt: DS.fieldPrompt(example))
                 .dsFieldChrome(hasError: errorMessage != nil, focusState: $isFocused)
                 .onSubmit { commitDraft() }
                 .onChange(of: isFocused) { _, isNowFocused in
@@ -1464,8 +1469,8 @@ private struct ElfBehaviourSection: View {
                 .pointerCursor()
             }
             ElfCommittingTextField(
-                placeholder: "Tone, for example \"calm and encouraging\" (optional)",
-                label: "Tone (optional)",
+                fieldName: "Tone (optional)",
+                example: "Calm and encouraging",
                 savedText: elfEditor.elf.configuration.behaviour.tone,
                 onCommit: { newTone in
                     try elfEditor.updateBehaviour { $0.tone = newTone }
@@ -1473,8 +1478,8 @@ private struct ElfBehaviourSection: View {
                 }
             )
             ElfCommittingTextField(
-                placeholder: "Always reply in… (optional, for example \"British English\")",
-                label: "Reply language (optional)",
+                fieldName: "Reply language (optional)",
+                example: "British English",
                 savedText: elfEditor.elf.configuration.behaviour.language,
                 onCommit: { newLanguage in
                     try elfEditor.updateBehaviour { $0.language = newLanguage }
@@ -1711,11 +1716,11 @@ private struct ElfSkillEditorSheet: View {
                 .font(DS.Typography.interface(size: 15, weight: .semibold))
                 .foregroundColor(DS.Colors.textPrimary)
             DSLabelledField(label: "Name") {
-                TextField("Name, for example \"Deploying the web app\"", text: $name)
+                TextField("Name", text: $name, prompt: DS.fieldPrompt("Deploying the web app"))
                     .dsFieldChrome()
             }
             DSLabelledField(label: "What it covers") {
-                TextField("One line on what it covers", text: $description)
+                TextField("What it covers", text: $description, prompt: DS.fieldPrompt("Steps to deploy the web app"))
                     .dsFieldChrome()
             }
             TextEditor(text: $bodyText)

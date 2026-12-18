@@ -392,9 +392,9 @@ struct VisualSnapshotTests {
                             Button(action: {}) { Image(systemName: "xmark") }.dsIconButtonStyle(tooltip: "Close")
                         }
                         HStack(alignment: .top, spacing: 16) {
-                            DSTextField(label: "Name", placeholder: "Juniper", text: $emptyText)
-                            DSTextField(label: "Prominent", placeholder: "Search chats", text: $fieldText, isProminent: true)
-                            DSTextField(label: "With an error", placeholder: "https://", text: $emptyText, errorMessage: "Use a full web address.")
+                            DSTextField(label: "Name", example: "Juniper", text: $emptyText)
+                            DSTextField(label: "Prominent", example: "Search chats", text: $fieldText, isProminent: true)
+                            DSTextField(label: "With an error", example: "https://", text: $emptyText, errorMessage: "Use a full web address.")
                             SecureField("Paste a key", text: $secretText).dsFieldChrome().frame(width: 180)
                         }
                         HStack(spacing: 8) {

@@ -1538,7 +1538,7 @@ struct SpendLimitEditorSheet: View {
             VStack(alignment: .leading, spacing: 4) {
                 DSTextField(
                     label: "US dollars a month",
-                    placeholder: "20",
+                    example: "20",
                     text: $limitText,
                     errorMessage: Self.limitErrorText(forText: limitText),
                     onSubmit: save

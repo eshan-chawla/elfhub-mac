@@ -1156,6 +1156,17 @@ enum DSFieldChrome {
         return borderColor.opacity(0.25)
     }
 
+    /// What is typed in a field: the primary text colour, the quiet one while it is disabled.
+    static func typedTextColor(isEnabled: Bool) -> Color {
+        isEnabled ? DS.Colors.textPrimary : DS.Colors.textTertiary
+    }
+
+    /// The example drawn in an empty field: the tertiary text colour, plainly
+    /// lighter than what is typed.
+    static var promptColor: Color {
+        DS.Colors.textTertiary
+    }
+
     /// A one-line field has its text centred in its fixed height. A field that
     /// wraps over several lines takes the same room above and below them
     /// instead, so one line of it is as tall as a one-line field.
@@ -1198,7 +1209,7 @@ private struct DSFieldChromeModifier: ViewModifier {
         return content
             .textFieldStyle(.plain)
             .font(DS.Typography.body)
-            .foregroundColor(isEnabled ? DS.Colors.textPrimary : DS.Colors.textTertiary)
+            .foregroundColor(DSFieldChrome.typedTextColor(isEnabled: isEnabled))
             .focused(focusStateBinding)
             .padding(.horizontal, 10)
             .padding(.vertical, DSFieldChrome.verticalPadding(isMultiline: isMultiline))
@@ -1247,6 +1258,22 @@ extension View {
     }
 }
 
+extension DS {
+    /// What a field shows while it is empty, for the `prompt:` of a `TextField`
+    /// or `SecureField` that wears `dsFieldChrome()`: an example of what to
+    /// type, in the tertiary colour so it never reads as typed text.
+    ///
+    /// The field's own text colour would colour the example too (an empty field
+    /// then looks filled in), so the example carries its colour itself. Shown
+    /// verbatim, an address stays plain text, never a link. The field's title
+    /// stays its name for VoiceOver, so the title is the label's words and
+    /// never repeated here. With no example, or for a secret, pass `nil`: the
+    /// field stays empty.
+    static func fieldPrompt(_ exampleText: String?) -> Text {
+        Text(verbatim: exampleText ?? "").foregroundColor(DSFieldChrome.promptColor)
+    }
+}
+
 /// A field's label (chapter 07): 13 pt medium in the muted text colour.
 struct DSFieldLabel: View {
     let text: String
@@ -1277,11 +1304,13 @@ struct DSLabelledField<FieldContent: View>: View {
 
 /// The brand field (chapter 07): a visible label above it in small muted
 /// text, then the field with `dsFieldChrome`. An error turns the border red
-/// and says what to do underneath. The placeholder is an example, never the
-/// label.
+/// and says what to do underneath. What the empty field shows is an example of
+/// what to type (`DS.fieldPrompt`), never the label.
 struct DSTextField: View {
     let label: String?
-    let placeholder: String
+    /// What VoiceOver calls the field when no label is drawn above it.
+    let accessibilityName: String
+    let example: String?
     @Binding var text: String
     var errorMessage: String? = nil
     var isProminent: Bool = false
@@ -1289,14 +1318,16 @@ struct DSTextField: View {
 
     init(
         label: String?,
-        placeholder: String,
+        accessibilityName: String = "",
+        example: String?,
         text: Binding<String>,
         errorMessage: String? = nil,
         isProminent: Bool = false,
         onSubmit: @escaping () -> Void = {}
     ) {
         self.label = label
-        self.placeholder = placeholder
+        self.accessibilityName = accessibilityName
+        self.example = example
         self._text = text
         self.errorMessage = errorMessage
         self.isProminent = isProminent
@@ -1308,7 +1339,7 @@ struct DSTextField: View {
             if let label {
                 DSFieldLabel(label)
             }
-            TextField(placeholder, text: $text)
+            TextField(label ?? accessibilityName, text: $text, prompt: DS.fieldPrompt(example))
                 .onSubmit(onSubmit)
                 .dsFieldChrome(isProminent: isProminent, hasError: errorMessage != nil)
             if let errorMessage {

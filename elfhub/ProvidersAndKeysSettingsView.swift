@@ -548,12 +548,12 @@ struct ProvidersAndKeysSettingsContent: View {
             VStack(alignment: .leading, spacing: 10) {
                 VStack(alignment: .leading, spacing: 6) {
                     LayerFieldLabel(text: "Name")
-                    TextField(kind.displayName, text: $nameInput)
+                    TextField("Name", text: $nameInput, prompt: DS.fieldPrompt(kind.displayName))
                         .dsFieldChrome()
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     LayerFieldLabel(text: isAdding ? "Key" : "Replace the key")
-                    SecureField(isAdding ? "paste your key" : "\(account.map(serviceAccountStore.keyEnding(for:)) ?? "") saved · paste a new one to replace it", text: $keyInput)
+                    SecureField(isAdding ? "Key" : "Replace the key", text: $keyInput, prompt: DS.fieldPrompt(nil))
                         .dsFieldChrome()
                 }
                 if ServiceAccountKeyCheck.canCheck(kind) {

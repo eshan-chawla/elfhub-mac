@@ -271,6 +271,115 @@ struct BrandDesignSystemTests {
         #expect(fiveLinesHeight > twoLinesHeight + 30, "five reserved lines are far taller than two")
     }
 
+    /// The example in an empty field must read as an example: the tertiary text
+    /// colour, plainly lighter than what is typed (the primary one), yet still
+    /// readable on the field's own fill in light and dark.
+    @Test func aFieldsExampleTextIsTheTertiaryColourAndPlainlyLighterThanTypedText() {
+        #expect(DSFieldChrome.promptColor == DS.Colors.textTertiary)
+        #expect(DSFieldChrome.typedTextColor(isEnabled: true) == DS.Colors.textPrimary)
+
+        func relativeLuminance(_ color: Color, colorScheme: ColorScheme) -> Double {
+            var environment = EnvironmentValues()
+            environment.colorScheme = colorScheme
+            let resolvedColor = color.resolve(in: environment)
+            func linear(_ component: Float) -> Double {
+                let value = Double(component)
+                return value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * linear(resolvedColor.red) + 0.7152 * linear(resolvedColor.green) + 0.0722 * linear(resolvedColor.blue)
+        }
+        func contrastRatio(_ color: Color, against fill: Color, colorScheme: ColorScheme) -> Double {
+            let first = relativeLuminance(color, colorScheme: colorScheme)
+            let second = relativeLuminance(fill, colorScheme: colorScheme)
+            return (max(first, second) + 0.05) / (min(first, second) + 0.05)
+        }
+        for colorScheme in [ColorScheme.light, .dark] {
+            let exampleContrast = contrastRatio(DSFieldChrome.promptColor, against: DS.Colors.surface1, colorScheme: colorScheme)
+            let typedContrast = contrastRatio(DSFieldChrome.typedTextColor(isEnabled: true), against: DS.Colors.surface1, colorScheme: colorScheme)
+            #expect(exampleContrast >= 4.5, "an example stays readable in \(colorScheme)")
+            #expect(typedContrast >= exampleContrast * 2, "typed text is plainly stronger than an example in \(colorScheme)")
+        }
+    }
+
+    /// The bug this guards: a foreground colour set on the field also colours
+    /// its example, so an empty field looked filled in. Draws the same words as
+    /// an example and as typed text, and compares the strongest pixel of each.
+    @Test func anExampleInAnEmptyFieldIsDrawnLighterThanTheSameWordsTyped() async throws {
+        func greyLevel(of color: Color, colorScheme: ColorScheme) -> Double {
+            var environment = EnvironmentValues()
+            environment.colorScheme = colorScheme
+            let resolvedColor = color.resolve(in: environment)
+            return (0.299 * Double(resolvedColor.red) + 0.587 * Double(resolvedColor.green) + 0.114 * Double(resolvedColor.blue)) * 255
+        }
+        for (appearanceName, colorScheme) in [(NSAppearance.Name.aqua, ColorScheme.light), (.darkAqua, .dark)] {
+            let fillGreyLevel = greyLevel(of: DS.Colors.surface1, colorScheme: colorScheme)
+            // How far each colour sits from the fill; a drawn word reaches about 97% of it.
+            let expectedExampleStrength = abs(greyLevel(of: DSFieldChrome.promptColor, colorScheme: colorScheme) - fillGreyLevel)
+            let expectedTypedStrength = abs(greyLevel(of: DSFieldChrome.typedTextColor(isEnabled: true), colorScheme: colorScheme) - fillGreyLevel)
+
+            let exampleStrength = try await strongestTextStrength(
+                of: TextField("Name", text: .constant(""), prompt: DS.fieldPrompt("Juniper")).dsFieldChrome(),
+                appearanceName: appearanceName
+            )
+            let typedStrength = try await strongestTextStrength(
+                of: TextField("Name", text: .constant("Juniper"), prompt: DS.fieldPrompt("Juniper")).dsFieldChrome(),
+                appearanceName: appearanceName
+            )
+            #expect(typedStrength > expectedTypedStrength * 0.9, "the typed words are drawn in the primary colour in \(colorScheme)")
+            #expect(exampleStrength > expectedExampleStrength * 0.8, "the example is still drawn in \(colorScheme)")
+            #expect(
+                exampleStrength < expectedExampleStrength * 1.08,
+                "the example (\(exampleStrength)) is drawn in the tertiary colour (about \(expectedExampleStrength)), not a darker one, in \(colorScheme)"
+            )
+            #expect(
+                exampleStrength < typedStrength * 0.8,
+                "the example (\(exampleStrength)) is plainly lighter than typed text (\(typedStrength)) in \(colorScheme)"
+            )
+        }
+    }
+
+    /// Draws `fieldView` 240 × 32 in an offscreen window with the given
+    /// appearance and returns how far the strongest pixel inside the field is
+    /// from the field's own fill, on the 0...255 grey scale.
+    private func strongestTextStrength<FieldView: View>(
+        of fieldView: FieldView,
+        appearanceName: NSAppearance.Name
+    ) async throws -> Double {
+        let fieldSize = NSSize(width: 240, height: 32)
+        let hostingView = NSHostingView(rootView: fieldView.frame(width: fieldSize.width, height: fieldSize.height))
+        hostingView.frame = NSRect(origin: .zero, size: fieldSize)
+        let offscreenWindow = NSWindow(
+            contentRect: NSRect(origin: NSPoint(x: -10_000, y: -10_000), size: fieldSize),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        offscreenWindow.appearance = NSAppearance(named: appearanceName)
+        offscreenWindow.contentView = hostingView
+        offscreenWindow.orderFrontRegardless()
+        try await Task.sleep(for: .milliseconds(300))
+        hostingView.layoutSubtreeIfNeeded()
+        defer { offscreenWindow.orderOut(nil) }
+
+        let bitmap = try #require(hostingView.bitmapImageRepForCachingDisplay(in: hostingView.bounds))
+        hostingView.cacheDisplay(in: hostingView.bounds, to: bitmap)
+
+        func greyLevel(atColumn column: Int, row: Int) -> Double {
+            guard let pixelColor = bitmap.colorAt(x: column, y: row)?.usingColorSpace(.deviceRGB) else { return 0 }
+            return (0.299 * pixelColor.redComponent + 0.587 * pixelColor.greenComponent + 0.114 * pixelColor.blueComponent) * 255
+        }
+        // The blank right-hand side of the field is its fill.
+        let fillGreyLevel = greyLevel(atColumn: bitmap.pixelsWide - 14, row: bitmap.pixelsHigh / 2)
+        var strongestDifference = 0.0
+        // Inside the border and its rounded corners, where only the words are drawn.
+        for column in 8..<(bitmap.pixelsWide - 8) {
+            for row in 6..<(bitmap.pixelsHigh - 6) {
+                strongestDifference = max(strongestDifference, abs(greyLevel(atColumn: column, row: row) - fillGreyLevel))
+            }
+        }
+        return strongestDifference
+    }
+
     @Test func aLabelSitsSixPointsAboveItsField() {
         let labelHeight = NSHostingView(rootView: DSFieldLabel("Name").fixedSize()).fittingSize.height
         let labelledFieldHeight = NSHostingView(

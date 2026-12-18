@@ -232,7 +232,7 @@ struct PrivateWebsiteListEditor: View {
 
             DSLabelledField(label: "Add a website") {
                 HStack(spacing: 8) {
-                    TextField("Add a website, like mybank.com", text: $newWebsiteEntry)
+                    TextField("Add a website", text: $newWebsiteEntry, prompt: DS.fieldPrompt("mybank.com"))
                         .dsFieldChrome()
                         .onSubmit(addEnteredWebsite)
                     Button("Add", action: addEnteredWebsite)
