@@ -796,8 +796,8 @@ other events, the visibility helper only in tabs
   extension's "unknown request type" too; a private website refused before anything but the ping and an answer from one dropped; a
   fill never sent when the tab moved to a private website; the checked host sent; a window not in front refused; the outline decoded
   without a value; the extension's words as typed errors; a stale number → `elementGone`; a field the outline marked sensitive and
-  text over 20,000 refused without asking; a fill's result never carrying the text; locate's screen point and another document →
-  gone; `BrowserLaneScreenGeometry` at 150 %, on a non-Retina display left of the main one, with a side panel, and without the
+  text over 20,000 refused without asking; a fill's result never carrying the text; locate's screen point (and under pinch zoom)
+  and another document → gone; the after-step reading with the pending address and status, a private one refused; `BrowserLaneScreenGeometry` at 150 %, on a non-Retina display left of the main one, with a side panel, and without the
   display's scale; a field classified again by its name ("Contraseña", "Kartennummer", "IBAN", "Social Security number") when the
   extension didn't mark it, and refused without asking; "refused: identity number" / "bank account" typed, with "an identity
   number"; locate and fill sending the outline's role and name and "element changed" → `elementChanged`; personal numbers hidden in
@@ -807,11 +807,17 @@ other events, the visibility helper only in tabs
 - `ScreenAgentBrowserStepTests` (a fake lane and hit test, nothing real posted: the outline fenced, marked as outside content, one
   log entry, no step, a private website the user's step; a click placed from the web area and made as a pointer click, refused when
   the hit test lands outside the page, on another element or app, with another role or name (the outline dropped), when the point
-  is outside the web area, the extension's placing disagrees or the element is covered; the mouse card for browser_click, none for
-  a fill; a fill judged exactly as typing (the same consent decision and effect, the card in Ask first, a held send), set only once
-  allowed, its receipt and log entry without the text; secret fields and a payment frame the user's step with no typing; a private
-  website before and after; another site before, after and mid-fill stops; levels per kind through the gate; one log entry per
-  step; a trace keeping a fill's length only; the tool calls parsed; the tool list the same when the lane goes away mid-run, and
+  is outside the web area, the extension's placing disagrees or the element is covered; elfhub's own overlay looked through only
+  when the browser's window is next; the level checked before anything scrolls; after the mouse card or the consent card the
+  element found and hit-tested again (renamed, moved, another element or gone → nothing clicked); the mouse card for browser_click
+  and for a fill while the user works alongside, none for a scroll-to; a fill judged exactly as typing (the same consent decision
+  and effect, the card in Ask first showing the text, a held send), set only once allowed, its receipt and log entry without the
+  text; the gate's Secure Event Input and private websites injected; secret fields, a payment frame and a private website's frame
+  the user's step with no typing; a private website before and after; another site before, after and mid-fill stops (with the
+  run-ended words); the check after a step read until two readings agree (a navigation starting after the click, a blank new tab
+  loading a private website, a tab that never settles); a link to a private website the user's step before any scroll, a link to
+  another site clicked then stopped; an outline not offered using no reading round; levels per kind through the gate; one log entry
+  per step; a trace keeping a fill's length only, also when the fill never ran; the tool calls parsed; the tool list the same when the lane goes away mid-run, and
   absent when unavailable at the start)
 - `BrowserLaneJavaScriptTests` (page_map.js's browser lane in JavaScriptCore on a fake page: `fillRefusal` for password (type,
   autocomplete, label, CSS mask), one-time code (autocomplete, "Verification code", a single-digit box, "OTP"), card (cc-number,
@@ -830,8 +836,9 @@ other events, the visibility helper only in tabs
   `changed` (with or without elfhub's expectation) until a fresh outline; frames listed with their origin, a payment processor's
   (Stripe, Adyen, Braintree, not a lookalike host) a card field fill refuses, the list equal to `BrowserLanePaymentFrames`; a fill
   refused when something else covers the field ("covered", its own floating label allowed) or it or a parent is fully transparent,
-  a link, button or button-role inside an editor no text field; locate scrolling only an element not wholly in view; an IPv6 host
-  matched with or without brackets. Its fake page matches selectors by tag and attribute, walks `closest`, searches descendants,
+  a link, button or button-role inside an editor no text field; locate scrolling only an element not wholly in view, and under
+  pinch zoom saying the visual viewport and judging in view by the part that shows; a fill putting back the focus and selection
+  the user had (or letting go of the focus); the ping's `pendingUrl` and `status`; an IPv6 host matched with or without brackets. Its fake page matches selectors by tag and attribute, walks `closest`, searches descendants,
   has label elements and a small `URL`)
 - `BrowserExtensionJavaScriptTests` (the extension's own JavaScript run in JavaScriptCore against a fake page by
   `ExtensionJavaScriptHarness`: `wrappedPageCode` runs page code with its inputs and returns its result as JSON, a page code error

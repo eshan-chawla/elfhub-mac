@@ -1758,7 +1758,10 @@
     outline's host, and locate's document token, and hides personal numbers (`SensitiveIdentifierDetector`, while "hide personal
     numbers" is on, as in screenshots) in every text it returns: names, headings, the title, the page address, link addresses and
     frame origins, and locate's and fill's names and addresses. `activeTabHost(on:)` is the same ping on its own (the browser steps'
-    address check before and after each step).
+    address check before each step); `activeTabReading(on:)` reads the ping's `url`, `pendingUrl` and `status` (the check after a
+    step; a private address, loaded or pending, throws without handing it on). Under pinch zoom `locate` also returns
+    `visualViewport` (offset and scale) and judges "in view" by the part that shows; the rect is mapped through it
+    (`BrowserLaneScreenGeometry.visibleViewportRect`).
   - The screen agent's browser steps (`ScreenAgentBrowserSteps.swift`, sequenced in `ComputerUseSession`): `ScreenAgentRunner`
     asks the screen's `BrowserStepLane` (`LiveBrowserStepLane`; nil in the unit-test host) once at a sub-task's start whether they can
     be taken — the app in front a Chromium browser that isn't privacy-blocked, exactly one connection for it (several profiles can't be
@@ -1769,29 +1772,44 @@
       field by its type and label and a secret one (or a payment processor's frame) as "the user's to fill", never a value; reads
       only (no gate: Look only is enough), shares read_page's 30 read-only rounds, counts as outside content (`onReadScreenText`), one
       action-log entry, the trace keeps the count; a private website is the user's step.
-    - browser_click(number): a secret field is the user's step (as a click on a password field is); the address is checked
-      (`activeTabHost`); `locate` (covered or not in view → refused; gone or changed → the outline is dropped, never retried); a
+    - browser_click(number): a frame from a private website and a secret field are the user's step (as a click on a password field
+      is); a link's own address (`linkAddress`) on a private website is the user's step, on another site it is clicked, the result
+      says "this opens <host>" and the run stops after it; the browser's level is checked before anything scrolls
+      (`appAccessLevelRefusalForBrowserClick`: at Look only nothing moves); the address is checked (`activeTabHost`); `locate`
+      (covered or not in view → refused; gone or changed → the outline is dropped, never retried); a
       fresh capture; the point is placed from the window's page web area (`frontWindowPageWebArea`, its host the outline's,
       `ExtensionPageGeometry.globalFrame`), the extension's own placing only a cross-check (more than 32 points apart, the left edge
       only when it is certain → refused); the point must be inside the web area; then `AXUIElementCopyElementAtPosition` there (the
       hit element and its 2 nearest parents) must find an element of this browser's web content with the located frame (each edge
       within 4 points or a sixth of its size), whose role doesn't contradict the outline's (a text field for a non-field or the other
       way, a link, checkbox or radio as something else, a button seen as a link) and whose name matches either way (not compared when
-      elfhub hid a personal number in it) — else "element changed", the outline dropped. Then it is `.click` through
-      `performScreenAction` on that capture: consent, the mouse card, app levels (Click), the action log, the trace's click.
+      elfhub hid a personal number in it) — else "element changed", the outline dropped. When the system's hit lands on elfhub's own
+      click-through overlay (the pill, marks, a card), the browser's own application element is hit-tested there instead, only when
+      the browser's window is the topmost other ordinary window at the point (`BrowserStepRules.hitTestSource`). Then it is `.click`
+      through `performScreenAction` → `screen.performBrowserClick` on that capture: consent, the mouse card, app levels (Click), the
+      action log, the trace's click; after any card (the mouse card's "Go ahead", the consent card's yes) the gate runs the
+      session's recheck — the address, `locate` and the hit test again, the same role, name and frame as approved
+      (`elementIsAsApproved`) — else "the page changed while the user decided", nothing clicked.
     - browser_fill(number, text) and browser_scroll_to(number): `CompanionScreenAction.fillBrowserField` /
       `.scrollBrowserElementIntoView` go through `ScreenActionCoordinator.performActionInComputerUseRun` with a
       `BrowserElementStepTarget` (the outline's element as `AccessibilityElementFacts`: a text field in the browser's web content on
       the outline's host, a password field as secure; `resolveBrowserElementStep`, pure) and its delivery (`lane.fill` / `lane.locate`),
       run only once allowed. A fill is judged exactly as typing its text (`ConsentPolicy.isTypingLike`; its effect is typing's, so a
-      new line on a mail or chat page is a send: the card, or a high-impact hold); Full level, scroll-to Click; neither moves the
-      pointer, so no mouse card. A secret field — the outline's `sensitiveField`, a payment processor's frame, or the extension's
+      new line on a mail or chat page is a send: the card, or a high-impact hold); Full level, scroll-to Click. A fill takes the
+      page's keyboard focus, so it counts as typing for the mouse card (it asks while the user works alongside) and for taking over;
+      after it the extension puts back the element and selection the user had focused (or lets go of the focus when nothing was).
+      A scroll-to moves neither the pointer nor a key. A secret field — the outline's `sensitiveField`, a payment processor's frame, or the extension's
       refusal as one — is the user's step, never typed instead; other refusals fail the step in their own words; "doesn't hold the
-      text" is told to the model. The card, receipt, history, action log and trace say "fill … with N characters", never the text.
+      text" is told to the model. The consent card shows the text, as typing's does; the receipt, history, action log and trace say
+      "fill … with N characters" (`ResolvedScreenAction.descriptionWithoutTypedText`), and a fill that never ran still keeps its text
+      out of the trace's words.
     - Every browser step: one action-log entry (through the gate, or `recordBrowserStepInActionLog` for one decided before it); the
       address before the step (a private website → the user's step; another site → the run stops to report); after a step that went
-      through, a private website → the user's step, another site → the run stops to report (`.summarize`), a tab that can't be read
-      then is left to the next step's check.
+      through, the tab is read every 0.2 s for up to 2 s (`BrowserStepRules.afterStepVerdict`): the address it is loading counts
+      first; an empty, about:blank or unreadable tab is read again, never taken as unchanged; the outline's site counts once two
+      readings in a row agree (a navigation that starts a moment after the click is still seen). A private website → the user's
+      step; another site, or a tab that never settled → the run stops to report (`.summarize`, with the run-ended words). A new tab
+      the click opened in front is the active tab and is read the same way.
   - The bridge: Chrome starts the native messaging host `com.elfhub.browser_bridge`, a script that `exec`s
     `/usr/bin/nc -U` on ~/Library/Application Support/elfhub/browser-bridge.sock; nc relays native messaging (4-byte little-endian
     length + JSON; elfhub reads at most 8 MB of one) to `BrowserExtensionBridge`, which listens there (0600) from launch to quit,

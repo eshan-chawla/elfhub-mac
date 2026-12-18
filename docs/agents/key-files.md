@@ -909,7 +909,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   (the latest map's node only, the browser still in front, the front window's web area host and frame, the element still inside that
   web area, its role and name read as read_page reads them, a hit test at its centre — itself, inside it or its 2 nearest parents —,
   `AXScrollToVisible`, off the main thread).
-- **`BrowserExtensionFiles.swift`** (~2700 lines) — `BrowserExtensionFiles`: `extensionIdentifier` (derived from the manifest's "key") and
+- **`BrowserExtensionFiles.swift`** (~2790 lines) — `BrowserExtensionFiles`: `extensionIdentifier` (derived from the manifest's "key") and
   the exact text of each file of the browser extension (`kit-tab-visibility-helper.js`, `manifest.json`, `page_map.js`, `service_worker.js`) for Setup to write to disk.
   Written by `swift scripts/extension/embed-browser-extension.swift` (`--check` writes nothing and exits 1 when it would change);
   never edited by hand; `BrowserExtensionFilesTests` fails when the two differ.
@@ -1083,7 +1083,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `toggleState(fromAccessibilityValue:)`, `pageChain` (every web area among a node's own parents up to the application, within 256
   nodes), `readablePageAddress(fromAccessibilityValue:)` (an AXURL that tells the page, else nil).
 - **`ElfhubEntryPoint.swift`** (~30 lines) — `@main`: `elfhub act …` runs `KitActCommandLine` and exits; otherwise `elfhubApp.main()`.
-- **`BrowserExtensionBrowserLane.swift`** (~650 lines) — the browser lane's requests to the extension (1.13.0), for the screen agent's
+- **`BrowserExtensionBrowserLane.swift`** (~715 lines) — the browser lane's requests to the extension (1.13.0), for the screen agent's
   browser steps: typed results (`BrowserLaneNumberedOutline` / `BrowserLaneNumberedElement`, never a value, a frame with its `frameOrigin`;
   `BrowserLaneLocation` with its screen frame and centre; `BrowserLaneFillResult`, never the field's text),
   `BrowserLaneSensitiveField` (password, one-time code, card, identity number, bank account), `BrowserLaneFieldRefusal` (those, and
@@ -1095,7 +1095,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   bridge, faked in tests), `BrowserLaneClient` (version gate, ping, private-website refusal before asking and on the answer, host
   re-checks, the outline's role and name sent with locate and fill, personal numbers hidden while that's on) and
   `BrowserExtensionBridge.numberedOutline` / `locate` / `fill`; `activeTabHost(on:)` for the steps' address checks.
-- **`ScreenAgentBrowserSteps.swift`** (~640 lines) — the screen agent's browser steps: the four tool definitions (browser_outline,
+- **`ScreenAgentBrowserSteps.swift`** (~800 lines) — the screen agent's browser steps: the four tool definitions (browser_outline,
   browser_click, browser_fill, browser_scroll_to; added only when offered at a sub-task's start), `BrowserElementStepTarget` /
   `BrowserElementStepDelivery` (a fill's or scroll-to's element as the gate judges it, and the extension's part once allowed), the
   `BrowserStepLane` seam (extension and Accessibility, faked in tests), `BrowserStepRules` (pure: the outline's fenced text, the
@@ -1148,7 +1148,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   personal numbers hidden when asked — in the page's text also a value judged with the piece before it as its label, then cut) and
   `AccessibilityBrowserPageSource` (`@MainActor`: refusals, the walk off the main thread, the
   latest map's `AXUIElement`s by number — `elementNode(number:inMapWithIdentifier:)`, for a later step to find element N again).
-- **`ComputerUseSession.swift`** (~2,685 lines) — One multi-step run on the screen (a screen agent's sub-task, foreground or
+- **`ComputerUseSession.swift`** (~2,880 lines) — One multi-step run on the screen (a screen agent's sub-task, foreground or
   background): `ComputerUseSession` runs each model round's screen calls in order (`stepsTaken` counts the rounds that acted or looked,
   waits apart; a round counts the moment its first action is performed, so a round that Esc, a declined card or the user's own step
   ends partway still counts beside the action it listed — steps are rounds, while the numbered step lines are actions) (a key repeat

@@ -322,6 +322,12 @@ through the gate, with the mouse card and every rule a pixel click has. browser_
 puts in the field is the same as typing would, though the extension presses no key; a secret field stays the user's step and is
 never typed instead, since a typing fallback would reach exactly the field the extension refused. The tool list is decided once at a
 sub-task's start: changing it mid-run would throw away the prompt cache, so a lane that goes away answers with an error instead.
+The check after a step reads the tab until two readings agree (up to 2 s), with Chrome's `pendingUrl` and `status`: a single read
+right after a click raced the navigation (the old page, or a blank new tab, looked like nothing happened). Past 2 s the run stops
+rather than guessing. A link's own address is checked before the click, since the page may navigate before any check after. A fill
+counts as typing for the mouse card because it moves the page's keyboard focus (the extension puts it back after), and its card
+shows the text the user is approving, while everything kept says only the length. After a card, the click's element is found and
+hit-tested again: the user may take a minute, and the click must go to what they approved, where it was.
 
 **Page commands (kit code inside a web page)**: a kit's page command is JavaScript (`run.js`) that does a job on one site from inside
 the page — reading a list, pressing the site's own buttons — which is faster and steadier than screen steps for sites the user works in
