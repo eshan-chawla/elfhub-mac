@@ -62,6 +62,8 @@ protocol ContactsDataSource: AnyObject {
     /// Asks macOS (only when the user turns the switch on, or presses Allow access).
     func requestFullAccess() async -> MacDataAccessStatus
     func contacts(matchingName name: String, fields: Set<MacContactField>, limit: Int) throws -> MacContactLookupResult
+    /// The name of the person in Contacts with this phone number or email, if anyone has it.
+    func name(forHandle handle: String) async throws -> String?
 }
 
 /// Contacts kept in memory: the unit-test host's and the tests' store.
@@ -97,6 +99,16 @@ final class InMemoryContactsDataSource: ContactsDataSource {
             totalMatchCount: matchingContacts.count
         )
     }
+
+    func name(forHandle handle: String) async throws -> String? {
+        guard accessStatus == .granted else { throw MacDataSourceError.noAccess }
+        return storedContacts.first { contact in
+            if handle.contains("@") {
+                return contact.emailAddresses.contains { $0.range(of: handle, options: .caseInsensitive) != nil }
+            }
+            return contact.phoneNumbers.contains { MessagesHandleText.isSamePhoneNumber($0, handle) }
+        }?.name
+    }
 }
 
 // MARK: - Messages
@@ -110,6 +122,8 @@ nonisolated struct MacMessage: Equatable, Sendable {
     /// The conversation's own name, else its phone number or email.
     let conversationName: String
     let text: String
+    /// The conversation has no name of its own, so `conversationName` is its phone number or email.
+    var conversationNameIsAHandle = false
 }
 
 /// What to look for. A search always has words or a conversation: never "everything".
@@ -207,6 +221,35 @@ nonisolated enum MessagesSearchMatching {
         return [message.senderHandle ?? "", message.conversationName].contains {
             $0.range(of: trimmedConversation, options: [.caseInsensitive, .diacriticInsensitive]) != nil
         }
+    }
+}
+
+// MARK: Handles
+
+/// How a phone number or email from Messages reads to the model when it isn't
+/// shown as the person's name: masked ("phone ending 42", "j…@example.com"),
+/// so a raw number or address never reaches the model. A business's sender
+/// name ("AMAZON") or short code stays as it is.
+nonisolated enum MessagesHandleText {
+    static func masked(_ handle: String) -> String {
+        let trimmedHandle = handle.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let atIndex = trimmedHandle.firstIndex(of: "@") {
+            let domain = trimmedHandle[trimmedHandle.index(after: atIndex)...]
+            guard let firstCharacter = trimmedHandle.first, firstCharacter != "@" else { return "an email address" }
+            return "\(firstCharacter)…@\(domain)"
+        }
+        if !MessagesOneTimeCodeFilter.isBusinessSender(trimmedHandle) {
+            return "phone ending " + String(trimmedHandle.filter(\.isNumber).suffix(2))
+        }
+        return trimmedHandle
+    }
+
+    /// The same number however it's written: equal digits, or one ending the other with at least seven.
+    static func isSamePhoneNumber(_ firstNumber: String, _ secondNumber: String) -> Bool {
+        let firstDigits = firstNumber.filter(\.isNumber)
+        let secondDigits = secondNumber.filter(\.isNumber)
+        guard firstDigits.count >= 7, secondDigits.count >= 7 else { return false }
+        return firstDigits.hasSuffix(secondDigits) || secondDigits.hasSuffix(firstDigits)
     }
 }
 
@@ -474,7 +517,8 @@ nonisolated final class MessagesDatabaseDataSource: MessagesDataSource, Sendable
                 isFromMe: isFromMe,
                 senderHandle: isFromMe ? nil : Self.columnText(statement, 4),
                 conversationName: displayName.isEmpty ? chatIdentifier : displayName,
-                text: messageText
+                text: messageText,
+                conversationNameIsAHandle: displayName.isEmpty
             ))
         }
         return readResult

@@ -54,7 +54,11 @@ enum ContactsAndMessagesTools {
             offeredTools.append(LookUpContactTool(dataSource: contactsDataSource, resultText: resultText))
         }
         if switches.isMessagesOn, let messagesDataSource, messagesDataSource.accessStatus == .granted {
-            offeredTools.append(FindMessagesTool(dataSource: messagesDataSource, dateFormats: dateFormats, resultText: resultText, now: now))
+            // With Contacts on (and readable), senders show as the people they are; else masked.
+            let contactsForNames = switches.isContactsOn && contactsDataSource?.accessStatus == .granted ? contactsDataSource : nil
+            offeredTools.append(FindMessagesTool(
+                dataSource: messagesDataSource, contactsDataSource: contactsForNames, dateFormats: dateFormats, resultText: resultText, now: now
+            ))
         }
         return offeredTools
     }
@@ -163,6 +167,8 @@ private struct LookUpContactTool: ElfTool {
 
 private struct FindMessagesTool: ElfTool {
     let dataSource: MessagesDataSource
+    /// Names senders when the Contacts group is on; nil: handles are masked.
+    let contactsDataSource: ContactsDataSource?
     let dateFormats: MacDataDateFormats
     let resultText: MacDataResultText
     let now: () -> Date
@@ -238,10 +244,25 @@ private struct FindMessagesTool: ElfTool {
             !MessagesOneTimeCodeFilter.looksLikeAOneTimeCode(message.text, senderHandle: message.senderHandle)
         }
         let leftOutCodeCount = readResult.messages.count - readableMessages.count
+        // A handle reaches the model as the person's name (Contacts on for this Elf too) or masked, never raw.
+        let namesContacts = contactsDataSource != nil && context.elf.configuration.capabilities.isContactsEnabled
+        var shownNameByHandle: [String: String] = [:]
+        func shownName(forHandle handle: String) async -> String {
+            guard !handle.isEmpty else { return "someone" }
+            if let knownName = shownNameByHandle[handle] { return knownName }
+            var name = MessagesHandleText.masked(handle)
+            if namesContacts, let contactsDataSource, let contactName = try? await contactsDataSource.name(forHandle: handle), !contactName.isEmpty {
+                name = contactName
+            }
+            shownNameByHandle[handle] = name
+            return name
+        }
         var messageLines: [String] = []
         var resultCharacterCount = 0
         for message in readableMessages.prefix(limit) {
-            let messageLine = line(for: message)
+            let senderName = message.isFromMe ? nil : await shownName(forHandle: message.senderHandle ?? "")
+            let conversationName = message.conversationNameIsAHandle ? await shownName(forHandle: message.conversationName) : message.conversationName
+            let messageLine = line(for: message, senderName: senderName, conversationName: conversationName)
             guard resultCharacterCount + messageLine.count <= ContactsAndMessagesTools.maximumResultCharacters else { break }
             resultCharacterCount += messageLine.count
             messageLines.append(messageLine)
@@ -265,9 +286,10 @@ private struct FindMessagesTool: ElfTool {
         ))
     }
 
-    private func line(for message: MacMessage) -> String {
-        let sender = message.isFromMe ? "from the user" : "from \(resultText.cleaned(message.senderHandle ?? "someone", maximumLength: 80))"
-        return "- \(dateFormats.listedDateText(message.date)) | in: \(resultText.cleaned(message.conversationName, maximumLength: 80)) | \(sender) | \""
+    private func line(for message: MacMessage, senderName: String?, conversationName: String) -> String {
+        let shownSender = (senderName?.isEmpty == false) ? senderName! : "someone"
+        let sender = message.isFromMe ? "from the user" : "from \(resultText.cleaned(shownSender, maximumLength: 80))"
+        return "- \(dateFormats.listedDateText(message.date)) | in: \(resultText.cleaned(conversationName, maximumLength: 80)) | \(sender) | \""
             + resultText.cleaned(message.text, maximumLength: ContactsAndMessagesTools.maximumCharactersPerMessage) + "\""
     }
 }

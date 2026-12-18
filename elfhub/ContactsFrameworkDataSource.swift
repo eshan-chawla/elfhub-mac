@@ -70,7 +70,26 @@ final class ContactsFrameworkDataSource: ContactsDataSource {
         return MacContactLookupResult(matches: Array(matches), totalMatchCount: matchingContacts.count)
     }
 
-    private static func displayName(of contact: CNContact) -> String {
+    /// Off the main thread: a store of its own, read on a background task.
+    func name(forHandle handle: String) async throws -> String? {
+        guard accessStatus == .granted else { throw MacDataSourceError.noAccess }
+        return try await Task.detached(priority: .userInitiated) {
+            let predicate = handle.contains("@")
+                ? CNContact.predicateForContacts(matchingEmailAddress: handle)
+                : CNContact.predicateForContacts(matching: CNPhoneNumber(stringValue: handle))
+            let keysToFetch: [CNKeyDescriptor] = [
+                CNContactFormatter.descriptorForRequiredKeys(for: .fullName),
+                CNContactOrganizationNameKey as CNKeyDescriptor,
+            ]
+            do {
+                return try CNContactStore().unifiedContacts(matching: predicate, keysToFetch: keysToFetch).first.map(Self.displayName(of:))
+            } catch {
+                throw MacDataSourceError.couldNotRead(error.localizedDescription)
+            }
+        }.value
+    }
+
+    nonisolated private static func displayName(of contact: CNContact) -> String {
         let fullName = CNContactFormatter.string(from: contact, style: .fullName) ?? ""
         return fullName.isEmpty ? contact.organizationName : fullName
     }

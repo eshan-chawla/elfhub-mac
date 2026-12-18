@@ -185,6 +185,7 @@ nonisolated enum MacDataSourceError: LocalizedError, Equatable {
     case notFound
     case calendarNotFound
     case couldNotSave(String)
+    case couldNotRead(String)
 
     var errorDescription: String? {
         switch self {
@@ -192,6 +193,7 @@ nonisolated enum MacDataSourceError: LocalizedError, Equatable {
         case .notFound: return "it isn't there any more."
         case .calendarNotFound: return "that calendar or list isn't there, or can't be changed."
         case let .couldNotSave(reason): return "it couldn't be saved: \(reason)"
+        case let .couldNotRead(reason): return "it couldn't be read: \(reason)"
         }
     }
 }

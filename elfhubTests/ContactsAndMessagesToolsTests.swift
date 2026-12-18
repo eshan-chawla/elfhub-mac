@@ -540,4 +540,52 @@ struct ContactsAndMessagesToolsTests {
         #expect(try await run(findMessages, ["text": "émile"], context: context()).resultText.contains("Émile says hi"))
         #expect(try await run(findMessages, ["text": "hello"], context: context()).resultText.contains("HELLO THERE"))
     }
+
+    /// A sender's or one-to-one chat's handle never reaches the model as it is: with Contacts on for
+    /// the Elf it's the person's name, else a masked handle.
+    @Test func handlesShowAsContactNamesOrMasked() async throws {
+        let databaseFixture = try MessagesDatabaseFixture()
+        let jane = try databaseFixture.addConversation(handle: "+14155550134")
+        let sam = try databaseFixture.addConversation(handle: "sam.smith@example.com")
+        try databaseFixture.addMessage(chatRow: jane, text: "Lunch tomorrow?", minutesBeforeNow: 20)
+        try databaseFixture.addMessage(chatRow: sam, text: "Lunch on Friday works", minutesBeforeNow: 10)
+        let messagesDataSource = MessagesDatabaseDataSource(databaseURL: databaseFixture.databaseURL)
+
+        // Contacts off: masked.
+        let maskedTools = tools(switches: MacDataToolSwitches(isCalendarOn: false, isRemindersOn: false, isContactsOn: false, isMessagesOn: true), messagesDataSource: messagesDataSource)
+        let findMasked = try #require(maskedTools.first { $0.definition.name == ContactsAndMessagesTools.findMessagesToolName })
+        let maskedText = try await run(findMasked, ["text": "lunch"], context: context()).resultText
+        #expect(maskedText.contains("from phone ending 34"))
+        #expect(maskedText.contains("in: phone ending 34"))
+        #expect(maskedText.contains("from s…@example.com"))
+        #expect(!maskedText.contains("4155550134"))
+        #expect(!maskedText.contains("sam.smith"))
+
+        // Contacts on, with the person in Contacts: their name.
+        let contactsDataSource = InMemoryContactsDataSource(accessStatus: .granted, contacts: [
+            MacContact(name: "Jane Appleseed", phoneNumbers: ["mobile: +1 (415) 555-0134"]),
+        ])
+        let namedTools = tools(contactsDataSource: contactsDataSource, messagesDataSource: messagesDataSource)
+        let findNamed = try #require(namedTools.first { $0.definition.name == ContactsAndMessagesTools.findMessagesToolName })
+        let namedText = try await run(findNamed, ["text": "lunch"], context: context()).resultText
+        #expect(namedText.contains("from Jane Appleseed"))
+        #expect(namedText.contains("in: Jane Appleseed"))
+        #expect(namedText.contains("from s…@example.com"), "not in Contacts: masked")
+        #expect(!namedText.contains("4155550134"))
+
+        // The Elf's own Contacts switch off: masked again.
+        let elfsDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("handles-\(UUID().uuidString)", isDirectory: true)
+        let elfManager = ElfManager(elfsDirectory: elfsDirectory, deletedFolderDisposal: .removePermanently)
+        let mainElfEditor = ElfEditor(editingMainElfOf: elfManager)
+        try mainElfEditor.updateCapabilities { $0.contactsEnabled = false }
+        #expect(!mainElfEditor.elf.configuration.capabilities.isContactsEnabled)
+        let contactsOffContext = ElfToolContext(
+            elf: mainElfEditor.elf, changeLog: ElfChangeLog(home: mainElfEditor.elf.home), origin: .turn(conversationIdentifier: UUID()),
+            userUtterance: "lunch?", turnEffectLedger: ElfTurnEffectLedger()
+        )
+        let elfOffText = try await run(findNamed, ["text": "lunch"], context: contactsOffContext).resultText
+        #expect(elfOffText.contains("from phone ending 34"))
+        #expect(MessagesHandleText.masked("+14155550142") == "phone ending 42")
+        #expect(MessagesHandleText.masked("jane@example.com") == "j…@example.com")
+    }
 }
