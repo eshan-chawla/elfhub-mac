@@ -1933,6 +1933,8 @@ struct KitPageCodeRunnerTests {
         #expect(!result.mayBeIncomplete)
         #expect(channel.sentRequestTypes == ["openTab", "runPageCode", "closeTab", "openTab", "runPageCode", "closeTab"])
         #expect(channel.openTabRequests.map { $0["shownApart"] as? Bool } == [false, false])
+        // The kit's own sites go with it: only a page on one of them gets the extension's visibility helper.
+        #expect(channel.openTabRequests.map { $0["siteHosts"] as? [String] } == [["www.linkedin.com"], ["www.linkedin.com"]])
         #expect(progressLines == [
             "in a background tab",
             "once more in a background tab, to see that its whole list comes the same way again",

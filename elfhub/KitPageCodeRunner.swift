@@ -847,7 +847,9 @@ final class KitPageCodeRunner {
         let deadline = currentDate().addingTimeInterval(TimeInterval(command.timeoutInSeconds))
         let browser: KitPageBrowser
         let tab: KitPageTab
-        switch await preparedTab(opening: pageToOpen, as: pageOpening, deadline: deadline, stopSignal: stopSignal, onProgress: onProgress) {
+        switch await preparedTab(
+            opening: pageToOpen, as: pageOpening, siteHosts: kit.websiteHosts, deadline: deadline, stopSignal: stopSignal, onProgress: onProgress
+        ) {
         case let .ready(readyBrowser, readyTab):
             browser = readyBrowser
             tab = readyTab
@@ -1129,6 +1131,7 @@ final class KitPageCodeRunner {
     private func preparedTab(
         opening pageToOpen: URL?,
         as pageOpening: KitPageOpening,
+        siteHosts: [String] = [],
         deadline: Date,
         stopSignal: KitRunStopSignal,
         onProgress: (String) -> Void
@@ -1147,7 +1150,7 @@ final class KitPageCodeRunner {
         if let pageToOpen {
             let connections = await introducedConnections(of: browser, stopSignal: stopSignal)
             if let kitTabConnection = Self.kitTabConnection(among: connections) {
-                return await openedKitTab(pageToOpen, in: browser, on: kitTabConnection, as: pageOpening, stopSignal: stopSignal)
+                return await openedKitTab(pageToOpen, in: browser, on: kitTabConnection, as: pageOpening, siteHosts: siteHosts, stopSignal: stopSignal)
             }
             onProgress(KitPageCodeRules.reasonForOpeningInFront(browserName: browser.name, connections: connections))
         }
@@ -1219,6 +1222,7 @@ final class KitPageCodeRunner {
         in browser: KitPageBrowser,
         on connection: KitPageConnection,
         as pageOpening: KitPageOpening,
+        siteHosts: [String],
         stopSignal: KitRunStopSignal
     ) async -> TabPreparation {
         if isStopped(stopSignal) { return .stopped }
@@ -1233,6 +1237,9 @@ final class KitPageCodeRunner {
                     "address": pageToOpen.absoluteString,
                     "shownApart": pageOpening != .inBackground,
                     "takesFocus": pageOpening == .shownInFront,
+                    // The kit's own sites (none for an outline): the extension
+                    // gives its visibility helper only to a page on one of them.
+                    "siteHosts": siteHosts,
                 ],
                 on: connection.connectionIdentifier,
                 stopSignal: stopSignal
