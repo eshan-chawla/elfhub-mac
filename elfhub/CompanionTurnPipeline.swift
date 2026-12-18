@@ -58,6 +58,10 @@ final class CompanionTurnPipeline {
         /// screen agent changed the screen. Nil otherwise, and when nothing
         /// was drawn.
         var guidanceScreenshotJPEGData: Data? = nil
+        /// How each attached file went, for its chip ("Stopped at page 8 of
+        /// 20", "Not sent: this model can't see images"); empty when every
+        /// one went whole.
+        var attachmentDeliveryNotes: [UUID: String] = [:]
     }
 
     private let providerConfigurationStore: ProviderConfigurationStore
@@ -251,12 +255,14 @@ final class CompanionTurnPipeline {
 
     /// The tools' context for a turn. `promptCarriesReadText`: the notes a
     /// model without tools is shown, or an Elf's report in the status block.
+    /// `turnCarriesAttachments`: the user attached files to the message.
     /// `chatHasReadOutsideContent`: an earlier turn of the chat read some.
     static func turnToolContext(
         elf: Elf,
         conversationIdentifier: UUID?,
         userText: String,
         promptCarriesReadText: Bool,
+        turnCarriesAttachments: Bool = false,
         chatHasReadOutsideContent: Bool,
         turnEffectLedger: ElfTurnEffectLedger
     ) -> ElfToolContext {
@@ -270,8 +276,10 @@ final class CompanionTurnPipeline {
             // them watching, so it isn't counted; a look at the screen,
             // files and web pages the elf reads are (see the tools) — and
             // so are the notes a model without tools is shown in its prompt.
-            // An elf's report in the status block counts as read text too.
-            influencedBy: promptCarriesReadText ? [.file] : [],
+            // An elf's report in the status block counts as read text too,
+            // and so do files the user attached: their content is someone
+            // else's text, never the user's own words.
+            influencedBy: promptCarriesReadText || turnCarriesAttachments ? [.file] : [],
             // Kept apart from this turn's own reading: only the schedule
             // tool and `remember` count it, so assign_task and the change log see the turn
             // as it is, and a "yes" to an offer still works.
@@ -357,6 +365,9 @@ final class CompanionTurnPipeline {
         isSpokenTurn: Bool = false,
         speakingElf: Elf? = nil,
         conversationIdentifier: UUID? = nil,
+        /// Files the user attached to the message (typed chat): outside
+        /// content, sent after their words (ChatAttachmentTurnPreparation).
+        attachments: [ChatAttachmentPayload] = [],
         onReplyTextDelta: @escaping @MainActor @Sendable (String) -> Void,
         onModelRoundEnded: @escaping @MainActor (_ calledToolNames: [String]) -> Void = { _ in },
         onSpeechHeldForScreenWorkDecided: @escaping @MainActor (_ holdsSpeechForScreenWork: Bool) -> Void = { _ in },
@@ -365,6 +376,14 @@ final class CompanionTurnPipeline {
         onLanguageModelSwitched: @escaping @MainActor (LanguageModelSwitchNotice) -> Void = { _ in }
     ) async throws -> TurnResult {
         defer { onTurnEnded() }
+        // An attachment's content is outside content: the chat counts as
+        // having read it from now on, whether or not this turn's Elf has tools
+        // (and even if the turn fails after the file went out).
+        if !attachments.isEmpty, let conversationIdentifier {
+            onConversationReadOutsideContent(conversationIdentifier)
+        }
+        // Documents are read once, on this Mac, for every model the turn tries.
+        let attachmentDocumentReadings = await ChatAttachmentTurnPreparation.documentReadings(for: attachments)
         let mainConversationHistoryForTurn = conversationHistory
         let mainElf = elfForToolsProvider()
         let elfTurnSetup = Self.elfTurnSetup(speakingElf: speakingElf, mainElf: mainElf)
@@ -485,6 +504,8 @@ final class CompanionTurnPipeline {
                         spendLimitEnforcement: .checkedOnceByCaller
                     ),
                     userText: userText,
+                    attachments: attachments,
+                    attachmentDocumentReadings: attachmentDocumentReadings,
                     screenCaptures: screenCaptures,
                     pendingHeldCaptureForFirstLook: pendingHeldCaptureForFirstLook,
                     userInkStrokes: userInkStrokes,
@@ -709,6 +730,8 @@ final class CompanionTurnPipeline {
         answeringWithoutTheScreenOnAFallback: Bool,
         languageModelProvider: LanguageModelProvider,
         userText: String,
+        attachments: [ChatAttachmentPayload],
+        attachmentDocumentReadings: [UUID: Result<AttachedDocumentReading, AttachedDocumentReadingFailure>],
         screenCaptures capturedScreenCaptures: [CompanionScreenCapture],
         pendingHeldCaptureForFirstLook: PendingHeldScreenCapture?,
         userInkStrokes: [UserInkStroke],
@@ -877,9 +900,22 @@ final class CompanionTurnPipeline {
         if let attachedCapture = screenCapturesAttachedToFirstMessage.first {
             screenLook?.recordCaptureAttachedToFirstMessage(attachedCapture)
         }
+        // The user's attached files: images sized to this model and masked,
+        // documents fenced after their words. A model that can't see is told
+        // to say so (and the chip says so).
+        let attachmentContent = await ChatAttachmentTurnPreparation.content(
+            for: attachments,
+            documentReadings: attachmentDocumentReadings,
+            modelSupportsVision: capabilities.supportsVision,
+            visionProfile: capabilities.visionProfile,
+            hidesPersonalNumbers: ScreenshotSensitiveContentMasker.isEnabled
+        )
+        userTextForModel = attachmentContent.composedUserText(userWords: userTextForModel)
         // Label each image with its coordinate space so the model answers in
         // the same space we convert back from. Text-only models get no images.
-        let imagesForModel: [LanguageModelImage] = screenCapturesAttachedToFirstMessage.map { capture in
+        // The user's attached images go first, so the screenshot stays the
+        // newest image, which coordinates refer to.
+        let imagesForModel: [LanguageModelImage] = attachmentContent.images.map(\.languageModelImage) + screenCapturesAttachedToFirstMessage.map { capture in
             LanguageModelImage(
                 data: capture.imageData,
                 label: capture.label + coordinateConvention.screenshotLabelSuffix(
@@ -950,6 +986,7 @@ final class CompanionTurnPipeline {
                 conversationIdentifier: conversationIdentifier,
                 userText: userText,
                 promptCarriesReadText: !elfPromptContext.preloadedNotes.isEmpty || mainElfStatusUpdate?.carriesElfWrittenText == true,
+                turnCarriesAttachments: !attachments.isEmpty,
                 chatHasReadOutsideContent: conversationIdentifier.map(conversationHasReadOutsideContent) ?? false,
                 turnEffectLedger: turnEffectLedger
             )
@@ -1019,7 +1056,7 @@ final class CompanionTurnPipeline {
                    screenStepStoppedWhileFiring: screenWork.stepStoppedWhileFiring
                ) {
                 recordConversationHistory(
-                    userText: userText,
+                    userText: ChatAttachment.historyText(userText: userText, attachments: attachments.map(\.attachment)),
                     assistantTextForHistory: stoppedHistoryText,
                     speakingElfName: speakingElfName,
                     historyIdentifier: mainConversationHistoryForTurn.identifier
@@ -1135,7 +1172,7 @@ final class CompanionTurnPipeline {
             try? ElfChangeLog(home: elfToolContextForTurn.home).prune(now: Date())
         }
         recordConversationHistory(
-            userText: userText,
+            userText: ChatAttachment.historyText(userText: userText, attachments: attachments.map(\.attachment)),
             assistantTextForHistory: assistantTextForHistory,
             speakingElfName: speakingElfName,
             historyIdentifier: mainConversationHistoryForTurn.identifier
@@ -1154,7 +1191,8 @@ final class CompanionTurnPipeline {
             shownNotepad: shownNotepad,
             elfFileChanges: turnFileChanges,
             elfIdentifier: elfToolContextForTurn?.id,
-            guidanceScreenshotJPEGData: savedTurnScreenshots.replyScreenshotJPEGData
+            guidanceScreenshotJPEGData: savedTurnScreenshots.replyScreenshotJPEGData,
+            attachmentDeliveryNotes: attachmentContent.deliveryNotes
         )
     }
 

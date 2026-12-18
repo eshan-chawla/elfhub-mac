@@ -6,8 +6,10 @@
 //  one JSON file in ~/Library/Application Support/elfhub/Conversations,
 //  holding what the user typed or said and the replies. Only when the user
 //  turns it on, the screenshot each turn sent to the model is kept too, as a
-//  JPEG under Conversations/Screenshots/<conversation id>/. The user can turn
-//  saving off, reveal the folder, or delete everything in Settings.
+//  JPEG under Conversations/Screenshots/<conversation id>/. Files attached in
+//  the composer are kept under Conversations/Attachments/<conversation id>/
+//  (ChatAttachmentStore), in memory only while chats aren't saved. The user
+//  can turn saving off, reveal the folder, or delete everything in Settings.
 //
 
 import AppKit
@@ -67,6 +69,10 @@ struct StoredChatMessage: Codable, Identifiable, Equatable {
     /// inspected), saved as each happened. Shown in chat, never sent to a
     /// model, never exported.
     var kitActivities: [SavedKitActivity]
+    /// On a question: the files the user attached (images and documents),
+    /// kept beside the chat by ChatAttachmentStore. Never the user's own
+    /// words: what they hold went to the model as outside content.
+    var attachments: [ChatAttachment]
 
     enum Kind: String, Codable {
         /// A question or its reply.
@@ -96,6 +102,7 @@ struct StoredChatMessage: Codable, Identifiable, Equatable {
         wasStoppedByUser: Bool = false,
         screenAgentRun: SavedScreenAgentRun? = nil,
         kitActivities: [SavedKitActivity] = [],
+        attachments: [ChatAttachment] = [],
         kind: Kind = .exchange,
         taskIdentifier: UUID? = nil
     ) {
@@ -115,12 +122,13 @@ struct StoredChatMessage: Codable, Identifiable, Equatable {
         self.wasStoppedByUser = wasStoppedByUser
         self.screenAgentRun = screenAgentRun
         self.kitActivities = kitActivities
+        self.attachments = attachments
         self.kind = kind
         self.taskIdentifier = taskIdentifier
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, role, text, createdAt, isError, inputSource, screenshotFileName, screenGuidance, userInk, notepad, fileChanges, speakingElfIdentifier, screenSteps, wasStoppedByUser, screenAgentRun, kitActivities, kind, taskIdentifier
+        case id, role, text, createdAt, isError, inputSource, screenshotFileName, screenGuidance, userInk, notepad, fileChanges, speakingElfIdentifier, screenSteps, wasStoppedByUser, screenAgentRun, kitActivities, attachments, kind, taskIdentifier
     }
 
     init(from decoder: Decoder) throws {
@@ -146,6 +154,8 @@ struct StoredChatMessage: Codable, Identifiable, Equatable {
         screenAgentRun = (try? container.decodeIfPresent(SavedScreenAgentRun.self, forKey: .screenAgentRun)) ?? nil
         // Replies saved before kit activities were kept; an unreadable list is dropped, never the chat.
         kitActivities = (try? container.decodeIfPresent([SavedKitActivity].self, forKey: .kitActivities)) ?? []
+        // Questions saved before attachments; an unreadable list is dropped, never the chat.
+        attachments = (try? container.decodeIfPresent([ChatAttachment].self, forKey: .attachments)) ?? []
         kind = (try? container.decodeIfPresent(Kind.self, forKey: .kind)) ?? .exchange
         taskIdentifier = try container.decodeIfPresent(UUID.self, forKey: .taskIdentifier)
     }
@@ -259,14 +269,19 @@ struct ChatConversation: Codable, Identifiable, Equatable {
     mutating func appendExchange(
         userText: String,
         inputSource: StoredChatMessage.InputSource,
-        speakingElfIdentifier: String? = nil
+        speakingElfIdentifier: String? = nil,
+        attachments: [ChatAttachment] = []
     ) -> (userMessageIdentifier: UUID, assistantMessageIdentifier: UUID) {
-        // A side elf's chat keeps its name as its title.
+        // A side elf's chat keeps its name as its title. A message that is
+        // only a file is titled with the file's name.
         if messages.isEmpty, elfIdentifier == nil {
-            title = ChatConversation.title(forFirstUserMessage: userText)
+            let titleText = userText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ? (attachments.first?.displayName ?? userText)
+                : userText
+            title = ChatConversation.title(forFirstUserMessage: titleText)
             titleSource = .firstMessage
         }
-        let userMessage = StoredChatMessage(role: .user, text: userText, inputSource: inputSource)
+        let userMessage = StoredChatMessage(role: .user, text: userText, inputSource: inputSource, attachments: attachments)
         // A side elf's reply is marked from the start, so a reply stopped
         // with Esc or restarted on the fallback model stays its.
         let assistantMessage = StoredChatMessage(
@@ -282,6 +297,19 @@ struct ChatConversation: Codable, Identifiable, Equatable {
     mutating func setText(_ text: String, ofMessageWithIdentifier messageIdentifier: UUID) {
         guard let messageIndex = messages.firstIndex(where: { $0.id == messageIdentifier }) else { return }
         messages[messageIndex].text = text
+    }
+
+    /// How each attached file went in its turn ("Stopped at page 8 of 20"),
+    /// shown on its chip.
+    mutating func recordAttachmentDeliveryNotes(_ deliveryNotes: [UUID: String], userMessageIdentifier: UUID) {
+        guard !deliveryNotes.isEmpty,
+              let userMessageIndex = messages.firstIndex(where: { $0.id == userMessageIdentifier }) else { return }
+        for attachmentIndex in messages[userMessageIndex].attachments.indices {
+            let attachmentIdentifier = messages[userMessageIndex].attachments[attachmentIndex].id
+            if let deliveryNote = deliveryNotes[attachmentIdentifier] {
+                messages[userMessageIndex].attachments[attachmentIndex].deliveryNote = deliveryNote
+            }
+        }
     }
 
     /// Attaches a turn's saved screenshot: the file name and the user's own
@@ -495,7 +523,8 @@ struct ChatConversation: Codable, Identifiable, Equatable {
         for message in messages {
             switch message.role {
             case .user:
-                pendingUserText = message.text
+                // The files' names, never their content (see ChatAttachment.historyText).
+                pendingUserText = ChatAttachment.historyText(userText: message.text, attachments: message.attachments)
             case .assistant:
                 let userText = pendingUserText
                 pendingUserText = nil
@@ -573,6 +602,8 @@ final class ChatConversationStore: ObservableObject {
     @Published private(set) var isSavingScreenshotsEnabled: Bool
 
     let storageDirectoryURL: URL
+    /// The files attached to questions, beside the chats (Attachments/).
+    let attachmentStore: ChatAttachmentStore
     private let userDefaults: UserDefaults
 
     private static let isSavingChatsEnabledKey = "isSavingChatsOnThisMacEnabled"
@@ -599,8 +630,13 @@ final class ChatConversationStore: ObservableObject {
     ) {
         self.storageDirectoryURL = storageDirectoryURL
         self.userDefaults = userDefaults
-        self.isSavingChatsEnabled = userDefaults.object(forKey: Self.isSavingChatsEnabledKey) as? Bool ?? true
+        let isSavingChatsEnabled = userDefaults.object(forKey: Self.isSavingChatsEnabledKey) as? Bool ?? true
+        self.isSavingChatsEnabled = isSavingChatsEnabled
         self.isSavingScreenshotsEnabled = userDefaults.bool(forKey: Self.isSavingScreenshotsEnabledKey)
+        self.attachmentStore = ChatAttachmentStore(
+            rootDirectoryURL: storageDirectoryURL.appendingPathComponent("Attachments", isDirectory: true),
+            isSavingToDisk: isSavingChatsEnabled
+        )
         conversations = isSavingChatsEnabled ? loadConversationsFromDisk() : []
     }
 
@@ -694,6 +730,7 @@ final class ChatConversationStore: ObservableObject {
         try? FileManager.default.removeItem(at: fileURL(forConversationIdentifier: conversationIdentifier))
         try? FileManager.default.removeItem(at: screenshotDirectoryURL(forConversationIdentifier: conversationIdentifier))
         screenshotFileExistsByPath.removeAll()
+        attachmentStore.deleteAttachments(ofConversationWithIdentifier: conversationIdentifier)
     }
 
     /// Removes every saved chat from memory and disk.
@@ -707,17 +744,20 @@ final class ChatConversationStore: ObservableObject {
             try? FileManager.default.removeItem(at: savedConversationFileURL)
         }
         deleteAllScreenshots()
+        attachmentStore.deleteAllAttachments()
     }
 
     /// Turning saving on writes the chats from this session to disk; turning
     /// it off stops writing but keeps existing files until the user deletes them.
     func setSavingChatsEnabled(_ enabled: Bool) {
         isSavingChatsEnabled = enabled
+        attachmentStore.isSavingToDisk = enabled
         userDefaults.set(enabled, forKey: Self.isSavingChatsEnabledKey)
         if enabled {
             for conversation in conversations {
                 writeConversationToDisk(conversation)
             }
+            attachmentStore.writeAttachmentsKeptInMemoryToDisk()
         }
     }
 

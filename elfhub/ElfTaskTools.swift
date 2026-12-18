@@ -118,7 +118,10 @@ private struct AssignTaskTool: MainElfOnlyTool {
                 instruction: instruction,
                 contextFromMain: arguments.string("context") ?? "",
                 originConversationIdentifier: originConversationIdentifier,
-                wasAssignedByMainElf: true
+                wasAssignedByMainElf: true,
+                // What the turn read (a page, the screen, a file the user
+                // attached) goes with the task: its instruction may carry it.
+                influencedBy: context.influencedBy
             )
             context.turnEffectLedger.recordAssignedTask(assignedTask.id, forKey: assignmentKey)
             let assigneeName = assignedElf.id == ElfManager.mainElfIdentifier ? "a background copy of you" : assignedElf.configuration.identity.name

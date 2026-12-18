@@ -35,6 +35,12 @@ final class TextChatViewModel: ObservableObject {
     /// The composer can send while idle, or to answer a waiting action.
     var canSendDraft: Bool { !isResponding || isScreenActionWaitingForAnswer }
     @Published var draft: String = ""
+    /// Files dropped, pasted or picked for the next message (at most
+    /// `ChatAttachmentLimits.maximumAttachmentsPerMessage`), held in memory
+    /// until it's sent.
+    @Published private(set) var pendingAttachments: [PendingChatAttachment] = []
+    /// What the composer couldn't take, and why ("“x.mov” can't be read here…").
+    @Published private(set) var attachmentIntakeNotice: String?
     /// The elf picked for the next message, if any (else: by name, or main).
     @Published var composerElfSelection = ChatComposerElfSelection()
     /// Shown above the chat whose turn moved to a fallback model (or back),
@@ -249,18 +255,58 @@ final class TextChatViewModel: ObservableObject {
         }
     }
 
+    // MARK: Attaching files
+
+    /// Whether the composer's send button can send now: words or files, while
+    /// idle (or words that answer an action that's waiting).
+    var canSendComposedMessage: Bool {
+        let hasWords = !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if isResponding { return canSendDraft && hasWords }
+        return hasWords || !pendingAttachments.isEmpty
+    }
+
+    /// Dropped or picked files, within the limits; what's left out is said
+    /// under the composer.
+    func addAttachments(fromFileURLs fileURLs: [URL]) {
+        addAttachmentCandidates(fileURLs.map(ChatAttachmentIntake.pendingAttachment(fromFileAt:)))
+    }
+
+    /// An image pasted from the clipboard (a copied screenshot, say).
+    func addPastedImage(_ pastedImageData: Data) {
+        addAttachmentCandidates([ChatAttachmentIntake.pendingAttachment(fromPastedImageData: pastedImageData)])
+    }
+
+    private func addAttachmentCandidates(_ candidates: [Result<PendingChatAttachment, ChatAttachmentIntake.Rejection>]) {
+        let intakeResult = ChatAttachmentIntake.adding(candidates, to: pendingAttachments)
+        pendingAttachments = intakeResult.attachments
+        attachmentIntakeNotice = ChatAttachmentIntake.noticeText(for: intakeResult.rejections)
+    }
+
+    func removePendingAttachment(withIdentifier attachmentIdentifier: UUID) {
+        pendingAttachments.removeAll { $0.id == attachmentIdentifier }
+        attachmentIntakeNotice = nil
+    }
+
+    func dismissAttachmentIntakeNotice() {
+        attachmentIntakeNotice = nil
+    }
+
     // MARK: Sending
 
     func sendDraft() {
         let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        let attachmentsToSend = pendingAttachments
+        guard !trimmed.isEmpty || !attachmentsToSend.isEmpty else { return }
         // "yes", "no" or "yes, send it" answers an action that's waiting.
-        if isScreenActionWaitingForAnswer, companionManager.answerPendingScreenActionConfirmation(typedText: trimmed) {
+        // Files stay in the composer for the next message.
+        if isScreenActionWaitingForAnswer, !trimmed.isEmpty, companionManager.answerPendingScreenActionConfirmation(typedText: trimmed) {
             draft = ""
             return
         }
         guard !isResponding else { return }
         draft = ""
+        pendingAttachments = []
+        attachmentIntakeNotice = nil
 
         // Who answers is decided now, so the reply is theirs from the start.
         // In an elf's own chat, that elf answers.
@@ -270,7 +316,18 @@ final class TextChatViewModel: ObservableObject {
             chosenElfIdentifier: activeConversation.elfIdentifier ?? pickedElfIdentifier
         )
         let chosenElfIdentifier = speakingElf?.id ?? ElfManager.mainElfIdentifier
-        var recordedExchange = beginExchange(userText: trimmed, inputSource: .typed, speakingElfIdentifier: speakingElf?.id)
+        var recordedExchange = beginExchange(
+            userText: trimmed,
+            inputSource: .typed,
+            speakingElfIdentifier: speakingElf?.id,
+            attachments: attachmentsToSend.map(\.attachment)
+        )
+        // Kept beside the chat the question landed in (saved, or in memory
+        // while chats aren't).
+        for pendingAttachment in attachmentsToSend {
+            chatConversationStore.attachmentStore.keep(pendingAttachment, inConversationWithIdentifier: recordedExchange.conversationIdentifier)
+        }
+        let attachmentPayloads = attachmentsToSend.map { ChatAttachmentPayload(attachment: $0.attachment, data: $0.data) }
         isResponding = true
         // Typed in main's chat to a side elf: show its chat, where the
         // question and the reply now are.
@@ -287,6 +344,7 @@ final class TextChatViewModel: ObservableObject {
                     trimmed,
                     chosenElfIdentifier: chosenElfIdentifier,
                     conversationIdentifier: recordedExchange.conversationIdentifier,
+                    attachments: attachmentPayloads,
                     onTextChunk: { chunk in
                         rawReplyText += chunk
                         self.showStreamingReply(rawReplyText: rawReplyText, for: recordedExchange)
@@ -356,7 +414,8 @@ final class TextChatViewModel: ObservableObject {
         userText: String,
         inputSource: StoredChatMessage.InputSource,
         speakingElfIdentifier: String? = nil,
-        questionDate: Date = Date()
+        questionDate: Date = Date(),
+        attachments: [ChatAttachment] = []
     ) -> RecordedExchange {
         switch ChatThreadRouting.destination(speakingElfIdentifier: speakingElfIdentifier, activeConversation: activeConversation) {
         case .activeConversation:
@@ -373,11 +432,11 @@ final class TextChatViewModel: ObservableObject {
                     quietDuration: quietConversation.quietDuration(at: questionDate) ?? 0
                 )
             }
-            return appendExchange(userText: userText, inputSource: inputSource, speakingElfIdentifier: speakingElfIdentifier, to: &activeConversation)
+            return appendExchange(userText: userText, inputSource: inputSource, speakingElfIdentifier: speakingElfIdentifier, attachments: attachments, to: &activeConversation)
         case let .elfThread(elfIdentifier):
             var elfThread = chatConversationStore.elfThread(forElfIdentifier: elfIdentifier)
                 ?? ChatConversation.elfThread(elfIdentifier: elfIdentifier, title: elfName(forIdentifier: elfIdentifier))
-            return appendExchange(userText: userText, inputSource: inputSource, speakingElfIdentifier: speakingElfIdentifier, to: &elfThread)
+            return appendExchange(userText: userText, inputSource: inputSource, speakingElfIdentifier: speakingElfIdentifier, attachments: attachments, to: &elfThread)
         case .mainChat:
             var mainChat = lastMainConversationIdentifier.flatMap { chatConversationStore.conversation(withIdentifier: $0) }
                 ?? ChatConversation()
@@ -387,7 +446,7 @@ final class TextChatViewModel: ObservableObject {
                 mainChat = ChatConversation()
                 companionManager.companionTurnPipeline.clearConversationHistory()
             }
-            let recordedExchange = appendExchange(userText: userText, inputSource: inputSource, speakingElfIdentifier: nil, to: &mainChat)
+            let recordedExchange = appendExchange(userText: userText, inputSource: inputSource, speakingElfIdentifier: nil, attachments: attachments, to: &mainChat)
             lastMainConversationIdentifier = mainChat.id
             return recordedExchange
         }
@@ -397,12 +456,14 @@ final class TextChatViewModel: ObservableObject {
         userText: String,
         inputSource: StoredChatMessage.InputSource,
         speakingElfIdentifier: String?,
+        attachments: [ChatAttachment],
         to conversation: inout ChatConversation
     ) -> RecordedExchange {
         let exchangeIdentifiers = conversation.appendExchange(
             userText: userText,
             inputSource: inputSource,
-            speakingElfIdentifier: speakingElfIdentifier
+            speakingElfIdentifier: speakingElfIdentifier,
+            attachments: attachments
         )
         chatConversationStore.save(conversation)
         return RecordedExchange(
@@ -467,6 +528,10 @@ final class TextChatViewModel: ObservableObject {
                 assistantMessageIdentifier: recordedExchange.assistantMessageIdentifier
             )
             conversation.recordNotepad(turnResult.shownNotepad, assistantMessageIdentifier: recordedExchange.assistantMessageIdentifier)
+            conversation.recordAttachmentDeliveryNotes(
+                turnResult.attachmentDeliveryNotes,
+                userMessageIdentifier: recordedExchange.userMessageIdentifier
+            )
             conversation.recordSpeakingElf(turnResult.elfIdentifier, assistantMessageIdentifier: recordedExchange.assistantMessageIdentifier)
             conversation.recordFileChanges(
                 turnResult.elfFileChanges.map { fileChange in
@@ -517,7 +582,8 @@ final class TextChatViewModel: ObservableObject {
             : chatConversationStore.conversation(withIdentifier: conversationIdentifier)
         guard let conversation,
               ChatTitleGenerator.shouldGenerateTitle(for: conversation, isEnabled: ChatTitleSettings.isEnabled()),
-              let firstUserText = conversation.messages.first?.text,
+              // A question that was only files is named by them (never their content).
+              let firstUserText = conversation.messages.first.map({ ChatAttachment.historyText(userText: $0.text, attachments: $0.attachments) }),
               let firstReplyText = conversation.messages.last?.text else { return }
         let providerConfigurationStore = companionManager.providerConfigurationStore
         guard let titleConfiguration = providerConfigurationStore.configurationForNextTurn(),
@@ -711,10 +777,17 @@ final class TextChatViewModel: ObservableObject {
         saveInterruptedExchange(recordedExchange, rawReplyTextSoFar: rawReplyTextSoFar, wasStoppedByUser: false)
         var restartedExchange = recordedExchange
         updateConversation(withIdentifier: recordedExchange.conversationIdentifier, savingToDisk: true) { conversation in
+            // The same files go with the question again (they're kept with the chat already).
+            let originalAttachments = conversation.messages.first { $0.id == recordedExchange.userMessageIdentifier }?.attachments ?? []
             let exchangeIdentifiers = conversation.appendExchange(
                 userText: userText,
                 inputSource: inputSource,
-                speakingElfIdentifier: recordedExchange.speakingElfIdentifier
+                speakingElfIdentifier: recordedExchange.speakingElfIdentifier,
+                attachments: originalAttachments.map { attachment in
+                    var attachmentWithoutNote = attachment
+                    attachmentWithoutNote.deliveryNote = nil
+                    return attachmentWithoutNote
+                }
             )
             restartedExchange = RecordedExchange(
                 conversationIdentifier: recordedExchange.conversationIdentifier,
@@ -797,6 +870,21 @@ final class TextChatViewModel: ObservableObject {
               let failedReplyIndex = activeConversation.messages.firstIndex(where: { $0.id == failedReplyIdentifier }),
               let questionMessage = activeConversation.messages[..<failedReplyIndex].last(where: { $0.role == .user }) else { return }
         draft = questionMessage.text
+        // Its files go again when they're still kept (in memory or beside the chat).
+        pendingAttachments = questionMessage.attachments.compactMap { attachment in
+            chatConversationStore.attachmentStore.data(for: attachment, inConversationWithIdentifier: activeConversation.id).map { attachmentData in
+                PendingChatAttachment(
+                    attachment: ChatAttachment(
+                        displayName: attachment.displayName,
+                        kind: attachment.kind,
+                        byteCount: attachmentData.count,
+                        fileExtension: (attachment.storedFileName as NSString).pathExtension
+                    ),
+                    data: attachmentData,
+                    originalFileURL: nil
+                )
+            }
+        }
         sendDraft()
     }
 
@@ -876,6 +964,10 @@ struct TextChatView: View {
     var headerIsInTitleBar = false
     /// Set when the user clicks a saved screenshot; shows it in a sheet.
     @State private var screenshotViewerRequest: ScreenshotViewerRequest?
+    /// Set when the user clicks an attachment's chip; Quick Look in a sheet.
+    @State private var attachmentPreviewRequest: ChatAttachmentPreviewRequest?
+    /// A file is being dragged over the composer.
+    @State private var isAttachmentDropTargeted = false
     /// Whether the end of the chat is on screen (see the bottom anchor).
     @State private var isChatBottomVisible = true
     /// Whether the composer's field has the keyboard; its box shows it with a blue border.
@@ -927,6 +1019,9 @@ struct TextChatView: View {
             }
             // No rule above the composer: it's its own rounded box.
             messageList
+                .sheet(item: $attachmentPreviewRequest) { attachmentPreviewRequest in
+                    ChatAttachmentPreviewSheet(previewRequest: attachmentPreviewRequest)
+                }
             composer
         }
         .background(DS.Colors.background)
@@ -1100,42 +1195,54 @@ struct TextChatView: View {
                     .font(DS.Typography.interface(size: 11, weight: .medium))
                     .foregroundColor(DS.Colors.textTertiary)
                 }
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    // Push-to-talk questions are marked so a mixed conversation
-                    // reads clearly.
-                    if isFromUser && message.inputSource == .spoken {
-                        Image(systemName: "mic.fill")
-                            .font(DS.Typography.interface(size: 10, weight: .semibold))
-                            .foregroundColor(DS.Colors.textTertiary)
-                            .help("Asked with push-to-talk")
+                // A message that was only files shows just their chips.
+                if !(isFromUser && message.text.isEmpty && !message.attachments.isEmpty) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        // Push-to-talk questions are marked so a mixed conversation
+                        // reads clearly.
+                        if isFromUser && message.inputSource == .spoken {
+                            Image(systemName: "mic.fill")
+                                .font(DS.Typography.interface(size: 10, weight: .semibold))
+                                .foregroundColor(DS.Colors.textTertiary)
+                                .help("Asked with push-to-talk")
+                        }
+                        if !isFromUser && message.isError {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(DS.Typography.interface(size: 12, weight: .semibold))
+                                .foregroundColor(DS.Colors.destructiveText)
+                                .accessibilityLabel("Error")
+                        }
+                        if Self.rendersAsMarkdown(message) {
+                            NotepadContentView(
+                                markdownLines: message.text.components(separatedBy: "\n"),
+                                textStyle: .chatReply
+                            )
+                        } else {
+                            Text(Self.bubbleText(for: message))
+                                .font(DS.Typography.body)
+                                .foregroundColor(Self.bubbleTextColor(for: message))
+                                .lineSpacing(3)
+                                .textSelection(.enabled)
+                        }
                     }
-                    if !isFromUser && message.isError {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .font(DS.Typography.interface(size: 12, weight: .semibold))
-                            .foregroundColor(DS.Colors.destructiveText)
-                            .accessibilityLabel("Error")
-                    }
-                    if Self.rendersAsMarkdown(message) {
-                        NotepadContentView(
-                            markdownLines: message.text.components(separatedBy: "\n"),
-                            textStyle: .chatReply
-                        )
-                    } else {
-                        Text(Self.bubbleText(for: message))
-                            .font(DS.Typography.body)
-                            .foregroundColor(Self.bubbleTextColor(for: message))
-                            .lineSpacing(3)
-                            .textSelection(.enabled)
-                    }
+                    // Your messages sit in a quiet grey bubble; the Elf's reply
+                    // is plain text on the page.
+                    .padding(.horizontal, isFromUser ? 14 : 2)
+                    .padding(.vertical, isFromUser ? 10 : 4)
+                    .background(
+                        RoundedRectangle(cornerRadius: DS.CornerRadius.card, style: .continuous)
+                            .fill(isFromUser ? DS.Colors.surface2 : Color.clear)
+                    )
                 }
-                // Your messages sit in a quiet grey bubble; the Elf's reply
-                // is plain text on the page.
-                .padding(.horizontal, isFromUser ? 14 : 2)
-                .padding(.vertical, isFromUser ? 10 : 4)
-                .background(
-                    RoundedRectangle(cornerRadius: DS.CornerRadius.card, style: .continuous)
-                        .fill(isFromUser ? DS.Colors.surface2 : Color.clear)
-                )
+
+                if isFromUser, !message.attachments.isEmpty {
+                    ChatMessageAttachmentList(
+                        attachments: message.attachments,
+                        conversationIdentifier: viewModel.activeConversation.id,
+                        attachmentStore: chatConversationStore.attachmentStore,
+                        onOpenPreview: { attachmentPreviewRequest = $0 }
+                    )
+                }
 
                 if !isFromUser && message.isError {
                     // A failed reply isn't a dead end: ask again, or fix the
@@ -1247,10 +1354,17 @@ struct TextChatView: View {
 
     /// One rounded box: the message on top, the Elf picker and send below.
     private var composer: some View {
-        let canSend = viewModel.canSendDraft && !viewModel.draft.trimmingCharacters(in: .whitespaces).isEmpty
+        let canSend = viewModel.canSendComposedMessage
         // A typed answer to an action that's waiting still goes through Send.
         let showsStopButton = viewModel.isResponding && !canSend
         return VStack(alignment: .leading, spacing: 10) {
+            if !viewModel.pendingAttachments.isEmpty {
+                ChatComposerAttachmentStrip(
+                    pendingAttachments: viewModel.pendingAttachments,
+                    onRemove: viewModel.removePendingAttachment(withIdentifier:),
+                    onOpenPreview: { attachmentPreviewRequest = $0 }
+                )
+            }
             TextField("Message", text: $viewModel.draft, prompt: DS.fieldPrompt(viewModel.composerPlaceholder), axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(DS.Typography.interface(size: 14))
@@ -1259,7 +1373,18 @@ struct TextChatView: View {
                 .focused($isComposerFocused)
                 .onSubmit { viewModel.sendDraft() }
 
+            if let attachmentIntakeNotice = viewModel.attachmentIntakeNotice {
+                Text(attachmentIntakeNotice)
+                    .font(DS.Typography.interface(size: 12))
+                    .foregroundColor(DS.Colors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             HStack(spacing: 8) {
+                ChatComposerAttachButton(
+                    isEnabled: viewModel.pendingAttachments.count < ChatAttachmentLimits.maximumAttachmentsPerMessage,
+                    onPickFiles: viewModel.addAttachments(fromFileURLs:)
+                )
                 // In an elf's own chat, that elf answers: no picker.
                 if !viewModel.isShowingElfThread {
                     ChatComposerElfPicker(viewModel: viewModel)
@@ -1309,10 +1434,23 @@ struct TextChatView: View {
                 .fill(DS.Colors.surface1)
         )
         .overlay(
+            // A file dragged over the box shows the same blue edge as focus.
             RoundedRectangle(cornerRadius: DS.CornerRadius.dialog, style: .continuous)
-                .strokeBorder(DSFieldChrome.borderColor(isFocused: isComposerFocused, hasError: false), lineWidth: 1)
-                .animation(DS.Motion.animation(DS.Motion.fast, reduceMotion: reduceMotion), value: isComposerFocused)
+                .strokeBorder(DSFieldChrome.borderColor(isFocused: isComposerFocused || isAttachmentDropTargeted, hasError: false), lineWidth: 1)
+                .animation(DS.Motion.animation(DS.Motion.fast, reduceMotion: reduceMotion), value: isComposerFocused || isAttachmentDropTargeted)
         )
+        .onDrop(of: ChatAttachmentDropReader.acceptedTypes, isTargeted: $isAttachmentDropTargeted) { droppedItemProviders in
+            ChatAttachmentDropReader.readDroppedItems(
+                droppedItemProviders,
+                onFileURLs: viewModel.addAttachments(fromFileURLs:),
+                onImageData: viewModel.addPastedImage
+            )
+        }
+        .modifier(ChatComposerPasteWatcher(
+            isComposerFocused: isComposerFocused,
+            onPasteFiles: viewModel.addAttachments(fromFileURLs:),
+            onPasteImage: viewModel.addPastedImage
+        ))
         .frame(maxWidth: Self.readingColumnWidth)
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 16)

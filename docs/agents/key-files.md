@@ -128,10 +128,26 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   until the capability check says otherwise).
 - **`OnDeviceModelAssistant.swift`** (~495 lines) — Ollama status / list / pull (with progress) / delete / use, `OnDeviceModelCatalog` of
   recommended models, Ollama wire-format parsing, and Apple speech-model pre-download.
-- **`ChatConversationStore.swift`** (~870 lines) — `ChatConversation` / `StoredChatMessage` (typed or spoken, optional screenshot;
+- **`ChatConversationStore.swift`** (~925 lines) — `ChatConversation` / `StoredChatMessage` (typed or spoken, optional screenshot;
   `ChatTitleSource`; `hasReadOutsideContent`, kept by `save` once set, set on an imported Elf's merged chat) and the on-device JSON
   store (save, rename in place, mark read outside content, delete, delete all, saving and screenshot toggles, screenshot files and size,
-  reveal in Finder, history turns for the model).
+  reveal in Finder, history turns for the model); a question's `attachments` and their `ChatAttachmentStore`.
+- **`ChatAttachment.swift`** (~285 lines) — A file attached in the composer: `ChatAttachmentKind` (what's taken, by extension and the
+  system's type), `ChatAttachment` (the record on a question: display name, never a path; stored file name; delivery note; the history's
+  names-only text), `ChatAttachmentLimits` (5 a message, 20 MB images, 25 MB documents, 60,000 characters of text),
+  `PendingChatAttachment`, `ChatAttachmentPayload` and `ChatAttachmentIntake` (files, pasted images, limits, the composer's notice).
+- **`ChatAttachmentStore.swift`** (~160 lines) — Keeps attached files beside their chat in `Conversations/Attachments/<chat id>/` while
+  "Save chats" is on, else in memory for the session; writes them when saving is turned on; deletes with the chat; preview targets
+  (the kept copy, the user's original, or a pasted image's bytes) and chip thumbnails.
+- **`AttachedDocumentTextReader.swift`** (~220 lines) — Reads a document on this Mac (PDFKit pages; RTF and Word paragraphs via
+  `NSAttributedString`; text, Markdown and CSV lines and rows) and `AttachedDocumentBudget`: fences it as outside content as far as it
+  fits, never splitting the fence, with `AttachedDocumentStop` ("Stopped at page 8 of 20").
+- **`ChatAttachmentTurnContent.swift`** (~210 lines) — `ChatAttachmentTurnPreparation`: what a question's files add to one attempt's
+  message — images sized to the model's `ModelVisionProfile` and masked before the request is built, a model that can't see told to
+  say so, documents fenced within the budget, each file's delivery note.
+- **`ChatAttachmentViews.swift`** (~445 lines) — Attachment chips (composer strip with remove, under a question), the Quick Look preview
+  sheet (`QLPreviewView`), the paperclip's file picker, dropping files or images on the composer, and Command + V for a copied file or
+  image.
 - **`ChatTitleGenerator.swift`** (~175 lines) — Chat titles and the chat list's organizing, pure: `ChatTitleSettings` ("Name chats
   automatically", on by default), `ChatTitleGenerator` (when a main chat gets a title, the small request, cleaning the model's answer),
   `ChatListDateGroup` (Today / Yesterday / Previous 7 days / Earlier) and `ChatListSearch`.
@@ -485,12 +501,12 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   spot note in model coordinates).
 - **`SavedScreenGuidance.swift`** (~160 lines) — A reply's pointer and marks (`SavedScreenGuidance`) and the user's own drawing
   (`SavedUserInk`) saved as display-local vector data — never a second image — and rebuilt for the overlay's views.
-- **`TextChatView.swift`** (~2265 lines) — `TextChatViewModel` (active conversation, exchange recording for typed and voice turns,
+- **`TextChatView.swift`** (~2405 lines) — `TextChatViewModel` (active conversation, exchange recording for typed and voice turns,
   open/new/delete via `ChatConversationStore`, the spend-limit notice and when it's replaced or taken down, the model switch notice and
   its button), the chat UI (recent-chats menu in the compact window, model-setup banner in the main window,
   `LanguageModelSwitchNoticeBanner` above the chat whose turn switched, `SpendLimitNoticeBanner` above any open chat),
   `ChatConversationSidebarList` (the main window's sidebar), spoken-question markers and collapsible saved-screenshot rows with the in-app
-  viewer sheet.
+  viewer sheet; the composer's attachments (pending files, sending them with the question, delivery notes, re-attaching on Try again).
 - **`TextChatWindowManager.swift`** (~53 lines) — Owns the compact chat `NSWindow`, sharing the app's single `TextChatViewModel`.
 - **`SpeechSynthesisProvider.swift`** (~450 lines) — `SpeechOutputMode`, `ElfSpeechChoice` (an elf's own voice or main's),
   `SpeechSynthesisEndpointPreset`, `OpenAICompatibleSpeechSettings`, `SystemVoiceSettings`, prepare/play speech providers

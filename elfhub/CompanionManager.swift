@@ -833,6 +833,13 @@ final class CompanionManager: ObservableObject {
     /// holds back a long request's background work when the turn's own model
     /// could still answer, so the turn ends with the foreground stop (its
     /// reply text, voice, banner and pill).
+    /// A message carrying files is answered in the foreground, where the
+    /// files are: a background task gets only the instruction's words, never
+    /// the files (nor would it be told what they held).
+    static func mayHandLongRequestToBackgroundTask(messageCarriesAttachments: Bool) -> Bool {
+        !messageCarriesAttachments
+    }
+
     private func turnResultIfHandedToBackgroundTask(
         speakingElf: Elf?,
         userText: String,
@@ -3014,6 +3021,7 @@ final class CompanionManager: ObservableObject {
         _ userText: String,
         chosenElfIdentifier: String? = nil,
         conversationIdentifier: UUID? = nil,
+        attachments: [ChatAttachmentPayload] = [],
         onTextChunk: @escaping @MainActor @Sendable (String) -> Void,
         onElfFileChanged: @escaping @MainActor (_ fileChange: ElfChangeLogEntry, _ elfIdentifier: String) -> Void = { _, _ in },
         onScreenAgentProgress: @escaping @MainActor (ScreenAgentProgress) -> Void = { _ in },
@@ -3050,7 +3058,8 @@ final class CompanionManager: ObservableObject {
         var holdsSpeechForScreenWork = false
         do {
             let turnResult: CompanionTurnPipeline.TurnResult
-            if let backgroundTaskTurnResult = try await turnResultIfHandedToBackgroundTask(
+            if Self.mayHandLongRequestToBackgroundTask(messageCarriesAttachments: !attachments.isEmpty),
+               let backgroundTaskTurnResult = try await turnResultIfHandedToBackgroundTask(
                 speakingElf: speakingElf,
                 userText: userText,
                 originConversationIdentifier: conversationIdentifier ?? textChatViewModel.activeConversation.id
@@ -3064,6 +3073,7 @@ final class CompanionManager: ObservableObject {
                 pendingHeldScreenCapture: nil,
                 speakingElf: speakingElf,
                 conversationIdentifier: conversationIdentifier,
+                attachments: attachments,
                 onReplyTextDelta: { [turnLatencyTimeline] replyTextDelta in
                     turnLatencyTimeline.mark(.firstReplyText)
                     streamingReplyPresenter.receive(replyTextDelta: replyTextDelta)

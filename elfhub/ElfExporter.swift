@@ -146,6 +146,8 @@ enum ElfExporter {
                     // this Mac's, like the action log.
                     cleanedMessage.screenAgentRun = nil
                     cleanedMessage.screenSteps = []
+                    // The user's attached files stay on this Mac.
+                    cleanedMessage.attachments = []
                     keptMessages.append(cleanedMessage)
                 }
                 pendingQuestion = nil

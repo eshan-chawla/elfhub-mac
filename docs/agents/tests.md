@@ -585,6 +585,17 @@ One entry per test file, with what it covers.
   without it, tag models never told about action tags, tags kept for the newest screen the Elf saw, pointing placed on it or nowhere)
 - `DesktopFirstTests` (chat storage, catalog, Ollama parsing, shortcut, tutorial)
 - `CursorScreenCaptureTests` (cursor-screen selection, prefetch reuse from the key-up display id)
+- `ChatAttachmentStoreTests` (a saved chat's files kept beside it by name and back after a relaunch, an unsaved chat's only in memory,
+  turning saving on writes them, deleting a chat or every chat deletes them, older and unreadable attachment lists, a files-only
+  message's title, the history names files but never carries their content, delivery notes, `.elf` exports leave files out)
+- `AttachedDocumentTextReaderTests` (text, Markdown and CSV lines and rows, non-UTF-8 text, a PDF page by page, a PDF with no text, a
+  non-PDF, RTF and Word paragraphs — all made in the test; the budget: whole, stopped at page N, cut inside the first page, stopped at
+  row N, no room for the fence, personal numbers hidden, a fence that can't be closed early)
+- `ChatAttachmentTurnContentTests` (images sized to the model and masked before the request is built, never enlarged, the masker off
+  with hiding off, a model that can't see says so, documents fenced after the user's words, a stop note on the chip and to the Elf, one
+  budget shared, a files-only message has text, each provider's request with an attached image, the five-file and size limits, which
+  files are taken, names are never paths, the turn's `.file` mark and the task `assign_task` hands out carries it, a side Elf keeps a
+  message with files in the foreground)
 - `ChatHistoryTests` (a typed question after a quiet half hour starts a new chat unless reopened on purpose, the notice and the way back,
   who answered, composer elf picker, a task reported by its title never its code, file changes under replies, kit activities under replies
   (updated in place, closed when the reply
