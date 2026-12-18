@@ -225,7 +225,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`UserInterruptionMonitor.swift`** (~315 lines) — Esc and physical-input takeover detection (active tap while acting and a listen-only
   Esc tap at other times). The stopped tap passes events through until two polls in a row see no new event or the 400-poll cap is reached.
   The next step in the same mode reuses it. `CoreGraphicsInterruptionEventTap` is the real tap behind `InterruptionEventTap`.
-- **`CompanionScreenCaptureUtility.swift`** (~430 lines) — ScreenCaptureKit capture of the display under the cursor (or a given display,
+- **`CompanionScreenCaptureUtility.swift`** (~480 lines) — ScreenCaptureKit capture of the display under the cursor (or a given display,
   `captureDisplayAsJPEG`, and a full-resolution zoom of part of it, `captureZoomedRegionAsJPEG`), sized by `ModelVisionProfile`, excluding
   elfhub and privacy-blocklisted windows; pixel→AppKit/CG mapping (and back: `screenshotPixel(fromCoreGraphicsGlobalPoint:
   coreGraphicsDisplayBounds:)`, nil off the display, for click_element); shared `targetCapture(screenNumber:in:)`.
@@ -537,7 +537,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ElfFileTools.swift`** (~400 lines) — The elf's tools on its own folder: `list_files`, `read_file` (pages of 20,000 characters; marks
   the turn as file-influenced), `write_file` / `delete_file` / `rename_file` (only files/…, never user.md, which the file tools read only;
   through the change log), `load_skill`, `save_skill` (only when the user asked and it learns skills).
-- **`ElfAgentLoop.swift`** (~680 lines) — Lets the model use its tools within one turn: runs the elf's tool calls (`hand_to_screen_agent`
+- **`ElfAgentLoop.swift`** (~745 lines) — Lets the model use its tools within one turn: runs the elf's tool calls (`hand_to_screen_agent`
   among them in action mode) and feeds results back for another round, hands a run's screen calls to its `ComputerUseStepExecutor` (only the
   screen agent's run has one; Elf turns and background workers pass none) — each one starting as soon as the provider announces it complete
   while the reply still streams (`LanguageModelStreamEvent.toolCallCompleted`, `StreamedComputerUseRound`: in order, never on the last
@@ -567,7 +567,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   will you…"), "ask/tell <name> to/about…", a trailing ", <name>?" (not for everyday words) or the name alone; mid-sentence names,
   possessives and everyday-word names without a pause stay with main; names are split like the transcript ("R2-D2", "Dr. Who", "D’Arcy");
   case/accents ignored, fillers skipped, longest name wins, aliases count.
-- **`ScreenAgent.swift`** (~560 lines) — The screen agent. The hand-over, pure: `ScreenAgentSubtask` (task, context from the Elf,
+- **`ScreenAgent.swift`** (~610 lines) — The screen agent. The hand-over, pure: `ScreenAgentSubtask` (task, context from the Elf,
   done-when; read from the tool's JSON, trimmed and cut to 2,000 / 4,000 / 500 characters, nil without a task) and `ScreenAgentReport`
   (status, update, findings, steps taken, how it ended, steps left, and hand-overs left once `ScreenWorkForTurn` sets them; cut to 600
   / 1,500 characters and 40 listed steps, each step name to 80 and the ending's reason to 300 characters with « » swapped for plain
@@ -637,8 +637,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   modelFailed / interrupted; nil while it runs; `Ending.recordedEnding(for:)` maps a report's ending) and reason, its steps, active
   time, waits and approval cards — differences on the shared budget, so they're right even when Esc ends it — and `hasTrace`, set when
   the sub-task's run trace was written (its id is the trace's; `runTraceStore`, `recordsRunTraces` injectable), and `usageTotals`
-  (`ScreenAgentUsageTotals`: its rounds' tokens, cache reads and writes, the cost `pricedRequest` gives them, and the earlier thinking
-  Claude dropped, each block counted once; written with the record's next change, and on the run trace too); both types decode field
+  (`ScreenAgentUsageTotals`: its rounds' tokens, cache reads and writes — a cut-off last round included —, the cost `pricedRequest`
+  gives them, and how many rounds lost earlier thinking Claude dropped (`roundsThatLostEarlierThinking`: a round counts only when it lost
+  a block no earlier round had); written with the record's next change, and on the run trace too); both types decode field
   by field with defaults, an unknown ending reading as interrupted. It's sent through `onScreenAgentProgress` (`ScreenAgentProgress`:
   `.stepPerformed` for the flat step list, `.runChanged` with the whole record when a sub-task starts, after each step and when it
   ends) and `onRunChanged` (set by `ElfTaskScheduler`); `handOver`'s catch closes the open sub-task as stopped by the user (or

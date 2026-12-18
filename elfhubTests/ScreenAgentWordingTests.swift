@@ -51,7 +51,7 @@ struct ScreenAgentWordingTests {
             cursorDisplayIndex: 0,
             leavesOutABrowserWithAPrivateWebsite: false
         )
-        #expect(pinnedScreen.label == "the screen the task is on")
+        #expect(pinnedScreen.label == "the screen this request started on")
         #expect(!pinnedScreen.isCursorScreen)
 
         let pinnedScreenWithPrivateBrowser = CompanionScreenCaptureUtility.screenDescription(
@@ -59,7 +59,7 @@ struct ScreenAgentWordingTests {
             cursorDisplayIndex: 0,
             leavesOutABrowserWithAPrivateWebsite: true
         )
-        #expect(pinnedScreenWithPrivateBrowser.label.hasPrefix("the screen the task is on ("))
+        #expect(pinnedScreenWithPrivateBrowser.label.hasPrefix("the screen this request started on ("))
         #expect(!pinnedScreenWithPrivateBrowser.label.contains("mouse"))
 
         // The mouse's own screen keeps the words the model has always read.

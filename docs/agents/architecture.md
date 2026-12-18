@@ -117,7 +117,8 @@
   **Preserved thinking** (`ClaudeAPI`): on the models that check that replayed thinking belongs to an unchanged history
   (`modelChecksEditedThinkingHistory`: Fable 5.1/5.2, Mythos 5.1/5.2, Opus 5.5, Sonnet 5.5, Haiku 5.5) a direct request sends adaptive
   thinking with `block_binding.prefix_mismatch_behavior: "error"` under the `thinking-binding-controls-2026-08-01` beta, as Claude's docs
-  advise; a 400 "The block is bound to a different conversation" is sent once more with `"drop_block"`, and `ElfAgentLoop` keeps
+  advise; a 400 "The block is bound to a different conversation" from Claude's own API, on such a model, is sent once more (never a third
+  time, never through a proxy, `sendResendingOnceWithoutStaleThinking`) with `"drop_block"`, and `ElfAgentLoop` keeps
   `drop_block` (`LanguageModelRequest.dropsThinkingThatNoLongerMatchesItsHistory`) for that conversation's later rounds once a response
   reports a `prefix_binding_mismatch` drop. The dropped blocks (`input_transformations`, from `message_start` and a fallback's final
   `message_delta`) come back as `LanguageModelResponse.droppedThinkingBlocks`, are logged, and are counted on the screen agent's card.
@@ -135,7 +136,9 @@
   2 s after a burst, a throwaway folder in the test host). A request that ends without an answer — stopped, refused, failed mid-stream — is
   counted with the usage its provider had reported (`.usageReported`, which every provider's stream loop sends through
   `LanguageModelUsageReportTracker` whenever the counts change and no consumer treats as output); none reported but some output
-  already shown (OpenAI-style streams send usage only in their last chunk), a request without token counts; neither, nothing counted. Each
+  already shown (OpenAI-style streams send usage only in their last chunk), a request without token counts; neither, nothing counted. A
+  cut-off request with usage is also handed to its caller once, priced, as `.cutOffRoundUsage` just before the error, so `ElfAgentLoop`
+  passes that round to `onModelRoundUsage` too (a screen sub-task's totals and a task's budget include it; never sent with a response). Each
   request is priced when recorded by `LanguageModelPricing`: the bundled, dated `LanguageModelPrices.json` (Anthropic direct, OpenAI,
   Gemini, xAI, Groq, Mistral, DeepSeek (peak-hour prices, so up to twice the bill) and Together, with a `sources` list of where and when
   the newer prices were read; cache-write and cache-read rates, long-prompt rate cards, Claude's web search per thousand; exact or
@@ -1309,9 +1312,10 @@
   sub-task, a deadline, capped hand-overs, the steps done, closed for the turn once the user stops it or a step is theirs) and one
   `ComputerUseRunApproval` (so Ask first asks once per app for the request, not per sub-task); the Elf gets one extra model round per
   hand-over it may make; the steps and the "Screen agent" card (`ScreenAgentRunCard`: every sub-task, its model, report, step receipts,
-  ending and use of the budget, and each sub-task's tokens, share read from the cache, estimated cost and "lost its earlier reasoning N
-  times" when Claude dropped stale thinking — `ScreenAgentRunWording.usageText`) show live under the reply (`onScreenAgentProgress`).
-  A screenshot of a display the run is pinned to while the mouse is on another is labelled "the screen the task is on" and isn't taken
+  ending and use of the budget, and each sub-task's tokens, share read from the cache (both left out when the model reported no usage),
+  estimated cost and "lost earlier reasoning in N rounds" when Claude dropped stale thinking — `ScreenAgentRunWording.usageText`) show
+  live under the reply (`onScreenAgentProgress`). A screenshot of a display it was pinned to while the mouse is on another (a run, a
+  background task's run, a chat look after the user spoke) is labelled "the screen this request started on" and isn't taken
   for the cursor screen (`CompanionScreenCaptureUtility.screenDescription`). Actions go through `ScreenActionCoordinator` →
   `ConsentPolicy` → `ScreenActionSynthesizer`, judged only against the user's own words, never the Elf's sub-task. The screen agent
   never sees the user's words (only the Elf's task, context and done-when, its budget and the controls): the Elf's hand-over

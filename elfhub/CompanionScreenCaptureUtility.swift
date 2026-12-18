@@ -413,10 +413,12 @@ enum CompanionScreenCaptureUtility {
         return await ScreenshotSensitiveContentMasker.masking(jpegData).jpegData
     }
 
-    /// What the model is told the screenshot shows. A run pinned to a
-    /// display the mouse has since left (the task's own screen) isn't the
-    /// mouse's screen, so it isn't called that, nor taken for it when a
-    /// pointer has no screen number.
+    /// What the model is told the screenshot shows. A capture pinned to a
+    /// display the mouse has since left — a chat look after the user spoke,
+    /// a screen agent run, a background task's run — isn't the mouse's
+    /// screen, so it isn't called that, nor taken for it when a pointer has
+    /// no screen number; "the screen this request started on" is true for
+    /// every one of them.
     nonisolated static func screenDescription(
         capturedDisplayIndex: Int,
         cursorDisplayIndex: Int,
@@ -431,9 +433,9 @@ enum CompanionScreenCaptureUtility {
         case (true, true):
             label = "user's screen (the one their mouse is on; \(privateBrowserNote))"
         case (false, false):
-            label = "the screen the task is on"
+            label = "the screen this request started on"
         case (false, true):
-            label = "the screen the task is on (\(privateBrowserNote))"
+            label = "the screen this request started on (\(privateBrowserNote))"
         }
         return (label, isCursorScreen)
     }

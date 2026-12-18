@@ -515,10 +515,14 @@ struct ScreenAgentRunRecordTests {
         reportRound.usage = LanguageModelUsage(inputTokens: 50, outputTokens: 20, cacheReadInputTokens: 3_000, cacheCreationInputTokens: 0)
         // An unpriced round adds tokens but no dollars.
         reportRound.pricedRequest = nil
+        // The same blocks dropped again: this round lost nothing new.
+        reportRound.droppedThinkingBlocks = ["messages.1.content.0", "messages.3.content.0"].map { droppedThinkingPath in
+            LanguageModelDroppedThinkingBlock(messagePath: droppedThinkingPath, reason: LanguageModelDroppedThinkingBlock.changedHistoryReason)
+        }
         let scriptedRounds = [
             pricedClickRound(0, usage: LanguageModelUsage(inputTokens: 100, outputTokens: 40, cacheReadInputTokens: 0, cacheCreationInputTokens: 2_000), costInDollars: 0.01),
-            // The same stale block is dropped again on every later request:
-            // the record counts it once.
+            // Claude drops a stale block again on every later request: a
+            // round counts only when it lost a block no earlier round had.
             pricedClickRound(1, usage: LanguageModelUsage(inputTokens: 80, outputTokens: 30, cacheReadInputTokens: 2_000, cacheCreationInputTokens: 500), costInDollars: 0.02,
                              droppedThinkingPaths: ["messages.1.content.0"]),
             pricedClickRound(2, usage: LanguageModelUsage(inputTokens: 60, outputTokens: 10, cacheReadInputTokens: 2_500, cacheCreationInputTokens: 0), costInDollars: 0.03,
@@ -544,7 +548,7 @@ struct ScreenAgentRunRecordTests {
         #expect(usageTotals.cacheReadInputTokens == 7_500)
         #expect(usageTotals.cacheCreationInputTokens == 2_500)
         #expect(abs((usageTotals.estimatedCostInDollars ?? 0) - 0.06) < 0.000_001)
-        #expect(usageTotals.droppedThinkingBlockCount == 2)
+        #expect(usageTotals.roundsThatLostEarlierThinking == 2)
     }
 
     @Test func cacheReadShareIsCachedOverAllInput() {
@@ -554,7 +558,7 @@ struct ScreenAgentRunRecordTests {
             cacheReadInputTokens: 600,
             cacheCreationInputTokens: 300,
             estimatedCostInDollars: nil,
-            droppedThinkingBlockCount: 0
+            roundsThatLostEarlierThinking: 0
         )
         #expect(abs(usageTotals.cacheReadShare - 0.6) < 0.000_001)
         #expect(ScreenAgentUsageTotals().cacheReadShare == 0)
@@ -574,7 +578,7 @@ struct ScreenAgentRunRecordTests {
         var subtaskWithTotals = olderSubtask
         subtaskWithTotals.usageTotals = ScreenAgentUsageTotals(
             inputTokens: 1, outputTokens: 2, cacheReadInputTokens: 3, cacheCreationInputTokens: 4,
-            estimatedCostInDollars: 0.5, droppedThinkingBlockCount: 1
+            estimatedCostInDollars: 0.5, roundsThatLostEarlierThinking: 1
         )
         let reencodedSubtask = try JSONDecoder().decode(SavedScreenAgentSubtask.self, from: JSONEncoder().encode(subtaskWithTotals))
         #expect(reencodedSubtask.usageTotals == subtaskWithTotals.usageTotals)
@@ -584,20 +588,23 @@ struct ScreenAgentRunRecordTests {
         var subtask = sampleRun().subtasks[0]
         subtask.usageTotals = ScreenAgentUsageTotals(
             inputTokens: 1_000, outputTokens: 500, cacheReadInputTokens: 8_000, cacheCreationInputTokens: 1_000,
-            estimatedCostInDollars: 0.123, droppedThinkingBlockCount: 2
+            estimatedCostInDollars: 0.123, roundsThatLostEarlierThinking: 2
         )
         let usageText = ScreenAgentRunWording.usageText(for: subtask)
         #expect(usageText.contains("10.5k tokens"))
         #expect(usageText.contains("80% from cache"))
         #expect(usageText.contains("$0.12"))
-        #expect(usageText.contains("lost its earlier reasoning 2 times"))
+        #expect(usageText.contains("lost earlier reasoning in 2 rounds"))
 
-        subtask.usageTotals?.droppedThinkingBlockCount = 1
-        #expect(ScreenAgentRunWording.usageText(for: subtask).contains("lost its earlier reasoning 1 time"))
+        subtask.usageTotals?.roundsThatLostEarlierThinking = 1
+        #expect(ScreenAgentRunWording.usageText(for: subtask).contains("lost earlier reasoning in 1 round"))
         // A clean run says nothing about reasoning; a record without totals says nothing about tokens.
-        subtask.usageTotals?.droppedThinkingBlockCount = 0
+        subtask.usageTotals?.roundsThatLostEarlierThinking = 0
         #expect(!ScreenAgentRunWording.usageText(for: subtask).contains("reasoning"))
         subtask.usageTotals = nil
+        #expect(ScreenAgentRunWording.usageText(for: subtask) == "1 step · 2 s active · waited 0 s")
+        // A model that reported no usage (one on this Mac): no token or cache words.
+        subtask.usageTotals = ScreenAgentUsageTotals()
         #expect(ScreenAgentRunWording.usageText(for: subtask) == "1 step · 2 s active · waited 0 s")
     }
 }

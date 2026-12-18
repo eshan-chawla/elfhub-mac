@@ -932,9 +932,10 @@ nonisolated struct SavedScreenAgentSubtask: Codable, Equatable, Sendable, Identi
 }
 
 /// What one sub-task's model rounds used: tokens as the provider reported
-/// them, the cost the usage ledger's prices give them, and how many earlier
-/// thinking blocks Claude dropped because the history before them changed
-/// (each counted once, though Claude drops it again on every later round).
+/// them, the cost the usage ledger's prices give them, and in how many rounds
+/// Claude dropped earlier thinking because the history before it changed (a
+/// round counts only when it dropped a block no earlier round had: Claude
+/// drops the same blocks again on every later round).
 /// Kept on the sub-task's record and its run trace; never sent to a model.
 nonisolated struct ScreenAgentUsageTotals: Codable, Equatable, Sendable {
     /// Input neither read from nor written to the cache.
@@ -945,7 +946,7 @@ nonisolated struct ScreenAgentUsageTotals: Codable, Equatable, Sendable {
     /// The rounds' priced cost added up; nil while no round had a price
     /// (an unknown model, or one on this Mac or the ChatGPT plan).
     var estimatedCostInDollars: Double?
-    var droppedThinkingBlockCount = 0
+    var roundsThatLostEarlierThinking = 0
 
     var totalInputTokens: Int { inputTokens + cacheReadInputTokens + cacheCreationInputTokens }
 
@@ -970,7 +971,7 @@ nonisolated struct ScreenAgentUsageTotals: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case inputTokens, outputTokens, cacheReadInputTokens, cacheCreationInputTokens, estimatedCostInDollars, droppedThinkingBlockCount
+        case inputTokens, outputTokens, cacheReadInputTokens, cacheCreationInputTokens, estimatedCostInDollars, roundsThatLostEarlierThinking
     }
 
     init(
@@ -979,14 +980,14 @@ nonisolated struct ScreenAgentUsageTotals: Codable, Equatable, Sendable {
         cacheReadInputTokens: Int = 0,
         cacheCreationInputTokens: Int = 0,
         estimatedCostInDollars: Double? = nil,
-        droppedThinkingBlockCount: Int = 0
+        roundsThatLostEarlierThinking: Int = 0
     ) {
         self.inputTokens = inputTokens
         self.outputTokens = outputTokens
         self.cacheReadInputTokens = cacheReadInputTokens
         self.cacheCreationInputTokens = cacheCreationInputTokens
         self.estimatedCostInDollars = estimatedCostInDollars
-        self.droppedThinkingBlockCount = droppedThinkingBlockCount
+        self.roundsThatLostEarlierThinking = roundsThatLostEarlierThinking
     }
 
     init(from decoder: Decoder) throws {
@@ -996,6 +997,6 @@ nonisolated struct ScreenAgentUsageTotals: Codable, Equatable, Sendable {
         cacheReadInputTokens = (try? container.decodeIfPresent(Int.self, forKey: .cacheReadInputTokens)) ?? 0
         cacheCreationInputTokens = (try? container.decodeIfPresent(Int.self, forKey: .cacheCreationInputTokens)) ?? 0
         estimatedCostInDollars = try? container.decodeIfPresent(Double.self, forKey: .estimatedCostInDollars)
-        droppedThinkingBlockCount = (try? container.decodeIfPresent(Int.self, forKey: .droppedThinkingBlockCount)) ?? 0
+        roundsThatLostEarlierThinking = (try? container.decodeIfPresent(Int.self, forKey: .roundsThatLostEarlierThinking)) ?? 0
     }
 }

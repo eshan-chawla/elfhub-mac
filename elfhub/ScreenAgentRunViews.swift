@@ -56,16 +56,21 @@ enum ScreenAgentRunWording {
             parts.append(timesAskedWords(count: subtask.approvalsAsked))
         }
         if let usageTotals = subtask.usageTotals {
-            parts.append(tokenCountWords(usageTotals.totalInputTokens + usageTotals.outputTokens))
-            parts.append("\(Int((usageTotals.cacheReadShare * 100).rounded()))% from cache")
+            let totalTokens = usageTotals.totalInputTokens + usageTotals.outputTokens
+            // A model that reported no usage (one on this Mac) shows none,
+            // rather than "0 tokens · 0% from cache".
+            if totalTokens > 0 {
+                parts.append(tokenCountWords(totalTokens))
+                parts.append("\(Int((usageTotals.cacheReadShare * 100).rounded()))% from cache")
+            }
             if let estimatedCostInDollars = usageTotals.estimatedCostInDollars {
                 parts.append(costWords(dollars: estimatedCostInDollars))
             }
             // Claude found the run's history changed and worked on without
             // some of its earlier thinking; a clean run says nothing.
-            if usageTotals.droppedThinkingBlockCount > 0 {
-                let count = usageTotals.droppedThinkingBlockCount
-                parts.append(count == 1 ? "lost its earlier reasoning 1 time" : "lost its earlier reasoning \(count) times")
+            if usageTotals.roundsThatLostEarlierThinking > 0 {
+                let roundCount = usageTotals.roundsThatLostEarlierThinking
+                parts.append(roundCount == 1 ? "lost earlier reasoning in 1 round" : "lost earlier reasoning in \(roundCount) rounds")
             }
         }
         return parts.joined(separator: " · ")

@@ -418,8 +418,9 @@ enum ScreenAgentRunner {
         }
 
         var usageTotals = ScreenAgentUsageTotals()
-        // Claude drops a stale block again on every later round; each is
-        // counted once, by where it sits (the history only grows).
+        // Claude drops a stale block again on every later round; a round
+        // counts only when it lost a block no earlier one had, known by
+        // where it sits (the history only grows).
         var droppedThinkingBlockPaths = Set<String>()
 
         let loopResult: ElfAgentLoopResult
@@ -444,8 +445,12 @@ enum ScreenAgentRunner {
                 onModelRoundEnded: { _ in runTraceRecorder?.modelRoundEnded() },
                 onModelRoundUsage: { roundUsage, roundPricing, roundDroppedThinkingBlocks in
                     usageTotals.addRound(usage: roundUsage, pricing: roundPricing)
-                    droppedThinkingBlockPaths.formUnion(roundDroppedThinkingBlocks.filter(\.isFromChangedHistory).map(\.messagePath))
-                    usageTotals.droppedThinkingBlockCount = droppedThinkingBlockPaths.count
+                    let newlyDroppedPaths = Set(roundDroppedThinkingBlocks.filter(\.isFromChangedHistory).map(\.messagePath))
+                        .subtracting(droppedThinkingBlockPaths)
+                    if !newlyDroppedPaths.isEmpty {
+                        usageTotals.roundsThatLostEarlierThinking += 1
+                        droppedThinkingBlockPaths.formUnion(newlyDroppedPaths)
+                    }
                     runTraceRecorder?.recordUsageTotals(usageTotals)
                     onUsageTotalsChanged(usageTotals)
                 }

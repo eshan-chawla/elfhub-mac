@@ -48,13 +48,26 @@ struct ScreenActionApprovalTests {
         let swiftFileURLs = try FileManager.default.contentsOfDirectory(at: appSourceFolderURL, includingPropertiesForKeys: nil)
             .filter { $0.pathExtension == "swift" }
         #expect(!swiftFileURLs.isEmpty)
-        let removedNames = ["handleParsedActions", "firesBatchWithoutAsking", "runActionChain"]
+        let removedNames = ["handleParsedActions", "firesBatchWithoutAsking", "runActionChain", "fireActions"]
         for swiftFileURL in swiftFileURLs {
             let sourceText = try String(contentsOf: swiftFileURL, encoding: .utf8)
+            // Only code counts: a comment may still tell the story.
+            let codeLines = sourceText.components(separatedBy: .newlines).map { sourceLine in
+                sourceLine.components(separatedBy: "//").first ?? ""
+            }
             for removedName in removedNames {
-                #expect(!sourceText.contains(removedName), "\(swiftFileURL.lastPathComponent) still has \(removedName)")
+                // Declared (`func name(`) or called (`name(`), with or without a space.
+                let declarationOrCallPattern = "\\b\(removedName)\\s*\\("
+                let linesUsingIt = codeLines.filter { codeLine in
+                    codeLine.range(of: declarationOrCallPattern, options: .regularExpression) != nil
+                }
+                #expect(linesUsingIt.isEmpty, "\(swiftFileURL.lastPathComponent) still declares or calls \(removedName)")
             }
         }
+        // The check itself finds a call, and skips one in a comment.
+        let sampleCallPattern = "\\bfireActions\\s*\\("
+        #expect("        fireActions (resolved)".range(of: sampleCallPattern, options: .regularExpression) != nil)
+        #expect(("// fireActions(resolved)".components(separatedBy: "//").first ?? "").range(of: sampleCallPattern, options: .regularExpression) == nil)
     }
 
     @Test func allowEverythingIsNeverSavedForTheNextLaunch() {
