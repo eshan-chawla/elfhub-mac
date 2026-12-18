@@ -576,17 +576,23 @@ One entry per test file, with what it covers.
   at the end gets a second to land; only types already on the clipboard are saved; reading refused where window text is)
 - `ElementActionTests` (press_control and set_text use only the fake element, no pointer or keys; refused in web content and browsers
   with a pointer to click_element, for a changed or gone control, and an unlisted id never reaches the gate; a password field, Secure
-  Event Input and a private app are the user's step; consent judged in the element's app)
+  Event Input and a private app are the user's step; consent judged in the element's app; Don't Save on a background dialog is a
+  delete; a control retitled while its approval card waited isn't pressed)
 - `BackgroundLaneInterruptionTests` (typing during an element step doesn't stop it; input between element steps marks the user as
   working alongside; a pointer step still stops on input; Esc stops both)
 - `MouseHandOffTests` (a key step while the user works alongside waits on the card with nothing fired; an idle user isn't asked; Not
-  now and an unanswered minute pause the run with waitingForTheMouse; Go ahead covers steps until the next element step)
-- `HighImpactStepCheckTests` (a send step is held once and not fired; the same step sent again fires; a card's yes is never held;
-  mark_high_impact holds a step the rules miss and isn't a step; after 3 holds the user is asked; a hold only appends; ordinary steps
+  now and an unanswered minute pause the run with waitingForTheMouse, naming the step; the card's wait is approval wait; the screen
+  locking closes the card; Go ahead brings the run's app to the front first or refuses the step; Go ahead covers steps until the next
+  element step; only a step that went through ends the hand-over; action mode is never saved to the user's settings)
+- `HighImpactStepCheckTests` (a send step is held once and not fired; the same step sent again fires; the same id re-sorted onto
+  another target is held again; a card's yes is never held; mark_high_impact holds a step the rules miss and isn't a step; after 3
+  holds the user is asked, end to end through the coordinator too; a hold is neither a step nor a failure and is traced as a hold;
+  its screenshot marks the target; the check round runs at high effort and the next goes back; a hold only appends; ordinary steps
   fire)
 - `AccessibilityElementRegistryTests` (the run's app window is read while another app is in front, with ids even off the screen; the run
-  keeps its app while the user works alongside; ids stay for the same element and stop resolving after the next list; elfhub and
-  private apps are never the run's app)
+  keeps its app when the user switches apps and types, and its ids still resolve; only the run's own steps move it (open_application
+  to the app it opened, a click to the app in front when nobody touched anything); ids stay for the same element and stop resolving
+  after the next list; elfhub and private apps are never the run's app)
 - `MenuBarPathResolverTests` (a path matches with or without an ellipsis; a greyed-out item is refused by name; a missing level lists what
   is there; Delete in a menu needs confirmation like a Delete button; choosing never moves the pointer; a path that isn't there is
   answered without a step)

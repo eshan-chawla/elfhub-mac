@@ -537,7 +537,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ElfFileTools.swift`** (~400 lines) — The elf's tools on its own folder: `list_files`, `read_file` (pages of 20,000 characters; marks
   the turn as file-influenced), `write_file` / `delete_file` / `rename_file` (only files/…, never user.md, which the file tools read only;
   through the change log), `load_skill`, `save_skill` (only when the user asked and it learns skills).
-- **`ElfAgentLoop.swift`** (~965 lines) — Lets the model use its tools within one turn: runs the elf's tool calls (`hand_to_screen_agent`
+- **`ElfAgentLoop.swift`** (~1015 lines) — Lets the model use its tools within one turn: runs the elf's tool calls (`hand_to_screen_agent`
   among them in action mode) and feeds results back for another round, hands a run's screen calls to its `ComputerUseStepExecutor` (only the
   screen agent's run has one; Elf turns and background workers pass none) — each one starting as soon as the provider announces it complete
   while the reply still streams (`LanguageModelStreamEvent.toolCallCompleted`, `StreamedComputerUseRound`: in order, never on the last
@@ -837,7 +837,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   different voice per side Elf) and `ElevenLabsVoicePicker`.
 - **`ElevenLabsVoicePresets.json`** (~45 lines) — The Recommended ElevenLabs voices, the main Elf's default and the side-Elf rotation — edit
   to change the defaults (source and date in its `_about`).
-- **`ScreenActionCoordinator.swift`** (~2230 lines) — Owns screen-action preferences and the newest-turn token (`beginTurn`); resolves
+- **`ScreenActionCoordinator.swift`** (~2355 lines) — Owns screen-action preferences and the newest-turn token (`beginTurn`); resolves
   actions against real UI (`ResolvedScreenAction`), hands back a step on elfhub's own window or keys while elfhub has the keyboard
   (`usersStepReasonForOwnWindow`), applies `ConsentPolicy`, re-resolves each action right before it fires (approval bound
   to the shown target, fresh approval when riskier), previews then fires (AX first, then events) with stop support, restores the pointer,
@@ -865,16 +865,18 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   same consent, snapping and AXPress. Also lends read_page its walker with the real adapter (`accessibilityTreeWalker()`), the
   focused window and its title, and the text cleaning (`cleanedLongScreenText` for a page's text, `isPersonalNumber(value:labelledAs:)`).
 - **`AccessibilityElementRegistry.swift`** (~270 lines) — The background lane's reading: the run's own app window, read through
-  Accessibility in front or not (`AccessibilitySnapshotter.snapshot(ofApplication:isInFront:)`; the run's app follows the app in front
-  unless the user works alongside, never elfhub or a private app; browsers get no ids), `AccessibilityActionableElement` (press, set
+  Accessibility in front or not (`AccessibilitySnapshotter.snapshot(ofApplication:isInFront:)`; the run's app is fixed at its first
+  look and moves only with the run's own steps (`mayBringAnotherApplicationUp`), never elfhub or a private app; browsers get no ids), `AccessibilityActionableElement` (press, set
   text, current facts; `AccessibilityLiveActionableElement` for real apps, fakes in tests) and `AccessibilityElementRegistry`, which
   gives each listed control an id (`[c12]`) that stays while it is the same element and stops resolving once it leaves the newest list.
 - **`MouseHandOffCard.swift`** (~150 lines) — The mouse card: `MouseHandOffCardManager` shows a non-activating floating panel while
   `ScreenActionCoordinator.pendingMouseHandOff` is set ("The Elf needs your mouse and keyboard for a moment", Go ahead / Not now),
   answered only by a click, armed after 0.6 s, never taking the keyboard.
-- **`HighImpactStepCheck.swift`** (~85 lines) — Holding a high-impact step once for the screen agent to check: `shouldHold` (fire,
-  hold, ask the user after 3 holds), `isSameStep` (same id, or within 12 px, and the same text), the held result's words, and
-  `ComputerUseHighImpactContext` passed with each step.
+- **`HighImpactStepCheck.swift`** (~200 lines) — Holding a high-impact step once for the screen agent to check: `shouldHold` (fire,
+  hold, ask the user after 3 holds), `isSameStep` (same id, or within 12 px, and the same text), `HighImpactHeldStep` and
+  `reissueStillMatches` (the step sent again fires only with the held effect, target title and role), the held result's words, the
+  target box drawn on the screenshot (`markedScreenshot`, `targetPixel(_:on:movedTo:)`), and `ComputerUseHighImpactContext` passed
+  with each step.
 - **`AccessibilityTreeWalker.swift`** (~300 lines) — The order and limits of the controls walk, generic over the node type with the
   node reader and clock injected (fake tree in tests). Browser: finds the page's web area (largest, breadth first, depth ≤10, ≤300
   nodes, 0.1 s cap; none in time → the plain walk with a fresh deadline), then the page first (depth 30 from the web area, 0.3 s,
@@ -1089,7 +1091,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   personal numbers hidden when asked — in the page's text also a value judged with the piece before it as its label, then cut) and
   `AccessibilityBrowserPageSource` (`@MainActor`: refusals, the walk off the main thread, the
   latest map's `AXUIElement`s by number — `elementNode(number:inMapWithIdentifier:)`, for a later step to find element N again).
-- **`ComputerUseSession.swift`** (~1,830 lines) — One multi-step run on the screen (a screen agent's sub-task, foreground or
+- **`ComputerUseSession.swift`** (~1,940 lines) — One multi-step run on the screen (a screen agent's sub-task, foreground or
   background): `ComputerUseSession` runs each model round's screen calls in order (`stepsTaken` counts the rounds that acted or looked,
   waits apart; a round counts the moment its first action is performed, so a round that Esc, a declined card or the user's own step
   ends partway still counts beside the action it listed — steps are rounds, while the numbered step lines are actions) (a key repeat
@@ -1116,7 +1118,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   step no look follows). `.readPage` asks the screen for the page (`readBrowserPage`), answers with `BrowserPageFormatter`'s text (or
   the reason, without stopping the round), keeps `latestBrowserPageMap` (nil after a failed read), and a round that only read the page
   uses no step (`recordPageReadOnlyRound`; 30 such rounds a request, then read_page is refused as a failed step,
-  `noPageReadsLeftReason`); `ComputerUseLiveScreen.browserPageSource` (an `AccessibilityBrowserPageSource` by default). `.clickElement`
+  `noPageReadsLeftReason`); a round that only held a step for a check uses none either (`recordHoldOnlyRound`);
+  `ComputerUseLiveScreen.browserPageSource` (an `AccessibilityBrowserPageSource` by default). `.clickElement`
   (`clickBrowserPageElement`): no map → "call read_page first.", a number not in it, the page changed or the element not scrollable
   into view → refused as a failed step; asleep or locked → the user's step, nothing scrolled; otherwise the screen finds it again
   (`browserPageElementFrameAfterBringingIntoView`), a fresh capture when it scrolled (the trace's before for the click, `latestCapture`
@@ -1303,7 +1306,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   admin keys for this, and OpenRouter's account credits a management key, so they aren't asked.
 - **`LanguageModelPrices.json`** (~130 lines) — Prices per million tokens (input, cache write, cache read, output, long-prompt cards) and
   web search, dated, with the `sources` each newer provider's prices were read from — edit to correct or add prices.
-- **`ComputerUseLoopGuard.swift`** (~375 lines) — Pure run limits: `ComputerUseRunLimits` (steps from Settings, 15 by default; active time
+- **`ComputerUseLoopGuard.swift`** (~430 lines) — Pure run limits: `ComputerUseRunLimits` (steps from Settings, 15 by default; active time
   12 s a step; waits up to 5 min each, 30 min and 30 wait-only rounds a request; 30 rounds of only reading the page a request; model
   rounds a run needs), `ComputerUseRequestBudget` (one
   per request, shared by its sub-tasks, deterministic — callers pass in seconds: steps, active time, waits, wait-only rounds, approval waits

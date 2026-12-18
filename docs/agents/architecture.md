@@ -1453,8 +1453,10 @@
   one never wipes it; Esc mid-reply leaves no reason, so it reads as the user's stop); a stopped one is always awaited before the
   round's tools run, so two never overlap.
 - **Background lane and high-impact check** (phase 3 of the computer-use plan): the controls list reads the run's own app window, in
-  front or not (`AccessibilityElementRegistry.swift`; the run's app follows the app in front unless the user works alongside; never
-  elfhub or a private app; browsers get no ids), and gives native controls ids (`[c12]`, stable while the same element, gone after
+  front or not (`AccessibilityElementRegistry.swift`; the run's app is the app in front at its first look and moves only when one of
+  its own fired steps brought another app up — open_application to the app it opened, a click, press, key or menu command to the app
+  in front if the user hasn't touched anything since (`ComputerUseLiveScreen.noteRunsOwnStep`) — never with the user's switching;
+  never elfhub or a private app; browsers get no ids), and gives native controls ids (`[c12]`, stable while the same element, gone after
   the next list). `press_control` / `set_text` (`CompanionScreenAction.pressElement` / `.setElementText`) act by AXPress / AXValue
   only, through the consent gate, judged in the element's own app (press like a click, set_text like typing); refused in web content
   and browsers (click_element), for a changed or gone control, and set_text on a non-text control; a password field, Secure Event
@@ -1463,10 +1465,20 @@
   pointer step right after one, marks the user as working alongside (`ComputerUseRunInputState`) instead of taking over. Then a
   pointer, key, typing, menu or open step asks for the mouse first (`MouseHandOffDecision`, `MouseHandOffCard.swift`: a
   non-activating card answered only by a click, armed after 0.6 s; "Go ahead" covers steps up to the next element step, whose pill
-  says "back to you"; "Not now" or 60 s pauses the run with `.waitingForTheMouse`). A step with a consequential effect (or flagged by
+  says "back to you"; "Not now", 60 s or the screen locking pauses the run with `.waitingForTheMouse`, naming the step for
+  "continue"; the card's wait counts as approval wait, outside the time limit). After "Go ahead" a pointer, key, typing or menu step
+  first brings the run's app to the front (`bringApplicationToFront`, confirmed in front; consent judged in it) or is refused with
+  "open the app first". Only a step that went through updates `ComputerUseRunInputState`. After an approval card an element step
+  must still name the same control with the role and title shown (`ResolvedScreenAction.targetsSameElement`). A step with a consequential effect (or flagged by
   the agent's `mark_high_impact`) that won't be shown on a card is held once (`HighImpactStepCheck.swift`,
-  `ComputerUseActionOutcome.heldForCheck`): nothing fires, its result says what it would do and a fresh screenshot follows; the same
-  step sent again (same id, or within 12 px, same text) fires; after 3 holds per sub-task the card asks the user.
+  `ComputerUseActionOutcome.heldForCheck`): nothing fires; its result says what it would do and carries the fresh screenshot with the
+  target boxed (`HighImpactStepCheck.markedScreenshot`, drawn on the masked picture; a key or typing gets it unmarked); the same step
+  sent again (same id, or within 12 px, same text) fires only while it resolves to the held effect, target title and role
+  (`HighImpactHeldStep`), else it's held again; after 3 holds per sub-task the card asks the user. A round that only held uses no step
+  and isn't a failure (`ComputerUseLoopGuard.recordHoldOnlyRound`), its later calls wait, and the trace says `heldForCheck`. The check
+  round thinks at high effort: `ComputerUseStepResult.heldAStepForCheck` makes `ElfAgentLoop` append a note to the hold's turn and
+  `.effortChange(.high)`, then the sub-task's effort again after the check (appended only; left out by models without per-message
+  effort). "Don't Save" (and Discard, Delete Draft, Move to Trash) is a delete in `ConsentPolicy`.
 - **Awake during a run, safe when it sleeps anyway** (`ComputerUseWakeGuard.swift`): `beginComputerUseRun` holds one IOKit assertion
   (`kIOPMAssertionTypePreventUserIdleDisplaySleep`, "elfhub is working on your screen" — no display or idle system sleep) for the whole
   run, foreground or background — steps, waits, approval cards, the model's thinking — and `finishComputerUseRun` releases it (a newer
