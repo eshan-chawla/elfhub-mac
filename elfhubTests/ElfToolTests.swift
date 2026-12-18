@@ -364,17 +364,18 @@ struct ElfToolTests {
         defer { cleanUp() }
         let pdfLikeBytes = Data([0x25, 0x50, 0x44, 0x46, 0x2D, 0xFF, 0xFE, 0x00, 0xC3])
         try pdfLikeBytes.write(to: home.filesDirectory.appendingPathComponent("scan.pdf"))
-        // A foreground turn is only told there's no text file there.
+        // A foreground turn is told it isn't text, which is no failure (it doesn't count toward a failing streak).
         let foregroundOutcome = try await runTool("read_file", ["path": "files/scan.pdf"], in: ElfToolContext(
             elf: Elf(id: "main", home: home, configuration: home.readConfiguration()), changeLog: ElfChangeLog(home: home),
             origin: .turn(conversationIdentifier: nil), userUtterance: "what's in scan.pdf", turnEffectLedger: ElfTurnEffectLedger()
         ))
-        #expect(foregroundOutcome.resultText == "there's no text file at files/scan.pdf.")
+        #expect(foregroundOutcome.resultText == "files/scan.pdf isn't a text file, so it can't be shown.")
+        #expect(!foregroundOutcome.isFailure)
         let sessionToolContext = makeSessionToolContext(home: home)
         // Outside files/ (which can't be moved anyway) a session isn't told it may move it.
         try FileManager.default.createDirectory(at: home.directory.appendingPathComponent("skills/scans"), withIntermediateDirectories: true)
         try pdfLikeBytes.write(to: home.directory.appendingPathComponent("skills/scans/scan.pdf"))
-        #expect(try await runTool("read_file", ["path": "skills/scans/scan.pdf"], in: sessionToolContext).resultText == "there's no text file at skills/scans/scan.pdf.")
+        #expect(try await runTool("read_file", ["path": "skills/scans/scan.pdf"], in: sessionToolContext).resultText == "skills/scans/scan.pdf isn't a text file, so it can't be shown.")
         #expect(try await runTool("rename_file", ["from": "files/scan.pdf", "to": "files/old/scan.pdf"], in: sessionToolContext).isFailure)
         let readOutcome = try await readInAnEarlierRound("files/scan.pdf", in: sessionToolContext)
         #expect(!readOutcome.isFailure)

@@ -263,7 +263,9 @@ private struct ReadFileTool: OwnFolderTool {
                 guard case .task = context.origin else { return false }
                 return ElfHome.foldedAsTheDiskCompares(homeRelativePath).hasPrefix("files/")
             }()
-            guard isMovableBySession else { return .failure("there's no text file at \(requestedPath).") }
+            // Said as a fact, not a failure: the file is there, so reading it
+            // again wouldn't help and mustn't count toward a failing streak.
+            guard isMovableBySession else { return ElfToolOutcome(resultText: "\(requestedPath) isn't a text file, so it can't be shown.") }
             return ElfToolOutcome(resultText: "\(requestedPath) isn't a text file, so it can't be shown, but you may now move or delete it in a later step.")
         }
         // What the elf reads may steer what it writes next.
