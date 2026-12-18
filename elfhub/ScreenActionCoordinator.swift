@@ -103,6 +103,41 @@ struct ComputerUseRunInputState: Equatable {
     /// The user used the mouse or keyboard during or between the run's
     /// element steps: they're working alongside it, in their own app.
     var userIsWorkingAlongside = false
+    /// The user said "Go ahead" on the mouse card: pointer and key steps
+    /// run as before until the next element step.
+    var userHandedOverTheMouse = false
+    /// The run's last fired step was an element step (press_control,
+    /// set_text), which the user's input never stops.
+    var lastStepWasElementStep = false
+
+    enum InputVerdict: Equatable {
+        /// Carry on (the user is working alongside, in their own app).
+        case carryOn
+        /// The user took over: the run pauses, as before.
+        case userTookOver
+    }
+
+    /// The user's input arrived since the last step, before this one.
+    /// Before an element step it means they work alongside (it never stops
+    /// one); before a pointer or key step right after element steps, too
+    /// (the mouse card asks next); otherwise it's taking over, as before.
+    mutating func noteInputBeforeStep(isElementStep: Bool) -> InputVerdict {
+        if isElementStep {
+            userIsWorkingAlongside = true
+            return .carryOn
+        }
+        if (lastStepWasElementStep || userIsWorkingAlongside) && !userHandedOverTheMouse {
+            userIsWorkingAlongside = true
+            return .carryOn
+        }
+        return .userTookOver
+    }
+
+    /// After a step fired. An element step ends a hand-over of the mouse.
+    mutating func noteStepFired(isElementStep: Bool) {
+        lastStepWasElementStep = isElementStep
+        if isElementStep { userHandedOverTheMouse = false }
+    }
 }
 
 /// Identifies one turn, so only the newest turn's actions may run.
@@ -917,6 +952,7 @@ final class ScreenActionCoordinator: ObservableObject {
         // the start.
         computerUseRunLastStepEndedAt = watchesForTakeoverFromStart ? Date() : nil
         computerUseRunLastFocusChangingStepEndedAt = nil
+        computerUseRunInputState = ComputerUseRunInputState()
         isComputerUseRunActive = true
         computerUseRunShowedWaiting = false
         // The whole run — steps, waits, approval cards, the model thinking —
@@ -1088,6 +1124,12 @@ final class ScreenActionCoordinator: ObservableObject {
     }
 
     /// The same, read from the system now.
+    /// Element steps watch only Esc; every other step stops on the user's
+    /// input too.
+    static func interruptionMonitorMode(forElementStep isElementStep: Bool) -> UserInterruptionMonitor.MonitoringMode {
+        isElementStep ? .watchEscapeWithoutConsuming : .stopActionsOnEscapeOrUserInput
+    }
+
     private func userTookOverSinceLastComputerUseStep() -> Bool {
         guard let computerUseRunLastStepEndedAt, let anyInputEventType = CGEventType(rawValue: ~0) else { return false }
         let secondsSinceLastPhysicalInput = CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: anyInputEventType)
@@ -1168,8 +1210,11 @@ final class ScreenActionCoordinator: ObservableObject {
             guard turnToken == currentTurnToken, !Task.isCancelled else { return performance(.stoppedByUser) }
         }
         // The user moving the mouse or typing while the model was thinking
-        // means they've taken over, just like during a step.
-        if userTookOverSinceLastComputerUseStep() {
+        // means they've taken over, just like during a step — unless the run
+        // works through element steps, which leave the mouse and keyboard
+        // to them: then they're working alongside it.
+        if userTookOverSinceLastComputerUseStep(),
+           computerUseRunInputState.noteInputBeforeStep(isElementStep: action.isElementAction) == .userTookOver {
             speakUnlessScreenWorkIsQuiet("okay, you've got it.")
             return performance(.userTookOver)
         }
@@ -1406,12 +1451,18 @@ final class ScreenActionCoordinator: ObservableObject {
             self.stopRequestedBecauseUserTookControl = true
             self.stopRunningActions(spokenReason: "okay, you've got it.")
         }
-        userInterruptionMonitor.start(mode: .stopActionsOnEscapeOrUserInput)
+        // An element step never uses the pointer or keys, so the user's own
+        // input doesn't stop it (Esc still does); it's noticed at the next
+        // step instead, as working alongside.
+        let isElementStep = resolvedAction.action.isElementAction
+        let elementStepStartedAt = Date()
+        userInterruptionMonitor.start(mode: Self.interruptionMonitorMode(forElementStep: isElementStep))
         defer {
             userInterruptionMonitor.stop()
             isRunningActions = false
             isFiringComputerUseRunStep = false
-            computerUseRunLastStepEndedAt = Date()
+            computerUseRunLastStepEndedAt = isElementStep ? elementStepStartedAt : Date()
+            computerUseRunInputState.noteStepFired(isElementStep: isElementStep)
         }
 
         await previewTargetBeforeFiring(of: resolvedAction)
