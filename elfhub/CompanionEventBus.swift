@@ -179,6 +179,8 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
     private var markTimeline = ScreenMarkTimeline()
     /// Where marks that follow their element are drawn now, by name (Show S3).
     private var markPlacements: [String: ScreenMarkAnchorPlacement] = [:]
+    /// Finishes a paused pen if nothing else does first.
+    private var pausedPenFinishTask: Task<Void, Never>?
     /// Reduce Motion, read when the pen would move.
     private let isReduceMotionEnabled: () -> Bool
     /// The marks as placed (before following their element), for whoever
@@ -215,6 +217,10 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
     /// The user's ink stays this long after the reply, so it can be read
     /// beside the answer. (The Elf's own marks have no timer: they last.)
     private static let userInkLingerAfterSpeechSeconds: TimeInterval = 8
+    /// How long a pen paused by an interruption waits for the next reply
+    /// before finishing its marks. The Dictate key can stop the voice after
+    /// the turn has ended, when no reply or turn end would follow.
+    static let pausedPenFinishSeconds: TimeInterval = 5
     private static let pillLingerAfterTurnSeconds: TimeInterval = 2.5
     /// Captions of a spoken reply stay this long after the voice stops.
     private static let spokenCaptionLingerSeconds: TimeInterval = 4
@@ -410,6 +416,14 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
 
         case .replySpeechInterrupted:
             markTimeline.replySpeechInterrupted()
+            if markTimeline.isPaused {
+                pausedPenFinishTask?.cancel()
+                pausedPenFinishTask = delayedTask(seconds: Self.pausedPenFinishSeconds) { [weak self] in
+                    guard let self else { return }
+                    self.markTimeline.finishPausedMarks()
+                    self.publishMarks()
+                }
+            }
 
         case .speechStarted:
             isSpeaking = true

@@ -249,6 +249,34 @@ struct ScreenMarkTimelineTests {
         #expect(overlayModel.activeAnnotations.first?.drawProgress == 1)
     }
 
+    @Test func aPenPausedWithNoReplyToFollowFinishesAfterAShortWait() async {
+        // The Dictate key stops the voice after the turn has ended: no next
+        // reply or turn end would ever finish the pen.
+        var scheduledDelays: [TimeInterval] = []
+        let manuallyFiredScheduler = ManuallyFiredScheduler()
+        let companionEventBus = CompanionEventBus()
+        let overlayModel = ScreenGuidanceOverlayModel(
+            eventBus: companionEventBus,
+            audioPowerLevelPublisher: Just(CGFloat(0)).eraseToAnyPublisher(),
+            scheduleDelayedAction: { delaySeconds, action in
+                scheduledDelays.append(delaySeconds)
+                return manuallyFiredScheduler.schedule(delaySeconds: delaySeconds, action: action)
+            },
+            isReduceMotionEnabled: { false }
+        )
+        companionEventBus.emit(.replySpeechOpened)
+        companionEventBus.emit(.guidancePlaced(pointer: nil, annotations: [mark("a", cue: "click save")], markEdits: .none))
+        companionEventBus.emit(.replySentenceSpoken(sentence: "Then click Save.", spokenFraction: 0.5))
+        companionEventBus.emit(.turnFinished)
+        companionEventBus.emit(.replySpeechInterrupted)
+        await letEventsArrive()
+        #expect(overlayModel.activeAnnotations.first?.drawProgress == 0.5)
+        #expect(scheduledDelays.contains(ScreenGuidanceOverlayModel.pausedPenFinishSeconds))
+        #expect(ScreenGuidanceOverlayModel.pausedPenFinishSeconds == 5)
+        manuallyFiredScheduler.fireEverything()
+        #expect(overlayModel.activeAnnotations.first?.drawProgress == 1)
+    }
+
     @Test func theOverlayHonoursReduceMotion() async {
         let (companionEventBus, overlayModel) = makeOverlayModel(reduceMotion: true)
         companionEventBus.emit(.replySpeechOpened)
