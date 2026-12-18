@@ -367,6 +367,17 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         ))
     }
 
+    /// Keeps a task file from before sessions' rebuilt conversation as its
+    /// own messages. The rebuild reads the task's status, answers, result
+    /// and question, so it must be kept before anything changes them (a run
+    /// starting, an answer, a stop, a follow-up): rebuilt after, a message
+    /// would be doubled (the answer just added) or lost (the question just
+    /// cleared). Does nothing once the task has messages.
+    mutating func materializeRebuiltSession() {
+        guard sessionMessages.isEmpty else { return }
+        sessionMessages = sessionMessagesOrTheirRebuild
+    }
+
     /// What a stopped task's session says about how it ended.
     static let stoppedBeforeFinishingText = "it was stopped before it finished."
 
@@ -605,6 +616,7 @@ nonisolated struct ElfTaskStore {
             // A task that keeps taking elfhub down with it must not restart itself on every launch.
             let interruptedRunCount = ElfTaskJournal.interruptedRunsInARow(entries: interruptedTaskJournal.entries())
             if interruptedRunCount >= Self.maximumInterruptedRunsInARow {
+                interruptedTask.materializeRebuiltSession()
                 interruptedTask.status = .needsInput
                 interruptedTask.pendingQuestion = Self.questionAfterRepeatedInterruptions
                 interruptedTask.isWaitingForTheScreen = false

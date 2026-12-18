@@ -1239,6 +1239,115 @@ struct ElfTaskSchedulerTests {
         #expect(scheduler.task(withIdentifier: waitingTask.id) != nil)
     }
 
+    // MARK: Task files from before sessions
+
+    /// Writes a task file as builds before sessions saved it (no session
+    /// messages, no last activity) into Juniper's tasks folder, then loads.
+    private func loadOldFormatTask(
+        status: String, extraFields: String = "", scheduler: ElfTaskScheduler, elfManager: ElfManager
+    ) throws -> UUID {
+        let taskIdentifier = UUID()
+        let createdAt = Date().timeIntervalSinceReferenceDate - 60
+        let oldTaskJSON = """
+        {"id":"\(taskIdentifier.uuidString)","elfIdentifier":"juniper","instruction":"find flights","status":"\(status)",
+         "answers":["which month? → May"],"influencedBy":["web"],"createdAt":\(createdAt)\(extraFields)}
+        """
+        let juniperStore = ElfTaskStore(home: try #require(elfManager.elf(withIdentifier: "juniper")).home)
+        try FileManager.default.createDirectory(at: juniperStore.tasksDirectory, withIntermediateDirectories: true)
+        try Data(oldTaskJSON.utf8).write(to: juniperStore.tasksDirectory.appendingPathComponent("\(taskIdentifier.uuidString).json"))
+        scheduler.loadTasksAndResumeInterruptedOnes()
+        return taskIdentifier
+    }
+
+    private func sessionMessageSummary(_ taskIdentifier: UUID, in scheduler: ElfTaskScheduler) throws -> [String] {
+        try #require(scheduler.task(withIdentifier: taskIdentifier)).sessionMessages.map { "\($0.kind.rawValue): \($0.text)" }
+    }
+
+    @Test func anOldTaskThatFinishesKeepsItsConversationOnceEach() async throws {
+        let (scheduler, _, elfManager, cleanUp) = try makeScheduler(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([finishCall("TAP flies direct.")]),
+        ])
+        defer { cleanUp() }
+        let taskIdentifier = try loadOldFormatTask(status: "queued", scheduler: scheduler, elfManager: elfManager)
+        await scheduler.waitUntilIdle()
+        #expect(try sessionMessageSummary(taskIdentifier, in: scheduler) == [
+            "instruction: find flights", "answer: which month? → May", "result: TAP flies direct.",
+        ])
+    }
+
+    @Test func anOldTaskThatAsksKeepsItsConversationOnceEach() async throws {
+        let (scheduler, _, elfManager, cleanUp) = try makeScheduler(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("ask_user", ["question": "direct only?"])]),
+        ])
+        defer { cleanUp() }
+        let taskIdentifier = try loadOldFormatTask(status: "queued", scheduler: scheduler, elfManager: elfManager)
+        await scheduler.waitUntilIdle()
+        #expect(try sessionMessageSummary(taskIdentifier, in: scheduler) == [
+            "instruction: find flights", "answer: which month? → May", "question: direct only?",
+        ])
+    }
+
+    @Test func anOldTaskAnsweredKeepsItsQuestionAndTheAnswerOnce() async throws {
+        let (scheduler, _, elfManager, cleanUp) = try makeScheduler(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([finishCall("TAP flies direct.")]),
+        ])
+        defer { cleanUp() }
+        let taskIdentifier = try loadOldFormatTask(
+            status: "needsInput", extraFields: #","pendingQuestion":"direct only?""#, scheduler: scheduler, elfManager: elfManager
+        )
+        try scheduler.answer(taskIdentifier: taskIdentifier, answer: "yes")
+        await scheduler.waitUntilIdle()
+        #expect(try sessionMessageSummary(taskIdentifier, in: scheduler) == [
+            "instruction: find flights", "answer: which month? → May", "question: direct only?", "answer: yes", "result: TAP flies direct.",
+        ])
+    }
+
+    @Test func anOldTaskStoppedWhileAskingKeepsItsQuestionAndStopsOnce() async throws {
+        let (scheduler, _, elfManager, cleanUp) = try makeScheduler(scriptedResponses: [])
+        defer { cleanUp() }
+        let taskIdentifier = try loadOldFormatTask(
+            status: "needsInput", extraFields: #","pendingQuestion":"direct only?""#, scheduler: scheduler, elfManager: elfManager
+        )
+        scheduler.cancel(taskIdentifier: taskIdentifier)
+        #expect(try sessionMessageSummary(taskIdentifier, in: scheduler) == [
+            "instruction: find flights", "answer: which month? → May", "question: direct only?",
+            "couldNotFinish: \(ElfTaskScheduler.stoppedBeforeFinishingText)",
+        ])
+    }
+
+    @Test func anOldFailedTaskContinuedKeepsHowItEnded() async throws {
+        let (scheduler, _, elfManager, cleanUp) = try makeScheduler(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([finishCall("Two more sources agree.")]),
+        ])
+        defer { cleanUp() }
+        let taskIdentifier = try loadOldFormatTask(
+            status: "failed", extraFields: #","failureReason":"no network""#, scheduler: scheduler, elfManager: elfManager
+        )
+        _ = try scheduler.continueTask(taskIdentifier: taskIdentifier, followUp: "try again", usersOwnWords: "try again")
+        await scheduler.waitUntilIdle()
+        #expect(try sessionMessageSummary(taskIdentifier, in: scheduler) == [
+            "instruction: find flights", "answer: which month? → May", "couldNotFinish: no network",
+            "followUp: try again", "result: Two more sources agree.",
+        ])
+    }
+
+    @Test func anOldDoneTaskContinuedKeepsItsResultOnce() async throws {
+        let (scheduler, _, elfManager, cleanUp) = try makeScheduler(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([finishCall("Two more sources agree.")]),
+        ])
+        defer { cleanUp() }
+        let taskIdentifier = try loadOldFormatTask(
+            status: "done", extraFields: #","result":{"summary":"TAP flies direct.","filePaths":[]},"reportedToUser":true"#,
+            scheduler: scheduler, elfManager: elfManager
+        )
+        _ = try scheduler.continueTask(taskIdentifier: taskIdentifier, followUp: "add two more sources", usersOwnWords: "add two more sources")
+        await scheduler.waitUntilIdle()
+        #expect(try sessionMessageSummary(taskIdentifier, in: scheduler) == [
+            "instruction: find flights", "answer: which month? → May", "result: TAP flies direct.",
+            "followUp: add two more sources", "result: Two more sources agree.",
+        ])
+    }
+
     @Test func aFollowUpTypedInTheWorkTabCountsAsTheUsersOwnWordsWithNoOutsideMark() async throws {
         let (scheduler, provider, elfManager, cleanUp) = try makeScheduler(scriptedResponses: [
             ScriptedLanguageModelProvider.toolCalls([finishCall("TAP flies direct.")]),

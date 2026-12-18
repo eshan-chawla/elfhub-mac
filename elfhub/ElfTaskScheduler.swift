@@ -223,6 +223,7 @@ final class ElfTaskScheduler: ObservableObject {
         guard continuedTask.kitRepairCommand == nil else { throw ElfTaskError.kitRepairCannotBeContinued }
         let trimmedFollowUp = followUp.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedFollowUp.isEmpty else { throw ElfTaskError.emptyFollowUp }
+        continuedTask.materializeRebuiltSession()
         try continuedTask.moveToQueuedToContinue()
         continuedTask.appendSessionMessage(
             .followUp,
@@ -282,6 +283,7 @@ final class ElfTaskScheduler: ObservableObject {
         guard var queuedTask = task(withIdentifier: taskIdentifier), queuedTask.status == .queued else { return nil }
         let trimmedFollowUp = followUp.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedFollowUp.isEmpty else { return nil }
+        queuedTask.materializeRebuiltSession()
         queuedTask.appendSessionMessage(
             .followUp,
             text: trimmedFollowUp,
@@ -399,6 +401,7 @@ final class ElfTaskScheduler: ObservableObject {
         influencedBy: Set<ElfChangeLogEntry.Influence> = []
     ) throws {
         guard var answeredTask = task(withIdentifier: taskIdentifier) else { throw ElfTaskError.unknownTask }
+        answeredTask.materializeRebuiltSession()
         try answeredTask.move(to: .queued)
         let taskJournal = journal(forTask: answeredTask)
         try? taskJournal?.append(.answerReceived)
@@ -430,6 +433,7 @@ final class ElfTaskScheduler: ObservableObject {
             runningTaskHandle.cancel()
             return
         }
+        cancelledTask.materializeRebuiltSession()
         try? cancelledTask.move(to: .cancelled)
         cancelledTask.appendSessionMessage(.couldNotFinish, text: Self.stoppedBeforeFinishingText, influencedBy: cancelledTask.influencedBy)
         store(cancelledTask)
@@ -522,6 +526,8 @@ final class ElfTaskScheduler: ObservableObject {
             maximumConcurrentTasks: Self.maximumConcurrentTasks
         )
         for var startingTask in startableTasks {
+            // Before the run changes its result, question or status.
+            startingTask.materializeRebuiltSession()
             try? startingTask.move(to: .running)
             if startingTask.budgetUsage.startedAt == nil {
                 startingTask.budgetUsage.startedAt = Date()
