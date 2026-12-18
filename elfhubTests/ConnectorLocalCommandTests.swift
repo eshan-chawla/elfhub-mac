@@ -930,6 +930,18 @@ struct ConnectorLocalCommandTests {
         turnContext.connectorLocalRun.stopSoon()
     }
 
+    @Test func anAWSKeyAndPasswordOrSecretValuesOfAnyLengthAreHidden() {
+        let cleaned = ConnectorStandardErrorCleaner.cleanedExcerpt(
+            of: #"auth with AKIAIOSFODNN7EXAMPLE failed: password=hunter2 pwd=pw1 PASSWORD = "two words" secret=zz9 client_secret=cs7 db_password: dbp8 {"secret":"js5"} then gave up"#,
+            secretValues: []
+        )
+        for leakedText in ["AKIAIOSFODNN7EXAMPLE", "hunter2", "pw1", "two words", "zz9", "cs7", "dbp8", "js5"] {
+            #expect(!cleaned.contains(leakedText), "\(leakedText) leaked: \(cleaned)")
+        }
+        #expect(cleaned.contains("password="), "the key stays, so the error still reads: \(cleaned)")
+        #expect(cleaned.contains("then gave up"))
+    }
+
     @Test func aTailThatStartsPartwayThroughASecretHidesItsEnd() {
         let cleaned = ConnectorStandardErrorCleaner.cleanedExcerpt(of: "in-keychain-value-77 then it failed", secretValues: ["kept-in-keychain-value-77"])
         #expect(!cleaned.contains("value-77"), "\(cleaned)")

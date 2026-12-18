@@ -388,8 +388,9 @@ nonisolated final class ConnectorStandardErrorTail: @unchecked Sendable {
 }
 
 /// What of a command's error output may be shown or saved: its own secret values, anything token-shaped (sk-…, ghp_…,
-/// xox…-, Bearer …, long base64 or hex runs) and personal numbers removed from the whole kept tail first, then only
-/// the last 300 characters on one line. The raw tail stays in memory only.
+/// xox…-, AKIA…, Bearer …, long base64 or hex runs), the value of a password=, pwd= or secret= pair (any length) and
+/// personal numbers removed from the whole kept tail first, then only the last 300 characters on one line. The raw tail
+/// stays in memory only.
 nonisolated enum ConnectorStandardErrorCleaner {
     static let hiddenText = "[hidden]"
 
@@ -399,8 +400,14 @@ nonisolated enum ConnectorStandardErrorCleaner {
         #"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{6,}"#,
         #"\bgithub_pat_[A-Za-z0-9_]{6,}"#,
         #"\bxox[abposr]-[A-Za-z0-9-]+"#,
+        #"\bAKIA[0-9A-Z]{16}\b"#,
         #"\b[0-9A-Fa-f]{24,}\b"#,
     ].compactMap { try? NSRegularExpression(pattern: $0) }
+    /// A key that names a password or secret (db_password, client_secret, PWD, "secret" in JSON…), then = or :, then its
+    /// value, however short: the key stays, the value goes.
+    private static let passwordPairPattern = try? NSRegularExpression(
+        pattern: #"(?i)([A-Za-z0-9_.-]*(?:password|passwd|pwd|secret)["']?)(\s*[=:]\s*)("[^"]*"|'[^']*'|[^\s,;&"'}]+)"#
+    )
     /// A run of 24 or more base64 characters holding both a letter and a digit (a key, not a word or a path).
     private static let base64RunPattern = try? NSRegularExpression(pattern: #"[A-Za-z0-9+/_-]{24,}={0,2}"#)
 
@@ -416,6 +423,11 @@ nonisolated enum ConnectorStandardErrorCleaner {
                     break
                 }
             }
+        }
+        if let passwordPairPattern {
+            cleanedText = passwordPairPattern.stringByReplacingMatches(
+                in: cleanedText, range: NSRange(cleanedText.startIndex..., in: cleanedText), withTemplate: "$1$2" + hiddenText
+            )
         }
         for tokenPattern in tokenPatterns {
             cleanedText = tokenPattern.stringByReplacingMatches(
