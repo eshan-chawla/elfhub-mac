@@ -36,7 +36,8 @@ nonisolated enum MacDataCardText {
         ]
         if fields.isAllDay {
             lines.append("All day: \(timeText(fields.startDate, timeZoneIdentifier: fields.timeZoneIdentifier, includesTime: false))")
-            lines.append("Until: \(timeText(fields.endDate, timeZoneIdentifier: fields.timeZoneIdentifier, includesTime: false))")
+            // The last day itself, whether the end is stored as the midnight after it or as 23:59:59 on it.
+            lines.append("Last day: \(timeText(fields.allDayLastDay, timeZoneIdentifier: fields.timeZoneIdentifier, includesTime: false))")
         } else {
             lines.append("Starts: \(timeText(fields.startDate, timeZoneIdentifier: fields.timeZoneIdentifier, includesTime: true))")
             lines.append("Ends: \(timeText(fields.endDate, timeZoneIdentifier: fields.timeZoneIdentifier, includesTime: true))")

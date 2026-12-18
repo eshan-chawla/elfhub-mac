@@ -232,6 +232,8 @@ final class InMemoryCalendarDataSource: CalendarDataSource {
     private let calendarSummaries: [MacCalendarSummary]
     private(set) var storedEvents: [MacCalendarEvent] = []
     private var nextEventNumber = 1
+    /// Stores an all-day end as 23:59:59 on the last day, as EventKit reports it.
+    var storesAllDayEndsAsLastSecond = false
 
     init(accessStatus: MacDataAccessStatus = .notDetermined, calendars: [MacCalendarSummary] = []) {
         self.accessStatus = accessStatus
@@ -262,7 +264,7 @@ final class InMemoryCalendarDataSource: CalendarDataSource {
         }
         let createdEvent = MacCalendarEvent(
             reference: MacCalendarEventReference(eventIdentifier: "event-\(nextEventNumber)", occurrenceStartDate: fields.startDate),
-            fields: fields
+            fields: storedFields(fields)
         )
         nextEventNumber += 1
         storedEvents.append(createdEvent)
@@ -274,10 +276,17 @@ final class InMemoryCalendarDataSource: CalendarDataSource {
         // Moving an occurrence moves its reference with it, as EventKit does.
         let updatedEvent = MacCalendarEvent(
             reference: MacCalendarEventReference(eventIdentifier: reference.eventIdentifier, occurrenceStartDate: fields.startDate),
-            fields: fields
+            fields: storedFields(fields)
         )
         storedEvents[eventIndex] = updatedEvent
         return updatedEvent
+    }
+
+    private func storedFields(_ fields: MacCalendarEventFields) -> MacCalendarEventFields {
+        guard storesAllDayEndsAsLastSecond, fields.isAllDay else { return fields }
+        var lastSecondFields = fields
+        lastSecondFields.endDate = fields.allDayLastDay
+        return lastSecondFields
     }
 
     func deleteEvent(_ reference: MacCalendarEventReference) throws {

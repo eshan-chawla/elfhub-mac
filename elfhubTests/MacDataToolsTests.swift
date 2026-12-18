@@ -489,6 +489,32 @@ struct MacDataToolsTests {
         #expect(!olderFields.hasInvitees)
     }
 
+    /// An all-day event shows its last day itself on the card and in find, and Undo of a created one works
+    /// whether the store keeps the end as the midnight after or 23:59:59 on the last day.
+    @Test func anAllDayEventShowsItsLastDayAndItsCreationCanBeUndone() async throws {
+        for storesLastSecond in [false, true] {
+            let fixture = try MacDataFixture()
+            defer { fixture.cleanUp() }
+            fixture.calendarDataSource.storesAllDayEndsAsLastSecond = storesLastSecond
+            let creating = run(MacDataTools.changeEventToolName, [
+                "action": "create", "title": "Trip", "calendar": "Home", "start": "2026-12-19", "end": "2026-12-20", "all_day": true,
+            ], fixture: fixture, context: fixture.foregroundContext())
+            let waitingCard = try await fixture.waitForWaitingCard()
+            #expect(waitingCard.request.exactPayload.contains("All day: Sat 19 Dec 2026"))
+            #expect(waitingCard.request.exactPayload.contains("Last day: Sun 20 Dec 2026"))
+            fixture.gate.answer(requestIdentifier: waitingCard.id, with: .allowOnce, source: .click)
+            _ = try await creating.value
+            let found = try await run(MacDataTools.findEventsToolName, ["from": "2026-12-19", "to": "2026-12-21"],
+                                      fixture: fixture, context: fixture.foregroundContext()).value
+            #expect(found.resultText.contains("all day 2026-12-19 to 2026-12-20 (last day)"))
+            let creationRecord = try #require(fixture.changeLog.records().first)
+            try await fixture.changeLog.undo(
+                recordIdentifier: creationRecord.id, calendarDataSource: fixture.calendarDataSource, remindersDataSource: fixture.remindersDataSource
+            )
+            #expect(fixture.calendarDataSource.storedEvents.isEmpty)
+        }
+    }
+
     // MARK: Dates
 
     @Test func datesAreReadInTheUsersTimeZone() throws {

@@ -166,7 +166,7 @@ nonisolated struct MacDataResultText: Sendable {
             "calendar: \(cleaned(fields.calendarTitle, maximumLength: 80))",
         ]
         if fields.isAllDay {
-            parts.append("all day \(dateFormats.listedDayText(fields.startDate)) to \(dateFormats.listedDayText(fields.endDate))")
+            parts.append("all day \(dateFormats.listedDayText(fields.startDate)) to \(dateFormats.listedDayText(fields.allDayLastDay)) (last day)")
         } else {
             parts.append("\(dateFormats.listedDateText(fields.startDate)) to \(dateFormats.listedDateText(fields.endDate))")
         }
@@ -284,7 +284,7 @@ private struct ChangeCalendarEventTool: ElfTool {
     var definition: LanguageModelToolDefinition {
         LanguageModelToolDefinition(
             name: MacDataTools.changeEventToolName,
-            description: "Add, change or delete one event in the user's calendar. The user sees exactly what will change and allows it or not first. Now: \(dateFormats.nowText(now())). action: create, change or delete. id: from find_calendar_events (change, delete). create needs title, calendar (its name), start and end; change takes only what changes. start/end: YYYY-MM-DDTHH:MM in the user's time, or YYYY-MM-DD with all_day. repeats (create only): daily, weekly, monthly or yearly, with repeat_interval. location or notes \"\" clears them. Changing or deleting a repeating event touches that one occurrence.",
+            description: "Add, change or delete one event in the user's calendar. The user sees exactly what will change and allows it or not first. Now: \(dateFormats.nowText(now())). action: create, change or delete. id: from find_calendar_events (change, delete). create needs title, calendar (its name), start and end; change takes only what changes. start/end: YYYY-MM-DDTHH:MM in the user's time, or YYYY-MM-DD with all_day (then end is the last day, as find lists it). repeats (create only): daily, weekly, monthly or yearly, with repeat_interval. location or notes \"\" clears them. Changing or deleting a repeating event touches that one occurrence.",
             inputSchema: [
                 "type": "object",
                 "properties": [
