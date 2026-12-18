@@ -23,8 +23,10 @@
 //
 //  Privacy: nothing is looked for under Secure Event Input or with a
 //  privacy-blocked app in front; an element owned by a privacy-blocked app
-//  is never read past its owner; a password field, a private website and a
-//  browser page whose address can't be read are never anchored to. Secure
+//  is never read past its owner; a password field is refused on its
+//  subrole with nothing more of it read; in a browser only what is clearly
+//  outside the page or on a checked, non-private page is anchored, and an
+//  app the screenshot rule leaves out never is. Secure
 //  Event Input coming on stops all following.
 //
 
@@ -237,9 +239,12 @@ struct ScreenMarkAnchorPrivacyEnvironment {
 struct ScreenMarkElementFacts: Equatable {
     let role: String?
     let isSecureTextField: Bool
-    let webPageHost: String?
-    /// Inside a browser's web page (its host may then be unreadable).
-    let isInsideBrowserWebContent: Bool
+    let isOwnedByKnownBrowser: Bool
+    let webContentPlacement: ScreenMarkWebContentPlacement
+    /// The screenshot rule leaves its app out ("browsers whose pages can't
+    /// be checked are left out": a private site open, or a window it
+    /// couldn't check), so its marks don't follow either.
+    let isOwnerLeftOutOfScreenshots: Bool
     let elementFrame: CGRect
     let windowFrame: CGRect
     let pageIdentity: ScreenMarkPageIdentity?
@@ -259,16 +264,24 @@ enum ScreenMarkAnchorPrivacy {
         !environment.isPrivacyBlocked(ownerBundleIdentifier)
     }
 
-    /// Never a password field; while "Keep private websites private" is on,
-    /// never a private website or a page whose address can't be read.
+    /// Never a password field. While "Keep private websites private" is on:
+    /// never in an app the screenshot rule leaves out; in a browser, only
+    /// what is clearly outside its page (the toolbar) or on a page whose
+    /// address was read and isn't private; in any other app, a web page is
+    /// checked the same way, its own screens are fine.
     static func mayAnchor(to elementFacts: ScreenMarkElementFacts, in environment: ScreenMarkAnchorPrivacyEnvironment) -> Bool {
         guard !elementFacts.isSecureTextField else { return false }
         guard environment.isPrivateWebsiteGuardEnabled() else { return true }
-        if PrivateWebsiteList.isPrivate(host: elementFacts.webPageHost, domains: environment.privateWebsiteDomains()) {
-            return false
+        guard !elementFacts.isOwnerLeftOutOfScreenshots else { return false }
+        switch elementFacts.webContentPlacement {
+        case let .insideWebPage(host):
+            guard let host, !host.isEmpty else { return false }
+            return !PrivateWebsiteList.isPrivate(host: host, domains: environment.privateWebsiteDomains())
+        case .outsideWebContent:
+            return true
+        case .insideAppWebContent, .couldNotTell:
+            return !elementFacts.isOwnedByKnownBrowser
         }
-        let isPageHostUnreadable = elementFacts.webPageHost?.isEmpty ?? true
-        return !(elementFacts.isInsideBrowserWebContent && isPageHostUnreadable)
     }
 }
 
@@ -321,11 +334,24 @@ final class AccessibilityScreenMarkElementReader: ScreenMarkElementReading {
             AccessibilityElementLocator.screenMarkElementFacts(of: markElements)
         }.value
         guard let rawFacts else { return nil }
+        // The screenshot rule, the same check: a browser (or an app showing
+        // a web page) with a private site open, or a window that couldn't be
+        // checked, is left out.
+        var isOwnerLeftOutOfScreenshots = false
+        if !rawFacts.isSecureTextField, PrivateWebsiteList.shared.isGuardEnabled {
+            let looksLikeABrowserPage: Bool
+            if case .insideWebPage = rawFacts.webContentPlacement { looksLikeABrowserPage = true } else { looksLikeABrowserPage = false }
+            if rawFacts.isOwnedByKnownBrowser || looksLikeABrowserPage {
+                let screenshotExclusions = await PrivateWebsiteList.browserScreenshotExclusions([rawFacts.ownerProcessIdentifier])
+                isOwnerLeftOutOfScreenshots = screenshotExclusions.excludedProcessIdentifiers.contains(rawFacts.ownerProcessIdentifier)
+            }
+        }
         return ScreenMarkElementFacts(
             role: rawFacts.role,
             isSecureTextField: rawFacts.isSecureTextField,
-            webPageHost: rawFacts.webPageHost,
-            isInsideBrowserWebContent: rawFacts.isInsideBrowserWebContent,
+            isOwnedByKnownBrowser: rawFacts.isOwnedByKnownBrowser,
+            webContentPlacement: rawFacts.webContentPlacement,
+            isOwnerLeftOutOfScreenshots: isOwnerLeftOutOfScreenshots,
             elementFrame: GlobalCoordinateSpaceConversion.appKitRect(fromCoreGraphicsGlobalRect: rawFacts.coreGraphicsElementFrame),
             windowFrame: GlobalCoordinateSpaceConversion.appKitRect(fromCoreGraphicsGlobalRect: rawFacts.coreGraphicsWindowFrame),
             pageIdentity: rawFacts.webPageAddress.flatMap { ScreenMarkPageIdentity.forBrowserPage(address: $0) }

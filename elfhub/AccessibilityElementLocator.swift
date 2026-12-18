@@ -586,12 +586,44 @@ extension AccessibilityElementLocator {
 nonisolated struct ScreenMarkRawElementFacts: Sendable {
     let role: String?
     let isSecureTextField: Bool
-    let webPageHost: String?
+    let ownerProcessIdentifier: pid_t
+    let isOwnedByKnownBrowser: Bool
+    let webContentPlacement: ScreenMarkWebContentPlacement
     let webPageAddress: URL?
-    let isInsideBrowserWebContent: Bool
     let coreGraphicsElementFrame: CGRect
     let coreGraphicsWindowFrame: CGRect
     let windowTitle: String?
+
+    /// A password field: only its subrole was read; nothing more of it is
+    /// asked for, and it's never anchored.
+    static func passwordField(ownerProcessIdentifier: pid_t) -> ScreenMarkRawElementFacts {
+        ScreenMarkRawElementFacts(
+            role: nil,
+            isSecureTextField: true,
+            ownerProcessIdentifier: ownerProcessIdentifier,
+            isOwnedByKnownBrowser: false,
+            webContentPlacement: .couldNotTell,
+            webPageAddress: nil,
+            coreGraphicsElementFrame: .zero,
+            coreGraphicsWindowFrame: .zero,
+            windowTitle: nil
+        )
+    }
+}
+
+/// Where a mark's element sits with respect to web content, for the
+/// private-website line.
+nonisolated enum ScreenMarkWebContentPlacement: Equatable, Sendable {
+    /// The search up from the element reached its window without a web
+    /// area: a browser's toolbar, or a native app.
+    case outsideWebContent
+    /// In a web area showing an http(s) page; nil when its host can't be read.
+    case insideWebPage(host: String?)
+    /// In a web area with no web address (an app's own web-built screens,
+    /// a browser's internal pages).
+    case insideAppWebContent
+    /// The search timed out, failed or ran past its depth.
+    case couldNotTell
 }
 
 nonisolated enum ScreenMarkRawAnchorReading: Sendable {
@@ -646,37 +678,92 @@ extension AccessibilityElementLocator {
         return (AccessibilityElementReference(element: hitElement), ownerBundleIdentifier)
     }
 
-    /// Role, password-field subrole, page host, frames and window title:
-    /// nothing a field holds. Also finds the page the element scrolls in.
+    /// Role, password-field subrole, where it sits in web content, frames
+    /// and window title: nothing a field holds. Also finds the page the
+    /// element scrolls in.
     nonisolated static func screenMarkElementFacts(of markElements: ScreenMarkAccessibilityElements) -> ScreenMarkRawElementFacts? {
         guard AXIsProcessTrusted() else { return nil }
         let element = markElements.element.element
         AXUIElementSetMessagingTimeout(element, messagingTimeoutInSeconds)
-        let subrole = stringAttribute(kAXSubroleAttribute, of: element)
-        let isSecureTextField = subrole == (kAXSecureTextFieldSubrole as String)
+        var owningProcessIdentifier: pid_t = 0
+        AXUIElementGetPid(element, &owningProcessIdentifier)
+        // The subrole is read first: a password field is refused on it, and
+        // nothing more of it (not even its frame) is asked for.
+        if stringAttribute(kAXSubroleAttribute, of: element) == (kAXSecureTextFieldSubrole as String) {
+            return .passwordField(ownerProcessIdentifier: owningProcessIdentifier)
+        }
         guard let elementFrame = frameAttribute(of: element),
               let window = windowElement(of: element),
               let windowFrame = frameAttribute(of: window) else { return nil }
-        var owningProcessIdentifier: pid_t = 0
-        AXUIElementGetPid(element, &owningProcessIdentifier)
-        let isOwnedByBrowser = isBrowser(bundleIdentifier: NSRunningApplication(processIdentifier: owningProcessIdentifier)?.bundleIdentifier)
-        // A password field is refused without reading anything more of it.
-        let enclosingWebArea = isSecureTextField || !isOwnedByBrowser ? nil : enclosingWebAreaElement(of: element)
-        markElements.pageContainer = isSecureTextField ? nil : nearestAncestor(
+        let isOwnedByKnownBrowser = isBrowser(
+            bundleIdentifier: NSRunningApplication(processIdentifier: owningProcessIdentifier)?.bundleIdentifier
+        )
+        var webContentPlacement = ScreenMarkWebContentPlacement.couldNotTell
+        var webPageAddress: URL?
+        switch screenMarkWebAreaSearch(from: element) {
+        case .reachedTheWindow:
+            webContentPlacement = .outsideWebContent
+        case .couldNotTell:
+            webContentPlacement = .couldNotTell
+        case let .found(webArea):
+            let pageAddress = webPageURL(ofWebArea: webArea)
+            let isWebAddress = ["http", "https"].contains(pageAddress?.scheme?.lowercased() ?? "")
+            if isWebAddress || (isOwnedByKnownBrowser && pageAddress == nil) {
+                // A web page (or, in a browser, one whose address can't be read).
+                webContentPlacement = .insideWebPage(host: pageHost(of: pageAddress))
+                webPageAddress = pageAddress
+                markElements.webArea = AccessibilityElementReference(element: webArea)
+            } else {
+                webContentPlacement = .insideAppWebContent
+            }
+        }
+        markElements.pageContainer = nearestAncestor(
             of: element,
             withRoleIn: ScreenMarkAnchorMath.pageContainerRoles
         ).map { AccessibilityElementReference(element: $0) }
-        markElements.webArea = enclosingWebArea.map { AccessibilityElementReference(element: $0) }
         return ScreenMarkRawElementFacts(
             role: stringAttribute(kAXRoleAttribute, of: element),
-            isSecureTextField: isSecureTextField,
-            webPageHost: enclosingWebArea.flatMap { webPageHost(ofWebArea: $0) },
-            webPageAddress: enclosingWebArea.flatMap { webPageURL(ofWebArea: $0) },
-            isInsideBrowserWebContent: enclosingWebArea != nil,
+            isSecureTextField: false,
+            ownerProcessIdentifier: owningProcessIdentifier,
+            isOwnedByKnownBrowser: isOwnedByKnownBrowser,
+            webContentPlacement: webContentPlacement,
+            webPageAddress: webPageAddress,
             coreGraphicsElementFrame: elementFrame,
             coreGraphicsWindowFrame: windowFrame,
-            windowTitle: isSecureTextField ? nil : stringAttribute(kAXTitleAttribute, of: window)
+            windowTitle: stringAttribute(kAXTitleAttribute, of: window)
         )
+    }
+
+    nonisolated private enum ScreenMarkWebAreaSearchResult {
+        case found(AXUIElement)
+        case reachedTheWindow
+        case couldNotTell
+    }
+
+    /// Up from the element (itself included) to its web area or its window.
+    /// Any failed read, a timeout or running past the depth is "couldn't
+    /// tell", never "outside".
+    nonisolated private static func screenMarkWebAreaSearch(from element: AXUIElement) -> ScreenMarkWebAreaSearchResult {
+        var currentElement = element
+        for _ in 0..<maximumAncestorDepthForWebArea {
+            AXUIElementSetMessagingTimeout(currentElement, messagingTimeoutInSeconds)
+            var roleValue: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(currentElement, kAXRoleAttribute as CFString, &roleValue) == .success,
+                  let role = roleValue as? String else { return .couldNotTell }
+            if role == "AXWebArea" { return .found(currentElement) }
+            if role == (kAXWindowRole as String) || role == (kAXApplicationRole as String) { return .reachedTheWindow }
+            var parentValue: CFTypeRef?
+            switch AXUIElementCopyAttributeValue(currentElement, kAXParentAttribute as CFString, &parentValue) {
+            case .success:
+                guard let parentValue, CFGetTypeID(parentValue) == AXUIElementGetTypeID() else { return .couldNotTell }
+                currentElement = parentValue as! AXUIElement
+            case .noValue, .attributeUnsupported:
+                return .reachedTheWindow
+            default:
+                return .couldNotTell
+            }
+        }
+        return .couldNotTell
     }
 
     /// The element's frame now, its window's frame and title; `.gone` once

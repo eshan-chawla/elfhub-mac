@@ -172,16 +172,18 @@ struct ScreenMarkAnchorTests {
     private func facts(
         role: String = "AXStaticText",
         isSecureTextField: Bool = false,
-        webPageHost: String? = "docs.example",
-        isInsideBrowserWebContent: Bool = true,
+        isOwnedByKnownBrowser: Bool = true,
+        webContentPlacement: ScreenMarkWebContentPlacement = .insideWebPage(host: "docs.example"),
+        isOwnerLeftOutOfScreenshots: Bool = false,
         elementFrame: CGRect = CGRect(x: 200, y: 400, width: 120, height: 30),
         pageIdentity: ScreenMarkPageIdentity? = .windowTitle("Docs")
     ) -> ScreenMarkElementFacts {
         ScreenMarkElementFacts(
             role: role,
             isSecureTextField: isSecureTextField,
-            webPageHost: webPageHost,
-            isInsideBrowserWebContent: isInsideBrowserWebContent,
+            isOwnedByKnownBrowser: isOwnedByKnownBrowser,
+            webContentPlacement: webContentPlacement,
+            isOwnerLeftOutOfScreenshots: isOwnerLeftOutOfScreenshots,
             elementFrame: elementFrame,
             windowFrame: windowFrame,
             pageIdentity: pageIdentity
@@ -198,12 +200,44 @@ struct ScreenMarkAnchorTests {
         let environment = privacyEnvironment()
         #expect(ScreenMarkAnchorPrivacy.mayAnchor(to: facts(), in: environment))
         #expect(!ScreenMarkAnchorPrivacy.mayAnchor(to: facts(isSecureTextField: true), in: environment))
-        #expect(!ScreenMarkAnchorPrivacy.mayAnchor(to: facts(webPageHost: "www.bank.example"), in: environment))
-        #expect(!ScreenMarkAnchorPrivacy.mayAnchor(to: facts(webPageHost: nil), in: environment))
+        #expect(!ScreenMarkAnchorPrivacy.mayAnchor(to: facts(webContentPlacement: .insideWebPage(host: "www.bank.example")), in: environment))
+        #expect(!ScreenMarkAnchorPrivacy.mayAnchor(to: facts(webContentPlacement: .insideWebPage(host: nil)), in: environment))
         // With "Keep private websites private" off, websites are like any page; a password field never is.
         let guardOff = privacyEnvironment(isPrivateWebsiteGuardEnabled: false)
-        #expect(ScreenMarkAnchorPrivacy.mayAnchor(to: facts(webPageHost: "www.bank.example"), in: guardOff))
+        #expect(ScreenMarkAnchorPrivacy.mayAnchor(to: facts(webContentPlacement: .insideWebPage(host: "www.bank.example")), in: guardOff))
+        #expect(ScreenMarkAnchorPrivacy.mayAnchor(to: facts(webContentPlacement: .couldNotTell), in: guardOff))
         #expect(!ScreenMarkAnchorPrivacy.mayAnchor(to: facts(isSecureTextField: true), in: guardOff))
+    }
+
+    @Test func inABrowserOnlyWhatIsClearlyOutsideThePageOrOnACheckedPageIsAnchored() {
+        let environment = privacyEnvironment()
+        // The toolbar: the search for a page reached the window without one.
+        #expect(ScreenMarkAnchorPrivacy.mayAnchor(to: facts(webContentPlacement: .outsideWebContent), in: environment))
+        // The search timed out or ran past its depth: maybe a page.
+        #expect(!ScreenMarkAnchorPrivacy.mayAnchor(to: facts(webContentPlacement: .couldNotTell), in: environment))
+        // A browser's own internal page has no address to check.
+        #expect(!ScreenMarkAnchorPrivacy.mayAnchor(to: facts(webContentPlacement: .insideAppWebContent), in: environment))
+        // The screenshot rule leaves this browser out (a private site or a
+        // window it couldn't check): so are its marks, toolbar too.
+        #expect(!ScreenMarkAnchorPrivacy.mayAnchor(
+            to: facts(webContentPlacement: .outsideWebContent, isOwnerLeftOutOfScreenshots: true),
+            in: environment
+        ))
+    }
+
+    @Test func anAppThatShowsWebPagesLikeABrowserIsCheckedLikeOne() {
+        let environment = privacyEnvironment(frontmostBundleIdentifier: "com.example.newbrowser")
+        func appFacts(_ webContentPlacement: ScreenMarkWebContentPlacement, leftOut: Bool = false) -> ScreenMarkElementFacts {
+            facts(isOwnedByKnownBrowser: false, webContentPlacement: webContentPlacement, isOwnerLeftOutOfScreenshots: leftOut)
+        }
+        #expect(ScreenMarkAnchorPrivacy.mayAnchor(to: appFacts(.insideWebPage(host: "docs.example")), in: environment))
+        #expect(!ScreenMarkAnchorPrivacy.mayAnchor(to: appFacts(.insideWebPage(host: nil)), in: environment))
+        #expect(!ScreenMarkAnchorPrivacy.mayAnchor(to: appFacts(.insideWebPage(host: "bank.example")), in: environment))
+        #expect(!ScreenMarkAnchorPrivacy.mayAnchor(to: appFacts(.insideWebPage(host: "docs.example"), leftOut: true), in: environment))
+        // An app's own web-built screens (no web address) and native ones are fine.
+        #expect(ScreenMarkAnchorPrivacy.mayAnchor(to: appFacts(.insideAppWebContent), in: environment))
+        #expect(ScreenMarkAnchorPrivacy.mayAnchor(to: appFacts(.outsideWebContent), in: environment))
+        #expect(ScreenMarkAnchorPrivacy.mayAnchor(to: appFacts(.couldNotTell), in: environment))
     }
 
     // MARK: - Tracker
