@@ -37,8 +37,8 @@ nonisolated struct WebPageControlFacts: Equatable, Sendable {
 
     let pageHost: String
     let controls: [Control]
-    /// A card field, a payment processor's frame or a form named for paying
-    /// is on the page: "Subscribe" or "Transfer" there commits money.
+    /// A card or bank field, a payment processor's frame or a form named for
+    /// paying is on the page: "Subscribe" or "Transfer" there commits money.
     let pageHasPaymentContext: Bool
 
     /// The facts of an outline, each control placed on screen with the
@@ -64,9 +64,8 @@ nonisolated struct WebPageControlFacts: Equatable, Sendable {
             )
         }
         pageHasPaymentContext = controls.contains { control in
-            if control.sensitiveField == .card { return true }
-            guard let formContext = control.formContext else { return false }
-            return [.pay, .buy, .placeOrder].contains(WebCommitmentConsent.commitment(inText: formContext))
+            if control.sensitiveField == .card || control.sensitiveField == .bankAccount { return true }
+            return [.pay, .buy, .placeOrder].contains(WebCommitmentConsent.formContextCommitment(control.formContext))
         }
     }
 

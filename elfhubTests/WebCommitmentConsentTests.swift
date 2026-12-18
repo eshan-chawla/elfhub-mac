@@ -216,4 +216,79 @@ struct WebCommitmentConsentTests {
         #expect(WebCommitmentConsent.commitment(of: click(), targetElementFacts: continueButton(isSubmitButton: true)) == .pay)
         #expect(WebCommitmentConsent.commitment(of: click(), targetElementFacts: continueButton(isSubmitButton: false)) == nil)
     }
+
+    private func webControl(_ title: String, role: String = "AXButton", formContext: String? = nil, isSubmitButton: Bool = false,
+                            hasPriceNearby: Bool = false, pageHasPaymentContext: Bool? = false) -> AccessibilityElementFacts {
+        var facts = webButton(title, role: role)
+        facts.webPageHasPaymentContext = pageHasPaymentContext
+        if pageHasPaymentContext != nil {
+            facts.webControlFromTheOutline = WebPageControlFacts.Control(
+                frameInCoreGraphicsGlobalCoordinates: nil, role: role == "AXLink" ? "link" : "button", name: title, sensitiveField: nil,
+                formContext: formContext, isSubmitButton: isSubmitButton, formSubmitName: nil, hasPriceNearby: hasPriceNearby
+            )
+        }
+        return facts
+    }
+
+    private func commitment(_ facts: AccessibilityElementFacts) -> WebCommitmentAction? {
+        WebCommitmentConsent.commitment(of: click(), targetElementFacts: facts)
+    }
+
+    /// More buttons that commit: a bare "Order" button, booking and reserving, "Checkout", and pay, buy and order in
+    /// Korean, Russian, Polish and Arabic.
+    @Test func moreCommitmentWordsAreKnown() {
+        let cases: [(String, WebCommitmentAction)] = [
+            ("Order", .placeOrder), ("Checkout", .placeOrder), ("Proceed to checkout", .placeOrder), ("Complete purchase", .buy),
+            ("Book", .book), ("Book now", .book), ("Reserve", .book), ("Confirm reservation", .book), ("Jetzt buchen", .book),
+            ("Réserver", .book), ("予約する", .book),
+            ("결제하기", .pay), ("구매하기", .buy), ("주문하기", .placeOrder),
+            ("Оплатить", .pay), ("Купить", .buy), ("Оформить заказ", .placeOrder),
+            ("Zapłać", .pay), ("Kup teraz", .buy), ("Zamów", .placeOrder),
+            ("ادفع الآن", .pay), ("اشتر الآن", .buy), ("اطلب الآن", .placeOrder),
+        ]
+        for (title, expected) in cases {
+            #expect(commitment(webButton(title)) == expected, "\(title)")
+        }
+        // "Order" alone counts only as a button; a link of that name is a page's menu.
+        #expect(commitment(webButton("Order", role: "AXLink")) == nil)
+        #expect(WebCommitmentAction.book.effect == .purchase)
+        #expect(WebCommitmentAction.book.confirmationVerbKeywords == ["book", "reserve"])
+    }
+
+    /// Codes, histories and statuses aren't commitments, and a word with no accent doesn't match one with
+    /// ("dona" isn't "Doña").
+    @Test func ordinaryButtonsWithCommitmentWordsArent() {
+        for title in ["Send code", "Send verification code", "Resend code", "Send me a code", "Purchase history", "Order history",
+                      "Order status", "Track your order", "주문 내역", "Doña Ana", "Señora Doña"] {
+            #expect(commitment(webButton(title)) == nil, "\(title)")
+        }
+        #expect(commitment(webButton("Dona ahora")) == .donate)
+    }
+
+    /// "Subscribe" and "Transfer" commit money only with money around them: a price next to the button or a
+    /// payment form or frame on the page (a channel's free Subscribe is ordinary, as is a file transfer). With no
+    /// outline of the page known, they ask, the cautious reading.
+    @Test func subscribeAndTransferCountOnlyWithMoneyAround() {
+        #expect(commitment(webControl("Subscribe")) == nil)
+        #expect(commitment(webControl("Subscribe", hasPriceNearby: true)) == .subscribe)
+        #expect(commitment(webControl("Subscribe", pageHasPaymentContext: true)) == .subscribe)
+        #expect(commitment(webControl("Subscribe for $9.99/month")) == .subscribe)
+        #expect(commitment(webControl("Subscribe", pageHasPaymentContext: nil)) == .subscribe)
+        #expect(commitment(webControl("Transfer")) == nil)
+        #expect(commitment(webControl("Transfer", pageHasPaymentContext: true)) == .transfer)
+        #expect(commitment(webControl("Transfer $20")) == .transfer)
+        // Words that only mean moving money always count.
+        #expect(commitment(webControl("Überweisen")) == .transfer)
+        #expect(commitment(webControl("Send money")) == .transfer)
+    }
+
+    /// "Confirm" commits only in a checkout or payment part of a form (any button there, submit or not).
+    @Test func confirmCountsOnlyInACheckoutOrPaymentForm() {
+        #expect(commitment(webControl("Confirm", formContext: "Pay with card")) == .pay)
+        #expect(commitment(webControl("Confirm", formContext: "Checkout")) == .placeOrder)
+        #expect(commitment(webControl("Bestätigen", formContext: "Zahlung")) == .pay)
+        #expect(commitment(webControl("Confirm", formContext: "Newsletter")) == nil)
+        #expect(commitment(webControl("Confirm")) == nil)
+        #expect(commitment(webButton("Confirm")) == nil)
+    }
 }
