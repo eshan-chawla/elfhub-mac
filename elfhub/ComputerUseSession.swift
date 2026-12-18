@@ -29,6 +29,7 @@
 //
 
 import AppKit
+import Carbon.HIToolbox
 import CoreGraphics
 import Foundation
 import os
@@ -114,12 +115,24 @@ protocol ComputerUseScreen: AnyObject {
     /// and values (never a password field's); nil when it can't be read.
     /// Only checked against, never sent to the model.
     func currentWindowText() async -> String?
+    /// find_control: the controls of the whole window in front matching
+    /// `text`, as fenced text with the points to click on `capture`, or why
+    /// the window isn't read (a browser, a private app, Secure Event Input).
+    func findControls(matching text: String, on capture: CompanionScreenCapture) async -> ComputerUseScreenTextReading
+    /// read_window_text: the window in front's text, fenced and masked, or why not.
+    func readWindowText() async -> ComputerUseScreenTextReading
 }
 
 extension ComputerUseScreen {
     func currentScreenUnavailability() -> ComputerUseScreenUnavailability? { nil }
     /// A screen whose text can't be read: wait_until is refused there.
     func currentWindowText() async -> String? { nil }
+    func findControls(matching text: String, on capture: CompanionScreenCapture) async -> ComputerUseScreenTextReading {
+        .notRead(reason: AccessibilityControlSearch.noWindowReason)
+    }
+    func readWindowText() async -> ComputerUseScreenTextReading {
+        .notRead(reason: AccessibilityControlSearch.noWindowReason)
+    }
 }
 
 @MainActor
@@ -185,6 +198,10 @@ final class ComputerUseSession: ComputerUseStepExecutor {
     /// Told about each step as it's performed, so the chat lists the run's
     /// steps live — and a run stopped with Esc still shows how far it got.
     var onStepPerformed: (PerformedComputerUseStep) -> Void = { _ in }
+    /// Told when screen text went back to the model (find_control,
+    /// read_window_text, read_clipboard), so the turn counts as having read
+    /// outside content.
+    var onReadScreenText: () -> Void = {}
     /// Keeps the run's trace (Settings › "Record screen agent runs"); nil
     /// when recording is off, and then nothing extra is captured.
     private let traceRecorder: ComputerUseRunTraceRecorder?
@@ -269,7 +286,8 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         /// It waited, and did nothing else (no acting, looking or zooming):
         /// such a round uses no step.
         var waited = false
-        /// It read the page (read_page), which uses no step either.
+        /// It read the page (read_page), or searched or read the window
+        /// (find_control, read_window_text), which use no step either.
         var readThePage = false
         /// Anything but waiting or reading the page.
         var didSomethingOtherThanWait = false
@@ -348,7 +366,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             sentImageSize: latestCapture.sentImageSize
         )
         switch stepCommand {
-        case .wait, .waitUntil, .readPage:
+        case .wait, .waitUntil, .readPage, .findControl, .readWindowText:
             break
         default:
             round.didSomethingOtherThanWait = true
@@ -548,6 +566,64 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             }
             round.readThePage = true
             await readBrowserPage(for: toolCall, round: &round)
+
+        case .findControl, .readWindowText:
+            // Asleep, locked or another user's: nothing is read (it's on the
+            // screen too); the user's step, as for read_page.
+            let traceRecordLine = stepCommand == .readWindowText ? "read the window's text" : "search the window"
+            if let screenUnavailability = screen.currentScreenUnavailability() {
+                endRoundBecauseScreenIsUnavailable(screenUnavailability, for: toolCall, traceKind: .readPage, traceRecordLine: traceRecordLine, round: &round)
+                break
+            }
+            // Rounds of only reading share read_page's cap for the request.
+            guard requestBudget.pageReadOnlyRoundsLeft > 0 else {
+                round.aStepFailed = true
+                round.results.append((toolCall, "Error: " + Self.noReadingRoundsLeftReason, nil, true))
+                traceRecorder?.recordStep(
+                    kind: .readPage,
+                    recordLine: traceRecordLine,
+                    outcome: .refused,
+                    outcomeReason: Self.noReadingRoundsLeftReason,
+                    screenshotTheModelSaw: latestCapture,
+                    hasBeforeFrame: false,
+                    awaitsAfterFrame: false
+                )
+                break
+            }
+            round.readThePage = true
+            let reading: ComputerUseScreenTextReading
+            if case let .findControl(searchedText) = stepCommand {
+                reading = await screen.findControls(matching: searchedText, on: latestCapture)
+            } else {
+                reading = await screen.readWindowText()
+            }
+            switch reading {
+            case let .read(readText):
+                // Screen text is now in the conversation: the turn counts as
+                // having read outside content (memory, schedules).
+                onReadScreenText()
+                round.results.append((toolCall, readText, nil, false))
+                // The trace keeps that it read, never what.
+                traceRecorder?.recordStep(
+                    kind: .readPage,
+                    recordLine: traceRecordLine,
+                    outcome: .performed,
+                    screenshotTheModelSaw: latestCapture,
+                    hasBeforeFrame: false,
+                    awaitsAfterFrame: false
+                )
+            case let .notRead(reason):
+                round.results.append((toolCall, "not read: " + reason, nil, true))
+                traceRecorder?.recordStep(
+                    kind: .readPage,
+                    recordLine: traceRecordLine,
+                    outcome: .refused,
+                    outcomeReason: reason,
+                    screenshotTheModelSaw: latestCapture,
+                    hasBeforeFrame: false,
+                    awaitsAfterFrame: false
+                )
+            }
 
         case .cursorPosition:
             let pointerText = screen.pointerLocationInScreenshotPixels(on: latestCapture).map { pointerPixel in
@@ -1022,6 +1098,10 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         }
     }
 
+    /// find_control or read_window_text after the request's rounds of only
+    /// reading are used up.
+    static let noReadingRoundsLeftReason = "not read: this request has used its \(ComputerUseRunLimits.maximumPageReadOnlyRounds) rounds of only reading. use the screenshot and the controls list."
+
     /// A refused call's name and reason in the trace, at most this long.
     static let maximumRefusedCallTraceCharacters = 200
 
@@ -1404,6 +1484,48 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
 
     func readBrowserPage() async -> BrowserPageReading {
         await browserPageSource.readPage()
+    }
+
+    func findControls(matching text: String, on capture: CompanionScreenCapture) async -> ComputerUseScreenTextReading {
+        let frontmost = AccessibilitySnapshotter.frontmostApplicationForReading()
+        if let refusalReason = frontmost.refusalReason { return .notRead(reason: refusalReason) }
+        guard let frontmostApplication = frontmost.application,
+              let wholeWindow = await AccessibilitySnapshotter.wholeWindowSnapshot(
+                ofApplicationWithProcessIdentifier: frontmostApplication.processIdentifier,
+                applicationName: frontmostApplication.localizedName
+              ),
+              // Gated like a capture: dropped if the screen went away meanwhile.
+              screenActionCoordinator.currentScreenUnavailability() == nil else {
+            return .notRead(reason: AccessibilityControlSearch.noWindowReason)
+        }
+        return .read(AccessibilityControlSearch.findControlResultText(
+            matching: text,
+            in: wholeWindow.snapshot,
+            screenCapture: capture,
+            convention: coordinateConvention,
+            hidesPersonalNumbers: ScreenshotSensitiveContentMasker.isEnabled
+        ))
+    }
+
+    func readWindowText() async -> ComputerUseScreenTextReading {
+        let frontmost = AccessibilitySnapshotter.frontmostApplicationForReading()
+        if let refusalReason = frontmost.refusalReason { return .notRead(reason: refusalReason) }
+        guard let frontmostApplication = frontmost.application,
+              let windowText = await AccessibilitySnapshotter.windowText(
+                ofApplicationWithProcessIdentifier: frontmostApplication.processIdentifier,
+                applicationName: frontmostApplication.localizedName
+              ),
+              screenActionCoordinator.currentScreenUnavailability() == nil else {
+            return .notRead(reason: "the window in front has no text Accessibility can read; use the screenshot.")
+        }
+        // Secure Event Input may have come on during the read.
+        if IsSecureEventInputEnabled() { return .notRead(reason: AccessibilityControlSearch.secureEventInputReason) }
+        return .read(AccessibilityControlSearch.readWindowTextResultText(
+            windowText: windowText.text,
+            applicationName: frontmostApplication.localizedName,
+            windowTitle: windowText.windowTitle,
+            hidesPersonalNumbers: ScreenshotSensitiveContentMasker.isEnabled
+        ))
     }
 
     func browserPageElementFrameAfterBringingIntoView(elementNumber: Int, in pageMap: BrowserPageMap) async -> BrowserPageElementFrameLookup {

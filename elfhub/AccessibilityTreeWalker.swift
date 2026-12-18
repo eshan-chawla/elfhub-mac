@@ -90,6 +90,12 @@ nonisolated struct AccessibilityTreeWalker<Node> {
     nonisolated static var wholePageElementLimit: Int { 4_000 }
     nonisolated static var wholePageTimeLimitInSeconds: TimeInterval { 1.5 }
 
+    /// find_control and read_window_text read the whole window, past the
+    /// controls list's 100 rows and its 0.3 s, but still within a bound.
+    nonisolated static var wholeWindowDepthLimit: Int { 30 }
+    nonisolated static var wholeWindowElementLimit: Int { 5_000 }
+    nonisolated static var wholeWindowTimeLimitInSeconds: TimeInterval { 1 }
+
     nonisolated func walk(windowNode: Node, isBrowser: Bool) -> AccessibilityTreeWalkResult {
         let walkStartTime = currentTime()
         guard isBrowser, let pageWebArea = largestWebAreaWithFrame(in: windowNode) else {
@@ -142,6 +148,19 @@ nonisolated struct AccessibilityTreeWalker<Node> {
             skippedNode: nil
         )
         return AccessibilityPageWalkResult(entries: pageWalk.entries, wasTruncated: pageWalk.wasTruncated)
+    }
+
+    /// find_control and read_window_text: every control of the window in
+    /// reading order, deeper and longer than the controls list's walk.
+    nonisolated func walkWholeWindow(windowNode: Node) -> AccessibilityTreeWalkResult {
+        let wholeWindowWalk = collectElements(
+            startingAt: windowNode,
+            depthLimit: Self.wholeWindowDepthLimit,
+            elementLimit: Self.wholeWindowElementLimit,
+            deadline: currentTime() + Self.wholeWindowTimeLimitInSeconds,
+            skippedNode: nil
+        )
+        return AccessibilityTreeWalkResult(elements: wholeWindowWalk.elements, wasTruncated: wholeWindowWalk.wasTruncated)
     }
 
     /// click_element: the window's page as it is now, found the same way

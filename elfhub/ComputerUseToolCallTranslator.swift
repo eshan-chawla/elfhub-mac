@@ -34,6 +34,11 @@ enum ComputerUseStepCommand: Equatable {
     /// Read the whole page in the browser in front (read_page); it acts on
     /// nothing, so it uses no step and takes no screenshot.
     case readPage
+    /// Search the whole window in front for controls whose name or text
+    /// holds `text` (find_control); reads only, so it uses no step.
+    case findControl(text: String)
+    /// Read the text of the window in front (read_window_text); reads only.
+    case readWindowText
     /// Click element `number` of the latest read_page list (click_element):
     /// found again on the page, then an ordinary click.
     case clickElement(number: Int)
@@ -61,6 +66,8 @@ enum ComputerUseToolCallTranslator {
             || toolCall.toolName == GuidanceToolDefinitions.readPageToolName
             || toolCall.toolName == GuidanceToolDefinitions.clickElementToolName
             || toolCall.toolName == GuidanceToolDefinitions.waitUntilToolName
+            || toolCall.toolName == GuidanceToolDefinitions.findControlToolName
+            || toolCall.toolName == GuidanceToolDefinitions.readWindowTextToolName
     }
 
     static func command(
@@ -85,6 +92,16 @@ enum ComputerUseToolCallTranslator {
                 until: stepReader.string(named: "until"),
                 timeoutSeconds: stepReader.number(named: "timeout_seconds")
             )
+        }
+        if toolCall.toolName == GuidanceToolDefinitions.findControlToolName {
+            let searchedText = stepReader.string(named: "text") ?? ""
+            guard !searchedText.isEmpty, searchedText.count <= AccessibilityControlSearch.maximumSearchTextCharacters else {
+                return .refuse(reason: "find_control needs a word or two from the control's name, up to \(AccessibilityControlSearch.maximumSearchTextCharacters) characters.")
+            }
+            return .findControl(text: searchedText)
+        }
+        if toolCall.toolName == GuidanceToolDefinitions.readWindowTextToolName {
+            return .readWindowText
         }
         if toolCall.toolName == GuidanceToolDefinitions.clickElementToolName {
             guard let elementNumber = stepReader.wholeNumber(named: "number"), elementNumber >= 1 else {
@@ -441,5 +458,29 @@ extension GuidanceToolDefinitions {
             ],
             "required": ["text", "until", "timeout_seconds"],
         ]
+    )
+}
+
+extension GuidanceToolDefinitions {
+    static let findControlToolName = "find_control"
+    static let readWindowTextToolName = "read_window_text"
+
+    /// Offered in every round of a run, like read_page.
+    static let findControlToolDefinition = LanguageModelToolDefinition(
+        name: findControlToolName,
+        description: "Search the whole window in front (not a browser page: use read_page there) for controls whose name or text holds a word, past the controls list's 100 rows. Returns each match with the point to click. It reads only: no step, no screenshot.",
+        inputSchema: [
+            "type": "object",
+            "properties": [
+                "text": ["type": "string", "description": "a word or two from the control's name or text, like \"Export\" or \"Font size\" (case doesn't matter)"],
+            ],
+            "required": ["text"],
+        ]
+    )
+
+    static let readWindowTextToolDefinition = LanguageModelToolDefinition(
+        name: readWindowTextToolName,
+        description: "Read the text of the window in front (not a browser page: use read_page there): the focused document's text, else the window's labels and text in reading order, up to 8,000 characters. Use it to read instead of scrolling screenshots. It reads only: no step, no screenshot.",
+        inputSchema: ["type": "object", "properties": [:]]
     )
 }

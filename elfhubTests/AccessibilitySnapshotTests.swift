@@ -134,7 +134,7 @@ struct AccessibilitySnapshotTests {
         let text = promptText(manyButtons)
         let rowCount = text.components(separatedBy: "\n").filter { $0.hasPrefix("- ") }.count
         #expect(rowCount == AccessibilitySnapshotFormatter.maximumRows)
-        #expect(text.contains("more not listed"))
-        #expect(promptText([element("AXButton", "Only one")], wasTruncated: true).contains("more not listed"))
+        #expect(text.contains("(… 400 more — call find_control with a word from the one you need)"))
+        #expect(promptText([element("AXButton", "Only one")], wasTruncated: true).contains("(… more not listed — call find_control"))
     }
 }

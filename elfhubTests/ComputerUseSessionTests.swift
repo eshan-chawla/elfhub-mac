@@ -169,6 +169,16 @@ final class FakeComputerUseScreen: ComputerUseScreen {
         return windowText
     }
 
+    /// What find_control and read_window_text give; each search is kept.
+    var findControlReadingToReturn = ComputerUseScreenTextReading.notRead(reason: AccessibilityControlSearch.noWindowReason)
+    var windowTextReadingToReturn = ComputerUseScreenTextReading.notRead(reason: AccessibilityControlSearch.noWindowReason)
+    var searchedControlTexts: [String] = []
+    func findControls(matching text: String, on capture: CompanionScreenCapture) async -> ComputerUseScreenTextReading {
+        searchedControlTexts.append(text)
+        return findControlReadingToReturn
+    }
+    func readWindowText() async -> ComputerUseScreenTextReading { windowTextReadingToReturn }
+
     /// What read_page finds; a pretend screen isn't a browser.
     var browserPageReadingToReturn = BrowserPageReading.notRead(reason: BrowserPageReadingRules.notABrowserReason)
     var browserPageReadCount = 0
