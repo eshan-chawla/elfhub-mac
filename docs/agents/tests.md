@@ -387,6 +387,16 @@ One entry per test file, with what it covers.
   a one-line fence, a year not a list mark)
 - `SpeakableMarkdownSpeechPathTests` (a task report as complete text, a streamed fence across sentences, an emptied sentence still runs
   its notepad reveal)
+- `ReplyCardParserTests` (each card kind from its fenced JSON, lenient forms (plain-string steps, numbers as text, one source as
+  the object), markdown around cards kept in order, a card fence inside ordinary code is code, an unknown `elfhub-` fence is code;
+  malformed, partial (unclosed, mid-stream) and over-limit cards shown whole as plain code, an empty card as nothing; every
+  streaming prefix shows the whole card or none; Copy's plain text)
+- `ReplyCardSafetyTests` — `ReplyCardFileAccessTests` (a files card reaches only files in the Elf's folder or the chat's
+  attachments: no absolute, `~`, `..`, link-out, app-owned or missing paths; documents open, apps, scripts, links, web pages,
+  executables and folders are only shown in Finder), `ReplyCardSourceLinkTests` (only http(s) with a host and no user opens; the
+  address shown without its scheme; parsing keeps text only), `ReplyCardSpeechTests` (a card is never read aloud, only its kind's
+  short mention, also across sentences and in captions), `ReplyCardHistoryTests` (a saved chat keeps the raw markdown and its cards
+  parse again), `ReplyCardPromptTests` (cards told only to typed turns; every prompt example parses as a card)
 - `QuietScreenWorkSpeechTests` (updates off: approval prompts unsaid, one chime per card, also at turn end; a bare "yes" to a send
   chiming again each time; the takeover unsaid during a run but a timeout said, lines outside screen work said; the presenter leaving
   the line before each hand-over unsaid, keeping its notepad line, and saying only the closing summary, also when that round points or

@@ -165,8 +165,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`StreamingSpeechPlayer.swift`** (~540 lines) — Sentence-queue speech player with next-sentence prefetch, on-device fallback, follow-up
   utterances and per-sentence start actions; `StreamingReplyPresenter` (live captions + speech + notepad lines while streaming; holds
   speech around hand-overs with spoken updates off) and `NotepadItemRevealer`.
-- **`SpeakableMarkdown.swift`** (~100 lines) — `SpeakableMarkdownFilter`: stateful, one per reply; strips markdown marks (emphasis,
-  headings, list and quote marks, code ticks, link syntax), skips fenced code (saying "(the code is in the chat)" once) and
+- **`SpeakableMarkdown.swift`** (~105 lines) — `SpeakableMarkdownFilter`: stateful, one per reply; strips markdown marks (emphasis,
+  headings, list and quote marks, code ticks, link syntax), skips fenced code (saying "(the code is in the chat)" once, and a reply
+  card's `ReplyCardKind.spokenMention` for an `elfhub-` card fence) and
   reads table rows as cells joined by commas. `StreamingReplyPresenter` applies it before speech and captions,
   `enqueueSentences` to complete texts (task reports, reminders) and `captionText(fromMarkdown:)` to unspoken
   captions; the chat keeps the markdown.
@@ -478,6 +479,16 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   notepad's own style, "1." text in the `.chatReply` style that draws chat replies; links open only http(s)/mailto), `NotepadCopyButton`
   (Copy / Copy as Markdown), `FloatingNotepadView` (the window's content: exactly the card — close, title, copy, scrolling lines),
   `SavedNotepadCard` (the notepad in chat).
+- **`ReplyCard.swift`** (~680 lines) — Pure reply cards: `ReplyCardKind` (plan, checklist, table, chart, files, question, source;
+  fence names `elfhub-<kind>`, the voice's short mention), the card structs and `ReplyCard` (with `plainText` for Copy),
+  `ReplyCardLimits`, `ReplyCardParser` (a reply → `ReplyMarkdownSegment`s: markdown runs and cards; malformed, partial or
+  over-limit cards become plain code), `ReplyCardFileAccess` (which paths a files card may reach, which files open rather than
+  show in Finder) and `ReplyCardSourceLink` (only http(s) opens, on click). Shared by chat replies now, result pages (W2) and
+  cards on screen (S4) later.
+- **`ReplyCardViews.swift`** (~530 lines) — `ReplyMarkdownWithCardsView` (a reply's markdown through `NotepadContentView` with its
+  cards in place), `ReplyCardView` (the frame, title and Copy menu) and one view per kind (ticks, a `Grid` table, a Swift Charts
+  bar or line chart in the `DS` chart colours, file rows, the display-only question, sources as text with Open);
+  `ReplyCardFileLocator` (the speaking Elf's folder, attachments later).
 - **`NotepadPanelManager.swift`** (~305 lines) — The floating notepad `NSPanel` (exactly the card, with the system's shadow) driven by
   `.notepadOpened` / `.notepadLineWritten`; closing and the header drag; `NotepadWindowPlacement` (pure: opening place and growth).
 - **`UserScreenInk.swift`** (~350 lines) — Drawing on screen while holding push-to-talk: `UserInkStroke`, `UserScreenInkRecorder` (active

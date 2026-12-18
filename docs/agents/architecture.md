@@ -696,7 +696,8 @@
   `ServiceAccountStore.shared` keeps keys in memory.
 - **Text-to-Speech**: streaming and sentence-by-sentence — `StreamingReplyPresenter` feeds `SpokenSentenceSegmenter` (strips guidance
   tags, holds back half-written ones) and then `SpeakableMarkdownFilter` (markdown marks removed, fenced code skipped and said once as
-  "(the code is in the chat)", a fresh filter per reply; captions get the same text, the chat keeps its markdown) into
+  "(the code is in the chat)", a reply card's block skipped and said as its short mention, "(the table is in the chat)"; a fresh
+  filter per reply; captions get the same text, the chat keeps its markdown) into
   `StreamingSpeechPlayer`, which prepares the next sentence while the current one plays and falls back to the on-device voice on
   failure. With "Speak updates while acting" off and `hand_to_screen_agent` offered this turn
   (`CompanionTurnPipeline.holdsSpeechForScreenWork`, reported through `runTurn`'s `onSpeechHeldForScreenWorkDecided` before the first
@@ -1147,6 +1148,34 @@
   The pipeline strips notepad tags before guidance decoding, returns `TurnResult.shownNotepad`, and appends
   the notepad to the model's history (the window is never in screenshots); chat saves it on the reply (`StoredChatMessage.notepad`, also
   from interrupted replies) and shows it whole as `SavedNotepadCard`.
+- **Reply cards** (W1 of Watch): an Elf's reply in the chat can carry cards — a plan with ticked steps, a checklist, a table, a
+  bar or line chart, the files it made, a question with options, its sources. Each is a fenced block named for its kind
+  (```` ```elfhub-table ````, `ReplyCardKind.fenceName`) holding one JSON object (JSON5 slips such as trailing commas accepted).
+  The syntax was chosen for streaming and for models of every size: JSON can't contain a raw line starting with ```, so the
+  closing fence always ends the card; nothing between the fences is shown as a card until the fence closes and the whole
+  object parses, so a half-streamed card never draws as a half card; and every model already writes JSON for its tools.
+  `ReplyCardParser.segments(fromReplyMarkdown:)` splits a reply into markdown runs and cards each time the chat draws, so
+  history saves only the raw markdown and cards draw again from it. Fences are read as the chat draws them (any ``` line
+  opens or closes a block), so a card fence inside ordinary code stays code, and an `elfhub-` name no card has is ordinary
+  code. A card that is malformed, the wrong shape, unclosed (mid-stream) or over a limit shows its JSON whole as plain code,
+  never an empty box; an empty card shows nothing. Limits (`ReplyCardLimits`; over one nothing is cut, the card shows as text):
+  40,000 characters of JSON, a table 12 columns and 200 rows, a chart 4 series (one per `DS.Colors.chartSeries1…4`) and 120
+  labels with one finite number per label and no label twice, a plan or checklist 50 items, 30 files, 20 sources, 8 options.
+  Views (`ReplyCardViews.swift`): a quiet frame like the saved notepad's; done ticks in success green, the step under way in
+  Igloo Blue ("working"), the rest tertiary; a horizontally scrolling `Grid` table; Swift Charts for charts in the `DS` chart
+  colours (never orange or blue as a meaning) with a legend when there is more than one series; Copy in each card's menu gives
+  `ReplyCard.plainText` (a table tab-separated). Everything the Elf wrote inside a card is plain text (`Text(verbatim:)`): no
+  markdown, HTML, links or images, and nothing is fetched — a source card shows its address as text and opens it in the user's
+  browser only on click, only for http(s) with a host (`ReplyCardSourceLink`), with no favicon or preview. A files card's path
+  is a link only when `ReplyCardFileAccess` finds the file in the speaking Elf's folder by the Elf file tools' rules (no
+  absolute paths, `~`, `..`, link out or `.elfhub/` / `elf.json` / `access.json`) or among the chat's attachments (the parameter
+  is there; chats have no attachments folder yet, R2 fills it in); clicking opens documents, images, PDFs and media and only
+  shows in Finder anything that could run or open elsewhere (apps, packages, scripts, executables, links, HTML, SVG, folders);
+  any other path is plain text. The question card is display only in chat ("Answer by replying in the chat."); W2 makes it
+  park a task for its answer. The prompt tells the Elf about cards (`CompanionPromptBuilder.replyCardInstructions`, examples
+  that parse) only in typed turns (`showsReplyCards: !isSpokenTurn`), where the reply is read; spoken turns aren't told, and
+  any card the voice meets is said as its short mention, never read out. Cards are shared by chat replies, a task's result
+  page (W2) and cards on screen (S4).
 - **Voice Input**: Push-to-talk via `AVAudioEngine` + pluggable transcription-provider layer. System-wide keyboard shortcut via listen-only
   CGEvent tap; the shortcut (`BuddyPushToTalkShortcut.ShortcutOption`) is user-selectable and persisted. What's heard so far shows under
   the pill's label (`CompanionEvent.heardTextUpdated`, the newest six words dimmer, `HeardTextDisplay`), whatever the captions setting.
@@ -2088,7 +2117,8 @@
     `ElfAvatar` and your `PersonAvatar`: your messages sit on a `surface2` bubble (exactly as typed, and never a blue bubble) and the Elf's
     reply on the page, rendered as markdown — headings, lists, quotes, code and inline styles through `NotepadContentView(textStyle:
     .chatReply)`; links open only web pages or email, and errors and placeholders stay plain text (`TextChatView.rendersAsMarkdown`) — in
-    one centred reading column (`TextChatView.readingColumnWidth`, 760 pt). The composer is one rounded box with a 1 pt `borderStrong`
+    one centred reading column (`TextChatView.readingColumnWidth`, 760 pt). Reply cards draw in place within that markdown
+    (`ReplyMarkdownWithCardsView`; see **Reply cards**). The composer is one rounded box with a 1 pt `borderStrong`
     border, `accentText` while its field has the keyboard, the Elf picker and a send button in `accent`; an empty chat is headed by a
     Fraunces question in the Elf's name. Task states use `DSStatusBadge` with `ElfTaskStatus.statusTone`; `InUseBadge`
     (`ModelLayerComponents.swift`) is the one "In use" marker on the Models page, on the provider row in use in each layer
