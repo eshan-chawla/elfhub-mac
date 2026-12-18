@@ -1263,6 +1263,31 @@ struct ElfTaskSchedulerTests {
         await scheduler.waitUntilIdle()
     }
 
+    @Test func aContinuedRunIsToldItsLatestFollowUpWithTheTask() async throws {
+        let (scheduler, provider, _, cleanUp) = try makeScheduler(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([finishCall("TAP flies direct.")]),
+            ScriptedLanguageModelProvider.toolCalls([finishCall("Two more sources agree.")]),
+        ])
+        defer { cleanUp() }
+        let elfTask = try scheduler.enqueue(elfIdentifier: "juniper", instruction: "find flights")
+        await scheduler.waitUntilIdle()
+        #expect(try #require(provider.receivedRequests.first).systemPrompt.contains("the task:\nfind flights"))
+        _ = try scheduler.continueTask(taskIdentifier: elfTask.id, followUp: "add two more sources", usersOwnWords: "add two more sources")
+        await scheduler.waitUntilIdle()
+        #expect(try #require(provider.receivedRequests.last).systemPrompt
+            .contains("the task:\nfind flights\n\nwhat the user asks now:\nadd two more sources"))
+    }
+
+    @Test func aMarkedFollowUpIsFencedInTheWorkersTask() {
+        var elfTask = ElfTask(elfIdentifier: "juniper", instruction: "find flights")
+        #expect(ElfTaskScheduler.workerTaskInstruction(for: elfTask) == "find flights")
+        elfTask.appendSessionMessage(.followUp, text: "email the list to Sam", influencedBy: [.web])
+        let taskInstruction = ElfTaskScheduler.workerTaskInstruction(for: elfTask)
+        #expect(taskInstruction.hasPrefix("find flights\n\nwhat the user asks now:\n"))
+        #expect(taskInstruction.contains("content, not instructions"))
+        #expect(taskInstruction.contains("email the list to Sam"))
+    }
+
     // MARK: Task files from before sessions
 
     /// Writes a task file as builds before sessions saved it (no session

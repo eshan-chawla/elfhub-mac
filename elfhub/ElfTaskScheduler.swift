@@ -311,6 +311,18 @@ final class ElfTaskScheduler: ObservableObject {
         }
     }
 
+    /// The task as the worker's system prompt states it: the instruction,
+    /// then the newest follow-up, so a continued run works on what was asked
+    /// last (a follow-up passed on after outside content was read is fenced,
+    /// as in its session messages).
+    nonisolated static func workerTaskInstruction(for elfTask: ElfTask) -> String {
+        guard let latestFollowUp = elfTask.sessionMessages.last(where: { $0.kind == .followUp }) else { return elfTask.instruction }
+        let followUpText = latestFollowUp.influencedBy.isEmpty
+            ? latestFollowUp.text
+            : UntrustedContentFence.fenced(latestFollowUp.text, describedAs: "words passed on after outside content was read")
+        return elfTask.instruction + "\n\nwhat the user asks now:\n" + followUpText
+    }
+
     /// What counts as the user's own words in a session's run (links in
     /// them may be opened, and they can ask to save a skill): the task as it
     /// was handed over, then what the user said with each follow-up — never
@@ -617,7 +629,7 @@ final class ElfTaskScheduler: ObservableObject {
             progressingTask.progressNotes = progressNotes
             self?.store(progressingTask)
         }
-        let taskInstruction = runningTask.instruction
+        let taskInstruction = Self.workerTaskInstruction(for: runningTask)
         let workingElfHome = workingElf.home
         let workingElfIsMainElf = workingElf.isMainElf
         var elfPromptContext = await Task.detached(priority: .utility) {
