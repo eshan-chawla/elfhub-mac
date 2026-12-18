@@ -670,16 +670,26 @@ One entry per test file, with what it covers.
   file's own refusals, a read under one spelling counting under another (on the disk's own case rules), foreground turns unchanged; a background session refused user.md with "user.md is kept by the main Elf in conversation…")
 - `ElfChangeLogTests` (undo of create / modify / delete / rename, refused when changed, force, undo of undo, pruning, backups once per
   content)
-- `ElfPageSandboxTests` — `ElfPageLocationTests` (a page in a subfolder reads that folder, one at the top or beside a link only
-  itself; not a page: other kinds, `.elfhub/`, links leading out or into the app's data, absolute, `~`, folders, missing; a files
-  card offers pages only from the Elf's folder; a reply's link only as a bare path), `ElfPageContentRulesTests` (block `.*` first;
-  the only exceptions the page's folder and data:/blob: images; http, https, ws, wss, other files matched by none; regex characters
-  escaped; the list compiles in WebKit), `ElfPageNavigationPolicyTests` (same-folder files open, other files and links leading out
-  refused, a web link only offered on a click, other schemes refused, empty frames only inside), `ElfPageSandboxConfigurationTests`
-  (non-persistent data, no automatic windows, Safe Browsing off, the one script; no bridge in the sources), `ElfPageLoadTests` (a
-  headless page loads an image beside it but not one outside its folder or from a probe scheme the test answers, and does without
-  the rules), `ElfPageVersionTests` (earlier versions newest first without the current one, once each, a changed backup not
-  offered, a copy alone in a folder of its own)
+- `ElfPageSandboxTests` — `ElfPageLocationTests` (a page in a subfolder serves that folder, one at the top only itself, one beside
+  a link still its folder; not a page: other kinds, `.elfhub/`, links leading out or into the app's data, absolute, `~`, folders,
+  missing; a files card offers pages only from the Elf's folder; a reply's link only as a bare path), `ElfPageFileServerTests` (a
+  random lowercase token per window; the page at its own address, spaces encoded; files beside it with their MIME type; every answer
+  carries the exact Content-Security-Policy; refused: a link to a file or a folder outside, a hard link, hidden names, `.elfhub/`,
+  folders, a named pipe, missing files, encoded `..`, an encoded slash, NUL, empty parts, another window's token, a file or https
+  URL; a page at the top serves only itself; an earlier version served from memory with its neighbours from the folder),
+  `ElfPageContentRulesTests` (block `.*` first; the only exceptions `elfhub-page://` and data:/blob: images, fonts, media; http,
+  https, ws, wss, file, other schemes matched by none; the list compiles in WebKit), `ElfPageNavigationPolicyTests` (the window's own
+  addresses open, another token or a file refused, a web link only offered on a click, other schemes refused, empty frames only
+  inside), `ElfPageUserClickCheckTests` (a link is the user's click only within 1 s after a mouse-down; a script's click is not),
+  `ElfPageSandboxConfigurationTests` (non-persistent data, no automatic windows, Safe Browsing off, the page's scheme handler and no
+  other, the dead loopback proxy, WebRTC's private switch off where WebKit has it, the one script; no bridge or file read access in
+  the sources), `ElfPageLoadTests` (a headless page through the scheme handler, rules and navigation delegate loads an image beside
+  it but not one outside its folder, through a link or from a probe scheme the test answers; a same-folder fetch is stopped by the
+  CSP; a preconnect, DNS prefetch, frame, workers, beacon, form and `location = …` reach the probe zero times, while with no sandbox
+  the image, fetch, frame, worker, form and location do; no RTCPeerConnection in the page or a frame it makes, no
+  `navigator.share`; no socket is opened), `ElfPageVersionTests` (earlier versions newest first without the current one, once each,
+  a changed backup not offered), `ElfPageWindowModelTests` (versions read only when the list opens; the page gone clears the
+  earlier version shown; temporary leftovers swept), `SavedElfFileChangePagePathTests` (the path a row's note names)
 - `ElfPromptAssemblerTests` (prompt order and content per role, notes index, roster only for main, the foreground web rule for main and
   side Elfs and not for workers, the main Elf with its web off not told "yourself", the hand-off rule with and without a roster, a side Elf's (with its web off, or
   without tools; screen work kept in the foreground), the no-tools main Elf's [ASSIGN_TASK] rule (only when asked outright), the

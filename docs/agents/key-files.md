@@ -128,7 +128,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   until the capability check says otherwise).
 - **`OnDeviceModelAssistant.swift`** (~495 lines) — Ollama status / list / pull (with progress) / delete / use, `OnDeviceModelCatalog` of
   recommended models, Ollama wire-format parsing, and Apple speech-model pre-download.
-- **`ChatConversationStore.swift`** (~870 lines) — `ChatConversation` / `StoredChatMessage` (typed or spoken, optional screenshot;
+- **`ChatConversationStore.swift`** (~930 lines) — `ChatConversation` / `StoredChatMessage` (typed or spoken, optional screenshot;
   `ChatTitleSource`; `hasReadOutsideContent`, kept by `save` once set, set on an imported Elf's merged chat) and the on-device JSON
   store (save, rename in place, mark read outside content, delete, delete all, saving and screenshot toggles, screenshot files and size,
   reveal in Finder, history turns for the model).
@@ -502,7 +502,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   spot note in model coordinates).
 - **`SavedScreenGuidance.swift`** (~160 lines) — A reply's pointer and marks (`SavedScreenGuidance`) and the user's own drawing
   (`SavedUserInk`) saved as display-local vector data — never a second image — and rebuilt for the overlay's views.
-- **`TextChatView.swift`** (~2315 lines) — `TextChatViewModel` (active conversation, exchange recording for typed and voice turns,
+- **`TextChatView.swift`** (~2370 lines) — `TextChatViewModel` (active conversation, exchange recording for typed and voice turns,
   open/new/delete via `ChatConversationStore`, the spend-limit notice and when it's replaced or taken down, the model switch notice and
   its button), the chat UI (recent-chats menu in the compact window, model-setup banner in the main window,
   `LanguageModelSwitchNoticeBanner` above the chat whose turn switched, `SpendLimitNoticeBanner` above any open chat),
@@ -528,17 +528,23 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ElfHome.swift`** (~895 lines) — The elf's home folder: layout, starter soul/profile, reading and writing elf.json, soul, profile and
   skills, size caps, `resolvedURLInsideHome`; `replyCardFile(forCardPath:)` (and `insideFolder:` for attachments) — whether a reply
   card's file may be reached now and whether it opens or is only shown in Finder (`ElfHomeReplyCardFile`); `elfPage(forPath:)` — an
-  .html page that may open in elfhub's sandbox and what it may read (its folder, or itself at the top or beside a link).
-- **`ElfPage.swift`** (~185 lines) — Pages an Elf makes, no UI and no WebKit: `ElfPageLocation` (the page, its path, its read
-  access), `ElfPageLink` (a reply's bare-path link to a page), `ElfPageContentRules` (the rule list: block everything, then the
-  page's folder and data:/blob: images), `ElfPageNavigationPolicy` (`ElfPageNavigationDecision`: allow, refuse, offer a clicked web
-  link to the browser) and `ElfPageVersionCopy` (an earlier version's copy, alone in a temporary folder).
-- **`ElfPageSandboxView.swift`** (~195 lines) — `ElfPageSandbox` (compiles the content rules, makes the configuration: non-persistent
-  data, the rules, the peer-connection removal script, Safe Browsing off; loads with read access to the folder only),
-  `ElfPageWebViewDelegate` (every navigation by the policy; no windows, file pickers, camera or microphone) and `ElfPageSandboxView`.
-- **`ElfPageWindow.swift`** (~425 lines) — `ElfPageWindowPresenter` (one window per page), `ElfPageWindowModel` (loads the current
-  page or an earlier version in a fresh web view, reloads on the Elf's changes, Save as PDF, Show in Finder, the offered web
-  address) and `ElfPageWindowView` (the bar with the path, Versions, Save as PDF, Show in Finder; the "Open in browser" bar).
+  .html page that may open in elfhub's sandbox and what it may load (its folder, or only itself at the top of the Elf's folder).
+- **`ElfPage.swift`** (~305 lines) — Pages an Elf makes, no UI and no WebKit: `ElfPageLocation` (the page, its path, whether it
+  serves its whole folder), `ElfPageLink` (a reply's bare-path link to a page), `ElfPageAddress` (the private `elfhub-page://`
+  scheme, a random token per window), `ElfPageFileServer` (which file each request may read: inside the folder, no link anywhere in
+  the path, one hard link, no hidden name; the Content-Security-Policy every answer carries; an earlier version's HTML from memory),
+  `ElfPageContentRules` (the rule list: block everything, then the private scheme and data:/blob: images, fonts and media),
+  `ElfPageNavigationPolicy` (`ElfPageNavigationDecision`: allow, refuse, offer a clicked web link to the browser) and
+  `ElfPageUserClickCheck` (a link counts as the user's click only within 1 s of a real mouse-down).
+- **`ElfPageSandboxView.swift`** (~315 lines) — `ElfPageSandbox` (compiles the content rules, makes the configuration: non-persistent
+  data with a dead loopback proxy, the page's scheme handler, the rules, WebRTC off by WebKit's private preference and the
+  peer-connection and share removal script, Safe Browsing off; sweeps temporary leftovers at launch), `ElfPageSchemeHandler` (answers
+  `elfhub-page://` from `ElfPageFileServer`), `ElfPageWebViewDelegate` (every navigation by the policy; no windows, file pickers,
+  camera or microphone), `ElfPageWebView` (notes the last mouse-down) and `ElfPageSandboxView`.
+- **`ElfPageWindow.swift`** (~475 lines) — `ElfPageWindowPresenter` (one window per page), `ElfPageWindowModel` (loads the current
+  page or an earlier version in a fresh web view with a fresh token, reloads on the Elf's changes, reads versions only when the
+  list opens, Save as PDF, Show in Finder, the offered web address) and `ElfPageWindowView` (the bar with the path, Versions (a
+  popover list, `ElfPageVersionsList`), Save as PDF, Show in Finder; the "Open in browser" bar).
 - **`ElfManager.swift`** (~285 lines) — The roster of Elfs (`Elfs`: main first, then by name; every visible folder in `Elfs/` is an elf;
   `reloadRoster`; `mainElf`), `createElf` / `renameElf` / `deleteElf` (names checked with `ElfNameRules`; main can't be deleted; deleted
   Elfs go to the Trash), `ElfManagerError`, and the main elf's prompt (`promptContext()`, read off the main actor).

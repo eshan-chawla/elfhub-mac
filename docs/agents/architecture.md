@@ -1419,31 +1419,48 @@
   `ElfPageLink`: no scheme and no host, through `NotepadContentView`'s link action and the `elfPageLinkOpener` environment value
   `ReplyMarkdownWithCardsView` sets; any other link keeps the old rule, only http(s) and mailto). `ElfHome.elfPage(forPath:)`
   takes the Elf file tools' read rules (no absolute path, `~`, `..`, link leading out, `.elfhub/` / `elf.json` / `access.json`),
-  judges the extension on the file the path really lands on, and picks what the page may read (`ElfPageLocation.readAccessURL`):
-  its own folder, or the page alone when it sits at the top of the Elf's folder (so it never reads soul.md or user.md) or its
-  folder holds a symbolic link anywhere below it or more than 2,000 items. The page opens in its own window
-  (`ElfPageWindowPresenter`, one per page, brought to the front when opened again) inside `ElfPageSandboxView`, a `WKWebView` made
-  by `ElfPageSandbox`: a non-persistent website data store (nothing outlives the window), a content rule list compiled first and
-  never skipped (`ElfPageContentRules`: block `.*`, then let through only `^file://<its folder>/` (or the page itself, exact or
-  with `?`/`#`) and `data:` / `blob:` images; regex characters escaped; compiled into a store in the temporary folder), one
-  document-start script in every frame that takes away `RTCPeerConnection` and its kin (no content rule sees a peer
-  connection's STUN/TURN traffic), Safe Browsing off (it would look addresses up), no windows opened by script, no fullscreen,
-  media only on a click, no AirPlay, no back/forward swipe. There is no bridge back into the app: no script message handler,
-  no scheme handler, no script the app evaluates in the page (`ElfPageSandboxConfigurationTests` checks the sources).
-  `ElfPageWebViewDelegate` decides each navigation by `ElfPageNavigationPolicy`: a file URL only inside the page's folder
-  (resolved, so a link leading out is refused) or only the page itself; `about:blank` / `about:srcdoc` only in a subframe; an
-  http(s) link the user clicked in the main frame (or a `target="_blank"` one) is never loaded but offered in a bar under the
-  window's bar, host whole in punycode (`ReplyCardSourceLink`), opening in the user's browser only on "Open in browser";
-  everything else (another scheme, a script's redirect, a download, a response WebKit can't show) is refused. File pickers
-  get nothing, camera and microphone are denied, a crashed page says so. The window's bar shows the page's path, "Made by the
-  Elf · runs with no network", a Versions menu, Save as PDF (`WKWebView.pdf` → `NSSavePanel`) and Show in Finder (checked by
-  `ElfHome` again). **Versions** come from the Elf's change log (`ElfChangeLog.earlierVersions(ofPath:)`: each content a change
-  left the path with, newest first, once each at its latest date, not the current content, only while its backup is kept);
-  choosing one reads it (`keptContent(of:)`, only when its SHA-256 still matches) into a copy alone in a new folder in the
-  temporary folder (`ElfPageVersionCopy`), opened read only with the same sandbox and read access to that folder only (images
-  beside the page aren't copied); "Current version" goes back, and the copy is removed then and when the window closes. When the
-  Elf saves the page again (`ElfChangeLog.didRecordChangeNotification` for its path) the menu gains the replaced version and
-  the current page reloads unless an earlier one is being read.
+  judges the extension on the file the path really lands on, and picks what the page may load (`ElfPageLocation.servesWholeFolder`):
+  the files in its own folder, or only itself when it sits at the top of the Elf's folder (so it never reads soul.md or user.md).
+  The page opens in its own window (`ElfPageWindowPresenter`, one per page, brought to the front when opened again) inside
+  `ElfPageSandboxView`, a `WKWebView` (`ElfPageWebView`) made by `ElfPageSandbox`. WebKit gets no file URL and no read access to the
+  disk: the page is served by elfhub on a private scheme, `elfhub-page://<token>/<path in the page's folder>`, the token random
+  for each web view (`ElfPageAddress`), answered by `ElfPageSchemeHandler` from `ElfPageFileServer`. Each request is judged on its
+  own: the right scheme and token, its path split and percent-decoded part by part (no empty, `.`, `..` or hidden part, so never
+  `.elfhub/`; no encoded slash or NUL), only the page itself for a page at the top; the file is opened from the folder's real path
+  (taken once, when `ElfHome` has just judged it) with `O_NOFOLLOW_ANY` (no link anywhere in its path), `O_NONBLOCK` (a named pipe
+  can't hold it), and read only when it is a regular file with one hard link. Every answer carries its MIME type (from the
+  extension), `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` and the Content-Security-Policy
+  `default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:;
+  font-src 'self' data:; media-src 'self' data: blob:; connect-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none';
+  form-action 'none'; base-uri 'none'; object-src 'none'` (inline script and style because an Elf writes a page as one file; no
+  `'unsafe-eval'`). Behind it: a non-persistent website data store (nothing outlives the window) whose connections all go to an
+  HTTP CONNECT proxy at 127.0.0.1:9, where nothing listens (so a preconnect or DNS prefetch that slipped past looks no name up;
+  no new endpoint, nothing is sent there); a content rule list compiled first and never skipped (`ElfPageContentRules`: block
+  `.*`, then let through only `^elfhub-page://`, `data:` images, fonts and media and `blob:` images and media; compiled into a
+  store in the temporary folder); WebRTC off by WebKit's private `_peerConnectionEnabled` preference (key-value coding, only when
+  WebKit answers to `_setPeerConnectionEnabled:`; no public switch exists) and again by one document-start script in every frame
+  that takes away `RTCPeerConnection` and its kin and `navigator.share` / `canShare`; Safe Browsing off (it would look addresses
+  up), no windows opened by script, no fullscreen, media only on a click, no AirPlay, no back/forward swipe. There is no bridge back
+  into the app: no script message handler, no script the app evaluates in the page, and the one scheme handler only answers with
+  files (`ElfPageSandboxConfigurationTests` checks the sources). At launch `ElfPageSandbox.sweepLeftoversFromEarlierRuns` removes
+  the temporary rule store and old builds' version copies (`elfhub-page-rules`, `elfhub-page-versions`; not in the unit-test host).
+  `ElfPageWebViewDelegate` decides each navigation by `ElfPageNavigationPolicy`: only the window's own token on `elfhub-page://`
+  (the handler decides the file); `about:blank` / `about:srcdoc` only in a subframe; an http(s) link the user clicked in the main
+  frame (or a `target="_blank"` one) is never loaded but offered in a bar under the window's bar, host whole in punycode
+  (`ReplyCardSourceLink`), opening in the user's browser only on "Open in browser"; a link counts as the user's click only within
+  1 s of a real mouse-down in the page view (`ElfPageUserClickCheck`, `ElfPageWebView.lastMouseDownUptime`), since WebKit reports
+  a script's `a.click()` as a link activation too; everything else (a file, another scheme or token, a script's redirect, a
+  download, a response WebKit can't show) is refused. File pickers get nothing, camera and microphone are denied, a crashed page
+  says so. The window's bar shows the page's path, "Made by the Elf · runs with no network", Versions, Save as PDF
+  (`WKWebView.pdf` → `NSSavePanel`) and Show in Finder (checked by `ElfHome` again). **Versions** open a popover list
+  (`ElfPageVersionsList`) read from the Elf's change log only then (`ElfChangeLog.earlierVersions(ofPath:)`: each content a change
+  left the path with, newest first, once each at its latest date, not the current content, only while its backup is kept); the
+  saved-file row under a reply decides whether to offer "Open page" from the path its note names (`SavedElfFileChange.notedPath`,
+  `TextChatViewModel.savedFileMayBeElfPage`) without reading the log, which only the click does. Choosing a version reads it
+  (`keptContent(of:)`, only when its SHA-256 still matches) and serves that HTML from memory in place of the page, its neighbours
+  read from the page's folder as it is now (only the HTML when the page is gone from the folder); nothing is written to disk.
+  "Current version" goes back; a page gone from the folder clears the version shown. When the Elf saves the page again
+  (`ElfChangeLog.didRecordChangeNotification` for its path) the current page reloads unless an earlier one is being read.
 - **Voice Input**: Push-to-talk via `AVAudioEngine` + pluggable transcription-provider layer. System-wide keyboard shortcut via listen-only
   CGEvent tap; the shortcut (`BuddyPushToTalkShortcut.ShortcutOption`) is user-selectable and persisted. What's heard so far shows under
   the pill's label (`CompanionEvent.heardTextUpdated`, the newest six words dimmer, `HeardTextDisplay`), whatever the captions setting.
