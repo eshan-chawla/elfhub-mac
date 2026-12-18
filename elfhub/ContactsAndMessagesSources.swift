@@ -129,6 +129,9 @@ nonisolated struct MacMessagesReadResult: Equatable, Sendable {
     var messages: [MacMessage]
     /// Messages whose text is kept only in a form that couldn't be read.
     var unreadableCount: Int
+    /// The search reached its time limit (`MessagesDatabaseDataSource.queryTimeLimitSeconds`)
+    /// and stopped: `messages` is what it found until then.
+    var stoppedAtTimeLimit = false
 }
 
 nonisolated enum MessagesDatabaseError: LocalizedError, Equatable {
@@ -149,7 +152,8 @@ protocol MessagesDataSource: AnyObject {
     /// `.granted` when elfhub can read the database (Full Disk Access), `.denied`
     /// when macOS blocks it, `.unavailable` when Messages has no database here.
     var accessStatus: MacDataAccessStatus { get }
-    func messages(matching query: MacMessagesQuery) throws -> MacMessagesReadResult
+    /// Async, so the database is read off the main thread.
+    func messages(matching query: MacMessagesQuery) async throws -> MacMessagesReadResult
 }
 
 /// Messages kept in memory: the unit-test host's store.
@@ -163,7 +167,7 @@ final class InMemoryMessagesDataSource: MessagesDataSource {
         self.storedMessages = messages
     }
 
-    func messages(matching query: MacMessagesQuery) throws -> MacMessagesReadResult {
+    func messages(matching query: MacMessagesQuery) async throws -> MacMessagesReadResult {
         guard accessStatus == .granted else { throw MacDataSourceError.noAccess }
         let matchingMessages = storedMessages
             .filter { message in
@@ -305,22 +309,31 @@ nonisolated enum MessagesAttributedBodyDecoder {
 /// on, so neither the database nor its write-ahead log is ever written,
 /// and never copied. Reading it needs Full Disk Access; without it the open
 /// fails, which `accessStatus` reports before any tool is offered.
-@MainActor
-final class MessagesDatabaseDataSource: MessagesDataSource {
-    nonisolated static var defaultDatabaseURL: URL {
+/// Nonisolated: every query runs on a background thread, never the main one,
+/// and stops after `queryTimeLimitSeconds` (SQLite's progress handler
+/// interrupts it, and the loop that decodes rows checks the same deadline).
+nonisolated final class MessagesDatabaseDataSource: MessagesDataSource, Sendable {
+    static var defaultDatabaseURL: URL {
         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Messages/chat.db")
     }
 
-    let databaseURL: URL
+    /// How long one search may take before it stops with what it found.
+    static let defaultQueryTimeLimitSeconds: Double = 5
+    /// SQLite calls the progress handler after this many virtual-machine steps.
+    private static let progressHandlerStepInterval: Int32 = 1_000
 
-    init(databaseURL: URL = MessagesDatabaseDataSource.defaultDatabaseURL) {
+    let databaseURL: URL
+    let queryTimeLimitSeconds: Double
+
+    init(databaseURL: URL = MessagesDatabaseDataSource.defaultDatabaseURL, queryTimeLimitSeconds: Double = MessagesDatabaseDataSource.defaultQueryTimeLimitSeconds) {
         self.databaseURL = databaseURL
+        self.queryTimeLimitSeconds = queryTimeLimitSeconds
     }
 
     var accessStatus: MacDataAccessStatus { Self.accessStatus(ofDatabaseAt: databaseURL) }
 
     /// Whether the file can be opened for reading: macOS answers "not permitted" without Full Disk Access.
-    nonisolated static func accessStatus(ofDatabaseAt databaseURL: URL) -> MacDataAccessStatus {
+    static func accessStatus(ofDatabaseAt databaseURL: URL) -> MacDataAccessStatus {
         let fileDescriptor = open(databaseURL.path, O_RDONLY)
         if fileDescriptor >= 0 {
             close(fileDescriptor)
@@ -333,18 +346,44 @@ final class MessagesDatabaseDataSource: MessagesDataSource {
     }
 
     /// Messages store times as nanoseconds since 2001 (seconds in very old databases).
-    nonisolated static func date(fromMessagesTime messagesTime: Int64) -> Date {
+    static func date(fromMessagesTime messagesTime: Int64) -> Date {
         let seconds = messagesTime > 1_000_000_000_000 ? Double(messagesTime) / 1_000_000_000 : Double(messagesTime)
         return Date(timeIntervalSinceReferenceDate: seconds)
     }
 
-    nonisolated static func messagesTime(from date: Date) -> Int64 {
+    static func messagesTime(from date: Date) -> Int64 {
         Int64(date.timeIntervalSinceReferenceDate * 1_000_000_000)
     }
 
-    func messages(matching query: MacMessagesQuery) throws -> MacMessagesReadResult {
-        let database = try openReadOnly()
+    func messages(matching query: MacMessagesQuery) async throws -> MacMessagesReadResult {
+        let databaseURL = databaseURL
+        let deadline = Date().addingTimeInterval(queryTimeLimitSeconds)
+        return try await Task.detached(priority: .userInitiated) {
+            try Self.readMessages(matching: query, databaseURL: databaseURL, deadline: deadline)
+        }.value
+    }
+
+    /// Kept alive for the progress handler while a statement runs: it reads the deadline.
+    private final class QueryDeadline {
+        let deadline: Date
+        init(deadline: Date) { self.deadline = deadline }
+    }
+
+    private static func readMessages(matching query: MacMessagesQuery, databaseURL: URL, deadline: Date) throws -> MacMessagesReadResult {
+        let database = try openReadOnly(databaseURL: databaseURL)
         defer { sqlite3_close_v2(database) }
+        // Past the deadline SQLite stops the statement (SQLITE_INTERRUPT) instead of scanning on.
+        let queryDeadline = QueryDeadline(deadline: deadline)
+        let unmanagedDeadline = Unmanaged.passRetained(queryDeadline)
+        defer {
+            sqlite3_progress_handler(database, 0, nil, nil)
+            unmanagedDeadline.release()
+        }
+        sqlite3_progress_handler(database, progressHandlerStepInterval, { contextPointer in
+            guard let contextPointer else { return 0 }
+            let queryDeadline = Unmanaged<QueryDeadline>.fromOpaque(contextPointer).takeUnretainedValue()
+            return Date() >= queryDeadline.deadline ? 1 : 0
+        }, unmanagedDeadline.toOpaque())
 
         var conditions = ["m.associated_message_type = 0", "m.item_type = 0"]
         var bindings: [SQLiteBinding] = []
@@ -387,6 +426,7 @@ final class MessagesDatabaseDataSource: MessagesDataSource {
         ORDER BY m.date DESC
         LIMIT \(rowLimit)
         """
+        if Date() >= deadline { return MacMessagesReadResult(messages: [], unreadableCount: 0, stoppedAtTimeLimit: true) }
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(database, statementText, -1, &statement, nil) == SQLITE_OK, let statement else {
             throw MessagesDatabaseError.couldNotRead(String(cString: sqlite3_errmsg(database)))
@@ -398,8 +438,16 @@ final class MessagesDatabaseDataSource: MessagesDataSource {
 
         var readResult = MacMessagesReadResult(messages: [], unreadableCount: 0)
         while readResult.messages.count < query.candidateLimit {
+            if Date() >= deadline {
+                readResult.stoppedAtTimeLimit = true
+                break
+            }
             let stepResult = sqlite3_step(statement)
             if stepResult == SQLITE_DONE { break }
+            if stepResult == SQLITE_INTERRUPT {
+                readResult.stoppedAtTimeLimit = true
+                break
+            }
             guard stepResult == SQLITE_ROW else { throw MessagesDatabaseError.couldNotRead(String(cString: sqlite3_errmsg(database))) }
             let plainText = Self.columnText(statement, 0)
             let messageText: String
@@ -427,7 +475,7 @@ final class MessagesDatabaseDataSource: MessagesDataSource {
         return readResult
     }
 
-    private func openReadOnly() throws -> OpaquePointer {
+    private static func openReadOnly(databaseURL: URL) throws -> OpaquePointer {
         var uriComponents = URLComponents()
         uriComponents.scheme = "file"
         uriComponents.path = databaseURL.path
@@ -446,18 +494,18 @@ final class MessagesDatabaseDataSource: MessagesDataSource {
         return database
     }
 
-    nonisolated private static func escapedForLike(_ text: String) -> String {
+    private static func escapedForLike(_ text: String) -> String {
         text.replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "%", with: "\\%")
             .replacingOccurrences(of: "_", with: "\\_")
     }
 
-    nonisolated private static func columnText(_ statement: OpaquePointer, _ columnIndex: Int32) -> String? {
+    private static func columnText(_ statement: OpaquePointer, _ columnIndex: Int32) -> String? {
         guard sqlite3_column_type(statement, columnIndex) != SQLITE_NULL, let textPointer = sqlite3_column_text(statement, columnIndex) else { return nil }
         return String(cString: textPointer)
     }
 
-    nonisolated private static func columnData(_ statement: OpaquePointer, _ columnIndex: Int32) -> Data? {
+    private static func columnData(_ statement: OpaquePointer, _ columnIndex: Int32) -> Data? {
         guard sqlite3_column_type(statement, columnIndex) == SQLITE_BLOB, let blobPointer = sqlite3_column_blob(statement, columnIndex) else { return nil }
         return Data(bytes: blobPointer, count: Int(sqlite3_column_bytes(statement, columnIndex)))
     }

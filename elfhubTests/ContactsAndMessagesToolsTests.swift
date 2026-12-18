@@ -455,4 +455,41 @@ struct ContactsAndMessagesToolsTests {
         editDraft.includesMessages = false
         #expect(try !editDraft.applied(to: tickedSchedule, now: MessagesDatabaseFixture.now).get().includesMessages)
     }
+
+    // MARK: Review fixes
+
+    /// A search past its time limit stops, returns what it found and says so; the database
+    /// is read off the main thread (the source is nonisolated).
+    @Test func aMessagesSearchStopsAtItsTimeLimitAndSaysSo() async throws {
+        let databaseFixture = try MessagesDatabaseFixture()
+        let jane = try databaseFixture.addConversation(handle: "+14155550134")
+        for minutesBefore in 1...300 {
+            try databaseFixture.addMessage(chatRow: jane, text: "note number \(minutesBefore)", minutesBeforeNow: minutesBefore)
+        }
+        let timedOutSource = MessagesDatabaseDataSource(databaseURL: databaseFixture.databaseURL, queryTimeLimitSeconds: 0)
+        let readResult = try await Task.detached {
+            try await timedOutSource.messages(matching: MacMessagesQuery(searchText: "note", candidateLimit: 50))
+        }.value
+        #expect(readResult.stoppedAtTimeLimit)
+        let findMessages = try #require(tools(messagesDataSource: timedOutSource).first)
+        let outcome = try await run(findMessages, ["text": "note"], context: context())
+        #expect(outcome.resultText.contains("stopped at its time limit"))
+        #expect(MessagesDatabaseDataSource.defaultQueryTimeLimitSeconds == 5)
+    }
+
+    /// Without a from date a search looks back twelve months; an older from date reaches further.
+    @Test func aMessagesSearchLooksBackTwelveMonthsUnlessAskedForOlder() async throws {
+        let databaseFixture = try MessagesDatabaseFixture()
+        let jane = try databaseFixture.addConversation(handle: "+14155550134")
+        try databaseFixture.addMessage(chatRow: jane, text: "Happy anniversary, old friend", minutesBeforeNow: 400 * 24 * 60)
+        try databaseFixture.addMessage(chatRow: jane, text: "Happy anniversary again", minutesBeforeNow: 30 * 24 * 60)
+        let findMessages = try #require(tools(messagesDataSource: MessagesDatabaseDataSource(databaseURL: databaseFixture.databaseURL)).first)
+        let recentOnly = try await run(findMessages, ["text": "anniversary"], context: context())
+        #expect(recentOnly.resultText.contains("again"))
+        #expect(!recentOnly.resultText.contains("old friend"))
+        #expect(recentOnly.resultText.contains("last 12 months"))
+        let older = try await run(findMessages, ["text": "anniversary", "from": "2025-01-01"], context: context())
+        #expect(older.resultText.contains("old friend"))
+        #expect(ContactsAndMessagesTools.defaultLookBackDays == 365)
+    }
 }

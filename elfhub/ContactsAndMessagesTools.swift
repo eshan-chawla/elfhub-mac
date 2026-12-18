@@ -35,6 +35,8 @@ enum ContactsAndMessagesTools {
     static let maximumCharactersPerMessage = 600
     /// The most message text one result carries.
     static let maximumResultCharacters = 12_000
+    /// Without a from date, a search looks back this many days (the last 12 months).
+    static let defaultLookBackDays = 365
 
     @MainActor
     static func tools(
@@ -180,9 +182,15 @@ private struct FindMessagesTool: ElfTool {
             conversation: conversation?.isEmpty == true ? nil : conversation,
             candidateLimit: ContactsAndMessagesTools.maximumMessageCount * 2
         )
+        let looksBackTheDefaultWindow: Bool
         if let fromText = arguments.string("from"), !fromText.isEmpty {
             guard let parsedFrom = dateFormats.parsedDate(fromText, now: currentDate) else { return .failure("from isn't a date I can read; use YYYY-MM-DD.") }
             query.fromDate = parsedFrom.date
+            looksBackTheDefaultWindow = false
+        } else {
+            // Never the whole history unasked: the last 12 months, unless the user names an older date.
+            query.fromDate = dateFormats.adding(days: -ContactsAndMessagesTools.defaultLookBackDays, to: dateFormats.startOfDay(currentDate))
+            looksBackTheDefaultWindow = true
         }
         if let toText = arguments.string("to"), !toText.isEmpty {
             guard let parsedTo = dateFormats.parsedDate(toText, now: currentDate) else { return .failure("to isn't a date I can read; use YYYY-MM-DD.") }
@@ -192,7 +200,7 @@ private struct FindMessagesTool: ElfTool {
 
         let readResult: MacMessagesReadResult
         do {
-            readResult = try dataSource.messages(matching: query)
+            readResult = try await dataSource.messages(matching: query)
         } catch {
             return .failure(error.localizedDescription)
         }
@@ -213,7 +221,11 @@ private struct FindMessagesTool: ElfTool {
         var resultLines = messageLines
         if leftOutCodeCount > 0 { resultLines.append("(\(leftOutCodeCount) that look like one-time codes were left out)") }
         if readResult.unreadableCount > 0 { resultLines.append("(\(readResult.unreadableCount) couldn't be read)") }
-        let header = "messages, newest first (times in \(dateFormats.timeZone.identifier)):"
+        if readResult.stoppedAtTimeLimit {
+            resultLines.append("(the search stopped at its time limit; narrow it with a person or dates to see more)")
+        }
+        let windowText = looksBackTheDefaultWindow ? " in the last 12 months (give from for older ones)" : ""
+        let header = "messages\(windowText), newest first (times in \(dateFormats.timeZone.identifier)):"
         guard !messageLines.isEmpty else {
             return ElfToolOutcome(resultText: header + " none." + (resultLines.isEmpty ? "" : " " + resultLines.joined(separator: " ")))
         }
