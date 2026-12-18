@@ -224,7 +224,7 @@ final class ElfPageWindowModel: ObservableObject {
             offerToOpenInBrowser: { [weak self] openableURL in self?.offeredWebAddress = openableURL },
             pageStopped: { [weak self] in self?.showProblem("This page stopped. Close the window and open it again.") }
         )
-        let pageWebView = WKWebView(
+        let pageWebView = ElfPageWebView(
             frame: .zero,
             configuration: ElfPageSandbox.makeConfiguration(
                 contentRuleList: contentRuleList,

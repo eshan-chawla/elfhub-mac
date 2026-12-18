@@ -400,6 +400,31 @@ struct ElfPageNavigationPolicyTests {
     }
 }
 
+// MARK: - A link click is the user's only right after their mouse-down
+
+struct ElfPageUserClickCheckTests {
+
+    @Test func aLinkActivatedWithinASecondOfTheUsersMouseDownIsTheirClick() {
+        #expect(ElfPageUserClickCheck.isUserClick(isLinkActivation: true, lastMouseDownUptime: 100, nowUptime: 100.3))
+        #expect(ElfPageUserClickCheck.isUserClick(isLinkActivation: true, lastMouseDownUptime: 100, nowUptime: 101))
+    }
+
+    /// A page's own script can "click" a link (`a.click()`): WebKit calls
+    /// that a link activation too, so without a real mouse-down in the page
+    /// view just before, nothing is offered to the browser.
+    @Test func aScriptsClickWithNoRecentMouseDownIsNot() {
+        #expect(!ElfPageUserClickCheck.isUserClick(isLinkActivation: true, lastMouseDownUptime: nil, nowUptime: 100))
+        #expect(!ElfPageUserClickCheck.isUserClick(isLinkActivation: true, lastMouseDownUptime: 100, nowUptime: 101.2))
+        #expect(!ElfPageUserClickCheck.isUserClick(isLinkActivation: true, lastMouseDownUptime: 100, nowUptime: 99.5))
+        #expect(!ElfPageUserClickCheck.isUserClick(isLinkActivation: false, lastMouseDownUptime: 100, nowUptime: 100.1))
+    }
+
+    @MainActor
+    @Test func thePageViewHasSeenNoMouseDownUntilOneComes() {
+        #expect(ElfPageWebView(frame: .zero, configuration: WKWebViewConfiguration()).lastMouseDownUptime == nil)
+    }
+}
+
 // MARK: - The web view's settings
 
 @MainActor

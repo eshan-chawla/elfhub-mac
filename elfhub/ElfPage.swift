@@ -284,3 +284,21 @@ nonisolated enum ElfPageNavigationPolicy {
         }
     }
 }
+
+// MARK: - The user's own click
+
+/// WebKit calls a link a page's script "clicks" (`a.click()`) a link
+/// activation, just like the user's. So a web link is offered to the
+/// browser only when the page view saw a real mouse-down (`ElfPageWebView`)
+/// within the last second.
+nonisolated enum ElfPageUserClickCheck {
+
+    static let secondsAfterMouseDown: TimeInterval = 1
+
+    /// Times are seconds of system uptime, as `NSEvent.timestamp` gives them.
+    static func isUserClick(isLinkActivation: Bool, lastMouseDownUptime: TimeInterval?, nowUptime: TimeInterval) -> Bool {
+        guard isLinkActivation, let lastMouseDownUptime else { return false }
+        let secondsSinceMouseDown = nowUptime - lastMouseDownUptime
+        return secondsSinceMouseDown >= 0 && secondsSinceMouseDown <= secondsAfterMouseDown
+    }
+}

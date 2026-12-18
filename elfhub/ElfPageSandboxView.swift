@@ -215,7 +215,7 @@ final class ElfPageWebViewDelegate: NSObject, WKNavigationDelegate, WKUIDelegate
         let navigationDecision = ElfPageNavigationPolicy.decision(
             forNavigationTo: destinationURL,
             isMainFrame: navigationAction.targetFrame?.isMainFrame ?? true,
-            isUserClick: navigationAction.navigationType == .linkActivated,
+            isUserClick: isUserClick(navigationAction, in: webView),
             windowToken: windowToken
         )
         switch navigationDecision {
@@ -238,6 +238,16 @@ final class ElfPageWebViewDelegate: NSObject, WKNavigationDelegate, WKUIDelegate
         pageStopped()
     }
 
+    /// A link activation right after a real mouse-down in the page view
+    /// (`ElfPageUserClickCheck`), never one the page's script made.
+    private func isUserClick(_ navigationAction: WKNavigationAction, in webView: WKWebView) -> Bool {
+        ElfPageUserClickCheck.isUserClick(
+            isLinkActivation: navigationAction.navigationType == .linkActivated,
+            lastMouseDownUptime: (webView as? ElfPageWebView)?.lastMouseDownUptime,
+            nowUptime: ProcessInfo.processInfo.systemUptime
+        )
+    }
+
     /// window.open and target="_blank" never open a window. A web link the
     /// user clicked is offered to their browser, as in the page itself.
     func webView(
@@ -246,7 +256,7 @@ final class ElfPageWebViewDelegate: NSObject, WKNavigationDelegate, WKUIDelegate
         for navigationAction: WKNavigationAction,
         windowFeatures: WKWindowFeatures
     ) -> WKWebView? {
-        if navigationAction.navigationType == .linkActivated,
+        if isUserClick(navigationAction, in: webView),
            let destinationURL = navigationAction.request.url,
            case let .offerToOpenInBrowser(openableURL) = ElfPageNavigationPolicy.decision(
                forNavigationTo: destinationURL, isMainFrame: true, isUserClick: true, windowToken: windowToken
@@ -271,6 +281,18 @@ final class ElfPageWebViewDelegate: NSObject, WKNavigationDelegate, WKUIDelegate
 }
 
 // MARK: - The view
+
+/// The page's web view, noting when the user last pressed the mouse in it,
+/// so a link a script "clicks" isn't taken for the user's click.
+final class ElfPageWebView: WKWebView {
+    /// Seconds of system uptime (`NSEvent.timestamp`) of the last mouse-down.
+    private(set) var lastMouseDownUptime: TimeInterval?
+
+    override func mouseDown(with event: NSEvent) {
+        lastMouseDownUptime = event.timestamp
+        super.mouseDown(with: event)
+    }
+}
 
 /// Hosts the page's web view (made by `ElfPageWindowModel`) in SwiftUI.
 struct ElfPageSandboxView: NSViewRepresentable {
