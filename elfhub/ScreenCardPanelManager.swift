@@ -144,15 +144,19 @@ final class ScreenCardPanelManager {
         cardWindow.panel.orderOut(nil)
     }
 
-    private func makeWindow(for openCard: ScreenCardStack.OpenCard) -> CardWindow {
-        let cardIdentifier = openCard.id
+    /// A card's window, configured but not shown.
+    static func makeCardPanel(contentRect: CGRect) -> NSPanel {
         let cardPanel = NotepadPanel(
-            contentRect: openCard.windowFrame,
+            contentRect: contentRect,
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
         )
         cardPanel.isFloatingPanel = true
+        // Key only when a click needs it (selecting text to copy): ticking
+        // an item, closing the card or Copy leave the keyboard with the app
+        // the user is typing in.
+        cardPanel.becomesKeyOnlyIfNeeded = true
         cardPanel.level = .floating
         cardPanel.isOpaque = false
         cardPanel.backgroundColor = .clear
@@ -166,6 +170,12 @@ final class ScreenCardPanelManager {
         cardPanel.isMovableByWindowBackground = false
         cardPanel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         cardPanel.animationBehavior = ScreenCardPanelStyle.windowAnimationBehavior
+        return cardPanel
+    }
+
+    private func makeWindow(for openCard: ScreenCardStack.OpenCard) -> CardWindow {
+        let cardIdentifier = openCard.id
+        let cardPanel = Self.makeCardPanel(contentRect: openCard.windowFrame)
 
         let contentModel = ScreenCardContentModel(screenReplyCard: openCard.screenReplyCard)
         let floatingCardView = FloatingScreenCardView(
@@ -207,8 +217,8 @@ final class ScreenCardPanelManager {
             }
         }
 
-        // Shown without taking focus; a click into it (to select text or
-        // tick an item) makes it key without activating elfhub.
+        // Shown without taking focus; a click that needs the keyboard (to
+        // select text) makes it key without activating elfhub.
         cardPanel.orderFrontRegardless()
         return CardWindow(panel: cardPanel, contentModel: contentModel, moveObserver: moveObserver)
     }

@@ -928,6 +928,21 @@ struct ScreenCardMotionTests {
         #expect(ScreenCardPanelStyle.windowAnimationBehavior == .none)
     }
 
+    /// Ticking an item, closing a card or pressing Copy never takes the
+    /// keyboard from the app the user is typing in: the card becomes key
+    /// only for what needs it (selecting text), and never activates elfhub.
+    @Test @MainActor func aCardsWindowBecomesKeyOnlyWhenItMust() {
+        let cardPanel = ScreenCardPanelManager.makeCardPanel(contentRect: CGRect(x: 0, y: 0, width: 420, height: 200))
+        defer { cardPanel.close() }
+        #expect(cardPanel.becomesKeyOnlyIfNeeded)
+        #expect(cardPanel.styleMask.contains(.nonactivatingPanel))
+        #expect(cardPanel.isFloatingPanel)
+        #expect(!cardPanel.hidesOnDeactivate)
+        #expect(!cardPanel.isMovableByWindowBackground)
+        #expect(cardPanel.animationBehavior == .none)
+        #expect(!cardPanel.isKeyWindow)
+    }
+
     /// Cards appear and go in place, with no fade or slide, and a tick
     /// changes in place too: Reduce Motion or not, nothing animates.
     @Test func cardViewsNeverAnimate() throws {
