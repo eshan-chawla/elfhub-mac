@@ -10,10 +10,12 @@
 //   - A terminal is a known terminal app (by bundle id), or the terminal
 //     panel of a known editor when the focused element is that panel
 //     (`TerminalApplications`). Anything else falls to the ordinary consent
-//     and high-impact checks.
+//     and high-impact checks. An editor's panel (VS Code, Cursor) draws its
+//     own text, so its line is never trusted: it's always the user's step.
 //   - The line is the caret's line of the focused element's text. When it
-//     can't be read reliably (no text, no caret, a line continued from the
-//     one before, text after it) nothing is pressed: it's the user's step.
+//     can't be read reliably (no text, no caret, an empty caret line, a line
+//     continued from the one before, text after it) nothing is pressed:
+//     it's the user's step.
 //   - The card shows the exact line with hidden characters made visible,
 //     the app and the working folder when the window says it. It never
 //     offers "Always allow": a screen step has always seen the screen, so
@@ -172,6 +174,11 @@ nonisolated enum TerminalCommandRules {
             return .notATerminal
         }
         let shownApplicationName = applicationName ?? applicationBundleIdentifier
+        // An editor's terminal panel draws its text itself: what Accessibility
+        // reports there isn't reliably the line Return would run.
+        guard TerminalApplications.isTerminalApplication(applicationBundleIdentifier) else {
+            return .unreadable(applicationName: shownApplicationName)
+        }
         guard let focusedElement,
               let value = focusedElement.value,
               let caretLocationInUTF16 = focusedElement.caretLocationInUTF16,
@@ -187,9 +194,9 @@ nonisolated enum TerminalCommandRules {
     }
 
     /// The caret's whole line, or nil when it can't be told for sure what a
-    /// Return would run: a caret outside the text, more text after the
-    /// caret's line (a full-screen program, or the caret isn't at the
-    /// prompt), or a line the one before continues (ending in "\").
+    /// Return would run: a caret outside the text, an empty caret line,
+    /// more text after the caret's line (a full-screen program, or the caret
+    /// isn't at the prompt), or a line the one before continues (ending in "\").
     static func promptLine(in value: String, caretLocationInUTF16: Int) -> String? {
         let utf16View = value.utf16
         guard caretLocationInUTF16 >= 0, caretLocationInUTF16 <= utf16View.count else { return nil }
@@ -218,8 +225,10 @@ nonisolated enum TerminalCommandRules {
             .dropLast()
             .last
             .map(String.init) ?? ""
+        let caretLine = String(unicodeScalars[lineStart..<lineEnd])
+        guard !caretLine.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
         if lineBefore.trimmingCharacters(in: .whitespaces).hasSuffix("\\") { return nil }
-        return String(unicodeScalars[lineStart..<lineEnd])
+        return caretLine
     }
 }
 

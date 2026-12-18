@@ -152,14 +152,14 @@ struct TerminalCommandApprovalTests {
         #expect(!TerminalCommandRules.pressesReturn(.key(comboString: "tab")))
     }
 
-    @Test func anEditorAsksOnlyWhenItsTerminalPanelHasTheFocus() {
+    /// An editor's terminal panel (VS Code, Cursor) draws its text itself, so what Accessibility reports there can't be
+    /// trusted as the line Return runs: with the panel focused, it's the user's step; Return in the code editor isn't asked about.
+    @Test func anEditorsTerminalPanelIsTheUsersStepAndItsCodeEditorIsNotATerminal() {
         let terminalPanel = TerminalFocusedElement(role: "AXTextArea", labels: ["Terminal 1, zsh"], value: "$ npm run build", caretLocationInUTF16: 15)
         let codeEditor = TerminalFocusedElement(role: "AXTextArea", labels: ["Editor content"], value: "let x = 1", caretLocationInUTF16: 9)
         for editorBundleIdentifier in ["com.microsoft.VSCode", "com.todesktop.230313mzl4w4u92"] {
             let panelReading = TerminalCommandRules.reading(applicationBundleIdentifier: editorBundleIdentifier, applicationName: "Editor", focusedElement: terminalPanel)
-            #expect(panelReading == .line(TerminalCommandLine(
-                commandLineText: "$ npm run build", applicationName: "Editor", applicationBundleIdentifier: editorBundleIdentifier, workingFolderPath: nil
-            )))
+            #expect(panelReading == .unreadable(applicationName: "Editor"))
             #expect(TerminalCommandRules.reading(applicationBundleIdentifier: editorBundleIdentifier, applicationName: "Editor", focusedElement: codeEditor) == .notATerminal)
         }
         #expect(TerminalCommandRules.reading(applicationBundleIdentifier: "com.apple.Notes", applicationName: "Notes", focusedElement: terminalPanel) == .notATerminal)
@@ -213,6 +213,9 @@ struct TerminalCommandApprovalTests {
         #expect(reading("$ ls", caret: 99) == .unreadable(applicationName: "kitty"))
         #expect(TerminalCommandRules.reading(applicationBundleIdentifier: "com.apple.Terminal", applicationName: "Terminal", focusedElement: nil)
             == .unreadable(applicationName: "Terminal"))
+        // An empty caret line: nothing to show for what Return would do.
+        #expect(reading("old output\n", caret: 11) == .unreadable(applicationName: "kitty"))
+        #expect(reading("old output\n   ", caret: 14) == .unreadable(applicationName: "kitty"))
         // Scrollback above and blank rows below are fine.
         #expect(reading("old output\n$ git status\n\n  ", caret: 23) == .line(TerminalCommandLine(
             commandLineText: "$ git status", applicationName: "kitty", applicationBundleIdentifier: "net.kovidgoyal.kitty", workingFolderPath: nil
