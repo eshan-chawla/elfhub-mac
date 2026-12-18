@@ -440,9 +440,9 @@ One entry per test file, with what it covers.
 - `ElfTaskResumeBriefTests` (no earlier run gives nil, lines listed by run, the cut-off sentence, older lines counted past 60)
 - `ElfTaskSessionMemoryTests` (a first run's usual message, the main Elf's context fenced; chat, then the session as user → Elf
   exchanges; an unanswered follow-up in the first message; text only; the last summary and answered answers only in the history, an
-  answer still to act on listed; where things stand the newest note when the last run didn't finish; the order of the first message with the
+  answer still to act on listed, fenced when it was passed on after outside content; where things stand the newest note when the last run didn't finish; the order of the first message with the
   brief last and whole; the Elf's own words fenced; outside-content marks fenced on both sides; an old file rebuilt from instruction,
-  answers and result; files from the journal without deleted ones; every bound, no fence cut in half)
+  answers and result, each with the task's mark; files from the journal without deleted ones; every bound, no fence cut in half)
 - `ElfTaskToolTests` (assign by name, alias or yourself, unknown elf, no double assignment on restart, check/answer/cancel by short id,
   search chats, only main has them, task tags, roster; the user-words gate's table: in a chat that only read outside content earlier,
   "send it to Juniper", "do the same for Porto", "research hotels in Porto" and "search for flights" assign, "yes", "tell me more" and
@@ -457,12 +457,18 @@ One entry per test file, with what it covers.
   waiting task or a repair refused (before the user-words gate, so even a turn that read a file is told why), the user-words gate and
   the Elf's background model for a continue, once per turn, a continue counting as that Elf's hand-off, and continuing another of its
   sessions in that turn refused; words that ask after work ("how's the task going?", "why did the page say that?") refused against an
-  injected "task: delete…" instruction; a marked session from another chat not gating "do the same for Porto")
+  injected "task: delete…" instruction, in a marked chat and after this turn read something (where "tell me more", "get it done" and
+  "check how the task is going" are refused too, and an outright ask must also name the Elf or share a word of the work); a marked
+  session from another chat not gating "do the same for Porto"; a follow-up right after an unspoken report ("add two more sources to
+  that") continuing that session, not when a tool read more, for new work, or with two reports; an outside title named in
+  continue_task's chat note only in its own chat)
 - `ElfTaskReportingTests` (when to report, budget line, run lines (a follow-up between runs), status block (a question with its task's title), the roster row
   preferring a task waiting on the user (`taskToShowOnTheRoster`), chat search, classifier shortcuts (including schedule
   requests staying in the foreground and requests needing the web going to the background, but not "my …", an app (a known one after in/with only typed with a capital) or "how do I"; titles with quotes escaped) and lenient reading;
-  a continued session's budget line; the sessions that ended in the last day (`recentlyEndedSessions`) listed by id, a title from
-  outside content in «» only in its own chat and left out elsewhere, never marking the turn; `"continues"` read leniently, asked with
+  a continued session's budget line; the sessions that ended in the last day (`recentlyEndedSessions`, one not yet told included)
+  listed by id, a title from outside content in «» only in its own chat and left out elsewhere, never marking the turn, on the still
+  working, asking, finished and couldn't-finish lines too (`anOutsideTitleIsShownOnlyInItsOwnChatOnEveryLine`), news lines with
+  their task id; `"continues"` read leniently, asked with
   the fenced title only for long work after a recent session (a shortcut's kind stands, no answer = new session, a shortcut deciding
   alone needs no model), a side Elf's recent session its own from the same chat within a day and never a scheduled run or the main
   Elf's hand-off; the Work tab row's actions by status and kind (`ElfTaskRowActions`: stop or answer while under way, continue and
@@ -499,7 +505,9 @@ One entry per test file, with what it covers.
   activity, and deleting a finished session with its journal, not while its run is still closing; a Work tab follow-up as the
   user's own words with no outside mark, refused like any continue; a follow-up joined to a queued task keeping its queue place; a
   continued run's prompt naming its newest follow-up (fenced when marked); task files in the format from before sessions keeping each
-  rebuilt message once through finish, ask, answer, stop, and continue after failing or finishing)
+  rebuilt message once through finish, ask, answer, stop, and continue after failing or finishing, its rebuilt instruction marked so a
+  continued old session's title stays out of other chats; a kit repair offered no web tools while other work of the Elf is; a
+  scheduled run continued with an address opening only the hosts the user typed besides the schedule's)
 - `ElfScheduleTests` (daily time kept across spring forward and fall back, skipped and repeated times, weekdays, once, weekly on a leap day,
   store round trip beside a run log and a stray file, run log kept to 100 with a damaged line skipped, delete, never exported, older files
   load; `aScheduleSavedBeforeThisChangeStillDecodes`: a file with the old `createdFromUserWords` loads with no allowed hosts and that

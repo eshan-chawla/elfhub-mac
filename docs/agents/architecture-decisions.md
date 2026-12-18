@@ -428,7 +428,8 @@ often several rounds, which a spoken turn can't wait for, and what a page says i
 in a session it lands in a run nobody is waiting on, is fenced, marks the task, and can only reach the user through a report. So no
 foreground turn — main or side Elf — gets web_search, fetch_page or the model's own search, and both tools also refuse outside a
 `.task` origin. Every Elf, the main Elf included, may use the web there unless the user switches it off (imported Elfs arrive with it
-off). Screen work is the opposite: the user should watch it and its approval cards are live, so it stays in the foreground (a session
+off) — except in a kit repair, whose instruction holds the command's code and counts as the user's words, so addresses written in
+that code would open; it reaches its kit's pages through the kit tools instead. Screen work is the opposite: the user should watch it and its approval cards are live, so it stays in the foreground (a session
 gets the screen only through `request_screen` and the user's yes). Background runs never write `user.md`: several sessions of one Elf
 can run at once, and whole-file writes would overwrite each other, and a run that read the web shouldn't edit what every Elf knows
 about the user. It stays with the foreground main Elf (`remember`, `forget`) and the memory keeper; a session writes under `files/`

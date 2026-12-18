@@ -838,7 +838,8 @@
   `ElfTask.sessionMessages` (`ElfTaskSessionMessage`: instruction, follow-up, question, answer, result, couldn't finish; text only, no
   transcript and never an image), appended in `enqueue`, `parkForAnswer` (and the launch park), `answer`, `finish` and `cancel`, each
   setting `lastActivityAt`; every message keeps an outside-content mark: the instruction the handing turn's and chat's
-  (`influencedBy` at enqueue), an answer what the passing turn and its chat read (`answer_task` passes the chat's mark too), the
+  (`influencedBy` at enqueue), an answer what the passing turn and its chat read (`answer_task` passes the chat's mark too, and `answer`
+  adds it to the task's `influencedBy`, as a follow-up does, so the run it starts counts it), the
   Elf's own words the task's marks including the ending run's. A file from before sessions keeps its rebuilt messages
   (`ElfTask.sessionMessagesOrTheirRebuild`), made its own by `ElfTask.materializeRebuiltSession()` before anything changes the fields
   they're rebuilt from: when a run starts (`startTasksThatHaveRoom`, which covers `finish` and `parkForAnswer`), and at the start of
@@ -848,13 +849,14 @@
   chat excerpt, then the session's messages as user → Elf exchanges (messages after the Elf's last word are this run's to answer and go
   in the first message; a side's newest 3 messages, 4,000 characters each, newest exchanges while they fit in 24,000 characters); the
   first message is "work on your task now", the scheduled-run note, the main Elf's context (8,000, fenced as its words), the answers
-  not already in the history (newest 10, 1,000 each; all of them when earlier exchanges were left out), waiting follow-ups, then a
+  not already in the history (the session's answer messages, "question → answer" when the Elf's question is just before, fenced when
+  either is marked; newest 10, 1,000 each; all of them when earlier exchanges were left out), waiting follow-ups, then a
   fenced "where things stand" (its notes, newest 20 at 500 each; its newest note when the last run didn't finish — a finished run's
   summary is in the history and isn't repeated; the files written from the journal and result, newest 30, deleted or moved ones left out) and last
   `ElfTaskResumeBrief` (read before the run's own `runStarted`): the fenced "Earlier runs:" lines, and outside the fence a "stopped
   unexpectedly after: …, check whether that happened" sentence after a cut-off effect. Marked messages are fenced on either side, so
   outside text is never the user's words; text is cut before it's fenced. A file from before sessions is rebuilt from `instruction`,
-  `answers` (keeping the task's mark) and `result`. A worker's last allowed round is told "this is your last round: call finish_task,
+  `answers` and `result`, each with the task's mark (the instruction too: the file can't tell what it was handed with from what it read). A worker's last allowed round is told "this is your last round: call finish_task,
   or report_progress with what's done and what's left." (`lastRoundInstructionForWorkers`, added to that round's newest message only,
   so earlier requests stay as sent), so a run that uses every round still leaves where things stand. **Continuing a session**: a
   finished task (done, failed or cancelled) goes back in the queue only through `ElfTaskScheduler.continueTask(taskIdentifier:followUp:
@@ -875,18 +877,21 @@
   `ElfTaskRowActions.available(for:)`: stop and answer while under way, continue and delete once finished, delete only for a kit
   repair) has "Continue…", which swaps its buttons for a field ("Add two more sources" as the example; Return or "Continue" sends, Esc,
   "Cancel" or an empty field closes) whose words go through `ElfTaskScheduler.continueTaskFromTheWorkTab(taskIdentifier:typedFollowUp:)`
-  as both the follow-up and the user's own words, with no outside mark (a refusal shows under the row), and "Delete…", confirmed in
+  as both the follow-up and the user's own words, with no outside mark (a refusal shows under the row until the field closes), and "Delete…", confirmed in
   a dialog ("Its result and record go. Files it saved stay in the Elf's folder."). The main Elf continues with
   `continue_task(id, instruction, context)` (`ElfTaskTools`): unknown id → "use list_tasks"; a task still under way, waiting for an
   answer or a kit repair is refused with why before the user-words gate (unless it's this turn's own queued task); it passes `ElfTaskTools.admitHandOff`,
   the same admission as `assign_task` (one hand-off per Elf per turn on the ledger — a continue is that Elf's hand-off, and continuing
   another of its sessions in that turn is refused —, the shared
   user-words gate, `backgroundWorkRefusal`); its result isn't fed back. `ElfStatusBlock.update(recentlyEndedTasks:)` lists the
-  sessions `recentlyEndedSessions(among:now:)` picks (finished in the last 24 hours, not repairs, not untold news, newest 10) as
+  sessions `recentlyEndedSessions(among:now:)` picks (finished in the last 24 hours, not repairs, newest 10; one not yet told is listed
+  too, beside its news line, which carries "(task 3f2a9c1e)" as well) as
   "- task 3f2a9c1e · Juniper · "title"": a title whose instruction was marked (`outsideContentInTitle`; a file from before sessions:
   the task's mark) is shown in «» with a note only in the chat it came from (`currentConversationIdentifier`, the turn's chat, passed
   through the pipeline's `mainElfStatusProvider`), which is marked already; anywhere else it's "- task 3f2a9c1e · Juniper" with no
-  title. A title never sets `carriesElfWrittenText` or adds marks to the turn: only news does. The main prompt adds
+  title. Every other line follows the same rule (`ElfStatusBlock.titleShown(for:inConversation:)`): still working, asking, finished and
+  couldn't finish name such a task "task 3f2a9c1e" outside its chat, and continue_task's chat note says "Juniper carries on with task
+  3f2a9c1e" unless the turn is in the chat the session came from. A title never sets `carriesElfWrittenText` or adds marks to the turn: only news does. The main prompt adds
   `ElfPromptAssembler.followUpRuleForMainElf` ("a follow-up to earlier work … → continue_task with its id; new work → assign_task.";
   not for tag models, which have no continue tag). A side Elf called by name with long work: when it has a session from the same chat
   that ended within 24 hours and that the user asked of it there (`ElfTaskClassifier.recentSessionToContinue`: `origin == .chat`, not
@@ -932,7 +937,9 @@
   user switched it off (`ElfConfiguration.Capabilities.isWebEnabled`, nil = on, the main Elf included; an imported Elf arrives with it
   off; the Elf page's switch reads "Can use the web in background tasks"), and only a background worker gets it:
   `CompanionManager.outsideTools(for:role:)` adds `ElfWebTools` only for `.backgroundWorker` (`offersWebTools`; the pipeline's
-  `elfToolsForTurn` passes the turn's role, the scheduler `.backgroundWorker`), `fetch_page` and `web_search` are available only to that
+  `elfToolsForTurn` passes the turn's role, the scheduler `.backgroundWorker`, but never for a kit repair —
+  `ElfTaskScheduler.outsideToolsForRun(of:elfsOutsideTools:)`: its instruction carries the command's code, which counts as the user's
+  words —), `fetch_page` and `web_search` are available only to that
   role and refuse a call outside a `.task` origin ("the web is only for background tasks. hand this to a background task instead."), and
   the model's own search (`ElfAgentLoop.providerWebSearch`) runs only in a `.task` origin. **Elfs hand off at once**: every foreground
   prompt, with or without other Elfs, carries a hand-off rule (`ElfPromptAssembler.foregroundHandOffRuleForMainElf`): answer from
@@ -950,13 +957,17 @@
   has this turn's task; put both in one instruction." (`thisTurnsTaskAlreadyStartedRefusal`). Both tools refuse, in the
   long-request route's words, when the Elf has no model for background work or that model is at a spend limit
   (`backgroundWorkRefusal`, `CompanionManager.refusalForBackgroundWork`). The user-words gate (`refusalUnlessTheUserAskedForBackgroundWork`)
-  turns on when this turn read outside content or the chat did before, and judges only the user's current message: when this turn
-  read something, it must ask outright (`TaskRequest.backgroundWorkWords`, search, compare and plan included); when only the chat
-  did, it must name the Elf handed the work (`userNames`; not the Elf the user is talking to, whose name is how it's called —
-  "yourself" for the main Elf's own copy) or share a content word with the instruction (`sharesAContentWord`: not the memory rule's
-  everyday words, `MainElfMemoryChangeValidator.contentWords`, nor `wordsThatCarryNoWork` like "yes", "more", or the words that ask
-  after work rather than name it — task, work, job, status, result, done, progress, page, file, screen, say, why, where, how and the
-  like — so "how's the task going?" starts nothing; inflections count).
+  turns on when this turn read outside content or the chat did before, and judges only the user's current message: it must name the
+  Elf handed the work (`userNames`; not the Elf the user is talking to, whose name is how it's called — "yourself" for the main Elf's
+  own copy) or share a content word with the instruction (`sharesAContentWord`: not the memory rule's everyday words,
+  `MainElfMemoryChangeValidator.contentWords`, nor `wordsThatCarryNoWork` like "yes", "more", or the words that ask after work rather
+  than name it — task, work, job, status, result, done, progress, page, file, screen, say, why, where, how and the like — so "how's the
+  task going?" starts nothing; inflections count); when this turn itself read something, it must also ask outright
+  (`TaskRequest.userAskedForBackgroundWork`: a word of `backgroundWorkWords` — search, compare and plan included — that isn't one of
+  `wordsThatCarryNoWork`, so task, tell, get or work don't count). One exception: when all this turn read is the report of the very
+  session `continue_task` continues (a finished session's news in the status block, which carries its id, while it wasn't spoken —
+  `CompanionTurnPipeline.taskWhoseReportIsTheOnlyOutsideContent`, `ElfToolContext.outsideContentIsOnlyTheReport(ofTask:)`, false once
+  any tool read something more), it's judged as a marked chat, so "add two more sources to that" continues it.
   Either way an instruction with a web address or host (`ElfScheduleAddressCheck`) or email the message doesn't have is refused
   (`instructionAddsAnAddressRefusal`). The refusal asks the model to have the user say it in their own words ("research hotels in
   Porto"), never to offer. A main Elf on a model without tools hands off with
@@ -1147,8 +1158,9 @@
   misread or hid, like "https://example.com@evil.net" — is refused too; email addresses are left alone; anything else is refused ("that
   names a website the user didn't mention. …"). Those hosts are stored as `allowedAddressHosts` (never the user's sentence; an older
   file's `createdFromUserWords` is ignored and dropped at its next save, and its schedule unlocks nothing), and a scheduled run's
-  `ElfToolContext` (`ElfTaskScheduler`, `addressHostsTheUserGave`, read from the schedule's file when the run starts) lets `fetch_page`
-  open addresses from the instruction only on them; search results and links on pages it opened work as for any task, and no other run
+  `ElfToolContext` (`ElfTaskScheduler`, `addressHostsTheUserGave`, read from the schedule's file when the run starts, plus the hosts the
+  user typed in a follow-up to that run — "Continue…" or continue_task's own words, `addressHostsTheUserGave(forScheduledRunOf:
+  hostsGivenToTheSchedule:)`) lets `fetch_page` open addresses from the instruction only on them; search results and links on pages it opened work as for any task, and no other run
   changes. The edit sheet keeps the hosts and adds those of http(s) addresses the user newly typed there (hosts in the text it opened
   with are not counted, so editing only the time unlocks nothing), so a typed address opens its site. An Elf has at most 50 schedules
   (`ElfScheduleRunner.maximumSchedulesPerElf`; "this Elf already has 50 schedules. …"). Each create, pause, resume and delete sends a
@@ -1995,7 +2007,7 @@
     (`automaticRepairStartedForCodeSHA256`, recorded when the queue starts it); `fix_command` sets `wasAskedByUser` and is not
     limited. Each is an `ElfTask` with `kitRepairCommand`
     for the Elf that ran it (one per command at a time, `ElfTaskScheduler.isKitRepairUnderway`), which gets the kit tools without the
-    screen grant and an instruction with the command's code and steps (`KitRepairInstruction`: inspect with load_all, rewrite with
+    screen grant, never the web (`outsideToolsForRun`), and an instruction with the command's code and steps (`KitRepairInstruction`: inspect with load_all, rewrite with
     loadAll, save_command under the same kit and command slugs, one sentence for the user, never "updated" unless saved). Its report lands
     in the chat the request came from, titled "fix the <kit> kit's “<command>”" (`ElfTask.title`; reports and lists use
     `ElfTask.displayTitle`, never the instruction with its code). A repair never asks for the screen (`mayRequestScreen` off); its kit

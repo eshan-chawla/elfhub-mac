@@ -527,7 +527,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   (500 entries, 30 days, 20 MB, but never a change from the last day).
 - **`ElfToolRegistry.swift`** (~430 lines) — `ElfTool` (definition, group, whether its result feeds back, availability per role, `run` →
   `ElfToolOutcome`), `ElfToolContext` (elf, change log, origin, the user's words, what the elf has read this turn, whether an earlier turn
-  of the chat read outside content), `ElfToolsThatOnlyRead` (the allow list of tools a turn may call and still restart on the next model;
+  of the chat read outside content, the one task whose report is all the prompt read and whether a tool read more since,
+  `outsideContentIsOnlyTheReport(ofTask:)`), `ElfToolsThatOnlyRead` (the allow list of tools a turn may call and still restart on the next model;
   any other tool, and the kit tool running a command, counts as changing something), `ElfTurnEffectLedger`
   (every file change of the turn, reported as it happens so an Esc-stopped reply still shows it; a restarted turn doesn't repeat writes or
   task assignments; whether the turn called a tool that may change something, recorded as each call starts; which files' content the
@@ -740,7 +741,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   refused with the scheduler's words, before the user-words gate), `assign_task` (by name or alias, or
   "yourself" for a background copy; one hand-off per Elf per turn: the same call again returns its task, other work joins it while
   queued or fails back to the model; after this turn or the chat read a file, page or an elf's report it needs the user's own message
-  — an outright ask after this turn's reading, else naming the Elf or a word of the instruction, never an address the user didn't
+  — naming the Elf or a word of the instruction, and after this turn's reading also an outright ask (a work word not among
+  `wordsThatCarryNoWork`), unless all it read is the report of the session continue_task continues; never an address the user didn't
   write (`refusalUnlessTheUserAskedForBackgroundWork`, `TaskRequest`; `wordsThatCarryNoWork` leaves out words that ask after work,
   such as task, status, page or screen); refused when the Elf has no
   model for background work or it's at a spend limit, `backgroundWorkRefusal`; reports go to the chat it came from; takes the chat's
@@ -752,8 +754,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   (run lines from the journal), `ElfTaskReportPlanner` (speak now when the user is idle, else mention next turn),
   `ElfStatusBlock` / `ElfMainStatusUpdate` (the `[elfhub status]` block put in front of the user's message on main's turns; what Elfs wrote
   is «quoted» as information, never instructions, and marks the turn file-influenced; running work is for reference only; sessions
-  that ended in the last 24 hours, `recentlyEndedSessions`, listed by id for continue_task, a title from outside content in «» only in
-  the chat it came from and left out elsewhere, never marking the turn), `ElfTaskRowAction` / `ElfTaskRowActions` (what a task's row
+  that ended in the last 24 hours, `recentlyEndedSessions`, one not yet told included, listed by id for continue_task; news lines
+  carry the task id too; on every line a title from outside content is in «» only in the chat it came from and left out elsewhere,
+  `titleShown(for:inConversation:)`, never marking the turn), `ElfTaskRowAction` / `ElfTaskRowActions` (what a task's row
   in the Work tab offers for its state: stop, answer, continue, delete).
 - **`ChatConversationSearch.swift`** (~60 lines) — Local search over saved chats for `search_chats`: every query word, newest first, five
   results, 300-character snippets, error bubbles skipped.
