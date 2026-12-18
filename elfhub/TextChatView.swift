@@ -35,9 +35,26 @@ final class TextChatViewModel: ObservableObject {
     /// only (never saved with the chat).
     @Published private(set) var liveScreenAgentProgressNote: String?
 
-    /// The composer can send while idle, or to answer a waiting action.
-    var canSendDraft: Bool { !isResponding || isScreenActionWaitingForAnswer }
-    @Published var draft: String = ""
+    /// A run on the screen is going (published by the coordinator), so the
+    /// composer can tell the turn's screen agent something.
+    @Published private(set) var isComputerUseRunActive = false
+    private var computerUseRunActiveCancellable: AnyCancellable?
+
+    /// The composer can send while idle, to answer a waiting action, or to
+    /// tell this chat's running screen agent something (ScreenAgentSteering).
+    var canSendDraft: Bool {
+        !isResponding || isScreenActionWaitingForAnswer
+            || (isComputerUseRunActive && companionManager.runningScreenAgentTakesTypedWords(inConversationIdentifier: activeConversation.id))
+    }
+    @Published var draft: String = "" {
+        didSet {
+            // Typing to the running screen agent: its next step waits for
+            // the message, so the keys aren't read as taking over.
+            guard draft != oldValue, !draft.isEmpty, isResponding, isComputerUseRunActive,
+                  companionManager.runningScreenAgentTakesTypedWords(inConversationIdentifier: activeConversation.id) else { return }
+            companionManager.screenActionCoordinator.noteUserIsTypingToTheRun()
+        }
+    }
     /// The elf picked for the next message, if any (else: by name, or main).
     @Published var composerElfSelection = ChatComposerElfSelection()
     /// Shown above the chat whose turn moved to a fallback model (or back),
@@ -113,6 +130,9 @@ final class TextChatViewModel: ObservableObject {
             .map { $0 != nil }
             .removeDuplicates()
             .sink { [weak self] isWaiting in self?.isScreenActionWaitingForAnswer = isWaiting }
+        computerUseRunActiveCancellable = companionManager.screenActionCoordinator.$isComputerUseRunActive
+            .removeDuplicates()
+            .sink { [weak self] isActive in self?.isComputerUseRunActive = isActive }
     }
 
     var messages: [StoredChatMessage] {
@@ -257,6 +277,12 @@ final class TextChatViewModel: ObservableObject {
     func sendDraft() {
         let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+        // Words to this chat's running screen agent go to its run ("stop"
+        // stops it); a yes or no to a card that's up is answered below.
+        if isResponding, companionManager.takeUsersWordsForTheRunningScreenAgent(trimmed, from: .typed(inConversationIdentifier: activeConversation.id)) {
+            draft = ""
+            return
+        }
         // "yes", "no" or "yes, send it" answers an action that's waiting.
         if isScreenActionWaitingForAnswer, companionManager.answerPendingScreenActionConfirmation(typedText: trimmed) {
             draft = ""

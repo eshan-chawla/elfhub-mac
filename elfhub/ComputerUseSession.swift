@@ -142,6 +142,9 @@ protocol ComputerUseScreen: AnyObject {
     /// Why read_clipboard is refused right now (a browser, elfhub's window,
     /// a private app, Secure Event Input), or nil.
     func clipboardReadRefusal() -> String?
+    /// While the user is speaking or typing to the run (ScreenAgentSteering),
+    /// its next call waits for their words; returns how long it waited.
+    func waitWhileTheUserAddressesTheRun() async -> TimeInterval
 }
 
 extension ComputerUseScreen {
@@ -160,6 +163,7 @@ extension ComputerUseScreen {
     var currentDisplayIdentifier: CGDirectDisplayID? { nil }
     func registeredElement(for identifier: String) -> AccessibilityRegisteredElement? { nil }
     func clipboardReadRefusal() -> String? { nil }
+    func waitWhileTheUserAddressesTheRun() async -> TimeInterval { 0 }
     func perform(_ action: CompanionScreenAction, on capture: CompanionScreenCapture, stepDescription: String, highImpactContext: ComputerUseHighImpactContext) async -> ComputerUseStepPerformance {
         await perform(action, on: capture, stepDescription: stepDescription)
     }
@@ -246,6 +250,10 @@ final class ComputerUseSession: ComputerUseStepExecutor {
     /// read_clipboard reads) and the user's, put back when it ends. Nil:
     /// read_clipboard is refused and nothing is saved.
     var clipboardKeeper: ComputerUseClipboardKeeper?
+    /// The user's words to this run while it works (a foreground turn's;
+    /// nil for background work). Words its model hasn't read yet hold the
+    /// round's remaining calls for its next round.
+    var steering: ScreenAgentSteering?
     /// Keeps the run's trace (Settings › "Record screen agent runs"); nil
     /// when recording is off, and then nothing extra is captured.
     private let traceRecorder: ComputerUseRunTraceRecorder?
@@ -348,6 +356,10 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         /// round's later calls wait, and a round that only held uses no
         /// step and isn't a failure. Its result gets the fresh screenshot,
         /// with the target marked.
+        /// The user spoke to the run before one of its calls: that call and
+        /// the rest wait for the next round, where the model reads their
+        /// words first. Not a failure, and not a step of its own.
+        var yieldedToTheUsersWords = false
         var heldStepForCheck: (resultIndex: Int, partlyRepeatedNote: String, effect: ConsentSensitiveEffect?, targetScreenshotPixel: CGPoint?, captureBeforeStep: CompanionScreenCapture)?
         var heldAStepForCheck: Bool { heldStepForCheck != nil }
         let stepNumber: Int
@@ -417,6 +429,26 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             let timeLimitReason = requestBudget.outOfTimeReason
             round.ending = .summarize(reason: timeLimitReason)
             round.results.append((toolCall, Self.notExecutedAfterRunEndedText + " the run stopped because \(timeLimitReason). " + Self.runEndedInstruction, nil, true))
+            return
+        }
+        // The user is speaking or typing to the run: the call waits for
+        // their words. That time is theirs, like an approval card's.
+        let secondsHeldForTheUsersWords = await screen.waitWhileTheUserAddressesTheRun()
+        if secondsHeldForTheUsersWords > 0 {
+            approvalWaitSecondsInThisCall += secondsHeldForTheUsersWords
+            round.approvalWaitSeconds += secondsHeldForTheUsersWords
+            requestBudget.recordApprovalWait(seconds: secondsHeldForTheUsersWords, askedForApproval: false)
+        }
+        if Task.isCancelled {
+            round.ending = .stopNow(spokenReason: nil)
+            round.results.append((toolCall, Self.notExecutedAfterRunEndedText, nil, true))
+            return
+        }
+        // Words the model hasn't read: nothing more runs this round, so a
+        // "don't" or "use Safari instead" is read before the next step.
+        if round.yieldedToTheUsersWords || steering?.hasWordsTheModelHasNotRead == true {
+            round.yieldedToTheUsersWords = true
+            round.results.append((toolCall, ScreenAgentSteering.stepNotDoneForTheUsersWordsText, nil, true))
             return
         }
 
@@ -1381,7 +1413,9 @@ final class ComputerUseSession: ComputerUseStepExecutor {
 
         // A round whose only acting step was held: no step used and no
         // failure in a row (the check round after it counts).
-        let onlyHeldAStep = round.heldAStepForCheck && !round.countedAsStep && !round.aStepFailed
+        // A round that only gave way to the user's words is the same: the
+        // model's next round, with their words, counts.
+        let onlyHeldAStep = (round.heldAStepForCheck || round.yieldedToTheUsersWords) && !round.countedAsStep && !round.aStepFailed
         if round.ending == nil {
             let guardVerdict = onlyReadThePage
                 ? loopGuard.recordPageReadOnlyRound()
@@ -1562,6 +1596,9 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
     private(set) var displayID: CGDirectDisplayID
     var currentDisplayIdentifier: CGDirectDisplayID? { displayID }
     private let userUtterance: String
+    /// The user's words to the run while it works, judged after
+    /// `userUtterance` for every step (nil: none can come).
+    private let steering: ScreenAgentSteering?
     private let turnToken: ScreenActionTurnToken
     private let runApproval: ComputerUseRunApproval
     /// Where read_page reads the page (the browser extension when the
@@ -1581,8 +1618,10 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
         // per app for the request, not once per sub-task.
         runApproval: ComputerUseRunApproval,
         browserPageSource: BrowserPageSource? = nil,
-        capturer: ComputerUseScreenCapturer = .live
+        capturer: ComputerUseScreenCapturer = .live,
+        steering: ScreenAgentSteering? = nil
     ) {
+        self.steering = steering
         self.browserPageSource = browserPageSource ?? CompositeBrowserPageSource()
         self.runApproval = runApproval
         self.screenActionCoordinator = screenActionCoordinator
@@ -1771,6 +1810,7 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
             action,
             screenCapture: capture,
             userUtterance: userUtterance,
+            steeringWords: steering?.receivedWords ?? [],
             turnToken: turnToken,
             runApproval: runApproval,
             stepDescription: stepDescription,
@@ -1780,6 +1820,10 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
         )
         noteRunsOwnStep(action, performance: stepPerformance)
         return stepPerformance
+    }
+
+    func waitWhileTheUserAddressesTheRun() async -> TimeInterval {
+        await screenActionCoordinator.waitWhileTheUserAddressesTheRun()
     }
 
     func pointerLocationInScreenshotPixels(on capture: CompanionScreenCapture) -> CGPoint? {

@@ -193,6 +193,11 @@ enum ElfAgentLoop {
     /// nothing but blank text (or nothing at all) said nothing and isn't
     /// added: providers refuse an empty reply. Anything else in it — a
     /// search Claude ran itself, thinking — is kept.
+    /// The user's words to the screen agent as one text block, or none.
+    private static func usersWordsBlocks(_ usersWords: [String]) -> [LanguageModelContentBlock] {
+        usersWords.isEmpty ? [] : [.text(ScreenAgentSteering.messageTextForTheModel(usersWords))]
+    }
+
     private static func appendAssistantContent(_ assistantContent: [LanguageModelContentBlock], to messages: inout [LanguageModelMessage]) {
         guard !assistantContent.allSatisfy(\.isBlankText) else { return }
         if let lastMessage = messages.last, lastMessage.role == .assistant {
@@ -263,7 +268,11 @@ enum ElfAgentLoop {
         /// Stops a hand-over started that way whose call no longer counts
         /// (the reply restarted on a fallback model, was declined or failed),
         /// with why; then its task is cancelled.
-        stopHandOverStartedWhileStreaming: @escaping @MainActor (_ reason: String) -> Void = { _ in }
+        stopHandOverStartedWhileStreaming: @escaping @MainActor (_ reason: String) -> Void = { _ in },
+        /// The screen agent's run: what the user said to it while it worked
+        /// (ScreenAgentSteering), taken once per round and appended after
+        /// that round's results, before the next round. Never edits what was sent.
+        takeUsersWordsForNextRound: @MainActor () -> [String] = { [] }
     ) async throws -> ElfAgentLoopResult {
         var messages = initialRequest.messages
         // The last round's reply and results when the run ended on them.
@@ -561,7 +570,7 @@ enum ElfAgentLoop {
                     // reply is refused): the reminder then follows the
                     // message before it, which Claude reads as one turn.
                     appendAssistantContent(roundResponse.assistantContent, to: &messages)
-                    messages.append(LanguageModelMessage(role: .user, content: [.text(textOnlyRoundNudge)]))
+                    messages.append(LanguageModelMessage(role: .user, content: [.text(textOnlyRoundNudge)] + usersWordsBlocks(takeUsersWordsForNextRound())))
                     continue
                 }
                 break
@@ -803,6 +812,9 @@ enum ElfAgentLoop {
                 break
             }
             appendAssistantContent(roundResponse.assistantContent, to: &messages)
+            // The user's words to the screen agent go after the results, in
+            // the same new message (results must come first in it).
+            let usersWords = usersWordsBlocks(takeUsersWordsForNextRound())
             // Effort for a held step's check (Claude's per-message effort,
             // left out by providers and models that don't take it): an
             // effort message applies after a user turn with new input, which
@@ -810,15 +822,15 @@ enum ElfAgentLoop {
             // ever appended, never edited or moved.
             let effortBeforeThisTurn = messages.last(where: { $0.effortChange != nil })?.effortChange ?? initialRequest.reasoningEffort
             if roundHeldAStepForCheck, effortBeforeThisTurn != .high {
-                messages.append(LanguageModelMessage(role: .user, content: toolResultBlocks + [.text(Self.heldStepCheckNote)]))
+                messages.append(LanguageModelMessage(role: .user, content: toolResultBlocks + [.text(Self.heldStepCheckNote)] + usersWords))
                 messages.append(.effortChange(.high))
                 effortToRestoreAfterCheckRound = effortToRestoreAfterCheckRound ?? effortBeforeThisTurn
             } else if !roundHeldAStepForCheck, let effortToRestore = effortToRestoreAfterCheckRound {
-                messages.append(LanguageModelMessage(role: .user, content: toolResultBlocks + [.text(Self.afterHeldStepCheckNote)]))
+                messages.append(LanguageModelMessage(role: .user, content: toolResultBlocks + [.text(Self.afterHeldStepCheckNote)] + usersWords))
                 messages.append(.effortChange(effortToRestore))
                 effortToRestoreAfterCheckRound = nil
             } else {
-                messages.append(LanguageModelMessage(role: .user, content: toolResultBlocks))
+                messages.append(LanguageModelMessage(role: .user, content: toolResultBlocks + usersWords))
             }
         }
 

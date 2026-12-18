@@ -141,6 +141,9 @@ final class ScreenWorkForTurn {
     /// Where a sub-task that stopped without failing is kept for "continue";
     /// nil keeps none (a background task).
     var pausedRunStore: PausedScreenAgentRunStore?
+    /// The user's words to the running sub-task (a foreground turn's; nil
+    /// for background work, which the user steers through its task).
+    var steering: ScreenAgentSteering?
     /// Whether this request's newest sub-task was kept paused, for the
     /// history line that tells the next turn's Elf it can resume.
     private(set) var newestSubtaskWasPaused = false
@@ -414,6 +417,7 @@ final class ScreenWorkForTurn {
             pausedRunStore?.removeAll(forChat: chatIdentifier)
         }
         let budgetAtHandoverStart = RequestBudgetReading(requestBudget)
+        let steeringWordCountAtHandOverStart = steering?.receivedWords.count ?? 0
         var runResult = try await runSubtaskUnderItsOwnRecord(subtask, screenAgentSetup: screenAgentSetup, toolContext: toolContext, resuming: pausedRun, handOverNumber: thisHandOverNumber)
 
         // The model failing (a 429, an outage, the ChatGPT plan's limit or
@@ -438,6 +442,7 @@ final class ScreenWorkForTurn {
 
         var report = runResult.report
         report.handoversLeftForRequest = max(0, maximumHandoversForRequest - handoverCount)
+        let usersWordsDuringThisHandOver = steering.map { Array($0.receivedWords.dropFirst(steeringWordCountAtHandOverStart)) } ?? []
         performedStepDescriptions.append(contentsOf: report.performedStepDescriptions)
         // The newest sub-task's waiting step is the one "continue" picks up.
         stepLeftWaitingForApproval = runResult.stepLeftWaitingForApproval
@@ -468,6 +473,10 @@ final class ScreenWorkForTurn {
         // off by the sleep (the turn ends with a fixed reply instead).
         let endsTheElfsRun = report.ending == .stoppedByUser || report.ending == .approvalTimedOut || stoppedBecauseTheMacWentToSleep
         var outcome = ElfToolOutcome(resultText: report.textForElf, endsTheRun: endsTheElfsRun)
+        // The Elf answers the user next: it hears what they told the run.
+        if !usersWordsDuringThisHandOver.isEmpty {
+            outcome.resultText += "\n\n" + ScreenAgentSteering.reportNoteForTheElf(usersWordsDuringThisHandOver)
+        }
         if newestSubtaskWasPaused {
             outcome.resultText += "\n\n" + Self.pausedRunNote
         }
@@ -537,6 +546,18 @@ final class ScreenWorkForTurn {
     ) async throws -> ScreenAgentRunResult {
         let budgetAtSubtaskStart = RequestBudgetReading(requestBudget)
         let subtaskRecordIdentifier = beginSubtaskRecord(for: subtask, modelName: screenAgentSetup.modelName)
+        // The user's words reach this sub-task while it runs, and show on
+        // its record ("Told the screen agent: …").
+        steering?.onWordsReceived = { [weak self] usersWords in
+            self?.updateSubtaskRecord(withIdentifier: subtaskRecordIdentifier, budgetAtSubtaskStart: budgetAtSubtaskStart) { subtaskRecord in
+                subtaskRecord.usersWords.append(usersWords)
+            }
+        }
+        steering?.beginAcceptingWords()
+        defer {
+            steering?.stopAcceptingWords()
+            steering?.onWordsReceived = { _ in }
+        }
         let runResult: ScreenAgentRunResult
         do {
             runResult = try await ScreenAgentRunner.runSubtask(
@@ -581,7 +602,8 @@ final class ScreenWorkForTurn {
                 resumesByAppending: pausedRun?.mayResumeByAppending(
                     modelIdentifier: screenAgentSetup.modelIdentifier,
                     providerIdentifier: screenAgentSetup.providerIdentifier
-                ) ?? false
+                ) ?? false,
+                steering: steering
             )
         } catch {
             // Esc throws before the run's result exists. A sub-task that
@@ -1021,6 +1043,9 @@ nonisolated struct SavedScreenAgentSubtask: Codable, Equatable, Sendable, Identi
     /// Each step's receipt ("click “Export…” (button) in Numbers"), typed
     /// text only as its length.
     var steps: [String]
+    /// What the user told the screen agent while this sub-task ran
+    /// (ScreenAgentSteering), in order: their own words.
+    var usersWords: [String] = []
     var ending: Ending?
     var endingReason: String?
     /// What this sub-task used of the request's budget.
@@ -1068,7 +1093,7 @@ nonisolated struct SavedScreenAgentSubtask: Codable, Equatable, Sendable, Identi
 
     private enum CodingKeys: String, CodingKey {
         case id, task, contextFromElf, doneWhen, modelName, status, update, findings, steps, ending, endingReason
-        case stepsTaken, activeSeconds, waitedSeconds, approvalsAsked, startedAt, finishedAt, hasTrace, usageTotals
+        case stepsTaken, activeSeconds, waitedSeconds, approvalsAsked, startedAt, finishedAt, hasTrace, usageTotals, usersWords
     }
 
     init(from decoder: Decoder) throws {
@@ -1082,6 +1107,7 @@ nonisolated struct SavedScreenAgentSubtask: Codable, Equatable, Sendable, Identi
         update = (try? container.decodeIfPresent(String.self, forKey: .update)) ?? ""
         findings = (try? container.decodeIfPresent(String.self, forKey: .findings)) ?? ""
         steps = (try? container.decodeIfPresent([String].self, forKey: .steps)) ?? []
+        usersWords = (try? container.decodeIfPresent([String].self, forKey: .usersWords)) ?? []
         // An ending a newer build wrote still ended: it must not read as running.
         if let endingRawValue = try? container.decodeIfPresent(String.self, forKey: .ending) {
             ending = Ending(rawValue: endingRawValue) ?? .interrupted

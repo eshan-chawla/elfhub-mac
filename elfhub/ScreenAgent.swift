@@ -420,7 +420,10 @@ enum ScreenAgentRunner {
         resumesByAppending: Bool = false,
         /// The clipboard the sub-task reads and writes; the real one, except
         /// in the unit-test host.
-        clipboardPasteboard givenClipboardPasteboard: ComputerUsePasteboard? = nil
+        clipboardPasteboard givenClipboardPasteboard: ComputerUsePasteboard? = nil,
+        /// The user's words to the run while it works (a foreground turn's);
+        /// appended after a round's results, before the next round.
+        steering: ScreenAgentSteering? = nil
     ) async throws -> ScreenAgentRunResult {
         let clipboardPasteboard = givenClipboardPasteboard ?? ComputerUsePasteboards.forThisProcess()
         let coordinateConvention = languageModelProvider.capabilities.visionProfile.coordinateConvention
@@ -444,6 +447,7 @@ enum ScreenAgentRunner {
             traceRecorder: runTraceRecorder
         )
         computerUseSession.onStepPerformed = onStepPerformed
+        computerUseSession.steering = steering
         // Screen text read back to the agent counts for the Elf's turn at once
         // (the hand-over marks it too, but only once the sub-task is over).
         computerUseSession.onReadScreenText = { toolContext.influencedBy.insert(.screen) }
@@ -626,7 +630,8 @@ enum ScreenAgentRunner {
                 onRoundToolsStarting: { screenCallCount, isFinalRound in
                     reportBackRecord.screenCallsInReportRound = screenCallCount
                     reportBackRecord.reportRoundIsFinal = isFinalRound
-                }
+                },
+                takeUsersWordsForNextRound: { steering?.takeWordsForTheModel() ?? [] }
             )
         } catch {
             // A stopped turn (Esc, a newer turn) isn't the model failing: a

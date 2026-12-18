@@ -29,6 +29,9 @@ struct LanguageModelTurnRestart: Equatable {
 
 @MainActor
 final class CompanionTurnPipeline {
+    /// The foreground turn whose screen agent takes the user's words while
+    /// a sub-task runs (ScreenAgentSteering); nil when no turn hands over.
+    private(set) var activeScreenAgentSteering: ScreenAgentSteering?
 
     struct TurnResult {
         /// Reply text with all guidance stripped — safe to speak or show.
@@ -768,6 +771,14 @@ final class CompanionTurnPipeline {
         // (`makeScreenWorkForTurn`). The hand-over is one of the Elf's
         // tools, so it needs an Elf.
         var screenWork: ScreenWorkForTurn?
+        // What the user says to this turn's screen agent while it works
+        // (typed in this chat or spoken), judged with the turn's words.
+        let screenAgentSteeringForTurn = ScreenAgentSteering(originalUserWords: userText, conversationIdentifier: conversationIdentifier)
+        defer {
+            if activeScreenAgentSteering === screenAgentSteeringForTurn {
+                activeScreenAgentSteering = nil
+            }
+        }
         // The run on the screen begins with the first hand-over, not with
         // the turn: a turn that only answers never watches for Esc or the
         // user taking over as a run, and keeps the spoken-stop microphone off.
@@ -801,8 +812,11 @@ final class CompanionTurnPipeline {
                     }
                 },
                 onScreenAgentProgress: onScreenAgentProgress,
-                screenLook: screenLook
+                screenLook: screenLook,
+                steering: screenAgentSteeringForTurn
             )
+            screenWork?.steering = screenAgentSteeringForTurn
+            activeScreenAgentSteering = screenAgentSteeringForTurn
             screenWork?.showsMarksWhileActing = showsMarksWhileActingForThisTurn
             // Only a chat's turn keeps a paused run (background tasks don't).
             screenWork?.pausedRunStore = pausedScreenAgentRunStore
@@ -1191,7 +1205,8 @@ final class CompanionTurnPipeline {
         /// Called each time a sub-task is about to start on the screen.
         onScreenAgentReady: @escaping @MainActor () -> Void,
         onScreenAgentProgress: @escaping @MainActor (ScreenAgentProgress) -> Void,
-        screenLook: ScreenLookForTurn?
+        screenLook: ScreenLookForTurn?,
+        steering: ScreenAgentSteering
     ) -> ScreenWorkForTurn {
         // One approval for the whole request, so "Ask first" asks once per
         // app for the request, not once per sub-task.
@@ -1265,7 +1280,9 @@ final class CompanionTurnPipeline {
                         // Only the user's own words, never the Elf's sub-task.
                         userUtterance: userWordsForConsent,
                         turnToken: screenActionTurnToken,
-                        runApproval: runApproval
+                        runApproval: runApproval,
+                        // The user's own words to the run, judged after them.
+                        steering: steering
                     ),
                     firstCapture: firstCapture,
                     modelName: ScreenWorkForTurn.screenAgentModelName(for: screenAgentConfiguration),

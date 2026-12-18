@@ -2651,6 +2651,16 @@ final class CompanionManager: ObservableObject {
         CompanionEarcon.requestAccepted.play()
         guidedTutorialController.noteVoiceTranscriptReceived()
 
+        // Said to the running screen agent: appended to its run (or "stop"
+        // stops it); a card that's up keeps its own spoken-yes rules below.
+        if currentTakeAddressesTheScreenAgent {
+            currentTakeAddressesTheScreenAgent = false
+            if takeUsersWordsForTheRunningScreenAgent(finalTranscript, from: .spoken) {
+                heldVoiceScreenCapture.drop()
+                return
+            }
+        }
+
         if let pendingConsent = screenActionCoordinator.pendingConsent {
             let spokenConfirmationAnswer = SpokenConfirmationParser.interpret(
                 finalTranscript,
@@ -2678,6 +2688,48 @@ final class CompanionManager: ObservableObject {
         }
 
         sendTranscriptToClaudeWithScreenshot(transcript: finalTranscript)
+    }
+
+    // MARK: - The user's words to a running screen agent (ScreenAgentSteering)
+
+    /// Set at a push-to-talk press that spoke to the running screen agent:
+    /// its transcript goes to the run, not to a new turn.
+    private var currentTakeAddressesTheScreenAgent = false
+
+    /// Whether the running turn's screen agent takes words typed in this chat now.
+    func runningScreenAgentTakesTypedWords(inConversationIdentifier conversationIdentifier: UUID) -> Bool {
+        guard let steering = companionTurnPipeline.activeScreenAgentSteering else { return false }
+        return steering.isAcceptingWords && steering.conversationIdentifier == conversationIdentifier
+    }
+
+    /// The user's words while a turn's screen agent works. "stop" stops
+    /// everything, as Esc does; other words are appended to the run and
+    /// judged with the turn's words, and never answer a card that's up.
+    /// Returns false when they weren't taken: a card's yes or no (answered
+    /// by its own rules), or no sub-task running — handled as before.
+    func takeUsersWordsForTheRunningScreenAgent(_ usersWords: String, from wordsSource: ScreenAgentSteering.WordsSource) -> Bool {
+        let steering = companionTurnPipeline.activeScreenAgentSteering
+        let route = ScreenAgentSteering.route(
+            usersWords,
+            from: wordsSource,
+            steering: steering,
+            pendingCardVerbKeywords: screenActionCoordinator.pendingConsent?.requiredConfirmationVerbKeywords
+        )
+        switch route {
+        case .handledAsBefore, .answersTheCard:
+            // A card's answer is the user's own input: not taking over.
+            screenActionCoordinator.noteUserFinishedAddressingTheRun(wordsReachedTheRun: route != .handledAsBefore)
+            return false
+        case .stopsTheRun:
+            screenActionCoordinator.noteUserFinishedAddressingTheRun(wordsReachedTheRun: false)
+            stopEverythingOnEscape()
+            return true
+        case .steersTheRun:
+            guard let steering, steering.receive(usersWords) else { return false }
+            screenActionCoordinator.noteUserFinishedAddressingTheRun(wordsReachedTheRun: true)
+            companionEventBus.emit(.actionsStarted(summary: ScreenAgentSteering.noteText(for: usersWords)))
+            return true
+        }
     }
 
     /// A typed message while an action waits for a yes or no (a typed run
@@ -2728,9 +2780,15 @@ final class CompanionManager: ObservableObject {
             // Cancel any in-progress response, speech and running actions from
             // a previous utterance, and clear its pointer and annotations —
             // unless a multi-step run is waiting for a yes or no: then this
-            // is the answer, and the run (and its pointer) waits for it.
+            // is the answer, and the run (and its pointer) waits for it —
+            // or the turn's screen agent is working: then the words go to
+            // it, and its next step waits for them.
             stopSpeech()
-            if !screenActionCoordinator.isComputerUseRunAwaitingApproval {
+            currentTakeAddressesTheScreenAgent = companionTurnPipeline.activeScreenAgentSteering?.isAcceptingWords == true
+            if currentTakeAddressesTheScreenAgent {
+                screenActionCoordinator.noteUserStartedSpeakingToTheRun()
+            }
+            if !screenActionCoordinator.isComputerUseRunAwaitingApproval && !currentTakeAddressesTheScreenAgent {
                 currentResponseTask?.cancel()
                 // A typed reply still streaming stops too (kept as
                 // interrupted), so two replies never speak over each other.
@@ -2742,7 +2800,9 @@ final class CompanionManager: ObservableObject {
             // While the keys are held, pressing and dragging the mouse draws
             // on the screen instead of clicking (see UserScreenInk.swift).
             pendingUserInkStrokes = []
-            if hasAccessibilityPermission {
+            // Words to a running screen agent carry no drawing: the run's
+            // screen stays as it is.
+            if hasAccessibilityPermission && !currentTakeAddressesTheScreenAgent {
                 userScreenInkRecorder.startRecording()
             }
 
@@ -2784,13 +2844,17 @@ final class CompanionManager: ObservableObject {
             pendingKeyboardShortcutStartTask = nil
             turnLatencyTimeline.startTurn(trigger: .pushToTalkReleased)
             let pushToTalkWasRecording = buddyDictationManager.isDictationInProgress
+            if currentTakeAddressesTheScreenAgent {
+                screenActionCoordinator.noteUserStoppedSpeakingToTheRun()
+            }
             finishUserInkRecording()
             // The request ends here, so the screenshot held for the turn is
             // taken now (before the transcript can arrive): it shows the
             // screen as the user left it, and is ready while the speech is
             // transcribed. After Esc there's no recording, and nothing to
             // take it for.
-            if Self.takesHeldScreenshot(onShortcutTransition: transition, pushToTalkWasRecording: pushToTalkWasRecording) {
+            if Self.takesHeldScreenshot(onShortcutTransition: transition, pushToTalkWasRecording: pushToTalkWasRecording),
+               !currentTakeAddressesTheScreenAgent {
                 heldVoiceScreenCapture.startCapture(
                     displayID: CompanionScreenCaptureUtility.displayIDOfScreenUnderCursor()
                 ) { [companionTurnPipeline] in

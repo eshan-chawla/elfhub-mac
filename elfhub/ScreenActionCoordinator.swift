@@ -1158,6 +1158,112 @@ final class ScreenActionCoordinator: ObservableObject {
         emitCompanionEvent?(.actionsStarted(summary: summary))
     }
 
+    // MARK: - The user's words to the run (ScreenAgentSteering)
+
+    /// The user is speaking (push-to-talk) or typing in the chat to the
+    /// running screen agent: its next step waits for their words, so the
+    /// keys they press aren't read as taking over.
+    struct UserAddressingTheRun: Equatable {
+        enum Kind: Equatable {
+            /// Push-to-talk is held, or its words are being transcribed.
+            case speaking(keysReleasedAt: Date?)
+            /// The chat's composer is being typed in.
+            case typing
+        }
+        var kind: Kind
+        let startedAt: Date
+        var lastActivityAt: Date
+    }
+    @Published private(set) var userAddressingTheRun: UserAddressingTheRun?
+    /// Typing that pauses this long sends nothing: the run goes on (and the
+    /// keys typed are judged as taking over, as before).
+    nonisolated static let quietTypingSecondsBeforeTheRunGoesOn: TimeInterval = 5
+    /// After push-to-talk is let go, its words get this long to arrive.
+    nonisolated static let secondsForSpokenWordsAfterKeysAreReleased: TimeInterval = 20
+    /// No step waits longer than this for the user's words.
+    nonisolated static let longestWaitForTheUsersWords: TimeInterval = 120
+    /// How the hold checks again; replaced in tests so none really waits.
+    var sleepWhileWaitingForTheUsersWords: @MainActor (_ seconds: Double) async throws -> Void = { seconds in
+        try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+    }
+
+    /// Whether a step still waits for the user's words. Pure.
+    nonisolated static func stillWaitsForTheUsersWords(_ addressing: UserAddressingTheRun, now: Date) -> Bool {
+        if now.timeIntervalSince(addressing.startedAt) >= longestWaitForTheUsersWords { return false }
+        switch addressing.kind {
+        case let .speaking(keysReleasedAt):
+            guard let keysReleasedAt else { return true }
+            return now.timeIntervalSince(keysReleasedAt) < secondsForSpokenWordsAfterKeysAreReleased
+        case .typing:
+            return now.timeIntervalSince(addressing.lastActivityAt) < quietTypingSecondsBeforeTheRunGoesOn
+        }
+    }
+
+    /// Push-to-talk went down while a sub-task that takes words runs.
+    func noteUserStartedSpeakingToTheRun(now: Date = Date()) {
+        guard isComputerUseRunActive else { return }
+        userAddressingTheRun = UserAddressingTheRun(kind: .speaking(keysReleasedAt: nil), startedAt: now, lastActivityAt: now)
+    }
+
+    /// Push-to-talk came up: holding it isn't taking over (as for an
+    /// approval card's spoken answer).
+    func noteUserStoppedSpeakingToTheRun(now: Date = Date()) {
+        guard var addressing = userAddressingTheRun, case .speaking = addressing.kind else { return }
+        addressing.kind = .speaking(keysReleasedAt: now)
+        addressing.lastActivityAt = now
+        userAddressingTheRun = addressing
+        forgiveTheUsersInputSoFar(now: now)
+    }
+
+    /// The draft changed in the chat whose sub-task takes words.
+    func noteUserIsTypingToTheRun(now: Date = Date()) {
+        guard isComputerUseRunActive else { return }
+        if var addressing = userAddressingTheRun {
+            addressing.lastActivityAt = now
+            userAddressingTheRun = addressing
+        } else {
+            userAddressingTheRun = UserAddressingTheRun(kind: .typing, startedAt: now, lastActivityAt: now)
+        }
+    }
+
+    /// The words arrived (or won't): the run goes on. When they reached
+    /// the run, the keys and clicks that sent them aren't taking over.
+    func noteUserFinishedAddressingTheRun(wordsReachedTheRun: Bool, now: Date = Date()) {
+        userAddressingTheRun = nil
+        if wordsReachedTheRun {
+            forgiveTheUsersInputSoFar(now: now)
+        }
+    }
+
+    private func forgiveTheUsersInputSoFar(now: Date) {
+        if computerUseRunLastStepEndedAt != nil {
+            computerUseRunLastStepEndedAt = now
+        }
+    }
+
+    /// Before a run's next call: waits while the user speaks or types to
+    /// it (Esc and a newer turn end the wait). Returns how long it waited.
+    func waitWhileTheUserAddressesTheRun() async -> TimeInterval {
+        guard userAddressingTheRun != nil else { return 0 }
+        let waitStartedAt = Date()
+        showComputerUseRunWaiting(summary: Self.waitingForTheUsersWordsSummary)
+        while let addressing = userAddressingTheRun, Self.stillWaitsForTheUsersWords(addressing, now: Date()) {
+            do {
+                try await sleepWhileWaitingForTheUsersWords(0.1)
+            } catch {
+                break
+            }
+            if Task.isCancelled { break }
+        }
+        // Words that never came: the run goes on, judged as before.
+        if let addressing = userAddressingTheRun, !Self.stillWaitsForTheUsersWords(addressing, now: Date()) {
+            userAddressingTheRun = nil
+        }
+        return Date().timeIntervalSince(waitStartedAt)
+    }
+
+    nonisolated static let waitingForTheUsersWordsSummary = "Waiting for your words before the next step"
+
     /// Called when the run ends however it ends: the pointer goes back if
     /// the user hasn't touched it, and the pill stops saying it's acting.
     /// Does nothing for a run a newer one replaced.
@@ -1170,6 +1276,7 @@ final class ScreenActionCoordinator: ObservableObject {
         computerUseRunLastStepEndedAt = nil
         computerUseRunLastFocusChangingStepEndedAt = nil
         isComputerUseRunActive = false
+        userAddressingTheRun = nil
         wakeGuard.allowSleep()
         wakeGuard.stopWatching()
         // Putting the pointer back is a synthetic event too: none is posted
@@ -1236,6 +1343,9 @@ final class ScreenActionCoordinator: ObservableObject {
         _ action: CompanionScreenAction,
         screenCapture: CompanionScreenCapture,
         userUtterance: String,
+        /// What the user said to the screen agent while it worked, judged
+        /// after `userUtterance` (ScreenAgentSteering).
+        steeringWords: [String] = [],
         turnToken: ScreenActionTurnToken,
         runApproval: ComputerUseRunApproval,
         stepDescription: String,
@@ -1368,12 +1478,13 @@ final class ScreenActionCoordinator: ObservableObject {
                         action,
                         screenCaptures: screenCaptures,
                         userUtterance: userUtterance,
+                        steeringWords: steeringWords,
                         frontmostApplicationBundleIdentifier: consentApplicationBundleIdentifier
                     ))
                 }
-                return .resolved(await resolveSingleAction(action, screenCaptures: screenCaptures, userUtterance: userUtterance))
+                return .resolved(await resolveSingleAction(action, screenCaptures: screenCaptures, userUtterance: userUtterance, steeringWords: steeringWords))
             }
-            return await resolveElementActionNow(action, registeredElement: registeredElement, userUtterance: userUtterance)
+            return await resolveElementActionNow(action, registeredElement: registeredElement, userUtterance: userUtterance, steeringWords: steeringWords)
         }
         var resolvedAction: ResolvedScreenAction
         switch await resolveForThisRun() {
@@ -1758,6 +1869,8 @@ final class ScreenActionCoordinator: ObservableObject {
         _ action: CompanionScreenAction,
         screenCaptures: [CompanionScreenCapture],
         userUtterance: String,
+        /// What the user said to the screen agent since (ScreenAgentSteering).
+        steeringWords: [String] = [],
         readElementFacts: @MainActor (CGPoint?) async -> AccessibilityElementFacts? = { coreGraphicsPoint in
             if let coreGraphicsPoint {
                 return await AccessibilityElementLocator.elementFacts(atCoreGraphicsGlobalPoint: coreGraphicsPoint)
@@ -1835,7 +1948,8 @@ final class ScreenActionCoordinator: ObservableObject {
             isTargetWebsitePrivate: PrivateWebsiteList.shared.isPrivate(host: targetElementFacts?.webPageHost)
                 || PrivateWebsiteList.shared.isPrivate(host: dragDropTargetElementFacts?.webPageHost)
                 || PrivateWebsiteList.shared.isPrivate(host: openedWebsiteHost),
-            targetApplicationName: targetApplicationBundleIdentifier.map(applicationDisplayName)
+            targetApplicationName: targetApplicationBundleIdentifier.map(applicationDisplayName),
+            steeringWords: steeringWords
         )
         let consentJudgement = consentDecisionAndConsequentialEffect(
             for: consentContext,
@@ -2205,7 +2319,8 @@ extension ScreenActionCoordinator {
     func resolveElementActionNow(
         _ action: CompanionScreenAction,
         registeredElement: AccessibilityRegisteredElement?,
-        userUtterance: String
+        userUtterance: String,
+        steeringWords: [String] = []
     ) async -> ElementActionResolution {
         guard let registeredElement else { return .refused(reason: Self.elementNotListedReason) }
         let elementHandle = registeredElement.handle
@@ -2215,6 +2330,7 @@ extension ScreenActionCoordinator {
             registeredElement: registeredElement,
             liveFacts: liveFacts,
             userUtterance: userUtterance,
+            steeringWords: steeringWords,
             isSecureEventInputActive: IsSecureEventInputEnabled(),
             isApplicationPrivacyBlocked: { ScreenCapturePrivacyBlocklist.shared.isBlocked(bundleIdentifier: $0) },
             isWebsitePrivate: { PrivateWebsiteList.shared.isPrivate(host: $0) }
@@ -2230,6 +2346,7 @@ extension ScreenActionCoordinator {
         registeredElement: AccessibilityRegisteredElement,
         liveFacts: AccessibilityElementFacts?,
         userUtterance: String,
+        steeringWords: [String] = [],
         isSecureEventInputActive: Bool,
         isApplicationPrivacyBlocked: (String?) -> Bool,
         isWebsitePrivate: (String?) -> Bool
@@ -2260,7 +2377,8 @@ extension ScreenActionCoordinator {
             isTargetApplicationPrivacyBlocked: isApplicationPrivacyBlocked(applicationBundleIdentifier),
             userUtterance: userUtterance,
             isSecureEventInputActive: isSecureEventInputActive,
-            isTargetWebsitePrivate: isWebsitePrivate(liveFacts.webPageHost)
+            isTargetWebsitePrivate: isWebsitePrivate(liveFacts.webPageHost),
+            steeringWords: steeringWords
         )
         var resolvedAction = ResolvedScreenAction(
             action: action,

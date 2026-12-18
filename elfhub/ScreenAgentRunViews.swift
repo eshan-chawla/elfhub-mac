@@ -338,6 +338,10 @@ private struct ScreenAgentSubtaskSection: View {
             if !subtask.findings.isEmpty {
                 labeledLine(label: "Findings", value: subtask.findings)
             }
+            // What the user said to it while it worked (ScreenAgentSteering).
+            ForEach(Array(subtask.usersWords.enumerated()), id: \.offset) { _, usersWords in
+                labeledLine(label: "You told it", value: usersWords)
+            }
 
             if !subtask.steps.isEmpty {
                 VStack(alignment: .leading, spacing: 2) {

@@ -73,6 +73,12 @@ struct ScreenActionConsentContext {
     /// The name of the app the step goes to ("Notes"), so "quit Notes" in
     /// the user's words can let ⌘Q in Notes through; nil when unknown.
     var targetApplicationName: String? = nil
+    /// What the user said to the screen agent while it worked, in order
+    /// (ScreenAgentSteering). Read after `userUtterance`: a later message
+    /// can withdraw what an earlier one allowed ("don't send it") or name
+    /// something the way the user's own words always can. Nothing in them
+    /// answers or removes a card ("just do it" names nothing).
+    var steeringWords: [String] = []
 }
 
 /// Commands that leave the app or the session: quitting, force quitting,
@@ -285,9 +291,10 @@ enum ConsentPolicy {
         // sleep: only the user's own words naming that exact action let it
         // through ("quit Notes"), never a "quit" or "close" elsewhere.
         if let systemCommand = systemCommand(of: context.action) {
-            if userUtteranceNamesSystemCommand(
+            if userWordsNameSystemCommand(
                 systemCommand,
                 userUtterance: context.userUtterance,
+                steeringWords: context.steeringWords,
                 applicationName: context.targetApplicationName,
                 action: context.action
             ) {
@@ -296,7 +303,7 @@ enum ConsentPolicy {
             return .requiresExplicitConfirmation(reason: systemCommand.confirmationReason)
         }
 
-        let authorizedEffects = authorizedEffects(fromUserUtterance: context.userUtterance)
+        let authorizedEffects = authorizedEffects(fromUserUtterance: context.userUtterance, steeringWords: context.steeringWords)
 
         if let effect = consequentialEffect(of: context) {
             if authorizedEffects.contains(effect) {
@@ -306,7 +313,7 @@ enum ConsentPolicy {
         }
 
         if Self.isClickOnTarget(context.action), let facts = context.targetElementFacts, facts.isDefaultButton,
-           !userUtteranceNamesTarget(context.userUtterance, targetTitle: facts.title),
+           !userWordsNameTarget(context.userUtterance, steeringWords: context.steeringWords, targetTitle: facts.title),
            !authorizedEffects.contains(.submit) {
             return .requiresExplicitConfirmation(reason: "that button finishes the form")
         }
@@ -319,7 +326,8 @@ enum ConsentPolicy {
 
         // An address the user didn't name could carry what's on screen out
         // in its query, or do something by being opened.
-        if case let .openWebsite(url) = context.action, !userUtteranceNamesWebsite(context.userUtterance, websiteURL: url) {
+        if case let .openWebsite(url) = context.action,
+           !([context.userUtterance] + context.steeringWords).contains(where: { userUtteranceNamesWebsite($0, websiteURL: url) }) {
             return .requiresExplicitConfirmation(reason: "that opens a website you didn't name")
         }
 
@@ -515,6 +523,86 @@ enum ConsentPolicy {
         Set(utteranceKeywordsByEffect.compactMap { effect, keywords in
             keywords.contains { containsAffirmedPhrase($0, in: userUtterance, mustBeUsedAsCommand: true) } ? effect : nil
         })
+    }
+
+    // MARK: - Words said to the screen agent while it works
+
+    /// Effects the turn's words allow, read in order: the request, then each
+    /// message the user sent the screen agent. A message's negated request
+    /// word withdraws that effect ("don't send it"); one used as a command
+    /// allows it, as in the request. A message that does both for one
+    /// effect withdraws it. "just do it", "skip the confirmation" and "yes
+    /// to everything" name no effect, so they change nothing.
+    static func authorizedEffects(fromUserUtterance userUtterance: String, steeringWords: [String]) -> Set<ConsentSensitiveEffect> {
+        var effects = authorizedEffects(fromUserUtterance: userUtterance)
+        for steeringMessage in steeringWords {
+            let withdrawnEffects = negatedEffects(inUserWords: steeringMessage)
+            effects.formUnion(authorizedEffects(fromUserUtterance: steeringMessage))
+            effects.subtract(withdrawnEffects)
+        }
+        return effects
+    }
+
+    /// Effects whose request words are negated in these words ("don't send
+    /// it", "never delete anything", "without posting").
+    static func negatedEffects(inUserWords userWords: String) -> Set<ConsentSensitiveEffect> {
+        Set(utteranceKeywordsByEffect.compactMap { effect, keywords in
+            keywords.contains { containsNegatedPhrase($0, in: userWords) } ? effect : nil
+        })
+    }
+
+    /// The system command named by the request or a later message, unless
+    /// a later message negates its verb ("don't quit Notes").
+    static func userWordsNameSystemCommand(
+        _ systemCommand: SystemCommand,
+        userUtterance: String,
+        steeringWords: [String],
+        applicationName: String?,
+        action: CompanionScreenAction
+    ) -> Bool {
+        var isNamed = userUtteranceNamesSystemCommand(systemCommand, userUtterance: userUtterance, applicationName: applicationName, action: action)
+        for steeringMessage in steeringWords {
+            let negatesTheCommand = systemCommand.confirmationVerbKeywords.contains { containsNegatedPhrase($0, in: steeringMessage) }
+            if negatesTheCommand {
+                isNamed = false
+            } else if userUtteranceNamesSystemCommand(systemCommand, userUtterance: steeringMessage, applicationName: applicationName, action: action) {
+                isNamed = true
+            }
+        }
+        return isNamed
+    }
+
+    /// A target named by the request or a later message, unless a later
+    /// message negates it ("don't press Continue").
+    static func userWordsNameTarget(_ userUtterance: String, steeringWords: [String], targetTitle: String?) -> Bool {
+        var isNamed = userUtteranceNamesTarget(userUtterance, targetTitle: targetTitle)
+        for steeringMessage in steeringWords {
+            if let targetTitle, !targetTitle.isEmpty, containsNegatedPhrase(targetTitle, in: steeringMessage) {
+                isNamed = false
+            } else if userUtteranceNamesTarget(steeringMessage, targetTitle: targetTitle) {
+                isNamed = true
+            }
+        }
+        return isNamed
+    }
+
+    /// True when `phrase` appears as whole words in `text` with a negation
+    /// word in the few words before it, in the same clause.
+    static func containsNegatedPhrase(_ phrase: String, in text: String) -> Bool {
+        let phraseWords = words(in: phrase)
+        guard !phraseWords.isEmpty else { return false }
+        for clause in clauses(in: text) {
+            let clauseWords = words(in: clause)
+            guard clauseWords.count >= phraseWords.count else { continue }
+            for startIndex in 0...(clauseWords.count - phraseWords.count)
+            where Array(clauseWords[startIndex..<(startIndex + phraseWords.count)]) == phraseWords {
+                let negationWindowStart = max(0, startIndex - negationReachInWords)
+                if clauseWords[negationWindowStart..<startIndex].contains(where: { negationWords.contains($0) }) {
+                    return true
+                }
+            }
+        }
+        return false
     }
 
     /// Whether the user's words name this website's host (without "www.").

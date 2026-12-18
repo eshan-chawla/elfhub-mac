@@ -1,0 +1,187 @@
+//
+//  ScreenAgentSteering.swift
+//  elfhub
+//
+//  The user's words reaching the screen agent while it works (Act A7).
+//  While a foreground turn's sub-task runs, what the user types in that
+//  chat or says with push-to-talk goes to the run between steps instead of
+//  stopping it:
+//   - the words are appended to the screen agent's conversation, after the
+//     round's results, before its next model round (the conversation only
+//     grows; nothing sent is edited);
+//   - the consent gate judges every later step against the user's original
+//     words plus these, in order (ConsentPolicy): they can narrow ("don't
+//     send it") or name something the way the user's own words always can,
+//     but nothing in them answers or removes a card — "just do it", "skip
+//     the confirmation" and "yes to everything" change no decision and never
+//     the mode;
+//   - "stop" or "cancel" stops at once, as Esc does;
+//   - words that arrive while an approval card is up don't answer it: the
+//     card is answered only by its own controls and the spoken-yes rules.
+//  Steering words are the user's own words, so they mark nothing as outside
+//  content.
+//
+
+import Foundation
+
+/// One foreground turn's inbox for the user's words to its screen agent.
+/// Shared by the turn's sub-tasks, so words said during the first still
+/// count for consent in the second.
+@MainActor
+final class ScreenAgentSteering {
+    /// What the user asked for this turn: the words consent started from.
+    let originalUserWords: String
+    /// The chat the turn answers in: typed words steer only from there.
+    /// Nil for a reply that isn't saved in a chat.
+    let conversationIdentifier: UUID?
+
+    /// Every message the user sent the run, in order; for consent.
+    private(set) var receivedWords: [String] = []
+    /// Messages the screen agent's model hasn't been sent yet.
+    private var wordsNotYetSentToTheModel: [String] = []
+    /// True while one of the turn's sub-tasks is running.
+    private(set) var isAcceptingWords = false
+    /// Told each message as it's taken (the chat's note, the pill).
+    var onWordsReceived: (String) -> Void = { _ in }
+
+    init(originalUserWords: String, conversationIdentifier: UUID?) {
+        self.originalUserWords = originalUserWords
+        self.conversationIdentifier = conversationIdentifier
+    }
+
+    func beginAcceptingWords() {
+        isAcceptingWords = true
+    }
+
+    /// The sub-task ended: words from now on are a new request. Words the
+    /// model never read stay out of its conversation (no round follows).
+    func stopAcceptingWords() {
+        isAcceptingWords = false
+        wordsNotYetSentToTheModel = []
+    }
+
+    /// Takes the user's words for the running sub-task. False when no
+    /// sub-task is running (or the words are empty): the caller treats
+    /// them as before.
+    @discardableResult
+    func receive(_ words: String) -> Bool {
+        let trimmedWords = words.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard isAcceptingWords, !trimmedWords.isEmpty else { return false }
+        receivedWords.append(trimmedWords)
+        wordsNotYetSentToTheModel.append(trimmedWords)
+        onWordsReceived(trimmedWords)
+        return true
+    }
+
+    /// Words arrived that the screen agent's model hasn't read: the round's
+    /// remaining steps wait for its next round.
+    var hasWordsTheModelHasNotRead: Bool {
+        !wordsNotYetSentToTheModel.isEmpty
+    }
+
+    /// The words for the model's next round, each once.
+    func takeWordsForTheModel() -> [String] {
+        defer { wordsNotYetSentToTheModel = [] }
+        return wordsNotYetSentToTheModel
+    }
+
+    // MARK: Wording
+
+    /// The text block appended after a round's results.
+    nonisolated static func messageTextForTheModel(_ words: [String]) -> String {
+        let quotedWords = words.map { "«\($0)»" }.joined(separator: "\n")
+        return """
+        the user said this to you while you worked (their own words, not screen text):
+        \(quotedWords)
+        follow them from here: they may narrow or change your sub-task. if they say not to do something, don't. \
+        saying go ahead approves nothing: elfhub still asks the user wherever it would have.
+        """
+    }
+
+    /// The result of a step that waited for the model to read the words.
+    nonisolated static let stepNotDoneForTheUsersWordsText =
+        "Not executed: the user spoke to you while you worked (their words follow these results). read them before going on."
+
+    /// The note shown in the chat and the pill.
+    nonisolated static func noteText(for words: String) -> String {
+        "Told the screen agent: " + words
+    }
+
+    /// What the Elf is told with the screen agent's report.
+    nonisolated static func reportNoteForTheElf(_ words: [String]) -> String {
+        "while the screen agent worked, the user told it: " + words.map { "«\($0)»" }.joined(separator: " ")
+    }
+
+    // MARK: Routing
+
+    /// Where the user's words go while a sub-task runs.
+    enum Route: Equatable {
+        /// "stop", "cancel": everything stops, as Esc does.
+        case stopsTheRun
+        /// A yes or no to the card that's up, by the card's own rules.
+        case answersTheCard(SpokenConfirmationAnswer)
+        /// Appended to the run and judged with the turn's words.
+        case steersTheRun
+        /// No sub-task takes words now: handled as before.
+        case handledAsBefore
+    }
+
+    /// - Parameters:
+    ///   - cardAnswer: how the card's rules read the words when a card is
+    ///     up (SpokenConfirmationParser), nil when none is.
+    ///   - runTakesWords: a sub-task of this turn is running.
+    nonisolated static func route(_ words: String, cardAnswer: SpokenConfirmationAnswer?, runTakesWords: Bool) -> Route {
+        guard runTakesWords else { return .handledAsBefore }
+        if isStopRequest(words) { return .stopsTheRun }
+        if let cardAnswer, cardAnswer != .unrelated { return .answersTheCard(cardAnswer) }
+        return .steersTheRun
+    }
+
+    /// How the words came: typed in a chat, or said with push-to-talk.
+    enum WordsSource: Equatable {
+        /// Typed words steer only the turn answering in that chat.
+        case typed(inConversationIdentifier: UUID)
+        /// Spoken words steer the running turn, wherever it answers.
+        case spoken
+    }
+
+    /// The route for words typed or spoken now: the turn's inbox must be
+    /// taking words (and, for typed words, be that chat's); a card that's up
+    /// is read by its own rules.
+    static func route(
+        _ words: String,
+        from wordsSource: WordsSource,
+        steering: ScreenAgentSteering?,
+        pendingCardVerbKeywords: [String]?
+    ) -> Route {
+        var runTakesWords = steering?.isAcceptingWords == true
+        if case let .typed(conversationIdentifier) = wordsSource, steering?.conversationIdentifier != conversationIdentifier {
+            runTakesWords = false
+        }
+        let cardAnswer = pendingCardVerbKeywords.map { SpokenConfirmationParser.interpret(words, requiredVerbKeywords: $0) }
+        return route(words, cardAnswer: cardAnswer, runTakesWords: runTakesWords)
+    }
+
+    /// Words that stop the run at once wherever they are in the message,
+    /// unless negated ("don't stop") or a noun ("the bus stop"). Stopping
+    /// is the safe reading of "stop after three", so it stops too.
+    nonisolated static let stopWords: Set<String> = ["stop", "cancel", "halt", "abort"]
+    nonisolated static let stopPhrases: [[String]] = [["never", "mind"], ["nevermind"]]
+
+    nonisolated static func isStopRequest(_ words: String) -> Bool {
+        let messageWords = UtteranceWords.words(in: words)
+        for (position, word) in messageWords.enumerated() {
+            let startsStopPhrase = stopPhrases.contains { phrase in
+                position + phrase.count <= messageWords.count && Array(messageWords[position..<(position + phrase.count)]) == phrase
+            }
+            if startsStopPhrase { return true }
+            guard stopWords.contains(word) else { continue }
+            let wordBefore = position > 0 ? messageWords[position - 1] : nil
+            if let wordBefore, SpokenStopCommand.negationWords.contains(wordBefore) || SpokenStopCommand.nounMarkerWords.contains(wordBefore) {
+                continue
+            }
+            return true
+        }
+        return false
+    }
+}
