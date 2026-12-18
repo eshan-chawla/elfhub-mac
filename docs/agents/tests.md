@@ -510,7 +510,11 @@ One entry per test file, with what it covers.
   checked on load and before a start, PATH or `=` in a variable name refused on load, an unpinned runner named and a script's
   interpreter shown, a tool changed since Add refused on a run's first start, a crashed command's child killed before the restart
   and by Stop and quit, a crash's record killing only its own groups at the next launch, a stop before sending "not done", a
-  cancelled card's empty folder removed, working folders moved, a command exiting in the probe started once).
+  cancelled card's empty folder removed, working folders moved, a command exiting in the probe started once; the second review
+  pass: a second running elfhub's part of the record left alone and only a crashed one's cleaned up, a group whose leader is gone
+  killed only when every member started inside the recorded window (`ConnectorLeftoverGroup` with injected process lists), a
+  group's members listed with their start times, a command saved before fingerprints asking once for "Review and save again", the
+  interpreter shown covered by the fingerprint, AWS keys and password/pwd/secret values of any length cleaned from stderr).
 - `ConnectorChildProcessInputTests` (closing a command's input while a write is blocked leaves the descriptor to that write).
 - `ConnectorSignInTests` (a stand-in MCP server and authorization server on the connectors' exchanger and a stand-in browser that
   comes back to the real loopback listener: the Bearer challenge parsed, discovery order (challenge address only on the server's
@@ -519,7 +523,13 @@ One entry per test file, with what it covers.
   (registration body, authorization query, code exchange with verifier and resource, tokens only in the in-memory Keychain),
   well-known discovery, a wrong state never exchanged, a pasted client ID with client_secret_basic, renewal before expiry and once
   after a 401, a refused renewal meaning sign in again, sign out revoking and deleting, a cancelled add card revoking, the access
-  token only ever sent to the server, an existing server signing in and Remove deleting).
+  token only ever sent to the server, an existing server signing in and Remove deleting; the review fixes: sign out or Remove
+  during a held renewal never bringing tokens back (revoked instead), Start over deleting a lost connector's sign-in and pasted
+  client and revoking its tokens, a pasted client tied to its issuer (a moved sign-in asks for a fresh paste), a pasted client
+  without `iss` signing in only with "I trust this sign-in page" while a registered one needn't, the resource metadata naming
+  exactly this server, no random values stopping the sign-in, an answer trickling in stopped at its request's overall deadline and
+  a slow service at the sign-in's budget, a short-lived token counted as a minute and renewed at most once a minute, and a 3xx
+  from the metadata or token endpoints never followed on a real URLSession with a URLProtocol stub).
 - `ConnectorToolsTests` (adding lists the tools and keeps the token only in the in-memory Keychain, never in the file; removing deletes
   it; a 401 or an http address isn't added; namespaced names and clashes; the server's description and schema fenced, none in the
   provider's schema; every call on the card with its exact arguments, Don't allow calls nothing, a background call parks; Always allow
@@ -727,7 +737,8 @@ One entry per test file, with what it covers.
 - `ComputerUseAuditLogTests` (round trip, no typed text, off/delete, latency timeline, a Dictate take's own milestones)
 - `ChatGPTPlanSignInTests` (PKCE, authorize URL, callback checks, token bodies, credentials, ID-token validation)
 - `ChatGPTPlanAccountTests` (full sign-in through a simulated browser, consent re-prompt, renewal once for two callers, terminal vs
-  temporary refresh errors, sign-out, loopback listener; the shared account is in memory under tests)
+  temporary refresh errors, sign-out, loopback listener (a return before it knows the state refused without ending the sign-in);
+  the shared account is in memory under tests)
 - `ChatGPTPlanResponsesTests` (plan body rules, namespace tools, raw-item replay, stream events, plan errors, a 403 naming no plan error
   the plan briefly unavailable and never a refused key, no retry on the limit, model list)
 - `LanguageModelFallbackTests` (a side Elf on the plan keeping it while the list has a ready model, screenshot fit; on a model store with

@@ -362,7 +362,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `ChatGPTPlanIDTokenValidator` (RS256 via a PKCS#1 key built from the JWK).
 - **`ChatGPTPlanAccount.swift`** (~530 lines) — `ChatGPTPlanAccount.shared`: sign-in flow, Keychain storage (`ChatGPTPlanAccountStorage`,
   injectable for tests), single-flight token renewal, sign-out with revocation, model list (`ChatGPTPlanModel`), first-sign-in welcome flag.
-- **`LoopbackOAuthCallbackListener.swift`** (~195 lines) — One-shot HTTP listener on `127.0.0.1` (port 1455, else any free port) for the
+- **`LoopbackOAuthCallbackListener.swift`** (~225 lines) — One-shot HTTP listener on `127.0.0.1` (port 1455, else any free port) for the
   sign-in callback; callbacks on the main queue.
 - **`OpenAIResponsesLanguageModelProvider.swift`** (~500 lines) — Responses API provider for the ChatGPT plan (body rules, namespace tools,
   raw-item replay, 401 → renew once), `ChatGPTPlanUsageError` (a 403 naming no plan error is the plan briefly unavailable, never a refused
@@ -773,26 +773,29 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   redirects, own line splitter), `ConnectorRefusingExchanger` for the unit-test host.
 - **`ConnectorClient.swift`** (~190 lines) — `ConnectorClient`: tools/list with paging, tools/call, the 2026-07-28 request and the
   initialize fallback for older servers.
-- **`ConnectorStore.swift`** (~850 lines) — `ConnectorServer`, `ConnectorStore` (Connectors.json, tokens in the Keychain),
+- **`ConnectorStore.swift`** (~925 lines) — `ConnectorServer`, `ConnectorStore` (Connectors.json, tokens in the Keychain),
   `ConnectorServices` (preview for the add card, add, refresh dropping changed tools' Always allow, remove, a client per server,
-  browser sign-in on the add card and a server's row, sign out);
-  an unreadable file kept aside and never written over; `ConnectorServer.addressProblem`.
+  browser sign-in on the add card and a server's row, sign out, Start over revoking lost connectors' sign-ins, a command saved
+  again after review); an unreadable file kept aside and never written over; `ConnectorServer.addressProblem`.
 - **`ConnectorTools.swift`** (~320 lines) — `ConnectorToolNaming`, `ConnectorToolCallTool`, `ConnectorToolCallEffect` (the card and
   its Always allow), `ConnectorToolCallPerformer`.
 - **`ConnectorLocalCommand.swift`** (~530 lines) — a connector that is a command on this Mac: `ConnectorLocalCommand` (path,
   arguments, PATH, variables, launch fingerprint), `ConnectorRunTimeDownload` (unpinned package runners), `ConnectorScriptInterpreter`, `ConnectorCommandLine` (shell-like splitting without a shell, single-quoted display, finding the
   executable), `ConnectorLocalEnvironment` (the environment built from nothing), the login shell PATH reader, `ConnectorLocalCommandDraft`.
-- **`ConnectorStdioTransport.swift`** (~935 lines) — `ConnectorChildProcess` (posix_spawn in its own process group, pipes, stderr tail,
-  close-input/SIGTERM/SIGKILL), `ConnectorStandardErrorCleaner`, `ConnectorLocalProcessRegistry` (quit, the crash record and the
-  next launch's cleanup), `ConnectorProcessInformation` (a process's start time, the boot time), `ConnectorStdioTransport` (newline-delimited JSON-RPC, limits,
+- **`ConnectorStdioTransport.swift`** (~1075 lines) — `ConnectorChildProcess` (posix_spawn in its own process group, pipes, stderr tail,
+  close-input/SIGTERM/SIGKILL), `ConnectorStandardErrorCleaner`, `ConnectorLocalProcessRegistry` (quit, the per-bundle crash
+  record with a locked part per running elfhub, the next launch's cleanup), `ConnectorProcessOwner`, `ConnectorLeftoverGroup` (when a
+  crashed elfhub's group may be killed), `ConnectorProcessInformation` (a process's start time, a group's members, the boot time), `ConnectorStdioTransport` (newline-delimited JSON-RPC, limits,
   restart after a crash) and `ConnectorLocalRun` (a turn's or task's commands, stopped when it ends).
-- **`ConnectorSettingsViews.swift`** (~570 lines) — Settings › Tools and capabilities › Connectors: add form, the add card
+- **`ConnectorSettingsViews.swift`** (~645 lines) — Settings › Tools and capabilities › Connectors: add form, the add card
   (`ConnectorPreviewCard`) with the tools before Add, server rows with their tools as plain text, Refresh and Remove, an unreadable
-  Connectors.json's Read again / Start over, "Sign in with your browser" (with an optional pasted client ID) and Sign out.
-- **`ConnectorSignIn.swift`** (~955 lines) — a connector's browser sign-in (R8): `ConnectorAuthenticationChallenge` (WWW-Authenticate),
+  Connectors.json's Read again / Start over, "Sign in with your browser" (with an optional pasted client ID and "I trust this
+  sign-in page") and Sign out, and a pre-fingerprint command's "Review and save again".
+- **`ConnectorSignIn.swift`** (~1130 lines) — a connector's browser sign-in (R8): `ConnectorAuthenticationChallenge` (WWW-Authenticate),
   `ConnectorSignInAddressRule`, `ConnectorSignInDiscovery`, the resource and authorization server metadata checks, client
   registration, PKCE, the authorization request and its return's checks, token requests and answers, `ConnectorSignInCredentials`,
-  `ConnectorBearerTokenSource` and `ConnectorSignInService` (the flow, Keychain storage, renewal, sign out and revocation).
+  `ConnectorBearerTokenSource`, `ConnectorSignInNetworkBudget` and `ConnectorSignInService` (the flow, Keychain storage, request
+  deadlines, renewal at most once a minute, the sign-in generation, a pasted client's issuer and trust, sign out and revocation).
 - **`ContactsFrameworkDataSource.swift`** (~115 lines) — the real Contacts: access request, lookup by name fetching only the asked-for keys.
 - **`ContactsAndMessagesTools.swift`** (~295 lines) — `ContactsAndMessagesTools` (limits, the tools' offer, `messagesToolNames`) and the
   `look_up_contact` and `find_messages` tools.

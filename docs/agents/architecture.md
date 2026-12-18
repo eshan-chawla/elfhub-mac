@@ -1522,20 +1522,33 @@
   sign-in offers it too, and a signed-in one offers Sign out. `ConnectorSignInService.signIn` sends one unauthenticated request for the
   401 and its Bearer challenge (`resource_metadata`, `scope`), reads the protected resource metadata (the challenge's address only on
   the server's own origin, else `/.well-known/oauth-protected-resource<path>` then the root one), checks its `resource` names this
-  server (same origin, path at or under it; sent as `resource`), reads the authorization server's metadata (RFC 8414 then OpenID,
+  server (the same canonical address, a trailing slash aside; sent as `resource`), reads the authorization server's metadata (RFC 8414 then OpenID,
   path-inserted order) and requires the exact issuer, S256 in `code_challenge_methods_supported`, and every endpoint https (http only
   to this Mac for a connector on this Mac). Scope: the challenge's, else the resource's `scopes_supported`, plus `offline_access` when
   offered. Registration: a client ID the user pasted (kept in `connector-oauth-client-<id>` until Remove; redirect fixed at
-  http://127.0.0.1:47819/callback; secret via client_secret_basic when offered, else post), else dynamic registration (native, public,
-  the listener's redirect, bound to the issuer), else "paste a client ID" (a client ID metadata document needs a hosted address elfhub
-  doesn't have). The browser opens the authorization URL (PKCE S256, `state`, `resource`); `LoopbackOAuthCallbackListener` takes one
-  request with the right state; the return is checked state first, then `iss` (required when the metadata promises it), then
-  `error`. The code exchange carries the verifier and `resource`; only a Bearer answer is kept. Credentials (access and refresh
-  tokens, expiry, registration) are one Keychain item, `connector-oauth-<id>`; an add card's sign-in stays in memory until Add (Cancel
-  revokes it). `ConnectorHTTPTransport` takes a `ConnectorBearerTokenSource`: the token is renewed 60 s before expiry and once after
-  a 401 (then retried once); a refresh refused with invalid_grant/invalid_client/unauthorized_client deletes the credentials and the
-  connector shows "needs sign-in". Sign out and Remove call the revocation endpoint when offered and delete the tokens. Everything
-  goes through the connectors' exchanger (no redirects; the unit-test host's refuses). Step-up on 403 insufficient_scope isn't done.
+  http://127.0.0.1:47819/callback; secret via client_secret_basic when offered, else post; tied to the issuer of its first successful
+  sign-in, so a later sign-in naming another issuer stops with "this service's sign-in moved to <host>. Paste its client ID again."
+  and the row shows the Client ID fields), else dynamic registration (native, public, the listener's redirect, bound to the issuer),
+  else "paste a client ID" (a client ID metadata document needs a hosted address elfhub doesn't have). A pasted client returns on the
+  fixed port, so its service must promise `iss` (`authorization_response_iss_parameter_supported`, RFC 9207); one that doesn't is
+  refused before the browser opens (`issuerNotSentBack`, a mix-up risk) unless the user ticks "I trust this sign-in page" (kept with
+  the pasted client, per server). The state and PKCE verifier are made before the listener starts (`SecRandomCopyBytes`' status
+  checked: `randomUnavailable` stops the sign-in), and `LoopbackOAuthCallbackListener` refuses every return until it knows the state,
+  then takes one request with that state; the browser opens the authorization URL (PKCE S256, `state`, `resource`); the return is
+  checked state first, then `iss` (required when the metadata promises it), then `error`. The code exchange carries the verifier and
+  `resource`; only a Bearer answer is kept. Each request, its whole answer included, has 30 s (`requestDeadlineSeconds`, not reset by
+  each byte; `requestTimedOut`), and a sign-in's requests 2 minutes in all (`ConnectorSignInNetworkBudget`; the time in the browser
+  isn't counted; `signInTookTooLong`). Credentials (access and refresh tokens, expiry, registration) are one Keychain item,
+  `connector-oauth-<id>`; an add card's sign-in stays in memory until Add (Cancel revokes it). `ConnectorHTTPTransport` takes a
+  `ConnectorBearerTokenSource`: the token is renewed 60 s before expiry and once after a 401 (then retried once), at most once a
+  minute per connector (within it the kept token is used, and a 401 fails the call for now), and an `expires_in` of 60 s or less
+  counts as 60 s; a refresh refused with invalid_grant/invalid_client/unauthorized_client deletes the credentials and the connector
+  shows "needs sign-in". Each sign-in kept, sign out and forget starts a new sign-in generation: a renewal that was waiting on the
+  token endpoint keeps its answer only if the generation is unchanged, else revokes the tokens it brought and keeps nothing. Sign out
+  and Remove call the revocation endpoint when offered and delete the tokens; Start over after an unreadable Connectors.json
+  (`ConnectorServices.startOver`) deletes a lost connector's `connector-oauth-<id>` and `connector-oauth-client-<id>` too, then
+  revokes its tokens (best effort). Everything goes through the connectors' exchanger (no redirects, tested for the metadata and token
+  endpoints behind a real URLSession; the unit-test host's refuses). Step-up on 403 insufficient_scope isn't done.
 - **Connectors: a command on this Mac (Reach R7)** (`ConnectorLocalCommand.swift`, `ConnectorStdioTransport.swift`): the add form's
   "Command on this Mac" takes a command line and environment variables (a variable ticked Secret keeps its value only in the
   Keychain, `connector-env-<id>-<NAME>`). `ConnectorCommandLine.words` splits it as a shell would without running one (quotes,
@@ -1544,10 +1557,14 @@
   `PATH=…` and the folder) before "List its tools", and the add card again, with "It runs on your Mac with your access."
   `ConnectorServer.localCommand` keeps it; `address` holds the display text (a hand-edited file whose command doesn't match is turned
   off) and `hostText` is "this Mac". At Add, `ConnectorLocalCommand.launchFingerprint` (SHA-256 of the executable path, arguments,
-  PATH, and each variable's name and plain value or "secret") goes into the Keychain (`connector-launch-<id>`); the store checks it
-  on load and `localClient` before each start, and a mismatch or a missing one turns the connector off ("Changed outside elfhub —
-  review and add it again", `isChangedOutsideElfhub`); variable names are checked again on load (`variableNameProblem`: not a valid
-  name, or PATH). The add card names an unpinned package runner (`ConnectorRunTimeDownload`: npx, bunx, pnpm dlx, uvx, uv tool run,
+  PATH, each variable's name and plain value or "secret", and the script's interpreter shown) goes into the Keychain
+  (`connector-launch-<id>`); the store checks it on load and `localClient` before each start, the interpreter read again from the
+  script (`withInterpreterReadNow`; it must equal the one shown), and a mismatch turns the connector off ("Changed outside elfhub —
+  review and add it again", `isChangedOutsideElfhub`). A command with no fingerprint (saved before fingerprints), or with the older
+  one that didn't cover the interpreter and still matches (`launchFingerprintWithoutInterpreter`), is off with "saved before elfhub
+  checked commands — review it and save it again" (`needsLaunchReview`): its row's "Review and save again" opens it, shown as it would
+  run now, and "Save again" keeps its fingerprint (`saveReviewedLaunch`); variable names are checked again on load
+  (`variableNameProblem`: not a valid name, or PATH). The add card names an unpinned package runner (`ConnectorRunTimeDownload`: npx, bunx, pnpm dlx, uvx, uv tool run,
   pipx run, deno run with a remote URL; "This downloads the newest version of <pkg> each time it starts …") and a script's interpreter
   (`ConnectorScriptInterpreter`, its `#!` line; through /usr/bin/env it's found in the PATH again when it runs, so the card says
   so). Each run lists the tools on its first start (`ConnectorServices.checkListingOnFirstStart`) and refuses a tool whose
@@ -1563,7 +1580,8 @@
   newline-delimited JSON-RPC: lines over 8 MB or 16 MB read for one answer fail it (`answerTooLarge`) and stop the command, stderr is
   kept only to its last 16 KB in memory (`ConnectorStandardErrorTail`; never logged) and only a cleaned excerpt leaves the transport
   (`ConnectorStandardErrorCleaner`: the connector's own secret values, also one cut at the tail's start, `sk-…`, `ghp_…`, `xox…-`,
-  `Bearer …`, hex runs and base64 runs with letters and digits of 24+ characters, and personal numbers removed from the whole tail,
+  `AKIA…`, `Bearer …`, the value of a `password=`/`pwd=`/`secret=` pair of any length (`db_password:`, `client_secret=` and JSON keys
+  too; the key stays), hex runs and base64 runs with letters and digits of 24+ characters, and personal numbers removed from the whole tail,
   then its last 300 characters), shown fenced when it exits (`localServerExited`, with its exit code or signal), a timed-out or stopped request sends `notifications/cancelled`,
   a server's ping gets an empty result and other requests an error, and a command that exits is started again on the next request (a
   legacy session re-initialized; every process group it started is tracked, the old one killed before a restart and all of them on
@@ -1576,9 +1594,14 @@
   call), and the turn's (`CompanionTurnPipeline`) and task's (`ElfTaskScheduler`) defers call `stopSoon()` (Stop included): close
   input, 2 s, SIGTERM to the group, 2 s, SIGKILL. Add and Refresh run it in a run of their own, stopped after the listing; quitting
   calls `ConnectorLocalProcessRegistry.terminateEveryProcessNow()`. The registry keeps a group until it's entirely gone and records the
-  running ones (leader pid, start time, boot time) in ConnectorProcesses.json in the data folder; at the next launch
-  `terminateLeftoversFromALastRun()` kills only groups from the same boot whose leader still has its recorded start time (or whose
-  leader is gone but the group isn't), then deletes the file. Nothing starts it at launch or when its tools are offered. The
+  running ones (leader pid, start time, boot time) in ConnectorProcesses-<bundle id>.json in the data folder (the published app and a
+  dev build share that folder), in a part of its own named by its owner (`ConnectorProcessOwner`: elfhub's pid and start time, plus
+  when the part was saved), read and written under a flock on the `.lock` file beside it. At the next launch
+  `terminateLeftoversFromALastRun()` skips every part whose elfhub is still running, and for a crashed one's (same boot only) kills a
+  group only when `ConnectorLeftoverGroup.mayBeKilled`: its leader still has its recorded start time, or, the leader gone, every
+  member (`ConnectorProcessInformation.processesInGroup`, KERN_PROC_PGRP) started between the recorded leader's start and the part's
+  last write (the earlier of its saved time and the file's modification time); any other entry is dropped, and the crashed parts
+  with it. Nothing starts it at launch or when its tools are offered. The
   unit-test host reads no login shell (`ConnectorFixedLoginShellPathReader`), uses a temporary folder and record file, and its tests
   give each fixture its own registry and a stand-in parent environment (HOME and TMPDIR are the only variables read from it).
 - **Point · Annotate · Act**: An Elf embeds `[POINT:...]` and annotation (`[HIGHLIGHT|CIRCLE|ARROW|UNDERLINE|NOTE:...]`) tags, or calls

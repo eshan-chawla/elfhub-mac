@@ -320,14 +320,24 @@ stderr may hold anything (a command may print its own key), so only its end is k
 Its launch is fingerprinted into the Keychain, not the file, because the file is user-writable: a change made outside elfhub can't
 also update the fingerprint, so a hand edit can't swap what runs. A package runner without a pinned version runs whatever the
 registry serves that day, so its tools are listed again on each run's first start and a changed one is refused until the user
-reviews it; the card says so plainly. Every process group is tracked until empty and a crash's leftovers are killed at the next
-launch only when the recorded start time proves the process is still the one elfhub started (pids are reused). The stdio spec's `server/discover` probe is used
+reviews it; the card says so plainly. A script's interpreter is in the fingerprint and read again before each start, since it is
+part of what runs. A command saved before fingerprints can't be told from an edited one, so it isn't called "changed": it asks once
+to be reviewed (shown as it would run now) and saved again. Every process group is tracked until empty and a crash's leftovers are
+killed at the next launch only when they are provably elfhub's (pids are reused): the leader's recorded start time, or, with the
+leader gone, every member having started while the crashed elfhub still recorded it; anything else is left alone. The record is one
+file per bundle id with a part per running elfhub, written under a lock, because a dev build and the published app share the data
+folder and may run at once: a launch never touches a running elfhub's part. The stdio spec's `server/discover` probe is used
 instead of the HTTP status fallback, since stdio has no status codes.
 A connector's browser sign-in (R8) is MCP's own authorization (OAuth 2.1, PKCE) as a native public client, because elfhub has no
 server to hold a client secret or host a client ID metadata document: it registers itself where the service allows (dynamic
 registration) and otherwise asks the user to paste a client ID registered with a fixed loopback redirect. Every address it learns
 comes from the server the user added and is checked (its own origin for the resource metadata, the exact issuer, https), so a
-server can't send the sign-in, or the tokens, somewhere else; the `iss` check stops a mix-up between services. Tokens are the
+server can't send the sign-in, or the tokens, somewhere else; the `iss` check stops a mix-up between services. A pasted client ID
+comes back on the same fixed port for every service it is registered with, so it is tied to the issuer it first signed in with and
+used only where its service promises `iss`, unless the user says they trust that sign-in page. Every request has an overall
+deadline and a sign-in its 2 minutes, since a URLRequest timeout restarts with each byte a slow service sends; tokens said to last a
+minute or less count as a minute and are renewed at most once a minute, so a service can't make elfhub ask before every request; a
+sign out or removal starts a new sign-in generation, so a renewal answered afterwards can't bring the tokens back. Tokens are the
 user's credentials, so they live only in the Keychain, are sent only to the connector's address (the refresh token only to its
 token and revocation endpoints) and are revoked on sign out. Requests happen only when the user presses Sign in, a token needs
 renewing, or the user signs out or removes the connector.
