@@ -650,10 +650,29 @@ struct ConnectorLocalCommandTests {
         #expect(await LocalConnectorFixture.waitUntilGone(orphanedChild, seconds: 3))
     }
 
+    /// An elfhub that isn't running any more: this test process's id with a start time it never had.
+    private static let crashedElfhub = ConnectorProcessOwner(processIdentifier: getpid(), startTimeSeconds: 12_345)
+    /// The elfhub launching now (another start time again, so it isn't the crashed one).
+    private static let launchingElfhub = ConnectorProcessOwner(processIdentifier: getpid(), startTimeSeconds: 67_890)
+
+    private static func temporaryRecordFileURL() -> URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("connector-processes-\(UUID().uuidString).json")
+    }
+
+    private static func removeRecordFile(at recordFileURL: URL) {
+        try? FileManager.default.removeItem(at: recordFileURL)
+        try? FileManager.default.removeItem(at: ConnectorLocalProcessRegistry.lockFileURL(forRecordFileURL: recordFileURL))
+    }
+
+    private static func waitUntilExited(_ childProcess: ConnectorChildProcess, seconds: Double = 3) async throws {
+        let deadline = Date().addingTimeInterval(seconds)
+        while !childProcess.hasExited() && Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
+    }
+
     @Test func aLaunchAfterACrashKillsOnlyTheCommandsItRecorded() async throws {
-        let recordFileURL = FileManager.default.temporaryDirectory.appendingPathComponent("connector-processes-\(UUID().uuidString).json")
-        defer { try? FileManager.default.removeItem(at: recordFileURL) }
-        let crashedRunRegistry = ConnectorLocalProcessRegistry(recordFileURL: recordFileURL)
+        let recordFileURL = Self.temporaryRecordFileURL()
+        defer { Self.removeRecordFile(at: recordFileURL) }
+        let crashedRunRegistry = ConnectorLocalProcessRegistry(recordFileURL: recordFileURL, owner: Self.crashedElfhub)
         let leftOverCommand = try ConnectorChildProcess.launch(
             executablePath: "/bin/sleep", arguments: ["300"], environment: [:], workingDirectoryPath: NSTemporaryDirectory(),
             registry: crashedRunRegistry
@@ -662,19 +681,54 @@ struct ConnectorLocalCommandTests {
 
         // A record naming the same process id with another start time (a reused id) is left alone.
         let recordText = try String(contentsOf: recordFileURL, encoding: .utf8)
-        let recordWithAnotherStartTime = try #require(recordText.range(of: #""startTimeSeconds":[0-9.e+]+"#, options: .regularExpression))
-        try recordText.replacingCharacters(in: recordWithAnotherStartTime, with: #""startTimeSeconds":12345"#).write(to: recordFileURL, atomically: true, encoding: .utf8)
-        #expect(ConnectorLocalProcessRegistry(recordFileURL: recordFileURL).terminateLeftoversFromALastRun().isEmpty)
+        let recordWithAnotherStartTime = try #require(recordText.range(of: #""leaderStartTimeSeconds":[0-9.e+]+"#, options: .regularExpression))
+        try recordText.replacingCharacters(in: recordWithAnotherStartTime, with: #""leaderStartTimeSeconds":12345"#).write(to: recordFileURL, atomically: true, encoding: .utf8)
+        #expect(ConnectorLocalProcessRegistry(recordFileURL: recordFileURL, owner: Self.launchingElfhub).terminateLeftoversFromALastRun().isEmpty)
         #expect(!leftOverCommand.hasExited(), "a process that isn't the recorded one is never killed")
 
         // The true record: the next launch kills it.
         crashedRunRegistry.pruneEndedGroups()
-        let killedGroups = ConnectorLocalProcessRegistry(recordFileURL: recordFileURL).terminateLeftoversFromALastRun()
+        let killedGroups = ConnectorLocalProcessRegistry(recordFileURL: recordFileURL, owner: Self.launchingElfhub).terminateLeftoversFromALastRun()
         #expect(killedGroups == [leftOverCommand.processIdentifier])
-        let deadline = Date().addingTimeInterval(3)
-        while !leftOverCommand.hasExited() && Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
+        try await Self.waitUntilExited(leftOverCommand)
         #expect(leftOverCommand.hasExited())
         #expect(!FileManager.default.fileExists(atPath: recordFileURL.path))
+    }
+
+    @Test func aSecondElfhubLeavesTheFirstOnesCommandsAloneAndCleansUpOnlyACrashedOnes() async throws {
+        #expect(ConnectorLocalProcessRegistry.recordFileName(forBundleIdentifier: "com.elfhub.os.dev") == "ConnectorProcesses-com.elfhub.os.dev.json")
+        #expect(ConnectorLocalProcessRegistry.recordFileName(forBundleIdentifier: "com.elfhub.os") != ConnectorLocalProcessRegistry.recordFileName(forBundleIdentifier: "com.elfhub.os.dev"))
+        let recordFileURL = Self.temporaryRecordFileURL()
+        defer { Self.removeRecordFile(at: recordFileURL) }
+        // The first elfhub is still running (this test process, as it really is) and has a command running.
+        let runningElfhubRegistry = ConnectorLocalProcessRegistry(recordFileURL: recordFileURL, owner: .thisProcess)
+        let runningElfhubsCommand = try ConnectorChildProcess.launch(
+            executablePath: "/bin/sleep", arguments: ["300"], environment: [:], workingDirectoryPath: NSTemporaryDirectory(),
+            registry: runningElfhubRegistry
+        )
+        // Another elfhub crashed with a command still running; both are in the same file.
+        let crashedElfhubRegistry = ConnectorLocalProcessRegistry(recordFileURL: recordFileURL, owner: Self.crashedElfhub)
+        let crashedElfhubsCommand = try ConnectorChildProcess.launch(
+            executablePath: "/bin/sleep", arguments: ["300"], environment: [:], workingDirectoryPath: NSTemporaryDirectory(),
+            registry: crashedElfhubRegistry
+        )
+        // A later save by the running one keeps the crashed one's record (each elfhub writes only its own part).
+        runningElfhubRegistry.pruneEndedGroups()
+
+        let killedGroups = ConnectorLocalProcessRegistry(recordFileURL: recordFileURL, owner: Self.launchingElfhub).terminateLeftoversFromALastRun()
+        #expect(killedGroups == [crashedElfhubsCommand.processIdentifier])
+        try await Self.waitUntilExited(crashedElfhubsCommand)
+        #expect(crashedElfhubsCommand.hasExited())
+        #expect(!runningElfhubsCommand.hasExited(), "a running elfhub's command is never killed by another elfhub")
+
+        // The running one's part stays: a launch after it, too, leaves its command alone.
+        #expect(try String(contentsOf: recordFileURL, encoding: .utf8).contains(#""processGroupIdentifier":\#(runningElfhubsCommand.processIdentifier)"#))
+        #expect(ConnectorLocalProcessRegistry(recordFileURL: recordFileURL, owner: Self.launchingElfhub).terminateLeftoversFromALastRun().isEmpty)
+        #expect(!runningElfhubsCommand.hasExited())
+
+        runningElfhubRegistry.terminateEveryProcessNow()
+        try await Self.waitUntilExited(runningElfhubsCommand)
+        #expect(!FileManager.default.fileExists(atPath: recordFileURL.path), "nothing left to record")
     }
 
     // MARK: Its environment

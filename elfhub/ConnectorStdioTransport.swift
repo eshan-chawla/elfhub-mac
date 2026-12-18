@@ -437,19 +437,45 @@ nonisolated enum ConnectorStandardErrorCleaner {
     }
 }
 
+/// The elfhub that started a recorded command: its process id and its start time (so a process that later got the same
+/// id isn't taken for it).
+nonisolated struct ConnectorProcessOwner: Codable, Equatable, Sendable {
+    let processIdentifier: Int32
+    let startTimeSeconds: Double?
+
+    static var thisProcess: ConnectorProcessOwner {
+        let processIdentifier = getpid()
+        return ConnectorProcessOwner(
+            processIdentifier: processIdentifier, startTimeSeconds: ConnectorProcessInformation.startTimeSeconds(of: processIdentifier)
+        )
+    }
+
+    /// Whether that elfhub is still running: its process id is alive with the same start time. One whose start time
+    /// wasn't known counts as running while its id is alive (its commands are never killed on a guess).
+    var isStillRunning: Bool {
+        guard let startTimeSeconds else { return kill(processIdentifier, 0) == 0 || errno == EPERM }
+        return ConnectorProcessInformation.startTimeSeconds(of: processIdentifier) == startTimeSeconds
+    }
+}
+
 /// Every local command elfhub started whose process group isn't gone yet (its leader may have exited while a child
 /// it started still runs), so quitting stops them all. Their group ids and start times are also written to a small
-/// file, so a launch after a crash can stop the ones left running (`terminateLeftoversFromALastRun`).
+/// file, so a launch after a crash can stop the ones left running (`terminateLeftoversFromALastRun`). The file is one
+/// per bundle id (a dev build and the published app share elfhub's data folder), each elfhub writes only its own part
+/// of it, under a lock, and a launch never touches the part of an elfhub that is still running.
 nonisolated final class ConnectorLocalProcessRegistry: @unchecked Sendable {
     static let shared = ConnectorLocalProcessRegistry(recordFileURL: defaultRecordFileURL)
 
     private let lock = NSLock()
     private var processesByIdentifier: [pid_t: ConnectorChildProcess] = [:]
     private let recordFileURL: URL?
+    /// Whose part of the record file this registry writes (this elfhub; a stand-in in tests).
+    private let owner: ConnectorProcessOwner
 
     /// `recordFileURL`: where the running groups are written (nil keeps none, for a throwaway registry).
-    init(recordFileURL: URL?) {
+    init(recordFileURL: URL?, owner: ConnectorProcessOwner = .thisProcess) {
         self.recordFileURL = recordFileURL
+        self.owner = owner
     }
 
     static var defaultRecordFileURL: URL {
@@ -457,7 +483,20 @@ nonisolated final class ConnectorLocalProcessRegistry: @unchecked Sendable {
             return FileManager.default.temporaryDirectory
                 .appendingPathComponent("elfhub-tests-connector-processes-\(ProcessInfo.processInfo.processIdentifier).json")
         }
-        return ConnectorStore.defaultFileURL.deletingLastPathComponent().appendingPathComponent("ConnectorProcesses.json")
+        return ConnectorStore.defaultFileURL.deletingLastPathComponent()
+            .appendingPathComponent(recordFileName(forBundleIdentifier: Bundle.main.bundleIdentifier ?? "elfhub"))
+    }
+
+    /// ConnectorProcesses-<bundle id>.json: the published app and a dev build each keep their own.
+    static func recordFileName(forBundleIdentifier bundleIdentifier: String) -> String {
+        let allowedCharacters = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.-")
+        let safeBundleIdentifier = String(String.UnicodeScalarView(bundleIdentifier.unicodeScalars.map { allowedCharacters.contains($0) ? $0 : "_" }))
+        return "ConnectorProcesses-\(safeBundleIdentifier).json"
+    }
+
+    /// The file locked (flock) while the record is read or written, beside it.
+    static func lockFileURL(forRecordFileURL recordFileURL: URL) -> URL {
+        recordFileURL.appendingPathExtension("lock")
     }
 
     func register(_ childProcess: ConnectorChildProcess) {
@@ -498,50 +537,94 @@ nonisolated final class ConnectorLocalProcessRegistry: @unchecked Sendable {
 
     // MARK: After a crash
 
+    /// The record file: one part per elfhub that has commands running.
     private struct Record: Codable {
-        struct Entry: Codable {
-            let processGroupIdentifier: Int32
-            let startTimeSeconds: Double?
+        struct OwnerPart: Codable {
+            struct Entry: Codable {
+                let processGroupIdentifier: Int32
+                let leaderStartTimeSeconds: Double?
+            }
+            let owner: ConnectorProcessOwner
+            let bootTimeSeconds: Double?
+            /// When this part was last written (seconds since 1970).
+            let savedAtSeconds: Double
+            let entries: [Entry]
         }
-        let bootTimeSeconds: Double?
-        let entries: [Entry]
+        var ownerParts: [OwnerPart]
     }
 
+    /// Writes this elfhub's part of the record (removing it when nothing runs), leaving every other elfhub's part as it is.
     private func saveRecord(of runningProcesses: [ConnectorChildProcess]) {
+        withLockedRecord { record, _ in
+            record.ownerParts.removeAll { $0.owner == owner }
+            guard !runningProcesses.isEmpty else { return }
+            record.ownerParts.append(Record.OwnerPart(
+                owner: owner,
+                bootTimeSeconds: ConnectorProcessInformation.bootTimeSeconds(),
+                savedAtSeconds: Date().timeIntervalSince1970,
+                entries: runningProcesses.map {
+                    Record.OwnerPart.Entry(processGroupIdentifier: $0.processIdentifier, leaderStartTimeSeconds: $0.startTimeSeconds)
+                }
+            ))
+        }
+    }
+
+    /// Reads the record, lets `change` edit it and writes it back (the file removed when no part is left), all while
+    /// holding an exclusive flock on the lock file beside it, so two elfhubs never write over each other's parts.
+    /// `change` also gets the file's modification time (seconds since 1970), when there was a file.
+    private func withLockedRecord(_ change: (inout Record, Double?) -> Void) {
         guard let recordFileURL else { return }
-        if runningProcesses.isEmpty {
+        try? FileManager.default.createDirectory(at: recordFileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let lockFileDescriptor = open(Self.lockFileURL(forRecordFileURL: recordFileURL).path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
+        guard lockFileDescriptor >= 0 else { return }
+        defer { close(lockFileDescriptor) }
+        while flock(lockFileDescriptor, LOCK_EX) != 0 {
+            guard errno == EINTR else { return }
+        }
+        defer { flock(lockFileDescriptor, LOCK_UN) }
+
+        let recordData = try? Data(contentsOf: recordFileURL)
+        let modificationDate = (try? FileManager.default.attributesOfItem(atPath: recordFileURL.path))?[.modificationDate] as? Date
+        // A file that doesn't decode is an empty record (never a reason to kill anything).
+        var record = recordData.flatMap { try? JSONDecoder().decode(Record.self, from: $0) } ?? Record(ownerParts: [])
+        change(&record, recordData == nil ? nil : modificationDate?.timeIntervalSince1970)
+        if record.ownerParts.isEmpty {
             try? FileManager.default.removeItem(at: recordFileURL)
             return
         }
-        let record = Record(
-            bootTimeSeconds: ConnectorProcessInformation.bootTimeSeconds(),
-            entries: runningProcesses.map { Record.Entry(processGroupIdentifier: $0.processIdentifier, startTimeSeconds: $0.startTimeSeconds) }
-        )
-        guard let recordData = try? JSONEncoder().encode(record) else { return }
-        try? FileManager.default.createDirectory(at: recordFileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? recordData.write(to: recordFileURL, options: .atomic)
+        guard let changedData = try? JSONEncoder().encode(record) else { return }
+        try? changedData.write(to: recordFileURL, options: .atomic)
     }
 
-    /// At launch: the groups a crashed elfhub left running are killed — only from the same boot, and only a group whose
-    /// leader is the very process recorded (same start time), or whose leader is gone while the group still exists
-    /// (a group id isn't reused while it has members, so that is still the recorded one). Returns the groups killed.
+    /// At launch: the groups an elfhub that isn't running any more (it crashed) left running are killed — never a
+    /// running elfhub's (its process id alive with its recorded start time), only from the same boot, and only a group
+    /// whose leader is the very process recorded (same start time), or whose leader is gone while the group still
+    /// exists (a group id isn't reused while it has members, so that is still the recorded one). Returns the groups
+    /// killed; the crashed elfhubs' parts are dropped.
     @discardableResult
     func terminateLeftoversFromALastRun() -> [pid_t] {
-        guard let recordFileURL, let recordData = try? Data(contentsOf: recordFileURL) else { return [] }
-        try? FileManager.default.removeItem(at: recordFileURL)
-        guard let record = try? JSONDecoder().decode(Record.self, from: recordData),
-              let recordedBootTime = record.bootTimeSeconds, recordedBootTime == ConnectorProcessInformation.bootTimeSeconds() else { return [] }
         var killedGroups: [pid_t] = []
-        for entry in record.entries where entry.processGroupIdentifier > 1 {
-            let processGroupIdentifier = entry.processGroupIdentifier
-            let leaderIsAlive = kill(processGroupIdentifier, 0) == 0 || errno == EPERM
-            if leaderIsAlive {
-                guard let recordedStartTime = entry.startTimeSeconds,
-                      ConnectorProcessInformation.startTimeSeconds(of: processGroupIdentifier) == recordedStartTime else { continue }
-            } else {
-                guard kill(-processGroupIdentifier, 0) == 0 else { continue }
+        withLockedRecord { record, _ in
+            var keptOwnerParts: [Record.OwnerPart] = []
+            for ownerPart in record.ownerParts {
+                if ownerPart.owner == owner || ownerPart.owner.isStillRunning {
+                    keptOwnerParts.append(ownerPart)
+                    continue
+                }
+                guard let recordedBootTime = ownerPart.bootTimeSeconds, recordedBootTime == ConnectorProcessInformation.bootTimeSeconds() else { continue }
+                for entry in ownerPart.entries where entry.processGroupIdentifier > 1 {
+                    let processGroupIdentifier = entry.processGroupIdentifier
+                    let leaderIsAlive = kill(processGroupIdentifier, 0) == 0 || errno == EPERM
+                    if leaderIsAlive {
+                        guard let recordedStartTime = entry.leaderStartTimeSeconds,
+                              ConnectorProcessInformation.startTimeSeconds(of: processGroupIdentifier) == recordedStartTime else { continue }
+                    } else {
+                        guard kill(-processGroupIdentifier, 0) == 0 else { continue }
+                    }
+                    if kill(-processGroupIdentifier, SIGKILL) == 0 { killedGroups.append(processGroupIdentifier) }
+                }
             }
-            if kill(-processGroupIdentifier, SIGKILL) == 0 { killedGroups.append(processGroupIdentifier) }
+            record.ownerParts = keptOwnerParts
         }
         return killedGroups
     }
