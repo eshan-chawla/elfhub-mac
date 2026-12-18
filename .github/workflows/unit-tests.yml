@@ -37,6 +37,11 @@ jobs:
           path: build/test-derived-data/SourcePackages
           key: swift-packages-${{ hashFiles('**/Package.resolved') }}
 
+      # Seconds, before the long build: docs/agents must still list every
+      # source and test file (AGENTS.md › Self-Update Instructions).
+      - name: Check agent docs match the source tree
+        run: swift scripts/docs/check-agent-docs.swift
+
       # The MLX speech packages compile Metal shaders.
       - name: Download Metal Toolchain
         run: xcodebuild -downloadComponent MetalToolchain

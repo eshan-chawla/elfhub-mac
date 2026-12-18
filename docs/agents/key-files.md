@@ -1325,6 +1325,8 @@ One entry per subfolder; `scripts/README.md` describes how to run them.
   `make-dmg-background.swift` (draws `dmg-background.tiff`), `check-dmg-layout.py` (stops `release.sh` before notarizing when the DMG
   wouldn't open to that window) and `requirements.txt` (dmgbuild and its helpers, pinned with hashes). The three scripts' sizes and icon
   positions must change together.
+- **`scripts/docs/`** — `check-agent-docs.swift`: checks that this file and `tests.md` list every app and test file, name none that's
+  gone and keep line counts within 50 (exit 1 with what to fix; run by the unit-test workflow).
 - **`scripts/extension/`** — `embed-browser-extension.swift`: writes `elfhub/BrowserExtensionFiles.swift` from `browser-extension/`
   (`--check` writes nothing and exits 1 when it would change).
 - **`scripts/icon/`** — `make-app-icon.swift` and `make-menu-bar-icon.swift`, the only way the app icon sizes and the menu bar glyph are

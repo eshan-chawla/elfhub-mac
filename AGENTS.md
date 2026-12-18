@@ -81,10 +81,19 @@ open elfhub.xcodeproj
 # Known non-blocking warnings: Swift 6 concurrency warnings,
 # deprecated onChange warning in TextChatView.swift. Do NOT attempt to fix these.
 
-# CI: .github/workflows/unit-tests.yml runs the unit tests on every pull request and on pushes to main and release/**.
+# CI: .github/workflows/unit-tests.yml checks docs/agents against the source tree
+# (swift scripts/docs/check-agent-docs.swift) and runs the unit tests on every pull request
+# and on pushes to main and release/**.
 ```
 
 **Do NOT run `xcodebuild` from the terminal** — it invalidates TCC (Transparency, Consent, and Control) permissions and the app will need to re-request screen recording, accessibility, etc.
+
+**Code navigation**: for Swift symbols, use the LSP tool (goToDefinition, findReferences, incomingCalls) before grep: it is exact across files. It needs this Mac's gitignored `buildServer.json`, which points sourcekit-lsp at Xcode's last build (new files resolve after the next build; a new session picks it up). Make it once, after a build in Xcode, without `xcodebuild`:
+
+```bash
+brew install xcode-build-server
+xcode-build-server config -scheme elfhub --build_root "$(dirname "$(grep -l "$PWD/elfhub.xcodeproj<" ~/Library/Developer/Xcode/DerivedData/elfhub-*/info.plist)")"
+```
 
 **Bundle ids and releases**: the published app is `com.elfhub.os` (final — never change it; `Config/Shared.xcconfig`, and `scripts/release.sh` passes it on the command line). Xcode builds on the maintainer's Mac use `com.elfhub.os.dev` from the gitignored `Config/Local.xcconfig`, so the installed release and the dev build keep separate permissions. Releases are Developer ID signed, notarized DMGs on GitHub Releases with a Sparkle `appcast.xml` beside them, made by the maintainer with `scripts/release.sh` — see `scripts/README.md` (the maintainer's full walkthrough lives in the gitignored `private-notes/session_docs/build-sign-notarize-release.md`, present only on their Mac).
 
@@ -149,6 +158,8 @@ When you make changes to this project that affect the information in this file o
 5. **New conventions**: If the user establishes a new coding convention during a session, add it to the appropriate conventions section here
 6. **Line count drift**: If a file's line count changes significantly (>50 lines), update the approximate count in `docs/agents/key-files.md`
 7. **New rules**: A new must/never rule goes in "Rules drawn from the architecture" here (one line) as well as in its place in `docs/agents/`
+
+`swift scripts/docs/check-agent-docs.swift` checks 1, 2 and 6 in seconds and says what to fix; run it after adding, deleting or growing files (CI runs it too).
 
 Keep this file short — it is loaded into every session, and Claude Code warns when it grows too large. Put detail in `docs/agents/`, not here, and keep lines in those files wrapped (about 140 characters) so file readers don't cut them off.
 

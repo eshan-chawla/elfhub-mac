@@ -7,6 +7,10 @@ xcuserdata/
 DerivedData/
 build/
 
+# Per-developer sourcekit-lsp build server config (xcode-build-server);
+# it holds this Mac's DerivedData path. See AGENTS.md › Build & Run.
+buildServer.json
+
 # Release output from scripts/release.sh
 releases/
 *.dmg

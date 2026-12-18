@@ -40,6 +40,14 @@ swift scripts/extension/embed-browser-extension.swift --check   # write nothing;
 
 `browser-extension/` is the source. Setup writes the extension's files to a folder from `elfhub/BrowserExtensionFiles.swift`, which this script generates from them: run it after every change to `browser-extension/` and commit both. Never edit the Swift file by hand; `BrowserExtensionFilesTests` fails when the two differ.
 
+## `docs/check-agent-docs.swift` — Check the agent docs
+
+```bash
+swift scripts/docs/check-agent-docs.swift   # write nothing; exit 1 and list what to fix
+```
+
+Checks that `docs/agents/key-files.md` has an entry for every Swift file in `elfhub/` (and none for a file that's gone), that each entry's "~N lines" is within 50 of the file's length, and that `docs/agents/tests.md` has an entry for every file in `elfhubTests/` (and none for a test file or suite that's gone). These are rules 1, 2 and 6 of "Self-Update Instructions" in `AGENTS.md`. The unit-test workflow runs it before building.
+
 ## `release.sh` — Ship a new version of elfhub
 
 Automates the full release pipeline: build → sign → DMG → notarize → Sparkle signature + appcast → GitHub Release.

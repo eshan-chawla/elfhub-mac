@@ -23,6 +23,7 @@ Every pull request runs them (`.github/workflows/unit-tests.yml`).
 ## Rules
 
 - Read [`AGENTS.md`](AGENTS.md) › "Rules drawn from the architecture" before changing a subsystem. The details are in `docs/agents/`.
+- A new, deleted or much longer source or test file gets its entry in `docs/agents/key-files.md` or `tests.md` updated. `swift scripts/docs/check-agent-docs.swift` says what's missing; every pull request runs it.
 - Add no new packages, endpoints or analytics.
 
 ## Licence of contributions
