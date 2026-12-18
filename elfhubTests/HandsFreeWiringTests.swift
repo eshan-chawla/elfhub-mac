@@ -103,6 +103,38 @@ struct HandsFreeWiringTests {
         #expect(CompanionManager.pillLineAfterSpendLimitStop(noticePillText: noticeLine, handsFreeEnding: nil) == noticeLine)
     }
 
+    // MARK: The microphone's ring (the audio thread allocates nothing)
+
+    private func write(_ samples: [Float], into audioRing: HandsFreeAudioRing) -> Bool {
+        samples.withUnsafeBufferPointer { samplePointer in
+            audioRing.write(samplePointer.baseAddress!, count: samples.count)
+        }
+    }
+
+    @Test func theRingHandsOverEveryChunkInOrder() {
+        let audioRing = HandsFreeAudioRing(sampleCapacity: 10, chunkCapacity: 4)
+        #expect(write([1, 2, 3], into: audioRing))
+        #expect(write([4, 5], into: audioRing))
+        #expect(audioRing.drainChunks() == [[1, 2, 3], [4, 5]])
+        #expect(audioRing.drainChunks().isEmpty)
+        // Round the end of its storage and back.
+        #expect(write([6, 7, 8, 9], into: audioRing))
+        #expect(write([10, 11, 12, 13], into: audioRing))
+        #expect(audioRing.drainChunks() == [[6, 7, 8, 9], [10, 11, 12, 13]])
+    }
+
+    @Test func aFullRingDropsWholeChunksAndCountsThem() {
+        let audioRing = HandsFreeAudioRing(sampleCapacity: 6, chunkCapacity: 2)
+        #expect(write([1, 2, 3], into: audioRing))
+        #expect(write([4, 5, 6], into: audioRing))
+        #expect(!write([7], into: audioRing))
+        #expect(audioRing.droppedChunkCount == 1)
+        #expect(audioRing.drainChunks() == [[1, 2, 3], [4, 5, 6]])
+        // A chunk larger than the whole ring is dropped too, never cut.
+        #expect(!write([Float](repeating: 1, count: 7), into: audioRing))
+        #expect(audioRing.drainChunks().isEmpty)
+    }
+
     @Test func aHandsFreeTurnIsNeverHandedToABackgroundTask() {
         // A task's worker would take its instruction as the user's words for consent.
         #expect(!CompanionManager.mayHandSpokenTurnToABackgroundTask(cameFromHandsFree: true))

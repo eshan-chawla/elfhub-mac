@@ -14,8 +14,10 @@
 //  minimum, without advanced ducking.
 //
 //  Each buffer is cut to its first channel (voice processing can hand out
-//  several; the first is the processed one) and copied, then handed to the
-//  main actor in order. A route change (headphones plugged in or out, the
+//  several; the first is the processed one) and copied into a ring made
+//  when the microphone opens (`HandsFreeAudioRing`): the audio thread
+//  allocates nothing. A dispatch source wakes the main actor, which drains
+//  the ring and makes the buffers, in order. A route change (headphones plugged in or out, the
 //  input device switched) stops the engine; it is started again with the
 //  same settings, and if that fails the session hears that the microphone
 //  stopped.
@@ -45,6 +47,8 @@ enum HandsFreeMicrophoneError: LocalizedError {
 @MainActor
 final class HandsFreeVoiceProcessingMicrophone: HandsFreeMicrophone {
     private var audioEngine: AVAudioEngine?
+    /// Wakes the main actor to drain the ring; `add(data:)` allocates nothing.
+    private var audioArrivalSource: DispatchSourceUserDataAdd?
     private var configurationChangeObserver: NSObjectProtocol?
     private var onAudio: (@MainActor (AVAudioPCMBuffer) -> Void)?
     private var isEchoCancellingRequested = false
@@ -77,6 +81,8 @@ final class HandsFreeVoiceProcessingMicrophone: HandsFreeMicrophone {
             audioEngine.inputNode.removeTap(onBus: 0)
         }
         audioEngine = nil
+        audioArrivalSource?.cancel()
+        audioArrivalSource = nil
         onAudio = nil
     }
 
@@ -110,16 +116,36 @@ final class HandsFreeVoiceProcessingMicrophone: HandsFreeMicrophone {
         else {
             throw HandsFreeMicrophoneError.noInputDevice
         }
-        inputNode.installTap(onBus: 0, bufferSize: 1024, format: inputFormat, block: Self.makeTapBlock(monoFormat: monoFormat) { [weak self] monoBuffer in
-            self?.onAudio?(monoBuffer)
-        })
+        // Two seconds of audio waiting at most; the main actor drains it every few milliseconds.
+        let audioRing = HandsFreeAudioRing(
+            sampleCapacity: Int(inputFormat.sampleRate * 2),
+            chunkCapacity: 256
+        )
+        let newAudioArrivalSource = DispatchSource.makeUserDataAddSource(queue: .main)
+        newAudioArrivalSource.setEventHandler { [weak self] in
+            MainActor.assumeIsolated {
+                for drainedChunk in audioRing.drainChunks() {
+                    guard let monoBuffer = Self.pcmBuffer(from: drainedChunk, monoFormat: monoFormat) else { continue }
+                    self?.onAudio?(monoBuffer)
+                }
+            }
+        }
+        newAudioArrivalSource.resume()
+        inputNode.installTap(
+            onBus: 0,
+            bufferSize: 1024,
+            format: inputFormat,
+            block: Self.makeTapBlock(audioRing: audioRing, audioArrivalSource: newAudioArrivalSource)
+        )
         newAudioEngine.prepare()
         do {
             try newAudioEngine.start()
         } catch {
             inputNode.removeTap(onBus: 0)
+            newAudioArrivalSource.cancel()
             throw error
         }
+        audioArrivalSource = newAudioArrivalSource
         audioEngine = newAudioEngine
         configurationChangeObserver = NotificationCenter.default.addObserver(
             forName: .AVAudioEngineConfigurationChange,
@@ -147,25 +173,30 @@ final class HandsFreeVoiceProcessingMicrophone: HandsFreeMicrophone {
         }
     }
 
-    /// Runs on the audio thread: copies the first channel and hands it to the main actor, in order.
+    /// Runs on the audio thread: copies the first channel into the ring
+    /// (made beforehand) and wakes the main actor. Allocates nothing.
     nonisolated private static func makeTapBlock(
-        monoFormat: AVAudioFormat,
-        deliver: @escaping @MainActor (AVAudioPCMBuffer) -> Void
+        audioRing: HandsFreeAudioRing,
+        audioArrivalSource: DispatchSourceUserDataAdd
     ) -> AVAudioNodeTapBlock {
         { buffer, _ in
-            guard let monoBuffer = firstChannelCopy(of: buffer, monoFormat: monoFormat) else { return }
-            DispatchQueue.main.async {
-                MainActor.assumeIsolated { deliver(monoBuffer) }
+            guard let sourceChannels = buffer.floatChannelData else { return }
+            if audioRing.write(sourceChannels[0], count: Int(buffer.frameLength)) {
+                audioArrivalSource.add(data: 1)
             }
         }
     }
 
-    nonisolated static func firstChannelCopy(of buffer: AVAudioPCMBuffer, monoFormat: AVAudioFormat) -> AVAudioPCMBuffer? {
-        guard let sourceChannels = buffer.floatChannelData,
-              let monoBuffer = AVAudioPCMBuffer(pcmFormat: monoFormat, frameCapacity: buffer.frameLength),
+    /// On the main actor: one drained chunk as a mono buffer.
+    nonisolated static func pcmBuffer(from samples: [Float], monoFormat: AVAudioFormat) -> AVAudioPCMBuffer? {
+        guard let monoBuffer = AVAudioPCMBuffer(pcmFormat: monoFormat, frameCapacity: AVAudioFrameCount(max(samples.count, 1))),
               let destinationChannels = monoBuffer.floatChannelData else { return nil }
-        monoBuffer.frameLength = buffer.frameLength
-        memcpy(destinationChannels[0], sourceChannels[0], Int(buffer.frameLength) * MemoryLayout<Float>.size)
+        monoBuffer.frameLength = AVAudioFrameCount(samples.count)
+        samples.withUnsafeBufferPointer { samplePointer in
+            if let sampleAddress = samplePointer.baseAddress {
+                destinationChannels[0].update(from: sampleAddress, count: samples.count)
+            }
+        }
         return monoBuffer
     }
 
@@ -206,5 +237,92 @@ final class HandsFreeVoiceProcessingMicrophone: HandsFreeMicrophone {
         var valueSize = UInt32(MemoryLayout<UInt32>.size)
         let status = AudioObjectGetPropertyData(objectIdentifier, &propertyAddress, 0, nil, &valueSize, &value)
         return status == noErr ? value : nil
+    }
+}
+
+/// Samples handed from the audio thread to the main actor without the audio
+/// thread allocating anything: the storage is made once, when the microphone
+/// opens; a chunk that doesn't fit is dropped whole (and counted), never cut.
+/// One writer (the audio thread) and one reader (the main actor), under an
+/// unfair lock held only for a copy.
+nonisolated final class HandsFreeAudioRing: @unchecked Sendable {
+    private let sampleCapacity: Int
+    private let chunkCapacity: Int
+    private let sampleStorage: UnsafeMutablePointer<Float>
+    private let chunkLengthStorage: UnsafeMutablePointer<Int>
+    private let lock: UnsafeMutablePointer<os_unfair_lock>
+    private var nextSampleWriteIndex = 0
+    private var nextSampleReadIndex = 0
+    private var storedSampleCount = 0
+    private var nextChunkWriteIndex = 0
+    private var nextChunkReadIndex = 0
+    private var storedChunkCount = 0
+    private var droppedChunks = 0
+
+    init(sampleCapacity: Int, chunkCapacity: Int) {
+        self.sampleCapacity = max(sampleCapacity, 1)
+        self.chunkCapacity = max(chunkCapacity, 1)
+        sampleStorage = UnsafeMutablePointer<Float>.allocate(capacity: self.sampleCapacity)
+        sampleStorage.initialize(repeating: 0, count: self.sampleCapacity)
+        chunkLengthStorage = UnsafeMutablePointer<Int>.allocate(capacity: self.chunkCapacity)
+        chunkLengthStorage.initialize(repeating: 0, count: self.chunkCapacity)
+        lock = UnsafeMutablePointer<os_unfair_lock>.allocate(capacity: 1)
+        lock.initialize(to: os_unfair_lock())
+    }
+
+    deinit {
+        sampleStorage.deallocate()
+        chunkLengthStorage.deallocate()
+        lock.deallocate()
+    }
+
+    /// Chunks dropped because the ring was full.
+    var droppedChunkCount: Int {
+        os_unfair_lock_lock(lock)
+        defer { os_unfair_lock_unlock(lock) }
+        return droppedChunks
+    }
+
+    /// The audio thread: copies a chunk in. False when it was dropped.
+    func write(_ samples: UnsafePointer<Float>, count sampleCount: Int) -> Bool {
+        os_unfair_lock_lock(lock)
+        defer { os_unfair_lock_unlock(lock) }
+        guard sampleCount > 0 else { return false }
+        guard storedChunkCount < chunkCapacity, storedSampleCount + sampleCount <= sampleCapacity else {
+            droppedChunks += 1
+            return false
+        }
+        let samplesBeforeTheEnd = min(sampleCount, sampleCapacity - nextSampleWriteIndex)
+        (sampleStorage + nextSampleWriteIndex).update(from: samples, count: samplesBeforeTheEnd)
+        if samplesBeforeTheEnd < sampleCount {
+            sampleStorage.update(from: samples + samplesBeforeTheEnd, count: sampleCount - samplesBeforeTheEnd)
+        }
+        nextSampleWriteIndex = (nextSampleWriteIndex + sampleCount) % sampleCapacity
+        storedSampleCount += sampleCount
+        chunkLengthStorage[nextChunkWriteIndex] = sampleCount
+        nextChunkWriteIndex = (nextChunkWriteIndex + 1) % chunkCapacity
+        storedChunkCount += 1
+        return true
+    }
+
+    /// The main actor: every stored chunk, oldest first; the ring is empty after.
+    func drainChunks() -> [[Float]] {
+        os_unfair_lock_lock(lock)
+        defer { os_unfair_lock_unlock(lock) }
+        var drainedChunks: [[Float]] = []
+        drainedChunks.reserveCapacity(storedChunkCount)
+        while storedChunkCount > 0 {
+            let chunkLength = chunkLengthStorage[nextChunkReadIndex]
+            var chunk = [Float](repeating: 0, count: chunkLength)
+            for sampleOffset in 0..<chunkLength {
+                chunk[sampleOffset] = sampleStorage[(nextSampleReadIndex + sampleOffset) % sampleCapacity]
+            }
+            drainedChunks.append(chunk)
+            nextSampleReadIndex = (nextSampleReadIndex + chunkLength) % sampleCapacity
+            storedSampleCount -= chunkLength
+            nextChunkReadIndex = (nextChunkReadIndex + 1) % chunkCapacity
+            storedChunkCount -= 1
+        }
+        return drainedChunks
     }
 }
