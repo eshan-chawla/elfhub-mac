@@ -13,6 +13,8 @@
 //  A sentence can carry an action to run as it starts (showing the notepad
 //  line it talks about). Stopping runs the actions of sentences that never
 //  played, so nothing that was written goes missing when speech is cut off.
+//  An action that belongs to the sentence being heard (opening the card it
+//  mentions) runs only when the sentence really plays, never when it is cut.
 //
 
 import Foundation
@@ -51,8 +53,10 @@ final class StreamingSpeechPlayer {
     private let onDeviceFallbackProvider: SpeechSynthesisProvider
     private var sentenceContinuation: AsyncStream<QueuedSentence>.Continuation?
     /// Start actions of the current utterance's sentences that haven't
-    /// started yet, in order.
-    private var pendingSentenceStartActions: [(sentenceIdentifier: UUID, action: () -> Void)] = []
+    /// started yet, in order. `runsWhenSpeechIsCutOff` is false for an
+    /// action that only makes sense once the sentence is heard: stopping
+    /// drops it instead of running it.
+    private var pendingSentenceStartActions: [(sentenceIdentifier: UUID, action: () -> Void, runsWhenSpeechIsCutOff: Bool)] = []
     private var playbackTask: Task<Void, Never>?
     private var activeSpeechProvider: SpeechSynthesisProvider?
     /// Identifies the current utterance so a stopped one finishing late can't
@@ -98,18 +102,29 @@ final class StreamingSpeechPlayer {
     }
 
     /// Queues a sentence. `onSentenceStarted` runs right before it plays —
-    /// or when speech is stopped first.
-    func enqueue(sentence: String, onSentenceStarted: (() -> Void)? = nil) {
+    /// or when speech is stopped first. `onlyWhenSentencePlays` runs right
+    /// before it plays (after `onSentenceStarted`) and never otherwise: when
+    /// speech is stopped first, or there is no utterance to join, it is
+    /// dropped, so what the sentence announces never shows up unsaid.
+    func enqueue(
+        sentence: String,
+        onSentenceStarted: (() -> Void)? = nil,
+        onlyWhenSentencePlays: (() -> Void)? = nil
+    ) {
         let trimmedSentence = sentence.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedSentence.isEmpty || onSentenceStarted != nil else { return }
+        guard !trimmedSentence.isEmpty || onSentenceStarted != nil || onlyWhenSentencePlays != nil else { return }
         guard let sentenceContinuation else {
-            // No utterance to join: show what this sentence carries now.
+            // No utterance to join (speech was stopped): show what this
+            // sentence carries now; what waits for it to be heard never runs.
             onSentenceStarted?()
             return
         }
         let queuedSentence = QueuedSentence(text: trimmedSentence)
         if let onSentenceStarted {
-            pendingSentenceStartActions.append((queuedSentence.identifier, onSentenceStarted))
+            pendingSentenceStartActions.append((queuedSentence.identifier, onSentenceStarted, true))
+        }
+        if let onlyWhenSentencePlays {
+            pendingSentenceStartActions.append((queuedSentence.identifier, onlyWhenSentencePlays, false))
         }
         sentenceContinuation.yield(queuedSentence)
     }
@@ -218,18 +233,22 @@ final class StreamingSpeechPlayer {
         runPendingSentenceStartActions()
     }
 
-    private func runSentenceStartAction(ofSentenceWithIdentifier sentenceIdentifier: UUID) {
-        guard let pendingActionIndex = pendingSentenceStartActions.firstIndex(where: { $0.sentenceIdentifier == sentenceIdentifier }) else {
-            return
+    /// The sentence is about to play: all its start actions run, in order.
+    private func runSentenceStartActions(ofSentenceWithIdentifier sentenceIdentifier: UUID) {
+        let actionsOfThisSentence = pendingSentenceStartActions.filter { $0.sentenceIdentifier == sentenceIdentifier }
+        pendingSentenceStartActions.removeAll { $0.sentenceIdentifier == sentenceIdentifier }
+        for sentenceStartAction in actionsOfThisSentence {
+            sentenceStartAction.action()
         }
-        let pendingSentenceStartAction = pendingSentenceStartActions.remove(at: pendingActionIndex)
-        pendingSentenceStartAction.action()
     }
 
+    /// Speech was cut off: the actions of sentences that never played run
+    /// now (their notepad lines still show), except those that wait for
+    /// their sentence to be heard, which are dropped.
     private func runPendingSentenceStartActions() {
         let pendingActions = pendingSentenceStartActions
         pendingSentenceStartActions.removeAll()
-        for pendingSentenceStartAction in pendingActions {
+        for pendingSentenceStartAction in pendingActions where pendingSentenceStartAction.runsWhenSpeechIsCutOff {
             pendingSentenceStartAction.action()
         }
     }
@@ -272,7 +291,7 @@ final class StreamingSpeechPlayer {
                 preparedSpeech = nil
             }
 
-            runSentenceStartAction(ofSentenceWithIdentifier: currentSentence.identifier)
+            runSentenceStartActions(ofSentenceWithIdentifier: currentSentence.identifier)
             if preparedSpeech != nil, !hasAnnouncedSpeechStart {
                 hasAnnouncedSpeechStart = true
                 onSpeechStarted?()
@@ -538,7 +557,10 @@ final class StreamingReplyPresenter {
         let newlyCompletedCards = replyCardScreenRevealer.takeNewlyCompletedCards(inReplyMarkdown: rawReplyText)
         guard !newlyCompletedCards.isEmpty else { return }
         if speaksReply && !holdsSpeechForScreenWork {
-            streamingSpeechPlayer.enqueue(sentence: "", onSentenceStarted: {
+            // Only if speech really reaches it: a reply cut off before then
+            // (Esc, push-to-talk, a typed message, the Dictate key, the voice
+            // switched off) leaves the card in the chat, never on screen.
+            streamingSpeechPlayer.enqueue(sentence: "", onlyWhenSentencePlays: {
                 replyCardScreenRevealer.reveal(newlyCompletedCards)
             })
         } else {

@@ -457,6 +457,145 @@ struct ScreenCardPresenterTests {
     }
 }
 
+/// Plays each sentence until speech is stopped, so the sentences after the
+/// first wait in the queue: what a long sentence being said looks like.
+private final class HeldSpeechSynthesisProvider: SpeechSynthesisProvider {
+    private(set) var startedSentences: [String] = []
+    private var isStopped = false
+    var isPlaying: Bool { false }
+
+    func prepareSpeech(for sentence: String) async throws -> PreparedSpeech {
+        .onDeviceVoiceText(sentence)
+    }
+
+    func playPreparedSpeech(
+        _ preparedSpeech: PreparedSpeech,
+        onPlaybackProgress: @escaping @MainActor (SpeechPlaybackProgress) -> Void
+    ) async {
+        if case let .onDeviceVoiceText(sentence) = preparedSpeech {
+            startedSentences.append(sentence)
+        }
+        while !isStopped && !Task.isCancelled {
+            try? await Task.sleep(nanoseconds: 2_000_000)
+        }
+    }
+
+    func stopPlayback() {
+        isStopped = true
+    }
+}
+
+/// Speech cut off before a card's sentence is said (push-to-talk, the Dictate
+/// key, a typed message, the voice switched off, Esc): the card never opens,
+/// not even for a moment before Esc closes it.
+@MainActor
+struct ScreenCardCutOffSpeechTests {
+
+    /// How each path cuts the voice off. Every one stops the voice first;
+    /// some then end the reply, others let it carry on in its chat.
+    enum SpeechCutOff: String, CaseIterable {
+        /// Push-to-talk pressed: the reply is cancelled after the voice stops.
+        case pushToTalkPressed
+        /// A typed message sent: the spoken reply is cancelled.
+        case typedMessageSent
+        /// Esc: the reply is cancelled, then everything on screen dismissed.
+        case escapePressed
+        /// The Dictate key: only the voice stops; the reply carries on.
+        case dictateKeyPressed
+        /// The voice set to off: the reply carries on, unspoken.
+        case voiceSwitchedOff
+
+        var endsTheReply: Bool {
+            switch self {
+            case .pushToTalkPressed, .typedMessageSent, .escapePressed: return true
+            case .dictateKeyPressed, .voiceSwitchedOff: return false
+            }
+        }
+    }
+
+    private func waitUntil(_ condition: @MainActor () -> Bool) async {
+        for _ in 0..<1000 where !condition() {
+            try? await Task.sleep(nanoseconds: 2_000_000)
+        }
+    }
+
+    @Test(arguments: SpeechCutOff.allCases)
+    func aCardWaitingForItsSentenceNeverOpensOnceSpeechIsCutOff(speechCutOff: SpeechCutOff) async {
+        let companionEventBus = CompanionEventBus()
+        var shownCardCount = 0
+        let eventSubscription = companionEventBus.events.sink { companionEvent in
+            if case .replyCardShownOnScreen = companionEvent { shownCardCount += 1 }
+        }
+        defer { eventSubscription.cancel() }
+        let speechProvider = HeldSpeechSynthesisProvider()
+        let streamingSpeechPlayer = StreamingSpeechPlayer(onDeviceFallbackProvider: speechProvider)
+        let streamingReplyPresenter = StreamingReplyPresenter(
+            companionEventBus: companionEventBus,
+            streamingSpeechPlayer: streamingSpeechPlayer,
+            speechProvider: speechProvider,
+            replyCardPlace: .screen,
+            replyCardFileLocator: .none
+        )
+
+        streamingReplyPresenter.receive(replyTextDelta: "Here is the first sentence, still being said.\n")
+        await waitUntil { !speechProvider.startedSentences.isEmpty }
+        streamingReplyPresenter.receive(replyTextDelta: "```elfhub-checklist\n{\"items\": [\"Passport\"]}\n```\nMore words after the card.\n")
+
+        streamingSpeechPlayer.stop()
+        if speechCutOff.endsTheReply {
+            streamingReplyPresenter.abandon()
+        } else {
+            // The reply keeps streaming with the voice stopped: its next card
+            // is never said either, so it stays in the chat too.
+            streamingReplyPresenter.receive(replyTextDelta: "```elfhub-table\n{\"columns\": [\"A\"], \"rows\": [[\"1\"]]}\n```\nThe end of the reply.\n")
+            streamingReplyPresenter.finish(finalSpokenText: "")
+        }
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        #expect(shownCardCount == 0)
+    }
+
+    @Test func whatWaitsForASentenceToPlayIsDroppedWhenSpeechStopsWhileItsNotepadLineStillShows() async {
+        let speechProvider = HeldSpeechSynthesisProvider()
+        let streamingSpeechPlayer = StreamingSpeechPlayer(onDeviceFallbackProvider: speechProvider)
+        streamingSpeechPlayer.startUtterance(using: speechProvider)
+        streamingSpeechPlayer.enqueue(sentence: "The first sentence, still being said.")
+        await waitUntil { !speechProvider.startedSentences.isEmpty }
+        var shownNotepadLineCount = 0
+        var openedCardCount = 0
+        streamingSpeechPlayer.enqueue(
+            sentence: "The second sentence.",
+            onSentenceStarted: { shownNotepadLineCount += 1 },
+            onlyWhenSentencePlays: { openedCardCount += 1 }
+        )
+        streamingSpeechPlayer.stop()
+        // With no utterance left, a sentence's own actions run now; what
+        // waits for it to be heard never does.
+        streamingSpeechPlayer.enqueue(
+            sentence: "A sentence after the stop.",
+            onSentenceStarted: { shownNotepadLineCount += 1 },
+            onlyWhenSentencePlays: { openedCardCount += 1 }
+        )
+        #expect(shownNotepadLineCount == 2)
+        #expect(openedCardCount == 0)
+    }
+
+    @Test func whatWaitsForASentenceRunsAsItPlays() async {
+        let speechProvider = SilentSpeechSynthesisProvider()
+        let streamingSpeechPlayer = StreamingSpeechPlayer(onDeviceFallbackProvider: speechProvider)
+        streamingSpeechPlayer.startUtterance(using: speechProvider)
+        var playedSentencesWhenTheActionRan: [String]?
+        streamingSpeechPlayer.enqueue(sentence: "The first sentence.")
+        streamingSpeechPlayer.enqueue(
+            sentence: "The second sentence.",
+            onlyWhenSentencePlays: { playedSentencesWhenTheActionRan = speechProvider.playedSentences }
+        )
+        streamingSpeechPlayer.finishUtterance()
+        await waitUntil { !streamingSpeechPlayer.isSpeaking }
+        #expect(playedSentencesWhenTheActionRan == ["The first sentence."])
+        #expect(speechProvider.playedSentences == ["The first sentence.", "The second sentence."])
+    }
+}
+
 // MARK: - What the voice says
 
 struct ScreenCardSpeechTests {
