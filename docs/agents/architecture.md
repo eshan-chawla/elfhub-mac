@@ -1407,7 +1407,8 @@
   429) is queued again once, 2 minutes later (`ElfTask.transientFailureRetryCount`, `notBefore`; the journal says "trying again in 2
   minutes"; the screen yes isn't reused). **Paused screen work** (`PausedScreenAgentRun.swift`): a sub-task the user took over
   before a step fired (`ComputerUseActionOutcome.userTookOver`; one already firing stays stopped mid-step), whose approval card went
-  unanswered (`.approvalTimedOut`, spoken "i didn't hear a yes, so i paused there. say continue to carry on."; the report's ending
+  unanswered (`.approvalTimedOut`, spoken "i didn't hear a yes, so i paused there. say continue to carry on." — or, where nothing is
+  kept (a background task, an unsaved reply), "i didn't hear a yes, so i stopped there."; the report's ending
   `ScreenAgentReport.Ending.approvalTimedOut`, which still ends the Elf's turn), or that ran out of steps or time before it was done is
   kept by `PausedScreenAgentRunStore` (owned by `CompanionTurnPipeline`, in memory only, one per chat, for an hour; never for
   background tasks or unsaved replies) with its whole conversation (`ElfAgentLoopResult.conversation`: every message sent, then the

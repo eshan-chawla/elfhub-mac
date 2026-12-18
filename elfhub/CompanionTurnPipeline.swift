@@ -793,7 +793,11 @@ final class CompanionTurnPipeline {
                 screenActionTurnToken: screenActionTurnToken,
                 onScreenAgentReady: { [screenActionCoordinator] in
                     if computerUseRunIdentifier == nil {
-                        computerUseRunIdentifier = screenActionCoordinator.beginComputerUseRun()
+                        // A chat's turn keeps a sub-task paused when its
+                        // approval goes unanswered; an unsaved reply doesn't.
+                        computerUseRunIdentifier = screenActionCoordinator.beginComputerUseRun(
+                            keepsRunPausedWhenApprovalTimesOut: conversationIdentifier != nil
+                        )
                     }
                 },
                 onScreenAgentProgress: onScreenAgentProgress,

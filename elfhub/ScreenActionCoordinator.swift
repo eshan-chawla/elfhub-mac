@@ -430,6 +430,10 @@ final class ScreenActionCoordinator: ObservableObject {
     /// Set when the run's approval card went unanswered (not a no), read
     /// once by the step that was waiting on it.
     private var lastRunApprovalTimedOut = false
+    /// Whether this run's sub-task is kept paused when its approval card goes
+    /// unanswered (a chat's turn); a background task or an unsaved reply
+    /// keeps nothing, so "say continue" isn't offered.
+    private var computerUseRunKeepsPausedRunOnApprovalTimeout = false
     /// Set when the stop came from the user taking the mouse or keyboard
     /// (not Esc), so a step that hadn't fired pauses the run.
     private var stopRequestedBecauseUserTookControl = false
@@ -599,7 +603,9 @@ final class ScreenActionCoordinator: ObservableObject {
             // ending, and nothing else would tell them the work stopped.
             if pendingRunApprovalContinuation != nil {
                 lastRunApprovalTimedOut = true
-                speak?("i didn't hear a yes, so i paused there. say continue to carry on.")
+                speak?(computerUseRunKeepsPausedRunOnApprovalTimeout
+                    ? "i didn't hear a yes, so i paused there. say continue to carry on."
+                    : "i didn't hear a yes, so i stopped there.")
             }
             cancelPendingActions(speakDenial: false)
         }
@@ -838,9 +844,10 @@ final class ScreenActionCoordinator: ObservableObject {
     /// Called when a multi-step run starts: remembers where the pointer is.
     /// Returns the run's identifier, which `finishComputerUseRun` needs.
     @discardableResult
-    func beginComputerUseRun(watchesForTakeoverFromStart: Bool = false) -> UUID {
+    func beginComputerUseRun(watchesForTakeoverFromStart: Bool = false, keepsRunPausedWhenApprovalTimesOut: Bool = false) -> UUID {
         let runIdentifier = UUID()
         currentComputerUseRunIdentifier = runIdentifier
+        computerUseRunKeepsPausedRunOnApprovalTimeout = keepsRunPausedWhenApprovalTimesOut
         pointerLocationBeforeComputerUseRun = ScreenActionSynthesizer.currentPointerLocation()
         // Moving the mouse after asking, before elfhub has acted, is normal;
         // only input after a step counts as taking over. A background

@@ -166,11 +166,11 @@ struct QuietScreenWorkSpeechTests {
     }
 
     /// Opens a run's approval card and lets it time out; returns what was said.
-    private func letARunsApprovalCardTimeOut(speaksUpdatesWhileActing: Bool) async -> RecordedCoordinator {
+    private func letARunsApprovalCardTimeOut(speaksUpdatesWhileActing: Bool, keepsRunPaused: Bool = true) async -> RecordedCoordinator {
         let recordedCoordinator = makeRecordedCoordinator(speaksUpdatesWhileActing: speaksUpdatesWhileActing)
         let screenActionCoordinator = recordedCoordinator.screenActionCoordinator
         screenActionCoordinator.pendingConsentTimeoutSeconds = 0.05
-        let runIdentifier = screenActionCoordinator.beginComputerUseRun()
+        let runIdentifier = screenActionCoordinator.beginComputerUseRun(keepsRunPausedWhenApprovalTimesOut: keepsRunPaused)
         let resolvedAction = resolvedSendClick()
         let approvalProvenance = await screenActionCoordinator.requestApprovalInComputerUseRun(
             for: resolvedAction,
@@ -196,6 +196,13 @@ struct QuietScreenWorkSpeechTests {
         // Outside screen work, lines are said as always.
         recordedCoordinator.screenActionCoordinator.speakUnlessScreenWorkIsQuiet("i'd need accessibility permission.")
         #expect(recordedCoordinator.spokenLines.last == "i'd need accessibility permission.")
+    }
+
+    /// A background task's run or an unsaved reply keeps nothing paused:
+    /// "say continue" would promise what isn't there.
+    @Test func aTimeoutWithNothingKeptPausedSaysItStopped() async {
+        let recordedCoordinator = await letARunsApprovalCardTimeOut(speaksUpdatesWhileActing: false, keepsRunPaused: false)
+        #expect(recordedCoordinator.spokenLines == ["i didn't hear a yes, so i stopped there."])
     }
 
     @Test func withUpdatesOnTheTakeoverAndTimeoutLinesAreSpoken() async {
