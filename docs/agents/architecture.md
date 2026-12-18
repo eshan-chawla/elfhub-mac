@@ -1427,12 +1427,17 @@
   window's text, ≤ 8,000 characters) — `AccessibilityControlSearch.swift`; both refused under Secure Event Input, in elfhub, in
   privacy-blocked apps and in browsers (read_page instead), never read a secure field, mask personal numbers, fence the text with
   `UntrustedContentFence`, mark the turn as having read the screen and share the read-only rounds' budget. `read_clipboard` and
-  `write_clipboard` (`ComputerUseClipboard.swift`): the user's clipboard is saved once before the run's first clipboard step (never a
-  concealed or transient item, which is never read either) and put back at the end of each sub-task unless something else changed it;
-  reading returns only text the run itself put there; a write is a step judged like typing (`CompanionScreenAction.writeClipboard`,
-  refused under Secure Event Input; the action log and trace keep its length only). `choose_menu_item` (`MenuBarPathResolver.swift`)
-  presses a menu item by its path through the consent gate like any step (judged on the item's words), without opening menus; a level
-  that isn't there answers with that level's titles (fenced; not listed in browsers) and no step. A run follows its app to another
+  `write_clipboard` (`ComputerUseClipboard.swift`): the user's clipboard is saved once before the run's first step of any kind (never a
+  concealed or transient item, which is never read either; only types copying apps write up front, never file promises), its change
+  count recorded after every step (a ⌘C that lands late, alone, still counts as the run's), and put back at the end of each sub-task — a
+  second after a last paste — only while it holds what the run put there; reading returns only text the run's copy steps (⌘C, ⌘X, Copy
+  or Cut menu items, write_clipboard) put there and follows the window text's refusals; a write is a step judged like typing
+  (`CompanionScreenAction.writeClipboard`, refused under Secure Event Input; the action log, trace, history and notes keep its length
+  only), and so is a paste (⌘V, a Paste menu item: Secure Event Input and a password field are re-checked when it fires).
+  `choose_menu_item` (`MenuBarPathResolver.swift`) presses a menu item by its path through the consent gate like any step (judged on the
+  item's words; Shut Down, Restart, Sleep, Log Out, Force Quit and Revert ask), without opening menus; a level that isn't there answers
+  with that level's titles (fenced; not listed in browsers; never read while the screen is locked) and no step; in a browser, History,
+  Bookmarks or Favorites and reopening a closed tab are refused with a pointer to open_website. A run follows its app to another
   display (`ComputerUseDisplayFollowing.swift`; the capture filters apply on every display) and says so with the next screenshot. The
   Elf can pass the area the user drew around (`marked_area`, `ScreenAgentMarkedArea.swift`). Effort is chosen per sub-task at its start
   (`ScreenAgentEffortPolicy`: medium, high for sub-tasks that send, delete, pay or run long), sent on Claude models that take it as a
@@ -1444,7 +1449,9 @@
   (`ElfAgentLoop.startsHandOverWhileStreaming`, `HandOverStartedWhileStreaming`; not on the last round, not in background work); the
   turn counts as having acted from then on, and if Claude's reply restarts on a fallback model (a `fallback` block,
   `LanguageModelStreamEvent.replyRestartedOnFallbackModel`), is declined or fails, the hand-over stops and its record ends "stopped:
-  the reply restarted on another model" (`ScreenWorkForTurn.stopStartedSubtask(reason:)`).
+  the reply restarted on another model" (`ScreenWorkForTurn.stopStartedSubtask(reason:)`, kept with that hand-over's number so a later
+  one never wipes it; Esc mid-reply leaves no reason, so it reads as the user's stop); a stopped one is always awaited before the
+  round's tools run, so two never overlap.
 - **Awake during a run, safe when it sleeps anyway** (`ComputerUseWakeGuard.swift`): `beginComputerUseRun` holds one IOKit assertion
   (`kIOPMAssertionTypePreventUserIdleDisplaySleep`, "elfhub is working on your screen" — no display or idle system sleep) for the whole
   run, foreground or background — steps, waits, approval cards, the model's thinking — and `finishComputerUseRun` releases it (a newer

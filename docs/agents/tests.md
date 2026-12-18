@@ -571,7 +571,12 @@ One entry per test file, with what it covers.
   the snapshot's footer points to find_control)
 - `ComputerUseClipboardTests` (only what the run copied can be read, not what the user copied meanwhile or a copy that changed nothing;
   concealed items never read or saved; writes judged like typing; the user's clipboard put back unless they copied something else; typed
-  text never in the trace; reading uses no step and marks the turn)
+  text never in the trace; reading uses no step and marks the turn; a declined, timed-out or stopped write keeps only its length; a
+  click or a Copy menu item that copies is put back too; a late ⌘C is still the run's, but never over the user's newer copy; a paste
+  at the end gets a second to land; only types already on the clipboard are saved; reading refused where window text is)
+- `AccessibilityElementRegistryTests` (the run's app window is read while another app is in front, with ids even off the screen; the run
+  keeps its app while the user works alongside; ids stay for the same element and stop resolving after the next list; elfhub and
+  private apps are never the run's app)
 - `MenuBarPathResolverTests` (a path matches with or without an ellipsis; a greyed-out item is refused by name; a missing level lists what
   is there; Delete in a menu needs confirmation like a Delete button; choosing never moves the pointer; a path that isn't there is
   answered without a step)

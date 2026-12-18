@@ -837,7 +837,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   different voice per side Elf) and `ElevenLabsVoicePicker`.
 - **`ElevenLabsVoicePresets.json`** (~45 lines) — The Recommended ElevenLabs voices, the main Elf's default and the side-Elf rotation — edit
   to change the defaults (source and date in its `_about`).
-- **`ScreenActionCoordinator.swift`** (~1785 lines) — Owns screen-action preferences and the newest-turn token (`beginTurn`); resolves
+- **`ScreenActionCoordinator.swift`** (~1840 lines) — Owns screen-action preferences and the newest-turn token (`beginTurn`); resolves
   actions against real UI (`ResolvedScreenAction`), hands back a step on elfhub's own window or keys while elfhub has the keyboard
   (`usersStepReasonForOwnWindow`), applies `ConsentPolicy`, re-resolves each action right before it fires (approval bound
   to the shown target, fresh approval when riskier), previews then fires (AX first, then events) with stop support, restores the pointer,
@@ -864,7 +864,12 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   invisible formatting characters and fenced with a random marker as content, ≤100 rows). A listed point is clicked like any other —
   same consent, snapping and AXPress. Also lends read_page its walker with the real adapter (`accessibilityTreeWalker()`), the
   focused window and its title, and the text cleaning (`cleanedLongScreenText` for a page's text, `isPersonalNumber(value:labelledAs:)`).
-- **`AccessibilityTreeWalker.swift`** (~240 lines) — The order and limits of the controls walk, generic over the node type with the
+- **`AccessibilityElementRegistry.swift`** (~270 lines) — The background lane's reading: the run's own app window, read through
+  Accessibility in front or not (`AccessibilitySnapshotter.snapshot(ofApplication:isInFront:)`; the run's app follows the app in front
+  unless the user works alongside, never elfhub or a private app; browsers get no ids), `AccessibilityActionableElement` (press, set
+  text, current facts; `AccessibilityLiveActionableElement` for real apps, fakes in tests) and `AccessibilityElementRegistry`, which
+  gives each listed control an id (`[c12]`) that stays while it is the same element and stops resolving once it leaves the newest list.
+- **`AccessibilityTreeWalker.swift`** (~300 lines) — The order and limits of the controls walk, generic over the node type with the
   node reader and clock injected (fake tree in tests). Browser: finds the page's web area (largest, breadth first, depth ≤10, ≤300
   nodes, 0.1 s cap; none in time → the plain walk with a fresh deadline), then the page first (depth 30 from the web area, 0.3 s,
   1,200 elements), then the rest of the window (depth 12) skipping the page, 0.4 s and 1,500 elements in all; the result says how many
@@ -1078,7 +1083,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   personal numbers hidden when asked — in the page's text also a value judged with the piece before it as its label, then cut) and
   `AccessibilityBrowserPageSource` (`@MainActor`: refusals, the walk off the main thread, the
   latest map's `AXUIElement`s by number — `elementNode(number:inMapWithIdentifier:)`, for a later step to find element N again).
-- **`ComputerUseSession.swift`** (~1,665 lines) — One multi-step run on the screen (a screen agent's sub-task, foreground or
+- **`ComputerUseSession.swift`** (~1,750 lines) — One multi-step run on the screen (a screen agent's sub-task, foreground or
   background): `ComputerUseSession` runs each model round's screen calls in order (`stepsTaken` counts the rounds that acted or looked,
   waits apart; a round counts the moment its first action is performed, so a round that Esc, a declined card or the user's own step
   ends partway still counts beside the action it listed — steps are rounds, while the numbered step lines are actions) (a key repeat
@@ -1123,11 +1128,13 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   privacy-blocked apps and browsers; controls of known roles matching by title or a non-secure value, at most 20; the window's text from
   its focused non-secure text area, else its static text and headings; ≤ 8,000 characters, personal numbers masked, fenced with
   `UntrustedContentFence`) and the `AccessibilitySnapshotter` extension that reads the front app's whole window (30 deep, 5,000 nodes, 1 s).
-- **`ComputerUseClipboard.swift`** (~245 lines) — The screen agent's clipboard: `ComputerUsePasteboard` (system / in memory in the unit-test
-  host via `ComputerUsePasteboards.forThisProcess`), `ComputerUseClipboardRules` (concealed and transient types, 8,000-character caps,
-  which steps may change it) and `ComputerUseClipboardKeeper` (saves the user's items once before the run's first clipboard step, never
-  concealed or transient ones; `read_clipboard` returns only what the run itself put there; puts the user's clipboard back at the end of
-  each sub-task while nothing else changed it since).
+- **`ComputerUseClipboard.swift`** (~370 lines) — The screen agent's clipboard: `ComputerUsePasteboard` (system / in memory in the unit-test
+  host via `ComputerUsePasteboards.forThisProcess`; the system one saves only types copying apps write up front, never file promises),
+  `ComputerUseClipboardRules` (concealed and transient types, 8,000-character caps, which steps may change it — ⌘C, ⌘X, Copy and Cut
+  menu items — and which paste) and `ComputerUseClipboardKeeper` (saves the user's items once before the run's first step of any kind,
+  never concealed or transient ones; records the change count after every step, a late copy alone included; `read_clipboard` returns
+  only what the run's copy steps put there; puts the user's clipboard back at the end of each sub-task, a second after a last paste,
+  only while it holds what the run put there).
 - **`MenuBarPathResolver.swift`** (~245 lines) — `choose_menu_item`: a menu path ("File > Export > PDF", 2–6 levels, `>` or `›`) matched
   case- and accent-insensitively against the front app's menu bar (`MenuBarNode`, `AccessibilityMenuBarNode`); found, disabled, not found
   (with that level's titles, fenced; none listed in browsers) or ending at a submenu; only the leaf item is pressed (no menu opened);
