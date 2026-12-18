@@ -135,6 +135,8 @@ nonisolated enum TerminalCommandRules {
     static let lineBreakReason = "a line break would run the line in the terminal without its card. type the command without it, then press Return: the user is asked first."
     /// A control character (⌃C, ⌃O, a tab's completion…) typed into a terminal: the shell acts on it.
     static let controlCharacterReason = "a control character typed into a terminal can run or change the line without its card. type plain text, then press Return: the user is asked first."
+    /// Any paste into a terminal: what the clipboard holds may run.
+    static let pasteReason = "pasting into a terminal can run what's pasted without its card. type the command instead, then press Return: the user is asked first."
     /// No card can be shown for this step (no Elf asked for it).
     static let noApprovalCardReason = "this needs the user's OK on a card, which can't be shown here — your step"
 
@@ -163,6 +165,24 @@ nonisolated enum TerminalCommandRules {
             return text.unicodeScalars.contains { $0.value < 0x20 || $0.value == 0x7F }
         case let .withModifierKeys(_, innerAction):
             return typesAControlCharacter(innerAction)
+        default:
+            return false
+        }
+    }
+
+    /// Every way a step may paste: the paste keys and a Paste menu item
+    /// chosen (`ComputerUseClipboardRules.isPaste`), a click on a menu item
+    /// titled Paste (the Edit menu or a context menu, opened by hand), and a
+    /// right-click, which pastes in some terminals (iTerm2's setting).
+    static func mayPaste(action: CompanionScreenAction, targetElementFacts: AccessibilityElementFacts?) -> Bool {
+        if ComputerUseClipboardRules.isPaste(action) { return true }
+        switch action.withoutModifierKeys {
+        case .rightClick:
+            return true
+        case .click, .doubleClick, .tripleClick:
+            guard let targetElementFacts, targetElementFacts.role == kAXMenuItemRole as String,
+                  let menuItemTitle = targetElementFacts.title else { return false }
+            return ComputerUseClipboardRules.normalizedMenuTitle(menuItemTitle).hasPrefix("paste")
         default:
             return false
         }

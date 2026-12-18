@@ -349,6 +349,40 @@ struct TerminalCommandApprovalTests {
         #expect(await outsideCoordinator.refusalOfWhatTheStepWouldRunOrSave(Self.resolved(.type(text: "a\tb"))) == nil)
     }
 
+    /// Every way a paste reaches a terminal (the keys, the Edit menu, a context menu's Paste clicked, a right-click
+    /// that pastes) is judged like typing a line break: refused, whatever the clipboard holds.
+    @Test func everyKindOfPasteIntoATerminalIsRefused() async {
+        let screenActionCoordinator = coordinator(
+            terminalReadings: [.line(Self.line("$ "))],
+            cardAnswer: .notAllowed,
+            askedEffects: RecordedScreenStepEffects(),
+            postedKeyCombos: RecordedKeyCombos()
+        )
+        screenActionCoordinator.clipboardTextForPaste = { "ls" }
+        let pasteMenuItem = AccessibilityElementFacts(
+            frameInCoreGraphicsGlobalCoordinates: CGRect(x: 10, y: 10, width: 80, height: 20), role: "AXMenuItem", subrole: nil,
+            title: "Paste", isSecureTextField: false, isDefaultButton: false, owningApplicationBundleIdentifier: "com.apple.Terminal"
+        )
+        let terminalTextArea = AccessibilityElementFacts(
+            frameInCoreGraphicsGlobalCoordinates: CGRect(x: 0, y: 0, width: 800, height: 600), role: "AXTextArea", subrole: nil,
+            title: nil, isSecureTextField: false, isDefaultButton: false, owningApplicationBundleIdentifier: "com.apple.Terminal"
+        )
+        let pasteSteps: [ResolvedScreenAction] = [
+            Self.resolved(.key(comboString: "cmd+v")),
+            Self.resolved(.chooseMenuItem(path: ["Edit", "Paste"])),
+            Self.resolved(.click(screenshotPixel: CGPoint(x: 20, y: 20), label: "Paste", screenNumber: nil), targetElementFacts: pasteMenuItem),
+            Self.resolved(.rightClick(screenshotPixel: CGPoint(x: 200, y: 200), label: nil, screenNumber: nil), targetElementFacts: terminalTextArea),
+        ]
+        for pasteStep in pasteSteps {
+            let refusal = await screenActionCoordinator.refusalOfWhatTheStepWouldRunOrSave(pasteStep)
+            #expect(refusal?.reason == TerminalCommandRules.pasteReason, "\(pasteStep.action)")
+        }
+        // A plain click in the terminal isn't a paste.
+        #expect(await screenActionCoordinator.refusalOfWhatTheStepWouldRunOrSave(Self.resolved(
+            .click(screenshotPixel: CGPoint(x: 200, y: 200), label: nil, screenNumber: nil), targetElementFacts: terminalTextArea
+        )) == nil)
+    }
+
     static func resolved(_ action: CompanionScreenAction, targetElementFacts: AccessibilityElementFacts? = nil) -> ResolvedScreenAction {
         ResolvedScreenAction(
             action: action,

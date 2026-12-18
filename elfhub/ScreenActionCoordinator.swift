@@ -1156,17 +1156,32 @@ final class ScreenActionCoordinator: ObservableObject {
 
     /// Why the step mustn't be delivered now, read at the moment of
     /// delivery: a Return into a terminal whose line isn't the one allowed on
-    /// its card (or can't be read), a typed or pasted line break or a typed
-    /// control character into a terminal, or a Save dialog whose protected
+    /// its card (or can't be read), a typed line break or control character
+    /// or any paste into a terminal, or a Save dialog whose protected
     /// destination changed since its card. Nil to go on.
     func refusalOfWhatTheStepWouldRunOrSave(_ resolvedAction: ResolvedScreenAction) async -> (reason: String, isUsersStep: Bool)? {
         let action = resolvedAction.action
         let pressesReturn = TerminalCommandRules.pressesReturn(action)
         let addsALineBreak = TerminalCommandRules.typesALineBreak(action)
-            || (ComputerUseClipboardRules.isPaste(action) && (clipboardTextForPaste().map(TerminalCommandRules.containsALineBreak) ?? false))
         let typesAControlCharacter = TerminalCommandRules.typesAControlCharacter(action)
-        if pressesReturn || addsALineBreak || typesAControlCharacter {
-            let refusalOutsideAReturn = addsALineBreak ? TerminalCommandRules.lineBreakReason : TerminalCommandRules.controlCharacterReason
+        // Any paste into a terminal, whatever the clipboard holds: what it
+        // says can't be shown on a card before it lands. A right-click
+        // pastes only in a terminal app it lands on; a clicked Paste item
+        // pastes into the focus, like the keys.
+        let mayPaste = TerminalCommandRules.mayPaste(action: action, targetElementFacts: resolvedAction.targetElementFacts)
+        if mayPaste, TerminalApplications.isTerminalApplication(resolvedAction.targetElementFacts?.owningApplicationBundleIdentifier) {
+            return (TerminalCommandRules.pasteReason, false)
+        }
+        let pastesIntoTheFocus: Bool
+        if case .rightClick = action.withoutModifierKeys {
+            pastesIntoTheFocus = false
+        } else {
+            pastesIntoTheFocus = mayPaste
+        }
+        if pressesReturn || addsALineBreak || typesAControlCharacter || pastesIntoTheFocus {
+            let refusalOutsideAReturn: String = addsALineBreak
+                ? TerminalCommandRules.lineBreakReason
+                : (typesAControlCharacter ? TerminalCommandRules.controlCharacterReason : TerminalCommandRules.pasteReason)
             switch await terminalCommandLineReader.readLineReturnWouldRun() {
             case .notATerminal:
                 break
