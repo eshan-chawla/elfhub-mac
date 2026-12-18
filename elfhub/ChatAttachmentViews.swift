@@ -30,6 +30,7 @@ struct ChatAttachmentChip: View {
     var onRevealInFinder: (() -> Void)? = nil
 
     @State private var isHovered = false
+    @State private var isRemoveButtonHovered = false
 
     var body: some View {
         HStack(spacing: 8) {
@@ -60,11 +61,17 @@ struct ChatAttachmentChip: View {
                 Button(action: onRemove) {
                     Image(systemName: "xmark")
                         .font(DS.Typography.interface(size: 10, weight: .semibold))
-                        .foregroundColor(DS.Colors.textTertiary)
+                        // Hovered, it darkens on a wash, so it reads as its own button inside the chip.
+                        .foregroundColor(isRemoveButtonHovered ? DS.Colors.textPrimary : DS.Colors.textTertiary)
                         .frame(width: 18, height: 18)
+                        .background(
+                            RoundedRectangle(cornerRadius: DS.CornerRadius.small, style: .continuous)
+                                .fill(isRemoveButtonHovered ? DS.Colors.hoverWash : Color.clear)
+                        )
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .onHover { isRemoveButtonHovered = $0 }
                 .pointerCursor()
                 .help("Remove")
                 .accessibilityLabel("Remove \(attachment.displayName)")
@@ -433,15 +440,24 @@ struct ChatComposerAttachButton: View {
     let isEnabled: Bool
     let onPickFiles: ([URL]) -> Void
 
+    @State private var isHovered = false
+
     var body: some View {
+        let showsHover = isHovered && isEnabled
         Button(action: pickFiles) {
             Image(systemName: "paperclip")
                 .font(DS.Typography.interface(size: 13, weight: .medium))
-                .foregroundColor(DS.Colors.textTertiary)
+                // Hovered, it darkens on a wash, like the composer's other quiet controls.
+                .foregroundColor(showsHover ? DS.Colors.textPrimary : DS.Colors.textTertiary)
                 .frame(width: 28, height: 28)
+                .background(
+                    RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
+                        .fill(showsHover ? DS.Colors.hoverWash : Color.clear)
+                )
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
         .disabled(!isEnabled)
         .pointerCursor(isEnabled: isEnabled)
         .help("Attach images or documents (up to \(ChatAttachmentLimits.maximumAttachmentsPerMessage)), or drop or paste them here")
