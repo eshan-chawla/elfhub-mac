@@ -266,7 +266,10 @@ enum ScreenAgentPrompt {
         /// The agent's first screenshot and its model's coordinates, for
         /// where the user's marked area is on it.
         firstCapture: CompanionScreenCapture? = nil,
-        coordinateConvention: ModelCoordinateConvention = .imagePixels
+        coordinateConvention: ModelCoordinateConvention = .imagePixels,
+        /// The apps the user set below full in Settings, told up front
+        /// (AppAccessLevelPolicy.screenAgentPromptLine); nil when none is.
+        appAccessLevelsLine: String? = nil
     ) -> String {
         var lines = ["sub-task: \(subtask.task)"]
         if !subtask.contextFromElf.isEmpty {
@@ -283,6 +286,9 @@ enum ScreenAgentPrompt {
         let activeTimeLeft = ComputerUseRequestBudget.durationDescription(seconds: requestBudget.activeSecondsLeft)
         let waitingLeft = ComputerUseRequestBudget.durationDescription(seconds: requestBudget.waitingSecondsLeft)
         lines.append("budget: you have up to \(limits.maximumSteps) steps. this request has about \(activeTimeLeft) of work on the screen left (your thinking doesn't count) and can still wait \(waitingLeft) in all.")
+        if let appAccessLevelsLine {
+            lines.append(appAccessLevelsLine)
+        }
         var firstUserText = lines.joined(separator: "\n")
         if let interfaceDescription, !interfaceDescription.isEmpty {
             firstUserText += "\n\n" + interfaceDescription
@@ -307,12 +313,17 @@ enum ScreenAgentPrompt {
         pauseReason: ScreenAgentPauseReason,
         interfaceDescription: String?,
         limits: ComputerUseRunLimits,
-        requestBudget: ComputerUseRequestBudget
+        requestBudget: ComputerUseRequestBudget,
+        /// The levels as they are now: they may have changed while paused.
+        appAccessLevelsLine: String? = nil
     ) -> String {
         let activeTimeLeft = ComputerUseRequestBudget.durationDescription(seconds: requestBudget.activeSecondsLeft)
         let waitingLeft = ComputerUseRequestBudget.durationDescription(seconds: requestBudget.waitingSecondsLeft)
         var resumeText = "you were paused because \(pauseReason.explanation). the user said to carry on: here's the screen now, which may have changed, so look before you act."
         resumeText += "\nbudget: you have up to \(limits.maximumSteps) steps. this request has about \(activeTimeLeft) of work on the screen left (your thinking doesn't count) and can still wait \(waitingLeft) in all."
+        if let appAccessLevelsLine {
+            resumeText += "\n" + appAccessLevelsLine
+        }
         if let interfaceDescription, !interfaceDescription.isEmpty {
             resumeText += "\n\n" + interfaceDescription
         }
@@ -472,6 +483,9 @@ enum ScreenAgentRunner {
             )
         )
         let interfaceDescription = await screen.describeInterface(on: firstCapture)
+        // The apps the user set below full, told up front (a step beyond an
+        // app's level is refused in ScreenActionCoordinator either way).
+        let appAccessLevelsLine = AppAccessLevelStore.shared.screenAgentPromptLine()
         let screenToolDefinitions = (usesAnthropicComputerToolset ? [] : [GuidanceToolDefinitions.computerUseStepToolDefinition])
             + [GuidanceToolDefinitions.openAppOrWebsiteToolDefinition, GuidanceToolDefinitions.readPageToolDefinition, GuidanceToolDefinitions.clickElementToolDefinition,
                GuidanceToolDefinitions.waitUntilToolDefinition, GuidanceToolDefinitions.findControlToolDefinition,
@@ -488,7 +502,8 @@ enum ScreenAgentRunner {
                 pauseReason: pausedRun.pauseReason,
                 interfaceDescription: interfaceDescription,
                 limits: limits,
-                requestBudget: requestBudget
+                requestBudget: requestBudget,
+                appAccessLevelsLine: appAccessLevelsLine
             )
             initialRequest = LanguageModelRequest(
                 systemPrompt: pausedRun.systemPrompt,
@@ -507,7 +522,8 @@ enum ScreenAgentRunner {
                 limits: limits,
                 requestBudget: requestBudget,
                 firstCapture: firstCapture,
-                coordinateConvention: coordinateConvention
+                coordinateConvention: coordinateConvention,
+                appAccessLevelsLine: appAccessLevelsLine
             )
             // Another model can't read the paused conversation's thinking:
             // it starts fresh, told what was already done and kept.

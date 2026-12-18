@@ -70,6 +70,53 @@ struct ScreenActionConsentContext {
     var dragDropTargetElementFacts: AccessibilityElementFacts? = nil
     /// True when the target is on a private website (PrivateWebsiteList).
     var isTargetWebsitePrivate: Bool = false
+    /// The name of the app the step goes to ("Notes"), so "quit Notes" in
+    /// the user's words can let ⌘Q in Notes through; nil when unknown.
+    var targetApplicationName: String? = nil
+}
+
+/// Commands that leave the app or the session: quitting, force quitting,
+/// locking the screen, logging out, switching apps, and the Apple menu's
+/// Shut Down, Restart and Sleep. Each asks on its own (in every mode),
+/// whatever else the user asked for, unless their own words named that
+/// exact action.
+enum SystemCommand: String, CaseIterable {
+    case quitApplication
+    case forceQuit
+    case lockScreen
+    case logOut
+    case switchApplication
+    case shutDown
+    case restart
+    case sleep
+
+    /// Why the card asks, in the consent card's words.
+    var confirmationReason: String {
+        switch self {
+        case .quitApplication: return "this would quit an app"
+        case .forceQuit: return "this would force quit an app"
+        case .lockScreen: return "this would lock the screen"
+        case .logOut: return "this would log you out"
+        case .switchApplication: return "this would switch to another app"
+        case .shutDown: return "this would shut down the Mac"
+        case .restart: return "this would restart the Mac"
+        case .sleep: return "this would put the Mac to sleep"
+        }
+    }
+
+    /// Words a spoken yes must name ("yes, lock it").
+    var confirmationVerbKeywords: [String] {
+        switch self {
+        case .quitApplication: return ["quit"]
+        case .forceQuit: return ["force quit", "quit"]
+        case .lockScreen: return ["lock"]
+        case .logOut: return ["log out", "sign out"]
+        case .switchApplication: return ["switch"]
+        case .shutDown: return ["shut down"]
+        case .restart: return ["restart"]
+        case .sleep: return ["sleep"]
+        }
+    }
 }
 
 enum ConsentPolicy {
@@ -234,6 +281,21 @@ enum ConsentPolicy {
             return .usersStep(reason: "secure keyboard entry is on right now, usually because a password field is active, so please type that part yourself.")
         }
 
+        // Quit, force quit, lock, log out, switch apps, shut down, restart,
+        // sleep: only the user's own words naming that exact action let it
+        // through ("quit Notes"), never a "quit" or "close" elsewhere.
+        if let systemCommand = systemCommand(of: context.action) {
+            if userUtteranceNamesSystemCommand(
+                systemCommand,
+                userUtterance: context.userUtterance,
+                applicationName: context.targetApplicationName,
+                action: context.action
+            ) {
+                return .proceedWithPreview
+            }
+            return .requiresExplicitConfirmation(reason: systemCommand.confirmationReason)
+        }
+
         let authorizedEffects = authorizedEffects(fromUserUtterance: context.userUtterance)
 
         if let effect = consequentialEffect(of: context) {
@@ -325,6 +387,107 @@ enum ConsentPolicy {
             var innerContext = context
             innerContext.action = innerAction
             return consequentialEffect(of: innerContext)
+        }
+    }
+
+    // MARK: - Leaving the app or the session
+
+    /// Key combos that quit, force quit, lock the screen, log out or switch
+    /// apps, in canonical form (`canonicalKeyCombo`).
+    static let systemCommandsByKeyCombo: [String: SystemCommand] = {
+        let systemCombosAsWritten: [String: SystemCommand] = [
+            "cmd+q": .quitApplication,
+            // Quit and keep the windows (some apps' alternate Quit).
+            "cmd+opt+q": .quitApplication,
+            // The Force Quit window, and force quitting the app in front.
+            "cmd+opt+esc": .forceQuit,
+            "cmd+opt+shift+esc": .forceQuit,
+            "ctrl+cmd+q": .lockScreen,
+            "cmd+shift+q": .logOut,
+            "cmd+opt+shift+q": .logOut,
+            "cmd+tab": .switchApplication,
+            "cmd+shift+tab": .switchApplication
+        ]
+        var commandsByCanonicalForm: [String: SystemCommand] = [:]
+        for (comboAsWritten, systemCommand) in systemCombosAsWritten {
+            commandsByCanonicalForm[canonicalKeyCombo(comboAsWritten)] = systemCommand
+        }
+        return commandsByCanonicalForm
+    }()
+
+    /// The command a key combo or menu item leaves the app or the session
+    /// with, or nil. Menu items count anywhere for quit, force quit, lock
+    /// and log out; Shut Down, Restart and Sleep only in the Apple menu,
+    /// since apps use those words for their own commands.
+    static func systemCommand(of action: CompanionScreenAction) -> SystemCommand? {
+        switch action {
+        case let .key(comboString):
+            return systemCommandsByKeyCombo[canonicalKeyCombo(comboString)]
+        case let .chooseMenuItem(path):
+            guard let itemTitle = path.last else { return nil }
+            let comparableItemTitle = MenuBarPathResolver.comparableTitle(itemTitle)
+            if comparableItemTitle.hasPrefix("force quit") { return .forceQuit }
+            if comparableItemTitle == "quit" || comparableItemTitle.hasPrefix("quit ") { return .quitApplication }
+            if comparableItemTitle == "lock screen" { return .lockScreen }
+            if comparableItemTitle.hasPrefix("log out") { return .logOut }
+            guard let menuTitle = path.first, MenuBarPathResolver.comparableTitle(menuTitle) == "apple" else { return nil }
+            switch comparableItemTitle {
+            case "shut down": return .shutDown
+            case "restart": return .restart
+            case "sleep": return .sleep
+            default: return nil
+            }
+        default:
+            return nil
+        }
+    }
+
+    /// Whether the user's own words name that exact action: "quit Notes"
+    /// for quitting Notes (the app's name is needed), "force quit", "lock
+    /// my screen", "log out" (not "log out of gmail"), "switch apps",
+    /// "restart my mac". A menu item's own title said whole counts too
+    /// ("quit and keep windows"). Negated words never count.
+    static func userUtteranceNamesSystemCommand(
+        _ systemCommand: SystemCommand,
+        userUtterance: String,
+        applicationName: String?,
+        action: CompanionScreenAction
+    ) -> Bool {
+        func saysAnyOf(_ phrases: [String]) -> Bool {
+            phrases.contains { containsAffirmedPhrase($0, in: userUtterance, mustBeUsedAsCommand: true) }
+        }
+        switch systemCommand {
+        case .quitApplication:
+            var quitPhrases: [String] = []
+            if let applicationName, !UtteranceWords.words(in: applicationName).isEmpty {
+                quitPhrases.append("quit " + applicationName)
+            }
+            if case let .chooseMenuItem(path) = action, let itemTitle = path.last {
+                quitPhrases.append(itemTitle)
+            }
+            return saysAnyOf(quitPhrases)
+        case .forceQuit:
+            return saysAnyOf(["force quit"])
+        case .lockScreen:
+            return saysAnyOf(["lock the screen", "lock my screen", "lock screen", "lock the mac", "lock my mac",
+                              "lock the computer", "lock my computer"])
+        case .logOut:
+            // "log out of gmail" leaves a website, not the Mac.
+            let leavesSomethingElse = userUtterance.range(
+                of: #"\blog\s+(out|off)\s+of\s+(?!(the|my)\s+(mac|computer)\b)"#,
+                options: [.regularExpression, .caseInsensitive]
+            ) != nil
+            return !leavesSomethingElse && saysAnyOf(["log out", "log off", "log me out"])
+        case .switchApplication:
+            return saysAnyOf(["switch apps", "switch app", "switch applications", "switch between apps", "command tab", "cmd tab"])
+        case .shutDown:
+            return saysAnyOf(["shut down the mac", "shut down my mac", "shut down the computer", "shut down my computer",
+                              "shut the mac down", "shut my mac down"])
+        case .restart:
+            return saysAnyOf(["restart the mac", "restart my mac", "restart the computer", "restart my computer", "reboot"])
+        case .sleep:
+            return saysAnyOf(["put the mac to sleep", "put my mac to sleep", "put the computer to sleep", "put my computer to sleep",
+                              "sleep the mac", "sleep my mac"])
         }
     }
 

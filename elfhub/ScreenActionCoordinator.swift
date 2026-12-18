@@ -65,16 +65,20 @@ enum ScreenActionExecutionMode: String, CaseIterable {
     ///   - asksBeforeFirstStep: a background task's run.
     ///   - stepLeavesApprovedApplications: the step works in (or drops onto)
     ///     an app the user hasn't okayed in this run.
+    ///   - asksInEveryMode: a quit, lock, log out or app switch the user's
+    ///     words didn't name (ConsentPolicy.systemCommand): it asks even
+    ///     with "allow everything" on.
     func stepNeedsApproval(
         requiresExplicitConfirmation: Bool,
         isRunApproved: Bool,
         asksBeforeFirstStep: Bool,
-        stepLeavesApprovedApplications: Bool
+        stepLeavesApprovedApplications: Bool,
+        asksInEveryMode: Bool = false
     ) -> Bool {
         let backgroundTaskFirstStep = !isRunApproved && asksBeforeFirstStep
         switch self {
         case .allowEverythingWithoutAsking:
-            return backgroundTaskFirstStep
+            return backgroundTaskFirstStep || asksInEveryMode
         case .autoFire:
             return requiresExplicitConfirmation || backgroundTaskFirstStep
         case .confirmEachAction:
@@ -345,6 +349,13 @@ struct ResolvedScreenAction {
         return false
     }
 
+    /// A quit, force quit, lock, log out, app switch, shut down, restart or
+    /// sleep the user's words didn't name: it asks in every mode, "allow
+    /// everything" included.
+    var asksInEveryMode: Bool {
+        requiresExplicitConfirmation && ConsentPolicy.systemCommand(of: action) != nil
+    }
+
     /// True when the element under the target is still the one that was
     /// shown to the user: same role, title and app. An element step
     /// (press_control, set_text) must name the same control, with the same
@@ -406,8 +417,18 @@ struct PendingScreenActionConsent: Identifiable, Equatable {
     }
 
     /// Words that name those effects, for SpokenConfirmationParser.
+    /// A quit, lock, log out or app switch asks for its own word too ("yes, lock it").
     var requiredConfirmationVerbKeywords: [String] {
-        confirmationEffects.flatMap { ConsentPolicy.utteranceKeywordsByEffect[$0] ?? [] }
+        let effectKeywords = confirmationEffects.flatMap { ConsentPolicy.utteranceKeywordsByEffect[$0] ?? [] }
+        let systemCommandKeywords = resolvedActions
+            .filter(\.asksInEveryMode)
+            .compactMap { ConsentPolicy.systemCommand(of: $0.action) }
+            .flatMap(\.confirmationVerbKeywords)
+        var uniqueKeywords: [String] = []
+        for keyword in effectKeywords + systemCommandKeywords where !uniqueKeywords.contains(keyword) {
+            uniqueKeywords.append(keyword)
+        }
+        return uniqueKeywords
     }
 
     static func == (lhs: PendingScreenActionConsent, rhs: PendingScreenActionConsent) -> Bool {
@@ -1291,6 +1312,20 @@ final class ScreenActionCoordinator: ObservableObject {
         // While the user works alongside, a step that needs the pointer or
         // the keyboard asks for them first; nothing is posted before "Go ahead".
         if MouseHandOffDecision.needsToAsk(step: action, inputState: computerUseRunInputState) {
+            // After "Go ahead" the step would go to the run's app: one its
+            // level doesn't allow is refused before the card asks for nothing.
+            if let runApplication, let runApplicationBundleIdentifier = runApplication.bundleIdentifier,
+               Self.stepGoesToTheApplicationInFront(action) {
+                let runApplicationLevel = appAccessLevelOfApplication(runApplicationBundleIdentifier)
+                if !AppAccessLevelPolicy.allows(runApplicationLevel, action) {
+                    return performance(.notPerformed(reason: Self.appAccessLevelRefusalForTheScreenAgent(
+                        AppAccessLevelPolicy.refusalText(
+                            applicationName: applicationDisplayName(runApplicationBundleIdentifier),
+                            level: runApplicationLevel
+                        )
+                    )))
+                }
+            }
             // The card waits on the user, like the approval card: its time
             // isn't the run's own, so the time limit leaves it out.
             let mouseHandOffRequestedAt = Date()
@@ -1355,6 +1390,12 @@ final class ScreenActionCoordinator: ObservableObject {
             recordAuditEntry(for: resolvedAction, approvalProvenance: runApproval.approvalProvenance, outcome: .handedToUser)
             return performance(.handedToUser(reason: reason))
         }
+        // The app's level (Settings): a step beyond it is refused in plain
+        // words the agent passes on, before any card or hold.
+        if let levelRefusal = appAccessLevelRefusal(for: resolvedAction, runApplication: runApplication) {
+            recordAuditEntry(for: resolvedAction, approvalProvenance: runApproval.approvalProvenance, outcome: .notPerformed)
+            return performance(.notPerformed(reason: levelRefusal))
+        }
 
         let targetApplicationBundleIdentifier = resolvedAction.openedApplicationBundleIdentifier
             ?? resolvedAction.targetElementFacts?.owningApplicationBundleIdentifier
@@ -1367,7 +1408,8 @@ final class ScreenActionCoordinator: ObservableObject {
             requiresExplicitConfirmation: resolvedAction.requiresExplicitConfirmation,
             isRunApproved: runApproval.isApproved,
             asksBeforeFirstStep: runApproval.asksBeforeFirstStep,
-            stepLeavesApprovedApplications: stepLeavesApprovedApplications
+            stepLeavesApprovedApplications: stepLeavesApprovedApplications,
+            asksInEveryMode: resolvedAction.asksInEveryMode
         )
         // A high-impact step that won't be shown on a card is held once for
         // the screen agent to check; past three holds the user is asked.
@@ -1454,6 +1496,10 @@ final class ScreenActionCoordinator: ObservableObject {
             if case let .usersStep(reason) = freshlyResolvedAction.consentDecision {
                 recordAuditEntry(for: freshlyResolvedAction, approvalProvenance: approvalProvenance, outcome: .handedToUser)
                 return performance(.handedToUser(reason: reason))
+            }
+            if let levelRefusal = appAccessLevelRefusal(for: freshlyResolvedAction, runApplication: runApplication) {
+                recordAuditEntry(for: freshlyResolvedAction, approvalProvenance: approvalProvenance, outcome: .notPerformed)
+                return performance(.notPerformed(reason: levelRefusal))
             }
             resolvedAction = freshlyResolvedAction
             resolvedTargetScreenshotPixel = resolvedAction.appKitTargetPoint.map { screenCapture.screenshotPixel(fromAppKitGlobalPoint: $0) }
@@ -1575,6 +1621,22 @@ final class ScreenActionCoordinator: ObservableObject {
                 self?.cancelPendingActions(speakDenial: false)
             }
         }
+    }
+
+    /// Why the step's apps' levels (Settings › Privacy and permissions)
+    /// don't allow it, for the screen agent; nil when they do.
+    func appAccessLevelRefusal(for resolvedAction: ResolvedScreenAction, runApplication: ComputerUseRunApplication?) -> String? {
+        AppAccessLevelPolicy.refusal(
+            for: resolvedAction,
+            runApplicationBundleIdentifier: runApplication?.bundleIdentifier,
+            levelOfApplication: { [appAccessLevelOfApplication] bundleIdentifier in appAccessLevelOfApplication(bundleIdentifier) },
+            applicationName: applicationDisplayName
+        ).map(Self.appAccessLevelRefusalForTheScreenAgent)
+    }
+
+    /// A level refusal with what the agent should do about it.
+    static func appAccessLevelRefusalForTheScreenAgent(_ refusalText: String) -> String {
+        refusalText + " " + AppAccessLevelPolicy.screenAgentAdvice
     }
 
     /// Previews and fires one approved run step with the stop monitor on.
@@ -1760,6 +1822,8 @@ final class ScreenActionCoordinator: ObservableObject {
             : screenCapturePrivacyBlocklist.isBlocked(bundleIdentifier: targetElementFacts?.owningApplicationBundleIdentifier)
                 || screenCapturePrivacyBlocklist.isBlocked(bundleIdentifier: frontmostApplicationBundleIdentifier)
 
+        // The app the keys or the menu go to, by name, for "quit Notes".
+        let targetApplicationBundleIdentifier = targetElementFacts?.owningApplicationBundleIdentifier ?? frontmostApplicationBundleIdentifier
         let consentContext = ScreenActionConsentContext(
             action: action,
             targetElementFacts: targetElementFacts,
@@ -1770,7 +1834,8 @@ final class ScreenActionCoordinator: ObservableObject {
             dragDropTargetElementFacts: dragDropTargetElementFacts,
             isTargetWebsitePrivate: PrivateWebsiteList.shared.isPrivate(host: targetElementFacts?.webPageHost)
                 || PrivateWebsiteList.shared.isPrivate(host: dragDropTargetElementFacts?.webPageHost)
-                || PrivateWebsiteList.shared.isPrivate(host: openedWebsiteHost)
+                || PrivateWebsiteList.shared.isPrivate(host: openedWebsiteHost),
+            targetApplicationName: targetApplicationBundleIdentifier.map(applicationDisplayName)
         )
         let consentJudgement = consentDecisionAndConsequentialEffect(
             for: consentContext,
@@ -1797,6 +1862,18 @@ final class ScreenActionCoordinator: ObservableObject {
 
     nonisolated static let ownWindowCoversTargetReason = "my own window is covering that spot, so i can't click there. move it aside and say continue."
     nonisolated static let ownWindowHasKeyboardReason = "my own window has the keyboard, so what i type would go into elfhub. click where it should go and say continue."
+
+    /// The level the user set for an app in Settings (full unless they
+    /// lowered it). Replaced in tests.
+    var appAccessLevelOfApplication: (String?) -> AppAccessLevel = { bundleIdentifier in
+        AppAccessLevelStore.shared.level(forBundleIdentifier: bundleIdentifier)
+    }
+
+    /// An app's name, for level refusals and for "quit Notes" in the user's
+    /// words. Replaced in tests.
+    var applicationDisplayName: (String) -> String = { bundleIdentifier in
+        ScreenCapturePrivacyBlocklist.displayName(forBundleIdentifier: bundleIdentifier)
+    }
 
     /// Whether keys would go to elfhub: it is the frontmost app, or one of its non-activating panels is key. Replaced in tests.
     var ownWindowHasKeyboardFocus: () -> Bool = {

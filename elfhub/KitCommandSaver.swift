@@ -445,6 +445,7 @@ final class KitCommandSaver {
             || failureReason.hasSuffix(KitScreenActionExecutor.usersStepEnding)
             || failureReason == KitScreenActionExecutor.passwordFieldTypingRefusal
             || failureReason == KitScreenActionExecutor.passwordFieldKeysRefusal
+            || AppAccessLevelPolicy.isLevelRefusal(failureReason)
     }
 
     private func noteWhatWorkedByHand(

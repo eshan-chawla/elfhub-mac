@@ -14,6 +14,8 @@
 //      panel), and the tab's own page, is not a private website and, in a
 //      browser, is a page that can be told;
 //    - a click, key or text goes only to the app in front;
+//    - the app's level (Settings › Privacy and permissions, AppAccessLevels):
+//      a step beyond it is refused, as a screen agent's step would be;
 //    - text is never typed, and keys never pressed, into a password field;
 //      under Secure Event Input text is never typed and only a ⌘ or ⌃
 //      shortcut is pressed, never paste (⌘V).
@@ -98,6 +100,20 @@ protocol KitScreenControlling: AnyObject {
     /// User Scripts"), as it answers a ping now.
     func areBrowserExtensionUserScriptsAllowed(fromApplication bundleIdentifier: String) async -> Bool
     func pause(seconds: Double) async
+    /// The level the user set for the app (full unless they lowered it).
+    func accessLevel(ofApplication bundleIdentifier: String) -> AppAccessLevel
+    /// The app's name, for a level refusal.
+    func applicationName(ofApplication bundleIdentifier: String) -> String
+}
+
+extension KitScreenControlling {
+    func accessLevel(ofApplication bundleIdentifier: String) -> AppAccessLevel {
+        AppAccessLevelStore.shared.level(forBundleIdentifier: bundleIdentifier)
+    }
+
+    func applicationName(ofApplication bundleIdentifier: String) -> String {
+        ScreenCapturePrivacyBlocklist.displayName(forBundleIdentifier: bundleIdentifier)
+    }
 }
 
 // MARK: - The executor
@@ -145,6 +161,9 @@ final class KitScreenActionExecutor {
     private func performStep(_ request: KitActRequest, in session: KitActSession) async -> KitActResponse {
         if let stoppedReason = session.reasonItCantGoOn() {
             return .failure(stoppedReason)
+        }
+        if let levelRefusal = appAccessLevelRefusal(for: request) {
+            return .failure(levelRefusal)
         }
         switch request.step {
         case .progress:
@@ -507,6 +526,18 @@ final class KitScreenActionExecutor {
     }
 
     // MARK: Checks
+
+    /// A step beyond its app's level (look only: reading and opening the app;
+    /// click: plain clicks, hovers and opening an address too).
+    private func appAccessLevelRefusal(for request: KitActRequest) -> String? {
+        guard let applicationBundleIdentifier = request.applicationBundleIdentifier else { return nil }
+        let applicationLevel = controller.accessLevel(ofApplication: applicationBundleIdentifier)
+        guard !applicationLevel.allows(atLeast: AppAccessLevelPolicy.minimumLevel(forKitRequest: request)) else { return nil }
+        return AppAccessLevelPolicy.refusalText(
+            applicationName: controller.applicationName(ofApplication: applicationBundleIdentifier),
+            level: applicationLevel
+        )
+    }
 
     // The refusals a repair reads as the Mac's state rather than the
     // script's fault (`KitCommandSaver.isFailureOfTheMacsState`), named

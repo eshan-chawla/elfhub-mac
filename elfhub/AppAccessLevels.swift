@@ -1,0 +1,394 @@
+//
+//  AppAccessLevels.swift
+//  elfhub
+//
+//  App levels: how far elfhub may act in each app, set by the user in
+//  Settings › Privacy and permissions beside the apps left out of
+//  screenshots. Every app is full until the user lowers it, so nothing
+//  changes until they set one.
+//
+//    | Step                                          | Look only | Click | Full |
+//    |-----------------------------------------------|-----------|-------|------|
+//    | open an app (bring it up to look at)          | yes       | yes   | yes  |
+//    | click, double-, triple- or right-click        | no        | yes   | yes  |
+//    | scroll, move the pointer                      | no        | yes   | yes  |
+//    | press a listed control (press_control)        | no        | yes   | yes  |
+//    | open a website (in that browser)              | no        | yes   | yes  |
+//    | a View, Window or Help menu item that doesn't |           |       |      |
+//    |   send, delete, close, quit or paste          | no        | yes   | yes  |
+//    | any other menu item                           | no        | no    | yes  |
+//    | type, press keys, set_text, write the         |           |       |      |
+//    |   clipboard, paste, drag, click with keys held| no        | no    | yes  |
+//
+//  Reading (screenshots, read_page, find_control, read_window_text, the
+//  clipboard the run copied, wait_until) is never a step, so every level
+//  allows it. The app judged is the step's own: the element's app for an
+//  element step, the app under the pointer for a pointer step (and where a
+//  drag drops), the app the keys go to and the run's app for keys, typing,
+//  the clipboard and menus, and the app an open step opens. The strictest
+//  of them decides. A step beyond the level is refused in plain words the
+//  screen agent passes on; it is enforced in ScreenActionCoordinator and,
+//  for kit screen steps, in KitScreenActionExecutor. The Dictate key types
+//  the user's own words, so levels never apply to it.
+//
+//  Kept per Mac in UserDefaults, keyed by bundle identifier; never part of
+//  an exported Elf or kit.
+//
+
+import AppKit
+import Combine
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// How far elfhub may act in one app.
+enum AppAccessLevel: String, CaseIterable, Codable {
+    /// Screenshots and reading only: no step at all, except opening the app.
+    case lookOnly
+    /// Clicks, scrolls, pointer moves, pressing controls, opening a website
+    /// and View, Window or Help menu items; no typing, keys or other changes.
+    case click
+    /// Everything the consent gate allows. The default for every app.
+    case full
+
+    /// Ordered from the least allowed to the most.
+    var strictnessOrder: Int {
+        switch self {
+        case .lookOnly: return 0
+        case .click: return 1
+        case .full: return 2
+        }
+    }
+
+    /// The level's name in Settings' picker.
+    var settingsName: String {
+        switch self {
+        case .lookOnly: return "Look only"
+        case .click: return "Click"
+        case .full: return "Full"
+        }
+    }
+
+    /// The level as said in a sentence: "Notes is set to look only".
+    var nameInASentence: String {
+        switch self {
+        case .lookOnly: return "look only"
+        case .click: return "click only"
+        case .full: return "full"
+        }
+    }
+
+    /// What the level still allows, as said after a refusal.
+    var whatItAllows: String {
+        switch self {
+        case .lookOnly: return "only looking is"
+        case .click: return "only clicks, scrolls and pressing controls are"
+        case .full: return "everything is"
+        }
+    }
+
+    /// What the level allows, for the screen agent's first message.
+    var screenAgentDescription: String {
+        switch self {
+        case .lookOnly: return "look and read; no clicks, scrolls, keys, typing, menus or controls"
+        case .click: return "clicks, scrolls, press_control, opening a website and View, Window or Help menu items; no typing, keys, set_text, clipboard, paste, drags, clicks with keys held or other menus"
+        case .full: return "everything"
+        }
+    }
+
+    func allows(atLeast neededLevel: AppAccessLevel) -> Bool {
+        strictnessOrder >= neededLevel.strictnessOrder
+    }
+}
+
+// MARK: - The rules
+
+/// The pure rules: which level a step needs, which apps it is judged in,
+/// and what the agent is told. Unit-tested without any real app.
+enum AppAccessLevelPolicy {
+
+    /// The menus a click-level app may use: they change how things are
+    /// shown, never the content.
+    static let menusThatOnlyChangeTheView: Set<String> = ["view", "window", "help"]
+
+    /// The lowest level at which `action` may run.
+    static func minimumLevel(for action: CompanionScreenAction) -> AppAccessLevel {
+        switch action {
+        // Bringing an app up changes nothing in it, and lets the agent look.
+        case .openApplication:
+            return .lookOnly
+        case .click, .doubleClick, .tripleClick, .rightClick, .scroll, .moveMouse, .pressElement, .openWebsite:
+            return .click
+        case let .chooseMenuItem(path):
+            return menuItemOnlyChangesTheView(path) ? .click : .full
+        case .type, .key, .setElementText, .writeClipboard, .drag, .withModifierKeys:
+            return .full
+        }
+    }
+
+    static func allows(_ level: AppAccessLevel, _ action: CompanionScreenAction) -> Bool {
+        level.allows(atLeast: minimumLevel(for: action))
+    }
+
+    /// A View, Window or Help item that doesn't send, delete, close, quit,
+    /// buy, submit or paste.
+    private static func menuItemOnlyChangesTheView(_ path: [String]) -> Bool {
+        guard let menuTitle = path.first, path.count >= 2,
+              menusThatOnlyChangeTheView.contains(MenuBarPathResolver.comparableTitle(menuTitle)) else { return false }
+        let hasConsequentialEffect = path.contains { ConsentPolicy.sensitiveEffect(forTargetText: $0) != nil }
+        let isPaste = ComputerUseClipboardRules.isPaste(.chooseMenuItem(path: path))
+        return !hasConsequentialEffect && !isPaste
+    }
+
+    /// The lowest level at which a kit's screen step may run: waits,
+    /// checks, reading a toggle and opening an app at every level; a plain
+    /// click, a hover and opening an address at click; keys, typing, drags
+    /// and clicks with keys held at full.
+    static func minimumLevel(forKitRequest request: KitActRequest) -> AppAccessLevel {
+        switch request.step {
+        case .openApp, .wait, .state, .check, .progress:
+            return .lookOnly
+        case .click:
+            let holdsKeys = !(request.clickStyle?.heldModifierKeys.isEmpty ?? true)
+            return holdsKeys ? .full : .click
+        case .hover, .openURL:
+            return .click
+        case .drag, .keys, .type:
+            return .full
+        }
+    }
+
+    /// The apps a resolved step is judged in, in order, without repeats.
+    static func judgedApplicationBundleIdentifiers(
+        of resolvedAction: ResolvedScreenAction,
+        runApplicationBundleIdentifier: String?
+    ) -> [String] {
+        var judgedApplications: [String?]
+        switch resolvedAction.action.withoutModifierKeysForLevels {
+        case .openApplication, .openWebsite:
+            judgedApplications = [resolvedAction.openedApplicationBundleIdentifier ?? resolvedAction.frontmostApplicationBundleIdentifier]
+        case .pressElement, .setElementText:
+            judgedApplications = [resolvedAction.targetElementFacts?.owningApplicationBundleIdentifier
+                ?? resolvedAction.frontmostApplicationBundleIdentifier]
+        case .click, .doubleClick, .tripleClick, .rightClick, .scroll, .moveMouse:
+            judgedApplications = [resolvedAction.targetElementFacts?.owningApplicationBundleIdentifier
+                ?? resolvedAction.frontmostApplicationBundleIdentifier]
+        case .drag:
+            judgedApplications = [
+                resolvedAction.targetElementFacts?.owningApplicationBundleIdentifier ?? resolvedAction.frontmostApplicationBundleIdentifier,
+                resolvedAction.dragDropTargetElementFacts?.owningApplicationBundleIdentifier,
+            ]
+        // Keys, typing, the clipboard and menus go to the focused element's
+        // app (the app in front), and the run works in its own app: both
+        // are judged, the stricter deciding.
+        case .type, .key, .writeClipboard, .chooseMenuItem, .withModifierKeys:
+            judgedApplications = [
+                resolvedAction.targetElementFacts?.owningApplicationBundleIdentifier ?? resolvedAction.frontmostApplicationBundleIdentifier,
+                runApplicationBundleIdentifier,
+            ]
+        }
+        var uniqueApplications: [String] = []
+        for case let judgedApplication? in judgedApplications
+        where !uniqueApplications.contains(where: { $0.caseInsensitiveCompare(judgedApplication) == .orderedSame }) {
+            uniqueApplications.append(judgedApplication)
+        }
+        return uniqueApplications
+    }
+
+    /// Why the step can't run at its apps' levels, or nil when it may.
+    static func refusal(
+        for resolvedAction: ResolvedScreenAction,
+        runApplicationBundleIdentifier: String?,
+        levelOfApplication: (String) -> AppAccessLevel,
+        applicationName: (String) -> String
+    ) -> String? {
+        let neededLevel = minimumLevel(for: resolvedAction.action)
+        let judgedApplications = judgedApplicationBundleIdentifiers(
+            of: resolvedAction,
+            runApplicationBundleIdentifier: runApplicationBundleIdentifier
+        )
+        let strictestApplication = judgedApplications
+            .map { (bundleIdentifier: $0, level: levelOfApplication($0)) }
+            .min { $0.level.strictnessOrder < $1.level.strictnessOrder }
+        guard let strictestApplication, !strictestApplication.level.allows(atLeast: neededLevel) else { return nil }
+        return refusalText(applicationName: applicationName(strictestApplication.bundleIdentifier), level: strictestApplication.level)
+    }
+
+    /// The part every level refusal shares, so a kit's repair can tell one
+    /// from a failure of the script itself.
+    static let refusalMarker = " in Settings, so this step isn't allowed there"
+
+    /// "Notes is set to look only in Settings, so this step isn't allowed there (only looking is)."
+    static func refusalText(applicationName: String, level: AppAccessLevel) -> String {
+        "\(applicationName) is set to \(level.nameInASentence)\(refusalMarker) (\(level.whatItAllows))."
+    }
+
+    static func isLevelRefusal(_ text: String) -> Bool {
+        text.contains(refusalMarker)
+    }
+
+    /// Added after a refusal in a screen agent's run: it explains, it
+    /// doesn't look for a way round.
+    static let screenAgentAdvice = "don't try another way round it: report back what the user would need to do or change."
+
+    /// The line the screen agent's first message carries when any app is
+    /// below full; nil when none is, so the message stays as it was.
+    static func screenAgentPromptLine(limitedApplications: [(name: String, level: AppAccessLevel)]) -> String? {
+        guard !limitedApplications.isEmpty else { return nil }
+        let applicationLines = limitedApplications.map { limitedApplication in
+            "\(limitedApplication.name): \(limitedApplication.level.nameInASentence) (\(limitedApplication.level.screenAgentDescription))"
+        }
+        return "app levels the user set in Settings: " + applicationLines.joined(separator: "; ")
+            + "; every other app: full. a step beyond an app's level is refused; " + screenAgentAdvice
+    }
+}
+
+private extension CompanionScreenAction {
+    /// Keys held around a click are judged as their own kind (they need
+    /// full); only the bare step decides which apps are judged.
+    var withoutModifierKeysForLevels: CompanionScreenAction {
+        if case let .withModifierKeys(_, innerAction) = self { return innerAction.withoutModifierKeysForLevels }
+        return self
+    }
+}
+
+// MARK: - The store
+
+/// The user's levels, per Mac. Apps at full aren't stored.
+@MainActor
+final class AppAccessLevelStore: ObservableObject {
+    static let shared = AppAccessLevelStore()
+
+    private static let levelsKey = "appAccessLevelsByBundleIdentifier"
+
+    let preferences: UserDefaults
+    @Published private(set) var levelsByBundleIdentifier: [String: AppAccessLevel]
+
+    /// `preferences` is the user's own; tests pass a throwaway suite.
+    init(preferences: UserDefaults = .standard) {
+        self.preferences = preferences
+        let storedLevels = preferences.dictionary(forKey: Self.levelsKey) as? [String: String] ?? [:]
+        levelsByBundleIdentifier = storedLevels.compactMapValues(AppAccessLevel.init(rawValue:))
+    }
+
+    /// Full unless the user set the app lower (bundle ids compare without case).
+    func level(forBundleIdentifier bundleIdentifier: String?) -> AppAccessLevel {
+        guard let bundleIdentifier else { return .full }
+        return levelsByBundleIdentifier.first { storedBundleIdentifier, _ in
+            storedBundleIdentifier.caseInsensitiveCompare(bundleIdentifier) == .orderedSame
+        }?.value ?? .full
+    }
+
+    func setLevel(_ level: AppAccessLevel, forBundleIdentifier bundleIdentifier: String) {
+        let matchingStoredIdentifiers = levelsByBundleIdentifier.keys.filter {
+            $0.caseInsensitiveCompare(bundleIdentifier) == .orderedSame
+        }
+        for matchingStoredIdentifier in matchingStoredIdentifiers {
+            levelsByBundleIdentifier.removeValue(forKey: matchingStoredIdentifier)
+        }
+        if level != .full {
+            levelsByBundleIdentifier[bundleIdentifier] = level
+        }
+        preferences.set(levelsByBundleIdentifier.mapValues(\.rawValue), forKey: Self.levelsKey)
+    }
+
+    /// The apps below full, sorted by bundle identifier.
+    var limitedApplications: [(bundleIdentifier: String, level: AppAccessLevel)] {
+        levelsByBundleIdentifier
+            .map { (bundleIdentifier: $0.key, level: $0.value) }
+            .sorted { $0.bundleIdentifier < $1.bundleIdentifier }
+    }
+
+    /// The screen agent's line for this Mac's levels, or nil when every app is full.
+    func screenAgentPromptLine() -> String? {
+        AppAccessLevelPolicy.screenAgentPromptLine(limitedApplications: limitedApplications.map { limitedApplication in
+            (name: ScreenCapturePrivacyBlocklist.displayName(forBundleIdentifier: limitedApplication.bundleIdentifier), level: limitedApplication.level)
+        })
+    }
+}
+
+// MARK: - Settings UI
+
+/// Settings › Privacy and permissions: the apps the user set below full,
+/// each with its level, and a button to choose another app.
+struct AppAccessLevelEditor: View {
+    @ObservedObject var appAccessLevelStore: AppAccessLevelStore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 3) {
+                SettingsInfoLine(info: "Look only: elfhub can see the app but never clicks, types or chooses a menu there. Click: clicks, scrolls and buttons, but no typing, keys, drags or menus that change things. Full: anything you allow when it asks. Kit commands follow these levels; the Dictate key types your own words anywhere.") {
+                    Text("App levels")
+                        .font(SettingsRowMetrics.titleFont(usesSettingsListStyle: true))
+                        .foregroundColor(SettingsRowMetrics.titleColor(usesSettingsListStyle: true))
+                }
+                Text("How far Elfs may act in an app. Every other app is Full.")
+                    .font(SettingsRowMetrics.detailFont(usesSettingsListStyle: true))
+                    .foregroundColor(SettingsRowMetrics.detailColor(usesSettingsListStyle: true))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            ForEach(appAccessLevelStore.limitedApplications, id: \.bundleIdentifier) { limitedApplication in
+                HStack(spacing: 8) {
+                    Image(systemName: limitedApplication.level == .lookOnly ? "eye" : "cursorarrow.click")
+                        .font(DS.Typography.interface(size: 11, weight: .medium))
+                        .foregroundColor(DS.Colors.textTertiary)
+                        .frame(width: 16)
+
+                    Text(ScreenCapturePrivacyBlocklist.displayName(forBundleIdentifier: limitedApplication.bundleIdentifier))
+                        .font(DS.Typography.interface(size: 12, weight: .medium))
+                        .foregroundColor(DS.Colors.textSecondary)
+
+                    Spacer()
+
+                    Picker("", selection: Binding(
+                        get: { appAccessLevelStore.level(forBundleIdentifier: limitedApplication.bundleIdentifier) },
+                        set: { appAccessLevelStore.setLevel($0, forBundleIdentifier: limitedApplication.bundleIdentifier) }
+                    )) {
+                        ForEach(AppAccessLevel.allCases, id: \.self) { level in
+                            Text(level.settingsName).tag(level)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .fixedSize()
+                    .pointerCursor()
+                    .accessibilityLabel("Level for \(ScreenCapturePrivacyBlocklist.displayName(forBundleIdentifier: limitedApplication.bundleIdentifier))")
+                }
+                .padding(.vertical, 2)
+            }
+
+            Button(action: presentChooseAppPanel) {
+                HStack(spacing: 6) {
+                    Image(systemName: "plus.circle")
+                        .font(DS.Typography.interface(size: 11, weight: .medium))
+                    Text("Set an app's level…")
+                        .font(DS.Typography.interface(size: 12, weight: .medium))
+                }
+                .foregroundColor(DS.Colors.textSecondary)
+            }
+            .buttonStyle(.plain)
+            .pointerCursor()
+            .padding(.top, 4)
+        }
+        .padding(.vertical, 10)
+    }
+
+    /// Lets the user pick any .app; it starts at Look only, the strictest,
+    /// and its picker raises it.
+    private func presentChooseAppPanel() {
+        let openPanel = NSOpenPanel()
+        openPanel.title = "Choose an app to set its level"
+        openPanel.directoryURL = URL(fileURLWithPath: "/Applications")
+        openPanel.allowedContentTypes = [.applicationBundle]
+        openPanel.allowsMultipleSelection = false
+        openPanel.canChooseDirectories = false
+
+        guard openPanel.runModal() == .OK,
+              let selectedApplicationURL = openPanel.url,
+              let selectedBundleIdentifier = Bundle(url: selectedApplicationURL)?.bundleIdentifier else {
+            return
+        }
+        guard appAccessLevelStore.level(forBundleIdentifier: selectedBundleIdentifier) == .full else { return }
+        appAccessLevelStore.setLevel(.lookOnly, forBundleIdentifier: selectedBundleIdentifier)
+    }
+}

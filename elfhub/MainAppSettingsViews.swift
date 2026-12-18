@@ -338,6 +338,10 @@ private struct PrivacySettingsContent: View {
             ScreenCaptureBlocklistEditor(screenCapturePrivacyBlocklist: ScreenCapturePrivacyBlocklist.shared)
         }
 
+        SettingsSection(title: "Acting in apps") {
+            AppAccessLevelEditor(appAccessLevelStore: AppAccessLevelStore.shared)
+        }
+
         SettingsSection(title: "Action log") {
             ComputerUseAuditLogSettingsSection(computerUseAuditLog: ComputerUseAuditLog.shared)
         }

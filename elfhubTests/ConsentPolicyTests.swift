@@ -110,8 +110,10 @@ struct ConsentPolicyTests {
 
     @Test func quitShortcutNeedsConfirmationUnlessAsked() {
         let quitKey = CompanionScreenAction.key(comboString: "cmd+q")
-        #expect(decision(for: quitKey, utterance: "save my work") == .requiresExplicitConfirmation(reason: "this would close something"))
-        #expect(decision(for: quitKey, utterance: "quit the app") == .proceedWithPreview)
+        #expect(decision(for: quitKey, utterance: "save my work") == .requiresExplicitConfirmation(reason: "this would quit an app"))
+        // ⌘Q asks on its own: only the user naming the app ("quit Notes",
+        // SystemCommandConsentTests) lets it through, not "quit the app".
+        #expect(decision(for: quitKey, utterance: "quit the app") == .requiresExplicitConfirmation(reason: "this would quit an app"))
     }
 
     @Test func everySpellingOfAQuitOrDeleteComboIsJudgedTheSame() {
@@ -121,7 +123,7 @@ struct ConsentPolicyTests {
         let quitSpellings = ["cmd+q", "Command+Q", "super+q", "meta+q", "cmd + q", "win+q"]
         for spelling in quitSpellings {
             let quitKey = CompanionScreenAction.key(comboString: spelling)
-            #expect(decision(for: quitKey, utterance: "save my work") == .requiresExplicitConfirmation(reason: "this would close something"), "\(spelling)")
+            #expect(decision(for: quitKey, utterance: "save my work") == .requiresExplicitConfirmation(reason: "this would quit an app"), "\(spelling)")
         }
         let deleteSpellings = ["cmd+delete", "cmd+backspace", "super+backspace", "shift+cmd+delete", "delete+shift+command", "cmd+opt+delete", "alt+cmd+backspace", "cmd+del"]
         for spelling in deleteSpellings {
@@ -131,9 +133,18 @@ struct ConsentPolicyTests {
     }
 
     @Test func logOutLockAndForceQuitCombosNeedConfirmation() {
-        for spelling in ["cmd+shift+q", "shift+super+q", "ctrl+cmd+q", "control+command+q", "cmd+opt+esc", "option+command+escape", "cmd+opt+w"] {
+        let reasonsBySpelling = [
+            "cmd+shift+q": "this would log you out",
+            "shift+super+q": "this would log you out",
+            "ctrl+cmd+q": "this would lock the screen",
+            "control+command+q": "this would lock the screen",
+            "cmd+opt+esc": "this would force quit an app",
+            "option+command+escape": "this would force quit an app",
+            "cmd+opt+w": "this would close something",
+        ]
+        for (spelling, reason) in reasonsBySpelling {
             let key = CompanionScreenAction.key(comboString: spelling)
-            #expect(decision(for: key, utterance: "save my work") == .requiresExplicitConfirmation(reason: "this would close something"), "\(spelling)")
+            #expect(decision(for: key, utterance: "save my work") == .requiresExplicitConfirmation(reason: reason), "\(spelling)")
         }
     }
 
