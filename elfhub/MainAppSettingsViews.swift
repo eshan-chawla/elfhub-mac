@@ -521,7 +521,7 @@ struct ChatHistorySettingsSection: View {
                 chatConversationStore.deleteAllScreenshots()
             }
         } message: {
-            Text("Your chats stay; only the screenshots are removed from this Mac. It can't be undone.")
+            Text("Your chats and their lessons stay; only the screenshots are removed from this Mac. It can't be undone.")
         }
     }
 }
