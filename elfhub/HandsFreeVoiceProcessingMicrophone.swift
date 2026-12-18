@@ -49,6 +49,8 @@ final class HandsFreeVoiceProcessingMicrophone: HandsFreeMicrophone {
     private var onAudio: (@MainActor (AVAudioPCMBuffer) -> Void)?
     private var isEchoCancellingRequested = false
     var onStoppedUnexpectedly: (() -> Void)?
+    /// Started again after a route change; with whether echo cancelling is on.
+    var onRestartedAfterRouteChange: ((_ echoCancellingIsOn: Bool) -> Void)?
 
     var isOpen: Bool { audioEngine != nil }
 
@@ -136,7 +138,9 @@ final class HandsFreeVoiceProcessingMicrophone: HandsFreeMicrophone {
         close()
         self.onAudio = keptOnAudio
         do {
-            _ = try startEngine()
+            let echoCancellingIsOn = try startEngine()
+            // The output may now be speakers: the session checks its echo plan again.
+            onRestartedAfterRouteChange?(echoCancellingIsOn)
         } catch {
             self.onAudio = nil
             onStoppedUnexpectedly?()
@@ -167,21 +171,23 @@ final class HandsFreeVoiceProcessingMicrophone: HandsFreeMicrophone {
 
     // MARK: Headphones
 
-    /// Whether replies play into headphones: the Mac's headphone jack, or a
-    /// Bluetooth device (which may be a speaker; the in-app check notes it).
+    /// Whether replies play into headphones, read from the default output.
     func isOutputLikelyHeadphones() -> Bool {
         guard let outputDeviceIdentifier = Self.defaultOutputDeviceIdentifier() else { return false }
-        let transportType = Self.uint32Property(kAudioDevicePropertyTransportType, scope: kAudioObjectPropertyScopeGlobal, of: outputDeviceIdentifier)
-        switch transportType {
-        case kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE:
-            return true
-        case kAudioDeviceTransportTypeBuiltIn:
-            // 'hdpn': the built-in output's headphones source.
-            let headphonesDataSource: UInt32 = 0x6864_706E
-            return Self.uint32Property(kAudioDevicePropertyDataSource, scope: kAudioDevicePropertyScopeOutput, of: outputDeviceIdentifier) == headphonesDataSource
-        default:
-            return false
-        }
+        return Self.outputCountsAsHeadphones(
+            transportType: Self.uint32Property(kAudioDevicePropertyTransportType, scope: kAudioObjectPropertyScopeGlobal, of: outputDeviceIdentifier),
+            dataSource: Self.uint32Property(kAudioDevicePropertyDataSource, scope: kAudioDevicePropertyScopeOutput, of: outputDeviceIdentifier)
+        )
+    }
+
+    /// Pure: headphones only when the output reports its headphones source
+    /// ('hdpn': the built-in jack, or a device that says so). A Bluetooth
+    /// output may be a speaker, so on its own it counts as speakers; so does
+    /// anything unknown.
+    nonisolated static func outputCountsAsHeadphones(transportType: UInt32?, dataSource: UInt32?) -> Bool {
+        let headphonesDataSource: UInt32 = 0x6864_706E
+        guard transportType != nil else { return false }
+        return dataSource == headphonesDataSource
     }
 
     private static func defaultOutputDeviceIdentifier() -> AudioDeviceID? {

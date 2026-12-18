@@ -67,8 +67,11 @@ protocol HandsFreeUtteranceSink: AnyObject {
 
 // MARK: - Configuration
 
-/// How hands-free keeps the Elf's own voice from coming back in. Which one is
-/// right on speakers is decided by the in-app check (see the E4/E5 ledger).
+/// How hands-free keeps the Elf's own voice from coming back in. Headphones
+/// only until the in-app check shows echo cancelling covers replies on the
+/// speakers (they play through StreamingSpeechPlayer's own engine, which the
+/// microphone's voice processing may have no reference for; see the E4/E5
+/// ledger): this one setting is the switch.
 enum HandsFreeEchoHandling: Equatable {
     /// The system's echo cancelling (voice processing) on the microphone;
     /// where it isn't available, only on headphones.
@@ -97,7 +100,7 @@ struct HandsFreeConfiguration: Equatable {
     var quietSecondsBeforeEnding: TimeInterval = 120
     /// Audio kept in memory before speech is detected, sent with the utterance.
     var preRollSeconds: Double = 0.8
-    var echoHandling: HandsFreeEchoHandling = .cancelEchoElseRequireHeadphones
+    var echoHandling: HandsFreeEchoHandling = .requireHeadphones
     var detector: SpeechActivityDetector.Configuration = .standard
     /// How often the quiet clock is checked.
     var quietCheckIntervalSeconds: TimeInterval = 5
@@ -169,6 +172,8 @@ enum HandsFreeEndReason: Equatable {
     case microphoneStopped
     /// The overlay that shows the pill went away (a permission was removed).
     case indicatorUnavailable
+    /// Replies would now play on speakers the microphone can hear.
+    case headphonesRemoved
 
     var pillText: String {
         switch self {
@@ -190,6 +195,8 @@ enum HandsFreeEndReason: Equatable {
             return "Hands-free is off: the microphone stopped."
         case .indicatorUnavailable:
             return "Hands-free is off: a permission it needs is missing."
+        case .headphonesRemoved:
+            return "Hands-free is off: replies would play on speakers. Put on headphones to use it."
         }
     }
 
@@ -243,8 +250,10 @@ final class HandsFreeSession: ObservableObject {
     private var preRoll: AudioPreRollBuffer
     private var lastActivityUptimeSeconds: TimeInterval = 0
     private var stopQuietTimer: (() -> Void)?
-    /// Whether this run of the mode relies on echo cancelling (else headphones).
-    private var echoCancellingRequested = true
+    /// Whether this run of the mode asks for echo cancelling (else headphones).
+    private var echoCancellingRequested = false
+    /// Whether the microphone, as last opened, has echo cancelling on.
+    private var echoCancellingIsOn = false
 
     init(
         microphone: HandsFreeMicrophone,
@@ -301,27 +310,8 @@ final class HandsFreeSession: ObservableObject {
         // Indicator on first (the state's didSet), then the microphone.
         state = .listening
         echoCancellingRequested = configuration.echoHandling == .cancelEchoElseRequireHeadphones
-        let echoCancellingIsOn: Bool
-        do {
-            echoCancellingIsOn = try openMicrophone()
-        } catch {
+        if let refusal = openMicrophoneUnderTheEchoPlan() {
             state = .off
-            let refusal = HandsFreeStartRefusal.microphoneUnavailable(error.localizedDescription)
-            if let pillText = refusal.pillText {
-                companionEventBus.emit(.hintRequested(pillText))
-            }
-            return .refused(refusal)
-        }
-
-        let echoPlan = HandsFreeEchoPlan.decide(
-            echoHandling: configuration.echoHandling,
-            echoCancellingIsOn: echoCancellingIsOn,
-            outputIsHeadphones: microphone.isOutputLikelyHeadphones()
-        )
-        guard echoPlan != .askForHeadphones else {
-            microphone.close()
-            state = .off
-            let refusal = HandsFreeStartRefusal.needsHeadphones
             if let pillText = refusal.pillText {
                 companionEventBus.emit(.hintRequested(pillText))
             }
@@ -380,11 +370,58 @@ final class HandsFreeSession: ObservableObject {
         resetHearing()
         lastActivityUptimeSeconds = currentUptimeSeconds()
         state = .listening
-        do {
-            _ = try openMicrophone()
-        } catch {
+        switch openMicrophoneUnderTheEchoPlan() {
+        case nil:
+            break
+        case .needsHeadphones?:
+            end(.headphonesRemoved)
+        case _?:
             end(.microphoneStopped)
         }
+    }
+
+    // MARK: Where replies play
+
+    /// The audio route may have changed (headphones in or out, another
+    /// output): if replies would now reach the microphone, the mode ends.
+    /// Also asked on every quiet-clock tick and before each sentence.
+    func outputRouteMayHaveChanged() {
+        guard isOn else { return }
+        let echoPlan = HandsFreeEchoPlan.decide(
+            echoHandling: configuration.echoHandling,
+            echoCancellingIsOn: echoCancellingIsOn,
+            outputIsHeadphones: microphone.isOutputLikelyHeadphones()
+        )
+        if echoPlan == .askForHeadphones {
+            end(.headphonesRemoved)
+        }
+    }
+
+    /// The microphone started again after a route change, with or without
+    /// echo cancelling.
+    func microphoneRestarted(echoCancellingIsOn restartedWithEchoCancelling: Bool) {
+        echoCancellingIsOn = restartedWithEchoCancelling
+        outputRouteMayHaveChanged()
+    }
+
+    /// Opens the microphone and keeps it open only if the echo plan allows;
+    /// nil when listening, else why not (the microphone is closed again).
+    private func openMicrophoneUnderTheEchoPlan() -> HandsFreeStartRefusal? {
+        do {
+            echoCancellingIsOn = try openMicrophone()
+        } catch {
+            return .microphoneUnavailable(error.localizedDescription)
+        }
+        let echoPlan = HandsFreeEchoPlan.decide(
+            echoHandling: configuration.echoHandling,
+            echoCancellingIsOn: echoCancellingIsOn,
+            outputIsHeadphones: microphone.isOutputLikelyHeadphones()
+        )
+        guard echoPlan != .askForHeadphones else {
+            microphone.close()
+            return .needsHeadphones
+        }
+        return nil
     }
 
     /// A sentence's words became a turn: the user is there, so the quiet
@@ -419,6 +456,7 @@ final class HandsFreeSession: ObservableObject {
         // Never mid-sentence, nor while a sentence's words are still being
         // transcribed (they may become a turn). Paused counts: a pause that
         // is never undone must not keep the mode on.
+        outputRouteMayHaveChanged()
         switch state {
         case .off, .hearingSpeech:
             return
@@ -464,6 +502,9 @@ final class HandsFreeSession: ObservableObject {
             resetHearing()
             return
         }
+        // Replies must not reach the microphone: checked before anything is sent.
+        outputRouteMayHaveChanged()
+        guard isOn else { return }
         // The same check a push-to-talk press makes, before anything is sent.
         if let refusalText = speechToTextRefusalText() {
             end(.spendLimit(refusalText: refusalText))

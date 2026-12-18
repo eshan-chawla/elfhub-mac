@@ -2959,6 +2959,9 @@ final class CompanionManager: ObservableObject {
         handsFreeMicrophone.onStoppedUnexpectedly = { [weak handsFreeSession] in
             handsFreeSession?.end(.microphoneStopped)
         }
+        handsFreeMicrophone.onRestartedAfterRouteChange = { [weak handsFreeSession] echoCancellingIsOn in
+            handsFreeSession?.microphoneRestarted(echoCancellingIsOn: echoCancellingIsOn)
+        }
         // The same check a push-to-talk press makes, before each sentence.
         handsFreeSession.speechToTextRefusalText = { [weak self] in
             self?.speechToTextSpendLimitCheckForKeyDown().speechToTextRefusalPillText

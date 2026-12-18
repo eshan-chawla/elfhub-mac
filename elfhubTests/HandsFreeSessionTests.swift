@@ -14,6 +14,7 @@
 
 import AVFoundation
 import Combine
+import CoreAudio
 import Foundation
 import Testing
 @testable import elfhub
@@ -31,7 +32,8 @@ final class FakeHandsFreeMicrophone: HandsFreeMicrophone {
     let log: HandsFreeTestLog
     /// Whether the system's echo cancelling would turn on.
     var echoCancellingIsAvailable = true
-    var outputIsHeadphones = false
+    /// Headphones by default: hands-free's default is headphones only.
+    var outputIsHeadphones = true
     var failsToOpen = false
     private(set) var isOpen = false
     private(set) var openCount = 0
@@ -193,7 +195,7 @@ struct HandsFreeSessionTests {
         let harness = Harness()
         #expect(harness.session.start() == .started)
         #expect(harness.session.state == .listening)
-        #expect(harness.log.entries == ["indicator on", "microphone opened with echo cancelling requested"])
+        #expect(harness.log.entries == ["indicator on", "microphone opened"])
         #expect(harness.clock.isTicking)
         #expect(harness.screenWatcher.isWatching)
         harness.expectIndicatorMatchesTheMode()
@@ -262,8 +264,31 @@ struct HandsFreeSessionTests {
 
     // MARK: Echo: speakers and headphones
 
-    @Test func withoutEchoCancellingOnSpeakersItAsksForHeadphones() {
+    /// The speakers path, kept behind its one setting until the in-app echo check passes.
+    static let echoCancellingConfiguration: HandsFreeConfiguration = {
+        var configuration = HandsFreeConfiguration.standard
+        configuration.echoHandling = .cancelEchoElseRequireHeadphones
+        return configuration
+    }()
+
+    @Test func theDefaultIsHeadphonesOnly() {
+        #expect(HandsFreeConfiguration.standard.echoHandling == .requireHeadphones)
         let harness = Harness()
+        harness.microphone.outputIsHeadphones = false
+        #expect(harness.session.start() == .refused(.needsHeadphones))
+        #expect(harness.microphone.openCount == 0)
+        #expect(harness.log.entries.isEmpty)
+    }
+
+    @Test func withEchoCancellingOnSpeakersItStartsWhenThatSettingIsChosen() {
+        let harness = Harness(configuration: Self.echoCancellingConfiguration)
+        harness.microphone.outputIsHeadphones = false
+        #expect(harness.session.start() == .started)
+        #expect(harness.log.entries == ["indicator on", "microphone opened with echo cancelling requested"])
+    }
+
+    @Test func withoutEchoCancellingOnSpeakersItAsksForHeadphones() {
+        let harness = Harness(configuration: Self.echoCancellingConfiguration)
         harness.microphone.echoCancellingIsAvailable = false
         harness.microphone.outputIsHeadphones = false
         #expect(harness.session.start() == .refused(.needsHeadphones))
@@ -274,7 +299,7 @@ struct HandsFreeSessionTests {
     }
 
     @Test func withoutEchoCancellingOnHeadphonesItStarts() {
-        let harness = Harness()
+        let harness = Harness(configuration: Self.echoCancellingConfiguration)
         harness.microphone.echoCancellingIsAvailable = false
         harness.microphone.outputIsHeadphones = true
         #expect(harness.session.start() == .started)
@@ -285,6 +310,7 @@ struct HandsFreeSessionTests {
         var configuration = HandsFreeConfiguration.standard
         configuration.echoHandling = .requireHeadphones
         let speakersHarness = Harness(configuration: configuration)
+        speakersHarness.microphone.outputIsHeadphones = false
         #expect(speakersHarness.session.start() == .refused(.needsHeadphones))
         #expect(speakersHarness.log.entries.contains("microphone opened") == false)
 
@@ -292,6 +318,63 @@ struct HandsFreeSessionTests {
         headphonesHarness.microphone.outputIsHeadphones = true
         #expect(headphonesHarness.session.start() == .started)
         #expect(headphonesHarness.log.entries == ["indicator on", "microphone opened"])
+    }
+
+    @Test func takingOffTheHeadphonesEndsIt() {
+        let harness = Harness()
+        _ = harness.session.start()
+        harness.microphone.outputIsHeadphones = false
+        harness.session.outputRouteMayHaveChanged()
+        #expect(!harness.session.isOn)
+        #expect(harness.log.entries.suffix(2) == ["microphone closed", "indicator off"])
+        #expect(harness.hints.last == HandsFreeEndReason.headphonesRemoved.pillText)
+        harness.expectIndicatorMatchesTheMode()
+    }
+
+    @Test func theRouteIsCheckedAgainOnTheQuietClockAndBeforeEachSentence() {
+        let tickHarness = Harness()
+        _ = tickHarness.session.start()
+        tickHarness.microphone.outputIsHeadphones = false
+        tickHarness.clock.advance(bySeconds: 5)
+        #expect(!tickHarness.session.isOn)
+
+        let sentenceHarness = Harness()
+        _ = sentenceHarness.session.start()
+        sentenceHarness.microphone.outputIsHeadphones = false
+        sentenceHarness.microphone.hear(Harness.sentence)
+        #expect(!sentenceHarness.session.isOn)
+        #expect(sentenceHarness.sink.framesSent == 0)
+
+        let pausedHarness = Harness()
+        _ = pausedHarness.session.start()
+        pausedHarness.session.pause()
+        pausedHarness.microphone.outputIsHeadphones = false
+        pausedHarness.session.resume()
+        #expect(!pausedHarness.session.isOn)
+        #expect(!pausedHarness.microphone.isOpen)
+    }
+
+    @Test func withEchoCancellingOnARouteChangeToSpeakersKeepsListening() {
+        let harness = Harness(configuration: Self.echoCancellingConfiguration)
+        _ = harness.session.start()
+        harness.microphone.outputIsHeadphones = false
+        harness.session.outputRouteMayHaveChanged()
+        #expect(harness.session.isOn)
+        // The restarted microphone came back without echo cancelling.
+        harness.session.microphoneRestarted(echoCancellingIsOn: false)
+        #expect(!harness.session.isOn)
+    }
+
+    @Test func onlyAHeadphoneSourceCountsAsHeadphones() {
+        let headphonesDataSource: UInt32 = 0x6864_706E
+        let builtIn = UInt32(kAudioDeviceTransportTypeBuiltIn)
+        let bluetooth = UInt32(kAudioDeviceTransportTypeBluetooth)
+        #expect(HandsFreeVoiceProcessingMicrophone.outputCountsAsHeadphones(transportType: builtIn, dataSource: headphonesDataSource))
+        #expect(!HandsFreeVoiceProcessingMicrophone.outputCountsAsHeadphones(transportType: builtIn, dataSource: 0x6973_706B))
+        // A Bluetooth output may be a speaker: speakers unless it reports headphones.
+        #expect(!HandsFreeVoiceProcessingMicrophone.outputCountsAsHeadphones(transportType: bluetooth, dataSource: nil))
+        #expect(HandsFreeVoiceProcessingMicrophone.outputCountsAsHeadphones(transportType: bluetooth, dataSource: headphonesDataSource))
+        #expect(!HandsFreeVoiceProcessingMicrophone.outputCountsAsHeadphones(transportType: nil, dataSource: nil))
     }
 
     @Test func theEchoPlanForEachCase() {
@@ -580,7 +663,7 @@ struct HandsFreeSessionTests {
     @Test func everyEndingHasAPillLine() {
         let reasons: [HandsFreeEndReason] = [
             .turnedOffByUser, .quietTooLong, .screenLocked, .switchedToAnotherUser, .macWentToSleep,
-            .spendLimit(refusalText: "X is at its spend limit."), .textOnlyMode, .microphoneStopped, .indicatorUnavailable,
+            .spendLimit(refusalText: "X is at its spend limit."), .textOnlyMode, .microphoneStopped, .indicatorUnavailable, .headphonesRemoved,
         ]
         for reason in reasons {
             #expect(!reason.pillText.isEmpty)
