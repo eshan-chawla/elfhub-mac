@@ -1362,23 +1362,35 @@
   unknown id, or one in two cards, is refused with the ids there are. The tool takes no task id or path: it writes the running
   session's page (`ElfChangeLogEntry.Origin.task`), so two sessions of one Elf each keep their own, and a file both write is
   still guarded by read before replace. `ElfResultPageWriter` reads the page as it is on disk, applies the edit
-  (`ElfResultPageEditor`, pure) and saves it through `ElfChangeLog.recordWrite` with the session's marks, so every change has
-  Undo and an edit builds on an Undo made a moment before; the change list names it "updated a task's page". Refused (nothing
-  cut, the worker told why): a section id that isn't lowercase letters, digits, - and _ (≤ 40), empty Markdown, a line that
-  reads as a section marker, a question card (asking is `ask_user`), more than 30 sections, a section over 40,000
-  characters, a page over 256 KB (`ElfResultPageLimits`). A card that doesn't parse is kept as written and the worker is told
-  it shows as text. Each run's first message ends with the page's section ids (`ElfTaskScheduler.resultPageNote`), so a
-  continued session updates rather than starts over. The page goes with its task (`ElfTaskStore.delete`: forgotten after 30
-  days, the Work tab's Delete…, an Elf deleted) and is never exported (`.elfhub/`); its earlier versions stay in the change
-  log's backups as long as that keeps them (30 days, 500 changes, 20 MB).
-  **Shown live**: `ElfChangeLog` posts `didRecordChangeNotification` (the Elf's folder and the changed paths) after every
-  recorded change; `ElfResultPageViewModel` reads its page again only for its own path (the worker's edit or the user's Undo)
-  and parses each section once per change. `ElfResultPageView` draws the sections with `ReplyMarkdownWithCardsView`
+  (`ElfResultPageEditor`, pure), keeps the version it replaces in the page's own history and saves the page, so an edit
+  builds on an Undo made a moment before. The history (`ElfResultPageHistory`) is a folder beside the page
+  (`ElfHome.resultPageHistoryPath`, `<id>.page-history/`, one file per version, empty text for "no page yet"): the
+  last 20 versions, at most 2 MB, oldest dropped first. It is never in `ElfChangeLog` (so a page ticked a hundred times
+  leaves the Elf's 500 kept changes and the hub's Changes list alone, and the run's journal and chat notes name no file
+  change). The page view's "Undo last change" (`ElfResultPageViewModel.undoLastChange`, ghost small, shown while the
+  history has a version) puts back the version before; that is the only other way a page changes. A write or an Undo
+  needs the page's owner still there (`ElfHome.resultPageOwnerExists`: the task's record beside the page), so a late
+  edit from a deleted task's session is refused (`ElfResultPageEditError.pageOwnerGone`) and no orphan page comes back.
+  Refused (nothing cut, the worker told why): a section id that isn't lowercase letters, digits, - and _ (≤ 40) or
+  starts with the view's reserved `untitled-`, empty Markdown, a line that reads as a section marker, a question card
+  (asking is `ask_user`), more than 30 sections, a section over 40,000 characters (a tick the card writer makes longer
+  too), a page over 256 KB (`ElfResultPageLimits`), and a checklist item ticked `doing` (done or todo only). A marker's
+  read marks are `[a-z0-9_, -]`; one this build doesn't know counts as a file. A card that doesn't parse is kept as
+  written and the worker is told it shows as text. Each run's first message ends with the page's section ids and their
+  plan and checklist item ids (`ElfTaskScheduler.resultPageNote`: "plan (items: find, compare)"), so a continued
+  session updates rather than starts over. The page and its whole history go with its task (`ElfTaskStore.delete`:
+  forgotten after 30 days, the Work tab's Delete…, an Elf deleted) and are never exported (`.elfhub/`).
+  **Shown live**: the writer posts `ElfResultPageWriter.didChangePageNotification` (the Elf's folder and the page's
+  path) after each edit and Undo; `ElfResultPageViewModel` reads its page again only for its own path and parses each
+  section once per change, giving each section an id no other has (an unnamed one `untitled-<n>`, a repeated name from a
+  hand-edited file a numbered one). `ElfResultPageView` draws the sections with `ReplyMarkdownWithCardsView`
   (`cardPlace: .resultPage`), in place, nothing fading in, and a quiet "Written from what the Elf read." line when any section
   is marked: what is on a page is the worker's text, never the user's words, and it is never put into a chat's text or history.
-  The reply that handed the work off keeps the task ids (`StoredChatMessage.startedTaskIdentifiers`, from
-  `ElfTurnEffectLedger.handedOffTaskIdentifiers` through `TurnResult.startedTaskIdentifiers`, and the side Elf's long-request
-  route; never exported) and shows `ChatTaskResultPageCard` under it: the task's title and state, its parked question, its
+  The reply that handed the work off keeps the task ids (`StoredChatMessage.startedTaskIdentifiers`), recorded as each
+  hand-off happens (`ElfTurnEffectLedger.onTaskHandedOff` → the pipeline's `onTaskHandedOff` →
+  `TextChatViewModel.recordStartedTask`, typed and spoken; a joined queued task too), so a reply stopped with Esc or one
+  that failed still shows it; also from `TurnResult.startedTaskIdentifiers` and the side Elf's long-request route; never
+  exported. It shows `ChatTaskResultPageCard` under it: the task's title and state, its parked question, its
   page. The Work tab's row has a "Page" disclosure (`ElfTaskRow`, read only when opened). A parked question
   (`parkForAnswer`) shows as a question card (`ElfResultPageQuestion.card(for:)`, when the row would offer Answer) with the Work
   tab's field and Answer button (`ElfResultPageQuestionView`): only what the user types there answers it, and the task goes

@@ -525,7 +525,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   main/everyone, duplicates ignoring case and accents, whole-word prefix of another name = warning), `namesInUse` (every other elf's name
   and aliases), `cleanedAliases` (at most `maximumAliasCount` = 5), `normalizedEmoji` (first emoji only) and `uniqueIdentifier` (folder id
   from the name, `-2`, `-3`…, never `main`).
-- **`ElfHome.swift`** (~745 lines) — The elf's home folder: layout, starter soul/profile, reading and writing elf.json, soul, profile and
+- **`ElfHome.swift`** (~805 lines) — The elf's home folder: layout, starter soul/profile, reading and writing elf.json, soul, profile and
   skills, size caps, `resolvedURLInsideHome`; `replyCardFile(forCardPath:)` (and `insideFolder:` for attachments) — whether a reply
   card's file may be reached now and whether it opens or is only shown in Finder (`ElfHomeReplyCardFile`).
 - **`ElfManager.swift`** (~285 lines) — The roster of Elfs (`Elfs`: main first, then by name; every visible folder in `Elfs/` is an elf;
@@ -755,15 +755,17 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   finished one back in the queue with a follow-up and a fresh allowance), `continueTaskFromTheWorkTab` (the Work tab's typed words, the
   user's own, unmarked), `addFollowUpToQueuedTask` (keeps its queue place), `deleteFinishedTask` (not while its run is still closing),
   `workerTaskInstruction` (the instruction plus the newest follow-up) and `wordsThatCountAsTheUsersOwn`.
-- **`ElfResultPage.swift`** (~615 lines) — A task session's result page, no UI: `ElfResultPage` / `ElfResultPageSection` (the
+- **`ElfResultPage.swift`** (~780 lines) — A task session's result page, no UI: `ElfResultPage` / `ElfResultPageSection` (the
   file's section markers with their read marks, parsed and written), `ElfResultPageLimits` (30 sections, 40,000 characters a
   section, 256 KB a page), `ElfResultPageEdit` and `ElfResultPageEditor` (add, replace, remove, tick one item by id through
-  `ReplyCardWriter`; refusals as `ElfResultPageEditError`), `ElfResultPageWriter` (read, edit, save through the change log),
+  `ReplyCardWriter`; refusals as `ElfResultPageEditError`; `itemIdentifiers(inSectionMarkdown:)`), `ElfResultPageHistory`
+  (a page's own earlier versions beside it: the last 20, at most 2 MB), `ElfResultPageWriter` (read, edit, keep the
+  version before, save; `undoLastChange`; refused once the page's owner is gone; posts `didChangePageNotification`),
   `UpdateResultPageTool` (`update_result_page`, background workers only, always the session's own page),
-  `ElfResultPageQuestion` (a parked question as a question card) and `ElfResultPageViewModel` (reads the page again on the
-  change log's change events).
-- **`ElfResultPageViews.swift`** (~150 lines) — `ElfResultPageView` (a page's sections with the reply card views, updating in
-  place), `ElfResultPageQuestionView` (the parked question with the Work tab's answer field) and `ChatTaskResultPageCard`
+  `ElfResultPageQuestion` (a parked question as a question card) and `ElfResultPageViewModel` (reads the page again on its
+  change events; "Undo last change"; a unique id per drawn section).
+- **`ElfResultPageViews.swift`** (~155 lines) — `ElfResultPageView` (a page's sections with the reply card views, updating in
+  place, and the page's "Undo last change"), `ElfResultPageQuestionView` (the parked question with the Work tab's answer field) and `ChatTaskResultPageCard`
   (under the reply that started a task: title, state, question, page).
 - **`ElfTaskTools.swift`** (~755 lines) — The main elf's manager tools (main foreground only): `continue_task` (a finished session by
   its id, with a follow-up: the same admission as assign_task, `admitHandOff`; unknown id → list_tasks; repairs and unfinished tasks

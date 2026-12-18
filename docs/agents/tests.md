@@ -466,12 +466,16 @@ One entry per test file, with what it covers.
 - `ElfResultPageTests` (sections and their read marks round-trip through the file; add, replace and remove leave other sections
   as they were; a tick rewrites only its card through `ReplyCardWriter`, plan and checklist, refused for an unknown id, an id in
   two cards or a card in ordinary code; refusals for a bad id, empty Markdown, a section marker or a question card; the limits;
-  the tool writes through the change log as the task, out of the Elf tools' reach, and Undo puts each version back; marks kept;
-  only a background session has a page and the tool names no task or path; two sessions of one Elf keep their own pages and a
-  stale write to a shared file is refused; the page goes with its task and is never exported; the change list's wording; the
-  view model follows change events and Undo, not another task's; a parked question shows on the page and an answer resumes
-  the task to done; no page for a kit repair; the reply keeps the task ids it handed off, older replies have none, exports
-  drop them)
+  the tool writes outside the change log, out of the Elf tools' reach, and the page's Undo puts each version back; a hundred
+  ticks leave the change log untouched and keep 20 versions; the history's byte cap drops the oldest; a deleted task's page
+  and history are gone and a late edit or Undo can't bring them back; marks kept; only a background session has a page and
+  the tool names no task or path; two sessions of one Elf keep their own pages and a stale write to a shared file is refused;
+  the page goes with its task and is never exported; the view model follows change events and Undo, not another task's; a
+  parked question shows on the page and an answer resumes the task to done; no page for a kit repair; the reply keeps the task
+  ids it handed off, older replies have none, exports drop them; a stopped or failed reply still records its hand-offs as they
+  happen, and a joined queued task stays on the reply; review nits: a checklist item is done or todo only, an unknown read mark
+  still starts a section, reserved ids refused and repeated names drawn once each, a tick obeys the section cap, the run's
+  note lists item ids)
 - `ElfTaskToolTests` (assign by name, alias or yourself, unknown elf, no double assignment on restart, check/answer/cancel by short id,
   search chats, only main has them, task tags, roster; the user-words gate's table: in a chat that only read outside content earlier,
   "send it to Juniper", "do the same for Porto", "research hotels in Porto" and "search for flights" assign, "yes", "tell me more" and
