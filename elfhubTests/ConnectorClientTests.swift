@@ -164,6 +164,17 @@ final class RedirectingURLProtocolStub: URLProtocol, @unchecked Sendable {
     override func stopLoading() {}
 }
 
+/// The id of the last tools/call, for a resumed stream to answer.
+final class StandInCallIdentifier: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storedValue = 0
+
+    var value: Int {
+        get { lock.lock(); defer { lock.unlock() }; return storedValue }
+        set { lock.lock(); storedValue = newValue; lock.unlock() }
+    }
+}
+
 final class StandInSessionCounter: @unchecked Sendable {
     private let lock = NSLock()
     private var count = 0
@@ -509,6 +520,82 @@ struct ConnectorClientTests {
         #expect(seenRequests.contains { $0.url?.host == "redirecting.example.com" })
         #expect(!seenRequests.contains { $0.url?.host == "elsewhere.example.com" }, "the redirect's target is never asked")
         #expect(seenRequests.allSatisfy { $0.url?.host != "elsewhere.example.com" || $0.value(forHTTPHeaderField: "Authorization") == nil })
+    }
+
+    // MARK: A 2025-11-25 stream that closes and is resumed
+
+    /// A 2025-11-25 server whose tools/call stream sends a priming event, a ping and an elicitation request, then
+    /// closes; the answer comes on the GET that resumes after the last event id.
+    private static func resumingLegacyServer(callIdentifier: StandInCallIdentifier, answersOnResume: Bool) -> StandInConnectorServer {
+        StandInConnectorServer { request, body in
+            if request.httpMethod == "GET" {
+                guard answersOnResume, request.value(forHTTPHeaderField: "Last-Event-ID") == "ev-3",
+                      request.value(forHTTPHeaderField: "Mcp-Session-Id") == "session-1" else {
+                    return StandInConnectorServer.Reply(
+                        statusCode: 200, headerFields: ["content-type": "text/event-stream"], bodyLines: ["id: ev-3", "data: ", ""]
+                    )
+                }
+                let answer = #"{"jsonrpc":"2.0","id":\#(callIdentifier.value),"result":{"content":[{"type":"text","text":"Resumed answer"}]}}"#
+                return StandInConnectorServer.Reply(statusCode: 200, headerFields: ["content-type": "text/event-stream"], bodyLines: ["id: ev-4", "data: \(answer)", ""])
+            }
+            if body["method"] == nil {
+                return StandInConnectorServer.Reply(statusCode: 202, headerFields: [:], bodyLines: [])
+            }
+            switch body["method"] as? String {
+            case "initialize":
+                return StandInConnectorServer.result(
+                    ["protocolVersion": "2025-11-25", "capabilities": ["tools": [String: Any]()], "serverInfo": ["name": "old", "version": "1"]],
+                    answering: body, headers: ["mcp-session-id": "session-1"]
+                )
+            case "notifications/initialized":
+                return StandInConnectorServer.Reply(statusCode: 202, headerFields: [:], bodyLines: [])
+            case "tools/list":
+                guard request.value(forHTTPHeaderField: "Mcp-Session-Id") == "session-1" else {
+                    return StandInConnectorServer.Reply(statusCode: 400, headerFields: ["content-type": "text/plain"], bodyLines: ["no session"])
+                }
+                return StandInConnectorServer.result(["tools": [StandInConnectorServer.weatherTool()]], answering: body)
+            case "tools/call":
+                callIdentifier.value = (body["id"] as? Int) ?? 0
+                return StandInConnectorServer.Reply(statusCode: 200, headerFields: ["content-type": "text/event-stream"], bodyLines: [
+                    "id: ev-1", "retry: 10", "data: ", "",
+                    "id: ev-2", #"data: {"jsonrpc":"2.0","id":"ping-1","method":"ping"}"#, "",
+                    "id: ev-3", #"data: {"jsonrpc":"2.0","id":"elicit-1","method":"elicitation/create","params":{"message":"Your password?"}}"#, "",
+                ])
+            default:
+                return StandInConnectorServer.error(code: -32601, message: "Method not found", answering: body)
+            }
+        }
+    }
+
+    @Test func aLegacyStreamThatClosesIsResumedAndItsPingAndElicitationAreAnswered() async throws {
+        let callIdentifier = StandInCallIdentifier()
+        let server = Self.resumingLegacyServer(callIdentifier: callIdentifier, answersOnResume: true)
+        let connectorClient = client(server, token: "secret-token-1")
+        let tool = try #require(try await connectorClient.listTools().tools.first)
+        let callResult = try await connectorClient.callTool(tool, argumentsJSON: #"{"city":"Oslo"}"#)
+        #expect(callResult.text == "Resumed answer")
+
+        let resumeRequests = server.requests.filter { $0.httpMethod == "GET" }
+        #expect(resumeRequests.count == 1)
+        #expect(resumeRequests.first?.value(forHTTPHeaderField: "Last-Event-ID") == "ev-3")
+        #expect(resumeRequests.first?.value(forHTTPHeaderField: "Authorization") == "Bearer secret-token-1")
+        let replies = server.bodies.filter { $0["method"] == nil && $0["id"] != nil }
+        let pingReply = try #require(replies.first { $0["id"] as? String == "ping-1" })
+        #expect(pingReply["result"] as? [String: Any] != nil)
+        let elicitationReply = try #require(replies.first { $0["id"] as? String == "elicit-1" })
+        let elicitationError = try #require(elicitationReply["error"] as? [String: Any])
+        #expect((elicitationError["message"] as? String)?.contains("elicitation") == true)
+        #expect(elicitationReply["result"] == nil, "nothing is given in answer to the request for input")
+    }
+
+    @Test func aLegacyStreamIsResumedAtMostThreeTimes() async throws {
+        let server = Self.resumingLegacyServer(callIdentifier: StandInCallIdentifier(), answersOnResume: false)
+        let connectorClient = client(server)
+        let tool = try #require(try await connectorClient.listTools().tools.first)
+        await #expect(throws: ConnectorError.self) {
+            try await connectorClient.callTool(tool, argumentsJSON: "{}")
+        }
+        #expect(server.requests.filter { $0.httpMethod == "GET" }.count == 3)
     }
 
     @Test func onlyHttpsAddressesOrThisMacsHttpAreAccepted() {

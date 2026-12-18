@@ -110,6 +110,11 @@ nonisolated enum ConnectorAddressRule {
 actor ConnectorHTTPTransport: ConnectorTransport {
     static let maximumAnswerBytes = 8 * 1_024 * 1_024
     static let maximumErrorBodyBytes = 16_384
+    /// A 2025-11-25 server may close a call's event stream and send the answer on a GET that resumes after the
+    /// last event id: at most this many, all within the call's deadline.
+    static let maximumStreamResumes = 3
+    /// The longest `retry:` wait honoured before a resume.
+    static let maximumResumeWaitSeconds: Double = 5
 
     private let endpointURL: URL
     private let bearerToken: String?
@@ -137,7 +142,8 @@ actor ConnectorHTTPTransport: ConnectorTransport {
         let (answer, returnedSessionIdentifier) = try await Self.withDeadline(seconds: message.deadlineSeconds) {
             try await Self.readAnswer(
                 to: urlRequest, requestIdentifier: requestIdentifier, isNotification: message.isNotification,
-                sessionIdentifierSent: sessionIdentifierSent, exchanger: exchanger
+                sessionIdentifierSent: sessionIdentifierSent, exchanger: exchanger,
+                resumesAClosedStream: message.protocolVersionHeader.map { ConnectorProtocolVersions.legacyNewestFirst.contains($0) } ?? false
             )
         }
         if message.method == "initialize", let returnedSessionIdentifier {
@@ -181,18 +187,10 @@ actor ConnectorHTTPTransport: ConnectorTransport {
         requestIdentifier: Int,
         isNotification: Bool,
         sessionIdentifierSent: String?,
-        exchanger: ConnectorHTTPExchanging
+        exchanger: ConnectorHTTPExchanging,
+        resumesAClosedStream: Bool
     ) async throws -> (ConnectorIncomingAnswer, String?) {
-        let exchange: ConnectorHTTPExchange
-        do {
-            exchange = try await exchanger.exchange(urlRequest)
-        } catch let connectorError as ConnectorError {
-            throw connectorError
-        } catch is CancellationError {
-            throw CancellationError()
-        } catch {
-            throw ConnectorError.unreachable(error.localizedDescription)
-        }
+        let exchange = try await exchangeMappingErrors(urlRequest, exchanger: exchanger)
         let returnedSessionIdentifier = exchange.headerFields["mcp-session-id"]
         switch exchange.statusCode {
         case 401:
@@ -220,7 +218,11 @@ actor ConnectorHTTPTransport: ConnectorTransport {
         }
         let contentType = exchange.headerFields["content-type"]?.lowercased() ?? ""
         if contentType.hasPrefix("text/event-stream") {
-            return (try await answerFromEventStream(exchange.bodyLines, requestIdentifier: requestIdentifier), returnedSessionIdentifier)
+            let answer = try await answerFromEventStreams(
+                firstBodyLines: exchange.bodyLines, postedRequest: urlRequest, requestIdentifier: requestIdentifier,
+                exchanger: exchanger, resumesAClosedStream: resumesAClosedStream
+            )
+            return (answer, returnedSessionIdentifier)
         }
         let bodyData = try await collectedBody(exchange.bodyLines, maximumBytes: maximumAnswerBytes, failsWhenLonger: true)
         guard let answer = answer(inMessageData: bodyData, requestIdentifier: requestIdentifier) else {
@@ -229,20 +231,94 @@ actor ConnectorHTTPTransport: ConnectorTransport {
         return (answer, returnedSessionIdentifier)
     }
 
-    /// Reads events until the one answering this request; notifications and anything else the server sends first are skipped.
-    private static func answerFromEventStream(_ bodyLines: AsyncThrowingStream<String, Error>, requestIdentifier: Int) async throws -> ConnectorIncomingAnswer {
+    private static func exchangeMappingErrors(_ urlRequest: URLRequest, exchanger: ConnectorHTTPExchanging) async throws -> ConnectorHTTPExchange {
+        do {
+            return try await exchanger.exchange(urlRequest)
+        } catch let connectorError as ConnectorError {
+            throw connectorError
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            throw ConnectorError.unreachable(error.localizedDescription)
+        }
+    }
+
+    /// What one event stream came to: the answer, or where to resume from.
+    private struct EventStreamReading {
+        var answer: ConnectorIncomingAnswer?
+        var lastEventIdentifier: String?
+        var retryMilliseconds: Int?
+        var bytesRead: Int
+    }
+
+    /// Reads a call's event stream; a 2025-11-25 server's stream that closes after an event id is resumed with a GET
+    /// carrying Last-Event-ID (at most `maximumStreamResumes` times, honouring `retry:` up to 5 s).
+    private static func answerFromEventStreams(
+        firstBodyLines: AsyncThrowingStream<String, Error>,
+        postedRequest: URLRequest,
+        requestIdentifier: Int,
+        exchanger: ConnectorHTTPExchanging,
+        resumesAClosedStream: Bool
+    ) async throws -> ConnectorIncomingAnswer {
+        var bodyLines = firstBodyLines
+        var resumesMade = 0
+        var bytesReadSoFar = 0
+        while true {
+            let streamReading = try await readEventStream(
+                bodyLines, requestIdentifier: requestIdentifier, bytesReadBefore: bytesReadSoFar,
+                postedRequest: postedRequest, exchanger: exchanger
+            )
+            if let answer = streamReading.answer { return answer }
+            bytesReadSoFar = streamReading.bytesRead
+            guard resumesAClosedStream, let lastEventIdentifier = streamReading.lastEventIdentifier, resumesMade < maximumStreamResumes else {
+                throw ConnectorError.notAnMCPAnswer("the stream ended without an answer")
+            }
+            resumesMade += 1
+            if let retryMilliseconds = streamReading.retryMilliseconds, retryMilliseconds > 0 {
+                let waitSeconds = min(Double(retryMilliseconds) / 1_000, maximumResumeWaitSeconds)
+                try await Task.sleep(nanoseconds: UInt64(waitSeconds * 1_000_000_000))
+            }
+            let resumeExchange = try await exchangeMappingErrors(
+                resumeRequest(after: lastEventIdentifier, basedOn: postedRequest), exchanger: exchanger
+            )
+            guard (200..<300).contains(resumeExchange.statusCode),
+                  resumeExchange.headerFields["content-type"]?.lowercased().hasPrefix("text/event-stream") == true else {
+                throw ConnectorError.notAnMCPAnswer("the stream couldn't be resumed (HTTP \(resumeExchange.statusCode))")
+            }
+            bodyLines = resumeExchange.bodyLines
+        }
+    }
+
+    /// Reads events until the one answering this request. A ping the server sends meanwhile is answered; any other
+    /// request (elicitation, sampling, roots) gets an error saying elfhub doesn't support it, never silence and never input.
+    private static func readEventStream(
+        _ bodyLines: AsyncThrowingStream<String, Error>,
+        requestIdentifier: Int,
+        bytesReadBefore: Int,
+        postedRequest: URLRequest,
+        exchanger: ConnectorHTTPExchanging
+    ) async throws -> EventStreamReading {
+        var reading = EventStreamReading(bytesRead: bytesReadBefore)
         var eventDataLines: [String] = []
-        var bytesRead = 0
-        func dispatchedAnswer() -> ConnectorIncomingAnswer? {
+        func dispatchedEvent() async -> ConnectorIncomingAnswer? {
             defer { eventDataLines = [] }
             guard !eventDataLines.isEmpty else { return nil }
-            return answer(inMessageData: Data(eventDataLines.joined(separator: "\n").utf8), requestIdentifier: requestIdentifier)
+            let messageData = Data(eventDataLines.joined(separator: "\n").utf8)
+            if let serverRequest = try? JSONSerialization.jsonObject(with: messageData) as? [String: Any],
+               let serverRequestMethod = serverRequest["method"] as? String, let serverRequestIdentifier = serverRequest["id"] {
+                await reply(toServerRequest: serverRequestMethod, identifier: serverRequestIdentifier, basedOn: postedRequest, exchanger: exchanger)
+                return nil
+            }
+            return answer(inMessageData: messageData, requestIdentifier: requestIdentifier)
         }
         for try await line in bodyLines {
-            bytesRead += line.utf8.count + 1
-            guard bytesRead <= maximumAnswerBytes else { throw ConnectorError.answerTooLarge }
+            reading.bytesRead += line.utf8.count + 1
+            guard reading.bytesRead <= maximumAnswerBytes else { throw ConnectorError.answerTooLarge }
             if line.isEmpty {
-                if let answer = dispatchedAnswer() { return answer }
+                if let answer = await dispatchedEvent() {
+                    reading.answer = answer
+                    return reading
+                }
                 continue
             }
             if line.hasPrefix(":") { continue }
@@ -250,10 +326,59 @@ actor ConnectorHTTPTransport: ConnectorTransport {
                 var dataText = String(line.dropFirst(5))
                 if dataText.hasPrefix(" ") { dataText.removeFirst() }
                 eventDataLines.append(dataText)
+            } else if line.hasPrefix("id:") {
+                let eventIdentifier = line.dropFirst(3).trimmingCharacters(in: .whitespaces)
+                // An id with a NUL is ignored, as the event-stream format says.
+                if !eventIdentifier.contains("\0") { reading.lastEventIdentifier = eventIdentifier }
+            } else if line.hasPrefix("retry:") {
+                reading.retryMilliseconds = Int(line.dropFirst(6).trimmingCharacters(in: .whitespaces))
             }
         }
-        if let answer = dispatchedAnswer() { return answer }
-        throw ConnectorError.notAnMCPAnswer("the stream ended without an answer")
+        reading.answer = await dispatchedEvent()
+        return reading
+    }
+
+    /// The GET that resumes a closed stream: the same address, token, session and version, and Last-Event-ID.
+    private static func resumeRequest(after lastEventIdentifier: String, basedOn postedRequest: URLRequest) -> URLRequest {
+        var resumeRequest = URLRequest(url: postedRequest.url ?? URL(fileURLWithPath: "/"))
+        resumeRequest.httpMethod = "GET"
+        resumeRequest.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        resumeRequest.httpShouldHandleCookies = false
+        resumeRequest.timeoutInterval = postedRequest.timeoutInterval
+        resumeRequest.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+        resumeRequest.setValue(lastEventIdentifier, forHTTPHeaderField: "Last-Event-ID")
+        for carriedHeaderName in ["Authorization", "Mcp-Session-Id", "MCP-Protocol-Version"] {
+            if let carriedValue = postedRequest.value(forHTTPHeaderField: carriedHeaderName) {
+                resumeRequest.setValue(carriedValue, forHTTPHeaderField: carriedHeaderName)
+            }
+        }
+        return resumeRequest
+    }
+
+    /// Answers a request a legacy server sent on the stream: a ping with an empty result, anything else with an error.
+    private static func reply(toServerRequest method: String, identifier: Any, basedOn postedRequest: URLRequest, exchanger: ConnectorHTTPExchanging) async {
+        var replyMessage: [String: Any] = ["jsonrpc": "2.0", "id": identifier]
+        if method == "ping" {
+            replyMessage["result"] = [String: Any]()
+        } else {
+            let unsupportedFeature = method == "elicitation/create" ? "elicitation" : ConnectorText.singleLine(method, maximumLength: 60)
+            replyMessage["error"] = ["code": -32601, "message": "elfhub doesn't support \(unsupportedFeature)"]
+        }
+        var replyRequest = URLRequest(url: postedRequest.url ?? URL(fileURLWithPath: "/"))
+        replyRequest.httpMethod = "POST"
+        replyRequest.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        replyRequest.httpShouldHandleCookies = false
+        replyRequest.timeoutInterval = postedRequest.timeoutInterval
+        replyRequest.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
+        replyRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        for carriedHeaderName in ["Authorization", "Mcp-Session-Id", "MCP-Protocol-Version"] {
+            if let carriedValue = postedRequest.value(forHTTPHeaderField: carriedHeaderName) {
+                replyRequest.setValue(carriedValue, forHTTPHeaderField: carriedHeaderName)
+            }
+        }
+        replyRequest.httpBody = try? JSONSerialization.data(withJSONObject: replyMessage, options: [.sortedKeys])
+        // The server's acknowledgement (202) carries nothing; a failure here leaves the call to its own deadline.
+        _ = try? await exchanger.exchange(replyRequest)
     }
 
     /// The answer to `requestIdentifier` in one JSON-RPC message (or batch), or nil when it isn't one.
