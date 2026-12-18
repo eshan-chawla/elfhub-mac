@@ -455,7 +455,8 @@ One entry per test file, with what it covers.
   saved to disk as it changes and closed when the exchange is interrupted, completed or failed, exports drop it and the step list, recorded
   steps naming role, app and site while the report keeps the short ones, a step kept in memory until the record change after it writes both,
   a task's runs upserted by id and closed as interrupted when requeued)
-- `ElfTaskSchedulerTests` (one per elf and three overall, a full run with summary and files, a long summary kept whole, ask and answer,
+- `ElfTaskSchedulerTests` (several of one Elf's tasks start together, three overall oldest first, a scheduled run beside a chat task
+  of the same Elf, a full run with summary and files, a long summary kept whole, ask and answer,
   budgets, cancel, no screen/task tools for workers, non-tool elf on main's model; a run at a spend limit paused as needs-input with
   `questionAtSpendLimit`, never failed or reported as an error, journalled as asking, and done once answered; an unreadable month's
   question naming Usage and limits; a repair the user asked for pausing at a limit like any task; a screen agent's spend-limit reason

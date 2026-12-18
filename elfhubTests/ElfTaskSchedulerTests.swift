@@ -2,8 +2,8 @@
 //  ElfTaskSchedulerTests.swift
 //  elfhubTests
 //
-//  Background work: tasks start when there's room (one per elf, three in
-//  all), run with the elf's own tools plus the worker's (progress, ask the
+//  Background work: tasks start when there's room (three in all, several
+//  of them the same elf's), run with the elf's own tools plus the worker's (progress, ask the
 //  user, finish) — never the screen or task tools — finish with a summary,
 //  wait for an answer when they ask, and stop as failed, notes kept, when
 //  they run out of budget.
@@ -38,21 +38,62 @@ struct ElfTaskSchedulerTests {
         ScriptedLanguageModelProvider.toolCall("finish_task", ["summary": summary, "files": files])
     }
 
-    @Test func atMostOnePerElfAndThreeOverall() {
-        func task(_ elfIdentifier: String) -> ElfTask { ElfTask(elfIdentifier: elfIdentifier, instruction: "x") }
-        let juniperFirst = task("juniper")
-        let juniperSecond = task("juniper")
-        let writerTask = task("writer")
-        let mainTask = task("main")
-        let atlasTask = task("atlas")
+    @Test func twoQueuedTasksOfTheMainElfStartTogether() {
+        let firstMainTask = ElfTask(elfIdentifier: "main", instruction: "research flights")
+        let secondMainTask = ElfTask(elfIdentifier: "main", instruction: "research hotels")
         let startable = ElfTaskScheduler.tasksToStart(
-            queuedTasks: [juniperFirst, juniperSecond, writerTask, mainTask, atlasTask],
+            queuedTasks: [firstMainTask, secondMainTask],
             runningTasks: [],
             maximumConcurrentTasks: 3
         )
-        #expect(startable.map(\.id) == [juniperFirst.id, writerTask.id, mainTask.id])
-        let startableWhileJuniperRuns = ElfTaskScheduler.tasksToStart(queuedTasks: [juniperSecond, writerTask], runningTasks: [juniperFirst], maximumConcurrentTasks: 3)
-        #expect(startableWhileJuniperRuns.map(\.id) == [writerTask.id])
+        #expect(startable.map(\.id) == [firstMainTask.id, secondMainTask.id])
+    }
+
+    @Test func atMostThreeRunInAllOldestFirst() {
+        let startOfQueue = Date()
+        // Made out of order, so the start order can only come from their dates.
+        let queuedTasks = [3, 0, 4, 1, 2].map { minutesAfterStart in
+            ElfTask(
+                elfIdentifier: minutesAfterStart.isMultiple(of: 2) ? "juniper" : "main",
+                instruction: "task made at minute \(minutesAfterStart)",
+                createdAt: startOfQueue.addingTimeInterval(Double(minutesAfterStart) * 60)
+            )
+        }
+        let startable = ElfTaskScheduler.tasksToStart(queuedTasks: queuedTasks, runningTasks: [], maximumConcurrentTasks: 3)
+        #expect(startable.map(\.instruction) == ["task made at minute 0", "task made at minute 1", "task made at minute 2"])
+    }
+
+    @Test func withTwoRunningOnlyOneMoreStarts() {
+        let runningTasks = [ElfTask(elfIdentifier: "juniper", instruction: "a"), ElfTask(elfIdentifier: "main", instruction: "b")]
+        let firstQueuedTask = ElfTask(elfIdentifier: "juniper", instruction: "c")
+        let secondQueuedTask = ElfTask(elfIdentifier: "writer", instruction: "d")
+        let startable = ElfTaskScheduler.tasksToStart(
+            queuedTasks: [firstQueuedTask, secondQueuedTask],
+            runningTasks: runningTasks,
+            maximumConcurrentTasks: 3
+        )
+        #expect(startable.map(\.id) == [firstQueuedTask.id])
+    }
+
+    @Test func aScheduledRunAndAChatTaskOfTheSameElfRunSideBySide() async throws {
+        let (scheduler, provider, _, cleanUp) = try makeScheduler(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([finishCall("done.")]),
+            ScriptedLanguageModelProvider.toolCalls([finishCall("done.")]),
+        ])
+        defer { cleanUp() }
+        // Slow answers, so both runs are under way at the same time.
+        provider.responseDelayInSeconds = 0.3
+        let chatTask = try scheduler.enqueue(elfIdentifier: "juniper", instruction: "find flights to Lisbon")
+        let scheduledRun = try scheduler.enqueue(
+            elfIdentifier: "juniper",
+            instruction: "check the fares",
+            origin: .schedule(identifier: UUID(), revision: 1)
+        )
+        #expect(scheduler.task(withIdentifier: chatTask.id)?.status == .running)
+        #expect(scheduler.task(withIdentifier: scheduledRun.id)?.status == .running)
+        await scheduler.waitUntilIdle()
+        #expect(scheduler.task(withIdentifier: chatTask.id)?.status == .done)
+        #expect(scheduler.task(withIdentifier: scheduledRun.id)?.status == .done)
     }
 
     @Test func aTaskRunsToTheEndWithItsSummaryAndFiles() async throws {

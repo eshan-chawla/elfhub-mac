@@ -234,13 +234,15 @@ import Testing
     }
 
     @Test func pausingCancelsAQueuedRun() async throws {
-        let fixture = try makeFixture(scriptedResponses: [finishCall(), finishCall()])
+        let fixture = try makeFixture(scriptedResponses: [finishCall(), finishCall(), finishCall(), finishCall()])
         defer { fixture.cleanUp() }
         fixture.provider.responseDelayInSeconds = 2
         let schedule = makeSchedule(kind: .task)
         try fixture.runner.add(schedule)
-        // Juniper's first task holds its slot while the scheduled one waits.
-        _ = try fixture.elfTaskScheduler.enqueue(elfIdentifier: "juniper", instruction: "write a note")
+        // Three of Juniper's own tasks take every place while the scheduled one waits.
+        for noteNumber in 1...ElfTaskScheduler.maximumConcurrentTasks {
+            _ = try fixture.elfTaskScheduler.enqueue(elfIdentifier: "juniper", instruction: "write note \(noteNumber)")
+        }
         let result = await fixture.firing.fire(schedule, dueAt: nil, secondsLate: nil)
         guard case .taskStarted(let taskIdentifier) = result else {
             Issue.record("expected taskStarted, got \(result)")
@@ -251,7 +253,7 @@ import Testing
         #expect(fixture.elfTaskScheduler.task(withIdentifier: taskIdentifier)?.status == .cancelled)
         #expect(fixture.store().runRecords(scheduleIdentifier: schedule.id).last?.outcome == .skipped(.pausedBeforeStart))
         await fixture.elfTaskScheduler.waitUntilIdle()
-        #expect(fixture.provider.receivedRequests.count == 1)
+        #expect(fixture.provider.receivedRequests.count == ElfTaskScheduler.maximumConcurrentTasks)
     }
 
     @Test func aScheduledTaskGetsNoScreenWithoutRequestScreen() async throws {
@@ -358,8 +360,8 @@ import Testing
         #expect(fixture.announcements.announcements.count == 1)
     }
 
-    @Test func aRunNowTaskWaitingForItsBusyElfIsNotCancelledOnAPausedSchedule() async throws {
-        let fixture = try makeFixture(scriptedResponses: [finishCall(), finishCall(), finishCall(), finishCall()])
+    @Test func aRunNowTaskWaitingForAPlaceIsNotCancelledOnAPausedSchedule() async throws {
+        let fixture = try makeFixture(scriptedResponses: [finishCall(), finishCall(), finishCall(), finishCall(), finishCall(), finishCall()])
         defer { fixture.cleanUp() }
         fixture.provider.responseDelayInSeconds = 0.3
         let schedule = makeSchedule(kind: .task)
@@ -367,8 +369,10 @@ import Testing
         try fixture.runner.setPaused(true, scheduleIdentifier: schedule.id)
         var cancelledTaskCount = 0
         fixture.elfTaskScheduler.onTaskFinished = { if $0.status == .cancelled { cancelledTaskCount += 1 } }
-        // Juniper's own task holds its slot while Run now queues behind it.
-        _ = try fixture.elfTaskScheduler.enqueue(elfIdentifier: "juniper", instruction: "write a note")
+        // Three of Juniper's own tasks take every place while Run now queues behind them.
+        for noteNumber in 1...ElfTaskScheduler.maximumConcurrentTasks {
+            _ = try fixture.elfTaskScheduler.enqueue(elfIdentifier: "juniper", instruction: "write note \(noteNumber)")
+        }
         let runRecord = try #require(await fixture.runner.runNow(scheduleIdentifier: schedule.id))
         let runNowTaskIdentifier = try #require(runRecord.taskIdentifier)
         #expect(fixture.elfTaskScheduler.task(withIdentifier: runNowTaskIdentifier)?.status == .queued)

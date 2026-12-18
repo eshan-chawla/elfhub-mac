@@ -2,8 +2,8 @@
 //  ElfTaskScheduler.swift
 //  elfhub
 //
-//  Runs background tasks. A task starts when there's room — one at a time
-//  per elf, three in all — and runs the agent loop as that elf in its
+//  Runs background tasks. A task starts when there's room — three in all,
+//  several of them the same elf's if need be — and runs the agent loop as that elf in its
 //  background-worker role: its own notes, files and skills, plus the
 //  worker's tools (report progress, ask the user, finish), and never the
 //  screen itself (pointing, acting) or the main elf's task tools — a run
@@ -345,20 +345,15 @@ final class ElfTaskScheduler: ObservableObject {
 
     // MARK: Starting
 
-    /// Which queued tasks may start now: oldest first, one per elf, and no
-    /// more than `maximumConcurrentTasks` running in all.
+    /// Which queued tasks may start now: oldest first, and no more than
+    /// `maximumConcurrentTasks` running in all. Several may be the same
+    /// elf's (two background copies of the main elf, or a scheduled run
+    /// beside a chat task): each task is its own session with its own run,
+    /// and a task never runs twice at once.
     nonisolated static func tasksToStart(queuedTasks: [ElfTask], runningTasks: [ElfTask], maximumConcurrentTasks: Int) -> [ElfTask] {
-        var busyElfIdentifiers = Set(runningTasks.map(\.elfIdentifier))
-        var runningCount = runningTasks.count
-        var startableTasks: [ElfTask] = []
-        for queuedTask in queuedTasks.sorted(by: { $0.createdAt < $1.createdAt }) {
-            guard runningCount < maximumConcurrentTasks else { break }
-            guard !busyElfIdentifiers.contains(queuedTask.elfIdentifier) else { continue }
-            startableTasks.append(queuedTask)
-            busyElfIdentifiers.insert(queuedTask.elfIdentifier)
-            runningCount += 1
-        }
-        return startableTasks
+        let roomForMoreTasks = max(0, maximumConcurrentTasks - runningTasks.count)
+        let oldestQueuedTasksFirst = queuedTasks.sorted { $0.createdAt < $1.createdAt }
+        return Array(oldestQueuedTasksFirst.prefix(roomForMoreTasks))
     }
 
     private func startTasksThatHaveRoom() {

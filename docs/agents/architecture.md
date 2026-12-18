@@ -797,7 +797,11 @@
   reply), the composer's elf picker (`ChatComposerElfSelection`) overrides the name and resets after sending, and the speech recognizer
   listens for every elf's names (`ElfAddressRouter.dictationKeyterms`). A side elf called by name with something long
   (`ElfTaskClassifier`: quick / long / screen) takes it on as a background task (`CompanionManager.turnResultIfHandedToBackgroundTask`,
-  "on it…"); quick questions and screen work are answered in the foreground (step by step when action mode is on). Each task keeps a
+  "on it…"); quick questions and screen work are answered in the foreground (step by step when action mode is on). Queued tasks start
+  oldest first, up to three running in all (`ElfTaskScheduler.tasksToStart`, `maximumConcurrentTasks`), and several may be one Elf's
+  (two background copies of the main Elf, or a scheduled run beside a chat task); each task still runs one run at a time, a schedule
+  has one run at a time (`ElfScheduleRunner.activeScheduleIdentifiers`), and the screen is still used by one at a time
+  (`CompanionManager.isScreenFreeForBackgroundWork`). Each task keeps a
   journal of its runs beside it (`ElfTaskJournal`, `.elfhub/tasks/<id>.events.jsonl`, append-only, summaries redacted and cut to 200
   characters, except a changed file's path or a kit command's name, which only lose provider-key shapes and are cut to 1,024 so a
   resumed run still sees the whole path; removed with the task, never exported). The scheduler journals each run: `runStarted`
