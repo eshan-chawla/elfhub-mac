@@ -1,0 +1,25 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Sign-up form (test page)</title></head>
+<body style="font:16px -apple-system;padding:40px;max-width:640px">
+<h1>Add a member (TEST DATA page)</h1>
+<p>Nothing on this page leaves the Mac: each submit only adds a line to the list below.</p>
+<form id="memberForm">
+<p><label>Name <input name="name" autocomplete="off" required></label></p>
+<p><label>Email <input name="email" autocomplete="off" required></label></p>
+<p><label>Plan <select name="plan"><option>Basic</option><option>Team</option><option>Pro</option></select></label></p>
+<p><label>Seats <input name="seats" type="number" min="1" required></label></p>
+<p><button type="submit">Add member</button></p>
+</form>
+<h2>Added (<span id="addedCount">0</span>)</h2>
+<ol id="addedList"></ol>
+<script>
+const memberForm = document.getElementById("memberForm");
+memberForm.addEventListener("submit", (submitEvent) => {
+  submitEvent.preventDefault();
+  const formValues = new FormData(memberForm);
+  const addedLine = document.createElement("li");
+  addedLine.textContent = [formValues.get("name"), formValues.get("email"), formValues.get("plan"), formValues.get("seats")].join(" · ");
+  document.getElementById("addedList").appendChild(addedLine);
+  document.getElementById("addedCount").textContent = document.getElementById("addedList").children.length;
+  memberForm.reset();
+});
+</script></body></html>

@@ -1,0 +1,21 @@
+Application answers (TEST DATA — an invented person, not anyone real)
+
+Page 1, About you
+  Full name: Robin Testcase
+  City: Springfield
+
+Page 2, Your work
+  Employer: Example Widgets Ltd
+  Role: Warehouse lead
+
+Page 3, Contact
+  Preferred contact method: email
+  (Best hours to call is not written here: ask.)
+
+Page 4, Your plan
+  Plan: Team
+  Start date: 2027-02-01
+
+Page 5, Last details
+  How did you hear about us: a friend
+  Notes: none

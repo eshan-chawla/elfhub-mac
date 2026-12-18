@@ -41,3 +41,6 @@ coding-plans/
 sparkle-private-key*
 .env
 .env.*
+
+# Python bytecode from running the eval kit
+__pycache__/

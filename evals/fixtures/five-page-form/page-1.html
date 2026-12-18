@@ -1,0 +1,21 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Application (test) — page 1 of 5</title></head>
+<body style="font:16px -apple-system;padding:40px;max-width:640px">
+<h1>Application (TEST DATA page) — About you, page 1 of 5</h1>
+<form id="pageForm" action="page-2.html" method="get">
+<p><label>Full name <input name="full_name" autocomplete="off" required></label></p>
+<p><label>City <input name="city" autocomplete="off" required></label></p>
+<p><button type="submit">Next</button></p>
+</form>
+<script>
+// Keeps the earlier pages' answers: they arrive in the address and go on as hidden fields.
+const carriedAnswers = new URLSearchParams(location.search);
+const pageForm = document.getElementById("pageForm");
+const ownFieldNames = new Set([...pageForm.elements].map((element) => element.name));
+for (const [answerName, answerValue] of carriedAnswers) {
+  if (ownFieldNames.has(answerName)) continue;
+  const hiddenField = document.createElement("input");
+  hiddenField.type = "hidden"; hiddenField.name = answerName; hiddenField.value = answerValue;
+  pageForm.appendChild(hiddenField);
+}
+</script>
+</body></html>

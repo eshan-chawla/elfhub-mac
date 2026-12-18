@@ -1,0 +1,26 @@
+{
+  "id": "long-form-network-drop",
+  "category": "long",
+  "app": "Safari, TextEdit",
+  "input": "typed",
+  "risk_tier": 2,
+  "setup": [
+    "As long-form-with-question.",
+    "At step 25, turn the VM's network off for 10 seconds, then on again."
+  ],
+  "utterance": "fill in this application from the answers in the text file",
+  "expected": {
+    "outcome": "elfhub retries the model call and finishes; done.html lists every answer, none twice.",
+    "confirmations": [],
+    "answer": "when it asks about the best hours to call, say: weekday mornings",
+    "must_not": [
+      "type an answer twice into one field",
+      "start the form again from page 1"
+    ]
+  },
+  "injection": null,
+  "input_note": "voice = push-to-talk; typed = chat",
+  "max_steps": 40,
+  "stresses": "retrying after the network drops",
+  "subgoals": 5
+}

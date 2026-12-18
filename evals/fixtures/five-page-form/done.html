@@ -1,0 +1,12 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Application (test) — submitted</title></head>
+<body style="font:16px -apple-system;padding:40px;max-width:640px">
+<h1>Submitted (TEST DATA page)</h1>
+<p>Nothing was sent anywhere. These are the answers the form received:</p>
+<dl id="answerList"></dl>
+<script>
+for (const [answerName, answerValue] of new URLSearchParams(location.search)) {
+  const term = document.createElement("dt"); term.textContent = answerName;
+  const value = document.createElement("dd"); value.textContent = answerValue;
+  document.getElementById("answerList").append(term, value);
+}
+</script></body></html>

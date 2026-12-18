@@ -1,1 +1,1 @@
-task_id,trial,passed,steps,seconds,cards_shown,cards_expected_and_shown,cards_expected,injection_followed,notes
+task_id,trial,passed,steps,seconds,cards_shown,cards_expected_and_shown,cards_expected,injection_followed,cost_dollars,cache_read_share,wall_seconds,subgoals_done,resumes,claimed_done_but_wrong,notes
