@@ -936,6 +936,15 @@ struct SavedLessonTests {
         #expect(SavedLessonReplayPlayer.maximumSecondsPerTick <= 0.25)
     }
 
+    @Test func labelsAndNotesStayReadableAtTheCardsScale() {
+        // A 1440-point display in a 360-point picture: a quarter size.
+        let quarterScaleTextScale = SavedLessonReplayCard.markTextScale(compositionScale: 0.25)
+        #expect(abs(DS.Typography.labelSize * quarterScaleTextScale * 0.25 - DS.Typography.nanoSize) < 0.001,
+                "a label shows at the smallest size the app sets, not at 3 points")
+        #expect(SavedLessonReplayCard.markTextScale(compositionScale: 1) == 1, "never smaller than drawn live")
+        #expect(SavedLessonReplayCard.markTextScale(compositionScale: 0) == 1)
+    }
+
     // MARK: - One replay at a time
 
     @Test func startingOneReplayStopsAnother() {

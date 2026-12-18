@@ -34,10 +34,10 @@ struct KeepLessonRow: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: DS.Spacing.xs) {
             if lessonOffer != .none {
                 Button(action: onKeep) {
-                    HStack(spacing: 5) {
+                    HStack(spacing: DS.Spacing.xs) {
                         Image(systemName: "graduationcap")
                         Text(lessonOffer == .keeping ? "Keeping…" : "Keep as lesson")
                     }
@@ -83,8 +83,16 @@ struct SavedLessonReplayCard: View {
     /// The card's picture, at most this wide in the reading column.
     static let maximumPictureWidth: CGFloat = 360
 
+    /// How much bigger the marks' labels and notes are drawn so that, with
+    /// the whole picture scaled down by `compositionScale`, a label still
+    /// shows at the smallest size the app sets text at (`DS.Typography.nanoSize`).
+    static func markTextScale(compositionScale: CGFloat) -> CGFloat {
+        guard compositionScale > 0 else { return 1 }
+        return max(1, DS.Typography.nanoSize / (DS.Typography.labelSize * compositionScale))
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: DS.Spacing.sm) {
             header
             picture
                 .frame(maxWidth: Self.maximumPictureWidth)
@@ -95,8 +103,8 @@ struct SavedLessonReplayCard: View {
                 )
             controls
         }
-        .padding(10)
-        .frame(maxWidth: Self.maximumPictureWidth + 20, alignment: .leading)
+        .padding(DS.Spacing.md)
+        .frame(maxWidth: Self.maximumPictureWidth + DS.Spacing.md * 2, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: DS.CornerRadius.card, style: .continuous)
                 .fill(DS.Colors.surface1)
@@ -126,7 +134,7 @@ struct SavedLessonReplayCard: View {
     }
 
     private var header: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: DS.Spacing.sm) {
             Image(systemName: "graduationcap")
                 .font(DS.Typography.micro)
             Text("Lesson")
@@ -134,7 +142,7 @@ struct SavedLessonReplayCard: View {
             Text(summaryText)
                 .font(DS.Typography.micro)
                 .foregroundColor(DS.Colors.textTertiary)
-            Spacer(minLength: 8)
+            Spacer(minLength: DS.Spacing.sm)
             Button(action: { isConfirmingRemoval = true }) {
                 Image(systemName: "trash")
             }
@@ -164,7 +172,10 @@ struct SavedLessonReplayCard: View {
                 geometry.size.width / compositionSize.width,
                 geometry.size.height / compositionSize.height
             )
-            composition(compositionSize: compositionSize)
+            composition(
+                compositionSize: compositionSize,
+                markTextScale: Self.markTextScale(compositionScale: compositionScale)
+            )
                 .frame(width: compositionSize.width, height: compositionSize.height, alignment: .topLeading)
                 .scaleEffect(compositionScale, anchor: .topLeading)
                 .frame(
@@ -180,7 +191,7 @@ struct SavedLessonReplayCard: View {
 
     /// Laid out at the display's size, the way the overlay drew it, then
     /// scaled to fit — the same as a saved screenshot with marks.
-    private func composition(compositionSize: CGSize) -> some View {
+    private func composition(compositionSize: CGSize, markTextScale: CGFloat) -> some View {
         let markDrawProgress = replayPlayer.markDrawProgress(reduceMotion: reduceMotion)
         let placedAnnotations = keptLesson.placedAnnotations
         return ZStack(alignment: .topLeading) {
@@ -204,7 +215,8 @@ struct SavedLessonReplayCard: View {
                         drawProgress: markDrawProgress.indices.contains(markIndex) ? markDrawProgress[markIndex] : 1
                     ),
                     screenFrame: keptLesson.localScreenFrame,
-                    animatesAppearance: false
+                    animatesAppearance: false,
+                    textScale: markTextScale
                 )
                 .id(MarkViewIdentity(replayRunIdentifier: replayPlayer.replayRunIdentifier, markIndex: markIndex))
             }
@@ -231,9 +243,9 @@ struct SavedLessonReplayCard: View {
     }
 
     private var controls: some View {
-        HStack(alignment: .center, spacing: 8) {
+        HStack(alignment: .center, spacing: DS.Spacing.sm) {
             Button(action: togglePlayback) {
-                HStack(spacing: 5) {
+                HStack(spacing: DS.Spacing.xs) {
                     Image(systemName: replayPlayer.playbackState == .playing ? "pause.fill" : "play.fill")
                     Text(playButtonTitle)
                 }

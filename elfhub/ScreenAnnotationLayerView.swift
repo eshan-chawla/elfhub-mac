@@ -21,6 +21,10 @@ struct ScreenAnnotationShapeView: View {
     /// False when redrawing saved marks in chat: drawn fully at once, so they
     /// don't replay every time a row scrolls into view.
     var animatesAppearance: Bool = true
+    /// Above 1 where the marks are shown scaled down (a lesson's replay
+    /// card): labels and notes are drawn this much bigger, so their words
+    /// stay readable while the strokes shrink with the picture.
+    var textScale: CGFloat = 1
 
     /// 0 → 1 as a mark that comes whole fades in (the brand's one entrance).
     /// A mark the pen draws stroke by stroke is at 1 from the start.
@@ -94,6 +98,7 @@ struct ScreenAnnotationShapeView: View {
                 ScreenNoteCard(noteText: text, isEmphasized: placedAnnotation.emphasis == .bold)
                     .opacity(Self.noteOpacity(drawProgress: placedAnnotation.drawProgress))
                     .transaction { transaction in transaction.animation = nil }
+                    .scaleEffect(textScale)
                 .position(anchorForNote(anchor.overlayLocalPoint(inScreenFrame: screenFrame), text: text))
             }
         }
@@ -144,7 +149,7 @@ struct ScreenAnnotationShapeView: View {
             // A short label beside the mark: white words on the pen's label
             // orange, which reaches 5.2 to 1 where the pen's own orange doesn't.
             Text(annotationLabel)
-                .font(DS.Typography.interface(size: 12, weight: .semibold))
+                .font(DS.Typography.label)
                 .foregroundColor(DS.Colors.textOnNight)
                 .fixedSize()
                 .padding(.horizontal, 8)
@@ -152,6 +157,8 @@ struct ScreenAnnotationShapeView: View {
                 // Circular ends, so the outline shows no ticks where it turns.
                 .background(Capsule(style: .circular).fill(DS.Colors.elfPenLabel))
                 .overlay(Capsule(style: .circular).strokeBorder(DS.Colors.elfPenEdge, lineWidth: 1))
+                // Grows from the corner pinned to the mark.
+                .scaleEffect(textScale, anchor: .bottomLeading)
                 // The label goes on whole once the pen has finished the
                 // mark, never fading in: only strokes draw.
                 .opacity(Self.labelOpacity(drawProgress: placedAnnotation.drawProgress))
@@ -164,10 +171,11 @@ struct ScreenAnnotationShapeView: View {
         }
     }
 
-    /// Keeps a note fully on screen: anchor is its top-left; position() wants its center.
+    /// Keeps a note fully on screen: anchor is its top-left; position() wants
+    /// its center (a scaled note grows around its center, so its scaled size counts).
     private func anchorForNote(_ localAnchor: CGPoint, text: String) -> CGPoint {
-        let estimatedNoteWidth = min(CGFloat(text.count) * 11 + 16, 360)
-        let estimatedNoteHeight: CGFloat = 32
+        let estimatedNoteWidth = min(CGFloat(text.count) * 11 + 16, 360) * textScale
+        let estimatedNoteHeight: CGFloat = 32 * textScale
         let centerX = min(max(localAnchor.x + estimatedNoteWidth / 2, estimatedNoteWidth / 2), screenFrame.width - estimatedNoteWidth / 2)
         let centerY = min(max(localAnchor.y + estimatedNoteHeight / 2, estimatedNoteHeight / 2), screenFrame.height - estimatedNoteHeight / 2)
         return CGPoint(x: centerX, y: centerY)
