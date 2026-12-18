@@ -46,6 +46,85 @@ enum SyntheticSound {
 
     static func sampleCount(_ seconds: Double) -> Int { Int((seconds * sampleRate).rounded()) }
 
+    // MARK: At the microphone's usual 48 kHz
+
+    static let microphoneSampleRate: Double = 48_000
+
+    static func sampleCount(_ seconds: Double, atSampleRate sampleRate: Double) -> Int { Int((seconds * sampleRate).rounded()) }
+
+    /// Pink noise (a fan, air conditioning, rain): broadband, most of its
+    /// energy low. Paul Kellet's filter over white noise, scaled so its RMS
+    /// level is `levelDecibels`.
+    static func pinkNoise(seconds: Double, levelDecibels: Float, sampleRate: Double = microphoneSampleRate, seed: UInt64 = 21) -> [Float] {
+        var randomNumberGenerator = SeededRandomNumberGenerator(seed: seed)
+        var filterStates = [Float](repeating: 0, count: 7)
+        let rawSamples: [Float] = (0..<sampleCount(seconds, atSampleRate: sampleRate)).map { _ in
+            let white = Float.random(in: -1...1, using: &randomNumberGenerator)
+            filterStates[0] = 0.99886 * filterStates[0] + white * 0.0555179
+            filterStates[1] = 0.99332 * filterStates[1] + white * 0.0750759
+            filterStates[2] = 0.96900 * filterStates[2] + white * 0.1538520
+            filterStates[3] = 0.86650 * filterStates[3] + white * 0.3104856
+            filterStates[4] = 0.55000 * filterStates[4] + white * 0.5329522
+            filterStates[5] = -0.7616 * filterStates[5] - white * 0.0168980
+            let pink = filterStates[0] + filterStates[1] + filterStates[2] + filterStates[3] + filterStates[4] + filterStates[5]
+                + filterStates[6] + white * 0.5362
+            filterStates[6] = white * 0.115926
+            return pink
+        }
+        return scaled(rawSamples, toLevelDecibels: levelDecibels)
+    }
+
+    /// A fan's rumble: brown noise (white noise through a leaky integrator),
+    /// so low that it crosses zero about as rarely as a voice does.
+    static func fanRumble(seconds: Double, levelDecibels: Float, sampleRate: Double = microphoneSampleRate, seed: UInt64 = 33) -> [Float] {
+        var randomNumberGenerator = SeededRandomNumberGenerator(seed: seed)
+        var integrated: Float = 0
+        let rawSamples: [Float] = (0..<sampleCount(seconds, atSampleRate: sampleRate)).map { _ in
+            integrated = 0.995 * integrated + Float.random(in: -1...1, using: &randomNumberGenerator)
+            return integrated
+        }
+        return scaled(rawSamples, toLevelDecibels: levelDecibels)
+    }
+
+    /// Mains hum: 120 Hz and its harmonic, perfectly steady.
+    static func hum(seconds: Double, levelDecibels: Float, sampleRate: Double = microphoneSampleRate) -> [Float] {
+        let rawSamples: [Float] = (0..<sampleCount(seconds, atSampleRate: sampleRate)).map { sampleIndex in
+            let time = Double(sampleIndex) / sampleRate
+            return Float(sin(2 * Double.pi * 120 * time) + 0.4 * sin(2 * Double.pi * 240 * time))
+        }
+        return scaled(rawSamples, toLevelDecibels: levelDecibels)
+    }
+
+    /// The voice-like sound at another sample rate.
+    static func voiceLikeSpeech(seconds: Double, amplitude: Float = 0.2, sampleRate: Double) -> [Float] {
+        (0..<sampleCount(seconds, atSampleRate: sampleRate)).map { sampleIndex in
+            let time = Double(sampleIndex) / sampleRate
+            let syllableEnvelope = 0.55 + 0.45 * sin(2 * Double.pi * 4 * time)
+            let fundamental = sin(2 * Double.pi * 180 * time)
+            let secondHarmonic = 0.5 * sin(2 * Double.pi * 360 * time)
+            let thirdHarmonic = 0.25 * sin(2 * Double.pi * 540 * time)
+            return Float(syllableEnvelope * (fundamental + secondHarmonic + thirdHarmonic) / 1.75) * amplitude
+        }
+    }
+
+    static func silence(seconds: Double, sampleRate: Double = microphoneSampleRate) -> [Float] {
+        [Float](repeating: 0, count: sampleCount(seconds, atSampleRate: sampleRate))
+    }
+
+    /// Two sounds heard at once.
+    static func mixed(_ firstSound: [Float], _ secondSound: [Float]) -> [Float] {
+        (0..<max(firstSound.count, secondSound.count)).map { sampleIndex in
+            (sampleIndex < firstSound.count ? firstSound[sampleIndex] : 0) + (sampleIndex < secondSound.count ? secondSound[sampleIndex] : 0)
+        }
+    }
+
+    private static func scaled(_ rawSamples: [Float], toLevelDecibels levelDecibels: Float) -> [Float] {
+        let rawRootMeanSquare = (rawSamples.reduce(0) { $0 + $1 * $1 } / Float(max(rawSamples.count, 1))).squareRoot()
+        guard rawRootMeanSquare > 0 else { return rawSamples }
+        let gain = pow(10, levelDecibels / 20) / rawRootMeanSquare
+        return rawSamples.map { $0 * gain }
+    }
+
     /// The samples cut into 20 ms chunks.
     static func chunks(_ samples: [Float]) -> [[Float]] {
         let chunkLength = sampleCount(chunkSeconds)
@@ -99,6 +178,90 @@ struct SpeechActivityDetectorTests {
             }
         }
         return reportedChanges
+    }
+
+    /// The same at any sample rate, in 20 ms chunks.
+    private func changes(
+        for samples: [Float],
+        sampleRate: Double,
+        detector: inout SpeechActivityDetector
+    ) -> [(change: SpeechActivityChange, atSeconds: Double)] {
+        var reportedChanges: [(SpeechActivityChange, Double)] = []
+        let chunkLength = SyntheticSound.sampleCount(SyntheticSound.chunkSeconds, atSampleRate: sampleRate)
+        var chunkStart = 0
+        while chunkStart < samples.count {
+            let chunk = Array(samples[chunkStart..<min(chunkStart + chunkLength, samples.count)])
+            chunkStart += chunk.count
+            for change in detector.process(samples: chunk, sampleRate: sampleRate, isReplySpeechPlaying: false) {
+                reportedChanges.append((change, Double(chunkStart) / sampleRate))
+            }
+        }
+        return reportedChanges
+    }
+
+    // MARK: Steady sound is the room, not speech
+
+    @Test func steadyPinkNoiseAt48kHzStartsNothing() {
+        // A fan or air conditioning, as loud as a quiet voice, from the start.
+        var detector = SpeechActivityDetector()
+        let fan = SyntheticSound.pinkNoise(seconds: 20, levelDecibels: -45)
+        #expect(changes(for: fan, sampleRate: SyntheticSound.microphoneSampleRate, detector: &detector).isEmpty)
+        #expect(!detector.isHearingSpeech)
+    }
+
+    @Test func aFansLowRumbleIsLearnedAsTheRoomWithinSeconds() {
+        // Brown noise crosses zero about as often as a voice and its level
+        // swings like syllables, so its very start can pass for speech; once
+        // the floor has heard it (4 s) it is the room, never speech again.
+        var detector = SpeechActivityDetector()
+        let quietRoomThenFan = SyntheticSound.silence(seconds: 2) + SyntheticSound.fanRumble(seconds: 30, levelDecibels: -40)
+        let reported = changes(for: quietRoomThenFan, sampleRate: SyntheticSound.microphoneSampleRate, detector: &detector)
+        #expect(reported.count <= 2)
+        let floorWindowSeconds = SpeechActivityDetector.Configuration.standard.noiseFloorWindowSeconds
+        #expect(reported.allSatisfy { $0.atSeconds < 2 + floorWindowSeconds + 1.5 })
+        #expect(!detector.isHearingSpeech)
+    }
+
+    @Test func aHumStartingMidSessionStartsNothing() {
+        var detector = SpeechActivityDetector()
+        let quietThenHum = SyntheticSound.silence(seconds: 3) + SyntheticSound.hum(seconds: 30, levelDecibels: -40)
+        let reported = changes(for: quietThenHum, sampleRate: SyntheticSound.microphoneSampleRate, detector: &detector)
+        #expect(reported.isEmpty)
+        #expect(!detector.isHearingSpeech)
+    }
+
+    @Test func speechOverAFanIsStillHeardAndEnds() {
+        let sampleRate = SyntheticSound.microphoneSampleRate
+        var detector = SpeechActivityDetector()
+        let fan = SyntheticSound.pinkNoise(seconds: 12, levelDecibels: -45)
+        let voiceAfterFiveSeconds = SyntheticSound.silence(seconds: 5) + SyntheticSound.voiceLikeSpeech(seconds: 2, sampleRate: sampleRate)
+        let reported = changes(for: SyntheticSound.mixed(fan, voiceAfterFiveSeconds), sampleRate: sampleRate, detector: &detector)
+        #expect(reported.map(\.change) == [.speechStarted, .speechEnded])
+        #expect((reported.first?.atSeconds ?? 0) > 5)
+        #expect((reported.first?.atSeconds ?? 0) < 5.6)
+        #expect((reported.last?.atSeconds ?? 0) < 8.2)
+    }
+
+    @Test func speechOverARumblingFanIsStillHeard() {
+        let sampleRate = SyntheticSound.microphoneSampleRate
+        var detector = SpeechActivityDetector()
+        let fan = SyntheticSound.fanRumble(seconds: 14, levelDecibels: -40)
+        let voiceAfterEightSeconds = SyntheticSound.silence(seconds: 8) + SyntheticSound.voiceLikeSpeech(seconds: 2, sampleRate: sampleRate)
+        let reported = changes(for: SyntheticSound.mixed(fan, voiceAfterEightSeconds), sampleRate: sampleRate, detector: &detector)
+        #expect(reported.map(\.change) == [.speechStarted, .speechEnded])
+        #expect((reported.first?.atSeconds ?? 0) > 8)
+    }
+
+    @Test func afterTheCapANewUtteranceWaitsForAQuietGap() {
+        var detector = SpeechActivityDetector()
+        let maximumSeconds = SpeechActivityDetector.Configuration.standard.maximumUtteranceSeconds
+        // A television talking on and on: one utterance, cut at the cap, then nothing more while it goes on.
+        let endlessTalk = SyntheticSound.roomTone(seconds: 1) + SyntheticSound.voiceLikeSpeech(seconds: maximumSeconds * 2 + 5)
+        let reported = changes(for: endlessTalk, detector: &detector)
+        #expect(reported.map(\.change) == [.speechStarted, .speechEnded])
+        // After a real pause, a new sentence is heard again.
+        let pauseThenSentence = SyntheticSound.roomTone(seconds: 2) + SyntheticSound.voiceLikeSpeech(seconds: 1.5)
+        #expect(changes(for: pauseThenSentence, detector: &detector).first?.change == .speechStarted)
     }
 
     @Test func silenceStartsNothing() {

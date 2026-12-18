@@ -10,19 +10,24 @@
 //
 //  How it decides, in 20 ms windows:
 //  - A window is loud when its level is well above the room's noise floor
-//    (tracked from the quiet windows: it falls at once, rises slowly) and
-//    above an absolute minimum.
-//  - A window is voiced when it is loud and its zero-crossing rate is low,
-//    as a voice's is. A cough, a click, a fan or a key press is broadband
-//    noise with a high crossing rate, so it never starts an utterance.
-//  - Speech starts after 0.3 s of voiced windows with no gap over 0.15 s,
-//    so a short "mm" or a single knock starts nothing.
+//    and above an absolute minimum. The floor is the quietest window of the
+//    last 4 seconds, whatever was playing: a fan, an air conditioner or a
+//    hum that goes on is the room within seconds, even one that starts
+//    mid-session (speech never stays at one level that long).
+//  - A window is voiced when it is loud and it crosses zero less often than
+//    a voice's pitch does (counted per second, so 16 and 48 kHz are judged
+//    alike). A cough, a click or hiss crosses far more often.
+//  - Speech starts after 0.3 s of voiced windows with no gap over 0.15 s
+//    that also rise and fall like syllables (a level that dips at least 6 dB
+//    from a peak and rises 6 dB again): a steady hum or a fan's rumble, which
+//    can be as low as a voice, never does.
 //  - While speech goes on, any loud window (voiced or not: consonants like
 //    "s" aren't) keeps it going; 0.9 s without one ends the sentence. An
-//    utterance is also ended at 30 s, so a television can't hold it open.
+//    utterance is also ended at 30 s, and the next one waits for 0.9 s of
+//    quiet, so a television can't chain them.
 //  - While a reply is playing, a window must be much louder to count, so
 //    the Elf's own voice coming back through the speakers is less likely
-//    to interrupt it (HandsFreeSession's echo handling is the main defence).
+//    to interrupt it (headphones are the main defence: HandsFreeSession).
 //
 
 import AVFoundation
@@ -44,18 +49,23 @@ struct SpeechActivityDetector {
         /// While a reply plays: the margin and minimum that apply instead.
         var speechMarginAboveNoiseFloorWhileReplyPlaysDecibels: Float = 22
         var minimumSpeechLevelWhileReplyPlaysDecibels: Float = -35
-        /// A voice crosses zero far less often than broadband noise does.
-        var maximumVoicedZeroCrossingRate: Float = 0.25
+        /// A voice's pitch crosses zero a few hundred times a second; hiss,
+        /// a cough or a click thousands of times.
+        var maximumVoicedZeroCrossingsPerSecond: Float = 2_500
+        /// How far a voice's level falls and rises again between syllables.
+        var minimumSyllableModulationDecibels: Float = 6
         /// Voiced time needed before an utterance starts.
         var speechStartSeconds: Double = 0.3
         /// A gap longer than this before the start forgets the voiced time.
         var speechStartGapToleranceSeconds: Double = 0.15
-        /// The pause that ends a sentence.
+        /// The pause that ends a sentence (and that must come after an
+        /// utterance cut at the cap before the next can start).
         var endOfSentenceSilenceSeconds: Double = 0.9
         /// An utterance is ended here even if the sound goes on.
         var maximumUtteranceSeconds: Double = 30
-        /// How fast the noise floor may rise, per second (it falls at once).
-        var noiseFloorRiseDecibelsPerSecond: Float = 5
+        /// The noise floor is the quietest window heard in this long.
+        var noiseFloorWindowSeconds: Double = 4
+        /// The floor before anything has been heard.
         var initialNoiseFloorDecibels: Float = -60
 
         static let standard = Configuration()
@@ -64,18 +74,27 @@ struct SpeechActivityDetector {
     let configuration: Configuration
 
     private(set) var isHearingSpeech = false
-    private(set) var noiseFloorDecibels: Float
+    /// The quietest recent window: the room, whatever is steadily playing in it.
+    var noiseFloorDecibels: Float {
+        recentWindowLevels.min() ?? configuration.initialNoiseFloorDecibels
+    }
+    private var recentWindowLevels: [Float] = []
+    private var nextRecentWindowLevelIndex = 0
     private var voicedWindowsTowardStart = 0
     private var gapWindowsBeforeStart = 0
     private var silentWindowsInSpeech = 0
     private var windowsInUtterance = 0
+    /// After an utterance was cut at the cap: quiet windows still needed
+    /// before another may start.
+    private var quietWindowsNeededBeforeNextUtterance = 0
+    /// The rise and fall of the level since the start stretch began.
+    private var syllableTracker = SyllableModulationTracker()
     /// Samples left over from the last chunk, short of a whole window.
     private var leftoverSamples: [Float] = []
     private var leftoverSampleRate: Double = 0
 
     init(configuration: Configuration = .standard) {
         self.configuration = configuration
-        self.noiseFloorDecibels = configuration.initialNoiseFloorDecibels
     }
 
     /// Forgets any utterance under way (the noise floor is kept).
@@ -85,6 +104,8 @@ struct SpeechActivityDetector {
         gapWindowsBeforeStart = 0
         silentWindowsInSpeech = 0
         windowsInUtterance = 0
+        quietWindowsNeededBeforeNextUtterance = 0
+        syllableTracker = SyllableModulationTracker()
         leftoverSamples = []
     }
 
@@ -101,7 +122,7 @@ struct SpeechActivityDetector {
         var windowStart = 0
         while pendingSamples.count - windowStart >= windowLength {
             let window = pendingSamples[windowStart..<(windowStart + windowLength)]
-            if let change = processWindow(window, isReplySpeechPlaying: isReplySpeechPlaying) {
+            if let change = processWindow(window, sampleRate: sampleRate, isReplySpeechPlaying: isReplySpeechPlaying) {
                 changes.append(change)
             }
             windowStart += windowLength
@@ -117,7 +138,7 @@ struct SpeechActivityDetector {
         max(Int((seconds / configuration.analysisWindowSeconds).rounded()), 1)
     }
 
-    private mutating func processWindow(_ window: ArraySlice<Float>, isReplySpeechPlaying: Bool) -> SpeechActivityChange? {
+    private mutating func processWindow(_ window: ArraySlice<Float>, sampleRate: Double, isReplySpeechPlaying: Bool) -> SpeechActivityChange? {
         let levelDecibels = Self.levelDecibels(of: window)
         let margin = isReplySpeechPlaying
             ? configuration.speechMarginAboveNoiseFloorWhileReplyPlaysDecibels
@@ -125,8 +146,11 @@ struct SpeechActivityDetector {
         let minimumLevel = isReplySpeechPlaying
             ? configuration.minimumSpeechLevelWhileReplyPlaysDecibels
             : configuration.minimumSpeechLevelDecibels
+        // Judged against the floor before this window joins it.
         let isLoud = levelDecibels > max(noiseFloorDecibels + margin, minimumLevel)
-        let isVoiced = isLoud && Self.zeroCrossingRate(of: window) <= configuration.maximumVoicedZeroCrossingRate
+        let zeroCrossingsPerSecond = Self.zeroCrossingRate(of: window) * Float(sampleRate)
+        let isVoiced = isLoud && zeroCrossingsPerSecond <= configuration.maximumVoicedZeroCrossingsPerSecond
+        rememberWindowLevelForNoiseFloor(levelDecibels)
 
         if isHearingSpeech {
             windowsInUtterance += 1
@@ -135,41 +159,60 @@ struct SpeechActivityDetector {
             let utteranceTooLong = windowsInUtterance >= windowCount(forSeconds: configuration.maximumUtteranceSeconds)
             guard sentenceEnded || utteranceTooLong else { return nil }
             reset()
+            if utteranceTooLong && !sentenceEnded {
+                quietWindowsNeededBeforeNextUtterance = windowCount(forSeconds: configuration.endOfSentenceSilenceSeconds)
+            }
             return .speechEnded
+        }
+
+        // Cut at the cap: the sound must stop for a real pause first.
+        if quietWindowsNeededBeforeNextUtterance > 0 {
+            if isLoud {
+                quietWindowsNeededBeforeNextUtterance = windowCount(forSeconds: configuration.endOfSentenceSilenceSeconds)
+            } else {
+                quietWindowsNeededBeforeNextUtterance -= 1
+            }
+            return nil
         }
 
         if isVoiced {
             voicedWindowsTowardStart += 1
             gapWindowsBeforeStart = 0
-        } else {
+            syllableTracker.note(levelDecibels: levelDecibels)
+        } else if voicedWindowsTowardStart > 0 {
             gapWindowsBeforeStart += 1
             if gapWindowsBeforeStart > windowCount(forSeconds: configuration.speechStartGapToleranceSeconds) {
                 voicedWindowsTowardStart = 0
-            }
-            // The room is heard between sounds, never during them.
-            if !isLoud {
-                updateNoiseFloor(withQuietLevel: levelDecibels)
+                gapWindowsBeforeStart = 0
+                syllableTracker = SyllableModulationTracker()
+            } else {
+                // A dip between syllables counts toward their rise and fall.
+                syllableTracker.note(levelDecibels: levelDecibels)
             }
         }
 
-        guard voicedWindowsTowardStart >= windowCount(forSeconds: configuration.speechStartSeconds) else { return nil }
+        guard voicedWindowsTowardStart >= windowCount(forSeconds: configuration.speechStartSeconds),
+              syllableTracker.hasRisenAndFallen(byAtLeastDecibels: configuration.minimumSyllableModulationDecibels)
+        else { return nil }
         isHearingSpeech = true
         voicedWindowsTowardStart = 0
         gapWindowsBeforeStart = 0
         silentWindowsInSpeech = 0
         windowsInUtterance = 0
+        syllableTracker = SyllableModulationTracker()
         return .speechStarted
     }
 
-    private mutating func updateNoiseFloor(withQuietLevel levelDecibels: Float) {
-        if levelDecibels < noiseFloorDecibels {
-            // Quieter than thought: follow it down at once.
-            noiseFloorDecibels = levelDecibels
+    /// Every window joins the floor's memory, loud or not: a sound that
+    /// goes on for seconds is the room.
+    private mutating func rememberWindowLevelForNoiseFloor(_ levelDecibels: Float) {
+        let windowsRemembered = windowCount(forSeconds: configuration.noiseFloorWindowSeconds)
+        if recentWindowLevels.count < windowsRemembered {
+            recentWindowLevels.append(levelDecibels)
         } else {
-            let largestRise = configuration.noiseFloorRiseDecibelsPerSecond * Float(configuration.analysisWindowSeconds)
-            noiseFloorDecibels = min(levelDecibels, noiseFloorDecibels + largestRise)
+            recentWindowLevels[nextRecentWindowLevelIndex] = levelDecibels
+            nextRecentWindowLevelIndex = (nextRecentWindowLevelIndex + 1) % windowsRemembered
         }
-        noiseFloorDecibels = max(noiseFloorDecibels, -100)
     }
 
     // MARK: Measures (pure)
@@ -198,6 +241,36 @@ struct SpeechActivityDetector {
             previousSample = sample
         }
         return Float(crossingCount) / Float(window.count - 1)
+    }
+}
+
+/// Whether a stretch of sound rose and fell like syllables: a peak, a dip at
+/// least so far below it, then a rise at least so far again.
+struct SyllableModulationTracker {
+    private var peakLevelDecibels: Float?
+    private var troughLevelDecibels: Float?
+    private var hasRisenAndFallenByDecibels: Float = 0
+
+    mutating func note(levelDecibels: Float) {
+        guard let peakLevelDecibels, let troughLevelDecibels else {
+            self.peakLevelDecibels = levelDecibels
+            self.troughLevelDecibels = levelDecibels
+            return
+        }
+        let dipBelowPeak = peakLevelDecibels - troughLevelDecibels
+        let riseFromTrough = levelDecibels - troughLevelDecibels
+        hasRisenAndFallenByDecibels = max(hasRisenAndFallenByDecibels, min(dipBelowPeak, riseFromTrough))
+        if levelDecibels > peakLevelDecibels && dipBelowPeak < riseFromTrough {
+            // A new, higher peak: the next dip is measured from it.
+            self.peakLevelDecibels = levelDecibels
+            self.troughLevelDecibels = levelDecibels
+        } else {
+            self.troughLevelDecibels = min(troughLevelDecibels, levelDecibels)
+        }
+    }
+
+    func hasRisenAndFallen(byAtLeastDecibels modulationDecibels: Float) -> Bool {
+        hasRisenAndFallenByDecibels >= modulationDecibels
     }
 }
 
