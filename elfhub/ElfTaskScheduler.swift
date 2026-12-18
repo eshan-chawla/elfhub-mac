@@ -86,7 +86,7 @@ final class ElfTaskScheduler: ObservableObject {
     private let scheduledTaskMayStart: (ElfTask) -> Bool
 
     /// What a task asks after the user stopped it on the screen.
-    static let stoppedOnTheScreenQuestion = "you stopped me while i was using your screen. should i carry on another way, or leave it there?"
+    static let stoppedOnTheScreenQuestion = "You stopped me while I was using your screen. Should I carry on another way, or leave it there?"
 
     /// `languageModelProviderForWorker` gives the model an elf works with in
     /// the background (one that can use tools), or nil when there's none.
@@ -669,7 +669,7 @@ final class ElfTaskScheduler: ObservableObject {
                 let elfName = workingElf.configuration.identity.name
                 parkForAnswer(
                     &runningTask,
-                    question: "\(elfName) needs your screen for a moment, to \(screenRequestReason). okay to go ahead?",
+                    question: "\(elfName) needs your screen for a moment, to \(screenRequestReason). Okay to go ahead?",
                     isAskingForTheScreen: true
                 )
                 return
@@ -759,7 +759,10 @@ final class ElfTaskScheduler: ObservableObject {
         case .stoppedByUser:
             return stoppedOnTheScreenQuestion
         case let .usersStep(reason):
-            return ScreenAgentReport.reasonAsSentence(reason) + " should i carry on another way, or leave it there?"
+            // The reason is the screen's own words ("that's a password field"), so its first letter gets the capital.
+            let reasonAsSentence = ScreenAgentReport.reasonAsSentence(reason)
+            let reasonStartingWithACapital = reasonAsSentence.prefix(1).uppercased() + reasonAsSentence.dropFirst()
+            return reasonStartingWithACapital + " Should I carry on another way, or leave it there?"
         default:
             return nil
         }

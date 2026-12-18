@@ -267,9 +267,19 @@ struct ElfTaskSchedulerTests {
     @Test func aScreenAgentStoppedAtASpendLimitAsksInWholeSentences() {
         // The screen agent's spend-limit ending carries the short reason, which has no full stop of its own.
         #expect(ElfTaskScheduler.questionAfterScreenWorkStopped(screenAgentEnding: .usersStep(reason: "OpenAI's monthly spend limit is reached"))
-            == "OpenAI's monthly spend limit is reached. should i carry on another way, or leave it there?")
+            == "OpenAI's monthly spend limit is reached. Should I carry on another way, or leave it there?")
         #expect(ElfTaskScheduler.questionAfterScreenWorkStopped(screenAgentEnding: .usersStep(reason: "the screen locked."))
-            == "the screen locked. should i carry on another way, or leave it there?")
+            == "The screen locked. Should I carry on another way, or leave it there?")
+    }
+
+    @Test func theQuestionsAboutTheScreenAreWrittenAsSentences() {
+        // Shown in the hub next to the spend-limit question, so they start with a capital and say "I" the same way.
+        #expect(ElfTaskScheduler.stoppedOnTheScreenQuestion
+            == "You stopped me while I was using your screen. Should I carry on another way, or leave it there?")
+        #expect(ElfTaskScheduler.questionAfterScreenWorkStopped(screenAgentEnding: .stoppedByUser)
+            == ElfTaskScheduler.stoppedOnTheScreenQuestion)
+        #expect(ElfTaskScheduler.questionAfterScreenWorkStopped(screenAgentEnding: .usersStep(reason: "that's a password field"))
+            == "That's a password field. Should I carry on another way, or leave it there?")
     }
 
     @Test func budgetsStopATaskAsFailedWithItsNotes() async throws {

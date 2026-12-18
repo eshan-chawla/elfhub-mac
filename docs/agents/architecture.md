@@ -275,8 +275,8 @@
   the user (`ProviderConfigurationStore.spendLimitCheckTellingTheUserAtAStop(for:)`, or the wrapper's own check): a background task's
   run (`ElfTaskScheduler.run`, a scheduled task once queued too, and
   a repair the user asked for) that gets a `SpendLimitReachedError` pauses as needs-input with `questionAtSpendLimit` ("OpenAI's monthly
-  spend limit is reached, so i've paused. raise it in Settings › Usage & limits, then tell me to go on."; for a month that couldn't all be
-  read: "…so i've paused. open Usage & limits in Settings to choose, then tell me to go on."), its notes kept and the run journalled as
+  spend limit is reached, so I've paused. Raise it in Settings › Usage & limits, then tell me to go on."; for a month that couldn't all be
+  read: "…so I've paused. Open Usage & limits in Settings to choose, then tell me to go on."), its notes kept and the run journalled as
   asking; the user's answer runs it again. A yes to the screen that run never used (no hand-over) is kept with its own date for the next
   run, so it still runs out as before. A due scheduled task, and a watch at the point it would call the model, is skipped with the reason
   (`LiveElfScheduleFiring`'s `spendLimitStopReason`: CompanionManager checks the Elf's worker pick,
@@ -501,9 +501,9 @@
   banner says why ("Gemini has had too many requests for now — answering with Claude."), then "It can't see your screen." when the original
   could and the fallback can't, then when the original is tried again (in a few minutes; in about an hour for the plan's usage limit or
   eligibility, in today's words; on the next message when this Mac is offline; after a sign-in; when the limit is raised or the month ends);
-  the pill line says the same as a sentence with a capital and a full stop. A cause the user can fix gets one plain secondary button (`action`,
-  `actionTitle`): Manage usage (the plan's usage limit; ChatGPT's page in the browser), Sign in (the plan's sign-in; Models on the plan's
-  panel), Fix key (Providers & keys), Raise limit or Open Usage & limits (the spend-limit banner's own action), Open Models
+  the pill line says the same as a sentence with a capital and a full stop. A cause the user can fix gets one plain secondary button
+  (`action`, `actionTitle`): Manage usage (the plan's usage limit; ChatGPT's page in the browser), Sign in (the plan's sign-in; Models on
+  the plan's panel), Fix key (Providers & keys), Raise limit or Open Usage & limits (the spend-limit banner's own action), Open Models
   (`cloudFallbacksNotAllowed`: only unticked cloud fallbacks were left for a private model); pressing it opens that place
   (`CompanionManager.openPage(for:)`) and closes the banner. Only a mid-turn switch `restartsTheReply` (the voice and typed handlers then
   start a fresh reply). `LanguageModelSwitchAnnouncements` (memory only) tells a switch once per (the turn's primary, fallback,
@@ -1190,19 +1190,20 @@
   for Copy; the log entry says so, length only); the clipboard answers every read with the words for 3 s after ⌘V (a read, maybe a
   clipboard manager's, counts as pasted but ends nothing early), so a late ⌘V never pastes the old clipboard, and comes back only then,
   unless something was copied meanwhile; while those 3 s are open another paste never borrows the clipboard (no ⌘V; it goes on down the
-  ladder: typed where typing is in the plan, else "copy it from the menu bar", as a target that isn't a text field is paste-only); each
+  ladder: typed where typing is in the plan, else "Copy it from the menu bar.", as a target that isn't a text field is paste-only); each
   paste has a generation, so an earlier paste's late deadline never ends a later paste's wait. The hard lines hold while typing: Secure
   Event Input is checked between typed pieces (all three `shouldContinue` closures of `FocusedFieldDictationController`; Secure Event
-  Input turning on between ladder methods ends as "secure typing is on", and partway through typed characters as "typing stopped", not
+  Input turning on between ladder methods ends as "Secure typing is on, so it wasn't typed.", and partway through typed characters as
+  "Secure typing turned on, so typing stopped.", not
   a generic failure). Right before keys are pressed, typed characters or ⌘V, the modifiers are waited out (up to 0.5 s), then the lines
   are judged again on a fresh read (`FocusedFieldTextInserter.refusalRightBeforeKeys`): a hard line refuses, and so does a fresh plan
   that no longer holds that method (an unreadable field or a non-text element plans paste only: `.noTextField`, said without "turn on
   Paste" when Paste is on), and so does a modifier still held after the wait (`.modifierKeysHeld`: no keys and no ⌘V, no clipboard
   write; a paste held back this way lets the ladder go on to typing when typing is in the plan, which waits and judges again, and ends
   refused when paste is the only method), with nothing typed or pressed. A modifier pressed while characters are going in stops the
-  typing between characters (`FocusedFieldTextInserter.shouldContinueTyping`, `.modifierKeyHeldWhileTyping`), said as "typing stopped:
-  a key was held". The live typer's key-up addition does the same on a fresh read, with `.modifierKeysHeld` ("a key is still held, so
-  typing stopped"): a hard line, another field, a moved caret or a modifier still held stops it with nothing typed (while speaking a
+  typing between characters (`FocusedFieldTextInserter.shouldContinueTyping`, `.modifierKeyHeldWhileTyping`), said as "Typing stopped: a key
+  was held." The live typer's key-up addition does the same on a fresh read, with `.modifierKeysHeld` ("A key is still held, so
+  typing stopped."): a hard line, another field, a moved caret or a modifier still held stops it with nothing typed (while speaking a
   modifier only pauses). `DictationSpacing` puts a space before the words after a letter or punctuation. One action-log entry per take
   ("dictate", length only; a take discarded after "As you speak" typed words is logged too, as stopped by the user; one that typed
   nothing logs nothing). The menu bar panel's `LastDictationRow` shows the last take (memory only) with Copy; Settings › Controls ›

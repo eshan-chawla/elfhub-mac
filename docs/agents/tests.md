@@ -443,7 +443,7 @@ One entry per test file, with what it covers.
   budgets, cancel, no screen/task tools for workers, non-tool elf on main's model; a run at a spend limit paused as needs-input with
   `questionAtSpendLimit`, never failed or reported as an error, journalled as asking, and done once answered; an unreadable month's
   question naming Usage & limits; a repair the user asked for pausing at a limit like any task; a screen agent's spend-limit reason
-  asked about in whole sentences)
+  asked about in whole sentences; the questions about the screen starting with a capital and saying "I" like the spend-limit one)
 - `ElfScheduleTests` (daily time kept across spring forward and fall back, skipped and repeated times, weekdays, once, weekly on a leap day,
   store round trip beside a run log and a stray file, run log kept to 100 with a damaged line skipped, delete, never exported, older files
   load; `aScheduleSavedBeforeThisChangeStillDecodes`: a file with the old `createdFromUserWords` loads with no allowed hosts and that

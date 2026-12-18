@@ -348,6 +348,13 @@ struct FocusedFieldTextInserterTests {
         #expect(CompanionStatusPillView.labelText(for: .hidden) == nil)
     }
 
+    @Test func aPermissionThePillAsksForIsASentenceWithACapitalAndAFullStop() {
+        // Push-to-talk that can't start says why in the pill (and a Dictate take's result).
+        #expect(BuddyDictationManager.microphonePermissionRequiredMessage == "Microphone permission is required for push to talk.")
+        #expect(BuddyDictationManager.speechRecognitionPermissionRequiredMessage
+            == "Speech recognition permission is required for push to talk.")
+    }
+
     @Test func pushToTalkSaysTranscribingUntilTheWordsAreIn() async {
         let companionEventBus = CompanionEventBus()
         let overlayModel = ScreenGuidanceOverlayModel(

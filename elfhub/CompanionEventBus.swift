@@ -67,11 +67,11 @@ enum CompanionEvent {
     /// The Dictate key is recording. `handsFreeStopHint` ("Tap Fn to stop.")
     /// once a quick tap made it hands-free; sent again when that happens.
     case dictationListening(handsFreeStopHint: String?)
-    /// The take is over and its words are on their way ("transcribing",
-    /// "cleaning up", "typing").
+    /// The take is over and its words are on their way ("Transcribing…",
+    /// "Cleaning up…", "Typing…").
     case dictationWorking(label: String)
-    /// The take is done. A message ("typed 42 characters", "that's a
-    /// password field…") stays briefly; nil hides the pill now.
+    /// The take is done. A message ("Typed into Notes.", "That's a
+    /// password field, so it wasn't typed.") stays briefly; nil hides the pill now.
     case dictationFinished(resultMessage: String?)
 }
 

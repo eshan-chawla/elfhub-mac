@@ -128,6 +128,8 @@ struct ElfTaskScreenTests {
         #expect(waitingTask.status == .needsInput)
         #expect(waitingTask.isWaitingForTheScreen)
         #expect(waitingTask.pendingQuestion?.contains("export the sheet from Numbers") == true)
+        #expect(waitingTask.pendingQuestion?.hasPrefix("Juniper needs your screen for a moment, to ") == true)
+        #expect(waitingTask.pendingQuestion?.hasSuffix(". Okay to go ahead?") == true)
         #expect(tasksNeedingInput.map(\.id) == [elfTask.id])
         #expect(recorder.requestCount == 0)
     }
@@ -451,7 +453,7 @@ struct ElfTaskScreenTests {
         await scheduler.waitUntilIdle()
         let parkedTask = try #require(scheduler.task(withIdentifier: elfTask.id))
         #expect(parkedTask.status == .needsInput)
-        #expect(parkedTask.pendingQuestion == "that's a password field. should i carry on another way, or leave it there?")
+        #expect(parkedTask.pendingQuestion == "That's a password field. Should I carry on another way, or leave it there?")
     }
 
     @Test func aBackgroundTaskAsksAfterTheMacSlept() async throws {
@@ -490,7 +492,7 @@ struct ElfTaskScreenTests {
         await scheduler.waitUntilIdle()
         let parkedTask = try #require(scheduler.task(withIdentifier: elfTask.id))
         #expect(parkedTask.status == .needsInput)
-        #expect(parkedTask.pendingQuestion == "the Mac went to sleep. should i carry on another way, or leave it there?")
+        #expect(parkedTask.pendingQuestion == "The Mac went to sleep. Should I carry on another way, or leave it there?")
         #expect(recorder.screen.performedActions.isEmpty)
     }
 

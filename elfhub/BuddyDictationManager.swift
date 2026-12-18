@@ -1007,10 +1007,15 @@ final class BuddyDictationManager: NSObject, ObservableObject {
         }
     }
 
+    /// What the pill says when push-to-talk can't start for a missing permission. Only the pill (and a Dictate take's result)
+    /// reads `lastErrorMessage`, so these are written as sentences.
+    static let microphonePermissionRequiredMessage = "Microphone permission is required for push to talk."
+    static let speechRecognitionPermissionRequiredMessage = "Speech recognition permission is required for push to talk."
+
     private func requestMicrophoneAndSpeechPermissionsIfNeeded() async -> Bool {
         let hasMicrophonePermission = await requestMicrophonePermissionIfNeeded()
         guard hasMicrophonePermission else {
-            lastErrorMessage = "microphone permission is required for push to talk."
+            lastErrorMessage = Self.microphonePermissionRequiredMessage
             return false
         }
 
@@ -1020,7 +1025,7 @@ final class BuddyDictationManager: NSObject, ObservableObject {
 
         let hasSpeechRecognitionPermission = await requestSpeechRecognitionPermissionIfNeeded()
         guard hasSpeechRecognitionPermission else {
-            lastErrorMessage = "speech recognition permission is required for push to talk."
+            lastErrorMessage = Self.speechRecognitionPermissionRequiredMessage
             return false
         }
 

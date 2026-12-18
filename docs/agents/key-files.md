@@ -61,8 +61,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `ErrorReportComposer` (title from an API's message, body sections, the new-issue link shortened to fit).
 - **`ErrorReportPanel.swift`** (~330 lines) — `ErrorReportPresenter` (decides, gathers the stack, log, Keychain secrets and personal names
   off the main thread, shows the window, opens the link, copies a too-long report), `ErrorReportLogReader` (`OSLogStore`),
-  `ErrorReportPersonalStrings`, and `ErrorReportView` (title and issue editors, privacy note, Copy / Not now Esc / Open on GitHub ↩, ⌘Return
-  while editing).
+  `ErrorReportPersonalStrings`, and `ErrorReportView` (title and issue editors, privacy note, Copy / Not now Esc / Open on GitHub ↩,
+  ⌘Return while editing).
 - **`SupportViews.swift`** (~330 lines) — Support: `SupportRequestKind` (bug report / feature request / question: issue title prefix, label,
   template, email subject), `SupportLinks` (Discord invite — shown first, Recommended —, GitHub new issue per kind, the developers' email,
   website report form — `published`; a missing link hides its row), `SupportDiagnostics` (app and macOS versions only, put into the issue or
@@ -183,9 +183,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   incl. model download (also ahead of time, `prepareModelInBackground`, at launch and on onboarding's Dictate step) and format conversion.
 - **`CompanionStatusPillView.swift`** (~280 lines) — Top-center status pill, solid night — a small status only (`ListeningDotView`, an
   orange dot that swells with the microphone and stays still under Reduce Motion → thinking spinner → acting with an `Esc` keycap, hints
-  with the flat glyph; dictating in the user's blue, then Transcribing… / Cleaning up… / Typing…); the words heard so far under the label
-  while listening or dictating (newest dimmer), never the Elf's reply — and `LiveCaptionPanel` under it (night rectangle, sized to its
-  text up to four lines, newest line at the bottom, older lines fade off the top).
+  with the flat glyph; dictating in the user's blue, then Transcribing… / Cleaning up… / Typing…); the words heard so far under the
+  label while listening or dictating (newest dimmer), never the Elf's reply — and `LiveCaptionPanel` under it (night rectangle, sized to
+  its text up to four lines, newest line at the bottom, older lines fade off the top).
 - **`LiveCaptions.swift`** (~170 lines) — Live captions, pure: `LiveCaptionSettings` ("Show live captions", off by default; unspoken replies
   always show), `SpeechPlaybackProgress`, `SpokenWordTiming` (Apple's spoken ranges or the played audio fraction → characters revealed,
   always on a word boundary), `LiveCaptionTranscript` (finished sentences + the spoken part of the current one, newest 600 characters).

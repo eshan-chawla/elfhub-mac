@@ -53,8 +53,8 @@ whenever the app is ready (onboarded + required permissions) so pointing works f
 is no guidance. Windows rebuild on display changes.
 
 **Global Push-To-Talk Shortcut**: Background push-to-talk uses a listen-only `CGEvent` tap instead of an AppKit global monitor so
-modifier-based shortcuts like `Control + Option` are detected more reliably while the app is running in the background. The chosen shortcut is
-cached in memory (`BuddyPushToTalkShortcut.currentShortcutOption`) because the tap reads it on every key event.
+modifier-based shortcuts like `Control + Option` are detected more reliably while the app is running in the background. The chosen shortcut
+is cached in memory (`BuddyPushToTalkShortcut.currentShortcutOption`) because the tap reads it on every key event.
 
 **Shared URLSession for AssemblyAI**: A single long-lived `URLSession` is shared across all AssemblyAI streaming sessions (owned by the
 provider, not the session). Creating and invalidating a URLSession per session corrupts the OS connection pool and causes "Socket is not
