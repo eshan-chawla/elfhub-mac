@@ -506,13 +506,13 @@ private struct ReplyCardImageView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let loadedPicture {
-                Image(decorative: loadedPicture.thumbnail, scale: 1)
+                // Labelled (not decorative), so VoiceOver names the picture.
+                Image(loadedPicture.thumbnail, scale: 1, label: Text(verbatim: image.title ?? "Picture"))
                     .resizable()
                     .interpolation(.high)
                     .scaledToFit()
                     .frame(maxWidth: .infinity, maxHeight: Self.pictureHeight)
                     .clipShape(RoundedRectangle(cornerRadius: DS.CornerRadius.medium, style: .continuous))
-                    .accessibilityLabel(image.title ?? "Picture")
                 Text(verbatim: loadedPicture.sourceLine)
                     .font(DS.Typography.micro)
                     .foregroundColor(DS.Colors.textTertiary)
