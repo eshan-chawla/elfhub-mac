@@ -381,6 +381,60 @@ struct TerminalCommandApprovalTests {
         }
     }
 
+    /// A background task that handed work to the screen agent reaches a terminal line: the screen hands the card the
+    /// task's own tool context (as `ScreenAgent.run` does), and the card waits in the foreground — a screen step's card
+    /// never parks the task — and Return goes once the user allows it.
+    @Test func aBackgroundTasksScreenWorkAsksOnTheTerminalCardWithoutParking() async throws {
+        let fixture = try EffectApprovalFixture()
+        defer { fixture.cleanUp() }
+        fixture.gate.registerScreenStepKind(TerminalCommandEffect.self)
+        let postedKeyCombos = RecordedKeyCombos()
+        let screenActionCoordinator = coordinator(
+            terminalReadings: [.line(Self.line("$ make test"))],
+            cardAnswer: .notAllowed,
+            askedEffects: RecordedScreenStepEffects(),
+            postedKeyCombos: postedKeyCombos
+        )
+        // Wired as CompanionManager wires it: the card in the run's Elf's name, on the real gate.
+        screenActionCoordinator.askOnTheApprovalCardBeforeAStep = { screenStepEffect, toolContext in
+            guard let toolContext else { return .refused(reason: TerminalCommandRules.noApprovalCardReason) }
+            guard let request = try? screenStepEffect.approvalRequest(context: toolContext) else { return .refused(reason: "no request") }
+            return await fixture.gate.askBeforeAScreenStep(request, home: toolContext.elf.home, timeoutSeconds: 600)
+        }
+        let backgroundTaskContext = fixture.backgroundContext()
+        let liveScreen = ComputerUseLiveScreen(
+            screenActionCoordinator: screenActionCoordinator,
+            visionProfile: .claudeStandardResolution,
+            displayID: 1,
+            userUtterance: "run the tests in the terminal",
+            turnToken: screenActionCoordinator.beginTurn(),
+            runApproval: ComputerUseRunApproval(asksBeforeFirstStep: true),
+            capturer: ComputerUseScreenCapturer(
+                captureDisplay: { displayID, _, _ in FakeComputerUseScreen.capture(imageData: Data([1]), displayID: displayID) },
+                captureComparisonFrame: { _ in Data([1]) },
+                captureZoomedRegion: { _, _ in Data([1]) },
+                snapshotOfFrontmostWindow: { nil },
+                sleepWhileSettling: { _ in }
+            )
+        )
+        liveScreen.useForApprovalCards(backgroundTaskContext)
+        let runIdentifier = screenActionCoordinator.beginComputerUseRun(watchesForTakeoverFromStart: true)
+        defer { screenActionCoordinator.finishComputerUseRun(runIdentifier, didTryToAct: true) }
+        let pressingReturn = Task { @MainActor in
+            await liveScreen.perform(.key(comboString: "return"), on: FakeComputerUseScreen.capture(imageData: Data()), stepDescription: "press return")
+        }
+        let card = try await fixture.waitForWaitingCard()
+        #expect(card.request.kind == TerminalCommandEffect.kind)
+        #expect(card.waitingTaskIdentifier == nil, "a foreground card, not a parked one")
+        #expect(backgroundTaskContext.parkedEffectApproval == nil)
+        #expect(card.request.exactPayload.contains("$ make test"))
+        #expect(postedKeyCombos.combos.isEmpty, "nothing pressed while the card waits")
+        fixture.gate.answer(requestIdentifier: card.id, with: .allowOnce, source: .click)
+        let performance = await pressingReturn.value
+        #expect(performance.outcome == .performed)
+        #expect(postedKeyCombos.combos == ["return"])
+    }
+
     @Test func aTimedOutOrStoppedCardPressesNothing() async {
         for cardAnswer in [ElfEffectScreenStepAnswer.timedOut, .stopped, .refused(reason: "no card here")] {
             let postedKeyCombos = RecordedKeyCombos()
