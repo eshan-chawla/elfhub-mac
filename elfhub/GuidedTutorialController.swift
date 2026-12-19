@@ -143,7 +143,13 @@ enum GuidedTourDemoAvailability: Equatable {
 struct GuidedTourSetupFacts: Equatable {
     var hasLanguageModel = false
     var languageModelCallsTools = false
+    /// The model that answers a turn sees images (it points with tags when
+    /// it can't call tools, so asking about the screen needs only this).
     var languageModelSeesScreen = false
+    /// A model can do the screen work (`ScreenAgentSettings.configuration`:
+    /// the one chosen for screen work, else the Elf's own when it can act).
+    var screenWorkModelCanAct = false
+    var hasScreenRecordingPermission = false
     var isActionModeOn = false
     var hasAccessibilityPermission = false
     var isVoiceInputOn = false
@@ -171,9 +177,11 @@ struct GuidedTourSetupFacts: Equatable {
     private func missingSetup(for demo: GuidedTourDemo) -> (reason: String, settingsCategory: SettingsCategory)? {
         switch demo {
         case .askAboutTheScreen:
-            return missingToolUsingModel() ?? missingScreenSight()
+            return missingLanguageModel() ?? missingScreenSight() ?? missingScreenRecording()
         case .oneConsentedStep:
-            if let missing = missingToolUsingModel() ?? missingScreenSight() { return missing }
+            // The hand-over to the screen agent is a tool, and the screen
+            // agent's model does the seeing.
+            if let missing = missingToolUsingModel() ?? missingScreenWorkModel() ?? missingScreenRecording() { return missing }
             if !isActionModeOn {
                 return (String(localized: "Needs action mode turned on.", comment: "Guided tour: why a demo can't run yet."), .tools)
             }
@@ -206,6 +214,24 @@ struct GuidedTourSetupFacts: Equatable {
         case .backgroundTask:
             return missingToolUsingModel()
         }
+    }
+
+    private func missingLanguageModel() -> (reason: String, settingsCategory: SettingsCategory)? {
+        hasLanguageModel
+            ? nil
+            : (String(localized: "Needs a language model.", comment: "Guided tour: why a demo can't run yet."), .models)
+    }
+
+    private func missingScreenWorkModel() -> (reason: String, settingsCategory: SettingsCategory)? {
+        screenWorkModelCanAct
+            ? nil
+            : (String(localized: "Needs a model that can see the screen and use tools.", comment: "Guided tour: why a demo can't run yet."), .models)
+    }
+
+    private func missingScreenRecording() -> (reason: String, settingsCategory: SettingsCategory)? {
+        hasScreenRecordingPermission
+            ? nil
+            : (String(localized: "Needs Screen Recording permission.", comment: "Guided tour: why a demo can't run yet."), .privacy)
     }
 
     private func missingToolUsingModel() -> (reason: String, settingsCategory: SettingsCategory)? {

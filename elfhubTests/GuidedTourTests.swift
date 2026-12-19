@@ -56,6 +56,8 @@ struct GuidedTourTests {
         hasLanguageModel: true,
         languageModelCallsTools: true,
         languageModelSeesScreen: true,
+        screenWorkModelCanAct: true,
+        hasScreenRecordingPermission: true,
         isActionModeOn: true,
         hasAccessibilityPermission: true,
         isVoiceInputOn: true,
@@ -185,16 +187,31 @@ struct GuidedTourTests {
         #expect(setUpPlace(noLanguageModel[.backgroundTask]) == .models)
         #expect(noLanguageModel[.dictation] == .ready)
 
+        // A model without tools still points with tags: asking about the
+        // screen needs only sight; the step and the task need tools.
         let noTools = availabilities { $0.languageModelCallsTools = false }
-        #expect(setUpPlace(noTools[.askAboutTheScreen]) == .models)
+        #expect(noTools[.askAboutTheScreen] == .ready)
         #expect(setUpPlace(noTools[.oneConsentedStep]) == .models)
         #expect(setUpPlace(noTools[.backgroundTask]) == .models)
         #expect(noTools[.dictation] == .ready)
 
+        // The step is seen by the screen-work model, so a main model that
+        // can't see doesn't stop it while that one can act.
         let noVision = availabilities { $0.languageModelSeesScreen = false }
         #expect(setUpPlace(noVision[.askAboutTheScreen]) == .models)
-        #expect(setUpPlace(noVision[.oneConsentedStep]) == .models)
+        #expect(noVision[.oneConsentedStep] == .ready)
         #expect(noVision[.backgroundTask] == .ready)
+
+        let noScreenWorkModel = availabilities { $0.screenWorkModelCanAct = false }
+        #expect(setUpPlace(noScreenWorkModel[.oneConsentedStep]) == .models)
+        #expect(noScreenWorkModel[.askAboutTheScreen] == .ready)
+        #expect(noScreenWorkModel[.backgroundTask] == .ready)
+
+        let noScreenRecording = availabilities { $0.hasScreenRecordingPermission = false }
+        #expect(setUpPlace(noScreenRecording[.askAboutTheScreen]) == .privacy)
+        #expect(setUpPlace(noScreenRecording[.oneConsentedStep]) == .privacy)
+        #expect(noScreenRecording[.backgroundTask] == .ready)
+        #expect(noScreenRecording[.dictation] == .ready)
 
         let actionModeOff = availabilities { $0.isActionModeOn = false }
         #expect(setUpPlace(actionModeOff[.oneConsentedStep]) == .tools)

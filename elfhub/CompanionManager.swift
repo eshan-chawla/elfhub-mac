@@ -2545,6 +2545,19 @@ final class CompanionManager: ObservableObject {
         let toolUsingModel = toolUsingSelection?.answering.flatMap { answeringConfiguration in
             answeringConfiguration.supportsToolCalling ? answeringConfiguration : nil
         }
+        // Asking about the screen needs only a model that sees: one without
+        // tools points with tags.
+        let answeringModel = providerConfigurationStore.selection(preferredConfigurationIdentifier: nil, requirement: .answersTurn)?.answering
+        // The step is done by the screen agent's model: the one chosen for
+        // screen work, else the Elf's own when it can act.
+        let screenWorkModel = toolUsingModel.flatMap { toolUsingModel in
+            providerConfigurationStore.primaryConfiguration(preferredConfigurationIdentifier: nil).flatMap { primaryConfiguration in
+                providerConfigurationStore.screenAgentConfiguration(
+                    elfTurnConfiguration: toolUsingModel,
+                    elfPrimaryConfiguration: primaryConfiguration
+                )
+            }
+        }
         var languageModelSpendLimitStop: String?
         if case .stopped(let spendLimitReachedError) = toolUsingSelection?.answeringSpendLimitCheck {
             languageModelSpendLimitStop = spendLimitReachedError.localizedDescription
@@ -2559,7 +2572,9 @@ final class CompanionManager: ObservableObject {
         return GuidedTourSetupFacts(
             hasLanguageModel: isLanguageModelReady,
             languageModelCallsTools: toolUsingModel != nil,
-            languageModelSeesScreen: toolUsingModel?.supportsVision ?? false,
+            languageModelSeesScreen: answeringModel?.supportsVision ?? false,
+            screenWorkModelCanAct: screenWorkModel != nil,
+            hasScreenRecordingPermission: hasScreenRecordingPermission,
             isActionModeOn: screenActionCoordinator.isActionModeEnabled,
             hasAccessibilityPermission: hasAccessibilityPermission,
             isVoiceInputOn: interactionInputMode.isVoiceInputEnabled,
