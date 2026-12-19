@@ -321,6 +321,8 @@ final class ElfTaskScheduler: ObservableObject {
         continuedTask.resultPageAtRunStart = nil
         continuedTask.resultPageChanges = nil
         continuedTask.notCarriedOutNote = nil
+        // A new run: a busy service gets its own one retry again.
+        continuedTask.transientFailureRetryCount = 0
         // Ticked again by the user for each continue (the Work tab); any other continue reads no Messages.
         continuedTask.includesMessages = includesMessages
         // New context replaces the old: earlier runs already worked from it, and their words are in the session.

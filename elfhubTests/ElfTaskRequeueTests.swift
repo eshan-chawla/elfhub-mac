@@ -111,6 +111,26 @@ struct ElfTaskRequeueTests {
         #expect(provider.receivedRequests.count == 2)
     }
 
+    /// The user carrying a session on is a new run: a busy service then gets its own one retry, not none because an
+    /// earlier run used it.
+    @Test func continuingASessionGivesItsNextRunItsOwnRetry() async throws {
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [])
+        provider.errorToThrowOnRequestNumbers = [1, 2]
+        provider.errorToThrowOnEveryListedRequest = Self.busyServiceError
+        let (scheduler, _, cleanUp) = try makeScheduler(provider: provider)
+        defer { cleanUp() }
+        scheduler.busyServiceRequeueDelayInSeconds = 0.1
+        let elfTask = try scheduler.enqueue(elfIdentifier: "juniper", instruction: "find flights")
+        await scheduler.waitUntilIdle()
+        try await Task.sleep(nanoseconds: 500_000_000)
+        await scheduler.waitUntilIdle()
+        #expect(scheduler.tasks.first { $0.id == elfTask.id }?.transientFailureRetryCount == 1)
+
+        let continuedTask = try scheduler.continueTask(taskIdentifier: elfTask.id, followUp: "try once more", usersOwnWords: "try once more")
+        #expect(continuedTask.transientFailureRetryCount == 0)
+        await scheduler.waitUntilIdle()
+    }
+
     @Test func aRequeuedTaskAsksForTheScreenAgain() async throws {
         // The worker asks for the screen, the user says yes, and the run
         // that has it fails on a busy service.
