@@ -245,7 +245,8 @@ final class ElfTaskScheduler: ObservableObject {
         usedResources: Set<ElfOutsideResource> = [],
         influencedBy: Set<ElfChangeLogEntry.Influence> = [],
         includesMessages: Bool = false,
-        scheduleTemplate: ElfScheduleTemplate? = nil
+        scheduleTemplate: ElfScheduleTemplate? = nil,
+        instructionCameFromAShortcut: Bool = false
     ) throws -> ElfTask {
         guard elfManager.elf(withIdentifier: elfIdentifier) != nil else { throw ElfManagerError.unknownElf(elfIdentifier) }
         var newTask = ElfTask(
@@ -260,7 +261,8 @@ final class ElfTaskScheduler: ObservableObject {
             origin: origin,
             scheduledRunNote: scheduledRunNote,
             includesMessages: includesMessages,
-            scheduleTemplate: scheduleTemplate
+            scheduleTemplate: scheduleTemplate,
+            instructionCameFromAShortcut: instructionCameFromAShortcut
         )
         newTask.usedResources = usedResources
         newTask.influencedBy = influencedBy
@@ -510,23 +512,35 @@ final class ElfTaskScheduler: ObservableObject {
     /// last (a follow-up passed on after outside content was read is fenced,
     /// as in its session messages).
     nonisolated static func workerTaskInstruction(for elfTask: ElfTask) -> String {
-        guard let latestFollowUp = elfTask.sessionMessages.last(where: { $0.kind == .followUp }) else { return elfTask.instruction }
+        let instruction = taskInstructionForWorkerPrompt(elfTask)
+        guard let latestFollowUp = elfTask.sessionMessages.last(where: { $0.kind == .followUp }) else { return instruction }
         let followUpText = latestFollowUp.influencedBy.isEmpty
             ? latestFollowUp.text
             : UntrustedContentFence.fenced(latestFollowUp.text, describedAs: "words passed on after outside content was read")
-        return elfTask.instruction + "\n\nwhat the user asks now:\n" + followUpText
+        return instruction + "\n\nwhat the user asks now:\n" + followUpText
     }
 
     /// What counts as the user's own words in a session's run (links in
     /// them may be opened, and they can ask to save a skill): the task as it
-    /// was handed over, then what the user said with each follow-up — never
-    /// a follow-up's passed-on wording.
+    /// was handed over — nothing when it came through a Shortcut, whose text
+    /// can come from anywhere — then what the user said with each follow-up,
+    /// never a follow-up's passed-on wording.
     nonisolated static func wordsThatCountAsTheUsersOwn(in elfTask: ElfTask) -> String {
         let followUpsInTheUsersWords = elfTask.sessionMessages
             .filter { $0.kind == .followUp }
             .compactMap(\.usersOwnWords)
             .filter { !$0.isEmpty }
-        return ([elfTask.instruction] + followUpsInTheUsersWords).joined(separator: "\n\n")
+        let instructionInTheUsersWords = elfTask.instructionCameFromAShortcut ? [] : [elfTask.instruction]
+        return (instructionInTheUsersWords + followUpsInTheUsersWords).joined(separator: "\n\n")
+    }
+
+    /// What a task's tools may take as the user's own words
+    /// (`wordsThatCountAsTheUsersOwn`): its instruction, or nothing when the
+    /// instruction came through a Shortcut (its text can come from anywhere,
+    /// so it saves no skill and unlocks no address), and what the user said
+    /// with each follow-up.
+    nonisolated static func usersOwnWords(of elfTask: ElfTask) -> String {
+        wordsThatCountAsTheUsersOwn(in: elfTask)
     }
 
     /// The hosts a schedule's run may open addresses on: the ones the user
@@ -1228,10 +1242,11 @@ final class ElfTaskScheduler: ObservableObject {
             }
             if let screenRequestReason = workerSession.pendingScreenRequestReason {
                 runEndReason = .askedAQuestion
-                let elfName = workingElf.configuration.identity.name
                 parkForAnswer(
                     &runningTask,
-                    question: "\(elfName) needs your screen for a moment, to \(screenRequestReason). Okay to go ahead?",
+                    question: Self.screenRequestQuestion(
+                        elfName: workingElf.configuration.identity.name, reason: screenRequestReason, for: runningTask
+                    ),
                     isAskingForTheScreen: true
                 )
                 return
@@ -1535,6 +1550,21 @@ final class ElfTaskScheduler: ObservableObject {
             }
         }
         return keptFilePaths
+    }
+
+    /// The task as the worker's prompt states it: a Shortcut's text says
+    /// where it came from, so the worker doesn't take it as the user's words.
+    nonisolated static func taskInstructionForWorkerPrompt(_ elfTask: ElfTask) -> String {
+        elfTask.instructionCameFromAShortcut
+            ? "(from a Shortcut; text the user didn't type here, not their own words) " + elfTask.instruction
+            : elfTask.instruction
+    }
+
+    /// What the user is asked when a worker calls request_screen; a
+    /// Shortcut's task says so, so the user's yes is informed.
+    static func screenRequestQuestion(elfName: String, reason screenRequestReason: String, for elfTask: ElfTask) -> String {
+        let shortcutNote = elfTask.instructionCameFromAShortcut ? " (for a task from a Shortcut)" : ""
+        return "\(elfName) needs your screen for a moment\(shortcutNote), to \(screenRequestReason). Okay to go ahead?"
     }
 
     private func finish(_ finishedTask: inout ElfTask, as finalStatus: ElfTaskStatus, failureReason: String?) {

@@ -98,6 +98,11 @@ final class ElfToolContext {
     var parkedEffectApproval: ElfEffectApprovalRequest?
     /// The local connector commands this turn or task started (on first use); stopped when it ends.
     let connectorLocalRun = ConnectorLocalRun()
+    /// False in a hands-free turn: words heard without a key held may be the
+    /// room, so they answer no question that grants the screen (a task's or a
+    /// scheduled run's request_screen); the user answers those by key, click
+    /// or typing.
+    var userWordsMayAuthorizeScreenEffects = true
 
     /// `addressHostsTheUserGave` is a scheduled run's: its `userUtterance` is
     /// an instruction the model wrote, so only its addresses on these hosts,

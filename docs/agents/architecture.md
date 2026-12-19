@@ -1193,7 +1193,7 @@
   user's words, so any words do, in any language. A turn has read outside content when its `influencedBy` isn't empty: a page
   (`fetch_page`, `web_search`, the model's own search, a kit command's output, a kit's listing or failed check, an `inspect_page`
   outline: `.web`), an Elf's words or a file (`list_tasks`, `check_task`, `search_chats`, the status block's reports, preloaded notes,
-  the file tools: `.file`), the screen (`.screen`) — or when an earlier turn of the same chat did:
+  the file tools, a Services quote in the message: `.file`), the screen (`.screen`) — or when an earlier turn of the same chat did:
   `ChatConversation.hasReadOutsideContent` (saved with the chat, `decodeIfPresent`, never cleared; `ChatConversationStore.save` keeps
   it when the chat window saves an older copy; an imported Elf's merged chat starts with it, `mergedElfThread`) is set when a turn ends
   (stopped or failed too) with anything in `influencedBy`, through `CompanionTurnPipeline`'s `onConversationReadOutsideContent`, and
@@ -1304,6 +1304,75 @@
   `URLError` "the internet connection dropped" and an `ElfAgentLoopError` its own `localizedDescription`, takes `wordingForAnElf` only for
   `ChatGPTPlanUsageError`, and says "something went wrong while it worked" for anything else, a sign-in error included. Kit tool results and
   other tool results keep "elfhub".
+- **Links and Services** (`ElfhubLinkRouter.swift`, `AskElfhubService.swift`): **`elfhub://` links** (`CFBundleURLTypes` in Info.plist;
+  `CompanionAppDelegate.application(_:open:)` → `CompanionManager.openElfhubLink`, queued until `start()` like an `.elf`) only show a
+  page, since any web page or app can open one: `elfhub://chat` (the chat as it is), `elfhub://chat/new` (a new main-Elf chat, saved
+  only once a message is sent, like New chat), `elfhub://chat/<chat UUID>` (that chat, opened as not the user's own pick, so after a
+  quiet spell the next message still starts a new chat; a side Elf's opens its page),
+  `elfhub://elf/<elf identifier>` (that Elf's page), `elfhub://settings` (General) and `elfhub://settings/<page>` (`general`, `models`,
+  `providers-and-keys`, `usage-and-limits`, `tools-and-capabilities`, `kits`, `controls`, `privacy-and-permissions`:
+  `ElfhubLinkRouter.settingsPageSlug`, a switch over `SettingsCategory`). The scheme and names ignore case and one trailing slash is
+  allowed; a query or fragment (even an empty one), a user, a port, a percent escape, an extra or empty path part, another scheme, an
+  unknown page, an Elf identifier that isn't letters, digits, `-`, `_` or `.` (not first, ≤ 128) or a link over 512 characters is no
+  destination, and a chat or Elf that doesn't exist, or any link before setup is complete, only brings the main window forward
+  (`ElfhubLinkRouter.opening` → `ElfhubLinkOpening`) — never an error dialog. `ElfhubLinkDestination`'s cases carry only identifiers,
+  never text, so a link can't carry a message or a value. **Services › "Ask elfhub"** (`NSServices` in Info.plist: message
+  `askElfhub`, text in, nothing returned; `AskElfhubServiceProvider`, set as `NSApp.servicesProvider` at launch) hands the selection to
+  `CompanionManager.askElfhubAboutSelectedText`: before setup only the window comes forward; after it,
+  `TextChatViewModel.placeServicesQuoteInComposer` puts it in the composer as Markdown `> ` lines (`ServicesQuote.composerText`: a
+  selection is cut to 16,000 characters before it's read further (`selectionReadLimit`), line endings evened, leading and trailing
+  blanks dropped, and the quoted text a composer holds, over any number of Services calls, kept to 8,000 characters, with a quoted
+  last line "(cut here: a quote holds at most 8,000 characters)" when cut) and asks for the field's focus (`composerFocusRequestCount`,
+  and `composerFocusIsPending` for a chat view built later), unsent. With nothing typed it starts a new main-Elf chat (an empty main
+  chat already open is used) and shows the chat; while a reply streams, or under text the user had typed, it stays in the open chat —
+  a side Elf's on its page (`elfThreadToShowForTypedMessage`). Whether the composer carries a quote is judged on its text
+  (`composerHoldsServicesQuote`: any line Services put there this run, its words of four characters or more anywhere in the text, a
+  shorter one as a whole line; `ServicesQuote.messageCarriesServicesQuote`), so a quote brought back by Undo or partly edited still
+  counts. A message sent with it (`OutgoingChatMessage`, `send(_:)`) is marked: the user message is saved with `quotesOutsideText`
+  (also on a fallback restart's copy; "Try again" sends it with that mark, after a relaunch too), its chat's `hasReadOutsideContent`
+  is set at once (`markReadOutsideContent`, so a turn that never reaches a model still counts),
+  `respondToChatMessage(quotesOutsideText:)` never hands it to a background task, and the pipeline's `runTurn(quotesOutsideText:)`
+  gives the model the whole message but judges only the user's own words (`ServicesQuote.usersOwnWords`: every line starting with
+  `>` left out) — the screen agent's consent words, the kit offer, skill saving and the tools' `userUtterance`
+  (`turnToolContext(userMessageQuotesOutsideText:)`, whose `influencedBy` gets `.file`); the Elf addressed is found from those words
+  too, and a waiting action is never answered by such a message (Send shows Stop while a reply runs: `canSendDraft`). The memory keeper
+  leaves the quoted lines out of messages saved with `quotesOutsideText` (`MainElfMemoryPlanner.usersOwnMessages`); the user's own
+  Markdown quotes in other messages count. Addresses in the quote aren't ones the user gave, so
+  fetch_page doesn't open them unless the user writes them.
+- **Shortcuts** (`ElfhubAppIntents.swift`, `ElfhubShortcutActions.swift`): three App Intents in the app target — **Ask an Elf** (an
+  optional Elf, else the main Elf, and text; returns the answer), **Start a task** (an optional Elf and an instruction; returns that it
+  started) and **Run a schedule now** (a schedule; `ElfScheduleRunner.runNow`, as the schedule runs on time) — with Elf and schedule
+  pickers (`ShortcutElfEntity`, `ShortcutScheduleEntity` and their `EntityQuery`s). The intents only pass their values to
+  `CompanionManager.shortcutActions`. They need no Info.plist key or entitlement (Xcode extracts `Metadata.appintents` at build time),
+  so a Personal Team build is unchanged. Each run first asks `ShortcutReadiness.refusalMessage`: when elfhub hasn't finished `start()`,
+  or the run comes within 10 s of the process's launch (`ElfhubLaunchTime`, noted first thing in `ElfhubEntryPoint.main`, else
+  `NSRunningApplication.current.launchDate`, which can be nil from a debugger; the system gives an action no way
+  to know it launched the app, so such a run is taken as the one that did), it returns "Open elfhub first, then run this Shortcut
+  again."; before setup, "Finish setting up elfhub first…". Then the Elf's background work must be able to start
+  (`whyBackgroundWorkCantStart`: a model that can use tools, `workerSelectionForBackgroundWork`, and no spend-limit stop — at a limit
+  the Shortcut gets the turn's own chat text, `SpendLimitReachedError.errorDescription`, and nothing is sent; a reminder schedule
+  calls no model and isn't checked). Ask an Elf and Start a task run as **background tasks**, never as a foreground turn (nothing is
+  spoken over the user, no turn is cancelled, the open chat's history isn't used): text is trimmed, refused when empty or over 8,000
+  characters (never cut), refused while five Shortcut tasks are already queued or running across all Elfs
+  (`maximumShortcutTasksAtOnce`; one waiting on the user's answer doesn't count), and queued with `ElfTaskScheduler.enqueue(influencedBy: [.file], instructionCameFromAShortcut: true)`,
+  titled "Shortcut: " and its first line. The worker's prompt states the task as "(from a Shortcut; …)"
+  (`taskInstructionForWorkerPrompt`) and its request_screen question says it's "for a task from a Shortcut"; a damaged mark in the task
+  file reads as set (a missing one, from an older task, as not). The main Elf's status block names a Shortcut task in «» and then
+  counts as carrying outside text (`carriesElfWrittenText`), so that turn is flagged. The task's tools judge no words as the user's (`ElfTaskScheduler.usersOwnWords(of:)` is
+  empty for it), so a Shortcut's text can't pass the consent check, make `remember` or `schedule` act, save a skill or unlock an
+  address for fetch_page; workers already lack `remember`, `schedule` and kit saving (only a repair saves), and the screen only
+  comes through `request_screen` and the user's yes with no consent words. Its run reports in the Elf's own chat (a side Elf's ongoing
+  chat, its one chat even when it is on screen; for the main Elf a new chat, never the main Elf chat the user is in):
+  `TextChatViewModel.conversationIdentifierForShortcutRun` and `recordShortcutRunStarted` add a "… is working on" bubble and mark
+  the chat `hasReadOutsideContent`; the usual task report follows there (`appendTaskReport(_:for:)`: when that chat was deleted or
+  not saved across a relaunch, a Shortcut task's report makes it again — a side Elf's current chat when it has one — and marks it,
+  never falling back to the open chat). Ask an Elf polls the task (every 0.25 s, up to 20 s: Apple documents around 30 s for an
+  action, `IntentCancellationReason.timeout`, and Siri may stop sooner; a cancelled Shortcut stops the wait at once) and returns its
+  summary, failure, question ("Answer in elfhub.") or, past the wait, where the answer will appear. Run a schedule now refuses a paused
+  schedule ("“X” is paused.") and leaves paused ones out of its picker (a Shortcut already set to one still finds it, to say so);
+  Run now inside elfhub is unchanged. There is **no "Start
+  dictation" action**: App Intents' `IntentSystemContext` has only `preciseTimestamp`, `currentMode`, `isVoiceOnly` and `locale`, and
+  nothing tells a hand-run Shortcut from a timed or triggered automation, so the Dictation rule is unchanged.
 - **Chat history**: `ChatConversationStore` saves each conversation as JSON in `~/Library/Application Support/elfhub/Conversations` —
   typed messages and push-to-talk turns alike (`StoredChatMessage.inputSource`); a question to main after 30 quiet minutes starts a new
   conversation (`ChatConversation.startsNewConversation(forQuestionAt:inputSource:wasReopenedByUser:)`): spoken always, typed unless
@@ -1663,7 +1732,9 @@
   read from the page's folder as it is now (only the HTML when the page is gone from the folder); nothing is written to disk.
   "Current version" goes back; a page gone from the folder clears the version shown. When the Elf saves the page again
   (`ElfChangeLog.didRecordChangeNotification` for its path) the current page reloads unless an earlier one is being read.
-- **Voice Input**: Push-to-talk via `AVAudioEngine` + pluggable transcription-provider layer. System-wide keyboard shortcut via listen-only
+- **Voice Input**: Push-to-talk via `AVAudioEngine` + pluggable transcription-provider layer. The microphone is open only while a
+  push-to-talk or Dictate take runs, while spoken stop listens during a run, and — the one exception the user switches on — while
+  hands-free is on (below). System-wide keyboard shortcut via listen-only
   CGEvent tap; the shortcut (`BuddyPushToTalkShortcut.ShortcutOption`) is user-selectable and persisted. What's heard so far shows under
   the pill's label (`CompanionEvent.heardTextUpdated`, the newest six words dimmer, `HeardTextDisplay`), whatever the captions setting.
   **Microphone first**: `BuddyDictationManager.startRecognitionSession` starts the microphone before the speech service connects; what's
@@ -1767,6 +1838,59 @@
   or a kit command of kind screen or page starting (`KitCommandRunner`) ends the watch, and none starts while an Elf is using the pill
   or a run is active; `DictationCorrectionLearner` (ported from OpenWhispr's correctionLearner.js) finds the words the user fixed and
   adds them to Words to recognize, with a note in the pill when no Elf is using it.
+- **Hands-free** (`HandsFreeSession.swift`, `SpeechActivityDetector.swift`, `HandsFreeVoiceProcessingMicrophone.swift`): the one named
+  exception to the microphone being open only while a push-to-talk or Dictate take runs (and spoken stop during a run). **Starting**: only
+  the user's switch in the menu bar panel (`HandsFreeModeToggleRow` → `CompanionManager.setHandsFreeModeOn`); off at every launch, never
+  by an Elf, a link or a Shortcut. A start is refused in text-only mode, without the overlay (no pill to show it on), while the screen is
+  locked or another user is in front, at the speech-to-text spend limit (the pill says which) and, by default, when replies would play on
+  speakers. While something else holds the microphone (a push-to-talk or Dictate take, a run on the screen) it starts paused
+  (`isMicrophoneNeededElsewhere`). **The indicator**: `HandsFreeSession.state` is the mode's only record, and its didSet emits
+  `CompanionEvent.handsFreeModeChanged(isOn:)` whenever "on" changes; turning on sets the state before the microphone opens, turning off
+  closes the microphone before the state. The overlay model's `statusPillPhase` is the turn's phase, or `.handsFree` ("Hands-free on", the
+  orange listening dot) whenever that is hidden, so Esc, a turn's end or a hint timing out never hide it; any other phase gets the orange
+  dot after its words (`CompanionStatusPillView.showsTrailingHandsFreeDot`). The pill's screen is always a current one: turning the mode
+  on and every display change (`ScreenGuidanceOverlayModel.screensChanged`, from `OverlayWindowManager`) move it off a screen that is
+  gone. The menu bar glyph gets the same dot (`MenuBarHandsFreeDotView`), its tooltip and VoiceOver label say hands-free is on.
+  **Listening**: `HandsFreeVoiceProcessingMicrophone` (its own `AVAudioEngine`; the tap copies the first channel into a ring made when the
+  microphone opens, `HandsFreeAudioRing`, so the audio thread allocates nothing, and a dispatch source wakes the main actor to drain it in
+  order) feeds `SpeechActivityDetector` on this Mac (20 ms windows; level over a noise floor that is the quietest window of the last 4 s,
+  so steady sound — a fan, an air conditioner, a hum starting mid-session — becomes the room within seconds; at most 2,500 zero crossings
+  a second, measured per second at any sample rate; and a start must rise and fall like syllables, a 6 dB dip and rise: 0.3 s of voice
+  starts a sentence, 0.9 s of quiet ends it, 30 s at most, after which 0.9 s of quiet is needed before the next; while a reply plays a
+  window needs 22 dB over the floor and −35 dBFS instead of 12 dB and −50 dBFS). Nothing is sent while it listens; the last 0.8 s stays in
+  memory (`AudioPreRollBuffer`). **A sentence**: at its start the speech-to-text spend limit and the output route are checked (a stop ends
+  the mode, saying which); a sentence is refused (forgotten, nothing sent) during a push-to-talk or Dictate take, a run on the screen, a
+  card waiting for a yes, or while the last sentence is still being transcribed. Speech starting stops only a reply's voice that is
+  playing; `BuddyDictationManager.startHandsFreeTake` opens push-to-talk's take with the pre-roll; each buffer goes in
+  (`appendHandsFreeAudio`) until the sentence ends, then the held screenshot is taken as at key-up and `finishHandsFreeTake` asks for the
+  words. Only words (`CompanionManager.handsFreeTranscriptHandling`) cancel the turn in progress, as a push-to-talk press does, and become
+  a turn — screen on request unchanged; words that arrive after the mode ended are dropped. Its words never answer a consent card ("Answer
+  the card with … held, or click it.") or an approval card (`ElfEffectApprovalGate`; not even a terminal line's "yes, run", and while
+  one waits a sentence starts no turn, so the turn waiting on it isn't stopped: `.refuseToAnswerTheApprovalCard`, the pill keeping
+  "Answer the card in elfhub…"), and they **authorize no consequential screen step**: a hands-free turn gives the screen agent's
+  consent gate no words of the user's (`CompanionTurnPipeline.userWordsForScreenConsent`, `userWordsMayAuthorizeScreenEffects: false`), so
+  "send it" or "delete those" always brings the card, answered only by key or click; such a turn is never handed to a background task, and
+  its tools (`ElfToolContext.userWordsMayAuthorizeScreenEffects`) can't answer a task's or a scheduled run's request_screen, nor a
+  question parked with an unused yes to the screen (`TaskRequest.wordsMayAnswer`): those are answered by key, click or typing. **Others'
+  turns at the microphone**: a push-to-talk press and a Dictate take pause the mode (closing its microphone, throwing away a sentence
+  under way), and so does a run on the screen; it resumes when they're done (`refreshHandsFreeMicrophonePause`, deciding through
+  `CompanionManager.handsFreeMicrophoneIsNeededElsewhere`, which also counts a push-to-talk start still pending; a press refused at its
+  spend limit or let go before its take started decides at once). **Ending by itself**: two quiet minutes (no sentence that became a turn
+  and no Elf speech; counted while listening and while paused, never while hearing a sentence or while one is being transcribed — sound
+  that never becomes a turn, refused sentences included, doesn't keep it on), the screen locking, the Mac or its display sleeping or
+  another user taking over (the lock watcher of `ComputerUseWakeGuard`), the speech-to-text spend limit at a sentence, a turn stopped at a
+  spend limit (the pill shows the hands-free line, which names the limit, not the turn's notice), text-only mode, the overlay unmounting
+  (`CompanionManager.handsFreeEndingForOverlay`), the microphone stopping and replies moving to speakers; the pill says why
+  (`HandsFreeEndReason.pillText`). Ending cancels a sentence being heard or still being transcribed. **Speakers** (call 14): replies play
+  through `StreamingSpeechPlayer`'s own engine, so the microphone's voice processing may have no reference for them, and a reply could be
+  transcribed back as the user's turn: `HandsFreeConfiguration.echoHandling` defaults to `.requireHeadphones` until the user's in-app
+  check shows echo cancelling covers replies. The output counts as headphones only when its data source is the headphone source ('hdpn');
+  a Bluetooth output that doesn't report one counts as speakers. The route is checked again after every route change the microphone
+  restarts for, on each quiet-clock tick, on resume and before each sentence, and the mode ends (`.headphonesRemoved`) when replies would
+  reach the speakers. The speakers path stays behind `.cancelEchoElseRequireHeadphones`: the microphone asks for the system's voice
+  processing (`AVAudioInputNode.setVoiceProcessingEnabled`, only while the engine is stopped, both IO nodes together, rendering to the
+  device — the mixer plays silence) with other-audio ducking at its minimum so the Elf's voice isn't turned down, and `HandsFreeEchoPlan`
+  lets the mode start on speakers only when it is on.
 - **Approval card (effects that aren't screen steps)** (`ElfEffectApproval.swift`, `ElfEffectApprovalGate.swift`,
   `ElfEffectAlwaysAllowStore.swift`, `ElfEffectApprovalCardView.swift`): a feature whose tool changes something outside elfhub (a
   calendar event, a connector call, a command, a protected save) defines its kind (`ElfEffectKindDefinition`: a Codable payload, plain

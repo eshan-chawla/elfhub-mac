@@ -266,6 +266,33 @@ One entry per test file, with what it covers.
   language setting and Apple's locale for it, audio in chunks of at least 100 ms, the committing chunk ending in silence, advisory
   warnings, reading answers, the missing-key message; v3 Live by default and v2 as a choice, a long take committed at a pause after 20 s
   or at 30 s, `previous_text` cut to the end of what came before and sent only when given)
+- `SpeechActivityDetectorTests` (synthetic buffers, never the microphone: silence and a quiet room start nothing, a cough or a short
+  "mm" starts nothing, a voice starts an utterance within half a second, a 0.9 s pause ends it and a breath doesn't, the 30 s cap and
+  the quiet gap after it, speech over a playing reply must be clearer, reset; at 48 kHz: steady pink noise and a hum starting
+  mid-session start nothing, a fan's low rumble is learned as the room within seconds, speech over a fan is still heard and ends; the
+  pre-roll keeps only the newest audio)
+- `HandsFreeSessionTests` (fake microphone, counting speech-to-text sink, hand-driven clock and lock watcher: the indicator on before
+  the microphone opens and off after it closes, through every path; off until started; refused in text-only mode, without the overlay,
+  while locked, at a spend limit (saying which), when the microphone won't open; headphones only by default, speakers only with the
+  echo-cancelling setting, taking the headphones off ends it (checked on the quiet clock, before each sentence and on resume), only a
+  headphone source counts as headphones; started paused while something else holds the microphone; silence and a cough send nothing, a
+  sentence sends only its pre-roll, speech and closing pause; no sentence while another take, a run or a card holds it, or while the
+  service is busy; speaking over a playing reply stops its voice, with nothing playing it stops nothing, its faint echo doesn't; two
+  quiet minutes end it, only a sentence that became a turn or the Elf speaking restart the clock, never mid-sentence or while one is
+  transcribed, and it runs while paused; lock and sleep end it (a sentence under way or being transcribed is thrown away); a spend
+  limit at a sentence's start ends it unsent; an ending can leave its line to the caller; its sink isn't kept alive; pause and resume)
+- `HandsFreeIndicatorTests` (the pill shows the mode whenever nothing else is shown, Esc never hides it, exactly one orange dot in
+  every phase while on and none while off; the menu bar glyph's dot, tooltip and VoiceOver label; a session drives the overlay
+  through the bus; the pill moves to a screen that is still there when displays change)
+- `HandsFreeWiringTests` (CompanionManager's hands-free decisions, pure, without the shared manager or a microphone: a hands-free
+  sentence gives the consent gate no words, so "send it" brings the card where held-key words don't; it never answers a card, empty
+  words and words after the mode ended make no turn and cancel nothing, it's never handed to a background task; who holds the
+  microphone (another take, Dictate, a run, a push-to-talk start pending); a spend-limit stop shows the hands-free line; losing the
+  overlay ends the mode; the audio ring hands chunks over in order and drops whole ones when full; a hands-free turn's tool context
+  says its words authorize nothing)
+- `HandsFreeTakeTests` (a hands-free sentence through push-to-talk's take with a fake speech service: set up at once so early audio
+  waits, exactly the audio handed in reaches the service, the words are submitted; cancelled sentences submit nothing and one cancelled
+  before connecting never connects; nothing after the take is sent)
 - `SpeechCaptureTests` (audio heard while connecting goes in first, in order, as copies, at most 30 s, a buffer that can't wait
   reported; sessions that ignore the text before speech; the resampler's tail at the end of a take; a silent take never uploaded; M4A
   for OpenAI and WAV for other servers, both built without a file; the WAV header)
@@ -576,7 +603,8 @@ One entry per test file, with what it covers.
   "check how the task is going" are refused too, and an outright ask must also name the Elf or share a word of the work); a marked
   session from another chat not gating "do the same for Porto"; a follow-up right after an unspoken report ("add two more sources to
   that") continuing that session, not when a tool read more, for new work, or with two reports; an outside title named in
-  continue_task's chat note only in its own chat)
+  continue_task's chat note only in its own chat; a hands-free yes never gives a task the screen (nor answers a question parked with
+  an unused screen grant), held-key words still do, and it still answers a plain question)
 - `ElfTaskReportingTests` (when to report, budget line, run lines (a follow-up between runs), status block (a question with its task's title), the roster row
   preferring a task waiting on the user (`taskToShowOnTheRoster`), chat search, classifier shortcuts (including schedule
   requests staying in the foreground and requests needing the web going to the background, but not "my …", an app (a known one after in/with only typed with a capital) or "how do I"; titles with quotes escaped) and lenient reading;
@@ -757,10 +785,30 @@ One entry per test file, with what it covers.
 - `ElfScheduleViewTextTests` (the Scheduled card's timing, next, last-run and lateness lines in en_GB with the Toronto zone, and the
   edit draft keeping a schedule's identity and allowed hosts, replanning, and refusing a once in the past; a watch's timing line,
   "Checked … no change" lines and the notify choice keeping the watch)
+- `ElfhubLinkRouterTests` (every valid `elfhub://` form and every Settings slug maps to its page; case and one trailing slash
+  ignored; a query or fragment, extra or empty path parts, malformed links, other schemes, unknown pages and very long links are no
+  destination; opening only navigates, a missing chat or Elf and any link before setup only bring the window forward)
+- `AskElfhubServiceTests` (a selection becomes `> ` lines in the composer with nothing sent or saved; blank lines and line endings; a
+  blank selection changes nothing; cut at 8,000 characters with a quoted note, a huge selection cut before it's read, repeated
+  selections kept under the cap together; focus taken by a chat view shown later; a quote for an open side Elf's chat stays on its
+  page; typed text kept above; the quote judged on the text (emptied, Undo, edited); a sent message's own words leave quoted lines out;
+  such a turn's context has `.file` and only the user's words; memory leaves out only a marked message's quoted lines and the mark is
+  saved; the real send path (`typedTurnResponderForTests`) sends the quote marked and saves it marked; "Try again" on a saved quoting
+  question still quotes outside text and can't make a schedule; the service reads the pasteboard's text; Info.plist declares both)
+- `ElfhubShortcutActionsTests` (a run within 10 s of launch, before `start()` finished or before setup says to open elfhub or finish
+  setup first, and nothing starts or is sent; at a spend limit the turn's words come back and no task or schedule run starts; a
+  started task carries `.file` and the Shortcut mark, its title, its chat and a started bubble; Ask an Elf returns the worker's
+  summary and the worker's tools got no words of the user's; the Shortcut's words can't pass consent, save a skill or offer kit
+  saving, add a memory line or make a schedule; empty, too long or unknown-Elf runs are refused; the answer's wording; the mark is
+  saved, older tasks load without it and a damaged one reads as set; a Shortcut task in the main Elf's status block is in «» and
+  flags the turn; a report whose chat is gone makes it again, never the open chat; a paused schedule isn't run or offered; a
+  cancelled Ask an Elf stops waiting at once, and waits at most 20 s; five Shortcut tasks at once, the sixth refused; elfhub's own
+  launch time when the system's is nil; the worker's prompt and screen question say "from a Shortcut")
 - `ElfScheduleToolTests` (a reminder made from the user's words, none from other words or outside a turn, never a worker's tool, times
   resolved across the clock change, past times refused, weekly and weekday handling, the main Elf scheduling for another Elf and side
   Elfs only for themselves, pause/resume/delete/run now and their verbs, a fallback restart making it once, keys and card numbers
-  refused, phone numbers and emails allowed; after outside content: `pageTextCannotCreateASchedule` (a page's "I need it for Monday"
+  refused, phone numbers and emails allowed; a Services quote's "remind me daily" makes none, the same words typed do; after outside
+  content: `pageTextCannotCreateASchedule` (a page's "I need it for Monday"
   makes nothing, "every day at 3" does), `onAndBackNoLongerResumeAfterOutsideContent` (with the code-written pill notices), the
   verb-and-name rows in `eachActionHasItsOwnVerbs`; `aCleanTurnInGermanCanCreateAReminder` (any words in a clean turn, its "Scheduled:"
   notice and row mark); `anAddressTheUserDidNotGiveIsRefused` (host rows: www., a final dot, case and http/https allowed; docs.,

@@ -211,6 +211,8 @@ nonisolated enum ElfTaskReportPlanner {
 struct ElfMainStatusUpdate {
     let text: String
     let reportedTaskIdentifiers: [UUID]
+    /// It carries text the user didn't write (what Elfs wrote, or a
+    /// Shortcut task's title), so the turn counts as having read it.
     var carriesElfWrittenText = false
     /// What the reported tasks read (a page's, a file's, the screen's), at
     /// least a file's: the turn that reads their words counts as having
@@ -265,8 +267,17 @@ nonisolated enum ElfStatusBlock {
 
     /// What the session's title carries from outside content: the mark of
     /// the instruction it was handed over with (a file from before sessions,
-    /// rebuilt or kept: whatever the task read, to be safe). Empty when it's the user's own.
+    /// rebuilt or kept: whatever the task read, to be safe), and always some
+    /// for a Shortcut's. Empty when it's the user's own.
     static func outsideContentInTitle(of elfTask: ElfTask) -> Set<ElfChangeLogEntry.Influence> {
+        // A Shortcut's text can come from anywhere, whatever its file says.
+        if elfTask.instructionCameFromAShortcut {
+            return outsideContentInTitleAsItsFileSays(of: elfTask).union([.file])
+        }
+        return outsideContentInTitleAsItsFileSays(of: elfTask)
+    }
+
+    private static func outsideContentInTitleAsItsFileSays(of elfTask: ElfTask) -> Set<ElfChangeLogEntry.Influence> {
         if let instructionMessage = elfTask.sessionMessages.first(where: { $0.kind == .instruction }) {
             return instructionMessage.influencedBy
         }
@@ -317,11 +328,16 @@ extension ElfStatusBlock {
         // having read it — and anywhere else the line names the task by its id (and
         // its Elf), so a title never marks a turn (nor, through it, every chat for a day).
         var showsAnOutsideTitle = false
+        // A Shortcut's text can come from anywhere: a block that shows a
+        // task it started by its title counts as carrying outside text (the
+        // turn is flagged as having read it), even in the chat it came from.
+        var showsAShortcutTitle = false
         func titleInALine(of elfTask: ElfTask) -> String? {
             switch titleShown(for: elfTask, inConversation: currentConversationIdentifier) {
             case .usersOwn: return quotedTitle(elfTask.displayTitle)
             case .outsideContent:
                 showsAnOutsideTitle = true
+                if elfTask.instructionCameFromAShortcut { showsAShortcutTitle = true }
                 return quoted(elfTask.displayTitle)
             case .hidden: return nil
             }
@@ -397,7 +413,7 @@ extension ElfStatusBlock {
         return ElfMainStatusUpdate(
             text: blockParts.joined(separator: "\n"),
             reportedTaskIdentifiers: reportedTaskIdentifiers,
-            carriesElfWrittenText: !newsLines.isEmpty,
+            carriesElfWrittenText: !newsLines.isEmpty || showsAShortcutTitle,
             elfWrittenTextInfluence: reportedTasksInfluence,
             taskIdentifiersWhoseWordsItCarries: reportedTaskIdentifiers + askingTaskIdentifiers
         )

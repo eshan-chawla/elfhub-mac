@@ -281,6 +281,9 @@ final class CompanionTurnPipeline {
     /// `taskWhoseReportIsTheOnlyOutsideContent`: the one task whose report is
     /// all the read text the prompt carries (`taskWhoseReportIsTheOnlyOutsideContent(…)`).
     /// `chatHasReadOutsideContent`: an earlier turn of the chat read some.
+    /// `userMessageQuotesOutsideText`: the message carries a quote from
+    /// Services › Ask elfhub (AskElfhubService.swift): read text, and not the
+    /// user's own words, so the tools see the message without it.
     static func turnToolContext(
         elf: Elf,
         conversationIdentifier: UUID?,
@@ -288,21 +291,25 @@ final class CompanionTurnPipeline {
         promptReadTextInfluence: Set<ElfChangeLogEntry.Influence>,
         taskWhoseReportIsTheOnlyOutsideContent: UUID? = nil,
         chatHasReadOutsideContent: Bool,
+        userMessageQuotesOutsideText: Bool = false,
+        userWordsMayAuthorizeScreenEffects: Bool = true,
         turnEffectLedger: ElfTurnEffectLedger
     ) -> ElfToolContext {
-        ElfToolContext(
+        let toolContext = ElfToolContext(
             elf: elf,
             changeLog: ElfChangeLog(home: elf.home),
             origin: .turn(conversationIdentifier: conversationIdentifier),
-            userUtterance: userText,
+            userUtterance: userMessageQuotesOutsideText ? ServicesQuote.usersOwnWords(in: userText) : userText,
             // A screenshot attached to the message (the user drew on it,
             // or the model can't ask) is the user's own view, sent with
             // them watching, so it isn't counted; a look at the screen,
             // files and web pages the elf reads are (see the tools) — and
             // so are the notes a model without tools is shown in its prompt.
-            // An elf's report in the status block counts as read text too.
-            influencedBy: promptReadTextInfluence,
-            taskWhoseReportIsTheOnlyOutsideContent: taskWhoseReportIsTheOnlyOutsideContent,
+            // An elf's report in the status block counts as read text too,
+            // and so does another app's text quoted through Services.
+            influencedBy: promptReadTextInfluence.union(userMessageQuotesOutsideText ? [.file] : []),
+            // A quote is outside content besides the report.
+            taskWhoseReportIsTheOnlyOutsideContent: userMessageQuotesOutsideText ? nil : taskWhoseReportIsTheOnlyOutsideContent,
             // Kept apart from this turn's own reading, so the change log sees
             // the turn as it is; the schedule tool, `remember` and the
             // hand-off tools count it as well (a "yes" to an offer then
@@ -310,6 +317,8 @@ final class CompanionTurnPipeline {
             chatHasReadOutsideContent: chatHasReadOutsideContent,
             turnEffectLedger: turnEffectLedger
         )
+        toolContext.userWordsMayAuthorizeScreenEffects = userWordsMayAuthorizeScreenEffects
+        return toolContext
     }
 
     /// Runs the tags of a model without tool calling through the same tools
@@ -443,6 +452,14 @@ final class CompanionTurnPipeline {
         isSpokenTurn: Bool = false,
         speakingElf: Elf? = nil,
         conversationIdentifier: UUID? = nil,
+        /// The typed message carries a quote from Services › Ask elfhub: the
+        /// model reads all of `userText`, but consent and the tools judge only
+        /// the user's own words (`ServicesQuote.usersOwnWords`).
+        quotesOutsideText: Bool = false,
+        /// False for a hands-free sentence: words heard without a key held
+        /// (the room, a television) authorize no consequential screen step,
+        /// so the card always shows (`userWordsForScreenConsent`).
+        userWordsMayAuthorizeScreenEffects: Bool = true,
         onReplyTextDelta: @escaping @MainActor @Sendable (String) -> Void,
         onModelRoundEnded: @escaping @MainActor (_ calledToolNames: [String]) -> Void = { _ in },
         onSpeechHeldForScreenWorkDecided: @escaping @MainActor (_ holdsSpeechForScreenWork: Bool) -> Void = { _ in },
@@ -574,6 +591,8 @@ final class CompanionTurnPipeline {
                         spendLimitEnforcement: .checkedOnceByCaller
                     ),
                     userText: userText,
+                    quotesOutsideText: quotesOutsideText,
+                    userWordsMayAuthorizeScreenEffects: userWordsMayAuthorizeScreenEffects,
                     screenCaptures: screenCaptures,
                     pendingHeldCaptureForFirstLook: pendingHeldCaptureForFirstLook,
                     userInkStrokes: userInkStrokes,
@@ -798,6 +817,8 @@ final class CompanionTurnPipeline {
         answeringWithoutTheScreenOnAFallback: Bool,
         languageModelProvider: LanguageModelProvider,
         userText: String,
+        quotesOutsideText: Bool,
+        userWordsMayAuthorizeScreenEffects: Bool,
         screenCaptures capturedScreenCaptures: [CompanionScreenCapture],
         pendingHeldCaptureForFirstLook: PendingHeldScreenCapture?,
         userInkStrokes: [UserInkStroke],
@@ -816,6 +837,11 @@ final class CompanionTurnPipeline {
         onSpeechHeldForScreenWorkDecided: @escaping @MainActor (_ holdsSpeechForScreenWork: Bool) -> Void,
         onScreenAgentProgress: @escaping @MainActor (ScreenAgentProgress) -> Void
     ) async throws -> TurnResult {
+        // What the user said themselves: the whole message, or, when it
+        // quotes another app's text through Services, the message without
+        // its quoted lines. Consent, the kit offer and the tools judge only
+        // these words; the model still reads the whole message.
+        let usersOwnWords = quotesOutsideText ? ServicesQuote.usersOwnWords(in: userText) : userText
         let capabilities = languageModelProvider.capabilities
         let coordinateConvention = capabilities.visionProfile.coordinateConvention
         let usesNativeGuidanceTools = capabilities.supportsToolCalling
@@ -880,7 +906,10 @@ final class CompanionTurnPipeline {
             screenWork = makeScreenWorkForTurn(
                 elfTurnConfiguration: turnConfiguration,
                 elfPrimaryConfiguration: turnPrimaryConfiguration,
-                userText: userText,
+                userText: Self.userWordsForScreenConsent(
+                    usersOwnWords: usersOwnWords,
+                    userWordsMayAuthorizeScreenEffects: userWordsMayAuthorizeScreenEffects
+                ),
                 requestedDisplayID: heldCaptureDisplayID,
                 // This attempt's model, so a fallback gets screenshots at
                 // its own size — and none when it can't see.
@@ -916,7 +945,7 @@ final class CompanionTurnPipeline {
         let kitsForTurn = usesNativeGuidanceTools && elfToolContextForTurn != nil ? kitsForTurnProvider() : nil
         // Which kit tools go out is decided here, once, on the user's own
         // message, and kept for every round of the turn.
-        let kitToolOffer = kitsForTurn?.offer(for: .user(message: userText))
+        let kitToolOffer = kitsForTurn?.offer(for: .user(message: usersOwnWords))
         // What kits do shows under the reply as it happens, like the
         // screen agent's work.
         let reportKitActivity: (SavedKitActivity) -> Void = { kitActivity in
@@ -1078,6 +1107,8 @@ final class CompanionTurnPipeline {
                     mainElfStatusUpdate: mainElfStatusUpdate
                 ),
                 chatHasReadOutsideContent: conversationIdentifier.map(conversationHasReadOutsideContent) ?? false,
+                userMessageQuotesOutsideText: quotesOutsideText,
+                userWordsMayAuthorizeScreenEffects: userWordsMayAuthorizeScreenEffects,
                 turnEffectLedger: turnEffectLedger
             )
         }
@@ -1166,8 +1197,9 @@ final class CompanionTurnPipeline {
         // never reach guidance decoding or speech.
         var lineForRefusedHandOffs: String?
         if usesElfFileTags, let elfToolContext {
+            // Only the user's own words may ask to save a skill, never a quote.
             lineForRefusedHandOffs = try await Self.runElfTags(
-                replyText: agentLoopResult.replyText, userText: userText, toolRegistry: elfToolRegistry, context: elfToolContext
+                replyText: agentLoopResult.replyText, userText: usersOwnWords, toolRegistry: elfToolRegistry, context: elfToolContext
             )
         }
         var replyText = usesElfFileTags ? ElfToolTags.textWithoutElfTags(agentLoopResult.replyText) : agentLoopResult.replyText
@@ -1307,6 +1339,14 @@ final class CompanionTurnPipeline {
                 )
                 : nil
         )
+    }
+
+    /// The words the screen agent's consent gate may judge as the user's:
+    /// none for a hands-free sentence, so its "send it" or "delete those"
+    /// never lets a consequential step through without the card (which only
+    /// a key or a click answers).
+    static func userWordsForScreenConsent(usersOwnWords: String, userWordsMayAuthorizeScreenEffects: Bool) -> String {
+        userWordsMayAuthorizeScreenEffects ? usersOwnWords : ""
     }
 
     /// What one request shares across the sub-tasks its Elf hands to the

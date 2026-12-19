@@ -84,6 +84,9 @@ private struct CheckForUpdatesMenuItem: View {
 final class CompanionAppDelegate: NSObject, NSApplicationDelegate {
     private var companionManager = CompanionManager.shared
     private var menuBarPanelManager: MenuBarPanelManager?
+    /// Services › Ask elfhub (NSServices in Info.plist). Kept for the app's
+    /// lifetime: AppKit doesn't retain its services provider.
+    private var askElfhubServiceProvider: AskElfhubServiceProvider?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         print("🎯 elfhub: Starting...")
@@ -104,13 +107,24 @@ final class CompanionAppDelegate: NSObject, NSApplicationDelegate {
         menuBarPanelManager = MenuBarPanelManager(companionManager: companionManager)
         companionManager.start()
         MainWindowPresenter.showMainWindow()
+
+        let askElfhubServiceProvider = AskElfhubServiceProvider(onSelectedText: { [companionManager] selectedText in
+            companionManager.askElfhubAboutSelectedText(selectedText)
+        })
+        self.askElfhubServiceProvider = askElfhubServiceProvider
+        NSApp.servicesProvider = askElfhubServiceProvider
     }
 
     /// A .elf or .kit double-clicked in Finder (or dropped on the Dock
     /// icon): its preview opens in the main window — after setup, or over
-    /// onboarding.
+    /// onboarding. An `elfhub://` link (CFBundleURLTypes in Info.plist)
+    /// only shows a chat, an Elf or a Settings page (ElfhubLinkRouter).
     func application(_ application: NSApplication, open urls: [URL]) {
         for packageURL in urls {
+            if packageURL.scheme?.lowercased() == ElfhubLinkRouter.urlScheme {
+                companionManager.openElfhubLink(packageURL)
+                continue
+            }
             switch packageURL.pathExtension.lowercased() {
             case "elf": companionManager.requestElfImport(from: packageURL)
             case KitPackage.fileExtension: companionManager.requestKitImport(from: packageURL)

@@ -20,6 +20,21 @@ when the user presses Browse, Add or Update in Settings › Kits). "Get a key" /
 fetches them. Scheduled tasks the user made send their work to that same model in the background; reminders never call a language model
 (a reminder's text goes only to the voice the user chose, which may be a cloud voice).
 
+**Links and Services only show, never act**: any web page, document or app can open an `elfhub://` link without the user
+choosing to, so a link may only show what's already there (a chat, an Elf's page, a Settings page). A link that could send a message,
+prefill one, change a setting or start a task would let any page drive elfhub, so the grammar is fixed and small, no query is read, and
+`ElfhubLinkDestination` has no case that carries text. Services › Ask elfhub is the user's own choice, but the text is someone else's:
+it only fills the composer, unsent, and counts as outside content, and its quoted lines are kept apart from the user's own words so a
+selection that says "remind me daily" or "click Delete" can't be taken as the user asking (the same reason a page an Elf reads can't).
+
+**Shortcuts run as background work, and their text is never the user's**: a Shortcut can run while the user is away (an
+automation, a message that triggers one), and its text can come from anywhere. So Ask an Elf, Start a task and Run a schedule now run
+only while elfhub was already open and set up — a run that launched elfhub only says to open it first, since nothing set up the
+Elf's models yet and the user may not know elfhub woke — under spend limits, as background tasks that never take over the foreground
+turn or the chat the user is in. Their text starts the task as outside content with no words of the user's, so it can't cause a
+screen step, kit command save, memory line or schedule without the in-app card. "Start dictation" was dropped instead of loosened:
+the Dictation rule allows only the user's own key, and App Intents can't tell an action whether its Shortcut was run by hand.
+
 **Schedules run inside the app, not in launchd**: they run only while elfhub is open and the Mac awake (the Scheduled card says so and
 links to Open at login). A launch agent would mean a second process holding keys and Elf data. After downtime there is one late run,
 not a catch-up of every missed time.
@@ -51,6 +66,22 @@ window again if needed).
 target, annotations, status pill). It's non-activating, joins all Spaces, is hidden from Accessibility, never steals focus, and is mounted
 whenever the app is ready (onboarded + required permissions) so pointing works from voice and text chat alike. It draws nothing when there
 is no guidance. Windows rebuild on display changes.
+
+**Hands-free: listening on the Mac, sending only speech, never unshown**: hands-free keeps the microphone open, which breaks the
+promise that it is open only while a key is held, so it is the one named exception and is built so it can't drift. Speech is detected
+on this Mac (`SpeechActivityDetector`, energy and zero-crossing rate, no model and no network) rather than by the speech service's
+own turn detection, because streaming the whole time would send everything the room says; only a detected sentence (and 0.8 s
+before it, held in memory) goes out, checked against the spend limit first. The indicator is tied to the state itself (the didSet
+emits the event the pill and the glyph follow; the pill can't hide while the mode is on) instead of each caller remembering to show
+it. Echo: replies play through `StreamingSpeechPlayer`'s own engine, so the system's voice processing on the microphone may have no
+reference for them and a reply on the speakers could come back as the user's turn; headphones are required by default
+(`HandsFreeEchoHandling.requireHeadphones`) until the user's in-app check shows otherwise, and Bluetooth counts as speakers unless it
+reports a headphone source (the conservative reading). The speakers path (voice processing, ducking at its minimum) stays in code
+behind that one setting. A hands-free sentence never answers a consent card or a task's request for the screen, and authorizes no consequential screen step: words heard
+without a key held may be the room or a television, so a stray "yes" or "send it" mustn't approve one; the card always shows and only
+a key or a click answers it. The noise floor is the quietest moment of the last few seconds, not a slow drift, so a steady fan is
+learned as the room instead of reading as speech forever. It can't start from an Elf, a link or a Shortcut, and is
+off at every launch.
 
 **Global Push-To-Talk Shortcut**: Background push-to-talk uses a listen-only `CGEvent` tap instead of an AppKit global monitor so
 modifier-based shortcuts like `Control + Option` are detected more reliably while the app is running in the background. The chosen shortcut

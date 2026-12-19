@@ -361,6 +361,11 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
     /// it finished done. Nil when the page was empty as the run began (its
     /// report is then its summary) and for every other task.
     var resultPageChanges: ElfResultPageChanges?
+    /// The instruction arrived through a Shortcut (Ask an Elf, Start a task):
+    /// text from anywhere, never the user's own words. Its runs judge no words
+    /// as the user's (no skill saved, no address unlocked by it) and start as
+    /// having read outside content (`influencedBy`).
+    var instructionCameFromAShortcut: Bool
 
     /// The schedule that queued this task, when one did.
     var scheduleIdentifier: UUID? {
@@ -394,6 +399,7 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         scheduledRunNote: String? = nil,
         includesMessages: Bool = false,
         scheduleTemplate: ElfScheduleTemplate? = nil,
+        instructionCameFromAShortcut: Bool = false,
         createdAt: Date = Date()
     ) {
         self.id = id
@@ -432,6 +438,7 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         self.outputTokensAtLastContinuation = 0
         self.includesMessages = includesMessages
         self.scheduleTemplate = scheduleTemplate
+        self.instructionCameFromAShortcut = instructionCameFromAShortcut
     }
 
     /// Adds a message to the session's conversation (a blank one says
@@ -532,6 +539,7 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         case sessionMessages, lastActivityAt, outputTokensAtLastContinuation, includesMessages, scheduleTemplate
         case resultPageAtRunStart, resultPageChanges
         case pendingEffectApproval, effectsNotCarriedOut, effectBeingCarriedOut, notCarriedOutNote
+        case instructionCameFromAShortcut
     }
 
     /// Fields missing from older files get their defaults.
@@ -590,6 +598,13 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         resultPageChanges = (try? container.decodeIfPresent(ElfResultPageChanges.self, forKey: .resultPageChanges)) ?? nil
         includesMessages = (try? container.decodeIfPresent(Bool.self, forKey: .includesMessages)) ?? false
         scheduleTemplate = (try? container.decodeIfPresent(ElfScheduleTemplate.self, forKey: .scheduleTemplate)) ?? nil
+        // Missing (an older task): not from a Shortcut. Unreadable: treated as
+        // from one, so a damaged file can't make outside text the user's.
+        do {
+            instructionCameFromAShortcut = try container.decodeIfPresent(Bool.self, forKey: .instructionCameFromAShortcut) ?? false
+        } catch {
+            instructionCameFromAShortcut = true
+        }
     }
 
     /// Reads past one element of a list without keeping it.

@@ -5,26 +5,46 @@
 
 One entry per source file: **file** (approximate line count) — purpose. The unit tests are listed in [tests.md](tests.md).
 
-- **`elfhubApp.swift`** (~210 lines) — The app, started by `ElfhubEntryPoint`; `application(_:open:)` hands double-clicked `.elf` files
-  (type `com.elfhub.elf`, declared in Info.plist) to `CompanionManager.requestElfImport` and `.kit` files (type `com.elfhub.kit`) to
-  `CompanionManager.requestKitImport`. `MainWindowPresenter` owns the AppKit main window hosting `MainAppView`
+- **`elfhubApp.swift`** (~235 lines) — The app, started by `ElfhubEntryPoint`; `application(_:open:)` hands double-clicked `.elf` files
+  (type `com.elfhub.elf`, declared in Info.plist) to `CompanionManager.requestElfImport`, `.kit` files (type `com.elfhub.kit`) to
+  `CompanionManager.requestKitImport` and `elfhub://` links to `CompanionManager.openElfhubLink`; at launch it sets the Services
+  provider (`AskElfhubServiceProvider` → `CompanionManager.askElfhubAboutSelectedText`). `MainWindowPresenter` owns the AppKit main window hosting `MainAppView`
   (shown at launch and on Dock clicks; closing hides it); the only SwiftUI scene is an empty `Settings`, which carries the app menu's
   About elfhub (`AboutWindowPresenter.show()`, replacing the system's About panel), Settings… (⌘,, `OpenSettingsMenuItem`: opens the
   main window on Settings › Models, or just the window during onboarding) and Check for updates… (`CheckForUpdatesMenuItem`, published
   app only); `@NSApplicationDelegateAdaptor` with `CompanionAppDelegate` creates
   `MenuBarPanelManager` and starts `CompanionManager`. `MainWindowPresenter` brings the main window forward from AppKit.
   `LaunchAtLoginSetting` handles opt-in launch at login (`SMAppService`).
-- **`CompanionManager.swift`** (~3,635 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
+- **`ElfhubLinkRouter.swift`** (~180 lines) — `elfhub://` links: `ElfhubLinkDestination` (current chat, new chat, a chat, an Elf, a
+  Settings page; identifiers only, never text), the strict parser (`destination(for:)`: fixed grammar, no query, fragment, user, port or
+  percent escape, one path part, ≤ 512 characters), `settingsPageSlug(for:)` and `opening(for:…)` → `ElfhubLinkOpening` (bring the
+  window forward, show a section, start a new chat, open a chat). It never sends, runs or changes anything.
+- **`AskElfhubService.swift`** (~150 lines) — Services › Ask elfhub: `ServicesQuote` (the composer text a selection becomes, `> ` lines
+  cut at 8,000 quoted characters per composer with a quoted note, a huge selection cut before it's read; `messageCarriesServicesQuote`,
+  judged on the text; `usersOwnWords(in:)`, a message without its quoted lines) and `AskElfhubServiceProvider` (the
+  `askElfhub` NSServices message: reads the pasteboard's text and hands it on, never writes back).
+- **`ElfhubAppIntents.swift`** (~145 lines) — the Shortcuts actions: `AskAnElfIntent`, `StartAnElfTaskIntent`,
+  `RunElfScheduleNowIntent`, and the pickers `ShortcutElfEntity` / `ShortcutScheduleEntity` with their queries. Each only hands its
+  values to `CompanionManager.shortcutActions`. No "Start dictation" (App Intents can't tell a hand run from an automation).
+- **`ElfhubShortcutActions.swift`** (~325 lines) — what the Shortcuts actions do: `ElfhubLaunchTime` (elfhub's own launch time, noted
+  in `ElfhubEntryPoint`), `ShortcutReadiness` (open elfhub first: not started, or within 10 s of launch; finish setup first) and
+  `ElfhubShortcutActions` (`askElf`, `startTask`, `runScheduleNow`; background tasks marked `.file` and `instructionCameFromAShortcut`,
+  refused at a spend limit with the turn's words or past five at once; paused schedules refused; the answer or where it will appear).
+- **`CompanionManager.swift`** (~4,050 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
   mounting, the event bus, the model store, chat store + shared `TextChatViewModel`, `OnDeviceModelAssistant`, `GuidedTutorialController`,
   speech output (`StreamingSpeechPlayer`), the speech-recognition choice, and onboarding completion; delegates each turn to
   `CompanionTurnPipeline`; sets up a background task's screen work (`screenAccessForBackgroundTask`: the worker hands it to the screen
   agent, the run begins on its first hand-over). Spend limits: the gate's notices and limit changes (`bindSpendLimitNotices`), a stopped
   turn's banner and pill line (`elfIdentifierAnsweringOnItsOwnModel`: a side Elf's own model, read from the stop's
   `stoppedConfigurationIdentifier`), taking a stop down when a turn is let through, the banner's buttons (`openSettingsPage(for:)`,
-  `requestedSpendLimitScopeToEdit`, `requestedElfSettings`). The model switch banner's button (`openPage(for:)`).
-- **`MenuBarPanelManager.swift`** (~233 lines) — NSStatusItem + custom NSPanel lifecycle. Creates the menu bar icon (igloo template image
+  `requestedSpendLimitScopeToEdit`, `requestedElfSettings`). The model switch banner's button (`openPage(for:)`). Hands-free
+  (`handsFreeSession`, `setHandsFreeModeOn`, the `HandsFreeUtteranceSink` extension: a sentence through push-to-talk's take, the held
+  screenshot from its end, never answering a card; pauses for push-to-talk, Dictate and runs; ends in text-only, at a turn's spend-limit
+  stop and when the overlay unmounts).
+- **`MenuBarPanelManager.swift`** (~300 lines) — NSStatusItem + custom NSPanel lifecycle. Creates the menu bar icon (igloo template image
   from the `MenuBarIcon` asset), hosts `CompanionPanelView` via `NSHostingView`, manages the floating panel (show/hide/position), installs
-  click-outside-to-dismiss monitor.
+  click-outside-to-dismiss monitor. Follows `handsFreeModeChanged` on the bus: `MenuBarStatusItemAppearance` (pure: tooltip, VoiceOver
+  label, dot) and `MenuBarHandsFreeDotView` (the orange listening dot drawn on the glyph while hands-free is on).
 - **`AboutWindow.swift`** (~140 lines) — The app's own About window: `AboutWindowPresenter` (one titled, closable, fixed-size AppKit window
   titled "About elfhub", 360 pt wide and as tall as its content, centred, kept and reused; opened from the app menu, never counted as the
   main window), `AboutView` (the logo, `versionLine(shortVersion:buildNumber:)` read from the bundle, one line on what elfhub is, the
@@ -107,7 +127,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   (a custom row's grey detail) and `SettingsMoreDisclosure` (rare rows behind a "More" row, closed on every visit); `info:` on
   `SettingsSection`, `SettingsLabeledRow`, `SettingsToggleRow`, `ModelLayerCard` and `subtitleInfo:` on `MainAppPage`.
 - **`CompanionPanelView.swift`** (~240 lines) — Compact floating-panel content hosted by the menu bar `NSPanel`: wordmark and close (no
-  status label), how to talk (and dictate), input mode, screen actions, the last dictation with Copy, and a footer with Chat (the main
+  status label), how to talk (and dictate), input mode, the Hands-free switch (`HandsFreeModeToggleRow`, following the session), screen actions, the last dictation with Copy, and a footer with Chat (the main
   window's chat) and Settings (Settings › General)
   — no model or voice settings and no Quit (those live in Settings, the Dock and ⌘Q); points to the main window until setup is complete.
 - **`CompanionPanelComponents.swift`** (~370 lines) — Shared rows for panel and main window: `InputModePicker`, `SoundCuesToggleRow`,
@@ -187,11 +207,28 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   an error ends it; Speech Recognition asked for when the switch is turned on, with the reason shown when it can't work; `SpokenStopCommand`
   (pure: stop / cancel / wait / hold on among the newest words, not negated or a noun; only "stop" while elfhub is talking) → the same as
   Esc.
+- **`HandsFreeSession.swift`** (~545 lines) — Hands-free mode: `HandsFreeSession` (state machine off → listening → hearing speech →
+  listening, paused (and started paused) while another take or a run holds the microphone; `state`'s didSet emits `handsFreeModeChanged`,
+  so the indicator can't be off while the mode is on; the quiet clock (turns and the Elf's speech only, running while paused), the lock
+  watcher, the spend and route checks before each sentence, the route re-checked after changes; its sink held weakly), the seams
+  `HandsFreeMicrophone` and `HandsFreeUtteranceSink`, `HandsFreeConfiguration` (two quiet minutes, 0.8 s pre-roll, `HandsFreeEchoHandling`,
+  headphones only by default), `HandsFreeEchoPlan` (pure: echo cancelling, headphones, or ask for headphones), `HandsFreeStartRefusal`
+  and `HandsFreeEndReason` with their pill lines.
+- **`HandsFreeVoiceProcessingMicrophone.swift`** (~330 lines) — Hands-free's microphone: its own `AVAudioEngine` with voice processing
+  (echo cancelling) when asked, other-audio ducking at its minimum, the output side running silent; the first channel copied into
+  `HandsFreeAudioRing` (made when it opens; the audio thread allocates nothing) and drained on the main actor in order; restarted after a
+  route change (reported so the session re-checks the route), else the mode ends; `isOutputLikelyHeadphones` (CoreAudio: only the
+  headphone data source; Bluetooth alone counts as speakers). Never opened in the unit-test host.
+- **`SpeechActivityDetector.swift`** (~310 lines) — On-device speech detection for hands-free, pure: 20 ms windows, level over a noise
+  floor that is the quietest window of the last 4 s (steady sound becomes the room), at most 2,500 zero crossings a second (voiced, any
+  sample rate) and syllable-like rise and fall at a start — 0.3 s of voice starts an utterance, 0.9 s of quiet ends it, 30 s at most and
+  then a quiet gap before the next; stricter while a reply plays. `AudioPreRollBuffer`: the last moments before speech, in memory only.
 - **`SpeechAnalyzerTranscriptionProvider.swift`** (~250 lines) — On-device transcription with SpeechAnalyzer/SpeechTranscriber (macOS 26+),
   incl. model download (also ahead of time, `prepareModelInBackground`, at launch and on onboarding's Dictate step) and format conversion.
 - **`CompanionStatusPillView.swift`** (~280 lines) — Top-center status pill, solid night — a small status only (`ListeningDotView`, an
   orange dot that swells with the microphone and stays still under Reduce Motion → thinking spinner → acting with an `Esc` keycap, hints
-  with the flat glyph; dictating in the user's blue, then Transcribing… / Cleaning up… / Typing…); the words heard so far under the
+  with the flat glyph; dictating in the user's blue, then Transcribing… / Cleaning up… / Typing…; "Hands-free on", and the orange dot
+  after any other phase's words while hands-free is on); the words heard so far under the
   label while listening or dictating (newest dimmer), never the Elf's reply — and `LiveCaptionPanel` under it (night rectangle, sized to
   its text up to four lines, newest line at the bottom, older lines fade off the top).
 - **`LiveCaptions.swift`** (~170 lines) — Live captions, pure: `LiveCaptionSettings` ("Show live captions", off by default; unspoken replies
@@ -200,9 +237,10 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ScreenAnnotationLayerView.swift`** (~210 lines) — Draws annotations with the Elf's pen (Annotation Orange with a light edge; drawn
   stroke by stroke with `drawProgress` while a reply is spoken, else fading in; bold or dashed emphasis), labels as white words on
   `elfPenLabel` pills once a mark is drawn, and `ScreenNoteCard` notes.
-- **`CompanionEventBus.swift`** (~740 lines) — `CompanionEvent`, `CompanionEventBus`, and `ScreenGuidanceOverlayModel` (overlay state +
+- **`CompanionEventBus.swift`** (~820 lines) — `CompanionEvent`, `CompanionEventBus`, and `ScreenGuidanceOverlayModel` (overlay state +
   display-timing rules; the Elf's lasting marks through `ScreenMarkBoard` and `ScreenMarkTimeline`; every hide goes through an injectable `DelayedActionScheduler`, the real clock by default, so tests fire hides by
-  hand); heard text (throttled to 50 ms) and the dictation pill phases; `HeardTextDisplay` (pure: the newest six words apart).
+  hand); heard text (throttled to 50 ms) and the dictation pill phases; `HeardTextDisplay` (pure: the newest six words apart);
+  `isHandsFreeModeOn` and `shownStatusPillPhase` (pure: hands-free fills the pill whenever the turn leaves it hidden).
 - **`ScreenGuidanceCommand.swift`** (~163 lines) — Internal guidance vocabulary (`ScreenGuidanceCommand`, `ScreenAnnotation`), coordinate
   normalizer, and placed (screen-point) types.
 - **`GuidanceDecoders.swift`** (~385 lines) — `PointTagParser`, `TagGuidanceDecoder`, `GuidanceToolDefinitions` (an Elf's guidance tools:
@@ -277,7 +315,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `captureDisplayAsJPEG`, and a full-resolution zoom of part of it, `captureZoomedRegionAsJPEG`), sized by `ModelVisionProfile`, excluding
   elfhub and privacy-blocklisted windows; pixel→AppKit/CG mapping (and back: `screenshotPixel(fromCoreGraphicsGlobalPoint:
   coreGraphicsDisplayBounds:)`, nil off the display, for click_element); shared `targetCapture(screenNumber:in:)`.
-- **`BuddyDictationManager.swift`** (~1135 lines) — Push-to-talk voice pipeline. Handles microphone capture via `AVAudioEngine` (started
+- **`BuddyDictationManager.swift`** (~1245 lines) — Push-to-talk voice pipeline. Handles microphone capture via `AVAudioEngine` (started
   before the speech service connects; what's heard meanwhile waits in `CaptureFirstAudioBuffer`, and a take let go while connecting is
   still transcribed, or says the service didn't answer in time after 15 s), provider-aware permission checks, keyboard/button dictation
   sessions and Dictate takes (`startFocusedFieldDictation`, `currentTakePurpose`), the text before the speech handed to the session
@@ -589,7 +627,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`TextChatViewModel+Lessons.swift`** (~225 lines) — `ReplyLessonOffer`; holding the last five replies' material, keeping (one at a
   time, chat still in the store, both caps, save, record on the reply), dropping all on Delete all chats, removing a lesson, and
   `ChatLessonFileReader`.
-- **`TextChatView.swift`** (~2,600 lines) — `TextChatViewModel` (active conversation, exchange recording for typed and voice turns,
+- **`TextChatView.swift`** (~2,850 lines) — `TextChatViewModel` (active conversation, exchange recording for typed and voice turns,
+  the chat a Shortcut's run reports in (`conversationIdentifierForShortcutRun`, `recordShortcutRunStarted`),
+  a Services quote placed in the composer, unsent, and a message sent with it marked as outside content (`OutgoingChatMessage`),
   open/new/delete via `ChatConversationStore`, the spend-limit notice and when it's replaced or taken down, the model switch notice and
   its button), the chat UI (recent-chats menu in the compact window, model-setup banner in the main window,
   `LanguageModelSwitchNoticeBanner` above the chat whose turn switched, `SpendLimitNoticeBanner` above any open chat),
@@ -808,7 +848,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ElfTask.swift`** (~725 lines) — Background tasks: `ElfTask` (elf, instruction, context from main, chat excerpt
   (`ElfTaskConversationHandOff`: last 3 exchanges, 4,000 characters a side, and the chat's mark), `scheduledRunNote`
   (what a schedule adds to its run, such as a watch's fenced texts; never the instruction), status, progress notes, pending question,
-  answers, result, budget use, reported, `sessionMessages` and `lastActivityAt`), `ElfTaskSessionMessage` (the session's own
+  answers, result, budget use, reported, `sessionMessages` and `lastActivityAt`, `instructionCameFromAShortcut` (a
+  Shortcut's text: its tools find no words of the user's)), `ElfTaskSessionMessage` (the session's own
   conversation: kind — instruction, follow-up, question, answer, result, couldn't finish — with its role, text, date and outside-content
   mark, and for a follow-up the user's own words; an unknown kind is dropped and an unreadable mark read as `.file`, never the task),
   `outputTokensAtLastContinuation` (a continue's fresh allowance), `ElfTaskStatusMachine` (queued → running → needsInput ⇄ queued →
@@ -1014,7 +1055,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `start_background_task` (`sideElfHandOffTool`: always itself, side foreground only, the same checks), `list_tasks`, `check_task` (both mark the turn file-influenced),
   `cancel_task`, `answer_task` (short task ids; the answer must be in the user's words and carries the chat's mark), and
   `search_chats` (`ChatConversationSearch`).
-- **`ElfTaskReporting.swift`** (~355 lines) — `ElfTaskBudgetLine` (a task's rounds, tokens and cost in one line), `ElfTaskRunSummary`
+- **`ElfTaskReporting.swift`** (~420 lines) — `ElfTaskBudgetLine` (a task's rounds, tokens and cost in one line), `ElfTaskRunSummary`
   (run lines from the journal), `ElfTaskReportPlanner` (speak now when the user is idle, else mention next turn),
   `ElfStatusBlock` / `ElfMainStatusUpdate` (the `[elfhub status]` block put in front of the user's message on main's turns; what Elfs wrote
   is «quoted» as information, never instructions, and marks the turn file-influenced; running work is for reference only; sessions

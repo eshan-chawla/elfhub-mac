@@ -78,6 +78,12 @@ final class OverlayWindowManager {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor in
+                // The pill moves off a screen that is gone before the windows are rebuilt.
+                let mouseLocation = NSEvent.mouseLocation
+                overlayModel.screensChanged(
+                    currentScreenFrames: NSScreen.screens.map(\.frame),
+                    preferredScreenFrame: NSScreen.screens.first { $0.frame.contains(mouseLocation) }?.frame
+                )
                 self?.rebuildOverlayWindows()
             }
         }
@@ -192,7 +198,8 @@ struct ScreenGuidanceOverlayView: View {
                     CompanionStatusPillView(
                         statusPillPhase: overlayModel.statusPillPhase,
                         audioPowerLevel: overlayModel.audioPowerLevel,
-                        heardText: overlayModel.heardText
+                        heardText: overlayModel.heardText,
+                        isHandsFreeModeOn: overlayModel.isHandsFreeModeOn
                     )
                     .transition(statusPillAndCaptionTransition)
                 }

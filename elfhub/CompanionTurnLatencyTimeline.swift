@@ -40,6 +40,7 @@ final class CompanionTurnLatencyTimeline {
         case pushToTalkReleased = "push-to-talk released"
         case chatMessageSent = "chat message sent"
         case dictateKeyPressed = "dictate key pressed"
+        case handsFreeSentenceEnded = "hands-free sentence ended"
     }
 
     private static let signposter = OSSignposter(

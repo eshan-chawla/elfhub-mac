@@ -112,6 +112,10 @@ enum CompanionEvent {
     case effectApprovalWaiting(summary: String)
     /// No card waits any more (answered, or its turn stopped).
     case effectApprovalAnswered
+    /// Hands-free mode went on or off. Sent only by `HandsFreeSession`'s
+    /// state, so the pill and the menu bar glyph show it the whole time
+    /// it's on.
+    case handsFreeModeChanged(isOn: Bool)
 }
 
 @MainActor
@@ -146,6 +150,9 @@ enum CompanionStatusPillPhase: Equatable {
     case dictationWorking(String)
     /// A turn waits for the user's answer on an approval card in elfhub.
     case waitingForApproval(String)
+    /// Hands-free mode is on and nothing else is showing: the microphone is
+    /// open, listening for a sentence.
+    case handsFree
 }
 
 /// The heard text under the pill's label: the newest words may still change as
@@ -186,7 +193,25 @@ enum HeardTextDisplay {
 /// screen" rules, so views stay declarative.
 @MainActor
 final class ScreenGuidanceOverlayModel: ObservableObject {
-    @Published private(set) var statusPillPhase: CompanionStatusPillPhase = .hidden
+    /// What the turn, a dictation or a hint shows in the pill. The pill itself
+    /// shows `statusPillPhase`, which is this — or hands-free's own line when
+    /// this is hidden and the mode is on.
+    @Published private var turnStatusPillPhase: CompanionStatusPillPhase = .hidden
+    /// Hands-free mode is on (only `handsFreeModeChanged` sets it). While it
+    /// is, the pill never hides: it shows the mode when nothing else, and its
+    /// listening dot beside anything else (`CompanionStatusPillView`).
+    @Published private(set) var isHandsFreeModeOn = false
+
+    /// What the status pill shows.
+    var statusPillPhase: CompanionStatusPillPhase {
+        Self.shownStatusPillPhase(turnStatusPillPhase: turnStatusPillPhase, isHandsFreeModeOn: isHandsFreeModeOn)
+    }
+
+    /// Pure: hands-free fills the pill whenever the turn leaves it empty.
+    static func shownStatusPillPhase(turnStatusPillPhase: CompanionStatusPillPhase, isHandsFreeModeOn: Bool) -> CompanionStatusPillPhase {
+        guard turnStatusPillPhase == .hidden, isHandsFreeModeOn else { return turnStatusPillPhase }
+        return .handsFree
+    }
     /// The screen the pill appears on (AppKit global frame).
     @Published private(set) var statusPillScreenFrame: CGRect?
     @Published private(set) var activePointer: PlacedPointer?
@@ -339,7 +364,7 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
             isListening = true
             clearHeardText()
             statusPillHideTask?.cancel()
-            statusPillPhase = .listening
+            turnStatusPillPhase = .listening
 
         case .processingStarted:
             isListening = false
@@ -350,7 +375,7 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
             if statusPillScreenFrame == nil {
                 statusPillScreenFrame = Self.screenFrameContainingMouse()
             }
-            statusPillPhase = .thinking
+            turnStatusPillPhase = .thinking
 
         case .transcribingStarted:
             isListening = false
@@ -361,7 +386,7 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
             if statusPillScreenFrame == nil {
                 statusPillScreenFrame = Self.screenFrameContainingMouse()
             }
-            statusPillPhase = .transcribing
+            turnStatusPillPhase = .transcribing
 
         case let .unspokenCaptionAvailable(caption):
             let trimmedCaption = caption.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -480,7 +505,7 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
             if statusPillScreenFrame == nil {
                 statusPillScreenFrame = Self.screenFrameContainingMouse()
             }
-            statusPillPhase = .acting(summary: Self.actingSummary(summary, screenHolderElfName: screenHolderElfName))
+            turnStatusPillPhase = .acting(summary: Self.actingSummary(summary, screenHolderElfName: screenHolderElfName))
 
         case .actionPreviewDismissed:
             if activePointerIsActionPreview {
@@ -532,16 +557,16 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
             activeUserInkStrokes = []
             liveCaptionTranscript = nil
             if !isListening && !isDictating {
-                statusPillPhase = .hidden
+                turnStatusPillPhase = .hidden
             }
 
         case let .hintRequested(hintText):
             statusPillHideTask?.cancel()
             statusPillScreenFrame = Self.screenFrameContainingMouse()
-            statusPillPhase = .hint(hintText)
+            turnStatusPillPhase = .hint(hintText)
             statusPillHideTask = delayedTask(seconds: Self.hintDisplaySeconds) { [weak self] in
-                guard let self, case .hint = self.statusPillPhase else { return }
-                self.statusPillPhase = .hidden
+                guard let self, case .hint = self.turnStatusPillPhase else { return }
+                self.turnStatusPillPhase = .hidden
             }
 
         case let .userInkChanged(userInkStrokes):
@@ -568,7 +593,7 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
             showHeardTextThrottled(text)
 
         case let .dictationListening(handsFreeStopHint):
-            if case .dictating = statusPillPhase {
+            if case .dictating = turnStatusPillPhase {
                 // Became hands-free: same take, same heard text.
             } else {
                 clearHeardText()
@@ -579,14 +604,14 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
             isDictating = true
             statusPillHideTask?.cancel()
             guard !isActing else { return }
-            statusPillPhase = .dictating(handsFreeStopHint: handsFreeStopHint)
+            turnStatusPillPhase = .dictating(handsFreeStopHint: handsFreeStopHint)
 
         case let .dictationWorking(label):
             isDictating = true
             clearHeardText()
             statusPillHideTask?.cancel()
             guard !isActing else { return }
-            statusPillPhase = .dictationWorking(label)
+            turnStatusPillPhase = .dictationWorking(label)
 
         case let .dictationFinished(resultMessage):
             isDictating = false
@@ -594,13 +619,24 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
             statusPillHideTask?.cancel()
             guard !isActing, !isListening else { return }
             guard let resultMessage else {
-                if !isSpeaking { statusPillPhase = .hidden }
+                if !isSpeaking { turnStatusPillPhase = .hidden }
                 return
             }
-            statusPillPhase = .hint(resultMessage)
+            turnStatusPillPhase = .hint(resultMessage)
             statusPillHideTask = delayedTask(seconds: Self.dictationResultDisplaySeconds) { [weak self] in
-                guard let self, case .hint = self.statusPillPhase else { return }
-                self.statusPillPhase = .hidden
+                guard let self, case .hint = self.turnStatusPillPhase else { return }
+                self.turnStatusPillPhase = .hidden
+            }
+
+        case let .handsFreeModeChanged(isOn):
+            isHandsFreeModeOn = isOn
+            if isOn {
+                // On a screen that exists now, whatever the last turn left.
+                statusPillScreenFrame = Self.pillScreenFrame(
+                    statusPillScreenFrame,
+                    onCurrentScreens: NSScreen.screens.map(\.frame),
+                    preferredScreenFrame: Self.screenFrameContainingMouse()
+                )
             }
 
         case let .effectApprovalWaiting(summary):
@@ -611,15 +647,44 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
             if statusPillScreenFrame == nil {
                 statusPillScreenFrame = Self.screenFrameContainingMouse()
             }
-            statusPillPhase = .waitingForApproval(summary)
+            turnStatusPillPhase = .waitingForApproval(summary)
 
         case .effectApprovalAnswered:
             isWaitingForApproval = false
             // The turn goes on (carrying it out, or saying it wasn't done).
-            if case .waitingForApproval = statusPillPhase {
-                statusPillPhase = .thinking
+            if case .waitingForApproval = turnStatusPillPhase {
+                turnStatusPillPhase = .thinking
             }
         }
+    }
+
+    /// The displays changed (OverlayWindowManager): a pill on a screen that
+    /// is gone moves to one that is there, so a pill that must show (while
+    /// hands-free is on, always) is never drawn on no screen at all.
+    func screensChanged(currentScreenFrames: [CGRect], preferredScreenFrame: CGRect?) {
+        guard statusPillScreenFrame != nil || isHandsFreeModeOn else { return }
+        statusPillScreenFrame = Self.pillScreenFrame(
+            statusPillScreenFrame,
+            onCurrentScreens: currentScreenFrames,
+            preferredScreenFrame: preferredScreenFrame
+        )
+    }
+
+    /// Pure: the current screen the pill's frame lies on (its frame now), or
+    /// else the preferred screen (the one under the mouse), else the first.
+    static func pillScreenFrame(_ pillScreenFrame: CGRect?, onCurrentScreens currentScreenFrames: [CGRect], preferredScreenFrame: CGRect?) -> CGRect? {
+        if let pillScreenFrame,
+           let screenStillThere = currentScreenFrames.first(where: { currentScreenFrame in
+               currentScreenFrame == pillScreenFrame
+                   || currentScreenFrame.contains(CGPoint(x: pillScreenFrame.midX, y: pillScreenFrame.midY))
+                   || currentScreenFrame.origin == pillScreenFrame.origin
+           }) {
+            return screenStillThere
+        }
+        if let preferredScreenFrame, currentScreenFrames.contains(preferredScreenFrame) {
+            return preferredScreenFrame
+        }
+        return currentScreenFrames.first ?? preferredScreenFrame
     }
 
     // MARK: Heard text
@@ -715,7 +780,7 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
         statusPillHideTask?.cancel()
         statusPillHideTask = delayedTask(seconds: Self.pillLingerAfterTurnSeconds) { [weak self] in
             guard let self, !self.isSpeaking, !self.isActing, !self.isListening, !self.isDictating, !self.isWaitingForApproval else { return }
-            self.statusPillPhase = .hidden
+            self.turnStatusPillPhase = .hidden
         }
     }
 
@@ -729,9 +794,9 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
     /// Thinking ends when the Elf starts answering; listening and acting
     /// keep their pill.
     private func hideThinkingPill() {
-        if statusPillPhase == .thinking || statusPillPhase == .transcribing {
+        if turnStatusPillPhase == .thinking || turnStatusPillPhase == .transcribing {
             statusPillHideTask?.cancel()
-            statusPillPhase = .hidden
+            turnStatusPillPhase = .hidden
         }
     }
 

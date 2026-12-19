@@ -89,6 +89,10 @@ struct StoredChatMessage: Codable, Identifiable, Equatable {
     /// result pages show under it as they fill in. This Mac's only: never
     /// sent to a model, never exported.
     var startedTaskIdentifiers: [UUID]
+    /// A user message that carries text from another app, quoted through
+    /// Services › Ask elfhub: its quoted lines are never the user's own
+    /// words, also when it is tried again or folded into memory.
+    var quotesOutsideText: Bool
 
     init(
         id: UUID = UUID(),
@@ -110,7 +114,8 @@ struct StoredChatMessage: Codable, Identifiable, Equatable {
         keptLesson: SavedLesson? = nil,
         kind: Kind = .exchange,
         taskIdentifier: UUID? = nil,
-        startedTaskIdentifiers: [UUID] = []
+        startedTaskIdentifiers: [UUID] = [],
+        quotesOutsideText: Bool = false
     ) {
         self.id = id
         self.role = role
@@ -132,10 +137,11 @@ struct StoredChatMessage: Codable, Identifiable, Equatable {
         self.kind = kind
         self.taskIdentifier = taskIdentifier
         self.startedTaskIdentifiers = startedTaskIdentifiers
+        self.quotesOutsideText = quotesOutsideText
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, role, text, createdAt, isError, inputSource, screenshotFileName, screenGuidance, userInk, notepad, fileChanges, speakingElfIdentifier, screenSteps, wasStoppedByUser, screenAgentRun, kitActivities, keptLesson, kind, taskIdentifier, startedTaskIdentifiers
+        case id, role, text, createdAt, isError, inputSource, screenshotFileName, screenGuidance, userInk, notepad, fileChanges, speakingElfIdentifier, screenSteps, wasStoppedByUser, screenAgentRun, kitActivities, keptLesson, kind, taskIdentifier, startedTaskIdentifiers, quotesOutsideText
     }
 
     init(from decoder: Decoder) throws {
@@ -167,6 +173,8 @@ struct StoredChatMessage: Codable, Identifiable, Equatable {
         taskIdentifier = try container.decodeIfPresent(UUID.self, forKey: .taskIdentifier)
         // Replies saved before result pages started none; an unreadable list is dropped, never the chat.
         startedTaskIdentifiers = (try? container.decodeIfPresent([UUID].self, forKey: .startedTaskIdentifiers)) ?? []
+        // Messages saved before Services quotes were marked carry none.
+        quotesOutsideText = (try? container.decodeIfPresent(Bool.self, forKey: .quotesOutsideText)) ?? false
     }
 }
 
@@ -307,14 +315,15 @@ struct ChatConversation: Codable, Identifiable, Equatable {
     mutating func appendExchange(
         userText: String,
         inputSource: StoredChatMessage.InputSource,
-        speakingElfIdentifier: String? = nil
+        speakingElfIdentifier: String? = nil,
+        quotesOutsideText: Bool = false
     ) -> (userMessageIdentifier: UUID, assistantMessageIdentifier: UUID) {
         // A side elf's chat keeps its name as its title.
         if messages.isEmpty, elfIdentifier == nil {
             title = ChatConversation.title(forFirstUserMessage: userText)
             titleSource = .firstMessage
         }
-        let userMessage = StoredChatMessage(role: .user, text: userText, inputSource: inputSource)
+        let userMessage = StoredChatMessage(role: .user, text: userText, inputSource: inputSource, quotesOutsideText: quotesOutsideText)
         // A side elf's reply is marked from the start, so a reply stopped
         // with Esc or restarted on the fallback model stays its.
         let assistantMessage = StoredChatMessage(
