@@ -363,7 +363,7 @@ enum DS {
         /// the soft serifs clog, so smaller sizes fall back to the interface
         /// font, semibold.
         static func fraunces(size: CGFloat) -> Font {
-            guard size >= 24 else { return interface(size: size, weight: .semibold) }
+            guard size >= 24, displayHeadingsUseFraunces else { return interface(size: size, weight: .semibold) }
             BrandFonts.registerBundledFontsIfNeeded()
             if let frauncesFont = BrandFonts.frauncesDisplayFont(size: size) {
                 return Font(frauncesFont)
@@ -371,9 +371,26 @@ enum DS {
             return interface(size: size, weight: .semibold)
         }
 
-        /// Letter-spacing for a Fraunces heading: -0.03em at every size.
+        /// Letter-spacing for a Fraunces heading: -0.03em at every size. None
+        /// when the heading is in the interface font instead.
         static func frauncesTracking(size: CGFloat) -> CGFloat {
-            size * -0.03
+            displayHeadingsUseFraunces ? size * -0.03 : 0
+        }
+
+        /// Fraunces draws only the Latin script. In an app language written
+        /// in another script (Hindi's Devanagari) display headings use the
+        /// interface font, semibold, which draws it whole and keeps its
+        /// conjuncts apart from tight tracking.
+        static var displayHeadingsUseFraunces: Bool {
+            displayHeadingsUseFraunces(forLanguageIdentifier: Bundle.main.preferredLocalizations.first ?? "en")
+        }
+
+        /// Whether a language's own script is Latin, judged from its likely
+        /// script ("hi" → hi-Deva-IN, "es" → es-Latn-ES, "sr-Latn" stays Latin).
+        static func displayHeadingsUseFraunces(forLanguageIdentifier languageIdentifier: String) -> Bool {
+            let likelyLanguage = Locale.Language(identifier: Locale.Language(identifier: languageIdentifier).maximalIdentifier)
+            guard let scriptIdentifier = likelyLanguage.script?.identifier else { return true }
+            return scriptIdentifier == "Latn"
         }
     }
 
@@ -715,7 +732,8 @@ extension View {
             .tracking(DS.Typography.labelTracking)
     }
 
-    /// A Fraunces display heading with the brand's tight tracking.
+    /// A Fraunces display heading with the brand's tight tracking (the
+    /// interface font in a language Fraunces can't draw).
     func dsDisplayHeading(size: CGFloat) -> some View {
         self
             .font(DS.Typography.fraunces(size: size))

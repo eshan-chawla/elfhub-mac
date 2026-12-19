@@ -212,6 +212,23 @@ struct BrandDesignSystemTests {
         #expect(DS.Typography.DisplaySize.emptyState == 24)
     }
 
+    /// Fraunces draws Latin only: Spanish keeps it, Hindi (Devanagari) and other scripts set display headings in
+    /// the interface font.
+    @Test func displayHeadingsUseFrauncesOnlyForLatinScriptLanguages() throws {
+        for latinLanguage in ["en", "es", "es-MX", "pt-BR", "de", "vi", "sr-Latn"] {
+            #expect(DS.Typography.displayHeadingsUseFraunces(forLanguageIdentifier: latinLanguage), "\(latinLanguage)")
+        }
+        for otherScriptLanguage in ["hi", "mr", "ru", "ja", "zh-Hans", "ar", "he", "bn", "sr"] {
+            #expect(!DS.Typography.displayHeadingsUseFraunces(forLanguageIdentifier: otherScriptLanguage), "\(otherScriptLanguage)")
+        }
+        // The reason: Fraunces has the Spanish letters and no Devanagari.
+        BrandFonts.registerBundledFontsIfNeeded()
+        let frauncesFont = try #require(BrandFonts.frauncesDisplayFont(size: 30))
+        let frauncesCharacters = CTFontCopyCharacterSet(frauncesFont) as CharacterSet
+        #expect("ñáéíóúü¿¡".unicodeScalars.allSatisfy { frauncesCharacters.contains($0) })
+        #expect(!"सेटिंग्स".unicodeScalars.contains { frauncesCharacters.contains($0) })
+    }
+
     // MARK: - Motion
 
     @Test func aPressScalesOnlyWhenMotionIsAllowed() {
