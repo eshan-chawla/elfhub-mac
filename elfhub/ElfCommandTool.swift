@@ -47,6 +47,10 @@ nonisolated struct ElfCommandRequest: Codable, Equatable, Sendable {
     let alwaysAsksReasons: [String]
     /// Who ran it, for the output file's change list entry.
     let origin: ElfChangeLogEntry.Origin
+    /// The program or scripts it runs from a folder an Elf can change, each
+    /// with its SHA-256 as the card showed it: checked again just before it
+    /// starts, and it doesn't when one changed. Nil when there are none.
+    var checkedFiles: [ElfCommandCheckedFile]? = nil
 
     /// Whether an allowed pattern may cover it: a plain line that reads the
     /// same again, with nothing that always asks — read again from the line
@@ -55,6 +59,33 @@ nonisolated struct ElfCommandRequest: Codable, Equatable, Sendable {
         guard let plainWords, shellReasons.isEmpty, alwaysAsksReasons.isEmpty else { return false }
         guard case .success(.plainWords(let wordsReadAgain)) = ElfCommandLine.read(commandLine), wordsReadAgain == plainWords else { return false }
         return ElfCommandStaticFlags.reasons(commandLine: commandLine, plainWords: plainWords).isEmpty
+    }
+}
+
+/// A file a command runs (its program, or a script handed to an
+/// interpreter) from a folder an Elf can change, with its content's SHA-256.
+nonisolated struct ElfCommandCheckedFile: Codable, Equatable, Sendable {
+    /// Links followed.
+    let path: String
+    /// Nil when it couldn't be read (the line then always asks, and won't run unless it can be read the same).
+    let contentSHA256: String?
+
+    init(path: String) {
+        self.path = path
+        contentSHA256 = Self.currentSHA256(ofFileAt: path)
+    }
+
+    static func currentSHA256(ofFileAt path: String) -> String? {
+        guard let content = FileManager.default.contents(atPath: path) else { return nil }
+        return ElfChangeLog.sha256(of: content)
+    }
+
+    /// Why it mustn't run now: the file changed (or can't be read) since its card. Nil when it's the same.
+    var changedSinceTheCardReason: String? {
+        guard let contentSHA256, Self.currentSHA256(ofFileAt: path) == contentSHA256 else {
+            return "“\(ElfEffectPayloadText.visibleOnOneLine(path))” changed since its card showed it, so it didn't run"
+        }
+        return nil
     }
 }
 
@@ -80,6 +111,9 @@ nonisolated enum RunCommandEffect: ElfEffectKindDefinition {
             lines.append("Through zsh, because it has " + payload.shellReasons.joined(separator: ", "))
         }
         lines.append("In: " + ElfEffectPayloadText.visibleOnOneLine(payload.workingFolderPath))
+        for checkedFile in payload.checkedFiles ?? [] {
+            lines.append("Runs: " + ElfEffectPayloadText.visibleOnOneLine(checkedFile.path) + ", SHA-256 " + (checkedFile.contentSHA256 ?? "unreadable"))
+        }
         lines.append("Time limit: " + timeLimitText(seconds: payload.timeLimitSeconds))
         if !payload.alwaysAsksReasons.isEmpty {
             lines.append("Always asks: it " + payload.alwaysAsksReasons.joined(separator: "; "))
@@ -160,6 +194,14 @@ enum ElfCommandFolders {
             return .failure(ElfToolFailure("there's no folder there."))
         }
         return .success(resolvedFolderPath)
+    }
+
+    /// Folders an Elf can change, links followed: every Elf's folder (they
+    /// sit side by side) and each folder this Elf was granted for changes.
+    static func foldersAnElfCanChange(elf: Elf) -> [String] {
+        let elfsFolderPath = ElfHome.resolvedPath(of: elf.home.directory.deletingLastPathComponent())
+        let writeGrantPaths = elf.home.readFolderGrants().filter(\.allowsWriting).map { ElfHome.resolvedPath(of: URL(fileURLWithPath: $0.path)) }
+        return [elfsFolderPath, ElfHome.resolvedPath(of: elf.home.directory)] + writeGrantPaths
     }
 
     /// The files a script interpreter (python3, node, bash…) is handed on the
@@ -315,11 +357,23 @@ enum ElfCommandRequestBuilder {
             }
             var alwaysAsksReasons = ElfCommandStaticFlags.reasons(commandLine: commandLine, plainWords: words)
                 + ElfCommandFolders.alwaysAsksReasons(words: words, workingFolderPath: workingFolderPath)
-            // A program in its own folder or the Elf's files can be rewritten by an Elf between runs.
+            // A program in a folder an Elf can change (the Elfs' folders, a folder granted for changes) can be
+            // rewritten between runs: it always asks, and its SHA-256 on the card is checked again before it starts;
+            // so is a script handed to an interpreter from such a folder.
             let resolvedExecutablePath = ElfHome.resolvedPath(of: URL(fileURLWithPath: executablePath))
-            if ElfCommandFolders.isInside(resolvedExecutablePath, folderPath: workingFolderPath)
-                || ElfCommandFolders.isInside(resolvedExecutablePath, folderPath: ElfCommandFolders.filesFolderPath(of: elf)) {
+            let changeableFolderPaths = ElfCommandFolders.foldersAnElfCanChange(elf: elf)
+            var checkedFiles: [ElfCommandCheckedFile] = []
+            if changeableFolderPaths.contains(where: { ElfCommandFolders.isInside(resolvedExecutablePath, folderPath: $0) }) {
                 alwaysAsksReasons.append("runs a program from a folder an Elf can change")
+                checkedFiles.append(ElfCommandCheckedFile(path: resolvedExecutablePath))
+            }
+            for scriptPath in ElfCommandFolders.scriptPaths(words: words, workingFolderPath: workingFolderPath)
+            where changeableFolderPaths.contains(where: { ElfCommandFolders.isInside(scriptPath, folderPath: $0) })
+                && !checkedFiles.contains(where: { $0.path == scriptPath }) {
+                checkedFiles.append(ElfCommandCheckedFile(path: scriptPath))
+            }
+            if checkedFiles.contains(where: { $0.contentSHA256 == nil }) {
+                alwaysAsksReasons.append("runs a file elfhub couldn't read to check")
             }
             // Files an Elf wrote after reading outside content, where it runs or in what it runs, aren't the user's to
             // run unattended (an allowed `npm test` would run a web page's package.json).
@@ -341,7 +395,8 @@ enum ElfCommandRequestBuilder {
                 timeLimitSeconds: timeLimitSeconds,
                 shellReasons: [],
                 alwaysAsksReasons: uniqued(alwaysAsksReasons),
-                origin: origin
+                origin: origin,
+                checkedFiles: checkedFiles.isEmpty ? nil : checkedFiles
             ))
         case let .needsTheShell(shellReasons):
             var alwaysAsksReasons = ElfCommandStaticFlags.reasons(commandLine: commandLine, plainWords: nil)
@@ -495,6 +550,9 @@ final class RunCommandPerformer: ElfEffectPerforming {
                 return "“\(plainWords[0])” now finds a different program than the card showed."
             }
         }
+        if let changedFileReason = payload.checkedFiles?.lazy.compactMap(\.changedSinceTheCardReason).first {
+            return changedFileReason + "."
+        }
         return nil
     }
 
@@ -517,7 +575,9 @@ final class RunCommandPerformer: ElfEffectPerforming {
             arguments: arguments,
             workingFolderPath: payload.workingFolderPath,
             timeLimitSeconds: Double(payload.timeLimitSeconds),
-            runIdentifier: approvedRequest.id
+            runIdentifier: approvedRequest.id,
+            // Its program and scripts, checked once more with nothing awaited before it starts.
+            checkBeforeStarting: { payload.checkedFiles?.lazy.compactMap(\.changedSinceTheCardReason).first }
         )
         if case let .couldNotStart(reason) = runOutcome.ending {
             return ElfEffectPerformanceResult(happened: false, resultText: "it couldn't start: \(reason)")

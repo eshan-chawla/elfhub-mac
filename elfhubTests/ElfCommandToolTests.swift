@@ -625,6 +625,62 @@ struct ElfCommandToolTests {
         #expect(stoppedTaskOutcome.ending == .couldNotStart(reason: ElfCommandRunner.stoppedBeforeStartingReason))
     }
 
+    /// Review fix 6: a program or script from a folder an Elf can change shows its SHA-256, and doesn't run once it changed.
+    @Test func programsAndScriptsAnElfCanChangeAreCheckedByTheirSHA256() async throws {
+        let fixture = try CommandFixture()
+        defer { fixture.cleanUp() }
+        try fixture.juniper.home.writeFolderGrants([ElfFolderGrant(path: fixture.grantedFolder.path, allowsWriting: true)])
+        let filesFolderPath = ElfCommandFolders.filesFolderPath(of: fixture.juniper)
+        #expect(ElfCommandFolders.foldersAnElfCanChange(elf: fixture.juniper).contains(fixture.grantedFolder.path))
+
+        // A program in a granted folder: always asks, with its SHA-256 on the card.
+        let programPath = fixture.grantedFolder.appendingPathComponent("hello").path
+        try Data("#!/bin/echo\n".utf8).write(to: URL(fileURLWithPath: programPath))
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: programPath)
+        let programRequest = try fixture.request("./hello", folder: fixture.grantedFolder.path)
+        #expect(programRequest.alwaysAsksReasons.contains("runs a program from a folder an Elf can change"))
+        let programSHA256 = try #require(ElfCommandCheckedFile.currentSHA256(ofFileAt: programPath))
+        #expect(programRequest.checkedFiles == [ElfCommandCheckedFile(path: programPath)])
+        #expect(RunCommandEffect.displayText(for: programRequest).contains("Runs: \(programPath), SHA-256 \(programSHA256)"))
+
+        // Unchanged, the yes runs it.
+        let unchangedApproval = try ElfEffectApprovalRequest.make(
+            RunCommandEffect.self, payload: programRequest, offersAlwaysAllow: true, context: fixture.approvalFixture.backgroundContext()
+        )
+        let unchangedResult = await fixture.approvalFixture.gate.carryOutApprovedEffect(unchangedApproval, elf: fixture.juniper, answer: .allowOnce, source: .click)
+        #expect(unchangedResult.happened)
+
+        // Changed after its card: it doesn't run, and says why.
+        let changedApproval = try ElfEffectApprovalRequest.make(
+            RunCommandEffect.self, payload: programRequest, offersAlwaysAllow: true, context: fixture.approvalFixture.backgroundContext()
+        )
+        try Data("#!/bin/echo changed\n".utf8).write(to: URL(fileURLWithPath: programPath))
+        let changedResult = await fixture.approvalFixture.gate.carryOutApprovedEffect(changedApproval, elf: fixture.juniper, answer: .allowOnce, source: .click)
+        #expect(!changedResult.happened)
+        #expect(!changedResult.mayHaveHappened)
+        #expect(changedResult.resultText.contains("changed since its card showed it"))
+
+        // A script handed to an interpreter from the Elf's files gets its SHA-256 too, checked the same way.
+        let scriptPath = filesFolderPath + "/build.sh"
+        try Data("echo building\n".utf8).write(to: URL(fileURLWithPath: scriptPath))
+        let scriptRequest = try fixture.request("zsh build.sh")
+        #expect(scriptRequest.checkedFiles == [ElfCommandCheckedFile(path: scriptPath)])
+        let scriptApproval = try ElfEffectApprovalRequest.make(
+            RunCommandEffect.self, payload: scriptRequest, offersAlwaysAllow: true, context: fixture.approvalFixture.backgroundContext()
+        )
+        try Data("echo something else\n".utf8).write(to: URL(fileURLWithPath: scriptPath))
+        let scriptResult = await fixture.approvalFixture.gate.carryOutApprovedEffect(scriptApproval, elf: fixture.juniper, answer: .allowOnce, source: .click)
+        #expect(!scriptResult.happened)
+        #expect(scriptResult.resultText.contains("build.sh"))
+
+        // The last check, just before it starts, with nothing awaited after it.
+        let lastCheckOutcome = await fixture.runner.run(
+            executablePath: "/bin/echo", arguments: ["x"], workingFolderPath: NSTemporaryDirectory(), timeLimitSeconds: 5, runIdentifier: UUID(),
+            checkBeforeStarting: { "it changed" }
+        )
+        #expect(lastCheckOutcome.ending == .couldNotStart(reason: "it changed"))
+    }
+
     // MARK: - Helpers
 
     private func arguments(_ commandLine: String, folder: String? = nil) -> String {
