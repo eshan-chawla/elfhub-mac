@@ -415,7 +415,8 @@ nonisolated enum ProtectedSaveEffect: ElfEffectKindDefinition {
         let undoLine = payload.origin != nil && payload.path.map(ElfChangeLog.keepsNoUndoCopy(ofPath:)) == true
             ? "\n" + cantBeUndoneText
             : ""
-        return placeLine + applicationPart + " — " + payload.protectedPlace + ".\n" + payload.diffSummary + undoLine
+        return placeLine + applicationPart + " — " + ElfEffectPayloadText.visibleOnOneLine(payload.protectedPlace) + ".\n"
+            + ElfEffectPayloadText.visible(payload.diffSummary) + undoLine
     }
 
     static let cantBeUndoneText = "This can't be undone: elfhub keeps no copy of a credentials file's text."

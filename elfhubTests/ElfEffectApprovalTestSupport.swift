@@ -29,7 +29,7 @@ enum TestLogEffect: ElfEffectKindDefinition {
     }
 
     static func displayText(for payload: Payload) -> String {
-        payload.message
+        ElfEffectPayloadText.visible(payload.message)
     }
 
     static func alwaysAllowOffer(for payload: Payload) -> ElfEffectAlwaysAllowProposal<AlwaysAllowPattern>? {
@@ -59,7 +59,7 @@ enum TestCommandEffect: ElfEffectKindDefinition {
     }
 
     static func displayText(for payload: Payload) -> String {
-        payload.command
+        ElfEffectPayloadText.visible(payload.command)
     }
 
     static func alwaysAllowOffer(for payload: Payload) -> ElfEffectAlwaysAllowProposal<AlwaysAllowPattern>? {

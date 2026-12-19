@@ -263,7 +263,7 @@ enum ConnectorToolCallEffect: ElfEffectKindDefinition {
             ),
             String(localized: "Tool: \(toolName)", comment: "Connector tool approval card: the tool's name."),
             String(localized: "Arguments:", comment: "Connector tool approval card: heading above the tool's arguments."),
-            payload.argumentsJSON,
+            ElfEffectPayloadText.visible(payload.argumentsJSON),
         ].joined(separator: "\n")
     }
 

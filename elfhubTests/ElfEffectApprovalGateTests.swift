@@ -222,7 +222,7 @@ struct ElfEffectApprovalGateTests {
         let turn = runForegroundTurn(fixture: fixture, provider: provider, context: fixture.foregroundContext())
         let waitingCard = try await fixture.waitForWaitingCard()
         let storedPayload = try #require(waitingCard.request.structuredPayload.decoded(as: TestLogEffect.Payload.self))
-        #expect(waitingCard.request.exactPayload == ElfEffectPayloadText.visible(TestLogEffect.displayText(for: storedPayload)))
+        #expect(waitingCard.request.exactPayload == TestLogEffect.displayText(for: storedPayload))
         #expect(waitingCard.request.exactPayload == "ship it⟨U+202E⟩now")
         #expect(fixture.gate.answer(requestIdentifier: waitingCard.id, with: .allowOnce, source: .click))
         _ = try await turn.value

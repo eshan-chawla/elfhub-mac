@@ -113,7 +113,8 @@ nonisolated enum RunCommandEffect: ElfEffectKindDefinition {
                 comment: "Command approval card: the program it starts directly."
             ))
         } else {
-            let shellReasonsText = payload.shellReasons.joined(separator: ", ")
+            // The reasons name parts of the line, so they're payload values too.
+            let shellReasonsText = payload.shellReasons.map(ElfEffectPayloadText.visibleOnOneLine).joined(separator: ", ")
             lines.append(String(
                 localized: "Through zsh, because it has \(shellReasonsText)",
                 comment: "Command approval card: why it runs through the shell; the reasons."
@@ -123,7 +124,7 @@ nonisolated enum RunCommandEffect: ElfEffectKindDefinition {
         lines.append(String(localized: "In: \(workingFolderText)", comment: "Command approval card: the folder it runs in."))
         for checkedFile in payload.checkedFiles ?? [] {
             let checkedFilePathText = ElfEffectPayloadText.visibleOnOneLine(checkedFile.path)
-            let contentHashText = checkedFile.contentSHA256
+            let contentHashText = checkedFile.contentSHA256.map(ElfEffectPayloadText.visibleOnOneLine)
                 ?? String(localized: "unreadable", comment: "Command approval card: a file whose checksum couldn't be read.")
             lines.append(String(
                 localized: "Runs: \(checkedFilePathText), SHA-256 \(contentHashText)",
@@ -133,7 +134,7 @@ nonisolated enum RunCommandEffect: ElfEffectKindDefinition {
         let timeLimitDescription = timeLimitText(seconds: payload.timeLimitSeconds)
         lines.append(String(localized: "Time limit: \(timeLimitDescription)", comment: "Command approval card: how long it may run."))
         if !payload.alwaysAsksReasons.isEmpty {
-            let alwaysAsksReasonsText = payload.alwaysAsksReasons.joined(separator: "; ")
+            let alwaysAsksReasonsText = payload.alwaysAsksReasons.map(ElfEffectPayloadText.visibleOnOneLine).joined(separator: "; ")
             lines.append(String(
                 localized: "Always asks: it \(alwaysAsksReasonsText)",
                 comment: "Command approval card: why Always allow isn't offered; the reasons."

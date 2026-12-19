@@ -73,7 +73,11 @@ protocol ElfEffectKindDefinition {
     /// the payload's text (an event's title, a command's arguments).
     static func plainWords(for payload: Payload) -> String
     /// The exact payload as the card shows it, from the payload alone: every
-    /// part that will run must appear in it.
+    /// part that will run must appear in it. Each payload value (a command, a
+    /// path, a title, arguments) goes in through `ElfEffectPayloadText.visible`
+    /// or `visibleOnOneLine`, so its hidden characters show as code points;
+    /// the card's own wording around them, which may be translated (Hindi
+    /// writes conjuncts with zero-width joiners), is shown as written.
     static func displayText(for payload: Payload) -> String
     /// "Always allow" for this payload — the pattern to store and the label
     /// the card and the Elf page show — or nil when the feature has no narrow
@@ -289,7 +293,8 @@ nonisolated struct ElfEffectApprovalRequest: Codable, Equatable, Identifiable, S
     /// event to your calendar"): the pill and a parked task's question show it.
     let plainWords: String
     /// The exact payload as the card shows it: rendered from `structuredPayload`
-    /// by the kind's display function, with hidden characters made visible.
+    /// by the kind's display function, which makes the payload values' hidden
+    /// characters visible.
     let exactPayload: String
     /// What runs: the kind's own payload, handed to its performer decoded.
     let structuredPayload: ElfEffectStructuredPayload
@@ -372,7 +377,7 @@ nonisolated struct ElfEffectApprovalRequest: Codable, Equatable, Identifiable, S
             elfIdentifier: context.elf.id,
             elfName: context.elf.configuration.identity.name,
             plainWords: Definition.plainWords(for: payload),
-            exactPayload: ElfEffectPayloadText.visible(Definition.displayText(for: payload)),
+            exactPayload: Definition.displayText(for: payload),
             structuredPayload: structuredPayload,
             alwaysAllowOffer: alwaysAllowOffer,
             usersOwnWords: context.userUtterance,
@@ -553,7 +558,7 @@ protocol ElfEffectPerforming: AnyObject {
 struct ElfEffectKindHandler {
     let runsCommands: Bool
     let spokenYesVerbKeywords: [String]
-    /// The card's text for a stored payload (hidden characters made visible); nil when it doesn't decode.
+    /// The card's text for a stored payload (its values' hidden characters made visible); nil when it doesn't decode.
     let shownText: (ElfEffectStructuredPayload) -> String?
     let plainWords: (ElfEffectStructuredPayload) -> String?
     let patternCovers: (_ encodedPattern: Data, ElfEffectStructuredPayload) -> Bool
@@ -592,7 +597,7 @@ struct ElfEffectKindHandler {
         runsCommands = Definition.runsCommands
         spokenYesVerbKeywords = Definition.spokenYesVerbKeywords
         shownText = { structuredPayload in
-            structuredPayload.decoded(as: Definition.Payload.self).map { ElfEffectPayloadText.visible(Definition.displayText(for: $0)) }
+            structuredPayload.decoded(as: Definition.Payload.self).map { Definition.displayText(for: $0) }
         }
         plainWords = { structuredPayload in
             structuredPayload.decoded(as: Definition.Payload.self).map { Definition.plainWords(for: $0) }

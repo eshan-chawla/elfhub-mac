@@ -84,7 +84,7 @@ nonisolated enum MacDataCardText {
             ))
         }
         if let recurrence = fields.recurrence {
-            let recurrenceText = recurrence.description
+            let recurrenceText = oneLine(recurrence.description)
             lines.append(String(
                 localized: "Repeats: \(recurrenceText)",
                 comment: "Calendar or Reminders card line: how it repeats. Keep “: ” after the label."
@@ -112,7 +112,7 @@ nonisolated enum MacDataCardText {
             ))
         }
         if let recurrence = fields.recurrence {
-            let recurrenceText = recurrence.description
+            let recurrenceText = oneLine(recurrence.description)
             lines.append(String(
                 localized: "Repeats: \(recurrenceText)",
                 comment: "Calendar or Reminders card line: how it repeats. Keep “: ” after the label."
