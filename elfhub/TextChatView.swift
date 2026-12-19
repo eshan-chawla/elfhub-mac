@@ -1035,13 +1035,25 @@ final class TextChatViewModel: ObservableObject {
     }
 
     /// Where a reply's files card may open files: the folder of the Elf
-    /// that wrote it. (Chat attachments join here once chats keep them.)
+    /// that wrote it, and the attachments of the reply's own chat (named
+    /// `attachment:<name>`).
     func replyCardFileLocator(for message: StoredChatMessage) -> ReplyCardFileLocator {
         let speakingElfIdentifier = message.speakingElfIdentifier ?? ElfManager.mainElfIdentifier
+        let messagesConversation = activeConversation.messages.contains { $0.id == message.id }
+            ? activeConversation
+            : chatConversationStore.conversations.first { $0.messages.contains { $0.id == message.id } }
         return ReplyCardFileLocator(
             elf: companionManager.elfManager.elf(withIdentifier: speakingElfIdentifier),
-            attachmentsFolderURL: nil
+            chatAttachments: messagesConversation.map { chatConversationStore.attachmentStore.replyCardAttachments(of: $0) } ?? []
         )
+    }
+
+    /// The attachments a reply card in this chat may name.
+    func replyCardChatAttachments(inConversationWithIdentifier conversationIdentifier: UUID) -> [ReplyCardChatAttachment] {
+        let conversation = activeConversation.id == conversationIdentifier
+            ? activeConversation
+            : chatConversationStore.conversation(withIdentifier: conversationIdentifier)
+        return conversation.map { chatConversationStore.attachmentStore.replyCardAttachments(of: $0) } ?? []
     }
 
     /// Every elf, main first, for the composer's picker.

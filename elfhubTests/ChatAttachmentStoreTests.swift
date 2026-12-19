@@ -68,6 +68,104 @@ struct ChatAttachmentStoreTests {
 
     // MARK: - Saved chats
 
+    // MARK: - Reply cards naming an attachment
+
+    private func replyCardLocator(for conversation: ChatConversation, in chatConversationStore: ChatConversationStore) -> ReplyCardFileLocator {
+        ReplyCardFileLocator(
+            elfHome: nil,
+            chatAttachments: chatConversationStore.attachmentStore.replyCardAttachments(of: conversation)
+        )
+    }
+
+    @Test func aReplyCardNamesASavedAttachmentOnlyByItsExactNameWithThePrefix() throws {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        let chatConversationStore = isolatedChatStorage.makeStore()
+        let pendingAttachment = makePendingTextAttachment()
+        let (conversation, _) = sendExchange(withAttachment: pendingAttachment, in: chatConversationStore)
+        let savedFileURL = try #require(chatConversationStore.attachmentStore.savedFileURL(for: pendingAttachment.attachment, inConversationWithIdentifier: conversation.id))
+        let fileLocator = replyCardLocator(for: conversation, in: chatConversationStore)
+
+        let reachableFile = try #require(fileLocator.reachableFile(forCardPath: "attachment:notes.txt"))
+        #expect(reachableFile.fileURL.resolvingSymlinksInPath() == savedFileURL.resolvingSymlinksInPath())
+        #expect(reachableFile.opensWithDefaultApp)
+        #expect(fileLocator.reachableFile(forCardPath: "  attachment: notes.txt ") != nil)
+        // Only by the explicit prefix and the exact name.
+        #expect(fileLocator.reachableFile(forCardPath: "notes.txt") == nil)
+        #expect(fileLocator.reachableFile(forCardPath: "attachment:Notes.txt") == nil)
+        #expect(fileLocator.reachableFile(forCardPath: "attachment:notes") == nil)
+        #expect(fileLocator.reachableFile(forCardPath: "attachment:missing.txt") == nil)
+        // Never a path: not the stored copy's, not its folder, not a way out.
+        #expect(fileLocator.reachableFile(forCardPath: "attachment:" + savedFileURL.path) == nil)
+        #expect(fileLocator.reachableFile(forCardPath: "attachment:" + savedFileURL.deletingLastPathComponent().path) == nil)
+        #expect(fileLocator.reachableFile(forCardPath: "attachment:" + savedFileURL.lastPathComponent) == nil)
+        #expect(fileLocator.reachableFile(forCardPath: "attachment:../notes.txt") == nil)
+        // An attachment is never an Elf's page.
+        #expect(fileLocator.elfPage(forCardPath: "attachment:notes.txt") == nil)
+    }
+
+    @Test func twoAttachmentsWithTheSameNameShowAsPlainText() throws {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        let chatConversationStore = isolatedChatStorage.makeStore()
+        let firstAttachment = makePendingTextAttachment(text: "first")
+        let secondAttachment = makePendingTextAttachment(text: "second")
+        var conversation = ChatConversation()
+        _ = conversation.appendExchange(userText: "one", inputSource: .typed, attachments: [firstAttachment.attachment])
+        _ = conversation.appendExchange(userText: "two", inputSource: .typed, attachments: [secondAttachment.attachment])
+        chatConversationStore.save(conversation)
+        chatConversationStore.attachmentStore.keep(firstAttachment, inConversationWithIdentifier: conversation.id)
+        chatConversationStore.attachmentStore.keep(secondAttachment, inConversationWithIdentifier: conversation.id)
+
+        #expect(replyCardLocator(for: conversation, in: chatConversationStore).reachableFile(forCardPath: "attachment:notes.txt") == nil)
+    }
+
+    @Test func onlyTheCardsOwnChatsAttachmentsResolve() throws {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        let chatConversationStore = isolatedChatStorage.makeStore()
+        _ = sendExchange(withAttachment: makePendingTextAttachment(named: "plan.txt"), in: chatConversationStore)
+        let (otherConversation, _) = sendExchange(withAttachment: makePendingTextAttachment(), in: chatConversationStore)
+
+        let otherChatsLocator = replyCardLocator(for: otherConversation, in: chatConversationStore)
+        #expect(otherChatsLocator.reachableFile(forCardPath: "attachment:plan.txt") == nil)
+        #expect(otherChatsLocator.reachableFile(forCardPath: "attachment:notes.txt") != nil)
+    }
+
+    @Test func anAttachmentKeptOnlyInMemoryResolvesFromMemory() throws {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        let chatConversationStore = isolatedChatStorage.makeStore()
+        chatConversationStore.setSavingChatsEnabled(false)
+        let pendingImageAttachment = try makePendingImageAttachment()
+        let (conversation, _) = sendExchange(withAttachment: pendingImageAttachment, in: chatConversationStore)
+        let fileLocator = replyCardLocator(for: conversation, in: chatConversationStore)
+
+        let reachableImage = try #require(fileLocator.reachableImage(forCardPath: "attachment:whiteboard.png"))
+        #expect(reachableImage.imageData == pendingImageAttachment.data)
+        #expect(reachableImage.origin == .chatAttachments)
+        #expect(reachableImage.displayPath == "whiteboard.png")
+        // A pasted picture has no file to open or show in Finder.
+        #expect(fileLocator.reachableFile(forCardPath: "attachment:whiteboard.png") == nil)
+        #expect(!FileManager.default.fileExists(atPath: isolatedChatStorage.attachmentsRootDirectoryURL.path), "nothing is written to show it")
+    }
+
+    @Test func aRunnableAttachmentIsOnlyShownInFinder() throws {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        let chatConversationStore = isolatedChatStorage.makeStore()
+        let scriptData = Data("echo hi".utf8)
+        let pendingScript = PendingChatAttachment(
+            attachment: ChatAttachment(displayName: "run.command", kind: .plainText, byteCount: scriptData.count, fileExtension: "command"),
+            data: scriptData,
+            originalFileURL: nil
+        )
+        let (conversation, _) = sendExchange(withAttachment: pendingScript, in: chatConversationStore)
+
+        let reachableFile = try #require(replyCardLocator(for: conversation, in: chatConversationStore).reachableFile(forCardPath: "attachment:run.command"))
+        #expect(!reachableFile.opensWithDefaultApp)
+    }
+
     @Test func aSavedChatsAttachmentIsKeptBesideItAndSurvivesARelaunch() throws {
         let isolatedChatStorage = IsolatedChatStorage()
         defer { isolatedChatStorage.removeEverything() }

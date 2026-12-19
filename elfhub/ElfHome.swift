@@ -650,20 +650,22 @@ nonisolated struct ElfHome: Equatable, Sendable {
         return Self.replyCardFile(atResolvedURL: resolvedFileURL)
     }
 
-    /// The same for a folder that isn't an Elf's home (the chat's
-    /// attachments), with the same containment as `resolvedURLInsideHome`.
-    static func replyCardFile(forCardPath cardPath: String, insideFolder folderURL: URL) -> ElfHomeReplyCardFile? {
-        let trimmedPath = cardPath.trimmingCharacters(in: .whitespacesAndNewlines)
-        let pathComponents = trimmedPath.split(separator: "/").map(String.init)
-        guard !trimmedPath.isEmpty,
-              !trimmedPath.hasPrefix("/"),
-              !trimmedPath.hasPrefix("~"),
-              !pathComponents.isEmpty,
-              !pathComponents.contains("..") else { return nil }
-        let resolvedFolderPath = resolvedPath(of: folderURL)
-        let resolvedCandidatePath = resolvedPath(of: folderURL.appendingPathComponent(trimmedPath))
-        guard resolvedCandidatePath.hasPrefix(resolvedFolderPath + "/") else { return nil }
-        return replyCardFile(atResolvedURL: URL(fileURLWithPath: resolvedCandidatePath))
+    /// A chat attachment a reply card named (already matched by its exact,
+    /// unique name in the card's own chat): its saved copy, or for one kept
+    /// only in memory the user's own original file; judged like any card
+    /// file, so a runnable kind is only ever shown in Finder. Nil for a
+    /// pasted picture kept in memory, which has no file.
+    static func replyCardFile(ofChatAttachment chatAttachment: ReplyCardChatAttachment) -> ElfHomeReplyCardFile? {
+        let fileURL: URL
+        switch chatAttachment.location {
+        case let .savedFile(savedFileURL):
+            fileURL = savedFileURL
+        case let .keptInMemory(_, originalFileURL):
+            guard let originalFileURL else { return nil }
+            fileURL = originalFileURL
+        }
+        guard fileURL.isFileURL else { return nil }
+        return replyCardFile(atResolvedURL: URL(fileURLWithPath: resolvedPath(of: fileURL)))
     }
 
     private static func replyCardFile(atResolvedURL resolvedFileURL: URL) -> ElfHomeReplyCardFile? {

@@ -465,8 +465,8 @@ One entry per test file, with what it covers.
 - `ReplyCardWriterTests` (each kind, lenient forms included: parse → `ReplyCardWriter` → parse gives the same card and the writing
   is stable and one JSON line; the `Codable` form round-trips; every prompt example round-trips; numbers, yes/no and null written
   as JSON; the Elf's item ids kept, a repeated id refused)
-- `ReplyCardSafetyTests` — `ReplyCardFileLocatorTests` (a files card reaches only files `ElfHome` allows in the Elf's folder or the
-  chat's attachments: no absolute, `~`, `..`, link-out, app-owned or missing paths; documents open, apps, scripts, links, web
+- `ReplyCardSafetyTests` — `ReplyCardFileLocatorTests` (a files card reaches only files `ElfHome` allows in the Elf's folder,
+  never through the `attachment:` prefix: no absolute, `~`, `..`, link-out, app-owned or missing paths; documents open, apps, scripts, links, web
   pages, executables and folders are only shown in Finder; a file swapped for a link leading out is refused when asked again),
   `ReplyCardSourceLinkTests` (only http(s) with a host and no user opens; the host shown whole and the path apart; a look-alike
   or encoded host shown and opened in punycode; parsing keeps text only), `ReplyCardSpeechTests` (a card is never read aloud,
@@ -489,7 +489,7 @@ One entry per test file, with what it covers.
   chat; nothing after a stop), `ScreenCardCutOffSpeechTests` (push-to-talk, typed send, Esc, the Dictate key or the voice off
   before a card's sentence: no card opens; sentence actions that wait to be heard dropped on stop, run as it plays),
   `ScreenCardSpeechTests` ("on screen" only for the kinds shown there), `ReplyCardImageTests` (the picture card parses and writes
-  back; a picture in the Elf's folder or the attachments with its origin and real path, never the Elf's text; a 100 MP+ PNG and a
+  back; a picture in the Elf's folder or an `attachment:` one with its origin and real path or name, never the Elf's text; a 100 MP+ PNG and a
   PDF named .png refused before decoding; a link or pipe swapped in never read; thumbnails kept until the file changes; web
   addresses, absolute, outside, linked-out, app, SVG, text and missing paths refused; no card view loads from an address),
   `ScreenCardMotionTests` (no window animation; no animation in the card views or ReplyCardViews.swift; the card panel becomes key
@@ -1055,7 +1055,9 @@ One entry per test file, with what it covers.
   message's title, the history names files but never carries their content, delivery notes, `.elf` exports leave files out; a pending
   image's thumbnail made once at intake, chips asking the disk once per file, a kept image's thumbnail made off the main thread,
   deleting a chat forgets its thumbnails; "Try again" with a file no longer kept sends nothing, says so and never overwrites the
-  composer's words; delivery notes decided for a turn kept when it fails or is stopped,
+  composer's words; delivery notes decided for a turn kept when it fails or is stopped; a reply card names an attachment only as
+  `attachment:` and its exact name, only one of its own chat's, never by a path or folder, a shared name shows as text, a kept-in-
+  memory picture resolves from memory, a runnable one only shows in Finder,
   a later attempt's notes replacing an earlier one's; text, Markdown and Word previewed as plain text, never rendered, long lines
   split never cut; files waiting in the composer stay with the chat they were added in)
 - `AttachedDocumentTextReaderTests` (text, Markdown and CSV lines and rows, non-UTF-8 text, a PDF page by page, a PDF with no text, a

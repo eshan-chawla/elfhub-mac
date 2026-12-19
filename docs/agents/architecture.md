@@ -1625,11 +1625,15 @@
   and, apart from it, the host whole, lowercased and in ASCII (punycode, so "аpple.com" with a Cyrillic а shows as
   `xn--pple-43d.com`), cutting only the path; "Open" opens exactly that address in the user's browser, only on click, only for
   http(s) with a host and no user or password (`ReplyCardSourceLink`, checked again at the click), with no favicon or preview.
-  A files card asks `ReplyCardFileLocator` (built from the speaking Elf and, later, the chat's attachments folder), which asks
-  `ElfHome.replyCardFile(forCardPath:)` — only `ElfHome` looks at the disk: the file must be in the Elf's folder by the Elf file
-  tools' rules (no absolute paths, `~`, `..`, link out or `.elfhub/` / `elf.json` / `access.json`) or among the chat's
-  attachments (`ElfHome.replyCardFile(forCardPath:insideFolder:)`; chats have no attachments folder yet, R2 fills it in), and
-  there now. The row asks when it appears (not on every redraw) and again inside each click, so a file moved or swapped for a
+  A files card asks `ReplyCardFileLocator` (built from the speaking Elf and the card's own chat's attachments,
+  `ChatAttachmentStore.replyCardAttachments(of:)`), which asks `ElfHome.replyCardFile(forCardPath:)` — only `ElfHome` looks at
+  the disk: the file must be in the Elf's folder by the Elf file tools' rules (no absolute paths, `~`, `..`, link out or
+  `.elfhub/` / `elf.json` / `access.json`), and there now. An attachment is named only `attachment:<name>`, by the name the model
+  read (`modelFacingName`), matched exactly and only when one file among that chat's own questions has it (a name two of its files
+  share, even one no longer kept, shows as text, as does a missing one); it resolves to the stored copy or, while chats aren't
+  saved, from memory (a picture's bytes, or for a files row the user's own original; a pasted picture has no file to open) and is
+  judged like any card file (`ElfHome.replyCardFile(ofChatAttachment:)`). No folder path is ever taken, and a path without the
+  prefix never reaches an attachment, nor the prefix the Elf's folder. The row asks when it appears (not on every redraw) and again inside each click, so a file moved or swapped for a
   link leading out since is refused; clicking opens documents, images, PDFs and media and only shows in Finder anything that
   could run or open elsewhere (apps, packages, scripts, executables, links, HTML, SVG, folders; an .html page in the Elf's own
   folder opens in elfhub's sandbox instead, "Pages made by Elfs" below); any other path is plain text.
@@ -1646,7 +1650,8 @@
   result page (W2) and cards on screen (S4).
   **Picture card** (`ReplyCardImage`: `path`, optional `title` and `note`): only a raster file (png, jpeg, gif, heic, tiff, webp,
   bmp; never SVG or PDF) of at most 25 MB that `ReplyCardFileLocator.reachableImage(forCardPath:)` finds by the files card's rules
-  (the speaking Elf's folder, or the chat's attachments once R2 passes that folder in) and `ElfHome.replyCardImage(of:)`
+  (the speaking Elf's folder, or `attachment:<name>` among the chat's attachments, a kept-in-memory picture checked by the same size and
+  decoder rules) and `ElfHome.replyCardImage(of:)`
   reads — only `ElfHome` touches the folder. It opens the file once (`O_NOFOLLOW`, `O_NONBLOCK`: no link at the last step, no
   waiting on a pipe), judges it by `fstat` on that descriptor (a plain file, 1 byte to 25 MB) and reads through it, so nothing
   can be swapped in between check and read, and keeps it only when `ReplyCardPictureDecoder` finds, from the header alone, an
@@ -1657,12 +1662,12 @@
   thumbnail of at most 1200 px decoded straight to that size (`kCGImageSourceShouldCache` off; kept per file version in an
   `NSCache`, so a card drawn again isn't decoded again) in a box 240 pt tall; under it where it came from ("From this Elf's
   folder", "From this chat's attachments", elfhub's own words, never cut) and the file's real path in its folder
-  (`ElfHome.replyCardDisplayPath(of:insideFolder:)`, from the resolved path, cut in the middle if it must be), never what the
-  Elf wrote. A path that can't be shown stays as text. The picture stays on the Mac: it is only drawn, never sent anywhere.
-- **Cards on screen** (S4 of Show): in a push-to-talk turn the reply's checklist, table, chart and picture cards
+  (`ElfHome.replyCardDisplayPath(of:insideFolder:)`, from the resolved path, cut in the middle if it must be; an attachment's
+  name as the model read it), never what the Elf wrote. A path that can't be shown stays as text. The picture stays on the Mac: it is only drawn, never sent anywhere.
+- **Cards on screen** (S4 of Show): in a spoken turn (push-to-talk or hands-free) the reply's checklist, table, chart and picture cards
   (`ReplyCardKind.isShownOnScreen`) also open on the user's screen; a typed turn's cards stay in the chat, where the user is
   looking. The voice turn's `StreamingReplyPresenter` is made with `replyCardPlace: .screen` and a `ReplyCardFileLocator` for the
-  speaking Elf (and `screenCardsCanOpen`, false with no screen to put a card on, and the turn's `replyIdentifier`). Nothing is
+  speaking Elf and the voice exchange's chat's attachments (and `screenCardsCanOpen`, false with no screen to put a card on, and the turn's `replyIdentifier`). Nothing is
   said at a card's opening fence: where it closes, its `SpeakableMarkdownFilter` asks the presenter
   (`ReplyCardPlaceDecision`, by the card's kind and its place among the reply's card blocks), which decides once per card, by
   the chat's own parser on the text the voice reads (`ReplyCardParser.closedCardBlocks`): "(the table is on screen)" only for

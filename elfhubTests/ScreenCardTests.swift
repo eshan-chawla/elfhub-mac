@@ -962,7 +962,7 @@ struct ReplyCardImageTests {
         let (home, testFolderURL) = try makeHomeWithPictures()
         defer { try? FileManager.default.removeItem(at: testFolderURL) }
         let reachableImage = try #require(
-            ReplyCardFileLocator(elfHome: home, attachmentsFolderURL: nil).reachableImage(forCardPath: "files/photo.png")
+            ReplyCardFileLocator(elfHome: home).reachableImage(forCardPath: "files/photo.png")
         )
         #expect(reachableImage.origin == .elfFolder)
         #expect(reachableImage.imageData == (try Self.pngData()))
@@ -979,7 +979,7 @@ struct ReplyCardImageTests {
             at: home.directory.appendingPathComponent("files/nickname.png"),
             withDestinationURL: home.directory.appendingPathComponent("files/photo.png")
         )
-        let fileLocator = ReplyCardFileLocator(elfHome: home, attachmentsFolderURL: nil)
+        let fileLocator = ReplyCardFileLocator(elfHome: home)
         for cardPath in ["./files/photo.png", "files//photo.png", "files/nickname.png", "  files/photo.png  "] {
             #expect(fileLocator.reachableImage(forCardPath: cardPath)?.displayPath == "files/photo.png", "\(cardPath)")
         }
@@ -990,10 +990,14 @@ struct ReplyCardImageTests {
         defer { try? FileManager.default.removeItem(at: testFolderURL) }
         let attachmentsFolderURL = testFolderURL.appendingPathComponent("attachments", isDirectory: true)
         try FileManager.default.createDirectory(at: attachmentsFolderURL, withIntermediateDirectories: true)
-        try Self.pngData().write(to: attachmentsFolderURL.appendingPathComponent("scan.png"))
-        let reachableImage = try #require(
-            ReplyCardFileLocator(elfHome: nil, attachmentsFolderURL: attachmentsFolderURL).reachableImage(forCardPath: "scan.png")
-        )
+        let storedFileURL = attachmentsFolderURL.appendingPathComponent("\(UUID().uuidString).png")
+        try Self.pngData().write(to: storedFileURL)
+        let chatAttachment = ReplyCardChatAttachment(identifier: UUID(), modelFacingName: "scan.png", location: .savedFile(storedFileURL))
+        let fileLocator = ReplyCardFileLocator(elfHome: nil, chatAttachments: [chatAttachment])
+        // Only by the attachment prefix: never a name in a folder.
+        #expect(fileLocator.reachableImage(forCardPath: "scan.png") == nil)
+        #expect(fileLocator.reachableImage(forCardPath: storedFileURL.lastPathComponent) == nil)
+        let reachableImage = try #require(fileLocator.reachableImage(forCardPath: "attachment:scan.png"))
         #expect(reachableImage.origin == .chatAttachments)
         #expect(reachableImage.originDescription == "From this chat's attachments")
         #expect(reachableImage.displayPath == "scan.png")
@@ -1058,7 +1062,7 @@ struct ReplyCardImageTests {
         let (home, testFolderURL) = try makeHomeWithPictures()
         defer { try? FileManager.default.removeItem(at: testFolderURL) }
         try hugePNGData.write(to: home.directory.appendingPathComponent("files/huge.png"))
-        #expect(ReplyCardFileLocator(elfHome: home, attachmentsFolderURL: nil).reachableImage(forCardPath: "files/huge.png") == nil)
+        #expect(ReplyCardFileLocator(elfHome: home).reachableImage(forCardPath: "files/huge.png") == nil)
     }
 
     @Test func aPDFNamedAsAPictureIsRefused() throws {
@@ -1067,7 +1071,7 @@ struct ReplyCardImageTests {
         let (home, testFolderURL) = try makeHomeWithPictures()
         defer { try? FileManager.default.removeItem(at: testFolderURL) }
         try pdfData.write(to: home.directory.appendingPathComponent("files/drawing.png"))
-        #expect(ReplyCardFileLocator(elfHome: home, attachmentsFolderURL: nil).reachableImage(forCardPath: "files/drawing.png") == nil)
+        #expect(ReplyCardFileLocator(elfHome: home).reachableImage(forCardPath: "files/drawing.png") == nil)
     }
 
     @Test func aRealPictureStillGivesAThumbnailNoLargerThanAsked() throws {
@@ -1098,7 +1102,7 @@ struct ReplyCardImageTests {
     @Test func theThumbnailIsKeptForTheFileUntilTheFileChanges() throws {
         let (home, testFolderURL) = try makeHomeWithPictures()
         defer { try? FileManager.default.removeItem(at: testFolderURL) }
-        let fileLocator = ReplyCardFileLocator(elfHome: home, attachmentsFolderURL: nil)
+        let fileLocator = ReplyCardFileLocator(elfHome: home)
         let firstReachableImage = try #require(fileLocator.reachableImage(forCardPath: "files/photo.png"))
         let firstThumbnail = try #require(ReplyCardPictureDecoder.thumbnail(for: firstReachableImage, maximumPixelSize: 1200))
         let againReachableImage = try #require(fileLocator.reachableImage(forCardPath: "files/photo.png"))
@@ -1130,7 +1134,7 @@ struct ReplyCardImageTests {
     func aPictureFromAnywhereElseIsRefused(cardPath: String) throws {
         let (home, testFolderURL) = try makeHomeWithPictures()
         defer { try? FileManager.default.removeItem(at: testFolderURL) }
-        #expect(ReplyCardFileLocator(elfHome: home, attachmentsFolderURL: nil).reachableImage(forCardPath: cardPath) == nil)
+        #expect(ReplyCardFileLocator(elfHome: home).reachableImage(forCardPath: cardPath) == nil)
     }
 
     /// Nothing about a card is fetched: no view builds a URL from what the

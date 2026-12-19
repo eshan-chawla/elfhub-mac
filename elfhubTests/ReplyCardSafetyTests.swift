@@ -38,7 +38,7 @@ struct ReplyCardFileLocatorTests {
     @Test func aFileInTheElfsFolderIsAllowed() throws {
         let (home, homeFolderURL, _) = try makeHomeWithFiles()
         defer { try? FileManager.default.removeItem(at: homeFolderURL.deletingLastPathComponent()) }
-        let reachableFile = ReplyCardFileLocator(elfHome: home, attachmentsFolderURL: nil).reachableFile(forCardPath: "files/report.md")
+        let reachableFile = ReplyCardFileLocator(elfHome: home).reachableFile(forCardPath: "files/report.md")
         #expect(reachableFile?.fileURL.lastPathComponent == "report.md")
         #expect(reachableFile?.opensWithDefaultApp == true)
         #expect(home.replyCardFile(forCardPath: "files/report.md") == reachableFile)
@@ -57,25 +57,23 @@ struct ReplyCardFileLocatorTests {
     func aPathOutsideTheAllowedFoldersIsRefused(cardPath: String) throws {
         let (home, homeFolderURL, _) = try makeHomeWithFiles()
         defer { try? FileManager.default.removeItem(at: homeFolderURL.deletingLastPathComponent()) }
-        #expect(ReplyCardFileLocator(elfHome: home, attachmentsFolderURL: nil).reachableFile(forCardPath: cardPath) == nil)
+        #expect(ReplyCardFileLocator(elfHome: home).reachableFile(forCardPath: cardPath) == nil)
     }
 
     @Test func withoutAnElfFolderNothingIsAllowed() {
         #expect(ReplyCardFileLocator.none.reachableFile(forCardPath: "files/report.md") == nil)
-        #expect(ReplyCardFileLocator(elf: nil, attachmentsFolderURL: nil) == .none)
+        #expect(ReplyCardFileLocator(elf: nil) == .none)
     }
 
-    @Test func aFileAmongTheChatsAttachmentsIsAllowedButNothingBesideIt() throws {
-        let (_, homeFolderURL, outsideFolderURL) = try makeHomeWithFiles()
+    /// A name with the attachment prefix is looked for only among the chat's
+    /// attachments, never in the Elf's folder, even a file named so there.
+    @Test func theAttachmentPrefixNeverReachesTheElfsFolder() throws {
+        let (home, homeFolderURL, _) = try makeHomeWithFiles()
         defer { try? FileManager.default.removeItem(at: homeFolderURL.deletingLastPathComponent()) }
-        let attachmentsFolderURL = homeFolderURL.deletingLastPathComponent().appendingPathComponent("attachments", isDirectory: true)
-        try FileManager.default.createDirectory(at: attachmentsFolderURL, withIntermediateDirectories: true)
-        try Data("pdf".utf8).write(to: attachmentsFolderURL.appendingPathComponent("invoice.pdf"))
-
-        let attachmentsLocator = ReplyCardFileLocator(elfHome: nil, attachmentsFolderURL: attachmentsFolderURL)
-        #expect(attachmentsLocator.reachableFile(forCardPath: "invoice.pdf") != nil)
-        #expect(attachmentsLocator.reachableFile(forCardPath: "../outside/private.txt") == nil)
-        #expect(attachmentsLocator.reachableFile(forCardPath: outsideFolderURL.appendingPathComponent("private.txt").path) == nil)
+        try Data("x".utf8).write(to: homeFolderURL.appendingPathComponent("files/attachment:report.md"))
+        let fileLocator = ReplyCardFileLocator(elfHome: home)
+        #expect(fileLocator.reachableFile(forCardPath: "attachment:report.md") == nil)
+        #expect(fileLocator.reachableFile(forCardPath: "files/report.md") != nil)
     }
 
     @Test func documentsOpenButAppsScriptsAndFoldersAreOnlyShownInFinder() throws {
@@ -113,7 +111,7 @@ struct ReplyCardFileLocatorTests {
     @Test func aFileSwappedForALinkLeadingOutIsRefusedWhenCheckedAgain() throws {
         let (home, homeFolderURL, outsideFolderURL) = try makeHomeWithFiles()
         defer { try? FileManager.default.removeItem(at: homeFolderURL.deletingLastPathComponent()) }
-        let fileLocator = ReplyCardFileLocator(elfHome: home, attachmentsFolderURL: nil)
+        let fileLocator = ReplyCardFileLocator(elfHome: home)
         #expect(fileLocator.reachableFile(forCardPath: "files/report.md") != nil)
 
         let reportURL = homeFolderURL.appendingPathComponent("files/report.md")

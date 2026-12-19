@@ -473,7 +473,7 @@ private struct ReplyCardFileRow: View {
                     .pointerCursor()
                 } else {
                     ReplyCardText(text: fileEntry.path, font: DS.Typography.small, color: DS.Colors.textSecondary)
-                        .help("Only files in this Elf's folder open from here")
+                        .help("Only files in this Elf's folder or attached in this chat open here")
                 }
             }
             if let note = fileEntry.note {
@@ -562,7 +562,7 @@ private struct ReplyCardImageView: View {
                 .foregroundColor(DS.Colors.textTertiary)
             } else if hasLookedForThePicture {
                 ReplyCardText(text: image.path, font: DS.Typography.small, color: DS.Colors.textSecondary)
-                    .help("Only pictures in this Elf's folder are shown here")
+                    .help("Only pictures in this Elf's folder or attached in this chat show here")
             } else {
                 Color.clear
                     .frame(height: Self.pictureHeight)

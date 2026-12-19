@@ -26,7 +26,7 @@ struct ElfResultPageView: View {
     init(home: ElfHome, pagePath: String) {
         _pageViewModel = StateObject(wrappedValue: ElfResultPageViewModel(home: home, pagePath: pagePath))
         // A files card opens only files in this Elf's folder, by the Elf file tools' rules.
-        fileLocator = ReplyCardFileLocator(elfHome: home, attachmentsFolderURL: nil)
+        fileLocator = ReplyCardFileLocator(elfHome: home)
     }
 
     var body: some View {
@@ -221,7 +221,7 @@ struct ChatTaskResultPageCard: View {
                 ElfResultPageQuestionView(
                     elfTask: elfTask,
                     elfTaskScheduler: elfTaskScheduler,
-                    fileLocator: ReplyCardFileLocator(elfHome: home, attachmentsFolderURL: nil)
+                    fileLocator: ReplyCardFileLocator(elfHome: home)
                 )
                 if ElfTaskRowActions.available(for: elfTask).contains(.tell) {
                     ElfTaskTellControl(elfTask: elfTask, elfTaskScheduler: elfTaskScheduler)

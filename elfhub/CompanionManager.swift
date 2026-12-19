@@ -3876,8 +3876,14 @@ final class CompanionManager: ObservableObject {
             let voiceCheckForThisTurn = decideVoiceForTurn(withToken: responseIdentifier, answeredBy: speakingElf)
             defer { endVoiceDecision(forTurnToken: responseIdentifier) }
             // A spoken reply's checklist, table, chart and picture cards
-            // also open on screen; a picture only from the speaking Elf's folder.
-            let screenCardFileLocator = ReplyCardFileLocator(elf: speakingElf ?? elfManager.mainElf, attachmentsFolderURL: nil)
+            // also open on screen; a picture only from the speaking Elf's
+            // folder or, named `attachment:<name>`, the chat's own attachments.
+            let screenCardFileLocator = ReplyCardFileLocator(
+                elf: speakingElf ?? elfManager.mainElf,
+                chatAttachments: textChatViewModel.replyCardChatAttachments(
+                    inConversationWithIdentifier: recordedVoiceExchange.conversationIdentifier
+                )
+            )
             // With no screen to open a card on, the voice says it's in the chat.
             let screenCardsCanOpen: () -> Bool = { [weak self] in
                 self?.screenCardPanelManager.screenCardsController.canOpenCards ?? false

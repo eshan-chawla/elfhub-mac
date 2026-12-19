@@ -144,6 +144,41 @@ final class ChatAttachmentStore {
         return attachment.kind.isImage ? .imageData(attachmentKeptInMemory.data) : nil
     }
 
+    /// The chat's attachments as its reply cards may name them, from its
+    /// own messages only: each by the name the model reads, where its saved
+    /// copy is or its bytes kept in memory. A name two of the chat's files
+    /// share (even one no longer kept) is left out, so a card naming it
+    /// shows as text; a file that's gone is left out too.
+    func replyCardAttachments(of conversation: ChatConversation) -> [ReplyCardChatAttachment] {
+        let chatsAttachments = conversation.messages
+            .filter { $0.role == .user }
+            .flatMap(\.attachments)
+        var attachmentCountByName: [String: Int] = [:]
+        for attachment in chatsAttachments {
+            attachmentCountByName[attachment.modelFacingName, default: 0] += 1
+        }
+        return chatsAttachments
+            .filter { attachmentCountByName[$0.modelFacingName] == 1 }
+            .compactMap { attachment -> ReplyCardChatAttachment? in
+                if let savedFileURL = savedFileURL(for: attachment, inConversationWithIdentifier: conversation.id) {
+                    return ReplyCardChatAttachment(
+                        identifier: attachment.id,
+                        modelFacingName: attachment.modelFacingName,
+                        location: .savedFile(savedFileURL)
+                    )
+                }
+                guard let attachmentKeptInMemory = attachmentsKeptInMemoryByConversation[conversation.id]?[attachment.id] else { return nil }
+                return ReplyCardChatAttachment(
+                    identifier: attachment.id,
+                    modelFacingName: attachment.modelFacingName,
+                    location: .keptInMemory(
+                        bytes: ReplyCardAttachmentBytes(data: attachmentKeptInMemory.data),
+                        originalFileURL: attachmentKeptInMemory.originalFileURL
+                    )
+                )
+            }
+    }
+
     /// An image attachment's chip picture, if it's been made: never decodes
     /// anything, so a chip can ask on every redraw.
     func cachedThumbnail(for attachment: ChatAttachment, inConversationWithIdentifier conversationIdentifier: UUID) -> CGImage? {

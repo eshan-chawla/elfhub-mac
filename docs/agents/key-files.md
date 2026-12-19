@@ -160,10 +160,11 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   system's type), `ChatAttachment` (the record on a question: display name, never a path; stored file name; delivery note; the history's
   names-only text), `ChatAttachmentLimits` (5 a message, 20 MB images, 25 MB documents, 60,000 characters of text),
   `PendingChatAttachment`, `ChatAttachmentPayload` and `ChatAttachmentIntake` (files, pasted images, limits, the composer's notice).
-- **`ChatAttachmentStore.swift`** (~160 lines) — Keeps attached files beside their chat in `Conversations/Attachments/<chat id>/` while
+- **`ChatAttachmentStore.swift`** (~240 lines) — Keeps attached files beside their chat in `Conversations/Attachments/<chat id>/` while
   "Save chats" is on, else in memory for the session; writes them when saving is turned on; deletes with the chat; preview targets
   (the kept copy, the user's original, or a pasted image's bytes), chip thumbnails (cached by chat, made off the main thread) and
-  whether each file is there (asked of the disk once).
+  whether each file is there (asked of the disk once); `replyCardAttachments(of:)`, a chat's attachments as its reply cards may
+  name them (stored copy or bytes in memory; a name two files share left out).
 - **`ChatAttachmentFileReading.swift`** (~90 lines) — Reads a composer file safely, off the main thread: symlinks followed and held to
   the target's limit, only ordinary files (never a pipe, device or socket), a cloud file not on this Mac refused rather than
   downloaded, and never more than one byte past the limit.
@@ -600,7 +601,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   notepad's own style, "1." text in the `.chatReply` style that draws chat replies; links open only http(s)/mailto), `NotepadCopyButton`
   (Copy / Copy as Markdown), `FloatingNotepadView` (the window's content: exactly the card — close, title, copy, scrolling lines),
   `SavedNotepadCard` (the notepad in chat).
-- **`ReplyCard.swift`** (~1335 lines) — Reply cards, no UI: `ReplyCardKind` (plan, checklist, table, chart, files, question,
+- **`ReplyCard.swift`** (~1,430 lines) — Reply cards, no UI: `ReplyCardKind` (plan, checklist, table, chart, files, question,
   source, image; fence names `elfhub-<kind>`, the voice's short mention by `ReplyCardPlace` (`place(forCardOfKind:)`: on screen only
   for `isShownOnScreen` kinds), display names and symbols), `ReplyCardScalar` (a cell, heading or
   label kept as its JSON type), the `Codable` card structs (optional item ids) and `ReplyCard` (`{"kind", "card"}`, `plainText`
@@ -608,7 +609,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `ReplyCardLimits` (incl. nesting depth 32, chart values ±1e15), `ReplyCardParser` (a reply → `IdentifiedReplyMarkdownSegment`s
   named by start line and kind; malformed, partial, too-deep or over-limit cards become plain code; `closedCardBlocks` →
   `ClosedReplyCardBlock`s for the voice's decision; `textWithCardsAsMentions` for the chat-title request), `ReplyCardFileLocator`
-  (built from the speaking Elf and the attachments folder; asks `ElfHome`; `reachableImage(forCardPath:)` →
+  (built from the speaking Elf and the chat's `ReplyCardChatAttachment`s, named `attachment:<name>`, exact and unique; asks `ElfHome`; `reachableImage(forCardPath:)` →
   `ReplyCardReachableImage` with its file version, `ReplyCardImageOrigin`, `originDescription` and real `displayPath`),
   `ReplyCardPictureDecoder` (raster types only, ≤ 100 MP from the header, no ImageIO caching, thumbnails kept per file version),
   `ReplyCardChecklist`'s `togglingItem(atIndex:)`,

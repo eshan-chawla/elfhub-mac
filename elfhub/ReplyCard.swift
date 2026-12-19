@@ -1065,24 +1065,31 @@ nonisolated enum ReplyCardParser {
 // MARK: - What a files card may open
 
 /// Where a reply's files card may find files: the folder of the Elf that
-/// wrote it, and the chat's attachments once chats have them. A files card
-/// names files by the paths an Elf wrote, which may come from outside
-/// content, so only `ElfHome` judges them (by the Elf file tools' own rules,
-/// from the disk as it is when asked); any other path shows as plain text.
-/// It holds no answers: the card asks when it appears and again at a click.
+/// wrote it, and the files attached to questions in the card's own chat. A
+/// files card names files by the paths an Elf wrote, which may come from
+/// outside content, so only `ElfHome` judges a path (by the Elf file tools'
+/// own rules, from the disk as it is when asked), and an attachment is named
+/// only as `attachment:<its name as the model reads it>`, matched exactly
+/// and only when one file in the chat has that name; anything else shows as
+/// plain text. It holds no answers: the card asks when it appears and again
+/// at a click.
 nonisolated struct ReplyCardFileLocator: Equatable, Sendable {
     let elfHome: ElfHome?
-    let attachmentsFolderURL: URL?
+    /// The card's own chat's attachments, from `ChatAttachmentStore`.
+    let chatAttachments: [ReplyCardChatAttachment]
 
-    static let none = ReplyCardFileLocator(elfHome: nil, attachmentsFolderURL: nil)
+    /// How a card names one of the chat's attachments.
+    static let attachmentCardPathPrefix = "attachment:"
 
-    init(elf: Elf?, attachmentsFolderURL: URL?) {
-        self.init(elfHome: elf?.home, attachmentsFolderURL: attachmentsFolderURL)
+    static let none = ReplyCardFileLocator(elfHome: nil)
+
+    init(elf: Elf?, chatAttachments: [ReplyCardChatAttachment] = []) {
+        self.init(elfHome: elf?.home, chatAttachments: chatAttachments)
     }
 
-    init(elfHome: ElfHome?, attachmentsFolderURL: URL?) {
+    init(elfHome: ElfHome?, chatAttachments: [ReplyCardChatAttachment] = []) {
         self.elfHome = elfHome
-        self.attachmentsFolderURL = attachmentsFolderURL
+        self.chatAttachments = chatAttachments
     }
 
     /// The file a card path names, if the chat may reach it now.
@@ -1094,34 +1101,119 @@ nonisolated struct ReplyCardFileLocator: Equatable, Sendable {
     /// reach (by the same rules as a files card) and `ElfHome` reads it as
     /// one. Only ever a file: an address is a path that doesn't exist.
     func reachableImage(forCardPath cardPath: String) -> ReplyCardReachableImage? {
-        guard let (reachableFile, origin) = reachableFileAndOrigin(forCardPath: cardPath),
+        if let attachmentName = Self.attachmentName(inCardPath: cardPath) {
+            guard let chatAttachment = uniqueChatAttachment(named: attachmentName) else { return nil }
+            return Self.reachableImage(of: chatAttachment)
+        }
+        guard let elfHome,
+              let reachableFile = elfHome.replyCardFile(forCardPath: cardPath),
               let readImage = ElfHome.replyCardImage(of: reachableFile),
-              let folderURL = origin == .elfFolder ? elfHome?.directory : attachmentsFolderURL,
-              let displayPath = ElfHome.replyCardDisplayPath(of: reachableFile, insideFolder: folderURL) else { return nil }
+              let displayPath = ElfHome.replyCardDisplayPath(of: reachableFile, insideFolder: elfHome.directory) else { return nil }
         return ReplyCardReachableImage(
             imageData: readImage.imageData,
             fileVersion: readImage.fileVersion,
-            origin: origin,
+            origin: .elfFolder,
             displayPath: displayPath
         )
     }
 
     private func reachableFileAndOrigin(forCardPath cardPath: String) -> (file: ElfHomeReplyCardFile, origin: ReplyCardImageOrigin)? {
+        if let attachmentName = Self.attachmentName(inCardPath: cardPath) {
+            guard let chatAttachment = uniqueChatAttachment(named: attachmentName) else { return nil }
+            return ElfHome.replyCardFile(ofChatAttachment: chatAttachment).map { ($0, .chatAttachments) }
+        }
         if let elfHome, let fileInHome = elfHome.replyCardFile(forCardPath: cardPath) {
             return (fileInHome, .elfFolder)
         }
-        if let attachmentsFolderURL,
-           let attachedFile = ElfHome.replyCardFile(forCardPath: cardPath, insideFolder: attachmentsFolderURL) {
-            return (attachedFile, .chatAttachments)
-        }
         return nil
+    }
+
+    /// The one attachment in the chat with exactly this name; nil when none
+    /// has it or several do (the card can't tell which, so it shows text).
+    private func uniqueChatAttachment(named attachmentName: String) -> ReplyCardChatAttachment? {
+        let matchingAttachments = chatAttachments.filter { $0.modelFacingName == attachmentName }
+        return matchingAttachments.count == 1 ? matchingAttachments.first : nil
+    }
+
+    /// A picture attachment: from memory as the user sent it, or its saved
+    /// copy read by `ElfHome`'s picture rules.
+    private static func reachableImage(of chatAttachment: ReplyCardChatAttachment) -> ReplyCardReachableImage? {
+        switch chatAttachment.location {
+        case let .savedFile(savedFileURL):
+            guard savedFileURL.isFileURL,
+                  let savedFile = ElfHome.replyCardFile(ofChatAttachment: chatAttachment),
+                  let readImage = ElfHome.replyCardImage(of: savedFile) else { return nil }
+            return ReplyCardReachableImage(
+                imageData: readImage.imageData,
+                fileVersion: readImage.fileVersion,
+                origin: .chatAttachments,
+                displayPath: chatAttachment.modelFacingName
+            )
+        case let .keptInMemory(bytes, _):
+            let imageData = bytes.data
+            guard !imageData.isEmpty,
+                  imageData.count <= ElfHome.maximumReplyCardImageByteCount,
+                  ReplyCardPictureDecoder.isPictureItMayDecode(imageData) else { return nil }
+            return ReplyCardReachableImage(
+                imageData: imageData,
+                // Bytes in memory never change: one version per attachment.
+                fileVersion: ReplyCardImageFileVersion(
+                    filePath: "attachment-in-memory:\(chatAttachment.identifier.uuidString)",
+                    modificationDate: .distantPast,
+                    byteCount: imageData.count
+                ),
+                origin: .chatAttachments,
+                displayPath: chatAttachment.modelFacingName
+            )
+        }
+    }
+
+    /// The name after the attachment prefix, or nil when the path has none
+    /// (then it's a path in the Elf's folder, never an attachment).
+    static func attachmentName(inCardPath cardPath: String) -> String? {
+        let trimmedPath = cardPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmedPath.hasPrefix(attachmentCardPathPrefix) else { return nil }
+        return String(trimmedPath.dropFirst(attachmentCardPathPrefix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// The page a card path names, when it is an .html page in the speaking
     /// Elf's own folder that may open inside elfhub (ElfPageSandboxView).
     /// Never one among the chat's attachments: those aren't the Elf's pages.
     func elfPage(forCardPath cardPath: String) -> ElfPageLocation? {
-        elfHome?.elfPage(forPath: cardPath)
+        guard Self.attachmentName(inCardPath: cardPath) == nil else { return nil }
+        return elfHome?.elfPage(forPath: cardPath)
+    }
+}
+
+/// One file attached to a question in a reply card's own chat, as
+/// `ChatAttachmentStore` has it: by the name the model reads, and where its
+/// bytes are (the saved copy beside the chat, or memory while chats aren't
+/// saved). Never a folder.
+nonisolated struct ReplyCardChatAttachment: Equatable, Sendable {
+    let identifier: UUID
+    let modelFacingName: String
+    let location: ReplyCardChatAttachmentLocation
+}
+
+nonisolated enum ReplyCardChatAttachmentLocation: Equatable, Sendable {
+    /// The copy saved beside the chat.
+    case savedFile(URL)
+    /// Kept only for this session: its bytes, and the user's own original
+    /// file when it came from one (a pasted picture has none).
+    case keptInMemory(bytes: ReplyCardAttachmentBytes, originalFileURL: URL?)
+}
+
+/// An attachment's bytes held in memory, compared by identity so a card's
+/// redraw never compares a file's bytes.
+nonisolated final class ReplyCardAttachmentBytes: Equatable, Sendable {
+    let data: Data
+
+    init(data: Data) {
+        self.data = data
+    }
+
+    static func == (lhs: ReplyCardAttachmentBytes, rhs: ReplyCardAttachmentBytes) -> Bool {
+        lhs === rhs
     }
 }
 

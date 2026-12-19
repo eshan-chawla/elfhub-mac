@@ -104,10 +104,16 @@ struct ElfPageLocationTests {
     @Test func aFilesCardOffersAPageOnlyFromTheElfsFolder() throws {
         let (home, homeFolderURL, _, cleanUp) = try makeHomeWithPages()
         defer { cleanUp() }
-        #expect(ReplyCardFileLocator(elfHome: home, attachmentsFolderURL: nil).elfPage(forCardPath: "files/tools/timer.html") != nil)
-        #expect(ReplyCardFileLocator(elfHome: home, attachmentsFolderURL: nil).elfPage(forCardPath: "files/notes.md") == nil)
+        #expect(ReplyCardFileLocator(elfHome: home).elfPage(forCardPath: "files/tools/timer.html") != nil)
+        #expect(ReplyCardFileLocator(elfHome: home).elfPage(forCardPath: "files/notes.md") == nil)
         // A chat's attachments are someone else's pages: never opened here.
-        let attachmentsOnlyLocator = ReplyCardFileLocator(elfHome: nil, attachmentsFolderURL: homeFolderURL.appendingPathComponent("files/tools"))
+        let attachmentsOnlyLocator = ReplyCardFileLocator(
+            elfHome: nil,
+            chatAttachments: [ReplyCardChatAttachment(
+                identifier: UUID(), modelFacingName: "timer.html", location: .savedFile(homeFolderURL.appendingPathComponent("files/tools/timer.html"))
+            )]
+        )
+        #expect(attachmentsOnlyLocator.elfPage(forCardPath: "attachment:timer.html") == nil)
         #expect(attachmentsOnlyLocator.elfPage(forCardPath: "timer.html") == nil)
     }
 
