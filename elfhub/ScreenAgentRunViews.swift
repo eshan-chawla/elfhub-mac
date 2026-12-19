@@ -390,9 +390,11 @@ private struct ScreenAgentSubtaskSection: View {
                 ), value: subtask.modelName)
             }
             if !subtask.update.isEmpty {
+                // Its own key: "Update" is also the official kits' button, a verb.
                 labeledLine(label: String(
-                    localized: "Update",
-                    comment: "Screen agent card: label of the sub-task's update."
+                    localized: "screen-agent-card.update-label",
+                    defaultValue: "Update",
+                    comment: "Screen agent card: label of the sub-task's update, a noun (the latest news on its work)."
                 ), value: subtask.update)
             }
             if !subtask.findings.isEmpty {

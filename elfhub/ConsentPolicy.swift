@@ -41,6 +41,23 @@ enum ConsentSensitiveEffect: String, CaseIterable {
         case .closeOrQuit: return "close"
         }
     }
+
+    /// The approval panel's warning, a whole sentence in the app's language (the verb isn't put into a translated
+    /// frame, so it agrees with its sentence).
+    var approvalPanelWarning: String {
+        switch self {
+        case .send:
+            return String(localized: "This would send something. Check it before you go ahead.", comment: "Screen action approval panel: warning before a send.")
+        case .delete:
+            return String(localized: "This would delete something. Check it before you go ahead.", comment: "Screen action approval panel: warning before a delete.")
+        case .purchase:
+            return String(localized: "This would buy something. Check it before you go ahead.", comment: "Screen action approval panel: warning before a purchase.")
+        case .submit:
+            return String(localized: "This would submit something. Check it before you go ahead.", comment: "Screen action approval panel: warning before submitting a form.")
+        case .closeOrQuit:
+            return String(localized: "This would close something. Check it before you go ahead.", comment: "Screen action approval panel: warning before closing a window or quitting an app.")
+        }
+    }
 }
 
 enum ScreenActionConsentDecision: Equatable {

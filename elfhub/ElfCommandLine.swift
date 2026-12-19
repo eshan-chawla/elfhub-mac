@@ -31,7 +31,7 @@ nonisolated enum ElfCommandLine {
         /// Plain words and quotes only: it runs as exactly these words, with no shell.
         case plainWords([String])
         /// It needs a shell, for these reasons (each once, in the order found).
-        case needsTheShell(reasons: [String])
+        case needsTheShell(reasons: [ElfCommandAskReason])
     }
 
     /// The longest command line the tool takes.
@@ -58,8 +58,8 @@ nonisolated enum ElfCommandLine {
         var words: [String] = []
         var currentWord = ""
         var isInWord = false
-        var shellReasons: [String] = []
-        func noteShellReason(_ reason: String) {
+        var shellReasons: [ElfCommandAskReason] = []
+        func noteShellReason(_ reason: ElfCommandAskReason) {
             if !shellReasons.contains(reason) { shellReasons.append(reason) }
         }
         func finishWord() {
@@ -85,9 +85,9 @@ nonisolated enum ElfCommandLine {
                 } else {
                     // Inside double quotes a shell still reads $, backticks and backslashes.
                     switch character {
-                    case "$": noteShellReason("$ (a variable or a command's output)")
-                    case "`": noteShellReason("backticks (a command's output)")
-                    case "\\": noteShellReason("a backslash")
+                    case "$": noteShellReason(.variableOrCommandOutput)
+                    case "`": noteShellReason(.backticks)
+                    case "\\": noteShellReason(.backslash)
                     default: break
                     }
                     currentWord.append(character)
@@ -106,7 +106,7 @@ nonisolated enum ElfCommandLine {
                         noteShellReason(shellReason(for: character, nextCharacter: nextCharacter))
                     } else if character == "=" && !isInWord {
                         // zsh turns a word starting with = into a command's path.
-                        noteShellReason("= at a word's start (zsh reads it as a command's path)")
+                        noteShellReason(.equalsAtAWordsStart)
                     }
                     isInWord = true
                     currentWord.append(character)
@@ -124,10 +124,10 @@ nonisolated enum ElfCommandLine {
         // A variable set in front of the command (A=1 cmd): read from the line's raw first word, so a quoted = doesn't count.
         let rawFirstWord = commandLine.drop(while: { $0 == " " }).prefix(while: { $0 != " " })
         if rawFirstWord.range(of: "^[A-Za-z_][A-Za-z0-9_]*=", options: .regularExpression) != nil {
-            noteShellReason("a variable set for the command (NAME=value)")
+            noteShellReason(.variableSetForTheCommand)
         }
         if administratorWords.contains(firstWord) {
-            noteShellReason("administrator rights (\(firstWord))")
+            noteShellReason(.administratorRights(word: firstWord))
         }
         return .success(shellReasons.isEmpty ? .plainWords(words) : .needsTheShell(reasons: shellReasons))
     }
@@ -137,25 +137,25 @@ nonisolated enum ElfCommandLine {
     }
 
     /// Why a character outside quotes needs a shell, in plain words.
-    private static func shellReason(for character: Character, nextCharacter: Character?) -> String {
+    private static func shellReason(for character: Character, nextCharacter: Character?) -> ElfCommandAskReason {
         switch character {
-        case "|": return nextCharacter == "|" ? "|| (or else)" : "a pipe (|)"
-        case "&": return nextCharacter == "&" ? "&& (and then)" : "& (runs in the background)"
-        case ";": return "; (one command after another)"
-        case ">", "<": return "a redirection (> or <)"
-        case "$": return "$ (a variable or a command's output)"
-        case "`": return "backticks (a command's output)"
-        case "*", "?", "[", "]": return "a glob (*, ? or [ ])"
-        case "{", "}": return "braces ({ })"
-        case "(", ")": return "parentheses (a subshell)"
-        case "~": return "~ (the home folder, as the shell reads it)"
-        case "#": return "# (a comment)"
-        case "\\": return "a backslash"
-        case "!": return "! (history or negation)"
-        case "^": return "^ (a zsh pattern)"
+        case "|": return nextCharacter == "|" ? .orElse : .pipe
+        case "&": return nextCharacter == "&" ? .andThen : .runsInTheBackground
+        case ";": return .oneCommandAfterAnother
+        case ">", "<": return .redirection
+        case "$": return .variableOrCommandOutput
+        case "`": return .backticks
+        case "*", "?", "[", "]": return .glob
+        case "{", "}": return .braces
+        case "(", ")": return .parentheses
+        case "~": return .homeFolderTilde
+        case "#": return .comment
+        case "\\": return .backslash
+        case "!": return .historyOrNegation
+        case "^": return .zshPattern
         default:
             let codePoints = character.unicodeScalars.map { "U+" + String(format: "%04X", $0.value) }.joined(separator: " ")
-            return "a character a shell may read specially (\(codePoints))"
+            return .specialCharacter(codePoints: codePoints)
         }
     }
 
@@ -215,27 +215,26 @@ nonisolated enum ElfCommandStaticFlags {
         pattern: #"(?:^|[\s;&|(`])(?:[^\s;&|(`]*/)?(security|osascript|launchctl|shutdown|reboot|halt)(?=$|[\s;&|)`])"#
     )
 
-    // Not localized: these reasons also go to the model in tool results.
-    private static func reason(forToolNamed toolName: String) -> String {
+    private static func reason(forToolNamed toolName: String) -> ElfCommandAskReason {
         switch toolName {
-        case "security": return "uses security, which reaches your keychain"
-        case "osascript": return "uses osascript, which can control your apps"
-        case "launchctl": return "uses launchctl, which starts things on their own"
-        default: return "shuts down or restarts the Mac (\(toolName))"
+        case "security": return .usesTheKeychainTool
+        case "osascript": return .usesTheAppControlTool
+        case "launchctl": return .usesTheLaunchTool
+        default: return .shutsDownOrRestartsTheMac(tool: toolName)
         }
     }
 
     /// Why this line always asks on the card and no allowed pattern covers
     /// it, from its text alone (each reason once): the kits' checks on a
     /// script's line, the tools above, and a first word that runs other commands.
-    static func reasons(commandLine: String, plainWords: [String]?) -> [String] {
-        var reasons: [String] = []
-        func note(_ reason: String) {
+    static func reasons(commandLine: String, plainWords: [String]?) -> [ElfCommandAskReason] {
+        var reasons: [ElfCommandAskReason] = []
+        func note(_ reason: ElfCommandAskReason) {
             if !reasons.contains(reason) { reasons.append(reason) }
         }
         let kitFindings = KitStaticChecks.findings(inFiles: [KitContents.TextFile(path: "command", text: commandLine)])
         for kitFinding in kitFindings {
-            note(kitFinding.problem)
+            note(.kitCheckFinding(problem: kitFinding.problem))
         }
         let wholeLineRange = NSRange(commandLine.startIndex..., in: commandLine)
         for match in toolsThatAlwaysAskPattern.matches(in: commandLine, range: wholeLineRange) {
@@ -245,7 +244,7 @@ nonisolated enum ElfCommandStaticFlags {
         if let plainWords, let executableWord = plainWords.first {
             let executableName = (executableWord as NSString).lastPathComponent
             if executablesThatRunOtherCommands.contains(executableName) {
-                note("runs other commands as it's told (\(executableName))")
+                note(.runsOtherCommandsAsItsTold(executable: executableName))
             }
             for wordReason in Self.reasons(forExecutableNamed: executableName, arguments: Array(plainWords.dropFirst())) {
                 note(wordReason)
@@ -276,9 +275,9 @@ nonisolated enum ElfCommandStaticFlags {
     /// What a plain line's own words make it always ask for: an option that
     /// runs a program or code given on the line (find -exec, git -c, python
     /// -c, awk's system(), sed's e and w), and `open`.
-    static func reasons(forExecutableNamed executableName: String, arguments: [String]) -> [String] {
-        var reasons: [String] = []
-        func note(_ reason: String) {
+    static func reasons(forExecutableNamed executableName: String, arguments: [String]) -> [ElfCommandAskReason] {
+        var reasons: [ElfCommandAskReason] = []
+        func note(_ reason: ElfCommandAskReason) {
             if !reasons.contains(reason) { reasons.append(reason) }
         }
         /// An option's own name, without the value after its = ("--upload-pack=x" → "--upload-pack").
@@ -287,14 +286,14 @@ nonisolated enum ElfCommandStaticFlags {
             return String(word[..<equalsIndex])
         }
         if executableName == "open" {
-            note("opens apps, files or web addresses (open)")
+            note(.opensAppsFilesOrAddresses)
         }
         if let networkTool = networkTool(executableName: executableName, arguments: arguments) {
-            note("uses the network (\(networkTool))")
+            note(.usesTheNetwork(tool: networkTool))
         }
         if executableName == "find" {
             for argument in arguments where findActionsThatRunDeleteOrWrite.contains(argument) || argument.hasPrefix("-fprint") {
-                note("runs a program, deletes or writes files from find (\(argument))")
+                note(.findRunsDeletesOrWrites(action: argument))
             }
         }
         if executableName == "git" {
@@ -304,18 +303,18 @@ nonisolated enum ElfCommandStaticFlags {
                     // -cname=value and -C<path> run together.
                     || (argument.hasPrefix("-c") && !argument.hasPrefix("--") && argument.count > 2)
                     || (argument.hasPrefix("-C") && argument.count > 2) {
-                    note("changes what git runs or where it works (\(argumentOptionName))")
+                    note(.changesWhatGitRunsOrWhereItWorks(option: argumentOptionName))
                 }
                 if argument.hasPrefix("!") || argument.contains("=!") || argument.lowercased().contains("alias.") {
-                    note("gives git an alias that runs a command")
+                    note(.givesGitAnAliasThatRunsACommand)
                 }
                 if gitSubcommandsThatRunCommands.contains(argument) {
-                    note("runs the commands git is given (\(argument))")
+                    note(.runsTheCommandsGitIsGiven(subcommand: argument))
                 }
             }
             // git bisect run and git submodule foreach run the command after them.
             if arguments.contains("bisect") && arguments.contains("run") || arguments.contains("foreach") {
-                note("runs the commands git is given")
+                note(.runsTheCommandsGitIsGiven(subcommand: nil))
             }
         }
         if let interpreterFamily = interpreterFamily(ofExecutableNamed: executableName),
@@ -326,17 +325,17 @@ nonisolated enum ElfCommandStaticFlags {
                 let isClusterWithInlineCodeLetter = argument.hasPrefix("-") && !argument.hasPrefix("--")
                     && argument.dropFirst().contains(where: { inlineCodeOptions.letters.contains($0) })
                 if isLongInlineCodeOption || isClusterWithInlineCodeLetter {
-                    note("runs code written on the line (\(executableName) \(optionName(of: argument)))")
+                    note(.runsCodeWrittenOnTheLine(interpreter: executableName, option: optionName(of: argument)))
                 }
             }
         }
         if ["awk", "gawk", "nawk", "mawk"].contains(executableName) {
             if arguments.contains(where: { $0.contains("system") || $0.contains("|") || $0.contains("getline") }) {
-                note("runs commands from awk (system, | or getline)")
+                note(.runsCommandsFromAwk)
             }
         }
         if ["sed", "gsed"].contains(executableName), arguments.contains(where: sedScriptRunsOrWrites) {
-            note("runs commands or writes files from sed (its e or w command)")
+            note(.runsCommandsOrWritesFilesFromSed)
         }
         return reasons
     }
@@ -457,9 +456,10 @@ nonisolated struct CommandPattern: Codable, Equatable, Hashable, Sendable {
         case let .failure(problem):
             return .failure(problem)
         case .success(.needsTheShell(let reasons)):
-            // The reasons stay English: the same reasons go to the model in tool results.
+            // The reasons stay English: the same failure goes to the model in tool results.
+            let reasonsText = reasons.map(\.englishText).joined(separator: ", ")
             return .failure(ElfToolFailure(String(
-                localized: "a pattern is plain words only, with at most a * at the end; this one has \(reasons.joined(separator: ", ")).",
+                localized: "a pattern is plain words only, with at most a * at the end; this one has \(reasonsText).",
                 comment: "Elf settings: why a typed command pattern wasn't added; English reasons follow."
             )))
         case let .success(.plainWords(plainWords)):
@@ -468,7 +468,7 @@ nonisolated struct CommandPattern: Codable, Equatable, Hashable, Sendable {
         let alwaysAskReasons = ElfCommandStaticFlags.reasons(commandLine: trimmedText, plainWords: words)
         guard alwaysAskReasons.isEmpty else {
             return .failure(ElfToolFailure(String(
-                localized: "that always asks on the card: it \(alwaysAskReasons.joined(separator: "; ")).",
+                localized: "that always asks on the card: it \(alwaysAskReasons.map(\.englishText).joined(separator: "; ")).",
                 comment: "Elf settings: why a typed command pattern wasn't added; English reasons follow."
             )))
         }

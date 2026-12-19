@@ -8305,7 +8305,7 @@
       }
     },
     "Always asks: it %@" : {
-      "comment" : "Command approval card: why Always allow isn't offered; the reasons.",
+      "comment" : "Command approval card: why Always allow isn't offered; the reasons, in English (a kit check's finding).",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -8317,6 +8317,492 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "हमेशा पूछता है: यह %@"
+          }
+        }
+      }
+    },
+    "Always asks: it changes what git runs or where it works (%@)" : {
+      "comment" : "Command approval card: why Always allow isn't offered; git's option (-c, -C…).",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siempre pregunta: cambia lo que ejecuta git o dónde trabaja (%@)"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "हमेशा पूछता है: यह बदलता है कि git क्या चलाए या कहाँ काम करे (%@)"
+          }
+        }
+      }
+    },
+    "Always asks: it gives git an alias that runs a command" : {
+      "comment" : "Command approval card: why Always allow isn't offered.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siempre pregunta: da a git un alias que ejecuta un comando"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "हमेशा पूछता है: यह git को ऐसा उपनाम देता है जो कोई कमांड चलाता है"
+          }
+        }
+      }
+    },
+    "Always asks: it names a path outside its folder" : {
+      "comment" : "Command approval card: why Always allow isn't offered.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siempre pregunta: nombra una ruta fuera de su carpeta"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "हमेशा पूछता है: इसमें अपने फ़ोल्डर के बाहर का पाथ है"
+          }
+        }
+      }
+    },
+    "Always asks: it names a place on another computer (host:path)" : {
+      "comment" : "Command approval card: why Always allow isn't offered. host:path is code: not translated.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siempre pregunta: nombra un lugar en otro ordenador (host:path)"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "हमेशा पूछता है: इसमें किसी दूसरे कंप्यूटर की जगह है (host:path)"
+          }
+        }
+      }
+    },
+    "Always asks: it names a protected place (%@)" : {
+      "comment" : "Command approval card: why Always allow isn't offered; the place, in English (SSH keys and settings…).",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siempre pregunta: nombra un lugar protegido (%@)"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "हमेशा पूछता है: इसमें कोई सुरक्षित जगह है (%@)"
+          }
+        }
+      }
+    },
+    "Always asks: it names elfhub's own data" : {
+      "comment" : "Command approval card: why Always allow isn't offered.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siempre pregunta: nombra los datos propios de elfhub"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "हमेशा पूछता है: इसमें elfhub का अपना डेटा है"
+          }
+        }
+      }
+    },
+    "Always asks: it opens apps, files or web addresses (open)" : {
+      "comment" : "Command approval card: why Always allow isn't offered. open is a command: not translated.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siempre pregunta: abre apps, archivos o direcciones web (open)"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "हमेशा पूछता है: यह ऐप, फ़ाइलें या वेब पते खोलता है (open)"
+          }
+        }
+      }
+    },
+    "Always asks: it runs a file elfhub couldn't read to check" : {
+      "comment" : "Command approval card: why Always allow isn't offered.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siempre pregunta: ejecuta un archivo que elfhub no pudo leer para revisarlo"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "हमेशा पूछता है: यह ऐसी फ़ाइल चलाता है जिसे elfhub जाँचने के लिए पढ़ नहीं सका"
+          }
+        }
+      }
+    },
+    "Always asks: it runs a program from a folder an Elf can change" : {
+      "comment" : "Command approval card: why Always allow isn't offered.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siempre pregunta: ejecuta un programa de una carpeta que un Elf puede cambiar"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "हमेशा पूछता है: यह ऐसे फ़ोल्डर से प्रोग्राम चलाता है जिसे कोई Elf बदल सकता है"
+          }
+        }
+      }
+    },
+    "Always asks: it runs a program, deletes or writes files from find (%@)" : {
+      "comment" : "Command approval card: why Always allow isn't offered; find's option (-exec, -delete…).",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siempre pregunta: ejecuta un programa, borra o escribe archivos desde find (%@)"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "हमेशा पूछता है: यह find से प्रोग्राम चलाता है, फ़ाइलें डिलीट करता है या लिखता है (%@)"
+          }
+        }
+      }
+    },
+    "Always asks: it runs code written on the line (%@ %@)" : {
+      "comment" : "Command approval card: why Always allow isn't offered; the interpreter and its option (python3 -c).",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Always asks: it runs code written on the line (%1$@ %2$@)"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siempre pregunta: ejecuta código escrito en la línea (%1$@ %2$@)"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "हमेशा पूछता है: यह लाइन में लिखा कोड चलाता है (%1$@ %2$@)"
+          }
+        }
+      }
+    },
+    "Always asks: it runs commands from awk (system, | or getline)" : {
+      "comment" : "Command approval card: why Always allow isn't offered. awk, system and getline are code: not translated.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siempre pregunta: ejecuta comandos desde awk (system, | o getline)"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "हमेशा पूछता है: यह awk से कमांड चलाता है (system, | या getline)"
+          }
+        }
+      }
+    },
+    "Always asks: it runs commands or writes files from sed (its e or w command)" : {
+      "comment" : "Command approval card: why Always allow isn't offered. sed, e and w are code: not translated.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siempre pregunta: ejecuta comandos o escribe archivos desde sed (su comando e o w)"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "हमेशा पूछता है: यह sed से कमांड चलाता है या फ़ाइलें लिखता है (उसकी e या w कमांड)"
+          }
+        }
+      }
+    },
+    "Always asks: it runs in a protected place (%@)" : {
+      "comment" : "Command approval card: why Always allow isn't offered; the place, in English (SSH keys and settings…).",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siempre pregunta: se ejecuta en un lugar protegido (%@)"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "हमेशा पूछता है: यह किसी सुरक्षित जगह में चलता है (%@)"
+          }
+        }
+      }
+    },
+    "Always asks: it runs other commands as it's told (%@)" : {
+      "comment" : "Command approval card: why Always allow isn't offered; the command (env, xargs…).",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siempre pregunta: ejecuta otros comandos según se le indique (%@)"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "हमेशा पूछता है: यह कहे अनुसार दूसरी कमांड चलाता है (%@)"
+          }
+        }
+      }
+    },
+    "Always asks: it runs the commands git is given" : {
+      "comment" : "Command approval card: why Always allow isn't offered (git bisect run, git submodule foreach).",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siempre pregunta: ejecuta los comandos que se le dan a git"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "हमेशा पूछता है: यह git को दी गई कमांड चलाता है"
+          }
+        }
+      }
+    },
+    "Always asks: it runs the commands git is given (%@)" : {
+      "comment" : "Command approval card: why Always allow isn't offered; git's subcommand (filter-branch…).",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siempre pregunta: ejecuta los comandos que se le dan a git (%@)"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "हमेशा पूछता है: यह git को दी गई कमांड चलाता है (%@)"
+          }
+        }
+      }
+    },
+    "Always asks: it runs where files changed after an Elf read something from outside (%@ and %lld more); check them, then press “I checked them” in its Changes" : {
+      "comment" : "Command approval card: why Always allow isn't offered; the places, then how many more. “I checked them” is the button in the Elf's Changes.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Always asks: it runs where files changed after an Elf read something from outside (%1$@ and %#@more@); check them, then press “I checked them” in its Changes"
+          },
+          "substitutions" : {
+            "more" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg more"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg more"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siempre pregunta: se ejecuta donde cambiaron archivos después de que un Elf leyera algo de fuera (%1$@ y %#@more@); revísalos y luego pulsa “Ya los revisé” en sus Cambios"
+          },
+          "substitutions" : {
+            "more" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg más"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg más"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "हमेशा पूछता है: यह वहाँ चलता है जहाँ किसी Elf के बाहर से कुछ पढ़ने के बाद फ़ाइलें बदलीं (%1$@ और %#@more@); उन्हें जाँचें, फिर उसके बदलावों में “मैंने इन्हें जाँच लिया” दबाएँ"
+          },
+          "substitutions" : {
+            "more" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg अन्य"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg अन्य"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Always asks: it runs where files changed after an Elf read something from outside (%@); check them, then press “I checked them” in its Changes" : {
+      "comment" : "Command approval card: why Always allow isn't offered; the places. “I checked them” is the button in the Elf's Changes.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siempre pregunta: se ejecuta donde cambiaron archivos después de que un Elf leyera algo de fuera (%@); revísalos y luego pulsa “Ya los revisé” en sus Cambios"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "हमेशा पूछता है: यह वहाँ चलता है जहाँ किसी Elf के बाहर से कुछ पढ़ने के बाद फ़ाइलें बदलीं (%@); उन्हें जाँचें, फिर उसके बदलावों में “मैंने इन्हें जाँच लिया” दबाएँ"
+          }
+        }
+      }
+    },
+    "Always asks: it shuts down or restarts the Mac (%@)" : {
+      "comment" : "Command approval card: why Always allow isn't offered; the command.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siempre pregunta: apaga o reinicia el Mac (%@)"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "हमेशा पूछता है: यह Mac को बंद या रीस्टार्ट करता है (%@)"
+          }
+        }
+      }
+    },
+    "Always asks: it uses launchctl, which starts things on their own" : {
+      "comment" : "Command approval card: why Always allow isn't offered. launchctl is a command: not translated.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siempre pregunta: usa launchctl, que inicia cosas por su cuenta"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "हमेशा पूछता है: यह launchctl इस्तेमाल करता है, जो चीज़ों को अपने-आप शुरू करता है"
+          }
+        }
+      }
+    },
+    "Always asks: it uses osascript, which can control your apps" : {
+      "comment" : "Command approval card: why Always allow isn't offered. osascript is a command: not translated.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siempre pregunta: usa osascript, que puede controlar tus apps"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "हमेशा पूछता है: यह osascript इस्तेमाल करता है, जो आपके ऐप कंट्रोल कर सकता है"
+          }
+        }
+      }
+    },
+    "Always asks: it uses security, which reaches your keychain" : {
+      "comment" : "Command approval card: why Always allow isn't offered. security is a command: not translated.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siempre pregunta: usa security, que llega a tu llavero"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "हमेशा पूछता है: यह security इस्तेमाल करता है, जो आपके कीचेन तक पहुँचता है"
+          }
+        }
+      }
+    },
+    "Always asks: it uses the network (%@)" : {
+      "comment" : "Command approval card: why Always allow isn't offered; the command (curl, git push…).",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siempre pregunta: usa la red (%@)"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "हमेशा पूछता है: यह नेटवर्क इस्तेमाल करता है (%@)"
           }
         }
       }
@@ -32337,6 +32823,30 @@
         }
       }
     },
+    "screen-agent-card.update-label" : {
+      "comment" : "Screen agent card: label of the sub-task's update, a noun (the latest news on its work).",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Update"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Novedades"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ताज़ा जानकारी"
+          }
+        }
+      }
+    },
     "Screenshot" : {
       "comment" : "Chat: collapsed row of a screenshot the user sent.\nScreenshot viewer title when nothing was drawn on it.",
       "localizations" : {
@@ -39687,19 +40197,87 @@
         }
       }
     },
-    "This would %@ something. Check it before you go ahead." : {
-      "comment" : "Shown by ScreenActionApprovalPopupView in ScreenActionApprovalPanel.swift.",
+    "This would buy something. Check it before you go ahead." : {
+      "comment" : "Screen action approval panel: warning before a purchase.",
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Esto va a %@ algo. Revísalo antes de continuar."
+            "value" : "Esto compraría algo. Revísalo antes de continuar."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "यह कदम कुछ %@ करेगा। आगे बढ़ने से पहले इसे जाँच लें।"
+            "value" : "यह कदम कुछ खरीदेगा। आगे बढ़ने से पहले इसे जाँच लें।"
+          }
+        }
+      }
+    },
+    "This would close something. Check it before you go ahead." : {
+      "comment" : "Screen action approval panel: warning before closing a window or quitting an app.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esto cerraría algo. Revísalo antes de continuar."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "यह कदम कुछ बंद करेगा। आगे बढ़ने से पहले इसे जाँच लें।"
+          }
+        }
+      }
+    },
+    "This would delete something. Check it before you go ahead." : {
+      "comment" : "Screen action approval panel: warning before a delete.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esto eliminaría algo. Revísalo antes de continuar."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "यह कदम कुछ डिलीट करेगा। आगे बढ़ने से पहले इसे जाँच लें।"
+          }
+        }
+      }
+    },
+    "This would send something. Check it before you go ahead." : {
+      "comment" : "Screen action approval panel: warning before a send.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esto enviaría algo. Revísalo antes de continuar."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "यह कदम कुछ भेजेगा। आगे बढ़ने से पहले इसे जाँच लें।"
+          }
+        }
+      }
+    },
+    "This would submit something. Check it before you go ahead." : {
+      "comment" : "Screen action approval panel: warning before submitting a form.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esto enviaría un formulario. Revísalo antes de continuar."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "यह कदम कुछ सबमिट करेगा। आगे बढ़ने से पहले इसे जाँच लें।"
           }
         }
       }
@@ -39738,8 +40316,110 @@
         }
       }
     },
+    "Through zsh, because it asks for administrator rights (%@)" : {
+      "comment" : "Command approval card: why it runs through the shell; the command that asks (sudo, doas or su).",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con zsh, porque pide permisos de administrador (%@)"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zsh से, क्योंकि यह एडमिनिस्ट्रेटर अधिकार माँगता है (%@)"
+          }
+        }
+      }
+    },
+    "Through zsh, because it has ; (one command after another)" : {
+      "comment" : "Command approval card: why it runs through the shell.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con zsh, porque tiene ; (un comando tras otro)"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zsh से, क्योंकि इसमें ; (एक के बाद एक कमांड) है"
+          }
+        }
+      }
+    },
+    "Through zsh, because it has ! (history or negation)" : {
+      "comment" : "Command approval card: why it runs through the shell.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con zsh, porque tiene ! (historial o negación)"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zsh से, क्योंकि इसमें ! (हिस्ट्री या निषेध) है"
+          }
+        }
+      }
+    },
+    "Through zsh, because it has & (runs in the background)" : {
+      "comment" : "Command approval card: why it runs through the shell.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con zsh, porque tiene & (se ejecuta en segundo plano)"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zsh से, क्योंकि इसमें & (बैकग्राउंड में चलता है) है"
+          }
+        }
+      }
+    },
+    "Through zsh, because it has && (and then)" : {
+      "comment" : "Command approval card: why it runs through the shell.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con zsh, porque tiene && (y después)"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zsh से, क्योंकि इसमें && (और फिर) है"
+          }
+        }
+      }
+    },
+    "Through zsh, because it has # (a comment)" : {
+      "comment" : "Command approval card: why it runs through the shell.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con zsh, porque tiene # (un comentario)"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zsh से, क्योंकि इसमें # (एक कमेंट) है"
+          }
+        }
+      }
+    },
     "Through zsh, because it has %@" : {
-      "comment" : "Command approval card: why it runs through the shell; the reasons.",
+      "comment" : "Command approval card: why it runs through the shell; the reasons, in English.",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -39751,6 +40431,244 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "zsh से, क्योंकि इसमें %@ है"
+          }
+        }
+      }
+    },
+    "Through zsh, because it has ^ (a zsh pattern)" : {
+      "comment" : "Command approval card: why it runs through the shell.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con zsh, porque tiene ^ (un patrón de zsh)"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zsh से, क्योंकि इसमें ^ (zsh का पैटर्न) है"
+          }
+        }
+      }
+    },
+    "Through zsh, because it has = at a word's start (zsh reads it as a command's path)" : {
+      "comment" : "Command approval card: why it runs through the shell.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con zsh, porque tiene = al inicio de una palabra (zsh lo lee como la ruta de un comando)"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zsh से, क्योंकि इसमें किसी शब्द की शुरुआत में = है (zsh इसे किसी कमांड का पाथ मानता है)"
+          }
+        }
+      }
+    },
+    "Through zsh, because it has || (or else)" : {
+      "comment" : "Command approval card: why it runs through the shell.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con zsh, porque tiene || (o si no)"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zsh से, क्योंकि इसमें || (वरना) है"
+          }
+        }
+      }
+    },
+    "Through zsh, because it has ~ (the home folder, as the shell reads it)" : {
+      "comment" : "Command approval card: why it runs through the shell.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con zsh, porque tiene ~ (la carpeta de inicio, tal como la lee el shell)"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zsh से, क्योंकि इसमें ~ (होम फ़ोल्डर, जैसा shell उसे पढ़ता है) है"
+          }
+        }
+      }
+    },
+    "Through zsh, because it has $ (a variable or a command's output)" : {
+      "comment" : "Command approval card: why it runs through the shell.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con zsh, porque tiene $ (una variable o la salida de un comando)"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zsh से, क्योंकि इसमें $ (कोई वेरिएबल या किसी कमांड का आउटपुट) है"
+          }
+        }
+      }
+    },
+    "Through zsh, because it has a backslash" : {
+      "comment" : "Command approval card: why it runs through the shell.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con zsh, porque tiene una barra invertida"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zsh से, क्योंकि इसमें बैकस्लैश है"
+          }
+        }
+      }
+    },
+    "Through zsh, because it has a character a shell may read specially (%@)" : {
+      "comment" : "Command approval card: why it runs through the shell; the character's code points, such as U+00A0.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con zsh, porque tiene un carácter que un shell puede leer de forma especial (%@)"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zsh से, क्योंकि इसमें ऐसा कैरेक्टर है जिसे shell खास तरह से पढ़ सकता है (%@)"
+          }
+        }
+      }
+    },
+    "Through zsh, because it has a glob (*, ? or [ ])" : {
+      "comment" : "Command approval card: why it runs through the shell.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con zsh, porque tiene un comodín (*, ? o [ ])"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zsh से, क्योंकि इसमें ग्लोब (*, ? या [ ]) है"
+          }
+        }
+      }
+    },
+    "Through zsh, because it has a pipe (|)" : {
+      "comment" : "Command approval card: why it runs through the shell.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con zsh, porque tiene una tubería (|)"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zsh से, क्योंकि इसमें पाइप (|) है"
+          }
+        }
+      }
+    },
+    "Through zsh, because it has a redirection (> or <)" : {
+      "comment" : "Command approval card: why it runs through the shell.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con zsh, porque tiene una redirección (> o <)"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zsh से, क्योंकि इसमें रीडायरेक्शन (> या <) है"
+          }
+        }
+      }
+    },
+    "Through zsh, because it has a variable set for the command (NAME=value)" : {
+      "comment" : "Command approval card: why it runs through the shell. NAME=value is code: not translated.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con zsh, porque tiene una variable definida para el comando (NAME=value)"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zsh से, क्योंकि इसमें कमांड के लिए सेट किया गया वेरिएबल (NAME=value) है"
+          }
+        }
+      }
+    },
+    "Through zsh, because it has backticks (a command's output)" : {
+      "comment" : "Command approval card: why it runs through the shell.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con zsh, porque tiene comillas invertidas (la salida de un comando)"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zsh से, क्योंकि इसमें बैकटिक (किसी कमांड का आउटपुट) हैं"
+          }
+        }
+      }
+    },
+    "Through zsh, because it has braces ({ })" : {
+      "comment" : "Command approval card: why it runs through the shell.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con zsh, porque tiene llaves ({ })"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zsh से, क्योंकि इसमें ब्रेसेज़ ({ }) हैं"
+          }
+        }
+      }
+    },
+    "Through zsh, because it has parentheses (a subshell)" : {
+      "comment" : "Command approval card: why it runs through the shell.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con zsh, porque tiene paréntesis (un subshell)"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zsh से, क्योंकि इसमें कोष्ठक (एक सबशेल) हैं"
           }
         }
       }
@@ -41350,7 +42268,7 @@
       }
     },
     "Update" : {
-      "comment" : "Screen agent card: label of the sub-task's update.\nSettings › Kits › Official kits: Update button.",
+      "comment" : "Settings › Kits › Official kits: button that updates a kit, a verb. The screen agent card's “Update” label (a noun) has its own key.",
       "localizations" : {
         "es" : {
           "stringUnit" : {

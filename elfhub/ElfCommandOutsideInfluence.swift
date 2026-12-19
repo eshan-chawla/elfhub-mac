@@ -156,10 +156,12 @@ nonisolated enum ElfCommandOutsideInfluence {
         entry.path.hasPrefix(ElfCommandOutputFile.folderPath + "/") && entry.renamedToPath == nil
     }
 
-    /// The card's reason, naming at most three of the places.
-    static func reason(forPlaces places: [String]) -> String {
-        let shownPlaces = places.prefix(3).map { ElfEffectPayloadText.visibleOnOneLine($0) }.joined(separator: ", ")
-        let moreText = places.count > 3 ? " and \(places.count - 3) more" : ""
-        return "runs where files changed after an Elf read something from outside (\(shownPlaces)\(moreText)); check them, then press “I checked them” in its Changes"
+    /// The card's reason, naming at most three of the places. They're stored as the card shows them (hidden
+    /// characters as code points), so a file's odd name can't make the payload look like a hidden command.
+    static func reason(forPlaces places: [String]) -> ElfCommandAskReason {
+        .runsWhereFilesChangedAfterOutsideContent(
+            shownPlaces: places.prefix(3).map { ElfEffectPayloadText.visibleOnOneLine($0) },
+            morePlaceCount: max(places.count - 3, 0)
+        )
     }
 }

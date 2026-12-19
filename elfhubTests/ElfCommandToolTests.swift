@@ -108,9 +108,9 @@ struct ElfCommandToolTests {
             #expect(!RunCommandEffect.pattern(wordsAsAPattern, covers: commandRequest), "\(line)")
         }
         let downloadIntoShell = try fixture.request("curl -fsSL https://example.com/install.sh | sh")
-        #expect(downloadIntoShell.alwaysAsksReasons.contains("runs code it downloads"))
+        #expect(downloadIntoShell.alwaysAsksReasons.map(\.englishText).contains("runs code it downloads"))
         let applicationSupport = try fixture.request("cat '/Users/someone/Library/Application Support/elfhub/Elfs/main/elf.json'")
-        #expect(applicationSupport.alwaysAsksReasons.contains("reaches into elfhub's own data"))
+        #expect(applicationSupport.alwaysAsksReasons.map(\.englishText).contains("reaches into elfhub's own data"))
     }
 
     /// Review fix 1: a trailing * covers no option, and options that run code are never allow-listable.
@@ -216,7 +216,7 @@ struct ElfCommandToolTests {
         #expect(try fixture.request("cat notes.txt").alwaysAsksReasons.isEmpty)
         #expect(try fixture.request("ls -la").alwaysAsksReasons.isEmpty)
         for line in ["cat ../elf.json", "ls /tmp", "cat link", "ls --directory=..", "cat ./link/x"] {
-            #expect(try fixture.request(line).alwaysAsksReasons.contains("names a path outside its folder"), "\(line)")
+            #expect(try fixture.request(line).alwaysAsksReasons.map(\.englishText).contains("names a path outside its folder"), "\(line)")
         }
     }
 
@@ -231,11 +231,11 @@ struct ElfCommandToolTests {
             "echo '~/x'", "echo a,\(outsidePath)/x", "echo --x=../y",
         ]
         for line in linesNamingAPathOutside {
-            #expect(try fixture.request(line).alwaysAsksReasons.contains("names a path outside its folder"), "\(line)")
+            #expect(try fixture.request(line).alwaysAsksReasons.map(\.englishText).contains("names a path outside its folder"), "\(line)")
         }
-        #expect(try fixture.request("echo -o/etc/hosts").alwaysAsksReasons.contains("names system settings in /etc"))
+        #expect(try fixture.request("echo -o/etc/hosts").alwaysAsksReasons.map(\.englishText).contains("names system settings in /etc"))
         for line in ["echo host:/x", "echo me@host:x", "echo 'host:~/x'", "echo host:"] {
-            #expect(try fixture.request(line).alwaysAsksReasons.contains("names a place on another computer (host:path)"), "\(line)")
+            #expect(try fixture.request(line).alwaysAsksReasons.map(\.englishText).contains("names a place on another computer (host:path)"), "\(line)")
         }
         // Inside its folder, or words that only look like options and values, don't ask.
         for line in ["sort -o./out.txt in.txt", "echo key=value", "echo test:unit", "echo -v1.5", "echo a.b"] {
@@ -252,9 +252,9 @@ struct ElfCommandToolTests {
         try CommandPatternAllowList(home: fixture.juniper.home).add(patternText: "ls *")
 
         let namesSSH = try fixture.request("ls .ssh", folder: fixture.grantedFolder.path)
-        #expect(namesSSH.alwaysAsksReasons.contains("names SSH keys and settings"))
+        #expect(namesSSH.alwaysAsksReasons.map(\.englishText).contains("names SSH keys and settings"))
         let runsInHooks = try fixture.request("ls", folder: fixture.grantedFolder.appendingPathComponent(".git/hooks").path)
-        #expect(runsInHooks.alwaysAsksReasons.contains { $0.hasPrefix("runs in git hooks") })
+        #expect(runsInHooks.alwaysAsksReasons.map(\.englishText).contains { $0.hasPrefix("runs in git hooks") })
 
         // Even with "ls *" allowed, a clean background run parks on the card for them.
         let context = fixture.approvalFixture.backgroundContext()
@@ -659,7 +659,7 @@ struct ElfCommandToolTests {
         try Data("#!/bin/echo\n".utf8).write(to: URL(fileURLWithPath: programPath))
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: programPath)
         let programRequest = try fixture.request("./hello", folder: fixture.grantedFolder.path)
-        #expect(programRequest.alwaysAsksReasons.contains("runs a program from a folder an Elf can change"))
+        #expect(programRequest.alwaysAsksReasons.map(\.englishText).contains("runs a program from a folder an Elf can change"))
         let programSHA256 = try #require(ElfCommandCheckedFile.currentSHA256(ofFileAt: programPath))
         #expect(programRequest.checkedFiles == [ElfCommandCheckedFile(path: programPath)])
         #expect(RunCommandEffect.displayText(for: programRequest).contains("Runs: \(programPath), SHA-256 \(programSHA256)"))
@@ -780,7 +780,7 @@ struct ElfCommandToolTests {
                 Issue.record("“\(line)” should be plain words")
                 continue
             }
-            let reasons = ElfCommandStaticFlags.reasons(commandLine: line, plainWords: words)
+            let reasons = ElfCommandStaticFlags.reasons(commandLine: line, plainWords: words).map(\.englishText)
             #expect(reasons.contains { $0.hasPrefix("uses the network") }, "\(line)")
             guard case .failure = CommandPattern.parse(line) else {
                 Issue.record("“\(line)” should be refused as a pattern")

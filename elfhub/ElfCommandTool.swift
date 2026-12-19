@@ -42,9 +42,9 @@ nonisolated struct ElfCommandRequest: Codable, Equatable, Sendable {
     let workingFolderPath: String
     let timeLimitSeconds: Int
     /// Why it needs a shell (empty for a plain line).
-    let shellReasons: [String]
+    let shellReasons: [ElfCommandAskReason]
     /// Why it always asks and no allowed pattern covers it (empty when one may).
-    let alwaysAsksReasons: [String]
+    let alwaysAsksReasons: [ElfCommandAskReason]
     /// Who ran it, for the output file's change list entry.
     let origin: ElfChangeLogEntry.Origin
     /// The program or scripts it runs from a folder an Elf can change, each
@@ -118,12 +118,8 @@ nonisolated enum RunCommandEffect: ElfEffectKindDefinition {
                 comment: "Command approval card: the program it starts directly."
             ))
         } else {
-            // The reasons name parts of the line, so they're payload values too.
-            let shellReasonsText = payload.shellReasons.map(ElfEffectPayloadText.visibleOnOneLine).joined(separator: ", ")
-            lines.append(String(
-                localized: "Through zsh, because it has \(shellReasonsText)",
-                comment: "Command approval card: why it runs through the shell; the reasons."
-            ))
+            // One sentence per reason; the parts of the line a reason names are payload values.
+            lines += ElfCommandAskReason.shownShellLines(for: payload.shellReasons)
         }
         let workingFolderText = ElfEffectPayloadText.visibleOnOneLine(payload.workingFolderPath)
         lines.append(String(localized: "In: \(workingFolderText)", comment: "Command approval card: the folder it runs in."))
@@ -138,13 +134,7 @@ nonisolated enum RunCommandEffect: ElfEffectKindDefinition {
         }
         let timeLimitDescription = timeLimitText(seconds: payload.timeLimitSeconds)
         lines.append(String(localized: "Time limit: \(timeLimitDescription)", comment: "Command approval card: how long it may run."))
-        if !payload.alwaysAsksReasons.isEmpty {
-            let alwaysAsksReasonsText = payload.alwaysAsksReasons.map(ElfEffectPayloadText.visibleOnOneLine).joined(separator: "; ")
-            lines.append(String(
-                localized: "Always asks: it \(alwaysAsksReasonsText)",
-                comment: "Command approval card: why Always allow isn't offered; the reasons."
-            ))
-        }
+        lines += ElfCommandAskReason.shownAlwaysAsksLines(for: payload.alwaysAsksReasons)
         return lines.joined(separator: "\n")
     }
 
@@ -270,20 +260,20 @@ enum ElfCommandFolders {
     /// that is there; so does what follows =, :, @, a comma or an option's
     /// letters when it starts with /, ~ or . (-o/x, --out=/x, of=/x, @/x,
     /// file:///x).
-    static func alwaysAsksReasons(words: [String], workingFolderPath: String) -> [String] {
-        var reasons: [String] = []
-        func note(_ reason: String) {
+    static func alwaysAsksReasons(words: [String], workingFolderPath: String) -> [ElfCommandAskReason] {
+        var reasons: [ElfCommandAskReason] = []
+        func note(_ reason: ElfCommandAskReason) {
             if !reasons.contains(reason) { reasons.append(reason) }
         }
         if let protectedPlace = protectedPlace(ofFolderOrFileAt: workingFolderPath) {
-            note("runs in \(protectedPlace)")
+            note(.runsInAProtectedPlace(place: protectedPlace))
         }
         let elfhubDataFolderPath = ElfHome.resolvedPath(of: ElfHome.defaultElfhubDataDirectory)
         for (wordIndex, word) in words.enumerated() {
             // The executable counts only when it's given by its path.
             if wordIndex == 0 && !word.contains("/") { continue }
             if wordIndex > 0 && namesAPlaceOnAnotherComputer(word) {
-                note("names a place on another computer (host:path)")
+                note(.namesAPlaceOnAnotherComputer)
             }
             for candidatePath in pathCandidates(in: word) {
                 let isPathLike = candidatePath.contains("/") || candidatePath == "." || candidatePath == ".."
@@ -301,13 +291,13 @@ enum ElfCommandFolders {
                 let resolvedCandidatePath = ElfHome.resolvedPath(of: candidateURL)
                 if let protectedPlace = protectedPlace(ofFolderOrFileAt: candidateURL.standardizedFileURL.path)
                     ?? protectedPlace(ofFolderOrFileAt: resolvedCandidatePath) {
-                    note("names \(protectedPlace)")
+                    note(.namesAProtectedPlace(place: protectedPlace))
                 }
                 guard !isInside(resolvedCandidatePath, folderPath: workingFolderPath) else { continue }
                 if isInside(resolvedCandidatePath, folderPath: elfhubDataFolderPath) {
-                    note("names elfhub's own data")
+                    note(.namesElfhubsOwnData)
                 } else {
-                    note("names a path outside its folder")
+                    note(.namesAPathOutsideItsFolder)
                 }
             }
         }
@@ -392,7 +382,7 @@ enum ElfCommandRequestBuilder {
             let changeableFolderPaths = ElfCommandFolders.foldersAnElfCanChange(elf: elf)
             var checkedFiles: [ElfCommandCheckedFile] = []
             if changeableFolderPaths.contains(where: { ElfCommandFolders.isInside(resolvedExecutablePath, folderPath: $0) }) {
-                alwaysAsksReasons.append("runs a program from a folder an Elf can change")
+                alwaysAsksReasons.append(.runsAProgramFromAFolderAnElfCanChange)
                 checkedFiles.append(ElfCommandCheckedFile(path: resolvedExecutablePath))
             }
             for scriptPath in ElfCommandFolders.scriptPaths(words: words, workingFolderPath: workingFolderPath)
@@ -401,7 +391,7 @@ enum ElfCommandRequestBuilder {
                 checkedFiles.append(ElfCommandCheckedFile(path: scriptPath))
             }
             if checkedFiles.contains(where: { $0.contentSHA256 == nil }) {
-                alwaysAsksReasons.append("runs a file elfhub couldn't read to check")
+                alwaysAsksReasons.append(.runsAFileElfhubCouldntRead)
             }
             // Files an Elf wrote after reading outside content, where it runs or in what it runs, aren't the user's to
             // run unattended (an allowed `npm test` would run a web page's package.json).
@@ -429,7 +419,7 @@ enum ElfCommandRequestBuilder {
         case let .needsTheShell(shellReasons):
             var alwaysAsksReasons = ElfCommandStaticFlags.reasons(commandLine: commandLine, plainWords: nil)
             if let protectedPlace = ProtectedSavePlaces.protectedPlace(forPath: (workingFolderPath as NSString).appendingPathComponent("file")) {
-                alwaysAsksReasons.append("runs in \(protectedPlace)")
+                alwaysAsksReasons.append(.runsInAProtectedPlace(place: protectedPlace))
             }
             return .success(ElfCommandRequest(
                 commandLine: commandLine,
@@ -451,8 +441,8 @@ enum ElfCommandRequestBuilder {
         return ConnectorCommandLine.resolvedExecutablePath(of: candidatePath, searchPath: "")
     }
 
-    private static func uniqued(_ reasons: [String]) -> [String] {
-        var seenReasons: Set<String> = []
+    private static func uniqued(_ reasons: [ElfCommandAskReason]) -> [ElfCommandAskReason] {
+        var seenReasons: Set<ElfCommandAskReason> = []
         return reasons.filter { seenReasons.insert($0).inserted }
     }
 }

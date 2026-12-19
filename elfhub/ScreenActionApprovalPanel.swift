@@ -202,7 +202,7 @@ struct ScreenActionApprovalPopupView: View {
                     Image(systemName: "exclamationmark.triangle")
                         .font(DS.Typography.interface(size: 11, weight: .semibold))
                         .foregroundColor(DS.Colors.warning)
-                    Text("This would \(firstConfirmationEffect.spokenVerb) something. Check it before you go ahead.")
+                    Text(firstConfirmationEffect.approvalPanelWarning)
                         .font(DS.Typography.small)
                         .foregroundColor(DS.Colors.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)

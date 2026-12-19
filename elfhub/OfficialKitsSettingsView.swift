@@ -20,7 +20,7 @@ enum OfficialKitsText {
     static func actionTitle(for entryStatus: KitRegistryEntryStatus) -> String? {
         switch entryStatus {
         case .notAdded: return String(localized: "Add", comment: "Settings › Kits › Official kits: Add button.")
-        case .updateAvailable: return String(localized: "Update", comment: "Settings › Kits › Official kits: Update button.")
+        case .updateAvailable: return String(localized: "Update", comment: "Settings › Kits › Official kits: button that updates a kit, a verb. The screen agent card's “Update” label (a noun) has its own key.")
         case .added: return nil
         }
     }
