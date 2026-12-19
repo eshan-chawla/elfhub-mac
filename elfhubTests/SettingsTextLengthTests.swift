@@ -179,6 +179,36 @@ struct SettingsTextLengthTests {
         #expect(overLongTexts.isEmpty, "Over-long Settings texts:\n\(overLongTexts.map(\.reportLine).joined(separator: "\n"))")
     }
 
+    /// The same limits hold in every language the string catalog has a translation for (F3 adds Spanish and Hindi).
+    @Test func settingsTextsStayShortInEveryLanguage() throws {
+        let catalog = try StringCatalogScanner.loadCatalog()
+        let overLongTranslations = SettingsTextScanner.overLongTranslations(
+            of: try SettingsTextScanner.scannedTextsInAppSources(), in: catalog
+        )
+        #expect(overLongTranslations.isEmpty, "Over-long translated Settings texts:\n\(overLongTranslations.joined(separator: "\n"))")
+    }
+
+    @Test func measuresATranslationByItsEnglishTextsLimit() {
+        let englishDetail = SettingsTextScanner.ScannedText(fileName: "F.swift", lineNumber: 3, componentName: "SettingsToggleRow",
+            argumentLabel: "detail", text: "Types \u{FFFC} words for you.")
+        let catalog = StringCatalogScanner.Catalog(sourceLanguage: "en", entries: [
+            .init(key: "Types %lld words for you.", comment: "c", extractionState: nil, shouldTranslate: true, valuesByLanguage: [
+                "es": ["Escribe %lld palabras por ti."],
+                "xx": [Array(repeating: "palabra", count: 14).joined(separator: " ") + " %lld"],
+            ]),
+        ])
+        let reportLines = SettingsTextScanner.overLongTranslations(of: [englishDetail], in: catalog)
+        #expect(reportLines.count == 1)
+        #expect(reportLines.first?.hasPrefix("[xx] F.swift:3") == true)
+    }
+
+    /// Every measured Settings text is localized, so a translation can be measured at all.
+    @Test func everyMeasuredSettingsTextIsInTheCatalog() throws {
+        let entriesByNormalizedKey = try StringCatalogScanner.loadCatalog().entriesByNormalizedKey()
+        let unlocalizedTexts = try SettingsTextScanner.scannedTextsInAppSources().filter { entriesByNormalizedKey[$0.text] == nil }
+        #expect(unlocalizedTexts.isEmpty, "Settings texts not in the catalog:\n\(unlocalizedTexts.map(\.reportLine).joined(separator: "\n"))")
+    }
+
     /// If a counted component or label is renamed (or its calls stop being found), the check would silently
     /// pass with nothing to measure; this fails instead.
     @Test func everyCountedComponentAndLabelIsStillScanned() throws {

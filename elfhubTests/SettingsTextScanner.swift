@@ -78,6 +78,31 @@ struct SettingsTextScanner {
         }
     }
 
+    // MARK: - Translations
+
+    /// Each translation (every plural variant too) of a measured Settings text, measured by its English text's limit.
+    /// A format specifier counts like an interpolation. Returns one report line per translation over its limit.
+    static func overLongTranslations(of scannedTexts: [ScannedText], in catalog: StringCatalogScanner.Catalog) -> [String] {
+        let entriesByNormalizedKey = catalog.entriesByNormalizedKey()
+        var reportLines: [String] = []
+        for scannedText in scannedTexts {
+            guard let entry = entriesByNormalizedKey[scannedText.text] else { continue }
+            for (language, values) in entry.valuesByLanguage.sorted(by: { $0.key < $1.key }) where language != catalog.sourceLanguage {
+                for value in values {
+                    let translatedText = ScannedText(
+                        fileName: scannedText.fileName,
+                        lineNumber: scannedText.lineNumber,
+                        componentName: scannedText.componentName,
+                        argumentLabel: scannedText.argumentLabel,
+                        text: StringCatalogScanner.normalized(catalogKey: value)
+                    )
+                    if isOverLimit(translatedText) { reportLines.append("[\(language)] \(translatedText.reportLine)") }
+                }
+            }
+        }
+        return reportLines
+    }
+
     // MARK: - Reading the app's own sources
 
     struct SourceFolderNotFound: Error, CustomStringConvertible {
