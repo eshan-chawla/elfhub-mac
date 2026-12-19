@@ -1345,18 +1345,38 @@ extension View {
 }
 
 extension DS {
-    /// What a field shows while it is empty, for the `prompt:` of a `TextField`
-    /// or `SecureField` that wears `dsFieldChrome()`: an example of what to
-    /// type, in the tertiary colour so it never reads as typed text.
+    /// The `prompt:` of every `TextField` and `SecureField`: nothing. A field
+    /// with no prompt at all draws its title inside itself, as a name and as
+    /// dark as typed text, so every field passes this instead. An example of
+    /// what to type is drawn by `dsFieldExample(_:isShown:isMultiline:)`.
+    static let noFieldPrompt = Text(verbatim: "")
+}
+
+extension View {
+    /// Draws an example of what to type inside an empty field, in the tertiary
+    /// colour, so it never reads as typed text. Put it straight on the
+    /// `TextField`, before its font, so the example takes the field's font and
+    /// starts where typed words would. Pass `isShown` as "the field's text is
+    /// empty", and `isMultiline` for a `TextField(axis: .vertical)`.
     ///
-    /// The field's own text colour would colour the example too (an empty field
-    /// then looks filled in), so the example carries its colour itself. Shown
-    /// verbatim, an address stays plain text, never a link. The field's title
-    /// stays its name for VoiceOver, so the title is the label's words and
-    /// never repeated here. With no example, or for a secret, pass `nil`: the
-    /// field stays empty.
-    static func fieldPrompt(_ exampleText: String?) -> Text {
-        Text(verbatim: exampleText ?? "").foregroundColor(DSFieldChrome.promptColor)
+    /// Not the field's own `prompt:`: macOS 26 and earlier draw a prompt in
+    /// the system's placeholder grey whatever colour it carries (in dark mode
+    /// nearly as strong as typed text, so an empty field looked filled in);
+    /// only macOS 27 honours the prompt's colour. Drawn here, the example has
+    /// the brand's colour on every macOS. It is shown verbatim (an address
+    /// stays plain text, never a link), never takes a click, and is hidden from
+    /// VoiceOver, which names the field by its title. A secret's field shows
+    /// no example.
+    func dsFieldExample(_ exampleText: String?, isShown: Bool, isMultiline: Bool = false) -> some View {
+        overlay(alignment: isMultiline ? .topLeading : .leading) {
+            if let exampleText, isShown {
+                Text(verbatim: exampleText)
+                    .foregroundColor(DSFieldChrome.promptColor)
+                    .lineLimit(isMultiline ? nil : 1)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
     }
 }
 
@@ -1391,7 +1411,7 @@ struct DSLabelledField<FieldContent: View>: View {
 /// The brand field (chapter 07): a visible label above it in small muted
 /// text, then the field with `dsFieldChrome`. An error turns the border red
 /// and says what to do underneath. What the empty field shows is an example of
-/// what to type (`DS.fieldPrompt`), never the label.
+/// what to type (`dsFieldExample`), never the label.
 struct DSTextField: View {
     /// Drawn above the field; nil only for a field made with `init(unlabelled:…)`.
     let label: String?
@@ -1445,7 +1465,8 @@ struct DSTextField: View {
             if let label {
                 DSFieldLabel(label)
             }
-            TextField(voiceOverName, text: $text, prompt: DS.fieldPrompt(example))
+            TextField(voiceOverName, text: $text, prompt: DS.noFieldPrompt)
+                .dsFieldExample(example, isShown: text.isEmpty)
                 .onSubmit(onSubmit)
                 .dsFieldChrome(isProminent: isProminent, hasError: errorMessage != nil)
             if let errorMessage {

@@ -2110,7 +2110,8 @@ struct TextChatView: View {
                     onOpenPreview: { attachmentPreviewRequest = $0 }
                 )
             }
-            TextField("Message", text: $viewModel.draft, prompt: DS.fieldPrompt(viewModel.composerPlaceholder), axis: .vertical)
+            TextField("Message", text: $viewModel.draft, prompt: DS.noFieldPrompt, axis: .vertical)
+                .dsFieldExample(viewModel.composerPlaceholder, isShown: viewModel.draft.isEmpty, isMultiline: true)
                 .textFieldStyle(.plain)
                 .font(DS.Typography.interface(size: 14))
                 .foregroundColor(DS.Colors.textPrimary)
@@ -2533,10 +2534,11 @@ private struct ChatListSearchField: View {
             Image(systemName: "magnifyingglass")
                 .font(DS.Typography.interface(size: 11, weight: .medium))
                 .foregroundColor(DS.Colors.sidebarTextMuted)
-            TextField("Search chats", text: $searchQuery, prompt: DS.fieldPrompt(String(
-                localized: "Search chats",
-                comment: "Placeholder of the chat search field."
-            )))
+            TextField("Search chats", text: $searchQuery, prompt: DS.noFieldPrompt)
+                .dsFieldExample(String(
+                    localized: "Search chats",
+                    comment: "Placeholder of the chat search field."
+                ), isShown: searchQuery.isEmpty)
                 .textFieldStyle(.plain)
                 .font(DS.Typography.interface(size: 12))
                 .foregroundColor(DS.Colors.sidebarText)
@@ -2933,7 +2935,7 @@ private struct ConversationListRow: View {
         HStack(spacing: 6) {
             VStack(alignment: .leading, spacing: 2) {
                 if isRenaming {
-                    TextField("Chat title", text: $titleDraft, prompt: DS.fieldPrompt(nil))
+                    TextField("Chat title", text: $titleDraft, prompt: DS.noFieldPrompt)
                         .textFieldStyle(.plain)
                         .font(DS.Typography.interface(size: 12, weight: .medium))
                         .foregroundColor(DS.Colors.sidebarText)

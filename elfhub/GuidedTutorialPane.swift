@@ -300,7 +300,8 @@ struct GuidedTutorialPane: View {
                     .frame(minHeight: 90, maxHeight: 140)
                 if guidedTutorialController.dictationFieldText.isEmpty {
                     // An example of what to say, never the field's name.
-                    DS.fieldPrompt(GuidedTourText.dictationFieldExample)
+                    Text(verbatim: GuidedTourText.dictationFieldExample)
+                        .foregroundColor(DSFieldChrome.promptColor)
                         .font(DS.Typography.interface(size: 14))
                         .padding(.leading, 5)
                         .allowsHitTesting(false)

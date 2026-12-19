@@ -253,7 +253,7 @@ struct ErrorReportView: View {
             }
 
             DSLabelledField(label: String(localized: "Title", comment: "Error report panel: label of the issue title field.")) {
-                TextField("Title", text: $titleText, prompt: DS.fieldPrompt(nil))
+                TextField("Title", text: $titleText, prompt: DS.noFieldPrompt)
                     .dsFieldChrome()
                     .onSubmit(openOnGitHubIfReady)
             }

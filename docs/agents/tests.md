@@ -201,7 +201,8 @@ One entry per test file, with what it covers.
   buttons, field height and border and ring colours, a multi-line field growing with its lines and a one-line one staying 32 pt, a label 6
   pt above its field, a search field with its magnifier still 32 pt, a `DSTextField` named for VoiceOver by its label or by the name given
   to `init(unlabelled:…)`, an empty field's example in the tertiary colour (checked in colour and by drawing the field offscreen: plainly
-  lighter than the same words typed, in light and dark), the neutral badge's edge, a tooltip's 240 pt limit, keycaps and fact lists
+  lighter than the same words typed, in light and dark) that starts where typed words start (one-line and wrapping fields), the neutral
+  badge's edge, a tooltip's 240 pt limit, keycaps and fact lists
   (identical facts keep a row each; VoiceOver reads each fact alone, never its tick — read from SwiftUI's Accessibility tree), the listening
   dot's scale following the microphone and resting under Reduce Motion, the status pill and the caption panel solid night in both
   appearances (drawn offscreen), the notepad's card filling its window to every edge so no clear margin takes clicks (drawn offscreen),
@@ -221,8 +222,8 @@ One entry per test file, with what it covers.
   finds it already claimed still comes to rest, without moving), the footer's "Step n of 7" counts the steps after the welcome)
 - `BrandSourceLintTests` (every file in `elfhub/` but `DesignSystem.swift`: no raw colour (`Color(hex:)`, `Color(white:)`), named colour
   (`Color.white`, `.foregroundColor(.white)`, `? .white`), raw font (`.font(.system(`, `NSFont.systemFont`), text size off the scale,
-  corner radius, shadow or animation timing (`.easeOut`, `.spring`…), no `.roundedBorder` text field, no `TextField` without
-  `DS.fieldPrompt(` or `SecureField` without `DS.fieldPrompt(nil)`, and no key written in lowercase (`DSKeycap("esc")`, `(esc)`);
+  corner radius, shadow or animation timing (`.easeOut`, `.spring`…), no `.roundedBorder` text field, no `TextField` or
+  `SecureField` without `DS.noFieldPrompt`, and no key written in lowercase (`DSKeycap("esc")`, `(esc)`);
   comment lines are skipped, each allowed exception is named with its reason, and each form of a rule (`.cornerRadius(8)`, `.easeOut`,
   `Color(white:)`, `? .white`) is caught by its pattern; also the system's colours (`Color(nsColor:)`, `NSColor.system…`,
   `NSColor(calibrated…)`), named colours in `strokeBorder`, `background`, `tint` and `border`, `interpolatingSpring`, a bare

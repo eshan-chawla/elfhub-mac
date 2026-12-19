@@ -84,7 +84,7 @@ struct ElfResultPageQuestionView: View {
             VStack(alignment: .leading, spacing: 8) {
                 ReplyCardView(replyCard: questionCard, fileLocator: fileLocator, cardPlace: .resultPage)
                 HStack(spacing: 8) {
-                    TextField("Your answer", text: $answerDraft, prompt: DS.fieldPrompt(nil))
+                    TextField("Your answer", text: $answerDraft, prompt: DS.noFieldPrompt)
                         .dsFieldChrome()
                         .onSubmit { sendAnswer() }
                     Button("Answer") { sendAnswer() }
@@ -135,10 +135,11 @@ struct ElfTaskTellControl: View {
         VStack(alignment: .leading, spacing: 6) {
             if isWritingSteeringWords {
                 HStack(spacing: 8) {
-                    TextField("What to tell it", text: $steeringDraft, prompt: DS.fieldPrompt(String(
-                        localized: "Only hotels near the river",
-                        comment: "Task page: example in the Tell it field."
-                    )))
+                    TextField("What to tell it", text: $steeringDraft, prompt: DS.noFieldPrompt)
+                        .dsFieldExample(String(
+                            localized: "Only hotels near the river",
+                            comment: "Task page: example in the Tell it field."
+                        ), isShown: steeringDraft.isEmpty)
                         .dsFieldChrome()
                         .focused($isSteeringFieldFocused)
                         .onSubmit { sendSteeringWords() }

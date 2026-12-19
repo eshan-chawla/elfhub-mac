@@ -580,7 +580,8 @@ private struct AddLanguageModelChooseStep: View {
     var body: some View {
         let searchOutcome = LanguageModelAddSearch.outcome(forSearchText: searchText)
         VStack(alignment: .leading, spacing: 10) {
-            TextField("Search, or paste a URL or key", text: $searchText, prompt: DS.fieldPrompt(Self.searchFieldExample))
+            TextField("Search, or paste a URL or key", text: $searchText, prompt: DS.noFieldPrompt)
+                .dsFieldExample(Self.searchFieldExample, isShown: searchText.isEmpty)
                 .accessibilityLabel("Search models, or paste a URL or key")
                 .dsFieldChrome(hasSearchGlyph: true, focusState: $isSearchFieldFocused)
                 .autocorrectionDisabled()
@@ -757,7 +758,7 @@ private struct AddLanguageModelPickModelStepFields: View {
 
             if draft.detectedModelIdentifiers.count > Self.modelCountThatShowsFilter {
                 DSLabelledField(label: String(localized: "Filter", comment: "Add a model sheet: label of the model list filter.")) {
-                    TextField("Filter", text: $modelFilterText, prompt: DS.fieldPrompt(nil))
+                    TextField("Filter", text: $modelFilterText, prompt: DS.noFieldPrompt)
                         .dsFieldChrome()
                         .autocorrectionDisabled()
                 }
@@ -846,7 +847,7 @@ private struct AddLanguageModelPickModelStepFields: View {
     private var modelIdentifierEntry: some View {
         if draft.detectedModelIdentifiers.isEmpty || isShowingModelIdentifierField {
             DSLabelledField(label: String(localized: "Model ID", comment: "Add a model sheet: label of the model ID field.")) {
-                TextField("Model ID", text: modelIdentifierBinding, prompt: DS.fieldPrompt(nil))
+                TextField("Model ID", text: modelIdentifierBinding, prompt: DS.noFieldPrompt)
                     .dsFieldChrome()
                     .autocorrectionDisabled()
             }
@@ -907,7 +908,7 @@ private struct AddLanguageModelPickModelStepFields: View {
     private var advancedOptionFields: some View {
         VStack(alignment: .leading, spacing: 12) {
             DSLabelledField(label: String(localized: "Name", comment: "Add a model sheet: label of the model's name field.")) {
-                TextField("Name", text: displayNameBinding, prompt: DS.fieldPrompt(nil))
+                TextField("Name", text: displayNameBinding, prompt: DS.noFieldPrompt)
                     .dsFieldChrome()
             }
 
@@ -1013,7 +1014,8 @@ private struct AddLanguageModelAddressField: View {
     let onFieldEdited: () -> Void
 
     var body: some View {
-        TextField("Address", text: addressInputBinding, prompt: DS.fieldPrompt("https://api.example.com/v1"))
+        TextField("Address", text: addressInputBinding, prompt: DS.noFieldPrompt)
+            .dsFieldExample("https://api.example.com/v1", isShown: addressInputBinding.wrappedValue.isEmpty)
             .dsFieldChrome()
             .autocorrectionDisabled()
     }
@@ -1058,7 +1060,7 @@ private struct AddLanguageModelKeyField: View {
                 // Before the address has a host there's no service to file a key
                 // under; what's typed here moves into the key picker once it does.
                 DSLabelledField(label: String(localized: "API key", comment: "Add a model sheet: label of the API key field.")) {
-                    SecureField("API key", text: keyInput, prompt: DS.fieldPrompt(nil))
+                    SecureField("API key", text: keyInput, prompt: DS.noFieldPrompt)
                         .dsFieldChrome()
                 }
             }

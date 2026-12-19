@@ -120,14 +120,13 @@ struct BrandSourceLintTests {
             ]
         ),
         SourceLintRule(
-            ruleName: "Field without an example",
+            ruleName: "Field with its own prompt",
             // A field's title is its name, and a field with no `prompt:` draws that title inside itself in its
-            // own text colour, as a name and as dark as typed text. `prompt: DS.fieldPrompt(...)` draws an
-            // example in the tertiary colour instead, or nothing when it is `nil`: and a secret's field never
-            // shows an example, so a `SecureField` carries `DS.fieldPrompt(nil)`.
+            // own text colour, as a name and as dark as typed text. A prompt of its own is no better: macOS 26
+            // and earlier draw it in the system's placeholder grey whatever colour it carries. So every field
+            // passes `DS.noFieldPrompt`, and an example is drawn by `dsFieldExample` (never on a secret's field).
             patterns: [
-                #"\bTextField\((?![^\n]*DS\.fieldPrompt\()"#,
-                #"\bSecureField\((?![^\n]*DS\.fieldPrompt\(nil\))"#,
+                #"\b(?:Text|Secure)Field\((?![^\n]*DS\.noFieldPrompt)"#,
             ]
         ),
         SourceLintRule(
@@ -239,12 +238,12 @@ struct BrandSourceLintTests {
             ("Key written in lowercase", "DSKeycap(\"esc\")"),
             ("Key written in lowercase", "DSKeycap(\"fn\", isOnNight: true)"),
             ("Key written in lowercase", ".help(\"Stop the reply (esc)\")"),
-            ("Field without an example", "TextField(\"Name\", text: $name)"),
-            ("Field without an example", "SecureField(\"API key\", text: keyInput)"),
-            ("Field without an example", "TextField(\"Reminder\", text: $draft.text, axis: .vertical)"),
-            ("Field without an example", "TextField(\"Name\", text: $name, prompt: Text(\"Juniper\"))"),
-            ("Field without an example", "SecureField(\"API key\", text: keyInput, prompt: DS.fieldPrompt(\"sk-example\"))"),
-            ("Field without an example", "SecureField(\"Key\", text: $keyInput, prompt: Text(\"paste your key\"))"),
+            ("Field with its own prompt", "TextField(\"Name\", text: $name)"),
+            ("Field with its own prompt", "SecureField(\"API key\", text: keyInput)"),
+            ("Field with its own prompt", "TextField(\"Reminder\", text: $draft.text, axis: .vertical)"),
+            ("Field with its own prompt", "TextField(\"Name\", text: $name, prompt: Text(\"Juniper\"))"),
+            ("Field with its own prompt", "TextField(\"Name\", text: $name, prompt: DS.fieldPrompt(\"Juniper\"))"),
+            ("Field with its own prompt", "SecureField(\"Key\", text: $keyInput, prompt: Text(\"paste your key\"))"),
             ("Raw colour", "Color(white: 0.5)"),
             ("Raw colour", "NSColor(white: 0.5, alpha: 1)"),
             ("Named colour", "NSColor.white"),
@@ -298,9 +297,9 @@ struct BrandSourceLintTests {
             "DSKeycap(\"Esc\", isOnNight: true)",
             "DSKeycap(keyLabel)",
             ".help(\"Stop the reply (Esc)\")",
-            "TextField(\"Name\", text: $name, prompt: DS.fieldPrompt(\"Juniper\"))",
-            "SecureField(\"API key\", text: keyInput, prompt: DS.fieldPrompt(nil))",
-            "TextField(\"Reminder\", text: $draft.text, prompt: DS.fieldPrompt(nil), axis: .vertical)",
+            "TextField(\"Name\", text: $name, prompt: DS.noFieldPrompt)",
+            "SecureField(\"API key\", text: keyInput, prompt: DS.noFieldPrompt)",
+            "TextField(\"Reminder\", text: $draft.text, prompt: DS.noFieldPrompt, axis: .vertical)",
             "LinearGradient(colors: [DS.Colors.accent], startPoint: .top, endPoint: .bottom)",
             ".foregroundStyle(DS.Colors.textPrimary)",
             ".fill(DS.Colors.surface1)",

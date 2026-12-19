@@ -354,9 +354,11 @@ struct BrandDesignSystemTests {
         }
     }
 
-    /// The bug this guards: a foreground colour set on the field also colours
-    /// its example, so an empty field looked filled in. Draws the same words as
-    /// an example and as typed text, and compares the strongest pixel of each.
+    /// The bugs this guards: a foreground colour set on the field also coloured
+    /// its example, and macOS 26 draws a field's own prompt in the system's
+    /// placeholder grey, nearly as strong as typed text in dark mode: either way
+    /// an empty field looked filled in. Draws the same words as an example and as
+    /// typed text, and compares the strongest pixel of each.
     @Test func anExampleInAnEmptyFieldIsDrawnLighterThanTheSameWordsTyped() async throws {
         func greyLevel(of color: Color, colorScheme: ColorScheme) -> Double {
             var environment = EnvironmentValues()
@@ -372,12 +374,16 @@ struct BrandDesignSystemTests {
 
             let fieldSize = NSSize(width: 240, height: 32)
             let exampleBitmaps = try await renderedBitmaps(
-                of: TextField("Name", text: .constant(""), prompt: DS.fieldPrompt("Juniper")).dsFieldChrome(),
+                of: TextField("Name", text: .constant(""), prompt: DS.noFieldPrompt)
+                    .dsFieldExample("Juniper", isShown: true)
+                    .dsFieldChrome(),
                 size: fieldSize,
                 appearanceName: appearanceName
             )
             let typedBitmaps = try await renderedBitmaps(
-                of: TextField("Name", text: .constant("Juniper"), prompt: DS.fieldPrompt("Juniper")).dsFieldChrome(),
+                of: TextField("Name", text: .constant("Juniper"), prompt: DS.noFieldPrompt)
+                    .dsFieldExample("Juniper", isShown: false)
+                    .dsFieldChrome(),
                 size: fieldSize,
                 appearanceName: appearanceName
             )
@@ -403,6 +409,61 @@ struct BrandDesignSystemTests {
                 )
             }
         }
+    }
+
+    /// The example is drawn over the field, not by it, so it must sit exactly where typed words start: the same
+    /// left edge and the same line, in a one-line field and in one that wraps. Drawn at 2×, it may be off by a pixel.
+    @Test func anExampleStartsWhereTypedWordsStart() async throws {
+        let fieldSize = NSSize(width: 240, height: 32)
+        for isMultiline in [false, true] {
+            func field(text: String) -> some View {
+                Group {
+                    if isMultiline {
+                        TextField("Name", text: .constant(text), prompt: DS.noFieldPrompt, axis: .vertical)
+                            .dsFieldExample("Juniper", isShown: text.isEmpty, isMultiline: true)
+                            .dsFieldChrome(isMultiline: true)
+                    } else {
+                        TextField("Name", text: .constant(text), prompt: DS.noFieldPrompt)
+                            .dsFieldExample("Juniper", isShown: text.isEmpty)
+                            .dsFieldChrome()
+                    }
+                }
+            }
+            let exampleBitmaps = try await renderedBitmaps(of: field(text: ""), size: fieldSize, appearanceName: .aqua)
+            let typedBitmaps = try await renderedBitmaps(of: field(text: "Juniper"), size: fieldSize, appearanceName: .aqua)
+            for (exampleBitmap, typedBitmap) in zip(exampleBitmaps, typedBitmaps) {
+                let renderingName = "\(isMultiline ? "a wrapping" : "a one-line") field at \(pixelsPerPoint(of: typedBitmap))×"
+                let exampleInk = try #require(textInkBounds(in: exampleBitmap), "the example is drawn in \(renderingName)")
+                let typedInk = try #require(textInkBounds(in: typedBitmap), "the typed words are drawn in \(renderingName)")
+                #expect(abs(exampleInk.minColumn - typedInk.minColumn) <= 1, "same left edge in \(renderingName): \(exampleInk) vs \(typedInk)")
+                #expect(abs(exampleInk.minRow - typedInk.minRow) <= 1, "same top in \(renderingName): \(exampleInk) vs \(typedInk)")
+                #expect(abs(exampleInk.maxRow - typedInk.maxRow) <= 1, "same bottom in \(renderingName): \(exampleInk) vs \(typedInk)")
+            }
+        }
+    }
+
+    /// The pixels inside a rendered field that are plainly not its fill (more than a quarter of the way to the
+    /// strongest one): where its words are drawn. Nil when nothing is drawn.
+    private func textInkBounds(in fieldBitmap: NSBitmapImageRep) -> (minColumn: Int, minRow: Int, maxRow: Int)? {
+        let pixelsPerPoint = pixelsPerPoint(of: fieldBitmap)
+        func greyLevel(atColumn column: Int, row: Int) -> Double {
+            guard let pixelColor = fieldBitmap.colorAt(x: column, y: row)?.usingColorSpace(.deviceRGB) else { return 0 }
+            return (0.299 * pixelColor.redComponent + 0.587 * pixelColor.greenComponent + 0.114 * pixelColor.blueComponent) * 255
+        }
+        let fillGreyLevel = greyLevel(atColumn: fieldBitmap.pixelsWide - 7 * pixelsPerPoint, row: fieldBitmap.pixelsHigh / 2)
+        let inkThreshold = strongestTextStrength(in: fieldBitmap) / 4
+        guard inkThreshold > 0 else { return nil }
+        let horizontalInset = 4 * pixelsPerPoint
+        let verticalInset = 3 * pixelsPerPoint
+        var inkBounds: (minColumn: Int, minRow: Int, maxRow: Int)? = nil
+        for column in horizontalInset..<(fieldBitmap.pixelsWide - horizontalInset) {
+            for row in verticalInset..<(fieldBitmap.pixelsHigh - verticalInset)
+            where abs(greyLevel(atColumn: column, row: row) - fillGreyLevel) > inkThreshold {
+                let previous = inkBounds ?? (minColumn: column, minRow: row, maxRow: row)
+                inkBounds = (min(previous.minColumn, column), min(previous.minRow, row), max(previous.maxRow, row))
+            }
+        }
+        return inkBounds
     }
 
     /// How far the strongest pixel inside a rendered field is from the field's own fill, on the 0...255 grey scale.
@@ -431,7 +492,8 @@ struct BrandDesignSystemTests {
     @Test func aSearchFieldWithItsMagnifierIsStillThirtyTwoPointsTall() {
         let fieldWidth: CGFloat = 300
         let searchFieldHeight = NSHostingView(
-            rootView: TextField("Search", text: .constant(""), prompt: DS.fieldPrompt("Search"))
+            rootView: TextField("Search", text: .constant(""), prompt: DS.noFieldPrompt)
+                .dsFieldExample("Search", isShown: true)
                 .dsFieldChrome(hasSearchGlyph: true)
                 .frame(width: fieldWidth)
         ).fittingSize.height

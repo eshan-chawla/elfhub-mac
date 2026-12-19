@@ -3591,12 +3591,15 @@
     `textSecondary`, 6 pt above the control) give the one label of every form field, picker, segmented, date or time control, by visible
     text and never by its placeholder alone; `LayerFieldLabel` (12 pt semibold) only heads a section, a card or a group of several controls.
     A search field in a sheet takes no label but `hasSearchGlyph: true` (a magnifier before its text) and an `.accessibilityLabel`. What an
-    empty field shows is an example of what to type, drawn by `DS.fieldPrompt(_:)` as the field's `prompt:` in the tertiary colour
-    (`DSFieldChrome.promptColor`: the field's own foreground colour would colour the example as dark as typed text, and a verbatim example
-    never turns an address into a link), never the field's name; the `TextField`'s title stays that name for VoiceOver, and a field for a
-    secret, or one with no example evident, passes `nil`. `DSTextField(label:example:text:)` and
-    `ElfCommittingTextField(fieldName:example:)` do the same; a `DSTextField` with no label is made with `init(unlabelled:…)`, which asks
-    for its VoiceOver name. The lint fails a `TextField` without `DS.fieldPrompt(` and a `SecureField` without `DS.fieldPrompt(nil)`.
+    empty field shows is an example of what to type, never the field's name. Every field's `prompt:` is `DS.noFieldPrompt` (nothing: a
+    field with no prompt draws its title inside itself, as dark as typed text), and the example is drawn over the field by
+    `dsFieldExample(_:isShown:isMultiline:)`, put straight on the `TextField` before its font, while its text is empty: verbatim (an
+    address never turns into a link), in the tertiary colour (`DSFieldChrome.promptColor`), taking no clicks and hidden from VoiceOver.
+    Not the field's own prompt, because macOS 26 and earlier draw a prompt in the system's placeholder grey whatever colour it carries
+    (measured on the CI runner: nearly as strong as typed text in dark mode); only macOS 27 honours it. The `TextField`'s title stays its
+    name for VoiceOver, and a field for a secret, or one with no example evident, has no `dsFieldExample`.
+    `DSTextField(label:example:text:)` and `ElfCommittingTextField(fieldName:example:)` do the same; a `DSTextField` with no label is made
+    with `init(unlabelled:…)`, which asks for its VoiceOver name. The lint fails a `TextField` or `SecureField` without `DS.noFieldPrompt`.
   - **The main window**: the sidebar is the quiet panel (`DS.Colors.sidebar`, which is `surface2`) with a hairline on its trailing edge; its
     header is the flat glyph (`MenuBarIcon` as a template image) and `BrandWordmark`, never typed text, since the igloo is never drawn under
     28 pt. Rows (`SidebarRowButton`, `SidebarMenuRow` and the chat rows, in the states of `SidebarRowState`) rest as a muted label on
@@ -3648,7 +3651,7 @@
     naming the file, line and text, on a raw colour (`Color(hex:)`, `Color(white:)`), a named colour (`Color.white`,
     `.foregroundColor(.white)`, `? .white`), a raw font (`.font(.system(`, `NSFont.systemFont`), an `interface(size:)` off the scale, a raw
     corner radius, a raw `.shadow(`, a raw timing (`.easeOut`, `.spring`, `.timingCurve`…), `.textFieldStyle(.roundedBorder)`, a `TextField`
-    or `SecureField` without its `DS.fieldPrompt`, and a key written in lowercase (`DSKeycap("esc")`, `(esc)`); each allowed exception is
+    or `SecureField` without `DS.noFieldPrompt`, and a key written in lowercase (`DSKeycap("esc")`, `(esc)`); each allowed exception is
     named with its reason in the test. `BrandContrastTests` holds the text, label, sidebar-row, focus-ring and avatar pairs to 4.5 to 1 (3
     to 1 for icons and the ring) in light and dark; `BrandDesignSystemTests` pins the values (the palette, the Fraunces axes, the avatar
     fills).

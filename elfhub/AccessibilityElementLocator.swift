@@ -175,7 +175,9 @@ enum AccessibilityElementLocator {
 
         let owningApplicationBundleIdentifier = NSRunningApplication(processIdentifier: owningProcessIdentifier)?.bundleIdentifier
         let enclosingWebArea = enclosingWebAreaElement(of: element)
-        let webPageHost = enclosingWebArea.flatMap { webArea in
+        // Named apart from webPageHost(ofWebArea:): a local of the same name, called in its own initializer,
+        // crashes the Swift compiler in Xcode 26, which CI uses.
+        let hostOfEnclosingWebPage = enclosingWebArea.flatMap { webArea in
             isBrowser(bundleIdentifier: owningApplicationBundleIdentifier) ? webPageHost(ofWebArea: webArea) : nil
         }
 
@@ -187,7 +189,7 @@ enum AccessibilityElementLocator {
             isSecureTextField: subrole == (kAXSecureTextFieldSubrole as String),
             isDefaultButton: isDefaultButtonOfItsWindow(element),
             owningApplicationBundleIdentifier: owningApplicationBundleIdentifier,
-            webPageHost: webPageHost,
+            webPageHost: hostOfEnclosingWebPage,
             isInsideWebContent: enclosingWebArea != nil,
             domIdentifier: enclosingWebArea == nil ? nil : stringAttribute("AXDOMIdentifier", of: element).flatMap { $0.isEmpty ? nil : $0 },
             nameForKitMatching: titleAttribute.flatMap { $0.isEmpty ? nil : $0 } ?? descriptionAttribute.flatMap { $0.isEmpty ? nil : $0 },

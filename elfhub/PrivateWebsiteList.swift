@@ -247,7 +247,8 @@ struct PrivateWebsiteListEditor: View {
                 comment: "Settings › Privacy: label of the field for adding a private website."
             )) {
                 HStack(spacing: 8) {
-                    TextField("Add a website", text: $newWebsiteEntry, prompt: DS.fieldPrompt("mybank.com"))
+                    TextField("Add a website", text: $newWebsiteEntry, prompt: DS.noFieldPrompt)
+                        .dsFieldExample("mybank.com", isShown: newWebsiteEntry.isEmpty)
                         .dsFieldChrome()
                         .onSubmit(addEnteredWebsite)
                     Button("Add", action: addEnteredWebsite)

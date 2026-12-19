@@ -352,7 +352,8 @@ struct NewElfSheet: View {
             HStack(alignment: .bottom, spacing: 10) {
                 ElfAvatar(name: name, fillIndex: ElfAvatarAppearance.fillIndex(forElfIdentifier: name.lowercased(), avatarColorIndex: nil), size: 32)
                 DSLabelledField(label: String(localized: "Name", comment: "New Elf sheet: label of the name field.")) {
-                    TextField("Name", text: $name, prompt: DS.fieldPrompt("Juniper"))
+                    TextField("Name", text: $name, prompt: DS.noFieldPrompt)
+                        .dsFieldExample("Juniper", isShown: name.isEmpty)
                         .dsFieldChrome(hasError: nameProblemMessage != nil)
                         .onSubmit { if canCreate { create() } }
                 }
@@ -363,7 +364,8 @@ struct NewElfSheet: View {
                     .foregroundColor(DS.Colors.destructiveText)
             }
             DSLabelledField(label: String(localized: "What this Elf is for (optional)", comment: "New Elf sheet: label of the description field.")) {
-                TextField("What this Elf is for (optional)", text: $description, prompt: DS.fieldPrompt(Self.descriptionFieldExample))
+                TextField("What this Elf is for (optional)", text: $description, prompt: DS.noFieldPrompt)
+                    .dsFieldExample(Self.descriptionFieldExample, isShown: description.isEmpty)
                     .dsFieldChrome()
             }
             if let createErrorMessage {
@@ -895,7 +897,7 @@ struct ElfTaskRow: View {
                     .font(DS.Typography.interface(size: 12))
                     .foregroundColor(DS.Colors.textPrimary)
                 HStack(spacing: 8) {
-                    TextField("Your answer", text: $answerDraft, prompt: DS.fieldPrompt(nil))
+                    TextField("Your answer", text: $answerDraft, prompt: DS.noFieldPrompt)
                         .dsFieldChrome()
                         .onSubmit { sendAnswer() }
                     Button("Answer") { sendAnswer() }
@@ -986,7 +988,8 @@ struct ElfTaskRow: View {
     private var finishedSessionActions: some View {
         if isWritingFollowUp {
             HStack(spacing: 8) {
-                TextField("What to do next", text: $followUpDraft, prompt: DS.fieldPrompt(String(localized: "Add two more sources", comment: "Task row: example in the follow-up field.")))
+                TextField("What to do next", text: $followUpDraft, prompt: DS.noFieldPrompt)
+                    .dsFieldExample(String(localized: "Add two more sources", comment: "Task row: example in the follow-up field."), isShown: followUpDraft.isEmpty)
                     .dsFieldChrome()
                     .focused($isFollowUpFieldFocused)
                     .onSubmit { sendFollowUp() }
@@ -1656,7 +1659,8 @@ struct ElfCommittingTextField: View {
             if isNameShownAbove {
                 DSFieldLabel(fieldName)
             }
-            TextField(fieldName, text: $draftText, prompt: DS.fieldPrompt(example))
+            TextField(fieldName, text: $draftText, prompt: DS.noFieldPrompt)
+                .dsFieldExample(example, isShown: draftText.isEmpty)
                 .dsFieldChrome(hasError: errorMessage != nil, focusState: $isFocused)
                 .onSubmit { commitDraft() }
                 .onChange(of: isFocused) { _, isNowFocused in
@@ -1886,7 +1890,8 @@ private struct ElfAllowedCommandField: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                TextField("Allowed command", text: $patternDraft, prompt: DS.fieldPrompt("git status"))
+                TextField("Allowed command", text: $patternDraft, prompt: DS.noFieldPrompt)
+                    .dsFieldExample("git status", isShown: patternDraft.isEmpty)
                     .dsFieldChrome()
                     .onSubmit { addPattern() }
                 Button("Allow") { addPattern() }
@@ -2125,11 +2130,13 @@ private struct ElfSkillEditorSheet: View {
                 .font(DS.Typography.interface(size: 15, weight: .semibold))
                 .foregroundColor(DS.Colors.textPrimary)
             DSLabelledField(label: String(localized: "Name", comment: "Skill editor: label of the name field.")) {
-                TextField("Name", text: $name, prompt: DS.fieldPrompt(Self.nameFieldExample))
+                TextField("Name", text: $name, prompt: DS.noFieldPrompt)
+                    .dsFieldExample(Self.nameFieldExample, isShown: name.isEmpty)
                     .dsFieldChrome()
             }
             DSLabelledField(label: String(localized: "What it covers", comment: "Skill editor: label of the description field.")) {
-                TextField("What it covers", text: $description, prompt: DS.fieldPrompt(Self.descriptionFieldExample))
+                TextField("What it covers", text: $description, prompt: DS.noFieldPrompt)
+                    .dsFieldExample(Self.descriptionFieldExample, isShown: description.isEmpty)
                     .dsFieldChrome()
             }
             TextEditor(text: $bodyText)

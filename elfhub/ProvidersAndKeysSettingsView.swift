@@ -639,11 +639,12 @@ struct ProvidersAndKeysSettingsContent: View {
                 DSLabelledField(
                     label: String(localized: "Name", comment: "Settings › Providers and keys: label of the key's name field.")
                 ) {
-                    TextField("Name", text: $nameInput, prompt: DS.fieldPrompt(kind.displayName))
+                    TextField("Name", text: $nameInput, prompt: DS.noFieldPrompt)
+                        .dsFieldExample(kind.displayName, isShown: nameInput.isEmpty)
                         .dsFieldChrome()
                 }
                 DSLabelledField(label: keyFieldLabel) {
-                    SecureField(keyFieldLabel, text: $keyInput, prompt: DS.fieldPrompt(nil))
+                    SecureField(keyFieldLabel, text: $keyInput, prompt: DS.noFieldPrompt)
                         .dsFieldChrome()
                 }
                 if let account {

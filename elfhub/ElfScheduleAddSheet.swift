@@ -77,7 +77,7 @@ struct ElfScheduleAddSheet: View {
                 .pointerCursor()
             }
             DSLabelledField(label: String(localized: "Name", comment: "Add schedule sheet: field label.")) {
-                TextField("Name", text: $draft.title, prompt: DS.fieldPrompt(nil))
+                TextField("Name", text: $draft.title, prompt: DS.noFieldPrompt)
                     .dsFieldChrome()
             }
             if draft.kind == .watch {
@@ -86,7 +86,7 @@ struct ElfScheduleAddSheet: View {
                     localized: "What to do when it changes (optional)",
                     comment: "Add schedule sheet: field label."
                 )) {
-                    TextField("What to do when it changes (optional)", text: $draft.watchInstruction, prompt: DS.fieldPrompt(nil), axis: .vertical)
+                    TextField("What to do when it changes (optional)", text: $draft.watchInstruction, prompt: DS.noFieldPrompt, axis: .vertical)
                         .lineLimit(2...5)
                         .dsFieldChrome(isMultiline: true)
                 }
@@ -95,7 +95,7 @@ struct ElfScheduleAddSheet: View {
                     ? String(localized: "Reminder", comment: "Add schedule sheet: label of a reminder's text field.")
                     : String(localized: "What to do", comment: "Add schedule sheet: label of a task's instruction field.")
                 DSLabelledField(label: textFieldLabel) {
-                    TextField(textFieldLabel, text: $draft.text, prompt: DS.fieldPrompt(nil), axis: .vertical)
+                    TextField(textFieldLabel, text: $draft.text, prompt: DS.noFieldPrompt, axis: .vertical)
                         .lineLimit(2...5)
                         .dsFieldChrome(isMultiline: true)
                 }
@@ -141,7 +141,8 @@ struct ElfScheduleAddSheet: View {
             .pointerCursor()
             if draft.watchTargetChoice == .page {
                 DSLabelledField(label: String(localized: "Web address", comment: "Add schedule sheet: field label.")) {
-                    TextField("Web address", text: $draft.watchPageAddress, prompt: DS.fieldPrompt("example.com/news"))
+                    TextField("Web address", text: $draft.watchPageAddress, prompt: DS.noFieldPrompt)
+                        .dsFieldExample("example.com/news", isShown: draft.watchPageAddress.isEmpty)
                         .dsFieldChrome()
                 }
             } else {
@@ -149,7 +150,7 @@ struct ElfScheduleAddSheet: View {
                     localized: "Path of a text file in a folder you shared with \(elfName)",
                     comment: "Add schedule sheet: field label; the Elf's name."
                 )) {
-                    TextField("Path of a text file", text: $draft.watchFilePath, prompt: DS.fieldPrompt(nil))
+                    TextField("Path of a text file", text: $draft.watchFilePath, prompt: DS.noFieldPrompt)
                         .dsFieldChrome()
                 }
             }

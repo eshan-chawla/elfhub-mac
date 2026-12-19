@@ -117,19 +117,21 @@ struct ConnectorSettingsSection: View {
             .disabled(pendingPreview != nil)
             .pointerCursor()
             DSLabelledField(label: String(localized: "Name", comment: "Settings › Connectors: add form name field label.")) {
-                TextField("Name", text: $newServerName, prompt: DS.fieldPrompt(String(
-                    localized: "Weather",
-                    comment: "Example connector name in the name field."
-                )))
+                TextField("Name", text: $newServerName, prompt: DS.noFieldPrompt)
+                    .dsFieldExample(String(
+                        localized: "Weather",
+                        comment: "Example connector name in the name field."
+                    ), isShown: newServerName.isEmpty)
                     .dsFieldChrome()
             }
             if newServerKind == .address {
                 DSLabelledField(label: String(localized: "Address", comment: "Settings › Connectors: add form address field label.")) {
-                    TextField("Address", text: $newServerAddress, prompt: DS.fieldPrompt("https://example.com/mcp"))
+                    TextField("Address", text: $newServerAddress, prompt: DS.noFieldPrompt)
+                        .dsFieldExample("https://example.com/mcp", isShown: newServerAddress.isEmpty)
                         .dsFieldChrome()
                 }
                 DSLabelledField(label: String(localized: "Token (optional)", comment: "Settings › Connectors: add form token field label.")) {
-                    SecureField("Token", text: $newServerToken, prompt: DS.fieldPrompt(nil))
+                    SecureField("Token", text: $newServerToken, prompt: DS.noFieldPrompt)
                         .dsFieldChrome()
                 }
             } else {
@@ -176,9 +178,10 @@ struct ConnectorSettingsSection: View {
                 SettingsInfoButton(explanation: Self.pastedClientInfo)
             }
             HStack(spacing: DS.Spacing.sm) {
-                TextField("Client ID", text: $pastedClientIdentifier, prompt: DS.fieldPrompt("elfhub-desktop"))
+                TextField("Client ID", text: $pastedClientIdentifier, prompt: DS.noFieldPrompt)
+                    .dsFieldExample("elfhub-desktop", isShown: pastedClientIdentifier.isEmpty)
                     .dsFieldChrome()
-                SecureField("Client secret", text: $pastedClientSecret, prompt: DS.fieldPrompt(nil))
+                SecureField("Client secret", text: $pastedClientSecret, prompt: DS.noFieldPrompt)
                     .dsFieldChrome()
             }
             if offersSignInPageTrust {
@@ -259,18 +262,21 @@ struct ConnectorSettingsSection: View {
     private var localCommandFields: some View {
         VStack(alignment: .leading, spacing: DS.Spacing.sm) {
             DSLabelledField(label: String(localized: "Command", comment: "Settings › Connectors: add form command field label.")) {
-                TextField("Command", text: $newCommandText, prompt: DS.fieldPrompt("npx -y @modelcontextprotocol/server-everything"))
+                TextField("Command", text: $newCommandText, prompt: DS.noFieldPrompt)
+                    .dsFieldExample("npx -y @modelcontextprotocol/server-everything", isShown: newCommandText.isEmpty)
                     .dsFieldChrome()
             }
             ForEach($newEnvironmentVariables) { $environmentVariable in
                 HStack(spacing: DS.Spacing.sm) {
-                    TextField("Variable", text: $environmentVariable.name, prompt: DS.fieldPrompt("API_REGION"))
+                    TextField("Variable", text: $environmentVariable.name, prompt: DS.noFieldPrompt)
+                        .dsFieldExample("API_REGION", isShown: environmentVariable.name.isEmpty)
                         .dsFieldChrome()
                     if environmentVariable.isSecret {
-                        SecureField("Value", text: $environmentVariable.value, prompt: DS.fieldPrompt(nil))
+                        SecureField("Value", text: $environmentVariable.value, prompt: DS.noFieldPrompt)
                             .dsFieldChrome()
                     } else {
-                        TextField("Value", text: $environmentVariable.value, prompt: DS.fieldPrompt("eu"))
+                        TextField("Value", text: $environmentVariable.value, prompt: DS.noFieldPrompt)
+                            .dsFieldExample("eu", isShown: environmentVariable.value.isEmpty)
                             .dsFieldChrome()
                     }
                     Toggle("Secret", isOn: $environmentVariable.isSecret)
@@ -634,9 +640,10 @@ private struct ConnectorServerRow: View {
         VStack(alignment: .leading, spacing: DS.Spacing.sm) {
             if offersClientFields {
                 HStack(spacing: DS.Spacing.sm) {
-                    TextField("Client ID", text: $pastedClientIdentifier, prompt: DS.fieldPrompt("elfhub-desktop"))
+                    TextField("Client ID", text: $pastedClientIdentifier, prompt: DS.noFieldPrompt)
+                        .dsFieldExample("elfhub-desktop", isShown: pastedClientIdentifier.isEmpty)
                         .dsFieldChrome()
-                    SecureField("Client secret", text: $pastedClientSecret, prompt: DS.fieldPrompt(nil))
+                    SecureField("Client secret", text: $pastedClientSecret, prompt: DS.noFieldPrompt)
                         .dsFieldChrome()
                     SettingsInfoButton(explanation: ConnectorSettingsSection.pastedClientInfo)
                 }
