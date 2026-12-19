@@ -176,7 +176,7 @@ nonisolated struct ElfChangeLog {
         let previousContent = try? Data(contentsOf: fileURL)
         let newContent = Data(newText.utf8)
         // A credentials file's text is never copied into the backups (nor hashed): it can't be undone.
-        let noUndoCopyReason: ElfChangeLogEntry.NoUndoCopyReason? = Self.keepsNoUndoCopy(ofPath: path)
+        let noUndoCopyReason: ElfChangeLogEntry.NoUndoCopyReason? = Self.keepsNoUndoCopy(ofPath: path) || Self.keepsNoUndoCopy(ofPath: fileURL.path)
             ? .credentialsFile
             : requestedNoUndoCopyReason
         let keepsNoUndoCopy = noUndoCopyReason != nil
@@ -210,7 +210,7 @@ nonisolated struct ElfChangeLog {
         try requireElfFolder()
         let fileURL = try fileURL(forLoggedPath: path)
         let previousContent = try Data(contentsOf: fileURL)
-        let keepsNoUndoCopy = Self.keepsNoUndoCopy(ofPath: path)
+        let keepsNoUndoCopy = Self.keepsNoUndoCopy(ofPath: path) || Self.keepsNoUndoCopy(ofPath: fileURL.path)
         let previousContentSHA256 = keepsNoUndoCopy ? nil : try storeBackup(previousContent)
         try FileManager.default.removeItem(at: fileURL)
         return try appendEntry(ElfChangeLogEntry(
@@ -241,19 +241,26 @@ nonisolated struct ElfChangeLog {
         let originalFileURL = try home.resolvedURLInsideHome(originalPath)
         let newFileURL = try home.resolvedURLInsideHome(newPath)
         let contentSHA256 = Self.sha256(of: try Data(contentsOf: originalFileURL))
+        // Renamed to a credentials file's name: its earlier contents' copies go, and the rename keeps none.
+        let becomesACredentialsFile = Self.keepsNoUndoCopy(ofPath: newPath) || Self.keepsNoUndoCopy(ofPath: newFileURL.path)
         try FileManager.default.createDirectory(at: newFileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         try FileManager.default.moveItem(at: originalFileURL, to: newFileURL)
+        if becomesACredentialsFile {
+            try dropUndoCopies(ofLoggedPaths: [originalPath], alsoDroppingContentSHA256s: [contentSHA256])
+        }
         return try appendEntry(ElfChangeLogEntry(
             id: UUID(),
             date: Date(),
             path: originalPath,
             renamedToPath: newPath,
             operation: .rename,
-            previousContentSHA256: contentSHA256,
-            newContentSHA256: contentSHA256,
+            previousContentSHA256: becomesACredentialsFile ? nil : contentSHA256,
+            newContentSHA256: becomesACredentialsFile ? nil : contentSHA256,
             origin: origin,
             influencedBy: influencedBy,
-            revertsEntryIdentifier: nil
+            revertsEntryIdentifier: nil,
+            keepsNoUndoCopy: becomesACredentialsFile ? true : nil,
+            noUndoCopyReason: becomesACredentialsFile ? .credentialsFile : nil
         ))
     }
 
@@ -418,6 +425,73 @@ nonisolated struct ElfChangeLog {
         }
     }
 
+    /// Every change to a credentials file (by its logged path or where it
+    /// lands, links followed) keeps no copy of its text: copies an older
+    /// build kept are deleted and their entries marked not undoable. Run at
+    /// launch for every Elf (`purgeUndoCopiesOfCredentialsFiles(inElfsDirectory:)`).
+    func purgeUndoCopiesOfCredentialsFiles() throws {
+        let credentialsFilePaths = Set(readStoredEntries().flatMap { [$0.path, $0.renamedToPath].compactMap { $0 } }.filter { loggedPath in
+            Self.keepsNoUndoCopy(ofPath: loggedPath) || ((try? fileURL(forLoggedPath: loggedPath)).map { Self.keepsNoUndoCopy(ofPath: $0.path) } ?? false)
+        })
+        guard !credentialsFilePaths.isEmpty else { return }
+        try dropUndoCopies(ofLoggedPaths: credentialsFilePaths, alsoDroppingContentSHA256s: [])
+    }
+
+    /// At launch: every Elf's change list keeps no copy of a credentials file.
+    static func purgeUndoCopiesOfCredentialsFiles(inElfsDirectory elfsDirectory: URL) {
+        let elfFolderNames = (try? FileManager.default.contentsOfDirectory(atPath: elfsDirectory.path)) ?? []
+        for elfFolderName in elfFolderNames {
+            let home = ElfHome(directory: elfsDirectory.appendingPathComponent(elfFolderName, isDirectory: true))
+            guard FileManager.default.fileExists(atPath: ElfChangeLog(home: home).logFileURL.path) else { continue }
+            try? ElfChangeLog(home: home).purgeUndoCopiesOfCredentialsFiles()
+        }
+    }
+
+    /// The changes to these paths (and to the paths renamed into them, back
+    /// through each rename) keep no copy any more: their backups are deleted
+    /// — with `alsoDroppingContentSHA256s` — and their entries keep no hashes
+    /// and are marked as a credentials file's.
+    private func dropUndoCopies(ofLoggedPaths loggedPaths: Set<String>, alsoDroppingContentSHA256s extraContentSHA256s: Set<String>) throws {
+        var storedEntries = readStoredEntries()
+        var affectedPaths = loggedPaths
+        // Follow renames back: the file had other names before.
+        var foundAnotherName = true
+        while foundAnotherName {
+            foundAnotherName = false
+            for storedEntry in storedEntries {
+                if let renamedToPath = storedEntry.renamedToPath, affectedPaths.contains(renamedToPath), !affectedPaths.contains(storedEntry.path) {
+                    affectedPaths.insert(storedEntry.path)
+                    foundAnotherName = true
+                }
+            }
+        }
+        var droppedContentSHA256s = extraContentSHA256s
+        for entryIndex in storedEntries.indices {
+            let storedEntry = storedEntries[entryIndex]
+            guard affectedPaths.contains(storedEntry.path) || storedEntry.renamedToPath.map(affectedPaths.contains) == true else { continue }
+            guard storedEntry.previousContentSHA256 != nil || storedEntry.newContentSHA256 != nil || storedEntry.keepsNoUndoCopy != true else { continue }
+            droppedContentSHA256s.formUnion([storedEntry.previousContentSHA256, storedEntry.newContentSHA256].compactMap { $0 })
+            storedEntries[entryIndex] = ElfChangeLogEntry(
+                id: storedEntry.id,
+                date: storedEntry.date,
+                path: storedEntry.path,
+                renamedToPath: storedEntry.renamedToPath,
+                operation: storedEntry.operation,
+                previousContentSHA256: nil,
+                newContentSHA256: nil,
+                origin: storedEntry.origin,
+                influencedBy: storedEntry.influencedBy,
+                revertsEntryIdentifier: storedEntry.revertsEntryIdentifier,
+                keepsNoUndoCopy: true,
+                noUndoCopyReason: .credentialsFile
+            )
+        }
+        try writeStoredEntries(storedEntries)
+        for droppedContentSHA256 in droppedContentSHA256s {
+            try? FileManager.default.removeItem(at: backupURL(forContentSHA256: droppedContentSHA256))
+        }
+    }
+
     /// The size of every kept backup, in bytes.
     func backupsByteCount() -> Int {
         let backupFileNames = (try? FileManager.default.contentsOfDirectory(atPath: backupsDirectory.path)) ?? []
@@ -451,7 +525,11 @@ nonisolated struct ElfChangeLog {
     /// logins, tokens or keys (the same list whose values a protected save's
     /// card hides), so Undo history never holds credentials on disk.
     static func keepsNoUndoCopy(ofPath path: String) -> Bool {
-        ProtectedSavePlaces.credentialMasking(forPath: path) != nil
+        if ProtectedSavePlaces.credentialMasking(forPath: path) != nil { return true }
+        // A link (or a folder link) to a credentials file under another name is judged where it lands.
+        guard path.hasPrefix("/") || path.hasPrefix("~") else { return false }
+        let resolvedPath = ElfHome.resolvedPath(of: URL(fileURLWithPath: (path as NSString).expandingTildeInPath))
+        return ProtectedSavePlaces.credentialMasking(forPath: resolvedPath) != nil
     }
 
     static func isInsideElfhubData(_ path: String, elfhubDataFolderPath: String) -> Bool {

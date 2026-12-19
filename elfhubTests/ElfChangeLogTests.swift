@@ -194,4 +194,78 @@ struct ElfChangeLogTests {
         #expect(ElfChangeLog.isInsideElfhubData("/Users/someone/Library/Application Support/elfhub/Elfs/main/access.json", elfhubDataFolderPath: "/Users/someone/Library/Application Support/elfhub"))
         #expect(!ElfChangeLog.isInsideElfhubData("/Users/someone/Documents/plan.md", elfhubDataFolderPath: "/Users/someone/Library/Application Support/elfhub"))
     }
+
+    // MARK: - Credentials files keep no copy (A3 review nits)
+
+    private func backupTexts(of changeLog: ElfChangeLog) -> [String] {
+        let backupNames = (try? FileManager.default.contentsOfDirectory(atPath: changeLog.backupsDirectory.path)) ?? []
+        return backupNames.compactMap { try? String(contentsOf: changeLog.backupsDirectory.appendingPathComponent($0), encoding: .utf8) }
+    }
+
+    /// A link to ~/.npmrc under another name is judged where it lands (a throwaway home stands in for ~).
+    @Test func aLinkToACredentialsFileUnderAnotherNameKeepsNoCopy() throws {
+        let (_, changeLog, cleanUp) = try makeTemporaryHome()
+        defer { cleanUp() }
+        let throwawayUserHome = URL(fileURLWithPath: ElfHome.resolvedPath(of: FileManager.default.temporaryDirectory))
+            .appendingPathComponent("user-home-\(UUID().uuidString)", isDirectory: true)
+        let grantedFolder = throwawayUserHome.appendingPathComponent("project", isDirectory: true)
+        try FileManager.default.createDirectory(at: grantedFolder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: throwawayUserHome) }
+        let npmrcPath = throwawayUserHome.appendingPathComponent(".npmrc").path
+        try Data("//registry.npmjs.org/:_authToken=oldS3cretToken\n".utf8).write(to: URL(fileURLWithPath: npmrcPath))
+        let linkPath = grantedFolder.appendingPathComponent("notes.txt").path
+        try FileManager.default.createSymbolicLink(atPath: linkPath, withDestinationPath: npmrcPath)
+
+        #expect(ElfChangeLog.keepsNoUndoCopy(ofPath: linkPath))
+        let entry = try changeLog.recordWrite(path: linkPath, newText: "//registry.npmjs.org/:_authToken=newS3cretToken\n", origin: .hub, influencedBy: [])
+        #expect(!entry.isUndoable)
+        #expect(entry.previousContentSHA256 == nil && entry.newContentSHA256 == nil)
+        #expect(!backupTexts(of: changeLog).joined().contains("S3cretToken"))
+    }
+
+    /// Renaming a file to a credentials file's name drops the copies kept of its earlier contents.
+    @Test func renamingAFileToACredentialsNameDropsItsEarlierCopies() throws {
+        let (_, changeLog, cleanUp) = try makeTemporaryHome()
+        defer { cleanUp() }
+        let firstWrite = try changeLog.recordWrite(path: "files/draft.txt", newText: "token=firstS3cret", origin: .hub, influencedBy: [])
+        try changeLog.recordWrite(path: "files/draft.txt", newText: "token=secondS3cret", origin: .hub, influencedBy: [])
+        #expect(backupTexts(of: changeLog).joined().contains("S3cret"))
+        let rename = try changeLog.recordRename(from: "files/draft.txt", to: "files/.netrc", origin: .hub, influencedBy: [])
+        #expect(!rename.isUndoable)
+        #expect(!backupTexts(of: changeLog).joined().contains("S3cret"), "no copy of its earlier text is left")
+        let rewrittenFirstWrite = try #require(changeLog.entries().first { $0.id == firstWrite.id })
+        #expect(!rewrittenFirstWrite.isUndoable)
+        #expect(rewrittenFirstWrite.newContentSHA256 == nil)
+    }
+
+    /// At launch, copies an older build kept of a credentials file are purged, and its entries say they can't be undone.
+    @Test func copiesOfCredentialsFilesAreRemovedOnceAtLaunch() throws {
+        // An Elfs folder of its own, so the launch sweep reads only this test's Elf.
+        let elfsDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("elfs-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: elfsDirectory) }
+        let home = ElfHome(directory: elfsDirectory.appendingPathComponent("juniper", isDirectory: true))
+        try home.createIfNeeded()
+        let changeLog = ElfChangeLog(home: home)
+        // An older build's entry: the credentials file's text was backed up.
+        try FileManager.default.createDirectory(at: changeLog.backupsDirectory, withIntermediateDirectories: true)
+        let oldText = Data("machine example.com password olderS3cret".utf8)
+        let oldSHA256 = ElfChangeLog.sha256(of: oldText)
+        try oldText.write(to: changeLog.backupsDirectory.appendingPathComponent(oldSHA256))
+        let olderEntry = ElfChangeLogEntry(
+            id: UUID(), date: Date(), path: "files/.netrc", renamedToPath: nil, operation: .create, previousContentSHA256: nil,
+            newContentSHA256: oldSHA256, origin: .hub, influencedBy: [], revertsEntryIdentifier: nil
+        )
+        let jsonEncoder = JSONEncoder()
+        jsonEncoder.dateEncodingStrategy = .iso8601
+        try FileManager.default.createDirectory(at: home.appDataDirectory, withIntermediateDirectories: true)
+        try (String(decoding: try jsonEncoder.encode(olderEntry), as: UTF8.self) + "\n").write(to: changeLog.logFileURL, atomically: true, encoding: .utf8)
+        let ordinaryEntry = try changeLog.recordWrite(path: "files/notes.md", newText: "keep me", origin: .hub, influencedBy: [])
+
+        ElfChangeLog.purgeUndoCopiesOfCredentialsFiles(inElfsDirectory: elfsDirectory)
+        #expect(!backupTexts(of: changeLog).joined().contains("olderS3cret"))
+        #expect(backupTexts(of: changeLog).contains("keep me"), "other files keep their Undo")
+        let purgedEntry = try #require(changeLog.entries().first { $0.id == olderEntry.id })
+        #expect(!purgedEntry.isUndoable)
+        #expect(changeLog.entries().first { $0.id == ordinaryEntry.id }?.isUndoable == true)
+    }
 }

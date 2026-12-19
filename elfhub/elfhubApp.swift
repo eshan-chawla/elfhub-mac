@@ -96,6 +96,10 @@ final class CompanionAppDelegate: NSObject, NSApplicationDelegate {
         // Connector commands a crashed elfhub left running (same boot, same processes) are stopped first.
         ConnectorLocalProcessRegistry.shared.terminateLeftoversFromALastRun()
         ConnectorServices.moveWorkingFoldersOutOfTheDataFolder()
+        // Copies of credentials files' text an older build kept for Undo are deleted (every Elf's change list).
+        if !CompanionManager.isRunningUnitTests {
+            ElfChangeLog.purgeUndoCopiesOfCredentialsFiles(inElfsDirectory: ElfHome.defaultElfsDirectory)
+        }
 
         menuBarPanelManager = MenuBarPanelManager(companionManager: companionManager)
         companionManager.start()
