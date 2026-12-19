@@ -756,6 +756,65 @@ struct GuidedTourTests {
         #expect(tour.controller.isCurrentDemoDone)
     }
 
+    @Test func theBackgroundTaskDemoCountsOnlyATaskThatFinishedAndShowsAFailure() {
+        let tour = Self.makeTour()
+        let tourConversationIdentifier = tour.recordingHost.newTourConversationIdentifier
+        tour.controller.start()
+        tour.controller.beginDemos()
+        tour.skipUntil(.backgroundTask)
+
+        func report(_ taskIdentifier: UUID, _ status: ElfTaskStatus, failureReason: String? = nil) {
+            tour.taskSnapshots.send([GuidedTourTaskSnapshot(
+                taskIdentifier: taskIdentifier,
+                originConversationIdentifier: tourConversationIdentifier,
+                status: status,
+                failureReason: failureReason
+            )])
+        }
+
+        // It failed: not done, and the card says what failed.
+        let failedTask = UUID()
+        report(failedTask, .running)
+        report(failedTask, .failed, failureReason: "The web search didn't answer.")
+        #expect(!tour.controller.isCurrentDemoDone)
+        #expect(tour.controller.backgroundTaskFailure == "The web search didn't answer.")
+
+        // Try again waits for the user to ask once more.
+        tour.controller.tryTheBackgroundTaskAgain()
+        #expect(tour.controller.backgroundTaskFailure == nil)
+        #expect(!tour.controller.isCurrentDemoDone)
+
+        // Stopped, with no reason given: not done either.
+        let stoppedTask = UUID()
+        report(stoppedTask, .running)
+        report(stoppedTask, .cancelled)
+        #expect(!tour.controller.isCurrentDemoDone)
+        #expect(tour.controller.backgroundTaskFailure == GuidedTourText.taskDidNotFinish)
+
+        // One that finished its work counts.
+        let finishedTask = UUID()
+        report(finishedTask, .running)
+        report(finishedTask, .done)
+        #expect(tour.controller.isCurrentDemoDone)
+        #expect(tour.controller.backgroundTaskFailure == nil)
+
+        // Skip stays the other way on after a failure.
+        let secondTour = Self.makeTour()
+        secondTour.controller.start()
+        secondTour.controller.beginDemos()
+        secondTour.skipUntil(.backgroundTask)
+        let secondFailedTask = UUID()
+        secondTour.taskSnapshots.send([GuidedTourTaskSnapshot(
+            taskIdentifier: secondFailedTask, originConversationIdentifier: secondTour.recordingHost.newTourConversationIdentifier, status: .running
+        )])
+        secondTour.taskSnapshots.send([GuidedTourTaskSnapshot(
+            taskIdentifier: secondFailedTask, originConversationIdentifier: secondTour.recordingHost.newTourConversationIdentifier, status: .failed
+        )])
+        secondTour.controller.skipCurrentDemo()
+        #expect(secondTour.controller.progress.outcomes[.backgroundTask] == .skipped)
+        #expect(secondTour.controller.phase == .finished)
+    }
+
     // MARK: - Words and motion
 
     @Test func theIntroductionSaysItUsesTokensAndCanBeLeft() {

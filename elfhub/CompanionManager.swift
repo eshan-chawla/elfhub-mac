@@ -478,7 +478,8 @@ final class CompanionManager: ObservableObject {
                         GuidedTourTaskSnapshot(
                             taskIdentifier: elfTask.id,
                             originConversationIdentifier: elfTask.originConversationIdentifier,
-                            status: elfTask.status
+                            status: elfTask.status,
+                            failureReason: elfTask.failureReason
                         )
                     }
                 }

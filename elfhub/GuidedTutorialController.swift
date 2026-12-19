@@ -322,6 +322,8 @@ struct GuidedTourTaskSnapshot: Equatable {
     let taskIdentifier: UUID
     let originConversationIdentifier: UUID?
     let status: ElfTaskStatus
+    /// Why it failed, in the task's own words, when it did.
+    var failureReason: String? = nil
 }
 
 /// Where the tour is on screen.
@@ -337,6 +339,11 @@ enum GuidedTourText {
     static let introduction = String(
         localized: "Each demo uses your own models and services, so it uses a few tokens and counts toward your spend limits. Skip any demo, or press Leave tour (or Esc) at any step; you can resume later. Nothing moves on until you press Next.",
         comment: "Guided tour: introduction text."
+    )
+    /// The background task demo's task didn't finish, and it gave no reason.
+    static let taskDidNotFinish = String(
+        localized: "The task stopped before it finished.",
+        comment: "Guided tour: background task demo, when the task failed or was stopped without a reason."
     )
     /// Why the tour's chat can't open now: a reply is still streaming.
     static let finishTheReplyFirst = String(
@@ -381,6 +388,9 @@ final class GuidedTutorialController: ObservableObject {
     /// Why the tour's chat couldn't open just now ("Finish or stop the reply
     /// first."), shown on the introduction card; nil otherwise.
     @Published private(set) var tourConversationProblem: String?
+    /// What went wrong with the background task demo's task (it failed or
+    /// was stopped); the card offers Try again and Skip. Nil otherwise.
+    @Published private(set) var backgroundTaskFailure: String?
 
     /// Read whenever availability is asked, so it follows Settings.
     var setupFacts: () -> GuidedTourSetupFacts = { GuidedTourSetupFacts() }
@@ -686,10 +696,24 @@ final class GuidedTutorialController: ObservableObject {
             guard progress.tourStartedTaskIdentifiers.contains(taskIdentifier),
                   taskSnapshot.status.isFinished,
                   tourTaskIdentifiersSeenFinished.insert(taskIdentifier).inserted,
-                  taskSnapshot.status != .cancelled,
                   currentDemo == .backgroundTask, !isCurrentDemoDone else { continue }
-            markTheCurrentDemoDone()
+            // Only a task that finished its work counts; one that failed or
+            // was stopped says so, and the user can try again or skip.
+            if taskSnapshot.status == .done {
+                backgroundTaskFailure = nil
+                markTheCurrentDemoDone()
+            } else {
+                let failureReason = taskSnapshot.failureReason?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                backgroundTaskFailure = failureReason.isEmpty ? GuidedTourText.taskDidNotFinish : failureReason
+            }
         }
+    }
+
+    /// Try again, after the demo's task failed: the card waits for the user
+    /// to ask once more in the tour's chat (the tour never asks for them).
+    func tryTheBackgroundTaskAgain() {
+        guard currentDemo == .backgroundTask else { return }
+        backgroundTaskFailure = nil
     }
 
     private func markTheCurrentDemoDone() {
@@ -701,6 +725,7 @@ final class GuidedTutorialController: ObservableObject {
     private func resetTheDemoSignals() {
         dictationFieldTextAtTakeStart = nil
         isWaitingForDictatedWords = false
+        backgroundTaskFailure = nil
     }
 
     // MARK: Helpers

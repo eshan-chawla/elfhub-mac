@@ -138,7 +138,11 @@ struct GuidedTutorialPane: View {
 
             switch availability {
             case .ready:
-                demoStatusLine(isDone: isDone)
+                if let backgroundTaskFailure = guidedTutorialController.backgroundTaskFailure {
+                    problemLine(backgroundTaskFailure)
+                } else {
+                    demoStatusLine(isDone: isDone)
+                }
             case let .notSetUp(reason, setUpIn):
                 problemLine(reason)
                 setUpLink(title: String(
@@ -166,6 +170,10 @@ struct GuidedTutorialPane: View {
                     if !isDone {
                         Button("Skip") { guidedTutorialController.skipCurrentDemo() }
                             .dsGhostButtonStyle()
+                    }
+                    if guidedTutorialController.backgroundTaskFailure != nil {
+                        Button("Try again") { guidedTutorialController.tryTheBackgroundTaskAgain() }
+                            .dsSecondaryButtonStyle()
                     }
                     Button("Next") { guidedTutorialController.goToNextDemo() }
                         .dsPrimaryButtonStyle()
