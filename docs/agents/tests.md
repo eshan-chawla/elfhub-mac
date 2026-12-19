@@ -635,6 +635,11 @@ One entry per test file, with what it covers.
   lost earlier thinking (one that only lost the same blocks again doesn't count), cache share as cached over all input, older records and
   traces without totals still decoding, and the card saying tokens, cache share, cost and in how many rounds reasoning was lost, with no
   token or cache words when no usage was reported)
+- `ElfEffectCardTextTests` (an approval card in any language: a translated wording with zero-width joiners (Hindi conjuncts) shows as
+  written and only payload values show ⟨U+…⟩, a joiner in a connector's or terminal line's values still shows; the model reads a
+  card's English `plainWords` while the card and pill show `shownPlainWords`, and a card saved with only English words shows them; a card
+  parked across a language change is refused with its own calm reason, a mismatch in the same language with the stern one; Always allow
+  labels are saved as a key and values and shown in the app's language, a label saved as text shows as written)
 - `ElfEffectApprovalPolicyTests` (allow / ask / park for a clean turn with and without Always allow, a turn that read any kind of outside
   content (page, file, screen, connector, attachment, shared text, Mac data) and a marked chat — Always allow neither applies nor is
   offered nor remembered there —, every kind kept by name, the user's words never skip the card, only exact typed answers count and only
@@ -1616,9 +1621,13 @@ other events, the visibility helper only in tabs
 - `StringCatalogTests` (the string catalog check, with the helper `StringCatalogScanner` — not a test — which reads the catalogs and finds
   SwiftUI text literals, `String(localized:)` and `LocalizedStringResource` keys in the app's sources through `SettingsTextScanner`'s
   tokenizer: the scanner's own cases (plain strings, `+`-joined and `verbatim:` texts and `.keyboardShortcut` are not keys; specifiers
-  normalize like interpolations); every key used in the sources is in `Localizable.xcstrings`, no entry is stale, every entry has a
-  comment, every translation and plural variant takes its key's arguments, and the permission prompts are in `InfoPlist.xcstrings` word
-  for word)
+  normalize like interpolations); every key used in the sources is in `Localizable.xcstrings`, and every key the compiler recorded in
+  the unit-test build's `.stringsdata` (read beside the test host, sources that are gone skipped) is there exactly, so a specifier that
+  changed type fails; no entry is stale by those same compiler keys; no key starts or ends with a space; every entry has a comment;
+  every translation and plural variant takes its key's arguments; English plural variants reach the built app (one/other, and a count
+  through its substitution); no translatable text quotes, or says to say or type, a word a matcher compares (stop words, spoken and
+  typed answers, the resume word, spoken verbs), and the hints name the matchers' own constants; the permission prompts are in
+  `InfoPlist.xcstrings` word for word)
 - `StringCatalogScanner` (a helper, not a test: reads `Localizable.xcstrings` and `InfoPlist.xcstrings`, finds localized literals in the
   app's sources, normalizes format specifiers and lists a format string's conversions; used by `StringCatalogTests` and
   `SettingsTextLengthTests`)

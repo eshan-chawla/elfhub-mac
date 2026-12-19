@@ -990,7 +990,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ElfResultPageViews.swift`** (~240 lines) — `ElfResultPageView` (a page's sections with the reply card views, updating in
   place, and the page's "Undo last change"), `ElfTaskTellControl` ("Tell it…" for a running task, on its row and page), `ElfResultPageQuestionView` (the parked question with the Work tab's answer field) and `ChatTaskResultPageCard`
   (under the reply that started a task: title, state, question, page).
-- **`ElfEffectApproval.swift`** (~620 lines) — The approval card's pure parts: `ElfEffectKind`, `ElfEffectKindDefinition` (a feature's
+- **`ElfEffectApproval.swift`** (~790 lines) — The approval card's pure parts: `ElfEffectKind`, `ElfEffectKindDefinition` (a feature's
   Codable payload, its payload-free plain words, the card's text rendered from the payload, `runsCommands`, its Always allow pattern and
   matcher), `ElfEffectStructuredPayload`, `ElfEffectAlwaysAllowProposal` / `ElfEffectAlwaysAllowOffer` (an encoded pattern and its label),
   `ElfEffectRequestRefusal`, `ElfEffectPayloadText` (hidden characters shown as ⟨U+XXXX⟩, found in every string of a payload),
@@ -1012,7 +1012,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   protocols, the in-memory stand-ins used by the unit-test host, and `MacDataDateFormats` (reads the model's dates, writes result times).
 - **`MacDataTools.swift`** (~700 lines) — `MacDataToolGroup`, `MacDataToolSwitches`, `MacDataAccessText`, `MacDataTools.tools` and
   the four tools (`find_calendar_events`, `change_calendar_event`, `find_reminders`, `change_reminder`), `MacDataResultText`.
-- **`MacDataEffects.swift`** (~615 lines) — `CalendarChangeEffect` / `ReminderChangeEffect` (payloads, card text, Always allow for one
+- **`MacDataEffects.swift`** (~690 lines) — `CalendarChangeEffect` / `ReminderChangeEffect` (payloads, card text, Always allow for one
   calendar or list), their performers, `MacDataChangeLog` and `MacDataUndoAction` (Undo while unchanged since).
 - **`EventKitMacDataSource.swift`** (~315 lines) — the real stores through EventKit (`EventKitMacDataSource` for events,
   `EventKitRemindersDataSource` for reminders): full-access requests, one occurrence per change, recurrence rules on create.
@@ -1361,7 +1361,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   the user's turn), and `SaveCommandTool` (`save_command`: terminal scripts and page
   code, `pageCommandSite`), `KitLearningSettings` ("Learn kit commands as Elfs work", on by default) and `SaveScreenStepsTool`
   (`save_screen_steps`: the turn's finished sub-tasks saved after the fact as one command).
-- **`KitPackage.swift`** (~255 lines) — the .kit file: `KitPackageManifest` (`com.elfhub.kit` version 1), `KitPackage` (layout, limits,
+- **`KitPackage.swift`** (~305 lines) — the .kit file: `KitPackageManifest` (`com.elfhub.kit` version 1), `KitPackage` (layout, limits,
   `packageData`, `readAndValidate` / `validate` on `ElfImportValidator.validatedFiles`, the .elf reasons said about a .kit),
   `KitImportProblem`, `KitImportPreview` and `KitImporter` (preview under a free slug, marked third-party; install).
 - **`KitsSettingsView.swift`** (~650 lines) — Settings › Kits (`KitsSettingsContent`: every kit with its check, source, commands and run
@@ -1403,7 +1403,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   stats, one action-log entry per run, `recordRunWithoutScript` for agent and chain runs, `KitRunStarter`), `KitScriptLaunching` /
   `ProcessKitScriptLauncher` (the child process and its whole process group ended on Stop or timeout, output taken only as it arrives
   and the first and last 32 KB kept, and the Elf is told when the middle was left out), `KitCommandResult`.
-- **`KitActivity.swift`** (~270 lines) — what Elfs did with kits during a reply: `SavedKitActivity` (run / save / inspect, status,
+- **`KitActivity.swift`** (~345 lines) — what Elfs did with kits during a reply: `SavedKitActivity` (run / save / inspect, status,
   progress lines, result preview, handed to the screen agent; decoded field by field), `KitActivityReport` (keeps one and sends each
   change), `KitActivityWording`, `KitActivityCard` (one line with a status badge, opened to its steps and result).
 - **`KitInspectPageTool.swift`** (~160 lines) — `InspectPageTool` (`inspect_page`: a page's outline for writing page code; action mode;
