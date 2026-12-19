@@ -1321,9 +1321,9 @@ struct ScreenAgentHandoverTests {
         #expect(screenWork.stoppedBecauseTheMacWentToSleep)
         // The turn ends on the fixed reply, after what the Elf said.
         #expect(CompanionTurnPipeline.replyTextDeltaAfterTheMacWentToSleep(replyTextSoFar: loopResult.replyText)
-            == " The Mac went to sleep, so I stopped there. Say continue when you want me to pick it up.")
+            == " The Mac went to sleep, so I stopped there. Say “continue” when you want me to pick it up.")
         #expect(CompanionTurnPipeline.replyTextDeltaAfterTheMacWentToSleep(replyTextSoFar: "")
-            == "The Mac went to sleep, so I stopped there. Say continue when you want me to pick it up.")
+            == "The Mac went to sleep, so I stopped there. Say “continue” when you want me to pick it up.")
     }
 
     @Test func onlyTheDisplaySleepingLeavesTheElfItsRound() async throws {

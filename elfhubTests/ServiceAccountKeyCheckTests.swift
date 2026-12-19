@@ -199,7 +199,7 @@ struct ServiceAccountModelListKeyCheckTests {
         let request = try #require(requestsSent.first)
         #expect(request.value(forHTTPHeaderField: "x-goog-api-key") == "secret-key-value")
         #expect(request.url?.absoluteString.contains("secret-key-value") == false)
-        #expect(message == "The key works · 1 models.")
+        #expect(message == "The key works · 1 model.")
     }
 
     @Test func anHTMLOrEmptyObjectAnswerIsNeverCalledWorkingOnAnyModelService() async {
