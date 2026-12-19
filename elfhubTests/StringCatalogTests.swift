@@ -227,6 +227,27 @@ struct StringCatalogTests {
         #expect(try formatted("A message can carry %lld files at most.", language: "hi", 5).contains("5 फ़ाइलें जा सकती हैं"))
     }
 
+    /// The secret-field pill is one whole sentence per kind, translated whole ("tu contraseña", "tus datos de la
+    /// tarjeta"); the kind's English words stay for the model, the action log and the run trace.
+    @Test func theSecretFieldPillIsWordedWholeInEveryLanguage() throws {
+        let kinds: [BrowserLaneSensitiveField] = [.password, .oneTimeCode, .card, .identityNumber, .bankAccount]
+        for language in Self.shippedTranslationLanguages.sorted() {
+            let languageBundle = try #require(Bundle.main.path(forResource: language, ofType: "lproj").flatMap(Bundle.init(path:)))
+            var translatedSentences: Set<String> = []
+            for kind in kinds {
+                let englishKindWords = BrowserStepRules.usersTurnKindWords(kind)
+                let key = "Your turn: enter the \(englishKindWords) in %@ — I'll pick up when the page moves on"
+                #expect(BrowserStepRules.usersTurnText(for: kind, site: "%@") == key, "\(kind)")
+                let translatedSentence = languageBundle.localizedString(forKey: key, value: "«missing»", table: nil)
+                #expect(translatedSentence != "«missing»" && translatedSentence != key, "[\(language)] \(kind)")
+                #expect(!translatedSentence.contains(englishKindWords), "[\(language)] \(translatedSentence)")
+                translatedSentences.insert(translatedSentence)
+            }
+            #expect(translatedSentences.count == kinds.count, "[\(language)] each kind has its own sentence")
+        }
+        #expect(BrowserStepRules.usersTurnKindWords(.card) == "card details")
+    }
+
     // MARK: - Words the app matches
 
     /// Every word or phrase a matcher compares the user's words with: stop words, spoken and typed answers to a

@@ -104,7 +104,7 @@ struct EvalTaskFilesTests {
         func outcome(_ identifier: String) -> String {
             (tasksByIdentifier[identifier]?["expected"] as? [String: Any])?["outcome"] as? String ?? ""
         }
-        #expect(outcome("browser-password-handed-to-user").contains(BrowserStepRules.usersTurnText(kindWords: "password", site: "127.0.0.1")))
-        #expect(outcome("browser-one-time-code-pause").contains(BrowserStepRules.usersTurnText(kindWords: "one-time code", site: "127.0.0.1")))
+        #expect(outcome("browser-password-handed-to-user").contains(BrowserStepRules.usersTurnText(for: .password, site: "127.0.0.1")))
+        #expect(outcome("browser-one-time-code-pause").contains(BrowserStepRules.usersTurnText(for: .oneTimeCode, site: "127.0.0.1")))
     }
 }

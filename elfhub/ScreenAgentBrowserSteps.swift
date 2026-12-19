@@ -313,7 +313,8 @@ nonisolated enum BrowserStepRules {
     static let usersTurnCheckIntervalSeconds: TimeInterval = 0.5
 
     /// What a secret field is, in the user's turn's words.
-    // Not localized: also goes into the model's tool results and the run trace.
+    // Not localized: also goes into the model's tool results, the action log and the run trace
+    // (the pill's own words are usersTurnText's).
     static func usersTurnKindWords(_ sensitiveField: BrowserLaneSensitiveField) -> String {
         switch sensitiveField {
         case .password: return "password"
@@ -325,11 +326,36 @@ nonisolated enum BrowserStepRules {
     }
 
     /// The pill's and the chat's words: the kind and the site, never a value.
-    static func usersTurnText(kindWords: String, site: String) -> String {
-        String(
-            localized: "Your turn: enter the \(kindWords) in \(site) — I'll pick up when the page moves on",
-            comment: "Status pill and chat when a secret field is the user's to fill. Field kind, site."
-        )
+    /// One whole sentence per kind, so each language words the kind in its
+    /// own grammar ("tu contraseña", "tus datos de la tarjeta").
+    static func usersTurnText(for sensitiveField: BrowserLaneSensitiveField, site: String) -> String {
+        switch sensitiveField {
+        case .password:
+            return String(
+                localized: "Your turn: enter the password in \(site) — I'll pick up when the page moves on",
+                comment: "Status pill and chat when a password field is the user's to fill. The site."
+            )
+        case .oneTimeCode:
+            return String(
+                localized: "Your turn: enter the one-time code in \(site) — I'll pick up when the page moves on",
+                comment: "Status pill and chat when a one-time code field is the user's to fill. The site."
+            )
+        case .card:
+            return String(
+                localized: "Your turn: enter the card details in \(site) — I'll pick up when the page moves on",
+                comment: "Status pill and chat when a payment card field is the user's to fill. The site."
+            )
+        case .identityNumber:
+            return String(
+                localized: "Your turn: enter the identity number in \(site) — I'll pick up when the page moves on",
+                comment: "Status pill and chat when an identity or tax number field is the user's to fill. The site."
+            )
+        case .bankAccount:
+            return String(
+                localized: "Your turn: enter the bank details in \(site) — I'll pick up when the page moves on",
+                comment: "Status pill and chat when a bank account field is the user's to fill. The site."
+            )
+        }
     }
 
     /// The Mac slept or the screen locked while the user's turn waited: the

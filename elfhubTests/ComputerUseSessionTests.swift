@@ -947,9 +947,10 @@ struct ComputerUseSessionTests {
         session.onUsersTurn = { usersTurnTexts.append($0) }
         let stepResult = await session.runStep([toolsetCall("a", "type", #"{"text":"4242"}"#)])
         #expect(stepResult.ending == nil)
-        #expect(usersTurnTexts == [BrowserStepRules.usersTurnText(kindWords: "card details", site: "shop.example")])
+        #expect(usersTurnTexts == [BrowserStepRules.usersTurnText(for: .card, site: "shop.example")])
         #expect(screen.usersTurnResumes == [true])
         #expect(ComputerUseUsersTurnRules.secretFieldKindWords(forUsersStepReason: BrowserStepRules.sensitiveFieldUsersStepReason(.oneTimeCode)) == "one-time code")
+        #expect(ComputerUseUsersTurnRules.secretField(forUsersStepReason: BrowserStepRules.sensitiveFieldUsersStepReason(.card)) == .card)
         #expect(ComputerUseUsersTurnRules.secretFieldKindWords(forUsersStepReason: "that's in an app i keep private, so you'll need to do that part yourself.") == nil)
     }
 

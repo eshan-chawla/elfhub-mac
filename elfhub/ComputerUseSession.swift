@@ -78,11 +78,15 @@ enum ComputerUseUsersTurnRules {
     /// outline called secret (a one-time code, card, identity number, bank
     /// details). Nil for any other hand-over (the run ends there).
     static func secretFieldKindWords(forUsersStepReason reason: String) -> String? {
-        if isAPasswordFieldsUsersStep(reason: reason) { return "password" }
-        let outlinesSecretField = [BrowserLaneSensitiveField.oneTimeCode, .card, .identityNumber, .bankAccount].first { sensitiveField in
+        secretField(forUsersStepReason: reason).map(BrowserStepRules.usersTurnKindWords)
+    }
+
+    /// The same, as the kind of secret field (the pill words it in the app's language).
+    static func secretField(forUsersStepReason reason: String) -> BrowserLaneSensitiveField? {
+        if isAPasswordFieldsUsersStep(reason: reason) { return .password }
+        return [BrowserLaneSensitiveField.oneTimeCode, .card, .identityNumber, .bankAccount].first { sensitiveField in
             reason == BrowserStepRules.sensitiveFieldUsersStepReason(sensitiveField)
         }
-        return outlinesSecretField.map(BrowserStepRules.usersTurnKindWords)
     }
 
     /// Moved on: in the same app, another web page, or the user went into
@@ -1342,13 +1346,14 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             }
             // A password field the user's turn, when what has the keyboard
             // can be told: the run waits for them instead of ending.
-            if lastScreenUnavailability == nil, let kindWords = ComputerUseUsersTurnRules.secretFieldKindWords(forUsersStepReason: reason),
+            if lastScreenUnavailability == nil, let secretField = ComputerUseUsersTurnRules.secretField(forUsersStepReason: reason),
                let startFocus = await screen.usersTurnFocus() {
+                let kindWords = BrowserStepRules.usersTurnKindWords(secretField)
                 recordActionStep(recordLine: recordLineWithoutTypedText, outcome: .usersStep, outcomeReason: "the user's turn to enter the " + kindWords)
                 let focusWatch = UsersTurnFocusWatch(startFocus: startFocus)
                 let usersTurnEnding = await waitForTheUsersTurn(
                     text: BrowserStepRules.usersTurnText(
-                        kindWords: kindWords,
+                        for: secretField,
                         site: startFocus.webPageHost
                             ?? startFocus.applicationName
                             ?? String(localized: "this app", comment: "Status pill: the user's turn, when the app's name is unknown.")
@@ -1619,7 +1624,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         round: inout RoundInProgress
     ) async {
         let kindWords = BrowserStepRules.usersTurnKindWords(sensitiveField)
-        let usersTurnText = BrowserStepRules.usersTurnText(kindWords: kindWords, site: outline.pageHost)
+        let usersTurnText = BrowserStepRules.usersTurnText(for: sensitiveField, site: outline.pageHost)
         recordBrowserStepInActionLog(actionKind: actionKind, summary: recordLine, element: element, outline: outline,
                                      consentDecision: "user's step: their turn to enter the " + kindWords, outcome: .handedToUser)
         traceRecorder?.recordStep(
