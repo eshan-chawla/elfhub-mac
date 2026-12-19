@@ -49,6 +49,10 @@ One entry per test file, with what it covers.
   answer to a colour, the prompt and history notes, marks outliving the turn and its timers until Esc, a follow-up moving the mark it
   names, marks whose page changed taken down, the app / window / Space page watch and tracker)
 - `ConsentPolicyTests`
+- `ConsentPolicyLocalizedTitleTests` (F3 review: Spanish, Hindi and German send, delete, buy, confirm and quit titles have their
+  effect, accents and case folded, whole words only ("Enviado", "भेजेंगे" aren't); leaving full screen isn't quitting; ordinary
+  Spanish and Hindi buttons ("Aceptar", "Guardar", "छोड़ें", "रद्द करें") ask nothing; an English word in the same title still
+  decides; a Spanish "Eliminar" click asks)
 - `EscapeStopTests` (when the Esc tap runs)
 - `DictationShortcutTests` (right Option by default and matched only by the right-hand key, the fn preset, matching an explicit shortcut,
   which keys conflict (right Option not with Control + Option), the Dictate key moving off push-to-talk's, held keys only with right Option
@@ -935,7 +939,8 @@ One entry per test file, with what it covers.
   name nothing; a bare "Quit" adds no phrase; the spoken yes is the action's own verb, ⌘Tab answerable by voice; Return in
   Spotlight or Alfred asks in every mode; review fixes (A1): any Return combo in Spotlight, Alfred, Raycast or LaunchBar and any
   click or press_control on a launcher's element asks in every mode; an item with an ordinary shortcut isn't judged by its title
-  ("Vollbildmodus beenden", ⌃⌘F); "quit Notes" names the Dock's Quit on Notes' icon)
+  ("Vollbildmodus beenden", ⌃⌘F); "quit Notes" names the Dock's Quit on Notes' icon; F3 review: the Apple menu's, the Dock's and
+  loginwindow's items without a shortcut are known by their Spanish and Hindi titles, outside the Apple menu "Reiniciar" is an app's own)
 - `ScreenStepModifierKeysTests` (A7 review: a pointer or key step waits for the user's modifier keys and gives up after 0.5 s;
   pointer and key steps wait, element, menu, open and clipboard steps don't; a synthesized mouse event carries exactly the keys
   elfhub holds; push-to-talk while a step is being done stops only that step, with nothing pressed, and a step nobody spoke during
@@ -1114,7 +1119,8 @@ One entry per test file, with what it covers.
 - `ElfCommandAskReasonTests` (every reason survives being stored and is stored as its code with its English beside; an unknown code
   reads as its English; the English is what the reasons said before the codes; the reader and flags give codes; the card shows one
   sentence per reason; a payload saved with English reasons decodes and reads in the card's earlier wording)
-- `ElfCommandToolTests` (A3: plain lines and every shell metacharacter class; patterns matched on words, never text — "git status; rm
+- `ElfCommandToolTests` (A3: the card's time limit in the app's language, English as the model reads it; plain lines and every shell
+  metacharacter class; patterns matched on words, never text — "git status; rm
   -rf ~" never matches "git status"; patterns that would allow anything refused; the kits' findings and the always-ask tools never
   allow-listable; the folder confined against links and `..`, read-only grants refused; paths outside and protected places always ask
   and park; off by default, off on import, never in the Morning brief; an allowed pattern runs unattended in a clean background run and
@@ -1146,7 +1152,7 @@ One entry per test file, with what it covers.
 - `ChatGPTPlanSignInTests` (PKCE, authorize URL, callback checks, token bodies, credentials, ID-token validation)
 - `ChatGPTPlanAccountTests` (full sign-in through a simulated browser, consent re-prompt, renewal once for two callers, terminal vs
   temporary refresh errors, sign-out, loopback listener (a return before it knows the state refused without ending the sign-in; its
-  browser pages HTML-escape their translated text);
+  browser pages HTML-escape their translated text and carry the app's language as `lang`);
   the shared account is in memory under tests)
 - `ChatGPTPlanResponsesTests` (plan body rules, namespace tools, raw-item replay, stream events, plan errors, a 403 naming no plan error
   the plan briefly unavailable and never a refused key, no retry on the limit, model list)
@@ -1632,7 +1638,9 @@ other events, the visibility helper only in tabs
   changed type fails; no entry is stale by those same compiler keys; no key starts or ends with a space; every entry has a comment;
   every translation and plural variant takes its key's arguments; English plural variants reach the built app (one/other, and a count
   through its substitution); no translatable text quotes, or says to say or type, a word a matcher compares (stop words, spoken and
-  typed answers, the resume word, spoken verbs), and no translation quotes one; the hints name the matchers' own constants; the
+  typed answers, the resume word, spoken verbs, and the examples English-only matchers read, quoted “ ”, " " or ‘ ’), and no
+  translation quotes one; those examples come from the matchers' constants and pass them; the secret-field pill is a whole translated
+  sentence per kind in every language; the hints name the matchers' own constants; the
   permission prompts are in `InfoPlist.xcstrings` word for word; every shipped language (`shippedTranslationLanguages`: es, hi) has
   every translatable key in both catalogs, complete plural forms (one and other) wherever the English varies, an .lproj in the built
   app, and its plural forms read right at runtime)

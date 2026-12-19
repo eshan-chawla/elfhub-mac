@@ -2552,8 +2552,8 @@
   menu's, the Dock's) or a loginwindow button (its shut down and log out dialogs, the Force Quit window) is named too
   (`systemCommand(of:targetElementFacts:chosenMenuItemFacts:)`, `ResolvedScreenAction.systemCommand`): a menu item by its shortcut
   in any language (`AccessibilityElementFacts.menuItemShortcut` from AXMenuItemCmdChar/Modifiers/Glyph, `MenuItemShortcut`; ⌘Q,
-  ⌃⌘Q, ⇧⌘Q, ⌥⇧⌘Q, ⌥⌘⎋), else, only when it has no shortcut, by its title (English and German; "Vollbildmodus beenden", ⌃⌘F, is
-  no quit), Shut Down, Restart and Sleep only in the Apple menu, which is the
+  ⌃⌘Q, ⇧⌘Q, ⌥⇧⌘Q, ⌥⌘⎋), else, only when it has no shortcut, by its title (English, German, Spanish and Hindi, accents and
+  case folded; "Vollbildmodus beenden", ⌃⌘F, and "Salir de pantalla completa" are no quit), Shut Down, Restart and Sleep only in the Apple menu, which is the
   menu bar's first menu whatever its title (`isInTheAppleMenu`; a menu path's item is read from the front app's menu bar,
   `MenuBarCommandPerformer.chosenMenuItemFactsInFrontmostApplication`). "Lock Screen" is a close-or-quit title. The user's words
   must name the Mac itself: "log me out of …" and "sign out of …" don't, reboot and restart need "my Mac" or "the computer", "lock"
@@ -2704,7 +2704,16 @@
   launchctl or pmset with a word that leaves the session (shut down, restart, reboot, log out, sleep, bootout or their AppleScript
   events) on the same line, is blocked by `KitStaticChecks` ("shuts down, restarts, logs out or sleeps the Mac"). Known gaps: a
   Terminal command (`osascript`, `shutdown`) the screen agent types is the A2 terminal card's (after Reach merges); a title in a
-  language other than English or German with no shortcut (Shut Down, Restart, Sleep, the Dock's Quit) isn't recognised.
+  language other than English, German, Spanish or Hindi with no shortcut (Shut Down, Restart, Sleep, the Dock's Quit) isn't
+  recognised.
+  F3 review: a button or menu title's effect (`sensitiveEffect(forTargetText:)`) reads `targetTitleKeywordsByEffect` (English) first
+  and, only when none matched, `targetTitleKeywordsInOtherLanguagesByEffect` (Spanish, Hindi and German: send, delete, buy, pay,
+  order, subscribe, transfer money, confirm, register, quit, close, log out, shut down, restart, sleep, lock), folded with
+  `WebCommitmentConsent.folded` and matched as whole words (no letter, digit or combining mark beside them), so another language only
+  adds cards and never changes an English title's effect; words every ordinary dialog uses ("Aceptar" is OK, "छोड़ें" is Skip,
+  "करें" alone is "do") are left out, and leaving full screen ("Salir de pantalla completa", "Vollbildmodus beenden",
+  "पूर्ण स्क्रीन से बाहर निकलें") is taken out first. The user's words that authorize an effect stay English
+  (`utteranceKeywordsByEffect`): a Spanish or Hindi request answers these cards on the card.
 - **Awake during a run, safe when it sleeps anyway** (`ComputerUseWakeGuard.swift`): `beginComputerUseRun` holds one IOKit assertion
   (`kIOPMAssertionTypePreventUserIdleDisplaySleep`, "elfhub is working on your screen" — no display or idle system sleep) for the whole
   run, foreground or background — steps, waits, approval cards, the model's thinking — and `finishComputerUseRun` releases it (a newer
@@ -3648,7 +3657,9 @@
   `StringCatalogTests`). Shipped translations: Spanish (`es`) and Hindi (`hi`, sentences end with the danda "।"), both in
   `knownRegions`; their glossaries are `docs/translations/es.md` and `hi.md`, and `swift scripts/strings/apply-translations.swift
   <language> <file.json>…` merges a translator's JSON (value, plural forms or a substitution per key) into a catalog, refusing renamed
-  keys, a shape that doesn't match the English's variation and differing specifiers. `StringCatalogTests` holds every language in
+  keys, a shape that doesn't match the English's variation (a plural for a plain key included) and differing specifiers (in every
+  plural variant, which may not leave its count out, and each substitution variant exactly one `%arg`); `--self-test` checks those
+  rules on made-up entries. `StringCatalogTests` holds every language in
   `shippedTranslationLanguages` to: every translatable key translated, the key's arguments, complete plural forms, the app bundle
   carrying it, and no quoted matched word; `SettingsTextLengthTests` measures every catalog language, Settings literals and the row
   details built in code alike. SwiftUI literals (`Text("…")`, `Button("…")`, `.help("…")` …) are keys as they stand; a `String` built in code
@@ -3660,8 +3671,14 @@
   commitment words); a `// Not localized:` comment marks the cases that look like UI. A word the app matches is named in UI text only
   as an argument from the matcher's own constant (`SpokenStopCommand.stopWordsAndPhrasesAsShown`,
   `SpokenConfirmationParser.shortestSpokenYes`, `ElfEffectApprovalTypedAnswer.typedAllowWord`, `ScreenAgentRunWording.resumeMessageText`),
-  so no translation can promise a word nothing listens for; `StringCatalogTests` fails translatable text that quotes, or says to say or
-  type, one. The spoken stop listener recognizes `en-US` whatever the Mac's language (its words are English). Where a model and the user
+  so no translation can promise a word nothing listens for; so is an example of what to say that an English-only matcher reads
+  (`TaskRequest.backgroundWorkExampleRequest` in the background-work refusal, `ElfScheduleRequest.outrightRequestExample` on the
+  Scheduled card), which translations keep in English and say so; `StringCatalogTests` fails translatable text that quotes (“ ”,
+  " " or ‘ ’), or says to say or type, one. The secret-field pill (`BrowserStepRules.usersTurnText(for:site:)`) is one whole
+  sentence per kind; the kind's English words (`usersTurnKindWords`) go only to the model, the action log and the trace. A command
+  card's time limit (`RunCommandEffect.shownTimeLimitText`) is named in the app's language, never the region's, so the card renders
+  the same when asked and when run (English keeps `timeLimitText`'s words, which the model reads). The ChatGPT sign-in browser
+  pages carry the app's language as `lang`. The spoken stop listener recognizes `en-US` whatever the Mac's language (its words are English). Where a model and the user
   both see a text, the model's copy is English from plain literals and the shown one is translated: an approval card's `plainWords`
   (model, gate, saved records) and `shownPlainWords` (card, pill); a card's payload values get `ElfEffectPayloadText.visible`, its
   translated wording never (Hindi conjuncts carry zero-width joiners). A card keeps the language it was asked in (`askedInLanguage`); one

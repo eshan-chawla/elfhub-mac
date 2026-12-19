@@ -312,8 +312,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   given), `fieldText` for the corrections watch (length checked first), pure
   `AccessibilitySnapping` rules, `AccessibilityElementActions` (`AXPress` for
   native buttons, verified text insertion for long plain text), CG↔AppKit global conversion.
-- **`ConsentPolicy.swift`** (~980 lines) — Pure consent decision per action (proceed / explicit confirmation / user's step): negation- and
-  noun-aware authorization, typed newline = Return, sensitive apps and web pages (`isSensitiveWebPage`), Secure Event Input,
+- **`ConsentPolicy.swift`** (~1,100 lines) — Pure consent decision per action (proceed / explicit confirmation / user's step): negation- and
+  noun-aware authorization, button and menu title effects in English, then Spanish, Hindi and German, typed newline = Return, sensitive apps and web pages (`isSensitiveWebPage`), Secure Event Input,
   `requiresFreshApproval`, `consequentialEffect`; `SystemCommand` (quit, force quit, lock, log out, switch apps, the Apple menu's
   Shut Down, Restart and Sleep: `systemCommand(of:)`, `userUtteranceNamesSystemCommand`); `UtteranceWords` tokenizer.
 - **`WebCommitmentConsent.swift`** (~370 lines) — Payments and sends on a web page (`WebCommitmentAction`: transfer, donate, subscribe,
