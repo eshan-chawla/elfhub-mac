@@ -33,11 +33,20 @@ enum ScreenAnnotationShape: Equatable {
 }
 
 struct ScreenAnnotation: Equatable {
-    let shape: ScreenAnnotationShape
+    var shape: ScreenAnnotationShape
     let label: String?
     /// 1-based screen number from the screenshot labels; nil means the
     /// primary-focus screen.
     let screenNumber: Int?
+    /// The mark's name ("save-arrow"), so a later turn can move, erase or
+    /// restyle it. Given by the model or assigned before the mark is placed
+    /// (`ScreenMarkIdentifiers`).
+    var markIdentifier: String? = nil
+    /// A stronger or dashed line; marks are always in the Elf's pen colour.
+    var emphasis: ScreenMarkEmphasis = .normal
+    /// A few words of the reply the mark goes with, so it's drawn as they're
+    /// said (`ScreenMarkTimeline`); nil appears whole.
+    var spokenCue: String? = nil
 }
 
 enum ScreenGuidanceCommand: Equatable {
@@ -111,7 +120,10 @@ enum ScreenGuidanceCoordinateNormalizer {
             case let .note(anchor, text):
                 convertedShape = .note(anchor: convertPoint(anchor, screenNumber: screenNumber), text: text)
             }
-            return .annotate(ScreenAnnotation(shape: convertedShape, label: annotation.label, screenNumber: screenNumber))
+            // Only the shape changes: the mark keeps its name, emphasis and cue.
+            var convertedAnnotation = annotation
+            convertedAnnotation.shape = convertedShape
+            return .annotate(convertedAnnotation)
 
         case let .act(action):
             switch action {
@@ -181,8 +193,21 @@ enum PlacedAnnotationShape: Equatable, Codable {
 }
 
 struct PlacedAnnotation: Identifiable, Equatable {
+    /// The view's identity: kept when a mark only changes emphasis or follows
+    /// its element, new when it's drawn again (moved by a follow-up).
     let id = UUID()
-    let shape: PlacedAnnotationShape
+    var shape: PlacedAnnotationShape
     let label: String?
-    let displayFrame: CGRect
+    var displayFrame: CGRect
+    /// The mark's name on the board (`ScreenMarkBoard`).
+    var markIdentifier: String? = nil
+    var emphasis: ScreenMarkEmphasis = .normal
+    /// See `ScreenAnnotation.spokenCue`.
+    var spokenCue: String? = nil
+    /// How much of the mark the Elf's pen has drawn, 0…1
+    /// (`ScreenMarkTimeline`); 1 everywhere but the live overlay.
+    var drawProgress: Double = 1
+    /// The window the mark's element is in (AppKit global): a mark that
+    /// follows its element is cut off at the window's edge (Show S3).
+    var clipFrame: CGRect? = nil
 }

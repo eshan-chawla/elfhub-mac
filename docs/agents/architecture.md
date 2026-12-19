@@ -748,7 +748,18 @@
   `.spokenCaptionAdvanced` only while the setting is on; a reply that isn't spoken (voice off, or an Elf's own voice off) is always
   shown as `.unspokenCaptionAvailable` as it streams. `ScreenGuidanceOverlayModel.liveCaptionTranscript` feeds `LiveCaptionPanel`; the
   pill shows only listening / thinking / acting / hints and hides once speech starts; captions clear on a new turn, Esc or acting, 4 s
-  after speech ends, or after a reading time for unspoken text.
+  after speech ends, or after a reading time for unspoken text. **Marks in time with speech** (Show S2, `ScreenMarkTimeline.swift`):
+  `CompanionManager` also sends every sentence's progress as `.replySentenceSpoken(sentence:spokenFraction:)` (captions on or off);
+  `StreamingReplyPresenter` sends `.replySpeechOpened` when a reply is spoken, `StreamingSpeechPlayer.onUtteranceFinished` (an
+  utterance ending on its own, said or not) becomes `.replySpeechEnded`, and `onSpeechStopped` `.replySpeechInterrupted`. Each mark
+  carries a cue (`ScreenMarkSpokenCue`: the last six words of the sentence its tag follows — the first sentence after it when nothing
+  came before — or the annotate tool's `with_words`); `ScreenGuidanceOverlayModel` feeds `ScreenMarkTimeline`, which holds a mark back
+  until a spoken sentence holds its cue (whole words, normalized) and draws it as that sentence is said, marks sharing a sentence one
+  after the other, never backwards. A mark whose sentence was already said when the reply's marks were placed appears whole; one being
+  said picks up where the voice is. An interruption pauses the pen where it is; the next spoken reply or the next turn ending finishes
+  what was left, and after `ScreenGuidanceOverlayModel.pausedPenFinishSeconds` (5 s) it finishes anyway (the Dictate key can stop the
+  voice after the turn ended, when neither follows). Labels and note text appear whole, never fading in (only strokes draw). Speech ending finishes every mark; no speech, no cue or Reduce Motion (whole at its sentence's start) as described
+  under Motion.
 - **On-device speech models (MLX)**: downloadable speech-to-text and voice models from Hugging Face, run with mlx-audio-swift.
   `OnDeviceComputeProfile` (chip + memory → `ComputeTier`), `OnDeviceVoiceModelCatalog` (recommended picks per tier with license/credit,
   pasted-repo parsing, voices from a model's `voices/` folder or the catalog, the clearest ones first —
@@ -1348,6 +1359,59 @@
   elfhub's marks); both have a Before / After switch (`BeforeAfterPicker`), and clicking opens `ScreenshotViewerSheet` over the chat
   with the same switch. Saving, screenshots and deletion are in Settings › Privacy and permissions. One `TextChatViewModel` (owned by
   `CompanionManager`) backs both the main window's Chat section (with a conversation list) and the compact chat window.
+- **Lessons** (Show S5; `SavedLesson.swift`, `SavedLessonReplay.swift`, `SavedLessonViews.swift`, `TextChatViewModel+Lessons.swift`):
+  a reply that drew on the screen can be kept as a lesson — the user's choice, "Keep as lesson" under the reply (`KeepLessonRow`),
+  never automatic. `CompanionTurnPipeline` hands the chat `TurnResult.lessonScreen` (`ReplyLessonScreen.make`: the guidance
+  capture's `imageData` — the masked, privacy-filtered image the model saw, never `comparisonImageData` — with the reply's pointer and
+  marks on that display, display-local, each `SavedLessonMark` keeping its label, emphasis and `spokenCue`; nil when nothing was drawn
+  or for models without vision), whatever "Save screenshots with chats" says. A spoken reply's `StreamingReplyPresenter` keeps a
+  `ReplySpeechRecording`: every sentence it queues (held sentences left unsaid aren't), and, through
+  `StreamingSpeechPlayer.enqueue(…onSentencePlayed:)`, the `PreparedSpeech` each played with — an audio voice's bytes (ElevenLabs,
+  OpenAI-compatible, on-device model); Apple's voice speaks straight to the speakers, so its sentences have no audio; the recording
+  finishes when the utterance ends (`startUtterance(using:onUtteranceEnded:)`, said through or stopped). `CompanionManager` puts it
+  on `TurnResult.replySpeechRecording`. `TextChatViewModel.completeExchange` holds both (`ReplyLessonMaterial`) in memory for the
+  last `maximumRepliesHoldingLessonMaterial` (5) replies that drew; deleting the chat lets them go; nothing is held after a relaunch.
+  The button waits for the reply to finish speaking (`ReplyLessonOffer.waitingForSpeech`). Keeps run one at a time
+  (`lessonKeepingQueueTail`: each waits for the one before to store its files, so two can't pass the total cap on the same space).
+  Keeping (`SavedLessonKeeper.makeLesson`) runs the screenshot through the personal-number masker again (`defaultScreenshotMasker`,
+  following the user's switch; only its output is stored), turns each sentence's audio compact with AVFoundation alone
+  (`SavedLessonAudioCompressor`: the bytes are read and measured in memory with `AVAudioPlayer(data:)`; compressed audio such as
+  ElevenLabs' MP3 is kept as made; uncompressed WAV becomes a raw AAC (ADTS) stream, `.aac`, 32 kbit/s a channel — an `.m4a`'s
+  32 KB header would outweigh a sentence — through a work folder `elfhub-lesson-audio-<uuid>` in the temporary folder, only while
+  "Save chats" is on; with it off the WAV is kept in memory untranscoded, so no voice audio touches the disk; leftover work folders
+  are removed at launch, `removeLeftoverWorkFolders`), and times each sentence by its stored audio's played length, or by its words
+  (`SavedLessonTextTiming`, 2.5 words a second, at least 1 s) when no audio was kept (voice off, Apple's voice, a sentence cut off).
+  `audioFileExtension(guessedFrom:)` tells ADTS (`FF F1`/`FF F9`, layer bits 00) from an MP3 frame. Caps
+  (`SavedLessonLimits`): 12 MB a lesson, 200 MB for all lessons on disk and in memory; over either, the reply says why
+  (`SavedLessonKeeper.KeepFailure.explanation`) and nothing already kept is removed. A reply whose marks had no screenshot says a
+  lesson can't be kept for it. A reply whose chat is no longer in the store (deleted, alone or with Delete all chats) is never kept:
+  the press does nothing and says so (`KeepFailure.chatDeleted`), so a deleted chat can't be saved back. Settings › Delete all chats
+  goes through `TextChatViewModel.deleteAllConversations`, which also lets go of every held lesson and starts the chat on screen
+  afresh. The lesson is saved on the reply (`StoredChatMessage.keptLesson`, decoded with `try?`, never sent to a model, cleared by
+  `ElfExporter.conversationWithOnlyExchanges`) and its files under `Conversations/Lessons/<conversation id>/<lesson id>/`
+  (`screenshot.jpg`, `sentence-N.<ext>` — `SavedLessonFileNames`: a decoded lesson with another screenshot name isn't read, another
+  clip name makes its sentence silent, and the store makes no path from any other name; `ChatConversationStore.saveLessonFiles`), or in
+  memory for the session while "Save chats" is off (written out if it's turned on); `deleteConversation` and `deleteAllConversations`
+  remove them, and the replay card's Remove (asks first) removes one. At launch `removeOrphanedLessonFolders` removes UUID-named
+  folders under Lessons whose chat has no file, and (chats saved, so loaded) lesson folders no reply keeps. Settings' "Delete saved
+  screenshots" leaves lessons (its dialog says so) and its size counts only the Screenshots folder. `SavedLessonReplayCard` is built
+  from a `SavedLessonFiles` value loaded once through a `LessonFileReading` reader (`ChatLessonFileReader`), asked only for the
+  lesson's own screenshot and clip names; everything it shows and plays comes from that value. It replays inside the reply: the
+  screenshot, the marks through the overlay's own `ScreenAnnotationShapeView` (Annotation Orange — what an Elf drew; labels and notes
+  drawn bigger by `markTextScale` so they show at least at `DS.Typography.nanoSize`) and `PointerAtTargetView` in static mode,
+  play / pause / stop and the sentence being said. `SavedLessonReplayPlayer` keeps the clock by the stored durations (about 30 ticks
+  a second, at most 0.25 s a tick after a stall; tests drive `advance(bySeconds:)`), starts each sentence's kept clip as the sentence
+  starts (`LessonReplayAudioOutput`, `AVAudioPlayer(data:fileTypeHint:)` from the stored bytes with the type its extension names,
+  the next clip prepared while the one before plays) and moves on only when the sentence's stored time has passed and its clip has
+  finished (the player's delegate; at most 5 s more for a clip that never says so), so no sentence's end is cut off. Each play from
+  the start gets a new `replayRunIdentifier`, which keys the marks' views, so the poster's whole marks aren't eased back to nothing.
+  `SavedLessonReplayCoordinator.shared` keeps one replay at a time: starting or resuming one stops another, and push-to-talk
+  key-down, live speech starting (`onSpeechStarted`) and the card's window hiding (occlusion) stop it.
+  `SavedLessonReplayTimeline` feeds the stored sentences to a fresh `ScreenMarkTimeline` with every mark placed at the start (each
+  sentence as a new one, `startsNewSentence`, so a sentence said twice is two; live speech is unchanged), so each mark is drawn as its
+  sentence is said (Reduce Motion: whole as it starts); a mark whose words no kept sentence holds is whole from the start; before
+  playing and after the end every mark shows whole. Replay sends nothing: no model, voice service or network
+  (`SavedLessonTests.aWholeReplayReadsOnlyTheLessonsOwnFilesAndPlaysOnlyTheirBytes`, and a source scan as a second check).
 - **Screen Capture**: ScreenCaptureKit (macOS 14.2+). Before a screenshot leaves the Mac, privacy-blocklisted apps and a browser showing a
   private website are left out (`PrivateWebsiteList`) and personal numbers are blacked out (`ScreenshotSensitiveContentMasker`). While
   the private-website guard is on, screenshots and screen-agent zooms also omit browsers whose pages Accessibility couldn't check.
@@ -1898,7 +1962,33 @@
 - **Point · Annotate · Act**: An Elf embeds `[POINT:...]` and annotation (`[HIGHLIGHT|CIRCLE|ARROW|UNDERLINE|NOTE:...]`) tags, or calls
   `point_at` / `annotate`. `TagGuidanceDecoder` turns them into `ScreenGuidanceCommand`s; `ScreenGuidanceCoordinateNormalizer` converts
   the model's coordinate convention (pixels / 0–999 / 0–1000) to screenshot pixels; `ScreenGuidancePlacement` maps them to screen
-  points and refines them with Accessibility (`AccessibilityElementLocator`). **The screen on request**: the turn holds the screenshot
+  points and refines them with Accessibility (`AccessibilityElementLocator`). **Marks that last** (`ScreenMarks.swift`): every mark
+  has an id — `annotate`'s `id`, or `#id` after a tag's name (`[ARROW#save:…]`), else `CompanionTurnPipeline.identifyingMarks` gives
+  the lowest "mark-N" not on screen; a name a reply gives twice goes to its first mark and the repeats become "save-2", … — and stays up after the reply until its page changes, Esc, or a next reply's marks replace it
+  (`ScreenMarkBoard` in `ScreenGuidanceOverlayModel`; see Guidance Lifetime in `architecture-decisions.md`). A follow-up draws a mark
+  again by its id to move it, erases one (`erase: true`, `[ERASE:id]`), gives one emphasis (`emphasis` bold / dashed / normal,
+  `[EMPHASIS:id:bold]`; never a colour: a colour argument is answered "colours aren't available", `shownResultText`) or keeps the
+  others (`keep_other_marks`, `[KEEP_MARKS]`); these come as `ScreenMarkEdits` on `.guidancePlaced`. An edit naming a mark no longer up
+  refers to nothing (new marks still replace the board). A call that only erases, restyles or keeps a named mark (no shape,
+  `GuidanceToolDefinitions.onlyChangesMarksOnScreen`) goes through before any look (`ElfAgentLoop.reasonGuidanceCallIsNotShown`). At
+  most six marks stay up: past that the oldest ones the reply didn't draw or change come down
+  (`ScreenMarkBoard.markIdentifiersTakenDownToMakeRoom`), the history note names them and a `keep_other_marks` call's result says so.
+  While marks are up, the user's message carries `ScreenMarkSummary.promptNote` (each mark's id, kind and label, and how to change
+  them; only for a model that sees), and the history keeps "(marks you drew: …)" (`historyNote`, named marks only).
+  `ScreenMarkPageTracker` emits `.screenMarksLeftTheirPage` when another app comes forward, the user moves to another Space
+  (`activeSpaceDidChangeNotification`) or another window of the marks' app comes to the front (the window list's front window number,
+  checked every 0.5 s while marks are up; `ScreenMarkPageWatch`, pure; elfhub's own windows don't count). **Marks follow scrolling** (Show S3,
+  `ScreenMarkAnchor.swift`): `ScreenMarkAnchorTracker` (started by `CompanionManager`) anchors each placed mark to the element under
+  `ScreenMarkAnchorMath.anchorPoint` through `ScreenMarkElementReading` (`AccessibilityScreenMarkElementReader` →
+  `AccessibilityElementLocator.screenMarkElementCandidate` / `screenMarkElementFacts` / `screenMarkAnchorReading`), checked by
+  `ScreenMarkAnchorPrivacy` (`ScreenMarkAnchorPrivacyEnvironment.live()`), polls on `ScreenMarkAnchorPollSchedule` (0.1 s while marks
+  move and for 1 s after, 0.5 s while still, nothing read and 1 s between checks while the screen sleeps, locks or switches user) while
+  anchored marks are up and sends `.screenMarksFollowedTheirElements` (offset, clip and display per id, only when changed) or
+  `.screenMarksLeftTheirPage`. The clip is the element's page — its nearest `AXScrollArea` or `AXWebArea`, cut at the window
+  (`ScreenMarkAnchorMath.visibleFrame`); a window moved to another display takes its marks there (`ScreenMarkAnchorPlacement.displayFrame`).
+  A page is told by `ScreenMarkPageIdentity`: a browser page by its address less the #part, other windows by their title less digits,
+  brackets and an "Edited" note; a mark placed with none readable takes the first one read. The overlay keeps the board's marks as
+  placed (`marksOnBoard`) and draws them moved (`ScreenMarkAnchorMath.translated`) and masked to `clipFrame`. Lifetime, cost and privacy lines: Guidance Lifetime in `architecture-decisions.md`. **The screen on request**: the turn holds the screenshot
   taken when the request ended (`ScreenLookForTurn.heldCaptures`, in memory, dropped with the turn unless shown). An Elf whose model
   sees images and calls tools, answering in the foreground (`CompanionTurnPipeline.offersLookAtScreen`; background workers never), gets
   no screenshot with the message: it calls `look_at_screen` (`LookAtScreenTool`, no arguments, `ScreenLookTool.swift`) — the first look
@@ -3173,9 +3263,12 @@
     takes its timing from `DS.Motion` and none runs with Reduce Motion: through `DS.Motion.animation(_:reduceMotion:)`, except
     `ScreenAnnotationShapeView`, which calls `withAnimation(DS.Motion.slow)` behind its own Reduce Motion guard. A pressed button shrinks to
     98% over the fast timing (`DS.Motion.pressScale`; not with Reduce Motion) and a hover changes colour only. Nothing fades or slides in by
-    itself: the welcome's one arrival (`DS.Motion.arrival(duration:delay:)`, cubic-bezier(0.23, 1, 0.32, 1)) is the single exception, and
-    what appears in answer to a turn — an Elf's marks, the status pill and captions, the lines an Elf writes into the notepad — comes with
-    its event, not with time. Nothing decorative loops: only the spinner and the listening dot, which show state.
+    itself, with two named exceptions: the welcome's one arrival (`DS.Motion.arrival(duration:delay:)`, cubic-bezier(0.23, 1, 0.32, 1)),
+    and "Pen draws" (decided 2026-12-18, Show S2): while a reply is spoken, the Elf's pen draws each mark stroke by stroke as its sentence
+    is said (`ScreenMarkTimeline` → `PlacedAnnotation.drawProgress` → `trim` in `ScreenAnnotationShapeView`, smoothed between the voice's
+    word steps over `DS.Motion.fast`; labels and note text go on whole, with no animation on their opacity); with Reduce Motion a mark appears whole when its sentence starts, and with no speech marks appear
+    whole as before. Otherwise what appears in answer to a turn — an Elf's marks, the status pill and captions, the lines an Elf writes
+    into the notepad — comes with its event, not with time. Nothing decorative loops: only the spinner and the listening dot, which show state.
   - **Buttons, badges and keys**: `DSButtonStyle` kinds are `primary` (solid `accent`, white label: the one main action in a view),
     `secondary` (surface, `borderStrong` outline), `ghost`, `danger` (solid red, only to confirm something destructive),
     `destructiveSecondary` (secondary with a red label: the first click toward something destructive, which then confirms with `.danger`)

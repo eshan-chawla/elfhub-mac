@@ -37,6 +37,7 @@ struct SpokenSentenceSegmenter {
     private static let guidanceTagNames = [
         "POINT", "CLICK", "DOUBLECLICK", "SCROLL", "TYPE", "KEY",
         "HIGHLIGHT", "CIRCLE", "ARROW", "UNDERLINE", "NOTE",
+        "ERASE", "EMPHASIS", "KEEP_MARKS",
         "NOTEPAD", "NOTEPAD_LINE",
         "DELETE_FILE", "ASSIGN_TASK", "CANCEL_TASK",
     ]
@@ -50,7 +51,9 @@ struct SpokenSentenceSegmenter {
 
     private static let completeGuidanceTagPattern: NSRegularExpression? = {
         let tagNameAlternation = guidanceTagNames.joined(separator: "|")
-        return try? NSRegularExpression(pattern: #"\[(?:"# + tagNameAlternation + #"):[^\]]*\]"#)
+        // A mark's tag may carry its name after the tag's ("[ARROW#save:…]");
+        // [KEEP_MARKS] has no colon at all.
+        return try? NSRegularExpression(pattern: #"\[(?:"# + tagNameAlternation + #")(?:#[^:\]]*)?:[^\]]*\]|\[KEEP_MARKS\]"#)
     }()
 
     private var rawResponseText = ""
@@ -115,11 +118,12 @@ struct SpokenSentenceSegmenter {
         guard let lastOpeningBracket = text.lastIndex(of: "["),
               !text[lastOpeningBracket...].contains("]") else { return nil }
         let textAfterBracket = text[text.index(after: lastOpeningBracket)...]
-        let tagNamePart = textAfterBracket.prefix { $0 != ":" }
+        let tagNamePart = textAfterBracket.prefix { $0 != ":" && $0 != "#" }
         let possibleTagNames = guidanceTagNames + ElfToolTags.silentBlockTagNames
         let couldBeTagName = possibleTagNames.contains { $0.hasPrefix(tagNamePart) }
         // Once a colon follows a full tag name, everything up to "]" is the tag.
-        let hasCompleteTagNameAndColon = textAfterBracket.contains(":") && possibleTagNames.contains(String(tagNamePart))
+        let hasCompleteTagNameAndColon = (textAfterBracket.contains(":") || textAfterBracket.contains("#"))
+            && possibleTagNames.contains(String(tagNamePart))
         return (couldBeTagName || hasCompleteTagNameAndColon) ? lastOpeningBracket : nil
     }
 

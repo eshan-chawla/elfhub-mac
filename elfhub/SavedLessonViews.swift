@@ -1,0 +1,336 @@
+//
+//  SavedLessonViews.swift
+//  elfhub
+//
+//  Lessons in chat (Show S5): "Keep as lesson" under a reply that drew on
+//  the screen, and the kept lesson's replay card inside that reply — the
+//  stored screenshot with the Elf's marks drawn in time with the stored
+//  voice, with play, pause and stop. The marks keep Annotation Orange (they
+//  are what an Elf drew, through the overlay's own mark views); everything
+//  else is the design system's. Nothing slides or fades in; with Reduce
+//  Motion each mark appears whole as its sentence starts.
+//
+//  Everything shown comes from the lesson's own files: replay sends nothing.
+//
+
+import AppKit
+import SwiftUI
+
+// MARK: - Keep as lesson
+
+/// Under a reply that drew this session: the press that keeps it, and why
+/// it couldn't be kept when it couldn't.
+struct KeepLessonRow: View {
+    let lessonOffer: ReplyLessonOffer
+    let lessonNotice: String?
+    let onKeep: () -> Void
+
+    private var helpText: String {
+        switch lessonOffer {
+        case .waitingForSpeech: return "Available once it finishes speaking"
+        case .keeping: return "Keeping the lesson"
+        case .available, .none: return "Keep this explanation to replay here, marks and voice together"
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DS.Spacing.xs) {
+            if lessonOffer != .none {
+                Button(action: onKeep) {
+                    HStack(spacing: DS.Spacing.xs) {
+                        Image(systemName: "graduationcap")
+                        Text(lessonOffer == .keeping ? "Keeping…" : "Keep as lesson")
+                    }
+                }
+                .buttonStyle(DSButtonStyle(kind: .ghost, size: .small))
+                .disabled(lessonOffer != .available)
+                .pointerCursor(isEnabled: lessonOffer == .available)
+                .help(helpText)
+            }
+            if let lessonNotice {
+                Text(lessonNotice)
+                    .font(DS.Typography.micro)
+                    .foregroundColor(DS.Colors.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}
+
+// MARK: - Replay card
+
+/// A kept lesson inside its reply.
+struct SavedLessonReplayCard: View {
+    let keptLesson: SavedLesson
+    let onRemove: () -> Void
+
+    @StateObject private var replayPlayer: SavedLessonReplayPlayer
+    @State private var screenshotImage: NSImage?
+    @State private var isConfirmingRemoval = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// The lesson's files are read once, when the card first appears (a
+    /// state object's value is made only once), and everything the card
+    /// shows and plays comes from them.
+    init(keptLesson: SavedLesson, lessonFileReader: LessonFileReading, onRemove: @escaping () -> Void) {
+        self.keptLesson = keptLesson
+        self.onRemove = onRemove
+        _replayPlayer = StateObject(wrappedValue: SavedLessonReplayPlayer(
+            lessonFiles: SavedLessonFiles.load(lesson: keptLesson, from: lessonFileReader)
+        ))
+    }
+
+    /// The card's picture, at most this wide in the reading column.
+    static let maximumPictureWidth: CGFloat = 360
+
+    /// How much bigger the marks' labels and notes are drawn so that, with
+    /// the whole picture scaled down by `compositionScale`, a label still
+    /// shows at the smallest size the app sets text at (`DS.Typography.nanoSize`).
+    static func markTextScale(compositionScale: CGFloat) -> CGFloat {
+        guard compositionScale > 0 else { return 1 }
+        return max(1, DS.Typography.nanoSize / (DS.Typography.labelSize * compositionScale))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DS.Spacing.sm) {
+            header
+            picture
+                .frame(maxWidth: Self.maximumPictureWidth)
+                .clipShape(RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
+                        .stroke(DS.Colors.borderSubtle, lineWidth: 1)
+                )
+            controls
+        }
+        .padding(DS.Spacing.md)
+        .frame(maxWidth: Self.maximumPictureWidth + DS.Spacing.md * 2, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: DS.CornerRadius.card, style: .continuous)
+                .fill(DS.Colors.surface1)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: DS.CornerRadius.card, style: .continuous)
+                .stroke(DS.Colors.borderSubtle, lineWidth: 1)
+        )
+        .task(id: keptLesson.id) {
+            guard let screenshotJPEGData = replayPlayer.lessonFiles.screenshotJPEGData else { return }
+            screenshotImage = NSImage(data: screenshotJPEGData)
+        }
+        .onDisappear {
+            replayPlayer.stop()
+        }
+        // Closing, minimizing or covering the window (or hiding elfhub)
+        // stops the replay: nobody's watching it.
+        .background(WindowHiddenObserver(onWindowHidden: { replayPlayer.stop() }))
+        .confirmationDialog("Remove this lesson?", isPresented: $isConfirmingRemoval, titleVisibility: .visible) {
+            Button("Remove lesson", role: .destructive) {
+                replayPlayer.stop()
+                onRemove()
+            }
+        } message: {
+            Text("Its screenshot and voice are removed from this Mac. The reply stays.")
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: DS.Spacing.sm) {
+            Image(systemName: "graduationcap")
+                .font(DS.Typography.micro)
+            Text("Lesson")
+                .font(DS.Typography.smallMedium)
+            Text(summaryText)
+                .font(DS.Typography.micro)
+                .foregroundColor(DS.Colors.textTertiary)
+            Spacer(minLength: DS.Spacing.sm)
+            Button(action: { isConfirmingRemoval = true }) {
+                Image(systemName: "trash")
+            }
+            .buttonStyle(DSButtonStyle(kind: .ghost, size: .small))
+            .help("Remove lesson")
+            .accessibilityLabel("Remove lesson")
+            .pointerCursor()
+        }
+        .foregroundColor(DS.Colors.textSecondary)
+    }
+
+    /// "3 sentences, 12 s" — and that it's silent when no voice was kept.
+    private var summaryText: String {
+        let sentenceCount = keptLesson.sentences.count
+        let sentencesText = sentenceCount == 1 ? "1 sentence" : "\(sentenceCount) sentences"
+        let secondsText = "\(Int(keptLesson.totalDurationSeconds.rounded())) s"
+        let soundText = keptLesson.hasSound ? "" : ", no sound kept"
+        return "\(sentencesText), \(secondsText)\(soundText)"
+    }
+
+    private var picture: some View {
+        let compositionSize = keptLesson.displaySizeInPoints.width > 0 && keptLesson.displaySizeInPoints.height > 0
+            ? keptLesson.displaySizeInPoints
+            : CGSize(width: 16, height: 10)
+        return GeometryReader { geometry in
+            let compositionScale = min(
+                geometry.size.width / compositionSize.width,
+                geometry.size.height / compositionSize.height
+            )
+            composition(
+                compositionSize: compositionSize,
+                markTextScale: Self.markTextScale(compositionScale: compositionScale)
+            )
+                .frame(width: compositionSize.width, height: compositionSize.height, alignment: .topLeading)
+                .scaleEffect(compositionScale, anchor: .topLeading)
+                .frame(
+                    width: compositionSize.width * compositionScale,
+                    height: compositionSize.height * compositionScale,
+                    alignment: .topLeading
+                )
+                .clipped()
+        }
+        .aspectRatio(compositionSize.width / compositionSize.height, contentMode: .fit)
+        .accessibilityLabel("The screenshot this lesson was drawn on")
+    }
+
+    /// Laid out at the display's size, the way the overlay drew it, then
+    /// scaled to fit — the same as a saved screenshot with marks.
+    private func composition(compositionSize: CGSize, markTextScale: CGFloat) -> some View {
+        let markDrawProgress = replayPlayer.markDrawProgress(reduceMotion: reduceMotion)
+        let placedAnnotations = keptLesson.placedAnnotations
+        return ZStack(alignment: .topLeading) {
+            if let screenshotImage {
+                Image(nsImage: screenshotImage)
+                    .resizable()
+                    .frame(width: compositionSize.width, height: compositionSize.height)
+            } else {
+                Rectangle()
+                    .fill(DS.Colors.contrastTint.opacity(0.04))
+                    .frame(width: compositionSize.width, height: compositionSize.height)
+            }
+            // Indexed: the rebuilt marks get fresh ids on every render. Keyed
+            // by the replay's run too, so Play starts the marks' views afresh
+            // at nothing drawn rather than easing the poster's whole marks
+            // back to nothing.
+            ForEach(placedAnnotations.indices, id: \.self) { markIndex in
+                ScreenAnnotationShapeView(
+                    placedAnnotation: Self.placedAnnotation(
+                        placedAnnotations[markIndex],
+                        drawProgress: markDrawProgress.indices.contains(markIndex) ? markDrawProgress[markIndex] : 1
+                    ),
+                    screenFrame: keptLesson.localScreenFrame,
+                    animatesAppearance: false,
+                    textScale: markTextScale
+                )
+                .id(MarkViewIdentity(replayRunIdentifier: replayPlayer.replayRunIdentifier, markIndex: markIndex))
+            }
+            if let placedPointer = keptLesson.placedPointer {
+                PointerAtTargetView(
+                    placedPointer: placedPointer,
+                    screenFrame: keptLesson.localScreenFrame,
+                    animatesAppearance: false
+                )
+            }
+        }
+    }
+
+    /// A mark's view belongs to one run of the replay.
+    private struct MarkViewIdentity: Hashable {
+        let replayRunIdentifier: UUID
+        let markIndex: Int
+    }
+
+    private static func placedAnnotation(_ placedAnnotation: PlacedAnnotation, drawProgress: Double) -> PlacedAnnotation {
+        var drawnAnnotation = placedAnnotation
+        drawnAnnotation.drawProgress = drawProgress
+        return drawnAnnotation
+    }
+
+    private var controls: some View {
+        HStack(alignment: .center, spacing: DS.Spacing.sm) {
+            Button(action: togglePlayback) {
+                HStack(spacing: DS.Spacing.xs) {
+                    Image(systemName: replayPlayer.playbackState == .playing ? "pause.fill" : "play.fill")
+                    Text(playButtonTitle)
+                }
+            }
+            .buttonStyle(DSButtonStyle(kind: .secondary, size: .small))
+            .pointerCursor()
+
+            Button(action: { replayPlayer.stop() }) {
+                Image(systemName: "stop.fill")
+            }
+            .buttonStyle(DSButtonStyle(kind: .ghost, size: .small))
+            .disabled(replayPlayer.playbackState == .notStarted)
+            .pointerCursor(isEnabled: replayPlayer.playbackState != .notStarted)
+            .help("Stop")
+            .accessibilityLabel("Stop")
+
+            if let currentSentenceText = replayPlayer.currentSentenceText {
+                Text(currentSentenceText)
+                    .font(DS.Typography.small)
+                    .foregroundColor(DS.Colors.textSecondary)
+                    .lineLimit(2)
+            }
+        }
+    }
+
+    private var playButtonTitle: String {
+        switch replayPlayer.playbackState {
+        case .playing: return "Pause"
+        case .paused: return "Resume"
+        case .notStarted, .finished: return "Play"
+        }
+    }
+
+    private func togglePlayback() {
+        if replayPlayer.playbackState == .playing {
+            replayPlayer.pause()
+        } else {
+            replayPlayer.play()
+        }
+    }
+}
+
+// MARK: - Window visibility
+
+/// Calls `onWindowHidden` when the window holding this view stops being
+/// visible: closed (the main window only hides), minimized, fully covered,
+/// or elfhub hidden.
+private struct WindowHiddenObserver: NSViewRepresentable {
+    let onWindowHidden: () -> Void
+
+    func makeNSView(context: Context) -> WindowHiddenObserverView {
+        WindowHiddenObserverView()
+    }
+
+    func updateNSView(_ windowHiddenObserverView: WindowHiddenObserverView, context: Context) {
+        windowHiddenObserverView.onWindowHidden = onWindowHidden
+    }
+
+    final class WindowHiddenObserverView: NSView {
+        var onWindowHidden: (() -> Void)?
+        private var occlusionObserver: NSObjectProtocol?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let occlusionObserver {
+                NotificationCenter.default.removeObserver(occlusionObserver)
+                self.occlusionObserver = nil
+            }
+            guard let window else { return }
+            occlusionObserver = NotificationCenter.default.addObserver(
+                forName: NSWindow.didChangeOcclusionStateNotification,
+                object: window,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, let window = self.window, !window.occlusionState.contains(.visible) else { return }
+                    self.onWindowHidden?()
+                }
+            }
+        }
+
+        deinit {
+            if let occlusionObserver {
+                NotificationCenter.default.removeObserver(occlusionObserver)
+            }
+        }
+    }
+}

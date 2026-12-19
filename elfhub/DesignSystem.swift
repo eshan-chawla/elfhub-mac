@@ -316,11 +316,15 @@ enum DS {
         static var smallMedium: Font { interface(size: 13, weight: .medium) }
         /// Dense product panels only.
         static var micro: Font { interface(size: 11, weight: .regular) }
-        static var nano: Font { interface(size: 10, weight: .regular) }
+        static var nano: Font { interface(size: nanoSize, weight: .regular) }
+        /// The smallest size the app sets text at; scaled-down pictures
+        /// (a lesson's replay) keep their words at least this big.
+        static let nanoSize: CGFloat = 10
 
         /// Section labels: 12 pt semibold in the interface font, sentence
-        /// case. Pair with `.dsLabelStyle()`.
-        static var label: Font { interface(size: 12, weight: .semibold) }
+        /// case. Pair with `.dsLabelStyle()`. Also an Elf's mark labels.
+        static var label: Font { interface(size: labelSize, weight: .semibold) }
+        static let labelSize: CGFloat = 12
         /// Code, commands, IDs and keys.
         static var code: Font { mono(size: 13, weight: .regular) }
 
@@ -392,6 +396,21 @@ enum DS {
         static let xl: CGFloat = 20
         static let xxl: CGFloat = 24
         static let xxxl: CGFloat = 32
+    }
+
+    // MARK: - The Elf's pen
+
+    /// How an Elf's marks are drawn. Never a colour beside Annotation
+    /// Orange: a mark stands out by weight (bold) or a dashed line.
+    enum Pen {
+        static let lineWidth: CGFloat = 2.5
+        static let boldLineWidth: CGFloat = 4
+        /// The light edge under the line, this much wider than it.
+        static let edgeExtraWidth: CGFloat = 3
+        static let dashPattern: [CGFloat] = [8, 7]
+        /// A note card's orange edge, and a bold note's.
+        static let noteEdgeWidth: CGFloat = 3
+        static let boldNoteEdgeWidth: CGFloat = 6
     }
 
     // MARK: - Corner Radii

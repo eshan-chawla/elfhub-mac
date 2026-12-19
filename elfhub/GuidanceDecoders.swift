@@ -83,6 +83,9 @@ struct GuidanceDecodeResult: Equatable {
     let commands: [ScreenGuidanceCommand]
     /// The point tag's label even when it was [POINT:none], for logging.
     let pointLabel: String?
+    /// What the reply asked of the marks already on screen (erase, emphasis,
+    /// keep them); moves are new marks drawn with an existing mark's name.
+    var markEdits: ScreenMarkEdits = .none
 
     var actions: [CompanionScreenAction] {
         commands.compactMap { command in
@@ -132,7 +135,8 @@ enum TagGuidanceDecoder {
         return GuidanceDecodeResult(
             spokenText: pointParseResult.spokenText,
             commands: commands,
-            pointLabel: pointParseResult.elementLabel
+            pointLabel: pointParseResult.elementLabel,
+            markEdits: annotationParseResult.markEdits
         )
     }
 }
@@ -172,11 +176,11 @@ enum GuidanceToolDefinitions {
 
     static let annotateToolDefinition = LanguageModelToolDefinition(
         name: annotateToolName,
-        description: "Draw one mark on the user's screen: a highlight box, circle, arrow, underline, or a short note. Use sparingly — one to three marks per reply.",
+        description: "Draw one mark on the user's screen: a highlight box, circle, arrow, underline, or a short note. Use sparingly — one to three marks per reply. Marks stay up after your reply until the page changes or your next marks replace them. Give a mark an id to change it later: call again with the same id to move or reshape it, with erase: true to remove it, or with an emphasis to make it stand out. Marks are always drawn in your pen's colour; colours aren't available.",
         inputSchema: [
             "type": "object",
             "properties": [
-                "shape": ["type": "string", "enum": ["highlight", "circle", "arrow", "underline", "note"]],
+                "shape": ["type": "string", "enum": ["highlight", "circle", "arrow", "underline", "note"], "description": "needed to draw; leave out to only erase or restyle a mark by id"],
                 "x": ["type": "number", "description": "highlight/underline: first corner or left end; circle: center; arrow: tail; note: top-left"],
                 "y": ["type": "number"],
                 "x2": ["type": "number", "description": "highlight: opposite corner; arrow: head (what it points at); underline: right end"],
@@ -184,10 +188,48 @@ enum GuidanceToolDefinitions {
                 "radius": ["type": "number", "description": "circle radius, same units as x and y"],
                 "text": ["type": "string", "description": "note text, under about six words"],
                 "label": ["type": "string", "description": "optional short caption for the mark"],
+                "id": ["type": "string", "description": "a short name for the mark, like \"save-arrow\"; the id of a mark already on screen changes that mark"],
+                "erase": ["type": "boolean", "description": "true to remove the mark with this id"],
+                "emphasis": ["type": "string", "enum": ScreenMarkEmphasis.allCases.map(\.rawValue), "description": "bold or dashed to make a mark stand out; normal undoes it"],
+                "keep_other_marks": ["type": "boolean", "description": "true to add this mark beside the ones already on screen; otherwise a reply's new marks replace them. at most six stay up: the oldest ones this reply didn't change come down first"],
+                "with_words": ["type": "string", "description": "the few words of your reply this mark goes with, quoted exactly; it's drawn as you say them"],
             ],
-            "required": ["shape", "x", "y"],
         ]
     )
+
+    /// Arguments that ask for a colour. Marks are the Elf's pen only, so these
+    /// are never drawn; the tool says so.
+    private static let colourArgumentNames: Set<String> = ["color", "colour", "stroke_color", "fill"]
+
+    /// An annotate call that only erases, restyles or keeps a mark already
+    /// named (an id, no shape): it draws nothing new, so it needs no look at
+    /// the screen first.
+    static func onlyChangesMarksOnScreen(_ toolCall: LanguageModelToolCall) -> Bool {
+        guard toolCall.toolName == annotateToolName else { return false }
+        let arguments = toolCall.argumentsDictionary
+        guard arguments["shape"] == nil,
+              ScreenMarkIdentifiers.sanitized(arguments["id"] as? String) != nil else { return false }
+        let erases = arguments["erase"] as? Bool == true
+        let restyles = (arguments["emphasis"] as? String).flatMap { ScreenMarkEmphasis(rawValue: $0.lowercased()) } != nil
+        let keepsOtherMarks = arguments["keep_other_marks"] as? Bool == true
+        return erases || restyles || keepsOtherMarks
+    }
+
+    /// What a guidance call that was drawn is answered: "shown", plus, when
+    /// it asked for a colour, that colours aren't available.
+    /// Also, when it added marks beside the ones up, that at most six stay.
+    static func shownResultText(for toolCall: LanguageModelToolCall) -> String {
+        guard toolCall.toolName == annotateToolName else { return ElfAgentLoop.guidanceToolResultText }
+        let arguments = toolCall.argumentsDictionary
+        var resultText = ElfAgentLoop.guidanceToolResultText
+        if arguments.keys.contains(where: { colourArgumentNames.contains($0.lowercased()) }) {
+            resultText += ", in your pen's colour: colours aren't available. to make a mark stand out, give it an emphasis (bold or dashed)."
+        }
+        if arguments["keep_other_marks"] as? Bool == true {
+            resultText += " at most six marks stay on screen: past that, the oldest ones this reply didn't change come down."
+        }
+        return resultText
+    }
 }
 
 /// Decodes native guidance tool calls into the same commands the tag decoder
@@ -198,6 +240,7 @@ enum ToolCallGuidanceDecoder {
         var commands: [ScreenGuidanceCommand] = []
         var pointLabel: String?
         var annotationCount = 0
+        var markEdits = ScreenMarkEdits()
 
         for toolCall in toolCalls {
             let arguments = toolCall.argumentsDictionary
@@ -213,13 +256,30 @@ enum ToolCallGuidanceDecoder {
                 commands.insert(.point(at: CGPoint(x: x, y: y), label: label, screenNumber: screenNumber), at: 0)
 
             case GuidanceToolDefinitions.annotateToolName:
-                guard annotationCount < ScreenAnnotationParser.maximumAnnotationsPerResponse,
-                      let shape = annotationShape(from: arguments) else { continue }
+                if boolValue(arguments["keep_other_marks"]) {
+                    markEdits.keepsOtherMarks = true
+                }
+                // Erasing or restyling a mark already up needs only its id.
+                if boolValue(arguments["erase"]) {
+                    markEdits.addErasure(ofMarkIdentifier: stringValue(arguments["id"]))
+                    continue
+                }
+                guard let shape = annotationShape(from: arguments) else {
+                    markEdits.addEmphasisChange(
+                        ofMarkIdentifier: stringValue(arguments["id"]),
+                        emphasisName: stringValue(arguments["emphasis"])
+                    )
+                    continue
+                }
+                guard annotationCount < ScreenAnnotationParser.maximumAnnotationsPerResponse else { continue }
                 annotationCount += 1
                 commands.append(.annotate(ScreenAnnotation(
                     shape: shape,
                     label: stringValue(arguments["label"]),
-                    screenNumber: screenNumber
+                    screenNumber: screenNumber,
+                    markIdentifier: ScreenMarkIdentifiers.sanitized(stringValue(arguments["id"])),
+                    emphasis: stringValue(arguments["emphasis"]).flatMap { ScreenMarkEmphasis(rawValue: $0.lowercased()) } ?? .normal,
+                    spokenCue: ScreenMarkSpokenCue.cue(fromQuotedWords: stringValue(arguments["with_words"]))
                 )))
 
             // perform_screen_action is the screen agent's tool, never an
@@ -232,7 +292,8 @@ enum ToolCallGuidanceDecoder {
         return GuidanceDecodeResult(
             spokenText: responseText.trimmingCharacters(in: .whitespacesAndNewlines),
             commands: commands,
-            pointLabel: pointLabel
+            pointLabel: pointLabel,
+            markEdits: markEdits
         )
     }
 
@@ -268,6 +329,14 @@ enum ToolCallGuidanceDecoder {
         if let number = value as? NSNumber { return number.doubleValue }
         if let string = value as? String { return Double(string.trimmingCharacters(in: .whitespaces)) }
         return nil
+    }
+
+    /// true, "true" or 1.
+    private static func boolValue(_ value: Any?) -> Bool {
+        if let boolean = value as? Bool { return boolean }
+        if let number = value as? NSNumber { return number.boolValue }
+        if let string = value as? String { return string.trimmingCharacters(in: .whitespaces).lowercased() == "true" }
+        return false
     }
 
     private static func intValue(_ value: Any?) -> Int? {

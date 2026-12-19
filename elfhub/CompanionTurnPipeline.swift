@@ -64,6 +64,14 @@ final class CompanionTurnPipeline {
         /// Background tasks this turn handed off or continued: their result
         /// pages show under the reply.
         var startedTaskIdentifiers: [UUID] = []
+        /// What the user may keep as a lesson: the masked screenshot the
+        /// marks were placed on and the marks with their cues. Held in memory
+        /// only (whatever "Save screenshots with chats" says) until the user
+        /// keeps it. Nil when nothing was drawn.
+        var lessonScreen: ReplyLessonScreen? = nil
+        /// The reply's sentences and its voice's audio, set by whoever spoke
+        /// it (`StreamingReplyPresenter.speechRecording`); nil when unspoken.
+        var replySpeechRecording: ReplySpeechRecording? = nil
     }
 
     private let providerConfigurationStore: ProviderConfigurationStore
@@ -216,6 +224,9 @@ final class CompanionTurnPipeline {
     /// next model's before a restart), so a stop the chat still shows for it
     /// can be taken down.
     private let onTurnAdmittedUnderSpendLimits: (ProviderConfiguration) -> Void
+    /// The Elf's marks still on screen from earlier replies (the overlay's
+    /// board), so the Elf is told their ids and new marks get names not in use.
+    private let marksOnScreenProvider: () -> [PlacedAnnotation]
 
     init(
         providerConfigurationStore: ProviderConfigurationStore,
@@ -238,8 +249,10 @@ final class CompanionTurnPipeline {
         onConversationReadOutsideContent: @escaping (UUID, Set<ElfChangeLogEntry.Influence>) -> Void = { _, _ in },
         /// Nil for the shared gate (a default argument can't reach the main actor's `.shared`).
         spendLimitGate: SpendLimitGate? = nil,
-        onTurnAdmittedUnderSpendLimits: @escaping (ProviderConfiguration) -> Void = { _ in }
+        onTurnAdmittedUnderSpendLimits: @escaping (ProviderConfiguration) -> Void = { _ in },
+        marksOnScreenProvider: @escaping () -> [PlacedAnnotation] = { [] }
     ) {
+        self.marksOnScreenProvider = marksOnScreenProvider
         self.spendLimitGate = spendLimitGate ?? .shared
         self.onTurnAdmittedUnderSpendLimits = onTurnAdmittedUnderSpendLimits
         self.kitsForTurnProvider = kitsForTurnProvider
@@ -962,6 +975,14 @@ final class CompanionTurnPipeline {
             }
         }
 
+        // Marks the Elf drew earlier that are still up, by name, so a
+        // follow-up ("make that arrow point at the other button") can change
+        // one instead of drawing it again. Only an Elf that sees can mark.
+        if capabilities.supportsVision,
+           let marksPromptNote = ScreenMarkSummary.promptNote(marksOnScreen: marksOnScreenProvider(), usesTools: usesNativeGuidanceTools) {
+            userTextForModel += "\n\n" + marksPromptNote
+        }
+
         // The user's drawing always goes with the first message; otherwise
         // only a model that can't ask for the screen gets it there.
         let screenCapturesAttachedToFirstMessage = Self.screenCapturesAttachedToFirstMessage(
@@ -1176,13 +1197,18 @@ final class CompanionTurnPipeline {
         let spokenText = guidanceDecodeResult.spokenText
         let shownNotepad = NotepadTagParser.notepad(fromResponseText: replyText)
 
-        // Bring every coordinate into the sent screenshot's pixel space.
+        // Bring every coordinate into the sent screenshot's pixel space. Every
+        // mark gets a name first, one not used by a mark still on screen.
+        let marksAreDrawnThisTurn = !(screenWork.map { $0.handoverCount > 0 } ?? false) || showsMarksWhileActingForThisTurn
         let screenshotPixelDecodeResult = GuidanceDecodeResult(
             spokenText: spokenText,
-            commands: Self.guidanceCommandsToPlace(
-                decodedCommands: guidanceDecodeResult.commands,
-                handoverCount: screenWork?.handoverCount ?? 0,
-                showsMarksWhileActing: showsMarksWhileActingForThisTurn
+            commands: Self.identifyingMarks(
+                in: Self.guidanceCommandsToPlace(
+                    decodedCommands: guidanceDecodeResult.commands,
+                    handoverCount: screenWork?.handoverCount ?? 0,
+                    showsMarksWhileActing: showsMarksWhileActingForThisTurn
+                ),
+                identifiersOnScreen: Set(marksOnScreenProvider().compactMap(\.markIdentifier))
             ).map { command in
                 ScreenGuidanceCoordinateNormalizer.convertToScreenshotPixels(
                     command,
@@ -1192,11 +1218,13 @@ final class CompanionTurnPipeline {
                     }
                 )
             },
-            pointLabel: guidanceDecodeResult.pointLabel
+            pointLabel: guidanceDecodeResult.pointLabel,
+            markEdits: marksAreDrawnThisTurn ? guidanceDecodeResult.markEdits : .none
         )
 
         // An Elf never acts: any action it wrote anyway (a stray [CLICK] tag)
         // is dropped here, and only the pointer and marks are drawn.
+        let marksOnScreenBeforeThisReply = marksOnScreenProvider()
         let placedGuidance = await placeGuidance(
             from: screenshotPixelDecodeResult,
             screenCaptures: guidanceCaptures,
@@ -1236,7 +1264,12 @@ final class CompanionTurnPipeline {
             placedPointer: placedGuidance.pointer,
             placedAnnotations: placedGuidance.annotations,
             screenAgentFindings: screenWork?.savedRun?.subtasks.map(\.findings) ?? [],
-            screenAgentRunWasPaused: screenWork?.newestSubtaskWasPaused ?? false
+            screenAgentRunWasPaused: screenWork?.newestSubtaskWasPaused ?? false,
+            marksTakenDownToMakeRoom: ScreenMarkBoard.markIdentifiersTakenDownToMakeRoom(
+                marksOnScreen: marksOnScreenBeforeThisReply,
+                newMarks: placedGuidance.annotations,
+                edits: screenshotPixelDecodeResult.markEdits
+            )
         )
         if let elfToolContextForTurn, !turnFileChanges.isEmpty {
             // Keeps the change list within its limits (500 changes, 30 days,
@@ -1264,7 +1297,15 @@ final class CompanionTurnPipeline {
             elfFileChanges: turnFileChanges,
             elfIdentifier: elfToolContextForTurn?.id,
             guidanceScreenshotJPEGData: savedTurnScreenshots.replyScreenshotJPEGData,
-            startedTaskIdentifiers: turnEffectLedger.handedOffTaskIdentifiers
+            startedTaskIdentifiers: turnEffectLedger.handedOffTaskIdentifiers,
+            lessonScreen: capabilities.supportsVision
+                ? ReplyLessonScreen.make(
+                    placedPointer: placedGuidance.pointer,
+                    placedAnnotations: placedGuidance.annotations,
+                    guidanceScreenshotJPEGData: guidanceCaptures.first?.imageData,
+                    guidanceDisplayFrame: guidanceCaptures.first?.displayFrame
+                )
+                : nil
         )
     }
 
@@ -1447,7 +1488,9 @@ final class CompanionTurnPipeline {
         /// "and the date?" next turn can build on them without looking again.
         screenAgentFindings: [String] = [],
         /// The turn's newest sub-task was kept paused for "continue".
-        screenAgentRunWasPaused: Bool = false
+        screenAgentRunWasPaused: Bool = false,
+        /// Older marks this turn's marks took down (at most six stay up).
+        marksTakenDownToMakeRoom: [String] = []
     ) -> String {
         // A turn that pointed or drew without a word says so: an empty reply
         // would be an empty text block in every later request, which Claude
@@ -1459,6 +1502,13 @@ final class CompanionTurnPipeline {
         let chatNotes = fileChanges.map(ElfFileTools.chatNote)
         if !chatNotes.isEmpty {
             assistantTextForHistory += "\n\n(you " + chatNotes.joined(separator: "; ") + ")"
+        }
+        // The marks it left up, by name, so a follow-up can change one.
+        if let marksHistoryNote = ScreenMarkSummary.historyNote(
+            placedAnnotations: placedAnnotations,
+            marksTakenDownToMakeRoom: marksTakenDownToMakeRoom
+        ) {
+            assistantTextForHistory += "\n\n" + marksHistoryNote
         }
         // What it did on the screen, so "undo that" or "now the other one"
         // makes sense next turn.
@@ -1885,8 +1935,24 @@ final class CompanionTurnPipeline {
         return GuidanceDecodeResult(
             spokenText: tagDecodeResult.spokenText,
             commands: toolDecodeResult.commands + tagCommandsToKeep,
-            pointLabel: toolDecodeResult.pointLabel ?? tagDecodeResult.pointLabel
+            pointLabel: toolDecodeResult.pointLabel ?? tagDecodeResult.pointLabel,
+            markEdits: toolDecodeResult.markEdits.merged(with: tagDecodeResult.markEdits)
         )
+    }
+
+    /// Names every mark the reply draws: its own id, or the lowest "mark-N"
+    /// not used on screen or elsewhere in the reply.
+    nonisolated static func identifyingMarks(in commands: [ScreenGuidanceCommand], identifiersOnScreen: Set<String>) -> [ScreenGuidanceCommand] {
+        let annotations = commands.compactMap { command -> ScreenAnnotation? in
+            if case let .annotate(annotation) = command { return annotation }
+            return nil
+        }
+        var identifiedAnnotations = ScreenMarkIdentifiers.assigningIdentifiers(to: annotations, identifiersOnScreen: identifiersOnScreen)
+            .makeIterator()
+        return commands.map { command in
+            guard case .annotate = command, let identifiedAnnotation = identifiedAnnotations.next() else { return command }
+            return .annotate(identifiedAnnotation)
+        }
     }
 
     /// Whether the reply's speech waits for each model round to end, so the
@@ -1955,8 +2021,9 @@ final class CompanionTurnPipeline {
 
         print("🎯 Guidance: pointer \(placedPointer == nil ? "none" : "\"\(guidanceDecodeResult.pointLabel ?? "element")\""), \(placedAnnotations.count) annotation(s)")
 
-        guard placedPointer != nil || !placedAnnotations.isEmpty else { return (nil, []) }
-        companionEventBus.emit(.guidancePlaced(pointer: placedPointer, annotations: placedAnnotations))
+        let markEdits = guidanceDecodeResult.markEdits
+        guard placedPointer != nil || !placedAnnotations.isEmpty || !markEdits.isEmpty else { return (nil, []) }
+        companionEventBus.emit(.guidancePlaced(pointer: placedPointer, annotations: placedAnnotations, markEdits: markEdits))
         return (placedPointer, placedAnnotations)
     }
 }
@@ -2075,6 +2142,7 @@ enum CompanionPromptBuilder {
       [ARROW:x1,y1,x2,y2:label] arrow from x1,y1 pointing at x2,y2
       [UNDERLINE:x1,y1,x2,y2] underline from left end to right end
       [NOTE:x,y:a few words] short note card whose top-left is at x,y
+    - marks stay on screen after your reply until the page changes or your next marks replace them. name one to change it later by putting #name after the tag's name, like [ARROW#save:x1,y1,x2,y2:label]; write it again with the same name to move it, [ERASE:name] to remove it, [EMPHASIS:name:bold] or [EMPHASIS:name:dashed] to make it stand out, and [KEEP_MARKS] to add new marks beside the ones up. marks are always in your pen's colour.
 
     examples:
     - user asks how to color grade in final cut: "you'll want to open the color inspector — it's right up in the top right area of the toolbar. click that and you'll get all the color wheels and curves. [POINT:1100,42:color inspector]"

@@ -57,6 +57,22 @@ final class CompanionManager: ObservableObject {
         audioPowerLevelPublisher: audioPowerLevelSubject.eraseToAnyPublisher()
     )
 
+    /// Takes the Elf's lasting marks down when another app comes forward.
+    private lazy var screenMarkPageTracker = ScreenMarkPageTracker(
+        companionEventBus: companionEventBus,
+        marksOnScreen: { [weak self] in self?.screenGuidanceOverlayModel.marksOnBoard ?? [] }
+    )
+    /// Keeps an Elf's marks on their element while its page scrolls (Show S3;
+    /// needs Accessibility, reads every 0.1 s only while anchored marks are up).
+    private lazy var screenMarkAnchorTracker = ScreenMarkAnchorTracker(
+        companionEventBus: companionEventBus,
+        elementReader: AccessibilityScreenMarkElementReader(),
+        privacyEnvironment: .live(),
+        markIdentifiersOnScreen: { [weak self] in
+            self?.screenGuidanceOverlayModel.marksOnBoard.compactMap(\.markIdentifier) ?? []
+        }
+    )
+
     /// Watches for Esc while elfhub is listening, thinking, talking or showing
     /// guidance, so the user can stop all of it (see `stopEverythingOnEscape`).
     private let escapeStopMonitor = UserInterruptionMonitor()
@@ -712,7 +728,8 @@ final class CompanionManager: ObservableObject {
         },
         onTurnAdmittedUnderSpendLimits: { [weak self] admittedConfiguration in
             self?.takeDownSpendLimitStopOutdatedByTurn(admittedOn: admittedConfiguration)
-        }
+        },
+        marksOnScreenProvider: { [weak self] in self?.screenGuidanceOverlayModel.marksOnBoard ?? [] }
     )
 
     // MARK: Importing .elf files
@@ -1384,6 +1401,8 @@ final class CompanionManager: ObservableObject {
         let streamingSpeechPlayer = StreamingSpeechPlayer(onDeviceFallbackProvider: systemSpeechProvider)
         streamingSpeechPlayer.onSpeechStarted = { [weak self] in
             guard let self else { return }
+            // The live voice takes over from a lesson replaying in a chat.
+            SavedLessonReplayCoordinator.shared.stopActiveReplay()
             self.turnLatencyTimeline.mark(.firstSpeech)
             self.voiceState = .responding
             self.companionEventBus.emit(.speechStarted)
@@ -1404,13 +1423,21 @@ final class CompanionManager: ObservableObject {
             if self.voiceState == .responding {
                 self.voiceState = .idle
             }
+            // The Elf's pen pauses where it is.
+            self.companionEventBus.emit(.replySpeechInterrupted)
+        }
+        streamingSpeechPlayer.onUtteranceFinished = { [weak self] in
+            self?.companionEventBus.emit(.replySpeechEnded)
         }
         // Live captions follow the voice word by word — only when the user
         // turned them on (Settings › Controls); read at each word so the
         // switch takes effect mid-reply.
         streamingSpeechPlayer.onSentenceSpeechProgress = { [weak self] sentence, revealedCharacterCount in
-            guard let self,
-                  LiveCaptionSettings.showsSpokenCaptions(isEnabled: LiveCaptionSettings.isEnabled()) else { return }
+            guard let self else { return }
+            // The Elf's pen draws each mark as its sentence is said.
+            let spokenFraction = sentence.isEmpty ? 1 : Double(revealedCharacterCount) / Double(sentence.count)
+            self.companionEventBus.emit(.replySentenceSpoken(sentence: sentence, spokenFraction: spokenFraction))
+            guard LiveCaptionSettings.showsSpokenCaptions(isEnabled: LiveCaptionSettings.isEnabled()) else { return }
             self.companionEventBus.emit(.spokenCaptionAdvanced(sentence: sentence, revealedCharacterCount: revealedCharacterCount))
         }
         return streamingSpeechPlayer
@@ -2104,6 +2131,8 @@ final class CompanionManager: ObservableObject {
         wireScreenActionCoordinator()
         wireEffectApprovalGate()
         bindEscapeStop()
+        screenMarkPageTracker.start()
+        screenMarkAnchorTracker.start()
         bindElfNamesForDictation()
         bindSpendLimitNotices()
         bindLanguageModelSwitchNoticeActions()
@@ -2117,6 +2146,10 @@ final class CompanionManager: ObservableObject {
             // At launch no import is in progress yet, so any staging folder
             // left in Imports/ is from one that never finished.
             Task.detached(priority: .utility) { ElfImporter.removeLeftoverStagingFolders() }
+            // Likewise a lesson's audio work folder left by a quit mid-keep,
+            // and lesson folders whose chat or lesson is gone.
+            Task.detached(priority: .utility) { SavedLessonAudioCompressor.removeLeftoverWorkFolders() }
+            chatConversationStore.removeOrphanedLessonFolders()
             elfTaskScheduler.onTaskFinished = { [weak self] finishedTask in
                 self?.reportBackgroundTask(finishedTask)
                 self?.elfScheduleRunner.noteTaskFinished(finishedTask)
@@ -3050,6 +3083,8 @@ final class CompanionManager: ObservableObject {
             // too so a tap installed right before a mode switch can't start
             // an afterlife dictation session.
             guard interactionInputMode.isVoiceInputEnabled else { return }
+            // A lesson replaying in a chat stops as soon as the user talks.
+            SavedLessonReplayCoordinator.shared.stopActiveReplay()
             guard !buddyDictationManager.isDictationInProgress else { return }
 
             // The last Dictate take's field is no longer watched for corrections (a refused press ends the watch too).
@@ -3240,7 +3275,7 @@ final class CompanionManager: ObservableObject {
             do {
                 // A long request to a side elf becomes a background task:
                 // the elf says it's on it, and the turn ends there.
-                let turnResult: CompanionTurnPipeline.TurnResult
+                var turnResult: CompanionTurnPipeline.TurnResult
                 if let backgroundTaskTurnResult = try await turnResultIfHandedToBackgroundTask(
                     speakingElf: speakingElf,
                     userText: transcript,
@@ -3325,6 +3360,8 @@ final class CompanionManager: ObservableObject {
                         showTaskReportHintWhenIdle(voiceSkippedPillText)
                     }
                 }
+                // The voice's audio goes with the reply, for "Keep as lesson".
+                turnResult.replySpeechRecording = streamingReplyPresenter.speechRecording
                 textChatViewModel.completeExchange(recordedVoiceExchange, with: turnResult, wasStoppedByUser: wasStoppedByUser)
                 if turnResult.consentCardIsPending && !wasStoppedByUser {
                     // Not twice for one card: with spoken updates off it
@@ -3416,7 +3453,7 @@ final class CompanionManager: ObservableObject {
         // Kept for the presenter a fallback model's answer gets.
         var holdsSpeechForScreenWork = false
         do {
-            let turnResult: CompanionTurnPipeline.TurnResult
+            var turnResult: CompanionTurnPipeline.TurnResult
             if let backgroundTaskTurnResult = try await turnResultIfHandedToBackgroundTask(
                 speakingElf: speakingElf,
                 userText: userText,
@@ -3467,6 +3504,8 @@ final class CompanionManager: ObservableObject {
             if turnResult.consentCardIsPending {
                 screenActionCoordinator.playNeedsConfirmationChimeOncePerCard()
             }
+            // The voice's audio goes with the reply, for "Keep as lesson".
+            turnResult.replySpeechRecording = streamingReplyPresenter.speechRecording
             return turnResult
         } catch {
             streamingReplyPresenter.abandon()

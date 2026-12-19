@@ -14,7 +14,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   app only); `@NSApplicationDelegateAdaptor` with `CompanionAppDelegate` creates
   `MenuBarPanelManager` and starts `CompanionManager`. `MainWindowPresenter` brings the main window forward from AppKit.
   `LaunchAtLoginSetting` handles opt-in launch at login (`SMAppService`).
-- **`CompanionManager.swift`** (~3,490 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
+- **`CompanionManager.swift`** (~3,550 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
   mounting, the event bus, the model store, chat store + shared `TextChatViewModel`, `OnDeviceModelAssistant`, `GuidedTutorialController`,
   speech output (`StreamingSpeechPlayer`), the speech-recognition choice, and onboarding completion; delegates each turn to
   `CompanionTurnPipeline`; sets up a background task's screen work (`screenAccessForBackgroundTask`: the worker hands it to the screen
@@ -131,7 +131,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ChatConversationStore.swift`** (~930 lines) — `ChatConversation` / `StoredChatMessage` (typed or spoken, optional screenshot;
   `ChatTitleSource`; `hasReadOutsideContent`, kept by `save` once set, set on an imported Elf's merged chat) and the on-device JSON
   store (save, rename in place, mark read outside content, delete, delete all, saving and screenshot toggles, screenshot files and size,
-  reveal in Finder, history turns for the model).
+  reveal in Finder, history turns for the model); a reply's `keptLesson` and the lesson files beside the chat
+  (`Lessons/<conversation id>/<lesson id>/`, in memory while "Save chats" is off; size for the total cap; removed with the chat).
 - **`ChatTitleGenerator.swift`** (~175 lines) — Chat titles and the chat list's organizing, pure: `ChatTitleSettings` ("Name chats
   automatically", on by default), `ChatTitleGenerator` (when a main chat gets a title, the small request, cleaning the model's answer),
   `ChatListDateGroup` (Today / Yesterday / Previous 7 days / Earlier) and `ChatListSearch`.
@@ -162,9 +163,11 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   question's and the reply's own screenshot for chat); `turnMayGoWithoutAHeldCapture` / `heldScreenCaptures` (a failed held capture doesn't
   fail a turn whose Elf looks on request); `turnToolContext` (the turn's `ElfToolContext`, with `chatHasReadOutsideContent` from its chat; a
   turn that reads any marks its chat).
-- **`StreamingSpeechPlayer.swift`** (~580 lines) — Sentence-queue speech player with next-sentence prefetch, on-device fallback, follow-up
-  utterances and per-sentence start actions; `StreamingReplyPresenter` (live captions + speech + notepad lines while streaming; holds
-  speech around hand-overs with spoken updates off) and `NotepadItemRevealer`.
+- **`StreamingSpeechPlayer.swift`** (~625 lines) — Sentence-queue speech player with next-sentence prefetch, on-device fallback, follow-up
+  utterances and per-sentence start actions, `onUtteranceFinished` for an utterance that ended on its own, `onSentencePlayed` and
+  `onUtteranceEnded` for a lesson's recording; `StreamingReplyPresenter` (live captions + speech + notepad lines while streaming,
+  `.replySpeechOpened` for a spoken reply; holds speech around hand-overs with spoken updates off; its `speechRecording`) and
+  `NotepadItemRevealer`.
 - **`SpeakableMarkdown.swift`** (~140 lines) — `SpeakableMarkdownFilter`: stateful, one per reply; strips markdown marks (emphasis,
   headings, list and quote marks, code ticks, link syntax), skips fenced code (saying "(the code is in the chat)" once, and a reply
   card's `ReplyCardKind.spokenMention(shownIn:)` for an `elfhub-` card fence, by its `ReplyCardPlace`; a fence only at a real line
@@ -192,23 +195,40 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`LiveCaptions.swift`** (~170 lines) — Live captions, pure: `LiveCaptionSettings` ("Show live captions", off by default; unspoken replies
   always show), `SpeechPlaybackProgress`, `SpokenWordTiming` (Apple's spoken ranges or the played audio fraction → characters revealed,
   always on a word boundary), `LiveCaptionTranscript` (finished sentences + the spoken part of the current one, newest 600 characters).
-- **`ScreenAnnotationLayerView.swift`** (~190 lines) — Draws annotations with the Elf's pen (Annotation Orange with a light edge, fading
-  in), labels as white words on `elfPenLabel` pills, and `ScreenNoteCard` notes.
-- **`CompanionEventBus.swift`** (~580 lines) — `CompanionEvent`, `CompanionEventBus`, and `ScreenGuidanceOverlayModel` (overlay state +
-  display-timing rules; every hide goes through an injectable `DelayedActionScheduler`, the real clock by default, so tests fire hides by
+- **`ScreenAnnotationLayerView.swift`** (~210 lines) — Draws annotations with the Elf's pen (Annotation Orange with a light edge; drawn
+  stroke by stroke with `drawProgress` while a reply is spoken, else fading in; bold or dashed emphasis), labels as white words on
+  `elfPenLabel` pills once a mark is drawn, and `ScreenNoteCard` notes.
+- **`CompanionEventBus.swift`** (~740 lines) — `CompanionEvent`, `CompanionEventBus`, and `ScreenGuidanceOverlayModel` (overlay state +
+  display-timing rules; the Elf's lasting marks through `ScreenMarkBoard` and `ScreenMarkTimeline`; every hide goes through an injectable `DelayedActionScheduler`, the real clock by default, so tests fire hides by
   hand); heard text (throttled to 50 ms) and the dictation pill phases; `HeardTextDisplay` (pure: the newest six words apart).
 - **`ScreenGuidanceCommand.swift`** (~163 lines) — Internal guidance vocabulary (`ScreenGuidanceCommand`, `ScreenAnnotation`), coordinate
   normalizer, and placed (screen-point) types.
-- **`GuidanceDecoders.swift`** (~315 lines) — `PointTagParser`, `TagGuidanceDecoder`, `GuidanceToolDefinitions` (an Elf's guidance tools:
+- **`GuidanceDecoders.swift`** (~385 lines) — `PointTagParser`, `TagGuidanceDecoder`, `GuidanceToolDefinitions` (an Elf's guidance tools:
   `point_at` and `annotate` only — `toolNames` is those two; `screenActionToolName` stays for the screen agent's step tool) and
   `ToolCallGuidanceDecoder`.
-- **`ScreenAnnotationParsing.swift`** (~197 lines) — Pure parser for annotation tags.
+- **`ScreenAnnotationParsing.swift`** (~250 lines) — Pure parser for annotation tags, with a mark's `#id` and the edit tags
+  (`[ERASE:id]`, `[EMPHASIS:id:style]`, `[KEEP_MARKS]`).
+- **`ScreenMarkAnchor.swift`** (~680 lines) — Marks that follow scrolling (Show S3): `ScreenMarkAnchor`/`ScreenMarkAnchorMath` (anchor
+  point per shape, offset from the element's frame, clip to its page within the window, new page on a gone element or another page,
+  usable anchors), `ScreenMarkPageIdentity` (a browser page's address, a window's title less counts and "Edited"),
+  `ScreenMarkAnchorPrivacy` (Secure Event Input, privacy-blocked apps, password fields, private websites, browser pages that couldn't be
+  checked, the screenshot rule), `ScreenMarkElementReading` and its Accessibility reader, `ScreenMarkAnchorPollSchedule` (0.1 s moving,
+  0.5 s still, paused while the screen is away) and `ScreenMarkAnchorTracker` (only while anchored marks are up; follows to other displays).
+- **`ScreenMarkTimeline.swift`** (~280 lines) — Marks in time with speech (Show S2), pure: `ScreenMarkSpokenCue` (a tag's cue from the
+  sentence it follows, the tool's `with_words`, whole-word matching) and `ScreenMarkTimeline` (marks wait for their sentence, drawn as it
+  is said, sharing a sentence in turn, paused by an interruption, whole when speech ends, at once without speech or with Reduce Motion).
+- **`ScreenMarks.swift`** (~555 lines) — Marks that last (Show S1): `ScreenMarkEmphasis` (normal, bold, dashed; never a colour),
+  `ScreenMarkEdits`, `ScreenMarkIdentifiers` (sanitized ids, the lowest free "mark-N", repeats renamed "save-2"), `ScreenMarkBoard` (a
+  reply's marks replace the ones up unless it refers to one still up; moves, erasures, emphasis, keep; at most six, the oldest untouched
+  taken down first), `ScreenMarkSummary` (the prompt and history notes), `ScreenMarkPageWatch` (pure) and `ScreenMarkPageTracker` (another
+  app, window or Space coming forward takes the marks down; front window checked every 0.5 s while marks are up).
 - **`ScreenshotGeometry.swift`** (~235 lines) — `ModelCoordinateConvention`, `ModelVisionProfile`, per-model capture sizing and coordinate
   conversion.
 - **`ScreenGuidancePlacement.swift`** (~116 lines) — Places pointer/annotations on real screens with Accessibility refinement (element ring,
   highlight snapping).
-- **`AccessibilityElementLocator.swift`** (~1,050 lines) — AX hit-test/focused-element facts (off main thread, 50 ms timeout; web page host
-  and web-content flag from the enclosing `AXWebArea`), `focusedTextFieldContext` for dictation (role, whether the caret can be set, ≤ 50
+- **`AccessibilityElementLocator.swift`** (~1,330 lines) — AX hit-test/focused-element facts (off main thread, 50 ms timeout; web page host
+  and web-content flag from the enclosing `AXWebArea`), the reads a mark's anchor makes (`screenMarkElementCandidate`,
+  `screenMarkElementFacts`, `screenMarkAnchorReading`: frames, role, window title, never a field's value), `focusedTextFieldContext` for dictation (role, whether the caret can be set, ≤ 50
   characters before it, never from a secure field; 250 ms timeout), Type as I speak's field reading and one-step replace
   (`liveTypingFieldReading`, `replaceText(inRange:of:with:)` → `TextSpanReplacementResult`: after a failure it collapses a selection
   it can read to its end, and reports `unknown` when it can't; its steps are a pure `replaceText(inRange:with:…)` over the calls
@@ -528,13 +548,31 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`UserScreenInk.swift`** (~350 lines) — Drawing on screen while holding push-to-talk: `UserInkStroke`, `UserScreenInkRecorder` (active
   mouse tap while the keys are held), `UserInkScreenshotRenderer` (burns ink into the sent screenshot), `UserInkDescriber` (circle / line /
   spot note in model coordinates).
-- **`SavedScreenGuidance.swift`** (~160 lines) — A reply's pointer and marks (`SavedScreenGuidance`) and the user's own drawing
-  (`SavedUserInk`) saved as display-local vector data — never a second image — and rebuilt for the overlay's views.
-- **`TextChatView.swift`** (~2,535 lines) — `TextChatViewModel` (active conversation, exchange recording for typed and voice turns,
+- **`SavedScreenGuidance.swift`** (~170 lines) — A reply's pointer and marks (`SavedScreenGuidance`) and the user's own drawing
+  (`SavedUserInk`) saved as display-local vector data — never a second image — and rebuilt for the overlay's views;
+  `displayLocalShape` (also used by lessons).
+- **`SavedLesson.swift`** (~615 lines) — Lessons (Show S5): `SavedLesson` / `SavedLessonMark` / `SavedLessonSentence` (what's kept;
+  decoding accepts only `SavedLessonFileNames`), `SavedLessonLimits` (12 MB a lesson, 200 MB in all), `SavedLessonTextTiming`, the
+  held material (`ReplyLessonScreen`, `ReplySpeechRecording`, `LessonSentenceMaterial`, `ReplyLessonMaterial`), `SavedLessonKeeper`
+  (masks again, compacts audio, caps) and `SavedLessonAudioCompressor` (AVFoundation, measured in memory: compressed audio kept, WAV →
+  raw AAC only while chats are saved, ADTS recognised, file type hints, leftover work folders removed at launch).
+- **`SavedLessonReplay.swift`** (~460 lines) — `LessonFileReading` and `SavedLessonFiles` (a lesson's own files, read once),
+  `SavedLessonReplayTimeline` (the stored sentences through `ScreenMarkTimeline`), `LessonAudioClip` / `LessonReplayAudioOutput`
+  (`AVAudioPlayer` from the stored bytes, next clip prepared, finish reported), `SavedLessonReplayCoordinator` (one replay at a time)
+  and `SavedLessonReplayPlayer` (play / pause / stop, sentences moving on when their time and clip are both done, run identifier).
+  No model, voice or network.
+- **`SavedLessonViews.swift`** (~335 lines) — `KeepLessonRow` ("Keep as lesson" and why it couldn't be kept) and
+  `SavedLessonReplayCard` (the replay inside the reply from its `SavedLessonFiles`, readable labels, with Remove; stopped when its
+  window hides, `WindowHiddenObserver`).
+- **`TextChatViewModel+Lessons.swift`** (~225 lines) — `ReplyLessonOffer`; holding the last five replies' material, keeping (one at a
+  time, chat still in the store, both caps, save, record on the reply), dropping all on Delete all chats, removing a lesson, and
+  `ChatLessonFileReader`.
+- **`TextChatView.swift`** (~2,600 lines) — `TextChatViewModel` (active conversation, exchange recording for typed and voice turns,
   open/new/delete via `ChatConversationStore`, the spend-limit notice and when it's replaced or taken down, the model switch notice and
   its button), the chat UI (recent-chats menu in the compact window, model-setup banner in the main window,
   `LanguageModelSwitchNoticeBanner` above the chat whose turn switched, `SpendLimitNoticeBanner` above any open chat),
-  `ChatConversationSidebarList` (the main window's sidebar), spoken-question markers and collapsible saved-screenshot rows with the in-app
+  `ChatConversationSidebarList` (the main window's sidebar), spoken-question markers, a reply's lesson section (Keep as lesson or the
+  replay card) and collapsible saved-screenshot rows with the in-app
   viewer sheet.
 - **`TextChatWindowManager.swift`** (~53 lines) — Owns the compact chat `NSWindow`, sharing the app's single `TextChatViewModel`.
 - **`SpeechSynthesisProvider.swift`** (~450 lines) — `SpeechOutputMode`, `ElfSpeechChoice` (an elf's own voice or main's),

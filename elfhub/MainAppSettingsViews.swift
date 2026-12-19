@@ -336,7 +336,10 @@ private struct PrivacySettingsContent: View {
         }
 
         SettingsSection(title: "Chats") {
-            ChatHistorySettingsSection(chatConversationStore: companionManager.chatConversationStore)
+            ChatHistorySettingsSection(
+                chatConversationStore: companionManager.chatConversationStore,
+                onDeleteAllChats: { companionManager.textChatViewModel.deleteAllConversations() }
+            )
             SettingsRowDivider()
             MainElfMemorySettingsRow(chatConversationStore: companionManager.chatConversationStore)
         }
@@ -435,6 +438,9 @@ private struct AppUpdatesSettingsSection: View {
 /// Where chats are kept and how to remove them.
 struct ChatHistorySettingsSection: View {
     @ObservedObject var chatConversationStore: ChatConversationStore
+    /// Goes through the chat, so the chat on screen and the lessons it holds
+    /// go too (`TextChatViewModel.deleteAllConversations`).
+    let onDeleteAllChats: () -> Void
     @AppStorage(ChatTitleSettings.isEnabledKey) private var namesChatsAutomatically = true
     @State private var isConfirmingDeleteAll = false
     @State private var isConfirmingDeleteScreenshots = false
@@ -519,10 +525,10 @@ struct ChatHistorySettingsSection: View {
             titleVisibility: .visible
         ) {
             Button("Delete all chats", role: .destructive) {
-                chatConversationStore.deleteAllConversations()
+                onDeleteAllChats()
             }
         } message: {
-            Text("This removes every chat and saved screenshot from this Mac. It can't be undone.")
+            Text("This removes every chat, saved screenshot and lesson from this Mac. It can't be undone.")
         }
         .confirmationDialog(
             "Delete saved screenshots?",
@@ -533,7 +539,7 @@ struct ChatHistorySettingsSection: View {
                 chatConversationStore.deleteAllScreenshots()
             }
         } message: {
-            Text("Your chats stay; only the screenshots are removed from this Mac. It can't be undone.")
+            Text("Your chats and their lessons stay; only the screenshots are removed from this Mac. It can't be undone.")
         }
     }
 }

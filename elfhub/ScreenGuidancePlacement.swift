@@ -76,7 +76,11 @@ enum ScreenGuidancePlacement {
             placedShape = .note(anchor: targetCapture.appKitGlobalPoint(fromScreenshotPixel: anchor), text: text)
         }
 
-        return PlacedAnnotation(shape: placedShape, label: annotation.label, displayFrame: targetCapture.displayFrame)
+        var placedAnnotation = PlacedAnnotation(shape: placedShape, label: annotation.label, displayFrame: targetCapture.displayFrame)
+        placedAnnotation.markIdentifier = annotation.markIdentifier
+        placedAnnotation.emphasis = annotation.emphasis
+        placedAnnotation.spokenCue = annotation.spokenCue
+        return placedAnnotation
     }
 
     /// The highlight box in AppKit global coordinates, snapped to the real

@@ -16,7 +16,9 @@ import Foundation
 
 enum CompanionEvent {
     /// A new push-to-talk or chat turn began. Clears the previous turn's
-    /// pointer and annotations. The frame is the primary-focus screen.
+    /// pointer; the Elf's marks stay up (the user may be asking about them)
+    /// until this turn's own marks replace them. The frame is the
+    /// primary-focus screen.
     case turnStarted(primaryFocusScreenFrame: CGRect?)
     case listeningStarted
     case processingStarted
@@ -30,9 +32,28 @@ enum CompanionEvent {
     /// The voice is saying `sentence`, `revealedCharacterCount` characters in
     /// (on a word boundary). Only sent while live captions are on.
     case spokenCaptionAdvanced(sentence: String, revealedCharacterCount: Int)
-    case guidancePlaced(pointer: PlacedPointer?, annotations: [PlacedAnnotation])
+    /// A reply's pointer and marks, with what it asked of the marks already
+    /// on screen (`ScreenMarkBoard` applies them).
+    case guidancePlaced(pointer: PlacedPointer?, annotations: [PlacedAnnotation], markEdits: ScreenMarkEdits = .none)
+    /// The page or window these marks were drawn on is gone (another app came
+    /// forward, or their element disappeared): they come down.
+    case screenMarksLeftTheirPage(markIdentifiers: [String])
+    /// Marks whose element moved (the page scrolled): where each is drawn
+    /// now, clipped to its window (`ScreenMarkAnchorTracker`, Show S3).
+    case screenMarksFollowedTheirElements(placements: [String: ScreenMarkAnchorPlacement])
     case speechStarted
     case speechFinished
+    /// A spoken reply's utterance opened: its marks wait for their sentences
+    /// (`ScreenMarkTimeline`). Not sent for a reply with the voice off.
+    case replySpeechOpened
+    /// The voice is saying `sentence` (as spoken), `spokenFraction` (0…1) of
+    /// the way through. Sent always, unlike the captions' event.
+    case replySentenceSpoken(sentence: String, spokenFraction: Double)
+    /// The utterance ended on its own (whether or not anything was said).
+    case replySpeechEnded
+    /// Speech was cut off (the user pressed push-to-talk or the Dictate key,
+    /// Esc, a new reply): the Elf's pen pauses where it is.
+    case replySpeechInterrupted
     /// The pointer moved to where an action is about to land.
     case actionPreviewed(PlacedPointer)
     /// The pointer an approval card showed is no longer needed (the card was
@@ -156,7 +177,22 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
     /// The screen the pill appears on (AppKit global frame).
     @Published private(set) var statusPillScreenFrame: CGRect?
     @Published private(set) var activePointer: PlacedPointer?
+    /// The Elf's marks as drawn now. They last until their page changes,
+    /// Esc, or a next reply's marks replace them (`markBoard`).
     @Published private(set) var activeAnnotations: [PlacedAnnotation] = []
+    /// The marks on screen, by name, as placed.
+    private var markBoard = ScreenMarkBoard()
+    /// How far each mark of a spoken reply is drawn (Show S2).
+    private var markTimeline = ScreenMarkTimeline()
+    /// Where marks that follow their element are drawn now, by name (Show S3).
+    private var markPlacements: [String: ScreenMarkAnchorPlacement] = [:]
+    /// Finishes a paused pen if nothing else does first.
+    private var pausedPenFinishTask: Task<Void, Never>?
+    /// Reduce Motion, read when the pen would move.
+    private let isReduceMotionEnabled: () -> Bool
+    /// The marks as placed (before following their element), for whoever
+    /// names them to the Elf or watches their page.
+    var marksOnBoard: [PlacedAnnotation] { markBoard.marks }
     /// What the user drew while holding push-to-talk.
     @Published private(set) var activeUserInkStrokes: [UserInkStroke] = []
     /// Live microphone level for the listening dot.
@@ -185,8 +221,13 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
         return "\(screenHolderElfName) is acting: \(summary)"
     }
 
-    /// Annotations stay longer than the pointer — they're meant to be read.
-    private static let annotationLingerAfterSpeechSeconds: TimeInterval = 8
+    /// The user's ink stays this long after the reply, so it can be read
+    /// beside the answer. (The Elf's own marks have no timer: they last.)
+    private static let userInkLingerAfterSpeechSeconds: TimeInterval = 8
+    /// How long a pen paused by an interruption waits for the next reply
+    /// before finishing its marks. The Dictate key can stop the voice after
+    /// the turn has ended, when no reply or turn end would follow.
+    static let pausedPenFinishSeconds: TimeInterval = 5
     private static let pillLingerAfterTurnSeconds: TimeInterval = 2.5
     /// Captions of a spoken reply stay this long after the voice stops.
     private static let spokenCaptionLingerSeconds: TimeInterval = 4
@@ -223,7 +264,6 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
     private var pendingHeardText: String?
     private var pendingHeardTextTask: Task<Void, Never>?
     private var pointerHideTask: Task<Void, Never>?
-    private var annotationsHideTask: Task<Void, Never>?
     private var userInkHideTask: Task<Void, Never>?
     private var statusPillHideTask: Task<Void, Never>?
     private var liveCaptionHideTask: Task<Void, Never>?
@@ -249,9 +289,11 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
         audioPowerLevelPublisher: AnyPublisher<CGFloat, Never>,
         // Tests pass one they fire by hand, so the timing rules are checked
         // without racing real timers.
-        scheduleDelayedAction: @escaping DelayedActionScheduler = ScreenGuidanceOverlayModel.sleepingScheduler
+        scheduleDelayedAction: @escaping DelayedActionScheduler = ScreenGuidanceOverlayModel.sleepingScheduler,
+        isReduceMotionEnabled: @escaping () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
     ) {
         self.scheduleDelayedAction = scheduleDelayedAction
+        self.isReduceMotionEnabled = isReduceMotionEnabled
         eventSubscription = eventBus.events
             .receive(on: DispatchQueue.main)
             .sink { [weak self] event in
@@ -272,7 +314,6 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
             cancelAllHideTasks()
             activePointer = nil
             activePointerIsActionPreview = false
-            activeAnnotations = []
             activeUserInkStrokes = []
             liveCaptionTranscript = nil
             isSpeaking = false
@@ -331,21 +372,73 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
                 statusPillScreenFrame = Self.screenFrameContainingMouse()
             }
 
-        case let .guidancePlaced(pointer, annotations):
+        case let .guidancePlaced(pointer, annotations, markEdits):
             if let pointer {
                 activePointer = pointer
                 activePointerIsActionPreview = false
                 pointerPlacedDate = Date()
             }
-            activeAnnotations = annotations
+            let marksBefore = markBoard.marks
+            if markBoard.apply(newMarks: annotations, edits: markEdits) {
+                // Marks drawn now (new, or drawn again by name) follow the
+                // reply's speech; restyled ones stay as drawn.
+                let newlyDrawnMarks = markBoard.marks.filter { mark in !marksBefore.contains { $0.id == mark.id } }
+                // A mark drawn again is where it was drawn, until its element moves.
+                for newlyDrawnMark in newlyDrawnMarks {
+                    markPlacements[newlyDrawnMark.markIdentifier ?? ""] = nil
+                }
+                markTimeline.marksPlaced(
+                    newlyDrawnMarks.map { ($0.markIdentifier ?? "", $0.spokenCue) },
+                    reduceMotion: isReduceMotionEnabled()
+                )
+                publishMarks()
+            }
             if !isSpeaking {
                 scheduleGuidanceHides()
+            }
+
+        case let .screenMarksLeftTheirPage(markIdentifiers):
+            for markIdentifier in markIdentifiers {
+                markTimeline.forget(markIdentifier: markIdentifier)
+                markPlacements[markIdentifier] = nil
+            }
+            if markBoard.removeMarks(withIdentifiers: Set(markIdentifiers)) {
+                publishMarks()
+            }
+
+        case let .screenMarksFollowedTheirElements(placements):
+            let markIdentifiersOnBoard = Set(markBoard.marks.compactMap(\.markIdentifier))
+            for (markIdentifier, placement) in placements where markIdentifiersOnBoard.contains(markIdentifier) {
+                markPlacements[markIdentifier] = placement
+            }
+            publishMarks()
+
+        case .replySpeechOpened:
+            markTimeline.replySpeechOpened()
+            publishMarks()
+
+        case let .replySentenceSpoken(sentence, spokenFraction):
+            markTimeline.sentenceSpoken(sentence, spokenFraction: spokenFraction, reduceMotion: isReduceMotionEnabled())
+            publishMarks()
+
+        case .replySpeechEnded:
+            markTimeline.replySpeechEnded()
+            publishMarks()
+
+        case .replySpeechInterrupted:
+            markTimeline.replySpeechInterrupted()
+            if markTimeline.isPaused {
+                pausedPenFinishTask?.cancel()
+                pausedPenFinishTask = delayedTask(seconds: Self.pausedPenFinishSeconds) { [weak self] in
+                    guard let self else { return }
+                    self.markTimeline.finishPausedMarks()
+                    self.publishMarks()
+                }
             }
 
         case .speechStarted:
             isSpeaking = true
             pointerHideTask?.cancel()
-            annotationsHideTask?.cancel()
             userInkHideTask?.cancel()
             statusPillHideTask?.cancel()
             liveCaptionHideTask?.cancel()
@@ -400,6 +493,9 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
             scheduleStatusPillHideIfIdle()
 
         case .turnFinished:
+            // A pen paused by an interruption finishes once the next turn ends.
+            markTimeline.finishPausedMarks()
+            publishMarks()
             isListening = false
             if !isSpeaking {
                 scheduleGuidanceHides()
@@ -416,7 +512,10 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
             cancelAllHideTasks()
             activePointer = nil
             activePointerIsActionPreview = false
-            activeAnnotations = []
+            markBoard.removeAll()
+            markTimeline.forgetEveryMark()
+            markPlacements = [:]
+            publishMarks()
             activeUserInkStrokes = []
             liveCaptionTranscript = nil
             if !isListening && !isDictating {
@@ -544,19 +643,38 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
     private func scheduleGuidanceHides() {
         schedulePointerHideByGuidanceRules()
 
-        // The user's ink fades with the annotations: once the reply is done.
+        // The user's ink goes a while after the reply is done. The Elf's
+        // marks have no timer: they last until their page changes, Esc,
+        // or the next reply's marks replace them.
         if !activeUserInkStrokes.isEmpty {
             userInkHideTask?.cancel()
-            userInkHideTask = delayedTask(seconds: Self.annotationLingerAfterSpeechSeconds) { [weak self] in
+            userInkHideTask = delayedTask(seconds: Self.userInkLingerAfterSpeechSeconds) { [weak self] in
                 self?.activeUserInkStrokes = []
             }
         }
+    }
 
-        annotationsHideTask?.cancel()
-        guard !activeAnnotations.isEmpty else { return }
-        annotationsHideTask = delayedTask(seconds: Self.annotationLingerAfterSpeechSeconds) { [weak self] in
-            self?.activeAnnotations = []
+    // MARK: Marks
+
+    /// The board's marks as they're drawn now: how far the pen has drawn
+    /// each one. Published only when something changed.
+    private func publishMarks() {
+        let marksAsDrawn = markBoard.marks.map { mark in
+            var markAsDrawn = mark
+            markAsDrawn.drawProgress = markTimeline.drawProgress(ofMarkIdentifier: mark.markIdentifier ?? "")
+            // A mark that follows its element is drawn where the element is
+            // now, and only inside its window.
+            if let markIdentifier = mark.markIdentifier, let placement = markPlacements[markIdentifier] {
+                markAsDrawn.shape = ScreenMarkAnchorMath.translated(mark.shape, by: placement.offset)
+                markAsDrawn.clipFrame = placement.clipFrame
+                if let followedDisplayFrame = placement.displayFrame {
+                    markAsDrawn.displayFrame = followedDisplayFrame
+                }
+            }
+            return markAsDrawn
         }
+        guard marksAsDrawn != activeAnnotations else { return }
+        activeAnnotations = marksAsDrawn
     }
 
     /// At least the minimum display time since it was placed, and a moment after speech.
@@ -586,7 +704,6 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
 
     private func cancelAllHideTasks() {
         pointerHideTask?.cancel()
-        annotationsHideTask?.cancel()
         userInkHideTask?.cancel()
         statusPillHideTask?.cancel()
         liveCaptionHideTask?.cancel()
