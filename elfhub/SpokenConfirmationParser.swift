@@ -49,6 +49,12 @@ enum SpokenConfirmationParser {
         "allow", "allowed", "approve", "approved"
     ]
 
+    /// The yes the approval panel's hint names ("just say “go”"): one of
+    /// `affirmativePhrases`, passed into the translated hint as an argument.
+    static let shortestSpokenYes = "go"
+    /// The yes a spoken answer starts with when it must also say its verb ("yes, run").
+    static let plainSpokenYes = "yes"
+
     /// On their own, these are a yes ("Okay." to "can I click Save?").
     /// Before other words they're only filler ("okay, send it").
     static let affirmativeFillerWords: Set<String> = ["ok", "okay", "alright"]

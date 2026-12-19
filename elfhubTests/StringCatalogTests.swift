@@ -109,6 +109,91 @@ struct StringCatalogTests {
         }
     }
 
+    // MARK: - Words the app matches
+
+    /// Every word or phrase a matcher compares the user's words with: stop words, spoken and typed answers to a
+    /// card, the word that resumes a paused run and the verbs a spoken yes must say.
+    @MainActor
+    static var matchedWordsAndPhrases: Set<String> {
+        var matchedWords = Set(SpokenStopCommand.stopWordsAndPhrasesAsShown)
+        matchedWords.formUnion(SpokenConfirmationParser.affirmativePhrases)
+        matchedWords.formUnion(SpokenConfirmationParser.negativePhrases)
+        matchedWords.formUnion(SpokenConfirmationParser.affirmativeFillerWords)
+        matchedWords.formUnion(ElfEffectApprovalTypedAnswer.allTypedAnswers)
+        matchedWords.formUnion(ScreenAgentSteering.stopWords)
+        matchedWords.formUnion(ScreenAgentSteering.stopPhrases.map { $0.joined(separator: " ") })
+        matchedWords.insert(ScreenAgentRunWording.resumeMessageText)
+        matchedWords.formUnion(ConsentPolicy.launcherReturnConfirmationVerbKeywords)
+        matchedWords.formUnion(TerminalCommandEffect.spokenYesVerbKeywords)
+        return matchedWords
+    }
+
+    /// The words translatable text tells the user to say or type: each quoted part (“go”, "yes, run") and the
+    /// word right after "say" or "type" ("type allow").
+    static func wordsNamedForTheUser(in text: String) -> [String] {
+        var namedWords: [String] = []
+        let quotedPattern = #"[“"]([^”"]+)[”"]"#
+        let afterSayOrTypePattern = #"(?i)\b(?:say|type)\s+([A-Za-z']+)"#
+        for pattern in [quotedPattern, afterSayOrTypePattern] {
+            let expression = try! NSRegularExpression(pattern: pattern)
+            for match in expression.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+                guard let wordRange = Range(match.range(at: 1), in: text) else { continue }
+                namedWords.append(String(text[wordRange]))
+            }
+        }
+        return namedWords
+    }
+
+    /// A named word is a matched one when it is one, or starts with one before a comma ("yes, run").
+    @MainActor
+    static func isAMatchedWord(_ namedWord: String) -> Bool {
+        let normalizedWord = namedWord.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ".!?,;: "))
+        if matchedWordsAndPhrases.contains(normalizedWord) { return true }
+        if let firstPart = normalizedWord.split(separator: ",").first, normalizedWord.contains(",") {
+            return matchedWordsAndPhrases.contains(String(firstPart).trimmingCharacters(in: .whitespaces))
+        }
+        return false
+    }
+
+    @MainActor
+    @Test func theMatchedWordsCheckFindsThem() {
+        #expect(Self.wordsNamedForTheUser(in: "Or just say “go”.").contains { Self.isAMatchedWord($0) })
+        #expect(Self.wordsNamedForTheUser(in: "Say “yes, run”, or type allow.").filter { Self.isAMatchedWord($0) }.count == 2)
+        #expect(!Self.wordsNamedForTheUser(in: "Say “%@”, or type %@.").contains { Self.isAMatchedWord($0) })
+        #expect(!Self.wordsNamedForTheUser(in: "Turn on its “Allow User Scripts” switch.").contains { Self.isAMatchedWord($0) })
+    }
+
+    /// A translator could change a word the app matches in English, and the text would then promise a word that
+    /// does nothing: such words go into the text as arguments, filled in from the matcher's own constants.
+    @MainActor
+    @Test func noTranslatableTextNamesAWordTheAppMatches() throws {
+        var offendingTexts: [String] = []
+        for entry in try StringCatalogScanner.loadCatalog().entries where entry.shouldTranslate {
+            let englishTexts = [entry.key] + (entry.valuesByLanguage["en"] ?? [])
+            for englishText in englishTexts {
+                let matchedWords = Self.wordsNamedForTheUser(in: englishText).filter { Self.isAMatchedWord($0) }
+                if !matchedWords.isEmpty {
+                    offendingTexts.append("\(matchedWords): \(englishText)")
+                }
+            }
+        }
+        #expect(offendingTexts.isEmpty, """
+            Translatable text names a word the app matches in English; pass it as an argument from the matcher instead:
+            \(offendingTexts.joined(separator: "\n"))
+            """)
+    }
+
+    @MainActor
+    @Test func theHintsNameTheMatchersOwnWords() {
+        #expect(SpokenConfirmationParser.affirmativePhrases.contains(SpokenConfirmationParser.shortestSpokenYes))
+        #expect(SpokenConfirmationParser.affirmativePhrases.contains(SpokenConfirmationParser.plainSpokenYes))
+        #expect(ElfEffectApprovalTypedAnswer.interpret(ElfEffectApprovalTypedAnswer.typedAllowWord, cardOffersAlwaysAllow: false) == .allowOnce)
+        #expect(ElfEffectApprovalGate.spokenAnswerRefusalHint.contains(ElfEffectApprovalTypedAnswer.typedAllowWord))
+        #expect(ElfEffectApprovalGate.spokenYesNeedsItsVerbHint(verb: "run").contains("yes, run"))
+        #expect(SpokenConfirmationParser.interpret("yes, run", requiredVerbKeywords: ["run"]) == .confirmed)
+        #expect(ScreenWorkForTurn.macWentToSleepReply.contains("\u{201C}\(ScreenAgentRunWording.resumeMessageText)\u{201D}"))
+    }
+
     /// The permission prompts macOS shows come from the Info.plist; their catalog keeps the same English, so a
     /// change in one place can't leave the other behind.
     @Test func thePermissionPromptsAreInTheirCatalogWordForWord() throws {

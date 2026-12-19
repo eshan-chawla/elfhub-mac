@@ -294,7 +294,11 @@ struct ScreenActionConsentCard: View {
                         .dsSecondaryButtonStyle(isFullWidth: true, size: .small)
                 }
 
-                Text("Or press Return in the popup, or just say \u{201C}go\u{201D}.")
+                // The spoken word is the parser's own, passed in so no translation can change it.
+                Text(
+                    "Or press Return in the popup, or just say \u{201C}\(SpokenConfirmationParser.shortestSpokenYes)\u{201D}.",
+                    comment: "Screen action approval panel: other ways to say yes. The argument is the English word to say (“go”): it is matched in English, so the app fills it in and it is never translated."
+                )
                     .font(DS.Typography.micro)
                     .foregroundColor(DS.Colors.textTertiary)
                     .frame(maxWidth: .infinity, alignment: .center)

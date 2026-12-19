@@ -1976,8 +1976,8 @@
     "Answer by replying in the chat." : {
       "comment" : "Shown by ReplyCardQuestionView in ReplyCardViews.swift."
     },
-    "Answer the card in elfhub: click Allow, or type allow." : {
-      "comment" : "Status pill when words are spoken while a card waits. Keep the typed word “allow” as is: it is matched."
+    "Answer the card in elfhub: click Allow, or type %@." : {
+      "comment" : "Status pill when words are spoken while a card waits. “Allow” is the card's button. The argument is the English word typed to allow it (“allow”): it is matched in English, so the app fills it in and it is never translated."
     },
     "Answer the card with %@ held, or click it." : {
       "comment" : "Status pill hint: how to answer a consent card hands-free."
@@ -5697,8 +5697,8 @@
     "Or pick a model on this Mac: your words never leave it." : {
       "comment" : "Settings › Dictation: Clean up with row."
     },
-    "Or press Return in the popup, or just say “go”." : {
-      "comment" : "Shown by ScreenActionConsentCard in ScreenActionPanelControls.swift."
+    "Or press Return in the popup, or just say “%@”." : {
+      "comment" : "Screen action approval panel: other ways to say yes. The argument is the English word to say (“go”): it is matched in English, so the app fills it in and it is never translated."
     },
     "Or say “%@”. Stops by itself after a minute." : {
       "comment" : "Approval panel: the words the user can say to go ahead."
@@ -6410,8 +6410,16 @@
     "Say “%@” instead of pressing Esc. Heard and recognized on this Mac only." : {
       "comment" : "Settings: detail of the spoken-stop row. The argument is the English word the app listens for (“stop”): it is matched in English, so it is filled in by the app and never translated."
     },
-    "Say “yes, %@”, or answer the card in elfhub: click Allow, or type allow." : {
-      "comment" : "Status pill when a spoken yes lacked the card's verb. Keep “yes” and “allow” as is: they are matched."
+    "Say “%@”, or answer the card in elfhub: click Allow, or type %@." : {
+      "comment" : "Status pill when a spoken yes lacked the card's verb. “Allow” is the card's button. The first argument is the English words to say (“yes, run”), the second the English word to type (“allow”): both are matched in English, so the app fills them in and they are never translated.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Say “%1$@”, or answer the card in elfhub: click Allow, or type %2$@."
+          }
+        }
+      }
     },
     "Say a phrase like “my address” while dictating, and the text you saved for it is typed instead. Saved on this Mac only." : {
       "comment" : "Settings › Dictation: ⓘ of the Spoken snippets row."
@@ -7344,8 +7352,8 @@
     "The lesson couldn't be saved on this Mac." : {
       "comment" : "Chat: why a reply could not be kept as a lesson."
     },
-    "The Mac went to sleep, so I stopped there. Say continue when you want me to pick it up." : {
-      "comment" : "Elf's fixed reply, shown and spoken, when the Mac slept during screen work."
+    "The Mac went to sleep, so I stopped there. Say “%@” when you want me to pick it up." : {
+      "comment" : "Elf's fixed reply, shown and spoken, when the Mac slept during screen work. The argument is the English word that resumes the work (“continue”): it is matched in English, so the app fills it in and it is never translated."
     },
     "The main Elf can't be deleted. You can rename it instead." : {
       "comment" : "Error when the user tries to delete the main Elf."

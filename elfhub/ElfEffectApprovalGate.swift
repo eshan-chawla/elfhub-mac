@@ -36,10 +36,13 @@ final class ElfEffectApprovalGate: ObservableObject {
     static let oneCardAtATimeResultText = "this task is already waiting on the user's card. stop now; ask for this after their answer."
     /// What the pill says when push-to-talk words come while a card waits:
     /// spoken words never answer a card (see `spokenWordsAnswerNoCard`).
-    static let spokenAnswerRefusalHint = String(
-        localized: "Answer the card in elfhub: click Allow, or type allow.",
-        comment: "Status pill when words are spoken while a card waits. Keep the typed word “allow” as is: it is matched."
-    )
+    static var spokenAnswerRefusalHint: String {
+        let typedAllowWord = ElfEffectApprovalTypedAnswer.typedAllowWord
+        return String(
+            localized: "Answer the card in elfhub: click Allow, or type \(typedAllowWord).",
+            comment: "Status pill when words are spoken while a card waits. “Allow” is the card's button. The argument is the English word typed to allow it (“allow”): it is matched in English, so the app fills it in and it is never translated."
+        )
+    }
     /// What the chat says when an answer reaches no card (answered already, or its turn stopped).
     static let cardIsGoneText = String(
         localized: "That card is gone: it was answered already, or its turn stopped. Nothing was done.",
@@ -126,9 +129,11 @@ final class ElfEffectApprovalGate: ObservableObject {
 
     /// What the pill says when a spoken answer to such a card didn't say its verb.
     static func spokenYesNeedsItsVerbHint(verb: String) -> String {
-        String(
-            localized: "Say “yes, \(verb)”, or answer the card in elfhub: click Allow, or type allow.",
-            comment: "Status pill when a spoken yes lacked the card's verb. Keep “yes” and “allow” as is: they are matched."
+        let spokenYesWithItsVerb = "\(SpokenConfirmationParser.plainSpokenYes), \(verb)"
+        let typedAllowWord = ElfEffectApprovalTypedAnswer.typedAllowWord
+        return String(
+            localized: "Say “\(spokenYesWithItsVerb)”, or answer the card in elfhub: click Allow, or type \(typedAllowWord).",
+            comment: "Status pill when a spoken yes lacked the card's verb. “Allow” is the card's button. The first argument is the English words to say (“yes, run”), the second the English word to type (“allow”): both are matched in English, so the app fills them in and they are never translated."
         )
     }
 

@@ -450,9 +450,14 @@ nonisolated enum ElfEffectApprovalPolicy {
 /// message that merely starts with a yes ("go to my inbox", "sure, what
 /// else?") or mentions "always allow" in a sentence approves nothing.
 nonisolated enum ElfEffectApprovalTypedAnswer {
+    /// The typed allow the pill's hint names, passed into the translated hint as an argument.
+    static let typedAllowWord = "allow"
+    /// Every typed answer that counts, for checks that no translated text names one.
+    static let allTypedAnswers = [typedAllowWord, "yes", "don't allow", "no", "always allow"]
+
     static func interpret(_ typedText: String, cardOffersAlwaysAllow: Bool) -> ElfEffectApprovalAnswer? {
         switch normalizedAnswer(typedText) {
-        case "allow", "yes":
+        case typedAllowWord, "yes":
             return .allowOnce
         case "don't allow", "no":
             return .dontAllow
